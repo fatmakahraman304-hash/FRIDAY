@@ -45,7 +45,7 @@
     .row.warn .led{background:var(--amber);box-shadow:0 0 7px var(--amber)}
     .row.fail .led{background:var(--red);box-shadow:0 0 7px var(--red)}
     .row.run .led{background:var(--pri);animation:stark-blink .6s infinite}
-    .row .nm{color:var(--text)}.row .dt{display:block;font:12px/1.45 var(--mono);color:var(--dim);margin-top:2px;word-break:break-word}
+    .row .nm{color:var(--text)}.row .dt{display:block;font:12px/1.45 var(--mono);color:var(--dim);margin-top:2px;word-break:break-word;white-space:pre-line}
     .row.fail .dt{color:#ffb0b0}.row.warn .dt{color:#ffd59a}
     .row .ms{font:11px/1.6 var(--mono);color:var(--dim)}
     #stage{position:fixed;left:-10000px;top:0;border:0;pointer-events:none;opacity:0}
@@ -284,15 +284,32 @@
         const live = list.filter(m => /live|native-audio/.test(m.name)).map(m => m.name.replace('models/', ''));
         return live.length ? ok(`Anahtar geçerli · ${list.length} model · canlı ses: ${live.slice(0, 2).join(', ')}`) : warn(`Anahtar geçerli ama canlı ses modeli listede yok (${list.length} model)`);
       });
+      add('KİŞİSEL KURULUM', 'Canlı ses modeli (konuşma)', async () => {
+        if (!key) return skip('Anahtar olmadan denenemez');
+        const src = await (await get('app.js?t=' + Date.now())).text();
+        const live = JSON.parse((/const LIVE_MODELS = (\[[^\]]*\])/.exec(src) || [, '[]'])[1].replace(/'/g, '"'));
+        const r = await get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=' + encodeURIComponent(key));
+        if (!r.ok) return fail('Model listesi alınamadı (HTTP ' + r.status + ')');
+        const names = new Set(((await r.json()).models || []).map(m => m.name));
+        const have = live.filter(m => names.has(m));
+        if (!have.length) return fail('FRIDAY\'ın konuşma modelleri bu anahtarda yok: ' + live.join(', '));
+        return have[0] === live[0] ? ok('Konuşma modeli hazır: ' + have[0].replace('models/', '')) : warn('Asıl model yok, yedekle konuşuyor: ' + have[0].replace('models/', ''));
+      });
       add('KİŞİSEL KURULUM', 'Beyin gerçekten cevap veriyor', async () => {
         if (!key) return skip('Anahtar olmadan denenemez');
-        const body = { contents: [{ role: 'user', parts: [{ text: 'Sadece "HAZIR" yaz.' }] }], generationConfig: { maxOutputTokens: 8, temperature: 0 } };
-        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        // the same models, in the same order, that FRIDAY itself uses for text (web/app.js TEXT_MODELS)
+        const src = await (await get('app.js?t=' + Date.now())).text();
+        const list = JSON.parse((/const TEXT_MODELS = (\[[^\]]*\])/.exec(src) || [, '[]'])[1].replace(/'/g, '"'));
+        const body = { contents: [{ role: 'user', parts: [{ text: 'Sadece "HAZIR" yaz.' }] }], generationConfig: { maxOutputTokens: 64, temperature: 0 } };
+        const tried = []; let quota = false;
+        for (const model of list) {
           const r = await get(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 15000);
-          if (r.ok) { const j = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || ''; return ok(`${model}: "${t.trim().slice(0, 30) || '(boş yanıt)'}"`); }
-          if (r.status === 429) return warn('Kota doldu (429) — biraz sonra yeniden deneyin');
+          if (r.ok) { const j = await r.json(); const t = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text).join('') || '';
+            return ok(`${model} cevap verdi: "${t.trim().slice(0, 30) || '…'}"` + (tried.length ? ` (önce denenip olmayanlar: ${tried.join(', ')})` : '')); }
+          if (r.status === 429) quota = true;
+          tried.push(`${model} ${r.status}`);
         }
-        return fail('Model yanıt vermedi');
+        return quota ? warn('Kota doldu (429) — biraz sonra yeniden deneyin · ' + tried.join(', ')) : fail('Hiçbir metin modeli cevap vermedi: ' + tried.join(', '));
       });
       add('KİŞİSEL KURULUM', 'Ortak hafıza (gist)', async () => {
         const p = profile(); if (!p.tok) return warn('GitHub anahtarı girilmemiş — cihazlar hafızayı paylaşamaz');
@@ -319,14 +336,18 @@
       if (!ctx.devs) return skip('Cihaz listesi yok');
       const NEED = { phone: ['mic', 'speaker'], tablet: ['mic', 'speaker'], tv: ['screen', 'speaker'], projector: ['screen', 'speaker'], watch: ['mic'], pc: ['computer', 'files'] };
       const TR = { mic: 'mikrofon', speaker: 'hoparlör', screen: 'ekran', computer: 'bilgisayar kontrolü', files: 'dosyalar', speech: 'konuşma tanıma', camera: 'kamera', notify: 'bildirim', blender: 'Blender', projector: 'projeksiyon', apps: '150+ uygulama', code: 'kod', holo: 'Holo Masa', vibrate: 'titreşim', remote: 'kumanda', sync: 'ortak hafıza' };
+      const KIND = { phone: 'telefon', tablet: 'tablet', tv: 'TV', projector: 'projeksiyon', watch: 'saat', pc: 'bilgisayar', receiver: 'alıcı' };
+      const ago = m => m < 3 ? 'BAĞLI' : m < 60 ? m + ' dk önce' : m < 2880 ? Math.round(m / 60) + ' saat önce' : Math.round(m / 1440) + ' gün önce';
       const lines = [], bad = [];
-      for (const d of ctx.devs) {
+      const rows = ctx.devs.map(d => ({ d, m: Math.round((Date.now() - Date.parse(d.seen || 0)) / 60000) })).sort((a, b) => a.m - b.m);
+      for (const { d, m } of rows) {
         const caps = d.caps || [], miss = caps.length ? (NEED[d.kind] || []).filter(c => !caps.includes(c)) : [];
-        const age = Math.round((Date.now() - Date.parse(d.seen || 0)) / 60000);
-        lines.push(`${d.name} (${d.kind}) ${age < 3 ? 'bağlı' : age + ' dk önce'} — ${caps.map(c => TR[c] || c).join(', ') || 'yetenek bilgisi yok'}`);
+        lines.push(`${m < 3 ? '●' : '○'} ${d.name} (${KIND[d.kind] || d.kind}) · ${ago(m)} — ${caps.length ? caps.map(c => TR[c] || c).join(', ') : 'yetenek bilgisi yok (eski sürüm, güncellenince gelir)'}`);
         if (miss.length) bad.push(`${d.name}: ${miss.map(c => TR[c] || c).join(', ')} yok`);
       }
-      return bad.length ? fail(bad.join(' | ') + ' · ' + lines.join(' · ')) : ok(lines.join(' · '));
+      const stale = rows.filter(r => r.m > 7 * 1440).length;
+      const text = lines.join('\n') + (stale ? `\n→ ${stale} cihaz bir haftadır görülmedi: Cihazlar → 🧹 ile kaldırabilirsin.` : '');
+      return bad.length ? fail(bad.join(' | ') + '\n' + text) : stale ? warn(text) : ok(text);
     });
     // 7 · the desktop FRIDAY's own component checks
     add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {

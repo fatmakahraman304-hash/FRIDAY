@@ -1131,7 +1131,10 @@ S.name = "FRIDAY";
   // (Pollinations / FLUX) draws it. Gemini image models have no free tier
   // ("429 … limit: 0"), so without this a free key could never draw.
   const IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-2.5-flash-image'];
-  const TEXT_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  // Same order as the desktop's FAST ladder (core/gemini.py): the 2.5 models answer
+  // 404 "no longer available to new users" for keys made after their retirement,
+  // so they go last instead of costing every call a failed request first.
+  const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-2.5-flash'];
   const NOQ_KEY = 'aether_img_noq', NOQ_REST = 6 * 3600e3;
   let lastImage = (() => { try { return JSON.parse(sessionStorage.getItem('aether_img') || 'null'); } catch { return null; } })();
   let imgBusy = false;
