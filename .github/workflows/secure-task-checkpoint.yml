@@ -1,5 +1,8 @@
 name: FRIDAY encrypted task checkpoint
 on:
+  push:
+    branches: [main]
+    paths: ["actions/background_tasks.py", "core/tasks/**", "core/neural_journal.py", "tests/test_secure_task_checkpoint.py", ".github/workflows/secure-task-checkpoint.yml"]
   pull_request:
     paths:
       - 'actions/background_tasks.py'

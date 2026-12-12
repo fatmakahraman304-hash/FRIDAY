@@ -1,5 +1,8 @@
 name: FRIDAY HUD performance comparison
 on:
+  push:
+    branches: [main]
+    paths: ["gui/hud.py", "core/avatar.py", "gui/android_gl.py", "tools/measure_hud_performance.py", "tests/test_hud_performance.py", ".github/workflows/performance-acceptance.yml"]
   workflow_dispatch:
     inputs:
       baseline_ref:

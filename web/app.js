@@ -466,7 +466,13 @@ S.name = "FRIDAY";
     if (!seenTurns) { seenTurns = new Set(recent.map(key)); return; }
     const fresh = recent.filter(t => !seenTurns.has(key(t)) && t.device !== devName() && Date.now() - Date.parse(t.ts || 0) < 600000);
     recent.forEach(t => seenTurns.add(key(t)));
-    if (!fresh.length || !(ws && ready)) return;
+    pendingCtx.push(...fresh); flushCtx();
+  }
+  let pendingCtx = [];
+  function flushCtx() {
+    if (!pendingCtx.length || !(ws && ready)) return;
+    if (playing()) { setTimeout(flushCtx, 3000); return; }       // never cut FRIDAY off mid-sentence
+    const fresh = pendingCtx.splice(0).slice(-12);
     const lines = fresh.map(t => `[${t.device}] ${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${String(t.text || '').slice(0, 300)}`).join('\n');
     send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[ORTAK BEYİN — kullanıcının diğer cihazında az önce konuşulanlar; aynı sen, aynı kullanıcı. Yeni komut değil, konuşmanın devamı için bağlam. Yanıt verme.]\n' + lines }] }], turnComplete: false } });
   }

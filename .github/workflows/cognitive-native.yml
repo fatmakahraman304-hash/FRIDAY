@@ -1,5 +1,8 @@
 name: FRIDAY cognitive workflows and native diagnostics
 on:
+  push:
+    branches: [main]
+    paths: ["actions/background_tasks.py", "actions/native_diagnostics.py", "agents/system_diagnostics.md", "core/native_diagnostics.py", "core/tasks/**", "tests/test_cognitive_engine.py", "tests/test_cognitive_adaptive.py", "tests/test_cognitive_review.py", "tests/test_cognitive_planner.py", "tests/test_native_diagnostics.py", ".github/workflows/cognitive-native.yml"]
   pull_request:
     paths:
       - 'actions/background_tasks.py'

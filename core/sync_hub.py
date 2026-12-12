@@ -1126,7 +1126,12 @@ def _emit(kind, *args):
 
 
 def _known_path() -> Path:
-    return Path(__file__).resolve().parent.parent / "config" / "known_devices.json"
+    """The devices FRIDAY has met — user data, kept outside the program folder."""
+    try:
+        from memory.continuity import data_dir
+        return Path(data_dir()) / "known_devices.json"
+    except Exception:
+        return Path(__file__).resolve().parent.parent / "config" / "known_devices.json"
 
 
 def _watch_devices(others: list[dict], now: float) -> None:
@@ -1143,7 +1148,8 @@ def _watch_devices(others: list[dict], now: float) -> None:
         if first:                      # the very first look: learn quietly
             for d in others:
                 known[d["id"]] = {"name": d.get("name"), "kind": d.get("kind"), "first": _now()}
-            _save_known_devices(known)
+            if known:
+                _save_known_devices(known)
             return
     online = {d["id"] for d in others if device_online(d, now)}
     changed = False

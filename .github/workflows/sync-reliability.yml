@@ -1,5 +1,8 @@
 name: FRIDAY device sync reliability
 on:
+  push:
+    branches: [main]
+    paths: ["core/sync_hub.py", "tests/test_sync_hub.py", "tests/test_sync_delivery_reliability.py", ".github/workflows/sync-reliability.yml"]
   pull_request:
     paths:
       - 'core/sync_hub.py'

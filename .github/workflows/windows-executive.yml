@@ -1,5 +1,8 @@
 name: FRIDAY Windows executive
 on:
+  push:
+    branches: [main]
+    paths: ["actions/windows_power.py", "agents/windows_power.md", "core/windows_executive.py", "core/executive_journal.py", "core/neural_journal.py", "core/cloud.py", "core/tasks/**", "dashboard/server.py", "dashboard/static/app.html", "tests/test_dashboard_task_status.py", "tests/test_windows_executive.py", ".github/workflows/windows-executive.yml"]
   pull_request:
     paths:
       - 'actions/windows_power.py'

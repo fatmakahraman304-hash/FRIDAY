@@ -1,5 +1,8 @@
 name: FRIDAY browser automation acceptance
 on:
+  push:
+    branches: [main]
+    paths: ["docs/nihai-kabul-2026-11-25.md", "actions/browser_control.py", "actions/computer_control.py", "tests/test_automation_consent.py", "tests/test_browser_lifecycle.py", "tests/test_computer_command_boundaries.py", "tools/verify_browser_automation.py", ".github/workflows/automation-acceptance.yml"]
   workflow_dispatch:
   pull_request:
     paths:

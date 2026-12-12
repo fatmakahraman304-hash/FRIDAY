@@ -127,3 +127,27 @@ class OneBrain(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Hygiene(unittest.TestCase):
+    def test_context_only_turns_do_not_arm_the_stall_watchdog(self):
+        main = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertIn('if kw.get("turn_complete", True) is not False:\n                            self._arm_stall()', main)
+        self.assertIn("never while FRIDAY is talking here", main)
+        self.assertIn("if (playing()) { setTimeout(flushCtx, 3000); return; }", (ROOT / "web/app.js").read_text(encoding="utf-8"))
+
+    def test_known_devices_live_with_user_data_not_in_the_program(self):
+        self.assertFalse((ROOT / "config/known_devices.json").exists())
+        self.assertIn("/config/known_devices.json", (ROOT / ".gitignore").read_text(encoding="utf-8"))
+
+    def test_background_broadcasts_are_kept_alive(self):
+        server = (ROOT / "dashboard/server.py").read_text(encoding="utf-8")
+        self.assertNotIn("asyncio.create_task(self.broadcast(", server)
+        self.assertIn("_BACKGROUND.add(task)", server)
+
+    def test_direct_pushes_to_main_run_the_acceptance_suites(self):
+        import yaml
+        for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "sync-reliability.yml"):
+            doc = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+            on = doc.get(True) or doc.get("on")
+            self.assertEqual(on["push"]["branches"], ["main"], name)

@@ -39,6 +39,17 @@ except Exception:
 
 BASE_DIR    = Path(__file__).resolve().parent.parent
 STATIC_DIR  = Path(__file__).parent / "static"
+
+
+_BACKGROUND: set = set()
+
+
+def _spawn(coro):
+    """asyncio keeps only a weak reference to a task; hold it until it finishes."""
+    task = asyncio.ensure_future(coro)
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+    return task
 # The port people TYPE, and the port the app actually runs on.
 #
 # They are not the same, and that is the fix for the most confusing failure
@@ -1113,7 +1124,7 @@ class DashboardServer:
                 self._aes_key(entered)                   # pre-derive & cache
                 if self._connect_callback:
                     self._connect_callback()
-                asyncio.create_task(self.broadcast(
+                _spawn(self.broadcast(
                     {"type": "sys", "text": "Remote connection established."}
                 ))
                 dev_tok = secrets.token_urlsafe(32)
@@ -1151,7 +1162,7 @@ class DashboardServer:
 
             if self._connect_callback:
                 self._connect_callback()
-            asyncio.create_task(self.broadcast(
+            _spawn(self.broadcast(
                 {"type": "sys", "text": "Remote connection established via QR code."}
             ))
 
@@ -1189,7 +1200,7 @@ class DashboardServer:
             self._aes_key(session_key)
             if self._connect_callback:
                 self._connect_callback()
-            asyncio.create_task(self.broadcast(
+            _spawn(self.broadcast(
                 {"type": "sys", "text": "Known device reconnected automatically."}
             ))
             return JSONResponse({"ok": True, "token": tok, "key": session_key})
@@ -1238,7 +1249,7 @@ class DashboardServer:
             if text:
                 await self._command_queue.put(text)
                 self.set_state("thinking")
-                asyncio.create_task(self.broadcast({
+                _spawn(self.broadcast({
                     "type": "log", "speaker": "user", "text": text,
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}))
                 if self._wake_callback:
@@ -1327,7 +1338,7 @@ class DashboardServer:
                 self._update_callback()
             except Exception as exc:
                 return JSONResponse({"ok": False, "message": f"Güncelleme başlatılamadı: {exc}"})
-            asyncio.create_task(self.broadcast({"type": "sys", "text": "Güncelleme başladı."}))
+            _spawn(self.broadcast({"type": "sys", "text": "Güncelleme başladı."}))
             return JSONResponse({"ok": True, "message": "Güncelleme başladı; FRIDAY kendini yeniden açacak."})
 
         @app.post('/api/workspace')
@@ -1497,7 +1508,7 @@ class DashboardServer:
             if not got:
                 return JSONResponse({"ok": False, "error": "Kod yanlış ya da süresi doldu"},
                                     status_code=400)
-            asyncio.create_task(self.broadcast({"type": "sys", "text": f"{got['name']} bağlandı."}))
+            _spawn(self.broadcast({"type": "sys", "text": f"{got['name']} bağlandı."}))
             return JSONResponse({"ok": True, **got})
 
         @app.post("/api/screen/remove")
@@ -1569,7 +1580,7 @@ class DashboardServer:
                 await self._record_realtime_phone(websocket, tok)
                 return
             await websocket.accept()
-            asyncio.create_task(self.broadcast(
+            _spawn(self.broadcast(
                 {"type": "sys", "text": "Phone microphone live."}
             ))
             try:
@@ -1590,7 +1601,7 @@ class DashboardServer:
             except WebSocketDisconnect:
                 pass
             finally:
-                asyncio.create_task(self.broadcast(
+                _spawn(self.broadcast(
                     {"type": "sys", "text": "Phone microphone stopped."}
                 ))
 
@@ -1639,7 +1650,7 @@ class DashboardServer:
                         pass
                     return JSONResponse({"error": str(exc)}, status_code=500)
 
-                asyncio.create_task(self.broadcast({
+                _spawn(self.broadcast({
                     "type": "file_received",
                     "name": dest.name,
                     "size": size,

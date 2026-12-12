@@ -1,5 +1,8 @@
 name: FRIDAY Windows first-window comparison
 on:
+  push:
+    branches: [main]
+    paths: ["docs/nihai-kabul-2026-11-25.md", "main.py", "ui.py", "gui/**", "tools/measure_window_startup.py", "tests/test_startup_imports.py", ".github/workflows/startup-acceptance.yml"]
   workflow_dispatch:
     inputs:
       baseline_ref:
@@ -24,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: baseline
-          ref: ${{ github.event.pull_request.base.sha || inputs.baseline_ref }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline_ref || github.event.before }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:

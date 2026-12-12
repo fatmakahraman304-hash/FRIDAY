@@ -1,5 +1,8 @@
 name: FRIDAY unified command center
 on:
+  push:
+    branches: [main]
+    paths: ["core/workspace*.py", "core/tasks/**", "gui/workspace_panel.py", "integrations/workspace/**", "web/workspace.js", "web/app.js", "web/sw.js", "dashboard/**", "tests/test_workspace*", "tools/soak_workspace.py", ".github/workflows/workspace-integration.yml"]
   pull_request:
     paths: ['core/workspace*.py', 'core/tasks/**', 'gui/workspace_panel.py', 'integrations/workspace/**', 'web/workspace.js', 'web/app.js', 'web/sw.js', 'dashboard/**', 'tests/test_workspace*', 'tools/soak_workspace.py', '.github/workflows/workspace-integration.yml']
   workflow_dispatch:

@@ -1,5 +1,8 @@
 name: FRIDAY Windows installation and HUD acceptance
 on:
+  push:
+    branches: [main]
+    paths: ["docs/nihai-kabul-2026-11-25.md", "actions/browser_control.py", "actions/computer_control.py", "tests/test_automation_consent.py", "plugins/camera_scan.py", "tests/test_camera_scan.py", "tests/test_browser_lifecycle.py", "tests/test_computer_command_boundaries.py", "setup.py", "requirements.txt", "main.py", "tests/test_startup_imports.py", "ui.py", "core/avatar.py", "core/hologram_mesh.py", "core/hologram_finish.py", "gui/android_gl.py", "gui/hologram_glsl.py", "core/app_updater.py", "core/startup_guard.py", "tests/test_startup_guard.py", "memory/config_manager.py", "memory/process_lock.py", "memory/memory_manager.py", "tests/test_memory_safety.py", "memory/continuity.py", "tests/test_continuity.py", "tests/test_removed_abacus.py", "core/retired_providers.py", "providers/llm_openai.py", "providers/registry.py", "tests/test_config_safety.py", "tests/test_memory_process_lock.py", "providers/engine_pipeline.py", "tests/test_pipeline_output_bounds.py", "tests/test_live_audio_bounds.py", "tests/test_pipeline_audio_bounds.py", "tests/test_pipeline_speech_lifecycle.py", "core/restart_manager.py", "tools/restart_app.py", "tests/test_restart_app.py", "gui/window.py", "tests/test_updated_hud.py", ".github/workflows/windows-acceptance.yml"]
   workflow_dispatch:
   pull_request:
     paths:

@@ -1,5 +1,8 @@
 name: FRIDAY encrypted neural journal
 on:
+  push:
+    branches: [main]
+    paths: ["core/neural_journal.py", "core/sync_hub.py", "tests/test_neural_journal.py", "tests/test_sync_delivery_reliability.py", "memory/secret_storage.py", ".github/workflows/neural-journal.yml"]
   pull_request:
     paths:
       - 'core/neural_journal.py'

@@ -3103,11 +3103,11 @@ class FridayLive:
                                     self._session_log.append(f"User: {full_in}")
                                 self._persist_turn("Kullanıcı", full_in)
                                 if self._dashboard and not getattr(self, "_session_realtime", False):
-                                    asyncio.create_task(self._dashboard.broadcast({
+                                    self._keep_task(asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
                                         "text": full_in,
                                         "ts": datetime.now().isoformat(),
-                                    }))
+                                    })))
                             if getattr(self, "_studio_refresh_pending", False):
                                 self._studio_refresh_pending = False
                                 self.request_reconnect(keep_context=False, reason="thinking studio voice mode")
@@ -3134,11 +3134,11 @@ class FridayLive:
                                         pass
                                 self._persist_turn("FRIDAY", full_out)
                                 if self._dashboard and not getattr(self, "_session_realtime", False):
-                                    asyncio.create_task(self._dashboard.broadcast({
+                                    self._keep_task(asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "aether",
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
-                                    }))
+                                    })))
                             out_buf = []
 
                             if self._vision_close_pending:
@@ -4123,16 +4123,29 @@ class FridayLive:
                     ui.write_log(f"SYS: {who} bağlantısı kesildi.")
             sync_hub.on_device_event(_on_device)
 
-            def _on_remote_turns(turns, _loop=_loop):
-                note = sync_hub.remote_turns_note(turns)
+            self._remote_ctx = []
+
+            def _flush_remote_context(_loop=_loop):
+                # never while FRIDAY is talking here: new content would cut it off
+                if not self._remote_ctx or self._is_speaking:
+                    return
                 session = self.session
                 if session is None or self._engine_mode() == "realtime":
                     return          # the next session starts with recent_context() anyway
+                turns, self._remote_ctx = self._remote_ctx[-12:], []
+                note = sync_hub.remote_turns_note(turns)
                 try:
                     asyncio.run_coroutine_threadsafe(session.send_client_content(
                         turns={"role": "user", "parts": [{"text": note}]}, turn_complete=False), _loop)
                 except Exception as exc:
                     print(f"[Sync] context: {exc}")
+
+            def _on_remote_turns(turns):
+                self._remote_ctx.extend(turns)
+                _flush_remote_context()
+                if self._remote_ctx:          # speaking now: try again shortly
+                    threading.Timer(4.0, _flush_remote_context).start()
+                    threading.Timer(12.0, _flush_remote_context).start()
             sync_hub.on_remote_turns(_on_remote_turns)
             if sync_hub.start(_inject_remote):
                 print("[Sync] Shared memory and device mailbox are on.")
@@ -4204,9 +4217,12 @@ class FridayLive:
                                       "pipeline" if self._engine is session else "gemini")
                     _orig_send = session.send_client_content
 
-                    async def _send_and_arm(*a, **kw):
+                    async def _send_and_arm(*a, _orig_send=_orig_send, **kw):
                         result = await _orig_send(*a, **kw)
-                        self._arm_stall()
+                        # context-only turns (turn_complete=False, e.g. words said on
+                        # another device) get no answer by design: no stall clock
+                        if kw.get("turn_complete", True) is not False:
+                            self._arm_stall()
                         return result
 
                     if not realtime_mode:

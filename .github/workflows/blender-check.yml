@@ -1,6 +1,9 @@
 name: Blender check
 
 on:
+  push:
+    branches: [main]
+    paths: ["plugins/blender_studio.py", "plugins/_blender_*.py", "tests/test_blender_*.py", "tools/blender_studio_preview.py", ".github/workflows/blender-check.yml"]
   pull_request:
     paths:
       - "plugins/blender_studio.py"

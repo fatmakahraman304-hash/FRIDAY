@@ -1,5 +1,8 @@
 name: FRIDAY source release candidate acceptance
 on:
+  push:
+    branches: [main]
+    paths: ["tools/update_prepared_install.py", "tests/test_prepared_update.py", "tests/test_package_first_update.py", "tests/test_friday_update_restart_state.py", "core/restart_manager.py", "FRIDAY_BASLAT.cmd", "requirements.txt", "tools/release_package.py", "tools/measure_window_startup.py", "tests/test_release_package.py", "tests/test_installer_results.py", "core/installer.py", "core/app_updater.py", "docs/nihai-kabul-2026-11-25.md", ".github/workflows/release-acceptance.yml"]
   workflow_dispatch:
   pull_request:
     paths:

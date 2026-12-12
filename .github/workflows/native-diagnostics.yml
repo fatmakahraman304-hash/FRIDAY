@@ -1,5 +1,8 @@
 name: FRIDAY native diagnostics
 on:
+  push:
+    branches: [main]
+    paths: ["actions/native_diagnostics.py", "actions/background_tasks.py", "agents/system_diagnostics.md", "core/native_diagnostics.py", "core/tasks/**", "core/cloud.py", "tests/test_native_diagnostics.py", ".github/workflows/native-diagnostics.yml"]
   pull_request:
     paths:
       - 'actions/native_diagnostics.py'

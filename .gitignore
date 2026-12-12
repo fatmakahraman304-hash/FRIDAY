@@ -107,3 +107,4 @@ memory/home_timers.json
 /artifacts/
 
 /memory/workspace/
+/config/known_devices.json
