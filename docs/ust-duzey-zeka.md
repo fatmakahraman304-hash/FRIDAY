@@ -29,6 +29,9 @@ geçmişiyle birlikte sıradakine geçer.
 - `review_changes` aracı: görevde değişen dosyaların birleşik farkı. Ajan
   `finish`'ten önce bir kez buna yönlendirilir; kıdemli bir mühendis gibi kendi
   farkını okur.
+- **İkinci görüş:** `finish`'ten önce sıradaki, farklı bir model (ücretsizde
+  örneğin Kimi K2.6 veya Gemini) farkı soğuk gözle inceler; ciddi sorun
+  bulursa ajan düzeltir. İnceleyenin hatası işi asla durdurmaz.
 - Testsiz bitirme ve sözdizimi hatalı bitirme eskisi gibi engellenir.
 - Modellerin düşünme blokları / reasoning öğeleri araç turları arasında
   değiştirilmeden geri gönderilir; böylece düşünce zinciri kopmaz.

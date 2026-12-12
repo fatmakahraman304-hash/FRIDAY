@@ -1152,6 +1152,32 @@ def _shrink(history: list[dict]) -> None:
                                + result[-900:])
 
 
+REVIEW_PROMPT = (
+    "Sen kıdemli bir kod gözden geçirenisin. Aşağıda bir kodlama ajanının görevi ve yaptığı "
+    "değişikliklerin farkı var. Araç çağırma; yalnızca metinle yanıt ver. Görevi gerçekten "
+    "yerine getirmeyen kısımları, hataları, kırılabilecek sınır durumlarını, güvenlik sorunlarını "
+    "ve kalıntıları kısa maddeler halinde yaz. Ciddi bir sorun yoksa yalnızca 'SORUN YOK' yaz. "
+    "Zevk meselelerini ve küçük stil tercihlerini yazma.\n\nGÖREV:\n{task}\n\nFARK:\n{diff}"
+)
+
+
+def second_opinion(reviewer, task: str, diff: str) -> str:
+    """A different model reads the diff cold. '' when it found nothing serious
+    or could not answer — a reviewer's failure must never block the job."""
+    if reviewer is None or not diff.strip() or len(diff) > 80000:
+        return ""
+    try:
+        text, _calls, _raw = reviewer.turn([{"role": "user",
+                                             "text": REVIEW_PROMPT.format(task=task[:4000], diff=diff)}])
+    except Exception:
+        return ""
+    text = str(text or "").strip()
+    head = re.sub(r"[^A-ZÇĞİÖŞÜ ]", "", text.upper())[:40].strip()
+    if not text or head.startswith("SORUN YOK") or (len(text) < 60 and "SORUN YOK" in head):
+        return ""
+    return text[:4000]
+
+
 def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_steps: int = MAX_STEPS) -> str:
     """Do `task` in `folder`. Returns the agent's Turkish summary."""
     _check_cancel()
@@ -1161,6 +1187,10 @@ def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_
         raise RuntimeError("FRIDAY kod ajanı için etkin bir model ve API anahtarı gerekiyor.")
     history: list[dict] = [{"role": "user", "text": task}]
     brain = pool.pop(0)
+    # The next model in line is the reviewer: a second mind sees what the first
+    # one missed, at no cost when both are free.
+    reviewer = next((b for b in pool if getattr(b, "name", "") != getattr(brain, "name", "")), None)
+    reviewed_by_second = False
     log(f"  FRIDAY ajanı: {brain.name}")
     idle = 0
     short_retries = 0
@@ -1267,6 +1297,19 @@ def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_
                                     "result": "Bitirmeden önce review_changes ile farkını oku; "
                                               "sorun varsa düzelt ve test et, sonra finish çağır."})
                     continue
+                if ws.originals and not reviewed_by_second and reviewer is not None:
+                    reviewed_by_second = True
+                    log(f"  İkinci görüş: {reviewer.name} değişiklikleri inceliyor.")
+                    findings = second_opinion(reviewer, task, ws.t_review_changes(max_chars=80000))
+                    if findings:
+                        log("  İkinci görüş sorun buldu; ajan düzeltiyor.")
+                        history.append({"role": "tool", "id": c["id"], "name": "finish",
+                                        "result": "Başka bir model farkını inceledi ve şunları buldu:\n"
+                                                  + findings + "\nGerçek sorunları düzelt, test et, "
+                                                  "sonra finish çağır. Yanlış bulduğun maddeyi neden "
+                                                  "yanlış olduğunu belirterek geç."})
+                        continue
+                    log("  İkinci görüş: ciddi sorun yok.")
                 summary = str((c.get("args") or {}).get("summary") or text
                               or "İş bitti.").strip()
                 return summary
