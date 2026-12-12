@@ -54,7 +54,8 @@ class SecondBrainUI(unittest.TestCase):
             window._open_providers=Mock()
             try:
                 window.resize(1366,768);window.show()
-                self.wait(lambda:window._rose_home.isVisible() and not window.hud.rose_dashboard)
+                self.wait(lambda:window._rose_rail.isVisible() and not window.hud.rose_dashboard)
+                self.assertTrue(all(b.text()=='' and b.toolTip() for b,_t in window._rose_nav))     # icons only, names in tooltips
                 self.assertIs(window._brain_btn.parent(), window._rose_rail)
                 self.assertIsNot(window._brain_btn.parent(), window._dock)
                 self.assertFalse(window._drawer_btn.isVisible())

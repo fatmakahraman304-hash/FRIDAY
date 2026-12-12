@@ -432,7 +432,7 @@ class HudCanvas(QWidget):
         amp = 0.0 if self.state in ("SLEEPING", "TEXT_READY") else self._amp_disp
         live = (self.speaking or amp > 0.04) and not self.muted
         self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
-                            self._assistant_name or "", muted=self.muted)
+                            "", muted=self.muted)       # no caption: the core speaks for itself
 
     def _paint_core_classic(self, p: QPainter, cx: float, cy: float, r: float,
                             W: float = 0.0, H: float = 0.0):

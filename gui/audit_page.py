@@ -213,8 +213,9 @@ class AuditPage(QWidget):
         # a device joining while this page is open is checked at once
         try:
             from core import sync_hub
-            sync_hub.on_device_event(self._device_sig.emit)
-            self.destroyed.connect(lambda *_: sync_hub.off_device_event(self._device_sig.emit))
+            emit = self._device_sig.emit          # keep the bound emitter: the page may be gone later
+            sync_hub.on_device_event(emit)
+            self.destroyed.connect(lambda *_, emit=emit: sync_hub.off_device_event(emit))
         except Exception:
             pass
 

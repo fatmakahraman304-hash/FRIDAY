@@ -1541,7 +1541,8 @@ class MainWindow(QMainWindow):
         self._title_lbl.setFont(px_font(22, QFont.Weight.Bold, spacing=8))
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         name_col.addWidget(self._title_lbl)
-        sub = QLabel("MARK HUD · KİŞİSEL YAPAY ZEKÂ")
+        sub = QLabel("")
+        sub.hide()
         sub.setFont(px_font(9, QFont.Weight.Medium, spacing=0.8))
         sub.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
         name_col.addWidget(sub)
@@ -1710,37 +1711,37 @@ class MainWindow(QMainWindow):
     def _subtitle(display: str) -> str:
         return "Kişisel yapay zekâ asistanı"
 
-    # ── MARK HUD layout ──────────────────────────────────────────────────────
-    # Left: the briefing column (greeting, quick commands, live telemetry).
-    # Centre: the holographic core and the command deck under it.
-    # Right: the module rail (every section, system audit, preferences).
-    _RAIL_W, _RAIL_W_COMPACT, _BRIEF_W = 214, 78, 300
+    # ── MARK HUD layout: the core alone in the middle, every section as an
+    # icon-only button in one bar above the command deck. No side columns, no
+    # captions — the names live in the buttons' tooltips.
+    _BAR_H, _BAR_BTN = 58, 46
 
     def _build_rose_navigation(self, central):
-        """The module rail on the right edge; the composer keeps only conversation controls."""
-        self._rose_rail=QFrame(central);self._rose_rail.setObjectName('roseRail')
-        self._rose_rail.setStyleSheet(f'QFrame#roseRail {{background:{C.PANEL};border-left:1px solid {C.BORDER};}}')
-        rail=QVBoxLayout(self._rose_rail);rail.setContentsMargins(16,22,16,18);rail.setSpacing(7)
-        brand=QLabel('MODÜLLER');brand.setFont(px_font(11,QFont.Weight.Bold,spacing=4));brand.setStyleSheet(f'color:{C.PRI};background:transparent;');rail.addWidget(brand)
-        self._rose_tag=QLabel('▸ TÜM SİSTEMLER HAZIR');self._rose_tag.setFont(px_font(9,spacing=1));self._rose_tag.setStyleSheet(f'color:{C.GREEN};background:transparent;');rail.addWidget(self._rose_tag)
-        rail.addSpacing(14)
-        home=IconButton('home',42,'Ana ekran');home.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        home.clicked.connect(lambda:self._hud_cam_stack.setCurrentWidget(self.hud));rail.addWidget(home)
-        self._rose_home_btn=home;self._rose_nav=[(home,'Ana ekran')]
-        items=[('_brain_btn','Çalışma alanı'),('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),('_earth_btn','Dünya'),('_holo_btn','Holo masa'),('_chess_btn','Satranç')]
-        for name,label in items:
+        self._rose_rail=QFrame(central);self._rose_rail.setObjectName('buttonBar')
+        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:4px;}}')
+        row=QHBoxLayout(self._rose_rail);row.setContentsMargins(10,6,10,6);row.setSpacing(6)
+        size=self._BAR_BTN
+
+        def icon(kind,tip,fn,colour=None):
+            b=IconButton(kind,size,'',colour);b.setToolTip(tip);b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            if fn:b.clicked.connect(fn)
+            row.addWidget(b);return b
+        self._rose_home_btn=icon('home','Ana ekran',lambda:self._hud_cam_stack.setCurrentWidget(self.hud))
+        row.addWidget(DockDivider())
+        self._rose_nav=[]
+        for name,tip in [('_brain_btn','FRIDAY çalışma alanı — ajanlar, üretim ve görevler'),('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),
+                         ('_earth_btn','Dünya'),('_holo_btn','Holo masa'),('_chess_btn','Satranç')]:
             button=getattr(self,name);self._dock.layout().removeWidget(button);button.setParent(self._rose_rail)
-            button._compact=False;button.setText(label);button.setFixedSize(182,42);button.setFocusPolicy(Qt.FocusPolicy.StrongFocus);rail.addWidget(button);self._rose_nav.append((button,label))
-        rail.addSpacing(10)
-        self._audit_btn=IconButton('shield',42,'Sistem denetimi','ACC');self._audit_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._audit_btn.setToolTip('FRIDAY istediğin her özelliği deneyerek kendini kontrol eder')
-        self._audit_btn.clicked.connect(lambda:self._open_audit_page(run=True));rail.addWidget(self._audit_btn)
-        self._rose_nav.append((self._audit_btn,'Sistem denetimi'))
-        rail.addStretch()
-        settings=IconButton('gear',42,'Tercihler');settings.clicked.connect(self._open_settings_page);rail.addWidget(settings)
-        self._rose_settings_btn=settings;self._rose_brand=brand;self._rose_nav.append((settings,'Tercihler'))
-        for button,_label in self._rose_nav:button.setFixedSize(182,42)
-        self._rose_rail.show()
+            button._compact=True;button.setText('');button.setFixedSize(size,size);button.setToolTip(tip)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus);row.addWidget(button);self._rose_nav.append((button,tip))
+        row.addWidget(DockDivider())
+        for kind,tip,page in [('play','Üretim','YouTube'),('code','Kod asistanı','Kod Asistanı'),
+                              ('calendar','Görev merkezi','Görev Merkezi'),('folder','Üretimler','Üretimler')]:
+            icon(kind,tip,lambda checked=False,p=page:self._open_workspace_page(p))
+        row.addWidget(DockDivider())
+        self._audit_btn=icon('shield','Sistem denetimi — FRIDAY her özelliği dener',lambda:self._open_audit_page(run=True),'ACC')
+        self._rose_settings_btn=icon('gear','Tercihler',self._open_settings_page)
+        self._rose_rail.adjustSize();self._rose_rail.show()
 
     def _open_audit_page(self, run=False):
         if not hasattr(self,'_audit_page'):
@@ -1759,40 +1760,8 @@ class MainWindow(QMainWindow):
         if panel:panel.open_page(target)
 
     def _build_rose_home(self):
-        """The briefing column on the left: who is on duty, quick commands, live telemetry."""
+        """The home screen is the core itself; nothing else on it."""
         self.hud.installEventFilter(self)
-        central=self.centralWidget()
-        self._rose_home=QFrame(central);self._rose_home.setObjectName('briefing')
-        self._rose_home.setStyleSheet(f'QFrame#briefing {{background:transparent;border:none;}}')
-        box=QVBoxLayout(self._rose_home);box.setContentsMargins(0,6,0,6);box.setSpacing(12)
-        eyebrow=QLabel('▸ TÜM SİSTEMLER ÇEVRİMİÇİ');eyebrow.setFont(px_font(10,QFont.Weight.DemiBold,spacing=1.5));eyebrow.setStyleSheet(f'color:{C.PRI};');box.addWidget(eyebrow)
-        title=QLabel('Emrinizdeyim,\nefendim.');title.setFont(px_font(30,QFont.Weight.Bold,spacing=1));title.setStyleSheet(f'color:{C.TEXT};');title.setWordWrap(True);box.addWidget(title)
-        note=QLabel('Ses, ekran, dosya ve cihazlar hazır. Bir komut verin — gerisini FRIDAY halleder.');note.setFont(px_font(12));note.setStyleSheet(f'color:{C.TEXT_DIM};');note.setWordWrap(True);box.addWidget(note)
-        box.addSpacing(6)
-        head=QLabel('HIZLI KOMUTLAR');head.setFont(px_font(9,QFont.Weight.Bold,spacing=3));head.setStyleSheet(f'color:{C.ACC};');box.addWidget(head)
-        for icon,label,page in [('play','Üretim','YouTube'),('code','Kod asistanı','Kod Asistanı'),('calendar','Görev merkezi','Görev Merkezi'),('folder','Üretimler','Üretimler')]:
-            button=IconButton(icon,40,label);button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            button.clicked.connect(lambda checked=False,p=page:self._open_workspace_page(p));box.addWidget(button)
-        audit=IconButton('shield',40,'Kendini denetle','ACC');audit.clicked.connect(lambda:self._open_audit_page(run=True));box.addWidget(audit)
-        box.addSpacing(6)
-        tele=QLabel('TELEMETRİ');tele.setFont(px_font(9,QFont.Weight.Bold,spacing=3));tele.setStyleSheet(f'color:{C.ACC};');box.addWidget(tele)
-        self._brief_tele=QLabel('');self._brief_tele.setFont(px_font(12,mono=True));self._brief_tele.setStyleSheet(f'color:{C.PRI_DIM};');box.addWidget(self._brief_tele)
-        box.addStretch()
-        self._brief_timer=QTimer(self);self._brief_timer.setInterval(2000);self._brief_timer.timeout.connect(self._update_briefing);self._brief_timer.start()
-        self._update_briefing()
-        self._rose_home.show()
-
-    def _update_briefing(self):
-        try:
-            import psutil
-            vm=psutil.virtual_memory();bat=psutil.sensors_battery() if hasattr(psutil,'sensors_battery') else None
-            lines=[f'İŞLEMCİ  '+f'%{psutil.cpu_percent():.0f}'.rjust(5),f'BELLEK   '+f'%{vm.percent:.0f}'.rjust(5)]
-            try:lines.append(f'DİSK     '+f'%{psutil.disk_usage(str(Path.home())).percent:.0f}'.rjust(5))
-            except Exception:pass
-            if bat is not None:lines.append(f'GÜÇ      '+f'%{bat.percent:.0f}'.rjust(5)+(" ŞARJ" if bat.power_plugged else ""))
-            self._brief_tele.setText('\n'.join(lines))
-        except Exception:
-            self._brief_tele.setText('—')
 
     def eventFilter(self, watched, event):
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
@@ -1803,29 +1772,20 @@ class MainWindow(QMainWindow):
         cw=self.centralWidget()
         if cw is None or not hasattr(self,'_dock'):return
         W,H=cw.width(),cw.height()
-        wide=W>=1180
-        rail_w=self._RAIL_W if wide else self._RAIL_W_COMPACT
-        on_home=self._hud_cam_stack.currentWidget() is self.hud
-        brief_w=self._BRIEF_W if (wide and on_home and H>=560) else 0
-        left=24+brief_w+(24 if brief_w else 0)
-        self._header.layout().setContentsMargins(24,10,rail_w+24,10)
-        self._clock_lbl.setVisible(W>=900);self._date_lbl.setVisible(W>=900)
-        self._dock.setGeometry(left,H-self._DOCK_H-18,max(400,W-rail_w-24-left),self._DOCK_H)
-        top=self._header.height()+12;card_h=max(200,H-top-self._DOCK_H-50);card_w=min(380,max(280,int(W*.3)))
+        self._header.layout().setContentsMargins(24,10,24,10)
+        self._clock_lbl.setVisible(W>=700);self._date_lbl.setVisible(W>=900)
+        dock_w=min(W-48,max(400,int(W*.62)))
+        self._dock.setGeometry((W-dock_w)//2,H-self._DOCK_H-18,dock_w,self._DOCK_H)
+        bar_h=self._BAR_H
+        if hasattr(self,'_rose_rail'):
+            bar_w=min(W-24,self._rose_rail.sizeHint().width())
+            self._rose_rail.setGeometry((W-bar_w)//2,H-self._DOCK_H-18-bar_h-10,bar_w,bar_h)
+            self._rose_rail.raise_()
+        top=self._header.height()+12;card_h=max(200,H-top-self._DOCK_H-bar_h-60);card_w=min(380,max(280,int(W*.3)))
         for card in (self._left_panel,self._right_panel):card.setGeometry(24,top,card_w,card_h)
         drawer=card_w+24 if self._left_panel.isVisible() or self._right_panel.isVisible() else 0
-        self._body_lay.setContentsMargins(max(left,24+drawer),12,rail_w+24,self._DOCK_H+48)
-        if hasattr(self,'_rose_rail'):
-            self._rose_rail.setGeometry(W-rail_w,0,rail_w,H)
-            compact=not wide
-            self._rose_brand.setText('◆' if compact else 'MODÜLLER');self._rose_tag.setVisible(not compact)
-            for button,label in self._rose_nav:
-                button._compact=compact;button.setText('' if compact else label);button.setFixedWidth(46 if compact else 182);button.update()
-            self._rose_rail.raise_()
-        if hasattr(self,'_rose_home'):
-            self._rose_home.setGeometry(24,top+8,brief_w,max(200,H-top-self._DOCK_H-50))
-            self._rose_home.setVisible(bool(brief_w) and not drawer)
-            self.hud.rose_dashboard=False
+        self._body_lay.setContentsMargins(24+drawer,12,24,self._DOCK_H+bar_h+58)
+        self.hud.rose_dashboard=False
         if hasattr(self,'_net_panel'):self._net_panel.setVisible(card_h>=700)
         for w in (self._left_panel,self._right_panel,self._dock):w.raise_()
 
