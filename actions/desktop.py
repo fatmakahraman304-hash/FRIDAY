@@ -532,6 +532,10 @@ FILE_TYPE_MAP = {
     "Executables": {".exe", ".msi", ".bat", ".cmd", ".sh", ".appimage", ".deb", ".rpm"},
 }
 
+# System files that live on the desktop and must stay where they are: moving
+# desktop.ini into "Others/" loses the folder's Windows settings.
+_SKIP_NAMES = {"desktop.ini", "thumbs.db", "icon\r"}
+
 _SKIP_EXTENSIONS = {
     "Windows": {".lnk", ".url"},
     "Darwin":  {".webloc"},
@@ -545,7 +549,7 @@ def organize_desktop(mode: str = "by_type") -> str:
     moved, skipped = [], []
 
     for item in desktop.iterdir():
-        if item.is_dir() or item.name.startswith("."):
+        if item.is_dir() or item.name.startswith(".") or item.name.lower() in _SKIP_NAMES:
             continue
         if item.suffix.lower() in skip_exts:
             continue
@@ -569,7 +573,13 @@ def organize_desktop(mode: str = "by_type") -> str:
             skipped.append(item.name)
             continue
 
-        shutil.move(str(item), str(new_path))
+        try:
+            shutil.move(str(item), str(new_path))
+        except OSError:
+            # A file another program has open (Windows locks it). One of
+            # those used to abort the whole tidy-up halfway through.
+            skipped.append(item.name)
+            continue
         moved.append(f"{item.name} → {folder_name}/")
 
     result = f"Desktop organized ({mode}): {len(moved)} files moved."
@@ -578,7 +588,7 @@ def organize_desktop(mode: str = "by_type") -> str:
         if len(moved) > 8:
             result += f"\n... and {len(moved) - 8} more."
     if skipped:
-        result += f"\n{len(skipped)} file(s) skipped (name conflict)."
+        result += f"\n{len(skipped)} file(s) skipped (name conflict or in use)."
     return result
 
 
@@ -612,20 +622,26 @@ def clean_desktop() -> str:
     skip_exts   = _SKIP_EXTENSIONS.get(_OS, set())
     today       = datetime.now().strftime("%Y-%m-%d")
     archive_dir = desktop / f"Desktop Archive {today}"
-    archive_dir.mkdir(exist_ok=True)
-
-    moved = 0
-    for item in desktop.iterdir():
-        if item.is_dir() or item.name.startswith("."):
+    moved, busy = 0, 0
+    for item in list(desktop.iterdir()):
+        if item.is_dir() or item.name.startswith(".") or item.name.lower() in _SKIP_NAMES:
             continue
         if item.suffix.lower() in skip_exts:
             continue
         new_path = archive_dir / item.name
         if not new_path.exists():
-            shutil.move(str(item), str(new_path))
-            moved += 1
+            try:
+                archive_dir.mkdir(exist_ok=True)     # only when something goes in it
+                shutil.move(str(item), str(new_path))
+                moved += 1
+            except OSError:
+                busy += 1
 
-    return f"Desktop cleaned: {moved} files archived to '{archive_dir.name}'."
+    if not moved:
+        return "Desktop is already clean: nothing to archive." + (
+            f" {busy} file(s) are in use and were left." if busy else "")
+    return (f"Desktop cleaned: {moved} files archived to '{archive_dir.name}'."
+            + (f" {busy} file(s) in use were left." if busy else ""))
 
 
 def get_desktop_stats() -> str:
