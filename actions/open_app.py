@@ -80,7 +80,15 @@ def _desktop_search(app_name: str) -> bool:
         else:
             pyautogui.press("win")
         time.sleep(_SEARCH_SETTLE)
-        pyautogui.write(app_name, interval=0.05)
+        if app_name.isascii():
+            pyautogui.write(app_name, interval=0.05)
+        else:
+            # pyautogui.write drops ç ş ğ ı ö ü: "Görev Yöneticisi" was typed
+            # as "Grev Yneticisi" and the search found nothing.
+            import pyperclip
+            pyperclip.copy(app_name)
+            time.sleep(0.1)
+            pyautogui.hotkey("command" if _SYSTEM == "Darwin" else "ctrl", "v")
         time.sleep(_SEARCH_SETTLE)
         pyautogui.press("enter")
         return True

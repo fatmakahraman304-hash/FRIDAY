@@ -176,24 +176,41 @@ def _user_profile() -> dict:
         pass
     return {}
 
+def _typeable(text: str) -> bool:
+    """Can pyautogui.typewrite produce every character? It only knows US-keyboard
+    keys and silently DROPS the rest — "Merhaba dünya" came out "Merhaba dnya",
+    and every ç ş ğ ı ö ü with it. Anything else goes through the clipboard."""
+    return all(c in "\n\t" or (" " <= c <= "~") for c in text)
+
+
+def _paste_text(text: str) -> bool:
+    if not _require_pyperclip():
+        return False
+    pyperclip.copy(text)
+    time.sleep(0.1)
+    paste_key = "command" if _get_os() == "mac" else "ctrl"
+    pyautogui.hotkey(paste_key, "v")
+    return True
+
+
 def _type(text: str, interval: float = 0.03) -> str:
     _require_pyautogui()
+    text = str(text or "")
     time.sleep(0.3)
+    if not _typeable(text) and _paste_text(text):
+        return f"Typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
     pyautogui.typewrite(text, interval=interval)
     return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
 def _smart_type(text: str, clear_first: bool = True) -> str:
     _require_pyautogui()
+    text = str(text or "")
     if clear_first:
         _clear_field()
         time.sleep(0.1)
 
-    if len(text) > 20 and _require_pyperclip():
-        pyperclip.copy(text)
-        time.sleep(0.1)
-        paste_key = "command" if _get_os() == "mac" else "ctrl"
-        pyautogui.hotkey(paste_key, "v")
+    if (len(text) > 20 or not _typeable(text)) and _paste_text(text):
         return f"Smart-typed (clipboard): {text[:60]}{'…' if len(text) > 60 else ''}"
 
     pyautogui.typewrite(text, interval=0.04)
@@ -604,7 +621,11 @@ def _computer_control(
 
         if action == "hotkey":
             raw  = params.get("keys", "")
-            keys = [k.strip() for k in raw.split("+")] if isinstance(raw, str) else raw
+            # "ctrl+c", "ctrl + c", "ctrl,c" and ["ctrl","c"] all mean the same.
+            keys = ([k.strip().lower() for k in re.split(r"[+,]", raw) if k.strip()]
+                    if isinstance(raw, str) else [str(k).strip().lower() for k in (raw or [])])
+            if not keys:
+                return outcome.failed("computer_control", "no keys given for hotkey")
             return _hotkey(*keys)
 
         if action == "press":
