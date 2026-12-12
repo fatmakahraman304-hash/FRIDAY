@@ -34,6 +34,19 @@ jobs:
       - name: Compile application
         run: python -m compileall -q actions core dashboard gui memory plugins providers tools tests main.py setup.py ui.py
       - name: Python regression suite
+        if: runner.os != 'Windows'
         run: python -m unittest discover -s tests -v
+      # On Windows the same suite runs under coverage, so the Windows-only
+      # code (audio endpoints, registry, schtasks, WM_CLOSE …) is measured
+      # where it can actually execute. Pass/fail is exactly the suite's.
+      - name: Python regression suite (Windows, with coverage)
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install "coverage>=7,<8"
+          python -m coverage run --source=actions,core,dashboard,gui,memory,plugins,providers,integrations -m unittest discover -s tests -v
+      - name: Windows coverage report
+        if: runner.os == 'Windows' && always()
+        continue-on-error: true
+        run: python -m coverage report --skip-covered --sort=miss
       - name: Provider integration checks
         run: python -m providers._tests
