@@ -438,9 +438,19 @@ def _close_app(app_name: str, confirmed_index: int | None = None) -> str:
     # coin toss. Only when they tie: "discord" beating "discordcanary" on an
     # exact match is a clear winner and interrupting the user to confirm it
     # would be the assistant refusing to do an unambiguous thing.
-    if len(ranked) > 1 and not confirmed_index:
+    if len(ranked) > 1:
         best_score = group[0].score
         tied = [name for name, ms in ranked if ms[0].score == best_score]
+        if len(tied) > 1 and confirmed_index:
+            # The user answered the question. Their answer is in app_name; if
+            # it names exactly one of the tied applications, that one — never
+            # simply the first of the list, which would close the very app
+            # they just said they did NOT mean.
+            want = appidentity.fold(app_name)
+            exact = [n for n in tied if appidentity.fold(n) == want]
+            if len(exact) == 1:
+                target_name, group = exact[0], by_name[exact[0]]
+                tied = [exact[0]]
         if len(tied) > 1:
             return outcome.ask(
                 "close_app",

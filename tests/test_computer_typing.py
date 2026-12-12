@@ -47,3 +47,31 @@ class Typing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseApp(unittest.TestCase):
+    def matches(self, *names):
+        from core.appidentity import Match
+        return [Match(pid=i + 10, name=n + ".exe", score=50, is_self=False) for i, n in enumerate(names)]
+
+    def run_close(self, app, confirmed, names):
+        closed = []
+        with patch.object(cc.appidentity, "_PSUTIL", True), \
+             patch.object(cc.appidentity, "running", return_value=self.matches(*names)), \
+             patch.object(cc.appidentity, "request_close",
+                          side_effect=lambda m: (closed.append(m.label) or True, "")):
+            return cc._close_app(app, confirmed_index=confirmed), closed
+
+    def test_tie_asks_first(self):
+        out, closed = self.run_close("word", None, ["Word", "WordPad"])
+        self.assertIn("which one", out)
+        self.assertEqual(closed, [])
+
+    def test_confirmed_answer_closes_the_named_one_not_the_first(self):
+        out, closed = self.run_close("WordPad", True, ["Word", "WordPad"])
+        self.assertEqual(closed, ["WordPad"])
+
+    def test_confirmed_but_still_ambiguous_asks_again(self):
+        out, closed = self.run_close("w", True, ["Word", "WordPad"])
+        self.assertIn("which one", out)
+        self.assertEqual(closed, [])
