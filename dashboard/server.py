@@ -762,6 +762,16 @@ class _Throttle:
             self._fails.pop(who, None)
 
 
+async def _json_object(req) -> dict:
+    """The request body as a dict — {} for an empty, broken or non-object body,
+    so a malformed request gets a clean 4xx/"not ok" instead of a 500."""
+    try:
+        body = await req.json()
+    except Exception:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 class DashboardServer:
 
     def __init__(self):
@@ -1112,7 +1122,7 @@ class DashboardServer:
                               f"{int(wait) + 1} seconds."},
                     status_code=429,
                 )
-            body    = await req.json()
+            body    = await _json_object(req)
             entered = str(body.get("pin", "")).strip().upper()
             now     = time.time()
             if entered in self._pending_keys and self._pending_keys[entered] > now:
@@ -1187,10 +1197,10 @@ class DashboardServer:
         async def device_login_ep(req: Request):
             """Return a fresh auth token for a previously paired device token."""
             try:
-                body = await req.json()
+                body = await _json_object(req)
             except Exception:
                 return JSONResponse({"ok": False}, status_code=400)
-            dev_tok = (body.get("device_token") or "").strip()
+            dev_tok = str(body.get("device_token") or "").strip()
             if not dev_tok or dev_tok not in self._device_sessions:
                 return JSONResponse({"ok": False}, status_code=401)
             session_key = self._device_sessions[dev_tok]["session_key"]
@@ -1234,7 +1244,7 @@ class DashboardServer:
         async def command(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            body  = await req.json()
+            body  = await _json_object(req)
             token = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
             enc   = body.get("enc", "")
             if enc:
@@ -1242,7 +1252,7 @@ class DashboardServer:
                 if text is None:
                     return JSONResponse({"error": "Decryption failed"}, status_code=400)
             else:
-                text = (body.get("text") or "").strip()
+                text = str(body.get("text") or "").strip()
             if self._realtime_active():
                 result = self._route_realtime_phone(token, text)
                 return JSONResponse(result, status_code=202 if result.get("ok") else 403)
@@ -1423,10 +1433,7 @@ class DashboardServer:
         async def quick_ep(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            try:
-                body = await req.json()
-            except Exception:
-                body = {}
+            body = await _json_object(req)
             from core import remote_control
             action = str(body.get("action") or "")
             if action not in remote_control.ACTIONS:
@@ -1483,10 +1490,7 @@ class DashboardServer:
             if self._hello_throttle.blocked_for(who) > 0:
                 return JSONResponse({"error": "Çok fazla deneme, birkaç dakika sonra yenile"},
                                     status_code=429)
-            try:
-                body = await req.json()
-            except Exception:
-                body = {}
+            body = await _json_object(req)
             if body.get("local") and who in ("127.0.0.1", "::1"):
                 got = self._screens.add_local()
                 return JSONResponse({"state": "paired", **got})
@@ -1503,7 +1507,7 @@ class DashboardServer:
         async def screen_pair(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            body = await req.json()
+            body = await _json_object(req)
             got = self._screens.approve(str(body.get("code") or ""), str(body.get("name") or ""))
             if not got:
                 return JSONResponse({"ok": False, "error": "Kod yanlış ya da süresi doldu"},
@@ -1515,7 +1519,7 @@ class DashboardServer:
         async def screen_remove(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            body = await req.json()
+            body = await _json_object(req)
             sid = str(body.get("id") or "")
             ok = self._screens.remove(sid)
             for ws, s_id in list(self._screen_ws.items()):
@@ -1530,7 +1534,7 @@ class DashboardServer:
         async def screen_send(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            body = await req.json()
+            body = await _json_object(req)
             kind = str(body.get("kind") or "")
             value = str(body.get("value") or "").strip()
             title = str(body.get("title") or "")
@@ -1548,16 +1552,17 @@ class DashboardServer:
         async def screen_open_local(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            try:
-                body = await req.json()
-            except Exception:
-                body = {}
+            body = await _json_object(req)
             from core import remote_control
             port = SECURE_PORT if self._ssl_enabled() else PORT
             scheme = "https" if self._ssl_enabled() else "http"
             url = f"{scheme}://127.0.0.1:{port}/tv?local=1"
+            try:
+                monitor = int(body.get("monitor") or 0)
+            except (TypeError, ValueError):
+                monitor = 0
             ok, message = await asyncio.get_running_loop().run_in_executor(
-                None, remote_control.open_screen_page, url, int(body.get("monitor") or 0))
+                None, remote_control.open_screen_page, url, monitor)
             return JSONResponse({"ok": ok, "message": message})
 
         @app.post("/api/wake")

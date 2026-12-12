@@ -220,6 +220,8 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.headers.get('Content-Type', '').startswith('application/json'):
                 return self.reply(415, {'error': 'JSON gerekli'})
             data = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(data, dict):
+                return self.reply(400, {'error': 'JSON nesnesi gerekli'})
             self.post_api(route, data)
         except (ValueError, KeyError, TypeError, OSError, ImportError) as error:
             self.reply(400, {'error': str(error)})

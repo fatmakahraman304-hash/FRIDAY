@@ -279,6 +279,7 @@ def video_player(parameters: dict = None, response=None, player=None,
     # the answer is the position the player reports, not the one that was asked.
     if action in ("seek", "forward", "back", "rewind", "seek_to", "pause", "resume"):
         state = player.video_state() if callable(getattr(player, "video_state", None)) else {}
+        state = state if isinstance(state, dict) else {}
         if state.get("kind") != "video":
             return outcome.failed(
                 "video_player",
