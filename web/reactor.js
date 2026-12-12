@@ -20,6 +20,12 @@
    requestAnimationFrame(frame);
    const cap=api.fps||(reduced.matches?12:opts.small?24:40);
    if(api.paused||document.hidden||now-drawn<1000/cap-1)return;
+   render(now);
+  }
+  // one frame on demand: browsers (iPhone Safari above all) do not run
+  // animation frames in a hidden page or frame, and the self-check looks there
+  api.drawNow=()=>render(performance.now());
+  function render(now){
    drawn=now;const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;
    const asleep=['sleeping','offline'].includes(api.state);
    const thinking=api.state==='thinking';

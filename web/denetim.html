@@ -171,10 +171,11 @@
         return nav === 4 && ret ? ok('4 bölüm düğmesi, çekirdek nişangâhta, canlı saat ve ağ göstergesi') : fail(`Bölüm düğmesi ${nav}/4, çekirdek ${ret ? 'var' : 'yok'}`);
       });
       add('ANA ARAYÜZ', 'Holografik çekirdek çiziyor', async ctx => {
-        const c = need(ctx).doc.getElementById('core'); await sleep(400);
-        const g = c.getContext('2d'), { width: w, height: h } = c; if (!w || !h) return fail('Tuval boyutu sıfır');
+        const a = need(ctx), c = a.doc.getElementById('core'); await sleep(400);
+        a.win.FRIDAY?.core?.drawNow?.();                     // hidden frames get no animation frames on iPhone
+        const g = c.getContext('2d'), { width: w, height: h } = c; if (!w || !h) return fail(`Tuval boyutu sıfır (${c.clientWidth}×${c.clientHeight})`);
         const px = g.getImageData(0, 0, w, h).data; let lit = 0; for (let i = 3; i < px.length; i += 16) if (px[i] > 20) lit++;
-        const share = lit / (px.length / 16); return share > .02 ? ok(`${w}×${h} tuval, %${(share * 100).toFixed(1)} parlak piksel`) : fail('Çekirdek boş çiziliyor');
+        const share = lit / (px.length / 16); return share > .02 ? ok(`${w}×${h} tuval, %${(share * 100).toFixed(1)} parlak piksel`) : fail(`Çekirdek boş çiziliyor (${w}×${h} tuval, %${(share * 100).toFixed(2)} parlak piksel)`);
       });
       add('ANA ARAYÜZ', 'Kontroller yerinde', async ctx => {
         const d = need(ctx).doc;
