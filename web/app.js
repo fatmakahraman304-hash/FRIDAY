@@ -27,11 +27,14 @@
   } catch (_) { /* restricted/private browser storage */ }
 
   // ── settings ─────────────────────────────────────────────────────────────
-  const S = (() => { try { const key = "aether_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); return JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); } catch { return {}; } })();
+  // ?selftest=1&kind=… — the FRIDAY self-check page loads the app in a frame with
+  // an empty, throw-away profile: no keys, no shared memory, nothing saved.
+  const SELFTEST = (() => { try { const q = new URLSearchParams(location.search); return q.get('selftest') === '1' ? { kind: q.get('kind') || 'auto', id: 'selftest' } : null; } catch { return null; } })();
+  const S = SELFTEST || (() => { try { const key = "aether_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); return JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); } catch { return {}; } })();
 S.name = "FRIDAY";
   const assistantName = value => "FRIDAY";
   S.name = assistantName(S.name);
-  const save = () => localStorage.setItem('aether_web', JSON.stringify(S));
+  const save = () => { if (!SELFTEST) localStorage.setItem('aether_web', JSON.stringify(S)); };
   if (!S.id) { S.id = 'w' + Math.random().toString(36).slice(2, 12); save(); }
   if (!S.voice) S.voice = 'Charon';
   // A setup link (…#s=<code>) carries the keys from one device to another —
@@ -2317,7 +2320,7 @@ S.name = "FRIDAY";
   // ── device modules: web/dev-*.js reach the app only through this object ──
   let workspaceTransport=Promise.resolve();
   window.FRIDAY = {
-    get kind() { return KIND; }, S, save, $, esc, toast, sys, openSheet, closeSheets, askUser,
+    get kind() { return KIND; }, selftest: !!SELFTEST, S, save, $, esc, toast, sys, openSheet, closeSheets, askUser,
     async workspaceTarget(){await syncNow();const pc=findPc('');if(!pc)throw new Error('Bağlı bilgisayar bulunamadı');return pc.id;},
     workspaceRequest(command){
       const task=workspaceTransport.catch(()=>{}).then(async()=>{
@@ -2350,7 +2353,7 @@ S.name = "FRIDAY";
   };
 
   // ── start ────────────────────────────────────────────────────────────────
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js' + new URL(document.currentScript.src).search).catch(() => {});
+  if (!SELFTEST && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js' + new URL(document.currentScript.src).search).catch(() => {});
   window.addEventListener('online', () => setState(S.key ? 'idle' : 'setup'));
   window.addEventListener('offline', () => setState('offline'));
   setState(S.key ? 'idle' : 'setup');

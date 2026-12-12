@@ -157,7 +157,7 @@ class MainWindow(QMainWindow):
         # "#28e0ff" was the old cyan default; a saved copy of it is not a
         # choice the user made, so it no longer overrides the FRIDAY cyan theme.
         apply_ui_accent(DEFAULT_UI_COLOR)
-        if _cfg.get("ui_design") == "rose-v2" and _ui_color:
+        if _cfg.get("ui_design") == "mark-hud-v1" and _ui_color:
             apply_ui_accent(_ui_color)
 
         self.setWindowTitle(self._wordmark(_display))
@@ -1533,11 +1533,11 @@ class MainWindow(QMainWindow):
         name_col = QVBoxLayout()
         name_col.setSpacing(0)
         display = self._assistant_name.upper()
-        self._title_lbl = QLabel("Senin alanın")
+        self._title_lbl = QLabel("Komuta merkezi")
         self._title_lbl.setFont(px_font(18, QFont.Weight.Medium))
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         name_col.addWidget(self._title_lbl)
-        sub = QLabel("DÜŞÜNCELERDEN YENİ OLASILIKLARA")
+        sub = QLabel("HOLOGRAFİK ARAYÜZ · TÜM SİSTEMLER HAZIR")
         sub.setFont(px_font(9, QFont.Weight.Medium, spacing=0.8))
         sub.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
         name_col.addWidget(sub)
@@ -1711,8 +1711,8 @@ class MainWindow(QMainWindow):
         self._rose_rail=QFrame(central);self._rose_rail.setObjectName('roseRail')
         self._rose_rail.setStyleSheet(f'QFrame#roseRail {{background:{C.PANEL};border-right:1px solid {C.BORDER};}}')
         rail=QVBoxLayout(self._rose_rail);rail.setContentsMargins(18,24,18,20);rail.setSpacing(8)
-        brand=QLabel('FRIDAY');brand.setFont(px_font(24,QFont.Weight.DemiBold,spacing=2));brand.setStyleSheet(f'color:{C.WHITE};background:transparent;');rail.addWidget(brand)
-        self._rose_tag=QLabel('HER GÜN, YANINDA.');self._rose_tag.setFont(px_font(9,spacing=1));self._rose_tag.setStyleSheet(f'color:{C.PRI};background:transparent;');rail.addWidget(self._rose_tag)
+        brand=QLabel('FRIDAY');brand.setFont(px_font(24,QFont.Weight.Bold,spacing=7));brand.setStyleSheet(f'color:{C.WHITE};background:transparent;');rail.addWidget(brand)
+        self._rose_tag=QLabel('MARK HUD · ÇEVRİMİÇİ');self._rose_tag.setFont(px_font(9,spacing=1));self._rose_tag.setStyleSheet(f'color:{C.PRI};background:transparent;');rail.addWidget(self._rose_tag)
         rail.addSpacing(24)
         home=QPushButton('Ana sayfa');home.setStyleSheet(btn_css('primary'));home.setMinimumHeight(42)
         home.clicked.connect(lambda:self._hud_cam_stack.setCurrentWidget(self.hud));rail.addWidget(home)
@@ -1735,12 +1735,12 @@ class MainWindow(QMainWindow):
         self.hud.installEventFilter(self)
         self._rose_home=QWidget(self.hud);self._rose_home.setStyleSheet('background:transparent;')
         box=QVBoxLayout(self._rose_home);box.setContentsMargins(20,18,20,18);box.setSpacing(18)
-        eyebrow=QLabel('SENİN İÇİN BİR ALAN');eyebrow.setFont(px_font(10,QFont.Weight.DemiBold,spacing=1.5));eyebrow.setStyleSheet(f'color:{C.PRI};');box.addWidget(eyebrow)
-        title=QLabel('Bir fikrin olsun.\nGerisini birlikte\nhalledelim.');title.setFont(px_font(37,QFont.Weight.Medium));title.setStyleSheet(f'color:{C.TEXT};');title.setWordWrap(True);box.addWidget(title)
-        note=QLabel('Konuş, üret, keşfet.\nFRIDAY ile düşüncelerine yeni bir yol aç.');note.setFont(px_font(14));note.setStyleSheet(f'color:{C.TEXT_DIM};');note.setWordWrap(True);box.addWidget(note)
+        eyebrow=QLabel('▸ TÜM SİSTEMLER ÇEVRİMİÇİ');eyebrow.setFont(px_font(10,QFont.Weight.DemiBold,spacing=1.5));eyebrow.setStyleSheet(f'color:{C.PRI};');box.addWidget(eyebrow)
+        title=QLabel('Emrinizdeyim,\nefendim.');title.setFont(px_font(40,QFont.Weight.Bold,spacing=1));title.setStyleSheet(f'color:{C.TEXT};');title.setWordWrap(True);box.addWidget(title)
+        note=QLabel('Ses, ekran, dosya ve cihazlar hazır.\nBir komut verin — gerisini FRIDAY halleder.');note.setFont(px_font(14));note.setStyleSheet(f'color:{C.TEXT_DIM};');note.setWordWrap(True);box.addWidget(note)
         actions=QGridLayout();actions.setSpacing(10)
-        for i,(label,page) in enumerate([('Bir şey üret','YouTube'),('Kod geliştirelim','Kod Asistanı'),('İşlerini düzenle','Görev Merkezi'),('Dosyalarına bak','Üretimler')]):
-            button=QPushButton(label+'  ↗');button.setFont(px_font(12));button.setMinimumHeight(54);button.setStyleSheet(btn_css('dim'));button.clicked.connect(lambda checked=False,p=page:self._open_workspace_page(p));actions.addWidget(button,i//2,i%2)
+        for i,(label,page) in enumerate([('◢ ÜRETİM','YouTube'),('◢ KOD ASİSTANI','Kod Asistanı'),('◢ GÖREV MERKEZİ','Görev Merkezi'),('◢ ÜRETİMLER','Üretimler')]):
+            button=QPushButton(label);button.setFont(px_font(12));button.setMinimumHeight(54);button.setStyleSheet(btn_css('dim'));button.clicked.connect(lambda checked=False,p=page:self._open_workspace_page(p));actions.addWidget(button,i//2,i%2)
         box.addLayout(actions);box.addStretch();self._rose_home.show()
 
     def eventFilter(self, watched, event):
@@ -3590,7 +3590,7 @@ class MainWindow(QMainWindow):
             fields = {"assistant_name": self._assistant_name, "user_name": user_name.strip()}
             if ui_color:
                 fields["ui_color"] = ui_color.strip().lower()
-                fields["ui_design"] = "rose-v2"
+                fields["ui_design"] = "mark-hud-v1"
             update_config(**fields)
             self._log.append_log(f"SYS: Identity updated — {display}")
             if color_changed:

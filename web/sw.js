@@ -3,10 +3,10 @@
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'development';
 const PREFIX = 'aether-web:' + self.registration.scope + ':';
 const CACHE = PREFIX + BUILD;
-const SCRIPTS = ['rose', 'workspace', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'dev-phone',
+const SCRIPTS = ['stark', 'workspace', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'dev-phone',
                  'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
 const suffix = BUILD === 'development' ? '' : '?v=' + BUILD;
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
+const SHELL = ['./', 'index.html', 'denetim.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
                'icon-512.png', 'friday-theme.css' + suffix, ...SCRIPTS.map(name => name + '.js' + suffix)];
 const urls = new Set(SHELL.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener('install', event => {

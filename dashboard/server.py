@@ -1424,7 +1424,35 @@ class DashboardServer:
                 None, remote_control.perform, action, int(body.get("times") or 1))
             return JSONResponse({"ok": ok, "message": message, **extra})
 
-        _ASSETS = {"reactor.js": "application/javascript", "friday-theme.css": "text/css"}
+        _ASSETS = {"reactor.js": "application/javascript", "stark.js": "application/javascript", "friday-theme.css": "text/css",
+                   "denetim.html": "text/html; charset=utf-8"}
+
+        @app.post("/api/selftest")
+        async def selftest_ep(req: Request):
+            """FRIDAY's own component checks (core/feature_checks.py), run in
+            throw-away copies of the source, for the self-check page."""
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                from core import feature_checks
+            except Exception as exc:
+                return JSONResponse({"ok": False, "message": f"Denetim modülü yüklenemedi: {exc}"})
+            stop = threading.Event()
+            loop = asyncio.get_running_loop()
+            results = []
+            for key, label, scope, limit in feature_checks.AREAS:
+                started = time.monotonic()
+                try:
+                    out = await loop.run_in_executor(None, feature_checks.run_check, key, stop)
+                except Exception as exc:
+                    out = {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
+                results.append({"area": key, "label": label, "scope": scope, "limit": limit,
+                                "status": out.get("status", "unverified"),
+                                "detail": str(out.get("detail") or ""),
+                                "seconds": round(time.monotonic() - started, 2)})
+            return JSONResponse({"ok": all(r["status"] == "passed" for r in results),
+                                 "version": self.version, "results": results},
+                                headers={"Cache-Control": "no-store"})
 
         @app.get("/assets/{name}")
         async def asset(name: str):

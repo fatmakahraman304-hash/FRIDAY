@@ -1,0 +1,79 @@
+/* FRIDAY · MARK HUD shell. Rearranges the live controls of every FRIDAY page
+ * into a JARVIS-style heads-up display: corner brackets, a telemetry column,
+ * the holographic core in the centre and a command deck at the bottom.
+ * It only moves existing elements, so every id app.js relies on keeps working. */
+(() => {
+ const app=document.querySelector('.app')||document.querySelector('.wrap');
+ if(!app)return;
+ const body=document.body;
+ body.classList.add('friday-stark');
+ const el=(tag,cls,html)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(html!=null)n.innerHTML=html;return n;};
+
+ // viewport frame: four brackets and a scan line, purely decorative
+ const frame=el('div','stark-frame');frame.setAttribute('aria-hidden','true');
+ frame.innerHTML='<i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><b class="scan"></b>';
+ body.prepend(frame);
+
+ // header: wordmark + system status
+ const brand=document.querySelector('.brand');
+ if(brand){
+  const sub=brand.querySelector('small');if(sub&&/AI OS/i.test(sub.textContent))sub.textContent='MARK HUD · ÇEVRİMİÇİ';
+  const status=el('div','stark-status',`<span class="stark-led"></span><span id="stark-status-text">TÜM SİSTEMLER ÇEVRİMİÇİ</span>`);
+  status.setAttribute('aria-live','polite');brand.append(status);
+ }
+
+ // centre: the core inside a HUD reticle with live readouts around it
+ const core=document.querySelector('.core')||document.querySelector('.reactor');
+ const title=document.querySelector('#st-title'),sub=document.querySelector('#st-sub');
+ if(core&&title&&!body.classList.contains('watch')){
+  const stage=el('section','stark-stage');
+  stage.innerHTML=`<div class="stark-reticle"></div>
+   <div class="stark-read l"><small>ZAMAN</small><b id="stark-clock">--:--:--</b><small>TARİH</small><b id="stark-date">—</b></div>
+   <div class="stark-read r"><small>AĞ</small><b id="stark-net">—</b><small>GÜÇ</small><b id="stark-power">—</b></div>
+   <div class="stark-caption" aria-live="polite"></div>`;
+  const main=document.querySelector('.main')||app;
+  if(main===app)document.querySelector('.top').after(stage);else main.prepend(stage);
+  stage.querySelector('.stark-reticle').append(core);
+  stage.querySelector('.stark-caption').append(title);if(sub)stage.querySelector('.stark-caption').append(sub);
+ }
+
+ // command deck: tools become a module drawer, plus section navigation
+ const ask=document.querySelector('.ask');
+ if(ask){
+  const tools=document.querySelector('.tools');
+  if(tools){const drawer=el('details','stark-modules','<summary><span>MODÜLLER</span><em>＋</em></summary>');tools.before(drawer);drawer.append(tools);}
+  const nav=el('nav','stark-nav');nav.setAttribute('aria-label','FRIDAY bölümleri');
+  nav.innerHTML='<button type="button" data-stark-device="chat" aria-current="page"><i>01</i>KONUŞ</button>'+
+   '<button type="button" data-stark-device="workspace"><i>02</i>ÇALIŞMA</button>'+
+   '<button type="button" data-stark-device="devices"><i>03</i>CİHAZLAR</button>'+
+   '<button type="button" data-stark-device="diagnostics"><i>04</i>DENETİM</button>';
+  (document.querySelector('.bottom')||app).append(nav);
+  nav.querySelectorAll('button').forEach(button=>button.onclick=()=>{
+   nav.querySelectorAll('button').forEach(b=>b.removeAttribute('aria-current'));button.setAttribute('aria-current','page');
+   const what=button.dataset.starkDevice;
+   if(what==='workspace'){window.FridayCommandCenter?.open();return;}
+   if(what==='devices'){(document.querySelector('#t-devs')||document.querySelector('#m-refresh'))?.click();return;}
+   if(what==='diagnostics'){location.href=document.querySelector('script[src^="/assets/"]')?'/denetim':'denetim.html';return;}
+   const panel=document.querySelector('#friday-command-center');if(panel)panel.hidden=true;document.querySelector('#inp')?.focus();
+  });
+ }
+
+ // line icons for the header and microphone
+ const icon=(path)=>`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
+ for(const [ids,path] of [[['mic','mic-btn'],'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM6 10v2a6 6 0 0 0 12 0v-2M12 18v4M8 22h8'],[['b-menu','menu-btn'],'M3 6h18M3 12h12M3 18h18'],[['b-chat'],'M4 4h16v11H10l-6 5Z'],[['b-set'],'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8']]){
+  for(const id of ids){const b=document.getElementById(id);if(b)b.innerHTML=icon(path);}
+ }
+
+ // live readouts
+ const $=id=>document.getElementById(id);
+ const pad=n=>String(n).padStart(2,'0');
+ function tick(){const d=new Date();
+  if($('stark-clock'))$('stark-clock').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  if($('stark-date'))$('stark-date').textContent=d.toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
+  if($('stark-net')){const c=navigator.connection;$('stark-net').textContent=navigator.onLine?('ÇEVRİMİÇİ'+(c&&c.effectiveType?' · '+c.effectiveType.toUpperCase():'')):'ÇEVRİMDIŞI';}
+  const s=$('stark-status-text');if(s){const on=navigator.onLine;s.textContent=on?'TÜM SİSTEMLER ÇEVRİMİÇİ':'BAĞLANTI YOK · YEREL MOD';body.classList.toggle('stark-offline',!on);}
+ }
+ tick();setInterval(tick,1000);
+ if(navigator.getBattery)navigator.getBattery().then(b=>{const up=()=>{if($('stark-power'))$('stark-power').textContent=`%${Math.round(b.level*100)}${b.charging?' · ŞARJ':''}`;};up();b.onlevelchange=b.onchargingchange=up;}).catch(()=>{});
+ else if($('stark-power'))$('stark-power').textContent='ŞEBEKE';
+})();

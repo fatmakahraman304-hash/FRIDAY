@@ -67,10 +67,10 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                         page.wait_for_timeout(650)
                         if page.locator('#s-setup').is_visible():
                             page.locator('#f-close').click()
-                        assert page.locator('body').evaluate("e=>e.classList.contains('friday-rose')")
-                        assert page.locator('.rose-device-nav button').count() == 3
+                        assert page.locator('body').evaluate("e=>e.classList.contains('friday-stark')")
+                        assert page.locator('.stark-nav button').count() == 4
                         if kind != 'watch':
-                            page.locator('[data-rose-device=workspace]').click()
+                            page.locator('[data-stark-device=workspace]').click()
                             assert page.locator('#friday-command-center').is_visible()
                             page.locator('#friday-command-center').evaluate('e=>e.hidden=true')
                         assert page.title() == 'FRIDAY'

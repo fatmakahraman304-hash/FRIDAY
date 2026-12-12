@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AetherVisuals(unittest.TestCase):
-    def test_aperture_uses_warm_theme_and_procedural_geometry(self):
+    def test_core_uses_holographic_cyan_theme_and_procedural_geometry(self):
         from gui.reactor import Reactor3D, _energy_palette
         from gui.theme import C
         _, gold, orange, _ = _energy_palette(QColor(C.PRI), QColor(C.PRI_DIM), QColor(C.WHITE), False)
-        self.assertGreater(QColor(C.PRI).red(), QColor(C.PRI).blue())
+        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).red())
         self.assertGreater(QColor(C.TEXT).lightness(), QColor(C.BG).lightness())
         p = (ROOT / "gui" / "reactor.py").read_text(encoding="utf8")
         self.assertNotIn("QPixmap", p)

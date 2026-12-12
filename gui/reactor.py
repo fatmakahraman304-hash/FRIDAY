@@ -1,7 +1,7 @@
-"""State-driven Atelier aperture rendered locally with QPainter.
+"""State-driven MARK HUD ring stack rendered locally with QPainter.
 
 The public motion and geometry helpers remain available to existing consumers.
-The active visual is a quiet set of silk contours with no downloaded assets.
+The active visual is a JARVIS-style holographic ring stack with no downloaded assets.
 """
 from __future__ import annotations
 
@@ -297,7 +297,7 @@ class Reactor3D:
     def paint(self, p: QPainter, cx: float, cy: float, r: float, main: QColor, acc: QColor,
               white: QColor, amp: float, live: bool, name: str = "",
               muted: bool = False) -> None:
-        """Quiet silk aperture; motion still follows actual state and audio."""
+        """JARVIS-style ring stack; motion follows actual state and audio."""
         from PyQt6.QtGui import QPainterPath
         from gui.style import px_font
         amp = 0.0 if muted else max(0.0, min(1.0, amp))
@@ -314,17 +314,58 @@ class Reactor3D:
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.drawImage(QRectF(cx-r, cy-r, r*2, r*2), self._glow)
-        for band in range(5):
-            path=QPainterPath()
-            spread=.11*band
-            sway=math.sin(self.spin*.2+band*.18)*(.08+amp*.08)
-            path.moveTo(cx+r*.10,cy+r*.8)
-            path.cubicTo(cx-r*(1.1-spread),cy+r*.1,cx-r*(.9-spread),cy-r*(.7+sway),cx+r*.05,cy-r*.8)
-            path.cubicTo(cx+r*(1-spread),cy-r*.7,cx+r*(.9-spread),cy+r*.2,cx-r*.10,cy+r*.75)
-            path.cubicTo(cx+r*(.55-spread*.2),cy+r*.3,cx-r*.55,cy-r*.2,cx+r*.05,cy-r*.8)
-            col=main if band%2 else acc
-            p.setPen(QPen(_with_alpha(col,(.55+band*.09)*dim),max(1.2,r*.012)))
-            p.setBrush(Qt.BrushStyle.NoBrush);p.drawPath(path)
+        # MARK HUD ring stack: segmented arcs turning at different speeds,
+        # a tick ring, a radial voice spectrum and an arc-reactor centre.
+        t = self.spin
+        flat = Qt.PenCapStyle.FlatCap
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        amber = QColor("#ffb341")
+        rings = ((.97, .010, 1, 0, 0, .35), (.90, .030, 48, .35, .05, .75),
+                 (.82, .012, 6, .18, -.11, .9), (.72, .050, 3, .30, .18, .55),
+                 (.62, .010, 90, .55, -.04, .6), (.52, .020, 12, .25, .27, .85))
+        for i, (rr, lw, segs, gap, speed, alpha) in enumerate(rings):
+            rad = r * rr
+            pen = QPen(_with_alpha(acc if i == 3 else main, alpha * dim), max(1.0, r * lw))
+            pen.setCapStyle(flat); p.setPen(pen)
+            box = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
+            span = 360.0 / segs
+            rot = math.degrees(t * speed * 4 + i * .7)
+            for k in range(segs):
+                a0 = rot + k * span
+                p.drawArc(box, int(-a0 * 16), int(-span * (1 - gap) * 16))
+        pen = QPen(_with_alpha(white, .5 * dim), max(.6, r * .004)); pen.setCapStyle(flat); p.setPen(pen)
+        for k in range(120):
+            a = k / 120 * math.tau - t * .08
+            r0 = r * (1.0 if k % 10 == 0 else 1.02)
+            r1 = r * 1.05
+            p.drawLine(QPointF(cx + math.cos(a) * r0, cy + math.sin(a) * r0),
+                       QPointF(cx + math.cos(a) * r1, cy + math.sin(a) * r1))
+        n_bars = 72
+        for b in range(n_bars):
+            wob = abs(math.sin(t * 3 + b * .9) * .5 + math.sin(t * 5.3 + b * 2.1) * .5)
+            level = .08 + amp * (.45 + .55 * wob) + (.12 * abs(math.sin(t * .8 + b * .3)) if amp < .05 else 0)
+            a = b / n_bars * math.tau + t * .2
+            r0 = r * .40; r1 = r0 + r * .22 * level
+            pen = QPen(_with_alpha(amber if b % 9 == 0 else acc, (.55 + level * .4) * dim), max(1.0, r * .012))
+            pen.setCapStyle(flat); p.setPen(pen)
+            p.drawLine(QPointF(cx + math.cos(a) * r0, cy + math.sin(a) * r0),
+                       QPointF(cx + math.cos(a) * r1, cy + math.sin(a) * r1))
+        pulse = .85 + .15 * math.sin(t * 2) + amp * .35
+        core = QRadialGradient(cx, cy, r * .34)
+        core.setColorAt(0, _with_alpha(QColor("#ffffff"), .95 * dim))
+        core.setColorAt(.25, _with_alpha(acc, min(1.0, .75 * dim * pulse)))
+        core.setColorAt(.7, _with_alpha(main, .18 * dim))
+        core.setColorAt(1, _with_alpha(main, 0))
+        p.setPen(Qt.PenStyle.NoPen); p.setBrush(QBrush(core))
+        p.drawEllipse(QPointF(cx, cy), r * .34, r * .34)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        tri = QPolygonF([QPointF(cx + math.cos(-math.pi / 2 + k * math.tau / 3 - t * .15) * r * .22 * pulse,
+                                 cy + math.sin(-math.pi / 2 + k * math.tau / 3 - t * .15) * r * .22 * pulse)
+                         for k in range(3)])
+        p.setPen(QPen(_with_alpha(white, .9 * dim), max(1.4, r * .016)))
+        p.drawPolygon(tri)
+        p.setPen(QPen(_with_alpha(main, .8 * dim), max(1.0, r * .008)))
+        p.drawEllipse(QPointF(cx, cy), r * .30, r * .30)
         if name:
             key = (max(10, round(r*.11)), 1.5)
             if self._label_font_key != key:

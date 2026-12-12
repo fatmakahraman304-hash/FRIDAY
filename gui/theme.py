@@ -98,29 +98,30 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    # FRIDAY Rose: plum, pearl and rose with accessible quiet surfaces.
-    # these exact hex strings so the live accent picker can still re-tint them.
-    BG        = "#14091f"
-    PANEL     = "#271035"
-    PANEL2    = "#40154b"
-    BORDER    = "#70305f"
-    BORDER_B  = "#bd4f9a"
-    BORDER_A  = "#8b3978"
-    PRI       = "#ff4fa3"
-    PRI_DIM   = "#f181c6"
-    PRI_GHO   = "#641347"
-    ACC       = "#ba82ff"
-    ACC2      = "#fff0fb"
-    GREEN     = "#b0d1c5"
-    GREEN_D   = "#607c73"
-    RED       = "#f3a5b0"
-    MUTED_C   = "#f3a5b0"
-    TEXT      = "#fff2fc"
-    TEXT_DIM  = "#dab8db"
-    TEXT_MED  = "#f0d7ef"
+    # FRIDAY MARK HUD: deep-space black, ice-cyan holographic light and amber
+    # for warnings — a JARVIS-style heads-up display. Stylesheets use exactly
+    # these hex strings so the live accent picker can still re-tint them.
+    BG        = "#02070d"
+    PANEL     = "#061620"
+    PANEL2    = "#0b2433"
+    BORDER    = "#12405a"
+    BORDER_B  = "#1fb6e8"
+    BORDER_A  = "#157aa0"
+    PRI       = "#35d4ff"
+    PRI_DIM   = "#7fe3ff"
+    PRI_GHO   = "#0b3a52"
+    ACC       = "#ffb341"
+    ACC2      = "#eaf8ff"
+    GREEN     = "#4dffb5"
+    GREEN_D   = "#1f7a5a"
+    RED       = "#ff5a5a"
+    MUTED_C   = "#ff8a5c"
+    TEXT      = "#e6f7ff"
+    TEXT_DIM  = "#7fa6bd"
+    TEXT_MED  = "#b8d6e6"
     WHITE     = "#ffffff"
-    DARK      = "#0d0615"
-    BAR_BG    = "#31113e"
+    DARK      = "#01040a"
+    BAR_BG    = "#0a1c2a"
 
 
 # Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed

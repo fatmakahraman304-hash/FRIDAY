@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#02070d">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>FRIDAY · Sistem Denetimi</title>
+  <link rel="stylesheet" href="friday-theme.css">
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    html,body{min-height:100%}
+    body{overflow-x:hidden}
+    .wrapx{position:relative;z-index:2;max-width:1180px;margin:0 auto;padding:max(22px,env(safe-area-inset-top)) 24px 40px}
+    header.dh{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:14px;position:relative}
+    header.dh::after{content:"";position:absolute;left:0;bottom:-1px;width:140px;height:2px;background:var(--pri);box-shadow:0 0 10px var(--glow)}
+    .wm b{display:block;font-size:22px;letter-spacing:.42em;color:var(--hot);text-shadow:0 0 18px var(--glow)}
+    .wm small{font:600 10px/1 var(--mono);letter-spacing:.3em;color:var(--pri)}
+    .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+    .hero{display:grid;grid-template-columns:300px 1fr;gap:28px;align-items:center;padding:26px 0}
+    .ring{position:relative;width:300px;aspect-ratio:1}
+    .ring canvas{width:100%;height:100%;display:block}
+    .score{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
+    .score b{display:block;font:700 46px/1 var(--mono);color:var(--hot);text-shadow:0 0 22px var(--glow)}
+    .score small{font:600 9px/1.6 var(--mono);letter-spacing:.3em;color:var(--dim)}
+    .sum h1{font-size:13px;letter-spacing:.34em;color:var(--pri);margin-bottom:10px}
+    .sum p.lead{font-size:24px;line-height:1.35;color:var(--hot);margin-bottom:16px;font-weight:600}
+    .counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
+    .counts div{border:1px solid var(--line);background:var(--panel);padding:10px 12px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+    .counts b{display:block;font:700 22px/1 var(--mono)}.counts small{font:600 9px/1.8 var(--mono);letter-spacing:.2em;color:var(--dim)}
+    .c-ok b{color:var(--green)}.c-warn b{color:var(--amber)}.c-fail b{color:var(--red)}.c-skip b{color:var(--dim)}
+    .bar{height:4px;background:rgba(53,212,255,.1);position:relative;overflow:hidden}
+    .bar i{position:absolute;inset:0 auto 0 0;width:0;background:var(--pri);box-shadow:0 0 10px var(--glow);transition:width .2s}
+    #now{font:500 11px/1.6 var(--mono);color:var(--dim);margin-top:8px;min-height:1.6em;letter-spacing:.04em}
+    .groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .grp{border:1px solid var(--line);background:var(--panel);box-shadow:inset 0 2px 0 var(--pri);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+    .grp.wide{grid-column:1/-1}
+    .grp h2{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.3em;color:var(--pri);padding:12px 16px;border-bottom:1px solid var(--line)}
+    .grp h2 span{font:600 10px/1 var(--mono);letter-spacing:.1em;color:var(--dim)}
+    .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 16px;border-bottom:1px solid rgba(53,212,255,.07);font-size:13px}
+    .row:last-child{border-bottom:0}
+    .row .led{width:9px;height:9px;margin-top:4px;border-radius:50%;background:var(--dim)}
+    .row.ok .led{background:var(--green);box-shadow:0 0 7px var(--green)}
+    .row.warn .led{background:var(--amber);box-shadow:0 0 7px var(--amber)}
+    .row.fail .led{background:var(--red);box-shadow:0 0 7px var(--red)}
+    .row.run .led{background:var(--pri);animation:stark-blink .6s infinite}
+    .row .nm{color:var(--text)}.row .dt{display:block;font:12px/1.45 var(--mono);color:var(--dim);margin-top:2px;word-break:break-word}
+    .row.fail .dt{color:#ffb0b0}.row.warn .dt{color:#ffd59a}
+    .row .ms{font:11px/1.6 var(--mono);color:var(--dim)}
+    #stage{position:fixed;left:-10000px;top:0;border:0;pointer-events:none;opacity:0}
+    @media(max-width:820px){.hero{grid-template-columns:1fr;justify-items:center;text-align:center}.ring{width:240px}.groups{grid-template-columns:1fr}.counts{grid-template-columns:repeat(2,minmax(0,1fr))}header.dh{grid-template-columns:1fr}.acts{justify-content:center}.wm{text-align:center}}
+  </style>
+</head>
+<body>
+  <div class="stark-frame" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><b class="scan"></b></div>
+  <div class="wrapx">
+    <header class="dh">
+      <div class="wm"><b>FRIDAY</b><small>SİSTEM DENETİMİ · MARK HUD</small></div>
+      <div></div>
+      <div class="acts">
+        <button class="btn pri" id="run" type="button">▶ YENİDEN DENETLE</button>
+        <button class="btn" id="copy" type="button">⧉ RAPORU KOPYALA</button>
+        <a class="btn" id="home" href="index.html" style="text-decoration:none">⌂ ANA EKRAN</a>
+      </div>
+    </header>
+    <section class="hero">
+      <div class="ring"><canvas id="core" aria-hidden="true"></canvas><div class="score"><div><b id="pct">--</b><small>SİSTEM BÜTÜNLÜĞÜ</small></div></div></div>
+      <div class="sum">
+        <h1>KENDİ KENDİNE DENETİM</h1>
+        <p class="lead" id="lead">FRIDAY bütün parçalarını sırayla deniyor…</p>
+        <div class="bar"><i id="prog"></i></div>
+        <div id="now"></div>
+        <div class="counts">
+          <div class="c-ok"><b id="n-ok">0</b><small>ÇALIŞIYOR</small></div>
+          <div class="c-warn"><b id="n-warn">0</b><small>UYARI</small></div>
+          <div class="c-fail"><b id="n-fail">0</b><small>HATA</small></div>
+          <div class="c-skip"><b id="n-skip">0</b><small>ATLANDI</small></div>
+        </div>
+      </div>
+    </section>
+    <section class="groups" id="groups"></section>
+  </div>
+  <iframe id="stage" title="denetim sahnesi" aria-hidden="true"></iframe>
+  <script src="reactor.js"></script>
+  <script>
+  (() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const DASH = location.pathname.startsWith('/assets/');           // served by the desktop FRIDAY
+  if (DASH) $('home').href = '/';
+  const core = window.FridayReactor ? FridayReactor($('core')) : null;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const SCRIPTS = ['stark', 'workspace', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
+  const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
+  const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
+  const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
+  let results = [], total = 0, running = false;
+
+  function profile() { try { return JSON.parse(localStorage.getItem('aether_web') || '{}'); } catch { return {}; } }
+  async function timed(promise, ms, what) {
+    let t; const guard = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${what || 'İşlem'} ${ms / 1000} sn içinde bitmedi`)), ms); });
+    try { return await Promise.race([promise, guard]); } finally { clearTimeout(t); }
+  }
+  async function get(url, opts = {}, ms = 9000) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+    try { return await fetch(url, { cache: 'no-store', ...opts, signal: ctl.signal }); } finally { clearTimeout(t); }
+  }
+
+  // ── the check list, built per run ─────────────────────────────────────────
+  function plan() {
+    const G = [];
+    const add = (group, name, fn) => { let g = G.find(x => x.name === group); if (!g) G.push(g = { name: group, checks: [] }); g.checks.push({ name, fn }); };
+    const web = !DASH;
+    // 1 · files
+    if (web) for (const f of FILES) add('DOSYALAR', f, async () => {
+      const r = await get(f + '?t=' + Date.now()); if (!r.ok) return fail(`HTTP ${r.status}`);
+      const n = (await r.arrayBuffer()).byteLength; return n > 0 ? ok(`${(n / 1024).toFixed(1)} KB`) : fail('Dosya boş');
+    });
+    if (web) add('DOSYALAR', 'Yayın sürümü (version.json)', async () => {
+      const r = await get('version.json?t=' + Date.now());
+      if (!r.ok) return warn('Sürüm etiketi yok — yerel geliştirme kopyası olabilir');
+      const v = await r.json(); return v.version ? ok('Sürüm ' + v.version) : warn('Sürüm alanı boş');
+    });
+    else add('DOSYALAR', 'Masaüstü panel varlıkları', async () => {
+      const bad = [];
+      for (const f of ['friday-theme.css', 'reactor.js', 'stark.js', 'denetim.html']) { const r = await get(f); if (!r.ok) bad.push(`${f} (${r.status})`); }
+      return bad.length ? fail('Eksik: ' + bad.join(', ')) : ok('Tema, çekirdek, HUD kabuğu ve denetim sayfası hazır');
+    });
+    // 2 · code integrity
+    for (const n of (web ? SCRIPTS : ['reactor', 'stark'])) add('KOD BÜTÜNLÜĞÜ', `${n}.js sözdizimi`, async () => {
+      const src = await (await get(n + '.js?t=' + Date.now())).text();
+      try { new Function(src); } catch (e) { return fail(`${e.name}: ${e.message}`); }
+      return ok(`${src.split('\n').length} satır derlendi`);
+    });
+    if (web) add('KOD BÜTÜNLÜĞÜ', 'Uygulama bildirimi (manifest)', async () => {
+      const m = await (await get('manifest.webmanifest')).json();
+      if (m.name !== 'FRIDAY') return fail('Ad FRIDAY değil: ' + m.name);
+      const miss = []; for (const i of m.icons || []) { const r = await get(i.src); if (!r.ok) miss.push(i.src); }
+      return miss.length ? fail('Simge eksik: ' + miss.join(', ')) : ok(`${(m.icons || []).length} simge, ${(m.shortcuts || []).length} kısayol, tema ${m.theme_color}`);
+    });
+    add('KOD BÜTÜNLÜĞÜ', 'MARK HUD teması', async () => {
+      const css = await (await get('friday-theme.css?t=' + Date.now())).text();
+      const need = ['--pri', '--amber', '.stark-nav', '.stark-reticle', '#dash'];
+      const miss = need.filter(x => !css.includes(x));
+      return miss.length ? fail('Eksik kurallar: ' + miss.join(', ')) : ok('Holografik tema kuralları tam');
+    });
+    if (web) add('KOD BÜTÜNLÜĞÜ', 'Çevrimdışı önbellek (service worker)', async () => {
+      const src = await (await get('sw.js')).text();
+      const miss = SCRIPTS.filter(n => !src.includes(`'${n}'`));
+      if (miss.length) return fail('Önbellekte olmayan modüller: ' + miss.join(', '));
+      if (!('serviceWorker' in navigator)) return warn('Tarayıcı service worker desteklemiyor');
+      const reg = await navigator.serviceWorker.getRegistration();
+      return ok(reg ? 'Kayıtlı, kapsam ' + new URL(reg.scope).pathname : 'Liste tam; ana ekran açılınca kaydolur');
+    });
+    // 3 · the live interface, in a frame with an empty throw-away profile
+    if (web) {
+      add('ANA ARAYÜZ', 'Uygulama yükleniyor', async ctx => {
+        ctx.app = await boot('pc', 1440, 900);
+        const w = ctx.app.win, need = ['FRIDAY', 'FridayKit', 'FridayReactor', 'FridayCommandCenter', 'FridayChess', 'FridayRelay'];
+        const miss = need.filter(n => !w[n]);
+        if (miss.length) return fail('Yüklenmeyen modüller: ' + miss.join(', '));
+        return ctx.app.errors.length ? fail(ctx.app.errors.join(' | ')) : ok(`${need.length} modül ${ctx.app.ms} ms içinde hazır`);
+      });
+      add('ANA ARAYÜZ', 'Kimlik ve MARK HUD kabuğu', async ctx => {
+        const d = need(ctx).doc;
+        if (d.title !== 'FRIDAY' || d.getElementById('brand-name')?.textContent !== 'FRIDAY') return fail('Başlık FRIDAY değil');
+        if (!d.body.classList.contains('friday-stark')) return fail('HUD kabuğu (stark.js) çalışmadı');
+        const nav = d.querySelectorAll('.stark-nav button').length, ret = d.querySelector('.stark-reticle .core');
+        return nav === 4 && ret ? ok('4 bölüm düğmesi, çekirdek nişangâhta, canlı saat ve ağ göstergesi') : fail(`Bölüm düğmesi ${nav}/4, çekirdek ${ret ? 'var' : 'yok'}`);
+      });
+      add('ANA ARAYÜZ', 'Holografik çekirdek çiziyor', async ctx => {
+        const c = need(ctx).doc.getElementById('core'); await sleep(400);
+        const g = c.getContext('2d'), { width: w, height: h } = c; if (!w || !h) return fail('Tuval boyutu sıfır');
+        const px = g.getImageData(0, 0, w, h).data; let lit = 0; for (let i = 3; i < px.length; i += 16) if (px[i] > 20) lit++;
+        const share = lit / (px.length / 16); return share > .02 ? ok(`${w}×${h} tuval, %${(share * 100).toFixed(1)} parlak piksel`) : fail('Çekirdek boş çiziliyor');
+      });
+      add('ANA ARAYÜZ', 'Kontroller yerinde', async ctx => {
+        const d = need(ctx).doc;
+        const ids = ['mic', 'inp', 'ask', 'b-menu', 'b-chat', 'b-set', 'wave', 'reply', 't-cam', 't-screen', 't-devs', 't-image', 't-pc', 't-agenda', 't-remote', 't-chess', 't-fal', 't-update', 's-setup', 's-chat', 's-devs', 's-remote', 's-chess', 's-fal', 'toast'];
+        const miss = ids.filter(i => !d.getElementById(i));
+        return miss.length ? fail('Eksik öğe: ' + miss.join(', ')) : ok(`${ids.length} kontrol bulundu`);
+      });
+      for (const [btn, label] of [['b-set', 'Ayarlar / kurulum'], ['b-chat', 'Konuşma geçmişi'], ['t-devs', 'Cihazlar'], ['t-remote', 'Projeksiyon kumandası'], ['t-chess', 'Satranç'], ['t-fal', 'Kahve falı'], ['t-agenda', 'Ajanda'], ['t-pc', 'Bilgisayar kontrolü'], ['t-image', 'Resim üretimi'], ['t-update', 'Güncelleme']])
+        add('PANELLER', label, async ctx => {
+          const a = need(ctx), d = a.doc, before = a.errors.length;
+          a.win.FRIDAY.closeSheets?.(); await sleep(80);
+          const b = d.getElementById(btn); if (!b) return fail('Düğme yok: #' + btn);
+          b.click(); await sleep(350);
+          const open = [...d.querySelectorAll('.sheet')].filter(s => !s.hidden && getComputedStyle(s).display !== 'none').map(s => s.id);
+          const errs = a.errors.slice(before);
+          a.win.FRIDAY.closeSheets?.(); await sleep(60);
+          if (errs.length) return fail(errs.join(' | '));
+          if (btn === 't-image' && !open.length) { const v = d.getElementById('inp').value; d.getElementById('inp').value = ''; return /resim/i.test(v) ? ok('Resim istemi komut satırına hazırlandı') : fail('Resim düğmesi tepki vermedi'); }
+          if (btn === 't-chess') { const sq = d.querySelectorAll('#ch-board .ch-square').length; if (sq !== 64) return fail(`Tahta ${sq}/64 kare`); }
+          return open.length ? ok('Açılan panel: #' + open.join(', #')) : warn('Panel açılmadı (bu cihazda kurulum gerektiriyor olabilir)');
+        });
+      add('PANELLER', 'Çalışma alanı (komuta merkezi)', async ctx => {
+        const a = need(ctx), before = a.errors.length;
+        a.win.FridayCommandCenter.open(); await sleep(400);
+        const p = a.doc.getElementById('friday-command-center'); const vis = p && !p.hidden;
+        if (p) p.hidden = true;
+        const errs = a.errors.slice(before).filter(e => !/Bağlı bilgisayar|bilgisayar bulunamadı/i.test(e));
+        return errs.length ? fail(errs.join(' | ')) : vis ? ok('Komuta merkezi açıldı') : fail('Komuta merkezi açılmadı');
+      });
+      add('MOTORLAR', 'Satranç motoru hamle buluyor', async ctx => {
+        const C = need(ctx).win.FridayChess; const b = new C.Board(C.START);
+        const t0 = performance.now(); const [mv] = C.search(b, 'kolay');
+        if (mv == null) return fail('Başlangıç konumunda hamle bulunamadı');
+        const legal = b.legalMoves().length;
+        return ok(`${legal} yasal hamle içinden seçti · ${Math.round(performance.now() - t0)} ms` + (C.spoken ? '' : ''));
+      });
+      add('MOTORLAR', 'Cihaz kiti (FridayKit)', async ctx => {
+        const K = need(ctx).win.FridayKit; const keys = Object.keys(K || {});
+        return keys.length ? ok(`${keys.length} yardımcı işlev: ${keys.slice(0, 6).join(', ')}…`) : fail('Kit boş');
+      });
+      add('MOTORLAR', 'Projeksiyon rölesi', async ctx => {
+        const R = need(ctx).win.FridayRelay;
+        return R && typeof R.send === 'function' ? ok('Şifreli röle hazır, durum: ' + (R.status || 'boşta')) : fail('Röle yüklenmedi');
+      });
+      add('MOTORLAR', 'Ses dalgası ve durum değişimi', async ctx => {
+        const F = need(ctx).win.FRIDAY; const states = [];
+        for (const s of ['thinking', 'speaking', 'idle']) { F.core.state = s; F.core.level = s === 'speaking' ? .8 : 0; await sleep(120); states.push(F.core.state); }
+        F.core.state = 'sleeping';
+        return states.join() === 'thinking,speaking,idle' ? ok('Düşünme → konuşma → hazır geçişleri çiziliyor') : fail('Durum: ' + states.join());
+      });
+      for (const [kind, w, h] of VIEWS.slice(1)) add('CİHAZ GÖRÜNÜMLERİ', `${KIND_TR[kind]} · ${w}×${h}`, async () => {
+        const a = await boot(kind, w, h), d = a.doc, F = a.win.FRIDAY;
+        try {
+          if (a.errors.length) return fail(a.errors.join(' | '));
+          if (F.kind !== kind) return fail(`Cihaz türü ${F.kind} algılandı`);
+          const over = d.documentElement.scrollWidth - d.documentElement.clientWidth;
+          if (over > 2) return fail(`Yatay taşma ${over}px`);
+          const mic = d.getElementById('mic'); if (!mic || mic.offsetParent === null) return fail('Mikrofon düğmesi görünmüyor');
+          const cls = (kind === 'tv' || kind === 'projector') ? 'big' : kind === 'watch' ? 'watch' : null;
+          if (cls && !d.body.classList.contains(cls)) return fail(`"${cls}" düzeni uygulanmadı`);
+          return ok(`Düzen doğru, mikrofon görünür${cls ? ', ' + cls + ' modu' : ''}`);
+        } finally { a.frame.src = 'about:blank'; }
+      });
+    }
+    // 4 · this browser
+    const cap = (name, test, why, soft) => add('BU CİHAZIN YETENEKLERİ', name, async () => { const v = await test(); return v ? ok(typeof v === 'string' ? v : 'Destekleniyor') : (soft ? warn : fail)(why); });
+    cap('Güvenli bağlantı (HTTPS)', () => isSecureContext && (location.protocol === 'https:' ? 'HTTPS' : 'Yerel güvenli bağlam'), 'Mikrofon ve kamera yalnız HTTPS üzerinde çalışır');
+    cap('Konuşma tanıma', () => (window.SpeechRecognition || window.webkitSpeechRecognition) && 'Tarayıcı konuşma tanıma var', 'Bu tarayıcıda yok; FRIDAY canlı ses akışıyla yine dinler', true);
+    cap('Mikrofon / kamera erişimi', () => navigator.mediaDevices?.getUserMedia && 'getUserMedia hazır', 'Tarayıcı mikrofon erişimi vermiyor');
+    add('BU CİHAZIN YETENEKLERİ', 'Mikrofon izni', async () => {
+      try { const p = await navigator.permissions.query({ name: 'microphone' }); return p.state === 'denied' ? fail('Engellenmiş — adres çubuğundaki kilitten izin verin') : ok(p.state === 'granted' ? 'İzin verilmiş' : 'İlk konuşmada sorulacak'); }
+      catch { return warn('İzin durumu okunamadı'); }
+    });
+    add('BU CİHAZIN YETENEKLERİ', 'Konuşma sesi (Türkçe)', async () => {
+      if (!window.speechSynthesis) return warn('Sesli okuma yok; FRIDAY sunucu sesiyle konuşur');
+      let v = speechSynthesis.getVoices(); for (let i = 0; i < 10 && !v.length; i++) { await sleep(100); v = speechSynthesis.getVoices(); }
+      const tr = v.filter(x => /^tr/i.test(x.lang)); return tr.length ? ok(`${tr.length} Türkçe ses: ${tr[0].name}`) : warn(`${v.length} ses var, Türkçe yok (canlı model sesi kullanılır)`);
+    });
+    cap('Ses işleme (AudioContext)', () => (window.AudioContext || window.webkitAudioContext) && 'Web Audio hazır', 'Ses çalınamaz');
+    cap('Canlı bağlantı (WebSocket)', () => 'WebSocket' in window, 'Canlı ses akışı kurulamaz');
+    cap('Yerel depolama', () => { try { localStorage.setItem('friday_probe', '1'); localStorage.removeItem('friday_probe'); return 'localStorage yazılabilir'; } catch { return false; } }, 'Ayarlar kaydedilemez (gizli pencere?)');
+    cap('IndexedDB', () => 'indexedDB' in window, 'Büyük veriler saklanamaz', true);
+    cap('Şifreleme (WebCrypto)', () => crypto?.subtle && 'AES/SHA hazır', 'Röle şifrelemesi çalışmaz');
+    cap('3D grafik (WebGL)', () => { try { const g = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'); return g && ('WebGL ' + (g instanceof (window.WebGL2RenderingContext || Object) ? '2' : '1')); } catch { return false; } }, 'Dünya ve hologram görünümü açılamaz', true);
+    cap('Bildirimler', () => 'Notification' in window && ('İzin: ' + Notification.permission), 'Sayfa kapalıyken bildirim gelmez', true);
+    cap('Ekranı açık tutma', () => 'wakeLock' in navigator, 'TV/projeksiyonda ekran kararabilir', true);
+    // 5 · network & services
+    add('AĞ VE SERVİSLER', 'İnternet bağlantısı', async () => navigator.onLine ? ok('Çevrimiçi' + (navigator.connection?.effectiveType ? ' · ' + navigator.connection.effectiveType : '')) : fail('Çevrimdışı'));
+    const reach = (name, url, accept = r => r.ok) => add('AĞ VE SERVİSLER', name, async () => {
+      const t0 = performance.now(); const r = await get(url, {}, 8000); const ms = Math.round(performance.now() - t0);
+      return accept(r) ? ok(`Ulaşıldı · ${ms} ms`) : fail(`HTTP ${r.status}`);
+    });
+    const key = profile().key;
+    reach('Gemini beyni (Google AI)', key ? 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=' + encodeURIComponent(key) : 'https://generativelanguage.googleapis.com/v1beta/models', r => r.ok || (!key && r.status >= 400 && r.status < 500));
+    reach('GitHub (ortak hafıza)', 'https://api.github.com/rate_limit');
+    reach('Hava durumu (Open-Meteo)', 'https://api.open-meteo.com/v1/forecast?latitude=41&longitude=29&current=temperature_2m');
+    reach('Döviz kuru (Frankfurter)', 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=TRY');
+    reach('Projeksiyon rölesi (ntfy)', 'https://ntfy.sh/v1/health');
+    // 6 · this user's own setup (secrets are never shown)
+    if (web) {
+      add('KİŞİSEL KURULUM', 'Gemini anahtarı', async () => {
+        if (!key) return warn('Girilmemiş — ⚙ Ayarlar → Gemini API anahtarı');
+        const r = await get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key));
+        if (r.status === 400 || r.status === 403) return fail('Anahtar geçersiz ya da yetkisiz (HTTP ' + r.status + ')');
+        if (!r.ok) return fail('HTTP ' + r.status);
+        const list = (await r.json()).models || [];
+        const live = list.filter(m => /live|native-audio/.test(m.name)).map(m => m.name.replace('models/', ''));
+        return live.length ? ok(`Anahtar geçerli · ${list.length} model · canlı ses: ${live.slice(0, 2).join(', ')}`) : warn(`Anahtar geçerli ama canlı ses modeli listede yok (${list.length} model)`);
+      });
+      add('KİŞİSEL KURULUM', 'Beyin gerçekten cevap veriyor', async () => {
+        if (!key) return skip('Anahtar olmadan denenemez');
+        const body = { contents: [{ role: 'user', parts: [{ text: 'Sadece "HAZIR" yaz.' }] }], generationConfig: { maxOutputTokens: 8, temperature: 0 } };
+        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+          const r = await get(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 15000);
+          if (r.ok) { const j = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || ''; return ok(`${model}: "${t.trim().slice(0, 30) || '(boş yanıt)'}"`); }
+          if (r.status === 429) return warn('Kota doldu (429) — biraz sonra yeniden deneyin');
+        }
+        return fail('Model yanıt vermedi');
+      });
+      add('KİŞİSEL KURULUM', 'Ortak hafıza (gist)', async () => {
+        const p = profile(); if (!p.tok) return warn('GitHub anahtarı girilmemiş — cihazlar hafızayı paylaşamaz');
+        const tok = p.tok, gist = p.gist;
+        if (!gist) return warn('Gist kimliği yok — ilk kayıtta açılır');
+        const r = await get('https://api.github.com/gists/' + encodeURIComponent(gist), { headers: { Authorization: 'token ' + tok } });
+        return r.ok ? ok('Ortak hafızaya erişildi · ' + Object.keys((await r.json()).files || {}).length + ' dosya') : fail('Gist açılamadı (HTTP ' + r.status + ')');
+      });
+      add('KİŞİSEL KURULUM', 'Cihaz profili', async () => {
+        const p = profile(); return ok(`Ad: ${p.devName || '—'} · tür: ${p.kind || 'otomatik'} · ses: ${p.voice || 'Charon'}${p.city ? ' · şehir: ' + p.city : ''}`);
+      });
+    }
+    // 7 · the desktop FRIDAY's own component checks
+    add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {
+      if (!DASH) return skip('Bilgisayardaki FRIDAY panelinden açıldığında 12 bileşeni ayrıca dener (/assets/denetim.html)');
+      const tok = sessionStorage.getItem('aether_token'); if (!tok) return warn('Panelde oturum açın, sonra denetimi yeniden çalıştırın');
+      const r = await timed(fetch('/api/selftest', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }), 300000, 'Masaüstü denetimi');
+      if (r.status === 401) return warn('Oturum süresi doldu — yeniden giriş yapın');
+      const j = await r.json(); ctx.desk = j.results || [];
+      const bad = ctx.desk.filter(x => x.status === 'failed');
+      return bad.length ? fail(bad.map(x => `${x.label}: ${x.detail}`).join(' | ')) : ok(`${ctx.desk.length} bileşen denendi, sürüm ${j.version || '?'}`);
+    });
+    return G;
+  }
+  const ok = d => ({ s: 'ok', d }), warn = d => ({ s: 'warn', d }), fail = d => ({ s: 'fail', d }), skip = d => ({ s: 'skip', d });
+  function need(ctx) { if (!ctx.app) throw new Error('Ana arayüz yüklenemediği için denenemedi'); return ctx.app; }
+
+  // load the real app in the hidden frame and collect every error it raises
+  function boot(kind, w, h) {
+    return timed(new Promise((resolve, reject) => {
+      const frame = $('stage'); frame.style.width = w + 'px'; frame.style.height = h + 'px';
+      const errors = [], t0 = performance.now(); let hooked = null;
+      const hook = () => {
+        const win = frame.contentWindow; if (!win || hooked === win.document) return; hooked = win.document;
+        try {
+          win.addEventListener('error', e => errors.push((e.message || 'Hata') + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+          win.addEventListener('unhandledrejection', e => { const m = String(e.reason?.message || e.reason || ''); if (!/fetch|network|Failed to load|abort/i.test(m)) errors.push('Söz verilmiş hata: ' + m); });
+        } catch {}
+      };
+      const poll = setInterval(hook, 2);
+      frame.onload = async () => {
+        if (frame.src === 'about:blank') return;
+        hook();
+        const win = frame.contentWindow;
+        for (let i = 0; i < 100 && !(win.FRIDAY && win.FridayKit && win.document.body.classList.contains('friday-stark')); i++) await sleep(50);
+        clearInterval(poll); await sleep(500);
+        if (!win.FRIDAY) { reject(new Error('Uygulama başlamadı' + (errors.length ? ': ' + errors.join(' | ') : ''))); return; }
+        resolve({ frame, win, doc: win.document, errors, ms: Math.round(performance.now() - t0) });
+      };
+      frame.src = `index.html?selftest=1&kind=${kind}&t=${Date.now()}`;
+    }), 20000, `${KIND_TR[kind]} görünümü`);
+  }
+
+  // ── rendering ──────────────────────────────────────────────────────────────
+  function draw(groups) {
+    $('groups').innerHTML = groups.map((g, gi) => `<article class="grp${g.checks.length > 30 ? " wide" : ""}" id="g${gi}"><h2>${esc(g.name)}<span id="gs${gi}">0/${g.checks.length}</span></h2>` +
+      g.checks.map((c, ci) => `<div class="row" id="r${gi}_${ci}"><i class="led"></i><div><span class="nm">${esc(c.name)}</span><span class="dt"></span></div><span class="ms"></span></div>`).join('') + '</article>').join('');
+  }
+  function mark(gi, ci, s, d, ms) {
+    const row = $(`r${gi}_${ci}`); row.className = 'row ' + s;
+    row.querySelector('.dt').textContent = d || ''; row.querySelector('.ms').textContent = ms != null ? ms + ' ms' : '';
+  }
+  function counts() {
+    const n = s => results.filter(r => r.s === s).length;
+    $('n-ok').textContent = n('ok'); $('n-warn').textContent = n('warn'); $('n-fail').textContent = n('fail'); $('n-skip').textContent = n('skip');
+    const scored = results.filter(r => r.s !== 'skip');
+    const pct = scored.length ? Math.round(scored.reduce((a, r) => a + (r.s === 'ok' ? 1 : r.s === 'warn' ? .5 : 0), 0) / scored.length * 100) : 0;
+    $('pct').textContent = '%' + pct; $('prog').style.width = (results.length / total * 100) + '%';
+    return { ok: n('ok'), warn: n('warn'), fail: n('fail'), skip: n('skip'), pct };
+  }
+
+  async function run() {
+    if (running) return; running = true; $('run').disabled = true;
+    results = []; const groups = plan(); total = groups.reduce((a, g) => a + g.checks.length, 0);
+    draw(groups); counts(); if (core) core.state = 'thinking';
+    window.FRIDAY_SELFTEST = { done: false, results };
+    $('lead').textContent = 'FRIDAY bütün parçalarını sırayla deniyor…';
+    const ctx = {};
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi]; let doneInGroup = 0;
+      for (let ci = 0; ci < g.checks.length; ci++) {
+        const c = g.checks[ci]; mark(gi, ci, 'run', 'deneniyor…'); $('now').textContent = `› ${g.name} · ${c.name}`;
+        const t0 = performance.now(); let r;
+        try { r = await timed(Promise.resolve().then(() => c.fn(ctx)), c.name.includes('Python') ? 310000 : 25000, c.name); }
+        catch (e) { r = fail(e.message || String(e)); }
+        const ms = Math.round(performance.now() - t0);
+        results.push({ group: g.name, name: c.name, s: r.s, d: r.d, ms });
+        mark(gi, ci, r.s, r.d, ms); $(`gs${gi}`).textContent = `${++doneInGroup}/${g.checks.length}`; counts();
+        if (core) core.level = r.s === 'ok' ? .4 : .9;
+        if (ctx.desk && c.name.includes('Python')) {          // expand the desktop areas into their own rows
+          const extra = ctx.desk.map(x => ({ group: 'MASAÜSTÜ FRIDAY', name: x.label, s: x.status === 'passed' ? 'ok' : x.status === 'failed' ? 'fail' : 'warn', d: `${x.scope}. ${x.detail || ''} (${x.limit})`, ms: Math.round(x.seconds * 1000) }));
+          results.push(...extra); total += extra.length;
+          const art = $(`g${gi}`); art.insertAdjacentHTML('beforeend', extra.map((x, k) => `<div class="row ${x.s}"><i class="led"></i><div><span class="nm">${esc(x.name)}</span><span class="dt">${esc(x.d)}</span></div><span class="ms">${x.ms} ms</span></div>`).join(''));
+          counts();
+        }
+      }
+    }
+    $('stage').src = 'about:blank';
+    const c = counts();
+    $('now').textContent = `› Denetim bitti · ${new Date().toLocaleString('tr-TR')}`;
+    $('lead').textContent = c.fail ? `${c.fail} sorun bulundu — kırmızı satırlarda nedeni yazıyor.` : c.warn ? `Bütün sistemler çalışıyor; ${c.warn} uyarı var.` : 'Bütün sistemler çalışıyor, efendim.';
+    if (core) { core.state = c.fail ? 'sleeping' : 'idle'; core.level = 0; }
+    document.body.classList.toggle('stark-offline', !!c.fail);
+    window.FRIDAY_SELFTEST = { done: true, ...c, results, at: new Date().toISOString() };
+    running = false; $('run').disabled = false;
+  }
+
+  $('run').onclick = run;
+  $('copy').onclick = async () => {
+    const lines = ['FRIDAY SİSTEM DENETİMİ — ' + new Date().toLocaleString('tr-TR'), location.href, ''];
+    let g = ''; for (const r of results) { if (r.group !== g) { g = r.group; lines.push('', '## ' + g); } lines.push(`[${{ ok: 'OK', warn: 'UYARI', fail: 'HATA', skip: 'ATLANDI' }[r.s]}] ${r.name} — ${r.d || ''} (${r.ms} ms)`); }
+    try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = '✓ KOPYALANDI'; } catch { $('copy').textContent = 'KOPYALANAMADI'; }
+    setTimeout(() => { $('copy').textContent = '⧉ RAPORU KOPYALA'; }, 1800);
+  };
+  run();
+  })();
+  </script>
+</body>
+</html>
