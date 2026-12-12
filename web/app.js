@@ -640,7 +640,7 @@ S.name = "FRIDAY";
       askUser('Cihazı kaldır', `"${d.name}" listeden ve ortak hafızadan kaldırılsın mı?` + (online(d) ? '\nBu cihaz şu an açık: FRIDAY orada açık kaldıkça kendiliğinden geri gelir.' : ''),
         () => removeDevices([d.id]));
     });
-    const clean = $('devs-clean');
+    const clean = document.getElementById('devs-clean');
     if (clean) clean.onclick = () => askUser('Eski cihazları kaldır', `${stale.length} cihaz şu an bağlı değil:\n${stale.map(d => '• ' + d.name).join('\n')}\n\nHepsi kaldırılsın mı? Daha sonra FRIDAY'ı açtıkları an yeniden eklenirler.`,
       () => removeDevices(stale.map(d => d.id)));
     renderHud();
