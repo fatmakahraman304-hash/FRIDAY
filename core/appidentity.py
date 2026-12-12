@@ -91,7 +91,10 @@ def fold(text: str) -> str:
     """
     text = unicodedata.normalize("NFKD", str(text or ""))
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    return _PUNCT.sub("", text).casefold()
+    # Dotless ı is folded to i as well: a matcher, not a dictionary. Turkish
+    # speech recognition writes "Spotıfy", "Dıscord" or "WhatsApp'ı", and a name
+    # that misses its program over a missing dot is the worse mistake.
+    return _PUNCT.sub("", text).casefold().replace("ı", "i")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
