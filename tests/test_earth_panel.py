@@ -42,12 +42,15 @@ class EarthPanelTests(unittest.TestCase):
         self.panel.show()
 
         def dispose():
+            from PyQt6.QtCore import QCoreApplication, QEvent
             self.panel.hide()
             self.panel.deleteLater()
-            end = time.monotonic() + .5
-            while time.monotonic() < end:
+            # deleteLater only runs from an event loop; the test has none, so
+            # the deferred deletes (panel, then page, then profile — the order
+            # QtWebEngine needs) are flushed here explicitly.
+            for _ in range(3):
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
                 self.app.processEvents()
-                time.sleep(.01)
         self.addCleanup(dispose)
 
     def test_only_bundled_files_and_two_hosts_are_reachable(self):
