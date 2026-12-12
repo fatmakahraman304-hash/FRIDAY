@@ -213,11 +213,11 @@ class SettingsPage(QDialog):
         # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
         # and for hard questions. Keys are stored by config_manager (encrypted).
         from core import aether_agent as _agent, frontier as _frontier
-        smart_row = card(brain, 'Üst düzey zekâ (GPT-6 Astra · Claude Opus)',
-                         'Kod ajanı ve zor sorular dünyanın en güçlü modelleriyle çalışır: planlar, '
-                         'geniş düşünür, kodu test eder ve kendi değişikliğini gözden geçirir. '
-                         'OpenAI ve/veya Anthropic API anahtarını yapıştır; kullanım hesabından '
-                         'ücretlendirilir. Anahtar yoksa ücretsiz NVIDIA/Gemini modelleri kullanılır.',
+        smart_row = card(brain, 'İsteğe bağlı ücretli zekâ (GPT-6 Astra · Claude Opus)',
+                         'FRIDAY varsayılan olarak tamamen ücretsizdir: kod ajanı ücretsiz NVIDIA ve Gemini '
+                         'modelleriyle plan yapar, geniş düşünür, test eder ve kendi değişikliğini gözden '
+                         'geçirir. Bu iki kutu BOŞ kaldıkça hiçbir ücret oluşmaz. Yalnızca kendi ücretli '
+                         'OpenAI/Anthropic hesabını bilerek kullanmak istersen anahtarını yapıştır.',
                          stacked=True)
         _keys = _agent.frontier_keys()
         smart_fields = QHBoxLayout()
@@ -233,8 +233,8 @@ class SettingsPage(QDialog):
         smart_fields.addWidget(anthropic_edit, 1)
         smart_row.addLayout(smart_fields)
         smart_buttons = QHBoxLayout()
-        smart_state = QLabel('Hazır: ' + ', '.join(b.model for b in _agent.frontier_brains())
-                             if _agent.frontier_brains() else 'Anahtar girilmedi')
+        smart_state = QLabel('Ücretli model açık: ' + ', '.join(b.model for b in _agent.frontier_brains())
+                             if _agent.frontier_brains() else 'Kapalı — FRIDAY ücretsiz modellerle çalışıyor')
         smart_state.setFont(px_font(10))
         smart_state.setWordWrap(True)
         smart_state.setStyleSheet(f'color: {C.PRI};')
@@ -264,7 +264,7 @@ class SettingsPage(QDialog):
             if _agent.frontier_brains():
                 smart_test()
             else:
-                smart_state.setText('Anahtarlar silindi; ücretsiz modeller kullanılacak.')
+                smart_state.setText('Kapalı — FRIDAY ücretsiz modellerle çalışıyor.')
         smart_save_btn = QPushButton('Kaydet')
         smart_save_btn.setAccessibleName('Üst düzey zekâ anahtarlarını kaydet')
         smart_save_btn.clicked.connect(smart_save)

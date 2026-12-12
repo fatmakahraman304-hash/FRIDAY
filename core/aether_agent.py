@@ -984,19 +984,14 @@ class ClaudeBrain:
         return joined, calls, content
 
 
-def _env_key(*names: str) -> str:
-    for n in names:
-        v = (os.environ.get(n) or "").strip()
-        if v:
-            return v
-    return ""
-
-
 def frontier_keys(cfg: dict | None = None) -> dict:
     """{'openai': key, 'anthropic': key} — whichever the user has given."""
     cfg = _settings() if cfg is None else cfg
-    return {"openai": str(cfg.get("openai_api_key") or "").strip() or _env_key("OPENAI_API_KEY"),
-            "anthropic": str(cfg.get("anthropic_api_key") or "").strip() or _env_key("ANTHROPIC_API_KEY")}
+    # Only keys typed into FRIDAY's own settings count. An OPENAI_API_KEY that
+    # happens to sit in the environment for some other program must never make
+    # FRIDAY start spending money: FRIDAY is free unless the user decides otherwise.
+    return {"openai": str(cfg.get("openai_api_key") or "").strip(),
+            "anthropic": str(cfg.get("anthropic_api_key") or "").strip()}
 
 
 def frontier_brains(cfg: dict | None = None) -> list:

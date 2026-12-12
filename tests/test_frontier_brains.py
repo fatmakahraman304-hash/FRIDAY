@@ -134,9 +134,10 @@ class Selection(unittest.TestCase):
             self.assertEqual([b.name for b in ja.brains()][:1], ["OpenAI gpt-6-astra"])
             self.assertTrue(ja.available())
 
-    def test_no_keys_means_no_frontier(self):
-        with patch.dict("os.environ", {"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": ""}):
+    def test_free_by_default_even_with_keys_in_the_environment(self):
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "sk-other-program", "ANTHROPIC_API_KEY": "ak-x"}):
             self.assertEqual(ja.frontier_brains({}), [])
+            self.assertEqual(ja.frontier_keys({}), {"openai": "", "anthropic": ""})
 
 
 class Scripted:

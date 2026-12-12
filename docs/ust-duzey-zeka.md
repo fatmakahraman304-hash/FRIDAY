@@ -1,4 +1,10 @@
-# Üst düzey zekâ: GPT-6 Astra ve Claude Opus
+# İsteğe bağlı ücretli zekâ: GPT-6 Astra ve Claude Opus
+
+> **FRIDAY varsayılan olarak tamamen ücretsizdir.** Kod ajanı ücretsiz NVIDIA
+> Build ve Gemini modelleriyle çalışır; plan, geniş düşünme ve kendi farkını
+> gözden geçirme özellikleri bu ücretsiz modellerde de çalışır. Aşağıdaki iki
+> model ücretlidir ve yalnızca kullanıcı kendi anahtarını Ayarlar'a girerse
+> kullanılır. Ortam değişkenindeki anahtarlar bilerek okunmaz.
 
 FRIDAY'ın kodlama ajanı ve zor soruları yanıtlayan kısmı, kullanıcı anahtar
 girdiğinde dünyanın en güçlü iki modelini önce kullanır:
@@ -10,8 +16,7 @@ girdiğinde dünyanın en güçlü iki modelini önce kullanır:
 
 **Ayar:** Ayarlar → Zekâ ve hafıza → *Üst düzey zekâ*. Anahtarlar
 `plugin_config.coding.openai_api_key` / `anthropic_api_key` olarak saklanır ve
-`secret_storage` tarafından şifrelenir. `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`
-ortam değişkenleri de okunur.
+`secret_storage` tarafından şifrelenir.
 
 **Sıra:** GPT-6 Astra → Claude Opus (`frontier_first: "anthropic"` ile ters)
 → NVIDIA Build → Gemini. Bir model hata verirse (kota, anahtar, kesinti) iş
