@@ -720,10 +720,13 @@ class OpenAIBrain:
         body = {"model": self.model, "messages": msgs, "temperature": 0.2,
                 "tools": [{"type": "function", "function": t} for t in TOOLS]}
         if self.name.startswith("NVIDIA"):
-            body["max_tokens"] = 4096
+            # 4096 cut a whole-file write_file in half ("length" → failed turn);
+            # the large free models answer up to this comfortably.
+            body["max_tokens"] = 16384
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         # NVIDIA GLM-5.3 zaman aşımı yaşadığında tek model 5 dakika bloke etmesin.
-        nvidia_timeout = 22 if self.model == "z-ai/glm-5.3-flash" else 90
+        nvidia_timeout = 22 if self.model == "z-ai/glm-5.3-flash" else (
+            90 if any(x in self.model for x in ("lightning", "flash", "30b")) else 240)
         timeout = nvidia_timeout if self.name.startswith("NVIDIA") else (
             45 if self.name.startswith("FREE ") else 300)
         try:

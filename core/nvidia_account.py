@@ -24,8 +24,16 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 # çağrısı için uygun modeller. Gerçekte kullanılabilir modeller API'den
 # ayrıca kontrol edilir; bir hesapta bulunmayan model zorlanmaz.
 PREFERRED_MODELS = (
-    # NVIDIA Build model kataloğunda daha küçük ve hızlı ajan modeli.
-    # GLM-5.3-Flash geçici 504/time-out sorunu yaşayabildiği için en son.
+    # Önce NVIDIA Build'in ücretsiz uç noktalarındaki EN GÜÇLÜ ajan modelleri:
+    # GLM-5.3 uzun soluklu kodlama ve araç çağrısı için önerilen varsayılan,
+    # Kimi K2.6 üretim düzeyi kodlama, Nemotron 3 Ultra NVIDIA'nın en büyük açık
+    # modeli. Yalnızca hesabın canlı /v1/models listesinde olanlar denenir, yoksa
+    # sessizce atlanır. DeepSeek kullanıcının isteğiyle kullanılmaz.
+    "z-ai/glm-5.3",
+    "moonshotai/kimi-k2.6",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3-super-120b-a12b",
+    # Daha küçük ve hızlı yedekler. GLM-5.3-Flash geçici 504 yaşayabildiği için en son.
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "stepfun-ai/step-5-preview",

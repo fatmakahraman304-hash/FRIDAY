@@ -75,7 +75,7 @@ class NvidiaAccountTests(unittest.TestCase):
              mock.patch("memory.config_manager.get_plugin_config", return_value={}), \
              mock.patch("memory.config_manager.get_provider_config", return_value={}):
             available = nvidia.available_models("test-key", refresh=True)
-        self.assertIn("nvidia/nemotron-3.5-lightning-30b-a3b", available)
+        self.assertIn("z-ai/glm-5.3", available)          # strongest free agent model first
         self.assertEqual(nvidia._CACHE["reason"], "unavailable")
 
     def test_offline_catalog_is_briefly_cached_and_cannot_confirm_a_selection(self):
