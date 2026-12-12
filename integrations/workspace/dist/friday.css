@@ -64,3 +64,12 @@ html body #friday-command-center{inset:12px 12px 12px auto;width:min(760px,calc(
 .mark-studio .reference-agent-card .agent-card-actions button{padding:6px 10px;font-size:11px;min-height:0}
 .mark-studio .reference-agent-card .train-agent{margin-left:auto}
 .mark-studio .reference-agent-card .agent-card-actions button{white-space:nowrap}
+
+/* HUD pulse on press (mark.js) */
+.mark-fx{position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden}
+.mark-pulse{position:absolute;width:0;height:0}
+.mark-pulse::before,.mark-pulse::after{content:"";position:absolute;left:0;top:0;border-radius:50%;transform:translate(-50%,-50%) scale(.15);opacity:.9}
+.mark-pulse::before{width:90px;height:90px;border:2px solid #35d4ff;box-shadow:0 0 14px #35d4ff,inset 0 0 10px rgba(53,212,255,.35);animation:mark-ring .6s cubic-bezier(.2,.7,.3,1) forwards}
+.mark-pulse::after{width:60px;height:60px;border:1px dashed #ffb341;animation:mark-ring .6s .08s cubic-bezier(.2,.7,.3,1) forwards}
+.mark-pulse.warn::before{border-color:#ffb341;box-shadow:0 0 14px #ffb341}
+@keyframes mark-ring{to{transform:translate(-50%,-50%) scale(1);opacity:0}}

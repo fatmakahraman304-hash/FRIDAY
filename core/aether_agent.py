@@ -113,6 +113,42 @@ TOOLS = [
 ]
 
 
+# ── live events, for the coding hologram on screen ──────────────────────────
+#
+# The agent narrates what it is doing — which file it writes, what it runs —
+# to anyone listening. The desktop window draws it as a live panel; nothing
+# here knows or cares about Qt. A listener is called on the agent's worker
+# thread, so a GUI must hop to its own thread (a Qt signal does that), and a
+# listener that raises is ignored: the job never depends on its audience.
+_listeners: list = []
+_listeners_lock = threading.Lock()
+
+
+def add_listener(fn) -> None:
+    with _listeners_lock:
+        if fn not in _listeners:
+            _listeners.append(fn)
+
+
+def remove_listener(fn) -> None:
+    with _listeners_lock:
+        if fn in _listeners:
+            _listeners.remove(fn)
+
+
+def _emit(kind: str, **data) -> None:
+    with _listeners_lock:
+        audience = list(_listeners)
+    if not audience:
+        return
+    event = {"type": kind, "at": time.time(), **data}
+    for fn in audience:
+        try:
+            fn(dict(event))
+        except Exception:
+            pass
+
+
 class BrainError(RuntimeError):
     """This brain cannot go on (limit, no access, down): try the next one."""
 
@@ -258,6 +294,10 @@ class Workspace:
         return "\n".join(out) or "(empty folder)"
 
     def t_read_file(self, path, start_line=1, end_line=None):
+        _emit("read", path=str(path)[:200])
+        return self._read_file(path, start_line, end_line)
+
+    def _read_file(self, path, start_line=1, end_line=None):
         p = self._path(path)
         if not p.is_file():
             return f"Dosya bulunamadı: {path}"
@@ -308,6 +348,7 @@ class Workspace:
         if isinstance(steps, str):
             steps = [x for x in steps.splitlines() if x.strip()]
         self.plan_steps = [str(x).strip()[:200] for x in (steps or []) if str(x).strip()][:30]
+        _emit("plan", steps=list(self.plan_steps))
         if not self.plan_steps:
             return "Plan boş; en az bir adım yaz."
         done = sum(1 for x in self.plan_steps if x.startswith("[x]"))
@@ -343,6 +384,7 @@ class Workspace:
         p = self._path(path)
         self._remember_original(p)
         self._atomic_write(p, str(content))
+        _emit("write", path=p.relative_to(self.root).as_posix(), content=str(content)[:200000], line=1)
         self.changed.add(p.relative_to(self.root).as_posix())
         self.dirty_since_test = True
         self.test_passed = False
@@ -360,8 +402,11 @@ class Workspace:
         if n > 1 and not replace_all:
             return f"`old` metni {n} kez geçiyor; daha uzun bağlam belirtin veya replace_all kullanın."
         self._remember_original(p)
-        self._atomic_write(p, text.replace(old, new) if replace_all
-                           else text.replace(old, new, 1))
+        updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
+        self._atomic_write(p, updated)
+        at = updated.find(new) if new else -1
+        _emit("write", path=p.relative_to(self.root).as_posix(), content=updated[:200000],
+              line=(updated.count("\n", 0, at) + 1) if at >= 0 else 1, edit=True)
         self.changed.add(p.relative_to(self.root).as_posix())
         self.dirty_since_test = True
         self.test_passed = False
@@ -503,6 +548,7 @@ class Workspace:
             return ("Reddedildi: yalnızca güvenli test/derleme komutları "
                     "kabul edilir; kabuk yönlendirmeleri çalıştırılmaz.")
         self.log(f"  Çalıştırıyor: {str(command)[:140]}")
+        _emit("run", command=str(command)[:200])
         seconds = max(5, min(600, int(timeout or 120)))
         deadline = time.monotonic() + seconds
         outputs = []
@@ -544,6 +590,7 @@ class Workspace:
             outputs.append(f"$ {tokens[0]} {' '.join(tokens[1:])}\n"
                            f"exit code {code}\n{details}")
             self.last_run_result = f"exit code {code}"
+            _emit("run_result", command=" ".join(tokens)[:200], code=code)
             _check_cancel()
             if code:
                 self.test_passed = False
@@ -1180,6 +1227,17 @@ def second_opinion(reviewer, task: str, diff: str) -> str:
 
 def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_steps: int = MAX_STEPS) -> str:
     """Do `task` in `folder`. Returns the agent's Turkish summary."""
+    _emit("start", module=Path(folder).name, task=str(task)[:400])
+    try:
+        summary = _run(folder, task, log, brain_list, max_steps)
+    except BaseException as exc:
+        _emit("fail", error=str(exc)[:300])
+        raise
+    _emit("finish", summary=str(summary)[:600])
+    return summary
+
+
+def _run(folder: Path, task: str, log=print, brain_list: list | None = None, max_steps: int = MAX_STEPS) -> str:
     _check_cancel()
     ws = Workspace(folder, log)
     pool = list(brain_list if brain_list is not None else brains())
@@ -1234,6 +1292,7 @@ def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_
             log(f"  Yedek kodlama modeline geçildi: {brain.name}.")
             continue
         log(f"  Kodlama modeli yanıt verdi: {brain.name}")
+        _emit("step", brain=brain.name, step=_step + 1)
         item = {"role": "assistant", "text": text, "calls": calls}
         if isinstance(brain, GeminiBrain) and raw:
             item["raw_gemini"] = raw
@@ -1300,6 +1359,7 @@ def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_
                 if ws.originals and not reviewed_by_second and reviewer is not None:
                     reviewed_by_second = True
                     log(f"  İkinci görüş: {reviewer.name} değişiklikleri inceliyor.")
+                    _emit("review", reviewer=reviewer.name)
                     findings = second_opinion(reviewer, task, ws.t_review_changes(max_chars=80000))
                     if findings:
                         log("  İkinci görüş sorun buldu; ajan düzeltiyor.")

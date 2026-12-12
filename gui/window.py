@@ -124,6 +124,7 @@ class MainWindow(QMainWindow):
     _second_brain_sig = pyqtSignal()
     _workspace_page_sig = pyqtSignal(str)   # open one page of the workspace (voice)
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
+    _code_holo_sig  = pyqtSignal(object)     # coding agent events — hologram over the HUD
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
@@ -443,6 +444,25 @@ class MainWindow(QMainWindow):
         self._second_brain_sig.connect(self._open_second_brain)
         self._workspace_page_sig.connect(self._open_workspace_page)
         self._codejob_sig.connect(self._show_code_job)
+        self._code_holo_sig.connect(self._on_code_holo_event)
+        try:
+            from gui.click_fx import reveal as _reveal
+            self._hud_cam_stack.currentChanged.connect(
+                lambda _i: _reveal(self._hud_cam_stack))
+        except Exception as exc:
+            print(f"[UI] page reveal unavailable: {exc}")
+        try:
+            from core import aether_agent as _agent
+            listener = self._code_holo_sig.emit
+            _agent.add_listener(listener)
+            self.destroyed.connect(lambda *_a, _f=listener: _agent.remove_listener(_f))
+        except Exception as exc:
+            print(f"[UI] coding hologram unavailable: {exc}")
+        try:
+            from gui.click_fx import install as _install_click_fx
+            _install_click_fx()
+        except Exception as exc:
+            print(f"[UI] click effects unavailable: {exc}")
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
@@ -2775,6 +2795,16 @@ class MainWindow(QMainWindow):
             self._show_code_job(job)
         else:
             self._code_job_clock.stop()
+
+    def _on_code_holo_event(self, event):
+        """Slot — Qt main thread. Draws the coding agent's live hologram."""
+        if not isinstance(event, dict):
+            return
+        holo = getattr(self, "_code_holo", None)
+        if holo is None:
+            from gui.code_holo import CodeHolo
+            holo = self._code_holo = CodeHolo(self.hud)
+        holo.on_event(event)
 
     def _show_code_job(self, job: dict):
         """Slot — Qt main thread. Draws the coding agent's progress."""

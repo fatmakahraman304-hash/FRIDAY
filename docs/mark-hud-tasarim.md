@@ -101,3 +101,23 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
 - **FRIDAY hepsini bilir:** sesli `friday_workspace` aracı bölümleri, sayfaları ve
   ajanları tanır: "çalışma alanında video üret sayfasını aç", "şu sözleşmeyi bir
   ajana incelet", "görevler ne durumda", "hangi ajanlar var".
+
+
+## Kodlama hologramı ve etkileşim efektleri
+
+- **Kodlama hologramı** (`gui/code_holo.py`): kod ajanı çalışırken HUD'un
+  üstünde yarı saydam bir panel açılır — `MODÜL: <klasör> · KURULUYOR %NN` ve
+  ilerleme çubuğu, ✓/▸ işaretli dosya ağacı, harf harf yazılan renklendirilmiş
+  kod ve son komutlar. Veri `core/aether_agent.py` olay akışından
+  (`add_listener`: start, plan, write, read, run, run_result, step, review,
+  finish, fail) bir Qt sinyaliyle gelir. Tıklayınca gizlenir; sonraki işte
+  yeniden açılır. Bitince 7 sn yeşil, hata olursa 10 sn kırmızı kalır.
+- **Tıklama nabzı** (`gui/click_fx.py`): uygulamaya bir kez kurulan olay
+  süzgeci, her düğmeye basıldığında iki halka ve kıvılcımlar çizer; düğmenin
+  davranışını değiştirmez. Devre dışı düğmede çıkmaz.
+- **Hologram açılışı**: orta alanda sayfa değişince (çalışma alanı, harita,
+  denetim…) köşe çerçeveleri merkezden açılır ve bir tarama ışığı geçer.
+- **Telefon / web** (`web/stark.js`, `friday-theme.css`): aynı nabız her
+  dokunuşta, `.sheet` paneller açılırken hologram açılışı.
+  `prefers-reduced-motion` açıksa efektler kapanır.
+- **Çalışma alanı** (`integrations/workspace/dist/mark.js`): aynı nabız.

@@ -198,3 +198,22 @@ html body #tv-update{background:var(--panel);color:var(--pri);border:1px solid v
 /* device list: remove button */
 body .dev .dev-x{flex:none;width:34px;height:34px;margin-left:4px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:13px;cursor:pointer;border-radius:0;clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
 body .dev .dev-x:hover,body .dev .dev-x:focus-visible{color:var(--red);border-color:var(--red)}
+
+/* ── HUD pulse on press, hologram reveal on open (stark.js) ───────────── */
+.stark-fx{position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden}
+.stark-pulse{position:absolute;width:0;height:0}
+.stark-pulse::before,.stark-pulse::after{content:"";position:absolute;left:0;top:0;border-radius:50%;
+ transform:translate(-50%,-50%) scale(.15);opacity:.9}
+.stark-pulse::before{width:92px;height:92px;border:2px solid var(--cyan,#35d4ff);
+ box-shadow:0 0 14px var(--cyan,#35d4ff),inset 0 0 10px rgba(53,212,255,.35);animation:stark-ring .6s cubic-bezier(.2,.7,.3,1) forwards}
+.stark-pulse::after{width:62px;height:62px;border:1px dashed var(--amber,#ffb341);animation:stark-ring .6s .08s cubic-bezier(.2,.7,.3,1) forwards}
+.stark-pulse.warn::before{border-color:var(--amber,#ffb341);box-shadow:0 0 14px var(--amber,#ffb341)}
+@keyframes stark-ring{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+.stark-reveal{animation:stark-open .5s cubic-bezier(.2,.8,.2,1)}
+.stark-reveal::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,var(--cyan,#35d4ff),transparent);box-shadow:0 0 18px var(--cyan,#35d4ff);
+ animation:stark-scan .5s ease-out forwards}
+@keyframes stark-open{0%{clip-path:inset(48% 48% 48% 48%);opacity:.2;filter:brightness(1.8)}
+ 60%{clip-path:inset(0 0 0 0);opacity:1}100%{clip-path:inset(0 0 0 0);filter:none}}
+@keyframes stark-scan{from{top:0;opacity:1}to{top:100%;opacity:0}}
+@media (prefers-reduced-motion: reduce){.stark-reveal,.stark-reveal::after{animation:none}}

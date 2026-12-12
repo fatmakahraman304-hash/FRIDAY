@@ -87,3 +87,20 @@
  };
  document.body.classList.add('mark-studio'); render();
 })();
+
+/* HUD pulse on every press (same effect as the desktop and the phone).
+ * Passive: it never stops, delays or changes a click. */
+(() => {
+ const fx = document.createElement('div'); fx.className = 'mark-fx'; fx.setAttribute('aria-hidden', 'true');
+ document.body.appendChild(fx);
+ const calm = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
+ document.addEventListener('pointerdown', e => {
+  if (calm.matches) return;
+  const t = e.target.closest && e.target.closest('button,[role=button],a[href],summary,[data-section],[data-mark-route]');
+  if (!t || t.disabled) return;
+  const p = document.createElement('span');
+  p.className = 'mark-pulse' + (t.classList.contains('danger') ? ' warn' : '');
+  p.style.left = e.clientX + 'px'; p.style.top = e.clientY + 'px';
+  fx.appendChild(p); setTimeout(() => p.remove(), 700);
+ }, {passive: true});
+})();

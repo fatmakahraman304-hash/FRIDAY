@@ -77,4 +77,27 @@
  tick();setInterval(tick,1000);
  if(navigator.getBattery)navigator.getBattery().then(b=>{const up=()=>{if($('stark-power'))$('stark-power').textContent=`%${Math.round(b.level*100)}${b.charging?' · ŞARJ':''}`;};up();b.onlevelchange=b.onchargingchange=up;}).catch(()=>{});
  else if($('stark-power'))$('stark-power').textContent='ŞEBEKE';
+ // HUD pulse on every press, and a hologram reveal when a sheet opens.
+ // Visual only: the listener is passive and never stops or changes a click.
+ const fx=document.createElement('div');fx.className='stark-fx';fx.setAttribute('aria-hidden','true');document.body.appendChild(fx);
+ const calm=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
+ document.addEventListener('pointerdown',e=>{
+  if(calm.matches)return;
+  const t=e.target.closest&&e.target.closest('button,[role=button],a[href],summary,input[type=checkbox],input[type=submit],.chip,.tile');
+  if(!t||t.disabled||t.getAttribute('aria-disabled')==='true')return;
+  const p=document.createElement('span');
+  p.className='stark-pulse'+(t.classList.contains('danger')||t.classList.contains('warn')?' warn':'');
+  p.style.left=e.clientX+'px';p.style.top=e.clientY+'px';
+  fx.appendChild(p);setTimeout(()=>p.remove(),700);
+ },{passive:true});
+ const shown=new WeakMap();
+ const visible=el=>!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
+ const watch=new MutationObserver(list=>{
+  for(const m of list){const el=m.target;if(!(el instanceof HTMLElement)||!el.matches('.sheet,dialog,[data-reveal]'))continue;
+   const now=visible(el),before=shown.get(el);shown.set(el,now);
+   if(now&&before===false&&!calm.matches){el.classList.remove('stark-reveal');void el.offsetWidth;el.classList.add('stark-reveal');setTimeout(()=>el.classList.remove('stark-reveal'),600);}
+  }
+ });
+ document.querySelectorAll('.sheet,dialog,[data-reveal]').forEach(el=>shown.set(el,visible(el)));
+ watch.observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open','class','style']});
 })();
