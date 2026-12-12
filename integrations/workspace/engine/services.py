@@ -86,7 +86,7 @@ def check_model_connection(runtime, provider_id='default'):
     started=time.monotonic()
     result={'provider_id':provider_id,'model':config['model'],'endpoint':config['endpoint'],'checked_at':measured}
     try:
-        message=model_message(config,[{'role':'user','content':'Yalnızca Hazır yaz.'}])
+        message=model_message(config,[{'role':'user','content':'Yalnızca Hazır yaz.'}],key)
         if not isinstance(message.get('content'),str) or not message['content'].strip():
             raise ValueError('Modelden metin yanıtı alınamadı')
         result.update(status='success',latency_ms=round((time.monotonic()-started)*1000),response=message['content'][:300])

@@ -43,7 +43,7 @@ def _decode_audio(payload: dict) -> bytes:
             pcm = wav.readframes(frames)
             if len(pcm) != frames * 2:
                 raise ValueError("Truncated WAV")
-    except (wave.Error, EOFError, ValueError, binascii.Error) as exc:
+    except (wave.Error, EOFError, ValueError, binascii.Error):
         raise RuntimeError("Gemini geçerli 24 kHz mono PCM/WAV döndürmedi.") from None
     return pcm
 

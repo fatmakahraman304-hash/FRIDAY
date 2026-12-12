@@ -260,7 +260,7 @@ def _free_call(prompt_en: str, aspect: str, seed: int) -> tuple[bytes | None, st
     except Exception:
         ctx = None
     err = ""
-    for attempt in range(3):
+    for _attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=150, context=ctx) as r:
                 mime = (r.headers.get("Content-Type") or "").split(";")[0].strip()

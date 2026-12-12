@@ -24,7 +24,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     from PyQt6.QtCore import QPointF, QRectF
     from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPainter, QRadialGradient, QBrush
-    app = QGuiApplication(sys.argv)
+    app = QGuiApplication(sys.argv)  # noqa: F841 — must stay referenced
     from core.avatar import HoloAvatar
     from gui.theme import C, qcol
 

@@ -962,7 +962,7 @@ class _BrowserSession:
                                   "no element was named to click")
         except PlaywrightTimeout:
             return outcome.unverified("browser_control", "click timed out; inspect page before retrying", clicked=None)
-        except Exception as e:
+        except Exception:
             return outcome.unverified("browser_control", "click result unknown; inspect page before retrying", operation="click")
 
     async def type_text(self, selector: str = None, text: str = "",
@@ -991,7 +991,7 @@ class _BrowserSession:
         try:
             await page.keyboard.press(key)
             return outcome.unverified("browser_control", "key delivered; application result needs inspection", pressed=key)
-        except Exception as e:
+        except Exception:
             return outcome.unverified("browser_control", "key result unknown; inspect before retrying", operation="press")
 
     async def get_text(self) -> str:
@@ -1067,7 +1067,7 @@ class _BrowserSession:
             ("searchbox",   page.get_by_role("searchbox")),
             ("combobox",    page.get_by_role("combobox", name=description)),
         ]
-        for method, loc in candidates:
+        for _method, loc in candidates:
             try:
                 el = loc.first
                 if await el.count() == 0:
@@ -1121,7 +1121,7 @@ class _BrowserSession:
         try:
             await page.go_back(timeout=10_000)
             return outcome.unverified("browser_control", "history request returned; inspect destination", operation="back")
-        except Exception as e:
+        except Exception:
             return outcome.unverified("browser_control", "navigation result unknown; inspect page", operation="back")
 
     async def forward(self) -> str:
@@ -1129,7 +1129,7 @@ class _BrowserSession:
         try:
             await page.go_forward(timeout=10_000)
             return outcome.unverified("browser_control", "history request returned; inspect destination", operation="forward")
-        except Exception as e:
+        except Exception:
             return outcome.unverified("browser_control", "navigation result unknown; inspect page", operation="forward")
 
     async def reload(self) -> str:
@@ -1137,7 +1137,7 @@ class _BrowserSession:
         try:
             await page.reload(timeout=15_000)
             return outcome.unverified("browser_control", "reload returned; inspect page", operation="reload")
-        except Exception as e:
+        except Exception:
             return outcome.unverified("browser_control", "navigation result unknown; inspect page", operation="reload")
 
     async def close_browser(self) -> str:

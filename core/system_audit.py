@@ -69,10 +69,6 @@ def wish_devices():
     files, _tag, err = sync_hub.read_gist(token, gist)
     if err:
         return _r(FAIL, f"Ortak hafızaya ulaşılamadı: {err}", "GitHub anahtarının süresi dolmuş olabilir; yenisini gir.")
-    try:
-        devices = json.loads((files or {}).get("devices.json") or "[]")
-    except ValueError:
-        devices = []
     beats = [json.loads(t) for n, t in (files or {}).items() if n.startswith("device-")]
     try:
         recent = json.loads((files or {}).get("recent.json") or "[]")

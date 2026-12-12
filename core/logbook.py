@@ -27,7 +27,6 @@ from core.identity import data_home
 
 
 def log_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
     return data_home() / "logs"
 
 

@@ -16,7 +16,6 @@ from core.identity import data_home
 
 
 def data_dir():
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
     return data_home()
 
 

@@ -855,7 +855,7 @@ def run(folder: Path, task: str, log=print, brain_list: list | None = None, max_
     finish_retries = 0
     previous_tool = ""
     repeated_tool = 0
-    for step in range(max_steps):
+    for _step in range(max_steps):
         _check_cancel()
         _shrink(history)
         try:

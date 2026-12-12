@@ -366,7 +366,6 @@ class FridayUI:
 
     def holo_desk_command(self, parameters: dict) -> dict:
         """Thread-safe, bounded acknowledgement; never opens a camera."""
-        import threading
         request={"params":dict(parameters),"event":threading.Event()}
         self._win._holo_desk_sig.emit(request)
         if not request["event"].wait(1.0):

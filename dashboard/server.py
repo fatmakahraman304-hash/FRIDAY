@@ -1814,7 +1814,7 @@ class DashboardServer:
         ssl_key = BASE_DIR / "config" / "certs" / "aether.key"
         ssl_cert = BASE_DIR / "config" / "certs" / "aether.crt"
         if use_ssl:
-            asyncio.create_task(self._serve_redirector())
+            _spawn(self._serve_redirector())
         else:
             print("[Dashboard] Plain HTTP on your local network. Commands are "
                   "not encrypted; the pairing key still gates access.")

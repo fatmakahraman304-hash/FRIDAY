@@ -88,7 +88,7 @@ class ThinkingStudioDialog(QDialog):
                 self.rows.addItem(item)
             self.status.setText(f"{self.rows.count()} çalışma alanı · normal sohbet içinde otomatik")
             return
-        for n, title, guide, status in studio.search_features(self.query.text(), a, b):
+        for n, title, _guide, status in studio.search_features(self.query.text(), a, b):
             item = QListWidgetItem(f"{n:03d} · {title} — {status}")
             item.setData(Qt.ItemDataRole.UserRole, n)
             self.rows.addItem(item)

@@ -1536,7 +1536,6 @@ class MainWindow(QMainWindow):
         # The wordmark lives once, in the navigation rail.
         name_col = QVBoxLayout()
         name_col.setSpacing(0)
-        display = self._assistant_name.upper()
         self._title_lbl = QLabel("FRIDAY")
         self._title_lbl.setFont(px_font(22, QFont.Weight.Bold, spacing=8))
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
@@ -2084,7 +2083,6 @@ class MainWindow(QMainWindow):
                 lines += [f"  · {v}" for v in value]
             elif value not in ("", None):
                 lines.append(f"{key}: {value}")
-        state = "on" if r.get("enabled") else "off"
         lines.append(f"Durum: {'açık' if r.get('enabled') else 'kapalı'}"
                      f"{' · sessiz saatlerde bekliyor' if r.get('quiet') else ''}"
                      f" · {int(r.get('runs') or 0)} kez çalıştı")
