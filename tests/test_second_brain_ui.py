@@ -157,7 +157,8 @@ class SecondBrainUI(unittest.TestCase):
                 self.wait(lambda:self.js(panel,f"!!document.querySelector('{selector}')"))
                 self.js(panel,f"document.querySelector('{selector}').scrollIntoView({{block:'start'}});document.querySelector('{selector}').click()")
                 self.wait(lambda:self.js(panel,"!!document.querySelector('#job-detail .error')"))
-                self.assertTrue(self.js(panel,"(()=>{const r=document.querySelector('#job-detail .error').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()"))
+                # the details panel re-renders while the job list polls: check the element present right now
+                self.wait(lambda:self.js(panel,"(()=>{const e=document.querySelector('#job-detail .error');if(!e)return false;const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()")===True)
                 self.assertEqual(self.js(panel,"document.querySelector('#job-detail .error').textContent"),'Deşifre test hatası <diagnostic>')
                 self.assertEqual(self.js(panel,"document.activeElement.id"),'job-detail')
                 # Polling refreshed details must not drag the person back down.
