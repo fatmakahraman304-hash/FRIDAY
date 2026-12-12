@@ -55,6 +55,7 @@ from core.routines import rules as R
 
 KINDS = ("say", "prompt", "task", "builtin")
 GRACE = {"say": 2 * 3600, "prompt": 45 * 60, "builtin": 45 * 60, "task": 6 * 3600}
+LATE_ONCE_LIMIT = 7 * 24 * 3600   # a missed one-time reminder is still worth hearing within a week
 STARTUP_WINDOW = 3 * 60     # a startup routine that could not speak by then is skipped
 CALM_SECONDS = 10           # a timed routine does not cut into what the user is saying
 
@@ -386,6 +387,19 @@ class RoutineEngine:
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
         if late > self.grace(r):
+            # A one-time reminder that came due while the computer was off or
+            # asleep used to be deleted without a word — the user never heard
+            # it at all. Within a week it is said late, saying so, once the
+            # assistant can speak; a repeating routine simply waits for its
+            # next turn as before.
+            once = r["trigger"]["rule"].get("type") == "once"
+            if once and r["kind"] == "say" and late <= LATE_ONCE_LIMIT:
+                if not ready:
+                    return
+                due = self.local_dt(nxt).strftime("%d.%m %H:%M")
+                self._fire(dict(r, text=f"(Kaçırılan hatırlatma, {due} için kurulmuştu) {r['text']}"))
+                self._advance(r["id"], dt)
+                return
             self._advance(r["id"], dt, note=f"missed by {late / 60:.0f} min")
             return
         if r["kind"] != "task" and r.get("builtin") not in ("night_review", "night_briefing") and not ready:
