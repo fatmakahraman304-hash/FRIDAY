@@ -160,18 +160,11 @@ def wish_computer():
 
 def wish_coding():
     from core import coding_router, nvidia_account
-    from memory.config_manager import load_api_keys
-    cfg = load_api_keys() or {}
-    deepseek = any("deepseek" in str(k).casefold() for k in cfg) or "deepseek" in json.dumps(cfg.get("providers") or {}).casefold()
-    nvidia = bool(nvidia_account.api_key())
     order = " → ".join(coding_router.name(p) for p in coding_router.ladder(""))
-    note = ("DeepSeek bu sürümde kod motoru olarak kapalı (eski bir istekle kaldırılmış) ve kayıtlı DeepSeek anahtarı açılışta siliniyor. "
-            if not deepseek else "")
-    if not nvidia:
-        return _r(WARN, note + f"Kod yazma sırası: {order}; NVIDIA anahtarı yok, yalnız Gemini yazacak",
-                  "Kodlama için ücretsiz NVIDIA Build anahtarı gir, ya da DeepSeek'in geri gelmesini iste.")
-    return _r(WARN if note else OK, note + f"Kod yazma sırası: {order} (abonelik gerekmez)",
-              "DeepSeek'i yeniden istiyorsan söyle; kod motoru ona çevrilir." if note else "")
+    if not nvidia_account.api_key():
+        return _r(WARN, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok, yalnız Gemini yazacak",
+                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Modeller'e gir.")
+    return _r(OK, f"Kod yazma sırası: {order} (abonelik gerekmez)")
 
 
 def wish_projector():
