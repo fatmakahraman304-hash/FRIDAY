@@ -99,7 +99,13 @@ function drawAgentCards(){
 function buildLiveTaskHistory(){
  const host=$('#reference-live-tasks');
  if(!host)return;
+ // The list re-renders on every poll. Rebuilding the open detail with it threw
+ // away keyboard focus, scroll and the already-loaded log every few seconds;
+ // the existing detail node is carried over instead, and focus put back.
+ const oldDetail=host.querySelector('#job-detail');
+ const detailFocused=!!oldDetail&&document.activeElement===oldDetail;
  host.innerHTML=approvalsHTML()+`<div class="reference-job-list">${localState.jobs.map(job=>`<div class="task"><button class="job-link" data-reference-job="${job.id}"><b>${esc(job.label||job.kind)}</b><small>${new Date(job.created*1000).toLocaleString('tr-TR')}</small></button><span class="tag">${statusText(job.status)}</span><button class="secondary" data-reference-detail="${job.id}">Günlük ve sonuç</button>${['queued','running','waiting'].includes(job.status)?`<button class="secondary" data-reference-cancel="${job.id}">Durdur</button>`:''}</div>`).join('')||emptyNote('Henüz görev yok.')}</div><div id="job-detail" class="card"></div>`;
+ if(oldDetail){const fresh=host.querySelector('#job-detail');if(fresh){fresh.replaceWith(oldDetail);if(detailFocused)oldDetail.focus({preventScroll:true});}}
  document.querySelectorAll('[data-reference-job],[data-reference-detail]').forEach(button=>button.onclick=()=>openReferenceJob(button.dataset.referenceJob||button.dataset.referenceDetail));
  document.querySelectorAll('[data-reference-cancel]').forEach(button=>button.onclick=action(async()=>{await api('cancel',{id:button.dataset.referenceCancel});await updateState();}));
  document.querySelectorAll('[data-approval]').forEach(button=>{button.onclick=action(async()=>{await api('approve',{id:button.dataset.approval,allowed:button.dataset.allowed==='true'});await updateState();});if(button.dataset.allowed==='true'){const always=document.createElement('button');always.className='secondary';always.textContent='Bu araca oturum boyunca izin ver';always.onclick=action(async()=>{await api('approve',{id:button.dataset.approval,allowed:true,always:true});await updateState();});button.after(always);}});
