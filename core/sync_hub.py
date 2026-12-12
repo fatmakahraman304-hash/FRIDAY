@@ -1008,6 +1008,267 @@ def on_owner_change(fn) -> None:
     _state["on_owner"] = fn
 
 
+# ── one brain: who is connected, what they can do, what was said there ───────
+# Every device writes its capabilities into its heartbeat (caps) and the build
+# it runs (ver). This computer notices a new device on the first heartbeat it
+# writes, a device coming back, a device going away, and every line said on
+# another device — so the conversation is one conversation wherever it goes on.
+
+CAP_NAMES = {
+    "mic": "mikrofon", "speaker": "hoparlör", "speech": "konuşma tanıma", "voice_tr": "Türkçe ses",
+    "camera": "kamera", "screen": "ekran", "touch": "dokunmatik", "notify": "bildirim",
+    "vibrate": "titreşim", "wakelock": "ekranı açık tutma", "geo": "konum", "battery": "pil bilgisi",
+    "remote": "kumanda ile yönetim", "computer": "bilgisayar kontrolü", "files": "dosyalar",
+    "code": "kod yazma", "blender": "Blender", "projector": "projeksiyon kontrolü (ADB)",
+    "holo": "Holo Masa", "apps": "150+ uygulama (Composio)", "sync": "ortak hafıza",
+    "tasks": "arka plan görevleri", "screen_share": "ekranını gösterme",
+}
+KIND_NAMES = {"phone": "telefon", "tablet": "tablet", "tv": "televizyon", "projector": "projeksiyon",
+              "watch": "akıllı saat", "pc": "bilgisayar", "receiver": "projeksiyon alıcısı"}
+# what each kind of device must be able to do for FRIDAY to work on it
+NEEDS = {"phone": ("mic", "speaker"), "tablet": ("mic", "speaker"), "tv": ("screen", "speaker"),
+         "projector": ("screen", "speaker"), "watch": ("mic",), "pc": ("computer", "files")}
+
+_listeners = {"device": [], "turns": []}
+_caps_cache: dict = {"at": 0.0, "caps": []}
+
+
+def capabilities() -> list[str]:
+    """What THIS computer can do, checked cheaply and cached for ten minutes."""
+    if time.time() - _caps_cache["at"] < 600 and _caps_cache["caps"]:
+        return list(_caps_cache["caps"])
+    from importlib.util import find_spec
+    caps = ["screen", "computer", "files", "code", "tasks", "sync", "holo", "screen_share"]
+    try:
+        import sounddevice as sd
+        devs = sd.query_devices()
+        if any(d.get("max_input_channels", 0) > 0 for d in devs):
+            caps.append("mic")
+        if any(d.get("max_output_channels", 0) > 0 for d in devs):
+            caps.append("speaker")
+    except Exception:
+        pass
+    if find_spec("cv2") is not None:
+        caps.append("camera")
+    try:
+        from plugins import blender_studio
+        blender_studio.executable()
+        caps.append("blender")
+    except Exception:
+        pass
+    try:
+        from core import adb_control
+        if adb_control.devices():
+            caps.append("projector")
+    except Exception:
+        pass
+    try:
+        from core import composio
+        if composio.is_configured():
+            caps.append("apps")
+    except Exception:
+        pass
+    try:
+        import psutil
+        if hasattr(psutil, "sensors_battery") and psutil.sensors_battery() is not None:
+            caps.append("battery")
+    except Exception:
+        pass
+    _caps_cache.update(at=time.time(), caps=caps)
+    return list(caps)
+
+
+def app_version() -> str:
+    if "ver" not in _caps_cache:
+        try:
+            import subprocess
+            out = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Path(__file__).resolve().parent.parent,
+                                 capture_output=True, text=True, timeout=5,
+                                 **({"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}))
+            _caps_cache["ver"] = out.stdout.strip() if out.returncode == 0 else ""
+        except Exception:
+            _caps_cache["ver"] = ""
+    return _caps_cache["ver"]
+
+
+def describe_caps(caps) -> str:
+    return ", ".join(CAP_NAMES.get(c, c) for c in caps or []) or "bilinmiyor"
+
+
+def describe_device(d: dict) -> str:
+    kind = KIND_NAMES.get(str(d.get("kind")), str(d.get("kind") or "cihaz"))
+    return f"{d.get('name') or 'Adsız cihaz'} ({kind})"
+
+
+def on_device_event(fn) -> None:
+    """fn(event, device) — event is 'new', 'online' or 'offline'. Several listeners allowed."""
+    if fn not in _listeners["device"]:
+        _listeners["device"].append(fn)
+
+
+def off_device_event(fn) -> None:
+    if fn in _listeners["device"]:
+        _listeners["device"].remove(fn)
+
+
+def on_remote_turns(fn) -> None:
+    """fn(turns) — lines just said on the user's OTHER devices, oldest first."""
+    if fn not in _listeners["turns"]:
+        _listeners["turns"].append(fn)
+
+
+def _emit(kind, *args):
+    for fn in list(_listeners[kind]):
+        try:
+            fn(*args)
+        except Exception as exc:
+            _log(f"[Sync] {kind} listener: {exc}")
+
+
+def _known_path() -> Path:
+    return Path(__file__).resolve().parent.parent / "config" / "known_devices.json"
+
+
+def _watch_devices(others: list[dict], now: float) -> None:
+    known = _state.get("known_devices")
+    if known is None:
+        try:
+            known = json.loads(_known_path().read_text(encoding="utf-8"))
+            known = known if isinstance(known, dict) else {}
+        except Exception:
+            known = {}
+        first = not known
+        _state["known_devices"] = known
+        _state["was_online"] = {d["id"] for d in others if device_online(d, now)}
+        if first:                      # the very first look: learn quietly
+            for d in others:
+                known[d["id"]] = {"name": d.get("name"), "kind": d.get("kind"), "first": _now()}
+            _save_known_devices(known)
+            return
+    online = {d["id"] for d in others if device_online(d, now)}
+    changed = False
+    for d in others:
+        if d["id"] not in known:
+            known[d["id"]] = {"name": d.get("name"), "kind": d.get("kind"), "first": _now()}
+            changed = True
+            _log(f"[Sync] Yeni cihaz: {describe_device(d)} — {describe_caps(d.get('caps'))}")
+            _emit("device", "new", dict(d))
+        elif d["id"] in online and d["id"] not in _state["was_online"]:
+            _emit("device", "online", dict(d))
+    for d in others:
+        if d["id"] in _state["was_online"] and d["id"] not in online:
+            _emit("device", "offline", dict(d))
+    _state["was_online"] = online
+    if changed:
+        _save_known_devices(known)
+
+
+def _save_known_devices(known: dict) -> None:
+    try:
+        path = _known_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def _turn_key(t: dict) -> str:
+    return str(t.get("sync_id") or f"{t.get('ts')}|{t.get('device')}|{t.get('role')}|{str(t.get('text'))[:40]}")
+
+
+def _watch_remote_turns(recent: list[dict]) -> None:
+    seen = _state.get("seen_turns")
+    keys = [_turn_key(t) for t in recent]
+    if seen is None:                   # history at start-up is in the prompt already
+        _state["seen_turns"] = set(keys)
+        return
+    me = device_name()
+    fresh = [t for t, k in zip(recent, keys) if k not in seen and str(t.get("device")) != me
+             and time.time() - _ts(str(t.get("ts", ""))) < 600]
+    seen.update(keys)
+    if len(seen) > 400:
+        _state["seen_turns"] = set(keys)
+    if fresh:
+        _emit("turns", fresh)
+
+
+def remote_turns_note(turns: list[dict]) -> str:
+    lines = [f"[{t.get('device', '?')}] {'Kullanıcı' if t.get('role') == 'user' else 'FRIDAY'}: "
+             f"{str(t.get('text', ''))[:300]}" for t in turns]
+    return ("[ORTAK BEYİN — kullanıcının diğer cihazında az önce konuşulanlar; aynı sen, aynı kullanıcı. "
+            "Bunlar yeni komut değil, konuşmanın devamı için bağlam. Yanıt verme.]\n" + "\n".join(lines))
+
+
+# live diagnostics of another device (the audit asks, web/app.js answers)
+def request_diag(dev_id: str) -> str:
+    """Ask a device for its live self-check. Returns the nonce to wait for ('' if not possible)."""
+    s = settings()
+    if not (s.get("github_token") and s.get("gist_id")):
+        return ""
+    nonce = uuid.uuid4().hex[:12]
+    item = {"id": f"{device_id()}-diag-{nonce}", "kind": "diag", "nonce": nonce,
+            "from": device_name(), "ts": _now()}
+    with _state["lock"]:
+        _enqueue_locked("out_cmds", (dev_id, item))
+    return nonce
+
+
+def _collect_diags(files: dict) -> None:
+    diags = {}
+    for name, text in files.items():
+        if name.startswith("diag-") and name.endswith(".json"):
+            try:
+                d = json.loads(text)
+                if isinstance(d, dict):
+                    diags[name[5:-5]] = d
+            except Exception:
+                pass
+    _state["diags"] = diags
+
+
+def diag_for(dev_id: str) -> dict:
+    return dict((_state.get("diags") or {}).get(dev_id) or {})
+
+
+def _own_diag(nonce: str) -> dict:
+    checks = []
+    caps = capabilities()
+    checks.append({"name": "Mikrofon", "ok": "mic" in caps, "detail": "var" if "mic" in caps else "bulunamadı"})
+    checks.append({"name": "Hoparlör", "ok": "speaker" in caps, "detail": "var" if "speaker" in caps else "bulunamadı"})
+    try:
+        from memory.config_manager import get_gemini_key
+        key = bool(get_gemini_key())
+    except Exception:
+        key = False
+    checks.append({"name": "Yapay zekâ anahtarı", "ok": key, "detail": "kayıtlı" if key else "yok"})
+    return {"nonce": nonce, "at": _now(), "id": device_id(), "name": device_name(), "kind": "pc",
+            "ver": app_version(), "caps": caps, "checks": checks}
+
+
+def snapshot_devices() -> list[dict]:
+    """A fresh read of every device's heartbeat (this computer included), for the audit."""
+    s = settings()
+    token, gid = s.get("github_token", ""), s.get("gist_id", "")
+    if not (token and gid):
+        return []
+    files, _tag, err = read_gist(token, gid)
+    if err or not files:
+        return [dict(d) for d in _state["devices"]]
+    out = []
+    for name, text in files.items():
+        if name.startswith("device-"):
+            try:
+                d = json.loads(text)
+                if isinstance(d, dict) and d.get("id"):
+                    out.append(d)
+            except Exception:
+                pass
+    _collect_diags(files)
+    return out
+
+
 # ── the loop ──────────────────────────────────────────────────────────────────
 
 def start(inject) -> bool:
@@ -1130,6 +1391,8 @@ def _cycle() -> None:
                 pass
     _state["devices"] = others
     _update_owner(me)
+    _watch_devices(others, now)
+    _collect_diags(files)
 
     # 0b. "update every device" — pressed on another device
     try:
@@ -1190,6 +1453,11 @@ def _cycle() -> None:
                 _reply(cid, "Bu komut daha önce alındı; sonucu doğrulanamadı ve otomatik tekrarlanmadı.")
             continue
         _state["done"].add(cid)
+        if cmd.get("kind") == "diag":            # another device's audit asks how this computer is
+            writes[f"diag-{me}.json"] = json.dumps(_own_diag(str(cmd.get("nonce") or "")), ensure_ascii=False)
+            with _state["lock"]:
+                _state["pending"] = [p for p in _state["pending"] if p.get("id") != cid]
+            continue
         if cmd.get('kind') == 'workspace':
             _run_workspace_command(cid,cmd.get('command'))
         elif cmd.get("kind") in _ITEM_KINDS:
@@ -1242,6 +1510,7 @@ def _cycle() -> None:
                     ids.add(sid)
         writes["recent.json"] = json.dumps(recent[-RECENT_MAX:], ensure_ascii=False)
     _state["recent"] = recent[-RECENT_MAX:]
+    _watch_remote_turns(recent)
 
     # 3-. notifications: shared keys and who turned them on
     _push_setup(files, writes)
@@ -1303,7 +1572,7 @@ def _cycle() -> None:
         _state["last_beat"] = now
         info = {"id": me, "name": device_name(), "kind": "pc", "os": platform.system(),
                 "seen": _now(), "commands": True, "active": _state["active"],
-                "claim": _state["claim"], **health()}
+                "claim": _state["claim"], "caps": capabilities(), "ver": app_version(), **health()}
         writes[f"device-{me}.json"] = json.dumps(info, ensure_ascii=False)
 
     if not writes or write_files(token, gid, writes):

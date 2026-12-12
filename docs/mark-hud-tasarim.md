@@ -65,3 +65,21 @@ bu düğmeye basınca, kendi Hugging Face anahtarınla görüntüden-3D motoruna
 (Blender için), hafifletilmiş kopyası Holo Masa'da ellerle döndürülür, taşınır,
 büyütülür. Anahtar **Hugging Face anahtarı** düğmesiyle girilir; daha önce başka bir
 adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model yap".
+
+## Tek beyin: bütün cihazlar bir FRIDAY
+
+- **Konuşma her yerde aynı:** bir cihazda söylenen her satır ortak beyne (gist)
+  yazılır; açık olan diğer cihazlar onu birkaç saniye içinde **yanıt vermeden
+  bağlam** olarak alır. Telefonda başlayan konuşma bilgisayarda kaldığı yerden sürer.
+- **Tek çıkış:** her cihaz anlar, yalnız biri konuşur (önce telefon, sonra
+  bilgisayar, sonra diğerleri; az önce dokunduğun cihaz öne geçer). Web cihazları
+  artık kullanımdayken 30 sn'de bir kalp atışı yazar — önceden 2 dakikada bir
+  yazdıkları için masaüstü telefonu çoğu zaman "yok" sayıp kendisi konuşuyordu.
+- **Görev her yerden:** bilgisayar işi bilgisayara, ekran/link işi TV'ye gider
+  (mevcut gelen kutusu); her cihaz yapabildiklerini kalp atışına yazar.
+- **Yeni cihaz anında:** ilk kalp atışında bilgisayar ve diğer cihazlar onu görür,
+  sesli yanıt veren cihaz "Yeni cihaz bağlandı: … yapabildikleri: …" der.
+- **Cihaz denetimi:** Sistem Denetimi'nde **BAĞLI CİHAZLAR** grubu her cihazı türüne
+  ve yeteneklerine göre dener; açık cihazlardan canlı öz-denetim ister (mikrofon
+  izni, anahtar, ortak hafıza, yapay zekâ bağlantısı…). Sayfa açıkken yeni bir
+  cihaz bağlanırsa hemen listeye eklenip denetlenir.

@@ -402,6 +402,7 @@ S.name = "FRIDAY";
       memory = mergeMemory(J(f['memory.json'], {}), memory);
       recent = J(f['recent.json'], []);
       devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
+      watchDevices(); watchTurns();
       const writes = { ...extra };
       const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
@@ -418,7 +419,7 @@ S.name = "FRIDAY";
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
       if (remSig(mergeReminders(cloudRem, [])) !== remSig(reminders)) writes['reminders.json'] = JSON.stringify(reminders);
       saveRem(); renderRem();
-      if (beatDirty || !lastBeat || Date.now() - lastBeat > (isActive() ? 120000 : 240000)) {
+      if (beatDirty || !lastBeat || Date.now() - lastBeat > (isActive() ? 30000 : 120000)) {
         lastBeat = Date.now(); beatDirty = false;
         writes['device-' + S.id + '.json'] = JSON.stringify(myBeat());
       }
@@ -435,7 +436,39 @@ S.name = "FRIDAY";
   let lastBeat = 0, beatDirty = false, syncing = false;
   async function syncLoop() {
     if (!syncing) { syncing = true; try { await syncNow(); } finally { syncing = false; } }
-    setTimeout(syncLoop, document.visibilityState === 'visible' ? 30000 : 120000);
+    // in use: every few seconds, so a new device and the other devices' words arrive at once
+    setTimeout(syncLoop, document.visibilityState !== 'visible' ? 120000 : isActive() ? 8000 : 25000);
+  }
+  // a device joining for the first time is learnt at once and said by the device with the voice
+  let knownDevs = J(localStorage.getItem('aether_known_devs'), null);
+  function watchDevices() {
+    const others = devices.filter(d => d.id && d.id !== S.id);
+    if (!knownDevs) { knownDevs = others.map(d => d.id); localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs)); return; }
+    for (const d of others) {
+      if (knownDevs.includes(d.id)) continue;
+      knownDevs.push(d.id);
+      const caps = (d.caps || []).map(c => CAP_TR[c] || c).join(', ') || 'bilinmiyor';
+      const msg = `Yeni cihaz bağlandı: ${d.name} (${KIND_NAMES[d.kind] || d.kind}). Yapabildikleri: ${caps}.`;
+      toast('🔗 ' + d.name + ' bağlandı'); sys('🔗 ' + msg);
+      if (amOwner() && ws && ready) tellBrain(msg);
+    }
+    localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs.slice(-50)));
+  }
+  const CAP_TR = { mic: 'mikrofon', speaker: 'hoparlör', speech: 'konuşma tanıma', voice_tr: 'Türkçe ses', camera: 'kamera', screen: 'ekran',
+    touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
+    remote: 'kumanda ile yönetim', computer: 'bilgisayar kontrolü', files: 'dosyalar', code: 'kod yazma', blender: 'Blender',
+    projector: 'projeksiyon kontrolü', holo: 'Holo Masa', apps: '150+ uygulama', sync: 'ortak hafıza', tasks: 'arka plan görevleri',
+    screen_share: 'ekranını gösterme' };
+  // what was just said on another device becomes context in this conversation (no answer to it)
+  let seenTurns = null;
+  function watchTurns() {
+    const key = t => t.sync_id || `${t.ts}|${t.device}|${t.role}|${String(t.text || '').slice(0, 40)}`;
+    if (!seenTurns) { seenTurns = new Set(recent.map(key)); return; }
+    const fresh = recent.filter(t => !seenTurns.has(key(t)) && t.device !== devName() && Date.now() - Date.parse(t.ts || 0) < 600000);
+    recent.forEach(t => seenTurns.add(key(t)));
+    if (!fresh.length || !(ws && ready)) return;
+    const lines = fresh.map(t => `[${t.device}] ${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${String(t.text || '').slice(0, 300)}`).join('\n');
+    send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[ORTAK BEYİN — kullanıcının diğer cihazında az önce konuşulanlar; aynı sen, aynı kullanıcı. Yeni komut değil, konuşmanın devamı için bağlam. Yanıt verme.]\n' + lines }] }], turnComplete: false } });
   }
   setTimeout(syncLoop, 1500);
 
@@ -449,7 +482,44 @@ S.name = "FRIDAY";
   let lastInteract = Date.now(), owner = null, ownerName = '', resumeMic = false;
   const isActive = () => document.visibilityState === 'visible' && (micOn || Date.now() - lastInteract < 10 * 60000);
   const myBeat = () => ({ id: S.id, name: devName(), kind: KIND, seen: new Date().toISOString(), commands: false,
-                          active: isActive(), claim: S.claim || '', ...battery });
+                          active: isActive(), claim: S.claim || '', caps: myCaps(), ver: myVer, ...battery });
+  // ── one brain: what this device can do, so every other device (and the
+  // desktop's system audit) knows it the moment it joins ─────────────────────
+  let myVer = '';
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(j => { myVer = j.version || ''; }).catch(() => {});
+  function myCaps() {
+    const c = [], n = navigator;
+    if (n.mediaDevices?.getUserMedia) c.push('mic', 'camera');
+    if (window.AudioContext || window.webkitAudioContext) c.push('speaker');
+    if (window.SpeechRecognition || window.webkitSpeechRecognition) c.push('speech');
+    try { if ((speechSynthesis.getVoices() || []).some(v => /^tr/i.test(v.lang))) c.push('voice_tr'); } catch {}
+    c.push('screen');
+    if (n.maxTouchPoints > 0) c.push('touch');
+    if ('Notification' in window) c.push('notify');
+    if (n.vibrate) c.push('vibrate');
+    if ('wakeLock' in n) c.push('wakelock');
+    if (n.geolocation) c.push('geo');
+    if (battery.battery != null) c.push('battery');
+    if (KIND === 'tv' || KIND === 'projector') c.push('remote');
+    if (Cloud.ok()) c.push('sync');
+    return c;
+  }
+  async function myDiag(nonce) {
+    const checks = [];
+    const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail });
+    let mic = 'bilinmiyor';
+    try { mic = (await navigator.permissions.query({ name: 'microphone' })).state; } catch {}
+    add('Mikrofon izni', mic !== 'denied', { granted: 'verilmiş', prompt: 'ilk konuşmada sorulur', denied: 'ENGELLİ — tarayıcı ayarından aç' }[mic] || mic);
+    add('Yapay zekâ anahtarı', !!S.key, S.key ? 'kayıtlı' : 'yok — ⚙ Ayarlar');
+    add('Ortak hafıza', Cloud.ok(), Cloud.ok() ? 'bağlı' : 'kurulmamış');
+    add('İnternet', navigator.onLine, navigator.onLine ? 'çevrimiçi' : 'çevrimdışı');
+    add('Güvenli bağlantı', isSecureContext, isSecureContext ? 'HTTPS' : 'HTTPS değil — mikrofon çalışmaz');
+    if ('Notification' in window) add('Bildirim izni', Notification.permission !== 'denied', Notification.permission);
+    add('Sesli yanıt', true, amOwner() ? 'bu cihazda' : (ownerName || 'başka cihazda'));
+    let brain = 'denenmedi';
+    if (S.key) { try { const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=' + encodeURIComponent(S.key)); brain = r.ok ? 'yanıt veriyor' : 'HTTP ' + r.status; add('Yapay zekâ bağlantısı', r.ok, brain); } catch (e) { add('Yapay zekâ bağlantısı', false, 'ulaşılamadı'); } }
+    return { nonce, at: new Date().toISOString(), id: S.id, name: devName(), kind: KIND, ver: myVer, caps: myCaps(), checks };
+  }
   // This device's battery where the browser tells (Android Chrome; not iPhone).
   let battery = {};
   (async () => { try { const b = await navigator.getBattery?.(); if (!b) return;
@@ -642,6 +712,9 @@ S.name = "FRIDAY";
           showCode(); $('t-code').hidden = false; sys(`📋 ${title}`);
           if (amOwner()) { const note = `Bilgisayardaki arka plan görevi bitti: "${title}". Sonuç ekranda. Kullanıcıya başlığı ve ana sonucu bir iki cümleyle söyle:\n${String(c.text).slice(0, 1500)}`;
             if (ws && ready) tellBrain(note); else connect().then(() => tellBrain(note)).catch(() => toast('📋 ' + title)); }
+        } else if (c.kind === 'diag') {
+          // another device's system audit asks how this one is
+          myDiag(c.nonce || '').then(d => syncNow({ ['diag-' + S.id + '.json']: JSON.stringify(d) })).catch(() => {});
         } else if (c.kind === 'ring') {
           ringHere(from);
         } else if (c.kind === 'guard') {

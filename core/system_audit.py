@@ -30,8 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
-G_WISH, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "ÇALIŞMA ORTAMI", "BİLEŞENLER", "KOD SAĞLIĞI"
-GROUPS = (G_WISH, G_ENV, G_PARTS, G_CODE)
+G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "BAĞLI CİHAZLAR", "ÇALIŞMA ORTAMI", "BİLEŞENLER", "KOD SAĞLIĞI"
+GROUPS = (G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -73,9 +73,15 @@ def wish_devices():
         devices = json.loads((files or {}).get("devices.json") or "[]")
     except ValueError:
         devices = []
-    kinds = sorted({str(d.get("kind")) for d in devices if isinstance(d, dict)})
-    return _r(OK, f"Ortak hafıza çalışıyor · {len(files or {})} dosya" +
-                  (f" · kayıtlı cihaz türleri: {', '.join(kinds)}" if kinds else ""))
+    beats = [json.loads(t) for n, t in (files or {}).items() if n.startswith("device-")]
+    try:
+        recent = json.loads((files or {}).get("recent.json") or "[]")
+    except ValueError:
+        recent = []
+    spoken = sorted({str(t.get("device")) for t in recent if isinstance(t, dict) and t.get("device")})
+    return _r(OK, f"Tek beyin çalışıyor · {len(beats)} cihaz aynı hafızada · ortak konuşmada {len(recent)} satır"
+                  + (f" ({', '.join(spoken[:5])})" if spoken else "")
+                  + " · bir cihazda söylenen diğerinde anında bağlam olur")
 
 
 def _git(*args):
@@ -278,6 +284,104 @@ WISHES = (
 )
 
 
+# ── BAĞLI CİHAZLAR ────────────────────────────────────────────────────────────
+# Every device in the shared brain, checked by what IT can do: its heartbeat
+# says its kind and capabilities, and while it is on it answers a live
+# self-check (web/app.js myDiag, sync_hub._own_diag).
+ICON = {"phone": "📱", "tablet": "📱", "tv": "📺", "projector": "📽", "watch": "⌚", "pc": "💻", "receiver": "📡"}
+DIAG_WAIT = 30.0
+
+
+def _age(d) -> float:
+    from core import sync_hub
+    return time.time() - sync_hub._ts(str(d.get("seen", "")))
+
+
+def _ago(sec: float) -> str:
+    if sec < 90:
+        return f"{int(sec)} sn önce"
+    if sec < 3570:
+        return f"{int(sec // 60)} dk önce"
+    if sec < 172800:
+        return f"{max(1, round(sec / 3600))} saat önce"
+    return f"{int(sec // 86400)} gün önce"
+
+
+def this_computer():
+    from core import sync_hub
+    caps = sync_hub.capabilities()
+    need = [c for c in sync_hub.NEEDS["pc"] if c not in caps]
+    text = f"Yapabildikleri: {sync_hub.describe_caps(caps)}"
+    return _r(FAIL if need else OK, text if not need else f"Eksik: {sync_hub.describe_caps(need)} · {text}")
+
+
+def device_check(d: dict, live: bool = True):
+    """One device, judged by its own kind and capabilities, plus its live self-check."""
+    def run():
+        from core import sync_hub
+        kind = str(d.get("kind") or "")
+        caps = list(d.get("caps") or [])
+        age = _age(d)
+        online = age < 180
+        parts = [f"{'bağlı' if online else 'kapalı/uykuda'} · son görülme {_ago(age)}"]
+        if d.get("ver"):
+            parts.append(f"sürüm {str(d['ver'])[:12]}")
+        if d.get("battery") is not None:
+            parts.append(f"pil %{d['battery']}{' (şarjda)' if d.get('charging') else ''}")
+        if caps:
+            parts.append("yapabildikleri: " + sync_hub.describe_caps(caps))
+        else:
+            parts.append("yetenek bilgisi yok (eski sürüm — güncellenince gelir)")
+        missing = [c for c in sync_hub.NEEDS.get(kind, ()) if caps and c not in caps]
+        status = OK if online else WARN
+        fix = "" if online else "Cihazda FRIDAY'ı aç; açılınca kendiliğinden bağlanır."
+        if missing:
+            status, fix = FAIL, f"Bu {sync_hub.KIND_NAMES.get(kind, 'cihaz')} için gerekli: {sync_hub.describe_caps(missing)}."
+        if online and live and kind != "receiver" and sync_hub._state.get("thread"):
+            nonce = sync_hub.request_diag(d["id"])
+            deadline = time.monotonic() + DIAG_WAIT
+            answer = {}
+            while nonce and time.monotonic() < deadline:
+                time.sleep(3)
+                sync_hub.snapshot_devices()
+                got = sync_hub.diag_for(d["id"])
+                if got.get("nonce") == nonce:
+                    answer = got
+                    break
+            if answer:
+                bad = [c for c in answer.get("checks", []) if not c.get("ok")]
+                parts.append("canlı denetim: " + "; ".join(f"{c['name']} {c['detail']}" for c in answer.get("checks", [])))
+                if bad:
+                    status = FAIL
+                    fix = "Düzeltilecek: " + ", ".join(f"{c['name']} ({c['detail']})" for c in bad)
+            elif nonce:
+                parts.append(f"canlı denetime {DIAG_WAIT:.0f} sn içinde yanıt vermedi (ekranı kapalı ya da arka planda olabilir)")
+                status = WARN if status == OK else status
+        return _r(status, " · ".join(parts), fix)
+    return run
+
+
+def device_items(live: bool = True):
+    """(title, fn) for this computer and every device of the shared brain. Reads the gist once."""
+    from core import sync_hub
+    items = [(f"💻 {sync_hub.device_name()} (bu bilgisayar)", this_computer)]
+    s = sync_hub.settings()
+    if not (s.get("github_token") and s.get("gist_id")):
+        items.append(("Ortak beyin", lambda: _r(FAIL, "Cihaz ağı kurulmamış — diğer cihazlar görünmez",
+                                              "'FRIDAY'ı her cihaza kur' de, çıkan karekodu telefonla okut.")))
+        return items
+    me = sync_hub.device_id()
+    devs = [d for d in sync_hub.snapshot_devices() if d.get("id") != me]
+    devs.sort(key=lambda d: (_age(d) >= 180, _age(d)))
+    if not devs:
+        items.append(("Ortak beyin", lambda: _r(WARN, "Ortak beyin kurulu ama başka cihaz yok",
+                                              "Telefonda FRIDAY'ı aç, ⚙ → kurulum bağlantısını yapıştır.")))
+    for d in devs[:12]:
+        title = f"{ICON.get(d.get('kind'), '🔗')} {sync_hub.describe_device(d)}"
+        items.append((title, device_check(d, live)))
+    return items
+
+
 # ── ÇALIŞMA ORTAMI ────────────────────────────────────────────────────────────
 def _env(fn, registry=None):
     def run():
@@ -349,8 +453,13 @@ CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor
 
 
 # ── runner ────────────────────────────────────────────────────────────────────
-def plan(registry=None, components=True):
+def plan(registry=None, components=True, devices=True):
     out = [(G_WISH, t, f) for t, f in WISHES]
+    if devices:
+        try:
+            out += [(G_DEV, t, f) for t, f in device_items()]
+        except Exception as exc:
+            out.append((G_DEV, "Cihazlar", lambda exc=exc: _r(FAIL, f"Cihaz listesi okunamadı: {exc}")))
     out += [(G_ENV, t, f) for t, f in env_checks(registry)]
     if components:
         out += [(G_PARTS, t, f) for t, f in part_checks()]
@@ -358,9 +467,9 @@ def plan(registry=None, components=True):
     return out
 
 
-def run(progress=None, registry=None, components=True, timeout=120.0, workers=4) -> list[dict]:
+def run(progress=None, registry=None, components=True, timeout=120.0, workers=6, items=None) -> list[dict]:
     """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
-    items = plan(registry, components)
+    items = plan(registry, components) if items is None else items
     rows = []
     pool = cf.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="friday-audit")
 

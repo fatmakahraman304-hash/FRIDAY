@@ -305,6 +305,29 @@
         const p = profile(); return ok(`Ad: ${p.devName || '—'} · tür: ${p.kind || 'otomatik'} · ses: ${p.voice || 'Charon'}${p.city ? ' · şehir: ' + p.city : ''}`);
       });
     }
+    // 6b · every device of the shared brain, judged by what it can do
+    if (web) add('BAĞLI CİHAZLAR', 'Ortak beyindeki cihazlar', async ctx => {
+      const p = profile(); if (!p.tok || !p.gist) return warn('Ortak beyin bu cihazda kurulu değil — diğer cihazlar görünmez');
+      const r = await get('https://api.github.com/gists/' + encodeURIComponent(p.gist), { headers: { Authorization: 'token ' + p.tok } });
+      if (!r.ok) return fail('Ortak beyin okunamadı (HTTP ' + r.status + ')');
+      const files = (await r.json()).files || {};
+      ctx.devs = Object.entries(files).filter(([k]) => k.startsWith('device-')).map(([, f]) => { try { return JSON.parse(f.content); } catch { return null; } }).filter(Boolean);
+      const online = ctx.devs.filter(d => Date.now() - Date.parse(d.seen || 0) < 180000);
+      return ok(`${ctx.devs.length} cihaz aynı beyinde, ${online.length} tanesi şu an bağlı`);
+    });
+    if (web) add('BAĞLI CİHAZLAR', 'Her cihaz kendi yeteneklerine göre', async ctx => {
+      if (!ctx.devs) return skip('Cihaz listesi yok');
+      const NEED = { phone: ['mic', 'speaker'], tablet: ['mic', 'speaker'], tv: ['screen', 'speaker'], projector: ['screen', 'speaker'], watch: ['mic'], pc: ['computer', 'files'] };
+      const TR = { mic: 'mikrofon', speaker: 'hoparlör', screen: 'ekran', computer: 'bilgisayar kontrolü', files: 'dosyalar', speech: 'konuşma tanıma', camera: 'kamera', notify: 'bildirim', blender: 'Blender', projector: 'projeksiyon', apps: '150+ uygulama', code: 'kod', holo: 'Holo Masa', vibrate: 'titreşim', remote: 'kumanda', sync: 'ortak hafıza' };
+      const lines = [], bad = [];
+      for (const d of ctx.devs) {
+        const caps = d.caps || [], miss = caps.length ? (NEED[d.kind] || []).filter(c => !caps.includes(c)) : [];
+        const age = Math.round((Date.now() - Date.parse(d.seen || 0)) / 60000);
+        lines.push(`${d.name} (${d.kind}) ${age < 3 ? 'bağlı' : age + ' dk önce'} — ${caps.map(c => TR[c] || c).join(', ') || 'yetenek bilgisi yok'}`);
+        if (miss.length) bad.push(`${d.name}: ${miss.map(c => TR[c] || c).join(', ')} yok`);
+      }
+      return bad.length ? fail(bad.join(' | ') + ' · ' + lines.join(' · ')) : ok(lines.join(' · '));
+    });
     // 7 · the desktop FRIDAY's own component checks
     add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {
       if (!DASH) return skip('Bilgisayardaki FRIDAY panelinden açıldığında 12 bileşeni ayrıca dener (/assets/denetim.html)');

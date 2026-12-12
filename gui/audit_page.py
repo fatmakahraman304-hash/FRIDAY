@@ -122,6 +122,8 @@ class AuditPage(QWidget):
     back_requested = pyqtSignal()
     _row = pyqtSignal(dict)
     _done = pyqtSignal(list)
+    _planned = pyqtSignal(list)
+    _device_sig = pyqtSignal(str, dict)
 
     def __init__(self, parent=None, registry=None):
         super().__init__(parent)
@@ -206,6 +208,15 @@ class AuditPage(QWidget):
 
         self._row.connect(self._on_row)
         self._done.connect(self._on_done)
+        self._planned.connect(self._on_planned)
+        self._device_sig.connect(self._on_device)
+        # a device joining while this page is open is checked at once
+        try:
+            from core import sync_hub
+            sync_hub.on_device_event(self._device_sig.emit)
+            self.destroyed.connect(lambda *_: sync_hub.off_device_event(self._device_sig.emit))
+        except Exception:
+            pass
 
     # ── building the list ─────────────────────────────────────────────────
     def _build(self, items):
@@ -237,24 +248,18 @@ class AuditPage(QWidget):
         if self._thread and self._thread.is_alive():
             return
         from core import system_audit
-        try:
-            items = system_audit.plan(self._registry)
-        except Exception as exc:
-            self.lead.setText(f"Denetim hazırlanamadı: {exc}")
-            return
-        self._build(items)
         self._results = []
-        self.ring.total, self.ring.done, self.ring.score = len(items), 0, None
+        self.ring.total, self.ring.done, self.ring.score = 0, 0, None
         self.ring.set_busy(True)
-        for row in self._rows.values():
-            row.set("run", "deneniyor…", "", None)
         self.run_btn.setEnabled(False)
-        self.lead.setText("FRIDAY bütün parçalarını deniyor…")
+        self.lead.setText("Bağlı cihazlar öğreniliyor, denetim hazırlanıyor…")
         self._started = time.monotonic()
 
         def work():
             try:
-                rows = system_audit.run(progress=self._row.emit, registry=self._registry)
+                items = system_audit.plan(self._registry)
+                self._planned.emit(items)
+                rows = system_audit.run(progress=self._row.emit, registry=self._registry, items=items)
             except Exception as exc:
                 rows = [{"group": system_audit.G_CODE, "title": "Denetim", "status": "fail",
                          "detail": f"Denetim yarıda kaldı: {exc}", "fix": "", "seconds": 0}]
@@ -262,8 +267,66 @@ class AuditPage(QWidget):
         self._thread = threading.Thread(target=work, daemon=True, name="friday-system-audit")
         self._thread.start()
 
+    def _on_planned(self, items):
+        self._build(items)
+        self.ring.total = len(items)
+        for row in self._rows.values():
+            row.set("run", "deneniyor…", "", None)
+        devices = sum(1 for g, _t, _f in items if g == "BAĞLI CİHAZLAR")
+        self.lead.setText(f"FRIDAY bütün parçalarını deniyor… ({devices} cihaz)")
+
+    def _on_device(self, event, dev):
+        """A device joined, came back or left while the page is open."""
+        from core import sync_hub, system_audit
+        who = sync_hub.describe_device(dev)
+        if event == "offline":
+            self.now.setText(f"› {who} bağlantısı kesildi.")
+            return
+        title = f"{system_audit.ICON.get(dev.get('kind'), '🔗')} {who}"
+        self.now.setText(f"› {'Yeni cihaz bağlandı' if event == 'new' else 'Bağlandı'}: {who} — denetleniyor…")
+        if (system_audit.G_DEV, title) not in self._rows:
+            self._add_row(system_audit.G_DEV, title)
+        self._rows[(system_audit.G_DEV, title)].set("run", "deneniyor…", "", None)
+        fn = system_audit.device_check(dev)
+
+        def work():
+            started = time.monotonic()
+            try:
+                status, detail, fix = fn()
+            except Exception as exc:
+                status, detail, fix = "fail", str(exc), ""
+            self._row.emit({"group": system_audit.G_DEV, "title": title, "status": status, "detail": detail,
+                            "fix": fix, "seconds": round(time.monotonic() - started, 2)})
+        threading.Thread(target=work, daemon=True, name="friday-device-audit").start()
+
+    def _add_row(self, group, title):
+        for i in range(self._list.count() - 1):
+            box = self._list.itemAt(i).widget()
+            label = box.findChild(QLabel) if box else None
+            if label and label.text().strip() == group:
+                row = AuditRow(title)
+                box.layout().addWidget(row)
+                self._rows[(group, title)] = row
+                return
+        self._build_group(group)
+        self._add_row(group, title)
+
+    def _build_group(self, group):
+        box = QFrame()
+        box.setObjectName("auditGroup")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 4)
+        lay.setSpacing(0)
+        label = QLabel(f"   {group}")
+        label.setFont(px_font(11, QFont.Weight.Bold, spacing=4))
+        label.setStyleSheet(f"color: {C.PRI}; background: transparent; padding: 10px 0 6px 0;")
+        lay.addWidget(label)
+        self._list.insertWidget(min(1, self._list.count() - 1), box)
+        return lay
+
     def _on_row(self, r):
-        self._results.append(r)
+        self._results = [x for x in self._results if (x["group"], x["title"]) != (r["group"], r["title"])] + [r]
+        self.ring.total = max(self.ring.total, len(self._results))
         row = self._rows.get((r["group"], r["title"]))
         if row:
             row.set(r["status"], r["detail"], r["fix"], r["seconds"])

@@ -1,0 +1,129 @@
+"""One brain on every device: joining devices are learnt at once, words said on
+one device become context on the others, and the audit checks each device by
+what it can do."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from core import sync_hub, system_audit
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+class OneBrain(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.known = Path(self.tmp.name) / "known.json"
+        self.p = mock.patch.object(sync_hub, "_known_path", return_value=self.known)
+        self.p.start()
+        for key in ("known_devices", "was_online", "seen_turns"):
+            sync_hub._state.pop(key, None)
+        self.events = []
+        self.fn = lambda e, d: self.events.append((e, d["id"]))
+        sync_hub.on_device_event(self.fn)
+
+    def tearDown(self):
+        sync_hub.off_device_event(self.fn)
+        self.p.stop()
+        self.tmp.cleanup()
+        for key in ("known_devices", "was_online", "seen_turns"):
+            sync_hub._state.pop(key, None)
+
+    def test_new_device_is_learnt_at_once_and_remembered(self):
+        now = time.time()
+        tel = {"id": "tel", "name": "Telefonum", "kind": "phone", "seen": iso(now), "caps": ["mic", "speaker"]}
+        sync_hub._watch_devices([tel], now)              # first look: quiet
+        self.assertEqual(self.events, [])
+        tv = {"id": "tv", "name": "Salon TV", "kind": "tv", "seen": iso(now), "caps": ["screen", "speaker"]}
+        sync_hub._watch_devices([tel, tv], now)
+        self.assertEqual(self.events, [("new", "tv")])
+        self.assertIn("tv", json.loads(self.known.read_text()))
+        old_tv = dict(tv, seen=iso(now - 600))
+        sync_hub._watch_devices([tel, old_tv], now)
+        self.assertIn(("offline", "tv"), self.events)
+        sync_hub._watch_devices([tel, tv], now)
+        self.assertIn(("online", "tv"), self.events)
+
+    def test_words_on_another_device_become_context_here(self):
+        got = []
+        sync_hub.on_remote_turns(got.append)
+        try:
+            now = time.time()
+            old = [{"ts": iso(now - 30), "device": "Telefonum", "role": "user", "text": "eski"}]
+            sync_hub._watch_remote_turns(old)               # start-up history is in the prompt already
+            self.assertEqual(got, [])
+            mine = {"ts": iso(now), "device": sync_hub.device_name(), "role": "user", "text": "benim"}
+            new = {"ts": iso(now), "device": "Telefonum", "role": "user", "text": "salon ışığını kapat demiştim"}
+            sync_hub._watch_remote_turns(old + [mine, new])
+            self.assertEqual(len(got), 1)
+            self.assertEqual([t["text"] for t in got[0]], ["salon ışığını kapat demiştim"])
+            note = sync_hub.remote_turns_note(got[0])
+            self.assertIn("ORTAK BEYİN", note)
+            self.assertIn("Yanıt verme", note)
+        finally:
+            sync_hub._listeners["turns"].remove(got.append)
+
+    def test_heartbeat_tells_what_this_computer_can_do(self):
+        sync_hub._caps_cache.update(at=0.0, caps=[])
+        caps = sync_hub.capabilities()
+        for c in ("computer", "files", "code", "sync"):
+            self.assertIn(c, caps)
+        self.assertIn('"caps": capabilities(), "ver": app_version()', (ROOT / "core/sync_hub.py").read_text(encoding="utf-8"))
+
+    def test_audit_checks_each_device_by_what_it_can_do(self):
+        now = time.time()
+        good = {"id": "tel", "name": "Telefonum", "kind": "phone", "seen": iso(now), "caps": ["mic", "speaker", "screen"], "battery": 80}
+        mute = {"id": "tv", "name": "Salon TV", "kind": "tv", "seen": iso(now), "caps": ["screen"]}
+        away = {"id": "saat", "name": "Saat", "kind": "watch", "seen": iso(now - 3600), "caps": ["mic"]}
+        st, detail, _ = system_audit.device_check(good, live=False)()
+        self.assertEqual(st, "ok"); self.assertIn("mikrofon", detail); self.assertIn("pil %80", detail)
+        st, _detail, fix = system_audit.device_check(mute, live=False)()
+        self.assertEqual(st, "fail"); self.assertIn("hoparlör", fix)
+        st, detail, _ = system_audit.device_check(away, live=False)()
+        self.assertEqual(st, "warn"); self.assertIn("saat önce", detail)
+
+    def test_audit_device_list_without_shared_brain(self):
+        with mock.patch.object(sync_hub, "settings", return_value={}):
+            items = system_audit.device_items(live=False)
+        self.assertIn("bu bilgisayar", items[0][0])
+        self.assertEqual(items[1][1]()[0], "fail")
+
+    def test_diag_request_and_answer(self):
+        with mock.patch.object(sync_hub, "settings", return_value={"github_token": "t", "gist_id": "g"}), \
+             mock.patch.object(sync_hub, "_save_queues_locked"):
+            nonce = sync_hub.request_diag("tel")
+        self.assertTrue(nonce)
+        self.assertEqual(sync_hub._state["out_cmds"][-1][1]["kind"], "diag")
+        sync_hub._state["out_cmds"].pop()
+        sync_hub._collect_diags({"diag-tel.json": json.dumps({"nonce": nonce, "checks": []})})
+        self.assertEqual(sync_hub.diag_for("tel")["nonce"], nonce)
+        own = sync_hub._own_diag("x")
+        self.assertEqual((own["nonce"], own["kind"]), ("x", "pc"))
+
+    def test_web_side_shares_caps_context_and_answers_diag(self):
+        app = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        for part in ("caps: myCaps(), ver: myVer", "function watchDevices()", "function watchTurns()",
+                     "turnComplete: false", "c.kind === 'diag'", "'diag-' + S.id + '.json'",
+                     "isActive() ? 8000 : 25000", "isActive() ? 30000 : 120000"):
+            self.assertIn(part, app)
+
+    def test_pipeline_context_turn_does_not_answer(self):
+        src = (ROOT / "providers/engine_pipeline.py").read_text(encoding="utf-8")
+        self.assertIn("if not turn_complete:\n            return", src)
+        main = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertIn("sync_hub.on_remote_turns(_on_remote_turns)", main)
+        self.assertIn("sync_hub.on_device_event(_on_device)", main)
+
+
+if __name__ == "__main__":
+    unittest.main()

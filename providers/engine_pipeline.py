@@ -439,6 +439,8 @@ class PipelineEngine:
         # there. The engine matches it — the transcript is emitted where speech
         # is actually recognised, in `flush_microphone`.
         self._history.append({"role": "user", "content": content})
+        if not turn_complete:
+            return          # context only (e.g. what was said on another device): no answer
         self._done_calls.clear()
         self._rounds = 0
         self._queue_generation()

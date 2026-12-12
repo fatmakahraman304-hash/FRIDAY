@@ -4102,6 +4102,38 @@ class FridayLive:
                     ui.show_content(title, text)
                 ui.write_log(f"SYS: {title or target}")
             sync_hub.on_item(_on_item)
+
+            # One brain: a device joining is learnt at once (and said by the
+            # device that has the voice); what was said on another device
+            # becomes silent context here, so the talk goes on where it was.
+            def _on_device(event, dev, ui=self.ui):
+                who = sync_hub.describe_device(dev)
+                if event == "new":
+                    caps = sync_hub.describe_caps(dev.get("caps"))
+                    ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")
+                    if not getattr(self, "_yield_voice", False):
+                        try:
+                            _inject_remote(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
+                                           f"Yapabildikleri: {caps}. Kullanıcıya tek kısa cümleyle söyle.")
+                        except Exception:
+                            pass
+                elif event == "online":
+                    ui.write_log(f"SYS: {who} bağlandı.")
+                elif event == "offline":
+                    ui.write_log(f"SYS: {who} bağlantısı kesildi.")
+            sync_hub.on_device_event(_on_device)
+
+            def _on_remote_turns(turns, _loop=_loop):
+                note = sync_hub.remote_turns_note(turns)
+                session = self.session
+                if session is None or self._engine_mode() == "realtime":
+                    return          # the next session starts with recent_context() anyway
+                try:
+                    asyncio.run_coroutine_threadsafe(session.send_client_content(
+                        turns={"role": "user", "parts": [{"text": note}]}, turn_complete=False), _loop)
+                except Exception as exc:
+                    print(f"[Sync] context: {exc}")
+            sync_hub.on_remote_turns(_on_remote_turns)
             if sync_hub.start(_inject_remote):
                 print("[Sync] Shared memory and device mailbox are on.")
         except Exception as e:
