@@ -141,7 +141,9 @@ class PluginRegistry:
         if not self._approved_now(rec):
             return "Kullanıcı eklentisi onaylanmamış, değişmiş veya yeniden başlatma bekliyor."
         try:
-            return outcome.result_text(name, _call_run(rec.run, parameters, player, session_memory))
+            from core.action_loader import coerce_parameters
+            clean = coerce_parameters(parameters, rec.parameters)
+            return outcome.result_text(name, _call_run(rec.run, clean, player, session_memory))
         except Exception as e:
             self._logger(f"Plugin '{name}' crashed during run(): {e}")
             self._notify(f"Plugin '{name}' failed — see the console for details.")

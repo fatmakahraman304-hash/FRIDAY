@@ -1205,7 +1205,8 @@ class ToolBox:
                         return outcome.failed(name, "file_path is required on the server")
                     args["file_path"] = str(_inside(self.workspace, args["file_path"]))
                 from core.action_loader import _call_handler
-                return outcome.result_text(name, _call_handler(self._borrowed[name]["handler"], args, {}))
+                return outcome.result_text(name, _call_handler(self._borrowed[name]["handler"], args, {},
+                                                               schema=self._borrowed[name].get("parameters")))
             return outcome.failed(name, "no such tool on the cloud body")
         except Exception as e:
             return outcome.failed(name, f"{type(e).__name__}: {e}")

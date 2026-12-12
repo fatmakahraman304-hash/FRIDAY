@@ -161,14 +161,64 @@ class ActionRegistry:
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
         try:
-            return outcome.result_text(name, _call_handler(rec.handler, parameters, ctx or {}))
+            return outcome.result_text(name, _call_handler(rec.handler, parameters, ctx or {},
+                                                           schema=rec.parameters))
         except Exception as e:
             self._logger(f"Action '{name}' crashed during run(): {e}")
             traceback.print_exc()
             return f"Tool '{name}' failed: {e}"
 
 
-def _call_handler(fn: Callable, parameters: dict, ctx: dict) -> str:
+def coerce_parameters(parameters, schema: dict | None) -> dict:
+    """Make what the model sent match the declared schema before a handler sees it.
+
+    Models sometimes send ``null`` for an optional argument, a number where a
+    string was declared, or a one-item list for a string. Handlers written as
+    ``params.get("action", "").lower()`` then crash on ``None.lower()`` and the
+    user hears "tool failed". Here: ``None`` values are dropped (so the
+    handler's own default applies), scalars become strings where a STRING was
+    declared, a list of scalars is joined for a STRING, and numeric strings are
+    turned into numbers for INTEGER/NUMBER. Unknown keys pass through untouched.
+    Never raises; anything it cannot fix is passed on as it was."""
+    if not isinstance(parameters, dict):
+        return {}
+    props = (schema or {}).get("properties") or {}
+    out = {}
+    for key, value in parameters.items():
+        if value is None:
+            continue
+        want = str((props.get(key) or {}).get("type", "")).upper()
+        try:
+            if want == "STRING" and not isinstance(value, str):
+                if isinstance(value, bool):
+                    value = "true" if value else "false"
+                elif isinstance(value, (int, float)):
+                    value = str(value)
+                elif isinstance(value, (list, tuple)) and all(
+                        isinstance(v, (str, int, float)) for v in value):
+                    value = " ".join(str(v) for v in value)
+            elif want == "INTEGER" and isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                value = int(value.strip())
+            elif want == "INTEGER" and isinstance(value, float) and value.is_integer():
+                value = int(value)
+            elif want == "NUMBER" and isinstance(value, str):
+                try:
+                    value = float(value.strip().replace(",", "."))
+                except ValueError:
+                    pass
+            elif want == "BOOLEAN" and isinstance(value, str):
+                low = value.strip().lower()
+                if low in ("true", "1", "yes", "evet", "on"):
+                    value = True
+                elif low in ("false", "0", "no", "hayır", "hayir", "off"):
+                    value = False
+        except Exception:
+            pass
+        out[key] = value
+    return out
+
+
+def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None = None) -> str:
     """Invoke the handler passing only the context kwargs it actually declares
     (or all of them if it has **kwargs), so each action's existing signature
     works unchanged."""
@@ -178,7 +228,9 @@ def _call_handler(fn: Callable, parameters: dict, ctx: dict) -> str:
     for key in _CTX_KEYS:
         if has_var_kw or key in sig.parameters:
             kwargs[key] = ctx.get(key)
-    return fn(parameters=parameters, **kwargs)
+    # Every path into a handler goes through here, so this is where a model's
+    # null or mistyped argument is fixed — see coerce_parameters.
+    return fn(parameters=coerce_parameters(parameters, schema), **kwargs)
 
 
 def _validate(module, filename: str) -> ActionRecord:
