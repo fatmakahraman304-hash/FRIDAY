@@ -177,10 +177,13 @@ class EarthPanel(QWidget):
         if generation != self._search_generation:
             return
         self.search_button.setEnabled(True)
+        # A place the search service answered with broken coordinates must not
+        # raise out of a Qt slot (that ends the app on some builds).
+        places = [p for p in places if isinstance(p, dict) and self._valid_place(p)]
         if len(places) == 1:
             p = places[0]
             self.go_to(p["lat"], p["lon"], p.get("zoom", 12))
-            self.status.setText(p["name"])
+            self.status.setText(str(p.get("name") or ""))
         elif places:
             from PyQt6.QtWidgets import QInputDialog
             names = [str(p["name"]) for p in places]
@@ -193,6 +196,14 @@ class EarthPanel(QWidget):
                 self.status.setText("Yer seçimi iptal edildi.")
         else:
             self.status.setText(error or "Yer bulunamadı; şehir veya ülkeyi de belirtin.")
+
+    @staticmethod
+    def _valid_place(place) -> bool:
+        try:
+            destination(place["lat"], place["lon"], place.get("zoom", 12))
+            return True
+        except (KeyError, TypeError, ValueError):
+            return False
 
     def showEvent(self, event):
         super().showEvent(event)
