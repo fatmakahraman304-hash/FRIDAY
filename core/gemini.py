@@ -848,7 +848,15 @@ def call(contents, tier: str = FAST, config=None,
             kwargs = {"model": model, "contents": contents}
             if config is not None:
                 kwargs["config"] = config
-            return cl.models.generate_content(**kwargs)
+            resp = cl.models.generate_content(**kwargs)
+            if _is_empty_reply(resp):
+                # A blocked or cut-off turn comes back with no parts at all.
+                # Returning it ended the ladder on nothing while the next model
+                # could have answered; try that one instead.
+                reason = "empty"
+                print(f"[Gemini] {model}: empty reply — trying the next model")
+                continue
+            return resp
         except Exception as e:
             msg = str(e)
             if is_key_error(msg):
@@ -879,6 +887,22 @@ def call(contents, tier: str = FAST, config=None,
             with _cool_lock:
                 _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
     return None
+
+
+def _is_empty_reply(resp) -> bool:
+    """True only for a reply with no content parts in any candidate — never for
+    one carrying text, an image, a function call or anything else."""
+    try:
+        cands = getattr(resp, "candidates", None)
+        if cands is None:
+            return False            # an object we cannot judge: keep it
+        for c in cands or ():
+            content = getattr(c, "content", None)
+            if content is not None and (getattr(content, "parts", None) or ()):
+                return False
+        return True
+    except Exception:
+        return False
 
 
 def text(contents, tier: str = FAST, config=None,
