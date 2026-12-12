@@ -83,3 +83,21 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
   ve yeteneklerine göre dener; açık cihazlardan canlı öz-denetim ister (mikrofon
   izni, anahtar, ortak hafıza, yapay zekâ bağlantısı…). Sayfa açıkken yeni bir
   cihaz bağlanırsa hemen listeye eklenip denetlenir.
+
+## Çalışma alanı (sade sürüm) ve ajanlar
+
+- **Tek komut kutusu:** en üstte "FRIDAY'a bir iş ver" — ne istediğini yaz, FRIDAY
+  68 uzman ajandan uygun olanı seçer ve işi arka planda yürütür.
+- **5 mod ve 37 sekme yerine 4 bölüm:** SOHBET · ÜRET · AJANLAR · SİSTEM. Her bölümde
+  yalnız sık kullanılan sayfalar görünür, gerisi "Diğer" altında.
+- **Ajanlar sayfası:** iki dev sütun yerine taranabilir kompakt ızgara.
+- **Ajan seçimi:** 7 kurallık eşleştirme yerine 60'tan fazla uzman için anahtar
+  ifadeler (en uzun eşleşme kazanır), sonra ad/görev benzerliği. Hangi ajanın
+  seçildiği görev günlüğüne yazılır.
+- **Ajan çalışma yöntemi:** plan → uygula → doğrula → "Yapılanlar / Doğrulama /
+  Kalanlar". Kod işi hiçbir komut çalıştırmadan "bitti" derse bir kez testleri
+  çalıştırması istenir. Adım sınırı (30) dolunca iş kaybolmaz; yapılanların ve
+  kalanların özeti çıkar.
+- **FRIDAY hepsini bilir:** sesli `friday_workspace` aracı bölümleri, sayfaları ve
+  ajanları tanır: "çalışma alanında video üret sayfasını aç", "şu sözleşmeyi bir
+  ajana incelet", "görevler ne durumda", "hangi ajanlar var".

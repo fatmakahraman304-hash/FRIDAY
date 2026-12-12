@@ -17,6 +17,17 @@ Komutlar işletim sistemi kullanıcısının yetkileriyle çalışır. İlgisiz 
 '''
 
 
+MAX_STEPS = 30
+CODE_ROLES = {'kod', 'test', 'gelistirme', 'performans', 'guvenlik', 'paket', 'kod-inceleme', 'depo', 'veri', 'csv'}
+WORK_METHOD = '''
+Çalışma yöntemi: 1) İsteği tek cümleyle yeniden ifade et ve kısa bir plan yaz. 2) Planı araçlarla uygula.
+3) Sonucu doğrula: kod ise testleri/programı gerçekten çalıştır, belge ise kaynağı göster. 4) Sonunda şu başlıklarla bitir:
+"Yapılanlar", "Doğrulama" (çalışan komutlar ve sonuçları), "Kalanlar" (varsa).
+'''
+VERIFY_NUDGE = ('Bitirmeden önce yaptığını doğrula: run_command ile testleri ya da programı gerçekten çalıştır, '
+                'çıktısını incele, hata varsa düzelt. Ardından Yapılanlar / Doğrulama / Kalanlar başlıklarıyla bitir.')
+
+
 def agent_job(runtime, job):
     store = runtime.store
     data = job['payload']
@@ -24,18 +35,21 @@ def agent_job(runtime, job):
     role = data.get('role') or route_role(data['prompt'])
     config = model_for(store, role, data.get('config'))
     instruction = next((item[2] for item in SPECIALISTS if item[0] == role), '')
-    store.event(job['id'], 'Ajan ' + role + ' · Model ' + config.get('model', 'seçilmedi'))
+    name = next((item[1] for item in SPECIALISTS if item[0] == role), role)
+    chosen = 'seçildi' if data.get('role') else 'FRIDAY seçti'
+    store.event(job['id'], f'Ajan: {name} ({chosen}) · Model ' + config.get('model', 'seçilmedi'))
     if not config.get('endpoint') or not config.get('model'):
         raise ValueError('Önce model bağlantısını kaydet')
     knowledge = store.search(data['prompt'])
     from core.workspace_memory import context
     memory = context(data['prompt'],store.setting('memory',''))
-    messages = [{'role': 'system', 'content': AGENT_SYSTEM + '\nUzmanlık görevi ' + instruction + '\nKullanıcı hafızası\n' + memory + '\nİlgili belgeler\n' + json.dumps(knowledge, ensure_ascii=False)}, {'role': 'user', 'content': data['prompt']}]
+    messages = [{'role': 'system', 'content': AGENT_SYSTEM + WORK_METHOD + '\nSen: ' + name + '. Uzmanlık görevi ' + instruction + '\nKullanıcı hafızası\n' + memory + '\nİlgili belgeler\n' + json.dumps(knowledge, ensure_ascii=False)}, {'role': 'user', 'content': data['prompt']}]
     tools = TOOLS
     if not data.get('project_id'):
         tools = [tool for tool in TOOLS if tool['function']['name'] not in ('list_files', 'read_file', 'write_file', 'run_command')]
     evidence = []
-    for turn in range(24):
+    nudged = False
+    for turn in range(MAX_STEPS):
         runtime.check(job['id'])
         runtime.phase(job['id'], 'plan')
         store.event(job['id'], f'Model adımı {turn + 1}')
@@ -48,6 +62,13 @@ def agent_job(runtime, job):
         if not calls:
             if not reply.get('content'):
                 raise ValueError('Model boş yanıt döndürdü. Araç çağırma destekleyen bir model seç.')
+            # a code job that never ran anything has not been checked: one push to verify
+            if (role in CODE_ROLES and data.get('project_id') and not evidence and not nudged
+                    and 'run_command' in {t['function']['name'] for t in tools}):
+                nudged = True
+                store.event(job['id'], 'Doğrulama: henüz hiçbir komut çalıştırılmadı; testler isteniyor')
+                messages.append({'role': 'user', 'content': VERIFY_NUDGE})
+                continue
             transcript = output_path(store, job['id'] + '-result.md')
             transcript.write_text(reply['content'], encoding='utf-8')
             return {'answer': reply['content'], 'artifacts': [transcript.name], 'commands': evidence}
@@ -79,7 +100,15 @@ def agent_job(runtime, job):
                 encoded = base64.b64encode(buffer.getvalue()).decode()
                 messages.append({'role': 'user', 'content': [{'type': 'text', 'text': 'Masaüstünün mevcut görüntüsü. Koordinatları ekran görüntüsünün gerçek boyutuyla eşleştir.'}, {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + encoded}}]})
 
-    raise ValueError('24 model adımı sınırına ulaşıldı. Görev günlüğünü incele ve daha küçük bir istek gönder.')
+    # out of steps: keep what was done and say what is left, instead of losing it all
+    store.event(job['id'], f'{MAX_STEPS} adım sınırı: ilerleme özetleniyor')
+    messages.append({'role': 'user', 'content': 'Adım sınırına ulaştın. Araç kullanmadan şunları yaz: yapılanlar, '
+                     'gerçekten çalıştırılıp geçen/kalan testler, eksik kalanlar ve devam etmek için sonraki adım.'})
+    reply = model_message(config, messages, runtime.key(config.get('provider', 'ollama')), None)
+    summary = (reply.get('content') or 'Adım sınırına ulaşıldı; özet alınamadı.') + '\n\n(Görev adım sınırında durdu; devam için aynı projede yeni görev ver.)'
+    transcript = output_path(store, job['id'] + '-result.md')
+    transcript.write_text(summary, encoding='utf-8')
+    return {'answer': summary, 'artifacts': [transcript.name], 'commands': evidence, 'partial': True}
 
 
 def youtube_service(store, channel_id=None):

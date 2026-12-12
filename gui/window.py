@@ -122,6 +122,7 @@ class MainWindow(QMainWindow):
     _scan_request_sig = pyqtSignal()
     _scan_result_sig = pyqtSignal(bytes, object)
     _second_brain_sig = pyqtSignal()
+    _workspace_page_sig = pyqtSignal(str)   # open one page of the workspace (voice)
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -440,6 +441,7 @@ class MainWindow(QMainWindow):
         self._world_map_sig.connect(self._show_world_map)
         self._map_search_sig.connect(self._finish_map_search)
         self._second_brain_sig.connect(self._open_second_brain)
+        self._workspace_page_sig.connect(self._open_workspace_page)
         self._codejob_sig.connect(self._show_code_job)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)

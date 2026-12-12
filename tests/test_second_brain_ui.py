@@ -84,19 +84,19 @@ class SecondBrainUI(unittest.TestCase):
                 from PyQt6.QtGui import QColor
                 color=QColor(C.BG)
                 self.assertEqual(self.js(panel,"getComputedStyle(document.body).backgroundColor"),f'rgb({color.red()}, {color.green()}, {color.blue()})')
-                self.assertEqual(self.js(panel,"document.querySelectorAll('[data-rose-mode]').length"),5)
-                self.assertTrue(self.js(panel,"document.body.classList.contains('rose-studio')"))
+                self.assertEqual(self.js(panel,"document.querySelectorAll('[data-section]').length"),4)
+                self.assertTrue(self.js(panel,"document.body.classList.contains('mark-studio') && !!document.querySelector('#mark-task')"))
                 self.assertTrue(self.js(panel,"!!document.querySelector('.welcome h1 em') && !!document.querySelector('.welcome h1 br')"))
-                for root, target in [('Sohbet','Hafıza'),('YouTube','Video Üret'),('Kod Asistanı','Kod Arenası'),('Görev Merkezi','Projeler'),('Modeller','Motorlar')]:
-                    self.js(panel, f"document.querySelector('[data-rose-mode=\"{root}\"]').click()")
+                for root, target in [('Sohbet','Hafıza'),('Video Üret','Altyazı'),('Görev Merkezi','Kod Arenası'),('Görev Merkezi','Projeler'),('Modeller','Motorlar')]:
+                    self.js(panel, f"document.querySelector('[data-root=\"{root}\"]').click()")
                     self.wait(lambda:self.js(panel,f"page==={target!r} || !!document.querySelector('[data-ref-page=\"{target}\"]')"))
                     self.js(panel,f"document.querySelector('[data-ref-page=\"{target}\"]').click()")
                     self.assertEqual(self.js(panel,'page'),target)
                 self.js(panel,"navigate('Sohbet')")
                 self.assertEqual(self.js(panel,"document.querySelectorAll('.nav-section').length"),0)
-                self.assertEqual(self.js(panel,"document.querySelector('.welcome h1').textContent"),'Fikirlerin buradaçiçek açsın.')
+                self.assertEqual(self.js(panel,"document.querySelector('.welcome h1').textContent"),'Ne yapalım,efendim?')
                 preview=ROOT/'artifacts';preview.mkdir(exist_ok=True)
-                self.assertTrue(window.grab().save(str(preview/'friday-rose-workspace.png')))
+                self.assertTrue(window.grab().save(str(preview/'friday-mark-workspace.png')))
                 # Identical pages have one menu/palette destination; legacy
                 # links still reach that canonical screen.
                 destinations=self.js(panel,"Array.from(document.querySelectorAll('[data-ref-page]'),b=>b.dataset.refPage)")

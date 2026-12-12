@@ -79,13 +79,76 @@ SPECIALISTS = [
 ]
 
 
+# Words that point at a specialist. Checked before the generic name/instruction
+# overlap, longest phrase first, so "kod incele" picks the reviewer, not the coder.
+ROLE_WORDS = {
+    'kod-inceleme': ('kod incele', 'code review', 'kodu incele', 'kodu gözden'),
+    'test': ('test yaz', 'testleri yaz', 'birim test', 'unit test'),
+    'guvenlik': ('güvenlik açığı', 'güvenlik denet', 'zafiyet', 'security'),
+    'performans': ('performans', 'yavaş çalış', 'hızlandır', 'darboğaz'),
+    'mimari': ('mimari', 'architecture', 'sistem tasarımı'),
+    'paket': ('paketle', 'exe yap', 'kurulum paketi', 'installer'),
+    'depo': ('git ', 'commit', 'depo', 'repository'),
+    'kod': ('kod', 'python', 'program', 'uygulama yaz', 'script', 'bug', 'hata düzelt', 'website', 'web sitesi', 'javascript'),
+    'altyazi': ('altyazı', 'subtitle', 'srt'),
+    'dublaj': ('dublaj',),
+    'ses': ('seslendir', 'deşifre', 'ses kaydı', 'konuşmaya çevir'),
+    'ses-kalite': ('ses kalitesi', 'cızırtı', 'gürültü'),
+    'shorts': ('shorts', 'kısa video', 'reels', 'tiktok'),
+    'uzun-video': ('uzun video', 'belgesel'),
+    'ders-video': ('ders videosu', 'eğitim videosu'),
+    'animasyon': ('animasyon', 'çizgi film'),
+    'senaryo': ('senaryo', 'script yaz', 'hikaye'),
+    'baslik': ('başlık', 'kapak fikri', 'thumbnail'),
+    'kanal-logo': ('logo',), 'kanal-kapak': ('kanal kapağı', 'banner'),
+    'youtube': ('youtube', 'kanal'),
+    'kurgu': ('kurgu', 'montaj', 'video', 'klip'),
+    'muzik': ('müzik', 'şarkı', 'beat'), 'miksaj': ('miksaj', 'mix'),
+    'gorsel': ('görsel', 'resim', 'fotoğraf üret', 'çizim'), 'fotograf': ('fotoğrafı düzenle', 'rötuş'),
+    'csv': ('csv', 'excel', 'tablo'), 'veri': ('veri analizi', 'analiz et', 'istatistik', 'grafik'),
+    'pdf': ('pdf',), 'ocr': ('ocr', 'görseldeki metin'), 'belge': ('belge', 'doküman', 'özetle', 'rapor'),
+    'ceviri': ('çevir', 'translate', 'tercüme'),
+    'web': ('araştır', 'internette', 'web', 'kaynak bul'), 'haber': ('haber', 'gündem'),
+    'trend': ('trend', 'eğilim'), 'rakip': ('rakip',), 'kitle': ('kitle', 'izleyici'),
+    'pazarlama': ('pazarlama', 'kampanya', 'satış'), 'sosyal': ('sosyal medya', 'instagram', 'twitter', 'x paylaş'),
+    'finans': ('finans', 'yatırım', 'borsa', 'kripto'), 'muhasebe': ('muhasebe', 'fatura', 'gider', 'gelir'),
+    'hukuk': ('hukuk', 'sözleşme', 'dilekçe', 'kanun'),
+    'egitmen': ('öğret', 'anlat bana', 'ders ver', 'nasıl öğrenirim'),
+    'egitim-verisi': ('eğitim verisi', 'dataset'),
+    'proje': ('proje planı', 'yol haritası', 'roadmap'), 'planlayici': ('planla', 'takvim', 'sırala'),
+    'hatirlatma': ('hatırlat',), 'otomasyon': ('otomasyon', 'otomatikleştir', 'her gün otomatik'),
+    'disk': ('disk', 'yer aç', 'temizle'), 'yedek': ('yedekle', 'geri yükle'), 'dis-yedek': ('harici diske yedek', 'buluta yedek'),
+    'bakim': ('bakım', 'güncelleme yap'), 'is-yuku': ('cpu', 'ram', 'ekran kartı', 'gpu', 'donanım'),
+    'pc': ('bilgisayarda', 'masaüstünde', 'dosyayı aç', 'uygulamayı aç'), 'masaustu': ('masaüstü uygulama',),
+    'kasa': ('şifre', 'api anahtarı', 'anahtarı bağla'), 'motor': ('model indir', 'ollama', 'comfyui', 'motor'),
+    'kalite': ('kalite kontrol', 'denetle'), 'hakem': ('karşılaştır', 'hangisi daha iyi'),
+    'dosya': ('dosyaları düzenle', 'klasör', 'yeniden adlandır'), 'izleme': ('görev günlüğü', 'log'),
+    'yardim': ('friday ne yapabilir', 'nasıl kullanılır', 'yardım'),
+}
+
+
 def route_role(prompt):
-    text = prompt.lower()
-    keywords = [('kod', ('kod', 'python', 'program', 'uygulama', 'bug', 'test')),
-                ('altyazi', ('altyazı', 'subtitle')), ('ses', ('seslendir', 'deşifre', 'dublaj')),
-                ('youtube', ('youtube', 'kanal')), ('kurgu', ('video', 'klip', 'kurgu', 'müzik')),
-                ('veri', ('csv', 'veri analizi', 'tablo')), ('ceviri', ('çevir', 'translate'))]
-    return next((role for role, words in keywords if any(word in text for word in words)), 'genel')
+    """The specialist best suited to `prompt`: curated phrases first (longest wins),
+    then words shared with a specialist's name and task; the general assistant otherwise."""
+    text = ' ' + prompt.lower() + ' '
+    best, best_len = None, 0
+    for role, words in ROLE_WORDS.items():
+        for word in words:
+            if word in text and len(word) > best_len:
+                best, best_len = role, len(word)
+    if best:
+        return best
+    words = {w for w in re.findall(r'\w+', text) if len(w) > 3}
+    scored = []
+    for key, name, instruction in SPECIALISTS:
+        terms = {w for w in re.findall(r'\w+', (name + ' ' + instruction).lower()) if len(w) > 3}
+        scored.append((len(words & terms), key))
+    scored.sort(reverse=True)
+    return scored[0][1] if scored and scored[0][0] >= 2 else 'genel'
+
+
+def specialist(role):
+    return next(((k, n, i) for k, n, i in SPECIALISTS if k == role), ('genel', 'Genel asistan', ''))
 
 
 def model_for(store, role, explicit=None):

@@ -379,6 +379,10 @@ class FridayUI:
     def show_second_brain(self):
         self._win._second_brain_sig.emit()
 
+    def open_workspace_page(self, page: str) -> None:
+        """Thread-safe: open one page of the workspace (e.g. 'Video Üret')."""
+        self._win._workspace_page_sig.emit(str(page))
+
     def show_code_job(self, job: dict) -> None:
         """Thread-safe: draw the coding agent's live progress in the panel."""
         self._win._codejob_sig.emit(dict(job))
