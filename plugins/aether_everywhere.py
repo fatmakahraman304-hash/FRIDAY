@@ -23,12 +23,14 @@ PLUGIN = {
         "updates FRIDAY on every device at once (phones, tablets, TVs, watches reload, other "
         "computers press GÜNCELLE, then this one). Trigger phrases: "
         "'FRIDAY'ı telefona/tablete/televizyona kur', 'her cihazda çalışsın', 'kurulum linki', "
-        "'bütün cihazları güncelle'."
+        "'bütün cihazları güncelle'; remove_devices for 'şu cihazı kaldır', 'eski cihazları temizle'."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "setup | link | status | update_all"},
+            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices"},
+            "devices": {"type": "ARRAY", "items": {"type": "STRING"},
+                        "description": "For remove_devices: device names, kinds or ids. Empty = every device that is not connected now."},
             "github_token": {"type": "STRING",
                              "description": "GitHub personal access token with the 'gist' scope "
                                             "(only for setup, when the user gives one)"},
@@ -111,6 +113,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                         "bu bilgisayar da güncelleniyor.")
             return ("Ortak hafıza kurulu olmadığı için sadece bu bilgisayarı güncelliyorum. "
                     "Telefon ve TV'de ⬆ Güncelle'ye basabilirsin.")
+
+        if action in ("remove_devices", "remove", "remove_device"):
+            names = (parameters or {}).get("devices") or []
+            if isinstance(names, str):
+                names = [names]
+            removed, message = sync_hub.remove_devices(names, stale_only=not names)
+            return message + (" Açık olan bir cihaz FRIDAY çalıştıkça kendiliğinden geri gelir." if removed else "")
 
         if action == "status":
             s = sync_hub.settings()

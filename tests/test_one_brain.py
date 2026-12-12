@@ -149,3 +149,47 @@ class Hygiene(unittest.TestCase):
         for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "sync-reliability.yml"):
             text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
             self.assertIn("on:\n  push:\n    branches: [main]\n", text, name)
+
+
+class RemoveDevices(unittest.TestCase):
+    def setUp(self):
+        now = time.time()
+        self.files = {"memory.json": "{}",
+                      "device-me.json": json.dumps({"id": "me", "name": "Bu PC", "kind": "pc", "seen": iso(now)}),
+                      "device-tel.json": json.dumps({"id": "tel", "name": "Telefon", "kind": "phone", "seen": iso(now - 86400)}),
+                      "inbox-tel.json": "[]",
+                      "device-rx.json": json.dumps({"id": "rx", "name": "Telefon (alıcı)", "kind": "receiver", "seen": iso(now - 9 * 86400)}),
+                      "device-tv.json": json.dumps({"id": "tv", "name": "Salon TV", "kind": "tv", "seen": iso(now)})}
+        self.written = {}
+        patches = [mock.patch.object(sync_hub, "settings", return_value={"github_token": "t", "gist_id": "g"}),
+                   mock.patch.object(sync_hub, "device_id", return_value="me"),
+                   mock.patch.object(sync_hub, "read_gist", side_effect=lambda *a, **k: (dict(self.files), "", "")),
+                   mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, w: self.written.update(w) or True),
+                   mock.patch.object(sync_hub, "_save_known_devices")]
+        for p in patches:
+            p.start(); self.addCleanup(p.stop)
+
+    def test_remove_by_name_deletes_heartbeat_and_mailbox(self):
+        removed, message = sync_hub.remove_devices(["Salon TV"])
+        self.assertEqual(removed, ["Salon TV"])
+        self.assertEqual(self.written, {"device-tv.json": None})
+
+    def test_clean_removes_only_devices_that_are_not_connected(self):
+        removed, _ = sync_hub.remove_devices([], stale_only=True)
+        self.assertEqual(sorted(removed), ["Telefon", "Telefon (alıcı)"])
+        self.assertEqual(self.written, {"device-tel.json": None, "inbox-tel.json": None, "device-rx.json": None})
+
+    def test_this_computer_is_never_removed(self):
+        removed, message = sync_hub.remove_devices(["Bu PC"])
+        self.assertEqual(removed, [])
+
+    def test_gist_delete_is_sent_as_null(self):
+        with mock.patch.object(sync_hub, "_req", return_value=(200, {}, "")) as req:
+            mock.patch.stopall()
+            sync_hub.write_files("t", "g", {"device-x.json": None, "a.json": "1"})
+        self.assertEqual(req.call_args.args[3], {"files": {"device-x.json": None, "a.json": {"content": "1"}}})
+
+    def test_phone_has_remove_buttons_and_cleanup(self):
+        app = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        for part in ("data-remove-dev", "devs-clean", "async function removeDevices(ids)", "v === null ? null :"):
+            self.assertIn(part, app)

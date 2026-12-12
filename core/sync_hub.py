@@ -235,10 +235,66 @@ def read_gist(token: str, gist_id: str, etag: str = ""):
     return files, tag, ""
 
 
-def write_files(token: str, gist_id: str, files: dict[str, str]) -> bool:
+def write_files(token: str, gist_id: str, files: dict) -> bool:
+    """Write files into the gist; a value of None deletes that file."""
     st, _js, _ = _req("PATCH", f"/gists/{gist_id}", token,
-                      {"files": {k: {"content": v} for k, v in files.items()}})
+                      {"files": {k: (None if v is None else {"content": v}) for k, v in files.items()}})
     return st == 200
+
+
+def remove_devices(names_or_ids, stale_only: bool = False) -> tuple[list[str], str]:
+    """Remove devices from the shared brain: their heartbeat, mailbox and reports.
+    names_or_ids: ids, names or kinds ('telefon'); empty with stale_only=True means every
+    device not seen for three minutes. A device still running FRIDAY writes itself back.
+    Returns (removed names, message)."""
+    s = settings()
+    token, gid = s.get("github_token", ""), s.get("gist_id", "")
+    if not (token and gid):
+        return [], "Ortak hafıza kurulu değil."
+    files, _tag, err = read_gist(token, gid)
+    if err or files is None:
+        return [], f"Ortak hafızaya ulaşılamadı: {err}"
+    me = device_id()
+    devs = []
+    for name, text in files.items():
+        if name.startswith("device-"):
+            try:
+                d = json.loads(text)
+                if isinstance(d, dict) and d.get("id") and d["id"] != me:
+                    devs.append(d)
+            except Exception:
+                pass
+    wanted = [str(x).strip() for x in (names_or_ids or []) if str(x).strip()]
+    if wanted:
+        chosen = []
+        for w in wanted:
+            exact = [d for d in devs if d["id"] == w or str(d.get("name", "")).casefold() == w.casefold()]
+            pick = exact or ([find_device(w, devs)] if find_device(w, devs) else [])
+            chosen += [d for d in pick if d not in chosen]
+    else:
+        chosen = []
+    if stale_only:
+        chosen = [d for d in (chosen or devs) if not device_online(d)]
+    if not chosen:
+        return [], "Kaldırılacak cihaz bulunamadı."
+    writes = {}
+    for d in chosen:
+        for prefix in ("device-", "inbox-", "outbox-", "diag-", "projects-"):
+            name = f"{prefix}{d['id']}.json"
+            if name in files:
+                writes[name] = None
+    if not write_files(token, gid, writes):
+        return [], "Ortak hafızaya yazılamadı; biraz sonra yeniden dene."
+    ids = {d["id"] for d in chosen}
+    _state["devices"] = [d for d in _state["devices"] if d.get("id") not in ids]
+    known = _state.get("known_devices")
+    if isinstance(known, dict):
+        for i in ids:
+            known.pop(i, None)
+        _save_known_devices(known)
+    _state["etag"] = ""
+    names = [str(d.get("name") or d["id"]) for d in chosen]
+    return names, f"{len(names)} cihaz kaldırıldı: {', '.join(names)}."
 
 
 # ── memory merge ──────────────────────────────────────────────────────────────

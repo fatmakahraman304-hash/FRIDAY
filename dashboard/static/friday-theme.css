@@ -195,3 +195,6 @@ html body #tv-update{background:var(--panel);color:var(--pri);border:1px solid v
 @media(max-width:360px){.stark-read{display:none}.stark-reticle{width:min(72vw,34vh)}}
 @media(max-height:650px) and (min-width:600px){.stark-reticle{width:min(36vh,300px)}.stark-nav button{min-height:36px;padding:5px}html body:not(.watch) .app{gap:6px;padding-top:10px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* device list: remove button */
+body .dev .dev-x{flex:none;width:34px;height:34px;margin-left:4px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:13px;cursor:pointer;border-radius:0;clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
+body .dev .dev-x:hover,body .dev .dev-x:focus-visible{color:var(--red);border-color:var(--red)}

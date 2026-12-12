@@ -252,7 +252,7 @@ S.name = "FRIDAY";
     },
     async write(files) {
       const body = { files: {} };
-      for (const [k, v] of Object.entries(files)) body.files[k] = { content: typeof v === 'string' ? v : JSON.stringify(v) };
+      for (const [k, v] of Object.entries(files)) body.files[k] = v === null ? null : { content: typeof v === 'string' ? v : JSON.stringify(v) };   // null deletes the file
       this.etag = ''; this.cache = null;
       return this.req('PATCH', '/gists/' + S.gist, body);
     },
@@ -627,12 +627,45 @@ S.name = "FRIDAY";
   function renderDevices() {
     const me = { id: S.id, name: devName() + ' (bu cihaz)', kind: KIND, seen: new Date().toISOString(), ...battery };
     const rows = [me, ...devices.filter(d => d.id !== S.id)];
-    const html = rows.map(d => `<div class="dev"><div class="ic">${ICON[d.kind] || '💻'}</div><div class="tx"><div class="nm">${esc(d.name)}</div>
-      <div class="sb">${d.kind === 'pc' ? 'Bilgisayar · komut alır' : (KIND_NAMES[d.kind] || 'Cihaz')}${online(d) ? '' : ' · görülmedi'}${healthText(d) ? ' · ' + esc(healthText(d)) : ''}${d.id === owner || (owner === null && d.id === S.id) ? ' · 🔊 sesli yanıt burada' : ''}</div></div>
-      <span class="dot ${online(d) ? 'on' : ''}"></span></div>`).join('');
-    $('devs').innerHTML = html + (Cloud.ok() ? '' : '<p>Ortak hafıza kurulmamış: cihazlar birbirini göremiyor. Ayarlar → GitHub anahtarı.</p>');
-    $('side-devs').innerHTML = html;
+    const row = (d, removable) => `<div class="dev"><div class="ic">${ICON[d.kind] || '💻'}</div><div class="tx"><div class="nm">${esc(d.name)}</div>
+      <div class="sb">${d.kind === 'pc' ? 'Bilgisayar · komut alır' : (KIND_NAMES[d.kind] || 'Cihaz')}${online(d) ? '' : ' · ' + seenAgo(d)}${healthText(d) ? ' · ' + esc(healthText(d)) : ''}${d.id === owner || (owner === null && d.id === S.id) ? ' · 🔊 sesli yanıt burada' : ''}</div></div>
+      <span class="dot ${online(d) ? 'on' : ''}"></span>${removable && d.id !== S.id ? `<button class="x dev-x" type="button" data-remove-dev="${esc(d.id)}" aria-label="${esc(d.name)} cihazını kaldır" title="Kaldır">✕</button>` : ''}</div>`;
+    const stale = devices.filter(d => d.id !== S.id && !online(d));
+    $('devs').innerHTML = rows.map(d => row(d, Cloud.ok())).join('') +
+      (Cloud.ok() && stale.length ? `<div class="row"><button class="btn" id="devs-clean" type="button">🧹 Bağlı olmayan ${stale.length} cihazı kaldır</button></div>` : '') +
+      (Cloud.ok() ? '' : '<p>Ortak hafıza kurulmamış: cihazlar birbirini göremiyor. Ayarlar → GitHub anahtarı.</p>');
+    $('side-devs').innerHTML = rows.map(d => row(d, false)).join('');
+    $('devs').querySelectorAll('[data-remove-dev]').forEach(b => b.onclick = () => {
+      const d = devices.find(x => x.id === b.dataset.removeDev); if (!d) return;
+      askUser('Cihazı kaldır', `"${d.name}" listeden ve ortak hafızadan kaldırılsın mı?` + (online(d) ? '\nBu cihaz şu an açık: FRIDAY orada açık kaldıkça kendiliğinden geri gelir.' : ''),
+        () => removeDevices([d.id]));
+    });
+    const clean = $('devs-clean');
+    if (clean) clean.onclick = () => askUser('Eski cihazları kaldır', `${stale.length} cihaz şu an bağlı değil:\n${stale.map(d => '• ' + d.name).join('\n')}\n\nHepsi kaldırılsın mı? Daha sonra FRIDAY'ı açtıkları an yeniden eklenirler.`,
+      () => removeDevices(stale.map(d => d.id)));
     renderHud();
+  }
+  function seenAgo(d) {
+    const m = Math.round((Date.now() - Date.parse(d.seen || 0)) / 60000);
+    if (!d.seen || !isFinite(m)) return 'görülmedi';
+    return m < 60 ? `${m} dk önce` : m < 2880 ? `${Math.round(m / 60)} saat önce` : `${Math.round(m / 1440)} gün önce`;
+  }
+  // Removing a device deletes its heartbeat and its mailbox from the shared
+  // gist; a device that is still running FRIDAY simply writes itself back.
+  async function removeDevices(ids) {
+    ids = ids.filter(id => id && id !== S.id);
+    if (!ids.length || !Cloud.ok()) return;
+    try {
+      const f = await Cloud.read();
+      const writes = {};
+      for (const id of ids) for (const name of [`device-${id}.json`, `inbox-${id}.json`, `outbox-${id}.json`, `diag-${id}.json`, `projects-${id}.json`])
+        if (name in f) writes[name] = null;
+      if (Object.keys(writes).length) await Cloud.write(writes);
+      devices = devices.filter(d => !ids.includes(d.id));
+      if (Array.isArray(knownDevs)) { knownDevs = knownDevs.filter(id => !ids.includes(id)); localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs)); }
+      renderDevices(); updateOwner();
+      toast(ids.length === 1 ? 'Cihaz kaldırıldı' : `${ids.length} cihaz kaldırıldı`);
+    } catch (e) { toast('Kaldırılamadı: ' + (e.message || e)); }
   }
   // Big screens (TV, projector): an Iron Man style board beside the core —
   // what is coming up, the to-do list, projects, and any device that needs care.
