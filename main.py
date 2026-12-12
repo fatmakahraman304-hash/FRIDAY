@@ -2645,9 +2645,30 @@ class FridayLive:
                         and str(args.get("mode") or "").lower() != "status"):
                     args["folder"] = self.ui.current_file
                     args["mode"] = "improve"
-                _ctx = {"player": self.ui, "speak": self.speak,
+                # While the call is still open, a tool's speak() is progress
+                # ("searching…", or the very result it is about to return).
+                # Sent as a user turn mid-call, the model answered it AND the
+                # tool result, so every such line was spoken twice — it goes
+                # to the activity log instead. Once the call has returned,
+                # speak() is a real later report (a background download that
+                # finished) and is spoken as before.
+                _open = [True]
+
+                def _tool_speak(text, _open=_open, _name=name):
+                    if _open[0]:
+                        self.ui.write_log(f"{_name}: {str(text)[:300]}")
+                    else:
+                        self.speak(text)
+                _ctx = {"player": self.ui, "speak": _tool_speak,
                         "response": None, "session_memory": None}
-                r = await self._run_blocking(name, lambda: self._action_registry.run(name, args, _ctx))
+                def _call(_open=_open):
+                    # Closed when the tool itself returns — not when the wait
+                    # ends, since a slow tool keeps running past it.
+                    try:
+                        return self._action_registry.run(name, args, _ctx)
+                    finally:
+                        _open[0] = False
+                r = await self._run_blocking(name, _call)
                 result = outcome.result_text(name, r)
                 # web_search: mirror results to the on-screen content panel
                 if (name == "web_search" and r

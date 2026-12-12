@@ -104,21 +104,24 @@ def _is_valid_youtube_url(url: str) -> bool:
     return bool(re.search(r"(youtube\.com|youtu\.be)", url or ""))
 
 
-def _ask_for_url(prompt_text: str = "YouTube video URL:") -> str | None:
+def _ask_for_url(prompt_text: str = "YouTube video URL:", parameters: dict | None = None) -> str | None:
+    """The video the user means: the url/query argument, or a YouTube link on
+    the clipboard. Never opens a window — tools run on worker threads, where a
+    Tk dialog can hang the app on Windows and is invisible behind the HUD; when
+    there is no link the caller returns a sentence asking for one."""
+    p = parameters or {}
+    for key in ("url", "query"):
+        value = str(p.get(key) or "").strip()
+        if _is_valid_youtube_url(value):
+            return value
     try:
-        import tkinter as tk
-        from tkinter import simpledialog
-
-        root = tk._default_root
-        if root is None:
-            root = tk.Tk()
-            root.withdraw()
-
-        url = simpledialog.askstring("FRIDAY", prompt_text, parent=root)
-        return url.strip() if url else None
-    except Exception as e:
-        print(f"[YouTube] ⚠️ URL dialog failed: {e}")
-        return None
+        import pyperclip
+        clip = (pyperclip.paste() or "").strip()
+        if _is_valid_youtube_url(clip) and _extract_video_id(clip):
+            return clip
+    except Exception:
+        pass
+    return None
 
 
 def _get_transcript(video_id: str) -> str | None:
@@ -300,9 +303,10 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     if not _TRANSCRIPT_OK:
         return "youtube-transcript-api is not installed. Run: pip install youtube-transcript-api"
 
-    url = _ask_for_url("Please paste the YouTube video URL:")
+    url = _ask_for_url("Please paste the YouTube video URL:", parameters)
     if not url:
-        return "No URL provided, sir. Summary cancelled."
+        return ("I need the video's link, sir — say it, or copy it and ask again "
+                "(url parameter, or a YouTube link on the clipboard).")
     if not _is_valid_youtube_url(url):
         return "That doesn't appear to be a valid YouTube URL, sir."
 
@@ -327,9 +331,8 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     except Exception as e:
         return f"Summary generation failed, sir: {e}"
 
-    if speak:
-        speak(summary)
-
+    # Returned, not spoken here: the assistant reads the result aloud, and
+    # speaking it too made every summary play twice.
     if parameters.get("save", False):
         saved_path = _save_summary(summary, url)
         return f"Summary complete and saved to Desktop: {saved_path}"
@@ -338,9 +341,7 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
 
 
 def _handle_get_info(parameters: dict, player, speak) -> str:
-    url = parameters.get("url", "").strip()
-    if not url:
-        url = _ask_for_url("Please paste the YouTube video URL:")
+    url = _ask_for_url("Please paste the YouTube video URL:", parameters)
     if not url or not _is_valid_youtube_url(url):
         return "Please provide a valid YouTube URL, sir."
 
@@ -362,9 +363,6 @@ def _handle_get_info(parameters: dict, player, speak) -> str:
     ]
     result = "\n".join(lines)
 
-    if speak:
-        speak(f"Here's the video info, sir. {result.replace(chr(10), '. ')}")
-
     return result
 
 
@@ -381,13 +379,6 @@ def _handle_trending(parameters: dict, player, speak) -> str:
     lines  = [f"Top trending videos in {region}:"]
     lines += [f"{v['rank']}. {v['title']} — {v['channel']}" for v in trending]
     result = "\n".join(lines)
-
-    if speak:
-        top3   = trending[:3]
-        spoken = "Here are the top trending videos, sir. " + ". ".join(
-            f"Number {v['rank']}: {v['title']} by {v['channel']}" for v in top3
-        )
-        speak(spoken)
 
     return result
 
@@ -454,7 +445,7 @@ TOOL = {
             },
             "url": {
                 "type": "STRING",
-                "description": "Video URL for get_info action"
+                "description": "Video URL for summarize and get_info (a YouTube link on the clipboard is used when omitted)"
             }
         },
         "required": []

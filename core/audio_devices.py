@@ -238,22 +238,34 @@ def _usable(idx: int, kind: str) -> bool:
             except Exception:
                 pass
 
-# Aliases for "the default device" and internal routing endpoints. Matched
-# case-insensitively as substrings against the device name.
-_PSEUDO_DEVICES = (
+# Aliases for "the default device" and internal routing endpoints.
+#
+# Two kinds, matched differently. Windows' aliases carry a full phrase that no
+# real device uses, so a substring is safe. ALSA's are routing plugin names —
+# "default", "sysdefault:CARD=PCH", "surround51:CARD=PCH,DEV=0" — and those
+# words DO appear in real hardware names: "Logitech G Pro X Surround",
+# "Headset (Default)". Matching them as substrings hid real headsets from the
+# picker, so they only count as the whole name or as the "plugin:" prefix.
+_PSEUDO_PHRASES = (
     "sound mapper",        # Windows MME
     "primary sound",       # Windows DirectSound ("Primary Sound Capture Driver")
-    "sysdefault",          # ALSA
-    "default",             # ALSA / PulseAudio alias
-    "dmix", "dsnoop",      # ALSA software mixing plugins
-    "surround",            # ALSA channel-layout permutations of one card
-    "samplerate", "speexrate", "upmix", "vdownmix", "null",
+)
+_PSEUDO_PLUGINS = (
+    "sysdefault", "default", "dmix", "dsnoop", "surround", "samplerate",
+    "speexrate", "upmix", "vdownmix", "null",
 )
 
 
 def _is_pseudo(name: str) -> bool:
-    low = name.lower()
-    return any(tok in low for tok in _PSEUDO_DEVICES)
+    low = name.lower().strip()
+    if any(tok in low for tok in _PSEUDO_PHRASES):
+        return True
+    head = low.split(":", 1)[0].strip()
+    if low == head:                 # no "plugin:" form — only an exact alias
+        return low in _PSEUDO_PLUGINS
+    # "surround51:CARD=PCH" → "surround51"; strip a channel-layout suffix.
+    base = head.rstrip("0123456789")
+    return head in _PSEUDO_PLUGINS or base in _PSEUDO_PLUGINS
 
 
 def _query() -> dict[str, list[str]]:
@@ -383,7 +395,12 @@ def resolve(name: str, kind: str):
                     api = apis[dev["hostapi"]].lower() if dev.get("hostapi", -1) < len(apis) else ""
                     if api_filter not in api:
                         continue
-                yield idx, (dev.get("name") or "").strip()
+                dev_name = (dev.get("name") or "").strip()
+                # An unnamed endpoint (WASAPI reports one) would prefix-match
+                # every saved name below — "".startswith-wise — and a missing
+                # headset would resolve to it instead of the system default.
+                if dev_name:
+                    yield idx, dev_name
 
         # The API the picker settled on for this direction comes first — the
         # endpoint that was listed must be the endpoint that gets opened, or the
@@ -407,8 +424,11 @@ def resolve(name: str, kind: str):
                     if _usable(idx, kind):
                         return idx
                     continue
-                if partial is None and (dev_name.startswith(wanted[:24])
-                                        or wanted.startswith(dev_name[:24])):
+                # Truncation only ever produces long names (MME cuts at 31), so
+                # a short name is never a truncated copy: "USB" must not stand
+                # in for "USB Headset Pro".
+                if partial is None and min(len(dev_name), len(wanted)) >= 24 and (
+                        dev_name.startswith(wanted[:24]) or wanted.startswith(dev_name[:24])):
                     if _usable(idx, kind):
                         partial = idx
             if partial is not None:
@@ -616,8 +636,8 @@ def _endpoint_for(name: str):
             if friendly == wanted:
                 exact = endpoint
                 break
-            if partial is None and (friendly.startswith(wanted[:24])
-                                    or wanted.startswith(friendly[:24])):
+            if partial is None and min(len(friendly), len(wanted)) >= 24 and (
+                    friendly.startswith(wanted[:24]) or wanted.startswith(friendly[:24])):
                 partial = endpoint
         return exact or partial
     except Exception as e:
