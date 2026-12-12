@@ -622,7 +622,7 @@ def _computer_control(
         if action == "hotkey":
             raw  = params.get("keys", "")
             # "ctrl+c", "ctrl + c", "ctrl,c" and ["ctrl","c"] all mean the same.
-            keys = ([k.strip().lower() for k in re.split(r"[+,]", raw) if k.strip()]
+            keys = ([k.strip().lower() for k in re.split(r"[+,\s]+", raw) if k.strip()]
                     if isinstance(raw, str) else [str(k).strip().lower() for k in (raw or [])])
             if not keys:
                 return outcome.failed("computer_control", "no keys given for hotkey")

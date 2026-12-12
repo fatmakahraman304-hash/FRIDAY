@@ -197,6 +197,18 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                 elif isinstance(value, (list, tuple)) and all(
                         isinstance(v, (str, int, float)) for v in value):
                     value = " ".join(str(v) for v in value)
+            elif (want == "ARRAY" and isinstance(value, str)
+                  and str(((props.get(key) or {}).get("items") or {}).get("type", "")).upper()
+                  in ("STRING", "INTEGER")):
+                # "iPhone 16, Galaxy S25" for a list of strings: a str would be
+                # iterated character by character by the handler. Lists of
+                # objects are left alone — their handlers parse JSON text.
+                parts = [x.strip() for x in re.split(r",|;|\n| vs\.? | ve | and ", value) if x.strip()]
+                if str(props[key]["items"]["type"]).upper() == "INTEGER":
+                    nums = [int(x) for x in parts if x.lstrip("-").isdigit()]
+                    value = nums if len(nums) == len(parts) else value
+                else:
+                    value = parts or [value]
             elif want == "INTEGER" and isinstance(value, str) and value.strip().lstrip("-").isdigit():
                 value = int(value.strip())
             elif want == "INTEGER" and isinstance(value, float) and value.is_integer():

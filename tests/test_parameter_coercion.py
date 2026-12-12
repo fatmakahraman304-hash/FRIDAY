@@ -3,7 +3,9 @@ from core.action_loader import ActionRegistry, ActionRecord, coerce_parameters
 
 SCHEMA = {"type": "OBJECT", "properties": {
     "action": {"type": "STRING"}, "count": {"type": "INTEGER"},
-    "ratio": {"type": "NUMBER"}, "loud": {"type": "BOOLEAN"}, "tags": {"type": "ARRAY"}}}
+    "ratio": {"type": "NUMBER"}, "loud": {"type": "BOOLEAN"}, "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
+    "days": {"type": "ARRAY", "items": {"type": "INTEGER"}},
+    "steps": {"type": "ARRAY", "items": {"type": "OBJECT"}}}}
 
 
 class Coerce(unittest.TestCase):
@@ -15,6 +17,15 @@ class Coerce(unittest.TestCase):
                                  "tags": ["a"], "extra": 1}, SCHEMA)
         self.assertEqual(got, {"action": "5", "count": 7, "ratio": 0.5, "loud": True,
                                "tags": ["a"], "extra": 1})
+
+    def test_string_split_for_array(self):
+        self.assertEqual(coerce_parameters({"tags": "iPhone 16, Galaxy S25"}, SCHEMA)["tags"],
+                         ["iPhone 16", "Galaxy S25"])
+        self.assertEqual(coerce_parameters({"tags": "Rust vs Go"}, SCHEMA)["tags"], ["Rust", "Go"])
+        self.assertEqual(coerce_parameters({"tags": "tek"}, SCHEMA)["tags"], ["tek"])
+        self.assertEqual(coerce_parameters({"days": "1, 3,5"}, SCHEMA)["days"], [1, 3, 5])
+        self.assertEqual(coerce_parameters({"days": "pzt"}, SCHEMA)["days"], "pzt")
+        self.assertEqual(coerce_parameters({"steps": '[{"a":1}]'}, SCHEMA)["steps"], '[{"a":1}]')
 
     def test_list_joined_for_string_and_bad_input(self):
         self.assertEqual(coerce_parameters({"action": ["open", "file"]}, SCHEMA)["action"], "open file")

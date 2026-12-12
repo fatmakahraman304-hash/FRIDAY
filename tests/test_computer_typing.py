@@ -32,11 +32,17 @@ class Typing(unittest.TestCase):
         self.assertEqual(self.calls, [("typewrite", "hello")])
 
     def test_hotkey_forms(self):
-        for raw in ("ctrl+c", "Ctrl + C", "ctrl,c", ["ctrl", "c"]):
+        for raw in ("ctrl+c", "Ctrl + C", "ctrl,c", ["ctrl", "c"], "ctrl c"):
             self.calls.clear()
             cc._computer_control({"action": "hotkey", "keys": raw})
             self.assertEqual(self.calls, [("hotkey", ("ctrl", "c"))], raw)
         self.assertIn("failed", cc._computer_control({"action": "hotkey", "keys": " + "}))
+        # Through the registry a list for this STRING field arrives joined.
+        from core.action_loader import coerce_parameters
+        self.calls.clear()
+        cc._computer_control(coerce_parameters({"action": "hotkey", "keys": ["ctrl", "shift", "esc"]},
+                                               cc.TOOL["parameters"]))
+        self.assertEqual(self.calls, [("hotkey", ("ctrl", "shift", "esc"))])
 
 
 if __name__ == "__main__":
