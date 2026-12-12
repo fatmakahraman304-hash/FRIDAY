@@ -32,6 +32,7 @@
    <div class="stark-read r"><small>AĞ</small><b id="stark-net">—</b><small>GÜÇ</small><b id="stark-power">—</b></div>
    <div class="stark-caption" aria-live="polite"></div>`;
   const main=document.querySelector('.main')||app;
+  if(main!==app)main.tabIndex=-1;   // a scroll box, not a stop on the keyboard / TV-remote path
   if(main===app)document.querySelector('.top').after(stage);else main.prepend(stage);
   stage.querySelector('.stark-reticle').append(core);
   stage.querySelector('.stark-caption').append(title);if(sub)stage.querySelector('.stark-caption').append(sub);

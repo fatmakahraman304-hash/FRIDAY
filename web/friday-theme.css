@@ -192,5 +192,6 @@ html body #tv-update{background:var(--panel);color:var(--pri);border:1px solid v
  .stark-nav button{font-size:9.5px;letter-spacing:.12em}
  .stark-frame i{width:22px;height:22px}
  body .card{max-width:calc(100vw - 24px);padding:22px}html body #friday-command-center{padding-inline:14px}}
+@media(max-width:360px){.stark-read{display:none}.stark-reticle{width:min(72vw,34vh)}}
 @media(max-height:650px) and (min-width:600px){.stark-reticle{width:min(36vh,300px)}.stark-nav button{min-height:36px;padding:5px}html body:not(.watch) .app{gap:6px;padding-top:10px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
