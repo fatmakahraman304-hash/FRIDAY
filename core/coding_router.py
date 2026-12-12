@@ -28,6 +28,13 @@ _lock = threading.Lock()
 
 
 def name(provider: str) -> str:
+    if provider == aether_agent.PROVIDER_ID:
+        try:
+            top = [b.model for b in aether_agent.frontier_brains()]
+        except Exception:
+            top = []
+        if top:
+            return "FRIDAY kod ajanı (" + " → ".join(top + ["NVIDIA", "Gemini"]) + ")"
     return NAMES.get(provider) or provider.partition("@")[2] or provider or "Gemini"
 
 

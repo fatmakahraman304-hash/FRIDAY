@@ -210,6 +210,77 @@ class SettingsPage(QDialog):
         brain = page('Zekâ ve hafıza', 'Modellerini ve asistanın hatırladıklarını yönet.')
         # Model routing and memory have one home in the full workspace.
         action(brain, 'Çalışma Merkezi', 'Modeller, hafıza, ajanlar ve üretimlerini tek yerde yönet.', owner._open_second_brain)
+        # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
+        # and for hard questions. Keys are stored by config_manager (encrypted).
+        from core import aether_agent as _agent, frontier as _frontier
+        smart_row = card(brain, 'Üst düzey zekâ (GPT-6 Astra · Claude Opus)',
+                         'Kod ajanı ve zor sorular dünyanın en güçlü modelleriyle çalışır: planlar, '
+                         'geniş düşünür, kodu test eder ve kendi değişikliğini gözden geçirir. '
+                         'OpenAI ve/veya Anthropic API anahtarını yapıştır; kullanım hesabından '
+                         'ücretlendirilir. Anahtar yoksa ücretsiz NVIDIA/Gemini modelleri kullanılır.',
+                         stacked=True)
+        _keys = _agent.frontier_keys()
+        smart_fields = QHBoxLayout()
+        openai_edit = QLineEdit(_keys['openai'])
+        openai_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        openai_edit.setPlaceholderText('OpenAI API anahtarı (GPT-6 Astra)')
+        openai_edit.setAccessibleName('OpenAI API anahtarı')
+        anthropic_edit = QLineEdit(_keys['anthropic'])
+        anthropic_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        anthropic_edit.setPlaceholderText('Anthropic API anahtarı (Claude Opus)')
+        anthropic_edit.setAccessibleName('Anthropic API anahtarı')
+        smart_fields.addWidget(openai_edit, 1)
+        smart_fields.addWidget(anthropic_edit, 1)
+        smart_row.addLayout(smart_fields)
+        smart_buttons = QHBoxLayout()
+        smart_state = QLabel('Hazır: ' + ', '.join(b.model for b in _agent.frontier_brains())
+                             if _agent.frontier_brains() else 'Anahtar girilmedi')
+        smart_state.setFont(px_font(10))
+        smart_state.setWordWrap(True)
+        smart_state.setStyleSheet(f'color: {C.PRI};')
+        smart_result = {}
+        def smart_show():
+            if 'msg' not in smart_result:
+                QTimer.singleShot(300, smart_show)
+                return
+            ok, msg = smart_result.pop('ok'), smart_result.pop('msg')
+            smart_state.setText(('✓ ' if ok else '✕ ') + msg)
+            smart_state.setStyleSheet(f'color: {C.GREEN if ok else C.RED};')
+        def smart_test():
+            smart_state.setText('Deneniyor…')
+            smart_state.setStyleSheet(f'color: {C.TEXT_DIM};')
+            import threading
+            def work():
+                ok, msg = _frontier.check()
+                smart_result['ok'], smart_result['msg'] = ok, msg
+            threading.Thread(target=work, daemon=True, name='frontier-check').start()
+            QTimer.singleShot(300, smart_show)
+        def smart_save():
+            try:
+                _frontier.save_keys(openai_edit.text(), anthropic_edit.text())
+            except Exception as exc:
+                smart_state.setText(f'Kaydedilemedi: {exc}'[:80])
+                return
+            if _agent.frontier_brains():
+                smart_test()
+            else:
+                smart_state.setText('Anahtarlar silindi; ücretsiz modeller kullanılacak.')
+        smart_save_btn = QPushButton('Kaydet')
+        smart_save_btn.setAccessibleName('Üst düzey zekâ anahtarlarını kaydet')
+        smart_save_btn.clicked.connect(smart_save)
+        smart_test_btn = QPushButton('Test et')
+        smart_test_btn.setAccessibleName('Üst düzey zekâyı dene')
+        smart_test_btn.clicked.connect(smart_test)
+        for widget in (smart_save_btn, smart_test_btn):
+            smart_buttons.addWidget(widget)
+        smart_buttons.addWidget(smart_state, 1)
+        smart_row.addLayout(smart_buttons)
+        switch(brain, 'Zor soruları da üst düzey zekâya sor',
+               'Açıkken araştırma, planlama ve uzun düşünme isteyen sorular önce GPT-6 Astra / Claude '
+               'Opus\'a gider (anahtar varsa). Kapalıyken yalnızca kod ajanı kullanır.',
+               lambda: _agent._settings().get('frontier_for_thinking', True) is not False,
+               lambda: cfg.save_plugin_config('coding', {'frontier_for_thinking':
+                   _agent._settings().get('frontier_for_thinking', True) is False}))
         switch(brain, 'Yerel teşhis ölçümlerini modelle paylaş',
                'Varsayılan kapalıdır. Açılırsa CPU, RAM, disk ve pilin sınırlı ölçümleri '
                'yapılandırılan model sağlayıcısına gönderilebilir; donanım kimlikleri ve ağ adları gönderilmez. '

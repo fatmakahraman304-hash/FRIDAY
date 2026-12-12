@@ -1,5 +1,6 @@
 """Every button on the settings page, clicked, with the outside world faked."""
 import os
+import types
 import sys
 import tempfile
 import traceback
@@ -38,6 +39,9 @@ class SettingsButtons(unittest.TestCase):
              patch("core.composio.check", return_value=(True, "Anahtar geçerli")), \
              patch("core.composio.save_api_key"), \
              patch.object(smart_home, "connect", return_value=(True, "3 cihaz bulundu")), \
+             patch("core.frontier.check", return_value=(True, "gpt-6-astra ✓")), \
+             patch("core.frontier.save_keys") as save_frontier, \
+             patch("core.aether_agent.frontier_brains", return_value=[types.SimpleNamespace(model="gpt-6-astra")]), \
              patch("core.application_learning.start", return_value="Başladı"), \
              patch("gui.window.MainWindow._toggle_wake_word"), \
              patch.object(QDialog, "exec", lambda self, *a: 0), \
@@ -59,23 +63,28 @@ class SettingsButtons(unittest.TestCase):
             w._open_settings_page()
             self.pump()
             sp = w._settings_page
-            by_text = {b.text(): b for b in sp.findChildren(QAbstractButton)}
+            by_name = {b.accessibleName() or b.text(): b for b in sp.findChildren(QAbstractButton)}
             # The connection rows: fill in, click, and see the answer arrive.
             for edit in sp.findChildren(QLineEdit):
                 if edit.accessibleName() == "Home Assistant erişim jetonu":
                     edit.setText("token")
                 if edit.accessibleName() == "Uygulama adı":
                     edit.setText("CapCut")
-            for label in ("Test et", "Bağlan", "Anahtar al", "Kaydet"):
-                by_text[label].click()
+            for label in ("Composio anahtarını dene", "Home Assistant’a bağlan", "Composio sitesini aç",
+                          "Composio anahtarını kaydet", "Üst düzey zekâ anahtarlarını kaydet",
+                          "Üst düzey zekâyı dene"):
+                by_name[label].click()
             import time
             deadline = time.monotonic() + 3
             texts = lambda: " ".join(l.text() for l in sp.findChildren(QLabel))
-            while time.monotonic() < deadline and not ("Anahtar geçerli" in texts() and "3 cihaz" in texts()):
+            while time.monotonic() < deadline and not ("Anahtar geçerli" in texts() and "3 cihaz" in texts()
+                                                        and "gpt-6-astra ✓" in texts()):
                 self.pump(5)
                 time.sleep(.05)
             self.assertIn("✓ Anahtar geçerli", texts())
             self.assertIn("✓ 3 cihaz bulundu", texts())
+            self.assertIn("✓ gpt-6-astra ✓", texts())
+            save_frontier.assert_called_with("", "")
             browser.assert_called_with("https://dashboard.composio.dev")
             # Every other button: tabs, toggles and "open" rows.
             skip = ("Kapat", "GÜNCELLE", "Test et", "Bağlan", "Anahtar al", "Kaydet")

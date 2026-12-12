@@ -789,6 +789,17 @@ def call(contents, tier: str = FAST, config=None,
         ladder = (rungs + tuple(ladder)) if _provider_first() \
             else (tuple(ladder) + rungs)
 
+    # The user's frontier key (GPT-6 Astra / Claude Opus) answers the hard
+    # questions first. SMART text only: FAST decisions, images and audio stay
+    # on the models above, and an explicitly chosen provider is not overridden.
+    if tier == SMART and not provider and not provider_only:
+        try:
+            from core import frontier, free_models as _fm
+            if _fm.text_only(contents):
+                ladder = tuple(frontier.rungs()) + tuple(ladder)
+        except Exception:
+            pass
+
     # A service the caller chose for THIS job — dev_agent's coding model — goes
     # in front of everything, because somebody picked it on purpose. The rest
     # of the ladder stays behind it, so a service that is down still ends in an
@@ -805,10 +816,11 @@ def call(contents, tier: str = FAST, config=None,
         # A provider does not need a Gemini key. Before this, a missing key
         # meant every one-shot call in the app failed — which is exactly the
         # situation somebody configuring another provider is trying to leave.
-        if not rungs:
+        frontier_rungs = tuple(m for m in ladder if m.startswith("frontier:"))
+        if not rungs and not frontier_rungs:
             print("[Gemini] no Gemini API key is configured")
             return None
-        ladder = rungs
+        ladder = frontier_rungs + tuple(rungs)
 
     # A recording can only be read by the REST models. Dropping the two rungs
     # that cannot take one is not a fallback — it is declining to make a request
@@ -817,7 +829,7 @@ def call(contents, tier: str = FAST, config=None,
     # returns False for every call site that existed before it.
     if _carries_recording(contents):
         ladder = tuple(m for m in ladder
-                       if m != LIVE and not m.startswith(PROVIDER_PREFIX))
+                       if m != LIVE and not m.startswith((PROVIDER_PREFIX, "frontier:")))
         if not ladder:
             print("[Gemini] nothing on this ladder can read a recording")
             return None
@@ -828,7 +840,7 @@ def call(contents, tier: str = FAST, config=None,
     tried = [m for m in tried if not m.startswith("prov:free:") or not _cooling(m)]
     key_refused = False
     for model in tried:
-        if key_refused and not model.startswith(PROVIDER_PREFIX):
+        if key_refused and not model.startswith((PROVIDER_PREFIX, "frontier:")):
             continue                     # same key, same answer — a provider does not use it
         started = time.monotonic()
         reason = ""
@@ -838,6 +850,14 @@ def call(contents, tier: str = FAST, config=None,
                 if reply is not None:
                     return reply
                 raise RuntimeError("the Live turn came back empty")
+            if model.startswith("frontier:"):
+                from core import frontier
+                system = ""
+                si = getattr(config, "system_instruction", None) if config is not None else None
+                if si:
+                    system = si if isinstance(si, str) else str(getattr(si, "text", "") or si)
+                return _Reply(frontier.complete(model, contents, system,
+                                                timeout_s=max(MIN_TIMEOUT_MS, timeout_ms) / 1000.0))
             if model.startswith(PROVIDER_PREFIX):
                 return _provider_call(
                     model, contents, config, timeout_ms, tier=tier,
@@ -863,8 +883,8 @@ def call(contents, tier: str = FAST, config=None,
                 reason = "auth"
                 if model.startswith("prov:free:"):
                     _cool(model, _UNAVAILABLE_SECONDS)
-                elif not model.startswith(PROVIDER_PREFIX):
-                    key_refused = True
+                elif not model.startswith((PROVIDER_PREFIX, "frontier:")):
+                    key_refused = True        # the GEMINI key; other services use their own
                 print(f"[Gemini] {model}: authentication failed")
             elif is_quota_error(msg):
                 reason = "quota"

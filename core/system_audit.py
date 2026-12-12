@@ -161,12 +161,16 @@ def wish_computer():
 
 
 def wish_coding():
-    from core import coding_router, nvidia_account
+    from core import coding_router, nvidia_account, aether_agent
     order = " → ".join(coding_router.name(p) for p in coding_router.ladder(""))
+    top = [b.model for b in aether_agent.frontier_brains()]
+    if top:
+        return _r(OK, f"Kod yazma sırası: {order} · üst düzey zekâ: {', '.join(top)}")
     if not nvidia_account.api_key():
         return _r(WARN, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok, yalnız Gemini yazacak",
                   "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Modeller'e gir.")
-    return _r(OK, f"Kod yazma sırası: {order} (abonelik gerekmez)")
+    return _r(OK, f"Kod yazma sırası: {order} (abonelik gerekmez) · GPT-6 Astra / Claude Opus için "
+                  "Ayarlar → Zekâ ve hafıza → Üst düzey zekâ")
 
 
 def wish_projector():

@@ -510,7 +510,9 @@ class OpenAICompatLLM:
         if tools and self.caps["tools"]:
             body["tools"] = tools
             body["tool_choice"] = "auto"
-        if temperature is not None:
+        if temperature is not None and not _openai_reasoning_model(self.base, self.model):
+            # OpenAI's reasoning models (GPT-5.x, GPT-6 Astra, o-series) reject
+            # temperature while they reason; sending it was a 400 on every call.
             body["temperature"] = temperature
         if "generativelanguage.googleapis.com" in self.base and "flash" in self.model:
             # Gemini 3 Flash models think before every answer unless told not
@@ -884,6 +886,11 @@ def _nvidia_probe_message(error: Exception) -> str:
     if status:
         return f"NVIDIA HTTP {status}: API isteği başarısız oldu. Başka model deneyin."
     return "NVIDIA modeli doğrulanamadı. İnternet bağlantısını ve model seçimini kontrol edin."
+
+
+def _openai_reasoning_model(base: str, model: str) -> bool:
+    m = str(model or "").lower().rpartition("/")[2]
+    return "api.openai.com" in str(base or "") and m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
 def _terse(text: str, limit: int = 160) -> str:

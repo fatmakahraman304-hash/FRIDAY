@@ -15,13 +15,18 @@ class ScriptedBrain:
     name = "test"
 
     def __init__(self, turns):
-        self.turns, self.seen = list(turns), []
+        self.turns, self.seen, self.last = list(turns), [], None
 
     def turn(self, history):
         self.seen.append([dict(h) for h in history])
+        if not self.turns and self.last and any(c["name"] == "finish" for c in self.last[1]):
+            # The agent asks for a self-review before it accepts "finish";
+            # a model would simply call finish again after reading it.
+            return self.last
         t = self.turns.pop(0)
         if isinstance(t, Exception):
             raise t
+        self.last = t
         return t
 
 
