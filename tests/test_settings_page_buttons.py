@@ -26,7 +26,13 @@ class SettingsButtons(unittest.TestCase):
         hook = sys.excepthook
         sys.excepthook = lambda t, v, tb: errors.append("".join(traceback.format_exception(t, v, tb)))
         self.addCleanup(setattr, sys, "excepthook", hook)
+        from pathlib import Path
+        from memory import config_manager
         with tempfile.TemporaryDirectory() as home, \
+             patch.object(config_manager, "CONFIG_DIR", Path(home) / "config"), \
+             patch.object(config_manager, "CONFIG_FILE", Path(home) / "config" / "api_keys.json"), \
+             patch("gui.window.MainWindow._create_desktop_shortcut") as shortcut, \
+             patch("gui.window.MainWindow._toggle_autostart") as autostart, \
              patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
              patch("webbrowser.open", return_value=True) as browser, \
              patch("core.composio.check", return_value=(True, "Anahtar geçerli")), \
@@ -89,6 +95,7 @@ class SettingsButtons(unittest.TestCase):
                     w._open_settings_page()
                     self.pump(5)
         self.assertEqual(errors, [])
+        self.assertTrue(shortcut.called and autostart.called)
 
 
 if __name__ == "__main__":
