@@ -61,7 +61,8 @@ class Running(unittest.TestCase):
 
     def test_own_python_with_unreadable_path_is_never_a_target(self):
         procs = [proc(7, "python.exe", "c:/py/python.exe")]
-        got = self.run_with(procs, "python", ours={"c:/py/python.exe"})
+        import os
+        got = self.run_with(procs, "python", ours={os.path.normcase("c:/py/python.exe")})
         self.assertEqual(got, [])
 
 
