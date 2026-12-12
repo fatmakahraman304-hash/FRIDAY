@@ -146,8 +146,6 @@ class Hygiene(unittest.TestCase):
         self.assertIn("_BACKGROUND.add(task)", server)
 
     def test_direct_pushes_to_main_run_the_acceptance_suites(self):
-        import yaml
         for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "sync-reliability.yml"):
-            doc = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
-            on = doc.get(True) or doc.get("on")
-            self.assertEqual(on["push"]["branches"], ["main"], name)
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("on:\n  push:\n    branches: [main]\n", text, name)
