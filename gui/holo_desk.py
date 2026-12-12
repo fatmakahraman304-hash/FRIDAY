@@ -12,7 +12,7 @@ import psutil
 from PyQt6.QtCore import Qt, QPointF, QRectF, QTimer, QSaveFile, QIODevice, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QBrush
 from PyQt6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout,
-    QHBoxLayout, QComboBox, QPlainTextEdit, QFileDialog, QListWidget)
+    QHBoxLayout, QComboBox, QPlainTextEdit, QFileDialog, QListWidget, QInputDialog, QLineEdit)
 
 from core.holo_desk import Hands, mesh, parse_obj, obj_text, project
 from gui.theme import C
@@ -241,6 +241,7 @@ class HoloDesk(QWidget):
     back_requested=pyqtSignal()
     _status=pyqtSignal(str)
     _setup_done=pyqtSignal(str)
+    _model_done=pyqtSignal(str,str)
 
     def __init__(self,parent=None,*,notes_path=None):
         super().__init__(parent)
@@ -265,14 +266,21 @@ class HoloDesk(QWidget):
         self.camera=QPushButton("Kamerayı aç");self.camera.setCheckable(True)
         self.camera.toggled.connect(self._camera_changed);row.addWidget(self.camera)
         self.setup=QPushButton("El takibini kur");self.setup.clicked.connect(self._install);row.addWidget(self.setup)
+        # realistic models: the current camera frame or a photo → Hugging Face → textured GLB
+        self.scan3d=QPushButton("Kameradakini 3D yap");self.scan3d.setToolTip("Kameradaki nesneyi gerçekçi 3D modele çevirir (Hugging Face)")
+        self.scan3d.clicked.connect(self.model_from_camera);row.addWidget(self.scan3d)
+        self.photo3d=QPushButton("Fotoğraftan 3D");self.photo3d.clicked.connect(self.model_from_photo);row.addWidget(self.photo3d)
+        self.hfkey=QPushButton("Hugging Face anahtarı");self.hfkey.clicked.connect(self.ask_hf_token);row.addWidget(self.hfkey)
         back=QPushButton("CORE’a dön");back.clicked.connect(self.back_requested);row.addWidget(back)
         root.addLayout(row)
         self.canvas=SpatialCanvas();root.addWidget(self.canvas,1)
-        self.status=QLabel("Kamera yalnızca bu düğmeyle açılır. Görüntü kaydedilmez veya modele gönderilmez.")
+        self.status=QLabel("Kamera yalnızca bu düğmeyle açılır. Görüntü yalnız 'Kameradakini 3D yap' basılınca Hugging Face'e gönderilir.")
         self.status.setWordWrap(True);self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setFont(px_font(11));root.addWidget(self.status)
         self._status.connect(self.status.setText)
         self._setup_done.connect(self._installed)
+        self._model_done.connect(self._model_ready)
+        self._model_thread=None;self._last_rgb=None;self.last_model=None
         dock=QHBoxLayout()
         for name in ("Dosyalar","Nesneler","Notlar","Widget","Sıfırla"):
             b=QPushButton(name);b.setStyleSheet(btn_css("dim"));b.clicked.connect(lambda checked=False,name=name:self.action(name));dock.addWidget(b)
@@ -476,6 +484,7 @@ class HoloDesk(QWidget):
                 self._last_packet=time.monotonic()
                 h,w,_=rgb.shape
                 self.canvas.frame=QImage(rgb.data,w,h,w*3,QImage.Format.Format_RGB888).copy()
+                self._last_rgb=rgb
                 filtered=[] if self._control_paused else self._hands.update(values,aspect=w/h)
                 if self._await_release:
                     if any(h["pinch"] for h in filtered):
@@ -491,6 +500,63 @@ class HoloDesk(QWidget):
         if now-self._last_stats>1:
             self._last_stats=now
             self.telemetry.setText(time.strftime("%H:%M:%S")+f"\nCPU %{psutil.cpu_percent():.0f}\nRAM %{psutil.virtual_memory().percent:.0f}")
+
+    # ── realistic 3D models (core.holo_model) ──────────────────────────────
+    def ask_hf_token(self):
+        from core import holo_model
+        text,ok=QInputDialog.getText(self,"Hugging Face anahtarı","huggingface.co → Settings → Access Tokens'tan aldığın anahtar (hf_…):",
+                                     QLineEdit.EchoMode.Password,"")
+        if ok and text.strip():
+            if not text.strip().startswith("hf_"):
+                self.status.setText("Bu bir Hugging Face anahtarına benzemiyor (hf_ ile başlamalı).");return
+            holo_model.save_settings(hf_token=text.strip());self.status.setText("Hugging Face anahtarı kaydedildi.")
+
+    def model_from_camera(self):
+        frame=self._last_rgb
+        if frame is None or not self.camera.isChecked():
+            self.status.setText("Önce kamerayı aç ve nesneyi kameraya göster, sonra 'Kameradakini 3D yap'a bas.");return
+        try:
+            import cv2
+            path=Path(__import__("tempfile").gettempdir())/f"friday-holo-{int(time.time())}.png"
+            cv2.imwrite(str(path),cv2.cvtColor(cv2.flip(frame,1),cv2.COLOR_RGB2BGR))
+        except Exception as exc:
+            self.status.setText(f"Kare kaydedilemedi: {exc}");return
+        self._start_model(path)
+
+    def model_from_photo(self):
+        path,_=QFileDialog.getOpenFileName(self,"Fotoğraf seç","","Görüntü (*.png *.jpg *.jpeg *.webp)")
+        if path:self._start_model(Path(path))
+
+    def _start_model(self,image):
+        from core import holo_model
+        if self._model_thread and self._model_thread.is_alive():
+            self.status.setText("Bir model zaten üretiliyor; bitince yenisini başlat.");return
+        if not holo_model.token():
+            self.ask_hf_token()
+            if not holo_model.token():return
+        self.scan3d.setEnabled(False);self.photo3d.setEnabled(False)
+        self.status.setText("Bu kare Hugging Face'e gönderiliyor; gerçekçi 3D model hazırlanıyor…")
+        def work():
+            try:
+                out=holo_model.generate(image,log=self._status.emit)
+                self._model_done.emit(str(out),"")
+            except Exception as exc:
+                self._model_done.emit("",str(exc))
+        self._model_thread=threading.Thread(target=work,daemon=True,name="friday-holo-model");self._model_thread.start()
+
+    def _model_ready(self,path,error):
+        from core import holo_model
+        self.scan3d.setEnabled(True);self.photo3d.setEnabled(True)
+        if error:
+            self.status.setText(f"3D model üretilemedi: {error}");return
+        try:
+            v,f=holo_model.simplify(*holo_model.load_any(path))
+            self.canvas.vertices,self.canvas.faces=v,f;self.canvas.reset_view()
+            self.last_model=Path(path)
+            self.status.setText(f"Gerçekçi model hazır: {Path(path).name} (Blender için {Path(path).parent}). "
+                                f"Holo Masa'da {len(f)} üçgenlik önizleme — ellerinle döndür, taşı, büyüt.")
+        except Exception as exc:
+            self.status.setText(f"Model kaydedildi ({path}) ama önizlenemedi: {exc}")
 
     def showEvent(self,event):
         super().showEvent(event);self.timer.start()

@@ -1,0 +1,306 @@
+"""SİSTEM DENETİMİ — FRIDAY checks every feature the user asked for, inside the app.
+
+The checks live in core/system_audit.py and run on worker threads; rows arrive
+here through a signal, so the window never freezes and nothing is touched from
+the wrong thread.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+
+from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                             QVBoxLayout, QWidget)
+
+from gui.style import btn_css, px_font
+from gui.theme import C
+
+_COL = {"ok": "GREEN", "warn": "ACC", "fail": "RED", "skip": "TEXT_DIM", "run": "PRI"}
+_WORD = {"ok": "ÇALIŞIYOR", "warn": "UYARI", "fail": "HATA", "skip": "ATLANDI", "run": "DENENİYOR"}
+
+
+class ScoreRing(QWidget):
+    """The integrity score inside a segmented HUD ring that turns while checks run."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(190, 190)
+        self.score, self.done, self.total, self.busy, self._spin = None, 0, 0, False, 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._step)
+
+    def set_busy(self, on):
+        self.busy = on
+        self._timer.start() if on else self._timer.stop()
+        self.update()
+
+    def _step(self):
+        self._spin += .05
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width()
+        c, r = w / 2, w / 2 - 10
+        p.setPen(QPen(QColor(C.BORDER), 1.2, Qt.PenStyle.DashLine))
+        p.drawEllipse(QRectF(c - r, c - r, 2 * r, 2 * r))
+        frac = (self.done / self.total) if self.total else 0
+        good = QColor(C.RED if (self.score or 0) < 60 else C.ACC if (self.score or 0) < 85 else C.PRI)
+        pen = QPen(good if not self.busy else QColor(C.PRI), 7)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(pen)
+        box = QRectF(c - r + 9, c - r + 9, 2 * r - 18, 2 * r - 18)
+        p.drawArc(box, 90 * 16, -int(360 * 16 * frac))
+        p.setPen(QPen(QColor(C.ACC), 3))
+        start = math.degrees(self._spin) if self.busy else 0
+        for k in range(3):
+            p.drawArc(QRectF(c - r + 22, c - r + 22, 2 * r - 44, 2 * r - 44), int(-(start + k * 120) * 16), 50 * 16)
+        p.setPen(QColor(C.WHITE))
+        p.setFont(px_font(34, QFont.Weight.Bold, mono=True))
+        text = "--" if self.score is None else f"%{self.score}"
+        p.drawText(QRectF(0, c - 30, w, 44), Qt.AlignmentFlag.AlignCenter, text)
+        p.setPen(QColor(C.TEXT_DIM))
+        p.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2))
+        p.drawText(QRectF(0, c + 14, w, 18), Qt.AlignmentFlag.AlignCenter,
+                   f"{self.done}/{self.total} DENETİM" if self.total else "SİSTEM BÜTÜNLÜĞÜ")
+        p.end()
+
+
+class AuditRow(QFrame):
+    def __init__(self, title, parent=None):
+        super().__init__(parent)
+        self.setObjectName("auditRow")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 9, 14, 9)
+        lay.setSpacing(12)
+        self.led = QLabel("●")
+        self.led.setFixedWidth(14)
+        self.led.setAlignment(Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.led)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        self.title = QLabel(title)
+        self.title.setFont(px_font(13, QFont.Weight.Medium))
+        self.title.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        self.detail = QLabel("sırada")
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.detail.setFont(px_font(11, mono=True))
+        self.fix = QLabel("")
+        self.fix.setWordWrap(True)
+        self.fix.setFont(px_font(11))
+        self.fix.setStyleSheet(f"color: {C.ACC}; background: transparent;")
+        self.fix.hide()
+        col.addWidget(self.title)
+        col.addWidget(self.detail)
+        col.addWidget(self.fix)
+        lay.addLayout(col, 1)
+        self.badge = QLabel("")
+        self.badge.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.5))
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.badge)
+        self.set("skip", "sırada", "", None)
+
+    def set(self, status, detail, fix, seconds):
+        col = getattr(C, _COL.get(status, "TEXT_DIM"))
+        self.led.setStyleSheet(f"color: {col}; background: transparent; font-size: 13px;")
+        self.detail.setText(detail)
+        self.detail.setStyleSheet(f"color: {C.TEXT_MED if status in ('ok', 'skip', 'run') else col}; background: transparent;")
+        self.fix.setText(("→ " + fix) if fix else "")
+        self.fix.setVisible(bool(fix))
+        word = _WORD.get(status, "") if seconds is not None or status == "run" else ""
+        self.badge.setText(word + (f"\n{seconds:.1f} sn" if seconds is not None else ""))
+        self.badge.setStyleSheet(f"color: {col}; background: transparent;")
+
+
+class AuditPage(QWidget):
+    back_requested = pyqtSignal()
+    _row = pyqtSignal(dict)
+    _done = pyqtSignal(list)
+
+    def __init__(self, parent=None, registry=None):
+        super().__init__(parent)
+        self._registry = registry
+        self._rows: dict[tuple, AuditRow] = {}
+        self._results: list[dict] = []
+        self._thread = None
+        self.setStyleSheet(f"""
+            AuditPage {{ background: {C.BG}; }}
+            QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+            QFrame#auditGroup {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-top: 2px solid {C.PRI}; border-radius: 4px; }}
+            QFrame#auditRow {{ background: transparent; border: none; border-bottom: 1px solid {C.PRI_GHO}; }}
+            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+            QScrollBar::handle:vertical {{ background: {C.BORDER_A}; min-height: 30px; border-radius: 3px; }}
+            QScrollBar::handle:vertical:hover {{ background: {C.PRI}; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+        """)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(26, 18, 26, 18)
+        root.setSpacing(14)
+
+        head = QHBoxLayout()
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title = QLabel("SİSTEM DENETİMİ")
+        title.setFont(px_font(20, QFont.Weight.Bold, spacing=6))
+        title.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
+        sub = QLabel("FRIDAY, istediğin her özelliği gerçekten deneyerek kendini kontrol eder")
+        sub.setFont(px_font(11))
+        sub.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
+        title_col.addWidget(title)
+        title_col.addWidget(sub)
+        head.addLayout(title_col)
+        head.addStretch()
+        self.run_btn = QPushButton("▶  DENETİMİ BAŞLAT")
+        self.copy_btn = QPushButton("⧉  RAPORU KOPYALA")
+        back = QPushButton("◂  ANA EKRAN")
+        for b, kind in ((self.run_btn, "primary"), (self.copy_btn, "dim"), (back, "dim")):
+            b.setStyleSheet(btn_css(kind, align="center"))
+            b.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
+            b.setMinimumSize(170, 40)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            head.addWidget(b)
+        self.run_btn.clicked.connect(self.start)
+        self.copy_btn.clicked.connect(self.copy_report)
+        back.clicked.connect(self.back_requested)
+        root.addLayout(head)
+
+        hero = QHBoxLayout()
+        hero.setSpacing(24)
+        self.ring = ScoreRing()
+        hero.addWidget(self.ring)
+        right = QVBoxLayout()
+        self.lead = QLabel("Başlatınca: istediğin her özellik, çalışma ortamı, 12 bileşen ve bütün kod tek tek denenir.")
+        self.lead.setWordWrap(True)
+        self.lead.setFont(px_font(19, QFont.Weight.DemiBold))
+        self.lead.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
+        right.addWidget(self.lead)
+        self.counts = QLabel("")
+        self.counts.setFont(px_font(12, QFont.Weight.DemiBold, mono=True))
+        self.counts.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        right.addWidget(self.counts)
+        self.now = QLabel("")
+        self.now.setFont(px_font(11, mono=True))
+        self.now.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        right.addWidget(self.now)
+        right.addStretch()
+        hero.addLayout(right, 1)
+        root.addLayout(hero)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        holder = QWidget()
+        self._list = QVBoxLayout(holder)
+        self._list.setContentsMargins(0, 0, 6, 0)
+        self._list.setSpacing(14)
+        self._list.addStretch()
+        scroll.setWidget(holder)
+        root.addWidget(scroll, 1)
+
+        self._row.connect(self._on_row)
+        self._done.connect(self._on_done)
+
+    # ── building the list ─────────────────────────────────────────────────
+    def _build(self, items):
+        while self._list.count() > 1:
+            w = self._list.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        self._rows.clear()
+        groups: dict[str, QVBoxLayout] = {}
+        for group, title, _fn in items:
+            if group not in groups:
+                box = QFrame()
+                box.setObjectName("auditGroup")
+                lay = QVBoxLayout(box)
+                lay.setContentsMargins(0, 0, 0, 4)
+                lay.setSpacing(0)
+                label = QLabel(f"   {group}")
+                label.setFont(px_font(11, QFont.Weight.Bold, spacing=4))
+                label.setStyleSheet(f"color: {C.PRI}; background: transparent; padding: 10px 0 6px 0;")
+                lay.addWidget(label)
+                groups[group] = lay
+                self._list.insertWidget(self._list.count() - 1, box)
+            row = AuditRow(title)
+            groups[group].addWidget(row)
+            self._rows[(group, title)] = row
+
+    # ── running ───────────────────────────────────────────────────────────
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        from core import system_audit
+        try:
+            items = system_audit.plan(self._registry)
+        except Exception as exc:
+            self.lead.setText(f"Denetim hazırlanamadı: {exc}")
+            return
+        self._build(items)
+        self._results = []
+        self.ring.total, self.ring.done, self.ring.score = len(items), 0, None
+        self.ring.set_busy(True)
+        for row in self._rows.values():
+            row.set("run", "deneniyor…", "", None)
+        self.run_btn.setEnabled(False)
+        self.lead.setText("FRIDAY bütün parçalarını deniyor…")
+        self._started = time.monotonic()
+
+        def work():
+            try:
+                rows = system_audit.run(progress=self._row.emit, registry=self._registry)
+            except Exception as exc:
+                rows = [{"group": system_audit.G_CODE, "title": "Denetim", "status": "fail",
+                         "detail": f"Denetim yarıda kaldı: {exc}", "fix": "", "seconds": 0}]
+            self._done.emit(rows)
+        self._thread = threading.Thread(target=work, daemon=True, name="friday-system-audit")
+        self._thread.start()
+
+    def _on_row(self, r):
+        self._results.append(r)
+        row = self._rows.get((r["group"], r["title"]))
+        if row:
+            row.set(r["status"], r["detail"], r["fix"], r["seconds"])
+        self.ring.done = len(self._results)
+        from core.system_audit import summary
+        s = summary(self._results)
+        self.ring.score = s["score"]
+        self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
+        self.now.setText(f"› {r['group']} · {r['title']}")
+        self.ring.update()
+
+    def _on_done(self, rows):
+        from core.system_audit import summary
+        self._results = rows
+        for r in rows:
+            row = self._rows.get((r["group"], r["title"]))
+            if row:
+                row.set(r["status"], r["detail"], r["fix"], r["seconds"])
+        s = summary(rows)
+        self.ring.score, self.ring.done = s["score"], len(rows)
+        self.ring.set_busy(False)
+        self.run_btn.setEnabled(True)
+        self.run_btn.setText("▶  YENİDEN DENETLE")
+        self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
+        self.now.setText(f"› Denetim bitti · {time.strftime('%H:%M:%S')} · {time.monotonic() - self._started:.0f} sn")
+        self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
+                          else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
+                          else "Bütün sistemler çalışıyor, efendim.")
+
+    def copy_report(self):
+        from core.system_audit import report
+        if not self._results:
+            self.now.setText("› Önce denetimi çalıştır.")
+            return
+        QGuiApplication.clipboard().setText(report(self._results))
+        self.now.setText("› Rapor panoya kopyalandı.")
+
+    @property
+    def results(self):
+        return list(self._results)

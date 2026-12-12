@@ -28,7 +28,9 @@ PLUGIN = {
     ),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "check (default) | errors — the last problems from FRIDAY's logbook "
-                                                    "('son hataları göster', 'neden kapandı?')"},
+                                                    "('son hataları göster', 'neden kapandı?') | full — the full SİSTEM DENETİMİ "
+                                                    "page: every feature the user asked for really tried ('bütün özelliklerini denetle', "
+                                                    "'her şey çalışıyor mu', 'sistem denetimini aç')"},
     }},
 }
 
@@ -227,7 +229,15 @@ def errors_report() -> str:
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
-        if str((parameters or {}).get("action") or "").lower() == "errors":
+        action = str((parameters or {}).get("action") or "").lower()
+        if action == "full":
+            if player is not None and hasattr(player, "show_audit"):
+                player.show_audit(True)
+                return ("[started] Sistem denetimi ekranda başladı: istediği her özellik, çalışma ortamı, 12 bileşen ve bütün kod "
+                        "deneniyor. Kullanıcıya sonuçların ekranda tek tek geldiğini, kırmızı satırların altında çözümün yazdığını söyle.")
+            from core import system_audit
+            return system_audit.report(system_audit.run(registry=getattr(player, "get_plugins", None)))
+        if action == "errors":
             report = errors_report()
             if player is not None and hasattr(player, "show_content"):
                 player.show_content("FRIDAY günlüğü — son hatalar", report)

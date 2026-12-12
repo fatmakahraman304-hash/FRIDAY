@@ -352,6 +352,10 @@ class FridayUI:
         """Thread-safe: display content in the panel below the HUD."""
         self._win._content_sig.emit(title[:48], text[:4000])
 
+    def show_audit(self, run: bool = True) -> None:
+        """Thread-safe: open the SİSTEM DENETİMİ page; run=True starts the full audit."""
+        self._win._audit_sig.emit(bool(run))
+
     def show_prototype(self, html: str) -> None:
         """Queue an offline HTML preview on the UI thread."""
         self._win._prototype_sig.emit(html)

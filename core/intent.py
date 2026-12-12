@@ -32,9 +32,12 @@ _Q_PARTICLE = r"\b(mi|mu|misin|musun|miyim|miyiz|midir|mudur|mi ki|miydi|muydu|m
 _STATUS = re.compile(
     r"(\b(yukledin|kurdun|yaptin|bitirdin|actin|kaydettin|gonderdin|indirdin|ogrendin|bitti|tamamlandi|hazir|calisiyor|"
     r"oldu|yuklendi|kuruldu|indi|basladi|durdu|acildi|kapandi|var|devam ediyor|guncelledin|kontrol ettin|test ettin|duzelttin|calistirdin|baslattin|tamamladin|sildin|tasidin)\w*\s+" + _Q_PARTICLE + r")"
+    r"|\b(yuklu|kurulu|acik|kapali|bagli|hazir|aktif|calisir durumda|guncel)\s+" + _Q_PARTICLE +
+    r"|\b(nereye|nerede|ne zaman|neden|nicin|nasil)\b[^?]*\b\w+(din|dun|dın|dün|tin|tun)\b\s*\??$"
     r"|\b(ne durumda|ne asamada|nerede kaldi|ne zaman biter|ne kadar kaldi|durum ne|durumu ne)\b"
     r"|\b(is it done|did you|have you|is it (ready|installed|finished|running)|what'?s the status|how far)\b")
 _HOW = re.compile(r"\b(nasil (yapilir|yaparim|yapabilirim|yapiyorsun|olur|calisir|kullanilir|acilir|kurulur)|"
+                  r"ne(ler)? yapabil\w*|neler yapars\w*|"
                   r"ne ise yarar|nedir|ne demek|nasil bir sey|how (do|can|does|to)|what is|what does)\b")
 _HYPO = re.compile(r"\b(ileride|ilerde|bir gun|istesem|desem|dersem|yapsam|olsa|olursa|olsaydi|acaba|"
                    r"yapabilir mi|yapar mi|becerebilir mi|mumkun mu|if i (asked|said|wanted)|"
@@ -132,6 +135,16 @@ def guard(name: str, args: dict, said: str) -> str:
     a how-to question or a hypothetical and the tool would change something."""
     if not said or is_read_only(name, args):
         return ""
-    if kind(said) in ("status", "how", "hypothetical"):
+    k = kind(said)
+    if k in ("status", "how", "hypothetical"):
+        return not_a_command(said)
+    # a plain question that is not a polite request ("bu kaç para?", "neden çalışmıyor?")
+    # never changes anything either
+    if k == "chat" and _is_question(said) and not _POLITE.search(_norm(said)):
         return not_a_command(said)
     return ""
+
+
+def _is_question(text: str) -> bool:
+    t = _norm(text)
+    return t.endswith("?") or re.search(_Q_PARTICLE + r"\s*\??$", t) is not None

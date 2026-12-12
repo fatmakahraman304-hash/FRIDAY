@@ -35,3 +35,33 @@ otomatik dener:
 
 Sonuç `window.FRIDAY_SELFTEST` nesnesinde de durur; **Raporu kopyala** düz
 metin rapor verir. Denetim kayıtlı ayarlara hiçbir şey yazmaz.
+
+## Masaüstü düzeni ve Sistem Denetimi (masaüstü)
+
+- **Sol sütun:** karşılama, hızlı komutlar (Üretim, Kod asistanı, Görev merkezi,
+  Üretimler, Kendini denetle) ve canlı telemetri (işlemci, bellek, disk, güç).
+- **Orta:** holografik çekirdek ve altında komut satırı.
+- **Sağ ray:** bütün modüller (Ana ekran, Çalışma alanı, Konuşmalar, Sistem kartı,
+  Bağlantılar, Dünya, Holo masa, Satranç), **Sistem denetimi** ve Tercihler.
+  Pencere daralınca ray yalnız simgelere iner, sol sütun gizlenir.
+- **Sistem denetimi** (`gui/audit_page.py`, `core/system_audit.py`): sağ raydaki
+  kalkan düğmesi, soldaki "Kendini denetle" ya da sesle "bütün özelliklerini
+  denetle". Dört grup:
+  1. *İsteklerin* — Composio uygulamaları, ortak hafıza, web sürümü, tek ses,
+     iPhone düzeni, bilgisayar kontrolü, kod motoru, HY320 projeksiyon, Holo Masa,
+     gerçekçi 3D (Hugging Face), Blender, "tasarımcı sensin", görev/sohbet ayrımı
+  2. *Çalışma ortamı* — model, internet, mikrofon/hoparlör, disk, hafıza, paketler,
+     hata günlüğü, arka plan görevleri
+  3. *Bileşenler* — 12 bileşen testi, geçici kopyada
+  4. *Kod sağlığı* — bütün Python dosyaları derleniyor mu, 80 araç yükleniyor ve
+     iki model ailesinin biçimine çevriliyor mu
+  Her kırmızı satırın altında ne yapılacağı yazar; **Raporu kopyala** düz metin verir.
+
+## Gerçekçi 3D hologram (Hugging Face)
+
+Holo Masa'da **Kameradakini 3D yap** (ya da **Fotoğraftan 3D**): o anki kare, yalnız
+bu düğmeye basınca, kendi Hugging Face anahtarınla görüntüden-3D motoruna
+(TRELLIS, sonra TripoSR) gider. Dokulu GLB `holo-desk/models` klasörüne kaydedilir
+(Blender için), hafifletilmiş kopyası Holo Masa'da ellerle döndürülür, taşınır,
+büyütülür. Anahtar **Hugging Face anahtarı** düğmesiyle girilir; daha önce başka bir
+adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model yap".

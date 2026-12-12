@@ -1029,6 +1029,19 @@ def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
         p.drawLine(QLineF(cx - s * 0.75, cy - s * 0.25, cx + s * 0.75, cy - s * 0.25))
         p.drawLine(QLineF(cx - s * 0.75, cy + s * 0.25, cx + s * 0.75, cy + s * 0.25))
         p.drawLine(QLineF(cx - s * 0.15, cy - s * 0.8, cx - s * 0.15, cy + s * 0.8))
+    elif kind == "shield":
+        path = QPainterPath(QPointF(cx, cy - s * 0.85))
+        path.lineTo(cx + s * 0.72, cy - s * 0.55); path.lineTo(cx + s * 0.62, cy + s * 0.25)
+        path.quadTo(cx + s * 0.35, cy + s * 0.70, cx, cy + s * 0.88)
+        path.quadTo(cx - s * 0.35, cy + s * 0.70, cx - s * 0.62, cy + s * 0.25)
+        path.lineTo(cx - s * 0.72, cy - s * 0.55); path.closeSubpath()
+        p.drawPath(path)
+        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.32, cy), QPointF(cx - s * 0.06, cy + s * 0.28),
+                                  QPointF(cx + s * 0.36, cy - s * 0.24)]))
+    elif kind == "home":
+        p.drawPolyline(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.05), QPointF(cx, cy - s * 0.8),
+                                  QPointF(cx + s * 0.8, cy - s * 0.05)]))
+        p.drawRect(QRectF(cx - s * 0.55, cy - s * 0.2, s * 1.1, s * 0.95))
     elif kind == "grid":
         for gx in (-1, 1):
             for gy in (-1, 1):
@@ -1092,18 +1105,25 @@ class IconButton(QPushButton):
             col = qcol(C.TEXT_DIM)
         hot = self.underMouse() or self.isDown()
         on = self.isChecked()
-        rad = 12.0
-        rect = QRectF(0.5, 0.5, W - 1, H - 1)
+        # MARK HUD frame: chamfered corners, a lit edge when active
+        cut = min(9.0, H * 0.22)
+        frame = QPainterPath(QPointF(cut, 0.5))
+        for x, y in ((W - 0.5, 0.5), (W - 0.5, H - cut), (W - cut, H - 0.5), (0.5, H - 0.5), (0.5, cut)):
+            frame.lineTo(x, y)
+        frame.closeSubpath()
         if on or hot:
             glow = QRadialGradient(W / 2, H / 2, max(W, H) * 0.75)
             glow.setColorAt(0.0, with_alpha(col, 0.30 if on else 0.18))
             glow.setColorAt(1.0, with_alpha(col, 0.0))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(glow))
-            p.drawRoundedRect(rect, rad, rad)
+            p.drawPath(frame)
         p.setBrush(QBrush(with_alpha(col, 0.28 if self.isDown() else 0.16 if on else 0.08 if hot else 0.04)))
         p.setPen(QPen(with_alpha(col, 0.95 if on else 0.70 if hot else 0.30), 1))
-        p.drawRoundedRect(rect, rad, rad)
+        p.drawPath(frame)
+        if on:
+            p.setPen(QPen(col, 2))
+            p.drawLine(QLineF(2, H - 1.5, W * 0.45, H - 1.5) if self._compact else QLineF(1.5, cut, 1.5, H - 4))
         icol = qcol(C.WHITE) if (on or hot) else col
         if self._compact:
             paint_icon(p, self._kind, QRectF(W * 0.28, H * 0.28, W * 0.44, H * 0.44), icol)
