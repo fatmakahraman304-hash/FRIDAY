@@ -162,7 +162,9 @@ class SecondBrainUI(unittest.TestCase):
                 self.wait(lambda:self.js(panel,"(()=>{const e=document.querySelector('#job-detail .error');if(!e)return false;const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()") is True)
                 # Polling can re-render the detail between two reads; wait for the text, not one snapshot.
                 self.wait(lambda:self.js(panel,"document.querySelector('#job-detail .error')?.textContent")=='Deşifre test hatası <diagnostic>')
-                self.assertEqual(self.js(panel,"document.activeElement.id"),'job-detail')
+                # The detail may first be drawn by a poll; focus follows when the
+                # click's own load returns, so wait for it rather than read once.
+                self.wait(lambda:self.js(panel,"document.activeElement.id")=='job-detail')
                 # Polling refreshed details must not drag the person back down.
                 fixture.update_job(failed_job,'failed',error='Güncel deşifre test hatası')
                 self.js(panel,"document.querySelector('#content').scrollTop=0;loadJob()")
