@@ -40,7 +40,12 @@ class SettingsButtons(unittest.TestCase):
              patch.object(QMessageBox, "warning", staticmethod(lambda *a, **k: 0)):
             from gui.window import MainWindow
             w = MainWindow("")
-            self.addCleanup(w.deleteLater)
+
+            def _dispose():
+                w.close()
+                w.deleteLater()
+                self.pump(30)
+            self.addCleanup(_dispose)
             w._close_setup()
             w._ready = True
             w.show()
@@ -68,8 +73,12 @@ class SettingsButtons(unittest.TestCase):
             browser.assert_called_with("https://dashboard.composio.dev")
             # Every other button: tabs, toggles and "open" rows.
             skip = ("Kapat", "GÜNCELLE", "Test et", "Bağlan", "Anahtar al", "Kaydet")
+            # Rows that open a web view (workspace, world map) have their own
+            # tests; a QWebEngine page left behind here crashes the process
+            # at exit.
+            web_rows = ("Çalışma Merkezi", "Dünya Haritası")
             for button in sp.findChildren(QAbstractButton):
-                if any(s in button.text() for s in skip):
+                if any(s in button.text() for s in skip) or button.accessibleName() in web_rows:
                     continue
                 button.click()
                 self.pump(5)
