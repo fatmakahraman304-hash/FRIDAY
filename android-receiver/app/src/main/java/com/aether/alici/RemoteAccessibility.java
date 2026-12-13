@@ -76,8 +76,12 @@ public class RemoteAccessibility extends AccessibilityService {
                 for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(
                         new android.content.Intent(android.content.Intent.ACTION_MAIN)
                                 .addCategory(android.content.Intent.CATEGORY_HOME), 0)) {
-                    if (r.activityInfo != null && !getPackageName().equals(r.activityInfo.packageName))
-                        stockHomes.add(r.activityInfo.packageName);
+                    // By activity, not by package: on Android TV the Settings app also has a
+                    // HOME activity (FallbackHome), and covering every Settings screen would
+                    // make Settings unusable (seen on the emulator).
+                    if (r.activityInfo != null && !getPackageName().equals(r.activityInfo.packageName)
+                            && !r.activityInfo.name.endsWith("FallbackHome"))
+                        stockHomes.add(r.activityInfo.packageName + "/" + r.activityInfo.name);
                 }
             } catch (Exception ignored) { }
         }
@@ -88,8 +92,8 @@ public class RemoteAccessibility extends AccessibilityService {
         try {
             if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
             if (!HomeActivity.enabled(this)) return;
-            CharSequence pkg = event.getPackageName();
-            if (pkg == null || !stockHomes().contains(pkg.toString())) return;
+            CharSequence pkg = event.getPackageName(), cls = event.getClassName();
+            if (pkg == null || cls == null || !stockHomes().contains(pkg + "/" + cls)) return;
             long now = android.os.SystemClock.elapsedRealtime();
             if (now - lastHomeSwap < 800) return;
             lastHomeSwap = now;
