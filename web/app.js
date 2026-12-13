@@ -36,7 +36,7 @@ S.name = "FRIDAY";
   S.name = assistantName(S.name);
   const save = () => { if (!SELFTEST) localStorage.setItem('aether_web', JSON.stringify(S)); };
   if (!S.id) { S.id = 'w' + Math.random().toString(36).slice(2, 12); save(); }
-  if (!S.voice) S.voice = 'Charon';
+  if (!['Aoede', 'Charon'].includes(S.voice)) S.voice = 'Aoede';  // only FRIDAY's and JARVIS's own voices
   // A setup link (…#s=<code>) carries the keys from one device to another —
   // and from Safari to the home-screen FRIDAY on an iPhone, which Apple keeps
   // in separate storage.
@@ -125,6 +125,7 @@ S.name = "FRIDAY";
   const KIND_NAMES = { phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat', pc: 'Bilgisayar', receiver: 'Alıcı (projeksiyonu kontrol eder)' };
   const ICON = { phone: '📱', tablet: '📱', tv: '📺', projector: '📽️', watch: '⌚', pc: '💻', receiver: '📡' };
   const ALICI_APK = 'https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/aether-alici.apk';
+  const ALICI_SHORT = 'fatmakahraman304-hash.github.io/JARV-S/alici';
   let KIND = detectKind();
   function applyKind() {
     KIND = detectKind();
@@ -1995,7 +1996,7 @@ S.name = "FRIDAY";
   }
   function setupMsg(v) {
     const model = LIVE_MODELS[v >= 2 ? 1 : 0];
-    const voice = { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.voice || 'Charon' } } };
+    const voice = { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.voice || 'Aoede' } } };
     const setup = { model, systemInstruction: { parts: [{ text: systemText() }] },
                     tools: [{ functionDeclarations: TOOLS }, { googleSearch: {} }],
                     inputAudioTranscription: {}, outputAudioTranscription: {} };
@@ -2307,7 +2308,7 @@ S.name = "FRIDAY";
     $('f-ios').hidden = !(isIOS && standalone && !S.key);
     $('f-move').hidden = !(isIOS && !standalone && S.key);
     $('f-key').value = S.key || ''; $('f-tok').value = S.tok || ''; $('f-gist').value = S.gist || '';
-    $('f-dev').value = S.devName || ''; $('f-city').value = S.city || ''; $('f-kind').value = S.kind || 'auto'; $('f-voice').value = S.voice || 'Charon';
+    $('f-dev').value = S.devName || ''; $('f-city').value = S.city || ''; $('f-kind').value = S.kind || 'auto'; $('f-voice').value = S.voice || 'Aoede';
     $('f-status').textContent = ''; openSheet('s-setup');
   }
   $('b-set').onclick = openSetup; $('b-menu').onclick = () => { renderDevices(); openSheet('s-devs'); syncNow(); };
@@ -2433,7 +2434,23 @@ S.name = "FRIDAY";
     await Cloud.write({ [`push-sub-${S.id}.json`]: JSON.stringify(sub.toJSON()) });
     return 'Bildirimler açık: sayfa kapalıyken de hatırlatıcılar, gönderilenler ve güvenlik uyarıları bildirim olarak gelecek (bilgisayardaki FRIDAY açıkken).';
   }
-  $('f-alici').onclick = () => { window.open(ALICI_APK, '_blank'); $('f-status').textContent = 'İndirilen aether-alici.apk\'yı aç ve kur (bilinmeyen kaynaklara izin ver). Sonra "Alıcıyı bağla"ya bas.'; };
+  // The Alıcı is installed ON THE PROJECTOR, never on this phone (an iPhone cannot run it).
+  // Easiest: the laptop puts it there once over ADB. Otherwise: the projector's own browser.
+  $('f-alici').onclick = async () => {
+    const st = $('f-status');
+    const isAndroidTv = /Android/i.test(navigator.userAgent) && !/Mobile/i.test(navigator.userAgent);
+    if (isAndroidTv) { window.open(ALICI_APK, '_blank'); st.textContent = 'İndirilen aether-alici.apk\'yı aç ve kur (bilinmeyen kaynaklara izin ver). Sonra telefonda "Alıcıyı bağla"ya bas.'; return; }
+    const manual = 'Alıcı projeksiyona kurulur, telefona değil. Projeksiyonun tarayıcısında şu adresi aç: ' + ALICI_SHORT + ' — indirilen dosyayı kur, sonra burada "Alıcıyı bağla"ya bas.';
+    try { if (Cloud.ok()) await syncNow(); } catch (e) {}
+    const pc = findPc('');
+    if (pc && online(pc)) {
+      st.textContent = 'Laptoptaki FRIDAY Alıcı\'yı projeksiyona kuruyor (bir dakika sürebilir). Bittiğinde "Alıcıyı bağla"ya bas.';
+      try { await sendToPc('', 'FRIDAY Alıcı uygulamasını projeksiyona kur (android_device action=install_receiver).'); }
+      catch (e) { st.textContent = manual; }
+      return;
+    }
+    st.textContent = 'Laptop kapalı. ' + manual;
+  };
   $('f-alici-link').onclick = () => {
     const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName() });
     const code = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

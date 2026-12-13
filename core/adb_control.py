@@ -391,6 +391,61 @@ def open_url(url: str, name: str = "") -> tuple[bool, str]:
     return ok and "Error" not in out, ("Açıldı." if ok and "Error" not in out else out)
 
 
+ALICI_APK = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/aether-alici.apk"
+ALICI_PKG = "com.aether.alici"
+ALICI_A11Y = "com.aether.alici/com.aether.alici.RemoteAccessibility"
+
+
+def _fetch_alici() -> tuple[str | None, str]:
+    import tempfile
+    import urllib.request
+    try:
+        with urllib.request.urlopen(ALICI_APK, timeout=60) as r:
+            blob = r.read(64 * 1024 * 1024)
+    except Exception as exc:
+        return None, f"Alıcı indirilemedi: {exc}"
+    if len(blob) < 50_000 or not blob.startswith(b"PK"):
+        return None, "İndirilen Alıcı dosyası bozuk görünüyor."
+    fd, path = tempfile.mkstemp(prefix="friday-alici-", suffix=".apk")
+    with os.fdopen(fd, "wb") as f:
+        f.write(blob)
+    return path, ""
+
+
+def install_receiver(name: str = "") -> tuple[bool, str]:
+    """Put the signed FRIDAY Alıcı on the projector over ADB (one time; afterwards the
+    projector works without the laptop). An old copy signed with the retired key is
+    replaced, which is what the owner chose when the key was rotated."""
+    target, why = _target(name)
+    if not target:
+        return False, why
+    path, why = _fetch_alici()
+    if not path:
+        return False, why
+    try:
+        code, out = _run(["-s", target, "install", "-r", path], timeout=240)
+        if code or "Success" not in out:
+            if "UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out.lower():
+                _run(["-s", target, "uninstall", ALICI_PKG], timeout=60)
+                code, out = _run(["-s", target, "install", path], timeout=240)
+            if code or "Success" not in out:
+                return False, "Alıcı kurulamadı: " + (out.splitlines()[-1] if out else "bilinmeyen hata")
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    # Turn on its accessibility service (it presses the remote's keys) and open it.
+    ok, cur = shell("settings get secure enabled_accessibility_services", name)
+    cur = "" if not ok or cur.strip() in ("", "null") else cur.strip()
+    if ALICI_A11Y not in cur:
+        shell("settings put secure enabled_accessibility_services '" + (cur + ":" if cur else "") + ALICI_A11Y + "'", name)
+        shell("settings put secure accessibility_enabled 1", name)
+    shell(f"monkey -p {ALICI_PKG} -c android.intent.category.LAUNCHER 1", name)
+    return True, ("FRIDAY Alıcı projeksiyona kuruldu ve açıldı. Şimdi telefonda 'Alıcıyı bağla'ya bas; "
+                  "bundan sonra laptop kapalıyken de çalışır.")
+
+
 def open_app(app: str, name: str = "") -> tuple[bool, str]:
     key, dev = resolve(name)
     apps = (dev or {}).get("apps") or []
