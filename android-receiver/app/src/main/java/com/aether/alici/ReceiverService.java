@@ -50,6 +50,8 @@ public class ReceiverService extends Service {
     private RelayRemote relayRemote;
     static volatile String lanAddress = "";
     private final Set<String> done = new LinkedHashSet<>();
+    /** Finished projector-agent runs waiting to be told to the phone: {reply_to, text}. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<String[]> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     static void start(Context ctx) {
         SharedPreferences p = prefs(ctx);
@@ -139,6 +141,16 @@ public class ReceiverService extends Service {
                     answered = true;
                 }
                 if (inbox.length() > 0) writes.put("inbox-" + me + ".json", "[]");
+                // A projector job that ran here has finished: tell the phone that asked.
+                for (String[] r; (r = results.poll()) != null; ) {
+                    if (r[0] == null || r[0].isEmpty()) continue;
+                    String name = "inbox-" + r[0] + ".json";
+                    JSONArray box = new JSONArray(orEmpty(writes.containsKey(name) ? writes.get(name) : files.get(name), "[]"));
+                    box.put(new JSONObject().put("id", me + "-a" + Long.toString(System.currentTimeMillis(), 36))
+                            .put("kind", "say").put("text", "Projeksiyon: " + r[1])
+                            .put("from", prefs(this).getString("name", "Projeksiyon")).put("ts", now()));
+                    writes.put(name, box.toString());
+                }
                 if (answered) {
                     JSONArray keep = new JSONArray();
                     for (int i = Math.max(0, outbox.length() - 30); i < outbox.length(); i++) keep.put(outbox.get(i));
@@ -194,11 +206,53 @@ public class ReceiverService extends Service {
                 case "wifi": return wifi(arg, c.optString("password", ""));
                 case "aether": return openUrl(WEB);
                 case "apps": return "Uygulamalar: " + String.join(", ", appLabels().keySet());
+                case "do": return startAgent(arg, c.optString("key"), c.optString("reply_to"));
+                case "stop": {
+                    ProjectorAgent ag = ProjectorAgent.current;
+                    if (ag == null) return "Projeksiyonda süren bir iş yok.";
+                    ag.stop();
+                    return "Durduruyorum.";
+                }
                 default: return "Bilinmeyen komut: " + op;
             }
         } catch (Exception e) {
             return "Olmadı: " + e.getMessage();
         }
+    }
+
+    /** "projeksiyonda Netflix'te X'i aç": FRIDAY does it HERE, looking at this screen —
+     *  no laptop. The Gemini key arrives with the command and is not stored. */
+    private String startAgent(String goal, String key, String replyTo) {
+        if (goal.trim().isEmpty()) return "Ne yapayım?";
+        if (RemoteAccessibility.instance == null) return needA11y();
+        if (Build.VERSION.SDK_INT < 30) return "Kendi başıma çalışmak için Android 11 gerekiyor (ekran görüntüsü).";
+        if (ProjectorAgent.current != null) return "Projeksiyonda zaten bir iş yapıyorum; önce 'dur' de.";
+        ProjectorAgent.Ops ops = new ProjectorAgent.Ops() {
+            @Override public String exec(String op, String arg, String where, boolean enter) {
+                try {
+                    switch (op) {
+                        case "key": return key(arg);
+                        case "app": return openApp(arg);
+                        case "url": return openUrl(arg);
+                        case "search": return search(arg, where == null || where.isEmpty() ? "youtube" : where);
+                        case "type": {
+                            RemoteAccessibility a = RemoteAccessibility.instance;
+                            return a == null ? needA11y() : a.type(arg, enter);
+                        }
+                        default: return "Bilinmeyen komut: " + op;
+                    }
+                } catch (Exception e) {
+                    return "Olmadı: " + e.getMessage();
+                }
+            }
+            @Override public String screenshotJpeg() {
+                RemoteAccessibility a = RemoteAccessibility.instance;
+                return a == null ? null : a.screenshotJpeg();
+            }
+        };
+        ProjectorAgent agent = new ProjectorAgent(goal.trim(), key, ops, text -> results.add(new String[]{replyTo, text}));
+        new Thread(agent, "friday-projector-agent").start();
+        return "Projeksiyonda başladım: ekrana bakıp kumandayı kendim kullanıyorum. Bitince telefona haber vereceğim.";
     }
 
     private String needA11y() {

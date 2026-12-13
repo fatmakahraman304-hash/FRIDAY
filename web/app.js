@@ -1069,11 +1069,24 @@ S.name = "FRIDAY";
         }
         if (['volume_up', 'volume_down', 'mute'].includes(op)) { arg = op; op = 'key'; }
         if (!op) return 'Ne yapayım? (op gerekli)';
-        // Multi-step jobs, finding and pairing run in the laptop's FRIDAY (it looks at
-        // the projector's screen and drives the remote itself); the phone hands them over.
+        // Multi-step jobs: the FRIDAY Alıcı app ON THE PROJECTOR does them itself
+        // (screenshot → Gemini → remote keys), so the laptop can be off. The phone's own
+        // Gemini key goes with the command for that run only. No receiver → the laptop.
+        if (op === 'do' || op === 'stop') {
+          if (Cloud.ok()) {
+            await syncNow();
+            const rxDo = receiver();
+            if (rxDo) {
+              if (op === 'do' && !S.key) return 'Projeksiyonun kendi başına çalışması için telefonda Gemini anahtarı gerekli (⚙ Ayarlar).';
+              return await sendToReceiver(rxDo, op === 'do' ? { op: 'do', arg, key: S.key } : { op: 'stop', arg: '' });
+            }
+          }
+        }
         if (['do', 'find', 'pair', 'stop'].includes(op)) {
           const pcFor = findPc('');
-          if (!pcFor || !online(pcFor)) return 'Bunu laptoptaki FRIDAY yapar; laptop şu an kapalı ya da çevrimdışı. Laptopu açınca tekrar söyle.';
+          if (!pcFor || !online(pcFor)) return op === 'do' || op === 'stop'
+            ? 'Projeksiyonda FRIDAY Alıcı uygulaması bulunamadı ve laptop kapalı. Alıcıyı projeksiyona kurarsan laptopsuz da yaparım.'
+            : 'Projeksiyonu bulma ve eşleştirme laptoptaki FRIDAY ile yapılır; laptop kapalı. Alıcı uygulaması kuruluysa buna gerek yok.';
           const what = { do: `Projeksiyonda şunu kendin yap (android_device action=do): ${arg}`,
                          find: 'Projeksiyonu ağda bul ve bağlan (android_device action=find).',
                          pair: `Projeksiyonu bu kodla eşleştir (android_device action=pair code=${arg}).`,
