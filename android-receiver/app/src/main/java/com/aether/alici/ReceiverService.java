@@ -253,6 +253,7 @@ public class ReceiverService extends Service {
                         case "app": return openApp(arg);
                         case "url": return openUrl(arg);
                         case "search": return search(arg, where == null || where.isEmpty() ? "youtube" : where);
+                        case "store": return store(arg);
                         case "type": {
                             RemoteAccessibility a = RemoteAccessibility.instance;
                             return a == null ? needA11y() : a.type(arg, enter);
@@ -380,6 +381,18 @@ public class ReceiverService extends Service {
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         launcher().startActivity(i);
         return "Açıldı.";
+    }
+
+    /** Play Store search for an app (installs go through the store, never loose APK files). */
+    private String store(String q) throws Exception {
+        String enc = java.net.URLEncoder.encode(q, "UTF-8");
+        try {
+            launcher().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + enc + "&c=apps"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "Play Store'da arandı: " + q;
+        } catch (Exception e) {
+            return openUrl("https://play.google.com/store/search?q=" + enc + "&c=apps");
+        }
     }
 
     private String search(String q, String where) throws Exception {

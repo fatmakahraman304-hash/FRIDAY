@@ -518,6 +518,18 @@ def install_receiver(name: str = "") -> tuple[bool, str]:
                   "bundan sonra laptop kapalıyken de çalışır.")
 
 
+def store(query: str, name: str = "") -> tuple[bool, str]:
+    """Play Store search for an app on the projector."""
+    from urllib.parse import quote
+    q = quote(str(query or "").strip())
+    if not q:
+        return False, "Hangi uygulama?"
+    ok, out = shell(f"am start -a android.intent.action.VIEW -d 'market://search?q={q}&c=apps'", name)
+    if ok and "Error" not in out:
+        return True, "Play Store'da aranıyor."
+    return open_url(f"https://play.google.com/store/search?q={q}&c=apps", name)
+
+
 def open_app(app: str, name: str = "") -> tuple[bool, str]:
     key, dev = resolve(name)
     apps = (dev or {}).get("apps") or []
