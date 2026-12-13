@@ -114,6 +114,12 @@ def wish_web():
             error = str(getattr(exc, "reason", exc))[:120]
     if not live:
         return _r(FAIL, f"Web FRIDAY'a ulaşılamadı ({url}): {error}", "GitHub → Settings → Pages açık mı kontrol et.")
+    # The site is only republished when web/ changes, so the live version is the
+    # last commit that touched the site, not necessarily the newest commit.
+    site = _git("log", "-1", "--format=%H", "--", "web", "dashboard/static/reactor.js",
+                ".github/workflows/pages.yml")
+    if live and (site.startswith(live) or (head and head.startswith(live))):
+        return _r(OK, f"Telefon/tablet/TV/saat için web FRIDAY yayında ve güncel ({live}) · {url}")
     if head and live and not head.startswith(live):
         return _r(WARN, f"Web FRIDAY {live}, bu bilgisayar {head[:12]} — sürümler farklı",
                   "Bilgisayarda GÜNCELLE'ye bas ya da web yayınının bitmesini bekle.")

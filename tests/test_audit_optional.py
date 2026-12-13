@@ -27,7 +27,7 @@ class Web(unittest.TestCase):
             return Resp()
         with mock.patch.object(sa, "_git", side_effect=lambda *a: {
                 ("config", "--get", "remote.origin.url"): "https://github.com/fatmakahraman304-hash/MARK-LVII.git",
-                ("rev-parse", "HEAD"): "abc123def"}[a]), \
+                ("rev-parse", "HEAD"): "abc123def"}.get(a, "")), \
                 mock.patch("urllib.request.urlopen", side_effect=opener):
             result = sa.wish_web()
         self.assertEqual(result["status"] if isinstance(result, dict) else result[0], sa.OK)
@@ -50,3 +50,32 @@ class Optional(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebSiteVersion(unittest.TestCase):
+    def test_site_unchanged_since_last_publish_is_current(self):
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps({"version": "d28e6d83b902"}).encode()
+        git = {("config", "--get", "remote.origin.url"): "https://github.com/o/JARV-S.git",
+               ("rev-parse", "HEAD"): "d4331e67a154ffff"}
+
+        def fake_git(*a):
+            return git.get(a, "d28e6d83b902aaaa" if a[0] == "log" else "")
+        with mock.patch.object(sa, "_git", side_effect=fake_git), \
+                mock.patch("urllib.request.urlopen", return_value=Resp()):
+            self.assertEqual(sa.wish_web()[0], sa.OK)
+
+
+class ErrorLog(unittest.TestCase):
+    def test_shutdown_message_is_not_an_error(self):
+        from plugins import self_check
+        line = "2026-12-13 10:40:00 [FRIDAY] ❌ Mic: wrapped C/C++ object of type MainWindow has been deleted"
+        with mock.patch("core.logbook.recent_errors", return_value=[line]):
+            self.assertEqual(self_check.check_errors()[0], self_check.OK)

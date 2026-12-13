@@ -152,7 +152,10 @@ def check_packages():
 
 def check_errors():
     from core import logbook
-    errs = logbook.recent_errors(hours=24, limit=5)
+    # The window closing under the microphone loop is a shutdown, not a fault
+    # (it was logged as one before that was fixed); it does not count.
+    errs = [e for e in logbook.recent_errors(hours=24, limit=20)
+            if "has been deleted" not in e][-5:]
     if not errs:
         return OK, "Son 24 saatte kayda geçen hata yok", ""
     crashes = [e for e in errs if "ÇÖKME" in e]
