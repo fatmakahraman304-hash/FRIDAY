@@ -453,10 +453,11 @@ S.name = "FRIDAY";
       updateOwner();
       batteryWatch();
       watchUpdateFile(f);
+      lastSyncOk = Date.now(); lastSyncError = '';
       return f;
-    } catch (e) { console.warn('sync', e); updateOwner(); return null; }
+    } catch (e) { console.warn('sync', e); lastSyncError = String(e.message || e).slice(0, 80); updateOwner(); return null; }
   }
-  let lastBeat = 0, beatDirty = false, syncing = false;
+  let lastBeat = 0, beatDirty = false, syncing = false, lastSyncOk = 0, lastSyncError = '';
   async function syncLoop() {
     if (!syncing) { syncing = true; try { await syncNow(); } finally { syncing = false; } }
     // in use: every few seconds, so a new device and the other devices' words arrive at once
@@ -701,14 +702,15 @@ S.name = "FRIDAY";
   const online = d => Date.now() - Date.parse(d.seen || 0) < 4 * 60 * 1000;   // beats are slower now (GitHub allowance)
   function renderDevices() {
     const me = { id: S.id, name: devName() + ' (bu cihaz)', kind: KIND, seen: new Date().toISOString(), ...battery };
-    const rows = [me, ...devices.filter(d => d.id !== S.id)];
+    const rows = [me, ...Presence.overlay(devices.filter(d => d.id !== S.id))];
     const row = (d, removable) => `<div class="dev"><div class="ic">${ICON[d.kind] || '💻'}</div><div class="tx"><div class="nm">${esc(d.name)}</div>
       <div class="sb">${d.kind === 'pc' ? 'Bilgisayar · komut alır' : (KIND_NAMES[d.kind] || 'Cihaz')}${online(d) ? '' : ' · ' + seenAgo(d)}${healthText(d) ? ' · ' + esc(healthText(d)) : ''}${d.id === owner || (owner === null && d.id === S.id) ? ' · 🔊 sesli yanıt burada' : ''}</div></div>
       <span class="dot ${online(d) ? 'on' : ''}"></span>${removable && d.id !== S.id ? `<button class="x dev-x" type="button" data-remove-dev="${esc(d.id)}" aria-label="${esc(d.name)} cihazını kaldır" title="Kaldır">✕</button>` : ''}</div>`;
     const stale = devices.filter(d => d.id !== S.id && !online(d));
     $('devs').innerHTML = rows.map(d => row(d, Cloud.ok())).join('') +
       (Cloud.ok() && stale.length ? `<div class="row"><button class="btn" id="devs-clean" type="button">🧹 Bağlı olmayan ${stale.length} cihazı kaldır</button></div>` : '') +
-      (Cloud.ok() ? '' : '<p>Ortak hafıza kurulmamış: cihazlar birbirini göremiyor. Ayarlar → GitHub anahtarı.</p>');
+      (Cloud.ok() ? '' : '<p>Ortak hafıza kurulmamış: cihazlar birbirini göremiyor. Ayarlar → GitHub anahtarı.</p>') +
+      (Cloud.ok() ? `<p class="sync-state">Eşitleme: ${esc(syncStateText())} · Anlık bağlantı: ${Presence.es && Presence.es.readyState === 1 ? 'açık' : 'kapalı'}</p>` : '');
     $('side-devs').innerHTML = rows.map(d => row(d, false)).join('');
     $('devs').querySelectorAll('[data-remove-dev]').forEach(b => b.onclick = () => {
       const d = devices.find(x => x.id === b.dataset.removeDev); if (!d) return;
@@ -719,6 +721,11 @@ S.name = "FRIDAY";
     if (clean) clean.onclick = () => askUser('Eski cihazları kaldır', `${stale.length} cihaz şu an bağlı değil:\n${stale.map(d => '• ' + d.name).join('\n')}\n\nHepsi kaldırılsın mı? Daha sonra FRIDAY'ı açtıkları an yeniden eklenirler.`,
       () => removeDevices(stale.map(d => d.id)));
     renderHud();
+  }
+  function syncStateText() {
+    if (Date.now() < Cloud.limitedUntil) return 'GitHub saatlik sınırı dolu, ' + new Date(Cloud.limitedUntil).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '\'te açılır';
+    if (lastSyncError) return 'hata — ' + lastSyncError;
+    return lastSyncOk ? 'tamam (' + seenAgo({ seen: new Date(lastSyncOk).toISOString() }) + ')' : 'bekleniyor';
   }
   function seenAgo(d) {
     const m = Math.round((Date.now() - Date.parse(d.seen || 0)) / 60000);
