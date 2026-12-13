@@ -35,8 +35,22 @@ adb shell input keyevent 3; sleep 6; shot 06-after-home-key
 top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
 [[ "$top" == *HomeActivity* ]] && result "OK home cover ($top)" || result "FAIL home cover ($top)"
 
-# a tap gesture through the accessibility service: the agent's "mouse"
-adb shell am start -n "$PKG/com.aether.alici.MainActivity"; sleep 4; shot 07-alici-again
+# the phone's Wi-Fi remote path: real commands into the Alıcı over its local HTTP server
+SECRET=$(adb shell run-as "$PKG" cat shared_prefs/alici.xml 2>/dev/null | sed -n 's/.*name="lan_secret">\([a-f0-9]*\)<.*/\1/p' | tr -d '\r')
+if [ -n "$SECRET" ]; then
+  adb forward tcp:18765 tcp:18765
+  cmd() { curl -s -m 15 "http://127.0.0.1:18765/$SECRET/cmd?op=$1&arg=$2&csrf=$SECRET"; echo; }
+  r=$(cmd app ayarlar); echo "app ayarlar → $r" >> "$OUT/results.txt"; sleep 4; shot 07-remote-settings
+  top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+  [[ "$top" == *settings* ]] && result "OK remote opens Settings" || result "FAIL remote opens Settings ($r | $top)"
+  r=$(cmd key back); echo "key back → $r" >> "$OUT/results.txt"; sleep 3
+  r=$(cmd key volume_up); [[ "$r" == *Ses* ]] && result "OK remote volume ($r)" || result "FAIL remote volume ($r)"
+  r=$(cmd search "lofi%20müzik"); echo "search → $r" >> "$OUT/results.txt"; sleep 6; shot 08-remote-search
+  r=$(cmd key home); sleep 4; shot 09-after-remote-home
+else
+  result "FAIL no lan secret"
+fi
+adb shell am start -n "$PKG/com.aether.alici.MainActivity"; sleep 4; shot 10-alici-again
 
 adb logcat -d > "$OUT/logcat-all.txt"
 grep -E "FATAL EXCEPTION|AndroidRuntime|FRIDAY|alici" "$OUT/logcat-all.txt" | tail -400 > "$OUT/logcat.txt"
