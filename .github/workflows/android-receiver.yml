@@ -65,7 +65,7 @@ jobs:
           FRIDAY_ANDROID_STORE_PASSWORD: ${{ secrets.FRIDAY_ANDROID_STORE_PASSWORD }}
           FRIDAY_ANDROID_KEY_ALIAS: ${{ secrets.FRIDAY_ANDROID_KEY_ALIAS }}
           FRIDAY_ANDROID_KEY_PASSWORD: ${{ secrets.FRIDAY_ANDROID_KEY_PASSWORD }}
-          FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 }}
+          FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 || secrets.FRIDAY_ANDROID_CERT_SHA256 }}
         run: python tools/android_signing.py out/friday-receiver-unsigned.apk out/friday-receiver-signed-candidate.apk
       - uses: actions/upload-artifact@v4
         with:
