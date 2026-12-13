@@ -261,6 +261,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handle(i); }
     @Override protected void onResume() {
         super.onResume();
+        SelfHeal.ensure(this);
         ui.removeCallbacks(refreshTask);
         refresh();
     }
@@ -335,7 +336,7 @@ public class MainActivity extends Activity {
         String a11yHelp = a11yRunning ? ""
                 : a11yPermission
                     ? "\nAndroid izin anahtarını kapatmamış; hizmet kesilmiş. Uygulama kısıtlamalarını kontrol et."
-                    : "\nAndroid izin anahtarını kapatmış. Uygulama bunu kendiliğinden açamaz.";
+                    : (SelfHeal.canHeal(this) ? "\nAndroid izni kapattı; Alıcı yeniden açıyor…" : "\nBu projeksiyon izni kendisi kapatıyor. Laptop açıkken telefonda 'FRIDAY Alıcı\'yı indir' düğmesine bas: laptop bir kez izin verir, sonra Alıcı izni kendisi açık tutar.");
         status.setText("Bağlantı: " + (linked ? "kurulu" : "kurulmadı — 2. adım") + "\n"
                 + "Erişilebilirlik: " + a11yStatus + "\n"
                 + "Son hizmet olayı: " + lastEvent + (when.isEmpty() ? "" : " (" + when + ")") + a11yHelp + "\n"

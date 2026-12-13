@@ -435,6 +435,9 @@ def install_receiver(name: str = "") -> tuple[bool, str]:
             os.remove(path)
         except OSError:
             pass
+    # Some projector ROMs switch the service off when Settings closes; with this one-time
+    # grant the Alıcı turns it back on by itself (SelfHeal.java).
+    shell(f"pm grant {ALICI_PKG} android.permission.WRITE_SECURE_SETTINGS", name)
     # Turn on its accessibility service (it presses the remote's keys) and open it.
     ok, cur = shell("settings get secure enabled_accessibility_services", name)
     cur = "" if not ok or cur.strip() in ("", "null") else cur.strip()

@@ -24,6 +24,7 @@ class AliciInstall(unittest.TestCase):
         self.assertTrue(ok, msg)
         self.assertIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
         self.assertTrue(any(A.ALICI_A11Y in c for c in shells))
+        self.assertTrue(any('WRITE_SECURE_SETTINGS' in c for c in shells))
 
     def test_phone_offers_only_friday_and_jarvis_voices(self):
         html = (ROOT / "web/index.html").read_text(encoding="utf-8")

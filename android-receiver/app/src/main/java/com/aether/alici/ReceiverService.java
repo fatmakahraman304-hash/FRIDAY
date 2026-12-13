@@ -76,6 +76,7 @@ public class ReceiverService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         CrashGuard.install(this);
+        SelfHeal.ensure(this);
         // A failure here runs on the main thread and would kill the process, which makes
         // Android switch the accessibility permission off again; so it is contained.
         if (Build.VERSION.SDK_INT >= 26) try {
@@ -127,6 +128,7 @@ public class ReceiverService extends Service {
         long delayMs = 10000;
         String phase = "okuma";
         while (running) {
+            SelfHeal.ensure(this);
             try {
                 phase = "okuma";
                 Map<String, String> files = gist.files();
