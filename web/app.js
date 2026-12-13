@@ -363,7 +363,21 @@ S.name = "FRIDAY";
     },
   };
   setInterval(() => { if (Archive.pending.length && Date.now() - Archive.last > 180000) Archive.flush(); }, 30000);
-  window.addEventListener('pagehide', () => Archive.save());
+  window.addEventListener('pagehide', () => { Archive.save(); sayGoodbye(); });
+  // Closing, reloading or updating this page: hand the voice over at once (keepalive lets
+  // the request finish after the page is gone).
+  let goodbyeAt = 0;
+  function sayGoodbye() {
+    if (!Cloud.ok() || Date.now() - goodbyeAt < 5000) return;
+    goodbyeAt = Date.now();
+    const beat = { ...myBeat(), active: false, claim: '' };
+    try {
+      fetch(GH + '/gists/' + S.gist, { method: 'PATCH', keepalive: true,
+        headers: { 'Authorization': 'Bearer ' + S.tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: { ['device-' + S.id + '.json']: { content: JSON.stringify(beat) } } }) }).catch(() => {});
+    } catch {}
+    lastBeat = 0;                                // back again: announce at once
+  }
 
   // ── learning: every so often Gemini's free text model reads the latest
   // conversation and files lasting facts about the user into shared memory
@@ -492,7 +506,9 @@ S.name = "FRIDAY";
   // to a device on purpose (tapped its mic, typed into it), which wins for five
   // minutes. Same rule as voice_owner() in core/sync_hub.py.
   const PRIORITY = { phone: 1, pc: 2, tablet: 3, tv: 4, projector: 4, watch: 5 };
-  const ALIVE_MS = 60000, CLAIM_MS = 300000;
+  // Same numbers as core/sync_hub.py (ALIVE_SECONDS, CLAIM_SECONDS): if they differ, two devices
+  // each think they own the voice and both answer.
+  const ALIVE_MS = 210000, CLAIM_MS = 300000;
   let lastInteract = Date.now(), owner = null, ownerName = '', resumeMic = false;
   const isActive = () => document.visibilityState === 'visible' && (micOn || Date.now() - lastInteract < 10 * 60000);
   const myBeat = () => ({ id: S.id, name: devName(), kind: KIND, seen: new Date().toISOString(), commands: false,

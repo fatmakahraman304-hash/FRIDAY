@@ -1394,6 +1394,9 @@ def _start_locked(inject) -> bool:
         _log(f"[Sync] {_state['status']}")
         return False
     _state["stop"].clear()
+    _state["goodbye_sent"] = False
+    import atexit
+    atexit.register(say_goodbye)
     t = threading.Thread(target=_loop, daemon=True, name="aether-sync")
     _state["thread"] = t
     t.start()
@@ -1402,6 +1405,26 @@ def _start_locked(inject) -> bool:
 
 def stop() -> None:
     _state["stop"].set()
+
+
+def say_goodbye() -> None:
+    """Closing or updating: tell the other devices at once that this computer no longer
+    speaks, so the voice moves to another device now instead of when the heartbeat ages
+    out (otherwise two devices answer for a while, or none does)."""
+    if _state.get("goodbye_sent"):
+        return
+    _state["goodbye_sent"] = True
+    try:
+        s = settings()
+        token, gid = s.get("github_token", ""), s.get("gist_id", "")
+        if not token or not gid:
+            return
+        me = device_id()
+        info = {"id": me, "name": device_name(), "kind": "pc", "os": platform.system(),
+                "seen": _now(), "commands": False, "active": False, "claim": ""}
+        write_files(token, gid, {f"device-{me}.json": json.dumps(info, ensure_ascii=False)})
+    except Exception as exc:
+        _log(f"[Sync] goodbye: {exc}")
 
 
 def _poll_delay() -> float:
