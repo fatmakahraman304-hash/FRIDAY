@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
+    _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -457,6 +458,7 @@ class MainWindow(QMainWindow):
         self._ar_cmd_sig.connect(self._ar_command)
         self._debate_sig.connect(self._debate_command)
         self._agent_window_sig.connect(self._step_aside)
+        self._agent_overlay_sig.connect(self._agent_overlay_cmd)
         try:
             from gui.click_fx import reveal as _reveal
             self._hud_cam_stack.currentChanged.connect(
@@ -2875,6 +2877,26 @@ class MainWindow(QMainWindow):
             payload["keep_camera"] = True
             self._ar_sig.emit(payload)
         threading.Thread(target=work, daemon=True, name=f"ar-chip-{topic}").start()
+
+    def _agent_overlay_cmd(self, command: str, data):
+        """Slot — the desktop-wide status pill and click ring of the screen agent."""
+        data = data if isinstance(data, dict) else {}
+        ov = getattr(self, "_agent_overlay", None)
+        if ov is None and command != "hide":
+            from gui.agent_overlay import AgentOverlay
+            ov = self._agent_overlay = AgentOverlay()
+        try:
+            if ov is not None:
+                if command == "status":
+                    ov.status(data.get("text", ""), data.get("sub", ""), data.get("plan"), data.get("progress", 0))
+                elif command == "ring":
+                    ov.ring(str(data.get("kind") or "click"))
+                else:
+                    ov.conceal()
+        finally:
+            done = data.get("done")
+            if done is not None:
+                done.set()                       # the worker may wait for the overlay to be gone
 
     def _step_aside(self, working: bool):
         """Slot — the screen agent is using the computer: minimise so FRIDAY's

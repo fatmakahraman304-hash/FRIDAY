@@ -401,6 +401,19 @@ class FridayUI:
         """Thread-safe: minimise FRIDAY while the screen agent works (True), restore after (False)."""
         self._win._agent_window_sig.emit(bool(working))
 
+    def agent_overlay(self, command: str, data: dict | None = None, wait: float = 0.0) -> None:
+        """Thread-safe: the screen agent's on-screen pill/ring. With `wait` the
+        caller blocks (up to that many seconds) until the Qt thread has done it
+        — used to be sure the overlay is hidden before a click or a screenshot."""
+        import threading
+        payload = dict(data or {})
+        done = threading.Event() if wait else None
+        if done is not None:
+            payload["done"] = done
+        self._win._agent_overlay_sig.emit(str(command), payload)
+        if done is not None:
+            done.wait(wait)
+
     def debate(self, command: str, data: dict | None = None) -> None:
         """Thread-safe: Tartışma Odası — open | say | continue | summary | stop | close | voice_on | voice_off."""
         self._win._debate_sig.emit(str(command), dict(data or {}))
