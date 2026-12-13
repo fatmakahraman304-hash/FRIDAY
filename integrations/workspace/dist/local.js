@@ -118,7 +118,13 @@ async function updateState() {
   const artifactSnapshot=JSON.stringify(localState.artifacts.map(item=>[item.name,item.size,item.modified,item.project_id]));
   const editing=document.querySelector('#content input:focus, #content textarea:focus');
   const playing=[...document.querySelectorAll('#production-preview-content video,#production-preview-content audio')].some(element=>!element.paused);
-  if(page==='Görev Merkezi'&&!editing&&taskRenderSnapshot!==taskSnapshot){render();taskRenderSnapshot=taskSnapshot;}
+  if(page==='Görev Merkezi'&&!editing&&taskRenderSnapshot!==taskSnapshot){
+    // A status change redraws the whole page; the open job detail would lose
+    // keyboard focus every time. Put it back on the new detail.
+    const detailFocused=document.activeElement?.id==='job-detail';
+    render();taskRenderSnapshot=taskSnapshot;
+    if(detailFocused){const d=$('#job-detail');if(d){d.tabIndex=-1;d.focus({preventScroll:true});}}
+  }
   else if(page==='Görev Merkezi'&&activeJob)loadJob();
   if(page==='Üretimler'&&!editing&&!playing&&artifactRenderSnapshot!==artifactSnapshot){render();artifactRenderSnapshot=artifactSnapshot;}
   if (page === 'Sistem' && !metricsLoading) renderSystem();
