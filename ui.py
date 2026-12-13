@@ -397,6 +397,10 @@ class FridayUI:
         """Thread-safe: "next", "prev" or "close" for the AR HUD."""
         self._win._ar_cmd_sig.emit(str(command))
 
+    def step_aside(self, working: bool) -> None:
+        """Thread-safe: minimise FRIDAY while the screen agent works (True), restore after (False)."""
+        self._win._agent_window_sig.emit(bool(working))
+
     def debate(self, command: str, data: dict | None = None) -> None:
         """Thread-safe: Tartışma Odası — open | say | continue | summary | stop | close | voice_on | voice_off."""
         self._win._debate_sig.emit(str(command), dict(data or {}))

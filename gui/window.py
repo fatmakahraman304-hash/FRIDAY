@@ -128,6 +128,7 @@ class MainWindow(QMainWindow):
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
+    _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -455,6 +456,7 @@ class MainWindow(QMainWindow):
         self._ar_sig.connect(self._show_ar)
         self._ar_cmd_sig.connect(self._ar_command)
         self._debate_sig.connect(self._debate_command)
+        self._agent_window_sig.connect(self._step_aside)
         try:
             from gui.click_fx import reveal as _reveal
             self._hud_cam_stack.currentChanged.connect(
@@ -2873,6 +2875,20 @@ class MainWindow(QMainWindow):
             payload["keep_camera"] = True
             self._ar_sig.emit(payload)
         threading.Thread(target=work, daemon=True, name=f"ar-chip-{topic}").start()
+
+    def _step_aside(self, working: bool):
+        """Slot — the screen agent is using the computer: minimise so FRIDAY's
+        own window never covers what it must click; come back when it is done."""
+        if working:
+            self._was_maximized = self.isMaximized()
+            self.showMinimized()
+        else:
+            if getattr(self, "_was_maximized", False):
+                self.showMaximized()
+            else:
+                self.showNormal()
+            self.raise_()
+            self.activateWindow()
 
     def _debate_view(self):
         view = getattr(self, "_debate", None)

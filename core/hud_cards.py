@@ -84,6 +84,7 @@ NO_CARD = {
     **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
+    "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
     "web_agent": "the browser window itself shows the work; each step is in the log",
 }
 
