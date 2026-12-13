@@ -118,3 +118,88 @@ class Wiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SystemEvents(unittest.TestCase):
+    def test_log_lines_that_become_cards(self):
+        one = lambda line: hc.log_cards(line)[0]
+        self.assertEqual(one("SYS: Bağlantı yeniden kuruluyor — mesajını aldım")["state"], "running")
+        self.assertEqual(one("SYS: Reconnected — conversation restored.")["state"], "ok")
+        self.assertEqual(one("SYS: Reconnected — conversation restored.")["id"], "conn")
+        self.assertEqual(one("SYS: Mikrofon sustu (çıkarılmış ya da bağlantısı kopmuş olabilir)")["title"], "MİKROFON")
+        self.assertEqual(one("SYS: Sessiz mod açık — 30 dk")["value"], "AÇIK")
+        self.assertEqual(one("SYS: Yeni FRIDAY sürümü var (v2)")["title"], "GÜNCELLEME")
+        bg = one("SYS: Background task started — Rakip analizi: rapor")
+        self.assertEqual((bg["id"], bg["detail"], bg["state"]), ("task:Rakip analizi", "Rakip analizi", "running"))
+        self.assertEqual(one("ERR: Background task failed — Rakip analizi: zaman aşımı")["state"], "fail")
+        self.assertEqual(one("SYS: Siz yokken 2 mesaj geldi")["detail"], "2 mesaj geldi")
+        for quiet in ("SYS: FRIDAY: merhaba", "Kullanıcı: selam", "", None, "SYS: Hafıza kaydı başarısız: x"):
+            self.assertEqual(hc.log_cards(quiet), [])
+
+    def test_resource_alerts_become_gauges(self):
+        cards = hc.log_cards("SYS: [SYSTEM_ALERT] CPU usage has been critically high (93%) for several "
+                             "seconds. Warn [SYSTEM_ALERT] CPU temperature is 91°C — above")
+        self.assertEqual([(c["title"], c["value"], c["detail"]) for c in cards],
+                         [("İŞLEMCİ UYARISI", 93, "%93"), ("SICAKLIK UYARISI", 91, "91°C")])
+
+    def test_timer(self):
+        t = hc.timer_card("focus", "ODAK MODU", 60, "tez")
+        self.assertEqual((t["kind"], t["total"]), ("timer", 60.0))
+        self.assertAlmostEqual(t["ends_at"] - time.time(), 60, delta=2)
+
+    def test_write_log_feeds_the_hud(self):
+        import ui
+        sent = []
+        fake_win = type("W", (), {})()
+        fake_win._log_sig = type("S", (), {"emit": lambda self, t: None})()
+        fake_win._hud_card_sig = type("S", (), {"emit": lambda self, c: sent.append(c)})()
+        fu = ui.FridayUI.__new__(ui.FridayUI)
+        fu._win = fake_win
+        fu.write_log("SYS: Mikrofon yeniden bağlandı.")
+        fu.write_log("SYS: sıradan bir satır")
+        self.assertEqual([c["title"] for c in sent], ["MİKROFON"])
+
+    def test_focus_mode_shows_a_countdown(self):
+        from plugins import focus_mode
+        shown = []
+        player = type("P", (), {"show_hud": lambda self, c: shown.append(c), "write_log": lambda self, t: None})()
+        store = {}
+        with patch.object(focus_mode.kit, "load", lambda name: dict(store.get(name, {}))), \
+             patch.object(focus_mode.kit, "save", lambda name, data: store.__setitem__(name, data)), \
+             patch.object(focus_mode.kit, "say_at", return_value=None), \
+             patch.object(focus_mode.kit, "log", return_value=None), \
+             patch.object(focus_mode.kit, "cancel", return_value=None):
+            out = focus_mode.run({"action": "start", "minutes": 25, "task": "tez"}, player=player)
+            self.assertIn("başladı", out)
+            focus_mode.run({"action": "stop"}, player=player)
+        self.assertEqual((shown[0]["kind"], shown[0]["title"], shown[0]["detail"]), ("timer", "ODAK MODU", "tez"))
+        self.assertAlmostEqual(shown[0]["total"], 25 * 60, delta=5)
+        self.assertEqual(shown[1]["value"], "BİTTİ")
+
+
+class TimerDrawing(Drawing):
+    def test_countdown_card_paints_and_lives_until_the_end(self):
+        c = self.cards
+        c.push(hc.timer_card("t", "ODAK MODU", 90, "tez"))
+        card = c.cards[0]
+        self.assertGreater(card["until"] - time.monotonic(), 90)
+        self.assertFalse(c.grab().isNull())
+        card["born"] -= 5
+        card["changed"] -= 5
+        c._tick()
+        self.assertEqual(c._timer.interval(), 1000)               # idle countdown: once a second
+
+
+class PhoneHud(unittest.TestCase):
+    def test_web_app_draws_cards_for_visible_tools(self):
+        root = Path(__file__).resolve().parent.parent
+        stark = (root / "web" / "stark.js").read_text(encoding="utf-8")
+        app = (root / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("window.FRIDAY_HUD={card,drop}", stark)
+        self.assertEqual(stark, (root / "dashboard" / "static" / "stark.js").read_text(encoding="utf-8"))
+        self.assertIn("hudCard(fc.name, fc.args, 'start', null, fc.id);", app)
+        self.assertIn("hudCard(fc.name, fc.args, 'end', result, fc.id);", app)
+        for hidden in ("remember:", "forget:", "search_memory:"):
+            self.assertNotIn(hidden, app[app.index("const HUD_TOOLS"):app.index("function hudCard")])
+        css = (root / "web" / "friday-theme.css").read_text(encoding="utf-8")
+        self.assertIn(".fhud-card", css)

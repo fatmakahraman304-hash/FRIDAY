@@ -100,4 +100,30 @@
  });
  document.querySelectorAll('.sheet,dialog,[data-reveal]').forEach(el=>shown.set(el,visible(el)));
  watch.observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open','class','style']});
+ // ── HUD cards: what FRIDAY is doing, as small holograms (same as the desktop) ──
+ // window.FRIDAY_HUD.card({id, kind:'action'|'info'|'gauge', title, icon, detail, value, state})
+ // state: running | ok | fail | waiting. The same id updates a card in place.
+ const deck=document.createElement('div');deck.className='fhud-deck';deck.setAttribute('aria-live','polite');document.body.appendChild(deck);
+ const cards=new Map();
+ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const life={ok:3800,fail:7000,waiting:5000,info:7000,gauge:3200};
+ function drop(id){const c=cards.get(id);if(!c)return;cards.delete(id);c.el.classList.add('out');setTimeout(()=>c.el.remove(),450);}
+ function card(spec){
+  if(!spec||!spec.kind)return;
+  const id=String(spec.id||('c'+Date.now()+Math.random()));
+  let c=cards.get(id);
+  if(!c){const el=document.createElement('div');el.className='fhud-card';el.onclick=()=>drop(id);deck.prepend(el);c={el};cards.set(id,c);
+   while(cards.size>3){drop(cards.keys().next().value);}}
+  const st=spec.state||'running', kind=spec.kind;
+  const glyph=st==='running'||kind!=='action'?(spec.icon||'•'):({ok:'✓',fail:'✕',waiting:'…'}[st]||spec.icon||'•');
+  const val=kind==='gauge'&&typeof spec.value==='number'?spec.value:null;
+  c.el.className=`fhud-card k-${kind} s-${st} flare`;
+  c.el.innerHTML=`<div class="fhud-disc"${val!=null?` style="--v:${Math.max(0,Math.min(100,val))}"`:''}><span>${esc(val!=null?val:glyph)}</span></div>`+
+   `<div class="fhud-text"><b>${esc(spec.title)}</b>${(kind!=='action'&&spec.value!=null&&val==null)?`<strong>${esc(spec.value)}</strong>`:''}<small>${esc(spec.detail||({running:'çalışıyor…',ok:'tamam',fail:'olmadı',waiting:'arka planda'}[st]||''))}</small></div>`;
+  setTimeout(()=>c.el.classList.remove('flare'),600);
+  clearTimeout(c.t);
+  const ms=kind==='action'&&st==='running'?180000:(kind==='action'?life[st]:life[kind])||4000;
+  c.t=setTimeout(()=>drop(id),ms);
+ }
+ window.FRIDAY_HUD={card,drop};
 })();

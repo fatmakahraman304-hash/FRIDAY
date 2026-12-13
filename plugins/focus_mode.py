@@ -64,6 +64,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             kit.cancel(SOURCE, st.get("shared", []))
             done = st.get("phases") and st["phases"][-1]["at"] > now
             kit.save(STATE, {"log": st.get("log", [])})
+            if player is not None and callable(getattr(player, "show_hud", None)):
+                player.show_hud({"id": "focus", "kind": "info", "title": "ODAK MODU", "icon": "◔",
+                                 "value": "BİTTİ", "detail": "kapatıldı", "state": "ok"})
             return "Odak modu kapatıldı." if done else "Zaten açık bir odak yoktu."
         kit.cancel(SOURCE, st.get("shared", []))
         task = str(p.get("task") or "").strip()[:80]
@@ -73,6 +76,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         kit.save(STATE, {"phases": phases, "shared": shared, "task": task, "log": log})
         kit.log(player, f"Odak modu: {len(phases)} aşama, bitiş {time.strftime('%H:%M', time.localtime(phases[-1]['at']))}")
         mins = round((phases[0]["at"] - now) / 60)
+        if player is not None and callable(getattr(player, "show_hud", None)):
+            from core.hud_cards import timer_card
+            player.show_hud(timer_card("focus", "ODAK MODU", phases[0]["at"] - now, task or "çalışma turu"))
         return (f"Odak modu başladı: {mins} dakika{' — ' + task if task else ''}. Bitince söyleyeceğim"
                 + ("; telefonun ve saatin de bilecek." if shared else "."))
     except Exception as exc:

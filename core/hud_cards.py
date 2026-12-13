@@ -171,3 +171,72 @@ def device_card(event: str, name: str, caps: str = "") -> dict | None:
         return {"id": f"device:{name}", "kind": "info", "title": "CİHAZ", "icon": "⇄",
                 "value": "AYRILDI", "detail": name, "state": "fail"}
     return None
+
+
+# ── system events, read from the activity log ───────────────────────────────
+#
+# Most of FRIDAY's own status — connection, microphone, quiet mode, a new
+# version, background jobs, resource warnings — is announced in one place:
+# FridayUI.write_log. Reading those lines there turns them into cards without
+# touching the dozens of places that write them. Only the lines below become
+# cards; everything else stays a log line.
+def _alert_gauges(text: str) -> list[dict]:
+    out = []
+    for name, pattern in (("İŞLEMCİ", r"CPU usage[^(]*\((\d+)%\)"), ("RAM", r"RAM is at (\d+)%"),
+                          ("SICAKLIK", r"temperature is (\d+)°C"), ("EKRAN KARTI", r"GPU load is at (\d+)%")):
+        m = re.search(pattern, text)
+        if m:
+            value = int(m.group(1))
+            out.append({"id": f"alert:{name}", "kind": "gauge", "title": f"{name} UYARISI",
+                        "value": max(0, min(100, value)),
+                        "detail": f"{value}°C" if name == "SICAKLIK" else f"%{value}", "state": "fail"})
+    return out
+
+
+_LOG_RULES: tuple[tuple[str, dict], ...] = (
+    (r"Bağlantı yeniden kuruluyor|model stopped answering|reconnecting", {"id": "conn", "kind": "action", "title": "BAĞLANTI", "icon": "⌁", "detail": "yeniden kuruluyor", "state": "running"}),
+    (r"Reconnected|conversation restored|FRIDAY online", {"id": "conn", "kind": "action", "title": "BAĞLANTI", "icon": "⌁", "detail": "hazır", "state": "ok"}),
+    (r"Could not restore the conversation|bağlantısı tamamlanmadı", {"id": "conn", "kind": "action", "title": "BAĞLANTI", "icon": "⌁", "detail": "kurulamadı", "state": "fail"}),
+    (r"Mikrofon sustu", {"id": "mic", "kind": "action", "title": "MİKROFON", "icon": "◉", "detail": "sinyal yok — yeniden bağlanıyor", "state": "running"}),
+    (r"Mikrofon yeniden bağlandı", {"id": "mic", "kind": "action", "title": "MİKROFON", "icon": "◉", "detail": "yeniden bağlandı", "state": "ok"}),
+    (r"Hoparlör yeniden bağlandı", {"id": "spk", "kind": "action", "title": "HOPARLÖR", "icon": "◖", "detail": "yeniden bağlandı", "state": "ok"}),
+    (r"Speaker '.*' unavailable", {"id": "spk", "kind": "action", "title": "HOPARLÖR", "icon": "◖", "detail": "seçili cihaz yok — varsayılan kullanılıyor", "state": "waiting"}),
+    (r"Sessiz mod açık", {"id": "quiet", "kind": "info", "title": "SESSİZ MOD", "icon": "☾", "value": "AÇIK", "detail": "bilgiler sonraya saklanıyor", "state": "ok"}),
+    (r"Sessiz mod bitti", {"id": "quiet", "kind": "info", "title": "SESSİZ MOD", "icon": "☾", "value": "BİTTİ", "detail": "saklananlar söyleniyor", "state": "ok"}),
+    (r"Yeni (FRIDAY )?sürüm", {"id": "update", "kind": "info", "title": "GÜNCELLEME", "icon": "⟳", "value": "YENİ SÜRÜM", "detail": "Ayarlar → Genel → GÜNCELLE", "state": "ok"}),
+    (r"Phone connected|Telefon bağlandı", {"id": "phone", "kind": "info", "title": "TELEFON", "icon": "▯", "value": "BAĞLANDI", "detail": "uzaktan kumanda hazır", "state": "ok"}),
+    (r"Günaydın — sabah brifingi", {"id": "brief", "kind": "info", "title": "SABAH BRİFİNGİ", "icon": "☀", "value": "GÜNAYDIN", "detail": "haberler, takvim, hava", "state": "ok"}),
+    (r"Siz yokken", {"id": "away", "kind": "info", "title": "SİZ YOKKEN", "icon": "⌂", "value": "ÖZET", "detail": "", "state": "ok"}),
+    (r"Background task started — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "running"}),
+    (r"Background task finished — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "ok"}),
+    (r"Background task failed — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "fail"}),
+    (r"Background task waiting for a model", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "waiting"}),
+    (r"Background task cancelled — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "fail"}),
+)
+
+
+def log_cards(line: str) -> list[dict]:
+    """Cards for one activity-log line (usually none)."""
+    text = str(line or "")
+    if "[SYSTEM_ALERT]" in text:
+        return _alert_gauges(text)
+    for pattern, template in _LOG_RULES:
+        if re.search(pattern, text):
+            card = dict(template)
+            if card["title"] == "ARKA PLAN GÖREVİ":
+                title = text.split(" — ", 1)[1] if " — " in text else ""
+                title = title.split(":")[0].split(";")[0].strip()
+                card["id"] = "task:" + title[:60]
+                card["detail"] = title[:80]
+            elif card.get("id") == "away":
+                card["detail"] = text.split("Siz yokken", 1)[1].strip(" :—-")[:80]
+            return [card]
+    return []
+
+
+def timer_card(card_id: str, title: str, seconds: float, detail: str = "", icon: str = "◔") -> dict:
+    """A countdown ring that empties as the time runs out."""
+    import time as _t
+    total = max(1.0, float(seconds))
+    return {"id": card_id, "kind": "timer", "title": title, "icon": icon, "detail": detail,
+            "ends_at": _t.time() + total, "total": total, "state": "running"}

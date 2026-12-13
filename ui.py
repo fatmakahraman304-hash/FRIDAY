@@ -311,6 +311,12 @@ class FridayUI:
             except Exception as exc:
                 self._win._log_sig.emit(f'SYS: İşlem hafızaya kaydedilemedi: {exc}')
         self._win._log_sig.emit(text)
+        try:                                   # system events become HUD cards as well
+            from core.hud_cards import log_cards
+            for card in log_cards(text):
+                self._win._hud_card_sig.emit(card)
+        except Exception:
+            pass
 
     def wait_for_api_key(self):
         while not self._win._ready:

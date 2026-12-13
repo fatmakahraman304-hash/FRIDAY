@@ -953,6 +953,43 @@ S.name = "FRIDAY";
   ];
   const extraTools = {}, extraPrompt = [];
   let lastCode = null;
+  // What the phone is doing, as HUD cards (stark.js draws them). Only actions a
+  // person would want to see; memory and bookkeeping stay off the screen.
+  const HUD_TOOLS = {
+    computer_command: ['BİLGİSAYARA KOMUT', '⌘', ['command', 'text']], computer_quick: ['BİLGİSAYAR', '⌘', ['action']],
+    open_link: ['BAĞLANTI AÇILIYOR', '◎', ['url']], open_app: ['UYGULAMA AÇILIYOR', '▣', ['name', 'app']],
+    camera: ['KAMERA', '◉', ['question']], make_image: ['GÖRSEL ÜRETİLİYOR', '◈', ['prompt']],
+    screen_share: ['EKRAN PAYLAŞIMI', '▭', ['action']], send_to_device: ['CİHAZA GÖNDERİLİYOR', '⇄', ['device', 'what']],
+    find_device: ['CİHAZ BULUNUYOR', '⌖', ['device', 'name']], gallery: ['GALERİ', '▤', ['query', 'action']],
+    place: ['HARİTA', '⌖', ['query', 'place']], computer_screen: ['BİLGİSAYAR EKRANI', '▭', ['question']],
+    background_task: ['ARKA PLAN GÖREVİ', '⧗', ['task', 'goal']], currency: ['DÖVİZ', '₺', ['base', 'targets']],
+    projector: ['PROJEKSİYON', '▭', ['action']], coffee_fortune: ['KAHVE FALI', '☕', []], chess: ['SATRANÇ', '♞', ['action']],
+    show_code: ['KOD', '</>', ['title']],
+  };
+  function hudCard(name, args, phase, result, id) {
+    try {
+      const H = window.FRIDAY_HUD; if (!H) return;
+      args = args || {};
+      const text = typeof result === 'string' ? result : (result && (result.error || result.message || result.text)) || '';
+      const failed = !!(result && typeof result === 'object' && result.error) || /^(hata|error|olmadı|yapılamadı|başarısız)/i.test(String(text));
+      const cid = 'tool:' + (id || name + Date.now());
+      if (name === 'weather') {
+        if (phase === 'start') return H.card({ id: cid, kind: 'action', title: 'HAVA DURUMU', icon: '☁', detail: args.city || '', state: 'running' });
+        const first = String(text).split('\n')[0], t = first.match(/(-?\d+)\s*°C/);
+        if (t && !failed) { const [place, rest = ''] = first.split(':'); return H.card({ id: cid, kind: 'info', title: 'HAVA DURUMU', icon: '☁', value: t[1] + '°', detail: (place.trim() + (rest.split(',')[1] ? ' · ' + rest.split(',')[1].trim() : '')).slice(0, 60), state: 'ok' }); }
+        return H.card({ id: cid, kind: 'action', title: 'HAVA DURUMU', icon: '☁', detail: args.city || '', state: 'fail' });
+      }
+      if (name === 'reminder') {
+        if (phase !== 'end' || failed) return;
+        return H.card({ id: cid, kind: 'info', title: 'HATIRLATMA KURULDU', icon: '⏰', value: String(args.time || args.when || '✓').slice(0, 8), detail: String(args.text || args.message || '').slice(0, 60), state: 'ok' });
+      }
+      const spec = HUD_TOOLS[name]; if (!spec) return;
+      const detail = spec[2].map(k => args[k]).find(v => v != null && String(v).trim()) || '';
+      H.card({ id: cid, kind: 'action', title: spec[0], icon: spec[1], detail: String(Array.isArray(detail) ? detail.join(', ') : detail).slice(0, 80),
+               state: phase === 'start' ? 'running' : (failed ? 'fail' : 'ok') });
+    } catch {}
+  }
+
   async function runTool(name, a) {
     a = a || {};
     if (extraTools[name]) return await extraTools[name](a);
@@ -2011,7 +2048,9 @@ S.name = "FRIDAY";
       const responses = [];
       for (const fc of m.toolCall.functionCalls) {
         let result;
+        hudCard(fc.name, fc.args, 'start', null, fc.id);
         try { result = await runTool(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
+        hudCard(fc.name, fc.args, 'end', result, fc.id);
         responses.push({ id: fc.id, name: fc.name, response: { result } });
       }
       send({ toolResponse: { functionResponses: responses } });

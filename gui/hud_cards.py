@@ -68,6 +68,7 @@ class HudCards(QWidget):
         self._fit()
         self.show()
         self.raise_()
+        self._timer.setInterval(33)
         if not self._timer.isActive():
             self._timer.start()
         self.update()
@@ -77,6 +78,9 @@ class HudCards(QWidget):
         state = card.get("state", "ok")
         if card.get("kind") == "action" and state == "running":
             return now + RUNNING_MAX_S
+        if card.get("kind") == "timer":
+            left = float(card.get("ends_at") or 0) - time.time()
+            return now + max(0.0, left) + 4.0
         key = card.get("kind") if card.get("kind") in ("info", "gauge") else state
         return now + LIFETIME.get(key, 4.0)
 
@@ -124,6 +128,14 @@ class HudCards(QWidget):
         if not self.cards:
             self._timer.stop()
             self.hide()
+        else:
+            # Full frame rate only while something moves (a spinner, a slide,
+            # a fade, a flare); a lone countdown repaints once a second.
+            moving = any(c.get("leaving") or now - c["born"] < SLIDE_S + 0.1 or now - c["changed"] < 0.7
+                         or (c.get("kind") == "action" and c.get("state") == "running") for c in self.cards)
+            want = 33 if moving else 1000
+            if self._timer.interval() != want:
+                self._timer.setInterval(want)
         self.update()
 
     # ── drawing ───────────────────────────────────────────────────────────
@@ -152,6 +164,8 @@ class HudCards(QWidget):
             disc = QRectF(r.left() + 12, r.top() + (r.height() - 48) / 2, 48, 48)
             if card.get("kind") == "gauge":
                 self._gauge(p, disc, card.get("value"), accent)
+            elif card.get("kind") == "timer":
+                self._timer_ring(p, disc, card, accent)
             else:
                 self._disc(p, disc, card, state, accent, now, icon_f)
             # text
@@ -160,7 +174,10 @@ class HudCards(QWidget):
             p.setFont(title_f)
             p.setPen(accent)
             p.drawText(QRectF(tx, r.top() + 10, tw, 16), Qt.AlignmentFlag.AlignVCenter, str(card.get("title", "")))
-            if card.get("kind") == "info" and card.get("value"):
+            if card.get("kind") == "timer":
+                left = max(0, int(float(card.get("ends_at") or 0) - time.time()))
+                card = dict(card, value=f"{left // 60:02d}:{left % 60:02d}" if left else "SÜRE DOLDU")
+            if card.get("kind") in ("info", "timer") and card.get("value"):
                 p.setFont(big_f)
                 p.setPen(QColor(C.TEXT))
                 p.drawText(QRectF(tx, r.top() + 24, tw, 28), Qt.AlignmentFlag.AlignVCenter, str(card["value"]))
@@ -227,6 +244,21 @@ class HudCards(QWidget):
         p.setFont(font)
         p.setPen(QColor(C.TEXT) if state == "running" else accent)
         p.drawText(disc, Qt.AlignmentFlag.AlignCenter, str(glyph))
+
+    @staticmethod
+    def _timer_ring(p, disc: QRectF, card: dict, accent: QColor) -> None:
+        total = max(1.0, float(card.get("total") or 1))
+        left = max(0.0, float(card.get("ends_at") or 0) - time.time())
+        track = QColor(C.PRI_GHO)
+        arc = disc.adjusted(3, 3, -3, -3)
+        p.setPen(QPen(track, 5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(arc)
+        p.setPen(QPen(QColor(C.ACC) if left / total < 0.15 else accent, 5, cap=Qt.PenCapStyle.RoundCap))
+        p.drawArc(arc, 90 * 16, int(360 * 16 * left / total))
+        p.setFont(px_font(16, QFont.Weight.Bold))
+        p.setPen(QColor(C.TEXT))
+        p.drawText(disc, Qt.AlignmentFlag.AlignCenter, str(card.get("icon") or "◔"))
 
     @staticmethod
     def _gauge(p, disc: QRectF, value, accent: QColor) -> None:

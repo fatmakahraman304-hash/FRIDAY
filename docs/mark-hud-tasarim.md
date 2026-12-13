@@ -139,3 +139,18 @@ Bellek kaydı, iç kontroller gibi altyapı işleri kart göstermez. En fazla d�
 kart görünür; tıklanan kart kapanır. Tek giriş noktası `main._execute_tool`:
 her araç çağrısı başta ve sonda `core.hud_cards.card_for` ile değerlendirilir;
 ekranda bir hata hiçbir zaman aracın sonucunu etkilemez.
+
+### Sistem olayları ve telefon
+
+- **Günlükten HUD'a** (`core/hud_cards.log_cards`, `FridayUI.write_log`):
+  bağlantı yeniden kuruluyor / hazır / kurulamadı, mikrofon sustu / geri geldi,
+  hoparlör, sessiz mod, yeni sürüm, telefon bağlandı, sabah brifingi, "siz
+  yokken" özeti, arka plan görevleri (başladı / bitti / hata / kota bekliyor) ve
+  işlemci, RAM, sıcaklık, ekran kartı uyarıları (kırmızı gösterge). Bu satırları
+  yazan onlarca yer değişmedi; kartlar tek noktada okunur.
+- **Geri sayım kartı** (`timer`): odak modu başlayınca kalan süreyi gösteren
+  boşalan halka; son %15'te turuncu. Hareket yokken saniyede bir çizilir.
+- **Telefon** (`web/stark.js` → `window.FRIDAY_HUD.card`, `web/app.js`
+  `hudCard`): telefonda çalışan araçlar (bilgisayara komut, bağlantı, uygulama,
+  kamera, görsel, cihaza gönderme, harita, arka plan görevi, döviz,
+  projeksiyon…) aynı kartlarla; hava durumu ve hatırlatma bilgi kartı olarak.
