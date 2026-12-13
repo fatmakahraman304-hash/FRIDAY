@@ -64,7 +64,39 @@ public class RemoteAccessibility extends AccessibilityService {
         }
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+    // ── FRIDAY home screen: many projector ROMs never ask which launcher to use, so when
+    // the stock home screen comes up (home key, closing an app) FRIDAY's opens over it.
+    private java.util.Set<String> stockHomes;
+    private long lastHomeSwap;
+
+    private java.util.Set<String> stockHomes() {
+        if (stockHomes == null) {
+            stockHomes = new java.util.HashSet<>();
+            try {
+                for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(
+                        new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                                .addCategory(android.content.Intent.CATEGORY_HOME), 0)) {
+                    if (r.activityInfo != null && !getPackageName().equals(r.activityInfo.packageName))
+                        stockHomes.add(r.activityInfo.packageName);
+                }
+            } catch (Exception ignored) { }
+        }
+        return stockHomes;
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+            if (!HomeActivity.enabled(this)) return;
+            CharSequence pkg = event.getPackageName();
+            if (pkg == null || !stockHomes().contains(pkg.toString())) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastHomeSwap < 800) return;
+            lastHomeSwap = now;
+            startActivity(new android.content.Intent(this, HomeActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        } catch (Exception ignored) { }
+    }
     @Override public void onInterrupt() {
         // onInterrupt is a temporary request by Android, NOT permission revocation.
         android.util.Log.i(TAG, "Android interrupted events");

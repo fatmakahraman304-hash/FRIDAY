@@ -71,8 +71,16 @@ public class HomeActivity extends Activity {
     private GridLayout grid;
     private int cardW, cardH, gap;
 
+    static final String PREF = "friday_home";
+
+    static boolean enabled(Context c) { return ReceiverService.prefs(c).getBoolean(PREF, false); }
+
+    static void setEnabled(Context c, boolean on) { ReceiverService.prefs(c).edit().putBoolean(PREF, on).apply(); }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Intent in = getIntent();
+        if (in != null && in.hasExtra("friday_home")) setEnabled(this, in.getBooleanExtra("friday_home", true));
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
@@ -274,7 +282,14 @@ public class HomeActivity extends Activity {
             v.setElevation(has ? 24f : 0f);
             v.setZ(has ? 10f : 0f);
         });
-        card.setOnClickListener(v -> launch(a.component));
+        card.setOnClickListener(v -> {
+            if ("Sistem ana ekranı".equals(a.label)) {
+                setEnabled(this, false);          // the user wants the old one: stop covering it
+                android.widget.Toast.makeText(this, "Eski ana ekran. FRIDAY'a dönmek için Alıcı → 'FRIDAY ana ekranını kullan'",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+            launch(a.component);
+        });
         card.setContentDescription(a.label);
 
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
@@ -366,22 +381,14 @@ public class HomeActivity extends Activity {
 
     /** Ask Android to make this the home screen (the system shows its own chooser). */
     static void offerAsHome(Activity from) {
-        PackageManager pm = from.getPackageManager();
-        ComponentName me = new ComponentName(from, HomeActivity.class);
-        pm.setComponentEnabledSetting(me, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-        try {
-            from.startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return;
-        } catch (Exception ignored) { }
-        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        from.startActivity(Intent.createChooser(home, "Ana ekran olarak FRIDAY'ı seç ve 'Her zaman' de"));
+        setEnabled(from, true);                    // the accessibility service covers the stock home from now on
+        from.startActivity(new Intent(from, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        android.widget.Toast.makeText(from, RemoteAccessibility.instance != null
+                        ? "Ev tuşu artık FRIDAY ana ekranını açar."
+                        : "Ev tuşu için Erişilebilirlik → FRIDAY Alıcı açık olmalı.",
+                android.widget.Toast.LENGTH_LONG).show();
     }
 
     /** Back to the projector's own home and stop offering FRIDAY's. */
-    static void stopBeingHome(Activity from) {
-        PackageManager pm = from.getPackageManager();
-        pm.setComponentEnabledSetting(new ComponentName(from, HomeActivity.class),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
-    }
+    static void stopBeingHome(Activity from) { setEnabled(from, false); }
 }

@@ -524,13 +524,13 @@ ALICI_HOME = "com.aether.alici/.HomeActivity"
 def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
     """Make FRIDAY's home screen the projector's home (or give the stock one back)."""
     if on:
-        ok, out = shell(f"cmd package set-home-activity {ALICI_HOME}", name)
-        if not ok or "Error" in out or "Unknown" in out:
-            shell(f"am start -n {ALICI_HOME}", name)
-            return True, ("FRIDAY ana ekranı açıldı. Kumandanın ev tuşuna basınca soru çıkarsa "
-                          "FRIDAY'ı seçip 'Her zaman' de.")
-        shell("input keyevent 3", name)
-        return True, "Projeksiyonun ana ekranı artık FRIDAY."
+        # The Alıcı covers the stock home itself (accessibility); setting the default helps
+        # where the ROM allows it.
+        shell(f"cmd package set-home-activity {ALICI_HOME}", name)
+        ok, out = shell(f"am start -n {ALICI_HOME} --ez friday_home true", name)
+        if not ok or "Error" in out:
+            return False, "FRIDAY ana ekranı açılamadı: Alıcı 3.9 kurulu mu?"
+        return True, "Projeksiyonun ana ekranı artık FRIDAY; ev tuşu da onu açar."
     ok, out = shell("cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME", name)
     stock = ""
     for line in (out or "").splitlines():
@@ -538,9 +538,12 @@ def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
         if m and not m.group(1).startswith("com.aether.alici"):
             stock = m.group(1)
             break
+    shell(f"am start -n {ALICI_HOME} --ez friday_home false", name)
     if stock:
         shell(f"cmd package set-home-activity {stock}", name)
-    shell("input keyevent 3", name)
+        shell(f"am start -n {stock}", name)
+    else:
+        shell("input keyevent 3", name)
     return True, "Projeksiyonun kendi ana ekranına döndüm."
 
 
