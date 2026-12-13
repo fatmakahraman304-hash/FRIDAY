@@ -17,11 +17,11 @@ SECRET_NAMES = ('FRIDAY_ANDROID_KEYSTORE_BASE64', 'FRIDAY_ANDROID_STORE_PASSWORD
 def signing_material(env):
     if not all(isinstance(env.get(name), str) and env[name] for name in SECRET_NAMES):
         raise ValueError('Protected Android signing secrets are not configured')
-    expected = env.get('FRIDAY_ANDROID_CERT_SHA256', '').replace(':', '').lower()
+    expected = re.sub(r'[\s:]+', '', env.get('FRIDAY_ANDROID_CERT_SHA256', '')).lower()
     if not re.fullmatch('[0-9a-f]{64}', expected) or expected == EXPOSED_CERT:
         raise ValueError('A new, reviewed certificate fingerprint is required')
     try:
-        raw = base64.b64decode(env[SECRET_NAMES[0]], validate=True)
+        raw = base64.b64decode(re.sub(r'\s+', '', env[SECRET_NAMES[0]]), validate=True)
     except (ValueError, binascii.Error):
         raise ValueError('Invalid protected keystore encoding') from None
     if not raw or len(raw) > 1024 * 1024:
@@ -36,6 +36,10 @@ def certificate_matches(output, expected):
 
 def sign(source: Path, target: Path, env=None):
     env = dict(os.environ if env is None else env)
+    # Values pasted into the GitHub form often carry a trailing newline or space.
+    for name in SECRET_NAMES[1:]:
+        if isinstance(env.get(name), str):
+            env[name] = env[name].strip()
     material, expected = signing_material(env)
     if not source.is_file() or target.exists() or target.is_symlink():
         raise ValueError('Source APK missing or candidate destination already exists')

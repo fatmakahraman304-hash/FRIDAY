@@ -80,3 +80,18 @@ class AndroidSigning(unittest.TestCase):
             signing.sign(self.source, self.target, self.env)
         run.assert_not_called()
         self.assertEqual(self.target.read_bytes(), b'prior accepted candidate')
+
+
+class PastedWhitespace(__import__('unittest').TestCase):
+    def test_wrapped_base64_and_padded_fingerprint_accepted(self):
+        import base64, importlib
+        m = importlib.import_module('tools.android_signing')
+        blob = b'x' * 4096
+        b = base64.b64encode(blob).decode()
+        wrapped = '\n'.join(b[i:i+64] for i in range(0, len(b), 64)) + '\r\n'
+        env = {'FRIDAY_ANDROID_KEYSTORE_BASE64': wrapped, 'FRIDAY_ANDROID_STORE_PASSWORD': 'p',
+               'FRIDAY_ANDROID_KEY_ALIAS': 'a', 'FRIDAY_ANDROID_KEY_PASSWORD': 'p',
+               'FRIDAY_ANDROID_CERT_SHA256': ' ' + 'AB:' * 31 + 'AB \n'}
+        raw, exp = m.signing_material(env)
+        self.assertEqual(raw, blob)
+        self.assertEqual(exp, 'ab' * 32)
