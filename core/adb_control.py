@@ -581,10 +581,11 @@ def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
             return False, "FRIDAY ana ekranı açılamadı: Alıcı 3.9 kurulu mu?"
         return True, "Projeksiyonun ana ekranı artık FRIDAY; ev tuşu da onu açar."
     stock = _stock_home(name)
-    shell(f"am start -n {ALICI_HOME} --ez friday_home false", name)     # switches the cover off and closes
+    shell(f"am start -W -n {ALICI_HOME} --ez friday_home false", name)   # switches the cover off and closes
+    time.sleep(1.5)                     # let that launch settle, or it lands on top of the stock home
     if stock:
         shell(f"cmd package set-home-activity {stock}", name)
-        shell(f"am start -a android.intent.action.MAIN -c android.intent.category.HOME -n {stock}", name)
+        shell(f"am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n {stock}", name)
     else:
         shell("input keyevent 3", name)
     return True, "Projeksiyonun kendi ana ekranına döndüm."
