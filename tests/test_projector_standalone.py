@@ -11,7 +11,7 @@ class Receiver(unittest.TestCase):
     def test_receiver_runs_the_agent_itself(self):
         svc = (JAVA / "ReceiverService.java").read_text(encoding="utf-8")
         agent = (JAVA / "ProjectorAgent.java").read_text(encoding="utf-8")
-        self.assertIn('case "do": return startAgent(', svc)
+        self.assertIn('return startAgent(arg, c.optString("key")', svc)
         self.assertIn('case "stop":', svc)
         self.assertIn('.put("kind", "say")', svc)                  # the result goes back to the phone
         self.assertIn("screenshotJpeg", agent)

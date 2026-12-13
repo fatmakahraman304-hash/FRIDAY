@@ -371,6 +371,7 @@ S.name = "FRIDAY";
     if (!Cloud.ok() || Date.now() - goodbyeAt < 5000) return;
     goodbyeAt = Date.now();
     const beat = { ...myBeat(), active: false, claim: '' };
+    try { Presence.send(true, true); } catch {}
     try {
       fetch(GH + '/gists/' + S.gist, { method: 'PATCH', keepalive: true,
         headers: { 'Authorization': 'Bearer ' + S.tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
@@ -400,6 +401,7 @@ S.name = "FRIDAY";
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
             body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { responseMimeType: 'application/json' } }) });
           if (!r.ok) continue;
+          if (S.textModel !== model) { S.textModel = model; save(); }   // the projector's agent starts with it
           const js = await r.json();
           const txt = (js.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
           const facts = J(txt.replace(/^```(json)?|```$/g, '').trim(), []);
@@ -592,8 +594,51 @@ S.name = "FRIDAY";
     return live.sort((a, b) => (PRIORITY[a.kind] || 9) - (PRIORITY[b.kind] || 9) || String(a.id).localeCompare(String(b.id)))[0].id;
   }
   const amOwner = () => owner === null || owner === S.id;
+  // ── real-time presence (same scheme as core/sync_hub.py): "active / just spoken to /
+  // leaving" over a private ntfy topic, so devices agree on one voice within a second
+  // instead of when the Gist is next read (or never, when GitHub's limit is used up).
+  const Presence = {
+    topic: '', es: null, seen: {}, lastSend: 0,
+    async init() {
+      if (!Cloud.ok() || !crypto?.subtle || !window.EventSource) return;
+      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`aether-presence:${S.gist}:${S.tok}`));
+      const topic = 'aether-p-' + [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
+      if (topic === this.topic && this.es && this.es.readyState !== 2) return;
+      if (this.es) try { this.es.close(); } catch {}
+      this.topic = topic;
+      this.es = new EventSource('https://ntfy.sh/' + topic + '/sse?since=60s');
+      this.es.onmessage = e => {
+        try {
+          const ev = JSON.parse(e.data); if (ev.event !== 'message') return;
+          const m = JSON.parse(ev.message || '{}');
+          if (m.v !== 1 || !m.id || m.id === S.id) return;
+          this.seen[m.id] = { id: m.id, name: String(m.name || '').slice(0, 60), kind: m.kind || '', seen: m.seen || new Date().toISOString(),
+                              active: !!m.active && !m.bye, claim: m.claim || '' };
+          updateOwner();
+        } catch {}
+      };
+    },
+    send(bye = false, keepalive = false) {
+      if (!this.topic) return;
+      this.lastSend = Date.now();
+      const b = myBeat();
+      const m = { v: 1, id: S.id, name: b.name, kind: b.kind, seen: new Date().toISOString(), active: bye ? false : b.active, claim: bye ? '' : b.claim, bye };
+      try { fetch('https://ntfy.sh/' + this.topic, { method: 'POST', body: JSON.stringify(m), keepalive, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch {}
+    },
+    overlay(list) {
+      const by = new Map(list.map(d => [d.id, { ...d }]));
+      for (const p of Object.values(this.seen)) {
+        const d = by.get(p.id);
+        if (!d) by.set(p.id, { ...p });
+        else if (Date.parse(p.seen) >= Date.parse(d.seen || 0)) Object.assign(d, { seen: p.seen, active: p.active, claim: p.claim });
+      }
+      return [...by.values()];
+    },
+  };
+  setTimeout(() => Presence.init().then(() => Presence.send()).catch(() => {}), 800);
+  setInterval(() => { if (Date.now() - Presence.lastSend > 60000) Presence.send(); }, 15000);
   function updateOwner() {
-    const list = devices.filter(d => d.id !== S.id).concat([myBeat()]);
+    const list = Presence.overlay(devices.filter(d => d.id !== S.id)).concat([myBeat()]);
     const o = voiceOwner(list);
     const changed = o !== owner;
     owner = o; ownerName = (list.find(d => d.id === o) || {}).name || '';
@@ -613,9 +658,15 @@ S.name = "FRIDAY";
   function claimHere() {
     lastInteract = Date.now(); S.claim = new Date().toISOString(); save();
     beatDirty = true; owner = S.id; document.body.classList.remove('quiet');
+    Presence.send();
     syncNow();
   }
-  document.addEventListener('visibilitychange', () => { beatDirty = true; if (Cloud.ok()) syncNow(); else updateOwner(); });
+  document.addEventListener('visibilitychange', () => {
+    beatDirty = true;
+    if (document.visibilityState === 'visible') Presence.init().catch(() => {});
+    Presence.send(false, true);
+    if (Cloud.ok()) syncNow(); else updateOwner();
+  });
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { lastInteract = Date.now(); }, { passive: true }));
 
   const CATS = ['identity', 'preferences', 'projects', 'relationships', 'wishes', 'notes'];
@@ -1108,7 +1159,7 @@ S.name = "FRIDAY";
             const rxDo = receiver();
             if (rxDo) {
               if (op === 'do' && !S.key) return 'Projeksiyonun kendi başına çalışması için telefonda Gemini anahtarı gerekli (⚙ Ayarlar).';
-              return await sendToReceiver(rxDo, op === 'do' ? { op: 'do', arg, key: S.key } : { op: 'stop', arg: '' });
+              return await sendToReceiver(rxDo, op === 'do' ? { op: 'do', arg, key: S.key, model: S.textModel || '' } : { op: 'stop', arg: '' });
             }
           }
         }
@@ -1274,6 +1325,7 @@ S.name = "FRIDAY";
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }] }) });
         if (!r.ok) continue;
+        if (S.textModel !== model) { S.textModel = model; save(); }
         const js = await r.json();
         const out = (js.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim()
           .replace(/^"|"$/g, '').replace(/^(new )?prompt\s*:\s*/i, '');
@@ -1701,7 +1753,7 @@ S.name = "FRIDAY";
     // channel and preserves the exact existing FRIDAY UI and voice session.
     const result = $('rm-lan-result');
     if (result) { result.textContent = '📡 Komut şifreli HTTPS üzerinden gönderiliyor…'; result.hidden = false; }
-    const reply = await window.FridayRelay.send(link, kind, arg, { where: extra.where || 'youtube', key: extra.key || '' });
+    const reply = await window.FridayRelay.send(link, kind, arg, { where: extra.where || 'youtube', key: extra.key || '', model: S.textModel || '' });
     if (result) { result.textContent = '📽️ ' + reply; result.hidden = false; }
     const failed = /(?:yanıt vermedi|başarısız|kurulamadı|desteklenmiyor|geçersiz)/i.test(reply);
     $('rm-lan-state').textContent = failed

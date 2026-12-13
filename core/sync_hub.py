@@ -1036,10 +1036,115 @@ def voice_owner(devices: list[dict], now: float | None = None) -> str | None:
     return min(live, key=lambda d: (VOICE_PRIORITY.get(d.get("kind"), 9), str(d.get("id"))))["id"]
 
 
+# ── real-time presence: who is speaking, without waiting for GitHub ─────────
+# The Gist carries everything durable, but it is polled every few seconds and shares
+# one hourly allowance; when it is late or rate-limited, two devices each think they
+# own the voice. So "I'm active / I was just spoken to / I'm leaving" also goes over
+# a private ntfy topic (its name is derived from the gist id and token, never shown),
+# where every device hears it within a second. Same scheme as web/app.js (Presence).
+PRESENCE_ROOT = "https://ntfy.sh/"
+
+
+def presence_topic(gist_id: str, token: str) -> str:
+    import hashlib
+    if not gist_id or not token:
+        return ""
+    return "aether-p-" + hashlib.sha256(f"aether-presence:{gist_id}:{token}".encode()).hexdigest()[:40]
+
+
+def _presence_msg(active: bool | None = None, bye: bool = False) -> dict:
+    return {"v": 1, "id": device_id(), "name": device_name(), "kind": "pc", "seen": _now(),
+            "active": False if bye else (_state["active"] if active is None else bool(active)),
+            "claim": "" if bye else (_state["claim"] or ""), "bye": bool(bye)}
+
+
+def _presence_send(msg: dict, wait: bool = False) -> None:
+    import os
+    import sys
+    if "unittest" in sys.modules and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
+        return                         # no network from the test suite
+    s = settings()
+    topic = presence_topic(s.get("gist_id", ""), s.get("github_token", ""))
+    if not topic:
+        return
+
+    def go():
+        try:
+            rq = urllib.request.Request(PRESENCE_ROOT + topic, data=json.dumps(msg).encode("utf-8"),
+                                        headers={"Content-Type": "text/plain", "User-Agent": "FRIDAY-sync"},
+                                        method="POST")
+            urllib.request.urlopen(rq, timeout=6).close()
+        except Exception as exc:
+            _log(f"[Sync] presence: {exc}")
+    if wait:
+        go()
+    else:
+        threading.Thread(target=go, daemon=True, name="aether-presence-send").start()
+
+
+def _presence_seen(msg: dict) -> None:
+    """A presence message from another device: remember it and re-decide the voice."""
+    if not isinstance(msg, dict) or msg.get("v") != 1 or not msg.get("id"):
+        return
+    me = device_id()
+    if msg["id"] == me:
+        return
+    _state.setdefault("presence", {})[str(msg["id"])] = {
+        "id": str(msg["id"]), "name": str(msg.get("name") or "")[:60], "kind": str(msg.get("kind") or ""),
+        "seen": str(msg.get("seen") or _now()), "active": bool(msg.get("active")) and not msg.get("bye"),
+        "claim": str(msg.get("claim") or "")}
+    _update_owner(me)
+
+
+def _with_presence(devs: list[dict]) -> list[dict]:
+    """The Gist's device list, with anything fresher heard over presence on top."""
+    out = {str(d.get("id")): dict(d) for d in devs if d.get("id")}
+    for pid, p in list((_state.get("presence") or {}).items()):
+        d = out.get(pid)
+        if d is None:
+            out[pid] = dict(p)
+        elif _ts(p.get("seen", "")) >= _ts(d.get("seen", "")):
+            d.update({k: p[k] for k in ("seen", "active", "claim")})
+    return list(out.values())
+
+
+def _presence_loop() -> None:
+    import os
+    import sys
+    if "unittest" in sys.modules and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
+        return
+    backoff = 3.0
+    while not _state["stop"].is_set():
+        s = settings()
+        topic = presence_topic(s.get("gist_id", ""), s.get("github_token", ""))
+        if not topic:
+            _state["stop"].wait(30)
+            continue
+        try:
+            rq = urllib.request.Request(PRESENCE_ROOT + topic + "/json?since=60s",
+                                        headers={"User-Agent": "FRIDAY-sync"})
+            with urllib.request.urlopen(rq, timeout=70) as r:
+                backoff = 3.0
+                for raw in r:
+                    if _state["stop"].is_set():
+                        break
+                    try:
+                        ev = json.loads(raw.decode("utf-8"))
+                        if ev.get("event") == "message":
+                            _presence_seen(json.loads(ev.get("message") or "{}"))
+                    except (ValueError, AttributeError):
+                        continue
+        except Exception:
+            _state["stop"].wait(backoff)
+            backoff = min(60.0, backoff * 2)
+
+
 def claim() -> None:
     """The user turned to this computer (typed, pressed wake): it speaks for a while."""
     _state["claim"] = _now()
     _state["last_beat"] = 0.0          # tell the others on the next cycle
+    _presence_send(_presence_msg())    # …and right now
+    _update_owner(device_id())
 
 
 def set_active(active: bool) -> None:
@@ -1047,6 +1152,7 @@ def set_active(active: bool) -> None:
     if bool(active) != _state["active"]:
         _state["active"] = bool(active)
         _state["last_beat"] = 0.0
+        _presence_send(_presence_msg())
 
 
 def on_update(fn) -> None:
@@ -1400,6 +1506,7 @@ def _start_locked(inject) -> bool:
     t = threading.Thread(target=_loop, daemon=True, name="aether-sync")
     _state["thread"] = t
     t.start()
+    threading.Thread(target=_presence_loop, daemon=True, name="aether-presence").start()
     return True
 
 
@@ -1419,6 +1526,7 @@ def say_goodbye() -> None:
         token, gid = s.get("github_token", ""), s.get("gist_id", "")
         if not token or not gid:
             return
+        _presence_send(_presence_msg(bye=True), wait=True)
         me = device_id()
         info = {"id": me, "name": device_name(), "kind": "pc", "os": platform.system(),
                 "seen": _now(), "commands": False, "active": False, "claim": ""}
@@ -1442,13 +1550,20 @@ def _poll_delay() -> float:
 def _loop() -> None:
     _state["status"] = "bağlanıyor"
     _state["busy_at"] = time.time()
+    next_cycle = 0.0
     while not _state["stop"].is_set():
-        try:
-            _cycle()
-        except Exception as exc:
-            _state["status"] = f"hata: {exc}"[:120]
-            _log(f"[Sync] {exc}")
-        _state["stop"].wait(_poll_delay())
+        # presence keeps beating even when GitHub is slow or rate-limited
+        if time.time() - float(_state.get("presence_beat") or 0) > HEARTBEAT_EVERY:
+            _state["presence_beat"] = time.time()
+            _presence_send(_presence_msg())
+        if time.time() >= next_cycle:
+            try:
+                _cycle()
+            except Exception as exc:
+                _state["status"] = f"hata: {exc}"[:120]
+                _log(f"[Sync] {exc}")
+            next_cycle = time.time() + _poll_delay()
+        _state["stop"].wait(max(0.5, min(next_cycle - time.time(), HEARTBEAT_EVERY / 2)))
 
 
 def _cycle() -> None:
@@ -1703,7 +1818,7 @@ def _cycle() -> None:
 
 
 def _update_owner(me: str) -> None:
-    devs = list(_state["devices"]) + [{"id": me, "name": device_name(), "kind": "pc",
+    devs = _with_presence([d for d in _state["devices"] if d.get("id") != me]) + [{"id": me, "name": device_name(), "kind": "pc",
                                        "active": _state["active"], "seen": _now(),
                                        "claim": _state["claim"]}]
     owner = voice_owner(devs)

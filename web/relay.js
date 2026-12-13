@@ -115,6 +115,7 @@
       const msg = { v: 1, id, ts: Date.now(), op, arg: String(arg || '').slice(0, 1000), where };
       // The projector's own agent needs the phone's Gemini key for this run; the message is end-to-end encrypted.
       if (op === 'do' && options.key) msg.key = String(options.key).slice(0, 200);
+      if (op === 'do' && options.model) msg.model = String(options.model).slice(0, 60);
       const payload = await seal(msg);
       const result = new Promise(resolve => {
         const timer = setTimeout(() => {

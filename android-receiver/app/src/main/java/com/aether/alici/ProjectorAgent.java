@@ -38,7 +38,12 @@ final class ProjectorAgent implements Runnable {
     interface Done { void finished(String text); }
 
     static final int MAX_STEPS = 25;
-    static final String[] MODELS = {"gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"};
+    static final String[] DEFAULT_MODELS = {"gemini-3.5-flash", "gemini-flash-latest", "gemini-3.8-flash",
+            "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"};
+    /** Models to try, in order: the phone's working one first, then the defaults, then
+     *  whatever the key's model list offers (names change; a fixed list went 404). */
+    static volatile String[] MODELS = DEFAULT_MODELS;
+    private static volatile boolean discovered;
     static final Pattern RISKY = Pattern.compile("(kirala|rent|satın|buy|purchase|öde|pay|abone|subscri|sil|delete|kaldır|uninstall|sıfırla|reset|fabrika|factory|ödeme|payment)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     static final Pattern SECRET = Pattern.compile("(şifre|parola|password|\\bpin\\b|kart numara|card number|cvv|doğrulama kodu)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     static final String KEYS = "up, down, left, right, ok, back, home, play_pause, play, pause, next, previous, fast_forward, rewind, volume_up, volume_down, mute";
@@ -56,6 +61,16 @@ final class ProjectorAgent implements Runnable {
 
     ProjectorAgent(String goal, String key, Ops ops, Done done) {
         this.goal = goal; this.key = key; this.ops = ops; this.done = done;
+    }
+
+    /** The phone's last working Gemini model goes first. */
+    static void preferModel(String model) {
+        if (model == null || !model.matches("[a-z0-9.\\-]{4,60}")) return;
+        List<String> next = new ArrayList<>();
+        next.add(model);
+        for (String m : MODELS) if (!m.equals(model)) next.add(m);
+        MODELS = next.toArray(new String[0]);
+        workingModel = 0;
     }
 
     void stop() { cancelled = true; }
@@ -153,9 +168,13 @@ final class ProjectorAgent implements Runnable {
                         .put(new JSONObject().put("text", prompt)))))
                 .put("generationConfig", new JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2));
         Exception last = null;
-        for (int k = 0; k < MODELS.length; k++) {
-            int idx = (workingModel + k) % MODELS.length;
-            String model = MODELS[idx];
+        boolean all404 = true;
+        for (int round = 0; round < 2; round++) {
+        all404 = true;
+        String[] models = MODELS;
+        for (int k = 0; k < models.length; k++) {
+            int idx = (workingModel + k) % models.length;
+            String model = models[idx];
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                         + model + ":generateContent").openConnection();
@@ -165,6 +184,7 @@ final class ProjectorAgent implements Runnable {
                 c.setRequestProperty("x-goog-api-key", key);
                 try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
                 int code = c.getResponseCode();
+                if (code != 404) all404 = false;
                 if (code == 404 || code == 429 || code >= 500) { last = new Exception("HTTP " + code); continue; }
                 if (code >= 300) throw new Exception("Gemini HTTP " + code);       // never echo the body: it may quote the key
                 String text = read(c.getInputStream());
@@ -174,9 +194,43 @@ final class ProjectorAgent implements Runnable {
                 for (int i = 0; i < parts.length(); i++) if (!parts.getJSONObject(i).optBoolean("thought")) out.append(parts.getJSONObject(i).optString("text"));
                 workingModel = idx;
                 return parse(out.toString());
-            } catch (Exception e) { last = e; }
+            } catch (Exception e) { last = e; all404 = false; }
         }
-        throw last == null ? new Exception("model yanıt vermedi") : last;
+        if (round == 0 && all404 && !discovered && discover()) { workingModel = 0; continue; }
+        break;
+        }
+        throw last == null ? new Exception("model yanıt vermedi")
+                : new Exception(all404 ? "Gemini modeli bulunamadı (404); anahtar bu modelleri görmüyor" : last.getMessage());
+    }
+
+    /** Ask Google which models this key can use; keep the flash ones that read images. */
+    private boolean discover() {
+        discovered = true;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").openConnection();
+            c.setConnectTimeout(15000); c.setReadTimeout(30000);
+            c.setRequestProperty("x-goog-api-key", key);
+            if (c.getResponseCode() != 200) return false;
+            JSONArray list = new JSONObject(read(c.getInputStream())).optJSONArray("models");
+            if (list == null) return false;
+            List<String> full = new ArrayList<>(), lite = new ArrayList<>();
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject m = list.optJSONObject(i);
+                if (m == null) continue;
+                String name = m.optString("name").replaceFirst("^models/", "");
+                String methods = String.valueOf(m.optJSONArray("supportedGenerationMethods"));
+                if (!methods.contains("generateContent") || !name.contains("flash")) continue;
+                if (name.matches(".*(image|tts|audio|live|embedding|thinking-exp|robotics).*")) continue;
+                (name.contains("lite") ? lite : full).add(name);
+            }
+            java.util.Collections.sort(full, java.util.Collections.reverseOrder());
+            java.util.Collections.sort(lite, java.util.Collections.reverseOrder());
+            full.addAll(lite);
+            if (full.isEmpty()) return false;
+            MODELS = full.toArray(new String[0]);
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     static JSONObject parse(String raw) {

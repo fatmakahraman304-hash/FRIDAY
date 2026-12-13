@@ -224,7 +224,7 @@ public class ReceiverService extends Service {
                 case "wifi": return wifi(arg, c.optString("password", ""));
                 case "aether": return openUrl(WEB);
                 case "apps": return "Uygulamalar: " + String.join(", ", appLabels().keySet());
-                case "do": return startAgent(arg, c.optString("key"), c.optString("reply_to"));
+                case "do": ProjectorAgent.preferModel(c.optString("model")); return startAgent(arg, c.optString("key"), c.optString("reply_to"));
                 case "stop": {
                     ProjectorAgent ag = ProjectorAgent.current;
                     if (ag == null) return "Projeksiyonda süren bir iş yok.";

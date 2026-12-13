@@ -33,3 +33,23 @@ class OneVoice(unittest.TestCase):
         js = (ROOT / "web/app.js").read_text(encoding="utf-8")
         self.assertIn("sayGoodbye()", js)
         self.assertIn("keepalive: true", js)
+
+
+class Presence(unittest.TestCase):
+    def test_same_topic_scheme_on_both_sides(self):
+        js = (ROOT / "web/app.js").read_text(encoding="utf-8")
+        self.assertIn("`aether-presence:${S.gist}:${S.tok}`", js)
+        self.assertIn("'aether-p-' +", js)
+        t = sync_hub.presence_topic("g1", "t1")
+        self.assertTrue(t.startswith("aether-p-") and len(t) == len("aether-p-") + 40)
+        self.assertEqual(sync_hub.presence_topic("", "t1"), "")
+
+    def test_fresh_presence_overrides_stale_gist_entry(self):
+        old = {"id": "ph", "kind": "phone", "active": True, "seen": "2026-12-13T10:00:00+00:00", "claim": ""}
+        sync_hub._state["presence"] = {"ph": {"id": "ph", "kind": "phone", "active": False,
+                                              "seen": "2026-12-13T10:05:00+00:00", "claim": ""}}
+        try:
+            out = sync_hub._with_presence([old])
+        finally:
+            sync_hub._state["presence"] = {}
+        self.assertFalse(out[0]["active"])
