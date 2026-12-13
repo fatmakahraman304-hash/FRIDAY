@@ -2026,6 +2026,25 @@ class FridayLive:
         except Exception as exc:
             print(f"[HUD] card skipped: {exc}")
 
+    def _bring_to_front(self, tool: str, args: dict, result) -> None:
+        """What a tool opened comes to the front — never left behind FRIDAY's
+        window — and a "page opened" HUD card unfolds over it (core/front.py)."""
+        try:
+            from core import front
+            if not front.target_for(tool, args, result):
+                return
+        except Exception:
+            return
+
+        def work():
+            try:
+                card = front.present(tool, args, result)
+                if card and callable(getattr(self.ui, "agent_overlay", None)):
+                    self.ui.agent_overlay("card", {"card": card})
+            except Exception as exc:
+                print(f"[Front] {exc}")
+        threading.Thread(target=work, daemon=True, name=f"front-{tool}").start()
+
     def _show_hud_everywhere(self, card: dict) -> None:
         """On this screen, and on a phone using the remote dashboard."""
         if callable(getattr(self.ui, "show_hud", None)):
@@ -2068,6 +2087,7 @@ class FridayLive:
             result = ""
         activity.record_tool(fc.name, args, result=result)
         self._hud_card(fc.name, args, "end", result, card_id)
+        self._bring_to_front(fc.name, args, result)
         try:                                   # learning from its own mistakes, with every tool
             from core import tool_lessons
             ok_now = activity.status_of(result) == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))

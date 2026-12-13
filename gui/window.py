@@ -2891,6 +2891,8 @@ class MainWindow(QMainWindow):
                     ov.status(data.get("text", ""), data.get("sub", ""), data.get("plan"), data.get("progress", 0))
                 elif command == "ring":
                     ov.ring(str(data.get("kind") or "click"))
+                elif command == "card":
+                    ov.show_card(data.get("card") or {})
                 else:
                     ov.conceal()
         finally:

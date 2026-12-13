@@ -36,6 +36,9 @@ class AgentOverlay(QWidget):
         self.ring_at: QPointF | None = None
         self.ring_t0 = 0.0
         self.ring_kind = "click"
+        self.card: dict | None = None        # "page opened" card (core/front.py)
+        self.card_t0 = 0.0
+        self.card_until = 0.0
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self.update)
@@ -52,6 +55,13 @@ class AgentOverlay(QWidget):
         self.ring_at = QPointF(self.mapFromGlobal(QCursor.pos()))
         self.ring_t0 = time.monotonic()
         self.ring_kind = kind
+        self._fit_and_show()
+
+    def show_card(self, card: dict) -> None:
+        """A holographic card that unfolds at the top right like a page, then fades."""
+        self.card = dict(card or {})
+        self.card_t0 = time.monotonic()
+        self.card_until = self.card_t0 + float(self.card.get("seconds") or 5.0)
         self._fit_and_show()
 
     def conceal(self) -> None:
@@ -71,6 +81,12 @@ class AgentOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = self.width()
+        now = time.monotonic()
+        if self.card is not None:
+            if now >= self.card_until:
+                self.card = None
+            else:
+                self._paint_card(p, w, now)
         if self.text:
             p.setFont(px_font(14, QFont.Weight.DemiBold))
             fm = QFontMetricsF(p.font())
@@ -121,3 +137,57 @@ class AgentOverlay(QWidget):
             else:
                 self.ring_at = None
         p.end()
+        if self.card is None and self.ring_at is None and not self.text:
+            self.conceal()                           # nothing left to show: get out of the way
+
+    def _paint_card(self, p: QPainter, w: int, now: float) -> None:
+        c = self.card
+        t_in = min(1.0, (now - self.card_t0) / 0.35)
+        t_out = min(1.0, max(0.0, (self.card_until - now) / 0.4))
+        alpha = min(t_in, t_out)
+        ease = 1 - (1 - t_in) ** 3
+        cw, full_h = 420.0, 150.0
+        h = 18 + (full_h - 18) * ease                      # unfolds like a page
+        r = QRectF(w - cw - 28, 28, cw, h)
+        p.setOpacity(alpha)
+        bg = QColor(C.BG)
+        bg.setAlpha(225)
+        p.setPen(QPen(QColor(C.PRI), 1.4))
+        p.setBrush(bg)
+        p.drawRoundedRect(r, 6, 6)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        glow = QColor(C.PRI)
+        glow.setAlpha(70)
+        p.setPen(QPen(glow, 6))
+        p.drawRoundedRect(r, 6, 6)
+        p.fillRect(QRectF(r.left() + 14, r.top() + 8, 46, 3), QColor(C.ACC))
+        if ease < 1:                                       # scan line while it opens
+            scan = QColor(C.PRI)
+            scan.setAlpha(160)
+            p.setPen(QPen(scan, 2))
+            p.drawLine(QPointF(r.left() + 4, r.bottom() - 2), QPointF(r.right() - 4, r.bottom() - 2))
+        if ease > 0.6:
+            p.setClipRect(r)
+            p.setFont(px_font(11, QFont.Weight.Bold, spacing=2.0))
+            p.setPen(QColor(C.GREEN))
+            p.drawText(QRectF(r.left() + 16, r.top() + 18, r.width() - 32, 18), Qt.AlignmentFlag.AlignVCenter,
+                       "✓ " + str(c.get("head") or "AÇILDI"))
+            p.setFont(px_font(22, QFont.Weight.DemiBold))
+            p.setPen(QColor(C.TEXT))
+            fm = QFontMetricsF(p.font())
+            p.drawText(QRectF(r.left() + 16, r.top() + 40, r.width() - 32, 32), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(str(c.get("app") or ""), Qt.TextElideMode.ElideRight, r.width() - 32))
+            p.setFont(px_font(12))
+            p.setPen(QColor(C.TEXT_MED))
+            fm = QFontMetricsF(p.font())
+            for i, line in enumerate(x for x in (c.get("window"), c.get("detail")) if x):
+                if i > 1:
+                    break
+                p.drawText(QRectF(r.left() + 16, r.top() + 78 + i * 22, r.width() - 32, 20),
+                           Qt.AlignmentFlag.AlignVCenter,
+                           fm.elidedText(str(line), Qt.TextElideMode.ElideRight, r.width() - 32))
+            # a thin bar that runs out with the card's time
+            left = max(0.0, (self.card_until - now) / max(0.1, self.card_until - self.card_t0))
+            p.fillRect(QRectF(r.left() + 16, r.bottom() - 10, (r.width() - 32) * left, 2), QColor(C.PRI))
+            p.setClipping(False)
+        p.setOpacity(1.0)

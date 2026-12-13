@@ -106,7 +106,15 @@ def _start(player, goal, history=None, plan=None) -> str:
             result = agent.run()
         finally:
             _call(player, "agent_overlay", "hide", {})
-            _call(player, "step_aside", False)
+            if result is None or result.status != "done":
+                _call(player, "step_aside", False)        # needs the user: FRIDAY comes back
+        if result is None:
+            return
+        if result.status == "done":
+            # The finished work stays in front; the result unfolds over it as a HUD page.
+            _call(player, "agent_overlay", "card", {"card": {
+                "head": "TAMAMLANDI", "app": goal[:60], "window": result.summary[:120],
+                "detail": f"{len(result.steps)} hamle", "seconds": 8.0}})
         _current["previous"] = (goal, result.steps, result.plan) if result.status in (
             "stopped", "asked", "limit") else None
         word = {"done": "bitti", "failed": "yapılamadı", "stopped": "durdu",
