@@ -189,6 +189,11 @@ def _req(method: str, path: str, token: str, body: dict | None = None,
         if e.code == 304:
             return 304, None, etag
         try:
+            if e.headers.get("X-RateLimit-Remaining") == "0":
+                _state["rate_reset"] = float(e.headers.get("X-RateLimit-Reset") or 0)
+        except (TypeError, ValueError, AttributeError):
+            pass
+        try:
             msg = json.loads(e.read().decode("utf-8"))
         except Exception:
             msg = None
@@ -410,6 +415,10 @@ def note_reply(text: str) -> None:
 
 
 def status() -> str:
+    until = float(_state.get("rate_reset") or 0)
+    if until > time.time():
+        when = datetime.fromtimestamp(until).strftime("%H:%M")
+        return f"GitHub saatlik istek hakkı dolu; {when}'de açılır (ses sırası ve projeksiyon yine çalışır)"
     return _state["status"]
 
 
@@ -1537,6 +1546,9 @@ def say_goodbye() -> None:
 
 def _poll_delay() -> float:
     status = str(_state.get("status") or "").lower()
+    until = float(_state.get("rate_reset") or 0) - time.time()
+    if until > 0:
+        return min(3600.0, until + 5.0)          # back exactly when the hourly allowance returns
     if "rate limit" in status or "403" in status or "429" in status:
         return RATE_LIMIT_PAUSE
     with _state["lock"]:
