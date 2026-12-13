@@ -103,6 +103,14 @@ public class ReceiverService extends Service {
             relayRemote.start();
             running = true;
             new Thread(this::loop, "alici").start();
+            // The Gist loop backs off for minutes on network errors; the accessibility
+            // switch is watched separately so a ROM that turns it off gets it back within seconds.
+            new Thread(() -> {
+                while (running) {
+                    SelfHeal.ensure(this);
+                    try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                }
+            }, "alici-a11y").start();
         }
         return START_STICKY;
     }
