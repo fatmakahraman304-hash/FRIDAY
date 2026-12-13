@@ -25,7 +25,7 @@ PLUGIN = {
                     "'Blender'ın her şeyini öğren' = learn_all (kurulu Blender'ın tüm API'si + resmi kılavuz); ne bildiğini sormak "
                     "= knowledge; 'Blender'da X nasıl yapılır' = guide (kılavuzdan adım adım anlatır). "
                     "Sahne veya render istendiğinde open_app kullanma. new/edit için gösterim isteğini result ile belirt. "
-                    "Durum sorulduğunda veya devam et denildiğinde önce status sonucunu oku. "
+                    "Özgün tasarım tarifini eksiksiz aktar. Son tasarıma değişiklik istendiğinde edit kullan. Durum için status kullan. "
                     "Yalnızca araç sonucunu bildir; uygulamanın açık olması sahnenin hazır olduğunu göstermez."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "new | edit | script | preview | undo | redo | learn_all | knowledge | inspect | render | animation | glb | open | guide | teach | study | lessons | install | status"},
@@ -82,6 +82,11 @@ wall: name,start,end (world XY meters),height,thickness,base_z,openings list of
 {offset,width,height,sill}. Offset from start to left edge, sill from base_z. Leave doorways
 and windows as actual openings; add glazing/doors as distinct objects if requested.
 landscape: name,size,height,resolution (2..200),seed,location. Smooth height field centered at location.
+loft: name, sections (ordered closed rings of xyz points, equal count and winding, omit repeated
+first point), caps (default true), location. Design arbitrary asymmetric, twisted or tapered forms.
+Compose the distinctive silhouette, proportions, materials and relationships from the user's brief.
+Use a preset only when its shapes and layout match the brief. For novel shapes design the actual
+sections, mesh or curves. During edits keep earlier design choices unless the user changes them.
 lathe: name, profile list of [radius,z] ordered along the surface, segments (3..256),location.
 Use zero radii at the ends to close the surface, e.g. pottery, lamps, shaped product bodies.
 cable: name,points (ordered xyz coordinates),radius,closed. Smooth editable 3D curve.
@@ -314,7 +319,17 @@ def build_project(binary, source, folder, request):
         scene.update(objects=[], details=[], count=0, camera=None)
     from plugins import _blender_brain as brain
     lessons = brain.lessons_prompt(request, ("recipe", "tip", "fix"), 3)
-    brief = f"{SPEC}\n{lessons}\nUser: {request}"
+    # the earlier briefs of this design travel with it, so "make it taller" keeps the rest
+    history = []
+    if source and source.parent.parent == ROOT and source.name == "scene.blend":
+        saved = source.with_name("design.json")
+        if saved.exists():
+            try:
+                history = json.loads(saved.read_text(encoding="utf8"))
+            except ValueError:
+                history = []
+    brief = (f"{SPEC}\n{lessons}\nEarlier design requests, oldest first: {json.dumps(history, ensure_ascii=False)}"
+             f"\nCurrent user request (takes precedence): {request}")
     phase_choice = ('For a complex brief you may instead return {"phases":["specific subtask", ...]} '
                     'with 2 to 8 ordered phases covering every requirement. Each phase will see the '
                     'saved result of the preceding one. For simple requests return steps directly.')
@@ -328,6 +343,7 @@ def build_project(binary, source, folder, request):
         except ValueError as exc:
             raise ValueError(f"{why} (Python betiğiyle de olmadı: {exc})") from exc
         brain.remember("fix", request, "Adım dili yetmedi; Python betiğiyle yapıldı.", why)
+        _save_design(folder, history, request)
         return
     phases = first.get("phases") if isinstance(first, dict) else None
     if phases is not None and (not isinstance(phases, list) or not 2 <= len(phases) <= 8
@@ -344,6 +360,15 @@ def build_project(binary, source, folder, request):
         except ValueError as exc2:
             raise ValueError(f"{exc} (Python betiğiyle de olmadı: {exc2})") from exc
         brain.remember("fix", request, "Adım dili yetmedi; Python betiğiyle yapıldı.", str(exc))
+    _save_design(folder, history, request)
+
+
+def _save_design(folder, history, request):
+    try:
+        (Path(folder) / "design.json").write_text(json.dumps([*history, request][-20:], ensure_ascii=False),
+                                                  encoding="utf8")
+    except OSError:
+        pass
 
 
 def _run_phases(binary, source, folder, request, brief, prompt, first, phases, tasks, scene):
