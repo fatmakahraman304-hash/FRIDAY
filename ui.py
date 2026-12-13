@@ -388,6 +388,15 @@ class FridayUI:
         """Thread-safe: open one page of the workspace (e.g. 'Video Üret')."""
         self._win._workspace_page_sig.emit(str(page))
 
+    def show_ar(self, payload: dict) -> None:
+        """Thread-safe: AR HUD — hologram pages over the live camera (gui/ar_view.py)."""
+        if isinstance(payload, dict):
+            self._win._ar_sig.emit(dict(payload))
+
+    def ar_command(self, command: str) -> None:
+        """Thread-safe: "next", "prev" or "close" for the AR HUD."""
+        self._win._ar_cmd_sig.emit(str(command))
+
     def show_hud(self, card: dict) -> None:
         """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""
         if isinstance(card, dict):

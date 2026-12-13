@@ -79,7 +79,7 @@ NO_CARD = {
                      "screen_time", "plugin_review", "native_diagnostics"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
-    **dict.fromkeys(("chess", "holo_desk", "control_center", "friday_workspace"),
+    **dict.fromkeys(("chess", "holo_desk", "control_center", "friday_workspace", "ar_hud"),
                     "opens its own screen; the page reveal plays"),
     **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),

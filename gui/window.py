@@ -126,6 +126,8 @@ class MainWindow(QMainWindow):
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _code_holo_sig  = pyqtSignal(object)     # coding agent events — hologram over the HUD
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
+    _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
+    _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
@@ -447,6 +449,8 @@ class MainWindow(QMainWindow):
         self._codejob_sig.connect(self._show_code_job)
         self._code_holo_sig.connect(self._on_code_holo_event)
         self._hud_card_sig.connect(self._show_hud_card)
+        self._ar_sig.connect(self._show_ar)
+        self._ar_cmd_sig.connect(self._ar_command)
         try:
             from gui.click_fx import reveal as _reveal
             self._hud_cam_stack.currentChanged.connect(
@@ -1796,6 +1800,8 @@ class MainWindow(QMainWindow):
     def eventFilter(self, watched, event):
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_side_columns)
+        if watched is self.centralWidget() and event.type() == QEvent.Type.Resize:
+            self._fit_ar()
         return super().eventFilter(watched, event)
 
     def _fit_side_columns(self) -> None:
@@ -2806,6 +2812,55 @@ class MainWindow(QMainWindow):
             self._show_code_job(job)
         else:
             self._code_job_clock.stop()
+
+    def _ar_view(self):
+        view = getattr(self, "_ar", None)
+        if view is None:
+            from gui.ar_view import ArView
+            # The whole window, not one panel: the camera fills the interface
+            # and the cards float over everything until the view is closed.
+            view = self._ar = ArView(self.centralWidget())
+            view.hide()
+            view.closed.connect(view.hide)
+            self.centralWidget().installEventFilter(self)
+        return view
+
+    def _fit_ar(self):
+        view = getattr(self, "_ar", None)
+        if view is not None and not view.isHidden():
+            view.setGeometry(self.centralWidget().rect())
+
+    def _show_ar(self, payload):
+        """Slot — Qt main thread. Camera behind, hologram pages in front."""
+        if not isinstance(payload, dict):
+            return
+        view = self._ar_view()
+        view.show_payload(payload)
+        view.setGeometry(self.centralWidget().rect())
+        view.show()
+        view.raise_()
+        try:
+            from gui.click_fx import reveal
+            reveal(view)
+        except Exception:
+            pass
+        if payload.get("camera", True):
+            view.start_camera()
+        else:
+            view.stop_camera()
+            view.camera_note = "Kamera kapalı"
+        view.setFocus()
+
+    def _ar_command(self, command: str):
+        view = getattr(self, "_ar", None)
+        if view is None or view.isHidden():
+            return
+        if command == "next":
+            view.turn(1)
+        elif command == "prev":
+            view.turn(-1)
+        elif command == "close":
+            view.close_view()
 
     def _show_hud_card(self, card):
         """Slot — Qt main thread. One HUD card on the right of the centre view."""

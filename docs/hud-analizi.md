@@ -24,6 +24,7 @@ Altyapı (hafıza kaydı, ayar okuma) hiç görünmez.
 | İçerik paneli (araştırma, raporlar) | Zaten HUD | İnce çerçeve, başlık, saat — değişmedi |
 | Ayarlar sayfası | Kalıyor | Uzun form; kart/hologram okumayı zorlaştırır |
 | Etkinlik günlüğü | Kalıyor + kaynak | Sistem olayları buradan okunup karta dönüşür (`log_cards`) |
+| **AR HUD** (`gui/ar_view.py`, `plugins/ar_hud.py`) | HUD | "Haberler" deyince bütün pencere kameraya döner, haber kartları camın üstünde süzülür; **el sağa savrulunca ileri, sola geri**. Hava (şimdi + 7 gün), yapılacaklar, sistem ve herhangi bir liste aynı görünümde. Kamera yoksa ← → ve sürükleme. |
 | Telefon web uygulaması (`web/`) | HUD | Aynı kartlar (`FRIDAY_HUD`), dokunuş nabzı, panel açılışında hologram |
 | Telefon uzaktan kumandası (`dashboard/static/app.html`) | HUD | Masaüstünün kartları telefona da yansır (`type: "hud"` mesajı) |
 | TV sayfası (`tv.html`) | Kalıyor | Tam ekran içerik gösterir; üstüne kart konmaz |
