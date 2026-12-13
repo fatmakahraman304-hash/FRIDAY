@@ -558,6 +558,18 @@ def install_receiver(name: str = "", launch: bool = True) -> tuple[bool, str]:
 ALICI_HOME = "com.aether.alici/.HomeActivity"
 
 
+def _stock_home(name: str = "") -> str:
+    """The projector's own launcher component ('pkg/.Activity'), not FRIDAY's, not FallbackHome."""
+    ok, out = shell("cmd package query-activities --brief -a android.intent.action.MAIN "
+                    "-c android.intent.category.HOME", name)
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if "/" in line and not line.startswith("com.aether.alici") and "FallbackHome" not in line \
+                and re.fullmatch(r"[\w.]+/[\w.$]+", line):
+            return line
+    return ""
+
+
 def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
     """Make FRIDAY's home screen the projector's home (or give the stock one back)."""
     if on:
@@ -568,17 +580,11 @@ def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
         if not ok or "Error" in out:
             return False, "FRIDAY ana ekranı açılamadı: Alıcı 3.9 kurulu mu?"
         return True, "Projeksiyonun ana ekranı artık FRIDAY; ev tuşu da onu açar."
-    ok, out = shell("cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME", name)
-    stock = ""
-    for line in (out or "").splitlines():
-        m = re.search(r"name=([\w.]+/[\w.$]+)", line)
-        if m and not m.group(1).startswith("com.aether.alici"):
-            stock = m.group(1)
-            break
-    shell(f"am start -n {ALICI_HOME} --ez friday_home false", name)
+    stock = _stock_home(name)
+    shell(f"am start -n {ALICI_HOME} --ez friday_home false", name)     # switches the cover off and closes
     if stock:
         shell(f"cmd package set-home-activity {stock}", name)
-        shell(f"am start -n {stock}", name)
+        shell(f"am start -a android.intent.action.MAIN -c android.intent.category.HOME -n {stock}", name)
     else:
         shell("input keyevent 3", name)
     return True, "Projeksiyonun kendi ana ekranına döndüm."

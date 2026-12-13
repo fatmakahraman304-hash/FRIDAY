@@ -81,7 +81,11 @@ public class HomeActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Intent in = getIntent();
-        if (in != null && in.hasExtra("friday_home")) setEnabled(this, in.getBooleanExtra("friday_home", true));
+        if (in != null && in.hasExtra("friday_home")) {
+            boolean on = in.getBooleanExtra("friday_home", true);
+            setEnabled(this, on);
+            if (!on) { finish(); return; }          // switched off: nothing to show
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
