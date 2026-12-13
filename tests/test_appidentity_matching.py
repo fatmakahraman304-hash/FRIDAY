@@ -22,10 +22,10 @@ class Fold(unittest.TestCase):
             self.assertEqual(ai.launcher_name("chrome"), "Google Chrome")
             self.assertEqual(ai.launcher_name("open google chrome please"), "Google Chrome")
         with patch.object(ai, "_OS", "Windows"):
-            self.assertEqual(ai.launcher_name("edge"), "msedge")
+            self.assertEqual(ai.launcher_name("edge"), "chrome")          # Edge is not used: Chrome opens
             self.assertEqual(ai.launcher_name("msedgewebview2"), "msedgewebview2")
             self.assertEqual(ai.launcher_name("BenimProgramım"), "BenimProgramım")
-            self.assertEqual(ai.spelling_variants("edge"), ["edge", "msedge"])
+            self.assertEqual(ai.spelling_variants("edge"), ["edge", "chrome"])
 
 
 class Scoring(unittest.TestCase):

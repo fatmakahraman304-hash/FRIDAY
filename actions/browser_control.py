@@ -139,7 +139,6 @@ def _real_profile_dir(browser: str) -> str:
     if _OS == "Windows":
         m = {
             "chrome":   [Path(local) / "Google"          / "Chrome"          / "User Data"],
-            "edge":     [Path(local) / "Microsoft"        / "Edge"            / "User Data"],
             "brave":    [Path(local) / "BraveSoftware"    / "Brave-Browser"   / "User Data"],
             "vivaldi":  [Path(local) / "Vivaldi"          / "User Data"],
             "opera":    [Path(roam)  / "Opera Software"   / "Opera Stable",
@@ -153,7 +152,6 @@ def _real_profile_dir(browser: str) -> str:
         lib = home / "Library" / "Application Support"
         m = {
             "chrome":   [lib / "Google"             / "Chrome"],
-            "edge":     [lib / "Microsoft Edge"],
             "brave":    [lib / "BraveSoftware"       / "Brave-Browser"],
             "vivaldi":  [lib / "Vivaldi"],
             "opera":    [lib / "com.operasoftware.Opera"],
@@ -165,7 +163,6 @@ def _real_profile_dir(browser: str) -> str:
         cfg = home / ".config"
         m = {
             "chrome":   [cfg / "google-chrome", cfg / "chromium"],
-            "edge":     [cfg / "microsoft-edge"],
             "brave":    [cfg / "BraveSoftware" / "Brave-Browser"],
             "vivaldi":  [cfg / "vivaldi"],
             "opera":    [cfg / "opera"],
@@ -288,7 +285,6 @@ def _find_exe_windows(prog_name: str) -> Optional[str]:
 _BROWSER_SPECS: dict[str, dict] = {
     "Windows": {
         "chrome":   {"engine": "chromium", "channel": "chrome",  "bins": []},
-        "edge":     {"engine": "chromium", "channel": "msedge",  "bins": []},
         "firefox":  {"engine": "firefox",  "channel": None,      "bins": ["firefox.exe"]},
         "opera":    {"engine": "chromium", "channel": None,      "bins": ["opera.exe"],  "special": "opera_windows"},
         "operagx":  {"engine": "chromium", "channel": None,      "bins": [],             "special": "opera_windows"},
@@ -298,7 +294,6 @@ _BROWSER_SPECS: dict[str, dict] = {
     },
     "Darwin": {
         "chrome":   {"engine": "chromium", "channel": "chrome",  "bins": []},
-        "edge":     {"engine": "chromium", "channel": "msedge",  "bins": ["microsoft-edge"]},
         "firefox":  {"engine": "firefox",  "channel": None,      "bins": ["firefox"]},
         "opera":    {"engine": "chromium", "channel": None,      "bins": ["opera"]},
         "operagx":  {"engine": "chromium", "channel": None,      "bins": ["opera"]},
@@ -309,8 +304,6 @@ _BROWSER_SPECS: dict[str, dict] = {
     "Linux": {
         "chrome":   {"engine": "chromium", "channel": None,
                      "bins": ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"]},
-        "edge":     {"engine": "chromium", "channel": None,
-                     "bins": ["microsoft-edge", "microsoft-edge-stable"]},
         "firefox":  {"engine": "firefox",  "channel": None, "bins": ["firefox"]},
         "opera":    {"engine": "chromium", "channel": None, "bins": ["opera", "opera-stable"]},
         "operagx":  {"engine": "chromium", "channel": None, "bins": ["opera", "opera-stable"]},
@@ -323,9 +316,12 @@ _BROWSER_SPECS: dict[str, dict] = {
 _ALIASES: dict[str, str] = {
     "google chrome":   "chrome",
     "google-chrome":   "chrome",
-    "microsoft edge":  "edge",
-    "ms edge":         "edge",
-    "msedge":          "edge",
+    # Edge is not used by FRIDAY at all (the user's choice): any request for it,
+    # or a system whose default browser is Edge, gets Chrome.
+    "edge":            "chrome",
+    "microsoft edge":  "chrome",
+    "ms edge":         "chrome",
+    "msedge":          "chrome",
     "mozilla firefox": "firefox",
     "opera gx":        "operagx",
     "opera_gx":        "operagx",
@@ -359,7 +355,6 @@ def _resolve_browser(name: str) -> dict | None:
     if not exe and _OS == "Darwin":
         app_names = {
             "chrome":  ["Google Chrome.app"],
-            "edge":    ["Microsoft Edge.app"],
             "firefox": ["Firefox.app"],
             "opera":   ["Opera.app", "Opera GX.app"],
             "brave":   ["Brave Browser.app"],
@@ -390,7 +385,7 @@ def _detect_default_browser() -> str:
             )
             prog_id = winreg.QueryValueEx(k, "ProgId")[0].lower()
             winreg.CloseKey(k)
-            for kw in ("edge", "firefox", "opera", "brave", "vivaldi", "chrome"):
+            for kw in ("firefox", "opera", "brave", "vivaldi", "chrome"):
                 if kw in prog_id:
                     return kw
         elif _OS == "Darwin":
@@ -400,7 +395,7 @@ def _detect_default_browser() -> str:
                  "LSHandlers"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             ).stdout.lower()
-            for kw in ("firefox", "opera", "brave", "vivaldi", "safari", "chrome", "edge"):
+            for kw in ("firefox", "opera", "brave", "vivaldi", "safari", "chrome"):
                 if kw in out:
                     return kw
         elif _OS == "Linux":
@@ -408,7 +403,7 @@ def _detect_default_browser() -> str:
                 ["xdg-settings", "get", "default-web-browser"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             ).stdout.lower()
-            for kw in ("firefox", "opera", "brave", "vivaldi", "chrome", "edge"):
+            for kw in ("firefox", "opera", "brave", "vivaldi", "chrome"):
                 if kw in out:
                     return kw
     except Exception:
@@ -425,7 +420,6 @@ _SEARCH_ENGINES: dict[str, str] = {
 
 _MAC_APP_NAMES: dict[str, str] = {
     "chrome":  "Google Chrome",
-    "edge":    "Microsoft Edge",
     "firefox": "Firefox",
     "opera":   "Opera",
     "operagx": "Opera GX",
@@ -435,7 +429,7 @@ _MAC_APP_NAMES: dict[str, str] = {
 }
 
 # Windows registry lookup names for browsers whose spec has no explicit binary
-_WIN_EXE_HINTS: dict[str, str] = {"chrome": "chrome", "edge": "msedge"}
+_WIN_EXE_HINTS: dict[str, str] = {"chrome": "chrome"}
 
 
 # Chromium builds the accessibility tree for a PAGE only when it believes
@@ -444,7 +438,7 @@ _WIN_EXE_HINTS: dict[str, str] = {"chrome": "chrome", "edge": "msedge"}
 # returned the same empty panes.
 #
 # But the browser we START is ours to configure, and one flag changes the whole
-# picture. Measured on Edge, same page, same profile:
+# picture. Measured on Chrome, same page, same profile:
 #
 #     plain                                21 elements, page text: 4
 #     --force-renderer-accessibility       25 elements, page text: 7,
@@ -457,7 +451,7 @@ _WIN_EXE_HINTS: dict[str, str] = {"chrome": "chrome", "edge": "msedge"}
 # It applies only when this launches the browser. A browser already running
 # ignores the flag and simply takes the URL, which is correct: we are not
 # restarting somebody's browser to gain a feature.
-_CHROMIUM_FAMILY = frozenset({"chrome", "edge", "opera", "operagx", "brave",
+_CHROMIUM_FAMILY = frozenset({"chrome", "opera", "operagx", "brave",
                               "vivaldi"})
 
 
@@ -826,6 +820,10 @@ class _BrowserSession:
             kwargs["executable_path"] = exe
         elif channel:
             kwargs["channel"] = channel
+        # Keep the browser's own sandbox. Playwright turns it off by default,
+        # which makes Chrome show "unsupported command-line flag: --no-sandbox"
+        # and is a real security downgrade for the user's own browser.
+        kwargs["chromium_sandbox"] = True
 
         label = (
             f"{self.browser_name}"

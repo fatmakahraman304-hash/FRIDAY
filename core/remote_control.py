@@ -142,15 +142,13 @@ def open_screen_page(url: str, monitor: int = 0) -> tuple[bool, str]:
         for base in (os.environ.get("PROGRAMFILES", r"C:\Program Files"),
                      os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
                      os.environ.get("LOCALAPPDATA", "")):
-            for rel in (r"Google\Chrome\Application\chrome.exe",
-                        r"Microsoft\Edge\Application\msedge.exe"):
+            for rel in (r"Google\Chrome\Application\chrome.exe",):
                 if base:
                     candidates.append([os.path.join(base, rel)])
     elif system == "Darwin":
-        candidates += [["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
-                       ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]]
+        candidates += [["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]]
     else:
-        candidates += [["google-chrome"], ["chromium"], ["chromium-browser"], ["microsoft-edge"]]
+        candidates += [["google-chrome"], ["chromium"], ["chromium-browser"]]
     import os
     import shutil
     for cand in candidates:

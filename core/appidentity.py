@@ -107,9 +107,11 @@ ALIASES: dict[str, dict[str, str]] = {
     "chrome":             {"Windows": "chrome",            "Darwin": "Google Chrome",        "Linux": "google-chrome"},
     "google chrome":      {"Windows": "chrome",            "Darwin": "Google Chrome",        "Linux": "google-chrome"},
     "firefox":            {"Windows": "firefox",           "Darwin": "Firefox",              "Linux": "firefox"},
-    "edge":               {"Windows": "msedge",            "Darwin": "Microsoft Edge",       "Linux": "microsoft-edge"},
+    # Edge is not used: asking for it (or for Safari on Windows/Linux) opens Chrome.
+    "edge":               {"Windows": "chrome",            "Darwin": "Google Chrome",        "Linux": "google-chrome"},
+    "microsoft edge":     {"Windows": "chrome",            "Darwin": "Google Chrome",        "Linux": "google-chrome"},
     "brave":              {"Windows": "brave",             "Darwin": "Brave Browser",        "Linux": "brave-browser"},
-    "safari":             {"Windows": "msedge",            "Darwin": "Safari",               "Linux": "firefox"},
+    "safari":             {"Windows": "chrome",            "Darwin": "Safari",               "Linux": "google-chrome"},
     "opera":              {"Windows": "opera",             "Darwin": "Opera",                "Linux": "opera"},
     "whatsapp":           {"Windows": "WhatsApp",          "Darwin": "WhatsApp",             "Linux": "whatsapp"},
     "telegram":           {"Windows": "Telegram",          "Darwin": "Telegram",             "Linux": "telegram"},

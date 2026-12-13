@@ -290,7 +290,7 @@ THIN_MIN_HEIGHT = 300
 # desktop as on a Japanese one, which is why a list of them is allowed here
 # when a list of button labels would not be.
 _BROWSER_EXES = frozenset({
-    "chrome", "chromium", "msedge", "opera", "opera_gx", "operagx",
+    "chrome", "chromium", "opera", "opera_gx", "operagx",
     "brave", "vivaldi", "yandex", "firefox", "librewolf", "waterfox",
     "safari", "arc", "zen", "thorium", "ungoogled-chromium",
 })

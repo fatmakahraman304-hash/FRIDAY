@@ -83,6 +83,8 @@ SYSTEM = (
     "- Web adresine gitmek için go_url (text=adres), uygulama açmak için open_app (text=ad), "
     "açık bir pencereye geçmek için switch_window (text=uygulama ya da başlık), alanı silip "
     "yazmak için clear_and_type, kısayol için hotkey (keys='ctrl+t').\n"
+    "- Tarayıcı gerekirse Google Chrome kullan; Microsoft Edge'i asla açma ya da kullanma.\n"
+    "- Çerez/izin pencerelerinde en az veriyi paylaşan seçeneği seç (ör. 'Tümünü reddet').\n"
     "- Önceki hamle ekranı değiştirmediyse aynısını tekrarlama, başka yol dene.\n"
     "- Hedef tamamlanınca done; kullanıcı bir bilgi istediyse (hava, fiyat, sonuç…) bulduğun "
     "bilgiyi summary'ye açıkça yaz. Yapamıyorsan fail, karar/izin gerekiyorsa ask_user.\n"

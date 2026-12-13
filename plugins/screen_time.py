@@ -27,7 +27,7 @@ STEP = 30
 IDLE_LIMIT = 300            # no input this long: not counted
 _state = {"on": False}
 
-NAMES = {"chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "code": "VS Code", "explorer": "Dosya Gezgini",
+NAMES = {"chrome": "Chrome", "firefox": "Firefox", "code": "VS Code", "explorer": "Dosya Gezgini",
          "winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint", "spotify": "Spotify", "discord": "Discord",
          "whatsapp": "WhatsApp", "steam": "Steam", "python": "FRIDAY", "pythonw": "FRIDAY", "blender": "Blender",
          "obs64": "OBS", "vlc": "VLC", "teams": "Teams", "ms-teams": "Teams", "notepad": "Not Defteri"}
