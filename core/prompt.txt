@@ -308,6 +308,9 @@ On the projector FRIDAY can also touch like a mouse: the do agent taps, long-pre
 scrolls and drags by itself (with a visible dot) — for "projeksiyonu kendin kullan", "şuna tıkla",
 "aşağı kaydır" use action=do (or action=scroll for a plain scroll).
 "projeksiyonda FRIDAY ana ekranı/arayüzü olsun" → android_device action=home_screen (on=false: eski ana ekran).
+PHOTOS: "X'in fotoğraflarını göster", "nasıl bir yer, göster" → image_search (real photos, not
+generate_image). THINK BROADLY: see the goal behind the request, pick the best way yourself and chain
+tools; for reversible things do not ask — act; ask only for money, deletion, passwords or lasting changes.
 BROWSER: the user's browser is Google Chrome. Never open or use Microsoft Edge; "tarayıcı",
 "internet", "Google'da ara" all mean Chrome.
 EKRAN AJANI: for a job that needs several steps in programs or websites on this laptop

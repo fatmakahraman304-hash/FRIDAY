@@ -2633,6 +2633,20 @@ S.name = "FRIDAY";
     on(ev, fn) { (hooks[ev] = hooks[ev] || []).push(fn); if (ev === 'weather' && hudWeather) fn(hudWeather); },
     tool(decl, fn) { if (!TOOLS.some(t => t.name === decl.name)) TOOLS.push(decl); extraTools[decl.name] = fn; },
     prompt(fn) { extraPrompt.push(fn); },
+    tellBrain(note) { tellBrain(note); },
+    get textModels() { return (S.textModel ? [S.textModel] : []).concat(TEXT_MODELS.filter(m => m !== S.textModel)); },
+    rememberTextModel(m) { if (S.textModel !== m) { S.textModel = m; save(); } },
+    // leave a job in the computer's mailbox even when it is off: it runs when FRIDAY opens there
+    async queueToPc(text) {
+      if (!Cloud.ok()) return 'Ortak hafıza kurulu değil.';
+      await syncNow();
+      const pc = findPc(''); if (!pc) return 'Bağlı bir bilgisayar yok.';
+      const f = await Cloud.read();
+      const inbox = J(f[`inbox-${pc.id}.json`], []);
+      inbox.push({ id: S.id + '-q' + Date.now().toString(36), text, from: devName(), ts: nowIso(), queued: true });
+      await Cloud.write({ [`inbox-${pc.id}.json`]: JSON.stringify(inbox.slice(-20)) });
+      return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
+    },
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box
     async say(text) { claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();

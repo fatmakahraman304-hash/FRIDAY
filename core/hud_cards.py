@@ -31,6 +31,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "code_helper": ("KOD YARDIMCISI", "</>", ("description", "action")),
     "github_develop": ("GITHUB GELİŞTİRME", "</>", ("instruction",)),
     "generate_image": ("GÖRSEL ÜRETİLİYOR", "◈", ("prompt",)),
+    "image_search": ("FOTOĞRAF ARAMASI", "▦", ("query",)),
     "map_route": ("ROTA", "⌖", ("destination", "origin")),
     "normal_map": ("HARİTA", "⌖", ("place", "action")),
     "smart_home": ("AKILLI EV", "⌂", ("target", "action")),
