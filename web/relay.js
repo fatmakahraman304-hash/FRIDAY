@@ -101,7 +101,7 @@
   }
 
   async function send(url, op, arg, options = {}) {
-    if (!['key', 'app', 'search', 'url', 'type'].includes(op)) {
+    if (!['key', 'app', 'search', 'url', 'type', 'do', 'stop'].includes(op)) {
       return 'Bu işlem için yerel HTTPS komut köprüsü desteklenmiyor.';
     }
     if (!navigator.onLine) return 'İnternet yok. Wi-Fi kumandasını doğrudan açıp kullanabilirsin.';
@@ -109,7 +109,10 @@
       await configure(url);
       const id = hex(crypto.getRandomValues(new Uint8Array(16)));
       const where = ['youtube', 'chrome', 'google'].includes(options.where) ? options.where : 'youtube';
-      const payload = await seal({ v: 1, id, ts: Date.now(), op, arg: String(arg || '').slice(0, 1000), where });
+      const msg = { v: 1, id, ts: Date.now(), op, arg: String(arg || '').slice(0, 1000), where };
+      // The projector's own agent needs the phone's Gemini key for this run; the message is end-to-end encrypted.
+      if (op === 'do' && options.key) msg.key = String(options.key).slice(0, 200);
+      const payload = await seal(msg);
       const result = new Promise(resolve => {
         const timer = setTimeout(() => {
           state.pending.delete(id);

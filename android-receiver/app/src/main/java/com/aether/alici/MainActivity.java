@@ -143,7 +143,37 @@ public class MainActivity extends Activity {
         });
 
         Button lan = button("Wi-Fi kumanda bağlantısını göster");
-        lan.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("iPhone için yerel kumanda").setMessage(ReceiverService.lanAddress + "\n\nBu adresi iPhone Safari'de aç. Aynı Wi-Fi ağına bağlı olmalısın.").setPositiveButton("Tamam", null).show());
+        // A QR instead of a long address: the iPhone camera opens it, the page hands the
+        // link to FRIDAY, and from then on commands travel the encrypted HTTPS relay
+        // (no GitHub, so its hourly limit no longer matters).
+        lan.setOnClickListener(v -> {
+            String addr = ReceiverService.lanAddress == null ? "" : ReceiverService.lanAddress;
+            if (!addr.startsWith("http")) {
+                new AlertDialog.Builder(this).setTitle("Wi-Fi kumanda").setMessage(addr).setPositiveButton("Tamam", null).show();
+                return;
+            }
+            try {
+                int width = getResources().getDisplayMetrics().widthPixels;
+                int height = getResources().getDisplayMetrics().heightPixels;
+                int side = Math.max(160, Math.min(340, Math.min(width - 110, height - 150)));
+                LinearLayout panel = new LinearLayout(this);
+                panel.setOrientation(LinearLayout.VERTICAL);
+                panel.setPadding(12, 8, 12, 8);
+                ImageView image = new ImageView(this);
+                image.setImageBitmap(LocalPairing.qr(addr));
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                panel.addView(image, new LinearLayout.LayoutParams(side, side));
+                TextView hint = new TextView(this);
+                hint.setTextColor(Color.WHITE);
+                hint.setTextSize(15);
+                hint.setText("iPhone kamerasıyla okut, açılan sayfada FRIDAY'a geç. Bir kez yeterli.");
+                panel.addView(hint);
+                new AlertDialog.Builder(this).setTitle("Telefonu kumanda olarak bağla").setView(panel)
+                        .setPositiveButton("Tamam", null).show();
+            } catch (Exception ex) {
+                status.setText("QR açılamadı: " + ex.getMessage());
+            }
+        });
         root.addView(lan);
 
         Button web = button("Projeksiyonda FRIDAY'ı aç");
