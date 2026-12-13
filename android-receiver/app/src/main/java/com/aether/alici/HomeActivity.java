@@ -68,8 +68,9 @@ public class HomeActivity extends Activity {
 
     private final Handler clockTick = new Handler(Looper.getMainLooper());
     private TextView clock, date;
-    private GridLayout grid;
-    private int cardW, cardH, gap;
+    private GridLayout favGrid, grid;
+    private int favW, favH, cardW, cardH, gap;
+    private final Map<String, Integer> tint = new java.util.HashMap<>();
 
     static final String PREF = "friday_home";
 
@@ -87,9 +88,13 @@ public class HomeActivity extends Activity {
         DisplayMetrics m = getResources().getDisplayMetrics();
         int pad = Math.round(m.widthPixels * 0.045f);
         gap = Math.round(m.widthPixels * 0.018f);
-        int columns = m.widthPixels >= m.heightPixels ? 5 : 3;
-        cardW = (m.widthPixels - 2 * pad - (columns - 1) * gap) / columns;
-        cardH = Math.round(cardW * 0.5625f);
+        boolean wide = m.widthPixels >= m.heightPixels;
+        int favCols = wide ? 4 : 2, columns = wide ? 6 : 3;
+        int usable = m.widthPixels - 2 * pad;
+        favW = (usable - (favCols - 1) * gap) / favCols;
+        favH = Math.round(favW * 0.5625f);
+        cardW = (usable - (columns - 1) * gap) / columns;
+        cardH = Math.round(cardW * 0.62f);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new Backdrop(this), new FrameLayout.LayoutParams(-1, -1));
@@ -132,24 +137,34 @@ public class HomeActivity extends Activity {
         rp.bottomMargin = Math.round(pad * 0.45f);
         page.addView(rule, rp);
 
-        TextView section = text("UYGULAMALAR", px(m, 0.011f), CYAN, true);
-        section.setLetterSpacing(0.3f);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.bottomMargin = Math.round(gap * 0.8f);
-        page.addView(section, sp);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(gap / 2, gap / 2, gap / 2, gap);
 
+        body.addView(sectionTitle(m, "FAVORİLER"));
+        favGrid = new GridLayout(this);
+        favGrid.setColumnCount(favCols);
+        favGrid.setClipChildren(false);
+        favGrid.setClipToPadding(false);
+        body.addView(favGrid);
+
+        View spacer = new View(this);
+        body.addView(spacer, new LinearLayout.LayoutParams(1, Math.round(gap * 0.6f)));
+        body.addView(sectionTitle(m, "TÜM UYGULAMALAR"));
         grid = new GridLayout(this);
         grid.setColumnCount(columns);
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
-        grid.setPadding(0, gap / 2, 0, gap);
+        body.addView(grid);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
-        scroll.addView(grid);
+        scroll.addView(body);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
@@ -188,22 +203,36 @@ public class HomeActivity extends Activity {
 
     private static final class App {
         final String label; final ComponentName component; final Drawable banner, icon;
+        boolean favourite;
         App(String label, ComponentName c, Drawable banner, Drawable icon) {
             this.label = label; this.component = c; this.banner = banner; this.icon = icon;
         }
     }
 
+    private View sectionTitle(DisplayMetrics m, String title) {
+        TextView t = text(title, px(m, 0.0105f), CYAN, true);
+        t.setLetterSpacing(0.3f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.bottomMargin = Math.round(gap * 0.7f);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     private void fillApps() {
         View focused = getCurrentFocus();
         String keep = focused != null && focused.getTag() instanceof String ? (String) focused.getTag() : null;
+        favGrid.removeAllViews();
         grid.removeAllViews();
         List<App> apps = apps();
         View first = null, again = null;
+        int favCount = 0;
         for (App a : apps) {
-            View card = card(a);
+            boolean fav = a.favourite && favCount < favGrid.getColumnCount() * 2;
+            if (fav) favCount++;
+            View card = fav ? card(a, favW, favH, true) : card(a, cardW, cardH, false);
             if (first == null) first = card;
             if (keep != null && keep.equals(card.getTag())) again = card;
-            grid.addView(card);
+            (fav ? favGrid : grid).addView(card);
         }
         View sys = systemHomeCard();
         if (sys != null) grid.addView(sys);
@@ -232,7 +261,7 @@ public class HomeActivity extends Activity {
         Set<String> used = new HashSet<>();
         for (String pkg : FAVOURITES) {
             App a = byPkg.get(pkg);
-            if (a != null && used.add(a.label.toLowerCase(Locale.ROOT))) out.add(a);
+            if (a != null && used.add(a.label.toLowerCase(Locale.ROOT))) { a.favourite = true; out.add(a); }
         }
         List<App> rest = new ArrayList<>();
         for (App a : byPkg.values()) if (!out.contains(a)) rest.add(a);
@@ -241,14 +270,27 @@ public class HomeActivity extends Activity {
         return out;
     }
 
-    private View card(App a) {
+    /**
+     * One tile. Banners (TV apps) fill it; plain icons sit on a glassy tile tinted with
+     * the icon's own colour, with the name under it — so even phone apps look at home.
+     */
+    private View card(App a, int w, int h, boolean big) {
+        float r = h * 0.1f;
         FrameLayout card = new FrameLayout(this);
         card.setTag(a.component.flattenToShortString());
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
         card.setClickable(true);
+        int accent = accent(a);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                blend(accent, Color.rgb(6, 16, 24), 0.55f), blend(accent, Color.rgb(4, 10, 16), 0.82f)});
+        bg.setCornerRadius(r);
+        card.setBackground(bg);
         card.setClipToOutline(true);
-        card.setBackground(surface(false));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            card.setOutlineSpotShadowColor(CYAN);
+            card.setOutlineAmbientShadowColor(CYAN);
+        }
 
         if (a.banner != null) {
             ImageView img = new ImageView(this);
@@ -256,48 +298,94 @@ public class HomeActivity extends Activity {
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             card.addView(img, new FrameLayout.LayoutParams(-1, -1));
         } else {
+            // soft light from the top-left, like glass
+            View shine = new View(this);
+            shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255)}));
+            card.addView(shine, new FrameLayout.LayoutParams(-1, -1));
             LinearLayout inner = new LinearLayout(this);
-            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setOrientation(big ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             inner.setGravity(Gravity.CENTER);
+            inner.setPadding(Math.round(w * 0.07f), 0, Math.round(w * 0.07f), 0);
             ImageView img = new ImageView(this);
             img.setImageDrawable(a.icon);
-            int s = Math.round(cardH * 0.46f);
+            int s = Math.round(h * (big ? 0.48f : 0.44f));
             inner.addView(img, new LinearLayout.LayoutParams(s, s));
-            TextView t = text(a.label, Math.max(11f, cardH * 0.11f / getResources().getDisplayMetrics().scaledDensity), TEXT, false);
-            t.setSingleLine(true);
+            float sp = Math.max(11f, h * (big ? 0.13f : 0.105f) / getResources().getDisplayMetrics().scaledDensity);
+            TextView t = text(a.label, sp, TEXT, big);
+            t.setSingleLine(!big);
+            t.setMaxLines(2);
             t.setEllipsize(TextUtils.TruncateAt.END);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(cardW / 14, Math.round(cardH * 0.06f), cardW / 14, 0);
-            inner.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            t.setGravity(big ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            t.setShadowLayer(6, 0, 1, Color.argb(160, 0, 0, 0));
+            LinearLayout.LayoutParams tl = big ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2);
+            if (big) tl.leftMargin = Math.round(w * 0.06f); else tl.topMargin = Math.round(h * 0.07f);
+            inner.addView(t, tl);
             card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         }
-        // a thin frame drawn above the picture, so the focus glow shows on banners too
+        // the frame sits above the picture, so the focus ring shows on banners too
         View frame = new View(this);
-        frame.setBackground(frame(false));
+        frame.setBackground(frame(false, r));
         card.addView(frame, new FrameLayout.LayoutParams(-1, -1));
 
         card.setOnFocusChangeListener((v, has) -> {
-            frame.setBackground(frame(has));
-            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140).start();
-            v.setElevation(has ? 24f : 0f);
-            v.setZ(has ? 10f : 0f);
+            frame.setBackground(frame(has, r));
+            v.animate().scaleX(has ? 1.09f : 1f).scaleY(has ? 1.09f : 1f).translationZ(has ? 18f : 0f)
+                    .setDuration(160).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            v.setElevation(has ? 20f : 2f);
         });
+        card.setElevation(2f);
         card.setOnClickListener(v -> {
             if ("Sistem ana ekranı".equals(a.label)) {
                 setEnabled(this, false);          // the user wants the old one: stop covering it
                 android.widget.Toast.makeText(this, "Eski ana ekran. FRIDAY'a dönmek için Alıcı → 'FRIDAY ana ekranını kullan'",
                         android.widget.Toast.LENGTH_LONG).show();
             }
-            launch(a.component);
+            v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(70).withEndAction(() -> launch(a.component)).start();
         });
         card.setContentDescription(a.label);
 
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.width = cardW;
-        lp.height = cardH;
+        lp.width = w;
+        lp.height = h;
         lp.setMargins(0, 0, gap, gap);
         card.setLayoutParams(lp);
         return card;
+    }
+
+    /** The icon's main colour (bright, not grey), cached per app. */
+    private int accent(App a) {
+        String k = a.component.flattenToShortString();
+        Integer hit = tint.get(k);
+        if (hit != null) return hit;
+        int c = Color.rgb(20, 70, 96);
+        Drawable d = a.banner != null ? a.banner : a.icon;
+        if (d != null) {
+            try {
+                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(b);
+                d.setBounds(0, 0, 24, 24);
+                d.draw(cv);
+                long rs = 0, gs = 0, bs = 0, n = 0;
+                for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
+                    int p = b.getPixel(x, y);
+                    if (Color.alpha(p) < 160) continue;
+                    float[] hsv = new float[3];
+                    Color.colorToHSV(p, hsv);
+                    if (hsv[1] < 0.25f || hsv[2] < 0.2f) continue;      // skip white, grey and black
+                    rs += Color.red(p); gs += Color.green(p); bs += Color.blue(p); n++;
+                }
+                if (n > 6) c = Color.rgb((int) (rs / n), (int) (gs / n), (int) (bs / n));
+            } catch (Exception ignored) { }
+        }
+        tint.put(k, c);
+        return c;
+    }
+
+    private static int blend(int a, int b, float t) {
+        return Color.rgb(Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),
+                Math.round(Color.green(a) * (1 - t) + Color.green(b) * t),
+                Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
     }
 
     /** Always there: the projector's own home screen, so this one can be left at any time. */
@@ -310,7 +398,7 @@ public class HomeActivity extends Activity {
             Drawable icon = null;
             try { icon = r.activityInfo.loadIcon(pm); } catch (Exception ignored) { }
             App a = new App("Sistem ana ekranı", new ComponentName(r.activityInfo.packageName, r.activityInfo.name), null, icon);
-            return card(a);
+            return card(a, cardW, cardH, false);
         }
         return null;
     }
@@ -329,19 +417,12 @@ public class HomeActivity extends Activity {
 
     // ── looks ───────────────────────────────────────────────────────────────
 
-    private GradientDrawable surface(boolean focused) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(13, 34, 48), CARD});
-        g.setCornerRadius(cardH * 0.09f);
-        return g;
-    }
-
-    private GradientDrawable frame(boolean focused) {
+    private GradientDrawable frame(boolean focused, float radius) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.TRANSPARENT);
-        g.setCornerRadius(cardH * 0.09f);
+        g.setColor(focused ? Color.argb(28, 51, 214, 255) : Color.TRANSPARENT);
+        g.setCornerRadius(radius);
         float d = getResources().getDisplayMetrics().density;
-        g.setStroke(Math.round(d * (focused ? 3f : 1f)), focused ? CYAN : Color.argb(60, 51, 214, 255));
+        g.setStroke(Math.round(d * (focused ? 3f : 1f)), focused ? CYAN : Color.argb(50, 160, 220, 255));
         return g;
     }
 
