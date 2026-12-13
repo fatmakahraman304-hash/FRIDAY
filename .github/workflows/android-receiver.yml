@@ -48,8 +48,6 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions:
-      contents: write          # only to keep the screenshots on the ci-shots branch
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,18 +76,18 @@ jobs:
         with:
           name: alici-emulator-shots
           path: shots/
-      - name: Keep the screenshots on the ci-shots branch (reviewable without artifacts)
-        if: always() && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Screenshots into the log (small JPEGs, base64) for review without artifacts
+        if: always()
         run: |
-          set -e
-          mkdir -p /tmp/pub && cp shots/*.png shots/results.txt shots/logcat.txt /tmp/pub/ 2>/dev/null || true
-          cd /tmp/pub
-          git init -q -b ci-shots
-          git -c user.name=ci -c user.email=ci@local add -A
-          git -c user.name=ci -c user.email=ci@local commit -qm "Alıcı emulator shots ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-shots
+          python3 -m pip install -q pillow >/dev/null 2>&1 || true
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for p in sorted(glob.glob("shots/*.png")):
+              im = Image.open(p).convert("RGB"); im.thumbnail((640, 360))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
+              print(f"SHOT {os.path.basename(p)} " + base64.b64encode(buf.getvalue()).decode())
+          PY
   sign:
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.sign_candidate && github.ref == 'refs/heads/main'
