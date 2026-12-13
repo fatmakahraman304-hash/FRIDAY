@@ -267,17 +267,21 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
 
 
 # ── Assistant voice ──────────────────────────────────────────────────────────
-# Gemini Live prebuilt voices. Names are proper nouns — identical in every
-# language, so this list is safe to show verbatim in any locale.
-AVAILABLE_VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede"]
+# Only two voices exist: FRIDAY's own (Aoede) and JARVIS's own (Charon). The
+# user asked for every other voice — and their own recorded voice — to go.
+AVAILABLE_VOICES = ["Aoede", "Charon"]
+VOICE_LABELS     = {"Aoede": "FRIDAY", "Charon": "JARVIS"}
 DEFAULT_VOICE    = "Aoede"
+FRIDAY_VOICE     = "Aoede"
+JARVIS_VOICE     = "Charon"
 
 
 def get_voice() -> str:
     """Return the configured Live voice, falling back to the default if unset
     or if the stored value is not a voice we recognise."""
     v = load_api_keys().get("voice_name", DEFAULT_VOICE) or DEFAULT_VOICE
-    return v if v in ("Aoede", "Kore") else DEFAULT_VOICE
+    # FRIDAY always speaks in her own voice; Charon is JARVIS's (debate room).
+    return v if v == FRIDAY_VOICE else DEFAULT_VOICE
 
 
 @_locked

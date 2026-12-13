@@ -400,15 +400,16 @@ class CustomizeOverlay(HudFramed, QWidget):
         # every locale. Selecting one and applying rebuilds the Live session.
         from memory.config_manager import AVAILABLE_VOICES, DEFAULT_VOICE
         lay.addSpacing(4)
-        lay.addWidget(_lbl("ASİSTAN SESİ", 8, color=C.TEXT_DIM,
+        lay.addWidget(_lbl("ASİSTAN SESİ — FRIDAY'ın kendi sesi (JARVIS'in sesi Tartışma Odası'nda)", 8, color=C.TEXT_DIM,
                             align=Qt.AlignmentFlag.AlignLeft))
         self._sel_voice   = (voice or DEFAULT_VOICE)
         if self._sel_voice not in AVAILABLE_VOICES:
             self._sel_voice = DEFAULT_VOICE
         self._voice_btns: dict[str, QPushButton] = {}
         voice_row = QHBoxLayout(); voice_row.setSpacing(4)
-        for _v in AVAILABLE_VOICES:
-            b = QPushButton(_v)
+        for _v in AVAILABLE_VOICES[:1]:          # FRIDAY's own voice; JARVIS speaks in the debate room
+            from memory.config_manager import VOICE_LABELS
+            b = QPushButton(VOICE_LABELS.get(_v, _v))
             b.setCheckable(True)
             b.setFixedHeight(28)
             b.setFont(hud_font(8, QFont.Weight.Bold))

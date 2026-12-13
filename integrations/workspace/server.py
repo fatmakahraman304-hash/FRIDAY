@@ -353,7 +353,7 @@ class Handler(SimpleHTTPRequestHandler):
         if route == '/api/project':
             return self.reply(200, {'id': store.create_project(data['name'], data.get('root_path'))})
         if route == '/api/job':
-            allowed = {'friday_tool', 'agent', 'improve', 'comfy', 'render', 'pipeline', 'youtube_auth', 'youtube_upload', 'model_pull', 'model_profile', 'tts', 'transcribe', 'train', 'voice_clone', 'debate', 'exchange_order', 'auto', 'arena', 'media_tool', 'subtitle', 'channel_analysis', 'backup', 'file_action', 'youtube_metadata', 'import_media', 'budget_order', 'voice_conversation', 'learn', 'quality_report'}
+            allowed = {'friday_tool', 'agent', 'improve', 'comfy', 'render', 'pipeline', 'youtube_auth', 'youtube_upload', 'model_pull', 'model_profile', 'tts', 'transcribe', 'train', 'debate', 'exchange_order', 'auto', 'arena', 'media_tool', 'subtitle', 'channel_analysis', 'backup', 'file_action', 'youtube_metadata', 'import_media', 'budget_order', 'voice_conversation', 'learn', 'quality_report'}
             if data['kind'] not in allowed:
                 raise ValueError('Geçersiz görev türü')
             payload=data.get('payload',{})

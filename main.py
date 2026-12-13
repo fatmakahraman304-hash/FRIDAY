@@ -4132,6 +4132,13 @@ class FridayLive:
             log  = self.ui.write_log,
         )
         set_trim_notifier(self.ui.write_log)
+        # The user's own recorded voice (old voice-clone feature) is removed
+        # from this computer; only FRIDAY's and JARVIS's voices remain.
+        try:
+            from core import voice_cleanup
+            voice_cleanup.run_in_background(self.ui.write_log)
+        except Exception:
+            pass
 
         # Tell the device picker the exact rates the streams open at, from the
         # constants that actually open them — so it can never list a device that

@@ -69,8 +69,6 @@ def snapshot(controller):
         'Piper programını ve .onnx ses modelini Motorlar ekranında yapılandır.')
     add('transcribe', 'Whisper deşifre bağımlılığı', lambda: _module('faster_whisper'),
         'İsteğe bağlı faster-whisper bağımlılığını kur; ilk kullanımda model dosyası gerekir.')
-    add('clone', 'Ses klonlama bağımlılıkları', lambda: _module('TTS') and _module('torch'),
-        'Ses klonlama bağımlılıklarını ve XTTS modelini kur; gerçek örnek kayıtla test et.')
     add('train', 'LoRA eğitim bağımlılıkları',
         lambda: all(_module(name) for name in ('torch', 'transformers', 'peft')),
         'Eğitim bağımlılıklarını, taban modeli ve veri kümesini hazırla; bellek kapasitesini kontrol et.')

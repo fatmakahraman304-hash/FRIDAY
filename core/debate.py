@@ -378,7 +378,7 @@ class DebateRoom:
 
 
 # ── voices ──────────────────────────────────────────────────────────────────
-VOICES = {JARVIS: "Charon", FRIDAY: "Aoede", SUMMARY: "Aoede"}
+VOICES = {JARVIS: "Charon", FRIDAY: "Aoede", SUMMARY: "Aoede"}   # = config_manager JARVIS_VOICE / FRIDAY_VOICE
 def make_speaker():
     """A blocking speak(who, text) using Gemini TTS with the user's own Gemini key
     (two different voices), or None when that is not possible."""
@@ -400,7 +400,7 @@ def make_speaker():
 
         async def collect():
             out = bytearray()
-            async for chunk in tts.speak(text, VOICES.get(who, "Kore")):
+            async for chunk in tts.speak(text, VOICES.get(who, "Aoede")):
                 out.extend(chunk)
             return bytes(out)
 

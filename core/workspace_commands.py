@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-KINDS={'agent','improve','comfy','render','pipeline','youtube_auth','youtube_upload','model_pull','model_profile','tts','transcribe','train','voice_clone','debate','exchange_order','auto','arena','media_tool','subtitle','channel_analysis','backup','file_action','youtube_metadata','import_media','budget_order','voice_conversation','learn','quality_report','friday_tool'}
+KINDS={'agent','improve','comfy','render','pipeline','youtube_auth','youtube_upload','model_pull','model_profile','tts','transcribe','train','debate','exchange_order','auto','arena','media_tool','subtitle','channel_analysis','backup','file_action','youtube_metadata','import_media','budget_order','voice_conversation','learn','quality_report','friday_tool'}
 MUTATIONS={'submit','project','cancel','restart','approve','routing','remember'}
 _lock=threading.RLock()
 

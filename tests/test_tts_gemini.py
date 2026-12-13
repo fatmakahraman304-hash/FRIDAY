@@ -38,7 +38,7 @@ class GeminiTTSTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(request.content)
             self.assertEqual(payload["model"], MODELS[0])
             self.assertEqual(payload["input"][0]["content"][0]["text"], "Merhaba.")
-            self.assertEqual(payload["generation_config"]["speech_config"], [{"voice": "Kore"}])
+            self.assertEqual(payload["generation_config"]["speech_config"], [{"voice": "Aoede"}])
             return httpx.Response(200, json=response_audio())
         result = await self.collect(GeminiTTS({"api_key": "test-only"}), handler)
         self.assertEqual([len(p) for p in result], [2400, 200])

@@ -67,8 +67,8 @@ class ProtectedSettings(unittest.TestCase):
 
     def test_settings_write_keeps_protection_even_if_caller_drops_marker(self):
         self.enable()
-        config.save_voice('Kore')
-        self.assertEqual(config.get_voice(), 'Kore')
+        config.save_voice('Charon')
+        self.assertEqual(config.load_api_keys().get('voice_name'), 'Charon')
         self.assertEqual(config.get_gemini_key(), self.primary['gemini_api_key'])
         config._write_config(dict(self.primary, voice_name='Aoede'))
         for path in (self.path, self.backup):
@@ -81,7 +81,7 @@ class ProtectedSettings(unittest.TestCase):
         raw['gemini_api_key'] = raw['plugin_config']['mail']['password']
         self.path.write_text(json.dumps(raw))
         before = {p: p.read_bytes() for p in (self.path, self.backup)}
-        for operation in (config.load_api_keys, lambda: config.save_voice('Kore'),
+        for operation in (config.load_api_keys, lambda: config.save_voice('Charon'),
                           lambda: config.read_config(self.path)):
             with self.assertRaises(storage.StorageError):
                 operation()
@@ -117,7 +117,7 @@ class ProtectedSettings(unittest.TestCase):
                 config.configure_credential_storage(True)
         self.assertFalse(storage.protected(json.loads(self.path.read_text())))
         self.assertTrue(storage.protected(json.loads(self.backup.read_text())))
-        config.save_voice('Kore')
+        config.save_voice('Charon')
         self.assertTrue(storage.protected(json.loads(self.path.read_text())))
         self.assertEqual(config.get_gemini_key(), self.primary['gemini_api_key'])
         self.assertFalse(list(self.root.glob('*.tmp')))
@@ -134,7 +134,7 @@ class ProtectedSettings(unittest.TestCase):
         self.path.unlink()
         self.assertEqual(config.get_gemini_key(), self.previous['gemini_api_key'])
         self.assertFalse(self.path.exists())
-        config.save_voice('Kore')
+        config.save_voice('Charon')
         self.assertTrue(storage.protected(json.loads(self.path.read_text())))
 
     def test_unknown_storage_format_and_plaintext_in_protected_mode_are_rejected(self):
@@ -143,7 +143,7 @@ class ProtectedSettings(unittest.TestCase):
             self.path.write_text(json.dumps({**self.primary, storage.MARKER: policy}))
             before = self.path.read_bytes()
             with self.assertRaises(storage.StorageError):
-                config.save_voice('Kore')
+                config.save_voice('Charon')
             self.assertEqual(self.path.read_bytes(), before)
 
     def test_missing_storage_marker_never_sends_ciphertext_as_an_api_key(self):
@@ -207,9 +207,9 @@ class NativeDPAPI(unittest.TestCase):
             path.write_text(json.dumps(original))
             with patch.object(config, 'CONFIG_FILE', path), patch.object(config, 'ensure_config_dir', lambda: None):
                 config.configure_credential_storage(True)
-                config.save_voice('Kore')
+                config.save_voice('Charon')
                 self.assertEqual(config.get_gemini_key(), original['gemini_api_key'])
-            program = "from pathlib import Path;import sys;from memory.secret_storage import read_settings;d=read_settings(Path(sys.argv[1]));assert d['gemini_api_key']=='native-process-synthetic-secret';assert d['voice_name']=='Kore';print('verified')"
+            program = "from pathlib import Path;import sys;from memory.secret_storage import read_settings;d=read_settings(Path(sys.argv[1]));assert d['gemini_api_key']=='native-process-synthetic-secret';assert d['voice_name']=='Charon';print('verified')"
             result = subprocess.run([sys.executable, '-c', program, str(path)],
                                     capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)

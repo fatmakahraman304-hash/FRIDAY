@@ -80,7 +80,7 @@ class ResourcePolicy(unittest.TestCase):
             try:
                 a=pool.submit(execute_job,first,{'id':'one','kind':'comfy'})
                 self.assertTrue(entered.wait(1))
-                b=pool.submit(execute_job,other,{'id':'two','kind':'voice_clone'})
+                b=pool.submit(execute_job,other,{'id':'two','kind':'model_profile'})
                 self.assertFalse(second.wait(.15));release.set()
                 with self.assertRaises(ValueError):a.result(timeout=1)
                 self.assertEqual(b.result(timeout=1),{'answer':'ok'})
@@ -108,7 +108,7 @@ class ResourcePolicy(unittest.TestCase):
         self.assertTrue(local_called.is_set());self.assertTrue(cloud_called.is_set())
 
     def test_only_known_accelerator_jobs_are_tagged(self):
-        for kind in ('comfy','pipeline','train','voice_clone'):self.assertEqual(group(kind),'local_gpu')
+        for kind in ('comfy','pipeline','train','model_profile'):self.assertEqual(group(kind),'local_gpu')
         for kind in ('agent','render','youtube_upload','exchange_order'):self.assertIsNone(group(kind))
 
     def test_pipeline_planning_and_training_approval_do_not_hold_gpu_slot(self):

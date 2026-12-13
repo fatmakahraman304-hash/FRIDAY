@@ -16,7 +16,7 @@ from .base import DEFAULT_CAPS, Field
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
-VOICES = ("Kore", "Aoede", "Charon", "Puck", "Zephyr", "Leda", "Orus", "Sulafat")
+VOICES = ("Aoede", "Charon")          # FRIDAY's voice and JARVIS's voice — no others
 MAX_TEXT = 4000
 MAX_PCM = 24_000 * 2 * 300
 MAX_RESPONSE = 24 * 1024 * 1024
@@ -52,7 +52,9 @@ class GeminiTTS:
     def __init__(self, cfg: dict):
         self.key = str(cfg.get("api_key") or "").strip()
         self.model = str(cfg.get("model") or MODELS[0]).strip()
-        self.voice_id = str(cfg.get("voice_id") or "Kore").strip()
+        self.voice_id = str(cfg.get("voice_id") or "Aoede").strip()
+        if self.voice_id not in VOICES:
+            self.voice_id = "Aoede"
         self.caps = dict(DEFAULT_CAPS, audio_out=True)
 
     def _payload(self, text: str, voice: str = "") -> dict:
@@ -147,7 +149,7 @@ PROVIDER = {
     "needs": (
         Field("api_key", "Gemini API anahtarı", kind="secret"),
         Field("model", "Model", kind="choice", choices=MODELS, default=MODELS[0]),
-        Field("voice_id", "Ses", kind="choice", choices=VOICES, default="Kore"),
+        Field("voice_id", "Ses", kind="choice", choices=VOICES, default="Aoede"),
     ),
     "caps": {"audio_out": True},
     "factory": GeminiTTS,

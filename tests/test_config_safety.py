@@ -80,7 +80,7 @@ class ConfigSafety(unittest.TestCase):
         before = set(self.file.parent.iterdir())
         with patch.object(cm.os, "fsync", side_effect=OSError("flush error")):
             with self.assertRaisesRegex(OSError, "flush error"):
-                cm.save_voice("Kore")
+                cm.save_voice("Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)
@@ -92,7 +92,7 @@ class ConfigSafety(unittest.TestCase):
         before = set(self.file.parent.iterdir())
         with patch.object(cm.os, "fsync", side_effect=[None, OSError("backup flush error")]):
             with self.assertRaisesRegex(OSError, "backup flush"):
-                cm.save_voice("Kore")
+                cm.save_voice("Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)
@@ -105,7 +105,7 @@ class ConfigSafety(unittest.TestCase):
         with patch.object(cm.os, "replace", side_effect=PermissionError("file locked")), \
                 patch.object(cm.time, "sleep"):
             with self.assertRaises(PermissionError):
-                cm.save_voice("Kore")
+                cm.save_voice("Charon")
         for path, content in old.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(set(self.file.parent.iterdir()), before)

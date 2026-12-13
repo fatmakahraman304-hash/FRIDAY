@@ -9,7 +9,7 @@ from contextvars import ContextVar
 import threading
 import time
 
-GPU_KINDS = frozenset({'comfy', 'pipeline', 'train', 'voice_clone', 'model_profile'})
+GPU_KINDS = frozenset({'comfy', 'pipeline', 'train', 'model_profile'})
 _gpu = threading.RLock()
 _cancel_check = ContextVar('friday_workspace_cancel_check', default=None)
 

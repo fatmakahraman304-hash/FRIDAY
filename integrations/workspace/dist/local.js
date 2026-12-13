@@ -295,10 +295,6 @@ function renderYouTube() {
 }
 function renderVoice() {
   $('#content').innerHTML = heading('Ses üretim ve deşifre', 'Piper ile yerel seslendirme, faster-whisper ile yerel ses çözümleme.') + `<div class="two"><form id="tts-form" class="card"><h2>Metni seslendir</h2><label>Metin<textarea id="tts-text" required rows="8"></textarea></label><button class="primary">Ses dosyası üret</button><p class="hint">Piper ve Motorlar ekranında .onnx ses modeli gerekir.</p></form><form id="stt-form" class="card"><h2>Sesi yazıya çevir</h2><label>Ses dosyası<select id="stt-file" required><option value="">Dosya seç</option>${artifactsOptions(item => /\.(wav|mp3|webm|mp4|m4a|ogg|flac)$/i.test(item.name))}</select></label><label>Dil<input id="stt-language" value="tr" required></label><button class="primary">Deşifre et</button><p class="hint">Ses dosyasını Üretimler ekranından yükle. Whisper ilk kullanımda model indirebilir.</p></form></div>`;
-  const clone = document.createElement('section');
-  clone.innerHTML = `<form id="clone-form" class="card"><h2>Kendi sesinle seslendirme</h2><label>Referans ses<select id="clone-reference" required><option value="">Ses kaydı seç</option>${artifactsOptions(item => /\.(wav|mp3|flac)$/i.test(item.name))}</select></label><label>Metin<textarea id="clone-text" required></textarea></label><label>Dil<input id="clone-language" value="tr" required></label><p class="hint">XTTS ve requirements-voice-clone.txt modülleri gerekir. İlk kullanımda model indirilir ve model lisansı kabulü istenebilir.</p><button class="primary">Referans sesle üret</button></form>`;
-  $('#content').append(clone);
-  $('#clone-form').onsubmit = action(async () => submit('voice_clone', {reference: $('#clone-reference').value, text: $('#clone-text').value, language: $('#clone-language').value}));
   $('#tts-form').onsubmit = action(async () => submit('tts', {text: $('#tts-text').value}));
   $('#stt-form').onsubmit = action(async () => submit('transcribe', {file: $('#stt-file').value, language: $('#stt-language').value}));
 }

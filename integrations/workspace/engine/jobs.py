@@ -293,18 +293,6 @@ def _execute_job(runtime, job):
         target = output_path(store, job['id'] + '-debate.md')
         target.write_text('\n\n'.join(results), encoding='utf-8')
         return {'answer': results[-1], 'artifacts': [target.name], 'rounds':rounds}
-    if kind == 'voice_clone':
-        reference = output_path(store, data['reference'])
-        target = output_path(store, job['id'] + '-cloned.wav')
-        configuration = store.root / (job['id'] + '-clone.json')
-        configuration.write_text(json.dumps({'text': data['text'], 'reference': str(reference), 'output': str(target), 'language': data.get('language', 'tr')}), encoding='utf-8')
-        script = Path(__file__).resolve().parent.parent / 'clone_voice.py'
-        if getattr(sys, 'frozen', False):
-            raise ValueError('Ses klonlama için kaynak ZIP sürümünü Python ile başlat.')
-        result = runtime.run_process(job['id'], [sys.executable, str(script), str(configuration)], store.root, 3600)
-        if result['returncode'] or not target.exists():
-            raise ValueError('Ses klonlama başarısız: ' + result['output'])
-        return {'artifacts': [target.name]}
     if kind == 'voice_conversation':
         transcript = execute_job(runtime, {'id':job['id'], 'kind':'transcribe', 'payload':{'file':data['file'], 'language':data.get('language','tr')}})
         if not transcript['answer'].strip():
