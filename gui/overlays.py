@@ -776,18 +776,18 @@ class ConfirmBanner(_HudOverlay):
 
     def __init__(self, title: str, detail: str, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            ConfirmBanner {{
-                background: rgba(14, 3, 0, 250);
-                border: 1px solid {C.ACC};
-                border-radius: 6px;
-            }}
-        """)
+        # Drawn, not styled: a chamfered amber hologram with hazard stripes
+        # and a slow pulse, so an irreversible question looks like one.
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedWidth(self._OW)
+        self._pulse = 0.0
+        self._pulse_timer = QTimer(self)
+        self._pulse_timer.setInterval(50)
+        self._pulse_timer.timeout.connect(self._step_pulse)
+        self._pulse_timer.start()
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setContentsMargins(22, 26, 22, 18)
         lay.setSpacing(8)
 
         hdr = QLabel("⚠  ONAY")
@@ -806,7 +806,11 @@ class ConfirmBanner(_HudOverlay):
             dtl = QTextEdit()
             dtl.setReadOnly(True)
             dtl.setPlainText(detail)
-            dtl.setFixedHeight(120)
+            dtl.setFrameShape(QTextEdit.Shape.NoFrame)
+            # As tall as the text, up to 120 px: a one-line warning no longer
+            # sits in a box of empty space.
+            dtl.document().setTextWidth(self._OW - 50)
+            dtl.setFixedHeight(int(max(28, min(120, dtl.document().size().height() + 8))))
             dtl.setFont(hud_font(8))
             dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
             lay.addWidget(dtl)
@@ -842,6 +846,51 @@ class ConfirmBanner(_HudOverlay):
         # safe answer wins.
         no.setDefault(True)
         no.setFocus()
+
+    def _step_pulse(self):
+        self._pulse = (self._pulse + 0.05) % 1.0
+        self.update()
+
+    def hideEvent(self, e):
+        self._pulse_timer.stop()
+        super().hideEvent(e)
+
+    def paintEvent(self, _e):
+        import math as _m
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        cut = 14.0
+        path = QPainterPath()
+        path.moveTo(r.left() + cut, r.top())
+        path.lineTo(r.right(), r.top())
+        path.lineTo(r.right(), r.bottom() - cut)
+        path.lineTo(r.right() - cut, r.bottom())
+        path.lineTo(r.left(), r.bottom())
+        path.lineTo(r.left(), r.top() + cut)
+        path.closeSubpath()
+        bg = QColor(C.BG)
+        bg.setAlpha(245)
+        p.fillPath(path, bg)
+        tint = QColor(C.ACC)
+        tint.setAlpha(16)
+        p.fillPath(path, tint)
+        # hazard stripes along the top edge
+        p.save()
+        p.setClipPath(path)
+        stripe = QColor(C.ACC)
+        stripe.setAlpha(150)
+        p.setPen(QPen(stripe, 5))
+        for x in range(-20, int(r.width()) + 20, 16):
+            p.drawLine(QPointF(r.left() + x, r.top() + 10), QPointF(r.left() + x + 10, r.top()))
+        p.restore()
+        glow = QColor(C.ACC)
+        glow.setAlphaF(0.25 + 0.3 * (0.5 + 0.5 * _m.sin(self._pulse * 2 * _m.pi)))
+        p.setPen(QPen(glow, 5))
+        p.drawPath(path)
+        p.setPen(QPen(QColor(C.ACC), 1.4))
+        p.drawPath(path)
+        p.end()
 
 
 class AudioDeviceOverlay(_HudOverlay):
