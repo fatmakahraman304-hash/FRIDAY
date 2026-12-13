@@ -263,6 +263,22 @@ public class ReceiverService extends Service {
                     return "Olmadı: " + e.getMessage();
                 }
             }
+            @Override public String pointer(String action, double x, double y, double x2, double y2, String direction) {
+                RemoteAccessibility a = RemoteAccessibility.instance;
+                if (a == null) return needA11y();
+                switch (action) {
+                    case "tap": return a.tap(x, y);
+                    case "long_press": return a.longPress(x, y);
+                    case "swipe": return a.swipe(x, y, x2, y2, 350);
+                    case "drag": return a.swipe(x, y, x2, y2, 1200);
+                    case "scroll": return a.scroll(direction);
+                    default: return "Bilinmeyen komut: " + action;
+                }
+            }
+            @Override public int[] shotSize() {
+                int w = RemoteAccessibility.shotW, h = RemoteAccessibility.shotH;
+                return new int[]{w > 0 ? w : 1280, h > 0 ? h : 720};
+            }
             @Override public String screenshotJpeg() {
                 RemoteAccessibility a = RemoteAccessibility.instance;
                 return a == null ? null : a.screenshotJpeg();

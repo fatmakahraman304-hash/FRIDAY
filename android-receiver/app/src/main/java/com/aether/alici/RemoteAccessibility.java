@@ -1,6 +1,18 @@
 package com.aether.alici;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.WindowManager;
 import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
 import android.hardware.HardwareBuffer;
@@ -137,6 +149,106 @@ public class RemoteAccessibility extends AccessibilityService {
         return null;
     }
 
+    // ── the "mouse": touches drawn as gestures, with a visible dot ─────────────
+    /** Size of the last screenshot sent to the model, and its scale to real screen pixels. */
+    static volatile int shotW, shotH;
+    static volatile float shotScale = 1f;
+
+    private int[] screen() {
+        DisplayMetrics m = new DisplayMetrics();
+        WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        wm.getDefaultDisplay().getRealMetrics(m);
+        return new int[]{m.widthPixels, m.heightPixels};
+    }
+
+    private float[] real(double x, double y) {
+        int[] s = screen();
+        float sc = shotScale <= 0 ? 1f : shotScale;
+        float rx = (float) Math.max(0, Math.min(s[0] - 1, x / sc));
+        float ry = (float) Math.max(0, Math.min(s[1] - 1, y / sc));
+        return new float[]{rx, ry};
+    }
+
+    private boolean gesture(Path path, long ms) {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        final boolean[] ok = {false};
+        final CountDownLatch done = new CountDownLatch(1);
+        GestureDescription g = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, Math.max(1, ms))).build();
+        boolean sent = dispatchGesture(g, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription d) { ok[0] = true; done.countDown(); }
+            @Override public void onCancelled(GestureDescription d) { done.countDown(); }
+        }, new Handler(Looper.getMainLooper()));
+        if (!sent) return false;
+        try { done.await(ms + 3000, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { }
+        return ok[0];
+    }
+
+    /** A white dot with a ring where FRIDAY touches, so the user can follow her. */
+    private void dot(final float x, final float y) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        h.post(() -> {
+            try {
+                final WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                final int size = 64;
+                final View v = new View(this) {
+                    final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    { fill.setColor(Color.argb(230, 255, 255, 255)); ring.setColor(Color.rgb(51, 214, 255));
+                      ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(5); }
+                    @Override protected void onDraw(Canvas c) {
+                        c.drawCircle(size / 2f, size / 2f, size / 2f - 4, ring);
+                        c.drawCircle(size / 2f, size / 2f, 11, fill);
+                    }
+                };
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.x = Math.round(x - size / 2f);
+                lp.y = Math.round(y - size / 2f);
+                wm.addView(v, lp);
+                h.postDelayed(() -> { try { wm.removeView(v); } catch (Exception ignored) { } }, 900);
+            } catch (Exception ignored) { }
+        });
+    }
+
+    String tap(double x, double y) {
+        float[] p = real(x, y);
+        dot(p[0], p[1]);
+        Path path = new Path(); path.moveTo(p[0], p[1]);
+        return gesture(path, 60) ? "Dokundum." : "Olmadı: dokunma gönderilemedi.";
+    }
+
+    String longPress(double x, double y) {
+        float[] p = real(x, y);
+        dot(p[0], p[1]);
+        Path path = new Path(); path.moveTo(p[0], p[1]);
+        return gesture(path, 900) ? "Basılı tuttum." : "Olmadı: basılı tutulamadı.";
+    }
+
+    String swipe(double x, double y, double x2, double y2, long ms) {
+        float[] a = real(x, y), b = real(x2, y2);
+        dot(a[0], a[1]);
+        Path path = new Path(); path.moveTo(a[0], a[1]); path.lineTo(b[0], b[1]);
+        boolean ok = gesture(path, ms);
+        dot(b[0], b[1]);
+        return ok ? "Kaydırdım." : "Olmadı: kaydırılamadı.";
+    }
+
+    String scroll(String dir) {
+        int[] s = screen();
+        float sc = shotScale <= 0 ? 1f : shotScale;
+        double w = s[0] * sc, h = s[1] * sc, cx = w / 2, cy = h / 2;
+        switch (dir == null ? "down" : dir) {
+            case "up": return swipe(cx, h * 0.3, cx, h * 0.7, 400);
+            case "left": return swipe(w * 0.3, cy, w * 0.7, cy, 400);
+            case "right": return swipe(w * 0.7, cy, w * 0.3, cy, 400);
+            default: return swipe(cx, h * 0.7, cx, h * 0.3, 400);
+        }
+    }
+
     /** JPEG of the screen, base64; null when it could not be taken. */
     String screenshotJpeg() {
         if (Build.VERSION.SDK_INT < 30) return null;
@@ -152,6 +264,7 @@ public class RemoteAccessibility extends AccessibilityService {
                     hb.close();
                     float sc = Math.min(1f, 1280f / Math.max(bm.getWidth(), bm.getHeight()));
                     if (sc < 1f) bm = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * sc), Math.round(bm.getHeight() * sc), true);
+                    shotScale = sc; shotW = bm.getWidth(); shotH = bm.getHeight();
                     ByteArrayOutputStream o = new ByteArrayOutputStream();
                     bm.compress(Bitmap.CompressFormat.JPEG, 72, o);
                     out[0] = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
