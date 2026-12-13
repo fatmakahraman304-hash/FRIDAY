@@ -75,12 +75,17 @@ public class ReceiverService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (Build.VERSION.SDK_INT >= 26) {
+        CrashGuard.install(this);
+        // A failure here runs on the main thread and would kill the process, which makes
+        // Android switch the accessibility permission off again; so it is contained.
+        if (Build.VERSION.SDK_INT >= 26) try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel("alici", "FRIDAY Alıcı", NotificationManager.IMPORTANCE_MIN));
             Notification n = new Notification.Builder(this, "alici").setContentTitle("FRIDAY Alıcı dinliyor")
                     .setSmallIcon(android.R.drawable.ic_menu_view).build();
             startForeground(1, n);
+        } catch (Exception e) {
+            prefs(this).edit().putString(CrashGuard.KEY, "Ön plan bildirimi: " + e.getClass().getSimpleName()).apply();
         }
         if (!running) {
             try {

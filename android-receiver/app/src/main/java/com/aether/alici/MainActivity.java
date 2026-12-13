@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashGuard.install(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(24), dp(28), dp(24), dp(28));
@@ -326,6 +327,8 @@ public class MainActivity extends Activity {
                 : a11yPermission ? "izin AÇIK, ancak Android hizmeti durdurmuş"
                 : "Android izni KAPALI — Ayarlar → Erişilebilirlik → FRIDAY Alıcı";
         String lastEvent = p.getString(RemoteAccessibility.STATE_KEY, "Henüz bağlantı kaydı yok");
+        String crash = p.getString(CrashGuard.KEY, "");
+        if (!crash.isEmpty()) lastEvent = lastEvent + "\nSon hata: " + crash;
         long lastTime = p.getLong(RemoteAccessibility.TIME_KEY, 0);
         String when = lastTime > 0 ? new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 .format(new java.util.Date(lastTime)) : "";

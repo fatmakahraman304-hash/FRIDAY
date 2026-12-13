@@ -38,6 +38,7 @@ public class RemoteAccessibility extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
+        CrashGuard.install(this);
         instance = this;
         record("Android hizmeti bağladı ✓");
         // Never let a foreground-receiver startup failure crash this
