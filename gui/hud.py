@@ -261,6 +261,36 @@ class HudCanvas(QWidget):
         p.end()
         return pm
 
+    # Full 60 Hz only while FRIDAY is speaking, listening or thinking; a resting head
+    # breathes just as smoothly at 30, and after two quiet minutes at 15. On battery
+    # it never goes above 30. Motion is time-based (dt), so only smoothness changes —
+    # this is where an always-on 60 Hz painter was costing a laptop its CPU.
+    ACTIVE_STATES = frozenset({"SPEAKING", "LISTENING", "THINKING", "PROCESSING", "WORKING"})
+
+    def _frame_interval(self) -> int:
+        now = time.time()
+        busy = (self.speaking or self._visemes is not None or self._live_amp > 0.02
+                or str(self.state).upper() in self.ACTIVE_STATES)
+        if busy:
+            self._busy_at = now
+        quiet = now - getattr(self, "_busy_at", now)
+        ms = 16 if quiet < 3 else 33 if quiet < 120 else 66
+        if ms == 16 and self._on_battery():
+            ms = 33
+        return ms
+
+    def _on_battery(self) -> bool:
+        now = time.time()
+        if now - getattr(self, "_bat_t", 0.0) > 60:
+            self._bat_t = now
+            try:
+                import psutil
+                b = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+                self._bat = bool(b is not None and not b.power_plugged)
+            except Exception:
+                self._bat = False
+        return getattr(self, "_bat", False)
+
     def _step(self):
         if not self._on_screen():
             # Keep a cheap visibility probe for window-manager minimise/restore
@@ -269,9 +299,11 @@ class HudCanvas(QWidget):
             self._step_t = time.time()
             self._live_amp = self._amp_disp = 0.0
             return
-        if self._tmr.interval() != 16:
-            self._tmr.setInterval(16)
-            self._step_t = time.time()
+        want = self._frame_interval()
+        if self._tmr.interval() != want:
+            self._tmr.setInterval(want)
+            if want == 16:
+                self._step_t = time.time()
         self._tick += 1
         now = time.time()
 
