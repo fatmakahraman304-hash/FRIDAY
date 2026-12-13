@@ -551,6 +551,8 @@ def install_receiver(name: str = "", launch: bool = True) -> tuple[bool, str]:
         shell(f"monkey -p {ALICI_PKG} -c android.intent.category.LAUNCHER 1", name)
     else:
         shell(f"am startservice -n {ALICI_PKG}/.ReceiverService", name)   # keep listening, don't cover the screen
+    if not launch:
+        return True, "FRIDAY Alıcı projeksiyonda güncellendi."
     return True, ("FRIDAY Alıcı projeksiyona kuruldu ve açıldı. Şimdi telefonda 'Alıcıyı bağla'ya bas; "
                   "bundan sonra laptop kapalıyken de çalışır.")
 
