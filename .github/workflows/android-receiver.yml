@@ -70,7 +70,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash android-receiver/ci/smoke.sh out/friday-receiver-debug.apk shots
+          script: bash android-receiver/ci/smoke.sh out/friday-receiver-debug.apk shots && python3 android-receiver/ci/laptop_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
