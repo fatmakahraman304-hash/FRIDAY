@@ -73,7 +73,7 @@ class Recordings(unittest.TestCase):
         from integrations.workspace.engine import jobs
         with tempfile.TemporaryDirectory() as d:
             store = mock.Mock()
-            store.root = Path(d)
+            store.root = Path(d).resolve()        # Store resolves its root (8.3 names on Windows)
             (Path(d) / "outputs").mkdir()
             rec = Path(d) / "outputs" / "a1b2c3d4-mikrofon-1.webm"
             rec.write_bytes(b"me")
