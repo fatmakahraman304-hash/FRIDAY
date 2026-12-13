@@ -84,6 +84,7 @@ NO_CARD = {
     **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
+    "web_agent": "the browser window itself shows the work; each step is in the log",
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is

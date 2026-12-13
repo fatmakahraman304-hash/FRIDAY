@@ -1510,7 +1510,7 @@ TOOL = {
         "for that site's markup, which is not something to guess at; use it "
         "only when the selector is known. "
         "For a job on a page that takes several steps - open a site, then find "
-        "and click something on it - call 'screen_agent' instead: it plans the "
+        "and click something on it - call 'web_agent' instead: it plans the "
         "steps, calls this tool for each of them, and checks after every one "
         "that it actually worked. "
         "Read the status it returns. 'done' means it was confirmed - for an "
