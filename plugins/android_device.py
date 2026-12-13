@@ -26,7 +26,7 @@ PLUGIN = {
         "type (text: odaklı kutuya yazar; enter true ise gönderir) | key (key: home, back, up, down, left, right, ok, "
         "volume_up, volume_down, mute, play_pause, power …; times) | wifi (ssid, password: internete bağlar) | "
         "tap / long_press (x, y: projeksiyon pikseli) | swipe / drag (x, y, x2, y2) | scroll (direction) | "
-        "pointer (on: dokunduğu yeri gösteren imleç) | look (ekranına bakar ve ne olduğunu söyler; question) | aether (FRIDAY'ı projeksiyonda açar: orada da dinler, "
+        "pointer (on: dokunduğu yeri gösteren imleç) | home_screen (on: true FRIDAY ana ekranını projeksiyonun ana ekranı yapar, false eskisine döner) | look (ekranına bakar ve ne olduğunu söyler; question) | aether (FRIDAY'ı projeksiyonda açar: orada da dinler, "
         "konuşur, araştırır) | apps (yüklü uygulamalar) | install_receiver (FRIDAY Alıcı uygulamasını projeksiyona "
         "kurar; bir kez yapılır, sonra laptop kapalıyken de çalışır). device: cihazın adı (boşsa son kullanılan)."
     ),
@@ -282,6 +282,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return A.type_text(str(p.get("text") or ""), dev, bool(p.get("enter")))[1]
         if act == "key":
             return A.press(str(p.get("key") or ""), dev, int(p.get("times") or 1))[1]
+        if act in ("home_screen", "friday_home"):
+            return A.friday_home(p.get("on") is not False, dev)[1]
         if act == "scroll":
             return A.scroll(str(p.get("direction") or p.get("key") or "down"), dev)[1]
         if act == "pointer":

@@ -518,6 +518,32 @@ def install_receiver(name: str = "") -> tuple[bool, str]:
                   "bundan sonra laptop kapalıyken de çalışır.")
 
 
+ALICI_HOME = "com.aether.alici/.HomeActivity"
+
+
+def friday_home(on: bool = True, name: str = "") -> tuple[bool, str]:
+    """Make FRIDAY's home screen the projector's home (or give the stock one back)."""
+    if on:
+        ok, out = shell(f"cmd package set-home-activity {ALICI_HOME}", name)
+        if not ok or "Error" in out or "Unknown" in out:
+            shell(f"am start -n {ALICI_HOME}", name)
+            return True, ("FRIDAY ana ekranı açıldı. Kumandanın ev tuşuna basınca soru çıkarsa "
+                          "FRIDAY'ı seçip 'Her zaman' de.")
+        shell("input keyevent 3", name)
+        return True, "Projeksiyonun ana ekranı artık FRIDAY."
+    ok, out = shell("cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME", name)
+    stock = ""
+    for line in (out or "").splitlines():
+        m = re.search(r"name=([\w.]+/[\w.$]+)", line)
+        if m and not m.group(1).startswith("com.aether.alici"):
+            stock = m.group(1)
+            break
+    if stock:
+        shell(f"cmd package set-home-activity {stock}", name)
+    shell("input keyevent 3", name)
+    return True, "Projeksiyonun kendi ana ekranına döndüm."
+
+
 def store(query: str, name: str = "") -> tuple[bool, str]:
     """Play Store search for an app on the projector."""
     from urllib.parse import quote

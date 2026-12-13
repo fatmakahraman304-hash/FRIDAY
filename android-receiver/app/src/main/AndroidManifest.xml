@@ -40,6 +40,19 @@
             </intent-filter>
         </activity>
 
+        <!-- FRIDAY's home screen for the projector; the user chooses it once. -->
+        <activity android:name=".HomeActivity" android:exported="true"
+            android:theme="@style/Theme.Friday"
+            android:launchMode="singleTask" android:stateNotNeeded="true"
+            android:clearTaskOnLaunch="true" android:excludeFromRecents="true"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service android:name=".ReceiverService" android:exported="false" />
 
         <service android:name=".RemoteAccessibility" android:exported="true"

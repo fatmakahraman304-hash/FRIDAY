@@ -176,6 +176,13 @@ public class MainActivity extends Activity {
         });
         root.addView(lan);
 
+        Button home = button("FRIDAY ana ekranını kullan (projeksiyonun ana ekranı olur)");
+        home.setOnClickListener(v -> {
+            try { HomeActivity.offerAsHome(this); }
+            catch (Exception e) { startActivity(new Intent(this, HomeActivity.class)); }
+        });
+        root.addView(home);
+
         Button web = button("Projeksiyonda FRIDAY'ı aç");
         web.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ReceiverService.WEB))));
         root.addView(web);

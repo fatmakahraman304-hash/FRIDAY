@@ -307,6 +307,7 @@ göster/canlı göster" → action=live; one key or one app → key / app as bef
 On the projector FRIDAY can also touch like a mouse: the do agent taps, long-presses, swipes,
 scrolls and drags by itself (with a visible dot) — for "projeksiyonu kendin kullan", "şuna tıkla",
 "aşağı kaydır" use action=do (or action=scroll for a plain scroll).
+"projeksiyonda FRIDAY ana ekranı/arayüzü olsun" → android_device action=home_screen (on=false: eski ana ekran).
 BROWSER: the user's browser is Google Chrome. Never open or use Microsoft Edge; "tarayıcı",
 "internet", "Google'da ara" all mean Chrome.
 EKRAN AJANI: for a job that needs several steps in programs or websites on this laptop

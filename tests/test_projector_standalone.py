@@ -29,3 +29,15 @@ class Receiver(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HomeScreen(__import__("unittest").TestCase):
+    def test_home_activity_is_declared_and_never_a_dead_end(self):
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parents[1] / "android-receiver/app/src/main"
+        manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn('android:name=".HomeActivity"', manifest)
+        self.assertIn("android.intent.category.HOME", manifest)
+        home = (root / "java/com/aether/alici/HomeActivity.java").read_text(encoding="utf-8")
+        self.assertIn("Sistem ana ekranı", home)          # a way back to the stock launcher
+        self.assertIn("LEANBACK_LAUNCHER", home)
