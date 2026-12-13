@@ -138,13 +138,21 @@ public class ReceiverService extends Service {
 
     private void loop() {
         SharedPreferences p = prefs(this);
-        Gist gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));
+        Gist gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));   // replaced once linked
         String me = deviceId(this);
         long lastBeat = 0;
         long delayMs = 15000;   // commands mostly come over the HTTPS relay now; spare GitHub's allowance
         String phase = "okuma";
         while (running) {
             SelfHeal.ensure(this);
+            if (p.getString("tok", "").isEmpty() || p.getString("gist", "").isEmpty()) {
+                // not linked to the phone yet: nothing to read, and no scary "GitHub 404"
+                status = "telefonla bağlanmayı bekliyor (2. adım)";
+                SystemClock.sleep(5000);
+                if (!p.getString("tok", "").isEmpty() && !p.getString("gist", "").isEmpty())
+                    gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));
+                continue;
+            }
             try {
                 phase = "okuma";
                 Map<String, String> files = gist.files();
