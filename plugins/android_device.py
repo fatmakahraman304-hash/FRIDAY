@@ -25,7 +25,8 @@ PLUGIN = {
         "app (app: youtube, netflix, chrome, spotify, ayarlar …) | url (url) | search (query, where: youtube|google) | "
         "type (text: odaklı kutuya yazar; enter true ise gönderir) | key (key: home, back, up, down, left, right, ok, "
         "volume_up, volume_down, mute, play_pause, power …; times) | wifi (ssid, password: internete bağlar) | "
-        "look (ekranına bakar ve ne olduğunu söyler; question) | aether (FRIDAY'ı projeksiyonda açar: orada da dinler, "
+        "tap / long_press (x, y: projeksiyon pikseli) | swipe / drag (x, y, x2, y2) | scroll (direction) | "
+        "pointer (on: dokunduğu yeri gösteren imleç) | look (ekranına bakar ve ne olduğunu söyler; question) | aether (FRIDAY'ı projeksiyonda açar: orada da dinler, "
         "konuşur, araştırır) | apps (yüklü uygulamalar) | install_receiver (FRIDAY Alıcı uygulamasını projeksiyona "
         "kurar; bir kez yapılır, sonra laptop kapalıyken de çalışır). device: cihazın adı (boşsa son kullanılan)."
     ),
@@ -43,7 +44,9 @@ PLUGIN = {
             "ssid": {"type": "STRING"}, "password": {"type": "STRING"}, "question": {"type": "STRING"},
             "code": {"type": "STRING", "description": "pair: 6 haneli eşleştirme kodu"},
             "goal": {"type": "STRING", "description": "do: kullanıcının isteği, kendi sözleriyle"},
-            "on": {"type": "BOOLEAN", "description": "live: true açar, false kapatır"},
+            "on": {"type": "BOOLEAN", "description": "live/pointer: true açar, false kapatır"},
+            "x": {"type": "NUMBER"}, "y": {"type": "NUMBER"}, "x2": {"type": "NUMBER"}, "y2": {"type": "NUMBER"},
+            "direction": {"type": "STRING", "description": "scroll: up | down | left | right"},
         },
         "required": ["action"],
     },
@@ -279,6 +282,24 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return A.type_text(str(p.get("text") or ""), dev, bool(p.get("enter")))[1]
         if act == "key":
             return A.press(str(p.get("key") or ""), dev, int(p.get("times") or 1))[1]
+        if act == "scroll":
+            return A.scroll(str(p.get("direction") or p.get("key") or "down"), dev)[1]
+        if act == "pointer":
+            return A.show_pointer(p.get("on") is not False, dev)[1]
+        if act in ("tap", "long_press", "swipe", "drag"):
+            try:
+                x, y = float(p["x"]), float(p["y"])
+            except (KeyError, TypeError, ValueError):
+                return "Nereye? x ve y (projeksiyon pikselleri) gerekli; ekranı bilmiyorsan action=do kullan."
+            if act == "tap":
+                return A.tap(x, y, dev)[1]
+            if act == "long_press":
+                return A.long_press(x, y, dev)[1]
+            try:
+                x2, y2 = float(p["x2"]), float(p["y2"])
+            except (KeyError, TypeError, ValueError):
+                return "Nereye kadar? x2 ve y2 gerekli."
+            return (A.swipe if act == "swipe" else A.drag)(x, y, x2, y2, dev)[1]
         if act == "wifi":
             if not p.get("ssid"):
                 return "Hangi Wi-Fi ağına? Adını ve şifresini söyle."

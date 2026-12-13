@@ -114,7 +114,7 @@ class OneBrain(unittest.TestCase):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
         for part in ("caps: myCaps(), ver: myVer", "function watchDevices()", "function watchTurns()",
                      "turnComplete: false", "c.kind === 'diag'", "'diag-' + S.id + '.json'",
-                     "isActive() ? 8000 : 25000", "isActive() ? 30000 : 120000"):
+                     "isActive() ? 10000 : 45000", "isActive() ? 60000 : 150000"):
             self.assertIn(part, app)
 
     def test_pipeline_context_turn_does_not_answer(self):

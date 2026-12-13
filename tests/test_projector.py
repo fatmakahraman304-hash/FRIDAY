@@ -160,3 +160,34 @@ class Plugin(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PointerControl(__import__("unittest").TestCase):
+    def test_tap_and_swipe_are_scaled_to_projector_pixels(self):
+        from core.projector_agent import ProjectorAgent
+        calls = []
+
+        class Fake:
+            def tap(self, x, y, dev): calls.append(("tap", round(x), round(y))); return True, "ok"
+            def swipe(self, x, y, x2, y2, dev): calls.append(("swipe", round(x), round(y), round(x2), round(y2))); return True, "ok"
+            def scroll(self, d, dev): calls.append(("scroll", d)); return True, "ok"
+            def show_pointer(self, on, dev): calls.append(("pointer", on)); return True, ""
+        plan = iter([{"action": "tap", "x": 480, "y": 270},
+                     {"action": "swipe", "x": 100, "y": 100, "x2": 200, "y2": 100},
+                     {"action": "scroll", "direction": "down"},
+                     {"action": "done", "summary": "tamam"}])
+        seen = []
+
+        def decide(goal, image, mime, history, size):
+            seen.append(size)
+            return next(plan)
+        a = ProjectorAgent("x", look=lambda: (b"i", "image/jpeg", {"scale": 0.5, "size": (960, 540)}),
+                           decide=decide, adb=Fake(), settle=lambda: None)
+        r = a.run()
+        self.assertEqual(r.status, "done")
+        self.assertIn(("tap", 960, 540), calls)
+        self.assertIn(("swipe", 200, 200, 400, 200), calls)
+        self.assertIn(("scroll", "down"), calls)
+        self.assertEqual(calls[0], ("pointer", True))
+        self.assertEqual(calls[-1], ("pointer", False))
+        self.assertEqual(seen[0], (960, 540))

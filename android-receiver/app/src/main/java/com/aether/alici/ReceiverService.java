@@ -133,7 +133,7 @@ public class ReceiverService extends Service {
         Gist gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));
         String me = deviceId(this);
         long lastBeat = 0;
-        long delayMs = 10000;
+        long delayMs = 15000;   // commands mostly come over the HTTPS relay now; spare GitHub's allowance
         String phase = "okuma";
         while (running) {
             SelfHeal.ensure(this);
@@ -180,13 +180,13 @@ public class ReceiverService extends Service {
                 }
                 if (writes.containsKey("device-" + me + ".json")) lastBeat = SystemClock.elapsedRealtime();
                 status = "bağlı · cihaz kimliği: " + me;
-                delayMs = 10000;
+                delayMs = 15000;
             } catch (Exception e) {
                 status = phase + " hatası: " + e.getMessage();
                 // Back off on API errors; do not hammer GitHub with retries.
                 String error = e.getMessage() == null ? "" : e.getMessage();
                 delayMs = error.contains("GitHub 403") || error.contains("GitHub 429")
-                        ? 120000 : Math.min(60000, delayMs * 2);
+                        ? 600000 : Math.min(60000, delayMs * 2);
             }
             SystemClock.sleep(delayMs);
         }

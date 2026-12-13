@@ -37,10 +37,16 @@ from pathlib import Path
 
 API = "https://api.github.com"
 NAMESPACE = "everywhere"               # plugin config block holding token + gist id
-POLL_SECONDS = 4.0
-MEMORY_EVERY = 45.0
-HEARTBEAT_EVERY = 20.0
-ALIVE_SECONDS = 60.0                   # a device not heard from for this long is away
+# Every device shares one GitHub allowance (5000 requests an hour per token), and each
+# write makes every other device's next read a counted one. So: quick polling only while
+# something is going on, a slower heartbeat, and a pause when the allowance is used up.
+POLL_SECONDS = 4.0                     # while busy (a turn, a command, a reply on its way)
+IDLE_POLL_SECONDS = 12.0               # otherwise
+BUSY_WINDOW = 120.0                    # stay quick this long after the last activity
+RATE_LIMIT_PAUSE = 600.0
+MEMORY_EVERY = 120.0
+HEARTBEAT_EVERY = 60.0
+ALIVE_SECONDS = 210.0                  # a device not heard from for this long is away
 CLAIM_SECONDS = 300.0                  # "I'm talking to THIS device" lasts this long
 
 # Who answers out loud when several devices are on at once. Every device hears
@@ -1398,15 +1404,28 @@ def stop() -> None:
     _state["stop"].set()
 
 
+def _poll_delay() -> float:
+    status = str(_state.get("status") or "").lower()
+    if "rate limit" in status or "403" in status or "429" in status:
+        return RATE_LIMIT_PAUSE
+    with _state["lock"]:
+        busy = (bool(_state["turns"]) or bool(_state["rem_new"]) or bool(_state["out_cmds"])
+                or bool(_state["img_new"]) or bool(_state["pending"]))
+    if busy:
+        _state["busy_at"] = time.time()
+    return POLL_SECONDS if time.time() - float(_state.get("busy_at") or 0) < BUSY_WINDOW else IDLE_POLL_SECONDS
+
+
 def _loop() -> None:
     _state["status"] = "bağlanıyor"
+    _state["busy_at"] = time.time()
     while not _state["stop"].is_set():
         try:
             _cycle()
         except Exception as exc:
             _state["status"] = f"hata: {exc}"[:120]
             _log(f"[Sync] {exc}")
-        _state["stop"].wait(POLL_SECONDS)
+        _state["stop"].wait(_poll_delay())
 
 
 def _cycle() -> None:
@@ -1480,6 +1499,8 @@ def _cycle() -> None:
     inbox_name = f"inbox-{me}.json"
     try:
         inbox = json.loads(files.get(inbox_name) or "[]")
+        if inbox:
+            _state["busy_at"] = time.time()
     except Exception:
         inbox = None
     if not isinstance(inbox, list) or any(not isinstance(cmd, dict) for cmd in inbox):

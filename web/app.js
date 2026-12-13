@@ -235,11 +235,17 @@ S.name = "FRIDAY";
       if (!r.ok) throw new Error('GitHub ' + r.status);
       return r.status === 204 ? null : r.json();
     },
-    etag: '', cache: null,
+    etag: '', cache: null, limitedUntil: 0,
     async read() {
+      // GitHub's hourly allowance used up: don't spend requests until it resets.
+      if (Date.now() < this.limitedUntil) throw new Error('GitHub 403 (saatlik sınır; ' + new Date(this.limitedUntil).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '\'te açılır)');
       const r = await fetch(GH + '/gists/' + S.gist, { cache: 'no-store',
         headers: { 'Authorization': 'Bearer ' + S.tok, 'Accept': 'application/vnd.github+json', ...(this.etag && this.cache ? { 'If-None-Match': this.etag } : {}) } });
       if (r.status === 304 && this.cache) return this.cache;            // unchanged: free, not counted
+      if ((r.status === 403 || r.status === 429) && r.headers.get('X-RateLimit-Remaining') === '0') {
+        const reset = Number(r.headers.get('X-RateLimit-Reset') || 0) * 1000;
+        this.limitedUntil = reset > Date.now() ? reset + 5000 : Date.now() + 10 * 60000;
+      }
       if (!r.ok) throw new Error('GitHub ' + r.status);
       const tag = r.headers.get('ETag') || '';
       const g = await r.json();
@@ -420,7 +426,7 @@ S.name = "FRIDAY";
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
       if (remSig(mergeReminders(cloudRem, [])) !== remSig(reminders)) writes['reminders.json'] = JSON.stringify(reminders);
       saveRem(); renderRem();
-      if (beatDirty || !lastBeat || Date.now() - lastBeat > (isActive() ? 30000 : 120000)) {
+      if (beatDirty || !lastBeat || Date.now() - lastBeat > (isActive() ? 60000 : 150000)) {
         lastBeat = Date.now(); beatDirty = false;
         writes['device-' + S.id + '.json'] = JSON.stringify(myBeat());
       }
@@ -438,7 +444,8 @@ S.name = "FRIDAY";
   async function syncLoop() {
     if (!syncing) { syncing = true; try { await syncNow(); } finally { syncing = false; } }
     // in use: every few seconds, so a new device and the other devices' words arrive at once
-    setTimeout(syncLoop, document.visibilityState !== 'visible' ? 120000 : isActive() ? 8000 : 25000);
+    // Fewer GitHub requests: every device shares one hourly allowance.
+    setTimeout(syncLoop, document.visibilityState !== 'visible' ? 180000 : isActive() ? 10000 : 45000);
   }
   // a device joining for the first time is learnt at once and said by the device with the voice
   let knownDevs = J(localStorage.getItem('aether_known_devs'), null);
@@ -624,7 +631,7 @@ S.name = "FRIDAY";
   }
 
   // ── devices ──────────────────────────────────────────────────────────────
-  const online = d => Date.now() - Date.parse(d.seen || 0) < 3 * 60 * 1000;
+  const online = d => Date.now() - Date.parse(d.seen || 0) < 4 * 60 * 1000;   // beats are slower now (GitHub allowance)
   function renderDevices() {
     const me = { id: S.id, name: devName() + ' (bu cihaz)', kind: KIND, seen: new Date().toISOString(), ...battery };
     const rows = [me, ...devices.filter(d => d.id !== S.id)];

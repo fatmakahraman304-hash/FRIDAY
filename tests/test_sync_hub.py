@@ -49,7 +49,7 @@ class VoiceOwnerTest(unittest.TestCase):
         self.assertEqual(sync_hub.voice_owner(devs, now), "ph")
         devs[2]["active"] = False                       # phone put away
         self.assertEqual(sync_hub.voice_owner(devs, now), "pc")
-        devs[1] = self._d("pc", "pc", age=120)          # laptop closed (no heartbeat)
+        devs[1] = self._d("pc", "pc", age=sync_hub.ALIVE_SECONDS + 30)          # laptop closed (no heartbeat)
         self.assertEqual(sync_hub.voice_owner(devs, now), "tv")
         self.assertIsNone(sync_hub.voice_owner([], now))
 

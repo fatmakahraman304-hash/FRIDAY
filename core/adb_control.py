@@ -357,6 +357,75 @@ def press(key: str, name: str = "", times: int = 1) -> tuple[bool, str]:
     return ok, (f"{k} tuşuna basıldı." if ok else out)
 
 
+# ── pointer: tap, long press, swipe, scroll, drag (screen pixels of the projector) ──
+
+_SIZE: dict = {}
+
+
+def screen_size(name: str = "") -> tuple[int, int]:
+    hit = _SIZE.get(name)
+    if hit and time.time() - hit[1] < 300:
+        return hit[0]
+    ok, out = shell("wm size", name)
+    m = re.findall(r"(\d{3,5})x(\d{3,5})", out or "") if ok else []
+    size = (int(m[-1][0]), int(m[-1][1])) if m else (1920, 1080)   # "Override size" wins
+    if m:
+        _SIZE[name] = (size, time.time())
+    return size
+
+
+def _xy(x, y, name: str = "") -> tuple[int, int]:
+    w, h = screen_size(name)
+    return max(0, min(w - 1, int(round(float(x))))), max(0, min(h - 1, int(round(float(y)))))
+
+
+def tap(x, y, name: str = "") -> tuple[bool, str]:
+    x, y = _xy(x, y, name)
+    ok, out = shell(f"input tap {x} {y}", name)
+    return ok and "Error" not in out, (f"Dokundum ({x},{y})." if ok else out)
+
+
+def long_press(x, y, name: str = "", ms: int = 900) -> tuple[bool, str]:
+    x, y = _xy(x, y, name)
+    ok, out = shell(f"input swipe {x} {y} {x} {y} {int(ms)}", name)
+    return ok and "Error" not in out, (f"Basılı tuttum ({x},{y})." if ok else out)
+
+
+def swipe(x1, y1, x2, y2, name: str = "", ms: int = 350) -> tuple[bool, str]:
+    x1, y1 = _xy(x1, y1, name)
+    x2, y2 = _xy(x2, y2, name)
+    ok, out = shell(f"input swipe {x1} {y1} {x2} {y2} {max(50, min(3000, int(ms)))}", name)
+    return ok and "Error" not in out, ("Kaydırdım." if ok else out)
+
+
+def drag(x1, y1, x2, y2, name: str = "") -> tuple[bool, str]:
+    """Press, hold, move, release — for sliders and moving things."""
+    x1, y1 = _xy(x1, y1, name)
+    x2, y2 = _xy(x2, y2, name)
+    ok, out = shell(f"input draganddrop {x1} {y1} {x2} {y2} 900", name)
+    if not ok or "Error" in out or "Unknown" in out:
+        ok, out = shell(f"input swipe {x1} {y1} {x2} {y2} 1200", name)
+    return ok and "Error" not in out, ("Sürükledim." if ok else out)
+
+
+def scroll(direction: str = "down", name: str = "", amount: float = 0.5) -> tuple[bool, str]:
+    w, h = screen_size(name)
+    cx, cy = w // 2, h // 2
+    d = max(0.1, min(0.9, float(amount))) / 2
+    moves = {"down": (cx, int(h * (0.5 + d)), cx, int(h * (0.5 - d))),
+             "up": (cx, int(h * (0.5 - d)), cx, int(h * (0.5 + d))),
+             "right": (int(w * (0.5 + d)), cy, int(w * (0.5 - d)), cy),
+             "left": (int(w * (0.5 - d)), cy, int(w * (0.5 + d)), cy)}
+    x1, y1, x2, y2 = moves.get(str(direction).lower(), moves["down"])
+    return swipe(x1, y1, x2, y2, name, 400)
+
+
+def show_pointer(on: bool = True, name: str = "") -> tuple[bool, str]:
+    """A visible dot where FRIDAY touches the projector, so you can follow her 'mouse'."""
+    ok, out = shell(f"settings put system show_touches {1 if on else 0}", name)
+    return ok, ("İmleç gösteriliyor." if on else "İmleç gizlendi.") if ok else out
+
+
 def _ascii(text: str) -> str:
     tr = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
     return str(text).translate(tr)
