@@ -43,7 +43,64 @@ from gui.theme import (
 from gui.style import hud_font
 
 
-class SetupOverlay(QWidget):
+
+class HudFramed:
+    """Mixin: paints a widget as a HUD hologram instead of a rounded box —
+    chamfered glass, a glowing edge, brighter corner brackets and a thin scan
+    line along the top. Put it FIRST in the bases so its paintEvent wins; the
+    widget's own stylesheet must leave its background and border transparent."""
+
+    _hud_cut = 16.0
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        cut = self._hud_cut
+        path = QPainterPath()
+        path.moveTo(r.left() + cut, r.top())
+        path.lineTo(r.right(), r.top())
+        path.lineTo(r.right(), r.bottom() - cut)
+        path.lineTo(r.right() - cut, r.bottom())
+        path.lineTo(r.left(), r.bottom())
+        path.lineTo(r.left(), r.top() + cut)
+        path.closeSubpath()
+        bg = QLinearGradient(r.topLeft(), r.bottomLeft())
+        a, b = QColor(C.PANEL2), QColor(C.BG)
+        a.setAlpha(240)
+        b.setAlpha(248)
+        bg.setColorAt(0, a)
+        bg.setColorAt(0.35, b)
+        bg.setColorAt(1, b)
+        p.fillPath(path, bg)
+        glow = QColor(C.PRI)
+        glow.setAlpha(60)
+        p.setPen(QPen(glow, 5))
+        p.drawPath(path)
+        p.setPen(QPen(QColor(C.BORDER_B), 1.2))
+        p.drawPath(path)
+        # corner brackets
+        arm = min(28.0, r.width() / 6, r.height() / 6)
+        p.setPen(QPen(QColor(C.PRI), 2.2))
+        for x, y, dx, dy in ((r.right(), r.top(), -1, 1), (r.left(), r.bottom(), 1, -1)):
+            p.drawLine(QPointF(x, y), QPointF(x + dx * arm, y))
+            p.drawLine(QPointF(x, y), QPointF(x, y + dy * arm))
+        p.drawLine(QPointF(r.left() + cut, r.top()), QPointF(r.left() + cut + arm, r.top()))
+        p.drawLine(QPointF(r.right() - cut, r.bottom()), QPointF(r.right() - cut - arm, r.bottom()))
+        # scan line under the top edge
+        line = QLinearGradient(r.topLeft(), r.topRight())
+        c0, c1 = QColor(C.PRI), QColor(C.PRI)
+        c0.setAlpha(0)
+        c1.setAlpha(140)
+        line.setColorAt(0, c0)
+        line.setColorAt(0.5, c1)
+        line.setColorAt(1, c0)
+        p.fillRect(QRectF(r.left() + cut, r.top() + 4, r.width() - 2 * cut, 1.2), line)
+        p.end()
+
+class SetupOverlay(HudFramed, QWidget):
     done = pyqtSignal(str, str)
 
     def __init__(self, parent=None):
@@ -51,8 +108,8 @@ class SetupOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             SetupOverlay {{
-                background: rgba(0, 6, 10, 245);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -282,7 +339,7 @@ class HueWheel(QWidget):
             self.hue_committed.emit(self.color())
 
 
-class CustomizeOverlay(QWidget):
+class CustomizeOverlay(HudFramed, QWidget):
     """Floating overlay — change assistant name, user name, UI colour and voice."""
 
     saved = pyqtSignal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
@@ -294,8 +351,8 @@ class CustomizeOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             CustomizeOverlay {{
-                background: rgba(0, 6, 10, 245);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -501,7 +558,7 @@ class CustomizeOverlay(QWidget):
         self.hide()
 
 
-class PluginManagerOverlay(QWidget):
+class PluginManagerOverlay(HudFramed, QWidget):
     """Window-filling plugin grid with persistent per-plugin toggles."""
 
     def __init__(self, plugins: list[dict], parent=None):
@@ -509,8 +566,8 @@ class PluginManagerOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             PluginManagerOverlay {{
-                background: {C.PANEL};
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -893,7 +950,7 @@ class ConfirmBanner(_HudOverlay):
         p.end()
 
 
-class AudioDeviceOverlay(_HudOverlay):
+class AudioDeviceOverlay(HudFramed, _HudOverlay):
     """Choose which microphone FRIDAY listens to and which speakers it uses.
 
     Both audio streams used to open with no `device=` at all, so they always
@@ -929,8 +986,8 @@ class AudioDeviceOverlay(_HudOverlay):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             AudioDeviceOverlay {{
-                background: rgba(0, 6, 10, 245);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -1253,7 +1310,7 @@ class AudioDeviceOverlay(_HudOverlay):
             self.picked.emit()
 
 
-class MemoryOverlay(_HudOverlay):
+class MemoryOverlay(HudFramed, _HudOverlay):
     """Everything FRIDAY has stored about you, and when it learned it.
 
     Memory used to be a 2200-character store that deleted its oldest entries
@@ -1268,8 +1325,8 @@ class MemoryOverlay(_HudOverlay):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             MemoryOverlay {{
-                background: rgba(0, 6, 10, 246);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -1564,7 +1621,7 @@ class ClipboardPanel(QWidget):
         self._dismiss_timer.start(8000)
 
 
-class PluginSettingsOverlay(QWidget):
+class PluginSettingsOverlay(HudFramed, QWidget):
     """Floating overlay — renders per-plugin settings forms.
 
     Fully generic: it iterates the settings schemas a plugin declared via its
@@ -1583,8 +1640,8 @@ class PluginSettingsOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             PluginSettingsOverlay {{
-                background: rgba(0, 6, 10, 245);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 6px;
             }}
         """)
@@ -1820,7 +1877,7 @@ class PluginSettingsOverlay(QWidget):
         lbl.setStyleSheet(f"color: {color}; background: transparent;")
 
 
-class RemoteKeyOverlay(QWidget):
+class RemoteKeyOverlay(HudFramed, QWidget):
     """Floating overlay — QR code for instant phone pairing + manual key fallback."""
 
     closed = pyqtSignal()
@@ -1834,8 +1891,8 @@ class RemoteKeyOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             RemoteKeyOverlay {{
-                background: rgba(0, 4, 12, 0.95);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 14px;
             }}
         """)

@@ -37,14 +37,14 @@ from gui.theme import (
     C,
 )
 from gui.overlays import (
-    _HudOverlay,
+    _HudOverlay, HudFramed,
     _ScrollSafeCombo,
 )
 
 from gui.style import hud_font
 
 
-class ProvidersOverlay(_HudOverlay):
+class ProvidersOverlay(HudFramed, _HudOverlay):
     """Choose what runs the assistant: Gemini Live, or your own stack.
 
     WHAT THE FIRST VERSION GOT WRONG, AND WHY IT IS WORTH WRITING DOWN
@@ -153,8 +153,8 @@ class ProvidersOverlay(_HudOverlay):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             ProvidersOverlay {{
-                background: rgba(0, 6, 10, 249);
-                border: 1px solid {C.BORDER_B};
+                background: transparent;
+                border: none;
                 border-radius: 8px;
             }}
         """)

@@ -203,3 +203,46 @@ class PhoneHud(unittest.TestCase):
             self.assertNotIn(hidden, app[app.index("const HUD_TOOLS"):app.index("function hudCard")])
         css = (root / "web" / "friday-theme.css").read_text(encoding="utf-8")
         self.assertIn(".fhud-card", css)
+
+
+class HologramPanels(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PyQt6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication(["friday-tests"])
+
+    def test_every_floating_panel_is_drawn_as_a_hologram(self):
+        from gui import overlays
+        from gui.providers_panel import ProvidersOverlay
+        for cls in (overlays.SetupOverlay, overlays.CustomizeOverlay, overlays.PluginManagerOverlay,
+                    overlays.AudioDeviceOverlay, overlays.MemoryOverlay, overlays.PluginSettingsOverlay,
+                    overlays.RemoteKeyOverlay, ProvidersOverlay):
+            self.assertIs(cls.__mro__[1], overlays.HudFramed, cls.__name__)
+        banner = overlays.ConfirmBanner("Yeniden başlatılsın mı?", "Açık programlar kapanacak.")
+        banner.resize(430, 200)
+        self.assertFalse(banner.grab().isNull())
+        self.assertTrue(banner._pulse_timer.isActive())
+        banner.show()
+        banner.hide()
+        self.assertFalse(banner._pulse_timer.isActive())
+
+    def test_first_run_panel_is_centred_when_the_window_opens(self):
+        import tempfile
+        from memory import config_manager
+        with tempfile.TemporaryDirectory() as home, \
+             patch.object(config_manager, "CONFIG_DIR", Path(home) / "config"), \
+             patch.object(config_manager, "CONFIG_FILE", Path(home) / "config" / "api_keys.json"):
+            from gui.window import MainWindow
+            w = MainWindow("")
+            self.addCleanup(w.deleteLater)
+            w.resize(1400, 900)
+            w.show()
+            end = time.monotonic() + 1
+            while time.monotonic() < end:
+                self.app.processEvents()
+                time.sleep(0.01)
+            if w._overlay is None or w._overlay.isHidden():
+                self.skipTest("setup already done in this environment")
+            cw, ov = w.centralWidget(), w._overlay
+            self.assertAlmostEqual(ov.geometry().center().x(), cw.width() // 2, delta=3)
+            w.close()

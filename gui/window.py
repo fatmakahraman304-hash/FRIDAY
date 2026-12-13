@@ -1454,17 +1454,26 @@ class MainWindow(QMainWindow):
         else:
             self.showFullScreen()
 
+    def _place_setup_overlay(self):
+        """Centre the first-run panel. Also on show: a window that opens at its
+        saved size gets no resize after it becomes visible, and the panel was
+        left wherever the still-unsized window put it — the top-left corner."""
+        ov = self._overlay
+        if ov is None or ov.isHidden():
+            return
+        cw = self.centralWidget()
+        ow, oh = 460, 440
+        ov.setGeometry(max(0, (cw.width() - ow) // 2), max(0, (cw.height() - oh) // 2), ow, oh)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._place_setup_overlay)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_side_columns()
         cw = self.centralWidget()
-        if self._overlay and self._overlay.isVisible():
-            ow, oh = 460, 390
-            self._overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
+        self._place_setup_overlay()
         if self._remote_overlay and self._remote_overlay.isVisible():
             ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
             self._remote_overlay.setGeometry(
