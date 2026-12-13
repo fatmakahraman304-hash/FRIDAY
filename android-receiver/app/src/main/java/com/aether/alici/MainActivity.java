@@ -93,6 +93,12 @@ public class MainActivity extends Activity {
                         Uri.parse("package:" + getPackageName()))));
         root.addView(appSettings);
 
+        // Projector ROMs often hide the "tap Build 7 times" switch; the developer screen
+        // itself still opens when launched directly. There: USB / network debugging on.
+        Button dev = button("Geliştirici ayarlarını aç (laptop izni için: USB / ağ hata ayıklama)");
+        dev.setOnClickListener(v -> openDeveloper());
+        root.addView(dev);
+
         final EditText link = new EditText(this);
         link.setHint("2) Kurulum bağlantısını buraya yapıştır (…#s=…)");
         link.setTextColor(Color.WHITE);
@@ -368,5 +374,24 @@ public class MainActivity extends Activity {
                 return;
             } catch (Exception ignored) { }
         }
+    }
+
+    private void openDeveloper() {
+        Intent[] tries = {
+            new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.system.development.DevelopmentActivity"),
+            new Intent().setClassName("com.android.settings", "com.android.settings.Settings$DevelopmentSettingsDashboardActivity"),
+            new Intent().setClassName("com.android.settings", "com.android.settings.Settings$DevelopmentSettingsActivity"),
+            new Intent().setClassName("com.android.settings", "com.android.settings.DevelopmentSettings"),
+            new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+        };
+        for (Intent it : tries) {
+            try {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(it);
+                Toast.makeText(this, "En üstteki anahtarı aç, sonra USB hata ayıklama / ağ hata ayıklamayı aç", Toast.LENGTH_LONG).show();
+                return;
+            } catch (Exception ignored) { }
+        }
+        Toast.makeText(this, "Bu projeksiyonda geliştirici ekranı açılamadı", Toast.LENGTH_LONG).show();
     }
 }
