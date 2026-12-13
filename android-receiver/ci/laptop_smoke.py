@@ -57,6 +57,28 @@ print("stock home:", repr(A._stock_home()))
 ok, msg = A.friday_home(False); time.sleep(5)
 check("FRIDAY home off", "HomeActivity" not in top(), msg + " | " + top())
 
+# the laptop's projector agent end to end on Android: real screenshots and real input,
+# with a scripted "brain" instead of Gemini (no key in CI)
+from core.projector_agent import ProjectorAgent  # noqa: E402
+plan = iter([{"action": "app", "text": "ayarlar", "thought": "ayarları aç"},
+             {"action": "keys", "keys": ["down", "down"], "thought": "aşağı in"},
+             {"action": "tap", "x": 480, "y": 270, "thought": "ortaya dokun"},
+             {"action": "scroll", "direction": "down", "thought": "kaydır"},
+             {"action": "done", "summary": "tamam"}])
+sizes = []
+
+
+def decide(goal, image, mime, history, size):
+    sizes.append(size)
+    return next(plan)
+
+
+res = ProjectorAgent("ayarlara gir ve kaydır", decide=decide, settle=lambda: time.sleep(1)).run()
+check("projector agent runs on Android (look → act → done)", res.status == "done" and all(s.ok for s in res.steps),
+      f"{res.status}: {[(s.action, s.ok, s.note) for s in res.steps]}")
+check("agent sees a scaled screenshot", bool(sizes) and sizes[0][0] > 0, sizes[:1])
+A.press("home"); time.sleep(2)
+
 installed, latest = A.receiver_versions()
 check("versions readable", installed > 0 and latest > 0, f"{installed}/{latest}")
 check("auto-update has nothing to do when current", A.auto_update_receiver() == "" or installed < latest,
