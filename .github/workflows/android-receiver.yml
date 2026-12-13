@@ -47,6 +47,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_candidate && github.ref == 'refs/heads/main'
     environment: android-release
     runs-on: ubuntu-latest
+    # Only this protected job may publish, and only an APK whose certificate
+    # matched the reviewed fingerprint (tools/android_signing.py refuses otherwise).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,4 +71,14 @@ jobs:
         with:
           name: friday-receiver-signed-candidate
           path: out/friday-receiver-signed-candidate.apk
-      # No stable release upload until installed-client key rotation is verified.
+      # Key rotation chosen by the owner (2026-12-13): the new key replaces the exposed one.
+      # Devices with the old Alıcı uninstall it once and install this; later updates go on top.
+      - name: Publish to the Alıcı download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp out/friday-receiver-signed-candidate.apk out/aether-alici.apk
+          gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
+              --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
+          gh release upload alici out/aether-alici.apk --repo "$GITHUB_REPOSITORY" --clobber

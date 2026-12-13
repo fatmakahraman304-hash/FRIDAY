@@ -38,8 +38,13 @@ class AliciTest(unittest.TestCase):
         self.assertIn('assembleRelease assembleDebug', wf)
         self.assertIn('environment: android-release', wf)
         self.assertIn('inputs.sign_candidate', wf)
-        self.assertNotIn('gh release upload', wf)
-        self.assertNotIn('contents: write', wf)
+        # Publishing happens only in the protected signing job, after the fingerprint check.
+        build, sign = wf.split("\n  sign:", 1)
+        self.assertNotIn('gh release upload', build)
+        self.assertNotIn('contents: write', build)
+        self.assertIn('contents: write', sign)
+        self.assertLess(sign.index('tools/android_signing.py'), sign.index('gh release upload alici'))
+        self.assertIn('aether-alici.apk', sign)
 
 
 if __name__ == "__main__":
