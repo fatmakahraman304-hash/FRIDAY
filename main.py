@@ -1980,10 +1980,32 @@ class FridayLive:
         try:
             from core import hud_cards
             card = hud_cards.card_for(tool, args, phase, str(result or ""), card_id)
-            if card and callable(getattr(self.ui, "show_hud", None)):
-                self.ui.show_hud(card)
+            if card:
+                self._show_hud_everywhere(card)
         except Exception as exc:
             print(f"[HUD] card skipped: {exc}")
+
+    def _show_hud_everywhere(self, card: dict) -> None:
+        """On this screen, and on a phone using the remote dashboard."""
+        if callable(getattr(self.ui, "show_hud", None)):
+            self.ui.show_hud(card)
+        dash = getattr(self, "_dashboard", None)
+        loop = getattr(self, "_loop", None)
+        if dash is None or loop is None or getattr(self, "_session_realtime", False):
+            return
+        try:
+            msg = {"type": "hud", "card": dict(card)}
+            coro = dash.broadcast(msg, history=False)
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is loop:
+                self._keep_task(loop.create_task(coro))
+            else:
+                asyncio.run_coroutine_threadsafe(coro, loop)
+        except Exception as exc:
+            print(f"[HUD] phone card skipped: {exc}")
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         """Run a tool and record what happened in the Control Centre's live
@@ -4154,8 +4176,8 @@ class FridayLive:
                     from core import hud_cards
                     card = hud_cards.device_card(event, who, sync_hub.describe_caps(dev.get("caps"))
                                                  if event == "new" else "")
-                    if card and callable(getattr(ui, "show_hud", None)):
-                        ui.show_hud(card)
+                    if card:
+                        self._show_hud_everywhere(card)
                 except Exception:
                     pass
                 if event == "new":

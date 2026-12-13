@@ -5,7 +5,8 @@ Windows’ta Python 3.13 kuruluysa kaynak ZIP dosyasını yazılabilir bir klas�
 [26 Kasım ana geliştirme kaydı ve doğrulanmamış işler](docs/development/master-progress-2026-11-26.md)
 
 [MARK HUD tasarımı ve kendi kendine sistem denetimi](docs/mark-hud-tasarim.md)
-[Üst düzey zekâ: GPT-6 Astra ve Claude Opus](docs/ust-duzey-zeka.md)
+[İsteğe bağlı ücretli zekâ (FRIDAY varsayılan olarak ücretsiz)](docs/ust-duzey-zeka.md)
+[HUD analizi: her araç ve ekran için karar](docs/hud-analizi.md)
 
 [Ortak FRIDAY tasarımı, cihaz görünümleri ve uyumluluk notları](docs/friday-tasarim-kimlik.md)
 

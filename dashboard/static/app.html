@@ -537,6 +537,7 @@
         else if (m.type === 'realtime_command_status') realtimeCommandStatus(m);
         else if (m.type === 'realtime_phone_reply') showPrivateReply(m);
         else if (m.type === 'file_received') _onFileReceived(m);
+        else if (m.type === 'hud' && window.FRIDAY_HUD) window.FRIDAY_HUD.card(m.card);
       };
     }
 

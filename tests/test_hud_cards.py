@@ -246,3 +246,44 @@ class HologramPanels(unittest.TestCase):
             cw, ov = w.centralWidget(), w._overlay
             self.assertAlmostEqual(ov.geometry().center().x(), cw.width() // 2, delta=3)
             w.close()
+
+
+class Coverage(unittest.TestCase):
+    def test_every_tool_has_a_hud_decision(self):
+        import glob
+        import importlib
+        root = Path(__file__).resolve().parent.parent
+        names = []
+        for f in sorted(glob.glob(str(root / "actions" / "*.py")) + glob.glob(str(root / "plugins" / "*.py"))):
+            stem = Path(f).stem
+            if stem.startswith("_"):
+                continue
+            try:
+                mod = importlib.import_module(("actions." if "/actions/" in f.replace("\\", "/") else "plugins.") + stem)
+            except Exception:
+                continue
+            decl = getattr(mod, "TOOL", None) or getattr(mod, "PLUGIN", None)
+            if isinstance(decl, dict) and decl.get("name"):
+                names.append(decl["name"])
+        self.assertGreater(len(names), 60)
+        undecided = [n for n in names if n not in hc.ACTIONS and n not in hc.SPECIAL and n not in hc.NO_CARD]
+        self.assertEqual(undecided, [], "new tool(s) need a HUD decision in core/hud_cards.py")
+
+    def test_new_cards(self):
+        v = hc.card_for("voice_volume", {"action": "set", "level": 70}, "end", "FRIDAY'ın sesi %70.", "v")
+        self.assertEqual((v["kind"], v["title"], v["value"]), ("gauge", "FRIDAY SESİ", 70))
+        t = hc.card_for("todo_list", {"action": "add", "item": "süt al"}, "end", "Eklendi.", "t")
+        self.assertEqual((t["value"], t["detail"]), ("EKLENDİ", "süt al"))
+        self.assertIsNone(hc.card_for("todo_list", {"action": "list"}, "end", "1. süt"))
+        q = hc.card_for("quiet_mode", {"action": "on", "minutes": 30}, "end", "ok", "q")
+        self.assertEqual((q["id"], q["value"], q["detail"]), ("quiet", "AÇIK", "30 dk"))
+        self.assertEqual(hc.card_for("protocol", {"name": "film modu"}, "start", call_id="p")["title"], "PROTOKOL")
+
+    def test_phone_remote_receives_desktop_cards(self):
+        root = Path(__file__).resolve().parent.parent
+        app = (root / "dashboard" / "static" / "app.html").read_text(encoding="utf-8")
+        self.assertIn("m.type === 'hud' && window.FRIDAY_HUD", app)
+        main = (root / "main.py").read_text(encoding="utf-8")
+        self.assertIn('msg = {"type": "hud", "card": dict(card)}', main)
+        doc = (root / "docs" / "hud-analizi.md").read_text(encoding="utf-8")
+        self.assertNotIn("KARARSIZ", doc)

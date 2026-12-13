@@ -110,6 +110,8 @@
  function drop(id){const c=cards.get(id);if(!c)return;cards.delete(id);c.el.classList.add('out');setTimeout(()=>c.el.remove(),450);}
  function card(spec){
   if(!spec||!spec.kind)return;
+  if(spec.kind==='timer'){const left=Math.max(0,Math.round((spec.ends_at||0)-Date.now()/1000));
+   spec=Object.assign({},spec,{kind:'info',value:`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`});}
   const id=String(spec.id||('c'+Date.now()+Math.random()));
   let c=cards.get(id);
   if(!c){const el=document.createElement('div');el.className='fhud-card';el.onclick=()=>drop(id);deck.prepend(el);c={el};cards.set(id,c);

@@ -51,7 +51,51 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "wake_lan": ("CİHAZ UYANDIRILIYOR", "⏻", ("name",)),
     "blender_studio": ("BLENDER", "◈", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
+    # added after the end-to-end review (docs/hud-analizi.md)
+    "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
+    "android_device": ("PROJEKSİYON / TV", "▭", ("action", "device")),
+    "tv_screen": ("TV", "▭", ("action", "value")),
+    "application_learning": ("UYGULAMA ÖĞRENİLİYOR", "◈", ("name",)),
+    "camera_scan": ("KAMERA TARAMASI", "◉", ()),
+    "scan_research": ("NESNE ARAŞTIRMASI", "⌕", ("subject",)),
+    "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
+    "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),
+    "gallery": ("GALERİ", "▤", ("query", "action")),
+    "night_shift": ("GECE MESAİSİ", "☾", ("mode", "topic")),
+    "pc_extra": ("BİLGİSAYAR", "⌘", ("op", "action", "name")),
+    "protocol": ("PROTOKOL", "▶", ("name", "action")),
+    "voice_prototype": ("PROTOTİP", "◈", ("mode", "instruction")),
+    "workspace_mode": ("ÇALIŞMA DÜZENİ", "▦", ("mode",)),
 }
+
+# Every tool has a decision: a card (above, or a special case in card_for) or
+# one of these reasons for none. tests/test_hud_cards.py fails when a new tool
+# appears without one, so the HUD is reviewed as FRIDAY grows.
+SPECIAL = frozenset({"computer_settings", "weather_report", "reminder", "laptop_battery",
+                     "voice_volume", "todo_list", "quiet_mode", "focus_mode"})
+NO_CARD = {
+    **dict.fromkeys(("assistant_help", "capabilities", "core_modes", "thinking_studio", "studio_utilities",
+                     "search_history", "while_away", "work_status", "status_report", "day_report",
+                     "screen_time", "plugin_review", "native_diagnostics"), "answer is text in the content panel"),
+    **dict.fromkeys(("awareness", "home_alerts", "care_notes", "system_alerts", "routines"),
+                    "a switch; its events reach the HUD through the log"),
+    **dict.fromkeys(("chess", "holo_desk", "control_center", "friday_workspace"),
+                    "opens its own screen; the page reveal plays"),
+    **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
+                    "settings / setup / diagnostics"),
+}
+
+# Tools deliberately WITHOUT a card, and why (kept here so the decision is
+# reviewable next to the list above; the full table is docs/hud-analizi.md):
+#   answers shown in the content panel — assistant_help, capabilities, core_modes,
+#     thinking_studio, studio_utilities, search_history, while_away, work_status,
+#     status_report, day_report, screen_time, plugin_review, native_diagnostics
+#   switches whose EVENTS already reach the HUD through the log — awareness,
+#     home_alerts, care_notes, system_alerts, routines
+#   tools that open their own full screen (the page-reveal effect plays) — chess,
+#     holo_desk, control_center, friday_workspace
+#   settings and bookkeeping — coding_setup, aether_everywhere, job_control,
+#     window_flash, remember/forget-style memory tools
 
 _LEVEL_ACTIONS = {
     "volume_set": "SES", "volume_up": "SES", "volume_down": "SES", "mute": "SES", "unmute": "SES",
@@ -119,6 +163,38 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
         return {"id": cid, "kind": "info", "title": "HATIRLATMA KURULDU", "icon": "⏰",
                 "value": str(args.get("time") or "✓")[:8], "detail": (f"{when} · " if when else "")
                 + " ".join(str(args.get("message") or "").split())[:60], "state": "ok"}
+
+    if tool == "voice_volume" and phase == "end" and not _failed(result):
+        m = re.search(r"%\s?(\d{1,3})|(\d{1,3})\s?%", str(result or ""))
+        level = int(m.group(1) or m.group(2)) if m else None
+        if level is None:
+            try:
+                level = int(float(args.get("level")))
+            except (TypeError, ValueError):
+                level = None
+        if level is not None:
+            level = max(0, min(100, level))
+            return {"id": cid, "kind": "gauge", "title": "FRIDAY SESİ", "value": level, "detail": f"%{level}",
+                    "state": "ok"}
+        return None
+
+    if tool == "todo_list" and phase == "end" and not _failed(result):
+        if action in ("add", "ekle") and args.get("item"):
+            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "EKLENDİ",
+                    "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
+        if action in ("done", "complete", "tamamla", "remove", "sil") and args.get("item"):
+            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "✓ TAMAM",
+                    "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
+        return None
+
+    if tool == "quiet_mode" and phase == "end" and not _failed(result):
+        on = action in ("on", "start", "aç", "ac", "enable")
+        off = action in ("off", "stop", "kapat", "disable")
+        if on or off:
+            return {"id": "quiet", "kind": "info", "title": "SESSİZ MOD", "icon": "☾",
+                    "value": "AÇIK" if on else "KAPALI",
+                    "detail": (f"{args.get('minutes')} dk" if on and args.get("minutes") else ""), "state": "ok"}
+        return None
 
     if tool in ("laptop_battery",) and phase == "end":
         m = re.search(r"%\s?(\d{1,3})|(\d{1,3})\s?%", str(result or ""))
