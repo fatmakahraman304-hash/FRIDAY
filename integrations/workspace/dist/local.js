@@ -121,9 +121,15 @@ async function updateState() {
   if(page==='Görev Merkezi'&&!editing&&taskRenderSnapshot!==taskSnapshot){
     // A status change redraws the whole page; the open job detail would lose
     // keyboard focus every time. Put it back on the new detail.
-    const detailFocused=document.activeElement?.id==='job-detail';
+    // The open detail node itself is carried over, so its loaded log, its
+    // height (and with it the page's scroll position) and focus all survive.
+    const oldDetail=activeJob?$('#job-detail'):null;
+    const detailFocused=!!oldDetail&&document.activeElement===oldDetail;
+    const content=$('#content');const scroll=content?content.scrollTop:0;
     render();taskRenderSnapshot=taskSnapshot;
-    if(detailFocused){const d=$('#job-detail');if(d){d.tabIndex=-1;d.focus({preventScroll:true});}}
+    if(oldDetail){const fresh=$('#job-detail');if(fresh&&fresh!==oldDetail){fresh.replaceWith(oldDetail);}
+      if(content)content.scrollTop=scroll;
+      if(detailFocused)oldDetail.focus({preventScroll:true});}
   }
   else if(page==='Görev Merkezi'&&activeJob)loadJob();
   if(page==='Üretimler'&&!editing&&!playing&&artifactRenderSnapshot!==artifactSnapshot){render();artifactRenderSnapshot=artifactSnapshot;}
