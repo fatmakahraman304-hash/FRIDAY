@@ -53,3 +53,22 @@ class Presence(unittest.TestCase):
         finally:
             sync_hub._state["presence"] = {}
         self.assertFalse(out[0]["active"])
+
+
+class LaptopHearsPresence(unittest.TestCase):
+    def test_phone_claim_silences_laptop_and_goodbye_gives_it_back(self):
+        calls = []
+        saved = {k: sync_hub._state.get(k) for k in ("devices", "presence", "owner", "on_owner", "active", "claim")}
+        try:
+            sync_hub._state.update(devices=[], presence={}, owner=None, active=True, claim="",
+                                   on_owner=lambda mine, name: calls.append(mine))
+            with mock.patch.object(sync_hub, "device_id", return_value="pcME"):
+                now = sync_hub._now()
+                sync_hub._presence_seen({"v": 1, "id": "ph", "kind": "phone", "name": "iPhone",
+                                         "seen": now, "active": True, "claim": now})
+                self.assertEqual(calls[-1], False)
+                sync_hub._presence_seen({"v": 1, "id": "ph", "kind": "phone", "seen": sync_hub._now(),
+                                         "active": False, "claim": "", "bye": True})
+                self.assertEqual(calls[-1], True)
+        finally:
+            sync_hub._state.update(saved)

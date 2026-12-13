@@ -10,7 +10,8 @@ import android.provider.Settings;
  * Alıcı puts its own service back; without that grant it does nothing.
  */
 final class SelfHeal {
-    static final String SERVICE = "com.aether.alici/com.aether.alici.RemoteAccessibility";
+    /** This build's service (the debug build's package ends in .debug). */
+    static String service(Context ctx) { return ctx.getPackageName() + "/" + RemoteAccessibility.class.getName(); }
 
     static boolean canHeal(Context ctx) {
         return ctx.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED;
@@ -21,9 +22,10 @@ final class SelfHeal {
         try {
             String cur = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
             if (cur == null) cur = "";
-            if (cur.contains(SERVICE)) return true;
+            String me = service(ctx);
+            if (cur.contains(me)) return true;
             if (!canHeal(ctx)) return false;
-            String next = cur.isEmpty() ? SERVICE : cur + ":" + SERVICE;
+            String next = cur.isEmpty() ? me : cur + ":" + me;
             Settings.Secure.putString(ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next);
             Settings.Secure.putString(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
             return true;

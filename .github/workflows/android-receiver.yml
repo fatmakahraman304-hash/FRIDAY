@@ -42,6 +42,40 @@ jobs:
         with:
           name: friday-receiver-unsigned-candidate
           path: out/
+  # The Alıcı on a real Android TV emulator: screens, self-heal, home cover, no crashes.
+  # Screenshots and logcat are kept as an artifact for review.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: friday-receiver-unsigned-candidate
+          path: out
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test on Android TV (API 30)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android-receiver/ci/smoke.sh out/friday-receiver-debug.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alici-emulator-shots
+          path: shots/
   sign:
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.sign_candidate && github.ref == 'refs/heads/main'
