@@ -23,6 +23,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -82,7 +83,7 @@ public class MainActivity extends Activity {
         root.addView(status);
 
         Button a11y = button("1) Erişilebilirlik iznini aç (kumanda tuşları, yazı, ekran görüntüsü)");
-        a11y.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        a11y.setOnClickListener(v -> openAccessibility());
         root.addView(a11y);
 
         Button appSettings = button("İzin tekrar kapanıyorsa: FRIDAY uygulama kısıtlamaları");
@@ -341,5 +342,27 @@ public class MainActivity extends Activity {
                 + "Hazır olunca telefondaki FRIDAY'a: \"projeksiyonda YouTube aç\", \"sesi kıs\", \"projeksiyonda ne var?\"");
         ui.removeCallbacks(refreshTask);
         ui.postDelayed(refreshTask, 3000);
+    }
+
+    // Cheap projector launchers swallow the generic accessibility intent and drop the user
+    // on the home screen, so the explicit Settings screens are tried first.
+    private void openAccessibility() {
+        Intent[] tries = {
+            new Intent().setClassName("com.android.settings", "com.android.settings.Settings$AccessibilitySettingsActivity"),
+            new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.system.AccessibilityActivity"),
+            new Intent().setClassName("com.android.settings", "com.android.settings.Settings$AccessibilitySettingsActivity")
+                .setAction(Intent.ACTION_MAIN),
+            new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            new Intent(Settings.ACTION_SETTINGS),
+        };
+        for (Intent it : tries) {
+            try {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(it);
+                Toast.makeText(this, "Listede FRIDAY Alıcı → Aç. Yoksa: Ayarlar → Diğer/Gelişmiş → Erişilebilirlik",
+                        Toast.LENGTH_LONG).show();
+                return;
+            } catch (Exception ignored) { }
+        }
     }
 }
