@@ -53,6 +53,8 @@ ok, msg = A.friday_home(True); time.sleep(5)
 check("FRIDAY home on", ok and "com.aether.alici/" in top() and "HomeActivity" in top(), msg + " | " + top())
 A.press("home"); time.sleep(5)
 check("home key keeps FRIDAY home", "HomeActivity" in top(), top())
+print("stock home:", repr(A._stock_home()), "| query:",
+      A.shell("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME")[1][:600])
 ok, msg = A.friday_home(False); time.sleep(5)
 check("FRIDAY home off", "HomeActivity" not in top(), msg + " | " + top())
 
