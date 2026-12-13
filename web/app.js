@@ -403,7 +403,7 @@ S.name = "FRIDAY";
       memory = mergeMemory(J(f['memory.json'], {}), memory);
       recent = J(f['recent.json'], []);
       devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
-      watchDevices(); watchTurns();
+      watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
       const writes = { ...extra };
       const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
@@ -1640,6 +1640,14 @@ S.name = "FRIDAY";
   // The FRIDAY Alıcı app on the projector (android-receiver/) works even when
   // the laptop is off; without it, the laptop drives the projector over ADB.
   const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => online(b) - online(a) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
+  // Adopt the receiver's encrypted-relay link automatically: on iPhone the QR opens Safari,
+  // whose storage the home-screen app cannot see, so the link arrives through the device list.
+  function adoptReceiverLan() {
+    if (S.lanRemote) return;
+    const rx = receiver();
+    const link = rx && rx.lan ? parseLanUrl(rx.lan) : '';
+    if (link) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); }
+  }
   let lanPopup = null;
   window.addEventListener('message', e => {
     // Only accept results from the actual window we opened, on our HTTPS origin.

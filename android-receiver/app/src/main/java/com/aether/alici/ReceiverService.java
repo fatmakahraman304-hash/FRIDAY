@@ -201,7 +201,10 @@ public class ReceiverService extends Service {
         return new JSONObject().put("id", me).put("name", name + " (alıcı)").put("kind", "receiver")
                 .put("controls", name).put("seen", now()).put("commands", true).put("active", false)
                 .put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
-                .put("a11y", RemoteAccessibility.instance != null).put("apps", apps);
+                .put("a11y", RemoteAccessibility.instance != null).put("apps", apps)
+                // The phone's home-screen app picks this up by itself (Safari and the home-screen
+                // app keep separate storage on iOS, so a QR scan alone cannot reach it).
+                .put("lan", lanAddress != null && lanAddress.startsWith("http") ? lanAddress : "");
     }
 
     // ── what the receiver can do ───────────────────────────────────────────
