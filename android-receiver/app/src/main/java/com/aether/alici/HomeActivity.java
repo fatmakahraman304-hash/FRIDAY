@@ -80,12 +80,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Intent in = getIntent();
-        if (in != null && in.hasExtra("friday_home")) {
-            boolean on = in.getBooleanExtra("friday_home", true);
-            setEnabled(this, on);
-            if (!on) { finish(); return; }          // switched off: nothing to show
-        }
+        if (applySwitch(getIntent())) return;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
@@ -173,6 +168,23 @@ public class HomeActivity extends Activity {
 
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+    }
+
+    /** "friday_home" extra from the laptop or the Alıcı: on/off. True when it closed itself. */
+    private boolean applySwitch(Intent in) {
+        if (in == null || !in.hasExtra("friday_home")) return false;
+        boolean on = in.getBooleanExtra("friday_home", true);
+        setEnabled(this, on);
+        if (on) return false;
+        finish();                                   // switched off: nothing to show
+        return true;
+    }
+
+    // singleTask: a second start (the laptop switching it off) arrives here, not in onCreate
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applySwitch(intent);
     }
 
     @Override protected void onResume() {
