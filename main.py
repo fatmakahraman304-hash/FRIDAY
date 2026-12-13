@@ -116,8 +116,18 @@ from core                     import gemini as _gemini
 def _debate_speaking() -> bool:
     """Is the debate room (core/debate.py) talking out loud? Never imports it:
     if the room was never opened the module is not loaded and nothing speaks."""
+    # The module can be in sys.modules while the Qt thread is still importing it
+    # (half-initialised), and this runs inside the audio callback, where an
+    # exception becomes a CFFI error dialog. So: look the function up safely
+    # and never raise.
     room = sys.modules.get("core.debate")
-    return bool(room is not None and room.is_speaking())
+    check = getattr(room, "is_speaking", None) if room is not None else None
+    if check is None:
+        return False
+    try:
+        return bool(check())
+    except Exception:
+        return False
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate

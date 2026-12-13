@@ -29,6 +29,14 @@ import threading
 import urllib.error
 import urllib.request
 
+_speaking = threading.Event()
+
+
+def is_speaking() -> bool:
+    """True while the room is talking out loud — the microphone ignores it."""
+    return _speaking.is_set()
+
+
 USER, JARVIS, FRIDAY, SUMMARY = "siz", "jarvis", "friday", "özet"
 NAMES = {USER: "SİZ", JARVIS: "JARVIS", FRIDAY: "FRIDAY", SUMMARY: "ÖZET"}
 MAX_LINES = 60                     # what the brains see of the transcript
@@ -371,14 +379,6 @@ class DebateRoom:
 
 # ── voices ──────────────────────────────────────────────────────────────────
 VOICES = {JARVIS: "Charon", FRIDAY: "Aoede", SUMMARY: "Aoede"}
-_speaking = threading.Event()
-
-
-def is_speaking() -> bool:
-    """True while the room is talking out loud — the microphone ignores it."""
-    return _speaking.is_set()
-
-
 def make_speaker():
     """A blocking speak(who, text) using Gemini TTS with the user's own Gemini key
     (two different voices), or None when that is not possible."""

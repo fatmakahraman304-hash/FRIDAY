@@ -268,3 +268,21 @@ class FingerOnShelf(Views):
         with mock.patch("core.bookshelf.details", return_value={"title": "Nutuk", "summary": "x"}):
             v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "pinch"})
         self.assertEqual(v.selected, 0)
+
+
+class MicGate(unittest.TestCase):
+    def test_half_imported_module_does_not_raise_in_audio_callback(self):
+        import sys
+        import types
+        import main
+        real = sys.modules.get("core.debate")
+        try:
+            sys.modules["core.debate"] = types.ModuleType("core.debate")   # mid-import: no attributes yet
+            self.assertFalse(main._debate_speaking())
+            broken = types.ModuleType("core.debate")
+            broken.is_speaking = lambda: 1 / 0
+            sys.modules["core.debate"] = broken
+            self.assertFalse(main._debate_speaking())
+        finally:
+            sys.modules["core.debate"] = real
+        self.assertFalse(main._debate_speaking())
