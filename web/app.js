@@ -946,7 +946,7 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, move: { type: 'STRING' }, color: { type: 'STRING' }, level: { type: 'STRING' }, on: { type: 'BOOLEAN' } }, required: ['action'] } },
     { name: 'coffee_fortune', description: 'Kahve falı (eğlence): fal ekranını açar; kullanıcı fincanın fotoğrafını çekince falı okur. "falıma bak", "kahve falı".',
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
-    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
+    { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. Çok adımlı iş ("projeksiyonda Netflix\'te X\'i aç", "YouTube\'da Y\'yi bul ve oynat", "ayarlardan parlaklığı düşür") için op=do, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
     { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil". action: add | list | done | clear_done | clear (tüm listeyi sil).',
       parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' } }, required: ['action'] } },
@@ -1069,6 +1069,17 @@ S.name = "FRIDAY";
         }
         if (['volume_up', 'volume_down', 'mute'].includes(op)) { arg = op; op = 'key'; }
         if (!op) return 'Ne yapayım? (op gerekli)';
+        // Multi-step jobs, finding and pairing run in the laptop's FRIDAY (it looks at
+        // the projector's screen and drives the remote itself); the phone hands them over.
+        if (['do', 'find', 'pair', 'stop'].includes(op)) {
+          const pcFor = findPc('');
+          if (!pcFor || !online(pcFor)) return 'Bunu laptoptaki FRIDAY yapar; laptop şu an kapalı ya da çevrimdışı. Laptopu açınca tekrar söyle.';
+          const what = { do: `Projeksiyonda şunu kendin yap (android_device action=do): ${arg}`,
+                         find: 'Projeksiyonu ağda bul ve bağlan (android_device action=find).',
+                         pair: `Projeksiyonu bu kodla eşleştir (android_device action=pair code=${arg}).`,
+                         stop: 'Projeksiyondaki işi durdur (android_device action=stop).' }[op];
+          return await sendToPc('', what);
+        }
         if (S.lanRemote) return await remote(op, arg, { where: a.where || 'youtube' });
         await syncNow();
         const rx = receiver();
