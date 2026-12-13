@@ -81,4 +81,8 @@ jobs:
           gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
               --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
-          gh release upload alici out/aether-alici.apk --repo "$GITHUB_REPOSITORY" --clobber
+          # The version number travels beside the APK, so the laptop and the Alıcı itself
+          # can tell that a newer one is out and update without the user hunting for it.
+          sed -n "s/^ *versionCode \([0-9]*\).*/\1/p" android-receiver/app/build.gradle | head -1 > out/alici-version.txt
+          test -s out/alici-version.txt
+          gh release upload alici out/aether-alici.apk out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber

@@ -35,3 +35,26 @@ class AliciInstall(unittest.TestCase):
         js = (ROOT / "web/app.js").read_text(encoding="utf-8")
         self.assertIn("install_receiver", js)
         self.assertTrue((ROOT / "web/alici/index.html").is_file())
+
+
+class AutoUpdate(__import__("unittest").TestCase):
+    def test_updates_only_when_published_is_newer_and_does_not_cover_the_screen(self):
+        from unittest import mock
+        from core import adb_control as A
+        with mock.patch.object(A, "resolve", return_value=("p", {"ip": "1"})), \
+             mock.patch.object(A, "_target", return_value=("1:5555", "")), \
+             mock.patch.object(A, "receiver_versions", return_value=(30, 31)), \
+             mock.patch.object(A, "install_receiver", return_value=(True, "ok")) as inst:
+            self.assertIn("30 → 31", A.auto_update_receiver())
+            inst.assert_called_once_with("", launch=False)
+        with mock.patch.object(A, "resolve", return_value=("p", {"ip": "1"})), \
+             mock.patch.object(A, "_target", return_value=("1:5555", "")), \
+             mock.patch.object(A, "receiver_versions", return_value=(31, 31)), \
+             mock.patch.object(A, "install_receiver") as inst:
+            self.assertEqual(A.auto_update_receiver(), "")
+            inst.assert_not_called()
+
+    def test_release_carries_the_version_number(self):
+        import pathlib
+        wf = (pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/android-receiver.yml").read_text(encoding="utf-8")
+        self.assertIn("alici-version.txt", wf)

@@ -190,6 +190,7 @@ public class MainActivity extends Activity {
         Button update = button("↻ FRIDAY Alıcı'yı güncelle");
         update.setOnClickListener(v -> downloadUpdate());
         root.addView(update);
+        updateButton = update;
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -302,8 +303,33 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handle(i); }
+    private Button updateButton;
+
+    /** Is a newer Alıcı published? Then the update button says so (one press updates). */
+    private void checkForUpdate() {
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/alici-version.txt").openConnection();
+                c.setConnectTimeout(10000); c.setReadTimeout(10000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() != 200) return;
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()));
+                int latest = Integer.parseInt(r.readLine().trim());
+                long mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                if (latest > mine && updateButton != null) {
+                    ui.post(() -> {
+                        updateButton.setText("⬆ Yeni FRIDAY Alıcı hazır — güncellemek için bas");
+                        updateButton.setTextColor(Color.rgb(51, 214, 255));
+                    });
+                }
+            } catch (Exception ignored) { }
+        }, "alici-update-check").start();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        checkForUpdate();
         SelfHeal.ensure(this);
         ui.removeCallbacks(refreshTask);
         refresh();

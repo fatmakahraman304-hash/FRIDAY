@@ -481,7 +481,41 @@ def _fetch_alici() -> tuple[str | None, str]:
     return path, ""
 
 
-def install_receiver(name: str = "") -> tuple[bool, str]:
+ALICI_VERSION_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/alici-version.txt"
+
+
+def receiver_versions(name: str = "") -> tuple[int, int]:
+    """(installed versionCode on the projector or 0, latest published or 0)."""
+    installed = latest = 0
+    ok, out = shell(f"dumpsys package {ALICI_PKG} | grep versionCode", name, timeout=15)
+    m = re.search(r"versionCode=(\d+)", out or "") if ok else None
+    if m:
+        installed = int(m.group(1))
+    try:
+        with urllib.request.urlopen(ALICI_VERSION_URL, timeout=20) as r:
+            latest = int((r.read(32) or b"0").decode("ascii", "ignore").strip() or 0)
+    except Exception:
+        latest = 0
+    return installed, latest
+
+
+def auto_update_receiver(name: str = "") -> str:
+    """When the projector has an older Alıcı than the published one, put the new one on
+    quietly over ADB (the user no longer has to press 'Güncelle'). '' when nothing to do."""
+    key, dev = resolve(name)
+    if not dev:
+        return ""
+    target, _why = _target(name)
+    if not target:
+        return ""
+    installed, latest = receiver_versions(name)
+    if not installed or not latest or latest <= installed:
+        return ""
+    ok, msg = install_receiver(name, launch=False)
+    return f"Projeksiyondaki FRIDAY Alıcı güncellendi ({installed} → {latest})." if ok else ""
+
+
+def install_receiver(name: str = "", launch: bool = True) -> tuple[bool, str]:
     """Put the signed FRIDAY Alıcı on the projector over ADB (one time; afterwards the
     projector works without the laptop). An old copy signed with the retired key is
     replaced, which is what the owner chose when the key was rotated."""
@@ -513,7 +547,10 @@ def install_receiver(name: str = "") -> tuple[bool, str]:
     if ALICI_A11Y not in cur:
         shell("settings put secure enabled_accessibility_services '" + (cur + ":" if cur else "") + ALICI_A11Y + "'", name)
         shell("settings put secure accessibility_enabled 1", name)
-    shell(f"monkey -p {ALICI_PKG} -c android.intent.category.LAUNCHER 1", name)
+    if launch:
+        shell(f"monkey -p {ALICI_PKG} -c android.intent.category.LAUNCHER 1", name)
+    else:
+        shell(f"am startservice -n {ALICI_PKG}/.ReceiverService", name)   # keep listening, don't cover the screen
     return True, ("FRIDAY Alıcı projeksiyona kuruldu ve açıldı. Şimdi telefonda 'Alıcıyı bağla'ya bas; "
                   "bundan sonra laptop kapalıyken de çalışır.")
 
