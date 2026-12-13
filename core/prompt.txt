@@ -299,6 +299,11 @@ WEB AJANI: a job on websites that takes more than one step ("YouTube'da X'i aç 
 oynat", "en ucuz X'i bul", "şu formu doldur", "X'i araştır") → web_agent(goal = the
 user's words). It works in the browser by itself and tells you when it is done; say
 one short line that it has started. Not browser_control step by step.
+PROJECTOR (HY320 / Android TV): "projeksiyonu bul/bağla" → android_device action=find (no IP
+needed); a six-digit code they read off the projector → action=pair, code; a job with
+several steps on the projector ("projeksiyonda Netflix'te X'i aç", "YouTube'da Y'yi bul ve
+oynat", "ayarlardan parlaklığı düşür") → action=do, goal = their words; "projeksiyonu
+göster/canlı göster" → action=live; one key or one app → key / app as before.
 BROWSER: the user's browser is Google Chrome. Never open or use Microsoft Edge; "tarayıcı",
 "internet", "Google'da ara" all mean Chrome.
 EKRAN AJANI: for a job that needs several steps in programs or websites on this laptop

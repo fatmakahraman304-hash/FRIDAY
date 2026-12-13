@@ -7,10 +7,21 @@ open apps and web pages, type text, press the remote's keys, connect it to
 Wi-Fi, take a picture of its screen so FRIDAY can see what is on it, and read
 what it is (model, Android version, installed apps) so FRIDAY knows it.
 
-One-time setup on the projector: Settings → Other settings → Developer
-options → turn on USB debugging / ADB (on some models "Network ADB"). The
-first connection shows "Allow USB debugging?" on the projector — accept it
+One-time setup on the projector, either way works:
+  * Android 11+ (the HY320): Settings → Developer options → "Wireless
+    debugging" (Kablosuz hata ayıklama) → "Pair device with pairing code".
+    FRIDAY finds it on the network by itself (mDNS) — the user only says the
+    six-digit code shown on the projector.
+  * older boxes: "USB debugging" / "Network ADB" on port 5555; FRIDAY scans
+    the home network for it.
+The first connection shows "Allow debugging?" on the projector — accept it
 with the remote ("Always allow").
+
+The projector's address changes whenever the router hands out a new one, and
+wireless debugging picks a new port each time it is switched on. So a device
+is remembered by its serial number, and when its old address stops answering
+FRIDAY finds it again (mDNS, then a quick scan of the home network) and
+updates the record by itself.
 
 `adb` comes from Google's platform-tools; if it is not on this computer it is
 downloaded once into tools/platform-tools (Google's official zip).
@@ -145,8 +156,12 @@ def resolve(name: str = "") -> tuple[str, dict] | tuple[None, None]:
     return k, devs[k]
 
 
+def _addr(ip: str) -> str:
+    return ip if ":" in str(ip) else f"{ip}:5555"
+
+
 def connect(ip: str) -> tuple[bool, str]:
-    target = ip if ":" in ip else f"{ip}:5555"
+    target = _addr(ip)
     code, out = _run(["connect", target], timeout=15)
     ok = code == 0 and ("connected" in out.lower()) and "failed" not in out.lower() and "unable" not in out.lower()
     if ok:
@@ -160,14 +175,18 @@ def connect(ip: str) -> tuple[bool, str]:
 def _target(name: str = "") -> tuple[str | None, str]:
     key, dev = resolve(name)
     if not dev:
-        return None, ("Kayıtlı projeksiyon/TV yok. Önce kur: projeksiyonun IP adresini söyle "
-                      "(Ayarlar → Ağ → bağlı Wi-Fi'de görünür).")
-    target = dev["ip"] if ":" in dev["ip"] else f"{dev['ip']}:5555"
+        return None, ("Kayıtlı projeksiyon/TV yok. 'Projeksiyonu bul' de: ağda kendim ararım "
+                      "(projeksiyonda Geliştirici seçenekleri → Kablosuz hata ayıklama açık olmalı).")
+    target = _addr(dev["ip"])
     state_code, state = _run(["-s", target, "get-state"], timeout=6)
     if state_code != 0 or "device" not in state:
         ok, msg = connect(dev["ip"])
         if not ok:
-            return None, f"{key} bağlanamadı: {msg}"
+            moved = relocate(key, dev)                 # new IP or new wireless-debugging port?
+            if not moved:
+                return None, (f"{key} bağlanamadı: {msg}. Projeksiyon açık ve aynı Wi-Fi'de mi? "
+                              "Kablosuz hata ayıklama kapanmış olabilir.")
+            target = moved
     d = _load()
     d["last"] = key
     _save(d)
@@ -182,19 +201,134 @@ def shell(cmd: str, name: str = "", timeout: int = 20) -> tuple[bool, str]:
     return code == 0, out
 
 
+# ── finding it on the network ────────────────────────────────────────────────
+
+def mdns_services() -> list[dict]:
+    """Devices announcing wireless debugging: [{"name", "kind": connect|pairing, "addr"}]."""
+    code, out = _run(["mdns", "services"], timeout=8)
+    found = []
+    for line in (out or "").splitlines():
+        m = re.search(r"^(\S+)\s+_adb-tls-(connect|pairing)\._tcp\.?\s+(\d+\.\d+\.\d+\.\d+:\d+)", line.strip())
+        if m:
+            found.append({"name": m.group(1), "kind": m.group(2), "addr": m.group(3)})
+    return found
+
+
+def _local_subnets() -> list[str]:
+    """'192.168.1.' style prefixes of this computer's private IPv4 addresses."""
+    import socket
+    prefixes = []
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("10.255.255.255", 1))           # no packet is sent; picks the LAN interface
+        ip = probe.getsockname()[0]
+        probe.close()
+        if re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", ip):
+            prefixes.append(ip.rsplit(".", 1)[0] + ".")
+    except OSError:
+        pass
+    return prefixes
+
+
+def scan_port(prefix: str, port: int = 5555, timeout: float = 0.35, workers: int = 64) -> list[str]:
+    """Hosts on prefix.1-254 with `port` open (legacy network ADB)."""
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    def probe(i):
+        host = f"{prefix}{i}"
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return f"{host}:{port}"
+        except OSError:
+            return None
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return [h for h in pool.map(probe, range(1, 255)) if h]
+
+
+def discover(scan: bool = True) -> list[dict]:
+    """Every projector/TV FRIDAY could talk to right now.
+    [{"addr", "how": mdns|pairing|port5555|attached, "name"}] — pairing ones need a code."""
+    out, seen = [], set()
+    code, listing = _run(["devices"], timeout=6)
+    for line in (listing or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device" and ":" in parts[0]:
+            out.append({"addr": parts[0], "how": "attached", "name": ""})
+            seen.add(parts[0])
+    for svc in mdns_services():
+        if svc["addr"] in seen:
+            continue
+        out.append({"addr": svc["addr"], "how": "mdns" if svc["kind"] == "connect" else "pairing",
+                    "name": svc["name"]})
+        seen.add(svc["addr"])
+    if scan:
+        for prefix in _local_subnets():
+            for host in scan_port(prefix):
+                if host not in seen:
+                    out.append({"addr": host, "how": "port5555", "name": ""})
+                    seen.add(host)
+    return out
+
+
+def pair(addr: str, code: str) -> tuple[bool, str]:
+    """Android 11+ wireless debugging: pair once with the six-digit code shown on
+    the projector. `addr` may be empty — the pairing service is found by mDNS."""
+    code = re.sub(r"\D", "", str(code or ""))
+    if len(code) != 6:
+        return False, "Eşleştirme kodu 6 haneli olmalı (projeksiyonda 'Eşleştirme koduyla eşle' ekranında yazar)."
+    if not addr:
+        cands = [s["addr"] for s in mdns_services() if s["kind"] == "pairing"]
+        if not cands:
+            return False, ("Eşleştirme ekranını ağda göremedim. Projeksiyonda Kablosuz hata ayıklama → "
+                           "'Eşleştirme koduyla cihaz eşle' ekranı açıkken tekrar söyle.")
+        addr = cands[0]
+    rc, out = _run(["pair", addr, code], timeout=20)
+    ok = rc == 0 and "success" in (out or "").lower()
+    return ok, ("Eşleşti." if ok else f"Eşleşmedi: {out[:160]}")
+
+
+def _serial(target: str) -> str:
+    return _run(["-s", target, "shell", "getprop ro.serialno"], timeout=8)[1].strip()
+
+
+def relocate(key: str, dev: dict) -> str:
+    """The device stopped answering at its old address: find it again by serial
+    (mDNS first, then a scan of the home network) and update the record.
+    Returns the new target, or ''."""
+    want = str(dev.get("serial") or "")
+    for cand in discover(scan=True):
+        if cand["how"] == "pairing":
+            continue
+        ok, _ = connect(cand["addr"])
+        if not ok:
+            continue
+        if want and _serial(cand["addr"]) != want:
+            continue
+        d = _load()
+        rec = d.setdefault("devices", {}).get(key) or dict(dev)
+        rec["ip"] = cand["addr"]
+        d["devices"][key] = rec
+        d["last"] = key
+        _save(d)
+        return cand["addr"]
+    return ""
+
+
 def learn(name: str, ip: str, kind: str = "projector") -> tuple[bool, str]:
     """Connect and learn the device: model, maker, Android, screen, apps."""
     ok, msg = connect(ip)
     if not ok:
         return False, msg
-    target = ip if ":" in ip else f"{ip}:5555"
+    target = _addr(ip)
 
     def sh(c):
         return _run(["-s", target, "shell", c], timeout=20)[1]
     info = {"ip": ip, "kind": kind, "model": sh("getprop ro.product.model"),
             "maker": sh("getprop ro.product.manufacturer"), "android": sh("getprop ro.build.version.release"),
             "chip": sh("getprop ro.board.platform") or sh("getprop ro.hardware"),
-            "screen": sh("wm size").replace("Physical size:", "").strip()}
+            "screen": sh("wm size").replace("Physical size:", "").strip(),
+            "serial": sh("getprop ro.serialno")}
     pk = sh("pm list packages -3") + "\n" + sh("pm list packages -s")
     pkgs = sorted({ln.split(":", 1)[1].strip() for ln in pk.splitlines() if ln.startswith("package:")})
     info["apps"] = [p for p in pkgs if not p.startswith(("com.android.providers", "android.", "com.android.internal"))][:300]
@@ -229,8 +363,18 @@ def _ascii(text: str) -> str:
 
 
 def type_text(text: str, name: str = "", enter: bool = False) -> tuple[bool, str]:
-    """Type into the field that has focus (Turkish letters are written without
-    their marks — Android's input tool takes plain letters only)."""
+    """Type into the field that has focus. With the free 'ADB Keyboard' app on
+    the device Turkish letters go through intact; otherwise they are written
+    without their marks (Android's input tool takes plain letters only)."""
+    key, dev = resolve(name)
+    if "com.android.adbkeyboard" in ((dev or {}).get("apps") or []):
+        import base64
+        b64 = base64.b64encode(str(text).encode("utf-8")).decode()
+        ok, out = shell(f"am broadcast -a ADB_INPUT_B64 --es msg {b64}", name)
+        if ok and "result=0" in out.replace(" ", "").lower() or (ok and "Broadcast completed" in out):
+            if enter:
+                shell("input keyevent 66", name)
+            return True, "Yazıldı."
     t = _ascii(text)
     t = re.sub(r"([\\\"'`$&|;<>()*?!#~{}\[\]])", r"\\\1", t).replace(" ", "%s")
     ok, out = shell(f"input text \"{t}\"", name)

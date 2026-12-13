@@ -197,7 +197,7 @@ def wish_projector():
     proj = {n: d for n, d in devices.items() if isinstance(d, dict) and d.get("kind") == "projector"} or devices
     if not proj:                          # not set up yet is not broken
         return _r(WARN, "Projeksiyon henüz tanıtılmadı (isteğe bağlı)",
-                  "Projeksiyonda Ayarlar → Geliştirici → Kablosuz hata ayıklamayı aç, sonra 'projeksiyonu tanı, IP …' de.")
+                  "Projeksiyonda Geliştirici seçenekleri → Kablosuz hata ayıklamayı aç, sonra FRIDAY'a 'projeksiyonu bul' de; eşleştirme kodu isterse kodu söyle.")
     if not adb:
         return _r(WARN, f"Projeksiyon kayıtlı ({', '.join(proj)}) ama ADB aracı bu bilgisayarda yok",
                   "İlk projeksiyon komutunda FRIDAY ADB'yi kendisi indirir.")
