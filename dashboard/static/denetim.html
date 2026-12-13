@@ -216,6 +216,14 @@
         const K = need(ctx).win.FridayKit; const keys = Object.keys(K || {});
         return keys.length ? ok(`${keys.length} yardımcı işlev: ${keys.slice(0, 6).join(', ')}…`) : fail('Kit boş');
       });
+      add('MOTORLAR', 'Web becerileri (fotoğraf, araştırma, sayfa, kendini geliştirme)', async ctx => {
+        const a = need(ctx), names = ['image_search', 'research', 'read_page', 'photo', 'improve_yourself'];
+        const src = await (await get('smart.js?t=' + Date.now())).text();
+        const miss = names.filter(n => !src.includes(`name: '${n}'`));
+        if (miss.length) return fail('Eksik beceri: ' + miss.join(', '));
+        try { new Function(src); } catch (e) { return fail(`${e.name}: ${e.message}`); }
+        return a.win.FRIDAY && typeof a.win.FRIDAY.tool === 'function' ? ok(names.length + ' beceri hazır (deneme profilinde kapalı tutulur)') : fail('FRIDAY arayüzü yok');
+      });
       add('MOTORLAR', 'Projeksiyon rölesi', async ctx => {
         const R = need(ctx).win.FridayRelay;
         return R && typeof R.send === 'function' ? ok('Şifreli röle hazır, durum: ' + (R.status || 'boşta')) : fail('Röle yüklenmedi');
@@ -274,6 +282,8 @@
     reach('Hava durumu (Open-Meteo)', 'https://api.open-meteo.com/v1/forecast?latitude=41&longitude=29&current=temperature_2m');
     reach('Döviz kuru (Frankfurter)', 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=TRY');
     reach('Projeksiyon rölesi (ntfy)', 'https://ntfy.sh/v1/health');
+    reach('Fotoğraf arama (Openverse)', 'https://api.openverse.org/v1/images/?q=test&page_size=1');
+    reach('Fotoğraf arama yedeği (Wikimedia)', 'https://commons.wikimedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*');
     // 6 · this user's own setup (secrets are never shown)
     if (web) {
       add('KİŞİSEL KURULUM', 'Gemini anahtarı', async () => {
