@@ -66,6 +66,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('X-Frame-Options', 'DENY')
+        path = urlparse(self.path).path
+        if not path.startswith('/api/') and path != '/command-center.js':
+            # The window keeps a disk cache; without this an update's new CSS and
+            # JS were not seen until that cache happened to expire.
+            self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
     def reply(self, status, data):

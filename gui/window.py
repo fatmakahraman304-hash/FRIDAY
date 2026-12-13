@@ -357,6 +357,8 @@ class MainWindow(QMainWindow):
 
         # Stack: 0 = animated HUD, 1 = live camera, 2 = video
         self._hud_cam_stack = QStackedWidget()
+        # A full page (workspace, audit…) re-lays out the bottom bars so it gets the height.
+        self._hud_cam_stack.currentChanged.connect(lambda _i: QTimer.singleShot(0, self._fit_side_columns))
         self._hud_cam_stack.addWidget(self.hud)
         self._hud_cam_stack.addWidget(_cam_cont)
         self._hud_cam_stack.addWidget(self._video_cont)
@@ -1813,16 +1815,30 @@ class MainWindow(QMainWindow):
         self._header.layout().setContentsMargins(24,10,24,10)
         self._clock_lbl.setVisible(W>=700);self._date_lbl.setVisible(W>=900)
         dock_w=min(W-48,max(400,int(W*.62)))
-        self._dock.setGeometry((W-dock_w)//2,H-self._DOCK_H-18,dock_w,self._DOCK_H)
         bar_h=self._BAR_H
-        if hasattr(self,'_rose_rail'):
-            bar_w=min(W-24,self._rose_rail.sizeHint().width())
-            self._rose_rail.setGeometry((W-bar_w)//2,H-self._DOCK_H-18-bar_h-10,bar_w,bar_h)
+        rail_w=min(W-24,self._rose_rail.sizeHint().width()) if hasattr(self,'_rose_rail') else 0
+        # On a full page (workspace, audit, settings…) the button rail and the
+        # talk bar share ONE row when they fit, so the page gets their height.
+        stack=getattr(self,'_hud_cam_stack',None)
+        page_open=stack is not None and stack.currentWidget() is not getattr(self,'hud',None)
+        one_row=bool(rail_w) and page_open and W-48-rail_w-16>=560
+        if one_row:
+            dock_w=W-48-rail_w-16
+            x0=24
+            self._rose_rail.setGeometry(x0,H-self._DOCK_H-18+(self._DOCK_H-bar_h)//2,rail_w,bar_h)
+            self._dock.setGeometry(x0+rail_w+16,H-self._DOCK_H-18,dock_w,self._DOCK_H)
             self._rose_rail.raise_()
+            bar_h=0                                   # nothing stacked above the dock any more
+        else:
+            self._dock.setGeometry((W-dock_w)//2,H-self._DOCK_H-18,dock_w,self._DOCK_H)
+            if rail_w:
+                self._rose_rail.setGeometry((W-rail_w)//2,H-self._DOCK_H-18-bar_h-10,rail_w,bar_h)
+                self._rose_rail.raise_()
         top=self._header.height()+12;card_h=max(200,H-top-self._DOCK_H-bar_h-60);card_w=min(380,max(280,int(W*.3)))
         for card in (self._left_panel,self._right_panel):card.setGeometry(24,top,card_w,card_h)
         drawer=card_w+24 if self._left_panel.isVisible() or self._right_panel.isVisible() else 0
-        self._body_lay.setContentsMargins(24+drawer,12,24,self._DOCK_H+bar_h+58)
+        self._body_lay.setContentsMargins(24+drawer,12 if not page_open else 4,24,
+                                          self._DOCK_H+bar_h+(58 if not one_row else 30))
         self.hud.rose_dashboard=False
         if hasattr(self,'_net_panel'):self._net_panel.setVisible(card_h>=700)
         for w in (self._left_panel,self._right_panel,self._dock):w.raise_()

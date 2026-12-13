@@ -73,3 +73,31 @@ html body #friday-command-center{inset:12px 12px 12px auto;width:min(760px,calc(
 .mark-pulse::after{width:60px;height:60px;border:1px dashed #ffb341;animation:mark-ring .6s .08s cubic-bezier(.2,.7,.3,1) forwards}
 .mark-pulse.warn::before{border-color:#ffb341;box-shadow:0 0 14px #ffb341}
 @keyframes mark-ring{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+/* ── Bigger centre (user: "ortada çok küçük kalıyor"). The command box, the four
+   sections and the page chips used to take three stacked rows (~200 px) above the
+   page; now they take two thin rows, and pages that are one tool (Kod Asistanı)
+   fill the height instead of pushing their input box below the fold. ── */
+.mark-studio header.mark-header{min-height:0;padding:7px 22px;gap:12px}
+.mark-studio .mark-command{padding:3px 4px 3px 12px;max-width:none}
+.mark-studio .mark-command input{padding:6px 4px;font-size:14px}
+.mark-studio .mark-command button{padding:8px 14px}
+.mark-studio .mark-command .mark-find{padding:5px 10px}
+.mark-studio .mark-quick summary{padding:7px 12px}
+.mark-studio aside.mark-navigation{padding:0 22px}
+.mark-studio #nav{display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line)}
+.mark-studio .mark-sections{display:flex;gap:4px;padding:6px 0;flex:none}
+.mark-studio .mark-sections button{padding:7px 16px;letter-spacing:.14em;font-size:11px}
+.mark-studio .mark-pages{flex:1;min-width:0;padding:6px 0;border-bottom:0;gap:4px}
+.mark-studio .mark-pages button{min-height:28px;padding:5px 11px;font-size:12.5px}
+.mark-studio #content,.mark-studio.chat-layout-active #content{padding:16px 22px 22px}
+@media(max-width:1250px){.mark-studio #nav{display:block}.mark-studio .mark-sections{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.mark-studio .mark-pages{border-bottom:0}}
+/* Kod Asistanı: the window fills the page; the answer scrolls, the input stays in sight */
+.mark-studio #content.reference-code-content{display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.mark-studio .reference-code-content>.reference-code-window{flex:1;min-height:0;height:auto}
+.mark-studio .reference-code-history{overflow:auto;min-height:0}
+.mark-studio .reference-code-main{min-height:0;padding:16px 20px}
+.mark-studio #reference-code-answer{flex:1;min-height:0;overflow:auto}
+.mark-studio .reference-code-composer{margin:10px auto 0;max-width:1100px;flex:none}
+.mark-studio .reference-code-composer textarea{min-height:64px;max-height:30vh}
+/* agent cards: more per row on wide screens, a little larger text */
+.mark-studio .reference-agent-card h3,.mark-studio .reference-agent-card b{font-size:15px}
