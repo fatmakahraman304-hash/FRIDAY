@@ -91,7 +91,10 @@
         if (message.v !== 1 || typeof message.id !== 'string'
             || Math.abs(Date.now() - Number(message.ts)) > 120000) return;
         const item = state.pending.get(message.id);
-        if (!item) return;
+        if (!item) {
+          if (message.note && typeof api.onNote === 'function') { try { api.onNote(String(message.reply || '').slice(0, 400)); } catch {} }
+          return;
+        }
         state.pending.delete(message.id);
         clearTimeout(item.timer);
         item.resolve(String(message.reply || 'Komut tamamlandı.').slice(0, 400));
@@ -137,5 +140,6 @@
     }
   }
 
-  window.FridayRelay = { send, configure, get status() { return state.status; }, reset };
+  const api = { send, configure, get status() { return state.status; }, reset, onNote: null };
+  window.FridayRelay = api;
 })();

@@ -1649,11 +1649,21 @@ S.name = "FRIDAY";
   const receiver = () => devices.filter(d => d.kind === 'receiver').sort((a, b) => online(b) - online(a) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
   // Adopt the receiver's encrypted-relay link automatically: on iPhone the QR opens Safari,
   // whose storage the home-screen app cannot see, so the link arrives through the device list.
+  // Keep the encrypted relay open so a command doesn't wait for it to connect, and hear
+  // the projector's own "done" the moment it is said.
+  function warmRelay() {
+    const link = parseLanUrl(S.lanRemote);
+    if (!link || !window.FridayRelay) return;
+    window.FridayRelay.onNote = text => { toast('📽️ ' + text); sys('📽️ Projeksiyon: ' + text); try { tellBrain('Projeksiyondan haber: ' + text + ' Kullanıcıya kısaca söyle.'); } catch {} };
+    window.FridayRelay.configure(link).catch(() => {});
+  }
+  setTimeout(warmRelay, 1500);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(warmRelay, 300); });
   function adoptReceiverLan() {
     if (S.lanRemote) return;
     const rx = receiver();
     const link = rx && rx.lan ? parseLanUrl(rx.lan) : '';
-    if (link) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); }
+    if (link) { S.lanRemote = link; save(); toast('Projeksiyon kumandası bağlandı (GitHub gerekmez)'); warmRelay(); }
   }
   let lanPopup = null;
   window.addEventListener('message', e => {

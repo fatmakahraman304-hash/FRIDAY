@@ -121,7 +121,7 @@ final class RelayRemote {
                 HttpURLConnection con = (HttpURLConnection) url.openConnection();
                 current = con;
                 con.setConnectTimeout(12000);
-                con.setReadTimeout(90000);
+                con.setReadTimeout(60000);   // ntfy keeps the stream alive every ~45 s; a silent drop is noticed within a minute
                 con.setRequestProperty("Accept", "application/x-ndjson");
                 int code = con.getResponseCode();
                 if (code != 200) throw new java.io.IOException("HTTPS " + code);
@@ -172,6 +172,18 @@ final class RelayRemote {
         JSONObject out = new JSONObject().put("v", 1).put("id", id)
                 .put("ts", System.currentTimeMillis()).put("reply", reply);
         publish(outboundTopic, encrypt(out));
+    }
+
+    /** An unrequested message to the phone (e.g. "done" from the projector's agent), at once. */
+    void notifyPhone(String text) {
+        if (!running || outboundTopic == null) return;
+        new Thread(() -> {
+            try {
+                JSONObject out = new JSONObject().put("v", 1).put("id", "note-" + System.currentTimeMillis())
+                        .put("ts", System.currentTimeMillis()).put("note", true).put("reply", text);
+                publish(outboundTopic, encrypt(out));
+            } catch (Exception e) { Log.w("FRIDAY-Relay", "note failed", e); }
+        }, "aether-relay-note").start();
     }
 
     private void publish(String topic, String content) throws Exception {

@@ -284,7 +284,12 @@ public class ReceiverService extends Service {
                 return a == null ? null : a.screenshotJpeg();
             }
         };
-        ProjectorAgent agent = new ProjectorAgent(goal.trim(), key, ops, text -> results.add(new String[]{replyTo, text}));
+        ProjectorAgent agent = new ProjectorAgent(goal.trim(), key, ops, text -> {
+            // Straight to the phone over the HTTPS relay (seconds), and the Gist as the fallback.
+            RelayRemote relay = relayRemote;
+            if (relay != null) relay.notifyPhone(text);
+            results.add(new String[]{replyTo, text});
+        });
         new Thread(agent, "friday-projector-agent").start();
         return "Projeksiyonda başladım: ekrana bakıp kumandayı kendim kullanıyorum. Bitince telefona haber vereceğim.";
     }

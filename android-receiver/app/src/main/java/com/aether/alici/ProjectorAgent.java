@@ -44,6 +44,8 @@ final class ProjectorAgent implements Runnable {
     static final String KEYS = "up, down, left, right, ok, back, home, play_pause, play, pause, next, previous, fast_forward, rewind, volume_up, volume_down, mute";
 
     static volatile ProjectorAgent current;
+    /** The first model that answered; later steps (and runs) go straight to it. */
+    static volatile int workingModel = 0;
 
     private final String goal, key;
     private final Ops ops;
@@ -109,7 +111,7 @@ final class ProjectorAgent implements Runnable {
             history.add(n + ". " + action + " " + (text.isEmpty() ? String.valueOf(d.opt("keys")) : text) + " → " + (ok ? "tamam" : "OLMADI: " + note));
             failed = ok ? 0 : failed + 1;
             if (failed >= 3) return "Projeksiyon üç kez tepki vermedi: " + note;
-            Thread.sleep(1200);
+            Thread.sleep(700);
         }
         return MAX_STEPS + " adımda bitiremedim.";
     }
@@ -151,7 +153,9 @@ final class ProjectorAgent implements Runnable {
                         .put(new JSONObject().put("text", prompt)))))
                 .put("generationConfig", new JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2));
         Exception last = null;
-        for (String model : MODELS) {
+        for (int k = 0; k < MODELS.length; k++) {
+            int idx = (workingModel + k) % MODELS.length;
+            String model = MODELS[idx];
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                         + model + ":generateContent").openConnection();
@@ -168,6 +172,7 @@ final class ProjectorAgent implements Runnable {
                 JSONArray parts = js.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
                 StringBuilder out = new StringBuilder();
                 for (int i = 0; i < parts.length(); i++) if (!parts.getJSONObject(i).optBoolean("thought")) out.append(parts.getJSONObject(i).optString("text"));
+                workingModel = idx;
                 return parse(out.toString());
             } catch (Exception e) { last = e; }
         }

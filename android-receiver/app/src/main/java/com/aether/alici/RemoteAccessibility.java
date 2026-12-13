@@ -262,11 +262,11 @@ public class RemoteAccessibility extends AccessibilityService {
                     Bitmap hw = Bitmap.wrapHardwareBuffer(hb, cs);
                     Bitmap bm = hw.copy(Bitmap.Config.ARGB_8888, false);
                     hb.close();
-                    float sc = Math.min(1f, 1280f / Math.max(bm.getWidth(), bm.getHeight()));
+                    float sc = Math.min(1f, 1024f / Math.max(bm.getWidth(), bm.getHeight()));   // smaller = faster upload
                     if (sc < 1f) bm = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * sc), Math.round(bm.getHeight() * sc), true);
                     shotScale = sc; shotW = bm.getWidth(); shotH = bm.getHeight();
                     ByteArrayOutputStream o = new ByteArrayOutputStream();
-                    bm.compress(Bitmap.CompressFormat.JPEG, 72, o);
+                    bm.compress(Bitmap.CompressFormat.JPEG, 65, o);
                     out[0] = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
                 } catch (Exception ignored) { }
                 done.countDown();
