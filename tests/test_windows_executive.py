@@ -307,7 +307,8 @@ class WindowsExecutiveTests(unittest.TestCase):
             for thread in threads:
                 thread.start()
             for thread in threads:
-                thread.join(5)
+                thread.join(60)           # a slow CI runner can need well over 5 s for both journaled changes
+        self.assertFalse(any(t.is_alive() for t in threads), "a worker did not finish")
         self.assertFalse(errors)
         self.assertEqual(len(results), 2)
         self.assertTrue(all(r["status"] == "done" for r in results))
