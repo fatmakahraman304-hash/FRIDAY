@@ -568,8 +568,11 @@ _KIND_WORDS = (("phone", ("telefon", "phone", "cep")), ("tablet", ("tablet", "ip
 
 
 def devices() -> list[dict]:
-    """The other devices seen in the shared gist (latest heartbeat each)."""
-    return [dict(d) for d in _state["devices"]]
+    """The other devices (latest heartbeat each): the Gist's list, with what real-time
+    presence heard more recently on top — so "hangi cihazlar açık?" is right even when
+    GitHub lags."""
+    me = device_id()
+    return [dict(d) for d in _with_presence(list(_state["devices"])) if d.get("id") != me]
 
 
 def device_online(d: dict, now: float | None = None) -> bool:
