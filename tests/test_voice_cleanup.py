@@ -53,3 +53,47 @@ class Voices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Recordings(unittest.TestCase):
+    def test_microphone_recordings_are_deleted(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root / "outputs"
+            out.mkdir()
+            (out / "a1b2c3d4-mikrofon-1765612345678.webm").write_bytes(b"me")
+            (out / "mikrofon-17656.m4a").write_bytes(b"me")
+            (out / "a1b2c3d4-sunum.webm").write_bytes(b"keep")
+            gone = voice_cleanup.purge_user_voice([root])
+            self.assertEqual(len(gone), 2)
+            self.assertTrue((out / "a1b2c3d4-sunum.webm").exists())
+
+    def test_voice_conversation_drops_the_recording_after_transcribing(self):
+        from unittest import mock
+        from integrations.workspace.engine import jobs
+        with tempfile.TemporaryDirectory() as d:
+            store = mock.Mock()
+            store.root = Path(d)
+            (Path(d) / "outputs").mkdir()
+            rec = Path(d) / "outputs" / "a1b2c3d4-mikrofon-1.webm"
+            rec.write_bytes(b"me")
+            runtime = mock.Mock()
+            runtime.store = store
+            real = jobs.execute_job
+
+            def fake(rt, job):
+                if job["kind"] == "transcribe":
+                    raise ValueError("whisper yok")
+                return real(rt, job)
+            with mock.patch.object(jobs, "execute_job", side_effect=fake):
+                with self.assertRaises(ValueError):
+                    jobs._execute_job(runtime, {"id": "j", "kind": "voice_conversation",
+                                                "payload": {"file": rec.name}})
+            self.assertFalse(rec.exists())
+
+
+class PhoneVoices(unittest.TestCase):
+    def test_phone_never_uses_a_personal_voice(self):
+        root = Path(voice_cleanup.ROOT)
+        for rel in ("dashboard/static/app.html", "integrations/workspace/dist/local.js"):
+            self.assertIn("personal", (root / rel).read_text(encoding="utf-8"))

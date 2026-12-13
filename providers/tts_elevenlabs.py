@@ -84,6 +84,15 @@ def _match_voice(wanted: str, voices: list[tuple[str, str]]) -> str:
     return ""
 
 
+# Voices made from a real person's recording. FRIDAY does not speak in them.
+CLONED_CATEGORIES = {"cloned", "professional"}
+DEFAULT_STOCK_VOICE = "21m00Tcm4TlvDq8ikWAM"      # ElevenLabs' stock "Rachel"
+
+
+def is_cloned(voice: dict) -> bool:
+    return str((voice or {}).get("category") or "").lower() in CLONED_CATEGORIES
+
+
 class ElevenLabsTTS:
     def __init__(self, cfg: dict):
         self.key = (cfg.get("api_key") or "").strip()
@@ -117,6 +126,30 @@ class ElevenLabsTTS:
         if found:
             self.voice_id = found
             self._resolved_from = found
+
+    def _refuse_cloned_voice(self) -> None:
+        """FRIDAY never speaks in a CLONED voice — that is someone's real voice,
+        usually the user's own. If the chosen voice is a clone, a stock
+        (premade) voice is used instead. Checked once; never raises."""
+        if getattr(self, "_clone_checked", "") == self.voice_id or not self.key:
+            return
+        self._clone_checked = self.voice_id
+        try:
+            import httpx
+            with httpx.Client(timeout=15.0) as cl:
+                r = cl.get(f"{API}/voices", headers={"xi-api-key": self.key})
+                if r.status_code >= 400:
+                    return
+                voices = r.json().get("voices") or []
+        except Exception:
+            return
+        mine = next((v for v in voices if v.get("voice_id") == self.voice_id), None)
+        if mine is None or not is_cloned(mine):
+            return
+        stock = next((v.get("voice_id") for v in voices if not is_cloned(v) and v.get("voice_id")), "")
+        print("[TTS] ElevenLabs: chosen voice is a clone — using a stock voice instead")
+        self.voice_id = stock or DEFAULT_STOCK_VOICE
+        self._clone_checked = self.voice_id
 
     # ── requests ─────────────────────────────────────────────────────────────
     def _headers(self) -> dict:
@@ -153,6 +186,7 @@ class ElevenLabsTTS:
         if not self.voice_id:
             raise RuntimeError("no ElevenLabs voice is chosen")
         await asyncio.to_thread(self._resolve_voice)
+        await asyncio.to_thread(self._refuse_cloned_voice)
         text = (text or "").strip()
         if not text:
             return

@@ -83,6 +83,7 @@ NO_CARD = {
                     "opens its own screen; the page reveal plays"),
     **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
+    "learn_new_skill": "the coding hologram shows the agent writing the new tool",
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is

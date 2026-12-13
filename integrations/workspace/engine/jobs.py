@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 import time
@@ -294,7 +295,16 @@ def _execute_job(runtime, job):
         target.write_text('\n\n'.join(results), encoding='utf-8')
         return {'answer': results[-1], 'artifacts': [target.name], 'rounds':rounds}
     if kind == 'voice_conversation':
-        transcript = execute_job(runtime, {'id':job['id'], 'kind':'transcribe', 'payload':{'file':data['file'], 'language':data.get('language','tr')}})
+        try:
+            transcript = execute_job(runtime, {'id':job['id'], 'kind':'transcribe', 'payload':{'file':data['file'], 'language':data.get('language','tr')}})
+        finally:
+            # The microphone recording is the user's own voice: it is only needed
+            # until it is written down, so it is not kept.
+            if re.fullmatch(r'(?:[0-9a-f]{8}-)?mikrofon-\d+\.(?:webm|m4a)', str(data.get('file') or '')):
+                try:
+                    output_path(store, data['file']).unlink(missing_ok=True)
+                except (OSError, ValueError):
+                    pass
         if not transcript['answer'].strip():
             raise ValueError('Kayıtta anlaşılabilir konuşma bulunamadı')
         from .features import model_for

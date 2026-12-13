@@ -439,7 +439,19 @@
                           toast(speakOn ? 'Yanıtlar telefonda da seslendirilecek' : 'Telefon sesi kapalı'); };
     function speak(text) {
       if (!speakOn || !window.speechSynthesis) return;
-      try { const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; speechSynthesis.speak(u); } catch {}
+      try {
+        const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR';
+        const v = fridayVoice(); if (v) u.voice = v;
+        speechSynthesis.speak(u);
+      } catch {}
+    }
+    // FRIDAY speaks only in a stock Turkish voice — never a Personal Voice
+    // (iPhone's "your own voice") or any other voice made from a real person.
+    function fridayVoice() {
+      const all = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+      const own = v => /personal|kişisel|persona/i.test((v.voiceURI || '') + ' ' + (v.name || ''));
+      const tr = all.filter(v => /^tr/i.test(v.lang || '') && !own(v));
+      return tr.find(v => /yelda|female|kadın|emel|seda/i.test(v.name || '')) || tr[0] || null;
     }
 
     // ── Reactor and waveform ─────────────────────────────────────────────────
@@ -1271,7 +1283,7 @@
         } catch (_) {
           const sp = ctx.createScriptProcessor(4096, 1, 1);
           sp.onaudioprocess = e => { sendFrame(_f32toPcm16(e.inputBuffer.getChannelData(0), rate)); };
-          src.connect(sp); sp.connect(ctx.destination); _audioNd = sp;
+          src.connect(sp); const mute = ctx.createGain(); mute.gain.value = 0; sp.connect(mute); mute.connect(ctx.destination); _audioNd = sp;  // never play the mic back
         }
         micBtn.textContent = '⏹'; micBtn.title = 'Durdurmak için dokun'; micBtn.classList.add('recording');
         stTitle.textContent = 'Dinliyor...'; stSub.textContent = 'Konuş, FRIDAY seni duyuyor.';

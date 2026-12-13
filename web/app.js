@@ -2120,7 +2120,7 @@ S.name = "FRIDAY";
       micNode = new AudioWorkletNode(micCtx, 'jp'); micNode.port.onmessage = e => handle(e.data); src.connect(micNode);
     } catch {
       micNode = micCtx.createScriptProcessor(4096, 1, 1); micNode.onaudioprocess = e => handle(e.inputBuffer.getChannelData(0));
-      src.connect(micNode); micNode.connect(micCtx.destination);
+      src.connect(micNode); const mute = micCtx.createGain(); mute.gain.value = 0; micNode.connect(mute); mute.connect(micCtx.destination);  // never play the mic back
     }
     micOn = true; $('mic').classList.add('live'); $('mic').textContent = '⏹'; beatDirty = true; keepAwake();
     if (!playing()) setState('listening');

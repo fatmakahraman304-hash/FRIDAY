@@ -4,7 +4,9 @@ FRIDAY once had a "seslendir with your own voice" feature (XTTS voice cloning in
 the workspace). It kept, under the workspace's `outputs/` folder:
   <job>-clone.json   the job settings, naming the reference recording
   <job>-cloned.wav   speech generated in the user's voice
-and the reference recording itself (the user's voice). The feature is gone;
+and the reference recording itself (the user's voice). The workspace's
+"Mikrofonla konuş" also kept every microphone recording (mikrofon-<time>.webm);
+those are the user's voice too and go as well. The feature is gone;
 this removes what it left on this computer. Only files a clone job named are
 touched — other audio in outputs/ (transcripts, Piper speech) stays.
 
@@ -13,9 +15,11 @@ Idempotent and quick: it runs on every start and does nothing once clean.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+RECORDING = re.compile(r"(?:[0-9a-f]{8}-)?mikrofon-\d+\.(?:webm|m4a)")
 
 
 def workspace_roots() -> list[Path]:
@@ -60,6 +64,8 @@ def purge_user_voice(roots=None) -> list[str]:
             doomed.add(cfg)
         if outputs.is_dir():
             doomed.update(outputs.glob("*-cloned.wav"))
+            # "Mikrofonla konuş" recordings: the user's own voice, kept by older versions.
+            doomed.update(p for p in outputs.iterdir() if RECORDING.fullmatch(p.name))
         for path in sorted(doomed):
             try:
                 if path.is_file():

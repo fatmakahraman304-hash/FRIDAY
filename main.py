@@ -768,6 +768,7 @@ class FridayLive:
         self.ui.get_plugins = self._plugin_registry.list_for_ui
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
+        self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
         self.ui.request_sleep = self._sleep_after_reply   # quiet_mode(listen=false): stop listening
 
         # Tool access for plugins that ORCHESTRATE other tools rather than doing
@@ -1260,6 +1261,29 @@ class FridayLive:
             self.ui.write_log("SYS: The model stopped answering — reconnecting.")
             self.request_reconnect(keep_context=True, reason="no response")
             return          # this session is going away; the new one gets its own watcher
+
+    def reload_plugins(self, announce: str = "") -> list[str]:
+        """Thread-safe: re-scan plugins/ so a tool the coding agent just wrote
+        is offered to the model, then rebuild the session (keeping the
+        conversation) so the new tool list takes effect. `announce` is said
+        first thing in the new session. Returns the plugin names now loaded."""
+        base = Path(__file__).resolve().parent
+        core_names = ({t["name"] for t in TOOL_DECLARATIONS} | self._action_registry.names())
+        try:
+            registry = discover_plugins(
+                plugins_dir=base / "plugins", core_tool_names=core_names,
+                logger=lambda msg: print(f"[Plugins] {msg}"),
+                notify=lambda msg: self.ui.write_log(f"SYS: {msg}"))
+        except Exception as exc:
+            self.ui.write_log(f"SYS: Eklentiler yeniden yüklenemedi: {exc}")
+            return []
+        self._plugin_registry = registry
+        self.ui.get_plugins = registry.list_for_ui
+        self.ui.get_plugin_settings = registry.settings_schemas
+        if announce:
+            self._outbox.append(announce)          # said as soon as the new session is up
+        self.request_reconnect(keep_context=True, reason="new skill")
+        return sorted(d.get("name", "") for d in registry.get_tool_declarations())
 
     def request_reconnect(self, keep_context: bool = True, reason: str = ""):
         """Thread-safe: ask the run loop to tear down and rebuild the Live

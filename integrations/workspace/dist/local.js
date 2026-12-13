@@ -309,6 +309,10 @@ function speak(text) {
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'tr-TR';
+  // Only a stock Turkish voice — never a Personal Voice or any voice made from a real person.
+  const own = v => /personal|kişisel|persona/i.test((v.voiceURI || '') + ' ' + (v.name || ''));
+  const voices = (speechSynthesis.getVoices() || []).filter(v => /^tr/i.test(v.lang || '') && !own(v));
+  if (voices.length) utterance.voice = voices[0];
   speechSynthesis.speak(utterance);
 }
 function renderJarvis() {
