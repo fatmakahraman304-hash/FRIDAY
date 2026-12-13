@@ -97,3 +97,45 @@ class PhoneVoices(unittest.TestCase):
         root = Path(voice_cleanup.ROOT)
         for rel in ("dashboard/static/app.html", "integrations/workspace/dist/local.js"):
             self.assertIn("personal", (root / rel).read_text(encoding="utf-8"))
+
+
+class CloneEngine(unittest.TestCase):
+    def test_engine_file_settings_and_recording_are_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "providers").mkdir()
+            (root / "providers" / "tts_xtts.py").write_text("PROVIDER = {}")
+            rec = root / "friday_voice.wav"
+            rec.write_bytes(b"me")
+            keep = root / "notlar.txt"
+            keep.write_text("x")
+            gone = voice_cleanup.purge_clone_engine(root, forget=lambda: [str(rec), str(keep)])
+            self.assertIn("providers/tts_xtts.py", gone)
+            self.assertFalse(rec.exists())
+            self.assertTrue(keep.exists())              # only audio files named by the clone setting
+
+    def test_settings_forget_the_clone(self):
+        import json
+        from unittest import mock
+        from memory import config_manager as cm
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "api_keys.json"
+            f.write_text(json.dumps({"providers": {
+                "mode": "gemini", "pipeline": {"stt": "", "llm": "", "tts": "xtts"},
+                "creds": {"xtts": {"speaker_wav": "C:/x/friday_voice.wav", "language": "tr"},
+                          "elevenlabs": {"api_key": "k"}}}}))
+            with mock.patch.object(cm, "CONFIG_FILE", f), mock.patch.object(cm, "ensure_config_dir", lambda: None):
+                self.assertEqual(cm.forget_voice_clone(), ["C:/x/friday_voice.wav"])
+                block = cm.get_providers()
+                self.assertNotIn("xtts", block["creds"])
+                self.assertIn("elevenlabs", block["creds"])
+                self.assertEqual(block["pipeline"]["tts"], "")
+                self.assertEqual(block["mode"], "gemini")
+                self.assertEqual(cm.forget_voice_clone(), [])
+
+    def test_registry_refuses_clone_engines(self):
+        from providers import registry
+        from providers.base import Field
+        self.assertTrue(registry._is_voice_clone({"id": "xtts"}))
+        self.assertTrue(registry._is_voice_clone({"id": "x", "needs": (Field("speaker_wav", "Ses"),)}))
+        self.assertFalse(registry._is_voice_clone({"id": "piper", "needs": (Field("voice", "Ses"),)}))

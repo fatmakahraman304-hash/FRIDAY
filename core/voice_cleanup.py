@@ -76,14 +76,56 @@ def purge_user_voice(roots=None) -> list[str]:
     return deleted
 
 
+CLONE_ENGINE_FILES = ("providers/tts_xtts.py",)
+AUDIO_SUFFIXES = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".webm")
+
+
+def purge_clone_engine(root: Path = ROOT, forget=None) -> list[str]:
+    """Remove a locally added voice-clone engine (XTTS): its module file, its
+    settings (the path to the user's recording) and the recording itself.
+
+    The recording may sit outside FRIDAY's folder (for example in the user's
+    home folder); it is deleted only because FRIDAY's own clone setting names
+    it, and only if it is an audio file. Returns what was deleted."""
+    gone = []
+    for rel in CLONE_ENGINE_FILES:
+        path = Path(root) / rel
+        try:
+            if path.is_file():
+                path.unlink()
+                gone.append(rel)
+        except OSError:
+            pass
+    try:
+        if forget is None:
+            from memory.config_manager import forget_voice_clone as forget
+        recordings = forget() or []
+    except Exception:
+        recordings = []
+    for raw in recordings:
+        path = Path(raw).expanduser()
+        try:
+            if path.suffix.lower() in AUDIO_SUFFIXES and path.is_file():
+                path.unlink()
+                gone.append(path.name)
+        except OSError:
+            pass
+    return gone
+
+
 def run_in_background(log=None) -> None:
     import threading
 
     def work():
+        gone = []
         try:
-            gone = purge_user_voice()
+            gone += purge_clone_engine()
         except Exception:
-            return
+            pass
+        try:
+            gone += purge_user_voice()
+        except Exception:
+            pass
         if gone and callable(log):
             log(f"SYS: Kayıtlı sesin silindi ({len(gone)} dosya). FRIDAY artık yalnızca kendi sesini "
                 f"ve JARVIS'in sesini kullanıyor.")

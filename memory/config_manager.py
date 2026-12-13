@@ -1013,6 +1013,48 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
     _write_config(data)
 
 
+# Voice-clone engines: they speak in a real person's recorded voice. FRIDAY speaks
+# only in her own voice (and JARVIS in his), so these are never kept in settings.
+CLONE_TTS_IDS = ("xtts",)
+CLONE_VOICE_FIELDS = ("speaker_wav", "reference_wav", "voice_sample", "clone_wav")
+
+
+@_locked
+def forget_voice_clone() -> list[str]:
+    """Remove every voice-clone engine from the settings: its stored values
+    (the path to the user's recording) and any pipeline slot it fills.
+    Returns the recording paths it pointed at, so they can be deleted."""
+    data = _read_for_write()
+    block = data.get("providers")
+    if not isinstance(block, dict):
+        return []
+    block = dict(block)
+    creds = block.get("creds") if isinstance(block.get("creds"), dict) else {}
+    creds = dict(creds)
+    clone = [pid for pid, values in creds.items()
+             if str(pid).split("@")[0] in CLONE_TTS_IDS
+             or (isinstance(values, dict) and any(k in values for k in CLONE_VOICE_FIELDS))]
+    paths = []
+    for pid in clone:
+        values = creds.pop(pid) or {}
+        if isinstance(values, dict):
+            paths += [str(values[k]) for k in CLONE_VOICE_FIELDS if values.get(k)]
+    pipe = dict(block.get("pipeline") or {}) if isinstance(block.get("pipeline"), dict) else {}
+    changed_pipe = False
+    for slot, pid in list(pipe.items()):
+        if str(pid or "").split("@")[0] in CLONE_TTS_IDS or pid in clone:
+            pipe[slot] = ""
+            changed_pipe = True
+    if not clone and not changed_pipe:
+        return []
+    block["creds"] = creds
+    if isinstance(block.get("pipeline"), dict):
+        block["pipeline"] = pipe
+    data["providers"] = block
+    _write_config(data)
+    return paths
+
+
 def get_workspace_routing() -> dict:
     config=load_api_keys()
     value = config.get('workspace_routing',config.get('umay_routing'))

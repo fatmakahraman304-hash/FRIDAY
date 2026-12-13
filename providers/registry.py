@@ -58,11 +58,23 @@ def _load(module_name: str) -> Optional[dict]:
         _failed[module_name] = err
         return None
 
+    if _is_voice_clone(decl):
+        _failed[module_name] = "FRIDAY yalnızca kendi sesiyle konuşur; ses klonlama motoru yüklenmez."
+        return None
+
     decl = dict(decl)
     decl["_module"] = module_name
     decl["_available"] = bool(getattr(mod, "available", lambda: True)())
     _declarations[decl["id"]] = decl
     return decl
+
+
+def _is_voice_clone(decl: dict) -> bool:
+    """A speech engine that speaks in a recorded person's voice (XTTS and the like)."""
+    if str(decl.get("id") or "").lower() in ("xtts",) or "clone" in str(decl.get("label") or "").lower():
+        return True
+    keys = {getattr(f, "key", "") for f in decl.get("needs") or ()}
+    return bool(keys & {"speaker_wav", "reference_wav", "voice_sample", "clone_wav"})
 
 
 def discover(kind: str = "") -> list[dict]:
