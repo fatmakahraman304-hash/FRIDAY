@@ -121,3 +121,21 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
   dokunuşta, `.sheet` paneller açılırken hologram açılışı.
   `prefers-reduced-motion` açıksa efektler kapanır.
 - **Çalışma alanı** (`integrations/workspace/dist/mark.js`): aynı nabız.
+
+## HUD kartları
+
+FRIDAY bir iş yaparken HUD'un sağında küçük hologram kartlar çıkar
+(`core/hud_cards.py` neyin kart olacağını seçer, `gui/hud_cards.py` çizer):
+
+- **İşlem kartı** — web araması, uygulama açma, mesaj, YouTube, tarayıcı,
+  dosyalar, kod ajanı, görsel üretimi, rota, akıllı ev, cihaza gönderme…
+  Çalışırken dönen halka, bitince ✓ / ✕; arka planda sürüyorsa "…".
+- **Gösterge** — ses ve parlaklık ayarlandığında (değer bilgisayardan geri
+  okunur), pil düzeyi.
+- **Bilgi kartı** — hava durumu (sıcaklık + durum), kurulan ve çalan
+  hatırlatma, bağlanan / ayrılan cihaz.
+
+Bellek kaydı, iç kontroller gibi altyapı işleri kart göstermez. En fazla dört
+kart görünür; tıklanan kart kapanır. Tek giriş noktası `main._execute_tool`:
+her araç çağrısı başta ve sonda `core.hud_cards.card_for` ile değerlendirilir;
+ekranda bir hata hiçbir zaman aracın sonucunu etkilemez.

@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
     _workspace_page_sig = pyqtSignal(str)   # open one page of the workspace (voice)
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _code_holo_sig  = pyqtSignal(object)     # coding agent events — hologram over the HUD
+    _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
@@ -445,6 +446,7 @@ class MainWindow(QMainWindow):
         self._workspace_page_sig.connect(self._open_workspace_page)
         self._codejob_sig.connect(self._show_code_job)
         self._code_holo_sig.connect(self._on_code_holo_event)
+        self._hud_card_sig.connect(self._show_hud_card)
         try:
             from gui.click_fx import reveal as _reveal
             self._hud_cam_stack.currentChanged.connect(
@@ -2795,6 +2797,16 @@ class MainWindow(QMainWindow):
             self._show_code_job(job)
         else:
             self._code_job_clock.stop()
+
+    def _show_hud_card(self, card):
+        """Slot — Qt main thread. One HUD card on the right of the centre view."""
+        if not isinstance(card, dict):
+            return
+        cards = getattr(self, "_hud_cards", None)
+        if cards is None:
+            from gui.hud_cards import HudCards
+            cards = self._hud_cards = HudCards(self.hud)
+        cards.push(card)
 
     def _on_code_holo_event(self, event):
         """Slot — Qt main thread. Draws the coding agent's live hologram."""

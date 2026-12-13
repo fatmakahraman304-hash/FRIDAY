@@ -1066,6 +1066,13 @@ class FridayLive:
         return True
 
     def _routine_say(self, text: str) -> None:
+        try:                                   # seen as well as heard
+            if callable(getattr(self.ui, "show_hud", None)):
+                self.ui.show_hud({"id": f"reminder:{time.monotonic()}", "kind": "info", "title": "HATIRLATMA",
+                                  "icon": "⏰", "value": time.strftime("%H:%M"),
+                                  "detail": " ".join(str(text).split())[:80], "state": "ok"})
+        except Exception:
+            pass
         self.plugin_say(
             "[REMINDER — the user asked earlier to be reminded of this now]\n"
             f"{text}\n"
@@ -1968,22 +1975,36 @@ class FridayLive:
 
         return out
 
+    def _hud_card(self, tool: str, args: dict, phase: str, result, card_id: str) -> None:
+        """Show what a tool is doing as a HUD card. Never lets the screen cost a tool call."""
+        try:
+            from core import hud_cards
+            card = hud_cards.card_for(tool, args, phase, str(result or ""), card_id)
+            if card and callable(getattr(self.ui, "show_hud", None)):
+                self.ui.show_hud(card)
+        except Exception as exc:
+            print(f"[HUD] card skipped: {exc}")
+
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         """Run a tool and record what happened in the Control Centre's live
         activity log — the real outcome, read from the tool's own result."""
         from core import activity
         args = dict(fc.args or {})
+        card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
+        self._hud_card(fc.name, args, "start", "", card_id)
         try:
             resp = await self._execute_tool_inner(fc)
         except BaseException as exc:
             if not isinstance(exc, asyncio.CancelledError):
                 activity.record_tool(fc.name, args, error=exc)
+                self._hud_card(fc.name, args, "end", f"error: {exc}", card_id)
             raise
         try:
             result = (getattr(resp, "response", None) or {}).get("result", "")
         except Exception:
             result = ""
         activity.record_tool(fc.name, args, result=result)
+        self._hud_card(fc.name, args, "end", result, card_id)
         try:                                   # learning from its own mistakes, with every tool
             from core import tool_lessons
             ok_now = activity.status_of(result) == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
@@ -4129,6 +4150,14 @@ class FridayLive:
             # becomes silent context here, so the talk goes on where it was.
             def _on_device(event, dev, ui=self.ui):
                 who = sync_hub.describe_device(dev)
+                try:
+                    from core import hud_cards
+                    card = hud_cards.device_card(event, who, sync_hub.describe_caps(dev.get("caps"))
+                                                 if event == "new" else "")
+                    if card and callable(getattr(ui, "show_hud", None)):
+                        ui.show_hud(card)
+                except Exception:
+                    pass
                 if event == "new":
                     caps = sync_hub.describe_caps(dev.get("caps"))
                     ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")

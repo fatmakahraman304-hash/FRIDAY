@@ -382,6 +382,11 @@ class FridayUI:
         """Thread-safe: open one page of the workspace (e.g. 'Video Üret')."""
         self._win._workspace_page_sig.emit(str(page))
 
+    def show_hud(self, card: dict) -> None:
+        """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""
+        if isinstance(card, dict):
+            self._win._hud_card_sig.emit(dict(card))
+
     def show_code_job(self, job: dict) -> None:
         """Thread-safe: draw the coding agent's live progress in the panel."""
         self._win._codejob_sig.emit(dict(job))
