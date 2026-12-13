@@ -48,6 +48,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write          # only to keep the screenshots on the ci-shots branch
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,6 +78,18 @@ jobs:
         with:
           name: alici-emulator-shots
           path: shots/
+      - name: Keep the screenshots on the ci-shots branch (reviewable without artifacts)
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/pub && cp shots/*.png shots/results.txt shots/logcat.txt /tmp/pub/ 2>/dev/null || true
+          cd /tmp/pub
+          git init -q -b ci-shots
+          git -c user.name=ci -c user.email=ci@local add -A
+          git -c user.name=ci -c user.email=ci@local commit -qm "Alıcı emulator shots ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-shots
   sign:
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.sign_candidate && github.ref == 'refs/heads/main'
