@@ -40,6 +40,8 @@ class ArView(QWidget):
     topic_requested = pyqtSignal(str)          # a chip was tapped: news | weather | … | room
     books_ready = pyqtSignal(int, object, str)  # scan id, books, error
     book_info = pyqtSignal(int, object)        # book index, details dict | error str
+    pointer = pyqtSignal(int, object)          # generation, {"x","y","pose"} (mirrored, 0..1) | None
+    hand_note = pyqtSignal(int, str)           # generation, why finger pointing is off
 
     CHIPS = (("news", "📰 haber"), ("weather", "🌤 hava"), ("todo", "✅ görevler"),
              ("system", "💻 sistem"), ("books", "📚 kitaplık"), ("room", "🗣 oda"))
@@ -77,6 +79,15 @@ class ArView(QWidget):
         self._book_rects: list = []
         self.books_ready.connect(self._on_books)
         self.book_info.connect(self._on_info)
+        # point at a book with a finger (core/hand_pose.py, MediaPipe from Holo Masa)
+        from core.hand_pose import PointSelect
+        self.finger = None                   # {"x", "y", "pose"} in screen-frame terms
+        self.hover, self.hold = -1, 0.0
+        self._select = PointSelect()
+        self.hand_msg = ""
+        self._panel_rects: list = []
+        self.pointer.connect(self._on_pointer)
+        self.hand_note.connect(lambda g, t: g == self._gen and setattr(self, "hand_msg", t))
 
     # ── content ───────────────────────────────────────────────────────────
     def show_payload(self, payload: dict) -> None:
@@ -139,13 +150,41 @@ class ArView(QWidget):
             detector = PageSwipe()
             self.camera_state.emit(generation, "")
             period = 1.0 / CAMERA_FPS
+            tracker, tried = None, False
+            from core.hand_pose import fingertip, pose
             while not stop.wait(period):
                 ok, frame = camera.read()
                 if not ok:
                     raise RuntimeError("no frame")
+                hand_busy = False
+                if self.mode == "books":
+                    if not tried:
+                        tried = True
+                        try:
+                            from core.holo_desk import HandTracker
+                            tracker = HandTracker()
+                        except Exception:
+                            tracker = None
+                            self.hand_note.emit(generation, "Parmakla seçim için Holo Masa → El takibini kur")
+                    if tracker is not None:
+                        try:
+                            hands = tracker.detect(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
+                                                   int(time.monotonic() * 1000))
+                        except Exception:
+                            hands = []
+                        best = max(hands, key=lambda hnd: hnd.get("score", 0), default=None)
+                        if best is not None:
+                            kind = pose(best["points"])
+                            tx, ty = fingertip(best["points"])
+                            hand_busy = kind in ("point", "pinch")
+                            self.pointer.emit(generation, {"x": 1.0 - tx, "y": ty, "pose": kind})
+                        else:
+                            self.pointer.emit(generation, None)
                 # The detector sees the raw frame: a hand moving to the user's
                 # right moves LEFT in it, which PageSwipe reports as +1 (next).
                 direction = detector.feed(frame)
+                if hand_busy:
+                    direction = 0                   # a pointing hand is not a page swipe
                 self._raw = frame
                 if self._ref is not None:           # has the camera moved since the scan?
                     grey = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 48))
@@ -162,6 +201,10 @@ class ArView(QWidget):
         except Exception:
             error = "Kamera açılamadı — ← → ya da sürükleyerek gez."
         finally:
+            try:
+                tracker.close()
+            except Exception:
+                pass
             if camera is not None:
                 camera.release()
             if not stop.is_set():
@@ -216,7 +259,7 @@ class ArView(QWidget):
             self.scan_state, self.scan_msg = "error", error
         else:
             self.scan_state = "done"
-            self.scan_msg = (f"{len(self.books)} kitap bulundu — birine dokun"
+            self.scan_msg = (f"{len(self.books)} kitap bulundu — parmakla göster ya da dokun"
                              if self.books else "Okunabilen kitap sırtı bulunamadı — yaklaş ve tekrar tara.")
         self.update()
 
@@ -246,6 +289,37 @@ class ArView(QWidget):
         if index == self.selected:
             self.info = info
             self.update()
+
+    def _on_pointer(self, generation: int, finger) -> None:
+        if generation != self._gen or self.mode != "books":
+            return
+        now = time.monotonic()
+        self.finger = finger if isinstance(finger, dict) else None
+        target = -1
+        if self.finger and self.finger.get("pose") in ("point", "pinch"):
+            pos = self._screen_point(self.finger["x"], self.finger["y"])
+            if pos is not None and not any(r.contains(pos) for r in self._panel_rects):
+                target = next((i for i, r in self._book_rects if r.contains(pos)), -1)
+        if target >= 0 and self.finger.get("pose") == "pinch" and target != self.selected:
+            self._select.reset()
+            self.hover, self.hold = target, 1.0
+            self.select_book(target)                  # a pinch is a click
+            return
+        if target == self.selected and target >= 0:
+            self.hover, self.hold = target, 0.0       # already open
+            self._select.reset()
+        else:
+            self.hover, self.hold, chosen = self._select.feed(target, now)
+            if chosen >= 0:
+                self.select_book(chosen)
+        self.update()
+
+    def _screen_point(self, x: float, y: float) -> QPointF | None:
+        m = self._frame_map()
+        if m is None:
+            return None
+        dw, dh, ox, oy = m
+        return QPointF(ox + x * dw, oy + y * dh)
 
     def _frame_map(self):
         """(scale, ox, oy, fw, fh): how the frame sits in the widget (cover fit)."""
@@ -432,7 +506,7 @@ class ArView(QWidget):
         p.setFont(px_font(18, QFont.Weight.Bold))
         p.setPen(QColor(C.TEXT))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, "×")
-        hint = ("✋ sağa / sola savur: önceki · sonraki kitap   ·   👆 kitaba dokun: aç   ·   Esc geri"
+        hint = ("☝ parmakla kitabı göster, bekle: aç   ·   🤏 çimdikle: hemen aç   ·   ✋ savur: önceki · sonraki   ·   Esc geri"
                 if self.mode == "books" else
                 self.camera_note + "   ·   ← → · sürükle · Esc kapat")
         p.setFont(px_font(12, spacing=1.0))
@@ -593,7 +667,7 @@ class ArView(QWidget):
             if r is None:
                 continue
             self._book_rects.append((i, r))
-            sel = i == self.selected
+            sel = i == self.selected or (i == self.hover and self.hold > 0)
             fill = QColor(C.PRI)
             fill.setAlpha(70 if sel else 28)
             p.fillRect(r, fill)
@@ -625,8 +699,52 @@ class ArView(QWidget):
                 self._label(p, self._banner_rect(), msg, amber, filled=True)
             else:
                 self._label(p, self._banner_rect(), self.scan_msg.upper(), cyan)
+        self._panel_rects = []
         if self.selected >= 0:
             self._book_panels(p, w, h)
+        self._finger_cursor(p)
+        if self.hand_msg:
+            p.setFont(px_font(11))
+            p.setPen(QColor(C.ACC))
+            p.drawText(QRectF(0, h - 52, w, 18), Qt.AlignmentFlag.AlignCenter, self.hand_msg)
+
+    def _finger_cursor(self, p: QPainter) -> None:
+        f = self.finger
+        if not f or f.get("pose") not in ("point", "pinch"):
+            return
+        pos = self._screen_point(f["x"], f["y"])
+        if pos is None:
+            return
+        amber, cyan = QColor(C.ACC), QColor(C.PRI)
+        glow = QRadialGradient(pos, 22)
+        g0 = QColor(cyan)
+        g0.setAlpha(170)
+        glow.setColorAt(0, g0)
+        glow.setColorAt(1, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(pos, 22, 22)
+        p.setBrush(QColor(C.WHITE))
+        p.drawEllipse(pos, 4, 4)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(cyan, 1.4))
+        p.drawEllipse(pos, 14, 14)
+        if self.hold > 0:                            # hold-to-open ring fills up
+            p.setPen(QPen(amber, 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(QRectF(pos.x() - 18, pos.y() - 18, 36, 36), 90 * 16, -int(360 * 16 * self.hold))
+            if 0 <= self.hover < len(self.books):
+                p.setFont(px_font(12, QFont.Weight.Bold, spacing=1.2))
+                text = self.books[self.hover]["title"].upper()
+                fm = QFontMetricsF(p.font())
+                box = QRectF(pos.x() + 24, pos.y() - 12, fm.horizontalAdvance(text) + 18, 24)
+                bg = QColor(C.BG)
+                bg.setAlpha(210)
+                p.setBrush(bg)
+                p.setPen(QPen(amber, 1.2))
+                p.drawRoundedRect(box, 12, 12)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(amber)
+                p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _label(self, p: QPainter, r: QRectF, text: str, col: QColor, filled: bool = False) -> None:
         bg = QColor(C.BG if not filled else "#2a1a05")
@@ -651,6 +769,7 @@ class ArView(QWidget):
         x0 = (w - lw - rw - 20) / 2
         left = QRectF(x0, top, lw, bottom - top)
         right = QRectF(x0 + lw + 20, top, rw, bottom - top)
+        self._panel_rects = [left, right]
         genre = info.get("genre", "").replace("i", "İ").replace("ı", "I").upper()
         meta = " · ".join(x for x in (genre, info.get("year", "")) if x)
         self._card(p, {"meta": "KİTAPLIK · KÜNYE",

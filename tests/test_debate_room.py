@@ -194,3 +194,77 @@ class Views(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _hand(index_out=True, others_out=False, pinch=False):
+    """21 landmarks of a right hand, wrist at the bottom, fingers pointing up."""
+    pts = [[0.5, 0.9, 0]] + [[0.0, 0.0, 0]] * 20
+    pts[1:5] = [[0.44, 0.84, 0], [0.40, 0.78, 0], [0.38, 0.73, 0], [0.37, 0.69, 0]]
+    for n, (base, x) in enumerate(((5, 0.46), (9, 0.50), (13, 0.54), (17, 0.58))):
+        out = index_out if n == 0 else others_out
+        mcp, pip = 0.70, 0.62
+        tips = (0.54, 0.48) if out else (0.68, 0.74)       # curled tips fold back toward the palm
+        pts[base:base + 4] = [[x, mcp, 0], [x, pip, 0], [x, tips[0], 0], [x, tips[1], 0]]
+    if pinch:
+        pts[4] = [pts[8][0] + 0.005, pts[8][1], 0]
+    return pts
+
+
+class HandPose(unittest.TestCase):
+    def test_poses(self):
+        from core import hand_pose
+        self.assertEqual(hand_pose.pose(_hand()), "point")
+        self.assertEqual(hand_pose.pose(_hand(others_out=True)), "open")
+        self.assertEqual(hand_pose.pose(_hand(index_out=False)), "fist")
+        self.assertEqual(hand_pose.pose(_hand(pinch=True)), "pinch")
+        self.assertEqual(hand_pose.pose([[0, 0]]), "")
+
+    def test_hold_to_select_with_grace(self):
+        from core.hand_pose import PointSelect
+        s = PointSelect(hold_s=1.0)
+        self.assertEqual(s.feed(2, 0.0)[2], -1)
+        self.assertEqual(s.feed(-1, 0.1)[0], 2)          # one jittery frame keeps the target
+        self.assertEqual(s.feed(2, 0.5)[2], -1)
+        target, progress, chosen = s.feed(2, 1.05)
+        self.assertEqual((target, chosen), (2, 2))
+        self.assertEqual(s.feed(2, 1.3)[2], -1)          # fires once
+        s.feed(3, 1.4)
+        self.assertLess(s.progress(1.5), 0.2)            # a new book starts over
+
+
+class FingerOnShelf(Views):
+    def test_point_and_hold_opens_book(self):
+        from PyQt6.QtGui import QImage
+        from unittest import mock
+        from gui.ar_view import ArView
+        v = ArView()
+        v.resize(1280, 720)
+        v.show_payload({"title": "KİTAPLIK", "mode": "books", "pages": [[]]})
+        v.frame = QImage(1280, 720, QImage.Format.Format_RGB888)
+        v._scan_id = 1
+        # raw box x 0.0-0.1 shows on the right: screen x 0.9-1.0
+        v._on_books(1, [{"title": "Tesla", "author": "", "box": (0.0, 0.1, 0.1, 0.6)}], "")
+        v.grab()                                          # paints -> _book_rects
+        with mock.patch("core.bookshelf.details", return_value={"title": "Tesla", "summary": "x"}), \
+                mock.patch("time.monotonic", side_effect=[100.0, 100.5, 101.1]):
+            for _ in range(3):
+                v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "point"})
+        self.assertEqual(v.selected, 0)
+        v.grab()
+
+    def test_pinch_opens_at_once_and_open_hand_does_not(self):
+        from PyQt6.QtGui import QImage
+        from unittest import mock
+        from gui.ar_view import ArView
+        v = ArView()
+        v.resize(1280, 720)
+        v.show_payload({"title": "KİTAPLIK", "mode": "books", "pages": [[]]})
+        v.frame = QImage(1280, 720, QImage.Format.Format_RGB888)
+        v._scan_id = 1
+        v._on_books(1, [{"title": "Nutuk", "author": "", "box": (0.0, 0.1, 0.1, 0.6)}], "")
+        v.grab()
+        v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "open"})
+        self.assertEqual(v.selected, -1)
+        with mock.patch("core.bookshelf.details", return_value={"title": "Nutuk", "summary": "x"}):
+            v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "pinch"})
+        self.assertEqual(v.selected, 0)
