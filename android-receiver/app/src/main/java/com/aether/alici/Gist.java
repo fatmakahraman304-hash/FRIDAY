@@ -49,7 +49,15 @@ final class Gist {
     }
 
     /** Keep diagnostics useful without ever displaying the token or a response body. */
+    /** When GitHub's hourly allowance comes back (ms since epoch), 0 when unknown. */
+    static volatile long resetAt;
+
     private static Exception githubError(HttpURLConnection c, int code) {
+        try {
+            if ("0".equals(c.getHeaderField("X-RateLimit-Remaining"))) {
+                resetAt = Long.parseLong(c.getHeaderField("X-RateLimit-Reset")) * 1000L;
+            }
+        } catch (Exception ignored) { }
         String message = "";
         try {
             InputStream err = c.getErrorStream();

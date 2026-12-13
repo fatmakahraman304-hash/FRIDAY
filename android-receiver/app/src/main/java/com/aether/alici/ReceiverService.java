@@ -105,6 +105,14 @@ public class ReceiverService extends Service {
             new Thread(this::loop, "alici").start();
             // The Gist loop backs off for minutes on network errors; the accessibility
             // switch is watched separately so a ROM that turns it off gets it back within seconds.
+            // Real-time presence (same private ntfy topic as the laptop and the phone): the
+            // device list shows the projector as on even when GitHub is slow or rate-limited.
+            new Thread(() -> {
+                while (running) {
+                    try { presenceBeat(false); } catch (Exception ignored) { }
+                    try { Thread.sleep(60000); } catch (InterruptedException e) { return; }
+                }
+            }, "alici-presence").start();
             new Thread(() -> {
                 while (running) {
                     SelfHeal.ensure(this);
@@ -185,11 +193,37 @@ public class ReceiverService extends Service {
                 status = phase + " hatası: " + e.getMessage();
                 // Back off on API errors; do not hammer GitHub with retries.
                 String error = e.getMessage() == null ? "" : e.getMessage();
-                delayMs = error.contains("GitHub 403") || error.contains("GitHub 429")
-                        ? 600000 : Math.min(60000, delayMs * 2);
+                long untilReset = Gist.resetAt - System.currentTimeMillis();
+                if (untilReset > 0) delayMs = Math.min(3600000L, untilReset + 5000L);   // back exactly when it resets
+                else delayMs = error.contains("GitHub 403") || error.contains("GitHub 429")
+                        ? 300000 : Math.min(60000, delayMs * 2);
             }
             SystemClock.sleep(delayMs);
         }
+    }
+
+    private void presenceBeat(boolean bye) throws Exception {
+        SharedPreferences p = prefs(this);
+        String tok = p.getString("tok", ""), gist = p.getString("gist", "");
+        if (tok.isEmpty() || gist.isEmpty()) return;
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] h = md.digest(("aether-presence:" + gist + ":" + tok).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder();
+        for (byte x : h) hex.append(String.format("%02x", x));
+        String topic = "aether-p-" + hex.substring(0, 40);
+        JSONObject m = new JSONObject().put("v", 1).put("id", deviceId(this))
+                .put("name", p.getString("name", "Projeksiyon") + " (alıcı)").put("kind", "receiver")
+                .put("seen", now()).put("active", false).put("claim", "").put("bye", bye);
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://ntfy.sh/" + topic).openConnection();
+        try {
+            byte[] body = m.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setConnectTimeout(10000); c.setReadTimeout(10000);
+            c.setRequestProperty("Content-Type", "text/plain");
+            c.setFixedLengthStreamingMode(body.length);
+            try (java.io.OutputStream o = c.getOutputStream()) { o.write(body); }
+            c.getResponseCode();
+        } finally { c.disconnect(); }
     }
 
     private static String orEmpty(String s, String d) { return s == null || s.trim().isEmpty() ? d : s; }
@@ -288,8 +322,7 @@ public class ReceiverService extends Service {
         ProjectorAgent agent = new ProjectorAgent(goal.trim(), key, ops, text -> {
             // Straight to the phone over the HTTPS relay (seconds), and the Gist as the fallback.
             RelayRemote relay = relayRemote;
-            if (relay != null) relay.notifyPhone(text);
-            results.add(new String[]{replyTo, text});
+            if (relay == null || !relay.notifyPhone(text)) results.add(new String[]{replyTo, text});
         });
         new Thread(agent, "friday-projector-agent").start();
         return "Projeksiyonda başladım: ekrana bakıp kumandayı kendim kullanıyorum. Bitince telefona haber vereceğim.";

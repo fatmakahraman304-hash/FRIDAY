@@ -174,16 +174,16 @@ final class RelayRemote {
         publish(outboundTopic, encrypt(out));
     }
 
-    /** An unrequested message to the phone (e.g. "done" from the projector's agent), at once. */
-    void notifyPhone(String text) {
-        if (!running || outboundTopic == null) return;
-        new Thread(() -> {
-            try {
-                JSONObject out = new JSONObject().put("v", 1).put("id", "note-" + System.currentTimeMillis())
-                        .put("ts", System.currentTimeMillis()).put("note", true).put("reply", text);
-                publish(outboundTopic, encrypt(out));
-            } catch (Exception e) { Log.w("FRIDAY-Relay", "note failed", e); }
-        }, "aether-relay-note").start();
+    /** An unrequested message to the phone (e.g. "done" from the projector's agent). Blocking;
+     *  true when it went out, so the caller can skip the slower Gist copy (no double announcement). */
+    boolean notifyPhone(String text) {
+        if (!running || outboundTopic == null) return false;
+        try {
+            JSONObject out = new JSONObject().put("v", 1).put("id", "note-" + System.currentTimeMillis())
+                    .put("ts", System.currentTimeMillis()).put("note", true).put("reply", text);
+            publish(outboundTopic, encrypt(out));
+            return true;
+        } catch (Exception e) { Log.w("FRIDAY-Relay", "note failed", e); return false; }
     }
 
     private void publish(String topic, String content) throws Exception {
