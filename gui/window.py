@@ -128,6 +128,7 @@ class MainWindow(QMainWindow):
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
+    _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
@@ -451,6 +452,7 @@ class MainWindow(QMainWindow):
         self._hud_card_sig.connect(self._show_hud_card)
         self._ar_sig.connect(self._show_ar)
         self._ar_cmd_sig.connect(self._ar_command)
+        self._debate_sig.connect(self._debate_command)
         try:
             from gui.click_fx import reveal as _reveal
             self._hud_cam_stack.currentChanged.connect(
@@ -2822,13 +2824,79 @@ class MainWindow(QMainWindow):
             view = self._ar = ArView(self.centralWidget())
             view.hide()
             view.closed.connect(view.hide)
+            view.topic_requested.connect(self._ar_topic)
             self.centralWidget().installEventFilter(self)
         return view
 
     def _fit_ar(self):
-        view = getattr(self, "_ar", None)
-        if view is not None and not view.isHidden():
+        for name in ("_ar", "_debate"):
+            view = getattr(self, name, None)
+            if view is not None and not view.isHidden():
+                view.setGeometry(self.centralWidget().rect())
+
+    def _ar_topic(self, topic: str):
+        """Slot — a chip on the AR HUD was tapped: switch what it shows."""
+        if topic == "room":
+            self._debate_command("open", {"voice": True})
+            return
+        try:
+            from plugins import ar_hud
+            build = ar_hud.BUILDERS[topic]
+        except Exception:
+            return
+        view = self._ar_view()
+        camera = view.frame is not None or topic == "books"
+
+        def work():
+            try:
+                payload = build({})
+            except Exception as exc:
+                payload = {"title": "HUD", "subtitle": "açılamadı", "pages": [[{
+                    "meta": "hata", "title": (str(exc) or type(exc).__name__)[:200], "body": ""}]]}
+            payload["topic"], payload["camera"] = topic, camera
+            payload["keep_camera"] = True
+            self._ar_sig.emit(payload)
+        threading.Thread(target=work, daemon=True, name=f"ar-chip-{topic}").start()
+
+    def _debate_view(self):
+        view = getattr(self, "_debate", None)
+        if view is None:
+            from gui.debate_room import DebateRoomView
+            view = self._debate = DebateRoomView(self.centralWidget())
+            view.hide()
+            view.closed.connect(view.hide)
+            self.centralWidget().installEventFilter(self)
+        return view
+
+    def _debate_command(self, command: str, data):
+        """Slot — Qt main thread. open | say | continue | summary | stop | close | voice_on | voice_off."""
+        data = data if isinstance(data, dict) else {}
+        if command == "open":
+            view = self._debate_view()
+            ar = getattr(self, "_ar", None)
+            if ar is not None and not ar.isHidden():
+                ar.close_view()
             view.setGeometry(self.centralWidget().rect())
+            view.show()
+            view.raise_()
+            try:
+                from gui.click_fx import reveal
+                reveal(view)
+            except Exception:
+                pass
+            view.open(str(data.get("topic") or ""), data.get("voice"))
+            return
+        view = getattr(self, "_debate", None)
+        if view is None or view.isHidden():
+            return
+        if command == "say":
+            view.say(str(data.get("text") or ""))
+        else:
+            view.command(command)
+
+    def debate_is_open(self) -> bool:
+        view = getattr(self, "_debate", None)
+        return view is not None and not view.isHidden()
 
     def _show_ar(self, payload):
         """Slot — Qt main thread. Camera behind, hologram pages in front."""
@@ -2844,7 +2912,9 @@ class MainWindow(QMainWindow):
             reveal(view)
         except Exception:
             pass
-        if payload.get("camera", True):
+        if payload.get("keep_camera") and view.frame is not None:
+            pass                                    # a chip switch: the camera is already running
+        elif payload.get("camera", True):
             view.start_camera()
         else:
             view.stop_camera()
@@ -2854,6 +2924,12 @@ class MainWindow(QMainWindow):
     def _ar_command(self, command: str):
         view = getattr(self, "_ar", None)
         if view is None or view.isHidden():
+            return
+        if command.startswith("pick:"):
+            view.pick(command[5:])
+            return
+        if command == "rescan":
+            view.start_scan()
             return
         if command == "next":
             view.turn(1)

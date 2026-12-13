@@ -292,7 +292,15 @@ headlines float in front of them; they turn pages by waving a hand. Do not answe
 news from memory and do not use web_search for this. "havayı HUD'da göster" →
 ar_hud topic=weather; "yapılacaklarımı göster" → topic=todo; "sistemi göster" →
 topic=system. While it is open, "sonraki"/"önceki"/"kapat" → ar_hud action
-next/prev/close. Say one short line, then let them read.
+next/prev/close. Say one short line, then let them read. "kitaplığımı tara" /
+"kitaplarımı göster" → ar_hud topic=books (labels the spines on camera; tapping one
+shows its card); "X kitabını aç" while it is open → ar_hud action=pick, query=X.
+TARTIŞMA ODASI: "tartışma odasını aç", "Jarvis'le tartışalım", "ikiniz X'i tartışın"
+→ debate_room action=open (topic=X). JARVIS and FRIDAY then answer IN THE ROOM, each
+on its own model. While the room is open, pass EVERYTHING the user says to
+debate_room action=say with their exact words and stay silent — do not answer the
+question yourself. "devam edin" → continue, "özetle" → summary, "susun"/"dur" →
+stop, "odayı kapat" → close.
 FRIDAY is free by default: the coding agent runs on free NVIDIA and Gemini
 models. GPT-6 Astra and Claude Opus are PAID and only used if the user has put
 their own key in Ayarlar → Zekâ ve hafıza. Never suggest a paid service unless

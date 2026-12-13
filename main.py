@@ -111,6 +111,13 @@ from memory.config_manager     import (
     get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
 )
 from core                     import gemini as _gemini
+
+
+def _debate_speaking() -> bool:
+    """Is the debate room (core/debate.py) talking out loud? Never imports it:
+    if the room was never opened the module is not loaded and nothing speaks."""
+    room = sys.modules.get("core.debate")
+    return bool(room is not None and room.is_speaking())
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
@@ -2873,7 +2880,8 @@ class FridayLive:
                 aether_speaking = self._is_speaking
 
             if (self.ui.muted or self._phone_active or self._yield_voice
-                    or (self._ptt_enabled and not self._ptt_held)):
+                    or (self._ptt_enabled and not self._ptt_held)
+                    or _debate_speaking()):         # the debate room talking out loud
                 speech_blocks.clear()
                 return
             if interruption_pending:

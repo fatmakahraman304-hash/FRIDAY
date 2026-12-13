@@ -14,7 +14,10 @@ PLUGIN = {
         "'gündem', 'son dakika', 'X hakkındaki haberler' (topic=news, query=X), "
         "'hava durumunu HUD'da göster' / 'havayı göster' (topic=weather, city), "
         "'yapılacaklarımı göster' (topic=todo), 'sistemi göster' / 'bilgisayarın durumu HUD' "
-        "(topic=system), or asks to put any list in front of them as a HUD (topic=custom with "
+        "(topic=system), 'kitaplığımı tara' / 'kitaplarımı göster' (topic=books: the camera "
+        "labels every readable book spine; tapping one shows its card and summary; while it is "
+        "open 'X kitabını aç' → action=pick, query=X; 'yeniden tara' → action=rescan), "
+        "or asks to put any list in front of them as a HUD (topic=custom with "
         "title and items). Spoken page control: 'sonraki' / 'ileri' (action=next), "
         "'önceki' / 'geri' (action=prev), 'kapat' / 'HUD'ı kapat' (action=close). "
         "For a quick spoken weather answer without the HUD use weather_report instead."
@@ -22,8 +25,8 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "show (default) | next | prev | close"},
-            "topic": {"type": "STRING", "description": "news | weather | todo | system | custom"},
+            "action": {"type": "STRING", "description": "show (default) | next | prev | close | pick | rescan"},
+            "topic": {"type": "STRING", "description": "news | weather | todo | system | books | custom"},
             "query": {"type": "STRING", "description": "news topic, e.g. 'yapay zekâ', 'Galatasaray'; empty = top stories"},
             "city": {"type": "STRING", "description": "for weather; empty = the user's own city"},
             "title": {"type": "STRING", "description": "custom: the header"},
@@ -140,6 +143,11 @@ def system_payload() -> dict:
             "speak": f"İşlemci {cards[0]['value']}, bellek {cards[1]['value']}."}
 
 
+def books_payload() -> dict:
+    return {"title": "KİTAPLIK", "subtitle": f"Tarama · {_now()}", "mode": "books", "pages": [[]],
+            "speak": "Kitaplığını tarıyorum."}
+
+
 def custom_payload(title: str, items) -> dict:
     if isinstance(items, str):
         items = [x for x in items.splitlines() if x.strip()]
@@ -155,10 +163,12 @@ BUILDERS = {"news": lambda p: news_payload(str(p.get("query") or "")),
             "weather": lambda p: weather_payload(str(p.get("city") or "")),
             "todo": lambda p: todo_payload(),
             "system": lambda p: system_payload(),
+            "books": lambda p: books_payload(),
             "custom": lambda p: custom_payload(str(p.get("title") or ""), p.get("items"))}
 OPENING = {"news": "Haberler HUD'da açılıyor — elini sağa savurarak sayfaları çevirebilirsin.",
            "weather": "Hava durumu HUD'da açılıyor.", "todo": "Yapılacaklar HUD'da.",
-           "system": "Sistem durumu HUD'da.", "custom": "HUD'da gösteriyorum."}
+           "system": "Sistem durumu HUD'da.", "custom": "HUD'da gösteriyorum.",
+           "books": "Kitaplığın taranıyor efendim — kameraya kitapların sırtını göster."}
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
@@ -167,12 +177,19 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         action = str(p.get("action") or "show").strip().lower()
         if player is None or not callable(getattr(player, "show_ar", None)):
             return "AR HUD bu cihazda yok; masaüstündeki FRIDAY'da açılır."
-        if action in ("next", "prev", "close"):
+        if action in ("next", "prev", "close", "rescan"):
             player.ar_command(action)
-            return {"next": "Sonraki sayfa.", "prev": "Önceki sayfa.", "close": "HUD kapandı."}[action]
+            return {"next": "Sonraki sayfa.", "prev": "Önceki sayfa.", "close": "HUD kapandı.",
+                    "rescan": "Yeniden tarıyorum."}[action]
+        if action == "pick":
+            query = str(p.get("query") or p.get("title") or "").strip()
+            if not query:
+                return "Hangi kitabı açayım?"
+            player.ar_command("pick:" + query[:160])
+            return f"'{query}' kitabını açıyorum."
         topic = str(p.get("topic") or ("custom" if p.get("items") else "news")).strip().lower()
         if topic not in BUILDERS:
-            return f"'{topic}' için HUD yok. Seçenekler: haberler, hava, yapılacaklar, sistem."
+            return f"'{topic}' için HUD yok. Seçenekler: haberler, hava, yapılacaklar, sistem, kitaplık."
         camera = p.get("camera", True) is not False
 
         def work():
@@ -184,7 +201,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     "meta": "hata", "title": msg[:200], "body": ""}]]}
                 if callable(getattr(player, "write_log", None)):
                     player.write_log(f"SYS: AR HUD açılamadı — {msg[:160]}")
-            payload["camera"] = camera
+            payload["camera"] = camera or topic == "books"
+            payload["topic"] = topic
             player.show_ar(payload)
 
         threading.Thread(target=work, daemon=True, name=f"ar-hud-{topic}").start()

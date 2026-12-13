@@ -397,6 +397,18 @@ class FridayUI:
         """Thread-safe: "next", "prev" or "close" for the AR HUD."""
         self._win._ar_cmd_sig.emit(str(command))
 
+    def debate(self, command: str, data: dict | None = None) -> None:
+        """Thread-safe: Tartışma Odası — open | say | continue | summary | stop | close | voice_on | voice_off."""
+        self._win._debate_sig.emit(str(command), dict(data or {}))
+
+    @property
+    def debate_open(self) -> bool:
+        """Best-effort read from any thread: is the debate room on screen?"""
+        try:
+            return bool(self._win.debate_is_open())
+        except Exception:
+            return False
+
     def show_hud(self, card: dict) -> None:
         """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""
         if isinstance(card, dict):
