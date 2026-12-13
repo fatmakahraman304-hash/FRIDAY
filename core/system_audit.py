@@ -95,8 +95,17 @@ def wish_web():
     if not m:
         return _r(SKIP, "GitHub deposu bulunamadı (ZIP kurulumu); web sürümü karşılaştırılamadı")
     live, error, url = "", "", ""
-    for repo in dict.fromkeys((m.group(2), m.group(2).upper())):
-        url = f"https://{m.group(1).lower()}.github.io/{repo}/"
+    # The repository can be renamed (MARK-LVII → JARV-S): git keeps working
+    # through GitHub's redirect, but Pages does not redirect. So the app's own
+    # published address is tried first, then the one the git remote implies.
+    try:
+        from core.sync_hub import WEB_URL
+        known = [WEB_URL]
+    except Exception:
+        known = []
+    candidates = known + [f"https://{m.group(1).lower()}.github.io/{repo}/"
+                          for repo in (m.group(2), m.group(2).upper())]
+    for url in dict.fromkeys(candidates):
         try:
             with urllib.request.urlopen(url + f"version.json?t={int(time.time())}", timeout=10) as r:
                 live = json.loads(r.read().decode()).get("version", "")
@@ -180,8 +189,8 @@ def wish_projector():
         adb = ""
     devices = adb_control.devices() or {}
     proj = {n: d for n, d in devices.items() if isinstance(d, dict) and d.get("kind") == "projector"} or devices
-    if not proj:
-        return _r(FAIL, "Tanıtılmış projeksiyon yok",
+    if not proj:                          # not set up yet is not broken
+        return _r(WARN, "Projeksiyon henüz tanıtılmadı (isteğe bağlı)",
                   "Projeksiyonda Ayarlar → Geliştirici → Kablosuz hata ayıklamayı aç, sonra 'projeksiyonu tanı, IP …' de.")
     if not adb:
         return _r(WARN, f"Projeksiyon kayıtlı ({', '.join(proj)}) ama ADB aracı bu bilgisayarda yok",
@@ -206,8 +215,12 @@ def wish_hands():
 def wish_realistic_3d():
     from core import holo_model
     status, detail = holo_model.check()
+    if status == FAIL and "kayıtlı değil" in detail:      # an optional key not added yet
+        status, detail = WARN, detail + " (isteğe bağlı)"
     fix = {"fail": "Holo Masa → 'Hugging Face anahtarı' düğmesiyle anahtarını ekle (huggingface.co → Settings → Access Tokens).",
-           "warn": "Biraz sonra yeniden dene; Hugging Face yoğun olabilir."}.get(status, "")
+           "warn": ("Holo Masa → 'Hugging Face anahtarı' düğmesiyle ücretsiz anahtarını ekle "
+                    "(huggingface.co → Settings → Access Tokens)." if "isteğe bağlı" in detail
+                    else "Biraz sonra yeniden dene; Hugging Face yoğun olabilir.")}.get(status, "")
     return _r(status, detail + (" · kameradakini/fotoğrafı gerçekçi GLB modele çevirir" if status == OK else ""), fix)
 
 

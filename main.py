@@ -3008,6 +3008,11 @@ class FridayLive:
                 except Exception:
                     pass
         except Exception as e:
+            if isinstance(e, RuntimeError) and "has been deleted" in str(e):
+                # The window was closed while the microphone loop was still
+                # running: the app is shutting down, not a microphone fault.
+                print("[FRIDAY] Mic: window closed — microphone stopped")
+                return
             print(f"[FRIDAY] ❌ Mic: {e}")
             raise
 
