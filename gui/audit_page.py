@@ -123,6 +123,7 @@ class AuditPage(QWidget):
     _row = pyqtSignal(dict)
     _done = pyqtSignal(list)
     _planned = pyqtSignal(list)
+    _ui_tour_sig = pyqtSignal(object, object)      # (result box, threading.Event) — runs on the Qt thread
     _device_sig = pyqtSignal(str, dict)
 
     def __init__(self, parent=None, registry=None):
@@ -214,6 +215,7 @@ class AuditPage(QWidget):
 
         self._row.connect(self._on_row)
         self._done.connect(self._on_done)
+        self._ui_tour_sig.connect(self._run_ui_tour)
         self._planned.connect(self._on_planned)
         self._device_sig.connect(self._on_device)
         # a device joining while this page is open is checked at once
@@ -267,12 +269,48 @@ class AuditPage(QWidget):
                 items = system_audit.plan(self._registry)
                 self._planned.emit(items)
                 rows = system_audit.run(progress=self._row.emit, registry=self._registry, items=items)
+                rows += self._ui_tour_rows()
             except Exception as exc:
                 rows = [{"group": system_audit.G_CODE, "title": "Denetim", "status": "fail",
                          "detail": f"Denetim yarıda kaldı: {exc}", "fix": "", "seconds": 0}]
             self._done.emit(rows)
         self._thread = threading.Thread(target=work, daemon=True, name="friday-system-audit")
         self._thread.start()
+
+    # ── ARAYÜZ: every panel opened and closed, on the Qt thread ──────────────
+    def _ui_tour_rows(self) -> list:
+        """Worker thread: ask the Qt thread to walk the interface and wait for it."""
+        window = self.window()
+        if not hasattr(window, "close_all"):
+            return []
+        box, done = {}, threading.Event()
+        self._ui_tour_sig.emit(box, done)
+        done.wait(900)
+        return box.get("rows", [])
+
+    def _run_ui_tour(self, box, done):
+        from core import system_audit
+        from gui import ui_tour
+        rows = []
+        try:
+            self.now.setText("› Arayüz turu: her pencere açılıp kapatılıyor…")
+
+            def one(r):
+                row = {"group": system_audit.G_UI, "title": r["title"], "status": r["status"],
+                       "detail": r["detail"], "fix": r.get("fix", ""), "seconds": 0}
+                rows.append(row)
+                self._on_row(row)
+            ui_tour.run(self.window(), include_audit=False, progress=one)
+        except Exception as exc:
+            rows.append({"group": system_audit.G_UI, "title": "Arayüz turu", "status": "fail",
+                         "detail": f"Tur yarıda kaldı: {type(exc).__name__}: {exc}", "fix": "", "seconds": 0})
+        finally:
+            box["rows"] = rows
+            try:
+                self.window()._hud_cam_stack.setCurrentWidget(self)
+            except Exception:
+                pass
+            done.set()
 
     def _on_planned(self, items):
         self._build(items)
@@ -335,6 +373,9 @@ class AuditPage(QWidget):
         self._results = [x for x in self._results if (x["group"], x["title"]) != (r["group"], r["title"])] + [r]
         self.ring.total = max(self.ring.total, len(self._results))
         row = self._rows.get((r["group"], r["title"]))
+        if row is None:                         # rows found while running (the interface tour)
+            self._add_row(r["group"], r["title"])
+            row = self._rows.get((r["group"], r["title"]))
         if row:
             row.set(r["status"], r["detail"], r["fix"], r["seconds"])
         self.ring.done = len(self._results)
