@@ -287,7 +287,33 @@ class ArenaDriver:
             pass
         # Not fatal: the URL already asked for this modality.
 
-    async def run(self, kind: str, prompt: str, say) -> dict:
+    async def _attach(self, files: list[str]) -> None:
+        """Put the user's files into Arena's composer (its own "Dosya ekle" input).
+
+        Arena then switches the box to "Describe how you want to edit this
+        image…", so the prompt that follows is an EDIT of the user's picture.
+        """
+        if not files:
+            return
+        page = self._page
+        inp = page.locator('input[type=file]').first
+        try:
+            await inp.wait_for(state="attached", timeout=15_000)
+        except Exception as e:
+            raise ArenaError("Arena'da dosya ekleme yeri bulunamadı.") from e
+        await inp.set_input_files(files, timeout=30_000)
+        # wait for the thumbnail(s) to show up in the composer
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            n = await page.evaluate(
+                "() => [...document.querySelectorAll('img')].filter(i => /^blob:|^data:/.test(i.src)).length")
+            if n >= len(files):
+                await asyncio.sleep(1.0)
+                return
+            await asyncio.sleep(0.7)
+        raise ArenaError("Arena dosyayı yüklemedi (önizleme gelmedi).")
+
+    async def run(self, kind: str, prompt: str, say, files: list[str] | None = None) -> dict:
         """Send one request and wait for Arena to finish. Returns raw answers."""
         if kind not in KINDS:
             raise ArenaError(f"Arena'da '{kind}' diye bir bölüm yok.")
@@ -309,6 +335,7 @@ class ArenaDriver:
             else:
                 raise ArenaError("Arena'nın yazı kutusunu bulamadım; sayfa değişmiş olabilir.")
         await self._select_modality(kind)
+        await self._attach(files or [])
         await editor.click()
         await page.keyboard.insert_text(prompt)
         await asyncio.sleep(0.4)
@@ -443,7 +470,7 @@ class ArenaDriver:
                     return True
         return False
 
-    async def follow_up(self, prompt: str, say, kind: str) -> dict:
+    async def follow_up(self, prompt: str, say, kind: str, files: list[str] | None = None) -> dict:
         """Ask a follow-up in the same Arena conversation ("make it bluer")."""
         await self._ensure()
         page = self._page
@@ -451,6 +478,7 @@ class ArenaDriver:
             raise ArenaError("Devam ettirecek bir Arena sohbeti yok.")
         limit = KINDS.get(kind, KINDS["text"])[3]
         deadline = time.monotonic() + limit
+        await self._attach(files or [])
         editor = page.locator(".ProseMirror").first
         await editor.click()
         await page.keyboard.insert_text(prompt)

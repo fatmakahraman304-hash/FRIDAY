@@ -30,17 +30,29 @@ _DECL = {
         "user's vote ('A daha iyi'), 'show' with which=a|b shows that result again, 'login' opens "
         "the Arena window so the user can sign in once, 'status' says how the job is going, "
         "'hide' / 'close' hides or closes the Arena window. Write the prompt in English, detailed, "
-        "keeping any text the user wants to appear in their exact words. For FRIDAY's own drawing "
-        "without Arena use generate_image instead. Arena has no audio/music generation."
+        "keeping any text the user wants to appear in their exact words. "
+        "THE USER'S OWN FILE: when the user sent/uploaded a picture (a [FILE_UPLOADED] note, a file "
+        "from the phone) and says 'bunu düzelt / değiştir / şunu ekle / tekrar at', use action='edit' "
+        "with kind='image', the change as prompt, and file_path = that file (omit it to use the file "
+        "the user just sent). Arena edits THEIR picture; the result opens on the HUD and is sent back "
+        "to the device it came from. 'send' with which=a|b and device ('telefon') sends a result to a "
+        "device ('B'yi telefonuma at'); send_to on create/edit sends the result there when done. "
+        "For FRIDAY's own drawing without Arena use generate_image instead. Arena has no audio/music "
+        "generation."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "description": "create | refine | vote | show | status | login | hide | close"},
+                       "description": "create | edit | refine | vote | show | send | status | login | hide | close"},
             "kind": {"type": "STRING", "description": "image | video | web | text | search"},
             "prompt": {"type": "STRING", "description": "what Arena should make or change (English)"},
-            "which": {"type": "STRING", "description": "vote: a | b | tie | bad; show: a | b"},
+            "which": {"type": "STRING", "description": "vote: a | b | tie | bad; show / send: a | b"},
+            "file_path": {"type": "STRING",
+                          "description": "edit: the user's file to give Arena; empty = the file they just sent"},
+            "send_to": {"type": "STRING",
+                        "description": "optional device to send the result to when done ('telefon'); "
+                                       "for action='send' the device"},
         },
         "required": ["action"],
     },
@@ -68,6 +80,82 @@ def _card(player, title: str, detail: str, state: str = "running") -> None:
                              "detail": " ".join(detail.split())[:90], "state": state})
         except Exception:
             pass
+
+
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _uploads_dirs() -> list[Path]:
+    """Where files sent from the phone dashboard land (dashboard/server.py)."""
+    home = Path.home()
+    return [home / "Downloads" / "FRIDAY Uploads", home / "Documents" / "FRIDAY Uploads"]
+
+
+def _from_phone(path: Path) -> bool:
+    try:
+        return any(d in path.resolve().parents for d in _uploads_dirs())
+    except Exception:
+        return False
+
+
+def _users_file(explicit: str, player) -> Path | None:
+    """The picture the user means by "bunu": the named one, the one dropped on
+    FRIDAY, or the newest one sent from the phone in the last hour."""
+    if explicit:
+        p = Path(explicit.strip().strip('"')).expanduser()
+        return p if p.is_file() else None
+    cur = None
+    if player is not None:
+        try:
+            cur = player.current_file
+        except Exception:
+            cur = None
+    if cur and Path(cur).is_file() and Path(cur).suffix.lower() in _IMAGE_EXT:
+        return Path(cur)
+    newest = None
+    for d in _uploads_dirs():
+        if not d.is_dir():
+            continue
+        for f in d.iterdir():
+            if f.is_file() and f.suffix.lower() in _IMAGE_EXT and time.time() - f.stat().st_mtime < 3600:
+                if newest is None or f.stat().st_mtime > newest.stat().st_mtime:
+                    newest = f
+    return newest
+
+
+def _arena_ready(path: Path) -> Path:
+    """Arena takes PNG / JPEG / WebP. Anything else (HEIC from an iPhone, BMP…)
+    is converted to PNG first so the upload is not refused."""
+    if path.suffix.lower() in _IMAGE_EXT:
+        return path
+    from PIL import Image
+    from core.arena_driver import OUT_DIR
+    out = OUT_DIR / "gelen" / (path.stem + ".png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.open(path).convert("RGB").save(out)
+    return out
+
+
+def _send(path: str, device: str, title: str) -> str:
+    """Give a result back on another device (send_to_device's inbox route).
+    Arena's pictures are large PNGs; the inbox takes 2.5 MB, so a JPEG copy goes."""
+    try:
+        from PIL import Image
+        src = Path(path)
+        out = src.with_name(src.stem + "-gonder.jpg")
+        im = Image.open(src).convert("RGB")
+        im.thumbnail((2048, 2048))
+        q = 90
+        while True:
+            im.save(out, "JPEG", quality=q)
+            if out.stat().st_size < 2_400_000 or q <= 50:
+                break
+            q -= 10
+        from plugins import send_to_device
+        return send_to_device.run({"device": device, "what": "image",
+                                   "image_path": str(out), "title": title})
+    except Exception as e:
+        return f"Cihaza gönderemedim: {e}"
 
 
 def _driver():
@@ -182,20 +270,27 @@ def _collect(drv, result: dict, player) -> str:
     return f"Arena'nın iki cevabı ekranda. A kısaca: {first[:300]}"
 
 
-def _work(kind: str, prompt: str, player, speak=None, refine: bool = False) -> None:
+def _work(kind: str, prompt: str, player, speak=None, refine: bool = False,
+          files: list[str] | None = None, send_to: str = "") -> None:
     drv = _driver()
     with drv.busy:
         with _jlock:
-            _job.update(state="running", kind=kind, prompt=prompt, started=time.time())
+            _job.update(state="running", kind=kind, prompt=prompt, started=time.time(),
+                        send_to=send_to)
         title = f"ARENA · {_KIND_TR.get(kind, kind).upper()}"
         _card(player, title, prompt)
         say = lambda t: _say(player, t)      # noqa: E731
         try:
             if refine:
-                result = drv.call(drv.follow_up(prompt, say, kind), 1800)
+                result = drv.call(drv.follow_up(prompt, say, kind, files), 1800)
             else:
-                result = drv.call(drv.run(kind, prompt, say), 1800)
+                result = drv.call(drv.run(kind, prompt, say, files), 1800)
             sentence = _collect(drv, result, player)
+            # Give it back where it came from / where they asked.
+            if send_to and (drv.last or {}).get("kind") == "image":
+                pick = (drv.last or {}).get("combined") or next(iter(((drv.last or {}).get("files") or {}).values()), "")
+                if pick:
+                    sentence += " " + _send(pick, send_to, "Arena: " + prompt[:60])
             _card(player, title, "hazır", "ok")
             with _jlock:
                 _job.update(state="done", note=sentence)
@@ -282,6 +377,34 @@ def arena_studio(parameters: dict = None, player=None, speak=None) -> str:
                 return f"{letter} cevabı ekranda."
             return f"Son Arena işinde {letter} yok."
 
+        send_to = str(p.get("send_to") or "").strip()
+
+        if action == "send":
+            drv = _driver()
+            last = drv.last or {}
+            files = last.get("files") or {}
+            letter = (which or "").upper()
+            path = files.get(letter) if letter in files else last.get("combined") or ""
+            if not path:
+                return "Gönderecek bir Arena resmi yok."
+            return _send(path, send_to or "telefon", f"Arena {letter or 'A|B'}")
+
+        files: list[str] = []
+        if action == "edit":
+            src = _users_file(str(p.get("file_path") or ""), player)
+            if src is None:
+                return ("Hangi resmi düzelteyim? Göremedim — resmi FRIDAY'e bırak ya da telefondan "
+                        "gönder, sonra tekrar söyle.")
+            try:
+                src = _arena_ready(src)
+            except Exception as e:
+                return f"Resmi Arena'ya uygun hâle getiremedim: {e}"
+            files = [str(src)]
+            kind = "image"
+            if not send_to and _from_phone(src):
+                send_to = "telefon"            # it came from the phone: it goes back there
+            action = "create"
+
         if action in ("create", "refine"):
             if not prompt:
                 return "Arena'ya ne yaptırayım?"
@@ -289,10 +412,17 @@ def arena_studio(parameters: dict = None, player=None, speak=None) -> str:
                 return "Arena'da resim, video, web sitesi ya da metin yaptırabilirim; hangisi?"
             if action == "refine":
                 kind = kind or (_driver().last or {}).get("kind") or "text"
+                # "tekrar düzelt": a picture that came from the phone goes back there again
+                send_to = send_to or str(_job.get("send_to") or "")
             if _driver().busy.locked():
                 return "Arena hâlâ önceki işi yapıyor; bitince sıradakine geçerim, biraz bekle."
-            threading.Thread(target=_work, args=(kind, prompt, player, speak, action == "refine"),
+            threading.Thread(target=_work, args=(kind, prompt, player, speak, action == "refine",
+                                                 files, send_to),
                              name="arena-job", daemon=True).start()
+            if files:
+                back = " ve telefona geri gönderirim" if send_to else ""
+                return (f"Resmini Arena'ya yükledim, düzeltiyor — bir dakika kadar sürer, bitince "
+                        f"ekranda açarım{back}.")
             wait = {"image": "bir dakika kadar", "video": "birkaç dakika",
                     "web": "birkaç dakika"}.get(kind, "biraz")
             return (f"Arena'ya verdim, {_KIND_TR.get(kind, kind)} hazırlanıyor — {wait} sürer, "
