@@ -187,6 +187,12 @@ class AuditPage(QWidget):
         self.counts.setFont(px_font(12, QFont.Weight.DemiBold, mono=True))
         self.counts.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
         right.addWidget(self.counts)
+        self.areas = QLabel("")
+        self.areas.setWordWrap(True)
+        self.areas.setFont(px_font(11, mono=True))
+        self.areas.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        self.areas.setAccessibleName("Alan puanları")
+        right.addWidget(self.areas)
         self.now = QLabel("")
         self.now.setFont(px_font(11, mono=True))
         self.now.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
@@ -336,6 +342,7 @@ class AuditPage(QWidget):
         s = summary(self._results)
         self.ring.score = s["score"]
         self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
+        self._show_areas(s)
         self.now.setText(f"› {r['group']} · {r['title']}")
         self.ring.update()
 
@@ -352,10 +359,15 @@ class AuditPage(QWidget):
         self.run_btn.setEnabled(True)
         self.run_btn.setText("▶  YENİDEN DENETLE")
         self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
+        self._show_areas(s)
         self.now.setText(f"› Denetim bitti · {time.strftime('%H:%M:%S')} · {time.monotonic() - self._started:.0f} sn")
         self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
                           else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
                           else "Bütün sistemler çalışıyor, efendim.")
+
+    def _show_areas(self, s):
+        parts = [f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in s.get("areas", {}).items()]
+        self.areas.setText("ALANLAR  " + "  ·  ".join(parts) if parts else "")
 
     def copy_report(self):
         from core.system_audit import report

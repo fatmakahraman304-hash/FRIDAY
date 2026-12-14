@@ -31,12 +31,13 @@ PLUGIN = {
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "check (default) | errors — the last problems from FRIDAY's logbook "
                                                     "('son hataları göster', 'neden kapandı?') | full — the full SİSTEM DENETİMİ "
-                                                    "page: every feature the user asked for really tried ('bütün özelliklerini denetle', "
-                                                    "'her şey çalışıyor mu', 'sistem denetimini aç')"},
+                                                    "page: every feature the user asked for really tried, with a percentage per feature area "
+                                                    "('bütün özelliklerini denetle', 'her şey çalışıyor mu', 'sistem denetimini aç', "
+                                                    "'özellikler yüzde kaç hazır', 'hangi özellik yüzde kaç')"},
     }},
 }
 
-OK, WARN, FAIL = "✅", "⚠️", "❌"
+OK, WARN, FAIL, SKIP = "✅", "⚠️", "❌", "⏭"
 
 
 def check_model():
@@ -209,7 +210,9 @@ def check_home():
     from plugins import smart_home
     cfg = smart_home._cfg()
     if not (cfg.get("url") and cfg.get("token")):
-        return OK, "Akıllı ev bağlı değil (isteğe bağlı)", ""
+        # No smart-home device is not a fault and not a success either: it is skipped,
+        # so it neither lowers nor fakes the smart-home score.
+        return SKIP, "Akıllı ev bağlı değil (isteğe bağlı; cihaz kurulunca denetlenir)", ""
     try:
         n = len(smart_home._states())
         return OK, f"Home Assistant bağlı, {n} cihaz/sensör", ""
@@ -271,7 +274,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return report
         rows = run_checks(registry=getattr(player, "get_plugins", None))
         lines = [f"{mark} {label}: {text}" + (f"\n    → {fix}" if fix else "") for label, mark, text, fix in rows]
-        bad = [r for r in rows if r[1] != OK]
+        bad = [r for r in rows if r[1] in (WARN, FAIL)]
         head = "Denetlenen bileşenlerde sorun bulunmadı." if not bad else f"{len(bad)} konuda sorun var."
         report = head + "\n" + "\n".join(lines)
         if player is not None and hasattr(player, "show_content"):
