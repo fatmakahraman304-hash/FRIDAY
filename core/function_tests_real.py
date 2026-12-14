@@ -407,6 +407,48 @@ def t_autocad():
               + ("; DWG'ye çevirme konsolu da hazır" if found.get("console") else ""))
 
 
+def t_autocad_live():
+    """With AutoCAD installed: a new drawing, one line drawn through COM, counted, closed without saving."""
+    from core.com_apps import WINDOWS, with_app
+    from plugins import architect, autocad_live as al
+    if not WINDOWS or not architect.autocad_paths():
+        return _r(SKIP, "AutoCAD kurulu değil; canlı AutoCAD denenmedi")
+
+    def go(app):
+        app.Visible = True
+        doc = app.Documents.Add()
+        try:
+            doc.ModelSpace.AddLine(al._pt(0, 0), al._pt(5, 0))
+            box = doc.ModelSpace.AddBox(al._pt(0, 0, 1.5), 5, 0.25, 3)
+            return doc.ModelSpace.Count, round(box.Volume, 3)
+        finally:
+            doc.Close(False)
+    try:
+        count, volume = with_app(al.PROGID, go, timeout=240)
+    except Exception as exc:
+        return _r(FAIL, f"AutoCAD'e bağlanılamadı: {str(exc)[:140]}", "AutoCAD'i bir kez elle açıp kapat; lisans penceresi açık kalmış olabilir.")
+    if count != 2 or abs(volume - 3.75) > 0.01:
+        return _r(FAIL, f"AutoCAD'de çizim doğrulanamadı ({count} nesne, hacim {volume})")
+    return _r(OK, "AutoCAD canlı: yeni çizimde çizgi ve 3B duvar katısı (5×0.25×3 m = 3.75 m³) oluşturuldu, kaydetmeden kapatıldı")
+
+
+def t_photoshop_live():
+    """With Photoshop open or installed: a 200×200 test document, a text layer, counted, closed without saving."""
+    from core.com_apps import WINDOWS
+    from plugins import photoshop as ps
+    if not WINDOWS:
+        return _r(SKIP, "Photoshop denemesi Windows'ta yapılır")
+    try:
+        out = ps._js("app.preferences.rulerUnits = Units.PIXELS; var d = app.documents.add(200, 200, 72, 'FRIDAY denetim');"
+                     "var t = d.artLayers.add(); t.kind = LayerKind.TEXT; t.textItem.contents = 'FRIDAY';"
+                     "var n = d.layers.length; d.close(SaveOptions.DONOTSAVECHANGES); return n;", timeout=240)
+    except Exception as exc:
+        return _r(SKIP, f"Photoshop kurulu değil ya da açılamadı: {str(exc)[:100]}")
+    if not out.startswith("OK:") or out[3:].strip() != "2":
+        return _r(FAIL, f"Photoshop betiği çalışmadı: {out[:140]}")
+    return _r(OK, "Photoshop canlı: deneme belgesi açıldı, yazı katmanı eklendi, kaydetmeden kapatıldı")
+
+
 # ── konuşmadan işe: ses yolu ──────────────────────────────────────────────────
 def _this_run_texts() -> list[str]:
     from core import session_record
@@ -616,6 +658,12 @@ def tests():
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
+        ("AutoCAD canlı (çizgi + 3B katı)", "Mimari ve AutoCAD", t_autocad_live),
+        ("AutoCAD durumu", "Mimari ve AutoCAD", lambda: judge(call("autocad_live", {"action": "status"}), "AutoCAD durumu")),
+        ("Photoshop canlı (belge + katman)", "Photoshop", t_photoshop_live),
+        ("Photoshop durumu", "Photoshop", lambda: judge(call("photoshop", {"action": "status"}), "Photoshop durumu")),
+        ("Photoshop kısayolları", "Photoshop",
+         lambda: judge(call("photoshop", {"action": "shortcuts", "topic": "katman"}), "Kısayol bilgisi", need="Ctrl + J")),
         ("Ses oturumu bağlı", "Ses ve konuşma", t_voice_session),
         ("Seni duyuyor ve yanıtlıyor", "Ses ve konuşma", t_voice_heard),
         ("Komut → anlama → iş → sesli yanıt", "Ses ve konuşma", t_voice_roundtrip),
