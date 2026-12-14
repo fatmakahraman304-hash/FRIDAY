@@ -40,6 +40,8 @@ class FridayChromeTests(unittest.TestCase):
         self.assertIn("--remote-debugging-port=9555", args)
         self.assertIn("--remote-debugging-address=127.0.0.1", args)
         self.assertFalse(any("AutomationControlled" in a or "enable-automation" in a for a in args))
+        self.assertIn("--window-position=-32000,-32000", args)    # starts out of sight
+        self.assertTrue(fc._fresh)
         self.assertEqual(fc._PORT_FILE.read_text(), "9555")
 
     def test_no_chrome_is_a_sentence(self):

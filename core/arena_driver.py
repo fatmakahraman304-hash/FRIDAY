@@ -205,13 +205,6 @@ class ArenaDriver:
             self._page = await info.value
         except Exception:
             self._page = await self._ctx.new_page()
-        try:
-            self._cdp = await self._ctx.new_cdp_session(self._page)
-            info = await self._cdp.send("Browser.getWindowForTarget")
-            self._window_id = info.get("windowId")
-        except Exception:
-            self._cdp = None
-            self._window_id = None
         await self._hide()
 
     def _forget(self):
@@ -222,26 +215,14 @@ class ArenaDriver:
         self._window_id = None
         self.visible = False
 
-    async def _bounds(self, state: str):
-        if self._cdp and self._window_id is not None:
-            try:
-                await self._cdp.send("Browser.setWindowBounds", {
-                    "windowId": self._window_id, "bounds": {"windowState": state}})
-                return True
-            except Exception:
-                return False
-        return False
-
     async def _hide(self):
-        await self._bounds("minimized")
+        from core import friday_chrome
+        await friday_chrome.set_window(self._ctx, self._page, "hidden")
         self.visible = False
 
     async def _show(self):
-        await self._bounds("normal")
-        try:
-            await self._page.bring_to_front()
-        except Exception:
-            pass
+        from core import friday_chrome
+        await friday_chrome.set_window(self._ctx, self._page, "shown")
         self.visible = True
 
     async def show_window(self, url: str = ""):
