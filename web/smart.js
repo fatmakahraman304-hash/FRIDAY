@@ -177,11 +177,12 @@
         let res;
         try { res = await gemini([{ text: ask }], [{ google_search: {} }]); }
         catch (e) {
-          try { res = await gemini([{ text: ask + '\n(Güncel arama yapılamadı; bildiğin kadarını, tarih belirterek söyle.)' }]); res.offline = true; }
+          try { res = await gemini([{ text: ask + '\n(Güncel arama yapılamadı; bildiğin kadarını, tarih belirterek söyle.)' }]); res.offline = String(e.message || e); }
           catch { throw e; }
         }
-        show('Araştırma: ' + q, `<div class="smart-text">${mdLite(res.text)}</div>${sourcesHtml(res.sources)}`);
-        if (res.offline) return `Canlı Google araması bu araçla çalışmadı; kendi bilgimle cevap ekranda. Sen kendi Google aramanla da doğrula. Özet: ${short(res.text, 700)}`;
+        show('Araştırma: ' + q, `<div class="smart-text">${mdLite(res.text)}</div>${sourcesHtml(res.sources)}` +
+             (res.offline ? `<p class="smart-cap">Canlı arama hatası: ${esc(res.offline.slice(0, 400))}</p>` : ''));
+        if (res.offline) return `Ekrandaki cevap canlı arama olmadan yazıldı. ŞİMDİ kendi Google arama aracını kullanarak "${q}" için güncel bilgiyi bul ve kullanıcıya kısaca anlat (kaynak adlarıyla).`;
         return `Araştırma bitti ve ekranda (${res.sources.length} kaynak). Özeti: ${short(res.text, 900)} — Bunu kullanıcıya doğal ve kısa anlat.`;
       })(), 'Araştırıyorum; birkaç saniyede ekrana gelecek. Kullanıcıya kısaca "bakıyorum" de.');
     });
