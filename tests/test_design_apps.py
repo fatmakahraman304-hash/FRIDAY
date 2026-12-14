@@ -127,7 +127,9 @@ class AutoCAD(unittest.TestCase):
             self.assertIn("güvenli değil", al.command("bir şey yap"))
 
     def test_without_windows_it_says_so(self):
-        self.assertIn("Windows", al.run({"action": "status"}))
+        with mock.patch("core.com_apps.WINDOWS", False):
+            self.assertIn("Windows", al.run({"action": "status"}))
+            self.assertIn("Windows", ps.run({"action": "status"}))
 
 
 class Photoshop(unittest.TestCase):
