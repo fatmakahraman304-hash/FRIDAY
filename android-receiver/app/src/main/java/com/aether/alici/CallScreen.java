@@ -69,7 +69,7 @@ public class CallScreen extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(Color.rgb(4, 10, 18));
+        root.setBackgroundColor(Color.rgb(7, 6, 26));
         int pad = dp(28);
         root.setPadding(pad, dp(110), pad, dp(60));
 
@@ -79,7 +79,7 @@ public class CallScreen extends Activity {
 
         TextView who = new TextView(this);
         who.setText("FRIDAY arıyor");
-        who.setTextColor(Color.rgb(53, 212, 255));
+        who.setTextColor(Color.rgb(205, 180, 255));
         who.setTextSize(30); who.setTypeface(Typeface.DEFAULT_BOLD);
         who.setGravity(Gravity.CENTER);
         who.setPadding(0, dp(28), 0, dp(10));
@@ -87,7 +87,7 @@ public class CallScreen extends Activity {
 
         TextView why = new TextView(this);
         why.setText(reason);
-        why.setTextColor(Color.rgb(220, 232, 240));
+        why.setTextColor(Color.rgb(241, 235, 255));
         why.setTextSize(18);
         why.setGravity(Gravity.CENTER);
         root.addView(why);
@@ -98,10 +98,10 @@ public class CallScreen extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        row.addView(button("Reddet", Color.rgb(205, 45, 45), v -> decline()));
+        row.addView(button("Reddet", Color.rgb(255, 79, 123), v -> decline()));
         View gap = new View(this);
         row.addView(gap, new LinearLayout.LayoutParams(dp(24), 1));
-        row.addView(button("Cevapla", Color.rgb(30, 170, 90), v -> answer()));
+        row.addView(button("Cevapla", Color.rgb(75, 210, 170), v -> answer()));
         root.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         setContentView(root);
     }

@@ -1,4 +1,4 @@
-/* FRIDAY · MARK HUD shell. Rearranges the live controls of every FRIDAY page
+/* FRIDAY · Gece Moru shell. Rearranges the live controls of every FRIDAY page
  * into a JARVIS-style heads-up display: corner brackets, a telemetry column,
  * the holographic core in the centre and a command deck at the bottom.
  * It only moves existing elements, so every id app.js relies on keeps working. */
@@ -17,7 +17,7 @@
  // header: wordmark + system status
  const brand=document.querySelector('.brand');
  if(brand){
-  const sub=brand.querySelector('small');if(sub&&/AI OS/i.test(sub.textContent))sub.textContent='MARK HUD · ÇEVRİMİÇİ';
+  const sub=brand.querySelector('small');if(sub&&/AI OS/i.test(sub.textContent))sub.textContent='KİŞİSEL ASİSTAN';
   const status=el('div','stark-status',`<span class="stark-led"></span><span id="stark-status-text">TÜM SİSTEMLER ÇEVRİMİÇİ</span>`);
   status.setAttribute('aria-live','polite');brand.append(status);
  }
