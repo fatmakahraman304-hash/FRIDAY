@@ -102,6 +102,49 @@ class Loop(unittest.TestCase):
         W._stop.clear()
 
 
+class Speed(unittest.TestCase):
+    """Several moves per model call, the fast model by default, the heavy one only when stuck."""
+    def setUp(self):
+        W._stop.clear()
+
+    def test_type_and_enter_in_one_decision(self):
+        page = {"url": "https://example.com", "title": "t", "text": "", "elements": els({"text": "Ara", "tag": "input"})}
+        calls = []
+        plans = iter([{"steps": [{"action": "type", "index": 0, "text": "kedi", "note": "yazdım"},
+                                 {"action": "press", "index": 0, "key": "Enter", "note": "enter"}]},
+                      {"action": "done", "answer": "Buldum."}])
+        sess = FakeSession([page])
+        out = W.run_task("kedi ara", "", "", None, session=sess,
+                         decide_fn=lambda *a: calls.append(a) or next(plans), ask_fn=lambda *a: True)
+        self.assertEqual(out, "Buldum.")
+        self.assertEqual(sess.done, ["_act", "_act"])                 # two moves …
+        self.assertEqual(len(calls), 2)                               # … one model call for both
+
+    def test_fast_model_first_heavy_after_a_failure(self):
+        page = {"url": "u", "title": "t", "text": "", "elements": els({"text": "Ara"})}
+        smart = []
+        plans = iter([{"action": "click", "index": 99}, {"action": "click", "index": 0}, {"action": "done", "answer": "ok"}])
+        W.run_task("x", "", "", None, session=FakeSession([page]),
+                   decide_fn=lambda g, o, h, s=False: smart.append(s) or next(plans), ask_fn=lambda *a: True)
+        self.assertEqual(smart[:2], [False, True])                    # fast, then heavy right after the miss
+
+    def test_decide_uses_fast_tier(self):
+        from unittest import mock
+        from core import gemini
+        with mock.patch.object(gemini, "as_json", return_value={"action": "done"}) as aj:
+            W.decide("g", {"elements": []}, [])
+        self.assertEqual(aj.call_args.kwargs["tier"], gemini.FAST)
+
+    def test_batch_is_capped_and_unsafe_steps_still_stop(self):
+        page = {"url": "https://example.com", "title": "t", "text": "", "elements": els({"text": "Kart numarası", "tag": "input"})}
+        sess = FakeSession([page])
+        out = W.run_task("öde", "", "", None, session=sess,
+                         decide_fn=lambda *a: {"steps": [{"action": "scroll"}, {"action": "type", "index": 0, "text": "4111"}]},
+                         ask_fn=lambda *a: True)
+        self.assertIn("sen yaz", out)
+        self.assertEqual(len(W.moves({"steps": [{"action": "scroll"}] * 9})), W.MAX_BATCH)
+
+
 class Plugin(unittest.TestCase):
     def test_start_needs_goal_and_status(self):
         self.assertIn("ne yapayım", W.run({}, player=None))

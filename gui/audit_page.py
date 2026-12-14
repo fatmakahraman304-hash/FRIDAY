@@ -410,7 +410,7 @@ class AuditPage(QWidget):
         self.now.setText(f"› Denetim bitti · {time.strftime('%H:%M:%S')} · {time.monotonic() - self._started:.0f} sn")
         self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
                           else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
-                          else "Bütün sistemler çalışıyor, efendim.")
+                          else "Bütün sistemler çevrimiçi, patron.")
         try:
             from core import downloads
             need = [r for r in rows if r.get("group") == "İNDİRİLMESİ GEREKENLER" and r["status"] in ("warn", "fail")]

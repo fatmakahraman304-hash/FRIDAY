@@ -29,10 +29,7 @@ from gui.style import btn_css, px_font, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
-try:
-    from gui.reactor import Reactor3D
-except Exception:                     # pragma: no cover — never fatal
-    Reactor3D = None
+from gui.orb import LiquidOrb
 
 _ICON_OF = {k: icon for k, _l, icon, _r in activity.NODES}
 _STATUS_COL = {"fail": "RED", "warn": "ACC", "ok": "TEXT", "info": "TEXT"}
@@ -68,7 +65,7 @@ class NetworkCanvas(QWidget):
         self.core_label = ""
         self.setMouseTracking(True)
         self.setMinimumSize(520, 420)
-        self._reactor = Reactor3D() if Reactor3D is not None else None
+        self._reactor = LiquidOrb()
         self._pos: dict[str, QPointF] = {}
         self._core = QPointF(0, 0)
         self._core_r = 60.0

@@ -14,28 +14,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AetherVisuals(unittest.TestCase):
-    def test_core_uses_holographic_cyan_theme_and_procedural_geometry(self):
-        from gui.reactor import Reactor3D, _energy_palette
+    def test_core_is_a_liquid_violet_orb_drawn_procedurally(self):
+        from gui.orb import LiquidOrb
         from gui.theme import C
-        _, gold, orange, _ = _energy_palette(QColor(C.PRI), QColor(C.PRI_DIM), QColor(C.WHITE), False)
-        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).red())
+        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).green())          # violet, not cyan
+        self.assertGreater(QColor(C.ACC).red(), QColor(C.ACC).green())           # neon pink edge
         self.assertGreater(QColor(C.TEXT).lightness(), QColor(C.BG).lightness())
-        p = (ROOT / "gui" / "reactor.py").read_text(encoding="utf8")
-        self.assertNotIn("QPixmap", p)
-        self.assertNotIn("aether-core.webp", p)
+        p = (ROOT / "gui" / "orb.py").read_text(encoding="utf8")
+        self.assertNotIn("QPixmap(", p)
+        self.assertFalse((ROOT / "gui" / "reactor.py").exists())                 # the old ring stack is gone
         app = QApplication.instance() or QApplication([])
-        reactor = Reactor3D()
+        orb = LiquidOrb()
         img = QImage(320, 320, QImage.Format.Format_ARGB32)
-        img.fill(QColor("#030915"))
+        img.fill(QColor(C.BG))
         painter = QPainter(img)
         try:
-            reactor.step(.06, speaking=True, thinking=False, muted=False)
-            reactor.paint(painter, 160, 140, 62,
-                          QColor("#26d9ff"), QColor("#a3efff"),
-                          QColor("#e9f9ff"), .5, True, "FRIDAY")
+            orb.step(.06, True, False, False, state="SPEAKING", amp=.5)
+            orb.paint(painter, 160, 160, 90, QColor(C.PRI), QColor(C.ACC), QColor(C.WHITE), .5, True)
         finally:
             painter.end()
-        self.assertNotEqual(img.pixelColor(160, 140), QColor("#030915"))
+        centre = img.pixelColor(160, 160)
+        self.assertNotEqual(centre, QColor(C.BG))
+        self.assertGreater(centre.blue(), centre.green())
 
     def test_both_web_surfaces_share_procedural_renderer(self):
         desktop = (ROOT / "dashboard/static/reactor.js").read_text(encoding="utf8")

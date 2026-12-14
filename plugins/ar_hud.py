@@ -168,7 +168,7 @@ BUILDERS = {"news": lambda p: news_payload(str(p.get("query") or "")),
 OPENING = {"news": "Haberler HUD'da açılıyor — elini sağa savurarak sayfaları çevirebilirsin.",
            "weather": "Hava durumu HUD'da açılıyor.", "todo": "Yapılacaklar HUD'da.",
            "system": "Sistem durumu HUD'da.", "custom": "HUD'da gösteriyorum.",
-           "books": "Kitaplığın taranıyor efendim — kameraya kitapların sırtını göster."}
+           "books": "Kitaplığın taranıyor patron — kameraya kitapların sırtını göster."}
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:

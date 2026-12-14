@@ -1,5 +1,5 @@
 """
-The house, watched — "Ön kapı açıldı, efendim." / "Mutfakta su kaçağı algılandı!"
+The house, watched — "Ön kapı açıldı, patron." / "Mutfakta su kaçağı algılandı!"
 
 When Home Assistant is connected (plugins/smart_home.py), FRIDAY keeps an eye on
 the sensors that matter and says when they change:
@@ -117,11 +117,11 @@ def instruction(notes: list[tuple[str, str]]) -> str:
     text = " ".join(t for _, t in notes)
     if any(sev == "arrive" for sev, _ in notes) and not alarm:
         return ("[WELCOME_HOME] " + text + " Greet them in your usual style — one "
-                "short, warm sentence ('Eve hoş geldiniz, efendim.'); add one useful thing at most (something "
+                "short, warm sentence ('Eve hoş geldin, patron.'); add one useful thing at most (something "
                 "waiting, or the house's state). Do not call any tool.")
     if alarm:
         return ("[HOME_ALARM] " + text + " Tell the user at once, calmly and clearly, in one or two sentences "
                 "(e.g. 'Efendim, mutfakta su kaçağı algılandı.'), and offer the obvious step (turning a valve "
                 "or device off through smart_home, if there is one).")
     return ("[ENVIRONMENT] " + text + " Mention it the way FRIDAY would — one short sentence "
-            "('Ön kapı açıldı, efendim.'). Do not call any tool.")
+            "('Ön kapı açıldı, patron.'). Do not call any tool.")

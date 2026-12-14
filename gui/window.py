@@ -162,10 +162,11 @@ class MainWindow(QMainWindow):
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
         _ui_color = (_cfg.get("ui_color") or "").strip()
-        # "#28e0ff" was the old cyan default; a saved copy of it is not a
-        # choice the user made, so it no longer overrides the FRIDAY cyan theme.
+        # A colour saved under an older design (the cyan HUD) was a choice for
+        # THAT design; Gece Moru starts from its own violet unless the user
+        # picks a colour again under it.
         apply_ui_accent(DEFAULT_UI_COLOR)
-        if _cfg.get("ui_design") == "mark-hud-v1" and _ui_color:
+        if _cfg.get("ui_design") == "gece-moru-v1" and _ui_color:
             apply_ui_accent(_ui_color)
 
         self.setWindowTitle(self._wordmark(_display))
@@ -1597,9 +1598,10 @@ class MainWindow(QMainWindow):
         # The wordmark lives once, in the navigation rail.
         name_col = QVBoxLayout()
         name_col.setSpacing(0)
+        left_lay.addWidget(ArcLogo(left))               # the violet→pink diamond mark
         self._title_lbl = QLabel("FRIDAY")
-        self._title_lbl.setFont(px_font(22, QFont.Weight.Bold, spacing=8))
-        self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
+        self._title_lbl.setFont(px_font(20, QFont.Weight.DemiBold, spacing=5))
+        self._title_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
         name_col.addWidget(self._title_lbl)
         sub = QLabel("")
         sub.hide()
@@ -1778,8 +1780,8 @@ class MainWindow(QMainWindow):
 
     def _build_rose_navigation(self, central):
         self._rose_rail=QFrame(central);self._rose_rail.setObjectName('buttonBar')
-        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:4px;}}')
-        row=QHBoxLayout(self._rose_rail);row.setContentsMargins(10,6,10,6);row.setSpacing(6)
+        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:29px;}}')
+        row=QHBoxLayout(self._rose_rail);row.setContentsMargins(14,6,14,6);row.setSpacing(8)
         size=self._BAR_BTN
 
         def icon(kind,tip,fn,colour=None):
@@ -1799,6 +1801,36 @@ class MainWindow(QMainWindow):
                              self._rail_toggle('audit',lambda:self._open_audit_page(run=True)),'ACC')
         self._rose_settings_btn=icon('gear','Tercihler',self._toggle_settings_page)
         self._rose_rail.adjustSize();self._rose_rail.show()
+
+    # ── Leaving: the orb drains into a point and the window fades out ────────
+    def closeEvent(self, event):                  # noqa: N802 - Qt naming
+        app = QApplication.instance()
+        quick = (getattr(self, "_farewell_done", False) or not self.isVisible()
+                 or (app is not None and app.platformName() in ("offscreen", "minimal")))
+        if quick:
+            super().closeEvent(event)
+            return
+        event.ignore()
+        if getattr(self, "_farewell", None) is not None:
+            return
+        try:
+            self.hud._reactor.collapse()
+            self.hud._reactor.dying = True
+        except Exception:
+            pass
+        from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(650)
+        anim.setStartValue(1.0)
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        def done():
+            self._farewell_done = True
+            self.close()
+        anim.finished.connect(done)
+        self._farewell = anim
+        anim.start()
 
     # ── Closing, the same way everywhere ─────────────────────────────────────
     # Whatever is open closes three ways: its own ✕/GERİ, the button that
@@ -3969,7 +4001,7 @@ class MainWindow(QMainWindow):
             fields = {"assistant_name": self._assistant_name, "user_name": user_name.strip()}
             if ui_color:
                 fields["ui_color"] = ui_color.strip().lower()
-                fields["ui_design"] = "mark-hud-v1"
+                fields["ui_design"] = "gece-moru-v1"
             update_config(**fields)
             self._log.append_log(f"SYS: Identity updated — {display}")
             if color_changed:

@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#030915">
+  <meta name="theme-color" content="#07061a">
   <title>FRIDAY · AI OS</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --bg: #030915; --bg2: #0a1430; --line: rgba(25,205,255,0.16); --line2: rgba(25,205,255,0.32);
-      --blue: #18cfff; --cyan: #8ceaff; --glow: rgba(17,200,255,0.55);
-      --text: #e8f2ff; --muted: #93aac5; --green: #3ddc97; --red: #ff6b7a; --amber: #ffb648;
+      --bg: #07061a; --bg2: #0d0a26; --line: rgba(167,123,255,0.18); --line2: rgba(167,123,255,0.40);
+      --blue: #a77bff; --cyan: #cdb4ff; --glow: rgba(167,123,255,0.5);
+      --text: #f1ebff; --muted: #8f86ba; --green: #3ddc97; --red: #ff6b7a; --amber: #ffb648;
       --card: rgba(13,28,49,0.6);
     }
     html, body { height: 100%; }
     body {
-      background: radial-gradient(120% 70% at 50% 26%, #07294d 0%, #040d1d 42%, var(--bg) 78%);
+      background: radial-gradient(120% 70% at 50% 26%, #1a1442 0%, #0d0a26 42%, var(--bg) 78%);
       color: var(--text); font-family: 'Rajdhani', 'Segoe UI', system-ui, -apple-system, sans-serif;
       overflow-x: hidden; -webkit-tap-highlight-color: transparent;
     }
@@ -30,7 +30,7 @@
                 place-items: center; cursor: pointer; }
     .icon-btn:active { transform: scale(.95); }
     .brand { text-align: center; line-height: 1; }
-    .brand b { display: block; font-size: 22px; letter-spacing: 9px; font-weight: 700; color: #e8f2ff;
+    .brand b { display: block; font-size: 22px; letter-spacing: 9px; font-weight: 700; color: #f1ebff;
                text-shadow: 0 0 14px var(--glow); padding-left: 9px; }
     .brand small { display: inline-flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 9px;
                    letter-spacing: 4px; color: var(--muted); }
@@ -46,7 +46,7 @@
 
     /* status */
     .status { text-align: center; min-height: 92px; }
-    #st-title { font-size: 20px; font-weight: 700; letter-spacing: 1px; color: #e8f2ff; }
+    #st-title { font-size: 20px; font-weight: 700; letter-spacing: 1px; color: #f1ebff; }
     .dots { display: inline-flex; gap: 6px; margin: 6px 0 4px; }
     .dots b { width: 5px; height: 5px; border-radius: 50%; background: var(--line2); }
     body.st-thinking .dots b, body.st-speaking .dots b { background: var(--cyan); animation: dot 1.2s infinite; }
@@ -65,7 +65,7 @@
     /* input */
     .ask { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 999px;
            border: 1.5px solid var(--line2); background: rgba(5,26,45,.7);
-           box-shadow: 0 0 22px rgba(17,200,255,.18), inset 0 0 18px rgba(17,200,255,.08); }
+           box-shadow: 0 0 22px rgba(167,123,255,.18), inset 0 0 18px rgba(167,123,255,.08); }
     .ask input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text);
                  font-size: 16px; font-family: inherit; padding: 8px 2px; }
     .ask input::placeholder { color: var(--muted); }
@@ -76,26 +76,26 @@
     #mic-btn.recording { background: radial-gradient(circle, #b3263a, #5a0f1e); color: #fff; border-color: #ff6b7a;
                          animation: rec 1s infinite; }
     @keyframes rec { 50% { box-shadow: 0 0 0 8px rgba(255,107,122,.15); } }
-    #send-btn { background: linear-gradient(145deg, #18cfff, #086bc8); color: #fff; border: 0; }
+    #send-btn { background: linear-gradient(145deg, #a77bff, #ff5fd2); color: #fff; border: 0; }
 
     /* quick */
     .quick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 14px 0 4px; }
     .quick button { height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
                     color: var(--cyan); font-size: 17px; cursor: pointer; }
-    .quick button:active { background: rgba(17,200,255,.25); }
+    .quick button:active { background: rgba(167,123,255,.25); }
 
     /* devices */
     .sec { margin-top: 18px; }
     .sec-h { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 3px;
-             color: #bccfe5; font-weight: 700; }
+             color: #c8bdef; font-weight: 700; }
     .sec-h span.n { font-size: 11px; padding: 2px 8px; border: 1px solid var(--line2); border-radius: 8px; color: var(--cyan); letter-spacing: 1px; }
     .sec-h::after { content: none; }
     .rule { height: 2px; margin: 7px 0 10px; background: linear-gradient(90deg, var(--blue), transparent 60%); opacity: .7; }
     .dev { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; margin-bottom: 8px;
            background: var(--card); border: 1px solid var(--line); cursor: pointer; }
-    .dev.sel { border-color: var(--blue); box-shadow: 0 0 16px rgba(17,200,255,.25); }
+    .dev.sel { border-color: var(--blue); box-shadow: 0 0 16px rgba(167,123,255,.25); }
     .dev .ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-size: 19px;
-               background: rgba(17,200,255,.12); border: 1px solid var(--line2); }
+               background: rgba(167,123,255,.12); border: 1px solid var(--line2); }
     .dev .tx { flex: 1; min-width: 0; }
     .dev .nm { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dev .sb { font-size: 11.5px; color: var(--muted); }
@@ -104,7 +104,7 @@
     .chip { font-size: 11px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line2); color: var(--cyan); background: transparent; }
     .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
     .ghost { flex: 1; min-width: 140px; padding: 11px; border-radius: 12px; border: 1px dashed var(--line2);
-             background: transparent; color: #bccfe5; font-family: inherit; font-size: 13px; letter-spacing: .5px; cursor: pointer; }
+             background: transparent; color: #c8bdef; font-family: inherit; font-size: 13px; letter-spacing: .5px; cursor: pointer; }
 
     /* drawer */
     .scrim { position: fixed; inset: 0; background: rgba(5,3,2,.65); opacity: 0; pointer-events: none; transition: .2s; z-index: 20; }
@@ -115,7 +115,7 @@
     .drawer h3 { font-size: 12px; letter-spacing: 4px; color: var(--muted); margin: 6px 4px 8px; }
     .drawer button, .drawer label { text-align: left; padding: 12px; border-radius: 12px; border: 1px solid transparent;
               background: transparent; color: var(--text); font-family: inherit; font-size: 15px; cursor: pointer; display: block; }
-    .drawer button:active, .drawer label:active { background: rgba(17,200,255,.12); border-color: var(--line); }
+    .drawer button:active, .drawer label:active { background: rgba(167,123,255,.12); border-color: var(--line); }
     .enc { margin-top: auto; font-size: 11px; color: var(--muted); padding: 8px 4px; }
     .enc b.on { color: var(--green); } .enc b.off { color: var(--amber); }
 
@@ -123,10 +123,10 @@
     .sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 78vh; background: #0b0806; border-top: 1px solid var(--line2);
              border-radius: 20px 20px 0 0; transform: translateY(102%); transition: .25s; z-index: 22; display: flex; flex-direction: column; }
     body.chat .sheet { transform: none; } body.chat .scrim { opacity: 1; pointer-events: auto; }
-    .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 8px; font-size: 12px; letter-spacing: 3px; color: #bccfe5; }
+    .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 8px; font-size: 12px; letter-spacing: 3px; color: #c8bdef; }
     main#feed { flex: 1; overflow-y: auto; padding: 6px 14px 18px; display: flex; flex-direction: column; gap: 9px; }
     .msg { max-width: 86%; padding: 10px 13px; border-radius: 14px; font-size: 14.5px; line-height: 1.5; }
-    .msg-j { align-self: flex-start; background: rgba(17,200,255,.13); border: 1px solid var(--line2); border-bottom-left-radius: 4px; }
+    .msg-j { align-self: flex-start; background: rgba(167,123,255,.13); border: 1px solid var(--line2); border-bottom-left-radius: 4px; }
     .msg-u { align-self: flex-end; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-bottom-right-radius: 4px; }
     .msg-sys { align-self: center; font-size: 11px; color: var(--muted); }
     .lbl { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; opacity: .55; margin-bottom: 3px; }
@@ -147,15 +147,15 @@
     dialog.dlg::backdrop { background: rgba(5,3,2,.78); }
     .dlg-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
     .dlg-h h2 { font-size: 19px; letter-spacing: .5px; }
-    .dlg p { font-size: 14px; line-height: 1.5; color: #bccfe5; }
+    .dlg p { font-size: 14px; line-height: 1.5; color: #c8bdef; }
     .dlg form { display: grid; gap: 10px; margin-top: 8px; }
     .dlg input[type=text], .dlg input[type=url], .dlg select, .dlg textarea {
       width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line2); background: rgba(10,7,5,.85);
       color: var(--text); font-size: 16px; font-family: inherit; }
     .dlg .big { font-size: 26px; letter-spacing: 8px; text-align: center; }
     .btn { padding: 11px 15px; border: 1px solid var(--line2); border-radius: 12px; font-size: 13px; font-weight: 700;
-           letter-spacing: 1px; cursor: pointer; background: rgba(17,200,255,.12); color: var(--text); font-family: inherit; }
-    .btn-send { background: linear-gradient(145deg, #18cfff, #086bc8); border: 0; color: #fff; }
+           letter-spacing: 1px; cursor: pointer; background: rgba(167,123,255,.12); color: var(--text); font-family: inherit; }
+    .btn-send { background: linear-gradient(145deg, #a77bff, #ff5fd2); border: 0; color: #fff; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .tabs button.on { background: var(--blue); color: #fff; }
     #shot-img { width: 100%; border-radius: 12px; border: 1px solid var(--line); }
@@ -455,7 +455,7 @@
         const noise = 0.55 + 0.45 * Math.sin(t / 90 + i * 1.7) * Math.sin(t / 53 + i * 0.6);
         const h = Math.max(2, H * 0.92 * env * (speaking ? level * noise + 0.04 : level * 0.6 + 0.02));
         const g = wctx.createLinearGradient(0, (H - h) / 2, 0, (H + h) / 2);
-        g.addColorStop(0, '#f6feff'); g.addColorStop(1, '#18cfff');
+        g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#a77bff');
         wctx.fillStyle = g;
         wctx.globalAlpha = curState === 'offline' || curState === 'sleeping' ? 0.25 : 0.9;
         wctx.fillRect(i * bw + bw * 0.25, (H - h) / 2, bw * 0.5, h);

@@ -98,30 +98,31 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    # FRIDAY MARK HUD: deep-space black, ice-cyan holographic light and amber
-    # for warnings — a JARVIS-style heads-up display. Stylesheets use exactly
-    # these hex strings so the live accent picker can still re-tint them.
-    BG        = "#02070d"
-    PANEL     = "#061620"
-    PANEL2    = "#0b2433"
-    BORDER    = "#12405a"
-    BORDER_B  = "#1fb6e8"
-    BORDER_A  = "#157aa0"
-    PRI       = "#35d4ff"
-    PRI_DIM   = "#7fe3ff"
-    PRI_GHO   = "#0b3a52"
-    ACC       = "#ffb341"
-    ACC2      = "#eaf8ff"
-    GREEN     = "#4dffb5"
-    GREEN_D   = "#1f7a5a"
-    RED       = "#ff5a5a"
-    MUTED_C   = "#ff8a5c"
-    TEXT      = "#e6f7ff"
-    TEXT_DIM  = "#7fa6bd"
-    TEXT_MED  = "#b8d6e6"
+    # FRIDAY · GECE MORU: deep night navy-violet, a liquid violet light and a
+    # neon pink edge — calm and premium, nothing like the old cyan HUD.
+    # Stylesheets use exactly these hex strings so the live accent picker can
+    # still re-tint them.
+    BG        = "#07061a"
+    PANEL     = "#100c2a"
+    PANEL2    = "#1a1442"
+    BORDER    = "#2b2163"
+    BORDER_B  = "#9d6bff"
+    BORDER_A  = "#5b3fc4"
+    PRI       = "#a77bff"
+    PRI_DIM   = "#cdb4ff"
+    PRI_GHO   = "#24195a"
+    ACC       = "#ff5fd2"
+    ACC2      = "#f4ecff"
+    GREEN     = "#4bf2c4"
+    GREEN_D   = "#1b6e5c"
+    RED       = "#ff4f7b"
+    MUTED_C   = "#8c84b0"
+    TEXT      = "#f1ebff"
+    TEXT_DIM  = "#8f86ba"
+    TEXT_MED  = "#c8bdef"
     WHITE     = "#ffffff"
-    DARK      = "#01040a"
-    BAR_BG    = "#0a1c2a"
+    DARK      = "#04030f"
+    BAR_BG    = "#130f33"
 
 
 # Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed

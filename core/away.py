@@ -216,7 +216,7 @@ def greeting_instruction(away_for: float, hour: int) -> str:
     return ("[WELCOME_BACK] The user has just come back to the computer after about "
             f"{_ago(away_for).replace(' ago', '')} away; it is {part} now. Nothing happened while they were "
             "away. Greet them in your usual style — one short, warm sentence "
-            "('Tekrar hoş geldiniz, efendim.' / 'İyi akşamlar, efendim; her şey yolunda.'), adding at most "
+            "('Tekrar hoş geldin, patron.' / 'İyi akşamlar, patron; sistemler yolunda.'), adding at most "
             "that all is in order. Do not ask a question, do not list anything, do not call any tool.")
 
 
@@ -287,7 +287,7 @@ def push_to_phones(title: str, body: str) -> int:
 # ── good morning ──────────────────────────────────────────────────────────────
 # The opening briefing runs when FRIDAY starts. A computer left on overnight
 # never starts again, so the user would never get one: the first return of a new
-# morning stands in for the start — "Günaydın, efendim" and the briefing, with
+# morning stands in for the start — "Günaydın, patron" and the briefing, with
 # whatever came up overnight folded in.
 
 BRIEFED_PATH = BASE_DIR / "memory" / "last_briefing.json"

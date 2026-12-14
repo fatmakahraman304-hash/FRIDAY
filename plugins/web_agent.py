@@ -47,7 +47,8 @@ PLUGIN = {
     },
 }
 
-MAX_STEPS = 25
+MAX_STEPS = 25            # model decisions; each may carry up to MAX_BATCH moves
+MAX_BATCH = 4
 CONFIRM_WAIT_S = 95
 
 _state = {"running": False, "goal": "", "step": 0, "last": "", "result": ""}
@@ -144,21 +145,38 @@ def prompt_for(goal: str, obs: dict, history: list[str]) -> str:
         f"Tıklanabilir/yazılabilir öğeler:\n{els or '(yok)'}\n\n"
         f"Sayfa metni (kısaltılmış):\n{obs.get('text', '')[:2500]}\n\n"
         f"Şimdiye kadar yaptıkların:\n{done}\n\n"
-        "Bir sonraki TEK adımı seç. Sadece JSON:\n"
-        '{"action": "click|type|press|goto|scroll|back|wait|done|ask", "index": öğe numarası, '
+        "HIZLI ÇALIŞ: sayfa değişmeden yapılabilecek ardışık hamleleri TEK yanıtta 'steps' listesine koy "
+        "(en fazla 4; örn. kutuya yaz + Enter). Arama gerekiyorsa kutu doldurmak yerine doğrudan arama adresine git "
+        "(google.com/search?q=…, youtube.com/results?search_query=…, tr.wikipedia.org/wiki/…, maps.google.com/?q=…). "
+        "Sayfada cevap zaten yazıyorsa hemen done de.\n"
+        "Sadece JSON:\n"
+        '{"steps": [{"action": "click|type|press|goto|scroll|back|wait", "index": öğe numarası, '
         '"text": "yazılacak metin", "key": "Enter", "url": "https://…", "direction": "down|up", '
-        '"note": "bu adımda ne yapıyorsun (Türkçe, kısa)", '
+        '"note": "bu hamlede ne yapıyorsun (Türkçe, kısa)"}], '
+        '"action": "done|ask (yalnız iş bittiyse ya da kullanıcıya sormak gerekiyorsa; o zaman steps boş)", '
         '"answer": "done ise kullanıcıya sonuç (Türkçe, 1-3 cümle)", '
         '"question": "ask ise kullanıcıya sorulacak şey"}\n'
-        "Görev bittiyse ya da sayfada istenen bilgi varsa done de ve answer'a yaz. "
         "Aynı şeyi tekrar tekrar deneme; olmuyorsa başka yol dene ya da ask de."
     )
 
 
-def decide(goal: str, obs: dict, history: list[str]) -> dict:
+def decide(goal: str, obs: dict, history: list[str], smart: bool = False) -> dict:
+    """The next move(s). The fast model by default — the heavy one only when the last move failed
+    or the agent is going round in circles, so ordinary steps cost a fraction of a second."""
     from core import gemini
-    data = gemini.as_json(prompt_for(goal, obs, history), tier=gemini.SMART, timeout_ms=45_000)
+    data = gemini.as_json(prompt_for(goal, obs, history), tier=gemini.SMART if smart else gemini.FAST,
+                          timeout_ms=45_000 if smart else 25_000)
+    if not isinstance(data, dict) and not smart:
+        data = gemini.as_json(prompt_for(goal, obs, history), tier=gemini.SMART, timeout_ms=45_000)
     return data if isinstance(data, dict) else {}
+
+
+def moves(d: dict) -> list[dict]:
+    """A decision → the moves to make in order: its 'steps' list, or the decision itself (old form)."""
+    steps = d.get("steps")
+    if isinstance(steps, list) and steps:
+        return [x for x in steps if isinstance(x, dict)][:MAX_BATCH]
+    return [d]
 
 
 # ── doing it ────────────────────────────────────────────────────────────────
@@ -192,12 +210,15 @@ async def _act(session, d: dict) -> str:
     elif action == "back":
         await page.go_back(timeout=15000)
     elif action == "wait":
-        await page.wait_for_timeout(1500)
-    try:
-        await page.wait_for_load_state("domcontentloaded", timeout=6000)
-    except Exception:
-        pass
-    await page.wait_for_timeout(600)
+        await page.wait_for_timeout(1200)
+    if action in ("click", "goto", "back") or (action == "press" and str(d.get("key") or "").lower() == "enter"):
+        try:                                         # only moves that can load a page wait for it
+            await page.wait_for_load_state("domcontentloaded", timeout=6000)
+        except Exception:
+            pass
+        await page.wait_for_timeout(250)
+    elif action == "scroll":
+        await page.wait_for_timeout(150)
     return page.url
 
 
@@ -252,54 +273,74 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
         if url:
             session.run(_act(session, {"action": "goto", "url": url}))
             history.append(f"{url} adresini açtım")
+        fails, seen = 0, []
         for step in range(1, MAX_STEPS + 1):
             if _stop.is_set():
                 result = "Web görevini durdurdum."
                 break
             _state.update(step=step)
             obs = session.run(_observe(session))
-            d = decide_fn(goal, obs, history)
-            action = str(d.get("action") or "").lower()
-            note = str(d.get("note") or action)[:160]
-            if action == "done":
-                result = str(d.get("answer") or "Görev tamamlandı.")[:600]
+            sig = (obs.get("url"), len(obs.get("elements") or []), str(obs.get("text", ""))[:200])
+            seen.append(sig)
+            stuck = seen[-3:].count(sig) >= 3
+            d = decide_fn(goal, obs, history, fails > 0 or stuck)
+            head = str(d.get("action") or "").lower()
+            plan = moves(d)
+            if head == "done" or (len(plan) == 1 and str(plan[0].get("action") or "").lower() == "done"):
+                result = str(d.get("answer") or plan[0].get("answer") or "Görev tamamlandı.")[:600]
                 break
-            if action == "ask":
-                result = "Devam etmek için sana sormam gerek: " + str(d.get("question") or "nasıl devam edeyim?")[:300]
+            if head == "ask" or (len(plan) == 1 and str(plan[0].get("action") or "").lower() == "ask"):
+                result = "Devam etmek için sana sormam gerek: " + str(d.get("question") or plan[0].get("question")
+                                                                     or "nasıl devam edeyim?")[:300]
                 break
-            if action not in ("click", "type", "press", "goto", "scroll", "back", "wait"):
-                history.append("geçersiz adım önerildi, tekrar düşünüyorum")
-                continue
-            el = None
-            if action in ("click", "type", "press") and d.get("index") is not None:
-                try:
-                    el = next((e for e in obs.get("elements", []) if e["i"] == int(d["index"])), None)
-                except (TypeError, ValueError):
-                    el = None
-                if el is None and action != "press":
-                    history.append(f"{d.get('index')} numaralı öğe yok; sayfaya yeniden bakıyorum")
-                    continue
-            if action == "type" and secret_field(el):
-                result = (f"'{el.get('text') or el.get('name')}' alanına şifre/kart/kod gibi gizli bilgi "
-                          f"gerekiyor. Onu sen yaz; yazınca 'devam et' de.")
-                break
-            why = risky(d, el, obs)
-            if why:
-                _log(player, f"onay bekliyor — {why}")
-                if not ask_fn("Web ajanı onay istiyor",
-                              f"Sayfa: {obs.get('url')}\nAdım: {why}\nGörev: {goal}\n"
-                              f"Bu adım satın alma, gönderme ya da silme yapabilir."):
-                    result = f"{why} adımını onaylamadın; orada durdum."
+            stop_all = False
+            start_url = obs.get("url")
+            for mv in plan:
+                action = str(mv.get("action") or "").lower()
+                note = str(mv.get("note") or action)[:160]
+                if action not in ("click", "type", "press", "goto", "scroll", "back", "wait"):
+                    history.append("geçersiz adım önerildi, tekrar düşünüyorum")
+                    fails += 1
                     break
-            try:
-                where = session.run(_act(session, d))
-            except Exception as exc:
-                history.append(f"{note} — olmadı ({type(exc).__name__})")
-                _log(player, f"{step}. {note} — olmadı")
-                continue
-            history.append(note)
-            _state.update(last=note)
-            _log(player, f"{step}. {note}")
+                el = None
+                if action in ("click", "type", "press") and mv.get("index") is not None:
+                    try:
+                        el = next((e for e in obs.get("elements", []) if e["i"] == int(mv["index"])), None)
+                    except (TypeError, ValueError):
+                        el = None
+                    if el is None and action != "press":
+                        history.append(f"{mv.get('index')} numaralı öğe yok; sayfaya yeniden bakıyorum")
+                        fails += 1
+                        break
+                if action == "type" and secret_field(el):
+                    result = (f"'{el.get('text') or el.get('name')}' alanına şifre/kart/kod gibi gizli bilgi "
+                              f"gerekiyor. Onu sen yaz; yazınca 'devam et' de.")
+                    stop_all = True
+                    break
+                why = risky(mv, el, obs)
+                if why:
+                    _log(player, f"onay bekliyor — {why}")
+                    if not ask_fn("Web ajanı onay istiyor",
+                                  f"Sayfa: {obs.get('url')}\nAdım: {why}\nGörev: {goal}\n"
+                                  f"Bu adım satın alma, gönderme ya da silme yapabilir."):
+                        result = f"{why} adımını onaylamadın; orada durdum."
+                        stop_all = True
+                        break
+                try:
+                    where = session.run(_act(session, mv))
+                except Exception as exc:
+                    history.append(f"{note} — olmadı ({type(exc).__name__})")
+                    _log(player, f"{step}. {note} — olmadı")
+                    fails += 1
+                    break
+                fails = 0
+                history.append(note)
+                _state.update(last=note)
+                _log(player, f"{step}. {note}")
+                if action in ("goto", "back", "click") or where != start_url:
+                    break                    # the page may have changed: look again before the next move
+            if stop_all:
+                break
         else:
             result = (f"{MAX_STEPS} adımda bitiremedim; son yaptığım: "
                       f"{history[-1] if history else '—'}. Devam etmemi ister misin?")
