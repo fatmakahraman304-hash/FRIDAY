@@ -207,6 +207,12 @@ class SettingsPage(QDialog):
         look = page('Görünüm', 'FRIDAY’ın görünümünü kendine göre düzenle.')
         switch(look, 'Tam ekran', 'Arayüzü ekranın tamamında göster.', owner.isFullScreen, owner._toggle_fullscreen)
         action(look, 'Merkez görünümü', 'CORE ile animasyonlu yüz arasında geçiş yap.', owner._toggle_hud_style)
+        memory_rows = page('Hafıza', 'FRIDAY’in senin hakkında kaydettiği her şey: bilgiler, '
+                                     'üzerinde çalıştığı işler ve son konuşmalar. İstemediğini sil, '
+                                     'istediğini kendin ekle.')
+        from gui.memory_view import MemoryView
+        self.memory_view = MemoryView()
+        memory_rows.insertWidget(memory_rows.count()-1, self.memory_view)
         brain = page('Zekâ ve hafıza', 'Modellerini ve asistanın hatırladıklarını yönet.')
         # Model routing and memory have one home in the full workspace.
         action(brain, 'Çalışma Merkezi', 'Modeller, hafıza, ajanlar ve üretimlerini tek yerde yönet.', owner._open_second_brain)
@@ -472,6 +478,17 @@ class SettingsPage(QDialog):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(700)
+
+    def showEvent(self, event):
+        # The page is built once and kept; what FRIDAY remembers changes all
+        # the time, so the Hafıza list is read from disk again on every open.
+        super().showEvent(event)
+        view = getattr(self, 'memory_view', None)
+        if view is not None:
+            try:
+                view.refresh()
+            except Exception:
+                pass
 
     def show_category(self, name):
         """Switch to a category by its title (e.g. 'Bağlantılar')."""
