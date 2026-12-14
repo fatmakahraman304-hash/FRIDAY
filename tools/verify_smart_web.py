@@ -81,6 +81,12 @@ with sync_playwright() as p:
     inbox = json.loads(files.get("inbox-pcX.json", "[]"))
     check("improve_yourself queues the job for the computer", any("learn_new_skill" in i.get("text", "") for i in inbox) and "açıldığında" in r, r)
 
+    diag = page.evaluate("window.FRIDAY.selfCheck()")
+    names = {c["name"]: c for c in diag["checks"]}
+    check("this device's live check covers the web skills",
+          names.get("Fotoğraf arama", {}).get("ok") and names.get("Araştırma (Google araması)", {}).get("ok")
+          and "Web becerileri" in names, json.dumps(diag["checks"], ensure_ascii=False)[:400])
+
     check("no page errors", not errors, "; ".join(errors[:3]))
     b.close()
 srv.shutdown()

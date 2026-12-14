@@ -551,8 +551,11 @@ S.name = "FRIDAY";
     add('Sesli yanıt', true, amOwner() ? 'bu cihazda' : (ownerName || 'başka cihazda'));
     let brain = 'denenmedi';
     if (S.key) { try { const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=' + encodeURIComponent(S.key)); brain = r.ok ? 'yanıt veriyor' : 'HTTP ' + r.status; add('Yapay zekâ bağlantısı', r.ok, brain); } catch (e) { add('Yapay zekâ bağlantısı', false, 'ulaşılamadı'); } }
+    // modules add their own live checks (web/smart.js: photo search, Google-grounded research)
+    for (const fn of diagHooks) { try { for (const c of (await fn()) || []) add(c.name, c.ok, c.detail); } catch (e) { add('Modül denetimi', false, String(e.message || e).slice(0, 80)); } }
     return { nonce, at: new Date().toISOString(), id: S.id, name: devName(), kind: KIND, ver: myVer, caps: myCaps(), checks };
   }
+  const diagHooks = [];
   // This device's battery where the browser tells (Android Chrome; not iPhone).
   let battery = {};
   (async () => { try { const b = await navigator.getBattery?.(); if (!b) return;
@@ -2634,6 +2637,8 @@ S.name = "FRIDAY";
     tool(decl, fn) { if (!TOOLS.some(t => t.name === decl.name)) TOOLS.push(decl); extraTools[decl.name] = fn; },
     prompt(fn) { extraPrompt.push(fn); },
     tellBrain(note) { tellBrain(note); },
+    diag(fn) { diagHooks.push(fn); },
+    selfCheck() { return myDiag('local'); },
     get textModels() { return (S.textModel ? [S.textModel] : []).concat(TEXT_MODELS.filter(m => m !== S.textModel)); },
     rememberTextModel(m) { if (S.textModel !== m) { S.textModel = m; save(); } },
     // leave a job in the computer's mailbox even when it is off: it runs when FRIDAY opens there

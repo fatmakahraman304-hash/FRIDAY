@@ -206,6 +206,22 @@
       return r + ' Kullanıcıya "şu an yapamıyordum ama kendime öğretiyorum, bitince haber vereceğim" anlamında kısa söyle.';
     });
 
+  // ── live self-check, shown in the computer's "sistemi denetle" for this device ──
+  F.diag && F.diag(async () => {
+    const out = [];
+    const timed = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('zaman aşımı')), ms))]);
+    try { const r = await timed(fetch('https://api.openverse.org/v1/images/?q=eagle&page_size=1'), 8000);
+          out.push({ name: 'Fotoğraf arama', ok: r.ok, detail: r.ok ? 'Openverse ulaşılıyor' : 'HTTP ' + r.status }); }
+    catch (e) { out.push({ name: 'Fotoğraf arama', ok: false, detail: e.message || String(e) }); }
+    if (F.S.key) {
+      try { const res = await timed(gemini([{ text: 'Türkiye\'nin başkenti neresi? Tek kelime.' }], [{ google_search: {} }]), 20000);
+            out.push({ name: 'Araştırma (Google araması)', ok: !!res.text, detail: `yanıt veriyor · ${res.sources.length} kaynak` }); }
+      catch (e) { out.push({ name: 'Araştırma (Google araması)', ok: false, detail: e.message || String(e) }); }
+    }
+    out.push({ name: 'Web becerileri', ok: true, detail: 'fotoğraf arama, araştırma, sayfa okuma, fotoğraf gösterme, kendini geliştirme yüklü' });
+    return out;
+  });
+
   // ── how to think: like a real assistant, broadly and on her own ─────────
   F.prompt(() => 'DÜŞÜNME BİÇİMİ: Geniş düşün; isteğin arkasındaki amacı gör ve en iyi sonucu kendin seç. Gerekirse araçları zincirle ' +
     '(ör. research → image_search → send_to_device). Geri alınabilir işlerde sorma, yap; para, silme, şifre ve kalıcı değişiklikte sor. ' +
