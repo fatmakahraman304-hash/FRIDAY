@@ -766,6 +766,11 @@ class FridayLive:
             notify=lambda msg: self.ui.write_log(f"SYS: {msg}"),
         )
         self.ui.get_plugins = self._plugin_registry.list_for_ui
+        try:                                           # SİSTEM DENETİMİ tries every job with these same tools
+            from core import function_tests
+            function_tests.use_registries(self._action_registry, self._plugin_registry)
+        except Exception:
+            pass
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
         self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
