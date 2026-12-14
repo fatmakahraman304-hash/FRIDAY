@@ -134,7 +134,7 @@ def check(plan: dict) -> list[str]:
                         break
         for r in f.rooms:
             name = str(r.get("name", ""))
-            a = ad.net_area(r, b)
+            a = ad.net_area(r, b, f.level)
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
             short = min(abs(x1 - x0), abs(y1 - y0))
             if BEDROOM.search(name) and a < 9:
@@ -152,20 +152,19 @@ def check(plan: dict) -> list[str]:
                     out.append(f"{label} · {name}: pencere alanı döşemenin %{ratio * 100:.0f}'i — gün ışığı için "
                                "genelde en az 1/8 (%12.5) istenir.")
     if b.stairs:
-        import math
-        x0, y0, x1, y1 = (float(v) for v in b.stairs)
-        n = max(2, math.ceil(b.fh / 0.18))
-        rise = b.fh / n
-        width = min(abs(x1 - x0), abs(y1 - y0))
-        L = max(abs(x1 - x0), abs(y1 - y0))
-        flights = 1 if L >= n * 0.27 else 2
-        tread = (L - (1.2 if flights == 2 else 0)) / (n if flights == 1 else math.ceil(n / 2))
+        st = b.stair()
+        rise = st["riser"]
+        tread = min(fl[6] for fl in st["flights"])
         blondel = 2 * rise * 100 + tread * 100
         if not 60 <= blondel <= 65:
             out.append(f"Merdiven: rıht {rise * 100:.1f} cm, basamak {tread * 100:.1f} cm → 2r+b = {blondel:.0f} cm "
                        "(rahat merdiven için 60–65 cm).")
-        if width / (2 if flights == 2 else 1) < 1.0:
-            out.append(f"Merdiven kol genişliği {width / (2 if flights == 2 else 1):.2f} m — genelde ≥ 1.00 m (konutta).")
+        width = min(abs(fl[3] - fl[2]) for fl in st["flights"])
+        if width < 1.0:
+            out.append(f"Merdiven kol genişliği {width:.2f} m — genelde ≥ 1.00 m (konutta).")
+        for r0, r1, *_rest in st["landings"]:
+            if abs(r1 - r0) < width - 1e-6:
+                out.append(f"Merdiven sahanlığı {abs(r1 - r0):.2f} m — kol genişliğinden kısa olmamalı.")
     elif b.floors > 1:
         out.append("Birden çok kat var ama merdiven yok.")
     if b.fh < 2.8:

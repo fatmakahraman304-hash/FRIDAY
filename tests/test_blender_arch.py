@@ -186,3 +186,34 @@ class Buildings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+L_HOUSE = {"name": "L ev", "floors": 2, "floor_height": 3.0,
+           "footprint": [[-8, -5], [8, -5], [8, 1], [0, 1], [0, 6], [-8, 6]],
+           "floor_footprints": {"1": [[-8, -5], [0, -5], [0, 6], [-8, 6]]},
+           "rooms": [{"name": "Salon", "rect": [-7.75, -4.75, 0, 1]}, {"name": "Mutfak", "rect": [0, -4.75, 7.75, 0.75]},
+                     {"name": "Yatak", "rect": [-7.75, 1, -1.6, 5.75]}, {"name": "Merdiven", "rect": [-1.6, 1, -0.25, 5.75]}],
+           "floor_rooms": {"1": [{"name": "Yatak 1", "rect": [-7.75, -4.75, -0.25, 1]},
+                                 {"name": "Yatak 2", "rect": [-7.75, 1, -1.6, 5.75]},
+                                 {"name": "Merdiven", "rect": [-1.6, 1, -0.25, 5.75]}]},
+           "stairs": {"rect": [-1.5, 1.2, -0.3, 5.6]}, "roof": {"type": "hip", "pitch": 30, "overhang": 0.5},
+           "entrance": {"side": "front", "x": 4, "width": 1.4}}
+
+
+@unittest.skipUnless(shutil.which("blender"), "Blender binary required")
+class ShapedBuildings(unittest.TestCase):
+    setUp, tearDown, build = Buildings.setUp, Buildings.tearDown, Buildings.build
+
+    def test_l_house_with_terrace_and_curved_flat_block(self):
+        report = self.build(L_HOUSE, "l-ev")
+        self.assertEqual(report["issues"], [])
+        names = [o[0] for o in report["objects"]]
+        self.assertTrue(any(n.startswith("Teras korkuluğu") for n in names))        # the setback became a terrace
+        self.assertTrue(any(n.startswith("Küpeşte") for n in names))                # stairs have handrails
+        curved = dict(L_HOUSE, name="Yuvarlak", footprint=[[-8, -4], [4, -4], {"arc": {"center": [4, 0], "radius": 4,
+                                                                                         "from": -90, "to": 90}}, [-8, 4]],
+                      floor_footprints={}, rooms=[{"name": "Ofis", "rect": [-7.75, -3.75, 3, 3.75]}],
+                      floor_rooms={}, stairs={"rect": [-7.5, -3.5, -6.2, 0.5]})
+        report = self.build(curved, "yuvarlak")
+        self.assertEqual(report["issues"], [])
+        self.assertTrue(any("parapet" in o[0] for o in report["objects"]))          # curved top: a flat roof

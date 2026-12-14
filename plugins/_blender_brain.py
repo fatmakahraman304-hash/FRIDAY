@@ -279,6 +279,15 @@ x = width left→right, y = depth, FRONT facade faces -y; rects are [x0, y0, x1,
            "frame_color": [r,g,b], "door_color": [r,g,b]},
  "extras": [{"name": "Havuz", "code": "bpy script with the toolkit; world metres, ground z = 0, building centred on the origin"}],
  "user_rules": ["Balkon olmasın", ...]}                      # the user's own decisions, kept for every later change
+Shapes other than a rectangle (the drawings, AutoCAD and Blender all follow them):
+ "footprint": [[x, y], ...]           any outline counter-clockwise or not: L, U, T, stepped, angled walls; an item
+                                      {"arc": {"center": [x, y], "radius": r, "from": deg, "to": deg}} is a curved wall
+                                      (counter-clockwise from → to); width/depth then only describe the bounding box
+ "floor_footprints": {"2": [[x, y], ...]}   a floor with its own outline (setback, smaller top floor); floors above
+                                      repeat it; what the floor below leaves open becomes a terrace with a parapet
+ "stairs": {"rect": [...], "type": "auto"|"straight"|"u", "riser": 0.15–0.19, "handrail": true}
+Gable and hip roofs need right-angled outlines on the top floor (a curved or angled top floor gets a flat roof).
+Rooms stay rectangles inside the outer walls of their floor.
 Omit "balconies" entirely when there are none; omit "stairs" only for one floor.
 THE USER DESIGNS. Include ONLY what the user asked for plus what the building structurally needs (outer walls, slabs,
 an entrance, windows, stairs between floors). Never add balconies, pools, gardens, fences, decorations, extra floors or
@@ -301,6 +310,19 @@ def check_plan(plan) -> list[str]:
         t = float(plan.get("wall", 0.25))
     except (TypeError, ValueError):
         return ["Ölçüler sayı değil."]
+    layout = None
+    if plan.get("footprint") or plan.get("floor_footprints"):
+        try:
+            from plugins._arch_layout import Building, area2
+            layout = Building(plan)
+            for k, poly in enumerate(layout.polys):
+                if len(poly) < 3 or abs(area2(poly)) / 2 < 16:
+                    out.append(f"{k}. katın taban çizgisi geçersiz ya da çok küçük.")
+            out += [n for n in layout.notes if "taşıyor" in n]
+        except Exception as exc:
+            return out + [f"Taban çizgisi (footprint) okunamadı: {exc}"]
+    if layout is not None:
+        W, D = layout.W, layout.D
     if not (4 <= W <= 120 and 4 <= D <= 120):
         out.append(f"Taban ölçüsü gerçekçi değil ({W}×{D} m).")
     if not (1 <= floors <= 60):
@@ -308,23 +330,33 @@ def check_plan(plan) -> list[str]:
     if not (2.5 <= fh <= 5.0):
         out.append(f"Kat yüksekliği gerçekçi değil ({fh} m).")
     lim_x, lim_y = W / 2 - t + 0.05, D / 2 - t + 0.05
-
-    def rect_ok(r, what):
+    def rect_ok(r, what, floors_=None):
         try:
             x0, y0, x1, y1 = (float(v) for v in r)
         except Exception:
             out.append(f"{what}: rect [x0,y0,x1,y1] olmalı.")
             return None
         x0, x1 = sorted((x0, x1)); y0, y1 = sorted((y0, y1))
-        if x0 < -lim_x or x1 > lim_x or y0 < -lim_y or y1 > lim_y:
+        if layout is not None:
+            from plugins._arch_layout import inset, inside
+            for k in (floors_ if floors_ is not None else range(layout.floors)):
+                inner = inset(layout.polys[k], t / 2)               # up to the wall's centre line
+                e = min(0.3, (x1 - x0) / 4, (y1 - y0) / 4)
+                if not all(inside(inner, (x, y)) for x, y in ((x0 + e, y0 + e), (x1 - e, y0 + e),
+                                                                (x1 - e, y1 - e), (x0 + e, y1 - e))):
+                    out.append(f"{what} {k}. katın dış duvarlarının dışına taşıyor ({[round(v, 2) for v in (x0, y0, x1, y1)]}).")
+                    break
+        elif x0 < -lim_x or x1 > lim_x or y0 < -lim_y or y1 > lim_y:
             out.append(f"{what} dış duvarların dışına taşıyor ({[round(v, 2) for v in (x0, y0, x1, y1)]}; iç sınır ±{W/2 - t:.2f}, ±{D/2 - t:.2f}).")
         return x0, y0, x1, y1
-    plans = {"tüm katlar": plan.get("rooms") or []}
-    plans.update({f"{k}. kat": v for k, v in (plan.get("floor_rooms") or {}).items()})
-    for label, rooms in plans.items():
+    own = {str(k) for k in (plan.get("floor_rooms") or {})}
+    plans = {"tüm katlar": (plan.get("rooms") or [], [k for k in range(max(1, floors)) if str(k) not in own])}
+    plans.update({f"{k}. kat": (v, [int(k)] if str(k).isdigit() and int(k) < max(1, floors) else None)
+                  for k, v in (plan.get("floor_rooms") or {}).items()})
+    for label, (rooms, on) in plans.items():
         rects = []
         for r in rooms:
-            got = rect_ok(r.get("rect"), f"'{r.get('name', '?')}' ({label})")
+            got = rect_ok(r.get("rect"), f"'{r.get('name', '?')}' ({label})", on)
             if got:
                 rects.append((r.get("name", "?"), got))
         for i, (na, a) in enumerate(rects):
@@ -337,10 +369,18 @@ def check_plan(plan) -> list[str]:
     if floors > 1 and not st:
         out.append("Birden çok kat var ama merdiven yok.")
     if st:
-        got = rect_ok(st, "Merdiven")
+        got = rect_ok(st, "Merdiven", list(range(max(1, floors) - 1)) or [0])
         if got and (got[2] - got[0] < 1.1 or got[3] - got[1] < 2.4) and (got[3] - got[1] < 1.1 or got[2] - got[0] < 2.4):
             out.append("Merdiven boşluğu çok küçük (en az 1.2 × 2.6 m).")
     bal = plan.get("balconies") or {}
+    if layout is not None and bal:
+        want = len(bal.get("positions") or [])
+        for fl in layout.levels[int(bal.get("from_floor", 1)):]:
+            got = sum(o.kind == "balcony" for w in fl.walls for o in w.openings)
+            if got < want:
+                out.append(f"{fl.level}. katta {want - got} balkon cepheye sığmadı (konumları cephe boyunca kontrol et).")
+                break
+        bal = {}
     for x in bal.get("positions") or []:
         try:
             if abs(float(x)) > (W if bal.get("side", "front") in ("front", "back") else D) / 2 - float(bal.get("width", 3.4)) / 2 - 0.3:

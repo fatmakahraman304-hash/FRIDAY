@@ -115,7 +115,9 @@ class Studio(unittest.TestCase):
         for name in ("plan.json", "cizim-seti.dxf", "model-3b.dxf", "pafta-seti.pdf", "alan-tablosu.txt"):
             self.assertTrue((folder / name).is_file(), name)
         self.assertIn("Toplam brüt", architect.run({"action": "areas"}))
-        self.assertIn("Merdiven", architect.run({"action": "check"}))
+        self.assertIn("Teknik kontrol", architect.run({"action": "check"}))
+        narrow = dict(architect.SAMPLE, stairs={"rect": [-1.0, 0.0, -0.2, 4.6]})
+        self.assertTrue(any("kol genişliği" in line for line in architect.check(narrow)))
         architect.run({"action": "show", "which": "kesit"}, player=player)
         self.assertIn("KESİTİ", shown[-1][1])
 

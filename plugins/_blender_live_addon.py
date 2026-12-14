@@ -38,6 +38,14 @@ def _token():
 
 def _kit_env():
     env = {"__name__": "aether_kit", "bpy": bpy}
+    lay = Path(AETHER_DIR) / "plugins" / "_arch_layout.py"
+    if lay.is_file():                                   # the building geometry, as its own module
+        import sys
+        import types
+        mod = types.ModuleType("_arch_layout")
+        mod.__file__ = str(lay)
+        sys.modules["_arch_layout"] = mod
+        exec(compile(lay.read_text(encoding="utf8"), str(lay), "exec"), mod.__dict__)
     for name in ("_blender_kit.py", "_blender_arch.py"):
         f = Path(AETHER_DIR) / "plugins" / name
         if f.is_file():

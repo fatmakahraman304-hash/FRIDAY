@@ -283,6 +283,19 @@ def apply(step):
         raise ValueError(f"Desteklenmeyen işlem: {op}")
 
 
+def load_layout(path):
+    """plugins/_arch_layout.py as the module `_arch_layout` (the building geometry building() uses)."""
+    import sys
+    import types
+    if not Path(path).is_file():
+        return None
+    mod = types.ModuleType("_arch_layout")
+    mod.__file__ = str(path)
+    sys.modules["_arch_layout"] = mod
+    exec(compile(Path(path).read_text(encoding="utf8"), str(path), "exec"), mod.__dict__)
+    return mod
+
+
 def run_script(job, request):
     """A bpy script FRIDAY wrote: run it; a failure becomes a report with the traceback
     (FRIDAY reads it and fixes the script)."""
@@ -294,6 +307,7 @@ def run_script(job, request):
     out = job / "out"
     out.mkdir(exist_ok=True)
     env = {"__name__": "aether_kit", "OUT": out, "bpy": bpy}
+    load_layout(Path(__file__).with_name("_arch_layout.py"))
     for name in ("_blender_kit.py", "_blender_arch.py"):   # box(), wood(), place_on(), studio(), building() …
         kit = Path(__file__).with_name(name)
         if kit.is_file():
