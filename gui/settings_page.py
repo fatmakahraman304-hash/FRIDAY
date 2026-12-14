@@ -300,51 +300,8 @@ class SettingsPage(QDialog):
                'içerebilir. Özel hafıza ve donanım araçlarını kullanan görevler bu incelemede engellenir.',
                cfg.get_cognitive_review_sharing,
                lambda: cfg.save_cognitive_review_sharing(not cfg.get_cognitive_review_sharing()))
-        app_page = page('Uygulamalar', 'Uygulama adını yaz: kaynakları araştır, eksik kontrolleri geliştir ve test et.')
-        app_name = QLineEdit()
-        app_name.setPlaceholderText('Örneğin: CapCut, WhatsApp')
-        app_name.setAccessibleName('Uygulama adı')
-        app_name.setMaxLength(100)
-        app_page.insertWidget(app_page.count()-1, app_name)
-        app_goal = QLineEdit()
-        app_goal.setPlaceholderText('İstenen işlemler (boş bırakırsan mevcut özellikleri araştırır)')
-        app_goal.setAccessibleName('İstenen uygulama işlemleri')
-        app_goal.setMaxLength(4000)
-        app_page.insertWidget(app_page.count()-1, app_goal)
-        auto_publish = QCheckBox('Testler ve GitHub kontrolleri geçerse main’e al ve güncelle')
-        auto_publish.setChecked(True)
-        app_page.insertWidget(app_page.count()-1, auto_publish)
-        app_state = QLabel('Kod testleri, uygulamadaki tüm işlemlerin çalıştığı anlamına gelmez. Sonuçlar ayrı doğrulanır.')
-        app_state.setWordWrap(True)
-        app_page.insertWidget(app_page.count()-1, app_state)
-        app_results = QPlainTextEdit()
-        app_results.setReadOnly(True)
-        app_results.setAccessibleName('Uygulama geliştirme sonuçları')
-        app_results.setMinimumHeight(160)
-        app_page.insertWidget(app_page.count()-1, app_results)
-        def refresh_apps():
-            from core.application_learning import report
-            try:
-                content = report()
-                if app_results.toPlainText() != content:
-                    app_results.setPlainText(content)
-            except Exception as exc:
-                app_state.setText(f'Kayıt okunamadı: {exc}')
-        def learn_app():
-            from plugins.application_learning import run
-            # Route output through the existing thread-safe FridayUI bridge.
-            player = getattr(owner, '_application_player', None)
-            if player is None:
-                app_state.setText('FRIDAY başlatılınca tekrar dene.')
-                return
-            app_state.setText(run({'action': 'learn', 'name': app_name.text(),
-                                  'goal': app_goal.text(), 'publish': auto_publish.isChecked()}, player=player))
-            refresh_apps()
-        learn_btn = QPushButton('Araştır, geliştir ve test et')
-        learn_btn.clicked.connect(learn_app)
-        app_page.insertWidget(app_page.count()-1, learn_btn)
-        self.syncs.append(refresh_apps)
-        refresh_apps()
+        # The 'Uygulamalar' tab (learn an app by name) was removed at the user's
+        # request; FRIDAY still learns an app when asked by voice (application_learning).
         def show_history():
             from memory.continuity import resume_text
             player = getattr(owner, '_application_player', None)
