@@ -130,7 +130,9 @@ def install(directory: Path | None = None) -> Path:
 
 
 _PROBLEM = re.compile(r"(Traceback|Error\b|Exception|ÇÖKME|❌|failed|crashed|Hata|başarısız|yapılamadı)", re.I)
-_NOISE = re.compile(r"(DeprecationWarning|FutureWarning|ResourceWarning)")
+# also: a tool's spoken result echoed into the log ("📤 self_check → Günlükteki son hatalar…")
+# mentions errors without being one — counting it made each audit find the previous one
+_NOISE = re.compile(r"(DeprecationWarning|FutureWarning|ResourceWarning|📤)")
 
 
 def recent_errors(hours: float = 24.0, limit: int = 12) -> list[str]:

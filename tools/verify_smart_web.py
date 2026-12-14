@@ -27,7 +27,19 @@ def gist(route):
             if v is not None: files[k] = v["content"]
         route.fulfill(status=200, headers=CORS, body="{}")
 
+MODE = {"only": ""}          # when set, every other model name answers 404 (a key that sees other names)
+
+
 def gemini(route):
+    url = route.request.url
+    if "/models?" in url:
+        route.fulfill(status=200, headers=CORS, body=json.dumps({"models": [
+            {"name": "models/gemini-9-flash-test", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-9-flash-image", "supportedGenerationMethods": ["generateContent"]}]}))
+        return
+    if MODE["only"] and f"/models/{MODE['only']}:" not in url:
+        route.fulfill(status=404, headers=CORS, body="{}")
+        return
     body = json.loads(route.request.post_data or "{}")
     tools = json.dumps(body.get("tools", []))
     text = "**Sonuç**: Test cevabı. " + ("(url_context)" if "url_context" in tools else "(google_search)")
@@ -86,6 +98,15 @@ with sync_playwright() as p:
     check("this device's live check covers the web skills",
           names.get("Fotoğraf arama", {}).get("ok") and names.get("Araştırma (Google araması)", {}).get("ok")
           and "Web becerileri" in names, json.dumps(diag["checks"], ensure_ascii=False)[:400])
+
+    # the phone's real case: none of the known model names exist for this key
+    MODE["only"] = "gemini-9-flash-test"
+    page.evaluate("localStorage.removeItem('friday_text_models')")
+    diag = page.evaluate("window.FRIDAY.selfCheck()")
+    names = {c["name"]: c for c in diag["checks"]}
+    check("research finds a working model when the known names are 404",
+          names.get("Araştırma (Google araması)", {}).get("ok"), json.dumps(names.get("Araştırma (Google araması)"), ensure_ascii=False))
+    MODE["only"] = ""
 
     check("no page errors", not errors, "; ".join(errors[:3]))
     b.close()

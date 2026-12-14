@@ -395,7 +395,7 @@ S.name = "FRIDAY";
         `Kategoriler: ${CATS.join(', ')}. Bilinen anahtarlar: ${known || '(yok)'}\n` +
         'Sadece JSON dizi döndür: [{"category":"...","key":"kısa_anahtar","value":"kısa değer"}] ya da [].\n\nKONUŞMA:\n' +
         turns.map(t => `${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${t.text}`).join('\n').slice(-6000);
-      for (const model of TEXT_MODELS) {
+      for (const model of textModelOrder()) {
         try {
           const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
@@ -1286,6 +1286,13 @@ S.name = "FRIDAY";
   // Same order as the desktop's FAST ladder (core/gemini.py): the 2.5 models answer
   // 404 "no longer available to new users" for keys made after their retirement,
   // so they go last instead of costing every call a failed request first.
+  // The working model first, then the known names, then whatever this key's model list
+  // offered (web/smart.js finds and stores those when every known name is 404).
+  function textModelOrder() {
+    let found = [];
+    try { found = JSON.parse(localStorage.getItem('friday_text_models') || '[]') || []; } catch {}
+    return [...new Set([S.textModel, ...TEXT_MODELS, ...found].filter(Boolean))];
+  }
   const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-2.5-flash'];
   const NOQ_KEY = 'aether_img_noq', NOQ_REST = 6 * 3600e3;
   let lastImage = (() => { try { return JSON.parse(sessionStorage.getItem('aether_img') || 'null'); } catch { return null; } })();
@@ -1329,7 +1336,7 @@ S.name = "FRIDAY";
     const ask = base
       ? `You rewrite image-generation prompts. Prompt of the existing picture:\n${base}\n\nThe user wants this change (any language): ${prompt}\nWrite the full new prompt in English: keep everything the same (subject, composition, style, colours, lighting) except what the change asks. Answer with the prompt only, at most 90 words.`
       : `Turn this picture request (any language) into one vivid English prompt for an image generator: subject, setting, style, lighting, composition. Keep any text that must appear in the picture exactly as given, in quotes. Answer with the prompt only, at most 80 words.\n\nRequest: ${prompt}`;
-    if (S.key) for (const model of TEXT_MODELS) {
+    if (S.key) for (const model of textModelOrder()) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
@@ -1892,7 +1899,7 @@ S.name = "FRIDAY";
       'Akıcı, samimi bir dille 8-12 cümle yaz; sonunda bir dilek tut kısmı olsun. Korkutucu ya da kesin kehanet yok; olumsuz şeyleri yumuşak söyle. Son satıra "(Eğlence içindir.)" yaz.' +
       (question ? ` Kullanıcının sorusu: ${question}` : '') + ' Fotoğrafta fincan yoksa nazikçe söyle.';
     const parts = [...falImages.map(d => ({ inlineData: { mimeType: 'image/jpeg', data: d } })), { text: prompt }];
-    for (const model of TEXT_MODELS) {
+    for (const model of textModelOrder()) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.9 } }) });
@@ -2639,7 +2646,7 @@ S.name = "FRIDAY";
     tellBrain(note) { tellBrain(note); },
     diag(fn) { diagHooks.push(fn); },
     selfCheck() { return myDiag('local'); },
-    get textModels() { return (S.textModel ? [S.textModel] : []).concat(TEXT_MODELS.filter(m => m !== S.textModel)); },
+    get textModels() { return textModelOrder(); },
     rememberTextModel(m) { if (S.textModel !== m) { S.textModel = m; save(); } },
     // leave a job in the computer's mailbox even when it is off: it runs when FRIDAY opens there
     async queueToPc(text) {

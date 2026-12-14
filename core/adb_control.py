@@ -176,7 +176,8 @@ def _target(name: str = "") -> tuple[str | None, str]:
     key, dev = resolve(name)
     if not dev:
         return None, ("Kayıtlı projeksiyon/TV yok. 'Projeksiyonu bul' de: ağda kendim ararım "
-                      "(projeksiyonda Geliştirici seçenekleri → Kablosuz hata ayıklama açık olmalı).")
+                      "(projeksiyonda Geliştirici seçenekleri → USB ya da kablosuz hata ayıklama açık olmalı; "
+                      "FRIDAY Alıcı'daki 'Geliştirici ayarlarını aç' düğmesi oraya götürür).")
     target = _addr(dev["ip"])
     state_code, state = _run(["-s", target, "get-state"], timeout=6)
     if state_code != 0 or "device" not in state:
@@ -185,7 +186,7 @@ def _target(name: str = "") -> tuple[str | None, str]:
             moved = relocate(key, dev)                 # new IP or new wireless-debugging port?
             if not moved:
                 return None, (f"{key} bağlanamadı: {msg}. Projeksiyon açık ve aynı Wi-Fi'de mi? "
-                              "Kablosuz hata ayıklama kapanmış olabilir.")
+                              "Açıksa Geliştirici seçeneklerinde hata ayıklama kapanmış olabilir.")
             target = moved
     d = _load()
     d["last"] = key

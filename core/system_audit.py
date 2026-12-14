@@ -206,7 +206,7 @@ def wish_projector():
     if not ok:
         # Off (or asleep) is not broken: the Alıcı on it says when it was last on.
         rx_age = _receiver_age()
-        if rx_age is None or rx_age > 600:
+        if rx_age is None or rx_age > 180:          # the Alıcı beats every minute; 3 missed = off
             seen = f"Alıcı son görülme {_ago(rx_age)}" if rx_age is not None else "Alıcı'dan haber yok"
             return _r(WARN, f"{name} şu an kapalı görünüyor ({seen})",
                       "Projeksiyonu açınca FRIDAY yeniden bağlanır; adresi değiştiyse kendisi bulur.")

@@ -115,3 +115,20 @@ class SessionRestartsAreRoutine(__import__("unittest").TestCase):
             status, text, _ = self_check.check_errors()
         self.assertEqual(status, self_check.OK)
         self.assertIn("kendiliğinden yenilendi", text)
+
+
+class ToolEchoIsNotAnError(__import__("unittest").TestCase):
+    def test_tool_result_echo_is_skipped(self):
+        import tempfile, time as _t
+        from pathlib import Path
+        from unittest import mock
+        from core import logbook
+        now = _t.strftime("%Y-%m-%d %H:%M:%S")
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "friday.log"
+            p.write_text(f"{now} [FRIDAY] 📤 self_check (559 ms) → Günlükteki son hatalar (en yenisi en altta)\n"
+                         f"{now} Traceback (most recent call last):\n", encoding="utf-8")
+            with mock.patch.object(logbook, "path", return_value=p):
+                errs = logbook.recent_errors()
+        self.assertEqual(len(errs), 1)
+        self.assertIn("Traceback", errs[0])

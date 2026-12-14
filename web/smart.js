@@ -32,30 +32,57 @@
   const show = (title, html) => { F.$('smart-title').textContent = title; F.$('smart-body').innerHTML = html; F.openSheet('s-smart'); };
 
   // ── Gemini over REST, with tools (Google Search grounding, URL context) ──
+  // Model names change; a fixed list went 404 on some keys. When every known name is
+  // missing, ask Google which flash models this key can use (once, remembered).
+  let discovered = null;
+  try { discovered = JSON.parse(localStorage.getItem('friday_text_models') || 'null'); } catch {}
+  async function discoverModels(key) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+    if (!r.ok) return [];
+    const list = ((await r.json()).models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => String(m.name || '').replace(/^models\//, ''))
+      .filter(n => /flash/.test(n) && !/image|tts|audio|live|embedding|robotics|exp/.test(n));
+    const full = list.filter(n => !/lite/.test(n)).sort().reverse(), lite = list.filter(n => /lite/.test(n)).sort().reverse();
+    discovered = full.concat(lite);
+    try { localStorage.setItem('friday_text_models', JSON.stringify(discovered)); } catch {}
+    return discovered;
+  }
   async function gemini(parts, tools, json = false) {
     const key = F.S.key; if (!key) throw new Error('Gemini anahtarı yok (⚙ Ayarlar)');
-    let last = '';
-    for (const model of F.textModels) {
-      try {
-        const body = { contents: [{ role: 'user', parts }] };
-        if (tools) body.tools = tools;
-        if (json) body.generationConfig = { responseMimeType: 'application/json' };
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-        if (!r.ok) { last = 'HTTP ' + r.status; continue; }
-        const js = await r.json();
-        const cand = js.candidates?.[0] || {};
-        const text = (cand.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
-        if (!text) { last = 'boş yanıt'; continue; }
-        F.rememberTextModel(model);
-        const sources = [];
-        for (const c of cand.groundingMetadata?.groundingChunks || []) {
-          const w = c.web || {}; if (w.uri && !sources.some(s => s.uri === w.uri)) sources.push({ uri: w.uri, title: w.title || w.uri });
-        }
-        return { text, sources };
-      } catch (e) { last = e.message || String(e); }
+    let last = '', all404 = true;
+    const attempt = async models => {
+      for (const model of models) {
+        try {
+          const body = { contents: [{ role: 'user', parts }] };
+          if (tools) body.tools = tools;
+          if (json) body.generationConfig = { responseMimeType: 'application/json' };
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+          if (!r.ok) { last = 'HTTP ' + r.status; if (r.status !== 404) all404 = false; continue; }
+          all404 = false;
+          const js = await r.json();
+          const cand = js.candidates?.[0] || {};
+          const text = (cand.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+          if (!text) { last = 'boş yanıt'; continue; }
+          F.rememberTextModel(model);
+          const sources = [];
+          for (const c of cand.groundingMetadata?.groundingChunks || []) {
+            const w = c.web || {}; if (w.uri && !sources.some(s => s.uri === w.uri)) sources.push({ uri: w.uri, title: w.title || w.uri });
+          }
+          return { text, sources };
+        } catch (e) { last = e.message || String(e); all404 = false; }
+      }
+      return null;
+    };
+    const known = F.textModels.concat((discovered || []).filter(m => !F.textModels.includes(m)));
+    let res = await attempt(known);
+    if (!res && all404) {
+      const fresh = (await discoverModels(key).catch(() => [])).filter(m => !known.includes(m));
+      if (fresh.length) { all404 = true; res = await attempt(fresh); }
     }
-    throw new Error(last || 'model yanıt vermedi');
+    if (res) return res;
+    throw new Error(all404 ? 'Gemini modeli bulunamadı (404): anahtarın bu modelleri görmüyor' : (last || 'model yanıt vermedi'));
   }
   const short = (t, n = 700) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t);
   const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>');
