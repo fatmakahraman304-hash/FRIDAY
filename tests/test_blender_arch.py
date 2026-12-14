@@ -204,6 +204,33 @@ L_HOUSE = {"name": "L ev", "floors": 2, "floor_height": 3.0,
 class ShapedBuildings(unittest.TestCase):
     setUp, tearDown, build = Buildings.setUp, Buildings.tearDown, Buildings.build
 
+    def test_furniture_and_lights_stand_where_the_plans_draw_them(self):
+        from core import arch_interior as ai
+        from plugins import architect
+        from plugins._arch_layout import Building
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        report = self.build(plan, "mobilyali")
+        self.assertEqual(report["issues"], [])                        # nothing floats: pendants hang from the slab
+        names = [o[0] for o in report["objects"]]
+        b = Building(plan)
+        for level in range(b.floors):
+            for k, p in enumerate(ai.furniture(b, level)):
+                self.assertTrue(any(n.startswith(f"{p.name} {level}-{k + 1}") for n in names), p.name)
+        self.assertTrue(any(n.startswith("Armatür") for n in names))
+        bare = self.build(dict(plan, furniture=False), "mobilyasiz")
+        self.assertFalse(any(n.startswith(("Yatak ", "Kanepe ")) for n in [o[0] for o in bare["objects"]]))
+
+    def test_site_with_parcel_kerb_and_road(self):
+        from plugins import architect
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        plan.update(furniture=False, site={"boundary": [[-13, -14], [12, -14], [14, 11], [-13, 10]],
+                                           "setbacks": {"front": 5, "side": 3, "back": 3}})
+        report = self.build(plan, "arsa")
+        self.assertEqual(report["issues"], [])
+        names = [o[0] for o in report["objects"]]
+        for n in ("Parsel", "Parsel sınırı", "Yol 1", "Kaldırım 1"):
+            self.assertIn(n, names)
+
     def test_plan_with_true_false_null_reaches_blender(self):
         from plugins import architect
         plan = json.loads(json.dumps(architect.SAMPLE))                  # entrance canopy: true
