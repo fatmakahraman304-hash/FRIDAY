@@ -516,6 +516,17 @@ READ_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".
 TEXT_EXT = (".txt", ".md", ".docx", ".rtf")
 
 
+def docx_text(path: Path) -> str:
+    """The words of a Word file, paragraphs and table cells — read from its XML, no Word library needed."""
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("word/document.xml").decode("utf-8", errors="replace")
+    pieces = re.findall(r"<w:t[^>]*>([^<]*)</w:t>|(</w:p>)|(</w:tc>)", xml)
+    text = "".join(t if t else ("\n" if p else " | ") for t, p, _c in pieces)
+    return html.unescape(text)
+
+
 def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list, str]:
     """(model parts, a short label) for a sketch photo, a scan, a PDF, a Word/text brief or a camera frame."""
     from google.genai import types
@@ -542,11 +553,7 @@ def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list
         return [types.Part.from_bytes(data=data, mime_type=mime)], path.name
     if ext in TEXT_EXT:
         if ext == ".docx":
-            import docx
-            text = "\n".join(p.text for p in docx.Document(str(path)).paragraphs)
-            for t in docx.Document(str(path)).tables:
-                for row in t.rows:
-                    text += "\n" + " | ".join(c.text for c in row.cells)
+            text = docx_text(path)
         else:
             text = path.read_text(encoding="utf-8", errors="replace")
         return [f"MATERIAL ({path.name}):\n{text[:60000]}"], path.name

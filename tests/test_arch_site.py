@@ -72,12 +72,18 @@ class Material(unittest.TestCase):
         pdf = self.dir / "odev.pdf"
         pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
         self.assertEqual(architect.material_parts(pdf)[0][0].inline_data.mime_type, "application/pdf")
-        import docx
-        d = docx.Document()
-        d.add_paragraph("Konut projesi: 3+1, iki kat. Parsel 20 x 30 m, ön bahçe 5 m, yan 3 m, TAKS 0.30.")
-        d.save(self.dir / "odev.docx")
+        import zipfile
+        with zipfile.ZipFile(self.dir / "odev.docx", "w") as z:          # a minimal Word file, no library needed
+            z.writestr("word/document.xml",
+                       '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Konut projesi: 3+1, iki kat.</w:t></w:r></w:p>'
+                       '<w:p><w:r><w:t xml:space="preserve">Parsel 20 x 30 m, ön bahçe 5 m, TAKS 0.30.</w:t></w:r></w:p>'
+                       '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Salon</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>30 m²'
+                       '</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>')
         parts, _ = architect.material_parts(self.dir / "odev.docx")
         self.assertIn("TAKS 0.30", parts[0])
+        self.assertIn("Salon", parts[0])
+        self.assertIn("30 m²", parts[0])
+        self.assertIn("iki kat.\nParsel", parts[0])
         with self.assertRaises(ValueError):
             architect.material_parts(self.dir / "yok.png")
 
