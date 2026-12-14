@@ -6,8 +6,8 @@ arka planda arena.ai'ye yazar, Arena'nın iki modeli (A ve B) üretir, bitince
 sonuç HUD'da açılır: resimler yan yana, video oynatıcıda, site canlı önizlemede.
 "A daha iyi" deyince oyu Arena'ya FRIDAY verir.
 
-Arena'nın kendi sayfası, kullanıcının Arena hesabıyla, ayrı bir Chrome
-penceresinde kullanılır. Pencere küçültülmüş durur; Arena giriş ya da CAPTCHA
+Arena'nın kendi sayfası, FRIDAY'in Chrome'unda (core/friday_chrome.py — kullanıcının
+bir kez oturum açtığı Chrome) Arena'ya ayrılmış bir pencerede kullanılır. Pencere küçültülmüş durur; Arena giriş ya da CAPTCHA
 isterse öne gelir ve kullanıcı halleder — FRIDAY bunu atlatmaya çalışmaz.
 İş core/arena_driver.py'de.
 """

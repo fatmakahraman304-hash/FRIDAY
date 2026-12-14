@@ -610,6 +610,7 @@ class _BrowserSession:
         self._shutdown_error: Exception | None = None
 
         self._pw:      Playwright     | None = None
+        self._browser = None     # set when attached to FRIDAY's Chrome over CDP
         self._context: BrowserContext | None = None
         self._page:    Page           | None = None
         # "real" when the user's own browser profile was opened, "separate"
@@ -717,7 +718,21 @@ class _BrowserSession:
 
     async def _async_close(self):
         errors = []
-        if self._context:
+        if self._browser is not None:
+            # Attached, not launched: close only FRIDAY's own tab and let go.
+            # The window, the user's other tabs and their sign-ins stay.
+            try:
+                if self._page is not None and not self._page.is_closed():
+                    await self._page.close()
+            except Exception:
+                pass
+            try:
+                await self._browser.close()     # over CDP this only disconnects
+            except Exception as exc:
+                errors.append(exc)
+            self._browser = None
+            self._context = None
+        elif self._context:
             try:
                 await self._context.close()
             except Exception as exc:
@@ -746,6 +761,9 @@ class _BrowserSession:
         Launches the browser with the real user profile.
         Does nothing if the context is already open.
         """
+        if self._browser is not None and not self._browser.is_connected():
+            # The user closed FRIDAY's Chrome: attach again (it restarts).
+            self._browser = self._context = self._page = None
         if self._context is not None:
             return
 
@@ -799,6 +817,26 @@ class _BrowserSession:
             print(f"[Browser] ✅ Safari launched")
             return
 
+        # CHROME IS FRIDAY'S OWN CHROME, NOT A NEW ONE EACH TIME.
+        #
+        # Launching Chrome here gave the user a blank stranger on every task:
+        # their real profile cannot be automated (Chrome 136+ refuses, and it
+        # is locked while open), so the fallback profile opened with a warning
+        # bar and nobody signed in. Now there is one FRIDAY Chrome
+        # (core/friday_chrome.py) that the user signs in to once; this session
+        # attaches to it and leaves it running when it is done.
+        if self.browser_name == "chrome":
+            from core import friday_chrome
+            try:
+                self._browser, self._context = await friday_chrome.attach(self._pw)
+                self._page = await self._context.new_page()
+                self.profile_kind = "friday"
+                print("[Browser] ✅ Attached to FRIDAY's Chrome")
+                return
+            except Exception as e:
+                print(f"[Browser] ⚠️  FRIDAY Chrome unavailable ({e}); launching one")
+                self._browser = None
+
         profile = _real_profile_dir(self.browser_name)
 
         kwargs = {
@@ -809,7 +847,6 @@ class _BrowserSession:
             "timeout":     25_000,
             "args": [
                 "--start-maximized",
-                "--disable-blink-features=AutomationControlled",
                 "--no-first-run",
                 "--disable-default-apps",
                 "--no-default-browser-check",

@@ -6,8 +6,9 @@ collects what it produced (two answers, A and B, because Arena compares two
 models) and hands the files back so the tool can put them on the HUD.
 
 How it stays honest with the site
-    * It uses Arena's normal web page in a real Chrome window with the user's
-      own Arena sign-in, at the pace a person would — one request at a time.
+    * It uses Arena's normal web page in FRIDAY's own Chrome (core/friday_chrome.py,
+      the one the user signs in to once), in a window of its own, at the pace a
+      person would — one request at a time.
     * It never solves or skips a CAPTCHA. When Arena asks for one, or asks the
       user to sign in, the window is brought to the front and the user does it;
       FRIDAY waits and carries on afterwards.
@@ -50,7 +51,6 @@ KINDS = {
     "search": ("search", "search", ("Web Araması", "Search", "Web Search"), 300),
 }
 
-PROFILE = Path.home() / ".aether_profiles" / "arena"
 OUT_DIR = Path.home() / "Pictures" / "FRIDAY" / "Arena"
 
 _STOP_RE = r"durdur|stop"
@@ -155,6 +155,7 @@ class ArenaDriver:
                                         name="arena-driver", daemon=True)
         self._thread.start()
         self._pw = None
+        self._browser = None
         self._ctx = None
         self._page = None
         self._cdp = None
@@ -172,44 +173,38 @@ class ArenaDriver:
 
     # ------------------------------------------------------------- browser
     async def _ensure(self):
-        if self._ctx is not None:
-            try:
-                if self._page and not self._page.is_closed():
-                    return
-            except Exception:
-                pass
+        """Arena's own window inside FRIDAY's Chrome (core/friday_chrome.py).
+
+        The same Chrome, the same profile and the same sign-ins as every other
+        FRIDAY browser feature — but a separate WINDOW, so minimising it hides
+        only Arena and never the page the user is looking at.
+        """
+        if self._browser is not None and not self._browser.is_connected():
+            self._forget()
+        if self._page is not None and not self._page.is_closed():
+            return
         try:
             from playwright.async_api import async_playwright
         except ImportError as e:
             raise ArenaError("Arena için playwright gerekiyor: pip install playwright") from e
         if self._pw is None:
             self._pw = await async_playwright().start()
-        PROFILE.mkdir(parents=True, exist_ok=True)
-        args = [
-            "--no-first-run", "--no-default-browser-check",
-            "--disable-blink-features=AutomationControlled",
-            # The window lives minimised; without these Chrome would slow the
-            # page down as "not visible" and Arena's live updates would stall.
-            "--disable-backgrounding-occluded-windows",
-            "--disable-renderer-backgrounding",
-            "--disable-background-timer-throttling",
-            "--window-size=1440,900",
-        ]
-        kw = dict(headless=False, no_viewport=True, args=args, accept_downloads=True,
-                  chromium_sandbox=True, timeout=30_000)
-        if self._ctx is None:
+        if self._browser is None:
+            from core import friday_chrome
             try:
-                # The user uses Chrome; prefer the installed one over Playwright's.
-                self._ctx = await self._pw.chromium.launch_persistent_context(
-                    str(PROFILE), channel="chrome", **kw)
-            except Exception as first:
-                try:
-                    self._ctx = await self._pw.chromium.launch_persistent_context(str(PROFILE), **kw)
-                except Exception as second:
-                    raise ArenaError(f"Arena için Chrome açılamadı: {second or first}") from second
-            self._ctx.on("close", lambda *_: self._forget())
-        pages = self._ctx.pages
-        self._page = pages[0] if pages else await self._ctx.new_page()
+                self._browser, self._ctx = await friday_chrome.attach(self._pw)
+            except Exception as e:
+                raise ArenaError(f"FRIDAY'in Chrome'una bağlanamadım: {e}") from e
+            self._browser.on("disconnected", lambda *_: self._forget())
+        # A new WINDOW, not a tab in the user's window.
+        try:
+            bcdp = await self._browser.new_browser_cdp_session()
+            async with self._ctx.expect_page(timeout=15_000) as info:
+                await bcdp.send("Target.createTarget",
+                                {"url": "about:blank", "newWindow": True, "background": True})
+            self._page = await info.value
+        except Exception:
+            self._page = await self._ctx.new_page()
         try:
             self._cdp = await self._ctx.new_cdp_session(self._page)
             info = await self._cdp.send("Browser.getWindowForTarget")
@@ -220,6 +215,7 @@ class ArenaDriver:
         await self._hide()
 
     def _forget(self):
+        self._browser = None
         self._ctx = None
         self._page = None
         self._cdp = None
@@ -259,9 +255,12 @@ class ArenaDriver:
             await self._hide()
 
     async def close(self):
+        """Close Arena's window and let go; FRIDAY's Chrome stays open."""
         try:
-            if self._ctx is not None:
-                await self._ctx.close()
+            if self._page is not None and not self._page.is_closed():
+                await self._page.close()
+            if self._browser is not None:
+                await self._browser.close()      # over CDP: disconnect only
         finally:
             self._forget()
 
