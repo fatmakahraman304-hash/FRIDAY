@@ -90,7 +90,7 @@ class EveryEngine(unittest.TestCase):
         plan = dict(L_PLAN, rooms=[{"name": "Salon", "rect": [-7.75, -4.75, -0.25, 1]}])
         with tempfile.TemporaryDirectory() as tmp:
             architect.draw(plan, Path(tmp))
-            self.assertEqual(len(list(Path(tmp).glob("07_Sunum/*.png"))), 10)
+            self.assertEqual(len(list(Path(tmp).glob("07_Sunum/*.png"))), 16)
         slabs = [d for k, layer, d in al.solids(plan) if layer == "DOSEME"]
         self.assertAlmostEqual(L.area2(slabs[0][0]) / 2, 16 * 6 + 8 * 5)
         self.assertEqual(check_plan(plan), [])

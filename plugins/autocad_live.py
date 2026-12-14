@@ -45,7 +45,8 @@ PLUGIN = {
 PROGID = "AutoCAD.Application"
 _last = {"status": "AutoCAD'de henüz bir şey yapılmadı."}
 COLORS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI": 7, "KESIT": 1, "CATI": 30,
-          "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7, "FRIDAY": 2}
+          "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7, "FRIDAY": 2,
+          "MOBILYA": 8, "TAVAN": 9, "AYDINLATMA": 2, "ELEKTRIK": 1, "LINYE": 6}
 ALIGN_MC, ALIGN_ML, ALIGN_MR = 10, 9, 11
 
 

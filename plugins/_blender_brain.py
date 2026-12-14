@@ -286,6 +286,10 @@ Shapes other than a rectangle (the drawings, AutoCAD and Blender all follow them
  "floor_footprints": {"2": [[x, y], ...]}   a floor with its own outline (setback, smaller top floor); floors above
                                       repeat it; what the floor below leaves open becomes a terrace with a parapet
  "stairs": {"rect": [...], "type": "auto"|"straight"|"u", "riser": 0.15–0.19, "handrail": true}
+Interiors are laid out automatically (furniture plan, ceiling plan, electrical and lighting plan); to place a room's
+furniture yourself: "furniture": {"<room name>": [{"item": "bed|wardrobe|desk|chair|sofa|armchair|coffee|tv|table|counter|
+fridge|wc|basin|bath|shower|washer|shoe|shelf|meeting", "rect": [x0, y0, x1, y1]}, ...]} (only that room changes);
+"furniture": false = no furniture; "services": false = no ceiling/electrical plans.
 Gable and hip roofs need right-angled outlines on the top floor (a curved or angled top floor gets a flat roof).
 Rooms stay rectangles inside the outer walls of their floor.
 Omit "balconies" entirely when there are none; omit "stairs" only for one floor.

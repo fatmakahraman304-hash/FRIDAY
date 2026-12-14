@@ -19,7 +19,11 @@ def sample(**over):
 class Drawings(unittest.TestCase):
     def test_full_set(self):
         titles = [d.title for d in ad.drawing_set(sample())]
-        self.assertEqual(titles, ["ZEMİN KAT PLANI", "1. KAT PLANI", "A-A KESİTİ", "B-B KESİTİ", "ÖN GÖRÜNÜŞ",
+        self.assertEqual(titles, ["ZEMİN KAT PLANI", "1. KAT PLANI",
+                                  "ZEMİN KAT MOBİLYA YERLEŞİM PLANI", "ZEMİN KAT TAVAN PLANI",
+                                  "ZEMİN KAT ELEKTRİK VE AYDINLATMA PLANI", "1. KAT MOBİLYA YERLEŞİM PLANI",
+                                  "1. KAT TAVAN PLANI", "1. KAT ELEKTRİK VE AYDINLATMA PLANI",
+                                  "A-A KESİTİ", "B-B KESİTİ", "ÖN GÖRÜNÜŞ",
                                   "ARKA GÖRÜNÜŞ", "SOL GÖRÜNÜŞ", "SAĞ GÖRÜNÜŞ", "ÇATI PLANI", "ALAN TABLOSU"])
 
     def test_repeated_floors_are_drawn_once(self):
@@ -27,7 +31,9 @@ class Drawings(unittest.TestCase):
         p.pop("floor_rooms")
         titles = [d.title for d in ad.drawing_set(p)]
         self.assertIn("NORMAL KAT PLANI", titles)
-        self.assertEqual(sum("PLANI" in t and "ÇATI" not in t for t in titles), 3)   # ground, normal, top
+        self.assertEqual(sum(t.endswith("KAT PLANI") for t in titles), 3)              # ground, normal, top
+        self.assertIn("NORMAL KAT ELEKTRİK VE AYDINLATMA PLANI", titles)                # interiors follow the same floors
+        self.assertEqual(sum("TAVAN PLANI" in t for t in titles), 3)
 
     def test_openings_follow_the_3d_engine_rules(self):
         b = ad.Building(sample())
