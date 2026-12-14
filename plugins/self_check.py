@@ -34,6 +34,11 @@ PLUGIN = {
                                                     "page: every feature the user asked for really tried, with a percentage per feature area "
                                                     "('bütün özelliklerini denetle', 'her şey çalışıyor mu', 'sistem denetimini aç', "
                                                     "'özellikler yüzde kaç hazır', 'hangi özellik yüzde kaç')"},
+        "self_contact": {"type": "STRING", "description": "Only to save, when the user says it: the name of THEIR OWN chat "
+                                                          "(their own contact / 'Kayıtlı Mesajlar') the audit may send its "
+                                                          "test message to ('denetim için kendime mesaj adım: Murat'). Never "
+                                                          "another person."},
+        "self_platform": {"type": "STRING", "description": "With self_contact: WhatsApp (default) or Telegram"},
     }},
 }
 
@@ -260,6 +265,13 @@ def errors_report() -> str:
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "").lower()
+        contact = str((parameters or {}).get("self_contact") or "").strip()
+        if contact:
+            from memory import config_manager as cm
+            platform = str((parameters or {}).get("self_platform") or "WhatsApp").strip() or "WhatsApp"
+            cm.save_plugin_config("system_audit", {"self_contact": contact[:80], "self_platform": platform[:20]})
+            return (f"Kaydedildi: sistem denetimi deneme mesajını yalnız {platform}'taki kendi sohbetine "
+                    f"('{contact[:80]}') gönderecek.")
         if action == "full":
             if player is not None and hasattr(player, "show_audit"):
                 player.show_audit(True)

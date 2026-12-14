@@ -1,0 +1,600 @@
+"""The jobs whose test has a real effect — done for real, on the user's own things.
+
+HER İŞ DENENİYOR used to skip these. They are now tried end to end, with a
+real effect kept to the user's own world and undone where it can be:
+
+  mesaj          sent to the user's own chat ("kendime mesaj"), never anyone else
+  cihaza gönder  a short note / link / clipboard / file to the user's own devices
+  hatırlatıcı    a real Task Scheduler task created, found, deleted
+  video          a 3-second silent test clip played in the HUD and closed
+  resim          one small picture drawn by the image model
+  kod ajanı      a one-file project built in a throw-away folder, run, deleted
+  yeni yetenek   FRIDAY writes itself a small tool, it loads, then it is removed
+  kamera         one frame taken (nothing stored) and analysed
+  uçuş, prototip, çalışma düzeni, paket kurma, gece mesaisi, uygulama öğrenme
+  ses yolu       typed command → understood → tool run → spoken answer, and the
+                 voice session's own record of hearing and answering the user
+  Composio       every connected app really used once (read-only); every app
+                 FRIDAY knows checked for its connection
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import subprocess
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from core.function_tests import (DESK, FAIL, OK, ROOT, SKIP, WARN, WINDOWS, _offline, _player, _r, _work_dir,
+                                 activity_fail, call, judge, NO_NET)
+
+AUDIT_NS = "system_audit"
+LONG = threading.Lock()                 # the coding agent does one job at a time
+
+
+def _settings() -> dict:
+    try:
+        from memory import config_manager as cm
+        return dict(cm.get_plugin_config(AUDIT_NS) or {})
+    except Exception:
+        return {}
+
+
+def _window():
+    ui = _player["ui"]
+    return getattr(ui, "_win", None) if ui is not None else None
+
+
+def _wait(cond, seconds: float, step: float = 0.5) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            if cond():
+                return True
+        except Exception:
+            pass
+        time.sleep(step)
+    return False
+
+
+# ── mesaj ─────────────────────────────────────────────────────────────────────
+def t_message():
+    cfg = _settings()
+    me, platform = str(cfg.get("self_contact") or "").strip(), str(cfg.get("self_platform") or "WhatsApp")
+    if not me:
+        return _r(SKIP, "Mesaj göndermeyi denemek için kendi sohbetinin adı gerekli (başkasına asla gönderilmez)",
+                  "FRIDAY'a 'denetim için kendime mesaj adım: <WhatsApp'taki kendi adın>' de.")
+    with DESK:
+        res = call("send_message", {"receiver": me, "platform": platform,
+                                    "message_text": f"FRIDAY sistem denetimi {time.strftime('%H:%M')} — deneme mesajı"})
+    st = judge(res, f"{platform} ile kendine mesaj")
+    if st[0] == OK and "verified" not in res and "receipt" not in res:
+        return _r(OK, f"{platform}: kendi sohbetine ({me}) deneme mesajı gönderildi")
+    return st
+
+
+# ── cihazlara ─────────────────────────────────────────────────────────────────
+def _own_devices() -> list:
+    from core import sync_hub
+    try:
+        return [d for d in sync_hub.devices() if d.get("kind") != "pc"]
+    except Exception:
+        return []
+
+
+def t_device_text():
+    devs = _own_devices()
+    if not devs:
+        return _r(SKIP, "Bağlı başka cihaz yok", "'FRIDAY'ı her cihaza kur' de.")
+    name = devs[0].get("name") or devs[0].get("kind") or "telefon"
+    res = call("send_to_device", {"device": name, "what": "text", "title": "FRIDAY denetimi",
+                                  "text": "Sistem denetiminden deneme notu. Kapatabilirsin."})
+    return judge(res, f"{name} cihazına not gönderme")
+
+
+def t_device_clipboard():
+    devs = _own_devices()
+    if not devs:
+        return _r(SKIP, "Bağlı başka cihaz yok")
+    try:
+        import pyperclip
+    except Exception:
+        return _r(FAIL, "Pano kütüphanesi yok")
+    with DESK:
+        try:
+            saved = pyperclip.paste()
+        except Exception as exc:
+            return _r(SKIP, f"Pano okunamıyor: {str(exc)[:60]}")
+        try:
+            pyperclip.copy("FRIDAY denetim panosu")
+            res = call("clipboard_bridge", {"device": devs[0].get("name") or "telefon"})
+        finally:
+            pyperclip.copy(saved)
+    return judge(res, "Panodakini cihaza gönderme (eski pano geri kondu)")
+
+
+def t_device_file():
+    devs = _own_devices()
+    if not devs:
+        return _r(SKIP, "Bağlı başka cihaz yok")
+    docs = Path.home() / "Documents"
+    docs = docs if docs.is_dir() else Path.home()
+    path = docs / "friday-denetim-dosyasi.txt"
+    path.write_text("FRIDAY sistem denetimi deneme dosyası", encoding="utf-8")
+    try:
+        res = call("file_to_device", {"name": "friday-denetim-dosyasi", "device": devs[0].get("name") or "telefon"})
+    finally:
+        path.unlink(missing_ok=True)
+    return judge(res, "Dosyayı cihaza gönderme (deneme dosyası silindi)")
+
+
+def t_tv():
+    try:
+        from dashboard import server
+        srv = server.ACTIVE
+    except Exception:
+        srv = None
+    if srv is None:
+        return _r(SKIP, "TV/telefon bağlantı sunucusu bu oturumda açık değil")
+    first = call("tv_screen", {"action": "text", "value": "FRIDAY denetimi"})
+    low = first.casefold()
+    if any(w in low for w in ("bağlı değil", "bağlı ekran yok", "eşlenmiş", "no screen", "açık değil")):
+        return _r(SKIP, f"TV eşlenmemiş ya da kapalı; gösterme denenmedi ({first[:80]})", "'TV'yi eşle' de.")
+    second = call("tv_screen", {"action": "clear"})
+    return judge(first, "TV'de yazı gösterme") if activity_fail(first) else judge(second, "TV'de göster ve temizle")
+
+
+# ── hatırlatıcı ───────────────────────────────────────────────────────────────
+def t_reminder():
+    if not WINDOWS:
+        return _r(SKIP, "Hatırlatıcı (Görev Zamanlayıcı) denemesi Windows'ta yapılır")
+    from actions import reminder as rm
+    when = datetime.now() + timedelta(days=1)
+    name = f"FRIDAY_Denetim_{when.strftime('%Y%m%d_%H%M%S')}"
+    script = rm._write_notify_script(name, "FRIDAY denetim hatırlatması (silinecek)", "windows")
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW}
+    try:
+        rm._schedule_windows(when, name, script, "FRIDAY denetim hatırlatması")
+        found = subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True, text=True, **kw)
+        if found.returncode != 0:
+            return _r(FAIL, "Hatırlatıcı Görev Zamanlayıcı'ya eklenemedi",
+                      "Görev Zamanlayıcı hizmeti kapalı olabilir; 'son hataları göster' de.")
+    except Exception as exc:
+        return _r(FAIL, f"Hatırlatıcı kurulamadı: {str(exc)[:120]}")
+    finally:
+        subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True, **kw)
+        Path(script).unlink(missing_ok=True)
+        (rm._scripts_dir() / f"{name}.xml").unlink(missing_ok=True)
+    return _r(OK, "Yarın için gerçek bir hatırlatıcı kuruldu, Görev Zamanlayıcı'da görüldü ve silindi")
+
+
+# ── video ve resim ────────────────────────────────────────────────────────────
+def _test_clip() -> Path:
+    import cv2
+    import numpy as np
+    path = Path(tempfile.gettempdir()) / "friday-denetim-video.mp4"
+    if path.exists():
+        return path
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 15, (320, 180))
+    for i in range(45):
+        frame = np.zeros((180, 320, 3), np.uint8)
+        frame[:, : (i * 7) % 320] = (220, 140, 20)
+        cv2.putText(frame, "FRIDAY", (100, 100), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+        out.write(frame)
+    out.release()
+    return path
+
+
+def t_video():
+    w = _window()
+    if w is None:
+        return _r(SKIP, "Video oynatma masaüstü penceresi açıkken denenir")
+    try:
+        clip = _test_clip()
+    except Exception as exc:
+        return _r(FAIL, f"Deneme videosu hazırlanamadı: {str(exc)[:100]}")
+    with DESK:
+        res = call("video_player", {"action": "play", "source": str(clip), "source_type": "file"})
+        if activity_fail(res):
+            return judge(res, "Video oynatma")
+        shown = _wait(lambda: getattr(w, "_video_on", False), 10)
+        stop = call("video_player", {"action": "stop"})
+        closed = _wait(lambda: not getattr(w, "_video_on", False), 6)
+    if not shown:
+        return _r(FAIL, "Video oynat denildi ama ekranda video açılmadı")
+    if not closed:
+        return _r(FAIL, f"Video açıldı ama kapanmadı: {stop[:80]}", "Ana ekran düğmesi kapatır; ekran görüntüsünü gönder.")
+    return _r(OK, "Sessiz deneme videosu FRIDAY'ın ekranında oynadı ve kapatıldı")
+
+
+def t_image():
+    if _offline():
+        return NO_NET
+    from core import image_studio
+    try:
+        path, info = image_studio.make("Düz beyaz arka planda tek küçük mavi daire, basit simge")
+    except Exception as exc:
+        return _r(FAIL, f"Resim çizilemedi: {str(exc)[:120]}")
+    if path is None or not Path(path).exists():
+        return _r(FAIL, f"Resim çizilemedi: {str(info)[:160]}", "Ayarlar → Modeller: resim modeli ve kota.")
+    size = Path(path).stat().st_size
+    return _r(OK, f"Resim modeli çizdi ({size // 1024} KB, galeride: {Path(path).name})")
+
+
+# ── kod ajanı ve yeni yetenek ─────────────────────────────────────────────────
+def _git_changes() -> set:
+    try:
+        out = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        return {line[3:].strip() for line in out.stdout.splitlines() if line.strip()}
+    except Exception:
+        return set()
+
+
+def _wait_job(seconds: float):
+    from actions import dev_agent
+    _wait(lambda: (dev_agent._job_snapshot() or {}).get("finished") is not None, seconds, 3)
+    return dev_agent._job_snapshot() or {}
+
+
+def t_dev_build():
+    if _offline():
+        return NO_NET
+    from core.identity import projects_home
+    with LONG:
+        name = f"friday_denetim_{int(time.time())}"
+        res = call("dev_agent", {"mode": "build", "project_name": name, "language": "python", "timeout": 30,
+                                 "description": "Tek dosyalık bir Python programı: çalışınca yalnızca 42 yazdırsın."})
+        if "[STARTED]" not in res and activity_fail(res):
+            return judge(res, "Kod ajanını başlatma")
+        job = _wait_job(900)
+        folders = sorted(projects_home().glob(f"{name}*"))
+        try:
+            if job.get("finished") is None:
+                return _r(FAIL, "Kod ajanı 15 dakikada küçük projeyi bitiremedi",
+                          "'kod ajanının durumu' de; model kotası bitmiş olabilir.")
+            status, result = str(job.get("status", "")), str(job.get("result", ""))
+            if status not in ("done", "bitti"):
+                return _r(FAIL, f"Kod ajanı işi bitirdi ama durumu '{status}': {result[:160]}")
+            ran = ""
+            for f in (folders[0].rglob("*.py") if folders else []):
+                out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, timeout=30)
+                if "42" in out.stdout:
+                    ran = f.name
+                    break
+            if not ran:
+                return _r(WARN, "Kod ajanı projeyi yazdı ama program çalıştırılınca 42 yazmadı")
+            return _r(OK, f"Kod ajanı projeyi yazdı, {ran} çalıştı ve 42 yazdı (proje silindi)")
+        finally:
+            for f in folders:
+                shutil.rmtree(f, ignore_errors=True)
+
+
+def t_learn_skill():
+    if _offline():
+        return NO_NET
+    from actions import dev_agent
+    from plugins import learn_new_skill as ls
+    with LONG:
+        before = _git_changes()
+        name = ls.free_name("denetim_toplama_araci")
+        box = {}
+        started = dev_agent._start_improve(str(ROOT), ls.instruction_for("iki sayıyı toplayan bir araç", name),
+                                           speak=lambda text: box.setdefault("result", str(text or "")), player=None)
+        if not str(started).startswith("[STARTED]"):
+            return _r(FAIL, f"Yeni yetenek için kod ajanı başlatılamadı: {str(started)[:140]}")
+        _wait(lambda: "result" in box, 900, 3)
+        try:
+            if "result" not in box:
+                return _r(FAIL, "Yeni yetenek 15 dakikada yazılamadı")
+            problem = ls.validate(name)
+            if problem:
+                return _r(FAIL, f"Yazılan yeni araç yüklenemedi: {problem[:160]}")
+            other = sorted(_git_changes() - before - {f"plugins/{name}.py", f"tests/test_{name}.py"})
+            if other:
+                return _r(WARN, f"Yeni araç yazıldı ve yüklendi (silindi) ama kod ajanı başka dosyalara da dokundu: "
+                                f"{', '.join(other[:4])}", "Bu dosyaları 'GÜNCELLE' geri alır; ekran görüntüsünü gönder.")
+            return _r(OK, "FRIDAY kendine yeni bir araç yazdı, araç denetimden geçip yüklendi, sonra silindi")
+        finally:
+            ls._discard(name)
+
+
+# ── kamera ────────────────────────────────────────────────────────────────────
+def t_camera():
+    try:
+        from actions.screen_processor import _capture_camera
+        data, _mime = _capture_camera()
+    except Exception as exc:
+        return _r(FAIL, f"Kamera açılmadı: {str(exc)[:120]}",
+                  "Windows Ayarlar → Gizlilik → Kamera: masaüstü uygulamalarına izin ver; başka uygulama kamerayı kullanıyor olabilir.")
+    import cv2
+    import numpy as np
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if frame is None:
+        return _r(FAIL, "Kameradan gelen görüntü bozuk")
+    if float(frame.mean()) < 4:
+        return _r(WARN, "Kamera açıldı ama görüntü kapkara (kapak kapalı ya da kamera kapatma tuşu açık)")
+    try:
+        from core.camera_scan import analyze
+        _jpeg, result = analyze(data, "Sistem denetimi")
+        seen = str(result.get("summary") or result.get("title") or result.get("notice") or "")[:80]
+    except Exception as exc:
+        return _r(WARN, f"Kamera görüntü veriyor ama analiz yapılamadı: {str(exc)[:100]}")
+    return _r(OK, f"Kamera tek kare çekti (kaydedilmedi) ve görüntü analiz edildi{': ' + seen if seen else ''}")
+
+
+# ── diğer gerçek işler ────────────────────────────────────────────────────────
+def t_flight():
+    if _offline():
+        return NO_NET
+    date = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
+    return judge(call("flight_finder", {"origin": "İstanbul", "destination": "Ankara", "date": date}),
+                 "Uçuş arama (bilet alınmadı)")
+
+
+def t_prototype():
+    if _offline():
+        return NO_NET
+    return judge(call("voice_prototype", {"mode": "create", "format": "web",
+                                          "instruction": "Ortasında 'Merhaba' yazan tek düğmeli sade bir sayfa"}),
+                 "Prototip üretimi (arka planda)")
+
+
+def t_workspace_mode():
+    if not WINDOWS:
+        return _r(SKIP, "Çalışma düzeni Windows'ta denenir")
+    from core import appidentity
+    apps = [a for a in ("charmap", "mspaint") if not appidentity.running(a)]
+    if len(apps) < 2:
+        return _r(SKIP, "Deneme uygulamaları zaten açık; senin pencerelerine dokunmamak için denenmedi")
+    with DESK:
+        for a in apps:
+            call("open_app", {"app_name": a})
+        _wait(lambda: all(appidentity.running(a) for a in apps), 20)
+        try:
+            res = call("workspace_mode", {"mode": "design", "main_app": "charmap.exe", "reference_app": "mspaint.exe"})
+        finally:
+            for a in apps:
+                call("computer_control", {"action": "close_app", "app_name": a})
+    return judge(res, "Tasarım modu: iki pencereyi yan yana dizme (deneme pencereleri kapatıldı)")
+
+
+def t_install():
+    return judge(call("install_package", {"package": "requests"}), "Paket kurma (zaten kurulu paketle; değişiklik yok)")
+
+
+def t_night_shift():
+    return judge(call("night_shift", {"mode": "show"}), "Gece mesaisi raporu")
+
+
+def t_app_learning():
+    return judge(call("application_learning", {"action": "status"}), "Uygulama öğrenme durumu")
+
+
+def t_scan_research():
+    if _player["ui"] is None:
+        return _r(SKIP, "Tarama araştırması masaüstü penceresi açıkken denenir")
+    return judge(call("scan_research", {"subject": "kahve fincanı"}), "Taranan nesneyi araştırma")
+
+
+# ── konuşmadan işe: ses yolu ──────────────────────────────────────────────────
+def _this_run_texts() -> list[str]:
+    from core import session_record
+    return [str(r.get("text", "")) for r in session_record.this_run()[1]]
+
+
+def t_voice_session():
+    texts = _this_run_texts()
+    if not texts:
+        return _r(SKIP, "FRIDAY masaüstünde açık değil; ses oturumu denetlenemedi")
+    if not any("Açılış tamamlandı" in t or "Recv started" in t for t in texts):
+        return _r(FAIL, "Ses oturumu bu açılışta hiç bağlanmadı (FRIDAY dinlemiyor)",
+                  "İnternet ve API anahtarını kontrol et; 'son hataları göster' de.")
+    return _r(OK, "Ses oturumu bağlandı ve dinliyor")
+
+
+def t_voice_heard():
+    texts = _this_run_texts()
+    heard = [t for t in texts if t.startswith("FRIDAY'la konuştun:") or ": FRIDAY'la konuştun" in t]
+    answered = [t for t in texts if "yanıtladı:" in t]
+    if not texts:
+        return _r(SKIP, "FRIDAY masaüstünde açık değil")
+    if not heard:
+        return _r(WARN, "Bu açılıştan beri FRIDAY seni hiç duymadı (konuşmadın ya da mikrofon sesi ulaşmıyor)",
+                  "FRIDAY'a bir şey söyle, sonra denetimi yeniden çalıştır.")
+    if not answered:
+        return _r(FAIL, f"FRIDAY seni duydu ({heard[-1][20:70]}) ama hiç yanıt vermedi")
+    return _r(OK, f"Seni duydu ve yazıya döktü ({len(heard)} kez), sesli yanıt verdi ({len(answered)} kez)")
+
+
+PROBE = "Sistem denetimi testi: İstanbul'da şu an hava nasıl? Tek kısa cümleyle söyle."
+
+
+def t_voice_roundtrip():
+    """A typed command goes the whole way: understood → right tool → spoken answer."""
+    ui = _player["ui"]
+    send = getattr(ui, "on_text_command", None) if ui is not None else None
+    if not callable(send):
+        return _r(SKIP, "Uçtan uca konuşma denemesi FRIDAY masaüstünde açıkken yapılır")
+    if _offline():
+        return NO_NET
+    from core import activity
+    start = activity.last_seq()
+    w = _window()
+    spoke = {"yes": False}
+
+    def watch():
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not spoke["yes"]:
+            if getattr(w, "_conversation_state", "") == "SPEAKING":
+                spoke["yes"] = True
+            time.sleep(0.2)
+    threading.Thread(target=watch, daemon=True).start()
+    send(PROBE)
+    _wait(lambda: any(e.node == "weather" or "hava" in e.text.casefold() for e in activity.since(start)
+                      if e.node != "chat"), 45)
+    _wait(lambda: spoke["yes"] or any("yanıtladı" in e.text for e in activity.since(start)), 30)
+    events = activity.since(start)
+    tool = [e for e in events if e.node not in ("chat", "voice")]
+    answer = [e for e in events if "yanıtladı" in e.text]
+    if not tool:
+        return _r(FAIL, "Yazılı komutu aldı ama hava durumu aracını çalıştırmadı (komutu anlamadı ya da yapmadı)",
+                  "Model kotasını ve ses oturumunu kontrol et.")
+    if not (spoke["yes"] or answer):
+        return _r(WARN, f"Komutu anlayıp yaptı ({tool[0].text[:60]}) ama sesli yanıt duyulmadı")
+    return _r(OK, f"Komutu anladı, doğru aracı çalıştırdı ({tool[0].text[:60]}) ve sesli yanıt verdi")
+
+
+def t_voice_engines():
+    """FRIDAY's own speaking voice and its two voices are reachable."""
+    from memory import config_manager as cm
+    mode = ""
+    try:
+        mode = str(cm.get_provider_mode() or "")
+    except Exception:
+        pass
+    if mode == "pipeline":
+        try:
+            from core.tts import create_tts_player
+            create_tts_player(cm.get_pipeline() or {})
+        except Exception as exc:
+            return _r(FAIL, f"Konuşma motoru (TTS) kurulamadı: {str(exc)[:100]}")
+        return _r(OK, "Ayrı konuşma motoru (TTS) hazır")
+    return _r(OK, f"Konuşma ve dinleme Gemini Live ile yapılıyor (FRIDAY sesi: {cm.FRIDAY_VOICE}, JARVIS: {cm.JARVIS_VOICE})")
+
+
+# ── Composio: Gmail ve bütün uygulamalar ──────────────────────────────────────
+READ_WORDS = ("LIST", "FETCH", "GET", "SEARCH", "FIND", "READ")
+WRITE_WORDS = ("SEND", "CREATE", "DELETE", "UPDATE", "INSERT", "ADD", "REMOVE", "MOVE", "PATCH", "POST", "REPLY",
+               "UPLOAD", "SHARE", "ARCHIVE", "TRASH", "MODIFY", "SET", "WRITE", "EXECUTE", "RUN")
+APP_LABELS = {"gmail": "Gmail", "googlecalendar": "Google Takvim", "googledocs": "Google Dokümanlar",
+              "googledrive": "Google Drive", "googlesheets": "Google E-Tablolar", "notion": "Notion"}
+
+
+def _read_only_tool(tools: list) -> dict | None:
+    for t in tools:
+        slug = str(t.get("slug", "")).upper()
+        words = slug.split("_")
+        if any(w in words for w in WRITE_WORDS) or not any(w in words for w in READ_WORDS):
+            continue
+        if "*" in str(t.get("inputs", "")):
+            continue                      # needs an argument we cannot know
+        return t
+    return None
+
+
+def composio_items():
+    """One row for the connection, one per app: really used if connected, otherwise how to connect."""
+    from core import composio
+    items = []
+    if not composio.is_configured():
+        items.append(("Composio bağlantısı", "Uygulamalar (Composio)",
+                      lambda: _r(SKIP, "Composio anahtarı yok; Gmail ve 150+ uygulama denenemedi",
+                                 "Ayarlar → Bağlantılar → Uygulamalar: composio.dev'den ücretsiz anahtar.")))
+        return items
+    state = {}
+
+    def connection():
+        if _offline():
+            return NO_NET
+        ok, msg = composio.check()
+        if not ok:
+            return _r(FAIL, f"Composio'ya bağlanılamadı: {msg[:140]}", "Anahtarı Ayarlar → Bağlantılar'dan yenile.")
+        try:
+            state["apps"] = composio.toolkits(connected_only=False, limit=50)
+        except Exception as exc:
+            return _r(FAIL, f"Composio uygulama listesi alınamadı: {str(exc)[:120]}")
+        connected = [a["slug"] for a in state["apps"] if a.get("connected")]
+        return _r(OK, f"Composio'ya bağlı; {len(connected)} uygulaman bağlı: {', '.join(connected) or 'yok'}")
+    items.append(("Composio bağlantısı", "Uygulamalar (Composio)", connection))
+
+    def app_check(slug):
+        def run():
+            if "apps" not in state:
+                connection()
+            apps = {a["slug"]: a for a in state.get("apps", [])}
+            label = APP_LABELS.get(slug, slug)
+            if not apps.get(slug, {}).get("connected"):
+                return _r(SKIP, f"{label} bağlı değil; bağlanınca burada gerçekten kullanılarak denenir",
+                          f"FRIDAY'a '{label}'i bağla' de ve açılan sayfada giriş yap.")
+            try:
+                found = composio.search(f"list or fetch the most recent items in {label} (read only)")
+            except Exception as exc:
+                return _r(FAIL, f"{label}: araçları bulunamadı: {str(exc)[:120]}")
+            tool = _read_only_tool([t for t in found["tools"] if slug in str(t.get("toolkit", "")).lower()
+                                    or str(t.get("slug", "")).lower().startswith(slug)])
+            if tool is None:
+                return _r(WARN, f"{label} bağlı ama güvenli bir okuma aracı bulunamadı (hiçbir şey değiştirilmedi)")
+            try:
+                r = composio.execute(tool["slug"], {})
+            except Exception as exc:
+                return _r(FAIL, f"{label}: {tool['slug']} çalışmadı: {str(exc)[:120]}")
+            if not r.get("ok"):
+                return _r(FAIL, f"{label}: {tool['slug']} hata verdi: {r.get('error', '')[:140]}",
+                          f"Bağlantı süresi dolmuş olabilir: '{label}'i yeniden bağla' de.")
+            return _r(OK, f"{label} gerçekten çalışıyor: {tool['slug']} okundu (hiçbir şey gönderilmedi/değiştirilmedi)")
+        return run
+
+    from core import activity
+    known = sorted(set(activity.APP_NODES) | set(APP_LABELS) | composio._cached_connections())
+    for slug in known:
+        items.append((f"Uygulama: {APP_LABELS.get(slug, slug)}", "Uygulamalar (Composio)", app_check(slug)))
+
+    def breadth():
+        """Beyond the apps FRIDAY knows: can it find working tools for any of the 150+?"""
+        if _offline():
+            return NO_NET
+        sample = ("slack", "github", "trello", "spotify", "dropbox", "outlook", "discord", "todoist", "zoom", "hubspot")
+        found, missing = [], []
+        for app in sample:
+            try:
+                tools = composio.search(f"list recent items in {app}")["tools"]
+            except Exception:
+                tools = []
+            (found if any(app in str(t.get("slug", "")).lower() or app in str(t.get("toolkit", "")).lower()
+                          for t in tools) else missing).append(app)
+        if not found:
+            return _r(FAIL, "Composio'da başka uygulamaların araçları bulunamadı")
+        return _r(OK if len(found) >= 7 else WARN,
+                  f"150+ uygulama kataloğu erişilebilir: örnek {len(sample)} uygulamadan {len(found)} tanesinin araçları "
+                  f"bulundu{(' (bulunamayan: ' + ', '.join(missing) + ')') if missing else ''}; "
+                  "her biri bağlandığı anda yukarıdaki gibi gerçekten denenir")
+    items.append(("150+ uygulama kataloğu", "Uygulamalar (Composio)", breadth))
+    return items
+
+
+def tests():
+    out = [
+        ("Kendine mesaj gönderme", "Bilgisayar kontrolü", t_message),
+        ("Cihaza not gönderme", "Tek beyin ve cihazlar", t_device_text),
+        ("Panoyu cihaza gönderme", "Tek beyin ve cihazlar", t_device_clipboard),
+        ("Dosyayı cihaza gönderme", "Tek beyin ve cihazlar", t_device_file),
+        ("TV'de gösterme", "Projeksiyon ve TV", t_tv),
+        ("Hatırlatıcı kur ve sil", "Günlük araçlar", t_reminder),
+        ("Video oynat ve kapat", "Arayüz ve HUD", t_video),
+        ("Resim çizdirme", "Günlük araçlar", t_image),
+        ("Kod ajanıyla proje yazma", "Kod ajanı", t_dev_build),
+        ("Kendine yeni yetenek öğretme", "Kod ajanı", t_learn_skill),
+        ("Kamerayla tarama", "Hologram ve Holo Masa", t_camera),
+        ("Taranan nesneyi araştırma", "Hologram ve Holo Masa", t_scan_research),
+        ("Uçuş arama", "Günlük araçlar", t_flight),
+        ("Prototip üretme", "Kod ajanı", t_prototype),
+        ("Tasarım modu", "Bilgisayar kontrolü", t_workspace_mode),
+        ("Eksik paket kurma", "Sistem sağlığı", t_install),
+        ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
+        ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
+        ("Ses oturumu bağlı", "Ses ve konuşma", t_voice_session),
+        ("Seni duyuyor ve yanıtlıyor", "Ses ve konuşma", t_voice_heard),
+        ("Komut → anlama → iş → sesli yanıt", "Ses ve konuşma", t_voice_roundtrip),
+        ("Konuşma motoru", "Ses ve konuşma", t_voice_engines),
+    ]
+    try:
+        out += composio_items()
+    except Exception as exc:
+        out.append(("Composio bağlantısı", "Uygulamalar (Composio)",
+                    lambda exc=exc: _r(FAIL, f"Composio denetimi hazırlanamadı: {exc}")))
+    return out

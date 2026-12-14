@@ -739,14 +739,22 @@ def area_of(row) -> str:
     return "Sistem sağlığı"
 
 
+_DO_AREAS: dict = {}
+
+
 def _do_areas() -> dict:
-    from core import function_tests as ft
-    return {title: area for title, area, _fn in ft.tests()}
+    if not _DO_AREAS:
+        from core import function_tests as ft
+        _DO_AREAS.update({title: area for title, area, _fn in ft.tests()})
+    return _DO_AREAS
 
 
 def do_items():
     from core import function_tests as ft
-    items = [(title, fn) for title, _area, fn in ft.tests()]
+    tests = ft.tests()
+    _DO_AREAS.clear()
+    _DO_AREAS.update({title: area for title, area, _fn in tests})
+    items = [(title, fn) for title, _area, fn in tests]
     items.append(("Bilerek denenmeyenler", lambda: _r(SKIP, " · ".join(ft.NOT_TRIED),
                                                          "Bunları sen istediğinde FRIDAY yapar; denetim kimseye bir şey göndermez.")))
     return items
@@ -795,7 +803,7 @@ def plan(registry=None, components=True, devices=True, jobs=True):
     return out
 
 
-def run(progress=None, registry=None, components=True, timeout=300.0, workers=8, items=None) -> list[dict]:
+def run(progress=None, registry=None, components=True, timeout=1900.0, workers=8, items=None) -> list[dict]:
     """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
     items = plan(registry, components) if items is None else items
     rows = []

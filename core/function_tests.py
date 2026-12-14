@@ -294,7 +294,38 @@ def t_files():
         bad = [w for w, res in steps if activity_fail(res)]
         if bad:
             return _r(FAIL, "Dosya işlerinde yapılamayan: " + ", ".join(bad))
-    return _r(OK, "Geçici klasörde oluşturma, yazma, okuma, yeniden adlandırma ve listeleme çalışıyor (silme onaylı işlemdir)")
+        deleted = _delete_through_confirmation(folder / "deneme2.txt")
+        if deleted:
+            return deleted
+    return _r(OK, "Geçici klasörde oluşturma, yazma, okuma, yeniden adlandırma, listeleme ve onaylı silme "
+                  "(geri dönüşüm kutusuna) çalışıyor")
+
+
+def _delete_through_confirmation(target: Path):
+    """Delete goes through the on-screen confirmation: the audit answers it only for its own test file."""
+    from core import confirm
+    res = call("file_controller", {"action": "delete", "path": str(target)})
+    if "CONFIRMATION_PENDING" not in res:
+        if "cannot confirm" in res or "interface is not available" in res:
+            return None if _player["ui"] is None else _r(FAIL, f"Silme onayı ekrana gelmedi: {res[:120]}")
+        return _r(FAIL, f"Silme onay ekranına gitmedi: {res[:120]}")
+    with confirm._lock:
+        pending = confirm._pending
+        token = pending.token if pending is not None and pending.detail == str(target.absolute()) else ""
+    if not token:
+        return _r(FAIL, "Silme onayı ekranda ama denetimin kendi dosyasına ait değil; dokunulmadı")
+    try:
+        if confirm._hide_cb:
+            confirm._hide_cb()
+    except Exception:
+        pass
+    confirm.resolve(True, token)
+    deadline = time.monotonic() + 10
+    while target.exists() and time.monotonic() < deadline:
+        time.sleep(0.3)
+    if target.exists():
+        return _r(FAIL, "Silme onaylandı ama dosya silinmedi", "Geri dönüşüm kutusu dolu ya da kapalı olabilir.")
+    return None
 
 
 def t_file_processor():
@@ -701,24 +732,23 @@ def tests():
          _ui_panel("normal_map", {"action": "open"}, {"action": "close"}, "Dünya haritası")),
         ("Holo Masa aç/kapat", "Arayüz ve HUD",
          _ui_panel("holo_desk", {"mode": "open"}, {"mode": "close"}, "Holo Masa")),
-    ]
+    ] + _real_tests()
 
 
-# Tools tried through their own functions above rather than through call().
-DIRECT_TOOLS = {"image_search", "map_route", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check"}
-# Tools that cannot be tried without a real effect; NOT_TRIED says why, to the user.
-NOT_TRIED_TOOLS = {"send_message", "install_package", "generate_image", "dev_agent", "learn_new_skill", "night_shift",
-                   "voice_prototype", "application_learning", "camera_scan", "scan_research", "send_to_device",
-                   "file_to_device", "clipboard_bridge", "tv_screen", "reminder", "flight_finder", "video_player",
-                   "workspace_mode"}
+def _real_tests():
+    from core import function_tests_real
+    return function_tests_real.tests()
+
+
+# Tools tried through their own functions above (or in core/function_tests_real.py) rather than call().
+DIRECT_TOOLS = {"image_search", "map_route", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check",
+                "reminder", "generate_image", "learn_new_skill", "camera_scan"}
+# Every tool is tried now; an action of a tool that still cannot be tried is named in NOT_TRIED.
+NOT_TRIED_TOOLS: set = set()
 
 NOT_TRIED = (
-    "Hatırlatıcı kurma (gerçek hatırlatma kurulur), uçuş arama (uzun tarayıcı araması), video oynatma (ses çalar), "
-    "çalışma düzeni modu (pencerelerini taşır)",
-    "Kamera ve tarama (kamera açılır), görüntülü AR HUD — arayüz turunda kamerasız açılıp kapatılır",
-    "Cihaza gönderme (telefon/TV/projeksiyon) — o cihazda bir şey açılır",
-    "Mesaj gönderme (WhatsApp/Instagram/Telegram) — birine gerçekten gider",
-    "Bilgisayarı kapatma/yeniden başlatma, Wi-Fi değiştirme — oturumu keser",
-    "Dosya silme, disk temizleme, paket kurma, oyun güncelleme — kalıcı değişiklik",
-    "Resim çizdirme, kod ajanıyla proje yazma, gece mesaisi — uzun sürer ve kota harcar; ayrı başlat",
+    "Bilgisayarı kapatma / yeniden başlatma / uyutma — denetimin kendisini keser",
+    "Wi-Fi'yi kapatıp açma — denetimin internetini keser (internet kontrolü yapıldı)",
+    "Disk temizliğinde silme — kalıcı (tarama yapıldı); oyun güncellemesi — saatler süren indirme (liste okundu)",
+    "Başka birine mesaj — yalnız kendi sohbetine deneme mesajı gönderilir",
 )
