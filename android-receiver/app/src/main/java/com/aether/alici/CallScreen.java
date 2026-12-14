@@ -50,6 +50,12 @@ public class CallScreen extends Activity {
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); }
 
+    /** On screen: the banner of the same call would cover it (this screen rings; a missed call leaves its own note). */
+    @Override protected void onResume() {
+        super.onResume();
+        if (!settled) Ring.stopRinging(this);
+    }
+
     /** The notification's own Cevapla / Reddet buttons come here too. */
     private void take(Intent i) {
         if (i == null) return;
@@ -65,7 +71,7 @@ public class CallScreen extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(Color.rgb(4, 10, 18));
         int pad = dp(28);
-        root.setPadding(pad, dp(90), pad, dp(60));
+        root.setPadding(pad, dp(110), pad, dp(60));
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.friday_logo);
@@ -94,9 +100,9 @@ public class CallScreen extends Activity {
         row.setGravity(Gravity.CENTER);
         row.addView(button("Reddet", Color.rgb(205, 45, 45), v -> decline()));
         View gap = new View(this);
-        row.addView(gap, new LinearLayout.LayoutParams(dp(56), 1));
+        row.addView(gap, new LinearLayout.LayoutParams(dp(24), 1));
         row.addView(button("Cevapla", Color.rgb(30, 170, 90), v -> answer()));
-        root.addView(row);
+        root.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         setContentView(root);
     }
 
@@ -110,7 +116,7 @@ public class CallScreen extends Activity {
         bg.setColor(color); bg.setCornerRadius(dp(40));
         bt.setBackground(bg);
         bt.setOnClickListener(click);
-        bt.setLayoutParams(new LinearLayout.LayoutParams(dp(130), dp(64)));
+        bt.setLayoutParams(new LinearLayout.LayoutParams(0, dp(64), 1f));       // two equal halves: never off the screen
         return bt;
     }
 
