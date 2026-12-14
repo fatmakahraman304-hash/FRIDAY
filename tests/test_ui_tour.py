@@ -113,3 +113,24 @@ class InterfaceTour(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseButtonChoice(unittest.TestCase):
+    """The tour presses only buttons that close — never one that deletes (a memory row's ✕ once did)."""
+
+    def test_destructive_buttons_are_never_pressed_and_words_win(self):
+        from PyQt6.QtWidgets import QApplication, QPushButton
+        from gui import ui_tour
+        QApplication.instance() or QApplication([])
+        row = QPushButton("✕")
+        row.setToolTip("Bunu unut")
+        flagged = QPushButton("✕")
+        flagged.setProperty("destructive", True)
+        sil = QPushButton("SİL")
+        bare = QPushButton("✕")
+        word = QPushButton("KAPAT")
+        self.assertEqual(ui_tour._close_score(row), 0)
+        self.assertEqual(ui_tour._close_score(flagged), 0)
+        self.assertEqual(ui_tour._close_score(sil), 0)
+        self.assertGreater(ui_tour._close_score(word), ui_tour._close_score(bare))
+        self.assertGreater(ui_tour._close_score(bare), 0)

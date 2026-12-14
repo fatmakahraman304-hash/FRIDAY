@@ -351,6 +351,33 @@ def self_exes() -> set[str]:
     return _SELF_EXES
 
 
+_USER_APPS: set[int] = set()
+
+
+def mark_user_app(pid: int) -> None:
+    """An application opened because the user asked for it (open_app). It is FRIDAY's child only because
+    FRIDAY pressed its button; it is the user's program, so "close it" must be able to close it. FRIDAY's
+    own helpers (a driven browser, a worker) are never marked and stay protected."""
+    try:
+        _USER_APPS.add(int(pid))
+    except (TypeError, ValueError):
+        pass
+
+
+def _user_app_tree() -> set[int]:
+    out = set()
+    if not _PSUTIL:
+        return set(_USER_APPS)
+    for pid in list(_USER_APPS):
+        try:
+            p = psutil.Process(pid)
+            out.add(pid)
+            out.update(c.pid for c in p.children(recursive=True))
+        except Exception:
+            _USER_APPS.discard(pid)
+    return out
+
+
 def _chain_pids() -> set[int]:
     """This process, its descendants and its ancestors — no full scan.
 
@@ -363,8 +390,10 @@ def _chain_pids() -> set[int]:
         return pids
     try:
         me = psutil.Process(os.getpid())
+        users = _user_app_tree()
         for child in me.children(recursive=True):
-            pids.add(child.pid)
+            if child.pid not in users:                      # the user's own programs are not the assistant
+                pids.add(child.pid)
         parent, seen = me.parent(), set()
         while parent is not None and parent.pid not in seen and parent.pid > 1:
             seen.add(parent.pid)

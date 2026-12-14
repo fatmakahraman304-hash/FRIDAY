@@ -20,6 +20,7 @@ real effect kept to the user's own world and undone where it can be:
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import sys
@@ -244,14 +245,21 @@ def _wait_job(seconds: float):
 def t_dev_build():
     if _offline():
         return NO_NET
+    from actions import dev_agent
     from core.identity import projects_home
     with LONG:
+        busy = dev_agent._job_snapshot() or {}
+        if busy and busy.get("finished") is None:
+            return _r(SKIP, f"Kod ajanı şu an senin işinde ('{busy.get('folder', '?')}'); denetim onu bölmedi",
+                      "O iş bitince denetimi yeniden çalıştır.")
         name = f"friday_denetim_{int(time.time())}"
         res = call("dev_agent", {"mode": "build", "project_name": name, "language": "python", "timeout": 30,
                                  "description": "Tek dosyalık bir Python programı: çalışınca yalnızca 42 yazdırsın."})
         if "[STARTED]" not in res and activity_fail(res):
             return judge(res, "Kod ajanını başlatma")
         job = _wait_job(900)
+        if job and not str(job.get("folder", "")).startswith(name):
+            return _r(SKIP, f"Kod ajanı başka bir işi çalıştırıyor ('{job.get('folder', '?')}'); deneme işi başlamadı")
         folders = sorted(projects_home().glob(f"{name}*"))
         try:
             if job.get("finished") is None:
@@ -274,12 +282,29 @@ def t_dev_build():
                 shutil.rmtree(f, ignore_errors=True)
 
 
+def _sweep_audit_leftovers():
+    """A tool an earlier, interrupted audit wrote and could not delete (denetim_toplama_araci*.py) — only
+    those exact names, and only when git does not track them, so nothing of the user's is ever touched."""
+    from plugins import learn_new_skill as ls
+    tracked = set()
+    try:
+        out = subprocess.run(["git", "ls-files", "plugins", "tests"], cwd=str(ROOT), capture_output=True, text=True,
+                             timeout=20).stdout
+        tracked = {line.strip() for line in out.splitlines()}
+    except Exception:
+        return
+    for f in list((ROOT / "plugins").glob("denetim_toplama_araci*.py")):
+        if f"plugins/{f.name}" not in tracked:
+            ls._discard(f.stem)
+
+
 def t_learn_skill():
     if _offline():
         return NO_NET
     from actions import dev_agent
     from plugins import learn_new_skill as ls
     with LONG:
+        _sweep_audit_leftovers()
         before = _git_changes()
         name = ls.free_name("denetim_toplama_araci")
         box = {}
@@ -595,7 +620,9 @@ APP_LABELS = {"gmail": "Gmail", "googlecalendar": "Google Takvim", "googledocs":
               "googledrive": "Google Drive", "googlesheets": "Google E-Tablolar", "notion": "Notion"}
 
 
-def _read_only_tool(tools: list) -> dict | None:
+def _read_only_tools(tools: list) -> list:
+    """Safe reading tools, the ones that need no id first (list/search before get-one-thing)."""
+    out = []
     for t in tools:
         slug = str(t.get("slug", "")).upper()
         words = slug.split("_")
@@ -603,8 +630,19 @@ def _read_only_tool(tools: list) -> dict | None:
             continue
         if "*" in str(t.get("inputs", "")):
             continue                      # needs an argument we cannot know
-        return t
-    return None
+        out.append(t)
+    rank = lambda t: (0 if {"LIST", "SEARCH", "FIND", "FETCH"} & set(str(t.get("slug", "")).upper().split("_"))  # noqa: E731
+                      else 1)
+    return sorted(out, key=rank)
+
+
+def _read_only_tool(tools: list) -> dict | None:
+    found = _read_only_tools(tools)
+    return found[0] if found else None
+
+
+NEEDS_INPUT = re.compile(r"required|missing|must (be )?provide|not provided|invalid .*id|spreadsheet_?id|"
+                         r"validation|field required", re.I)
 
 
 def composio_items():
@@ -645,18 +683,28 @@ def composio_items():
                 found = composio.search(f"list or fetch the most recent items in {label} (read only)")
             except Exception as exc:
                 return _r(FAIL, f"{label}: araçları bulunamadı: {str(exc)[:120]}")
-            tool = _read_only_tool([t for t in found["tools"] if slug in str(t.get("toolkit", "")).lower()
-                                    or str(t.get("slug", "")).lower().startswith(slug)])
-            if tool is None:
+            tools = _read_only_tools([t for t in found["tools"] if slug in str(t.get("toolkit", "")).lower()
+                                      or str(t.get("slug", "")).lower().startswith(slug)])
+            if not tools:
                 return _r(WARN, f"{label} bağlı ama güvenli bir okuma aracı bulunamadı (hiçbir şey değiştirilmedi)")
-            try:
-                r = composio.execute(tool["slug"], {})
-            except Exception as exc:
-                return _r(FAIL, f"{label}: {tool['slug']} çalışmadı: {str(exc)[:120]}")
-            if not r.get("ok"):
-                return _r(FAIL, f"{label}: {tool['slug']} hata verdi: {r.get('error', '')[:140]}",
-                          f"Bağlantı süresi dolmuş olabilir: '{label}'i yeniden bağla' de.")
-            return _r(OK, f"{label} gerçekten çalışıyor: {tool['slug']} okundu (hiçbir şey gönderilmedi/değiştirilmedi)")
+            last = ""
+            for tool in tools[:3]:           # a tool that wants an id we cannot know: the next reading tool
+                try:
+                    r = composio.execute(tool["slug"], {})
+                except Exception as exc:
+                    return _r(FAIL, f"{label}: {tool['slug']} çalışmadı: {str(exc)[:120]}")
+                if r.get("ok"):
+                    return _r(OK, f"{label} gerçekten çalışıyor: {tool['slug']} okundu "
+                                  "(hiçbir şey gönderilmedi/değiştirilmedi)")
+                last = f"{tool['slug']}: {r.get('error', '')}"
+                if "birden çok hesap" in last:
+                    return _r(WARN, f"{label}: {last[:200]}", "composio.dev → Connected accounts: fazla olan hesabı kaldır.")
+                if not NEEDS_INPUT.search(r.get("error", "")):
+                    break
+            if NEEDS_INPUT.search(last):
+                return _r(WARN, f"{label} bağlı ama okuma araçları bir belge/kimlik istiyor; boş okuma yapılamadı "
+                                f"({last[:120]})")
+            return _r(FAIL, f"{label}: {last[:160]}", f"Bağlantı süresi dolmuş olabilir: '{label}'i yeniden bağla' de.")
         return run
 
     from core import activity

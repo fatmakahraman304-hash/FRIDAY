@@ -22,6 +22,7 @@ threads may block on it, and every call has a deadline.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -339,11 +340,35 @@ def _c_link(toolkit: str) -> str:
     return url
 
 
-def _c_execute(tool_slug: str, arguments: dict | None = None) -> dict:
+_ACCOUNTS: dict = {}          # toolkit → the account chosen when several are connected
+
+
+def _toolkit_of(tool_slug: str) -> str:
+    return str(tool_slug).split("_", 1)[0].lower()
+
+
+def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = True) -> dict:
+    account = _ACCOUNTS.get(_toolkit_of(tool_slug), "")
+
     def go(cc, cl):
         return cl.call("COMPOSIO_MULTI_EXECUTE_TOOL",
-                       cc.execute_args(cl, str(tool_slug).strip(), arguments or {}))
+                       cc.execute_args(cl, str(tool_slug).strip(), arguments or {}, account))
     data = _c(go)
+    result = _c_result(data)
+    err = result.get("error", "")
+    if not result["ok"] and _retry and re.search(r"multiple .{0,40}accounts?", err, re.I):
+        ids = re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", json.dumps(data, default=str))
+        if ids:
+            # the app is connected twice: use the first account (the same one every time) and say so once
+            _ACCOUNTS[_toolkit_of(tool_slug)] = ids[0]
+            print(f"[Composio] {_toolkit_of(tool_slug)}: birden çok hesap bağlı, {ids[0]} kullanılıyor")
+            return _c_execute(tool_slug, arguments, _retry=False)
+        result["error"] = (f"{_toolkit_of(tool_slug)} uygulamasına birden çok hesap bağlı ve hangisinin "
+                           "kullanılacağı seçilemedi; composio.dev'de fazla olan hesabı kaldır. " + err)[:400]
+    return result
+
+
+def _c_result(data) -> dict:
     item = data
     if isinstance(data, dict) and isinstance(data.get("results"), list) and data["results"]:
         item = data["results"][0]

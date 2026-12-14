@@ -97,6 +97,16 @@ def _desktop_search(app_name: str) -> bool:
         return False
 
 
+def _mark(proc):
+    """The user asked for this program: it is theirs to close, not part of FRIDAY."""
+    try:
+        from core import appidentity
+        appidentity.mark_user_app(proc.pid)
+    except Exception:
+        pass
+    return proc
+
+
 def _launch_windows(app_name: str) -> bool:
     """-> was a launch REQUESTED successfully. Never 'did it open'.
 
@@ -113,11 +123,12 @@ def _launch_windows(app_name: str) -> bool:
     resolved = shutil.which(app_name)
     if resolved:
         try:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 [resolved],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            _mark(proc)
             return True
         except Exception as exc:
             print(f"[open_app] Popen failed for {resolved!r}: {exc}")
@@ -150,9 +161,9 @@ def _launch_macos(app_name: str) -> bool:
     binary = shutil.which(app_name) or shutil.which(app_name.lower())
     if binary:
         try:
-            subprocess.Popen(
+            _mark(subprocess.Popen(
                 [binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+            ))
             return True
         except Exception:
             pass
@@ -174,9 +185,9 @@ def _launch_linux(app_name: str) -> bool:
             if not path:
                 continue
             try:
-                subprocess.Popen(
+                _mark(subprocess.Popen(
                     [path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
+                ))
                 return True
             except Exception:
                 continue
@@ -189,9 +200,9 @@ def _launch_linux(app_name: str) -> bool:
     )
     if binary:
         try:
-            subprocess.Popen(
+            _mark(subprocess.Popen(
                 [binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+            ))
             return True
         except Exception:
             pass

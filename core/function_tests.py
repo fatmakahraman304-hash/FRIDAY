@@ -402,8 +402,10 @@ def t_route():
     a, b = search("Taksim, İstanbul"), search("Kadıköy, İstanbul")
     if not a or not b:
         return _r(FAIL, "Harita yer araması sonuç vermedi")
+    a, b = (a[0] if isinstance(a, list) else a), (b[0] if isinstance(b, list) else b)   # the best match of each
     r = map_route.route(a, b)
-    km = (r or {}).get("distance_km") or (r or {}).get("km") or (r or {}).get("distance")
+    metres = (r or {}).get("distance")
+    km = f"{float(metres) / 1000:.1f} km" if metres else ""
     return _r(OK, f"Yer arama ve rota hesaplama çalışıyor{f' ({km})' if km else ''}")
 
 
