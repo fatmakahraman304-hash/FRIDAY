@@ -24,6 +24,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- "FRIDAY arıyor": a full-screen call screen at the time the user asked -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- Granted once over ADB (pm grant). Lets the Alıcı switch its own accessibility
          service back on when a projector ROM turns it off. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -86,6 +90,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".CallScreen" android:exported="false"
+            android:theme="@style/Theme.Friday"
+            android:launchMode="singleTask" android:taskAffinity="com.aether.alici.call"
+            android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:screenOrientation="portrait" />
+
+        <receiver android:name=".RingReceiver" android:exported="false" />
 
         <service android:name=".PhoneService" android:exported="false"
             android:foregroundServiceType="microphone" />

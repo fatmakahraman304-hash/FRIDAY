@@ -12,5 +12,6 @@ public class BootReceiver extends BroadcastReceiver {
         // On a phone, FRIDAY in the background: calls and messages at once. Android gives the
         // microphone (the wake word) once FRIDAY has been opened after the restart.
         if (DeviceOps.isPhone(ctx)) PhoneService.start(ctx);
+        Ring.rearm(ctx);                 // "FRIDAY arıyor" set for later survives a restart
     }
 }

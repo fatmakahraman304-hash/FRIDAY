@@ -24,6 +24,8 @@ final class Hub {
     static volatile boolean callActive;
     /** "FRIDAY" was heard / Konuş pressed: the page opens its microphone as soon as it is ready. */
     static volatile boolean listenPending;
+    /** The user answered "FRIDAY arıyor": why she called, for the page to say (JSON, or null). */
+    static volatile String answeredCall;
     /** Set by FridayActivity while its page is alive (even when it is not in front). */
     static volatile Sink sink;
 

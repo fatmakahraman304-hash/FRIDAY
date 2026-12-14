@@ -74,6 +74,62 @@ class PhoneControl(unittest.TestCase):
         self.assertEqual(sent, [])
 
 
+class RingPhone(unittest.TestCase):
+    """"FRIDAY arıyor" from the laptop: on request, and by itself when a long job ends while the user is away."""
+
+    def setUp(self):
+        from core import sync_hub
+        self.hub = sync_hub
+        self.queued = []
+        self.p = [mock.patch.object(sync_hub, "settings", return_value={"gist_id": "g"}),
+                  mock.patch.object(sync_hub, "devices", return_value=[WEB_PHONE, APP_PHONE]),
+                  mock.patch.object(sync_hub, "device_online", return_value=True),
+                  mock.patch.object(sync_hub, "_queue_to", side_effect=lambda d, c: self.queued.append((d, c)))]
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in self.p:
+            x.stop()
+
+    def test_ring_goes_to_the_app_phone(self):
+        ok, msg = self.hub.ring_phone("Toplantı", minutes=20)
+        self.assertTrue(ok)
+        self.assertEqual(self.queued[0][0], "wAnd")
+        self.assertEqual({k: self.queued[0][1][k] for k in ("kind", "op", "reason", "minutes", "reply")},
+                         {"kind": "phone", "op": "ring", "reason": "Toplantı", "minutes": 20.0, "reply": False})
+
+    def test_done_rings_only_when_away(self):
+        with mock.patch("core.away.input_idle_seconds", return_value=30):
+            self.assertEqual(self.hub.call_when_done("Rapor", "x"), "")
+        with mock.patch("core.away.input_idle_seconds", return_value=None):
+            self.assertEqual(self.hub.call_when_done("Rapor", "x"), "")
+        self.assertEqual(self.queued, [])
+        with mock.patch("core.away.input_idle_seconds", return_value=600):
+            self.assertEqual(self.hub.call_when_done("Rapor", "x"), "Telefonum")
+        self.assertEqual(self.queued[0][1]["reason"], "İş bitti: Rapor")
+
+    def test_done_can_be_switched_off(self):
+        with mock.patch.object(self.hub, "settings", return_value={"gist_id": "g", "call_when_done": False}), \
+             mock.patch("core.away.input_idle_seconds", return_value=600):
+            self.assertEqual(self.hub.call_when_done("Rapor"), "")
+        self.assertEqual(self.queued, [])
+
+    def test_the_tool(self):
+        r = phone_control.run({"action": "ring", "text": "Kalk", "minutes": 10})
+        self.assertIn("10 dakika sonra", r)
+        self.assertEqual(self.queued[-1][1]["reason"], "Kalk")
+        with mock.patch.object(self.hub, "save_settings") as save:
+            phone_control.run({"action": "auto_call_off"})
+            save.assert_called_with(call_when_done=False)
+
+    def test_no_app_phone_says_so(self):
+        with mock.patch.object(self.hub, "devices", return_value=[WEB_PHONE]):
+            ok, msg = self.hub.ring_phone("x")
+        self.assertFalse(ok)
+        self.assertIn("APK", msg)
+
+
 class AuditRow(unittest.TestCase):
     def row(self, devs, online=True):
         patches, sent = hub(devs, online)
@@ -109,7 +165,7 @@ class AndroidSources(unittest.TestCase):
 
     def test_manifest_declares_every_new_part(self):
         m = (self.SRC / "AndroidManifest.xml").read_text(encoding="utf-8")
-        for part in (".FridayActivity", ".PhoneService", ".Notifs", "BIND_NOTIFICATION_LISTENER_SERVICE",
+        for part in (".FridayActivity", ".PhoneService", ".Notifs", ".CallScreen", ".RingReceiver", "USE_FULL_SCREEN_INTENT", "BIND_NOTIFICATION_LISTENER_SERVICE",
                      'foregroundServiceType="microphone"', "android.permission.CALL_PHONE",
                      "android.permission.ANSWER_PHONE_CALLS", "android.permission.READ_CONTACTS",
                      "android.permission.SEND_SMS", "android.permission.RECORD_AUDIO"):
@@ -118,10 +174,11 @@ class AndroidSources(unittest.TestCase):
     def test_every_class_named_in_java_exists(self):
         java = self.SRC / "java/com/aether/alici"
         names = {p.stem for p in java.glob("*.java")}
-        for cls in ("FridayActivity", "Bridge", "PhoneService", "Notifs", "Phone", "CallFlow", "Announcer", "Wake", "Hub", "DeviceOps"):
+        for cls in ("FridayActivity", "Bridge", "PhoneService", "Notifs", "Phone", "CallFlow", "Announcer", "Wake", "Hub", "DeviceOps",
+                    "Ring", "RingReceiver", "CallScreen"):
             self.assertIn(cls, names)
         text = "\n".join(p.read_text(encoding="utf-8") for p in java.glob("*.java"))
-        for used in set(re.findall(r"\b(Hub|Phone|Notifs|CallFlow|Announcer|Wake|DeviceOps|PhoneService|FridayActivity)\.[a-zA-Z]+", text)):
+        for used in set(re.findall(r"\b(Hub|Phone|Notifs|CallFlow|Announcer|Wake|DeviceOps|PhoneService|FridayActivity|Ring|CallScreen)\.[a-zA-Z]+", text)):
             self.assertIn(used, names)
 
     def test_bridge_methods_used_by_the_page_exist(self):

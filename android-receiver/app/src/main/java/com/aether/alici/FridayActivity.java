@@ -33,6 +33,7 @@ import java.util.List;
  */
 public class FridayActivity extends Activity {
     static final String LISTEN = "friday_listen";
+    static final String CALL_REASON = "friday_call_reason", CALL_TEXT = "friday_call_text";
     static volatile FridayActivity instance;
     private WebView web;
     private ValueCallback<Uri[]> picking;
@@ -175,7 +176,23 @@ public class FridayActivity extends Activity {
 
     /** Called "FRIDAY" (or Konuş): show over the lock screen and open the page's microphone. */
     private void lockScreen(Intent i) {
-        if (i == null || !i.getBooleanExtra(LISTEN, false)) return;
+        if (i == null) return;
+        // CI only (debuggable builds): ring the call screen so the emulator test can see it
+        String test = i.getStringExtra("friday_ring_test");
+        if (test != null && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            i.removeExtra("friday_ring_test");
+            Ring.ring(this, test, "");
+        }
+        String reason = i.getStringExtra(CALL_REASON);
+        if (reason != null) {                         // the user answered "FRIDAY arıyor"
+            try {
+                Hub.answeredCall = new JSONObject().put("reason", reason)
+                        .put("text", i.getStringExtra(CALL_TEXT) == null ? "" : i.getStringExtra(CALL_TEXT)).toString();
+            } catch (Exception ignored) { }
+            i.removeExtra(CALL_REASON);
+            send(Hub.event("ring_answered"));
+        }
+        if (!i.getBooleanExtra(LISTEN, false)) return;
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         i.removeExtra(LISTEN);

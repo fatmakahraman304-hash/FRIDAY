@@ -31,6 +31,7 @@
       'Telefonda gerçekten yapabildiklerin: phone_call (birini ara), phone_call_control (çalan aramayı aç / reddet / reddedip mesaj at; WhatsApp araması da), ' +
       'phone_sms, phone_notifications (bildirimleri ve gelen mesajları oku), phone_reply (gelen mesaja bildirimin kendi kutusundan cevap yaz: WhatsApp, Telegram, SMS…), ' +
       'phone_calls (son aramalar), phone_screen (kullanıcının baktığı ekrana bak: "ekranda ne var", "bunu oku"), ' +
+      'call_me ("beni ara", "yarın 9\'da beni ara", "10 dakika sonra ara": telefon gerçek bir arama gibi çalar, açınca konuşursun), ' +
       'phone_do (telefonu kendin kullan: "YouTube\'da X\'i aç ve oynat", "WhatsApp\'ta Y\'nin sohbetini aç", ayarlar…), phone_setup (izinler ve arka plan ayarları). ' +
       'Uygulama açmak için open_app bu telefonda gerçekten açar. ' +
       'Kurallar: Başkasına mesaj (SMS/WhatsApp) GÖNDERMEDEN önce metni ve kime gideceğini söyle, kullanıcı onaylayınca gönder. ' +
@@ -101,6 +102,33 @@
       return r;
     });
 
+  J.tool({ name: 'call_me', description: '"FRIDAY arıyor": telefonu gerçek bir arama gibi çaldır (tam ekran, zil sesi; kilit ekranında da). ' +
+      'Kullanıcı açınca sen konuşursun. reason: neden arıyorsun (açınca söylenecek). Zaman: minutes (şimdiden kaç dakika sonra) ya da at ' +
+      '("09:00", "yarın 09:00", "2026-12-15 09:00"); ikisi de yoksa hemen arar. action: list (kurulu aramalar) | cancel (hepsini iptal).',
+    parameters: obj({ reason: STR, minutes: NUM, at: STR, action: STR }) },
+    a => {
+      if (a.action === 'list' || a.action === 'cancel') return String(A.rings(a.action));
+      const when = whenMillis(a);
+      if (when === null) return `"${a.at}" zamanını anlayamadım; "09:00", "yarın 09:00" ya da dakika olarak söyle.`;
+      return String(A.ring(String(a.reason || 'Seninle konuşmak istiyor'), '', when));
+    });
+
+  /** minutes / "09:00" / "yarın 09:00" / "2026-12-15 09:00" → epoch ms (0 = now), or null. */
+  function whenMillis(a) {
+    if (Number(a.minutes) > 0) return Date.now() + Number(a.minutes) * 60000;
+    const t = String(a.at || '').trim().toLocaleLowerCase('tr');
+    if (!t) return 0;
+    const iso = t.match(/(\d{4})-(\d{2})-(\d{2})[ t](\d{1,2})[:.](\d{2})/);
+    if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3], +iso[4], +iso[5]).getTime();
+    const hm = t.match(/(\d{1,2})[:.](\d{2})/) || t.match(/saat\s*(\d{1,2})\b/);
+    if (!hm) return null;
+    const d = new Date(); d.setSeconds(0, 0); d.setHours(+hm[1], hm[2] ? +hm[2] : 0);
+    if (/yarın/.test(t)) d.setDate(d.getDate() + 1);
+    else if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);    // "09:00" already passed today: tomorrow
+    return d.getTime();
+  }
+  window.FridayAndroidWhen = whenMillis;        // for the tests
+
   J.tool({ name: 'phone_setup', description: 'Telefondaki FRIDAY: status (izinler ve ayarlar) | permissions (izinleri sor) | ' +
       'notifications | accessibility | battery | restricted (ayar ekranını aç) | wake_on / wake_off ("FRIDAY" deyince uyan) | ' +
       'calls_on / calls_off (gelen aramayı söyle) | messages_on / messages_off (gelen mesajları sesli oku) | call_reply (text: meşgul mesajı).',
@@ -161,6 +189,9 @@
             J.sys(`💬 ${ev.app} · ${ev.from}: ${ev.text}`);
             if (ev.announce) J.tellBrain(`${ev.app} üzerinden ${ev.from} yazdı: "${ev.text}". Kısaca oku; cevap vermek isterse phone_reply kullan.`);
             break;
+          case 'ring_answered': answered(); break;
+          case 'ring_declined': J.sys(`📵 FRIDAY'in araması reddedildi: ${ev.reason}`); break;
+          case 'ring_missed': J.sys(`📵 FRIDAY aradı, açılmadı: ${ev.reason}`); break;
           case 'permissions': break;
         }
       } catch (e) { console.warn('android event', e); }
@@ -190,7 +221,10 @@
     if (!c || c.kind !== 'phone') return false;
     const from = c.from || 'Bilgisayar';
     let reply;
-    if (c.op === 'do') reply = String(A.agent(String(c.goal || c.text || ''), J.S.key || '', (J.textModels || [])[0] || ''));
+    if (c.op === 'ring') {
+      const when = Number(c.minutes) > 0 ? Date.now() + Number(c.minutes) * 60000 : 0;
+      reply = String(A.ring(String(c.reason || c.title || `${from} arıyor`), String(c.text || ''), when));
+    } else if (c.op === 'do') reply = String(A.agent(String(c.goal || c.text || ''), J.S.key || '', (J.textModels || [])[0] || ''));
     else if (c.op === 'status') reply = status();
     else if (['sms', 'reply'].includes(c.op)) {
       // a message to someone else leaves only after the user says yes, here on the phone
@@ -211,7 +245,19 @@
     return true;
   });
 
+  // the user answered "FRIDAY arıyor": open the mic and say why she called, in her own voice
+  async function answered() {
+    let call = null;
+    try { const raw = A.takeCall(); call = raw ? JSON.parse(raw) : null; } catch {}
+    if (!call) return;
+    try { A.takeListen(); } catch {}
+    try { await J.startMic(); } catch {}
+    for (let i = 0; i < 40 && J.state !== 'listening' && J.state !== 'speaking'; i++) await new Promise(r => setTimeout(r, 200));
+    J.tellBrain(`Kullanıcıyı sen aradın ve açtı. Arama nedeni: ${call.reason}.` + (call.text ? ` Ayrıntı: ${String(call.text).slice(0, 1500)}` : '') +
+      ' Telefonda konuşur gibi selam ver, neden aradığını ve sonucu kısaca söyle, sonra ne yapmak istediğini sor.');
+  }
+
   // the app opened because "FRIDAY" was heard before this page was ready
-  setTimeout(() => { try { if (A.takeListen()) J.startMic(); } catch {} }, 1500);
+  setTimeout(() => { answered().catch(() => {}); try { if (A.takeListen()) J.startMic(); } catch {} }, 1500);
   document.documentElement.classList.add('in-android-app');
 })();

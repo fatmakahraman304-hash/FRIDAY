@@ -44,8 +44,16 @@ adb emu gsm cancel 5551234; sleep 4
 pid3=$(adb shell pidof "$PKG" | tr -d '\r')
 [ -n "$pid3" ] && result "OK incoming call handled, still running" || result "FAIL stopped on an incoming call"
 
+# "FRIDAY arıyor": the call screen rings, then is declined with the back key
+adb shell am start -n "$PKG/com.aether.alici.FridayActivity" --es friday_ring_test "Test araması"; sleep 6; shot 04-friday-calling
+top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+[[ "$top" == *CallScreen* ]] && result "OK FRIDAY call screen rings" || result "FAIL no call screen ($top)"
+adb shell input keyevent 4; sleep 3
+top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+[[ "$top" != *CallScreen* ]] && result "OK call declined" || result "FAIL call screen stayed ($top)"
+
 # back to FRIDAY from the launcher icon
-adb shell am start -n "$PKG/com.aether.alici.FridayActivity"; sleep 6; shot 04-friday-again
+adb shell am start -n "$PKG/com.aether.alici.FridayActivity"; sleep 6; shot 05-friday-again
 
 adb logcat -d > "$OUT/logcat-all.txt"
 grep -E "FATAL EXCEPTION|AndroidRuntime|FRIDAY|alici|vosk|chromium" "$OUT/logcat-all.txt" | tail -400 > "$OUT/logcat.txt"
