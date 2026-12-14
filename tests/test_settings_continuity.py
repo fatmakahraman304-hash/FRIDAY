@@ -52,7 +52,7 @@ with patch('core.application_learning.report', return_value=''), \
                                     env=env, capture_output=True, text=True, timeout=40)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_application_form_dispatches_and_history_opens(self):
+    def test_apps_tab_is_gone_and_history_opens(self):
         script = r'''
 from unittest.mock import Mock, patch
 from PyQt6.QtWidgets import QApplication, QWidget, QPushButton, QLineEdit, QCheckBox
@@ -66,16 +66,9 @@ class Owner(QWidget):
         raise AttributeError(name)
 owner = Owner()
 owner._application_player = Mock()
-with patch('core.application_learning.report', return_value='CapCut — durduruldu'):
+if True:
     dialog = SettingsPage(owner)
-    assert dialog.show_category('Uygulamalar')
-    fields = {w.accessibleName():w for w in dialog.findChildren(QLineEdit)}
-    fields['Uygulama adı'].setText('CapCut')
-    fields['İstenen uygulama işlemleri'].setText('Videoyu kırp')
-    with patch('plugins.application_learning.run', return_value='Başlatıldı') as run:
-        next(b for b in dialog.findChildren(QPushButton) if b.text()=='Araştır, geliştir ve test et').click()
-        args = run.call_args.args[0]
-        assert args['name']=='CapCut' and args['goal']=='Videoyu kırp' and args['publish'] is True
+    assert not dialog.show_category('Uygulamalar')   # tab removed
     dialog.show_category('Zekâ ve hafıza')
     with patch('memory.continuity.resume_text', return_value='Son görev'):
         next(b for b in dialog.findChildren(QPushButton) if b.accessibleName()=='Nerede kaldık').click()
