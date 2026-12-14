@@ -44,6 +44,7 @@ _PORT_FILE = PROFILE / "friday_debug_port.txt"
 _LOG = Path.home() / ".aether_profiles" / "friday_chrome.log"
 _lock = threading.Lock()
 _OS = platform.system()
+_fresh = False     # set when ensure() has just started Chrome: its first window gets hidden
 
 
 def chrome_exe() -> str | None:
@@ -96,6 +97,7 @@ def ensure(start_url: str = "") -> str:
 
     Raises RuntimeError with a sentence for the user when it cannot.
     """
+    global _fresh
     with _lock:
         running = endpoint_if_running()
         if running:
@@ -117,6 +119,11 @@ def ensure(start_url: str = "") -> str:
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling",
+            # FRIDAY's Chrome works out of sight: it starts off-screen and is
+            # minimised as soon as it answers. A window comes forward only when
+            # the user is needed (a sign-in, a CAPTCHA) or asks to see it.
+            "--window-position=-32000,-32000",
+            "--window-size=1440,900",
         ] + ([start_url] if start_url else [])
         _LOG.parent.mkdir(parents=True, exist_ok=True)
         log = open(_LOG, "ab")
@@ -134,6 +141,7 @@ def ensure(start_url: str = "") -> str:
         while time.monotonic() < deadline:
             if _alive(port):
                 _PORT_FILE.write_text(str(port))
+                _fresh = True
                 return f"http://127.0.0.1:{port}"
             time.sleep(0.4)
         # A Chrome already open on this profile (from before this version)
@@ -146,7 +154,47 @@ def ensure(start_url: str = "") -> str:
 async def attach(pw):
     """Connect a Playwright instance to FRIDAY's Chrome: (browser, context)."""
     import asyncio
+    global _fresh
     endpoint = await asyncio.to_thread(ensure)
     browser = await pw.chromium.connect_over_cdp(endpoint, timeout=30_000)
     context = browser.contexts[0] if browser.contexts else await browser.new_context()
+    if _fresh:
+        _fresh = False
+        for page in list(context.pages):
+            await set_window(context, page, "hidden")
     return browser, context
+
+
+async def set_window(context, page, state: str) -> bool:
+    """Hide ("hidden") or bring forward ("shown") the window holding `page`.
+
+    Shown restores it AND moves it onto the screen, since a hidden window was
+    parked off-screen and "restore" alone would put it back there.
+    """
+    try:
+        cdp = await context.new_cdp_session(page)
+        wid = (await cdp.send("Browser.getWindowForTarget"))["windowId"]
+        if state == "hidden":
+            # Off the screen AND minimised: either alone can fail (Windows may
+            # pull a far-away window back onto a display; some desktops have no
+            # minimise), together the window is out of sight on all of them.
+            try:
+                await cdp.send("Browser.setWindowBounds",
+                               {"windowId": wid, "bounds": {"windowState": "normal"}})
+                await cdp.send("Browser.setWindowBounds",
+                               {"windowId": wid, "bounds": {"left": -32000, "top": -32000}})
+            except Exception:
+                pass
+            await cdp.send("Browser.setWindowBounds",
+                           {"windowId": wid, "bounds": {"windowState": "minimized"}})
+        else:
+            await cdp.send("Browser.setWindowBounds",
+                           {"windowId": wid, "bounds": {"windowState": "normal"}})
+            await cdp.send("Browser.setWindowBounds",
+                           {"windowId": wid, "bounds": {"left": 80, "top": 60,
+                                                         "width": 1440, "height": 900}})
+            await page.bring_to_front()
+        await cdp.detach()
+        return True
+    except Exception:
+        return False

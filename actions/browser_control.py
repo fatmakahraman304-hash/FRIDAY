@@ -830,6 +830,10 @@ class _BrowserSession:
             try:
                 self._browser, self._context = await friday_chrome.attach(self._pw)
                 self._page = await self._context.new_page()
+                # FRIDAY's Chrome idles out of sight (Arena works hidden in it).
+                # Clicking and typing here is approved by the user on the HUD,
+                # so they must be able to SEE the page they approve: bring it up.
+                await friday_chrome.set_window(self._context, self._page, "shown")
                 self.profile_kind = "friday"
                 print("[Browser] ✅ Attached to FRIDAY's Chrome")
                 return
