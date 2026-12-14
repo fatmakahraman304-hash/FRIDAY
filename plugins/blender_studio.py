@@ -448,8 +448,9 @@ def building_project(binary, folder, request, plan=None, player=None):
         player.write_log(f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
                          f"{len(plan.get('rooms') or [])} oda/kat, çatı: {(plan.get('roof') or {}).get('type', 'beşik')}")
     for _ in range(3):
-        code = ("import bpy\nclear()\nplan = " + json.dumps(plan, ensure_ascii=False) +
-                "\nbuilding(plan)\noutdoor()\n")
+        # the plan travels as a JSON string the script parses: true/false/null are JSON, not Python
+        code = ("import bpy, json\nclear()\nplan = json.loads(" + repr(json.dumps(plan, ensure_ascii=False)) +
+                ")\nbuilding(plan)\noutdoor()\n")
         try:
             run_script(binary, None, folder, code)
             break

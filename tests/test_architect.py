@@ -162,6 +162,11 @@ class Studio(unittest.TestCase):
         self.assertEqual(new["history"], ["balkonu kaldır"])
         self.assertEqual(json.loads((out / "plan.json").read_text(encoding="utf-8"))["rooms"], architect.SAMPLE["rooms"])
 
+    def test_errors_are_one_line_without_the_plan(self):
+        err = ValueError('Traceback (most recent call last):\n  File "x", line 3\nNameError: name \'true\' is not defined\n\n'
+                         'Failing line 3: plan = {"name": "Villa", "rooms": [1, 2, 3]}')
+        self.assertEqual(architect._short_error(err), "NameError: name 'true' is not defined")
+
     def test_check_flags_a_small_bedroom(self):
         p = sample()
         p["floor_rooms"]["1"][0]["rect"] = [-6.75, -4.75, -4.5, -1.5]

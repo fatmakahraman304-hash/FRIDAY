@@ -204,6 +204,15 @@ L_HOUSE = {"name": "L ev", "floors": 2, "floor_height": 3.0,
 class ShapedBuildings(unittest.TestCase):
     setUp, tearDown, build = Buildings.setUp, Buildings.tearDown, Buildings.build
 
+    def test_plan_with_true_false_null_reaches_blender(self):
+        from plugins import architect
+        plan = json.loads(json.dumps(architect.SAMPLE))                  # entrance canopy: true
+        plan["balconies"] = None
+        plan["windows"]["sides"] = ["front", "back"]
+        plan["services"] = False
+        report = self.build(plan, "true-false")
+        self.assertIn("Giriş saçağı", [o[0] for o in report["objects"]])
+
     def test_l_house_with_terrace_and_curved_flat_block(self):
         report = self.build(L_HOUSE, "l-ev")
         self.assertEqual(report["issues"], [])
