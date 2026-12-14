@@ -514,6 +514,10 @@ class FridayUI:
         """
         self._win._image_open_sig.emit(str(path or ""), str(title or ""))
 
+    def show_web(self, url: str, title: str = "") -> None:
+        """Thread-safe: open a live web page where the avatar sits (Arena sites)."""
+        self._win._web_open_sig.emit(str(url or ""), str(title or ""))
+
     def stop_video(self) -> None:
         """Thread-safe: close the video and give the HUD back to the avatar."""
         self._win._video_close_sig.emit()
