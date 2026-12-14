@@ -68,11 +68,8 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                         if page.locator('#s-setup').is_visible():
                             page.locator('#f-close').click()
                         assert page.locator('body').evaluate("e=>e.classList.contains('friday-stark')")
-                        assert page.locator('.stark-nav button').count() == 4
-                        if kind != 'watch':
-                            page.locator('[data-stark-device=workspace]').click()
-                            assert page.locator('#friday-command-center').is_visible()
-                            page.locator('#friday-command-center').evaluate('e=>e.hidden=true')
+                        assert page.locator('.stark-nav button').count() == 3        # KONUŞ, CİHAZLAR, DENETİM
+                        assert page.locator('[data-stark-device=workspace]').count() == 0   # the workspace is gone
                         assert page.title() == 'FRIDAY'
                         assert page.locator('#brand-name').inner_text() == 'FRIDAY'
                         assert page.evaluate('window.FRIDAY.kind') == kind
