@@ -312,9 +312,15 @@ def manage_args(client: McpClient, toolkit: str | None, action: str) -> dict:
     return _fill_required(sc, _with_session(client, sc, args))
 
 
-def execute_args(client: McpClient, slug: str, arguments: dict) -> dict:
+def execute_args(client: McpClient, slug: str, arguments: dict, account: str = "") -> dict:
     sc = client.schema("COMPOSIO_MULTI_EXECUTE_TOOL")
-    args = {"tools": [{"tool_slug": slug, "arguments": arguments}]}
+    item = {"tool_slug": slug, "arguments": arguments}
+    if account:                                   # several accounts of one app: say which one
+        tools = (sc.get("properties") or {}).get("tools") or {}
+        fields = ((tools.get("items") or {}).get("properties") or {}) if isinstance(tools, dict) else {}
+        key = next((k for k in fields if "account" in k.lower()), "connected_account_id")
+        item[key] = account
+    args = {"tools": [item]}
     props = sc.get("properties") or {}
     if "sync_response_to_workbench" in props:
         args["sync_response_to_workbench"] = False

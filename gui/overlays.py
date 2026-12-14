@@ -1458,11 +1458,12 @@ class MemoryOverlay(HudFramed, _HudOverlay):
                 meta.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
                 line.addWidget(meta)
 
-                rm = QPushButton("✕")
-                rm.setFixedSize(20, 20)
-                rm.setFont(hud_font(8, QFont.Weight.Bold))
+                rm = QPushButton("SİL")                # not a ✕: that reads as "close the panel"
+                rm.setFixedSize(34, 20)
+                rm.setFont(hud_font(7, QFont.Weight.Bold))
                 rm.setCursor(Qt.CursorShape.PointingHandCursor)
                 rm.setToolTip("Bunu unut")
+                rm.setProperty("destructive", True)
                 rm.setStyleSheet(f"""
                     QPushButton {{ background: transparent; color: {C.TEXT_DIM};
                         border: 1px solid {C.BORDER}; border-radius: 3px; }}

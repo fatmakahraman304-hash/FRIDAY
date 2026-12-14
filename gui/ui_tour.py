@@ -77,14 +77,23 @@ def _fold(text: str) -> str:
     return " ".join(str(text or "").replace("&", "").translate({ord("İ"): "i", ord("I"): "ı"}).casefold().split())
 
 
+DESTRUCTIVE = ("sil", "unut", "kaldır", "delete", "remove", "forget", "temizle", "çöp", "trash")
+
+
 def _close_score(b) -> int:
+    """How surely a button closes what opened. A button that deletes, forgets or removes is never pressed,
+    whatever it looks like — a row's ✕ in the memory panel once deleted a memory entry."""
     kind = str(getattr(b, "_kind", "")).lower()
     raw = _fold(b.text())
     text = raw.strip("‹◂←✕×▸→ ")
     hint = _fold(" ".join((b.toolTip(), b.accessibleName(), b.objectName())))
+    if b.property("destructive") or any(word in hint.split() or word in text.split() for word in DESTRUCTIVE):
+        return 0
     if kind in CLOSE_KINDS:
-        return 3
-    if text in CLOSE_TEXTS or raw in ("✕", "×"):
+        return 4
+    if text in CLOSE_TEXTS and text not in ("", "x"):
+        return 3                                     # a word: KAPAT, GERİ … beats a bare ✕
+    if raw in ("✕", "×", "x"):
         return 2
     if any(word in hint for word in ("kapat", "geri dön", "core'a", "core’a", "close", "back")):
         return 1
