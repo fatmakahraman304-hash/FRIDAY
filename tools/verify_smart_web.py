@@ -27,7 +27,7 @@ def gist(route):
             if v is not None: files[k] = v["content"]
         route.fulfill(status=200, headers=CORS, body="{}")
 
-MODE = {"only": ""}          # when set, every other model name answers 404 (a key that sees other names)
+MODE = {"only": "", "quota": False}          # when set, every other model name answers 404 (a key that sees other names)
 
 
 def gemini(route):
@@ -42,6 +42,9 @@ def gemini(route):
         return
     body = json.loads(route.request.post_data or "{}")
     tools = json.dumps(body.get("tools", []))
+    if MODE["quota"] and "google_search" in tools:
+        route.fulfill(status=429, headers=CORS, body=json.dumps({"error": {"message": "Resource exhausted"}}))
+        return
     text = "**Sonuç**: Test cevabı. " + ("(url_context)" if "url_context" in tools else "(google_search)")
     route.fulfill(status=200, headers=CORS, body=json.dumps({"candidates": [{"content": {"parts": [{"text": text}]},
         "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://ornek.com/a", "title": "Örnek kaynak"}}]}}]}))
@@ -107,6 +110,19 @@ with sync_playwright() as p:
     check("research finds a working model when the known names are 404",
           names.get("Araştırma (Google araması)", {}).get("ok"), json.dumps(names.get("Araştırma (Google araması)"), ensure_ascii=False))
     MODE["only"] = ""
+
+    # the phone's case on 14.12: grounding allowance used up (429) → the voice brain searches instead
+    MODE["quota"] = True
+    page.evaluate("localStorage.removeItem('friday_ground_cool')")
+    r = run("research", {"question": "en iyi projeksiyon"}); page.wait_for_timeout(1500)
+    r2 = run("research", {"question": "en iyi projeksiyon"})
+    check("on 429 research hands over to the voice brain's own Google Search, and skips REST for an hour",
+          "kendi Google arama" in r2 and page.evaluate("+localStorage.getItem('friday_ground_cool') > Date.now()"), r2)
+    diag = page.evaluate("window.FRIDAY.selfCheck()")
+    rc = {c["name"]: c for c in diag["checks"]}.get("Araştırma (Google araması)", {})
+    check("live check reports a used-up allowance as working via the voice brain", rc.get("ok") and "kota" in rc.get("detail", ""), rc)
+    MODE["quota"] = False
+    page.evaluate("localStorage.removeItem('friday_ground_cool')")
 
     check("no page errors", not errors, "; ".join(errors[:3]))
     b.close()

@@ -1293,7 +1293,7 @@ S.name = "FRIDAY";
     try { found = JSON.parse(localStorage.getItem('friday_text_models') || '[]') || []; } catch {}
     return [...new Set([S.textModel, ...TEXT_MODELS, ...found].filter(Boolean))];
   }
-  const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview'];   // 2.5 is closed to new keys (404)
   const NOQ_KEY = 'aether_img_noq', NOQ_REST = 6 * 3600e3;
   let lastImage = (() => { try { return JSON.parse(sessionStorage.getItem('aether_img') || 'null'); } catch { return null; } })();
   let imgBusy = false;

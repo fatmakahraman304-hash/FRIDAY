@@ -89,8 +89,11 @@
     }
     if (res) return res;
     console.warn('FRIDAY gemini', tried, last);
-    throw new Error((all404 ? 'Gemini modeli bulunamadı (404). ' : '') + (last || 'model yanıt vermedi') +
-                    (tried.length ? ` [denenen: ${tried.slice(0, 8).join(', ')}]` : ''));
+    const quota = tried.some(t => / 429$/.test(t));
+    const err = new Error((quota ? 'Google kota sınırı (429): bu anahtarın canlı arama hakkı şimdilik dolu. ' : all404 ? 'Gemini modeli bulunamadı (404). ' : '') +
+                          (last || 'model yanıt vermedi') + (tried.length ? ` [denenen: ${tried.slice(0, 8).join(', ')}]` : ''));
+    err.quota = quota;
+    throw err;
   }
   const short = (t, n = 700) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t);
   const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>');
@@ -163,6 +166,8 @@
     });
 
   // ── research with live Google Search ───────────────────────────────────
+  const groundCoolUntil = () => +(localStorage.getItem('friday_ground_cool') || 0);
+  const setGroundCool = () => { try { localStorage.setItem('friday_ground_cool', String(Date.now() + 60 * 60000)); } catch {} };
   F.tool({ name: 'research', description: 'Güncel ve kaynaklı araştırma (Google araması + okuma, bilgisayar gerekmez): ' +
       'karşılaştırmalar, "en iyi X hangisi", fiyat/özellik, haber, nasıl yapılır, derin sorular. Sonuç kaynaklarıyla ekrana gelir. ' +
       'Kısa bir gerçek için doğrudan Google araman yeter; derin/çok kaynaklı iş için bunu kullan.',
@@ -173,10 +178,16 @@
       const ask = `Türkçe cevap ver. Konu: ${q}\n` + (deep
         ? 'Birden çok güncel kaynağı tarayıp karşılaştır; önemli farkları, rakamları, artı/eksileri ve net bir sonuç/öneri ver. Başlıklar ve kısa maddeler kullan. En fazla 450 kelime.'
         : 'Kısa ve net cevap ver (en fazla 150 kelime), gerekiyorsa 3-5 madde.');
+      // The voice brain has its own Google Search (separate allowance). When the REST
+      // grounding allowance is used up (429), hand the research to it straight away.
+      const delegate = why => `Canlı arama aracı şu an kullanılamıyor (${why}). ŞİMDİ kendi Google arama aracınla "${q}" konusunu araştır ` +
+        `ve kullanıcıya ${deep ? 'karşılaştırmalı, rakamlı ve net bir öneriyle' : 'kısa ve net'} anlat; kaynak sitelerin adını söyle.`;
+      if (Date.now() < groundCoolUntil()) return delegate('kota dolu');
       return later((async () => {
         let res;
         try { res = await gemini([{ text: ask }], [{ google_search: {} }]); }
         catch (e) {
+          if (e.quota) { setGroundCool(); return delegate('kota dolu'); }
           try { res = await gemini([{ text: ask + '\n(Güncel arama yapılamadı; bildiğin kadarını, tarih belirterek söyle.)' }]); res.offline = String(e.message || e); }
           catch { throw e; }
         }
@@ -260,9 +271,14 @@
           out.push({ name: 'Fotoğraf arama', ok: r.ok, detail: r.ok ? 'Openverse ulaşılıyor' : 'HTTP ' + r.status }); }
     catch (e) { out.push({ name: 'Fotoğraf arama', ok: false, detail: e.message || String(e) }); }
     if (F.S.key) {
-      try { const res = await timed(gemini([{ text: 'Türkiye\'nin başkenti neresi? Tek kelime.' }], [{ google_search: {} }]), 20000);
+      if (Date.now() < groundCoolUntil()) out.push({ name: 'Araştırma (Google araması)', ok: true, detail: 'canlı arama kotası dolu — sesli asistanın Google aramasıyla çalışıyor' });
+      else try { const res = await timed(gemini([{ text: 'Türkiye\'nin başkenti neresi? Tek kelime.' }], [{ google_search: {} }]), 20000);
             out.push({ name: 'Araştırma (Google araması)', ok: !!res.text, detail: `yanıt veriyor · ${res.sources.length} kaynak` }); }
-      catch (e) { out.push({ name: 'Araştırma (Google araması)', ok: false, detail: e.message || String(e) }); }
+      catch (e) {
+        out.push(e.quota
+          ? { name: 'Araştırma (Google araması)', ok: true, detail: 'canlı arama kotası şimdilik dolu (429) — araştırma sesli asistanın kendi Google aramasıyla yapılıyor' }
+          : { name: 'Araştırma (Google araması)', ok: false, detail: (e.message || String(e)).slice(0, 200) });
+      }
     }
     out.push({ name: 'Web becerileri', ok: true, detail: 'fotoğraf arama, araştırma, sayfa okuma, fotoğraf gösterme, kendini geliştirme yüklü' });
     return out;
