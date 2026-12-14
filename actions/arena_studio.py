@@ -93,7 +93,9 @@ def _uploads_dirs() -> list[Path]:
 
 def _from_phone(path: Path) -> bool:
     try:
-        return any(d in path.resolve().parents for d in _uploads_dirs())
+        parents = Path(path).resolve().parents
+        # both sides resolved: on Windows one may be a short 8.3 name (RUNNER~1) and the other the long one
+        return any(Path(d).resolve() in parents for d in _uploads_dirs())
     except Exception:
         return False
 
@@ -395,14 +397,14 @@ def arena_studio(parameters: dict = None, player=None, speak=None) -> str:
             if src is None:
                 return ("Hangi resmi düzelteyim? Göremedim — resmi FRIDAY'e bırak ya da telefondan "
                         "gönder, sonra tekrar söyle.")
+            if not send_to and _from_phone(src):     # asked before a HEIC is converted into FRIDAY's own folder
+                send_to = "telefon"            # it came from the phone: it goes back there
             try:
                 src = _arena_ready(src)
             except Exception as e:
                 return f"Resmi Arena'ya uygun hâle getiremedim: {e}"
             files = [str(src)]
             kind = "image"
-            if not send_to and _from_phone(src):
-                send_to = "telefon"            # it came from the phone: it goes back there
             action = "create"
 
         if action in ("create", "refine"):
