@@ -46,6 +46,9 @@ window.FridayAndroid = {
   permissions: w => { window.__calls.push({op: 'perm', w}); return 'açtım ' + w; },
   micState: on => { window.__mic = on; },
   takeListen: () => false,
+  ring: (reason, text, at) => { window.__calls.push({op: 'ring', reason, at}); return at ? 'Tamam, arayacağım: ' + reason : 'Telefonu arıyorum: ' + reason; },
+  rings: a => a === 'cancel' ? '1 arama iptal edildi.' : '1. 15 Ara 09:00 — kalk',
+  takeCall: () => { const c = window.__call || ''; window.__call = ''; return c; },
   toBack: () => {},
 };
 """
@@ -129,6 +132,28 @@ with sync_playwright() as p:
           "Tamam" in asked and not any(c.get("op") == "reply" and c.get("text") == "Tamam" for c in calls()), asked)
     page.evaluate("document.getElementById('ask-yes').click()"); page.wait_for_timeout(300)
     check("…and goes after the yes", any(c.get("op") == "reply" and c.get("text") == "Tamam" for c in calls()))
+
+    r = run("call_me", {"reason": "Toplantı"})
+    check("call_me rings now", r == "Telefonu arıyorum: Toplantı" and calls()[-1]["at"] == 0, r)
+    r = run("call_me", {"reason": "kalk", "at": "yarın 09:00"})
+    at = calls()[-1]["at"]
+    tomorrow9 = page.evaluate("(() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); })()")
+    check("call_me 'yarın 09:00' is tomorrow at nine", at == tomorrow9, f"{at} vs {tomorrow9}")
+    r = run("call_me", {"reason": "çay", "minutes": 10})
+    check("call_me in 10 minutes", abs(calls()[-1]["at"] - (time.time() * 1000 + 600000)) < 20000, str(calls()[-1]))
+    r = run("call_me", {"reason": "x", "at": "bir ara"})
+    check("a time it cannot read is asked again", "anlayamadım" in r, r)
+    check("call_me list", "kalk" in run("call_me", {"action": "list"}))
+
+    page.evaluate("window.__call = JSON.stringify({reason: 'İş bitti: rapor', text: 'Rapor hazır'})")
+    page.evaluate("FridayAndroidEvents.emit({type:'ring_answered'})"); page.wait_for_timeout(9500)
+    t = transcript()
+    check("an answered call makes FRIDAY say why she called", "İş bitti: rapor" in t, t[-300:])
+
+    files["inbox-wAnd.json"] = json.dumps([{"id": "pcX-3", "kind": "phone", "op": "ring", "reason": "İş bitti: X", "reply": False,
+                                            "from": "Laptop", "ts": NOW}])
+    page.evaluate("window.FRIDAY.syncNow()"); page.wait_for_timeout(2500)
+    check("the laptop makes the phone ring", any(c.get("op") == "ring" and c.get("reason") == "İş bitti: X" for c in calls()))
 
     beat = json.loads(files.get("device-wAnd.json") or "{}")
     check("the heartbeat says this phone has the app", "android_app" in (beat.get("caps") or []), str(beat.get("caps")))

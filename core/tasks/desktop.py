@@ -102,6 +102,7 @@ def _notify(event: str, task: dict | None, text: str) -> None:
         try:
             from core import sync_hub
             sync_hub.deliver_to_voice("Plan sonuçları hazır", body)
+            sync_hub.call_when_done("Plan sonuçları hazır", body[:1500])
         except Exception as e:
             print(f"[Tasks] plan result not sent to the other device: {e}")
         if task.get("deliver") == "voice":
@@ -129,6 +130,7 @@ def _notify(event: str, task: dict | None, text: str) -> None:
         try:
             from core import sync_hub           # the user is on the phone: the result goes there too
             sync_hub.deliver_to_voice(f"Görev bitti: {title}", body)
+            sync_hub.call_when_done(title, (task.get("result") or "")[:1500])     # away from the laptop: the phone rings
         except Exception as e:
             print(f"[Tasks] not sent to the other device: {e}")
         if deliver == "voice":

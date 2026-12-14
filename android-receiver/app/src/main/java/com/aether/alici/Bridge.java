@@ -201,6 +201,23 @@ final class Bridge {
 
     @JavascriptInterface public void toBack() { act.toBack(); }
 
+    /** The answered "FRIDAY arıyor" ({reason, text}) once, or "". */
+    @JavascriptInterface public String takeCall() {
+        String c = Hub.answeredCall;
+        Hub.answeredCall = null;
+        return c == null ? "" : c;
+    }
+
+    /** "FRIDAY arıyor" now (seconds = 0) or later; action list | cancel. */
+    @JavascriptInterface public String ring(String reason, String text, double atMillis) {
+        if (atMillis > System.currentTimeMillis() + 2000) return Ring.scheduleAt(ctx, reason, text, (long) atMillis);
+        return Ring.ring(ctx, reason, text);
+    }
+
+    @JavascriptInterface public String rings(String action) {
+        return "cancel".equals(action) ? Ring.cancelAll(ctx) : Ring.list(ctx);
+    }
+
     /** true once after "FRIDAY" was heard: the page then opens its microphone. */
     @JavascriptInterface public boolean takeListen() {
         boolean p = Hub.listenPending;

@@ -2146,6 +2146,7 @@ def _run_job(job, name: str, who: str, speak=None, player=None, pid=None) -> str
         try:
             from core import sync_hub           # the user is on the phone: tell it there too
             sync_hub.deliver_to_voice(f"Kodlama işi: {name} ({journal_status})", result)
+            sync_hub.call_when_done(f"Kodlama işi: {name}", str(result)[:1500])
         except Exception:
             pass
         if speak:
