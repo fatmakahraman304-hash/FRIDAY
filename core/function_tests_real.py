@@ -222,7 +222,7 @@ def t_image():
     except Exception as exc:
         return _r(FAIL, f"Resim çizilemedi: {str(exc)[:120]}")
     if path is None or not Path(path).exists():
-        return _r(FAIL, f"Resim çizilemedi: {str(info)[:160]}", "Ayarlar → Modeller: resim modeli ve kota.")
+        return _r(FAIL, f"Resim çizilemedi: {str(info)[:160]}", "Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar: resim modeli ve kota.")
     size = Path(path).stat().st_size
     return _r(OK, f"Resim modeli çizdi ({size // 1024} KB, galeride: {Path(path).name})")
 
@@ -326,6 +326,97 @@ def t_learn_skill():
             return _r(OK, "FRIDAY kendine yeni bir araç yazdı, araç denetimden geçip yüklendi, sonra silindi")
         finally:
             ls._discard(name)
+
+
+# ── FRIDAY'in kendi Chrome'u ve Arena ──────────────────────────────────────────
+def _chrome_google_account() -> str:
+    """The Google account FRIDAY's Chrome profile is signed in to ('' when none), masked."""
+    import json as _json
+    from core import friday_chrome
+    try:
+        prefs = _json.loads((friday_chrome.PROFILE / "Default" / "Preferences").read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    for acc in prefs.get("account_info") or []:
+        mail = str(acc.get("email") or "")
+        if "@" in mail:
+            name, dom = mail.split("@", 1)
+            return f"{name[:2]}…@{dom}"
+    return ""
+
+
+def t_friday_chrome():
+    """FRIDAY's own Chrome: started out of sight (or the running one), a page opened in it, read and closed."""
+    from core import friday_chrome
+    if not friday_chrome.chrome_exe():
+        return _r(SKIP, "Google Chrome kurulu değil; FRIDAY'in tarayıcı işleri onu kullanır", "Chrome'u kur.")
+    import asyncio
+
+    async def go():
+        from playwright.async_api import async_playwright
+        async with async_playwright() as pw:
+            browser, context = await friday_chrome.attach(pw)
+            page = await context.new_page()
+            try:
+                await friday_chrome.set_window(context, page, "hidden")
+                await page.goto("data:text/html,<title>FRIDAY denetim</title><p>ok</p>", timeout=20_000)
+                return await page.title()
+            finally:
+                await page.close()
+    was_running = bool(friday_chrome.endpoint_if_running())
+    try:
+        title = asyncio.run(go())
+    except ImportError:
+        return _r(FAIL, "Playwright kurulu değil; FRIDAY'in Chrome'una bağlanılamadı", "Eksik paket kurma: 'playwright kur' de.")
+    except Exception as exc:
+        return _r(FAIL, f"FRIDAY'in Chrome'u çalışmadı: {str(exc)[:160]}",
+                  "FRIDAY profiliyle açık eski bir Chrome penceresi varsa kapat; sonra yeniden denetle.")
+    if title != "FRIDAY denetim":
+        return _r(FAIL, f"Chrome'da sayfa açıldı ama okunamadı (başlık: {title!r})")
+    account = _chrome_google_account()
+    how = "zaten açıktı" if was_running else "görünmeden başlatıldı"
+    if not account:
+        return _r(WARN, f"FRIDAY'in Chrome'u {how}, sayfa açıp okudu ve kapattı; ama Chrome'da Google hesabı açık değil",
+                  "FRIDAY'e 'Chrome'unu göster' de ve Chrome'a bir kez Google hesabınla giriş yap: yer imleri, "
+                  "şifreler ve site oturumları her özellikte kullanılır.")
+    return _r(OK, f"FRIDAY'in Chrome'u {how}, sayfa açıp okudu ve kapattı; Google hesabı: {account}")
+
+
+def t_arena_page():
+    """Arena opens in FRIDAY's Chrome, out of sight, and does not ask for a sign-in — nothing is generated."""
+    from core import friday_chrome
+    if not friday_chrome.chrome_exe():
+        return _r(SKIP, "Google Chrome kurulu değil; Arena onunla çalışır")
+    if _offline():
+        return NO_NET
+    import asyncio
+    from core import arena_driver
+
+    async def go():
+        from playwright.async_api import async_playwright
+        async with async_playwright() as pw:
+            browser, context = await friday_chrome.attach(pw)
+            page = await context.new_page()
+            try:
+                await friday_chrome.set_window(context, page, "hidden")
+                await page.goto(arena_driver.ARENA, timeout=45_000, wait_until="domcontentloaded")
+                await page.wait_for_timeout(5000)
+                state = await page.evaluate(arena_driver._JS_STATE)
+                has_box = await page.locator(".ProseMirror").count()
+                return state, has_box
+            finally:
+                await page.close()
+    try:
+        state, has_box = asyncio.run(go())
+    except Exception as exc:
+        return _r(FAIL, f"Arena açılamadı: {str(exc)[:160]}", "İnternet bağlantısını ve arena.ai'yi kontrol et.")
+    if state.get("captcha") or state.get("login"):
+        return _r(WARN, "Arena açıldı ama giriş ya da doğrulama istiyor; resim/video istekleri beklemede kalır",
+                  "FRIDAY'e 'Arena'ya giriş yap' de; pencere öne gelir, bir kez giriş yap.")
+    if not has_box:
+        return _r(WARN, "Arena açıldı ama istek kutusu bulunamadı (sayfa değişmiş olabilir)",
+                  "Ekran görüntüsünü gönder; Arena sürücüsü yeni sayfaya uyarlanır.")
+    return _r(OK, "Arena FRIDAY'in Chrome'unda görünmeden açıldı, istek kutusu hazır, giriş istemedi (hiçbir şey üretilmedi)")
 
 
 # ── kamera ────────────────────────────────────────────────────────────────────
@@ -755,6 +846,8 @@ def tests():
         ("Eksik paket kurma", "Sistem sağlığı", t_install),
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
+        ("FRIDAY'in kendi Chrome'u (görünmez)", "Tarayıcı ve Arena", t_friday_chrome),
+        ("Arena açılıyor, giriş istemiyor", "Tarayıcı ve Arena", t_arena_page),
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
         ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
         ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),

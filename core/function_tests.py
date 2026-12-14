@@ -488,7 +488,7 @@ def t_model():
     from core import gemini
     text = gemini.text("Reply with the single word: OK", tier=gemini.FAST)
     if not text:
-        return _r(FAIL, "Yapay zekâ yanıt vermedi", "Ayarlar → API anahtarı ve kota.")
+        return _r(FAIL, "Yapay zekâ yanıt vermedi", "Gemini anahtarı geçersizse FRIDAY anahtar ekranını kendisi açar; kota için aistudio.google.com.")
     return _r(OK if text.strip().casefold().startswith("ok") else WARN, f"Yapay zekâ yanıt veriyor: {text.strip()[:40]}")
 
 
@@ -646,7 +646,7 @@ def tests():
         ("Pano (kopyala/yapıştır)", "Bilgisayar kontrolü", t_clipboard),
         ("Ses aç/kıs", "Bilgisayar kontrolü", t_volume),
         ("Ekrana bakma", "Bilgisayar kontrolü", t_screenshot),
-        ("Chrome'da sayfa aç ve kapat", "Bilgisayar kontrolü", t_browser),
+        ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Arena", t_browser),
         ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
         ("Disk taraması", "Günlük araçlar", t_disk),
@@ -705,7 +705,7 @@ def tests():
         ("Son yapılan işler", "Arka plan görevleri", simple("work_status", {}, "İş durumu")),
         ("Holo Masa durumu", "Hologram ve Holo Masa", simple("holo_desk", {"mode": "status"}, "Holo Masa durumu")),
         ("Blender bilgi bankası", "Blender", simple("blender_studio", {"action": "knowledge"}, "Blender bilgi bankası")),
-        ("Arena Stüdyosu durumu", "Günlük araçlar", simple("arena_studio", {"action": "status"}, "Arena Stüdyosu durumu")),
+        ("Arena Stüdyosu durumu", "Tarayıcı ve Arena", simple("arena_studio", {"action": "status"}, "Arena Stüdyosu durumu")),
         ("Ekran ajanı durumu", "Bilgisayar kontrolü", simple("screen_agent", {"action": "status"}, "Ekran ajanı (başlatılmadı)")),
         ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
         ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),

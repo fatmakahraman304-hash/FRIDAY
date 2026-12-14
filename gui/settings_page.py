@@ -214,7 +214,6 @@ class SettingsPage(QDialog):
         self.memory_view = MemoryView()
         memory_rows.insertWidget(memory_rows.count()-1, self.memory_view)
         brain = page('Zekâ ve hafıza', 'Modellerini ve asistanın hatırladıklarını yönet.')
-        action(brain, 'Hafıza', 'FRIDAY’ın senin hakkında bildiklerini gör, düzelt ya da sil.', owner._open_memory_panel)
         action(brain, 'Motor ve sağlayıcılar', 'Konuşma ve arka plan modellerini seç.', owner._open_providers)
         # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
         # and for hard questions. Keys are stored by config_manager (encrypted).
