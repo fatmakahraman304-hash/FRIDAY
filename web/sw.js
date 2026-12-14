@@ -4,7 +4,7 @@ const BUILD = new URL(self.location.href).searchParams.get('v') || 'development'
 const PREFIX = 'aether-web:' + self.registration.scope + ':';
 const CACHE = PREFIX + BUILD;
 const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone',
-                 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
+                 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
 const suffix = BUILD === 'development' ? '' : '?v=' + BUILD;
 const SHELL = ['./', 'index.html', 'denetim.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
                'icon-512.png', 'friday-theme.css' + suffix, ...SCRIPTS.map(name => name + '.js' + suffix)];

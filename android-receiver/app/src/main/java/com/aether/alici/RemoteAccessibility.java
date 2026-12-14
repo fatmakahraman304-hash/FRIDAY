@@ -23,6 +23,7 @@ import android.view.Display;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.CountDownLatch;
@@ -283,6 +284,53 @@ public class RemoteAccessibility extends AccessibilityService {
             case "right": return swipe(w * 0.7, cy, w * 0.3, cy, 400);
             default: return swipe(cx, h * 0.7, cx, h * 0.3, 400);
         }
+    }
+
+    /** The words on the screen now (app name first), for "ekranda ne var" without a picture. */
+    String screenText(int max) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return "";
+        StringBuilder out = new StringBuilder();
+        CharSequence pkg = root.getPackageName();
+        if (pkg != null) out.append("[").append(pkg).append("]\n");
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(root);
+        int seen = 0;
+        while (!q.isEmpty() && out.length() < max && seen++ < 600) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            CharSequence t = n.getText(), d = n.getContentDescription();
+            String line = t != null && t.length() > 0 ? t.toString() : d != null ? d.toString() : "";
+            if (!line.trim().isEmpty() && n.isVisibleToUser()) out.append(line.trim().replace('\n', ' ')).append('\n');
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+        }
+        return out.length() > max ? out.substring(0, max) : out.toString();
+    }
+
+    /** Press the first visible button whose text or description is one of `labels` (case-insensitive). */
+    boolean clickText(String... labels) {
+        for (AccessibilityWindowInfo w : getWindows()) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null) continue;
+            java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+            q.add(root);
+            int seen = 0;
+            while (!q.isEmpty() && seen++ < 800) {
+                AccessibilityNodeInfo n = q.poll();
+                if (n == null) continue;
+                CharSequence t = n.getText(), d = n.getContentDescription();
+                String text = ((t == null ? "" : t) + " " + (d == null ? "" : d)).trim().toLowerCase(new java.util.Locale("tr"));
+                for (String l : labels) {
+                    if (!text.isEmpty() && text.equals(l.toLowerCase(new java.util.Locale("tr")))) {
+                        AccessibilityNodeInfo c = n;
+                        while (c != null && !c.isClickable()) c = c.getParent();
+                        if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    }
+                }
+                for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+            }
+        }
+        return false;
     }
 
     /** JPEG of the screen, base64; null when it could not be taken. */

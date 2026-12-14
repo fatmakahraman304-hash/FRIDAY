@@ -46,6 +46,7 @@ public class ReceiverService extends Service {
     static final String WEB = "https://fatmakahraman304-hash.github.io/JARV-S/";
     static volatile String status = "kapalı";
     private volatile boolean running;
+    private DeviceOps ops;
     private LanRemote lanRemote;
     private RelayRemote relayRemote;
     static volatile String lanAddress = "";
@@ -55,6 +56,9 @@ public class ReceiverService extends Service {
 
     static void start(Context ctx) {
         SharedPreferences p = prefs(ctx);
+        // On a phone the Alıcı is needed only when linked as a remote-controlled device;
+        // FRIDAY herself runs there as FridayActivity + PhoneService.
+        if (DeviceOps.isPhone(ctx) && p.getString("tok", "").isEmpty()) return;
         Intent i = new Intent(ctx, ReceiverService.class);
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);
     }
@@ -76,6 +80,7 @@ public class ReceiverService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         CrashGuard.install(this);
+        if (ops == null) ops = new DeviceOps(this);
         SelfHeal.ensure(this);
         // A failure here runs on the main thread and would kill the process, which makes
         // Android switch the accessibility permission off again; so it is contained.
@@ -295,46 +300,7 @@ public class ReceiverService extends Service {
         if (RemoteAccessibility.instance == null) return needA11y();
         if (Build.VERSION.SDK_INT < 30) return "Kendi başıma çalışmak için Android 11 gerekiyor (ekran görüntüsü).";
         if (ProjectorAgent.current != null) return "Projeksiyonda zaten bir iş yapıyorum; önce 'dur' de.";
-        ProjectorAgent.Ops ops = new ProjectorAgent.Ops() {
-            @Override public String exec(String op, String arg, String where, boolean enter) {
-                try {
-                    switch (op) {
-                        case "key": return key(arg);
-                        case "app": return openApp(arg);
-                        case "url": return openUrl(arg);
-                        case "search": return search(arg, where == null || where.isEmpty() ? "youtube" : where);
-                        case "store": return store(arg);
-                        case "type": {
-                            RemoteAccessibility a = RemoteAccessibility.instance;
-                            return a == null ? needA11y() : a.type(arg, enter);
-                        }
-                        default: return "Bilinmeyen komut: " + op;
-                    }
-                } catch (Exception e) {
-                    return "Olmadı: " + e.getMessage();
-                }
-            }
-            @Override public String pointer(String action, double x, double y, double x2, double y2, String direction) {
-                RemoteAccessibility a = RemoteAccessibility.instance;
-                if (a == null) return needA11y();
-                switch (action) {
-                    case "tap": return a.tap(x, y);
-                    case "long_press": return a.longPress(x, y);
-                    case "swipe": return a.swipe(x, y, x2, y2, 350);
-                    case "drag": return a.swipe(x, y, x2, y2, 1200);
-                    case "scroll": return a.scroll(direction);
-                    default: return "Bilinmeyen komut: " + action;
-                }
-            }
-            @Override public int[] shotSize() {
-                int w = RemoteAccessibility.shotW, h = RemoteAccessibility.shotH;
-                return new int[]{w > 0 ? w : 1280, h > 0 ? h : 720};
-            }
-            @Override public String screenshotJpeg() {
-                RemoteAccessibility a = RemoteAccessibility.instance;
-                return a == null ? null : a.screenshotJpeg();
-            }
-        };
+        ProjectorAgent.Ops ops = this.ops.agentOps();
         ProjectorAgent agent = new ProjectorAgent(goal.trim(), key, ops, text -> {
             // Straight to the phone over the HTTPS relay (seconds), and the Gist as the fallback.
             RelayRemote relay = relayRemote;
@@ -344,134 +310,14 @@ public class ReceiverService extends Service {
         return "Projeksiyonda başladım: ekrana bakıp kumandayı kendim kullanıyorum. Bitince telefona haber vereceğim.";
     }
 
-    private String needA11y() {
-        return "Bunun için projeksiyonda Ayarlar → Erişilebilirlik → FRIDAY Alıcı'yı bir kez açman gerekiyor.";
-    }
-
-    private String key(String k) {
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        switch (k) {
-            case "volume_up": case "volume_down": {
-                int before = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-                int direction = "volume_up".equals(k) ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
-                int after = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                return after == before ? "Ses değişmedi (" + after + "/" + max + "). Ses sınırda olabilir."
-                        : "Ses seviyesi: " + before + " → " + after + " / " + max;
-            }
-            case "mute": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); return "Sessiz/sesli.";
-            case "play_pause": return media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Oynat/durdur.");
-            case "play": return media(KeyEvent.KEYCODE_MEDIA_PLAY, "Oynatılıyor.");
-            case "pause": case "stop": return media(KeyEvent.KEYCODE_MEDIA_PAUSE, "Durduruldu.");
-            case "next": return media(KeyEvent.KEYCODE_MEDIA_NEXT, "Sonraki.");
-            case "previous": return media(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Önceki.");
-            case "fast_forward": return media(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, "İleri.");
-            case "rewind": return media(KeyEvent.KEYCODE_MEDIA_REWIND, "Geri sarıldı.");
-            default: break;
-        }
-        RemoteAccessibility a = RemoteAccessibility.instance;
-        return a == null ? needA11y() : a.key(k);
-    }
-
-    private String media(int code, String said) {
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-        return said;
-    }
-
-    private Context launcher() {          // starting screens from the background needs the accessibility service
-        RemoteAccessibility a = RemoteAccessibility.instance;
-        return a != null ? a : this;
-    }
-
-    /** label (lower case) → package, for every app that can be opened. */
-    private Map<String, String> appLabels() {
-        PackageManager pm = getPackageManager();
-        Map<String, String> out = new HashMap<>();
-        for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
-            List<ResolveInfo> list = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat), 0);
-            for (ResolveInfo r : list) {
-                String label = String.valueOf(r.loadLabel(pm)).toLowerCase(new Locale("tr"));
-                if (!out.containsKey(label)) out.put(label, r.activityInfo.packageName);
-            }
-        }
-        return out;
-    }
-
-    private String openApp(String name) {
-        String n = name.toLowerCase(new Locale("tr")).trim();
-        Map<String, String> known = new HashMap<>();
-        known.put("youtube", "com.google.android.youtube.tv");
-        known.put("netflix", "com.netflix.ninja");
-        known.put("ayarlar", "com.android.tv.settings");
-        known.put("chrome", "com.android.chrome");
-        known.put("prime", "com.amazon.amazonvideo.livingroom");
-        known.put("disney", "com.disney.disneyplus");
-        known.put("spotify", "com.spotify.tv.android");
-        Map<String, String> labels = appLabels();
-        String pkg = null;
-        for (Map.Entry<String, String> e : labels.entrySet()) if (e.getKey().equals(n)) pkg = e.getValue();
-        if (pkg == null) for (Map.Entry<String, String> e : labels.entrySet()) if (e.getKey().contains(n) || n.contains(e.getKey())) { pkg = e.getValue(); break; }
-        if (pkg == null && known.containsKey(n) && labels.containsValue(known.get(n))) pkg = known.get(n);
-        if (pkg == null) return "'" + name + "' bu cihazda yok. Var olanlar: " + String.join(", ", new ArrayList<>(labels.keySet()));
-        PackageManager pm = getPackageManager();
-        Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);
-        if (i == null) i = pm.getLaunchIntentForPackage(pkg);
-        if (i == null) return "Açılamadı.";
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        launcher().startActivity(i);
-        return name + " açıldı.";
-    }
-
-    private String openUrl(String url) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return "Geçerli bir adres değil.";
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        launcher().startActivity(i);
-        return "Açıldı.";
-    }
-
-    /** Play Store search for an app (installs go through the store, never loose APK files). */
-    private String store(String q) throws Exception {
-        String enc = java.net.URLEncoder.encode(q, "UTF-8");
-        try {
-            launcher().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + enc + "&c=apps"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return "Play Store'da arandı: " + q;
-        } catch (Exception e) {
-            return openUrl("https://play.google.com/store/search?q=" + enc + "&c=apps");
-        }
-    }
-
-    private String search(String q, String where) throws Exception {
-        String enc = java.net.URLEncoder.encode(q, "UTF-8");
-        // Explicit Chrome target: unlike a generic VIEW intent this does not
-        // silently route a Chrome search to YouTube or another browser.
-        if ("chrome".equalsIgnoreCase(where)) {
-            Intent chromeSearch = new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://www.google.com/search?q=" + enc));
-            chromeSearch.setPackage("com.android.chrome");
-            chromeSearch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                launcher().startActivity(chromeSearch);
-                return "Chrome'da '" + q + "' aranıyor.";
-            } catch (Exception e) {
-                return "Chrome'da arama açılamadı. Projeksiyonda Chrome yüklü ve etkin mi kontrol et.";
-            }
-        }
-        if (where.contains("youtube")) {
-            try {
-                Intent i = new Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube.tv")
-                        .putExtra("query", q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                launcher().startActivity(i);
-                return "YouTube'da '" + q + "' aranıyor.";
-            } catch (Exception ignored) {
-                return openUrl("https://www.youtube.com/results?search_query=" + enc);
-            }
-        }
-        return openUrl("https://www.google.com/search?q=" + enc);
-    }
+    private String needA11y() { return ops.needA11y(); }
+    private String key(String k) { return ops.key(k); }
+    private Context launcher() { return ops.launcher(); }
+    private Map<String, String> appLabels() { return ops.appLabels(); }
+    private String openApp(String name) { return ops.openApp(name); }
+    private String openUrl(String url) { return ops.openUrl(url); }
+    private String store(String q) throws Exception { return ops.store(q); }
+    private String search(String q, String where) throws Exception { return ops.search(q, where); }
 
     private String look(JSONObject c, Map<String, String> files, Map<String, String> writes) throws Exception {
         RemoteAccessibility a = RemoteAccessibility.instance;
