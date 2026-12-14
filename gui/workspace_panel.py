@@ -30,6 +30,15 @@ class WorkspacePanel(QWidget):
         self.setStyleSheet(f'color:{C.TEXT};background:{C.BG};')
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
         self._requested_page=None
+        # The web page has no way back to the core of its own: every other page
+        # has this button, and without it the workspace could only be left by
+        # the home button.
+        bar=QHBoxLayout();bar.setContentsMargins(10,6,10,4)
+        self.back=QPushButton('‹  ANA EKRAN');self.back.setAccessibleName('Çalışma alanını kapat')
+        self.back.setFont(px_font(12));self.back.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.back.setStyleSheet(f'QPushButton{{color:{C.PRI};background:transparent;border:1px solid {C.BORDER};'
+                                f'border-radius:4px;padding:5px 12px;}}QPushButton:hover{{border-color:{C.PRI};}}')
+        self.back.clicked.connect(self.back_requested.emit);bar.addWidget(self.back);bar.addStretch(1);layout.addLayout(bar)
         self.status=QLabel('Çalışma alanı hazırlanıyor…');self.status.setWordWrap(True);layout.addWidget(self.status)
         if QWebEngineView is not None:
             self.profile=QWebEngineProfile('friday-workspace',self)

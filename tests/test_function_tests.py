@@ -37,6 +37,15 @@ class Catalogue(unittest.TestCase):
         missing = [n for n in named if not (acts.has(n) or plug.has(n))]
         self.assertEqual(missing, [])
 
+    def test_every_tool_is_tried_or_says_why_not(self):
+        acts, plug = ft.registries()
+        tools = {d["name"] for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
+        src = open(ft.__file__, encoding="utf-8").read()
+        named = set(re.findall(r'(?:call|simple|_ui_panel)\("([a-z_]+)"', src))
+        uncovered = sorted(tools - named - ft.DIRECT_TOOLS - ft.NOT_TRIED_TOOLS)
+        self.assertEqual(uncovered, [], "A new tool needs a test in core/function_tests.py "
+                                        "(or a place in NOT_TRIED_TOOLS with the reason in NOT_TRIED).")
+
     def test_titles_unique_and_areas_known(self):
         rows = ft.tests()
         titles = [t for t, _a, _f in rows]

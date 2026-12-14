@@ -84,14 +84,25 @@ def judge(result: str, what: str, need: str | tuple = "", fix: str = ""):
     short = " ".join(text.split())[:160]
     if not text:
         return _r(FAIL, f"{what}: boş yanıt döndü", fix)
+    low = text.casefold()
+    if any(x in low for x in NEEDS_DESKTOP):
+        return _r(SKIP, f"{what}: bu oturumda denenemez (masaüstü penceresi, Windows ya da kurulu program gerekir): {short}")
     if state == "fail":
         return _r(FAIL, f"{what} yapılamadı: {short}", fix)
+    if any(x in low for x in ERROR_WORDS):
+        return _r(FAIL, f"{what} hata verdi: {short}", fix)
     needs = (need,) if isinstance(need, str) else need
     if any(n and n.casefold() not in text.casefold() for n in needs):
         return _r(FAIL, f"{what}: beklenen sonuç gelmedi: {short}", fix)
     if state == "warn":
         return _r(WARN, f"{what} doğrulanamadı: {short}", fix)
     return _r(OK, f"{what} çalışıyor: {short}")
+
+
+NEEDS_DESKTOP = ("only on windows", "local desktop required", "local display required", "masaüstü arayüzü gerekli",
+                 "friday arayüzü gerekli", "arayüzü açık olmalı", "blender bulunamadı", "not natively supported")
+ERROR_WORDS = ("error:", " error ", "hata:", "başlatılamadı", "yapılamadı", "failed:", "could not", "exception",
+               "traceback")
 
 
 def _offline():
@@ -421,6 +432,20 @@ def t_studio_math():
     return judge(res, "Kesin hesap aracı", need="4")
 
 
+def t_wiz():
+    res = call("wiz_light", {"action": "discover"})
+    low = res.casefold()
+    if any(w in low for w in ("bulunamadı", "not found", "no bulb", "yok", "found 0", "0 ")) and "ip" not in low[:40]:
+        return _r(SKIP, f"Ağda WiZ ampul yok; ışık komutu denenmedi ({res[:80]})")
+    return judge(res, "WiZ ampul arama (ışık değiştirilmedi)")
+
+
+def t_agenda():
+    if _player["ui"] is None:
+        return _r(SKIP, "Ajanda masaüstü penceresi açıkken denenir")
+    return judge(call("background_tasks", {"action": "agenda_day"}), "Günlük ajanda")
+
+
 def simple(tool, args, what, need=""):
     return lambda: judge(call(tool, args), what, need=need)
 
@@ -630,6 +655,46 @@ def tests():
         ("Blender'da nesne oluşturma", "Blender", t_blender),
         ("Holo Masa 3D model", "Hologram ve Holo Masa", t_holo),
         ("El takibi", "Hologram ve Holo Masa", t_hand_tracking),
+        # ── every remaining tool: its safe, read-only part ──
+        ("Masaüstü dosyaları", "Bilgisayar kontrolü", simple("desktop_control", {"action": "stats"}, "Masaüstü istatistiği")),
+        ("Duvar kâğıdı bilgisi", "Bilgisayar kontrolü",
+         simple("desktop_control", {"action": "current_wallpaper"}, "Geçerli duvar kâğıdı")),
+        ("Donanım tanılama", "Sistem sağlığı", simple("native_diagnostics", {"view": "hardware"}, "Donanım tanılaması")),
+        ("Yavaşlama tanılama", "Sistem sağlığı", simple("native_diagnostics", {"view": "slowdown"}, "Yavaşlama tanılaması")),
+        ("Güç planı durumu", "Bilgisayar kontrolü", simple("windows_power", {"action": "status"}, "Güç planı (değiştirilmedi)")),
+        ("Oyun güncelleyici", "Günlük araçlar", simple("game_updater", {"action": "list"}, "Oyun listesi (güncelleme başlatılmadı)")),
+        ("Ajanda", "Arka plan görevleri", t_agenda),
+        ("Arka plan ajanları", "Arka plan görevleri", simple("background_tasks", {"action": "agents"}, "Ajan listesi")),
+        ("Çalışma alanı sağlığı", "Arka plan görevleri", simple("friday_workspace", {"action": "health"}, "Çalışma alanı sağlığı")),
+        ("Çalışma alanı katalogu", "Arka plan görevleri", simple("friday_workspace", {"action": "catalog"}, "Çalışma alanı katalogu")),
+        ("Her cihazda FRIDAY durumu", "Tek beyin ve cihazlar",
+         simple("aether_everywhere", {"action": "status"}, "Cihaz ağı durumu")),
+        ("Ortak galeri", "Tek beyin ve cihazlar", simple("gallery", {"action": "list"}, "Galeri listesi")),
+        ("Siz yokken olanlar", "Tek beyin ve cihazlar", simple("while_away", {"action": "report"}, "Siz-yokken raporu")),
+        ("Son yapılan işler", "Arka plan görevleri", simple("work_status", {}, "İş durumu")),
+        ("Holo Masa durumu", "Hologram ve Holo Masa", simple("holo_desk", {"mode": "status"}, "Holo Masa durumu")),
+        ("Blender bilgi bankası", "Blender", simple("blender_studio", {"action": "knowledge"}, "Blender bilgi bankası")),
+        ("Ekran ajanı durumu", "Bilgisayar kontrolü", simple("screen_agent", {"action": "status"}, "Ekran ajanı (başlatılmadı)")),
+        ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
+        ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
+        ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
+        ("Kapasite simülasyonu", "Günlük araçlar",
+         simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,
+                                        "alternatives": [{"name": "A", "daily_capacity": 120},
+                                                         {"name": "B", "daily_capacity": 200}]},
+                "Kapasite simülasyonu")),
+        ("Kullanım kılavuzu", "Günlük araçlar", simple("assistant_help", {"topic": "index"}, "Kullanım kılavuzu")),
+        ("Çevre farkındalığı", "Günlük araçlar", simple("awareness", {"action": "status"}, "Çevre farkındalığı")),
+        ("Mola notları", "Günlük araçlar", simple("care_notes", {"action": "status"}, "Mola notları")),
+        ("Sistem uyarıları", "Sistem sağlığı", simple("system_alerts", {"action": "status"}, "Sistem uyarıları")),
+        ("Ev uyarıları", "Akıllı ev", simple("home_alerts", {"action": "status"}, "Ev uyarıları")),
+        ("Uzaktan açma listesi", "Bilgisayar kontrolü", simple("wake_lan", {"action": "list"}, "Wake-on-LAN listesi")),
+        ("Kaybolan pencere izi", "Arayüz ve HUD", simple("window_flash", {}, "Pencere izi")),
+        ("Eklenti inceleme", "Kod ajanı",
+         simple("plugin_review", {"path": str(ROOT / "plugins" / "_template.py")}, "Eklenti inceleme (çalıştırılmadı)")),
+        ("Kod projesi incelemesi", "Kod ajanı", simple("github_develop", {"mode": "inspect"}, "GitHub proje incelemesi")),
+        ("Satranç oyunu", "Günlük araçlar", simple("chess", {"action": "status"}, "Satranç oyun durumu")),
+        ("WiZ ampul arama", "Akıllı ev", t_wiz),
         ("Kontrol Merkezi aç/kapat", "Arayüz ve HUD",
          _ui_panel("control_center", {"action": "open"}, {"action": "close"}, "Kontrol Merkezi")),
         ("Dünya haritası aç/kapat", "Arayüz ve HUD",
@@ -639,7 +704,19 @@ def tests():
     ]
 
 
+# Tools tried through their own functions above rather than through call().
+DIRECT_TOOLS = {"image_search", "map_route", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check"}
+# Tools that cannot be tried without a real effect; NOT_TRIED says why, to the user.
+NOT_TRIED_TOOLS = {"send_message", "install_package", "generate_image", "dev_agent", "learn_new_skill", "night_shift",
+                   "voice_prototype", "application_learning", "camera_scan", "scan_research", "send_to_device",
+                   "file_to_device", "clipboard_bridge", "tv_screen", "reminder", "flight_finder", "video_player",
+                   "workspace_mode"}
+
 NOT_TRIED = (
+    "Hatırlatıcı kurma (gerçek hatırlatma kurulur), uçuş arama (uzun tarayıcı araması), video oynatma (ses çalar), "
+    "çalışma düzeni modu (pencerelerini taşır)",
+    "Kamera ve tarama (kamera açılır), görüntülü AR HUD — arayüz turunda kamerasız açılıp kapatılır",
+    "Cihaza gönderme (telefon/TV/projeksiyon) — o cihazda bir şey açılır",
     "Mesaj gönderme (WhatsApp/Instagram/Telegram) — birine gerçekten gider",
     "Bilgisayarı kapatma/yeniden başlatma, Wi-Fi değiştirme — oturumu keser",
     "Dosya silme, disk temizleme, paket kurma, oyun güncelleme — kalıcı değişiklik",

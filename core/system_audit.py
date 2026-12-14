@@ -2,6 +2,8 @@
 
 Groups, each check a real attempt rather than a file listing:
 
+    ARAYÜZ: AÇ / KAPAT  every panel, page, card and window opened and closed
+                     every way a person would (gui/ui_tour.py, in the window)
     HER İŞ DENENİYOR every job FRIDAY does, really done once through the same
                      tool call the voice session makes and checked afterwards
                      (open and close an app, web search, files, Chrome…;
@@ -41,7 +43,8 @@ OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "BAĞLI CİHAZLAR", "ÇALIŞMA ORTAMI", "BİLEŞENLER", "KOD SAĞLIĞI"
 G_LIFE = "AÇILIŞTAN KAPANIŞA"
 G_DO = "HER İŞ DENENİYOR"
-GROUPS = (G_DO, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
+G_UI = "ARAYÜZ: AÇ / KAPAT"
+GROUPS = (G_DO, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -723,6 +726,8 @@ def area_of(row) -> str:
     group, title = row.get("group", ""), row.get("title", "")
     if group == G_DO:
         return _do_areas().get(title, "Sistem sağlığı")
+    if group == G_UI:
+        return "Arayüz ve HUD"
     if group == G_WISH:
         return _WISH_AREA.get(title, "Sistem sağlığı")
     if group == G_DEV:

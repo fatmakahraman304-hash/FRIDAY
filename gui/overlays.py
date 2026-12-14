@@ -638,7 +638,8 @@ class PluginManagerOverlay(HudFramed, QWidget):
         """)
         close_btn.clicked.connect(self.close)
         lay.addWidget(close_btn)
-        QShortcut(QKeySequence("Escape"), self, activated=self.close)
+        # Esc is the main window's: it closes the top-most open thing, this included.
+        # A second Escape shortcut here made the key ambiguous, so neither fired.
 
     def _approve_local_plugin(self):
         from PyQt6.QtWidgets import QMessageBox

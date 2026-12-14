@@ -517,7 +517,7 @@ class MainWindow(QMainWindow):
         sc_full = QShortcut(QKeySequence("F11"), self)
         sc_full.activated.connect(self._toggle_fullscreen)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
-        sc_intr.activated.connect(self._do_interrupt)
+        sc_intr.activated.connect(self._escape)
         sc_world = QShortcut(QKeySequence("Ctrl+Shift+O"), self)
         sc_world.activated.connect(lambda: self._show_world_map(True))
         sc_holo = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
@@ -1768,7 +1768,7 @@ class MainWindow(QMainWindow):
             b=IconButton(kind,size,'',colour);b.setToolTip(tip);b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             if fn:b.clicked.connect(fn)
             row.addWidget(b);return b
-        self._rose_home_btn=icon('home','Ana ekran',lambda:self._hud_cam_stack.setCurrentWidget(self.hud))
+        self._rose_home_btn=icon('home','Ana ekran — açık olan her şeyi kapatır',self.close_all)
         row.addWidget(DockDivider())
         self._rose_nav=[]
         for name,tip in [('_brain_btn','FRIDAY çalışma alanı — ajanlar, üretim ve görevler'),('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),
@@ -1779,11 +1779,120 @@ class MainWindow(QMainWindow):
         row.addWidget(DockDivider())
         for kind,tip,page in [('play','Üretim','YouTube'),('code','Kod asistanı','Kod Asistanı'),
                               ('calendar','Görev merkezi','Görev Merkezi'),('folder','Üretimler','Üretimler')]:
-            icon(kind,tip,lambda checked=False,p=page:self._open_workspace_page(p))
+            icon(kind,tip,self._rail_toggle('ws:'+page,lambda p=page:self._open_workspace_page(p)))
         row.addWidget(DockDivider())
-        self._audit_btn=icon('shield','Sistem denetimi — FRIDAY her özelliği dener',lambda:self._open_audit_page(run=True),'ACC')
-        self._rose_settings_btn=icon('gear','Tercihler',self._open_settings_page)
+        self._audit_btn=icon('shield','Sistem denetimi — FRIDAY her özelliği dener',
+                             self._rail_toggle('audit',lambda:self._open_audit_page(run=True)),'ACC')
+        self._rose_settings_btn=icon('gear','Tercihler',self._toggle_settings_page)
         self._rose_rail.adjustSize();self._rose_rail.show()
+
+    # ── Closing, the same way everywhere ─────────────────────────────────────
+    # Whatever is open closes three ways: its own ✕/GERİ, the button that
+    # opened it pressed again, or Esc (top-most first). The home button closes
+    # everything. Pages close through their own back signal, so a page that
+    # has something to stop (Holo Masa's camera) stops it.
+    def _page_open(self, *attrs) -> bool:
+        cur = self._hud_cam_stack.currentWidget()
+        return any(cur is not None and cur is getattr(self, a, None) for a in attrs)
+
+    def _rail_toggle(self, key, opener):
+        def run(*_args):
+            cur = self._hud_cam_stack.currentWidget()
+            if (getattr(self, "_rail_open_key", None) == key and cur is not self.hud
+                    and cur is getattr(self, "_rail_open_page", None)):
+                self._rail_open_key = None
+                self.close_top()
+                return
+            opener()
+            self._rail_open_key = key
+            self._rail_open_page = self._hud_cam_stack.currentWidget()
+        return run
+
+    def _toggle_settings_page(self):
+        page = getattr(self, "_settings_page", None)
+        if page is not None and page.isVisible():
+            page.close()
+        else:
+            self._open_settings_page()
+
+    def open_things(self) -> list:
+        """What is open now, top-most first: [(name, close)]."""
+        out = []
+        page = getattr(self, "_settings_page", None)
+        if page is not None and page.isVisible():
+            out.append(("Tercihler", page.close))
+        confirm = getattr(self, "_confirm_overlay", None)
+        if confirm is not None and confirm.isVisible():
+            out.append(("Onay şeridi", lambda: confirm.answered.emit(False)))   # Esc = İptal, never Onayla
+        central = self.centralWidget()
+        for ov in reversed(central.children() if central is not None else []):   # later children lie on top
+            kind = type(ov).__name__
+            if (isinstance(ov, QWidget) and kind.endswith("Overlay") and kind != "SetupOverlay"
+                    and ov.isVisible()):
+                out.append((kind, ov.close))
+        debate = getattr(self, "_debate", None)
+        if debate is not None and not debate.isHidden():
+            out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
+        ar = getattr(self, "_ar", None)
+        if ar is not None and not ar.isHidden():
+            out.append(("AR HUD", ar.close_view))
+        if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
+            out.append(("Video / resim", self._on_video_close))
+        quiz = getattr(self, "_quiz_panel", None)
+        if quiz is not None and quiz.isVisible():
+            out.append(("Soru paneli", self._hide_quiz))
+        content = getattr(self, "_content_panel", None)
+        if content is not None and content.isVisible():
+            out.append(("İçerik paneli", content.hide))
+        cur = self._hud_cam_stack.currentWidget()
+        if cur is not None and cur is not self.hud:
+            def back(cur=cur):
+                signal = getattr(cur, "back_requested", None)
+                if signal is not None:
+                    signal.emit()
+                if self._hud_cam_stack.currentWidget() is cur:
+                    self._hud_cam_stack.setCurrentWidget(self.hud)
+            out.append((type(cur).__name__, back))
+        clip = getattr(self, "_clipboard_panel", None)
+        if clip is not None and clip.isVisible():
+            out.append(("Pano paneli", clip.hide))
+        for name, card in (("Sistem kartı", getattr(self, "_left_panel", None)),
+                           ("Konuşmalar", getattr(self, "_right_panel", None))):
+            if card is not None and card.isVisible():
+                out.append((name, lambda card=card: self._set_card_open(card, False)))
+        return out
+
+    def close_top(self) -> str:
+        """Close the top-most open thing; returns its name, '' if nothing was open."""
+        things = self.open_things()
+        if not things:
+            return ""
+        name, close = things[0]
+        try:
+            close()
+        except Exception as exc:
+            self._log.append_log(f"SYS: {name} kapatılamadı: {exc}")
+        return name
+
+    def close_all(self) -> list:
+        """The home button: close everything, back to the core."""
+        closed = []
+        for _ in range(16):
+            name = self.close_top()
+            if not name:
+                break
+            closed.append(name)
+        if self._hud_cam_stack.currentWidget() is not self.hud:
+            self._hud_cam_stack.setCurrentWidget(self.hud)
+        self._rail_open_key = None
+        return closed
+
+    def _escape(self):
+        """Esc: while FRIDAY speaks it stops her; otherwise it closes the top-most open thing."""
+        if getattr(self, "_conversation_state", "") == "SPEAKING" or not self.open_things():
+            self._do_interrupt()
+            return
+        self.close_top()
 
     def _open_audit_page(self, run=False):
         if not hasattr(self,'_audit_page'):
@@ -2248,11 +2357,12 @@ class MainWindow(QMainWindow):
         row.addWidget(self._brain_btn)
         self._earth_btn = IconButton("globe", 42)
         self._earth_btn.setToolTip("Dünya — 3D küre, uydu ve sokak haritası [Ctrl+Shift+O]")
-        self._earth_btn.clicked.connect(lambda: self._show_world_map(True))
+        self._earth_btn.clicked.connect(lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         row.addWidget(self._earth_btn)
         self._holo_btn = IconButton("cube", 42)
         self._holo_btn.setToolTip("Holo Masa — el hareketleri, yüzen paneller ve 3D nesneler")
-        self._holo_btn.clicked.connect(lambda: self._holo_desk_command({"params":{"mode":"open"}}))
+        self._holo_btn.clicked.connect(lambda: self._holo_desk_command(
+            {"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
         row.addWidget(self._holo_btn)
         self._chess_btn = IconButton("knight", 42)
         self._chess_btn.setCheckable(True)
