@@ -51,6 +51,7 @@
   async function gemini(parts, tools, json = false) {
     const key = F.S.key; if (!key) throw new Error('Gemini anahtarı yok (⚙ Ayarlar)');
     let last = '', all404 = true;
+    const tried = [];
     const attempt = async models => {
       for (const model of models) {
         try {
@@ -59,7 +60,12 @@
           if (json) body.generationConfig = { responseMimeType: 'application/json' };
           const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-          if (!r.ok) { last = 'HTTP ' + r.status; if (r.status !== 404) all404 = false; continue; }
+          if (!r.ok) {
+            let why = ''; try { why = ((await r.json()).error || {}).message || ''; } catch {}
+            last = `${model}: HTTP ${r.status}${why ? ' — ' + why.slice(0, 140) : ''}`;
+            tried.push(`${model} ${r.status}`);
+            if (r.status !== 404) all404 = false; continue;
+          }
           all404 = false;
           const js = await r.json();
           const cand = js.candidates?.[0] || {};
@@ -82,7 +88,9 @@
       if (fresh.length) { all404 = true; res = await attempt(fresh); }
     }
     if (res) return res;
-    throw new Error(all404 ? 'Gemini modeli bulunamadı (404): anahtarın bu modelleri görmüyor' : (last || 'model yanıt vermedi'));
+    console.warn('FRIDAY gemini', tried, last);
+    throw new Error((all404 ? 'Gemini modeli bulunamadı (404). ' : '') + (last || 'model yanıt vermedi') +
+                    (tried.length ? ` [denenen: ${tried.slice(0, 8).join(', ')}]` : ''));
   }
   const short = (t, n = 700) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t);
   const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>');
@@ -92,7 +100,11 @@
   // Long work answers at once and reports back when done, so the voice never hangs.
   function later(work, startedNote) {
     work.then(note => { if (note) F.tellBrain(note); })
-        .catch(e => F.tellBrain('İş yapılamadı: ' + (e.message || e) + '. Kullanıcıya kısaca nedenini söyle.'));
+        .catch(e => {
+          const why = e.message || String(e);
+          show('Olmadı', `<div class="smart-text">${esc(why)}</div>`);
+          F.tellBrain('Araç çalışmadı: ' + why.slice(0, 300) + '. Kendi Google aramanla cevap vermeyi dene; olmazsa kullanıcıya nedenini kısaca söyle.');
+        });
     return startedNote;
   }
 
@@ -162,8 +174,14 @@
         ? 'Birden çok güncel kaynağı tarayıp karşılaştır; önemli farkları, rakamları, artı/eksileri ve net bir sonuç/öneri ver. Başlıklar ve kısa maddeler kullan. En fazla 450 kelime.'
         : 'Kısa ve net cevap ver (en fazla 150 kelime), gerekiyorsa 3-5 madde.');
       return later((async () => {
-        const res = await gemini([{ text: ask }], [{ google_search: {} }]);
+        let res;
+        try { res = await gemini([{ text: ask }], [{ google_search: {} }]); }
+        catch (e) {
+          try { res = await gemini([{ text: ask + '\n(Güncel arama yapılamadı; bildiğin kadarını, tarih belirterek söyle.)' }]); res.offline = true; }
+          catch { throw e; }
+        }
         show('Araştırma: ' + q, `<div class="smart-text">${mdLite(res.text)}</div>${sourcesHtml(res.sources)}`);
+        if (res.offline) return `Canlı Google araması bu araçla çalışmadı; kendi bilgimle cevap ekranda. Sen kendi Google aramanla da doğrula. Özet: ${short(res.text, 700)}`;
         return `Araştırma bitti ve ekranda (${res.sources.length} kaynak). Özeti: ${short(res.text, 900)} — Bunu kullanıcıya doğal ve kısa anlat.`;
       })(), 'Araştırıyorum; birkaç saniyede ekrana gelecek. Kullanıcıya kısaca "bakıyorum" de.');
     });
