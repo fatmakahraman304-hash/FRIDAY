@@ -591,7 +591,7 @@ def part_checks(stop=None):
 # ── KOD SAĞLIĞI ───────────────────────────────────────────────────────────────
 def code_compile():
     bad, n = [], 0
-    for folder in ("", "actions", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard", "integrations"):
+    for folder in ("", "actions", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard"):
         for path in sorted((ROOT / folder).glob("*.py")) if folder else [ROOT / "main.py", ROOT / "ui.py"]:
             n += 1
             try:

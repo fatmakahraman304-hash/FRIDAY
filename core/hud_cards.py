@@ -83,7 +83,7 @@ NO_CARD = {
                      "screen_time", "plugin_review", "native_diagnostics"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
-    **dict.fromkeys(("chess", "holo_desk", "control_center", "friday_workspace", "ar_hud", "debate_room"),
+    **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
                     "opens its own screen; the page reveal plays"),
     **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
@@ -101,7 +101,7 @@ NO_CARD = {
 #   switches whose EVENTS already reach the HUD through the log — awareness,
 #     home_alerts, care_notes, system_alerts, routines
 #   tools that open their own full screen (the page-reveal effect plays) — chess,
-#     holo_desk, control_center, friday_workspace
+#     holo_desk, control_center
 #   settings and bookkeeping — coding_setup, aether_everywhere, job_control,
 #     window_flash, remember/forget-style memory tools
 

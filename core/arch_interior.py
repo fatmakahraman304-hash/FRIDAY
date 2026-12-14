@@ -451,6 +451,44 @@ LAYOUTS = {"bedroom": _bedroom, "living": _living, "kitchen": _kitchen, "bath": 
            "dining": lambda f: _dining(f, 1.8, 0.9, 6)}
 
 
+ALIASES = {"yatak": "bed", "çift kişilik yatak": "bed", "tek kişilik yatak": "bed", "komodin": "nightstand",
+           "gardırop": "wardrobe", "dolap": "wardrobe", "elbise dolabı": "wardrobe", "çalışma masası": "desk",
+           "masa": "table", "yemek masası": "table", "sandalye": "chair", "kanepe": "sofa", "koltuk": "sofa",
+           "köşe koltuk": "sofa", "berjer": "armchair", "orta sehpa": "coffee", "sehpa": "coffee", "tv": "tv",
+           "tv ünitesi": "tv", "televizyon": "tv", "tezgah": "counter", "mutfak tezgahı": "counter",
+           "buzdolabı": "fridge", "klozet": "wc", "lavabo": "basin", "küvet": "bath", "duş": "shower",
+           "duşakabin": "shower", "çamaşır makinesi": "washer", "ayakkabılık": "shoe", "kitaplık": "shelf",
+           "raf": "shelf", "toplantı masası": "meeting", "couch": "sofa", "kitchen": "counter", "toilet": "wc",
+           "sink": "basin", "bathtub": "bath", "closet": "wardrobe", "dining": "table"}
+
+
+def item_kind(value) -> str:
+    """A furniture kind from what the model or the user called it (English or Turkish)."""
+    text = str(value or "").strip().lower().translate({ord("İ"): "i"})
+    if text in HEIGHT:
+        return text
+    if text in ALIASES:
+        return ALIASES[text]
+    for word, kind in sorted(ALIASES.items(), key=lambda kv: -len(kv[0])):
+        if word in text:
+            return kind
+    return text if text in NAMES else "table"
+
+
+def wall_side(given, rect, box, reach=0.35) -> str:
+    """The wall a piece stands against: as given (S/N/W/E or front/back/left/right), else the room wall it touches."""
+    g = str(given or "").strip().lower()
+    named = {"s": "S", "n": "N", "w": "W", "e": "E", "front": "S", "back": "N", "left": "W", "right": "E",
+             "ön": "S", "arka": "N", "sol": "W", "sağ": "E", "south": "S", "north": "N", "west": "W", "east": "E"}
+    if g in named:
+        return named[g]
+    x0, y0, x1, y1 = rect
+    bx0, by0, bx1, by1 = box
+    gaps = {"S": y0 - by0, "N": by1 - y1, "W": x0 - bx0, "E": bx1 - x1}
+    side = min(gaps, key=lambda k: abs(gaps[k]))
+    return side if abs(gaps[side]) <= reach else ""
+
+
 def furniture(b, level) -> list[Piece]:
     own = b.plan.get("furniture")
     if own is False:
@@ -459,10 +497,18 @@ def furniture(b, level) -> list[Piece]:
     for room in b.rooms_of(level):
         name = str(room.get("name", ""))
         given = (own or {}).get(name) if isinstance(own, dict) else None
-        if given is not None:
+        if isinstance(given, list):
+            box = _norm(room["rect"])
             for g in given:
-                kind = str(g.get("item") or g.get("kind") or "table")
-                out.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), _norm(g["rect"]), str(g.get("side", "")),
+                if not isinstance(g, dict) or not g.get("rect"):
+                    continue
+                try:
+                    rect = _norm(g["rect"])
+                except (TypeError, ValueError):
+                    continue
+                kind = item_kind(g.get("item") or g.get("kind") or g.get("name") or "table")
+                side = wall_side(g.get("side"), rect, box)
+                out.append(Piece(kind, str(g.get("name") or NAMES.get(kind, kind)), rect, side,
                                  float(g.get("height", HEIGHT.get(kind, 0.75))), name))
             continue
         f = RoomFit(b, level, room)
@@ -522,7 +568,7 @@ def services(b, level, pieces=None) -> dict:
             if tables and counters:                      # the working light over the counter's front, not the table
                 c = counters[0]
                 mx, my = _centre(c.rect)
-                off = {"S": (0, 1.0), "N": (0, -1.0), "W": (1.0, 0), "E": (-1.0, 0)}[c.side]
+                off = {"S": (0, 1.0), "N": (0, -1.0), "W": (1.0, 0), "E": (-1.0, 0)}.get(c.side, (0, 0))
                 own.append(("ceiling", (mx + off[0], my + off[1])))
             else:
                 own.append(("ceiling", (cx, cy)))
@@ -818,7 +864,7 @@ def draw_piece(d, p: Piece, layer="MOBILYA"):
     elif k == "counter":
         for part, at in p.parts:
             c = _along(p, at)
-            off = {"S": (0, 0.3), "N": (0, -0.3), "W": (0.3, 0), "E": (-0.3, 0)}[p.side]
+            off = {"S": (0, 0.3), "N": (0, -0.3), "W": (0.3, 0), "E": (-0.3, 0)}.get(p.side, (0, 0.3))
             c = (c[0] + off[0], c[1] + off[1])
             if part == "sink":
                 _rect(d, (c[0] - 0.3, c[1] - 0.2, c[0] + 0.3, c[1] + 0.2) if p.side in ("S", "N")

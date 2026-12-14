@@ -92,7 +92,7 @@
   const core = window.FridayReactor ? FridayReactor($('core')) : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SCRIPTS = ['stark', 'workspace', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
+  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch'];
   const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
   const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
@@ -158,7 +158,7 @@
     if (web) {
       add('ANA ARAYÜZ', 'Uygulama yükleniyor', async ctx => {
         ctx.app = await boot('pc', 1440, 900);
-        const w = ctx.app.win, need = ['FRIDAY', 'FridayKit', 'FridayReactor', 'FridayCommandCenter', 'FridayChess', 'FridayRelay'];
+        const w = ctx.app.win, need = ['FRIDAY', 'FridayKit', 'FridayReactor', 'FridayChess', 'FridayRelay'];
         const miss = need.filter(n => !w[n]);
         if (miss.length) return fail('Yüklenmeyen modüller: ' + miss.join(', '));
         return ctx.app.errors.length ? fail(ctx.app.errors.join(' | ')) : ok(`${need.length} modül ${ctx.app.ms} ms içinde hazır`);
@@ -197,14 +197,6 @@
           if (btn === 't-chess') { const sq = d.querySelectorAll('#ch-board .ch-square').length; if (sq !== 64) return fail(`Tahta ${sq}/64 kare`); }
           return open.length ? ok('Açılan panel: #' + open.join(', #')) : warn('Panel açılmadı (bu cihazda kurulum gerektiriyor olabilir)');
         });
-      add('PANELLER', 'Çalışma alanı (komuta merkezi)', async ctx => {
-        const a = need(ctx), before = a.errors.length;
-        a.win.FridayCommandCenter.open(); await sleep(400);
-        const p = a.doc.getElementById('friday-command-center'); const vis = p && !p.hidden;
-        if (p) p.hidden = true;
-        const errs = a.errors.slice(before).filter(e => !/Bağlı bilgisayar|bilgisayar bulunamadı/i.test(e));
-        return errs.length ? fail(errs.join(' | ')) : vis ? ok('Komuta merkezi açıldı') : fail('Komuta merkezi açılmadı');
-      });
       add('MOTORLAR', 'Satranç motoru hamle buluyor', async ctx => {
         const C = need(ctx).win.FridayChess; const b = new C.Board(C.START);
         const t0 = performance.now(); const [mv] = C.search(b, 'kolay');

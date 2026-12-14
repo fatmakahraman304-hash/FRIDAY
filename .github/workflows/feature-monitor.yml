@@ -2,17 +2,12 @@ name: FRIDAY recurring feature monitor acceptance
 on:
   push:
     branches: [main]
-    paths: ["core/feature_checks.py", "core/second_brain.py", "core/second_brain_service.py", "gui/second_brain.py", "plugins/second_brain.py", "tests/test_feature_checks.py", "tests/test_second_brain*.py", ".github/workflows/feature-monitor.yml"]
+    paths: ["core/feature_checks.py", "tests/test_feature_checks.py", ".github/workflows/feature-monitor.yml"]
   workflow_dispatch:
   pull_request:
     paths:
       - "core/feature_checks.py"
-      - "core/second_brain.py"
-      - "core/second_brain_service.py"
-      - "gui/second_brain.py"
-      - "plugins/second_brain.py"
       - "tests/test_feature_checks.py"
-      - "tests/test_second_brain*.py"
       - ".github/workflows/feature-monitor.yml"
 permissions:
   contents: read
@@ -40,4 +35,4 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libnss3 libasound2t64
       - name: Actual isolated feature probes, negative cases and real Qt panel
-        run: python -m unittest -v tests.test_feature_checks tests.test_second_brain_service tests.test_second_brain tests.test_second_brain_ui
+        run: python -m unittest -v tests.test_feature_checks

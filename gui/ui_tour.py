@@ -219,7 +219,6 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: satranç", sig("_chess_sig", True), None, True),
         ("Sesli komut: Dünya haritası", sig("_world_map_sig", True), None, True),
         ("Sesli komut: Holo Masa", sig("_holo_desk_sig", {"params": {"mode": "open"}}), None, True),
-        ("Sesli komut: çalışma alanı sayfası", sig("_workspace_page_sig", "Görev Merkezi"), None, True),
         ("Ayarlar: hafıza", w._open_memory_panel, None, True),
         ("Ayarlar: ses cihazları", w._open_audio_devices, None, True),
         ("Ayarlar: eklentiler", w._open_plugin_manager, None, True),

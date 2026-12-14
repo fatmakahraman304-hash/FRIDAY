@@ -121,8 +121,6 @@ class MainWindow(QMainWindow):
     _gesture_finished_sig = pyqtSignal(int, str)
     _scan_request_sig = pyqtSignal()
     _scan_result_sig = pyqtSignal(bytes, object)
-    _second_brain_sig = pyqtSignal()
-    _workspace_page_sig = pyqtSignal(str)   # open one page of the workspace (voice)
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _code_holo_sig  = pyqtSignal(object)     # coding agent events — hologram over the HUD
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
@@ -450,8 +448,6 @@ class MainWindow(QMainWindow):
         self._route_result_sig.connect(self._show_route)
         self._world_map_sig.connect(self._show_world_map)
         self._map_search_sig.connect(self._finish_map_search)
-        self._second_brain_sig.connect(self._open_second_brain)
-        self._workspace_page_sig.connect(self._open_workspace_page)
         self._codejob_sig.connect(self._show_code_job)
         self._code_holo_sig.connect(self._on_code_holo_event)
         self._hud_card_sig.connect(self._show_hud_card)
@@ -1793,15 +1789,11 @@ class MainWindow(QMainWindow):
         self._rose_home_btn=icon('home','Ana ekran — açık olan her şeyi kapatır',self.close_all)
         row.addWidget(DockDivider())
         self._rose_nav=[]
-        for name,tip in [('_brain_btn','FRIDAY çalışma alanı — ajanlar, üretim ve görevler'),('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),
+        for name,tip in [('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),
                          ('_earth_btn','Dünya'),('_holo_btn','Holo masa'),('_chess_btn','Satranç')]:
             button=getattr(self,name);self._dock.layout().removeWidget(button);button.setParent(self._rose_rail)
             button._compact=True;button.setText('');button.setFixedSize(size,size);button.setToolTip(tip)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus);row.addWidget(button);self._rose_nav.append((button,tip))
-        row.addWidget(DockDivider())
-        for kind,tip,page in [('play','Üretim','YouTube'),('code','Kod asistanı','Kod Asistanı'),
-                              ('calendar','Görev merkezi','Görev Merkezi'),('folder','Üretimler','Üretimler')]:
-            icon(kind,tip,self._rail_toggle('ws:'+page,lambda p=page:self._open_workspace_page(p)))
         row.addWidget(DockDivider())
         self._audit_btn=icon('shield','Sistem denetimi — FRIDAY her özelliği dener',
                              self._rail_toggle('audit',lambda:self._open_audit_page(run=True)),'ACC')
@@ -1926,11 +1918,6 @@ class MainWindow(QMainWindow):
         self._hud_cam_stack.setCurrentWidget(self._audit_page)
         if run and not (self._audit_page._thread and self._audit_page._thread.is_alive()) and not self._audit_page.results:
             self._audit_page.start()
-
-    def _open_workspace_page(self, target):
-        self._set_second_brain(True)
-        panel=self.__dict__.get('_second_brain_panel')
-        if panel:panel.open_page(target)
 
     def _build_rose_home(self):
         """The home screen is the core itself; nothing else on it."""
@@ -2372,11 +2359,6 @@ class MainWindow(QMainWindow):
         self._cc_btn.setToolTip("Kontrol Merkezi — sinir ağı ve canlı etkinlik")
         self._cc_btn.clicked.connect(lambda: self._set_control_center(self._cc_btn.isChecked()))
         row.addWidget(self._cc_btn)
-        self._brain_btn = IconButton("brain", 42)
-        self._brain_btn.setCheckable(True)
-        self._brain_btn.setToolTip("FRIDAY Komuta Merkezi — ajanlar, üretim ve cihazlar")
-        self._brain_btn.clicked.connect(lambda: self._set_second_brain(self._brain_btn.isChecked()))
-        row.addWidget(self._brain_btn)
         self._earth_btn = IconButton("globe", 42)
         self._earth_btn.setToolTip("Dünya — 3D küre, uydu ve sokak haritası [Ctrl+Shift+O]")
         self._earth_btn.clicked.connect(lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
@@ -4064,25 +4046,6 @@ class MainWindow(QMainWindow):
 
     # ── Memory panel ─────────────────────────────────────────────────────────
 
-    def _open_second_brain(self):
-        self._set_second_brain(True)
-
-    def _set_second_brain(self, opened):
-        panel = self.__dict__.get("_second_brain_panel")
-        if opened:
-            self._set_card_open(self._left_panel, False)
-            self._set_card_open(self._right_panel, False)
-            if panel is None:
-                from gui.second_brain import SecondBrainPanel
-                panel = self._second_brain_panel = SecondBrainPanel(self)
-                panel.back_requested.connect(lambda: self._set_second_brain(False))
-                self._hud_cam_stack.addWidget(panel)
-                self._hud_cam_stack.currentChanged.connect(self._sync_cc_btn)
-            self._hud_cam_stack.setCurrentWidget(panel)
-        elif panel is not None and self._hud_cam_stack.currentWidget() is panel:
-            self._hud_cam_stack.setCurrentWidget(self.hud)
-        self._sync_cc_btn()
-
     def _open_memory_panel(self):
         """The memory now has its own page in Settings (gui/memory_view.py):
         the old small overlay showed only the facts, and nobody found it."""
@@ -4264,8 +4227,7 @@ class MainWindow(QMainWindow):
         """Keep the dock's Control Centre and chess buttons in step with what
         the centre shows."""
         current = self._hud_cam_stack.currentWidget()
-        for btn_name, page_name in (("_cc_btn", "_control_center"), ("_chess_btn", "_chess_panel"),
-                                    ("_brain_btn", "_second_brain_panel")):
+        for btn_name, page_name in (("_cc_btn", "_control_center"), ("_chess_btn", "_chess_panel")):
             btn = getattr(self, btn_name, None) if btn_name in self.__dict__ else None
             page = self.__dict__.get(page_name)
             if btn is None:
