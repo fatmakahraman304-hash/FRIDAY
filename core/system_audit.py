@@ -196,7 +196,7 @@ def wish_coding():
         return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
         return _r(WARN, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok, yalnız Gemini yazacak",
-                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Modeller'e gir.")
+                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a gir.")
     return _r(OK, f"Kod yazma sırası: {order} (tamamen ücretsiz)")
 
 
@@ -346,7 +346,7 @@ def wish_debate():
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
         return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
-                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Modeller'e gir: JARVIS farklı bir modelle tartışır.")
+                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a gir: JARVIS farklı bir modelle tartışır.")
     return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
 
 
@@ -626,7 +626,57 @@ def code_tools():
     return _r(OK, f"{len(decls)} araç yüklendi; hepsi Gemini ve OpenAI biçimine çevrilebiliyor")
 
 
-CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools))
+def _settings_places() -> set:
+    """Every name a fix may send the user to: the Settings pages and the drawer's buttons."""
+    import re as _re
+    names = set()
+    src = (ROOT / "gui" / "settings_page.py").read_text(encoding="utf-8")
+    names |= set(_re.findall(r"page\('([^']+)'", src))
+    names |= set(_re.findall(r"(?:action|switch|card)\(\w+, '([^']+)'", src))
+    win = (ROOT / "gui" / "window.py").read_text(encoding="utf-8")
+    names |= {label.strip() for label in _re.findall(r'_btn\("[^A-Za-zÇĞİÖŞÜ]*([A-ZÇĞİÖŞÜ][^"]+)"', win)}
+    return {_tr_lower(n) for n in names}
+
+
+def _tr_lower(text: str) -> str:
+    return str(text).translate({ord("İ"): "i", ord("I"): "ı"}).lower()
+
+
+OS_PATHS = ("gizlilik", "cihaz tercihleri", "uygulamalar ve bildirimler", "sistem", "bluetooth")
+
+
+def stale_hints() -> list[str]:
+    """A fix's 'Ayarlar → <page>' that names no Settings page or drawer button any more (a page removed or renamed
+    while the hint stayed). Windows' and the phone's own settings are left alone."""
+    import re as _re
+    places = _settings_places()
+    out = []
+    for folder in ("core", "plugins", "actions", "gui"):
+        for f in sorted((ROOT / folder).rglob("*.py")):
+            text = f.read_text(encoding="utf-8", errors="replace")
+            for m in _re.finditer(r"(Windows |Android |telefonda |Telefon )?Ayarlar → ([A-ZÇĞİÖŞÜ][^→'\"\n.:;,)]+)", text):
+                if m.group(1):
+                    continue
+                first = m.group(2).strip().rstrip("'’").strip()
+                if len(first) < 3:                       # a one-letter placeholder
+                    continue
+                key = _tr_lower(first)
+                if key in places or any(key.startswith(p) for p in OS_PATHS) or not first:
+                    continue
+                out.append(f"{f.relative_to(ROOT).as_posix()}: Ayarlar → {first}")  # noqa: the report line
+    return sorted(set(out))
+
+
+def code_hints():
+    bad = stale_hints()
+    if bad:
+        return _r(WARN, f"{len(bad)} yol tarifi artık olmayan bir Ayarlar sayfasını gösteriyor: " + "; ".join(bad[:4]),
+                  "Ekran görüntüsünü gönder; tarifler güncellenir.")
+    return _r(OK, "Denetimin ve araçların bütün 'Ayarlar → …' tarifleri var olan sayfaları gösteriyor")
+
+
+CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools),
+        ("Yol tarifleri güncel", code_hints))
 
 
 # ── AÇILIŞTAN KAPANIŞA ────────────────────────────────────────────────────────
@@ -643,6 +693,31 @@ def _clock(t) -> str:
         return time.strftime("%H:%M:%S", time.localtime(float(t)))
     except Exception:
         return "--:--:--"
+
+
+_LOADED = (("Actions: Action loaded:", "Araçlar yüklendi"), ("Plugins: Plugin loaded:", "Eklentiler yüklendi"))
+
+
+def _fold_loads(rows):
+    """The ~90 'Action loaded' / 'Plugin loaded' lines of a start-up as one line each — the names in it; a tool that
+    failed to load keeps its own line (its status is not ok)."""
+    out, groups = [], {}
+    for r in rows:
+        text = str(r.get("text", ""))
+        hit = next(((prefix, label) for prefix, label in _LOADED if text.startswith(prefix)), None)
+        if hit and r.get("status", "ok") in ("ok", "info"):
+            prefix, label = hit
+            name = text[len(prefix):].strip().split(" (")[0]
+            if label not in groups:
+                groups[label] = dict(r, text="", _names=[])
+                out.append(groups[label])
+            groups[label]["_names"].append(name)
+            continue
+        out.append(r)
+    for label, r in groups.items():
+        names = r.pop("_names")
+        r["text"] = f"{label}: {len(names)} — " + ", ".join(names)
+    return out
 
 
 def life_items():
@@ -664,6 +739,7 @@ def life_items():
     if path is None:
         items.append(("Bu oturumun kaydı", lambda: _r(WARN, "Oturum kaydı henüz yok (FRIDAY masaüstünde açık değil)")))
         return items
+    rows = _fold_loads(rows)
     shown = rows[-LIFE_LIMIT:]
     if len(rows) > len(shown):
         hidden = len(rows) - len(shown)
@@ -691,7 +767,8 @@ def life_items():
 # area with nothing measurable shows no percentage at all.
 AREAS = ("Ses ve konuşma", "Tek beyin ve cihazlar", "Bilgisayar kontrolü", "Kod ajanı", "Projeksiyon ve TV",
          "Hologram ve Holo Masa", "Blender", "Uygulamalar (Composio)", "Akıllı ev", "Tartışma odası",
-         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Mimari ve AutoCAD", "Photoshop", "Sistem sağlığı")
+         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Tarayıcı ve Arena", "Mimari ve AutoCAD", "Photoshop",
+         "Sistem sağlığı")
 _WISH_AREA = {
     "150+ uygulama (Gmail, Google, Notion…)": "Uygulamalar (Composio)",
     "Her cihazda FRIDAY · ortak beyin ve hafıza": "Tek beyin ve cihazlar",
@@ -709,7 +786,7 @@ _WISH_AREA = {
     "Yalnız iki ses: FRIDAY ve JARVIS": "Ses ve konuşma",
     "Mikrofon gerçekten duyuyor": "Ses ve konuşma",
     "Tartışma odası · farklı modeller": "Tartışma odası",
-    "Yalnız Chrome, Edge asla": "Bilgisayar kontrolü",
+    "Yalnız Chrome, Edge asla": "Tarayıcı ve Arena",
     "Açılan iş öne gelir · HUD kartı": "Arayüz ve HUD",
     "Yapamadığını öğrenir": "Kod ajanı",
     "Akıllı ev": "Akıllı ev",

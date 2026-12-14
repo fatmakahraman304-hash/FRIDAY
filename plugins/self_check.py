@@ -50,7 +50,7 @@ def check_model():
     from memory.config_manager import get_gemini_key, get_sidecar_provider
     key = get_gemini_key() or os.environ.get("GEMINI_API_KEY", "")
     if not key and not get_sidecar_provider():
-        return FAIL, "Yapay zekâ anahtarı yok", "Ayarlar → API anahtarı bölümüne Gemini anahtarını gir (aistudio.google.com)."
+        return FAIL, "Yapay zekâ anahtarı yok", "FRIDAY'ı yeniden aç: açılışta Gemini anahtarı ekranı gelir (anahtar: aistudio.google.com)."
     t0 = time.monotonic()
     text = gemini.text("Reply with the single word: OK", tier=gemini.FAST, key=key)
     if text and text.strip().casefold() == "ok":

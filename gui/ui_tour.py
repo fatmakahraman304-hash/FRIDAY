@@ -220,6 +220,7 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: Dünya haritası", sig("_world_map_sig", True), None, True),
         ("Sesli komut: Holo Masa", sig("_holo_desk_sig", {"params": {"mode": "open"}}), None, True),
         ("Ayarlar: hafıza", w._open_memory_panel, None, True),
+        ("Ayarlar: Hafıza sayfası", lambda: _settings_category(w, "Hafıza"), None, True),
         ("Ayarlar: ses cihazları", w._open_audio_devices, None, True),
         ("Ayarlar: eklentiler", w._open_plugin_manager, None, True),
         ("Ayarlar: eklenti ayarları", w._open_plugin_settings, None, True),
@@ -227,6 +228,14 @@ def entries(w, include_audit: bool = True):
         ("Ayarlar: kişiselleştirme", w._open_customize, None, True),
     ]
     return out
+
+
+def _settings_category(w, name):
+    """Settings opened on one of its pages (Hafıza: everything FRIDAY saved)."""
+    w._open_settings_page()
+    page = getattr(w, "_settings_page", None)
+    if page is not None and hasattr(page, "show_category"):
+        page.show_category(name)
 
 
 def _debate_window(w):
