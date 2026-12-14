@@ -52,6 +52,8 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "wake_lan": ("CİHAZ UYANDIRILIYOR", "⏻", ("name",)),
     "blender_studio": ("BLENDER", "◈", ("request", "action")),
     "architect": ("MİMARİ STÜDYO", "⌂", ("request", "action")),
+    "autocad_live": ("AUTOCAD", "⌗", ("request", "action")),
+    "photoshop": ("PHOTOSHOP", "◩", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
     # added after the end-to-end review (docs/hud-analizi.md)
     "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
