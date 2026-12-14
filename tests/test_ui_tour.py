@@ -16,8 +16,16 @@ class InterfaceTour(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
         cls.home = tempfile.TemporaryDirectory()
+        # Web pages (workspace, Dünya, prototype) are opened without their web view here: a
+        # QWebEngine page left behind by a test crashes the whole test process at exit, and those
+        # pages have their own lifecycle tests. Opening and closing them is what is tried here.
+        import gui.prototype_panel as prototype_panel
+        import gui.workspace_panel as workspace_panel
         cls.patches = [patch.dict(os.environ, {"HOME": cls.home.name, "USERPROFILE": cls.home.name}),
-                       patch("webbrowser.open", return_value=True)]
+                       patch("webbrowser.open", return_value=True),
+                       patch.object(workspace_panel, "QWebEngineView", None),
+                       patch.object(prototype_panel, "QWebEngineView", None),
+                       patch.dict(sys.modules, {"PyQt6.QtWebEngineWidgets": None})]
         for p in cls.patches:
             p.start()
         from gui.window import MainWindow
