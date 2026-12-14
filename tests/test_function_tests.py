@@ -30,7 +30,8 @@ def tearDownModule():
 class Catalogue(unittest.TestCase):
     def test_every_tool_named_in_a_test_exists(self):
         acts, plug = ft.registries()
-        src = open(ft.__file__, encoding="utf-8").read()
+        from core import function_tests_real
+        src = open(ft.__file__, encoding="utf-8").read() + open(function_tests_real.__file__, encoding="utf-8").read()
         named = set(re.findall(r'call\("([a-z_]+)"', src)) | set(re.findall(r'simple\("([a-z_]+)"', src)) \
             | set(re.findall(r'_ui_panel\("([a-z_]+)"', src))
         self.assertGreater(len(named), 25)
@@ -40,7 +41,8 @@ class Catalogue(unittest.TestCase):
     def test_every_tool_is_tried_or_says_why_not(self):
         acts, plug = ft.registries()
         tools = {d["name"] for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
-        src = open(ft.__file__, encoding="utf-8").read()
+        from core import function_tests_real
+        src = open(ft.__file__, encoding="utf-8").read() + open(function_tests_real.__file__, encoding="utf-8").read()
         named = set(re.findall(r'(?:call|simple|_ui_panel)\("([a-z_]+)"', src))
         uncovered = sorted(tools - named - ft.DIRECT_TOOLS - ft.NOT_TRIED_TOOLS)
         self.assertEqual(uncovered, [], "A new tool needs a test in core/function_tests.py "
