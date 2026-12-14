@@ -3,7 +3,9 @@
 One building model (the same plan FRIDAY's Blender engine builds) gives every
 drawing an architect hands over: kat planları, A-A / B-B kesitleri, dört
 görünüş, çatı planı, alan tablosu; as an AutoCAD DXF (2D set), a 3D DXF, an
-A3 PDF set with title blocks and pictures on FRIDAY's screen. The same model
+A3 PDF set with title blocks and pictures on FRIDAY's screen, an IFC4 BIM model (Revit, ArchiCAD),
+a SketchUp Ruby builder and an OBJ for Lumion / D5 — every change saved as a new version in the
+project's 01_Referanslar … 08_Final folders, never over an earlier one. The same model
 is built in Blender in 3D, and a change ("balkonu kaldır", "salonu 1 m
 büyüt") updates plans, sections, elevations and the 3D model together.
 The user is the architect: FRIDAY draws exactly what they say.
@@ -32,10 +34,17 @@ PLUGIN = {
         "çizimlerini çıkarır; autocad DXF'i AutoCAD'de açar (kuruluysa DWG'ye de çevirir); check teknik kontrol "
         "(oda alanları, merdiven, pencere/ışık oranı, koridor); areas alan hesabı; teach kullanıcının kuralını öğren "
         "('yatak odaları en az 12 m² olsun', 'benim tarzım…'); rules öğrenilen kurallar; acad AutoCAD komutu/yöntemi "
-        "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum."),
+        "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum; "
+        "env bilgisayardaki mimarlık programlarını tarar ve raporlar (AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, "
+        "Photoshop: kurulu mu, açık mı, nasıl kontrol edilir, eksik izin/bağlantı); open son sürümü bir programda açar "
+        "(app: revit | archicad | sketchup | lumion | d5 | autocad | photoshop) — her proje IFC (Revit/ArchiCAD), "
+        "SketchUp betiği, OBJ (Lumion/D5), DXF, PDF ile 01_Referanslar…08_Final klasörlerinde, her değişiklik yeni "
+        "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
-                                                    "areas | teach | rules | acad | list | sample | status"},
+                                                    "areas | teach | rules | acad | list | sample | status | env | "
+                                                    "open | versions | final"},
+        "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
                                                      "teach: the rule; acad: the AutoCAD question"},
         "which": {"type": "STRING", "description": "show: plan | kesit | gorunus | cati | alan | hepsi (default plan)"},
@@ -179,6 +188,12 @@ def _slug(text: str) -> str:
     return (s or "proje")[:40]
 
 
+def _file_slug(text: str) -> str:
+    """ASCII for file names: older CAD/BIM/render programs choke on ç, ğ, ı, ö, ş, ü in a path."""
+    table = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+    return re.sub(r"[^0-9a-z]+", "-", str(text or "proje").translate(table).lower()).strip("-")[:40] or "proje"
+
+
 def projects() -> list[Path]:
     if not ROOT.is_dir():
         return []
@@ -194,31 +209,110 @@ def project_dir(name: str = "") -> Path | None:
     return found[-1] if found else None
 
 
+FOLDERS = ("01_Referanslar", "02_Konsept", "03_AutoCAD", "04_Revit", "05_SketchUp", "06_Render", "07_Sunum",
+           "08_Final")
+
+
+def versions(folder: Path) -> list[int]:
+    """Every version of the project kept in 02_Konsept (plans named <proje>_<tarih>_vNN_plan.json)."""
+    found = set()
+    for p in (folder / "02_Konsept").glob("*_v[0-9]*_plan.json"):
+        m = re.search(r"_v(\d+)_plan\.json$", p.name)
+        if m:
+            found.add(int(m.group(1)))
+    return sorted(found)
+
+
 def draw(plan: dict, folder: Path, architect: str = "") -> dict:
-    """Every drawing of the plan into folder; returns the files made."""
+    """Every drawing and model of the plan as a NEW version in the project's folders; earlier versions stay.
+    01_Referanslar · 02_Konsept (plan, alanlar, kontroller) · 03_AutoCAD (DXF/DWG) · 04_Revit (IFC) ·
+    05_SketchUp (Ruby → SKP) · 06_Render (OBJ+MTL) · 07_Sunum (PNG, PDF) · 08_Final (on 'final')."""
     from core import arch_drawings as ad
+    from core import arch_exchange as ax
     folder.mkdir(parents=True, exist_ok=True)
+    for name in FOLDERS:
+        (folder / name).mkdir(exist_ok=True)
+    version = (max(versions(folder)) + 1) if versions(folder) else 1
+    base = f"{_file_slug(plan.get('name') or folder.name)}_{time.strftime('%Y%m%d')}_v{version:02d}"
+    plan = dict(plan, version=version)
+    sub = {k: folder / k for k in FOLDERS}
+
+    def fresh(path: Path) -> Path:                     # never write over a file that is already there
+        n = 2
+        out = path
+        while out.exists():
+            out = path.with_name(f"{path.stem}-{n}{path.suffix}")
+            n += 1
+        return out
     (folder / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    fresh(sub["02_Konsept"] / f"{base}_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
+                                                             encoding="utf-8")
     ds = ad.drawing_set(plan)
-    files = {"pngs": []}
+    files = {"pngs": [], "version": version, "base": base}
     for k, d in enumerate(ds, 1):
-        png = folder / f"{k:02d}-{_slug(d.title)}.png"
-        ad.write_png(d, png, 55)
+        png = ad.write_png(d, fresh(sub["07_Sunum"] / f"{base}_{k:02d}-{_file_slug(d.title)}.png"), 55)
         files["pngs"].append((d.title, png))
-    (folder / "cizimler.json").write_text(json.dumps([{"title": t, "file": p_.name} for t, p_ in files["pngs"]],
-                                                     ensure_ascii=False), encoding="utf-8")
-    files["dxf"] = ad.write_dxf(ds, folder / "cizim-seti.dxf")
-    files["dxf3d"] = ad.write_dxf_3d(plan, folder / "model-3b.dxf")
-    files["pdf"] = ad.write_pdf(ds, folder / "pafta-seti.pdf",
+    files["dxf"] = ad.write_dxf(ds, fresh(sub["03_AutoCAD"] / f"{base}_cizim-seti.dxf"))
+    files["dxf3d"] = ad.write_dxf_3d(plan, fresh(sub["03_AutoCAD"] / f"{base}_model-3b.dxf"))
+    files["pdf"] = ad.write_pdf(ds, fresh(sub["07_Sunum"] / f"{base}_pafta-seti.pdf"),
                                 {"project": plan.get("name", "Proje"), "architect": architect,
                                  "date": time.strftime("%d.%m.%Y")})
+    files["ifc"] = ax.write_ifc(plan, fresh(sub["04_Revit"] / f"{base}_model.ifc"), architect)
+    files["obj"] = ax.write_obj(plan, fresh(sub["06_Render"] / f"{base}_model.obj"))
+    files["rb"] = ax.write_sketchup_rb(plan, fresh(sub["05_SketchUp"] / f"{base}_kur.rb"),
+                                       skp_out=sub["05_SketchUp"] / f"{base}.skp")
     b = ad.Building(plan)
-    (folder / "alan-tablosu.txt").write_text(ad.area_text(b), encoding="utf-8")
-    notes = check(plan)
-    (folder / "teknik-kontrol.txt").write_text("\n".join(notes) or "Kontrollerde sorun görülmedi.", encoding="utf-8")
-    files["check"] = notes
     files["areas"] = ad.area_text(b)
+    fresh(sub["02_Konsept"] / f"{base}_alan-tablosu.txt").write_text(files["areas"], encoding="utf-8")
+    notes = check(plan)
+    files["check"] = notes
+    fresh(sub["02_Konsept"] / f"{base}_teknik-kontrol.txt").write_text(
+        "\n".join(notes) or "Kontrollerde sorun görülmedi.", encoding="utf-8")
+    files["quality"] = quality(plan, files)
+    fresh(sub["02_Konsept"] / f"{base}_kalite-kontrol.txt").write_text(
+        "\n".join(("✓ " if ok else "✗ ") + text for ok, text in files["quality"]), encoding="utf-8")
+    manifest = {"version": version, "base": base,
+                "pngs": [{"title": t, "file": str(p_.relative_to(folder))} for t, p_ in files["pngs"]],
+                **{k: str(files[k].relative_to(folder)) for k in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb")}}
+    (folder / "dosyalar.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "cizimler.json").write_text(json.dumps(manifest["pngs"], ensure_ascii=False), encoding="utf-8")
     return files
+
+
+def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
+    """Quality control: every output opened again, and the model checked for clashes and floor consistency."""
+    from core import arch_exchange as ax
+    from plugins._arch_layout import Building, inside, inset
+    out = []
+    for key in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb"):
+        out.append(ax.verify(files[key]))
+    bad_png = [p.name for _t, p in files["pngs"] if not ax.verify(p)[0]]
+    out.append((not bad_png, f"{len(files['pngs'])} çizim görüntüsü" + (f" — açılmayan: {', '.join(bad_png)}" if bad_png else "")))
+    b = Building(plan)
+    for note in b.notes:
+        out.append(("taşıyor" not in note, note))
+    clashes = []
+    for f in b.levels:
+        rects = [(r.get("name", "?"), [float(v) for v in r["rect"]]) for r in f.rooms]
+        for i, (na, ra) in enumerate(rects):
+            for nb, rb_ in rects[i + 1:]:
+                ox = min(max(ra[0], ra[2]), max(rb_[0], rb_[2])) - max(min(ra[0], ra[2]), min(rb_[0], rb_[2]))
+                oy = min(max(ra[1], ra[3]), max(rb_[1], rb_[3])) - max(min(ra[1], ra[3]), min(rb_[1], rb_[3]))
+                if ox > 0.3 and oy > 0.3:
+                    clashes.append(f"{f.level}. kat: '{na}' ile '{nb}' çakışıyor")
+            inner = inset(f.poly, b.t / 2)
+            x0, y0, x1, y1 = ra
+            e = min(0.3, abs(x1 - x0) / 4, abs(y1 - y0) / 4)
+            if not all(inside(inner, (x, y)) for x, y in ((min(x0, x1) + e, min(y0, y1) + e), (max(x0, x1) - e, min(y0, y1) + e),
+                                                          (max(x0, x1) - e, max(y0, y1) - e), (min(x0, x1) + e, max(y0, y1) - e))):
+                clashes.append(f"{f.level}. kat: '{na}' dış duvarların dışına taşıyor")
+    out.append((not clashes, "Mahal çakışması yok" if not clashes else "; ".join(clashes[:6])))
+    if b.stairs and b.floors > 1:
+        names = [any("merdiven" in str(r.get("name", "")).lower() for r in f.rooms) for f in b.levels]
+        out.append((all(names), "Merdiven her katta aynı yerde" if all(names) else
+                    "Merdiven her katın oda planında yer almıyor (" + ", ".join(
+                        str(k) for k, ok in enumerate(names) if not ok) + ". kat)"))
+    return out
 
 
 def _architect_name() -> str:
@@ -245,31 +339,37 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
 
 
 def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
+    """Only the change asked for, saved as the project's next version; the earlier versions stay as they were."""
     from plugins import _blender_brain as brain
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
     new = brain.edit_plan(plan, instruction)
     new.setdefault("user_rules", plan.get("user_rules") or [])
     history = list(plan.get("history") or []) + [instruction]
     new["history"] = history[-30:]
-    version = 1 + len(history)
-    out = folder.parent / f"{folder.name.split('-v')[0]}-v{version}"
-    files = draw(new, out, _architect_name())
-    return out, new, files
+    files = draw(new, folder, _architect_name())
+    return folder, new, files
 
 
 def _summary(folder: Path, plan: dict, files: dict) -> str:
     from core import arch_drawings as ad
     b = ad.Building(plan)
-    lines = [f"{plan.get('name', 'Proje')}: {b.floors} kat, {b.W:g} × {b.D:g} m, kat yüksekliği {b.fh:g} m, "
+    lines = [f"{plan.get('name', 'Proje')} — sürüm {files.get('version', 1)}: {b.floors} kat, {b.W:g} × {b.D:g} m, "
+             f"kat yüksekliği {b.fh:g} m, "
              f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'teras'} çatı.",
              "Çizimler: " + ", ".join(t for t, _p in files["pngs"]) + ".",
-             f"AutoCAD: {files['dxf'].name} (2B set) ve {files['dxf3d'].name} (3B model) — birim metre.",
-             f"PDF: {files['pdf'].name} (A3 paftalar).",
+             f"AutoCAD (03_AutoCAD): {files['dxf'].name} ve {files['dxf3d'].name}.",
+             f"Revit/ArchiCAD (04_Revit): {files['ifc'].name} — IFC4 BIM modeli.",
+             f"SketchUp (05_SketchUp): {files['rb'].name} — SketchUp'ta modeli kurar ve .skp kaydeder.",
+             f"Lumion/D5 (06_Render): {files['obj'].name} — malzemeli 3B model.",
+             f"Sunum (07_Sunum): {files['pdf'].name} ve çizim görüntüleri.",
              files["areas"]]
     if files["check"]:
         lines.append("Teknik kontrol notları:\n- " + "\n- ".join(files["check"][:12]))
     else:
         lines.append("Teknik kontrol: sorun görülmedi.")
+    failed = [t for ok, t in files.get("quality") or [] if not ok]
+    lines.append("Kalite kontrol: " + ("bütün dosyalar açılıp okundu, sorun yok." if not failed else
+                                       "SORUNLU — " + "; ".join(failed[:6])))
     lines.append(f"Klasör: {folder}")
     return "\n".join(lines)
 
@@ -283,12 +383,103 @@ def _show(player, files, which="plan"):
 
 
 def _files_of(folder: Path) -> dict:
+    """The current version's files (from dosyalar.json); older flat projects keep their old names."""
+    try:
+        m = json.loads((folder / "dosyalar.json").read_text(encoding="utf-8"))
+        out = {"pngs": [(e["title"], folder / e["file"]) for e in m["pngs"]], "version": m.get("version", 1),
+               "base": m.get("base", "")}
+        for k in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb"):
+            out[k] = folder / m[k] if m.get(k) else folder / f"__yok__.{k}"
+        return out
+    except Exception:
+        pass
     try:
         pngs = [(e["title"], folder / e["file"]) for e in json.loads((folder / "cizimler.json").read_text(encoding="utf-8"))]
     except Exception:
         pngs = []
     return {"pngs": pngs, "dxf": folder / "cizim-seti.dxf", "dxf3d": folder / "model-3b.dxf",
-            "pdf": folder / "pafta-seti.pdf"}
+            "pdf": folder / "pafta-seti.pdf", "ifc": folder / "__yok__.ifc", "obj": folder / "__yok__.obj",
+            "rb": folder / "__yok__.rb"}
+
+
+def finalize(folder: Path) -> list[Path]:
+    """The current version copied into 08_Final (copies; nothing moved, nothing written over)."""
+    files = _files_of(folder)
+    target = folder / "08_Final"
+    target.mkdir(exist_ok=True)
+    out = []
+    paths = [p for _t, p in files["pngs"]] + [files[k] for k in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb")]
+    for k in ("dxf", "dxf3d"):
+        dwg = files[k].with_suffix(".dwg")
+        if dwg.is_file():
+            paths.append(dwg)
+    mtl = files["obj"].with_suffix(".mtl")
+    if mtl.is_file():
+        paths.append(mtl)
+    skp = folder / "05_SketchUp" / f"{files.get('base', '')}.skp"
+    if skp.is_file():
+        paths.append(skp)
+    for p in paths:
+        if not p.is_file():
+            continue
+        dest = target / p.name
+        n = 2
+        while dest.exists():
+            dest = target / f"{p.stem}-{n}{p.suffix}"
+            n += 1
+        shutil.copy2(p, dest)
+        out.append(dest)
+    return out
+
+
+# ── the other programs ──────────────────────────────────────────────────────
+def open_in(app: str, folder: Path) -> str:
+    """The current version opened in the program the architect named — honestly said how far it went."""
+    from core import arch_env
+    files = _files_of(folder)
+    key = {"revit": "revit", "archicad": "archicad", "sketchup": "sketchup", "lumion": "lumion", "d5": "d5",
+           "d5 render": "d5", "autocad": "autocad", "photoshop": "photoshop", "blender": "blender"}.get(app.lower().strip())
+    if key is None:
+        return f"'{app}' için bağlantım yok. Seçenekler: AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, Photoshop."
+    if key == "autocad":
+        return open_in_autocad(files["dxf"])
+    if key == "blender":
+        return "Blender için: action=blender (bina Blender'da 3B kurulur)."
+    spec = arch_env.PROGRAMS[key]
+    exe = arch_env.find_exe(spec)
+    if os.name != "nt" or exe is None:
+        target = {"revit": files["ifc"], "archicad": files["ifc"], "sketchup": files["rb"]}.get(key, files["obj"])
+        return (f"{spec['title']} bu bilgisayarda bulunamadı; açamadım. Dosya hazır: {target} — "
+                f"{spec['title']} kurulu bir bilgisayarda: {IMPORT_STEPS[key]}")
+    try:
+        if key == "sketchup":
+            subprocess.Popen([str(exe), "-RubyStartup", str(files["rb"])])
+            return (f"SketchUp açılıyor; açılınca {files['rb'].name} betiği binayı kurup "
+                    f"05_SketchUp klasörüne .skp olarak kaydedecek.")
+        if key == "photoshop":
+            png = files["pngs"][0][1] if files["pngs"] else None
+            subprocess.Popen([str(exe)] + ([str(png)] if png else []))
+            return f"Photoshop açılıyor{' ve ' + png.name + ' yükleniyor' if png else ''}."
+        target = files["ifc"] if key in ("revit", "archicad") else files["obj"]
+        if key == "archicad":
+            subprocess.Popen([str(exe), str(target)])
+            return f"ArchiCAD {target.name} ile açılıyor (IFC). Açıldığını ekranda kontrol et."
+        subprocess.Popen([str(exe)])
+        subprocess.Popen(["explorer", "/select,", str(target)])
+        return (f"{spec['title']} açılıyor; dosya {target.name} Gezgin'de seçili. "
+                f"{spec['title']} dışarıdan dosya yükleme komutu almadığı için son adım senin: {IMPORT_STEPS[key]}")
+    except Exception as exc:
+        return f"{spec['title']} açılamadı: {exc}"
+
+
+IMPORT_STEPS = {
+    "revit": "Revit'te Dosya → Aç → IFC, dosyayı seç (kaydedince RVT olur).",
+    "archicad": "ArchiCAD'de Dosya → Aç, IFC dosyasını seç.",
+    "sketchup": "SketchUp'ta Pencere → Ruby Konsolu, load 'betik yolu' yaz (betik modeli kurup .skp kaydeder).",
+    "lumion": "Lumion'da İçe aktar → Yeni model → OBJ dosyasını seç; malzemeler isimleriyle gelir.",
+    "d5": "D5'te İçe aktar → model, OBJ dosyasını seç; malzemeler isimleriyle gelir.",
+    "photoshop": "Photoshop'ta Dosya → Aç.",
+}
 
 
 # ── AutoCAD ─────────────────────────────────────────────────────────────────
@@ -451,6 +642,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "list":
             found = projects()
             return ("Mimari projeler: " + ", ".join(p_.name for p_ in found[-10:])) if found else "Henüz mimari proje yok."
+        if action in ("env", "analyze", "analiz", "ortam"):
+            from core import arch_env
+
+            def work():
+                text = arch_env.report(arch_env.scan())
+                ROOT.mkdir(parents=True, exist_ok=True)
+                (ROOT / f"ortam-analizi_{time.strftime('%Y%m%d-%H%M')}.txt").write_text(text, encoding="utf-8")
+                return text
+            return _background(player, "Mimari çalışma ortamı analizi", work)
         if action == "acad":
             if not request:
                 return "AutoCAD'de neyi soruyorsun?"
@@ -509,6 +709,17 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "check":
             notes = check(plan)
             return ("Teknik kontrol:\n- " + "\n- ".join(notes)) if notes else "Teknik kontrolde sorun görülmedi."
+        if action == "open":
+            return open_in(str(p.get("app") or which or ""), folder)
+        if action == "final":
+            copied = finalize(folder)
+            return (f"Sürüm {_files_of(folder).get('version', 1)} 08_Final klasörüne kopyalandı ({len(copied)} dosya); "
+                    "proje dosyalarının hiçbiri taşınmadı ya da silinmedi.") if copied else "Kopyalanacak dosya bulunamadı."
+        if action == "versions":
+            vs = versions(folder)
+            hist = plan.get("history") or []
+            return (f"{folder.name}: {len(vs)} sürüm (v{', v'.join(str(v) for v in vs)}); şu anki v{plan.get('version', vs[-1] if vs else 1)}."
+                    + (f" Son değişiklikler: {'; '.join(hist[-5:])}." if hist else "")) if vs else "Bu projede sürüm kaydı yok."
         if action == "autocad":
             files = _files_of(folder)
             target = files["dxf3d"] if "3" in which else files["dxf"]

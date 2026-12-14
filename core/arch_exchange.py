@@ -1,0 +1,610 @@
+"""The building for the other architecture programs — written from the same geometry as the drawings.
+
+    write_ifc(plan, path)        IFC4 (BIM): storeys, walls with real openings, doors, windows, slabs, roof,
+                                 stairs, spaces with names and areas → Revit (Aç → IFC), ArchiCAD (Aç),
+                                 SketchUp Pro, BIM viewers
+    write_obj(plan, path)        OBJ + MTL with one material per element kind → Lumion, D5 Render,
+                                 SketchUp (İçe aktar), 3ds Max, Twinmotion, any renderer
+    write_sketchup_rb(plan, path) a SketchUp Ruby script that builds the model natively (groups, tags,
+                                 materials, one undo step); SketchUp runs it at start with -RubyStartup
+    verify(path)                 opens a written file again and says what is inside (quality control)
+
+Pure Python; no IFC or 3D library needed at run time.
+"""
+from __future__ import annotations
+
+import math
+import time
+import uuid
+from pathlib import Path
+
+from plugins._arch_layout import Building, WallLine, area2, inset, triangulate
+
+# colours (linear 0–1) and names per element kind; the same everywhere
+KINDS = {
+    "DUVAR": ("Dis duvar", (0.86, 0.83, 0.77)),
+    "IC_DUVAR": ("Ic duvar", (0.92, 0.91, 0.88)),
+    "DOSEME": ("Doseme", (0.62, 0.61, 0.58)),
+    "CATI": ("Cati", (0.55, 0.20, 0.12)),
+    "BALKON": ("Balkon", (0.70, 0.70, 0.68)),
+    "MERDIVEN": ("Merdiven", (0.72, 0.71, 0.68)),
+    "CAM": ("Cam", (0.60, 0.75, 0.82)),
+    "KAPI": ("Kapi", (0.35, 0.20, 0.10)),
+    "PARAPET": ("Parapet", (0.86, 0.83, 0.77)),
+}
+
+
+# ── the building as solids: one list for every exchange format ──────────────
+def _wall_pieces(w: WallLine, wall_h: float):
+    """(outline, z0, height) pieces of a wall around its openings; facade ends take the mitred corner."""
+    from core.arch_drawings import _solid_spans
+    from plugins.autocad_live import _piece
+    pieces = [(u0, u1, 0.0, wall_h) for u0, u1 in _solid_spans(w, None)]
+    for o in w.openings:
+        u0, u1 = o.u - o.width / 2, o.u + o.width / 2
+        if o.bottom > 0:
+            pieces.append((u0, u1, 0.0, o.bottom))
+        if o.bottom + o.height < wall_h - 1e-6:
+            pieces.append((u0, u1, o.bottom + o.height, wall_h))
+    return [(_piece(w, u0, u1), za, zb - za) for u0, u1, za, zb in pieces if u1 - u0 > 1e-3 and zb - za > 1e-3]
+
+
+def _ccw(poly):
+    poly = [(float(x), float(y)) for x, y in poly]
+    return poly if area2(poly) > 0 else poly[::-1]
+
+
+def _band(edges, t):
+    """Mitred outlines of thin walls standing inside connected edges (parapets)."""
+    def off(p, q):
+        L = math.dist(p, q)
+        dx, dy = (q[0] - p[0]) / L, (q[1] - p[1]) / L
+        return (p[0] - dy * t, p[1] + dx * t), (dx, dy)
+
+    def meet(a, b):
+        (p0, d0), (p1, d1) = a, b
+        det = d0[0] * d1[1] - d0[1] * d1[0]
+        if abs(det) < 1e-9:
+            return None
+        k = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / det
+        return (p0[0] + d0[0] * k, p0[1] + d0[1] * k)
+    out = []
+    for p, q in edges:
+        li = off(p, q)
+        prev = next((e for e in edges if math.dist(e[1], p) < 1e-6), None)
+        nxt = next((e for e in edges if math.dist(e[0], q) < 1e-6), None)
+        a = (meet(off(*prev), li) if prev else None) or li[0]
+        b = (meet(li, off(*nxt)) if nxt else None) or (li[0][0] + q[0] - p[0], li[0][1] + q[1] - p[1])
+        out.append(_ccw([p, q, b, a]))
+    return out
+
+
+def elements(plan: dict) -> dict:
+    """Everything as BIM-like elements:
+    {"b": Building, "storeys": [{"level", "z", "name", "walls": [...], "slab", "spaces", "stairs", "balconies",
+     "parapets"}], "roof": {"faces": [...], "solids": [...]}}; solids are (outline, z0, height) in world metres."""
+    from core.arch_drawings import _balcony_rects, model_faces, net_area
+    b = Building(plan)
+    storeys = []
+    for k in range(b.floors + 1):
+        z = k * b.fh
+        st = {"level": k, "z": z, "name": "Zemin kat" if k == 0 else (f"{k}. kat" if k < b.floors else "Çatı katı"),
+              "slab": (_ccw(b.slab_poly(k)), z, b.ts), "walls": [], "spaces": [], "stairs": [], "balconies": [],
+              "parapets": [], "slab_hole": None}
+        if 0 < k < b.floors and b.stairs:
+            x0, y0, x1, y1 = (float(v) for v in b.stairs)
+            st["slab_hole"] = _ccw([(min(x0, x1), min(y0, y1)), (max(x0, x1), min(y0, y1)),
+                                    (max(x0, x1), max(y0, y1)), (min(x0, x1), max(y0, y1))])
+        storeys.append(st)
+    for f in b.levels:
+        st = storeys[f.level]
+        for i, w in enumerate(f.walls):
+            outline = w.quad if w.quad else None
+            st["walls"].append({
+                "name": (f"Dış duvar {w.side} {i + 1}" if w.side else f"İç duvar {i + 1}"),
+                "external": bool(w.side), "line": w, "thickness": w.t, "z": f.z, "height": b.wall_h,
+                "outline": _ccw(outline) if outline else None, "pieces": _wall_pieces(w, b.wall_h),
+                "openings": [{"kind": o.kind, "u": o.u, "width": o.width, "bottom": o.bottom, "height": o.height}
+                             for o in w.openings]})
+        for r in f.rooms:
+            x0, y0, x1, y1 = (float(v) for v in r["rect"])
+            st["spaces"].append({"name": str(r.get("name", "Mahal")), "outline": _ccw(
+                [(min(x0, x1), min(y0, y1)), (max(x0, x1), min(y0, y1)), (max(x0, x1), max(y0, y1)),
+                 (min(x0, x1), max(y0, y1))]), "z": f.z, "height": b.wall_h, "area": net_area(r, b, f.level)})
+        if f.stairs_up:
+            st["stairs"] = stair_solids(b, f.z)
+        for rect in _balcony_rects(b, f.level):
+            st["balconies"].append((_ccw(rect), f.level * b.fh, b.ts))
+    by_level = {}
+    for k, p, q in b.terrace_edges():
+        by_level.setdefault(k, []).append((p, q))
+    for k, edges in by_level.items():
+        for poly in _band(edges, 0.2):
+            storeys[k]["parapets"].append((poly, k * b.fh + b.ts, 1.0))
+    roof = {"faces": [], "solids": []}
+    if b.roof_type == "flat":
+        top = b.polys[-1]
+        roof["solids"].append((_ccw(top), b.top, 0.12))
+        n = len(top)
+        for poly in _band([(top[i], top[(i + 1) % n]) for i in range(n)], 0.2):
+            roof["solids"].append((poly, b.top + 0.12, 0.9))
+    else:
+        roof["faces"] = [q for q, layer in model_faces(b) if layer == "CATI"]
+    return {"b": b, "storeys": storeys, "roof": roof}
+
+
+def stair_solids(b: Building, z_floor: float):
+    """Steps and landings as (outline, z0, height): each step a block from the flight's soffit to its tread."""
+    st = b.stair()
+    ay, h = st["along_y"], st["riser"]
+    out = []
+
+    def rect(r0, r1, l0, l1):
+        (a0, a1), (c0, c1) = sorted((r0, r1)), sorted((l0, l1))
+        pts = [(c0, a0), (c1, a0), (c1, a1), (c0, a1)] if ay else [(a0, c0), (a1, c0), (a1, c1), (a0, c1)]
+        return _ccw(pts)
+    for start, d, l0, l1, zf, count, going in st["flights"]:
+        for i in range(count):
+            r0, r1 = start + d * i * going, start + d * (i + 1) * going
+            top = zf + (i + 1) * h
+            bottom = 0.0 if zf == 0 else max(0.0, top - 0.35)
+            out.append((rect(r0, r1, l0, l1), z_floor + bottom, top - bottom))
+    for r0, r1, l0, l1, zl in st["landings"]:
+        out.append((rect(r0, r1, l0, l1), z_floor + max(0.0, zl - 0.25), min(0.25, zl)))
+    return out
+
+
+def _glass_and_doors(e):
+    """Thin panes in every opening (glass for windows, a leaf for doors) as (outline, z0, height, kind)."""
+    out = []
+    for st in e["storeys"]:
+        for w in st["walls"]:
+            line = w["line"]
+            for o in w["openings"]:
+                kind = "CAM" if o["kind"] == "window" else "KAPI"
+                thick = 0.04
+                p = [line.point(o["u"] - o["width"] / 2, -thick / 2), line.point(o["u"] + o["width"] / 2, -thick / 2),
+                     line.point(o["u"] + o["width"] / 2, thick / 2), line.point(o["u"] - o["width"] / 2, thick / 2)]
+                out.append((_ccw(p), w["z"] + o["bottom"], o["height"], kind, o))
+    return out
+
+
+# ── prisms → triangles ───────────────────────────────────────────────────────
+def prism_triangles(poly, z0, h):
+    """Closed mesh of a vertical prism: (top and bottom triangles + side quads) as lists of xyz points."""
+    poly = _ccw(poly)
+    z1 = z0 + h
+    faces = []
+    for a, b2, c in triangulate(poly):
+        faces.append([(a[0], a[1], z1), (b2[0], b2[1], z1), (c[0], c[1], z1)])
+        faces.append([(c[0], c[1], z0), (b2[0], b2[1], z0), (a[0], a[1], z0)])
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        faces.append([(p[0], p[1], z0), (q[0], q[1], z0), (q[0], q[1], z1), (p[0], p[1], z1)])
+    return faces
+
+
+def _solids_by_kind(e):
+    """[(kind, name, outline, z0, h)] for every solid of the building."""
+    out = []
+    for st in e["storeys"]:
+        out.append(("DOSEME", f"Döşeme {st['level']}", *st["slab"]))
+        for w in st["walls"]:
+            for poly, za, hh in w["pieces"]:
+                out.append(("DUVAR" if w["external"] else "IC_DUVAR", w["name"], poly, w["z"] + za, hh))
+        for poly, z0, hh in st["stairs"]:
+            out.append(("MERDIVEN", f"Merdiven {st['level']}", poly, z0, hh))
+        for poly, z0, hh in st["balconies"]:
+            out.append(("BALKON", f"Balkon {st['level']}", poly, z0, hh))
+        for poly, z0, hh in st["parapets"]:
+            out.append(("PARAPET", f"Teras korkuluğu {st['level']}", poly, z0, hh))
+    for poly, z0, hh in e["roof"]["solids"]:
+        out.append(("CATI", "Çatı", poly, z0, hh))
+    for poly, z0, hh, kind, _o in _glass_and_doors(e):
+        out.append((kind, "Pencere camı" if kind == "CAM" else "Kapı kanadı", poly, z0, hh))
+    return out
+
+
+# ── OBJ + MTL ────────────────────────────────────────────────────────────────
+def write_obj(plan: dict, path: Path) -> Path:
+    """Wavefront OBJ (+ .mtl next to it); y up as renderers expect, metres."""
+    path = Path(path)
+    e = elements(plan)
+    mtl = path.with_suffix(".mtl")
+    lines_m = []
+    for key, (name, (r, g, bl)) in KINDS.items():
+        lines_m += [f"newmtl {name}", f"Kd {r:.3f} {g:.3f} {bl:.3f}", "Ka 0 0 0", "Ks 0.05 0.05 0.05",
+                    f"d {0.35 if key == 'CAM' else 1.0}", "illum 2", ""]
+    mtl.write_text("\n".join(lines_m), encoding="utf-8")
+    out = [f"# {plan.get('name', 'Bina')} — FRIDAY Mimari stüdyo, metre, Y yukarı", f"mtllib {mtl.name}"]
+    vcount = 0
+
+    def emit(face_list):
+        nonlocal vcount
+        for f in face_list:
+            for x, y, z in f:
+                out.append(f"v {x:.4f} {z:.4f} {-y:.4f}")          # Z up (architecture) → Y up (OBJ)
+            idx = " ".join(str(vcount + i + 1) for i in range(len(f)))
+            out.append(f"f {idx}")
+            vcount += len(f)
+    groups = {}
+    for kind, name, poly, z0, hh in _solids_by_kind(e):
+        groups.setdefault(kind, []).append((name, poly, z0, hh))
+    for kind, items in groups.items():
+        out += [f"g {KINDS[kind][0].replace(' ', '_')}", f"usemtl {KINDS[kind][0]}"]
+        for _name, poly, z0, hh in items:
+            emit(prism_triangles(poly, z0, hh))
+    if e["roof"]["faces"]:
+        out += ["g Cati", f"usemtl {KINDS['CATI'][0]}"]
+        for q in e["roof"]["faces"]:
+            pts = [tuple(p) for k, p in enumerate(q) if k == 0 or math.dist(p, q[k - 1]) > 1e-9]
+            if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+                pts = pts[:-1]
+            if len(pts) >= 3:
+                emit([pts, pts[::-1]])                              # both sides: renderers cull back faces
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return path
+
+
+# ── SketchUp (Ruby API) ──────────────────────────────────────────────────────
+def write_sketchup_rb(plan: dict, path: Path, skp_out: Path | None = None) -> Path:
+    """A Ruby script for SketchUp: one undoable operation that builds the building as groups on tags
+    (layers) with materials; with skp_out the model is also saved as a .skp file."""
+    e = elements(plan)
+    name = str(plan.get("name") or "Bina").replace('"', "'")
+    rb = ["# FRIDAY Mimari stüdyo → SketchUp. Çalıştırma: Pencere → Ruby Konsolu → load 'bu dosya'",
+          "# ya da SketchUp.exe -RubyStartup \"bu dosya\". Ölçüler metre.",
+          "module FridayArch",
+          "  def self.poly(pts, z) pts.map { |x, y| Geom::Point3d.new(x.m, y.m, z.m) } end",
+          "  # every solid in its own group: touching solids never merge or cut each other",
+          "  def self.prism(ents, pts, z0, h, mat)",
+          "    g = ents.add_group",
+          "    f = g.entities.add_face(poly(pts, z0))",
+          "    return unless f",
+          "    f.reverse! if f.normal.z > 0",
+          "    f.pushpull(-h.m)",
+          "    g.entities.grep(Sketchup::Face).each { |x| x.material = mat }",
+          "  end",
+          "  def self.build",
+          "    m = Sketchup.active_model",
+          f"    m.start_operation('FRIDAY: {name}', true)",
+          "    mats = {}",
+          ]
+    for key, (mname, (r, g, bl)) in KINDS.items():
+        rb.append(f"    mats['{key}'] = m.materials['{mname}'] || m.materials.add('{mname}')")
+        rb.append(f"    mats['{key}'].color = Sketchup::Color.new({int(r * 255)}, {int(g * 255)}, {int(bl * 255)})")
+        if key == "CAM":
+            rb.append("    mats['CAM'].alpha = 0.35")
+    rb += ["    tags = {}",
+           "    root = m.active_entities.add_group",
+           f"    root.name = \"{name}\""]
+    tag_names = {"DUVAR": "A-DUVAR", "IC_DUVAR": "A-DUVAR-IC", "DOSEME": "A-DOSEME", "CATI": "A-CATI",
+                 "BALKON": "A-BALKON", "MERDIVEN": "A-MERDIVEN", "CAM": "A-PENCERE", "KAPI": "A-KAPI",
+                 "PARAPET": "A-PARAPET"}
+    for key, tname in tag_names.items():
+        rb.append(f"    tags['{key}'] = m.layers['{tname}'] || m.layers.add('{tname}')")
+
+    def fmt(poly):
+        return "[" + ", ".join(f"[{x:.4f}, {y:.4f}]" for x, y in poly) + "]"
+    groups = {}
+    for kind, gname, poly, z0, hh in _solids_by_kind(e):
+        groups.setdefault((kind, gname), []).append((poly, z0, hh))
+    for (kind, gname), items in groups.items():
+        rb.append(f"    g = root.entities.add_group; g.name = \"{gname}\"; g.layer = tags['{kind}']")
+        for poly, z0, hh in items:
+            rb.append(f"    prism(g.entities, {fmt(poly)}, {z0:.4f}, {hh:.4f}, mats['{kind}'])")
+    if e["roof"]["faces"]:
+        rb.append("    g = root.entities.add_group; g.name = 'Çatı'; g.layer = tags['CATI']")
+        for q in e["roof"]["faces"]:
+            pts = []
+            for p in q:
+                if not pts or math.dist(p, pts[-1]) > 1e-9:
+                    pts.append(tuple(p))
+            if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+                pts = pts[:-1]
+            if len(pts) >= 3:
+                coords = ", ".join(f"Geom::Point3d.new({x:.4f}.m, {y:.4f}.m, {z:.4f}.m)" for x, y, z in pts)
+                rb.append(f"    f = g.entities.add_face({coords}); f.material = mats['CATI'] if f; "
+                          "f.back_material = mats['CATI'] if f")
+    rb += ["    m.commit_operation",
+           "    Sketchup.active_model.active_view.zoom_extents"]
+    if skp_out:
+        rb.append(f"    m.save(\"{str(skp_out).replace(chr(92), '/')}\")")
+    rb += ["    puts 'FRIDAY: bina kuruldu'",
+           "  rescue => err",
+           "    m.abort_operation if m",
+           "    puts \"FRIDAY: kurulamadı: #{err.message}\"",
+           "  end",
+           "end",
+           "FridayArch.build"]
+    Path(path).write_text("\n".join(rb) + "\n", encoding="utf-8")
+    return Path(path)
+
+
+# ── IFC4 ─────────────────────────────────────────────────────────────────────
+_B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+
+
+def ifc_guid() -> str:
+    """A 22-character IFC GlobalId (compressed UUID)."""
+    n = uuid.uuid4().int
+    chars = [_B64[(n >> (6 * i)) & 63] for i in range(22)]
+    chars[-1] = _B64[(n >> 126) & 3]
+    return "".join(reversed(chars))
+
+
+def _s(text) -> str:
+    """An IFC string: non-ASCII as \\X2\\ hex (Turkish letters survive every importer)."""
+    out = []
+    for ch in str(text):
+        if ch == "'":
+            out.append("''")
+        elif ch == "\\":
+            out.append("\\\\")
+        elif ord(ch) < 128:
+            out.append(ch)
+        else:
+            out.append(f"\\X2\\{ord(ch):04X}\\X0\\")
+    return "'" + "".join(out) + "'"
+
+
+class _Ifc:
+    def __init__(self):
+        self.lines = []
+        self.n = 0
+
+    def add(self, text) -> str:
+        self.n += 1
+        self.lines.append(f"#{self.n}={text};")
+        return f"#{self.n}"
+
+    def pt(self, *xyz):
+        return self.add("IFCCARTESIANPOINT((" + ",".join(f"{float(v):.6f}" for v in xyz) + "))")
+
+
+def _f(v):
+    return f"{float(v):.6f}"
+
+
+def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
+    e = elements(plan)
+    b = e["b"]
+    x = _Ifc()
+    owner_person = x.add(f"IFCPERSON($,{_s(author or 'Mimar')},$,$,$,$,$,$)")
+    org = x.add("IFCORGANIZATION($,'FRIDAY',$,$,$)")
+    pao = x.add(f"IFCPERSONANDORGANIZATION({owner_person},{org},$)")
+    app = x.add(f"IFCAPPLICATION({org},'1.0','FRIDAY Mimari studyo','FRIDAY')")
+    now = int(time.time())
+    hist = x.add(f"IFCOWNERHISTORY({pao},{app},$,.ADDED.,{now},$,$,{now})")
+    origin = x.pt(0, 0, 0)
+    zdir = x.add("IFCDIRECTION((0.,0.,1.))")
+    xdir = x.add("IFCDIRECTION((1.,0.,0.))")
+    world = x.add(f"IFCAXIS2PLACEMENT3D({origin},{zdir},{xdir})")
+    ctx = x.add(f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,{world},$)")
+    body_ctx = x.add(f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,{ctx},$,.MODEL_VIEW.,$)")
+    u_len = x.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)")
+    u_area = x.add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")
+    u_vol = x.add("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)")
+    u_ang = x.add("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)")
+    units = x.add(f"IFCUNITASSIGNMENT(({u_len},{u_area},{u_vol},{u_ang}))")
+    project = x.add(f"IFCPROJECT('{ifc_guid()}',{hist},{_s(plan.get('name', 'Proje'))},$,$,$,$,({ctx}),{units})")
+
+    def placement(rel_to, z=0.0):
+        loc = x.pt(0, 0, z)
+        ax = x.add(f"IFCAXIS2PLACEMENT3D({loc},{zdir},{xdir})")
+        return x.add(f"IFCLOCALPLACEMENT({rel_to if rel_to else '$'},{ax})")
+    site_pl = placement(None)
+    site = x.add(f"IFCSITE('{ifc_guid()}',{hist},'Arsa',$,$,{site_pl},$,$,.ELEMENT.,$,$,$,$,$)")
+    bld_pl = placement(site_pl)
+    bld = x.add(f"IFCBUILDING('{ifc_guid()}',{hist},{_s(plan.get('name', 'Bina'))},$,$,{bld_pl},$,$,.ELEMENT.,$,$,$)")
+    x.add(f"IFCRELAGGREGATES('{ifc_guid()}',{hist},$,$,{project},({site}))")
+    x.add(f"IFCRELAGGREGATES('{ifc_guid()}',{hist},$,$,{site},({bld}))")
+
+    def profile(poly):
+        pts = [x.pt(px, py) for px, py in poly]
+        pl = x.add("IFCPOLYLINE((" + ",".join(pts + [pts[0]]) + "))")
+        return x.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{pl})")
+
+    def extrusion(poly, z0, h):
+        pos = x.add(f"IFCAXIS2PLACEMENT3D({x.pt(0, 0, z0)},{zdir},{xdir})")
+        return x.add(f"IFCEXTRUDEDAREASOLID({profile(poly)},{pos},{zdir},{_f(h)})")
+
+    def shape(items, kind="SweptSolid"):
+        rep = x.add(f"IFCSHAPEREPRESENTATION({body_ctx},'Body','{kind}',(" + ",".join(items) + "))")
+        return x.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))")
+
+    colours = {}
+
+    def style(kind, item_ids):
+        if kind not in colours:
+            name, (r, g, bl) = KINDS[kind]
+            rgb = x.add(f"IFCCOLOURRGB($,{_f(r)},{_f(g)},{_f(bl)})")
+            rend = x.add(f"IFCSURFACESTYLESHADING({rgb},{_f(0.65 if kind == 'CAM' else 0.0)})")
+            colours[kind] = x.add(f"IFCSURFACESTYLE({_s(name)},.BOTH.,({rend}))")
+        for item in item_ids:
+            x.add(f"IFCSTYLEDITEM({item},({colours[kind]}),$)")
+
+    def element(entity, name, pl, items, kind, extra=""):
+        style(kind, items)
+        return x.add(f"{entity}('{ifc_guid()}',{hist},{_s(name)},$,$,{pl},{shape(items)},$" + extra + ")")
+
+    def props(obj, pset, values):
+        ps = []
+        for k, v in values.items():
+            if isinstance(v, bool):
+                val = f"IFCBOOLEAN(.{'T' if v else 'F'}.)"
+            elif isinstance(v, (int, float)):
+                val = f"IFCREAL({_f(v)})"
+            else:
+                val = f"IFCLABEL({_s(v)})"
+            ps.append(x.add(f"IFCPROPERTYSINGLEVALUE({_s(k)},$,{val},$)"))
+        pset_id = x.add(f"IFCPROPERTYSET('{ifc_guid()}',{hist},{_s(pset)},$,(" + ",".join(ps) + "))")
+        x.add(f"IFCRELDEFINESBYPROPERTIES('{ifc_guid()}',{hist},$,$,({obj}),{pset_id})")
+
+    storeys_ids = []
+    for st in e["storeys"]:
+        elev = st["z"]
+        st_pl = placement(bld_pl, elev)
+        sid = x.add(f"IFCBUILDINGSTOREY('{ifc_guid()}',{hist},{_s(st['name'])},$,$,{st_pl},$,$,.ELEMENT.,{_f(elev)})")
+        storeys_ids.append(sid)
+        contained, spaces = [], []
+        local = lambda z: z - elev                                         # noqa: E731 — z inside the storey
+        # slab (with the stair hole as a real opening)
+        poly, z0, h = st["slab"]
+        slab_pl = placement(st_pl)
+        slab_type = ".BASESLAB." if st["level"] == 0 else (".ROOF." if st["level"] == b.floors else ".FLOOR.")
+        slab = element("IFCSLAB", f"Döşeme {st['level']}", slab_pl, [extrusion(poly, local(z0), h)], "DOSEME",
+                       f",{slab_type}")
+        contained.append(slab)
+        if st["slab_hole"]:
+            op_pl = placement(slab_pl)
+            hole = x.add(f"IFCOPENINGELEMENT('{ifc_guid()}',{hist},'Merdiven boşluğu',$,$,{op_pl},"
+                         f"{shape([extrusion(st['slab_hole'], local(z0) - 0.05, h + 0.1)])},$,.OPENING.)")
+            x.add(f"IFCRELVOIDSELEMENT('{ifc_guid()}',{hist},$,$,{slab},{hole})")
+        # walls: the whole wall body, openings cut by opening elements filled with doors/windows
+        for w in st["walls"]:
+            line = w["line"]
+            outline = w["outline"] or _ccw([line.point(0, -w["thickness"] / 2), line.point(line.length, -w["thickness"] / 2),
+                                            line.point(line.length, w["thickness"] / 2), line.point(0, w["thickness"] / 2)])
+            wpl = placement(st_pl)
+            wall = element("IFCWALL", w["name"], wpl, [extrusion(outline, local(w["z"]), w["height"])],
+                           "DUVAR" if w["external"] else "IC_DUVAR", ",.STANDARD.")
+            props(wall, "Pset_WallCommon", {"IsExternal": w["external"], "LoadBearing": w["external"],
+                                            "Reference": f"{w['thickness'] * 100:.0f} cm"})
+            contained.append(wall)
+            for o in w["openings"]:
+                cut = 0.2
+                p = [line.point(o["u"] - o["width"] / 2, -w["thickness"] / 2 - cut),
+                     line.point(o["u"] + o["width"] / 2, -w["thickness"] / 2 - cut),
+                     line.point(o["u"] + o["width"] / 2, w["thickness"] / 2 + cut),
+                     line.point(o["u"] - o["width"] / 2, w["thickness"] / 2 + cut)]
+                op_pl = placement(wpl)
+                opening = x.add(f"IFCOPENINGELEMENT('{ifc_guid()}',{hist},'Boşluk',$,$,{op_pl},"
+                                f"{shape([extrusion(_ccw(p), local(w['z']) + o['bottom'], o['height'])])},$,.OPENING.)")
+                x.add(f"IFCRELVOIDSELEMENT('{ifc_guid()}',{hist},$,$,{wall},{opening})")
+                pane = [line.point(o["u"] - o["width"] / 2, -0.03), line.point(o["u"] + o["width"] / 2, -0.03),
+                        line.point(o["u"] + o["width"] / 2, 0.03), line.point(o["u"] - o["width"] / 2, 0.03)]
+                fill_pl = placement(op_pl)
+                solid = extrusion(_ccw(pane), local(w["z"]) + o["bottom"], o["height"])
+                if o["kind"] == "window":
+                    fill = element("IFCWINDOW", "Pencere", fill_pl, [solid], "CAM",
+                                   f",{_f(o['height'])},{_f(o['width'])},.WINDOW.,.SINGLE_PANEL.,$")
+                else:
+                    label = {"entrance": "Giriş kapısı", "balcony": "Balkon kapısı"}.get(o["kind"], "Kapı")
+                    fill = element("IFCDOOR", label, fill_pl, [solid], "KAPI",
+                                   f",{_f(o['height'])},{_f(o['width'])},.DOOR.,.SINGLE_SWING_LEFT.,$")
+                x.add(f"IFCRELFILLSELEMENT('{ifc_guid()}',{hist},$,$,{opening},{fill})")
+                contained.append(fill)
+        if st["stairs"]:
+            items = [extrusion(poly, local(z0), h) for poly, z0, h in st["stairs"]]
+            stair = element("IFCSTAIR", f"Merdiven {st['level']}", placement(st_pl), items, "MERDIVEN",
+                            ",.HALF_TURN_STAIR." if len(b.stair()["flights"]) == 2 else ",.STRAIGHT_RUN_STAIR.")
+            s_ = b.stair()
+            props(stair, "Pset_StairCommon", {"NumberOfRiser": s_["steps"], "RiserHeight": s_["riser"],
+                                              "TreadLength": s_["flights"][0][6]})
+            contained.append(stair)
+        for k, (poly, z0, h) in enumerate(st["balconies"]):
+            contained.append(element("IFCSLAB", f"Balkon {st['level']}-{k + 1}", placement(st_pl),
+                                     [extrusion(poly, local(z0), h)], "BALKON", ",.LANDING."))
+        for k, (poly, z0, h) in enumerate(st["parapets"]):
+            contained.append(element("IFCRAILING", f"Teras korkuluğu {k + 1}", placement(st_pl),
+                                     [extrusion(poly, local(z0), h)], "PARAPET", ",.PARAPET."))
+        for sp in st["spaces"]:
+            sp_pl = placement(st_pl)
+            sp_id = x.add(f"IFCSPACE('{ifc_guid()}',{hist},{_s(sp['name'])},$,$,{sp_pl},"
+                          f"{shape([extrusion(sp['outline'], local(sp['z']), sp['height'])])},{_s(sp['name'])},"
+                          ".ELEMENT.,.INTERNAL.,$)")
+            area = x.add(f"IFCQUANTITYAREA('NetFloorArea',$,$,{_f(sp['area'])},$)")
+            qto = x.add(f"IFCELEMENTQUANTITY('{ifc_guid()}',{hist},'Qto_SpaceBaseQuantities',$,$,({area}))")
+            x.add(f"IFCRELDEFINESBYPROPERTIES('{ifc_guid()}',{hist},$,$,({sp_id}),{qto})")
+            spaces.append(sp_id)
+        if st["level"] == b.floors:                                        # the roof belongs to the top storey
+            items = [extrusion(poly, local(z0), h) for poly, z0, h in e["roof"]["solids"]]
+            faces = []
+            for q in e["roof"]["faces"]:
+                pts = []
+                for p_ in q:
+                    if not pts or math.dist(p_, pts[-1]) > 1e-9:
+                        pts.append(p_)
+                if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+                    pts = pts[:-1]
+                if len(pts) >= 3:
+                    loop = x.add("IFCPOLYLOOP((" + ",".join(x.pt(px, py, local(pz)) for px, py, pz in pts) + "))")
+                    bound = x.add(f"IFCFACEOUTERBOUND({loop},.T.)")
+                    faces.append(x.add(f"IFCFACE(({bound}))"))
+            if faces:
+                shell = x.add("IFCOPENSHELL((" + ",".join(faces) + "))")
+                items.append(x.add(f"IFCSHELLBASEDSURFACEMODEL(({shell}))"))
+            if items:
+                kind = "SweptSolid" if not faces else "SurfaceModel" if not e["roof"]["solids"] else "SurfaceModel"
+                style("CATI", items)
+                rep = x.add(f"IFCSHAPEREPRESENTATION({body_ctx},'Body','{kind}',(" + ",".join(items) + "))")
+                pds = x.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))")
+                roof_type = {"flat": ".FLAT_ROOF.", "gable": ".GABLE_ROOF.", "hip": ".HIP_ROOF."}.get(b.roof_type, ".NOTDEFINED.")
+                contained.append(x.add(f"IFCROOF('{ifc_guid()}',{hist},'Çatı',$,$,{placement(st_pl)},{pds},$,{roof_type})"))
+        if contained:
+            x.add(f"IFCRELCONTAINEDINSPATIALSTRUCTURE('{ifc_guid()}',{hist},$,$,(" + ",".join(contained) + f"),{sid})")
+        if spaces:
+            x.add(f"IFCRELAGGREGATES('{ifc_guid()}',{hist},$,$,{sid},(" + ",".join(spaces) + "))")
+    x.add(f"IFCRELAGGREGATES('{ifc_guid()}',{hist},$,$,{bld},(" + ",".join(storeys_ids) + "))")
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    head = ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');",
+            f"FILE_NAME({_s(Path(path).name)},'{stamp}',({_s(author or 'Mimar')}),('FRIDAY'),'FRIDAY Mimari studyo',"
+            "'FRIDAY','');", "FILE_SCHEMA(('IFC4'));", "ENDSEC;", "DATA;"]
+    Path(path).write_text("\n".join(head + x.lines + ["ENDSEC;", "END-ISO-10303-21;"]) + "\n", encoding="utf-8")
+    return Path(path)
+
+
+# ── quality control: open what was written ───────────────────────────────────
+def verify(path: Path) -> tuple[bool, str]:
+    """(ok, what is inside) — every file read back the way the receiving program would start reading it."""
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size == 0:
+        return False, f"{path.name}: dosya yok ya da boş"
+    ext = path.suffix.lower()
+    try:
+        if ext == ".dxf":
+            text = path.read_bytes().decode("cp1254", errors="replace")
+            ents = text.count("\n0\nLINE") + text.count("\n0\nPOLYLINE") + text.count("\n0\n3DFACE") \
+                + text.count("\n0\nTEXT") + text.count("\n0\nSOLID") + text.count("\n0\nLWPOLYLINE")
+            ok = "ENTITIES" in text and text.rstrip().endswith("EOF") and ents > 0
+            return ok, f"{path.name}: {ents} çizim nesnesi" + ("" if ok else " — dosya eksik bitmiş")
+        if ext == ".pdf":
+            data = path.read_bytes()
+            pages = data.count(b"/Type /Page") - data.count(b"/Type /Pages")
+            ok = data.startswith(b"%PDF") and b"%%EOF" in data[-1024:] and pages > 0
+            return ok, f"{path.name}: {pages} sayfa"
+        if ext in (".png", ".jpg", ".jpeg"):
+            from PIL import Image
+            with Image.open(path) as im:
+                im.verify()
+            with Image.open(path) as im:
+                return True, f"{path.name}: {im.width}×{im.height}"
+        if ext == ".ifc":
+            text = path.read_text(encoding="utf-8")
+            counts = {k: text.count(f"={k}(") for k in ("IFCWALL", "IFCSLAB", "IFCWINDOW", "IFCDOOR",
+                                                        "IFCBUILDINGSTOREY", "IFCSPACE")}
+            ids = [int(line.split("=", 1)[0][1:]) for line in text.splitlines() if line.startswith("#")]
+            refs = {int(r) for r in __import__("re").findall(r"#(\d+)", "\n".join(
+                line.split("=", 1)[1] for line in text.splitlines() if line.startswith("#")))}
+            dangling = refs - set(ids)
+            ok = text.startswith("ISO-10303-21;") and "FILE_SCHEMA(('IFC4'))" in text and counts["IFCWALL"] > 0 \
+                and not dangling
+            return ok, (f"{path.name}: {counts['IFCBUILDINGSTOREY']} kat, {counts['IFCWALL']} duvar, "
+                        f"{counts['IFCSLAB']} döşeme, {counts['IFCWINDOW']} pencere, {counts['IFCDOOR']} kapı, "
+                        f"{counts['IFCSPACE']} mahal" + (f" — {len(dangling)} kopuk bağlantı" if dangling else ""))
+        if ext == ".obj":
+            text = path.read_text(encoding="utf-8")
+            v = text.count("\nv ")
+            f = text.count("\nf ")
+            ok = v > 0 and f > 0 and path.with_suffix(".mtl").is_file()
+            return ok, f"{path.name}: {v} köşe, {f} yüz" + ("" if ok else " — malzeme dosyası eksik")
+        if ext == ".rb":
+            text = path.read_text(encoding="utf-8")
+            opens = sum(text.count(k) for k in ("module ", "def ", " do", "begin")) - text.count("rescue") * 0
+            ok = "FridayArch.build" in text and text.count("start_operation") == 1 and "commit_operation" in text
+            return ok, f"{path.name}: SketchUp betiği, {text.count('prism(')} katı"
+        return True, f"{path.name}: {path.stat().st_size // 1024} KB"
+    except Exception as exc:
+        return False, f"{path.name}: açılamadı ({type(exc).__name__}: {exc})"

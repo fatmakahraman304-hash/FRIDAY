@@ -112,8 +112,17 @@ class Studio(unittest.TestCase):
         self.assertIn("A-A KESİTİ", out)
         self.assertTrue(shown and Path(shown[0][0]).is_file())
         folder = architect.project_dir()
-        for name in ("plan.json", "cizim-seti.dxf", "model-3b.dxf", "pafta-seti.pdf", "alan-tablosu.txt"):
-            self.assertTrue((folder / name).is_file(), name)
+        self.assertTrue((folder / "plan.json").is_file())
+        for sub, ending in (("02_Konsept", "_v01_alan-tablosu.txt"), ("03_AutoCAD", "_v01_cizim-seti.dxf"),
+                            ("03_AutoCAD", "_v01_model-3b.dxf"), ("04_Revit", "_v01_model.ifc"),
+                            ("05_SketchUp", "_v01_kur.rb"), ("06_Render", "_v01_model.obj"),
+                            ("06_Render", "_v01_model.mtl"), ("07_Sunum", "_v01_pafta-seti.pdf"),
+                            ("02_Konsept", "_v01_kalite-kontrol.txt")):
+            found = [p for p in (folder / sub).iterdir() if p.name.endswith(ending)]
+            self.assertTrue(found, f"{sub}/*{ending}")
+            self.assertRegex(found[0].name, r"^ornek-villa_\d{8}_v01_")
+        self.assertTrue((folder / "01_Referanslar").is_dir() and (folder / "08_Final").is_dir())
+        self.assertIn("Kalite kontrol: bütün dosyalar", out)
         self.assertIn("Toplam brüt", architect.run({"action": "areas"}))
         self.assertIn("Teknik kontrol", architect.run({"action": "check"}))
         narrow = dict(architect.SAMPLE, stairs={"rect": [-1.0, 0.0, -0.2, 4.6]})
@@ -131,7 +140,18 @@ class Studio(unittest.TestCase):
             return new
         with mock.patch("plugins._blender_brain.edit_plan", side_effect=edit):
             out, new, files = architect.edit_project(folder, "balkonu kaldır")
-        self.assertTrue(out.name.endswith("-v2"))
+        self.assertEqual(out, folder)                                     # same project, a new version
+        self.assertEqual(files["version"], 2)
+        self.assertEqual(architect.versions(folder), [1, 2])
+        v1 = [p for p in (folder / "03_AutoCAD").iterdir() if "_v01_" in p.name]
+        v2 = [p for p in (folder / "03_AutoCAD").iterdir() if "_v02_" in p.name]
+        self.assertEqual(len(v1), 2)                                     # version 1 kept untouched
+        self.assertEqual(len(v2), 2)
+        self.assertIn("balconies", json.loads(next((folder / "02_Konsept").glob("*_v01_plan.json")).read_text(encoding="utf-8")))
+        self.assertIn("v1, v2", architect.run({"action": "versions"}))
+        final = architect.run({"action": "final"})
+        self.assertIn("08_Final", final)
+        self.assertTrue(any("_v02_" in p.name for p in (folder / "08_Final").iterdir()))
         self.assertNotIn("balconies", new)
         self.assertEqual(new["history"], ["balkonu kaldır"])
         self.assertEqual(json.loads((out / "plan.json").read_text(encoding="utf-8"))["rooms"], architect.SAMPLE["rooms"])
