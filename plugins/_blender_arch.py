@@ -23,6 +23,10 @@ y = depth; the FRONT facade faces -y. Metres.
                 "roof_color": [r,g,b], "frame_color": [r,g,b], "door_color": [r,g,b]}
     }
     outdoor(target=None)  — grass site, sun, sky, architectural camera (instead of studio() for buildings)
+
+Shapes: "footprint" (any outline, curved walls as {"arc": …}) and "floor_footprints" (setbacks → terraces) come
+from plugins/_arch_layout.py, the geometry the drawings and AutoCAD use too; stairs: {"rect", "type": "auto" |
+"straight" | "u", "riser", "handrail"} — steps, landings and handrails from the same stair_flights().
 """
 from __future__ import annotations
 
@@ -109,7 +113,8 @@ def _part(parent, obj):
 class Wall:
     """A straight wall from a to b (2D), z0..z0+h, thickness t, with openings along it."""
 
-    def __init__(self, name, a, b, z0, h, t, outward=None):
+    def __init__(self, name, a, b, z0, h, t, outward=None, quad=None):
+        self.quad = quad            # a mitred outline (4 points) instead of a plain box: angled corners close exactly
         self.name, self.a, self.b, self.z0, self.h, self.t = name, Vector((*a, 0)), Vector((*b, 0)), z0, h, t
         d = self.b - self.a
         self.length = d.length
@@ -133,8 +138,14 @@ class Wall:
         return Vector((p.x, p.y, self.z0 + z))
 
     def build(self, material):
-        mid = (self.a + self.b) / 2
-        obj = _boxes_mesh(self.name, [((mid.x, mid.y, self.z0 + self.h / 2), (self.length, self.t, self.h), self.rz)])
+        if self.quad:
+            q = list(self.quad)
+            if (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]) < 0:
+                q.reverse()
+            obj = _prism(self.name, q, self.z0, self.z0 + self.h)
+        else:
+            mid = (self.a + self.b) / 2
+            obj = _boxes_mesh(self.name, [((mid.x, mid.y, self.z0 + self.h / 2), (self.length, self.t, self.h), self.rz)])
         cutters = []
         for u, w, bottom, height, _kind in self.openings:
             c = self.point(u, bottom + height / 2)
@@ -290,103 +301,64 @@ def _materials(style):
     }
 
 
-# ── rooms → interior walls ───────────────────────────────────────────────────
-
-def _interior_segments(rooms, W, D, t_out):
-    """Room edges that are not on the facade, merged where two rooms share them."""
-    inner_x0, inner_x1, inner_y0, inner_y1 = -W / 2 + t_out, W / 2 - t_out, -D / 2 + t_out, D / 2 - t_out
-    horiz, vert = {}, {}
-    for r in rooms:
-        x0, y0, x1, y1 = (float(v) for v in r["rect"])
-        x0, x1 = sorted((x0, x1))
-        y0, y1 = sorted((y0, y1))
-        for y in (y0, y1):
-            if abs(y - inner_y0) > 0.3 and abs(y - inner_y1) > 0.3 and abs(y + D / 2) > 0.3 and abs(y - D / 2) > 0.3:
-                horiz.setdefault(round(y, 2), []).append((max(x0, inner_x0), min(x1, inner_x1), r["name"]))
-        for x in (x0, x1):
-            if abs(x - inner_x0) > 0.3 and abs(x - inner_x1) > 0.3 and abs(x + W / 2) > 0.3 and abs(x - W / 2) > 0.3:
-                vert.setdefault(round(x, 2), []).append((max(y0, inner_y0), min(y1, inner_y1), r["name"]))
-
-    def merge(spans):
-        spans = sorted(spans)
-        out = []
-        for a, b, n in spans:
-            if b - a < 0.3:
-                continue
-            if out and a <= out[-1][1] + 0.05:
-                out[-1] = (out[-1][0], max(out[-1][1], b), out[-1][2] + [n])
-            else:
-                out.append((a, b, [n]))
-        return out
-    segs = []
-    for y, spans in horiz.items():
-        for a, b, names in merge(spans):
-            segs.append(((a, y), (b, y), names))
-    for x, spans in vert.items():
-        for a, b, names in merge(spans):
-            segs.append(((x, a), (x, b), names))
-    return segs
-
-
 # ── stairs ───────────────────────────────────────────────────────────────────
 
-def _stairs(name, rect, z_base, rise, mat):
-    """Solid steps from z_base up `rise`; a switchback with a landing when one flight does not fit."""
-    x0, y0, x1, y1 = rect
-    x0, x1 = sorted((x0, x1))
-    y0, y1 = sorted((y0, y1))
-    n = max(2, math.ceil(rise / 0.18))
-    h = rise / n
-    along_y = (y1 - y0) >= (x1 - x0)
-    L, Wd = ((y1 - y0), (x1 - x0)) if along_y else ((x1 - x0), (y1 - y0))
+def _stairs(name, rect, z_base, rise, mat, spec=None, mats=None):
+    """Solid steps with nosings from z_base up `rise`, landings, and a handrail on every flight."""
+    st = _layout().stair_flights(rect, rise, spec)
+    along_y, h = st["along_y"], st["riser"]
     boxes = []
 
-    def step(i, start, direction, lane0, lane1, z0, count, going):
-        top = z0 + (i + 1) * h
-        s = start + direction * (i + 0.5) * going
-        c_lane = (lane0 + lane1) / 2
-        w_lane = lane1 - lane0
-        hgt = top - z_base
+    def put(a_c, l_c, a_len, l_len, z_bottom, z_top):
         if along_y:
-            boxes.append(((c_lane, s, z_base + hgt / 2), (w_lane, going, hgt), 0))
+            boxes.append(((l_c, a_c, (z_bottom + z_top) / 2), (l_len, a_len, z_top - z_bottom), 0))
         else:
-            boxes.append(((s, c_lane, z_base + hgt / 2), (going, w_lane, hgt), 0))
-    a0, a1 = (y0, y1) if along_y else (x0, x1)
-    l0, l1 = (x0, x1) if along_y else (y0, y1)
-    if n * 0.26 <= L:                                       # one straight flight
-        going = min(0.3, L / n)
-        for i in range(n):
-            step(i, a0, 1, l0, l1, z_base, n, going)
-    else:                                                    # two flights and a landing
-        half = n // 2
-        landing = min(max(Wd / 2, 1.0), L * 0.35)
-        going = min(0.3, (L - landing) / max(half, n - half))
-        mid = (l0 + l1) / 2
-        for i in range(half):
-            step(i, a0, 1, l0, mid - 0.02, z_base, half, going)
-        z_land = z_base + half * h
-        land_c = a1 - landing / 2
-        if along_y:
-            boxes.append((((l0 + l1) / 2, land_c, z_base + (z_land - z_base) / 2), (l1 - l0, landing, z_land - z_base), 0))
-        else:
-            boxes.append(((land_c, (l0 + l1) / 2, z_base + (z_land - z_base) / 2), (landing, l1 - l0, z_land - z_base), 0))
-        start2 = a1 - landing
-        for i in range(n - half):
-            top = z_land + (i + 1) * h
-            s = start2 - (i + 0.5) * going
-            hgt = top - z_base
-            if along_y:
-                boxes.append((((mid + 0.02 + l1) / 2, s, z_base + hgt / 2), (l1 - mid - 0.02, going, hgt), 0))
-            else:
-                boxes.append(((s, (mid + 0.02 + l1) / 2, z_base + hgt / 2), (going, l1 - mid - 0.02, hgt), 0))
-    obj = _boxes_mesh(name, boxes)
+            boxes.append(((a_c, l_c, (z_bottom + z_top) / 2), (a_len, l_len, z_top - z_bottom), 0))
+    for start, d, lane0, lane1, zf, count, going in st["flights"]:
+        for i in range(count):
+            top = zf + (i + 1) * h
+            s = start + d * (i + 0.5) * going
+            put(s, (lane0 + lane1) / 2, going, lane1 - lane0, max(0.0, top - 0.35) if zf > 0 else 0.0, top)
+    for a_lo, a_hi, lane0, lane1, zl in st["landings"]:
+        put((a_lo + a_hi) / 2, (lane0 + lane1) / 2, a_hi - a_lo, lane1 - lane0, max(0.0, zl - 0.25), zl)
+    for start, d, lane0, lane1, zf, count, going in st["flights"][1:]:   # the upper flight's sloping slab
+        for i in range(count):
+            s = start + d * (i + 0.5) * going
+            put(s, (lane0 + lane1) / 2, going, lane1 - lane0, max(0.0, zf + i * h - 0.2), zf + i * h + 0.05)
+    obj = _boxes_mesh(name, [(( c[0], c[1], c[2] + z_base), size, rz) for c, size, rz in boxes])
     assign(obj, mat)
+    if mats is None or (spec or {}).get("handrail", True) is False:
+        return obj
+    rails = []
+    rail_h = 0.9
+    for k, (start, d, lane0, lane1, zf, count, going) in enumerate(st["flights"]):
+        lane = lane1 - 0.06 if (d > 0 and len(st["flights"]) == 1) else (lane1 - 0.06 if d > 0 else lane0 + 0.06)
+        a_s, a_e = start + d * 0.5 * going, start + d * (count - 0.5) * going
+        z_s, z_e = z_base + zf + h + rail_h, z_base + zf + count * h + rail_h
+        run = abs(a_e - a_s)
+        slope = math.degrees(math.atan2(z_e - z_s, run)) if run > 1e-6 else 0.0
+        length = math.hypot(run, z_e - z_s)
+        a_c, z_c = (a_s + a_e) / 2, (z_s + z_e) / 2
+        if along_y:
+            bar = box(f"Küpeşte {name.lower()}-{k + 1}", (0.05, length, 0.05), (lane, a_c, z_c), bevel=0.01, rot=(slope * d, 0, 0))
+        else:
+            bar = box(f"Küpeşte {name.lower()}-{k + 1}", (length, 0.05, 0.05), (a_c, lane, z_c), bevel=0.01, rot=(0, -slope * d, 0))
+        rails.append(bar)
+        posts = max(2, int(run / 1.1) + 1)
+        for q in range(posts):
+            f = q / (posts - 1)
+            a = a_s + (a_e - a_s) * f
+            z_step = z_base + zf + h * (1 + f * (count - 1))
+            loc = (lane, a, z_step + rail_h / 2) if along_y else (a, lane, z_step + rail_h / 2)
+            rails.append(box(f"Küpeşte dikmesi {name.lower()}-{k + 1}-{q + 1}", (0.03, 0.03, rail_h), loc, bevel=0.003))
+    for r in rails:
+        assign(r, mats["metal"])
     return obj
 
 
 # ── roofs ────────────────────────────────────────────────────────────────────
 
-def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall):
+def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall, along_x=None):
     o = overhang
     hw, hd = W / 2 + o, D / 2 + o
     if kind == "flat":
@@ -404,7 +376,7 @@ def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall):
         _cut(cap, [((0, 0, z + 1.05), (W - 0.42, D - 0.42, 0.4), 0)])
         assign(cap, mats["sill"])
         return [slab] + rail + [cap]
-    ridge_along_x = W >= D
+    ridge_along_x = W >= D if along_x is None else along_x
     span = hd if ridge_along_x else hw
     rise = span * math.tan(math.radians(pitch))
     bm = bmesh.new()
@@ -473,116 +445,188 @@ def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall):
 
 # ── the building ─────────────────────────────────────────────────────────────
 
+def _layout():
+    """The shared geometry (plugins/_arch_layout.py): loaded as its own module by the kit loaders."""
+    import sys
+    mod = sys.modules.get("_arch_layout")
+    if mod is None:
+        from plugins import _arch_layout as mod            # outside Blender (tests)
+    return mod
+
+
+def _prism(name, poly, z0, z1):
+    """A vertical prism over any simple polygon (slabs, terraces, flat roofs)."""
+    bm = bmesh.new()
+    bottom = [bm.verts.new((x, y, z0)) for x, y in poly]
+    top = [bm.verts.new((x, y, z1)) for x, y in poly]
+    bm.faces.new(list(reversed(bottom)))
+    bm.faces.new(top)
+    n = len(poly)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((bottom[i], bottom[j], top[j], top[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _band(name, segments, z0, h, t):
+    """One mesh: walls of thickness t standing inside connected edges (counter-clockwise), corners mitred at any
+    angle — parapets on terraces and flat roofs, closed rings or open runs."""
+    def offset_line(p, q):
+        L = math.dist(p, q)
+        dx, dy = (q[0] - p[0]) / L, (q[1] - p[1]) / L
+        return (p[0] - dy * t, p[1] + dx * t), (dx, dy)
+
+    def meet(l0, l1):
+        (p0, d0), (p1, d1) = l0, l1
+        det = d0[0] * d1[1] - d0[1] * d1[0]
+        if abs(det) < 1e-9:
+            return None
+        k = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / det
+        return (p0[0] + d0[0] * k, p0[1] + d0[1] * k)
+    segs = [(tuple(p), tuple(q)) for p, q in segments if math.dist(p, q) > 1e-6]
+    bm = bmesh.new()
+    for i, (p, q) in enumerate(segs):
+        li = offset_line(p, q)
+        prev = next((s_ for s_ in segs if math.dist(s_[1], p) < 1e-6), None)
+        nxt = next((s_ for s_ in segs if math.dist(s_[0], q) < 1e-6), None)
+        a_in = (meet(offset_line(*prev), li) if prev else None) or li[0]
+        b_in = (meet(li, offset_line(*nxt)) if nxt else None) or (li[0][0] + (q[0] - p[0]), li[0][1] + (q[1] - p[1]))
+        quad = [p, q, b_in, a_in]
+        vb = [bm.verts.new((x, y, z0)) for x, y in quad]
+        vt = [bm.verts.new((x, y, z0 + h)) for x, y in quad]
+        bm.faces.new(list(reversed(vb)))
+        bm.faces.new(vt)
+        for k in range(4):
+            bm.faces.new((vb[k], vb[(k + 1) % 4], vt[(k + 1) % 4], vt[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _balcony(tag, w, u, level, b, bal, mats):
+    t, ts, fh = b.t, b.ts, b.fh
+    depth, width = float(bal.get("depth", 1.4)), float(bal.get("width", 3.4))
+    zb = level * fh
+    base = w.point(u, 0)
+    cx, cy = base.x + w.normal.x * (t / 2 + depth / 2), base.y + w.normal.y * (t / 2 + depth / 2)
+    sl = box(f"Balkon {tag}", (width, depth, ts), (cx, cy, zb + ts / 2), bevel=0.01, rot=(0, 0, w.rz))
+    assign(sl, mats["slab"])
+    rail_h = 1.05
+    along, outn = w.dir, w.normal
+    corners = [base + along * (-width / 2 + 0.04) + outn * (t / 2 + 0.04),
+               base + along * (-width / 2 + 0.04) + outn * (t / 2 + depth - 0.04),
+               base + along * (width / 2 - 0.04) + outn * (t / 2 + depth - 0.04),
+               base + along * (width / 2 - 0.04) + outn * (t / 2 + 0.04)]
+    for k, cpt in enumerate(corners):
+        post = box(f"Balkon {tag} dikme {k + 1}", (0.05, 0.05, rail_h), (cpt.x, cpt.y, zb + ts + rail_h / 2), bevel=0.003)
+        assign(post, mats["metal"])
+    for k in range(3):
+        a2, b2 = corners[k], corners[k + 1]
+        mid = (a2 + b2) / 2
+        ln = (b2 - a2).length
+        rz = math.degrees(math.atan2((b2 - a2).y, (b2 - a2).x))
+        top_ = box(f"Balkon {tag} küpeşte {k + 1}", (ln + 0.05, 0.06, 0.05), (mid.x, mid.y, zb + ts + rail_h + 0.025), bevel=0.004, rot=(0, 0, rz))
+        assign(top_, mats["metal"])
+        if bal.get("rail", "glass") == "glass":
+            pane = box(f"Balkon {tag} cam {k + 1}", (ln - 0.05, 0.012, rail_h - 0.06), (mid.x, mid.y, zb + ts + (rail_h - 0.06) / 2 + 0.03), bevel=0, rot=(0, 0, rz))
+            assign(pane, mats["rail_glass"])
+        else:
+            for q in range(1, int(ln / 0.12)):
+                pt = a2 + (b2 - a2) * (q / int(ln / 0.12))
+                bar = box(f"Balkon {tag} çubuk {k + 1}-{q}", (0.018, 0.018, rail_h), (pt.x, pt.y, zb + ts + rail_h / 2), bevel=0)
+                assign(bar, mats["metal"])
+
+
+def _flat_roof(name, poly, z, mats):
+    slab = _prism(f"{name} teras", poly, z, z + 0.12)
+    assign(slab, mats["flat_roof"])
+    n = len(poly)
+    edges = [(poly[i], poly[(i + 1) % n]) for i in range(n)]
+    rail = _band(f"{name} parapet", edges, z + 0.12, 0.9, 0.2)
+    assign(rail, mats["facade"])
+    cap = _band(f"{name} su basman", edges, z + 1.02, 0.06, 0.24)
+    assign(cap, mats["sill"])
+    return [slab, rail, cap]
+
+
 def building(plan):
+    """The building from the shared layout: any footprint (rectangle, L, U, T, angled, curved),
+    other footprints per floor (setbacks become terraces), one wall/opening set for every engine."""
+    L = _layout()
     p = dict(plan or {})
-    name = p.get("name", "Bina")
-    W, D = float(p.get("width", 12)), float(p.get("depth", 9))
-    floors = max(1, int(p.get("floors", 2)))
-    fh = float(p.get("floor_height", 3.0))
-    t, ti, ts = float(p.get("wall", 0.25)), float(p.get("inner_wall", 0.12)), float(p.get("slab", 0.2))
+    b = L.Building(p)
+    name = b.name
+    fh, t, ts = b.fh, b.t, b.ts
     mats = _materials(p.get("style"))
-    win = {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2, "sides": ["front", "back", "left", "right"]}
-    win.update(p.get("windows") or {})
-    ent = {"side": "front", "x": 0.0, "width": 1.6, "height": 2.5, "canopy": True}
-    ent.update(p.get("entrance") or {})
-    bal = p.get("balconies") or {}
-    stairs = p.get("stairs") or {}
-    made = []
-    wall_h = fh - ts
-    sides = {   # name: (a, b, outward)  — along the outer face line, centred in the wall thickness
-        "front": ((-W / 2, -D / 2 + t / 2), (W / 2, -D / 2 + t / 2), (0, -1)),
-        "back": ((W / 2, D / 2 - t / 2), (-W / 2, D / 2 - t / 2), (0, 1)),
-        "left": ((-W / 2 + t / 2, D / 2 - t), (-W / 2 + t / 2, -D / 2 + t), (-1, 0)),
-        "right": ((W / 2 - t / 2, -D / 2 + t), (W / 2 - t / 2, D / 2 - t), (1, 0)),
-    }
-    bal_positions = [float(x) for x in (bal.get("positions") or [])] if bal else []
-    for level in range(floors + 1):                         # slabs: ground, each floor, top
+    ent, bal = b.ent, b.bal
+    wall_h = b.wall_h
+    stairs = b.stairs
+    for level in range(b.floors + 1):                       # slabs: ground, each floor, top
         z = level * fh
-        slab = box(f"Döşeme {level}" if level < floors else "Çatı döşemesi", (W, D, ts), (0, 0, z + ts / 2), bevel=0.01)
-        if 0 < level < floors and stairs.get("rect"):
-            x0, y0, x1, y1 = stairs["rect"]
+        slab = _prism(f"Döşeme {level}" if level < b.floors else "Çatı döşemesi", b.slab_poly(level), z, z + ts)
+        if 0 < level < b.floors and stairs:
+            x0, y0, x1, y1 = stairs
             _cut(slab, [(((x0 + x1) / 2, (y0 + y1) / 2, z + ts / 2), (abs(x1 - x0), abs(y1 - y0), ts + 0.4), 0)])
         assign(slab, mats["slab"] if level else mats["base"])
-        made.append(slab)
-    for level in range(floors):
-        z0 = level * fh + ts
-        for side, (a, b, out) in sides.items():
-            w = Wall(f"Dış duvar {side} {level}", a, b, z0, wall_h, t, out)
-            u_door = None
-            if level == 0 and side == ent["side"]:
-                u_center = (float(ent["x"]) - a[0]) if side in ("front",) else (a[0] - float(ent["x"])) if side == "back" \
-                    else (float(ent["x"]) - a[1]) if side == "right" else (a[1] - float(ent["x"]))
-                u_door = w.add(u_center, float(ent["width"]), 0.0, min(float(ent["height"]), wall_h - 0.3), "entrance")
-            bal_doors = []
-            if bal and side == bal.get("side", "front") and level >= int(bal.get("from_floor", 1)):
-                for x in bal_positions:
-                    u = (x - a[0]) if side == "front" else (a[0] - x) if side == "back" else (x - a[1]) if side == "right" else (a[1] - x)
-                    got = w.add(u, 0.95, 0.0, 2.2, "balcony")
-                    if got is not None:
-                        bal_doors.append((got, x))
-            if side in win["sides"]:
-                n = max(1, int((w.length - 0.8) // float(win["spacing"])))
-                step_ = w.length / n
-                for k in range(n):
-                    w.add(step_ * (k + 0.5), float(win["width"]), float(win["sill"]), float(win["height"]), "window")
-            made.append(w.build(mats["facade"]))
+    rails = {}                                               # a smaller floor above: the rest is a terrace
+    for k, pa, pb in b.terrace_edges():
+        rails.setdefault(k, []).append((pa, pb))
+    for k, edges in rails.items():
+        assign(_band(f"Teras korkuluğu {k}", edges, k * fh + ts, 1.0, 0.2), mats["facade"])
+    for fl in b.levels:
+        level, z0 = fl.level, fl.z
+        n_in = 0
+        for wl in fl.walls:
+            facade = bool(wl.side)
+            if facade:
+                tagbase = f"{wl.side} {level}"
+                w = Wall(f"Dış duvar {tagbase}", wl.a, wl.b, z0, wall_h, wl.t, wl.outward, wl.quad)
+            else:
+                n_in += 1
+                tagbase = f"{level}-{n_in}"
+                w = Wall(f"İç duvar {tagbase}", wl.a, wl.b, z0, wall_h, wl.t)
+            w.openings = [(o.u, o.width, o.bottom, o.height, o.kind) for o in wl.openings]
+            w.build(mats["facade"] if facade else mats["inner"])
             for idx, (u, width, bottom, height, kind) in enumerate(w.openings):
-                tag = f"{side} {level}-{idx + 1}"
+                tag = f"{tagbase}-{idx + 1}"
                 if kind == "window":
                     window(f"Pencere {tag}", w, u, width, height, bottom, mats)
                 elif kind == "entrance":
-                    door(f"Giriş kapısı", w, u, width, height, mats, outside_step=True)
+                    door("Giriş kapısı", w, u, width, height, mats, outside_step=True)
                     if ent.get("canopy", True):
                         c = w.point(u, height + 0.12)
-                        cnp = box("Giriş saçağı", (width + 1.0, 1.2, 0.12), (c.x + w.normal.x * (t / 2 + 0.6), c.y + w.normal.y * (t / 2 + 0.6), c.z),
+                        cnp = box("Giriş saçağı", (width + 1.0, 1.2, 0.12),
+                                  (c.x + w.normal.x * (t / 2 + 0.6), c.y + w.normal.y * (t / 2 + 0.6), c.z),
                                   bevel=0.01, rot=(0, 0, w.rz))
                         assign(cnp, mats["sill"])
-                else:
+                elif kind == "balcony":
                     door(f"Balkon kapısı {tag}", w, u, width, height, mats)
-            for u, x in bal_doors:                          # the balcony itself, on the slab edge
-                depth, width = float(bal.get("depth", 1.4)), float(bal.get("width", 3.4))
-                zb = level * fh
-                base = w.point(u, 0)
-                cx, cy = base.x + w.normal.x * (t / 2 + depth / 2), base.y + w.normal.y * (t / 2 + depth / 2)
-                sl = box(f"Balkon {tag}", (width, depth, ts), (cx, cy, zb + ts / 2), bevel=0.01, rot=(0, 0, w.rz))
-                assign(sl, mats["slab"])
-                rail_h = 1.05
-                # posts and a top rail on the three open sides, panels between
-                along, outn = w.dir, w.normal
-                corners = [base + along * (-width / 2 + 0.04) + outn * (t / 2 + 0.04),
-                           base + along * (-width / 2 + 0.04) + outn * (t / 2 + depth - 0.04),
-                           base + along * (width / 2 - 0.04) + outn * (t / 2 + depth - 0.04),
-                           base + along * (width / 2 - 0.04) + outn * (t / 2 + 0.04)]
-                for k, cpt in enumerate(corners):
-                    post = box(f"Balkon {tag} dikme {k + 1}", (0.05, 0.05, rail_h), (cpt.x, cpt.y, zb + ts + rail_h / 2), bevel=0.003)
-                    assign(post, mats["metal"])
-                for k in range(3):
-                    a2, b2 = corners[k], corners[k + 1]
-                    mid = (a2 + b2) / 2
-                    ln = (b2 - a2).length
-                    rz = math.degrees(math.atan2((b2 - a2).y, (b2 - a2).x))
-                    top_ = box(f"Balkon {tag} küpeşte {k + 1}", (ln + 0.05, 0.06, 0.05), (mid.x, mid.y, zb + ts + rail_h + 0.025), bevel=0.004, rot=(0, 0, rz))
-                    assign(top_, mats["metal"])
-                    if bal.get("rail", "glass") == "glass":
-                        pane = box(f"Balkon {tag} cam {k + 1}", (ln - 0.05, 0.012, rail_h - 0.06), (mid.x, mid.y, zb + ts + (rail_h - 0.06) / 2 + 0.03), bevel=0, rot=(0, 0, rz))
-                        assign(pane, mats["rail_glass"])
-                    else:
-                        for q in range(1, int(ln / 0.12)):
-                            pt = a2 + (b2 - a2) * (q / int(ln / 0.12))
-                            bar = box(f"Balkon {tag} çubuk {k + 1}-{q}", (0.018, 0.018, rail_h), (pt.x, pt.y, zb + ts + rail_h / 2), bevel=0)
-                            assign(bar, mats["metal"])
-        rooms = (p.get("floor_rooms") or {}).get(str(level)) or p.get("rooms") or []
-        for k, (a, b, names) in enumerate(_interior_segments(rooms, W, D, t)):
-            w = Wall(f"İç duvar {level}-{k + 1}", a, b, z0, wall_h, ti)
-            if w.length > 1.4:
-                w.add(w.length / 2, 0.9, 0.0, 2.1, "door")
-            w.build(mats["inner"])
-            for u, width, bottom, height, _kind in w.openings:
-                door(f"İç kapı {level}-{k + 1}", w, u, width, height, mats)
-        if stairs.get("rect") and level < floors - 1:
-            _stairs(f"Merdiven {level}", stairs["rect"], level * fh + ts, fh, mats["stairs"])
-    _roof(f"{name} çatısı", W, D, floors * fh + ts, (p.get("roof") or {}).get("type", "gable"),
-          float((p.get("roof") or {}).get("pitch", 30)), float((p.get("roof") or {}).get("overhang", 0.5)), mats, t)
+                    _balcony(tag, w, u, level, b, bal, mats)
+                else:
+                    door(f"İç kapı {tag}", w, u, width, height, mats)
+        if fl.stairs_up:
+            _stairs(f"Merdiven {level}", stairs, z0, fh, mats["stairs"], p.get("stairs") or {}, mats)
+    roof_name = f"{name} çatısı"
+    if b.roof_type == "flat":
+        _flat_roof(roof_name, b.polys[-1], b.top, mats)
+    else:
+        o = b.overhang
+        for i, ((x0, y0, x1, y1), along) in enumerate(zip(b.roof_rects, b.roof_along)):
+            parts = _roof(roof_name if i == 0 else f"{roof_name} {i + 1}", (x1 - x0) - 2 * o, (y1 - y0) - 2 * o,
+                          b.top, b.roof_type, b.pitch, o, mats, t, along)
+            for obj in parts:
+                obj.location.x += (x0 + x1) / 2
+                obj.location.y += (y0 + y1) / 2
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
         code = str(ex.get("code") or "")
         if not code.strip():
@@ -594,6 +638,7 @@ def building(plan):
     bpy.context.view_layer.update()
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
+    root["notes"] = "\n".join(b.notes)
     return root
 
 

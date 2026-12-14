@@ -397,6 +397,39 @@ def t_architect():
     return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, A3 PDF")
 
 
+SHAPES = {
+    "L kat geri çekilmeli": {"floors": 2, "footprint": [[-8, -5], [8, -5], [8, 1], [0, 1], [0, 6], [-8, 6]],
+                             "floor_footprints": {"1": [[-8, -5], [0, -5], [0, 6], [-8, 6]]},
+                             "stairs": {"rect": [-1.5, 1.2, -0.3, 5.6]}, "roof": {"type": "hip"}},
+    "U beşik çatı": {"floors": 1, "footprint": [[-8, -5], [8, -5], [8, 5], [4, 5], [4, 0], [-4, 0], [-4, 5], [-8, 5]],
+                     "roof": {"type": "gable", "pitch": 35}},
+    "Yuvarlak uçlu": {"floors": 2, "footprint": [[-8, -4], [4, -4], {"arc": {"center": [4, 0], "radius": 4,
+                                                                               "from": -90, "to": 90}}, [-8, 4]],
+                      "stairs": {"rect": [-7.5, -3.5, -5.0, 0.5], "type": "u"}},
+}
+
+
+def t_architect_shapes():
+    """L, U and curved buildings with a setback and a U stair: drawings, AutoCAD solids and the roof all agree."""
+    from plugins import architect, autocad_live as al
+    from plugins._arch_layout import Building, area2
+    made = []
+    with tempfile.TemporaryDirectory(prefix="friday-mimari-") as d:
+        for name, plan in SHAPES.items():
+            plan = dict(plan, name=name)
+            files = architect.draw(plan, Path(d) / str(len(made)))
+            if len(files["pngs"]) < 8 or not files["dxf3d"].is_file():
+                return _r(FAIL, f"{name}: çizim seti eksik çıktı")
+            b = Building(plan)
+            slab = next(dt for k, layer, dt in al.solids(plan) if layer == "DOSEME")
+            if abs(area2(slab[0]) - area2(b.polys[0])) > 1e-3:
+                return _r(FAIL, f"{name}: AutoCAD döşemesi taban çizgisini izlemiyor")
+            if b.roof_type != "flat" and not b.roof_lines():
+                return _r(FAIL, f"{name}: çatı planında mahya/kırma çizgisi çıkmadı")
+            made.append(f"{name} ({len(files['pngs'])} çizim)")
+    return _r(OK, "Serbest biçimli binalar çizildi: " + ", ".join(made))
+
+
 def t_autocad():
     from plugins import architect
     found = architect.autocad_paths()
@@ -656,6 +689,7 @@ def tests():
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
+        ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
         ("AutoCAD canlı (çizgi + 3B katı)", "Mimari ve AutoCAD", t_autocad_live),

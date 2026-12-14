@@ -1,0 +1,706 @@
+"""The building as geometry — one source for every drawing and every 3D model.
+
+Pure Python (no bpy, no Qt): FRIDAY's Blender engine (_blender_arch.py, which
+runs this file first inside Blender), the drawing engine (core/arch_drawings.py)
+and AutoCAD's solids (plugins/autocad_live.py) all build from Building(plan),
+so a plan, a section, the AutoCAD model and the Blender model can never show
+two different buildings.
+
+Footprints. A plan may give
+    "footprint": [[x, y], ...]                    any simple polygon, metres, centred near the origin:
+                                                  L, U, T, courtyard-free stepped shapes, angled walls;
+                 an item {"arc": {"center": [x, y], "radius": r, "from": deg, "to": deg}} is a curved
+                 wall, turned into straight facets (counter-clockwise from → to)
+    "floor_footprints": {"2": [[x, y], ...]}      another footprint for a floor: setbacks, a smaller top
+                                                  floor; the part of the floor below it leaves becomes a
+                                                  terrace with a parapet
+Without them the footprint is the width × depth rectangle, as before.
+Rooms stay rectangles [x0, y0, x1, y1] inside the outer walls.
+
+Walls run on the centre line of the outer wall (the footprint inset by half
+the wall), lengthened by half a wall at both ends so corners close. Facade
+sides are named by the direction a wall faces: front (−y), back (+y), left
+(−x), right (+x); windows, the entrance and balconies use those names.
+
+Roofs. flat on any footprint; gable and hip on rectilinear footprints: the
+roof over every maximal rectangle of the eave outline, the highest surface
+wins, which gives the valleys and hips of L, T and U roofs with one pitch.
+A non-rectilinear top floor gets a flat roof (noted in Building.notes).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+EPS = 1e-6
+
+
+# ── polygons ─────────────────────────────────────────────────────────────────
+def area2(poly):
+    return sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+               for i in range(len(poly)))
+
+
+def expand_footprint(items, max_facet=1.9):
+    pts = []
+    for it in items or []:
+        if isinstance(it, dict) and "arc" in it:
+            a = it["arc"]
+            cx, cy = (float(v) for v in a["center"])
+            r = float(a["radius"])
+            a0, a1 = math.radians(float(a["from"])), math.radians(float(a["to"]))
+            if a1 <= a0:
+                a1 += 2 * math.pi
+            n = max(3, math.ceil(r * (a1 - a0) / max_facet))
+            pts += [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cy + r * math.sin(a0 + (a1 - a0) * k / n))
+                    for k in range(n + 1)]
+        else:
+            pts.append((float(it[0]), float(it[1])))
+    return pts
+
+
+def clean(poly):
+    """Counter-clockwise, no repeated or collinear points, snapped to the millimetre."""
+    pts = [(round(x, 3), round(y, 3)) for x, y in poly]
+    out = []
+    for p in pts:
+        if not out or math.dist(p, out[-1]) > 1e-3:
+            out.append(p)
+    if len(out) > 1 and math.dist(out[0], out[-1]) <= 1e-3:
+        out.pop()
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            if abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < 1e-6:
+                out.pop(i)
+                changed = True
+                break
+    if len(out) < 3:
+        raise ValueError("Taban çokgeni en az üç köşe ister.")
+    if area2(out) < 0:
+        out.reverse()
+    return out
+
+
+def rectilinear(poly):
+    return all(abs(poly[i][0] - poly[(i + 1) % len(poly)][0]) < EPS or abs(poly[i][1] - poly[(i + 1) % len(poly)][1]) < EPS
+               for i in range(len(poly)))
+
+
+def _line_meet(p1, d1, p2, d2):
+    det = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(det) < 1e-12:
+        return None
+    t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / det
+    return (p1[0] + d1[0] * t, p1[1] + d1[1] * t)
+
+
+def inset(poly, d):
+    """The polygon moved inwards by d (outwards when d < 0); a counter-clockwise polygon."""
+    n = len(poly)
+    lines = []
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        L = math.dist(a, b) or 1.0
+        dx, dy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        nx, ny = -dy, dx                                    # inward for counter-clockwise
+        lines.append(((a[0] + nx * d, a[1] + ny * d), (dx, dy)))
+    out = []
+    for i in range(n):
+        p = _line_meet(*lines[i - 1], *lines[i])
+        out.append(p if p is not None else lines[i][0])
+    return out
+
+
+def inside(poly, p):
+    x, y = p
+    hit = False
+    n = len(poly)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xi = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if xi > x:
+                hit = not hit
+    return hit
+
+
+def scan(poly, value, horizontal=True):
+    """Intervals of the line y = value (horizontal) or x = value inside the polygon."""
+    cuts = []
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        u1, v1, u2, v2 = (a[0], a[1], b[0], b[1]) if horizontal else (a[1], a[0], b[1], b[0])
+        if (v1 > value) != (v2 > value):
+            cuts.append(u1 + (value - v1) * (u2 - u1) / (v2 - v1))
+    cuts.sort()
+    return [(cuts[k], cuts[k + 1]) for k in range(0, len(cuts) - 1, 2)]
+
+
+def _intersect(a, b):
+    out = []
+    for x0, x1 in a:
+        for y0, y1 in b:
+            lo, hi = max(x0, y0), min(x1, y1)
+            if hi - lo > EPS:
+                out.append((lo, hi))
+    return out
+
+
+def triangulate(poly):
+    """Ear clipping: triangles of a simple counter-clockwise polygon."""
+    pts = list(poly)
+    idx = list(range(len(pts)))
+    tris = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def in_tri(p, a, b, c):
+        return cross(a, b, p) >= -1e-9 and cross(b, c, p) >= -1e-9 and cross(c, a, p) >= -1e-9
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = pts[i0], pts[i1], pts[i2]
+            if cross(a, b, c) <= 1e-12:
+                continue
+            if any(in_tri(pts[j], a, b, c) for j in idx if j not in (i0, i1, i2)):
+                continue
+            tris.append((a, b, c))
+            idx.pop(k)
+            break
+        else:
+            break
+    if len(idx) == 3:
+        tris.append(tuple(pts[i] for i in idx))
+    return tris
+
+
+def rect_cells(poly):
+    """Disjoint axis-aligned rectangles that tile a rectilinear polygon (grid cells merged along x)."""
+    xs = sorted({round(p[0], 4) for p in poly})
+    ys = sorted({round(p[1], 4) for p in poly})
+    out = []
+    for j in range(len(ys) - 1):
+        run = None
+        for i in range(len(xs) - 1):
+            ok = inside(poly, ((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2))
+            if ok and run is None:
+                run = xs[i]
+            if (not ok or i == len(xs) - 2) and run is not None:
+                end = xs[i + 1] if ok else xs[i]
+                out.append((run, ys[j], end, ys[j + 1]))
+                run = None
+    return out
+
+
+def max_rectangles(poly):
+    """Maximal axis-aligned rectangles inside a rectilinear polygon: (x0, y0, x1, y1)."""
+    xs = sorted({round(p[0], 4) for p in poly})
+    ys = sorted({round(p[1], 4) for p in poly})
+    cell = {(i, j): inside(poly, ((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2))
+            for i in range(len(xs) - 1) for j in range(len(ys) - 1)}
+    rects = []
+    for i0 in range(len(xs) - 1):
+        for i1 in range(i0, len(xs) - 1):
+            for j0 in range(len(ys) - 1):
+                for j1 in range(j0, len(ys) - 1):
+                    if all(cell[(i, j)] for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)):
+                        rects.append((i0, j0, i1, j1))
+    maximal = [r for r in rects if not any(o != r and o[0] <= r[0] and o[1] <= r[1] and o[2] >= r[2] and o[3] >= r[3]
+                                           for o in rects)]
+    return [(xs[a], ys[b], xs[c + 1], ys[d + 1]) for a, b, c, d in maximal]
+
+
+def wing_rects(rects, along):
+    """Gable wings: a narrower wing that runs into a wider one ends at the wider one's ridge."""
+    order = sorted(range(len(rects)), key=lambda i: (-min(rects[i][2] - rects[i][0], rects[i][3] - rects[i][1]),
+                                                     -(rects[i][2] - rects[i][0]) * (rects[i][3] - rects[i][1])))
+    out, out_along = [], []
+    for i in order:
+        x0, y0, x1, y1 = rects[i]
+        ax = along[i]
+        for (m0x, m0y, m1x, m1y), m_ax in zip(out, out_along):
+            if m_ax == ax:
+                continue
+            if min(x1, m1x) - max(x0, m0x) < 1e-6 or min(y1, m1y) - max(y0, m0y) < 1e-6:
+                continue
+            lo, hi, mlo, mhi = (x0, x1, m0x, m1x) if ax else (y0, y1, m0y, m1y)
+            ridge = (mlo + mhi) / 2
+            if lo < mlo - 1e-6 and hi > mhi + 1e-6:
+                continue                                    # crosses right through: a cross gable
+            if hi > mhi + 1e-6:
+                lo = max(lo, ridge)
+            elif lo < mlo - 1e-6:
+                hi = min(hi, ridge)
+            if ax:
+                x0, x1 = lo, hi
+            else:
+                y0, y1 = lo, hi
+        if x1 - x0 > 1e-6 and y1 - y0 > 1e-6:
+            out.append((x0, y0, x1, y1))
+            out_along.append(ax)
+    return out, out_along
+
+
+# ── walls and openings ───────────────────────────────────────────────────────
+@dataclass
+class Opening:
+    u: float
+    width: float
+    bottom: float
+    height: float
+    kind: str               # window | entrance | balcony | door
+
+
+@dataclass
+class WallLine:
+    a: tuple
+    b: tuple
+    t: float
+    side: str = ""           # front/back/left/right/angled for the facade, "" inside
+    openings: list = field(default_factory=list)
+    margin: float = 0.0      # clear length kept free at both ends (the corner and the wall that meets it)
+    outward: tuple = None
+    quad: tuple = None       # facade walls: the mitred outline (outer a, outer b, inner b, inner a) — exact corners
+
+    @property
+    def length(self):
+        return math.dist(self.a, self.b)
+
+    @property
+    def dir(self):
+        L = self.length or 1.0
+        return ((self.b[0] - self.a[0]) / L, (self.b[1] - self.a[1]) / L)
+
+    def point(self, u, off=0.0):
+        d = self.dir
+        n = (d[1], -d[0])
+        return (self.a[0] + d[0] * u + n[0] * off, self.a[1] + d[1] * u + n[1] * off)
+
+    def u_of(self, p):
+        d = self.dir
+        return (p[0] - self.a[0]) * d[0] + (p[1] - self.a[1]) * d[1]
+
+    def add(self, u, width, bottom, height, kind, wall_h):
+        m = self.margin
+        u = min(max(u, m + width / 2 + 0.15), self.length - m - width / 2 - 0.15)
+        if width + 0.3 + 2 * m > self.length or bottom + height > wall_h - 0.05:
+            return None
+        for o in self.openings:
+            if abs(o.u - u) < (o.width + width) / 2 + 0.2:
+                return None
+        self.openings.append(Opening(u, width, bottom, height, kind))
+        return u
+
+
+def side_of(normal):
+    nx, ny = normal
+    for name, (ax, ay) in (("front", (0, -1)), ("back", (0, 1)), ("left", (-1, 0)), ("right", (1, 0))):
+        if nx * ax + ny * ay > 0.92:
+            return name
+    return "angled"
+
+
+@dataclass
+class Floor:
+    level: int
+    z: float                 # top of the slab below (finished floor)
+    poly: list               # footprint of this floor
+    walls: list
+    rooms: list
+    stairs_up: bool
+
+
+class Building:
+    def __init__(self, plan: dict):
+        p = dict(plan or {})
+        self.plan = p
+        self.notes = []
+        self.name = str(p.get("name") or "Bina")
+        self.floors = max(1, int(p.get("floors", 2)))
+        self.fh = float(p.get("floor_height", 3.0))
+        self.t, self.ti, self.ts = float(p.get("wall", 0.25)), float(p.get("inner_wall", 0.12)), float(p.get("slab", 0.2))
+        self.wall_h = self.fh - self.ts
+        W, D = float(p.get("width", 12)), float(p.get("depth", 9))
+        base = clean(expand_footprint(p["footprint"])) if p.get("footprint") else \
+            [(-W / 2, -D / 2), (W / 2, -D / 2), (W / 2, D / 2), (-W / 2, D / 2)]
+        self.polys = []
+        own_floors = p.get("floor_footprints") or {}
+        for k in range(self.floors):
+            own = own_floors.get(str(k))
+            # a floor without its own footprint repeats the one below (a setback stays for the floors above it)
+            self.polys.append(clean(expand_footprint(own)) if own else (self.polys[-1] if self.polys else base))
+        xs = [x for poly in self.polys for x, _y in poly]
+        ys = [y for poly in self.polys for _x, y in poly]
+        self.x0, self.x1, self.y0, self.y1 = min(xs), max(xs), min(ys), max(ys)
+        self.W, self.D = self.x1 - self.x0, self.y1 - self.y0
+        self.win = {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2, "sides": ["front", "back", "left", "right"]}
+        self.win.update(p.get("windows") or {})
+        self.ent = {"side": "front", "x": 0.0, "width": 1.6, "height": 2.5, "canopy": True}
+        self.ent.update(p.get("entrance") or {})
+        self.bal = p.get("balconies") or {}
+        self.stairs = (p.get("stairs") or {}).get("rect")
+        self.stair_spec = dict(p.get("stairs") or {})
+        roof = p.get("roof") or {}
+        self.roof_type = str(roof.get("type", "gable"))
+        self.pitch = float(roof.get("pitch", 30))
+        self.overhang = float(roof.get("overhang", 0.5))
+        self.top = self.floors * self.fh + self.ts
+        top_poly = self.polys[-1]
+        if self.roof_type != "flat" and not rectilinear(top_poly):
+            self.notes.append("Üst katın tabanı dik açılı değil; çatı teras (düz) yapıldı.")
+            self.roof_type = "flat"
+        self.eave = inset(top_poly, -self.overhang) if self.roof_type != "flat" else list(top_poly)
+        self.roof_rects = max_rectangles(self.eave) if self.roof_type != "flat" else []
+        # a rectangle's ridge runs along its longer side; a gable wing stops at the ridge of the wider wing it
+        # runs into (an L's arm dies into the main roof instead of poking a gable out of its far slope)
+        self.roof_along = [(x1 - x0) >= (y1 - y0) for x0, y0, x1, y1 in self.roof_rects]
+        if self.roof_type == "gable":
+            self.roof_rects, self.roof_along = wing_rects(self.roof_rects, self.roof_along)
+        self.levels = [self._floor(k) for k in range(self.floors)]
+        for k in range(1, self.floors):
+            if any(not inside(inset(self.polys[k - 1], -0.05), q) for q in self.polys[k]):
+                self.notes.append(f"{k}. kat alttaki katın dışına taşıyor (konsol): taşan kısım döşemeyle taşınmalı.")
+
+    # ── floors ──
+    def rooms_of(self, level):
+        return (self.plan.get("floor_rooms") or {}).get(str(level)) or self.plan.get("rooms") or []
+
+    def facade_walls(self, poly):
+        centre = inset(poly, self.t / 2)
+        inner = inset(poly, self.t)
+        n = len(centre)
+        out = []
+        for i in range(n):
+            a, b = centre[i], centre[(i + 1) % n]
+            L = math.dist(a, b)
+            if L < EPS:
+                continue
+            dx, dy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+            e = self.t / 2
+            a2, b2 = (a[0] - dx * e, a[1] - dy * e), (b[0] + dx * e, b[1] + dy * e)
+            outward = (dy, -dx)
+            w = WallLine(a2, b2, self.t, side_of(outward), margin=self.t, outward=outward,
+                         quad=(tuple(poly[i]), tuple(poly[(i + 1) % n]), tuple(inner[(i + 1) % n]), tuple(inner[i])))
+            out.append(w)
+        return out
+
+    def _place(self, walls, side, coord):
+        """The facade wall of a side that runs past coord (x on front/back, y on left/right), and u along it."""
+        cands = [w for w in walls if w.side == side]
+        if not cands:
+            return None, 0.0
+        axis = 0 if side in ("front", "back") else 1
+
+        def score(w):
+            lo, hi = sorted((w.a[axis], w.b[axis]))
+            gap = 0.0 if lo <= coord <= hi else min(abs(coord - lo), abs(coord - hi))
+            depth = -w.a[1 - axis] if side in ("front", "left") else w.a[1 - axis]   # outermost first
+            return (gap, -depth)
+        w = min(cands, key=score)
+        p = (coord, w.a[1]) if axis == 0 else (w.a[0], coord)
+        return w, w.u_of(p)
+
+    def _floor(self, level):
+        poly = self.polys[level]
+        walls = self.facade_walls(poly)
+        ent, bal, win = self.ent, self.bal, self.win
+        if level == 0:
+            w, u = self._place(walls, ent.get("side", "front"), float(ent.get("x", 0.0)))
+            if w is not None:
+                w.add(u, float(ent["width"]), 0.0, min(float(ent["height"]), self.wall_h - 0.3), "entrance", self.wall_h)
+        if bal and level >= int(bal.get("from_floor", 1)):
+            for x in (float(v) for v in (bal.get("positions") or [])):
+                w, u = self._place(walls, bal.get("side", "front"), x)
+                if w is not None:
+                    w.add(u, 0.95, 0.0, 2.2, "balcony", self.wall_h)
+        sides = set(win.get("sides") or [])
+        for w in walls:
+            if w.side in sides or (w.side == "angled" and len(sides) >= 4):
+                clear = w.length - 2 * w.margin
+                if clear < float(win["width"]) + 0.3:
+                    continue
+                n = max(1, int((clear - 0.8) // float(win["spacing"])))
+                step = clear / n
+                for k in range(n):
+                    w.add(w.margin + step * (k + 0.5), float(win["width"]), float(win["sill"]), float(win["height"]),
+                          "window", self.wall_h)
+        rooms = self.rooms_of(level)
+        for a, b, _names in interior_segments(rooms, inset(poly, self.t)):
+            w = WallLine(a, b, self.ti, "")
+            if w.length > 1.4:
+                w.add(w.length / 2, 0.9, 0.0, 2.1, "door", self.wall_h)
+            walls.append(w)
+        return Floor(level, level * self.fh + self.ts, poly, walls, rooms, bool(self.stairs) and level < self.floors - 1)
+
+    def stair(self):
+        return stair_flights(self.stairs, self.fh, self.stair_spec) if self.stairs else None
+
+    # ── slabs and terraces ──
+    def slab_poly(self, level):
+        """Slab `level` (0 … floors): under floor `level`, over floor `level - 1`."""
+        return self.polys[0] if level == 0 else self.polys[level - 1]
+
+    def terraces(self):
+        """[(level, polygon of the slab, polygon of the floor on it)] where a floor is smaller than the one below."""
+        out = []
+        for k in range(1, self.floors):
+            below, here = self.polys[k - 1], self.polys[k]
+            if abs(abs(area2(below)) - abs(area2(here))) > 0.5:
+                out.append((k, below, here))
+        return out
+
+    def terrace_edges(self, step=0.05):
+        """[(level, p, q)]: the open edges of every terrace — where the parapet stands — split exactly where the
+        floor above starts (an edge half under the upper floor gets a parapet on its open half only)."""
+        out = []
+        for k, below, here in self.terraces():
+            grow = inset(here, -0.05)
+            n = len(below)
+            for i in range(n):
+                p, q = below[i], below[(i + 1) % n]
+                L = math.dist(p, q)
+                m = max(1, int(L / step))
+                run = None
+                for j in range(m + 1):
+                    f = j / m
+                    pt = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+                    # the sample just inside the slab edge, so a shared facade line counts as covered
+                    open_ = not inside(grow, pt)
+                    if open_ and run is None:
+                        run = f
+                    if (not open_ or j == m) and run is not None:
+                        end = f if open_ else (j - 1) / m
+                        if (end - run) * L > 0.15:
+                            a = self._to_wall((p[0] + (q[0] - p[0]) * run, p[1] + (q[1] - p[1]) * run), p, q, here)
+                            b = self._to_wall((p[0] + (q[0] - p[0]) * end, p[1] + (q[1] - p[1]) * end), p, q, here)
+                            out.append((k, a, b))
+                        run = None
+        return out
+
+    @staticmethod
+    def _to_wall(e, p, q, here):
+        """An end of a parapet run moved onto the upper floor's outer face (where the run really stops)."""
+        if math.dist(e, p) < 1e-6 or math.dist(e, q) < 1e-6:
+            return e
+        d = ((q[0] - p[0]), (q[1] - p[1]))
+        best = e
+        for i in range(len(here)):
+            a, b = here[i], here[(i + 1) % len(here)]
+            m = _line_meet(p, d, a, (b[0] - a[0], b[1] - a[1]))
+            if m is not None and math.dist(m, e) < 0.15 and math.dist(m, e) < math.dist(best, e) + 0.15:
+                if best is e or math.dist(m, e) < math.dist(best, e):
+                    best = m
+        return (round(best[0], 4), round(best[1], 4))
+
+    # ── roof ──
+    def _rect_roof(self, r, x, y, along_x=None):
+        x0, y0, x1, y1 = r
+        if not (x0 - EPS <= x <= x1 + EPS and y0 - EPS <= y <= y1 + EPS):
+            return None
+        tp = math.tan(math.radians(self.pitch))
+        dx, dy = min(x - x0, x1 - x), min(y - y0, y1 - y)
+        if along_x is None:
+            along_x = (x1 - x0) >= (y1 - y0)
+        if self.roof_type == "hip":
+            return self.top + tp * min(dx, dy)
+        return self.top + tp * (dy if along_x else dx)
+
+    def roof_z(self, x, y):
+        if self.roof_type == "flat":
+            return self.top + 0.12 if inside(self.polys[-1], (x, y)) else None
+        best = None
+        for r, along in zip(self.roof_rects, self.roof_along):
+            z = self._rect_roof(r, x, y, along)
+            if z is not None and (best is None or z > best):
+                best = z
+        return best
+
+    def ridge_height(self):
+        if self.roof_type == "flat":
+            return self.top + 0.12 + 0.9
+        tp = math.tan(math.radians(self.pitch))
+        return self.top + max(((y1 - y0) if along else (x1 - x0)) / 2 * tp
+                              for (x0, y0, x1, y1), along in zip(self.roof_rects, self.roof_along))
+
+    def _planes(self, r, x, y, along_x=None):
+        """(height, plane key) of rectangle r's roof over (x, y); plane key (a, b, c): z = top + tan·(a·x + b·y + c)."""
+        x0, y0, x1, y1 = r
+        if not (x0 - EPS <= x <= x1 + EPS and y0 - EPS <= y <= y1 + EPS):
+            return None
+        if along_x is None:
+            along_x = (x1 - x0) >= (y1 - y0)
+        cand = []
+        if self.roof_type == "hip" or along_x:
+            cand += [((0, 1, round(-y0, 3)), y - y0), ((0, -1, round(y1, 3)), y1 - y)]
+        if self.roof_type == "hip" or not along_x:
+            cand += [((1, 0, round(-x0, 3)), x - x0), ((-1, 0, round(x1, 3)), x1 - x)]
+        key, dist = min(cand, key=lambda kv: kv[1])
+        return self.top + math.tan(math.radians(self.pitch)) * dist, key
+
+    def roof_lines(self, step=0.1):
+        """Every crease of the roof seen from above — ridges, hips and valleys — as exact straight lines."""
+        if self.roof_type == "flat" or not self.roof_rects:
+            return []
+        ex0, ey0 = min(p[0] for p in self.eave), min(p[1] for p in self.eave)
+        nx = int((max(p[0] for p in self.eave) - ex0) / step) + 2
+        ny = int((max(p[1] for p in self.eave) - ey0) / step) + 2
+        owner = {}
+        for i in range(nx):
+            for j in range(ny):
+                # a tiny irrational offset keeps samples off the lines where two planes tie exactly
+                x, y = ex0 + (i + 0.5) * step + 0.0137, ey0 + (j + 0.5) * step + 0.0071
+                best = None
+                for r, along in zip(self.roof_rects, self.roof_along):
+                    got = self._planes(r, x, y, along)
+                    if got and (best is None or got[0] > best[0] + 1e-9):
+                        best = got
+                if best:
+                    owner[(i, j)] = best
+        pts = {}
+        for (i, j), (z, k) in owner.items():
+            for di, dj in ((1, 0), (0, 1)):
+                o = owner.get((i + di, j + dj))
+                if o and o[1] != k and abs(o[0] - z) < step * 2:
+                    pair = tuple(sorted((k, o[1])))
+                    pts.setdefault(pair, []).append((ex0 + (i + 0.5 + di / 2) * step, ey0 + (j + 0.5 + dj / 2) * step))
+        out = []
+        corners = list(self.eave)
+        for (k1, k2), ps in pts.items():
+            if len(ps) < 3:
+                continue
+            (a1, b1, c1), (a2, b2, c2) = k1, k2
+            A, B, C = a1 - a2, b1 - b2, c1 - c2           # the planes meet on A·x + B·y + C = 0
+            n = math.hypot(A, B)
+            if n < EPS:
+                continue
+            d = (-B / n, A / n)
+            p0 = (-A * C / n / n, -B * C / n / n)
+            ts = [(p[0] - p0[0]) * d[0] + (p[1] - p0[1]) * d[1] for p in ps]
+            a = (p0[0] + d[0] * min(ts), p0[1] + d[1] * min(ts))
+            b = (p0[0] + d[0] * max(ts), p0[1] + d[1] * max(ts))
+            def snap(q):
+                c = min(corners, key=lambda c: math.dist(c, q))
+                return c if math.dist(c, q) < 0.2 else q
+            a, b = snap(a), snap(b)
+            if math.dist(a, b) > 0.2:
+                kind = "ridge" if A == 0 or B == 0 else "hip"
+                out.append([a, b, kind])
+        # ends that meet another crease end exactly where the two lines cross
+        for i, li in enumerate(out):
+            for end in (0, 1):
+                e = li[end]
+                if any(math.dist(e, c) < 1e-6 for c in corners):
+                    continue
+                best = None
+                for j, lj in enumerate(out):
+                    if i == j or min(math.dist(e, lj[0]), math.dist(e, lj[1])) > 0.35:
+                        continue
+                    di = (li[1][0] - li[0][0], li[1][1] - li[0][1])
+                    dj = (lj[1][0] - lj[0][0], lj[1][1] - lj[0][1])
+                    q = _line_meet(li[0], di, lj[0], dj)
+                    if q is not None and math.dist(q, e) < 0.35 and (best is None or math.dist(q, e) < math.dist(best, e)):
+                        best = q
+                if best is not None:
+                    li[end] = (round(best[0], 4), round(best[1], 4))
+        return [(a, b, k) for a, b, k in out]
+
+
+def stair_flights(rect, rise, spec=None):
+    """The stair as flights — one answer for the 3D models, the plan, the section and the checks.
+    {"along_y", "flights": [(start on the run axis, direction ±1, lane0, lane1, z above the floor, steps, going)],
+     "landings": [(run0, run1, lane0, lane1, z)], "riser", "steps"}; the run axis is y when along_y, else x.
+    spec: {"type": "auto" | "straight" | "u", "riser": 0.15–0.19}; auto = one flight if it fits, else a U
+    (two flights side by side and a landing at the far end)."""
+    spec = spec or {}
+    x0, y0, x1, y1 = rect
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    riser = min(max(float(spec.get("riser", 0.175)), 0.15), 0.19)
+    n = max(2, math.ceil(rise / riser))
+    h = rise / n
+    along_y = (y1 - y0) >= (x1 - x0)
+    Ln, Wd = ((y1 - y0), (x1 - x0)) if along_y else ((x1 - x0), (y1 - y0))
+    a0, a1 = (y0, y1) if along_y else (x0, x1)
+    l0, l1 = (x0, x1) if along_y else (y0, y1)
+    kind = str(spec.get("type", "auto"))
+    flights, landings = [], []
+    if kind == "straight" or (kind == "auto" and n * 0.26 <= Ln):
+        going = min(0.3, Ln / n)
+        flights.append((a0, 1, l0, l1, 0.0, n, going))
+    else:
+        half = n // 2
+        landing = min(max(Wd / 2, 1.0), Ln * 0.35)
+        going = min(0.3, (Ln - landing) / max(half, n - half))
+        mid = (l0 + l1) / 2
+        flights.append((a0, 1, l0, mid - 0.02, 0.0, half, going))
+        landings.append((a1 - landing, a1, l0, l1, half * h))
+        flights.append((a1 - landing, -1, mid + 0.02, l1, half * h, n - half, going))
+    return {"along_y": along_y, "flights": flights, "landings": landings, "riser": h, "steps": n}
+
+
+def interior_segments(rooms, inner):
+    """Room edges that have the building on both sides (the facade is excluded), merged where rooms share them.
+    `inner` is the inside face of the outer walls."""
+    TOL = 0.31
+    horiz, vert = {}, {}
+    for r in rooms:
+        x0, y0, x1, y1 = (float(v) for v in r["rect"])
+        x0, x1 = sorted((x0, x1))
+        y0, y1 = sorted((y0, y1))
+        for y in (y0, y1):
+            ok = _intersect(scan(inner, y - TOL, True), scan(inner, y + TOL, True))
+            for a, b in _intersect([(x0, x1)], ok):
+                horiz.setdefault(round(y, 2), []).append((a, b, r["name"]))
+        for x in (x0, x1):
+            ok = _intersect(scan(inner, x - TOL, False), scan(inner, x + TOL, False))
+            for a, b in _intersect([(y0, y1)], ok):
+                vert.setdefault(round(x, 2), []).append((a, b, r["name"]))
+
+    def merge(spans):
+        out = []
+        for a, b, n in sorted(spans):
+            if b - a < 0.3:
+                continue
+            if out and a <= out[-1][1] + 0.05:
+                out[-1] = (out[-1][0], max(out[-1][1], b), out[-1][2] + [n])
+            else:
+                out.append((a, b, [n]))
+        return out
+    segs = []
+    for y, spans in horiz.items():
+        for a, b, names in merge(spans):
+            segs.append(((a, y), (b, y), names))
+    for x, spans in vert.items():
+        for a, b, names in merge(spans):
+            segs.append(((x, a), (x, b), names))
+    return segs
+
+
+def net_area(room, b: Building, level: int = 0) -> float:
+    """Room area inside its walls: the room clipped to the floor, half an inner wall off every inside edge."""
+    x0, y0, x1, y1 = (float(v) for v in room["rect"])
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    inner = inset(b.polys[min(level, len(b.polys) - 1)], b.t)
+    h = b.ti / 2
+
+    def edge_inside(y=None, x=None):
+        if y is not None:
+            return bool(_intersect(scan(inner, y - 0.31), scan(inner, y + 0.31)))
+        return bool(_intersect(scan(inner, x - 0.31, False), scan(inner, x + 0.31, False)))
+    cx0 = x0 + (h if edge_inside(x=x0) else 0)
+    cx1 = x1 - (h if edge_inside(x=x1) else 0)
+    cy0 = y0 + (h if edge_inside(y=y0) else 0)
+    cy1 = y1 - (h if edge_inside(y=y1) else 0)
+    # clip to the inside of the walls by sampling (rooms are rectangles, the floor may not be)
+    n = 24
+    hits = sum(inside(inner, (cx0 + (cx1 - cx0) * (i + 0.5) / n, cy0 + (cy1 - cy0) * (j + 0.5) / n))
+               for i in range(n) for j in range(n))
+    return max(0.0, (cx1 - cx0) * (cy1 - cy0) * hits / (n * n))

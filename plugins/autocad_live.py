@@ -142,17 +142,57 @@ def plan2d(plan: dict) -> str:
 
 
 # ── 3D: real solids ──────────────────────────────────────────────────────────
+def _piece(w, u0, u1):
+    """A wall piece's outline; the pieces at a wall's ends take the mitred corner, so angled walls close exactly."""
+    t = w.t
+    pts = [w.point(u0, -t / 2), w.point(u1, -t / 2), w.point(u1, t / 2), w.point(u0, t / 2)]
+    if w.quad:
+        if u0 < 1e-6 and not _square(w, w.quad[0], w.quad[3]):
+            pts[3], pts[0] = w.quad[0], w.quad[3]
+        if u1 > w.length - 1e-6 and not _square(w, w.quad[1], w.quad[2]):
+            pts[2], pts[1] = w.quad[1], w.quad[2]
+    return _ccw(pts)
+
+
+def _square(w, outer, inner):
+    """True at a right-angled corner: there plain boxes overlap cleanly (and stay simple AutoCAD boxes)."""
+    import math
+    m = (outer[0] - inner[0], outer[1] - inner[1])
+    n = math.hypot(*m) or 1.0
+    d = w.dir
+    return abs(abs((m[0] * d[0] + m[1] * d[1]) / n) - math.sqrt(0.5)) < 1e-3
+
+
+def _ccw(poly):
+    from plugins._arch_layout import area2
+    poly = [tuple(map(float, p)) for p in poly]
+    return poly if area2(poly) > 0 else poly[::-1]
+
+
+def _axis_box(poly):
+    """(cx, cy, lx, ly) when the outline is an axis-aligned rectangle, else None."""
+    if len(poly) != 4:
+        return None
+    xs = sorted({round(p[0], 6) for p in poly})
+    ys = sorted({round(p[1], 6) for p in poly})
+    if len(xs) != 2 or len(ys) != 2:
+        return None
+    return ((xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2, xs[1] - xs[0], ys[1] - ys[0])
+
+
 def solids(plan: dict) -> list:
-    """[(kind, layer, data)] for AutoCAD: ('box', layer, (cx, cy, cz, lx, ly, lz)) or ('face', layer, 4 points)."""
+    """[(kind, layer, data)] for AutoCAD: ('prism', layer, (outline, z0, height)) — a solid over any outline
+    (slabs of L/U/curved floors, mitred walls, terraces) — or ('face', layer, 4 points) for roof surfaces."""
     from core import arch_drawings as ad
+    from plugins._arch_layout import rect_cells, rectilinear
     b = ad.Building(plan)
     out = []
     for level in range(b.floors + 1):
         z = level * b.fh
-        out.append(("box", "DOSEME", (0.0, 0.0, z + b.ts / 2, b.W, b.D, b.ts)))
+        poly = b.slab_poly(level)
+        out.append(("prism", "DOSEME", (_ccw(poly), z, b.ts)))
     for f in b.levels:
         for w in f.walls:
-            horizontal = abs(w.a[1] - w.b[1]) < 1e-6
             pieces = [(u0, u1, 0.0, b.wall_h) for u0, u1 in ad._solid_spans(w, None)]
             for o in w.openings:
                 u0, u1 = o.u - o.width / 2, o.u + o.width / 2
@@ -163,19 +203,51 @@ def solids(plan: dict) -> list:
             for u0, u1, za, zb in pieces:
                 if u1 - u0 < 1e-3 or zb - za < 1e-3:
                     continue
-                p0, p1 = w.point(u0), w.point(u1)
-                cx, cy = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
-                L = abs(u1 - u0)
-                lx, ly = (L, w.t) if horizontal else (w.t, L)
-                out.append(("box", "DUVAR", (cx, cy, f.z + (za + zb) / 2, lx, ly, zb - za)))
+                out.append(("prism", "DUVAR", (_piece(w, u0, u1), f.z + za, zb - za)))
         for rect in ad._balcony_rects(b, f.level):
-            xs, ys = [p[0] for p in rect], [p[1] for p in rect]
-            out.append(("box", "BALKON", ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, f.level * b.fh + b.ts / 2,
-                                          max(xs) - min(xs), max(ys) - min(ys), b.ts)))
+            out.append(("prism", "BALKON", (_ccw(rect), f.level * b.fh, b.ts)))
+    for k, p, q in b.terrace_edges():                     # terrace parapets
+        from plugins._arch_layout import WallLine
+        w = WallLine(p, q, 0.2)
+        out.append(("prism", "DUVAR", (_ccw([w.point(0, 0), w.point(w.length, 0), w.point(w.length, -0.2),
+                                             w.point(0, -0.2)]), k * b.fh + b.ts, 1.0)))
     for quad, layer in ad.model_faces(b):
         if layer == "CATI":
             out.append(("face", "CATI", quad))
     return out
+
+
+def _add_prism(ms, poly, z0, h):
+    """A solid over an outline: a box when it is an axis-aligned rectangle, else the outline extruded."""
+    box = _axis_box(poly)
+    if box:
+        cx, cy, lx, ly = box
+        return [ms.AddBox(_pt(cx, cy, z0 + h / 2), lx, ly, h)]
+    import pythoncom
+    import win32com.client
+    flat = [c for p in poly + [poly[0]] for c in p]
+    pl = ms.AddLightWeightPolyline(_arr(flat))
+    pl.Closed = True
+    pl.Elevation = z0
+    try:
+        regions = ms.AddRegion(win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [pl]))
+        region = regions[0]
+        solid = ms.AddExtrudedSolid(region, h, 0.0)
+        region.Delete()
+        pl.Delete()
+        return [solid]
+    except Exception:
+        # an outline AutoCAD would not turn into a region: its faces instead (still the right shape)
+        pl.Delete()
+        from plugins._arch_layout import triangulate
+        made = []
+        for tri in triangulate(poly):
+            for z in (z0, z0 + h):
+                made.append(ms.Add3DFace(*[_pt(x, y, z) for x, y in tri], _pt(tri[-1][0], tri[-1][1], z)))
+        for i in range(len(poly)):
+            p, q = poly[i], poly[(i + 1) % len(poly)]
+            made.append(ms.Add3DFace(_pt(p[0], p[1], z0), _pt(q[0], q[1], z0), _pt(q[0], q[1], z0 + h), _pt(p[0], p[1], z0 + h)))
+        return made
 
 
 def model3d(plan: dict) -> str:
@@ -188,21 +260,18 @@ def model3d(plan: dict) -> str:
         ms = doc.ModelSpace
         made = 0
         for kind, layer, d in parts:
-            if kind == "box":
-                cx, cy, cz, lx, ly, lz = d
-                obj = ms.AddBox(_pt(cx, cy, cz), lx, ly, lz)
-            else:
-                obj = ms.Add3DFace(*[_pt(*p) for p in d])
-            obj.Layer = layer
+            objs = _add_prism(ms, *d) if kind == "prism" else [ms.Add3DFace(*[_pt(*p) for p in d])]
+            for obj in objs:
+                obj.Layer = layer
             made += 1
         _send(doc, "_-VIEW _SEISO")
         _send(doc, "_VSCURRENT _Realistic")
         _send(doc, "_ZOOM _E")
         return doc.Name, ms.Count, made
     name, count, made = with_app(PROGID, go, timeout=600)
-    boxes = sum(k == "box" for k, _l, _d in parts)
-    return (f"AutoCAD'de 3B model kuruldu ({name}): {boxes} katı (duvarlar boşluklarıyla, döşemeler, balkonlar) ve "
-            f"{made - boxes} çatı yüzeyi; görünüm güneydoğu izometrik, gerçekçi.")
+    solid_n = sum(k == "prism" for k, _l, _d in parts)
+    return (f"AutoCAD'de 3B model kuruldu ({name}): {solid_n} katı (duvarlar boşluklarıyla, döşemeler, balkonlar) ve "
+            f"{made - solid_n} çatı yüzeyi; görünüm güneydoğu izometrik, gerçekçi.")
 
 
 # ── commands from words ──────────────────────────────────────────────────────

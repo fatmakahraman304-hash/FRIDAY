@@ -9,7 +9,8 @@ from plugins import architect, autocad_live as al, photoshop as ps
 
 
 class Obj(SimpleNamespace):
-    pass
+    def Delete(self):
+        self.deleted = True
 
 
 class ModelSpace:
@@ -97,18 +98,46 @@ class AutoCAD(unittest.TestCase):
 
     def test_model3d_walls_have_their_openings(self):
         from core import arch_drawings as ad
+        from plugins._arch_layout import area2
         parts = al.solids(copy.deepcopy(architect.SAMPLE))
         b = ad.Building(architect.SAMPLE)
-        walls = [d for k, layer, d in parts if k == "box" and layer == "DUVAR"]
-        wall_volume = sum(lx * ly * lz for _cx, _cy, _cz, lx, ly, lz in walls)
+        walls = [d for k, layer, d in parts if k == "prism" and layer == "DUVAR"]
+        wall_volume = sum(area2(poly) / 2 * h for poly, _z, h in walls)
         full = sum(w.length * w.t * b.wall_h for f in b.levels for w in f.walls)
         holes = sum(o.width * o.height * w.t for f in b.levels for w in f.walls for o in w.openings)
         self.assertAlmostEqual(wall_volume, full - holes, places=3)
+        self.assertTrue(all(area2(poly) > 0 for k, _l, (poly, _z, _h) in
+                            [(k, l, d) for k, l, d in parts if k == "prism"]))
         app = App()
         with fake_com(app):
             out = al.model3d(copy.deepcopy(architect.SAMPLE))
         self.assertIn("_-VIEW _SEISO ", app.docs[-1].sent)
         self.assertIn("3B model kuruldu", out)
+
+    def test_model3d_of_an_angled_building_uses_outlines(self):
+        plan = dict(copy.deepcopy(architect.SAMPLE))
+        plan["footprint"] = [[-6, -4], [6, -4], [8, 0], [6, 4], [-6, 4]]       # a pointed end: angled walls
+        parts = al.solids(plan)
+        angled = [poly for k, layer, (poly, _z, _h) in [(k, l, d) for k, l, d in parts if k == "prism"]
+                  if layer == "DUVAR" and al._axis_box(poly) is None]
+        self.assertTrue(angled)
+        made = []
+
+        class MS(ModelSpace):
+            def AddRegion(self, arr):
+                return [self._add("region", arr)]
+
+            def AddExtrudedSolid(self, region, h, taper):
+                made.append(h)
+                return self._add("solid3d", region, h)
+        ms = MS()
+        with mock.patch.object(al, "_arr", lambda v: list(v)), mock.patch.object(al, "_pt", lambda *p: p), \
+                mock.patch.dict("sys.modules", {"pythoncom": SimpleNamespace(VT_ARRAY=0, VT_DISPATCH=0),
+                                                 "win32com": SimpleNamespace(client=SimpleNamespace(VARIANT=lambda *a: a[1])),
+                                                 "win32com.client": SimpleNamespace(VARIANT=lambda *a: a[1])}):
+            for poly in angled:
+                al._add_prism(ms, poly, 0.0, 2.0)
+        self.assertEqual(len(made), len(angled))
 
     def test_commands_run_between_undo_marks_and_dangerous_ones_never(self):
         app = App()
