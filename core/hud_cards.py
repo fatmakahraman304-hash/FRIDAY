@@ -90,6 +90,7 @@ NO_CARD = {
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
     "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
     "web_agent": "the browser window itself shows the work; each step is in the log",
+    "arena_studio": "draws its own ARENA job card (spinner until Arena finishes, then ✓ / ✕)",
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is
