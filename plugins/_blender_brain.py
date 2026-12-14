@@ -286,6 +286,12 @@ Shapes other than a rectangle (the drawings, AutoCAD and Blender all follow them
  "floor_footprints": {"2": [[x, y], ...]}   a floor with its own outline (setback, smaller top floor); floors above
                                       repeat it; what the floor below leaves open becomes a terrace with a parapet
  "stairs": {"rect": [...], "type": "auto"|"straight"|"u", "riser": 0.15–0.19, "handrail": true}
+The site (from an assignment, a survey or the user's words) when a parcel is known:
+ "site": {"name": "Ada 112 Parsel 7", "boundary": [[x, y], ...] (the parcel, same metres and origin as the building;
+          the road on the front (-y) side), "setbacks": {"front": 5, "side": 3, "back": 3} (çekme mesafeleri) or
+          "edge_setbacks": [one per boundary edge], "road": "front"|"back"|"left"|"right", "north": degrees clockwise
+          from +y, "taks": 0.30, "kaks": 0.60 (emsal), "max_height": 9.50, "max_floors": 3}
+ Put the building inside the setback lines; keep TAKS/KAKS/height within the limits given.
 Interiors are laid out automatically (furniture plan, ceiling plan, electrical and lighting plan); to place a room's
 furniture yourself: "furniture": {"<room name>": [{"item": "bed|wardrobe|desk|chair|sofa|armchair|coffee|tv|table|counter|
 fridge|wc|basin|bath|shower|washer|shoe|shelf|meeting", "rect": [x0, y0, x1, y1]}, ...]} (only that room changes);
@@ -376,6 +382,15 @@ def check_plan(plan) -> list[str]:
         got = rect_ok(st, "Merdiven", list(range(max(1, floors) - 1)) or [0])
         if got and (got[2] - got[0] < 1.1 or got[3] - got[1] < 2.4) and (got[3] - got[1] < 1.1 or got[2] - got[0] < 2.4):
             out.append("Merdiven boşluğu çok küçük (en az 1.2 × 2.6 m).")
+    site = plan.get("site")
+    if isinstance(site, dict) and site.get("boundary"):
+        try:
+            from plugins._arch_layout import Building as _B
+            for ok, text in _B(plan).site_report():
+                if not ok:
+                    out.append(f"Arsa: {text}.")
+        except Exception as exc:
+            out.append(f"Arsa sınırı (site.boundary) okunamadı: {exc}")
     bal = plan.get("balconies") or {}
     if layout is not None and bal:
         want = len(bal.get("positions") or [])

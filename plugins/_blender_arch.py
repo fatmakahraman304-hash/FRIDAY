@@ -633,6 +633,39 @@ def furnish(b, plan):
     return made
 
 
+def site_works(b, mats):
+    """The parcel: its lawn, a low kerb along the boundary and the road in front — the setting the site plan draws."""
+    st = b.site
+    bd = st["boundary"]
+    n = len(bd)
+    lawn = _prism("Parsel", bd, 0.0, 0.02)
+    assign(lawn, stone("Parsel çimi", (0.18, 0.32, 0.12)))
+    edges = [(bd[i], bd[(i + 1) % n]) for i in range(n)]
+    kerb = _band("Parsel sınırı", edges, 0.0, 0.35, 0.15)
+    assign(kerb, mats["base"])
+    asphalt = stone("Asfalt", (0.08, 0.08, 0.09))
+    for i in st["road"]:
+        p, q = edges[i]
+        L = math.dist(p, q)
+        ox, oy = (q[1] - p[1]) / L, -(q[0] - p[0]) / L
+        ext = 4.0                                              # the road runs on past the parcel's corners
+        ux, uy = (q[0] - p[0]) / L, (q[1] - p[1]) / L
+        a = (p[0] - ux * ext, p[1] - uy * ext)
+        c = (q[0] + ux * ext, q[1] + uy * ext)
+        walk = [a, c, (c[0] + ox * 2.0, c[1] + oy * 2.0), (a[0] + ox * 2.0, a[1] + oy * 2.0)]
+        road = [(a[0] + ox * 2.0, a[1] + oy * 2.0), (c[0] + ox * 2.0, c[1] + oy * 2.0),
+                (c[0] + ox * 9.0, c[1] + oy * 9.0), (a[0] + ox * 9.0, a[1] + oy * 9.0)]
+        sidewalk = _prism(f"Kaldırım {i + 1}", walk if area2_(walk) > 0 else walk[::-1], 0.0, 0.15)
+        assign(sidewalk, mats["base"])
+        street = _prism(f"Yol {i + 1}", road if area2_(road) > 0 else road[::-1], 0.0, 0.02)
+        assign(street, asphalt)
+
+
+def area2_(poly):
+    return sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+               for i in range(len(poly)))
+
+
 # ── the building ─────────────────────────────────────────────────────────────
 
 def _layout():
@@ -819,6 +852,8 @@ def building(plan):
                 obj.location.y += (y0 + y1) / 2
     if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
         furnish(b, p)
+    if b.site:                                             # the parcel, its kerb and the road
+        site_works(b, mats)
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
         code = str(ex.get("code") or "")
         if not code.strip():

@@ -114,6 +114,23 @@ def inset(poly, d):
     return out
 
 
+def inset_edges(poly, ds):
+    """The polygon with each edge moved inwards by its own distance (setbacks: front 5 m, sides 3 m …)."""
+    n = len(poly)
+    lines = []
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        L = math.dist(a, b) or 1.0
+        dx, dy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        d = ds[i]
+        lines.append(((a[0] - dy * d, a[1] + dx * d), (dx, dy)))
+    out = []
+    for i in range(n):
+        p = _line_meet(*lines[i - 1], *lines[i])
+        out.append(p if p is not None else lines[i][0])
+    return out
+
+
 def inside(poly, p):
     x, y = p
     hit = False
@@ -364,9 +381,70 @@ class Building:
         if self.roof_type == "gable":
             self.roof_rects, self.roof_along = wing_rects(self.roof_rects, self.roof_along)
         self.levels = [self._floor(k) for k in range(self.floors)]
+        self.site = self._site(p.get("site"))
         for k in range(1, self.floors):
             if any(not inside(inset(self.polys[k - 1], -0.05), q) for q in self.polys[k]):
                 self.notes.append(f"{k}. kat alttaki katın dışına taşıyor (konsol): taşan kısım döşemeyle taşınmalı.")
+
+    # ── the site: parcel, setbacks, coverage ──
+    def _site(self, site):
+        """{boundary, setbacks per edge, buildable, road edges, north, limits} or None without a parcel."""
+        if not isinstance(site, dict) or not site.get("boundary"):
+            return None
+        boundary = clean(expand_footprint(site["boundary"]))
+        sb = site.get("setbacks") or {}
+        per_edge = site.get("edge_setbacks")
+        n = len(boundary)
+        road, ds = [], []
+        for i in range(n):
+            a, b = boundary[i], boundary[(i + 1) % n]
+            L = math.dist(a, b) or 1.0
+            outward = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)
+            side = side_of(outward)
+            front = str(site.get("road", "front"))
+            is_road = side == front or (isinstance(site.get("road_edges"), list) and i in site["road_edges"])
+            if is_road:
+                road.append(i)
+            if isinstance(per_edge, list) and i < len(per_edge):
+                ds.append(float(per_edge[i]))
+            elif is_road:
+                ds.append(float(sb.get("front", 5.0)))
+            elif side == {"front": "back", "back": "front", "left": "right", "right": "left"}.get(front, "back"):
+                ds.append(float(sb.get("back", 3.0)))
+            else:
+                ds.append(float(sb.get("side", 3.0)))
+        return {"boundary": boundary, "setbacks": ds, "buildable": inset_edges(boundary, ds), "road": road,
+                "north": float(site.get("north", 0.0)), "taks": site.get("taks"), "kaks": site.get("kaks"),
+                "max_height": site.get("max_height"), "max_floors": site.get("max_floors"),
+                "name": str(site.get("name") or site.get("parcel") or "")}
+
+    def site_report(self):
+        """[(ok, text)] — coverage and floor-area ratios and setbacks against the parcel's limits."""
+        st = self.site
+        if not st:
+            return []
+        parcel = abs(area2(st["boundary"])) / 2
+        base = abs(area2(self.polys[0])) / 2
+        gross = sum(abs(area2(p)) / 2 for p in self.polys)
+        out = [(True, f"Parsel alanı {parcel:.2f} m²")]
+        taks, kaks = base / parcel if parcel else 0, gross / parcel if parcel else 0
+        lim = st.get("taks")
+        out.append((lim is None or taks <= float(lim) + 1e-6,
+                    f"TAKS {taks:.2f} (taban {base:.2f} m²)" + (f" — sınır {float(lim):.2f}" if lim is not None else "")))
+        lim = st.get("kaks")
+        out.append((lim is None or kaks <= float(lim) + 1e-6,
+                    f"KAKS / emsal {kaks:.2f} (toplam inşaat {gross:.2f} m²)" + (f" — sınır {float(lim):.2f}" if lim is not None else "")))
+        height = self.ridge_height()
+        lim = st.get("max_height")
+        out.append((lim is None or height <= float(lim) + 1e-6,
+                    f"Bina yüksekliği {height:.2f} m" + (f" — sınır {float(lim):.2f} m" if lim is not None else "")))
+        lim = st.get("max_floors")
+        if lim is not None:
+            out.append((self.floors <= int(lim), f"Kat adedi {self.floors} — sınır {int(lim)}"))
+        outside = [q for poly in self.polys for q in poly if not inside(inset(st["buildable"], -0.02), q)]
+        out.append((not outside, "Bina çekme mesafeleri içinde" if not outside else
+                    f"Bina çekme mesafelerinin dışına taşıyor ({len(outside)} köşe, ör. {tuple(round(v, 2) for v in outside[0])})"))
+        return out
 
     # ── floors ──
     def rooms_of(self, level):

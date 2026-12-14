@@ -38,14 +38,20 @@ PLUGIN = {
         "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum; "
         "env bilgisayardaki mimarlık programlarını tarar ve raporlar (AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, "
         "Photoshop: kurulu mu, açık mı, nasıl kontrol edilir, eksik izin/bağlantı); open son sürümü bir programda açar "
-        "(app: revit | archicad | sketchup | lumion | d5 | autocad | photoshop) — her proje IFC (Revit/ArchiCAD), "
+        "(app: revit | archicad | sketchup | lumion | d5 | autocad | photoshop); sketch elle çizilmiş krokinin "
+        "fotoğrafından/taramasından, ödev ya da şartname (PDF, Word, fotoğraf) ve arsa bilgisinden (çekme mesafeleri, "
+        "TAKS/KAKS, yol, kuzey) projeyi kurar — dosya sohbet paneline bırakılır ya da path verilir, 'kameradan' "
+        "denirse kamerayla okur; arsa varsa vaziyet planı da çizilir — her proje IFC (Revit/ArchiCAD), "
         "SketchUp betiği, OBJ (Lumion/D5), DXF, PDF ile 01_Referanslar…08_Final klasörlerinde, her değişiklik yeni "
         "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
                                                     "areas | teach | rules | acad | list | sample | status | env | "
-                                                    "open | versions | final"},
+                                                    "open | versions | final | sketch | brief"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
+        "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, Word, text); empty = the "
+                                                  "file dropped on FRIDAY's panel"},
+        "source": {"type": "STRING", "description": "sketch/brief: camera to read a paper held up to the camera"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
                                                      "teach: the rule; acad: the AutoCAD question"},
         "which": {"type": "STRING", "description": "show: plan | mobilya | tavan | elektrik | kesit | gorunus | cati | alan | hepsi "
@@ -181,6 +187,9 @@ def check(plan: dict) -> list[str]:
         out.append("Birden çok kat var ama merdiven yok.")
     if b.fh < 2.8:
         out.append(f"Kat yüksekliği {b.fh:.2f} m — net yükseklik düşük kalabilir (genelde brüt ≥ 2.80 m).")
+    for ok, text in b.site_report():                          # the parcel's limits: TAKS, KAKS, height, setbacks
+        if not ok:
+            out.append(f"Arsa: {text}.")
     return out
 
 
@@ -485,6 +494,94 @@ IMPORT_STEPS = {
 }
 
 
+# ── a sketch, an assignment or a site survey → the project ──────────────────
+READ_DOC = """You read an architect's material and turn it into ONE building plan for FRIDAY's architecture engine.
+The material is a hand-drawn sketch (kroki) of a plan, a photo/scan/PDF/text of an architecture assignment (ödev,
+proje şartnamesi), a site survey (arsa / aplikasyon / imar durumu), or several of these.
+- From a sketch: the outline (L, U, angled, curved walls are fine), every room with its name, every dimension
+  written on it (cm or m) — written dimensions are exact; where nothing is written, estimate from the
+  drawing's proportions and say so in "assumptions". Doors and windows where they are drawn.
+- From an assignment: the programme (each room and its area or count), floors, style, the parcel (its
+  dimensions and shape, the road side, north), setbacks (çekme mesafeleri), TAKS, KAKS / emsal, height and floor
+  limits — fill "site" with them and design a plan that meets them.
+- Never invent what is neither drawn nor written, except what a building needs (outer walls, slabs, an entrance,
+  windows, stairs between floors). Coordinates in metres, the building near the origin, the road on -y.
+Return JSON only: {"plan": {...}, "read": "one Turkish sentence: what you read", "assumptions": ["Turkish", ...],
+"questions": ["Turkish question about anything you could not read", ...]}
+The plan format:
+"""
+
+READ_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+            ".bmp": "image/bmp", ".gif": "image/gif", ".heic": "image/heic", ".pdf": "application/pdf"}
+TEXT_EXT = (".txt", ".md", ".docx", ".rtf")
+
+
+def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list, str]:
+    """(model parts, a short label) for a sketch photo, a scan, a PDF, a Word/text brief or a camera frame."""
+    from google.genai import types
+    if camera:
+        from actions.screen_processor import _capture_camera
+        data, mime = _capture_camera()
+        return [types.Part.from_bytes(data=data, mime_type=mime or "image/jpeg")], "kamera görüntüsü"
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError(f"Dosya bulunamadı: {path}")
+    ext = path.suffix.lower()
+    if ext in READ_EXT:
+        data = path.read_bytes()
+        if len(data) > 18_000_000:
+            raise ValueError(f"{path.name} çok büyük ({len(data) // 1_000_000} MB); daha küçük bir tarama gönder.")
+        if ext in (".bmp", ".gif", ".heic"):
+            from PIL import Image
+            import io
+            buf = io.BytesIO()
+            Image.open(path).convert("RGB").save(buf, "JPEG", quality=92)
+            data, mime = buf.getvalue(), "image/jpeg"
+        else:
+            mime = READ_EXT[ext]
+        return [types.Part.from_bytes(data=data, mime_type=mime)], path.name
+    if ext in TEXT_EXT:
+        if ext == ".docx":
+            import docx
+            text = "\n".join(p.text for p in docx.Document(str(path)).paragraphs)
+            for t in docx.Document(str(path)).tables:
+                for row in t.rows:
+                    text += "\n" + " | ".join(c.text for c in row.cells)
+        else:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        return [f"MATERIAL ({path.name}):\n{text[:60000]}"], path.name
+    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, Word ya da metin gönder).")
+
+
+def plan_from_material(parts: list, note: str = "") -> dict:
+    """The plan the material describes, measured and corrected; with what was read and assumed."""
+    from core import gemini
+    from plugins import _blender_brain as brain
+    ask = READ_DOC + brain.PLAN_DOC + "\n" + brief_with_rules(note or "Bu malzemedeki binayı çiz.")
+    got = gemini.as_json([ask] + parts, tier=gemini.SMART, timeout_ms=180_000)
+    if not isinstance(got, dict) or not isinstance(got.get("plan"), dict):
+        raise ValueError("Krokiyi / ödevi okuyamadım; daha net bir fotoğraf ya da metin gönderir misin?")
+    plan = got["plan"]
+    plan.setdefault("brief", note or str(got.get("read") or ""))
+    plan = brain._checked(f"{note}\n{got.get('read', '')}", plan)
+    plan["read_from"] = {"read": str(got.get("read") or "")[:400],
+                         "assumptions": [str(a)[:200] for a in (got.get("assumptions") or [])][:12],
+                         "questions": [str(q)[:200] for q in (got.get("questions") or [])][:6]}
+    return plan
+
+
+def project_from_material(path: Path | None, note: str = "", camera: bool = False) -> tuple[Path, dict, dict]:
+    parts, label = material_parts(path, camera)
+    plan = plan_from_material(parts, note)
+    folder, plan, files = new_project(note, plan)
+    if path:                                              # the material itself, kept with the project
+        ref = folder / "01_Referanslar" / Path(path).name
+        if not ref.exists():
+            shutil.copy2(path, ref)
+    files["read_from"] = dict(plan.get("read_from") or {}, label=label)
+    return folder, plan, files
+
+
 # ── AutoCAD ─────────────────────────────────────────────────────────────────
 def autocad_paths() -> dict:
     """{'acad': path, 'console': accoreconsole path} of the newest AutoCAD found."""
@@ -673,6 +770,29 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             _show(player, files, which)
             _status = f"Örnek proje çizildi: {folder.name}"
             return _summary(folder, plan, files)
+
+        if action in ("sketch", "kroki", "brief", "odev", "ödev", "from_file", "read"):
+            camera = "kamera" in (request + which).lower() or str(p.get("source", "")).lower() in ("camera", "kamera")
+            src = str(p.get("path") or "").strip().strip('"')
+            if not src and not camera and player is not None and callable(getattr(player, "current_file", None)):
+                src = player.current_file() or ""
+            if not src and not camera:
+                return ("Krokiyi ya da ödevi göremiyorum. Dosyayı sohbet panelindeki 'DOSYA SÜRÜKLE' alanına bırak "
+                        "(fotoğraf, tarama, PDF, Word) ya da 'kameradan oku' de, kağıdı kameraya tut.")
+            if src and Path(src).is_dir():
+                return "Bir klasör seçili; krokinin ya da ödevin kendisini (tek dosya) bırak."
+
+            def work():
+                folder, plan, files = project_from_material(Path(src) if src else None, request, camera)
+                _show(player, files, "plan")
+                rf = files.get("read_from") or {}
+                head = [f"Okunan: {rf.get('label', '')} — {rf.get('read', '')}"]
+                if rf.get("assumptions"):
+                    head.append("Varsayımlarım (düzeltmek için söyle):\n- " + "\n- ".join(rf["assumptions"]))
+                if rf.get("questions"):
+                    head.append("Okuyamadıklarım:\n- " + "\n- ".join(rf["questions"]))
+                return "\n".join(head) + "\n" + _summary(folder, plan, files)
+            return _background(player, "Krokiden / ödevden proje", work)
 
         if action == "design":
             if not request:

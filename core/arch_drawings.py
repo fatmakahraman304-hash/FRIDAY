@@ -33,7 +33,7 @@ from pathlib import Path
 # ── layers: name → AutoCAD colour index ──────────────────────────────────────
 LAYERS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI": 7, "KESIT": 1, "CATI": 30,
           "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7,
-          "MOBILYA": 8, "TAVAN": 9, "AYDINLATMA": 2, "ELEKTRIK": 1, "LINYE": 6}
+          "MOBILYA": 8, "TAVAN": 9, "AYDINLATMA": 2, "ELEKTRIK": 1, "LINYE": 6, "PARSEL": 3, "CEKME": 1, "YOL": 8}
 SIDES = ("front", "back", "left", "right")
 SIDE_TR = {"front": "ÖN", "back": "ARKA", "left": "SOL", "right": "SAĞ"}
 
@@ -686,10 +686,124 @@ def area_table(b: Building) -> Drawing:
     return d
 
 
+# ── site plan ────────────────────────────────────────────────────────────────
+def _dash(d, a, b, layer, dash=0.6, gap=0.25, dot=False):
+    L = math.dist(a, b)
+    if L < 1e-6:
+        return
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    t = 0.0
+    while t < L:
+        e = min(L, t + dash)
+        d.line((a[0] + ux * t, a[1] + uy * t), (a[0] + ux * e, a[1] + uy * e), layer)
+        t = e + gap
+        if dot and t < L:                                  # dash-dot: the parcel line convention
+            d.line((a[0] + ux * t, a[1] + uy * t), (a[0] + ux * min(L, t + 0.05), a[1] + uy * min(L, t + 0.05)), layer)
+            t += 0.05 + gap
+
+
+def _north_rotated(d, c, angle):
+    """North arrow turned by the site's north angle (degrees clockwise from +y)."""
+    x, y = c
+    a = math.radians(-angle)
+
+    def r(px, py):
+        return (x + px * math.cos(a) - py * math.sin(a), y + px * math.sin(a) + py * math.cos(a))
+    d.circle((x, y), 1.0, "YAZI")
+    d.poly([r(0, 1.0), r(-0.4, -0.65), r(0, -0.25), r(0.4, -0.65)], "YAZI", fill=True)
+    d.text(r(0, 1.5), "K", 0.45, "YAZI")
+
+
+def site_plan(b: Building) -> Drawing:
+    """VAZİYET PLANI: parcel (dash-dot), setback line (dashed) with distances, road, the building's roof and
+    footprint, entrance, north, and coverage figures against the parcel's limits."""
+    st = b.site
+    d = Drawing("VAZİYET PLANI", 200)
+    bd = st["boundary"]
+    n = len(bd)
+    for i in range(n):
+        p, q = bd[i], bd[(i + 1) % n]
+        _dash(d, p, q, "PARSEL", 1.2, 0.3, dot=True)
+        L = math.dist(p, q)
+        ox, oy = (q[1] - p[1]) / L, -(q[0] - p[0]) / L         # outward
+        d.dim(p, q, -1.6 if True else 1.6, h=0.35)
+        if i in st["road"]:                                     # the road along the parcel's front
+            w = 7.0
+            a2 = (p[0] + ox * 0.8, p[1] + oy * 0.8)
+            b2 = (q[0] + ox * 0.8, q[1] + oy * 0.8)
+            c2 = (q[0] + ox * (0.8 + w), q[1] + oy * (0.8 + w))
+            e2 = (p[0] + ox * (0.8 + w), p[1] + oy * (0.8 + w))
+            d.line(a2, b2, "YOL")
+            d.line(e2, c2, "YOL")
+            mid = ((a2[0] + c2[0]) / 2, (a2[1] + c2[1]) / 2)
+            _dash(d, ((a2[0] + e2[0]) / 2, (a2[1] + e2[1]) / 2), ((b2[0] + c2[0]) / 2, (b2[1] + c2[1]) / 2), "YOL", 2, 1.5)
+            d.text((mid[0], mid[1] + 0.8), "YOL", 0.6, "YOL")
+    bu = st["buildable"]
+    for i in range(len(bu)):
+        _dash(d, bu[i], bu[(i + 1) % len(bu)], "CEKME", 0.5, 0.3)
+    # setback distances: from every parcel edge to the nearest corner of the building
+    corners = [q for poly in b.polys for q in poly]
+    for i in range(n):
+        p, q = bd[i], bd[(i + 1) % n]
+        L = math.dist(p, q)
+        ux, uy = (q[0] - p[0]) / L, (q[1] - p[1]) / L
+        best = None
+        for c in corners:
+            t = (c[0] - p[0]) * ux + (c[1] - p[1]) * uy
+            if not 0 <= t <= L:
+                continue
+            dist = abs((c[0] - p[0]) * uy - (c[1] - p[1]) * ux)
+            if best is None or dist < best[0]:
+                best = (dist, c, (p[0] + ux * t, p[1] + uy * t))
+        if best and best[0] > 0.2:
+            dist, c, foot = best
+            d.line(foot, c, "OLCU")
+            mid = ((foot[0] + c[0]) / 2, (foot[1] + c[1]) / 2)
+            d.text((mid[0] + 0.3, mid[1] + 0.3), f"{dist:.2f}", 0.35, "OLCU", "left")
+    # the building: footprint filled lightly by its outline, upper floors, roof and its lines
+    for k, poly in enumerate(b.polys):
+        d.poly(poly, "DUVAR", weight=2 if k == 0 else 1)
+    if b.roof_type == "flat":
+        d.poly(b.polys[-1], "CATI")
+    else:
+        d.poly(b.eave, "CATI")
+        for a2, b2, _k in b.roof_lines():
+            d.line(a2, b2, "CATI")
+    door = [(w, o) for w in b.levels[0].walls for o in w.openings if o.kind == "entrance"]
+    if door:
+        w, o = door[0]
+        pt = w.point(o.u, 0)
+        tip = (pt[0] + w.outward[0] * 0.4, pt[1] + w.outward[1] * 0.4)
+        tail = (pt[0] + w.outward[0] * 3.0, pt[1] + w.outward[1] * 3.0)
+        d.line(tail, tip, "YAZI", 2)
+        ox, oy = w.outward
+        px, py = -oy, ox
+        d.poly([tip, (tip[0] + ox * 0.6 + px * 0.3, tip[1] + oy * 0.6 + py * 0.3),
+                (tip[0] + ox * 0.6 - px * 0.3, tip[1] + oy * 0.6 - py * 0.3)], "YAZI", fill=True)
+        d.text((tail[0] + px * 0.2, tail[1] + oy * 0.6), "GİRİŞ", 0.45, "YAZI")
+    cx = (b.x0 + b.x1) / 2
+    cy = (b.y0 + b.y1) / 2
+    d.text((cx, cy), f"{b.floors} KAT", 0.5, "YAZI")
+    d.text((cx, cy - 0.8), "±0.00", 0.35, "YAZI")
+    xs = [p[0] for p in bd]
+    ys = [p[1] for p in bd]
+    _north_rotated(d, (max(xs) + 4.5, max(ys) + 1.0), st["north"])
+    rows = [("✓ " if ok else "✗ ") + text for ok, text in b.site_report()]
+    sb = sorted(set(round(v, 2) for v in st["setbacks"]))
+    rows.append("Çekme mesafeleri: " + ", ".join(f"{v:g} m" for v in sb))
+    x_t = max(xs) + 2.5
+    d.text((x_t, min(ys) + 3.0 + 0.6 * len(rows)), (st.get("name") or "PARSEL").upper(), 0.45, "YAZI", "left")
+    for k, row in enumerate(rows):
+        d.text((x_t, min(ys) + 2.6 + 0.6 * (len(rows) - k - 1)), row, 0.32, "YAZI", "left")
+    low = min(ys) - (11.0 if st["road"] else 4.0)            # below the road, never across it
+    d.text(((min(xs) + max(xs)) / 2, low), f"VAZİYET PLANI   ÖLÇEK 1/{d.scale}", 0.8, "YAZI")
+    return d
+
+
 def drawing_set(plan: dict) -> list[Drawing]:
     b = Building(plan)
     cuts = section_lines(b)
-    out = []
+    out = [site_plan(b)] if b.site else []
     seen = []
     drawn = []
     for level in range(b.floors):
@@ -924,7 +1038,7 @@ INK = {"DUVAR": (20, 20, 20), "PENCERE": (0, 110, 160), "KAPI": (0, 120, 60), "M
        "OLCU": (180, 30, 30), "YAZI": (20, 20, 20), "KESIT": (200, 20, 20), "CATI": (150, 80, 20), "AKS": (140, 140, 140),
        "DOSEME": (40, 40, 40), "BALKON": (30, 60, 160), "ZEMIN": (90, 90, 90), "GORUNUS": (30, 30, 30), "CERCEVE": (20, 20, 20),
        "MOBILYA": (110, 110, 110), "TAVAN": (130, 130, 130), "AYDINLATMA": (200, 140, 0), "ELEKTRIK": (200, 30, 30),
-       "LINYE": (150, 60, 160)}
+       "LINYE": (150, 60, 160), "PARSEL": (0, 120, 60), "CEKME": (200, 40, 40), "YOL": (120, 120, 120)}
 
 
 def _font(px):

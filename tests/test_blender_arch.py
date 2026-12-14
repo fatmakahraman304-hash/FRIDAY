@@ -220,6 +220,17 @@ class ShapedBuildings(unittest.TestCase):
         bare = self.build(dict(plan, furniture=False), "mobilyasiz")
         self.assertFalse(any(n.startswith(("Yatak ", "Kanepe ")) for n in [o[0] for o in bare["objects"]]))
 
+    def test_site_with_parcel_kerb_and_road(self):
+        from plugins import architect
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        plan.update(furniture=False, site={"boundary": [[-13, -14], [12, -14], [14, 11], [-13, 10]],
+                                           "setbacks": {"front": 5, "side": 3, "back": 3}})
+        report = self.build(plan, "arsa")
+        self.assertEqual(report["issues"], [])
+        names = [o[0] for o in report["objects"]]
+        for n in ("Parsel", "Parsel sınırı", "Yol 1", "Kaldırım 1"):
+            self.assertIn(n, names)
+
     def test_plan_with_true_false_null_reaches_blender(self):
         from plugins import architect
         plan = json.loads(json.dumps(architect.SAMPLE))                  # entrance canopy: true
