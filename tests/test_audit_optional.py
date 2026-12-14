@@ -103,3 +103,15 @@ class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
             status, text, _fix = self_check.check_errors()
         self.assertEqual(status, self_check.OK)
         self.assertIn("internet kesintisi", text)
+
+
+class SessionRestartsAreRoutine(__import__("unittest").TestCase):
+    def test_inactivity_close_is_not_an_error(self):
+        from unittest import mock
+        from core import logbook
+        from plugins import self_check
+        lines = ["2026-12-14 08:00:00     | google.genai.errors.APIError: 1008 None. Session closed due to client inactivity."]
+        with mock.patch.object(logbook, "recent_errors", return_value=lines):
+            status, text, _ = self_check.check_errors()
+        self.assertEqual(status, self_check.OK)
+        self.assertIn("kendiliğinden yenilendi", text)

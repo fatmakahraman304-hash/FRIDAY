@@ -156,6 +156,12 @@ NET_BLIP = re.compile(r"gaierror|getaddrinfo failed|Name or service not known|ti
                       r"|ConnectionResetError|RemoteDisconnected|Network is unreachable|No route to host", re.I)
 
 
+# The voice session being closed by Google after a quiet spell (1008 "client inactivity",
+# 1011 deadline, a keepalive timeout) is routine: FRIDAY reconnects by herself.
+SESSION_RESTART = re.compile(r"client inactivity|1008 None|keepalive ping timeout|1011 .*deadline|"
+                             r"Deadline expired before operation could complete|1000 \(OK\)", re.I)
+
+
 def check_errors():
     from core import logbook
     # The window closing under the microphone loop is a shutdown, not a fault
@@ -165,10 +171,16 @@ def check_errors():
     # A dropped internet connection (DNS lookup failed, timed out) is the network, not FRIDAY;
     # it is counted separately so a real fault is not lost among them.
     net = [e for e in errs if NET_BLIP.search(e)]
-    errs = [e for e in errs if not NET_BLIP.search(e)][-5:]
+    restarts = [e for e in errs if SESSION_RESTART.search(e)]
+    errs = [e for e in errs if not NET_BLIP.search(e) and not SESSION_RESTART.search(e)][-5:]
     if not errs:
+        notes = []
         if net:
-            return OK, f"FRIDAY hatası yok; son 24 saatte {len(net)} kısa internet kesintisi kaydı", ""
+            notes.append(f"{len(net)} kısa internet kesintisi")
+        if restarts:
+            notes.append(f"{len(restarts)} kez ses oturumu sessizlikten kapanıp kendiliğinden yenilendi")
+        if notes:
+            return OK, "FRIDAY hatası yok; son 24 saatte " + ", ".join(notes), ""
         return OK, "Son 24 saatte kayda geçen hata yok", ""
     crashes = [e for e in errs if "ÇÖKME" in e]
     last = errs[-1][20:140]
