@@ -361,7 +361,7 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
         if ids:
             # the app is connected twice: use the first account (the same one every time) and say so once
             _ACCOUNTS[_toolkit_of(tool_slug)] = ids[0]
-            print(f"[Composio] {_toolkit_of(tool_slug)}: birden çok hesap bağlı, {ids[0]} kullanılıyor")
+            print(f"[Composio] {_toolkit_of(tool_slug)}: several accounts connected, using {ids[0]}")
             return _c_execute(tool_slug, arguments, _retry=False)
         result["error"] = (f"{_toolkit_of(tool_slug)} uygulamasına birden çok hesap bağlı ve hangisinin "
                            "kullanılacağı seçilemedi; composio.dev'de fazla olan hesabı kaldır. " + err)[:400]
