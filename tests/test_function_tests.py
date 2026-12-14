@@ -57,7 +57,8 @@ class Catalogue(unittest.TestCase):
 
     def test_audit_runs_the_jobs_first_and_scores_them_by_area(self):
         groups = [g for g, _t, _f in sa.plan(components=False, devices=False)]
-        self.assertEqual(groups[0], sa.G_DO)
+        self.assertEqual(groups[0], sa.G_GET)                      # what to download comes first, then the jobs
+        self.assertEqual(next(g for g in groups if g != sa.G_GET), sa.G_DO)
         self.assertNotIn(sa.G_DO, [g for g, _t, _f in sa.plan(components=False, devices=False, jobs=False)])
         row = {"group": sa.G_DO, "title": "Web araması", "status": sa.FAIL}
         self.assertEqual(sa.area_of(row), "Günlük araçlar")

@@ -31,6 +31,8 @@ FAKE = r"""
 window.__calls = [];
 window.FridayAndroid = {
   version: () => '5.0',
+  versionCode: () => 42,
+  selfTest: () => JSON.stringify([{name: 'Arka plan hizmeti', ok: true, detail: 'çalışıyor'}, {name: 'Bildirimleri okuma', ok: false, detail: 'bildirim erişimi KAPALI'}]),
   info: () => JSON.stringify({version: '5.0', android: '14', model: 'Test Phone', phone: true,
      perms: {mic: true, call: true, answer: true, contacts: true, sms: true, notifications: false, accessibility: true, battery: false},
      settings: {wake: true, calls: true, messages: false, call_reply: 'Meşgulüm'}, wake_status: 'dinliyor'}),
@@ -156,7 +158,14 @@ with sync_playwright() as p:
     check("the laptop makes the phone ring", any(c.get("op") == "ring" and c.get("reason") == "İş bitti: X" for c in calls()))
 
     beat = json.loads(files.get("device-wAnd.json") or "{}")
-    check("the heartbeat says this phone has the app", "android_app" in (beat.get("caps") or []), str(beat.get("caps")))
+    check("the heartbeat says this phone has the app and its version", "android_app" in (beat.get("caps") or [])
+          and "apk_42" in (beat.get("caps") or []), str(beat.get("caps")))
+    files["inbox-wAnd.json"] = json.dumps([{"id": "pcX-9", "kind": "diag", "nonce": "n1", "from": "Laptop", "ts": NOW}])
+    page.evaluate("window.FRIDAY.syncNow()"); page.wait_for_timeout(4000)
+    diag = json.loads(files.get("diag-wAnd.json") or "{}")
+    names = {c["name"]: c["ok"] for c in diag.get("checks", [])}
+    check("the audit's live check gets the phone's own self-test", names.get("📱 Arka plan hizmeti") is True
+          and names.get("📱 Bildirimleri okuma") is False, str(names))
     check("no page errors in the app", not errors, "; ".join(errors[:3]))
 
     # in a normal browser nothing of this exists
