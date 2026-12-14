@@ -10,6 +10,9 @@ Four groups, each check a real attempt rather than a file listing:
     BİLEŞENLER       core/feature_checks.py — 12 areas run in throw-away copies
     KOD SAĞLIĞI      every module compiles, every tool loads and converts for
                      both model families, no duplicate tool names
+    AÇILIŞTAN KAPANIŞA  everything FRIDAY did in this run, from opening to the
+                     audit itself, with its real outcome (core/session_record),
+                     and whether the previous run closed properly
 
 run(progress) returns rows {group, title, status, detail, fix, seconds};
 status is ok | warn | fail | skip. Nothing here changes settings or files of
@@ -31,7 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "BAĞLI CİHAZLAR", "ÇALIŞMA ORTAMI", "BİLEŞENLER", "KOD SAĞLIĞI"
-GROUPS = (G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE)
+G_LIFE = "AÇILIŞTAN KAPANIŞA"
+GROUPS = (G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -616,6 +620,60 @@ def code_tools():
 CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools))
 
 
+# ── AÇILIŞTAN KAPANIŞA ────────────────────────────────────────────────────────
+# What FRIDAY really did in this run, line by line, from core/session_record.
+# These rows are a record, not tests: they are shown with their real outcome
+# but kept out of the percentages, so a busy day of ordinary work does not
+# hide a broken feature, and a quiet one does not lower the score.
+LIFE_LIMIT = 400
+_STATUS = {"ok": OK, "info": OK, "warn": WARN, "fail": FAIL}
+
+
+def _clock(t) -> str:
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(float(t)))
+    except Exception:
+        return "--:--:--"
+
+
+def life_items():
+    from core import session_record as sr
+    items = []
+    prev_path, prev = sr.previous_run()
+    if prev_path is not None:
+        when = time.strftime("%d.%m %H:%M", time.localtime(prev[0]["t"])) if prev else prev_path.stem[:13]
+        if sr.closed_properly(prev):
+            last = next((r["text"] for r in reversed(prev) if r.get("kind") == "end"), "kapandı")
+            res = _r(OK, f"Önceki oturum ({when}) düzgün kapandı: {last} · {len(prev)} olay")
+        else:
+            tail = " | ".join(r.get("text", "") for r in prev[-3:])
+            res = _r(WARN, f"Önceki oturum ({when}) düzgün kapanmadı (çökme, elektrik kesilmesi ya da zorla kapatma)."
+                           + (f" Son yaptıkları: {tail}" if tail else ""),
+                     "Tekrar ederse 'son hataları göster' de.")
+        items.append(("Önceki oturumun kapanışı", lambda res=res: res))
+    path, rows = sr.this_run()
+    if path is None:
+        items.append(("Bu oturumun kaydı", lambda: _r(WARN, "Oturum kaydı henüz yok (FRIDAY masaüstünde açık değil)")))
+        return items
+    shown = rows[-LIFE_LIMIT:]
+    if len(rows) > len(shown):
+        hidden = len(rows) - len(shown)
+        items.append((f"İlk {hidden} olay", lambda hidden=hidden, path=path:
+                      _r(OK, f"Ekrana sığmayan {hidden} olay kayıt dosyasında: {path}")))
+    for r in shown:
+        phase = str(r.get("phase", "")).capitalize()
+        title = f"{_clock(r.get('t'))} · {phase} · #{r.get('n', 0)}"
+        res = _r(_STATUS.get(r.get("status"), OK), r.get("text", ""))
+        items.append((title, lambda res=res: res))
+    fails = sum(r.get("status") == "fail" for r in rows)
+    warns = sum(r.get("status") == "warn" for r in rows)
+    started = _clock(rows[0]["t"]) if rows else "?"
+    items.insert(0, ("Bu oturum özeti", lambda: _r(FAIL if fails else WARN if warns else OK,
+                     f"{started}'den beri {len(rows)} olay · {fails} yapılamadı · {warns} doğrulanamadı/uyarı"
+                     + (" · aşağıda kırmızı satırlar" if fails else ""))))
+    return items
+
+
 # ── ALAN PUANLARI ─────────────────────────────────────────────────────────────
 # Every check belongs to one of the feature areas the user asked about, so the
 # audit answers "how far is each feature, in percent" from real results on THIS
@@ -669,7 +727,7 @@ def area_of(row) -> str:
 
 
 def _points(rows) -> int | None:
-    scored = [r for r in rows if r["status"] != SKIP]
+    scored = [r for r in rows if r["status"] != SKIP and r.get("group") != G_LIFE]
     if not scored:
         return None
     return round(100 * sum(1 if r["status"] == OK else .5 if r["status"] == WARN else 0 for r in scored) / len(scored))
@@ -679,7 +737,7 @@ def area_scores(rows) -> dict:
     """{area: {"score": 0–100 or None, "ok", "warn", "fail", "skip", "total"}} in AREAS order."""
     out = {}
     for area in AREAS:
-        part = [r for r in rows if area_of(r) == area]
+        part = [r for r in rows if r.get("group") != G_LIFE and area_of(r) == area]
         if not part:
             continue
         out[area] = {"score": _points(part), "total": len(part),
@@ -703,6 +761,10 @@ def plan(registry=None, components=True, devices=True):
     if components:
         out += [(G_PARTS, t, f) for t, f in part_checks()]
     out += [(G_CODE, t, f) for t, f in CODE]
+    try:
+        out += [(G_LIFE, t, f) for t, f in life_items()]
+    except Exception as exc:
+        out.append((G_LIFE, "Oturum kaydı", lambda exc=exc: _r(WARN, f"Oturum kaydı okunamadı: {exc}")))
     return out
 
 
@@ -743,9 +805,12 @@ def run(progress=None, registry=None, components=True, timeout=120.0, workers=6,
 
 
 def summary(rows) -> dict:
-    count = {s: sum(r["status"] == s for r in rows) for s in (OK, WARN, FAIL, SKIP)}
+    tested = [r for r in rows if r.get("group") != G_LIFE]
+    count = {s: sum(r["status"] == s for r in tested) for s in (OK, WARN, FAIL, SKIP)}
     score = _points(rows) or 0
-    return {**count, "score": score, "total": len(rows), "areas": area_scores(rows)}
+    life = [r for r in rows if r.get("group") == G_LIFE]
+    return {**count, "score": score, "total": len(tested), "areas": area_scores(rows),
+            "life": {"total": len(life), "fail": sum(r["status"] == FAIL for r in life)}}
 
 
 def report(rows) -> str:
@@ -753,6 +818,9 @@ def report(rows) -> str:
     mark = {OK: "✅", WARN: "⚠️", FAIL: "❌", SKIP: "⏭"}
     lines = [f"FRIDAY SİSTEM DENETİMİ — {time.strftime('%d.%m.%Y %H:%M')} · bütünlük %{s['score']} "
              f"({s[OK]} çalışıyor, {s[WARN]} uyarı, {s[FAIL]} hata)"]
+    if s["life"]["total"]:
+        lines.append(f"Açılıştan bu yana kayıtlı {s['life']['total']} satır · {s['life']['fail']} kırmızı "
+                     "(bu satırlar puana katılmaz; ayrıntı en altta)")
     if s["areas"]:
         lines.append("\n## ALAN PUANLARI")
         for area, v in s["areas"].items():

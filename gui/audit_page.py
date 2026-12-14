@@ -364,6 +364,10 @@ class AuditPage(QWidget):
         self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
                           else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
                           else "Bütün sistemler çalışıyor, efendim.")
+        life = s.get("life") or {}
+        if life.get("total"):
+            self.lead.setText(self.lead.text() + f"  Açılıştan beri yaptığı {life['total']} iş en altta"
+                              + (f" ({life['fail']} tanesi yapılamadı)." if life.get("fail") else "."))
 
     def _show_areas(self, s):
         parts = [f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in s.get("areas", {}).items()]
