@@ -152,6 +152,7 @@ class ArenaEditTests(ArenaStudioTests):
                                       player=FakePlayer(), speak=spoken.append)
             self.assertIn("yükledim", reply)
             self.assertTrue(_wait(lambda: spoken))
+            self.assertTrue(_wait(lambda: sent))       # the phone copy may go out just after FRIDAY speaks
         self.assertEqual(drv.files, [str(photo)])
         self.assertEqual(sent[0][1], "telefon")
         self.assertTrue(sent[0][0].endswith("-AB.png"))
