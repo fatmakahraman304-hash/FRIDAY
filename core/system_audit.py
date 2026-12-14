@@ -281,6 +281,129 @@ def wish_designer():
     return _r(OK, "Blender senin sözünü harfiyen uygular: balkon, oda silme, havuz… kendi hazır tasarımını eklemez")
 
 
+def wish_two_voices():
+    """Only FRIDAY's and JARVIS's own voices; never a clone of a real person's voice."""
+    from memory import config_manager as cm
+    from core import debate
+    allowed = {cm.FRIDAY_VOICE, cm.JARVIS_VOICE}
+    extra = sorted(set(cm.AVAILABLE_VOICES) - allowed) + sorted(set(debate.VOICES.values()) - allowed)
+    if extra:
+        return _r(FAIL, "FRIDAY ve JARVIS dışında ses tanımlı: " + ", ".join(extra))
+    block = cm.load_api_keys().get("providers")
+    creds = block.get("creds") if isinstance(block, dict) and isinstance(block.get("creds"), dict) else {}
+    clones = [pid for pid, values in creds.items()
+              if str(pid).split("@")[0] in cm.CLONE_TTS_IDS
+              or (isinstance(values, dict) and any(values.get(k) for k in cm.CLONE_VOICE_FIELDS))]
+    if clones:
+        return _r(FAIL, "Ayarlarda kayıtlı bir ses klonu var: " + ", ".join(clones),
+                  "FRIDAY'ı yeniden başlat: açılışta ses klonu ayarı ve kaydı kendiliğinden silinir.")
+    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE}); kayıtlı ses klonu yok")
+
+
+MIC_SECONDS = 0.6
+
+
+def wish_mic_live():
+    """The microphone really delivers sound: 0.6 s is measured, never stored or sent."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+    except Exception as exc:
+        return _r(FAIL, f"Ses kütüphanesi yüklenemedi: {str(exc)[:80]}",
+                  "FRIDAY_BASLAT.cmd --install-only ile paketleri yeniden kur.")
+    rate = 16000
+    try:
+        data = sd.rec(int(MIC_SECONDS * rate), samplerate=rate, channels=1, dtype="int16", blocking=True)
+    except Exception as exc:
+        return _r(FAIL, f"Mikrofon açılamadı: {str(exc)[:100]}",
+                  "Windows Ayarlar → Gizlilik ve güvenlik → Mikrofon: masaüstü uygulamalarının erişimini aç; "
+                  "Ses ayarlarında doğru mikrofonun varsayılan olduğunu kontrol et.")
+    samples = np.asarray(data).reshape(-1).astype(np.int32)
+    peak = int(np.abs(samples).max()) if samples.size else 0
+    if peak == 0:
+        return _r(FAIL, "Mikrofon açılıyor ama hiç ses gelmiyor (tamamen sıfır sinyal)",
+                  "Mikrofon sessize alınmış ya da Windows mikrofon izni kapalı: Ayarlar → Gizlilik → Mikrofon; "
+                  "dizüstündeki mikrofon kapatma tuşunu da kontrol et.")
+    level = round(100 * peak / 32767)
+    return _r(OK, f"Mikrofon gerçekten ses alıyor (anlık seviye %{max(level, 1)}; ölçüm kaydedilmedi)")
+
+
+def wish_debate():
+    from core import debate
+    brain = debate.jarvis_brain()
+    if getattr(brain, "stand_in", False):
+        return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
+                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Modeller'e gir: JARVIS farklı bir modelle tartışır.")
+    return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
+
+
+def _chrome_installed() -> str:
+    import shutil
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+            if base:
+                exe = Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"
+                if exe.is_file():
+                    return str(exe)
+        return ""
+    if sys.platform == "darwin":
+        app = Path("/Applications/Google Chrome.app")
+        return str(app) if app.exists() else ""
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return ""
+
+
+def wish_chrome():
+    from actions import browser_control as bc
+    leaks = [a for a in ("edge", "microsoft edge", "ms edge", "msedge") if bc._ALIASES.get(a) != "chrome"]
+    leaks += [f"{os_name}: edge" for os_name, specs in bc._BROWSER_SPECS.items()
+              if isinstance(specs, dict) and any("edge" in str(k).lower() for k in specs)]
+    if leaks:
+        return _r(FAIL, "Edge hâlâ açılabilir: " + ", ".join(leaks))
+    exe = _chrome_installed()
+    if not exe:
+        return _r(FAIL, "Chrome bu bilgisayarda bulunamadı; FRIDAY tarayıcı işlerini Chrome'la yapar",
+                  "google.com/chrome adresinden Chrome'u kur.")
+    return _r(OK, "Tarayıcı işleri yalnız Chrome'la; Edge istekleri de Chrome'a gider · Chrome kurulu")
+
+
+def wish_front():
+    from core import front
+    if getattr(front, "BROWSER", "") != "chrome" or not callable(getattr(front, "present", None)):
+        return _r(FAIL, "Açılan uygulamayı öne getirme modülü eksik")
+    card = front.present("open_app", {"app_name": "Chrome"}, "Chrome açıldı",
+                         focus=lambda _n: True, title=lambda: "Google", wait_s=0, sleep=lambda _s: None)
+    if not card or not card.get("head"):
+        return _r(FAIL, "Açılan pencere için HUD kartı oluşmadı")
+    if "front.present(" not in (ROOT / "main.py").read_text(encoding="utf-8"):
+        return _r(FAIL, "Öne getirme modülü var ama araçlar bittiğinde çağrılmıyor")
+    return _r(OK, f"Açılan/biten iş öne getirilir ve HUD kartı olarak gösterilir (“{card['head']}”)")
+
+
+def wish_learn():
+    from importlib.util import find_spec
+    if find_spec("plugins.learn_new_skill") is None or find_spec("actions.dev_agent") is None:
+        return _r(FAIL, "Yapamadığı işi kod ajanına verip öğrenme parçası eksik")
+    src = (ROOT / "plugins/learn_new_skill.py").read_text(encoding="utf-8")
+    if "Az önce dediğiniz şeyi yapamıyordum ama" not in src:
+        return _r(FAIL, "Yeni yetenekten sonra söylenecek cümle eksik")
+    return _r(OK, "Yapamadığı işi kod ajanına yazdırır, yükler ve “Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum” der")
+
+
+def wish_smart_home():
+    from plugins import smart_home
+    cfg = smart_home._cfg()
+    if not (cfg.get("url") and cfg.get("token")):
+        return _r(SKIP, "Akıllı ev cihazın yok; kod hazır, cihaz eklenince burada denenir",
+                  "Işık/priz/klima alınca Home Assistant adresini ve jetonunu Ayarlar → Bağlantılar'a gir.")
+    from plugins import self_check as sc
+    mark, text, fix = sc.check_home()
+    return _r({sc.OK: OK, sc.WARN: WARN, sc.FAIL: FAIL, sc.SKIP: SKIP}.get(mark, WARN), text, fix)
+
+
 INTENT_CASES = {
     "Blenderda iki katlı bir ev yap": "task", "balkonu sil": "task", "havuz ekle": "task",
     "bir oda daha ekler misin?": "task", "projeksiyonda youtube aç": "task", "sesi kıs": "task",
@@ -315,6 +438,13 @@ WISHES = (
     ("Blender'da büyük yapılar", wish_blender),
     ("Blender'da tasarımcı sensin", wish_designer),
     ("Görev mi, sohbet mi?", wish_intent),
+    ("Yalnız iki ses: FRIDAY ve JARVIS", wish_two_voices),
+    ("Mikrofon gerçekten duyuyor", wish_mic_live),
+    ("Tartışma odası · farklı modeller", wish_debate),
+    ("Yalnız Chrome, Edge asla", wish_chrome),
+    ("Açılan iş öne gelir · HUD kartı", wish_front),
+    ("Yapamadığını öğrenir", wish_learn),
+    ("Akıllı ev", wish_smart_home),
 )
 
 
@@ -421,7 +551,7 @@ def _env(fn, registry=None):
     def run():
         from plugins import self_check as sc
         mark, text, fix = fn(registry) if fn is sc.check_plugins else fn()
-        return _r({sc.OK: OK, sc.WARN: WARN, sc.FAIL: FAIL}.get(mark, WARN), text, fix)
+        return _r({sc.OK: OK, sc.WARN: WARN, sc.FAIL: FAIL, sc.SKIP: SKIP}.get(mark, WARN), text, fix)
     return run
 
 
@@ -486,6 +616,81 @@ def code_tools():
 CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools))
 
 
+# ── ALAN PUANLARI ─────────────────────────────────────────────────────────────
+# Every check belongs to one of the feature areas the user asked about, so the
+# audit answers "how far is each feature, in percent" from real results on THIS
+# computer instead of an estimate. ok = 1, warn = ½, fail = 0; a skipped check
+# (an optional device the user does not own) does not count either way, and an
+# area with nothing measurable shows no percentage at all.
+AREAS = ("Ses ve konuşma", "Tek beyin ve cihazlar", "Bilgisayar kontrolü", "Kod ajanı", "Projeksiyon ve TV",
+         "Hologram ve Holo Masa", "Blender", "Uygulamalar (Composio)", "Akıllı ev", "Tartışma odası",
+         "Arayüz ve HUD", "Arka plan görevleri", "Sistem sağlığı")
+_WISH_AREA = {
+    "150+ uygulama (Gmail, Google, Notion…)": "Uygulamalar (Composio)",
+    "Her cihazda FRIDAY · ortak beyin ve hafıza": "Tek beyin ve cihazlar",
+    "Web FRIDAY yayında ve güncel": "Tek beyin ve cihazlar",
+    "Hepsi anlar, yalnız biri konuşur": "Tek beyin ve cihazlar",
+    "iPhone 14 Pro Max ana ekran düzeni": "Tek beyin ve cihazlar",
+    "Bilgisayarı JARVIS gibi kontrol": "Bilgisayar kontrolü",
+    "Aboneliksiz kod yazma": "Kod ajanı",
+    "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",
+    "Hologram · elle kontrol (Holo Masa)": "Hologram ve Holo Masa",
+    "Hologram · gerçekçi 3D (Hugging Face)": "Hologram ve Holo Masa",
+    "Blender'da büyük yapılar": "Blender",
+    "Blender'da tasarımcı sensin": "Blender",
+    "Görev mi, sohbet mi?": "Ses ve konuşma",
+    "Yalnız iki ses: FRIDAY ve JARVIS": "Ses ve konuşma",
+    "Mikrofon gerçekten duyuyor": "Ses ve konuşma",
+    "Tartışma odası · farklı modeller": "Tartışma odası",
+    "Yalnız Chrome, Edge asla": "Bilgisayar kontrolü",
+    "Açılan iş öne gelir · HUD kartı": "Arayüz ve HUD",
+    "Yapamadığını öğrenir": "Kod ajanı",
+    "Akıllı ev": "Akıllı ev",
+}
+_ENV_AREA = {"Ses": "Ses ve konuşma", "Akıllı ev": "Akıllı ev", "Blender": "Blender", "Arka plan": "Arka plan görevleri",
+             "Hafıza": "Tek beyin ve cihazlar"}
+_PART_AREA = {"Ses ve konuşma": "Ses ve konuşma", "Hafıza": "Tek beyin ve cihazlar", "Kod ajanı": "Kod ajanı",
+              "Cihazlar": "Tek beyin ve cihazlar", "Arayüz": "Arayüz ve HUD", "Araştırma": "Arka plan görevleri",
+              "Otomasyon": "Bilgisayar kontrolü", "Eklentiler": "Hologram ve Holo Masa",
+              "Uzun işler": "Arka plan görevleri"}
+
+
+def area_of(row) -> str:
+    group, title = row.get("group", ""), row.get("title", "")
+    if group == G_WISH:
+        return _WISH_AREA.get(title, "Sistem sağlığı")
+    if group == G_DEV:
+        return "Tek beyin ve cihazlar"
+    if group == G_ENV:
+        return _ENV_AREA.get(title, "Sistem sağlığı")
+    if group == G_PARTS:
+        return _PART_AREA.get(title.split(" — ")[0], "Sistem sağlığı")
+    return "Sistem sağlığı"
+
+
+def _points(rows) -> int | None:
+    scored = [r for r in rows if r["status"] != SKIP]
+    if not scored:
+        return None
+    return round(100 * sum(1 if r["status"] == OK else .5 if r["status"] == WARN else 0 for r in scored) / len(scored))
+
+
+def area_scores(rows) -> dict:
+    """{area: {"score": 0–100 or None, "ok", "warn", "fail", "skip", "total"}} in AREAS order."""
+    out = {}
+    for area in AREAS:
+        part = [r for r in rows if area_of(r) == area]
+        if not part:
+            continue
+        out[area] = {"score": _points(part), "total": len(part),
+                     **{s: sum(r["status"] == s for r in part) for s in (OK, WARN, FAIL, SKIP)}}
+    return out
+
+
+def area_line(rows) -> str:
+    return " · ".join(f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in area_scores(rows).items())
+
+
 # ── runner ────────────────────────────────────────────────────────────────────
 def plan(registry=None, components=True, devices=True):
     out = [(G_WISH, t, f) for t, f in WISHES]
@@ -539,9 +744,8 @@ def run(progress=None, registry=None, components=True, timeout=120.0, workers=6,
 
 def summary(rows) -> dict:
     count = {s: sum(r["status"] == s for r in rows) for s in (OK, WARN, FAIL, SKIP)}
-    scored = [r for r in rows if r["status"] != SKIP]
-    score = round(100 * sum(1 if r["status"] == OK else .5 if r["status"] == WARN else 0 for r in scored) / len(scored)) if scored else 0
-    return {**count, "score": score, "total": len(rows)}
+    score = _points(rows) or 0
+    return {**count, "score": score, "total": len(rows), "areas": area_scores(rows)}
 
 
 def report(rows) -> str:
@@ -549,6 +753,11 @@ def report(rows) -> str:
     mark = {OK: "✅", WARN: "⚠️", FAIL: "❌", SKIP: "⏭"}
     lines = [f"FRIDAY SİSTEM DENETİMİ — {time.strftime('%d.%m.%Y %H:%M')} · bütünlük %{s['score']} "
              f"({s[OK]} çalışıyor, {s[WARN]} uyarı, {s[FAIL]} hata)"]
+    if s["areas"]:
+        lines.append("\n## ALAN PUANLARI")
+        for area, v in s["areas"].items():
+            pct = "— (cihaz yok, ölçülmedi)" if v["score"] is None else f"%{v['score']}"
+            lines.append(f"{area}: {pct}" + (f" · {v[FAIL]} hata" if v[FAIL] else "") + (f" · {v[WARN]} uyarı" if v[WARN] else ""))
     for group in GROUPS:
         part = [r for r in rows if r["group"] == group]
         if part:
