@@ -173,6 +173,11 @@ def record(node: str, text: str, status: str = "ok", count: bool = True) -> None
                 _last_hit[node] = now
     except Exception:
         pass
+    try:                                          # kept on disk for the SİSTEM DENETİMİ
+        from core import session_record
+        session_record.event(node, text, status)
+    except Exception:
+        pass
 
 
 def record_tool(name: str, args: dict | None, result=None, error: BaseException | None = None) -> None:

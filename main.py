@@ -4705,11 +4705,14 @@ def main():
         print(f"[window-flash] diagnostics unavailable: {type(exc).__name__}")
     from core.workspace_service import Controller, bind
     from memory.continuity import recover_jobs
+    from core import session_record
     try:
         recover_jobs()
         ui._jobs_recovered = True
+        session_record.event("tasks", "Yarım kalan arka plan görevleri kurtarıldı", "ok", kind="startup")
     except Exception as exc:
         ui.write_log(f"SYS: Görev günlüğü okunamadı: {exc}")
+        session_record.event("tasks", f"Görev günlüğü okunamadı: {exc}", "fail", kind="startup")
     second_brain = Controller(ui, ready=lambda: ui._win._ready)
     bind(second_brain)
     ui._win._brain_controller = second_brain
@@ -4727,7 +4730,9 @@ def main():
             print("\n🔴 Shutting down...")
 
     threading.Thread(target=runner, daemon=True).start()
+    session_record.event("system", "Pencere ve arayüz hazır · ses oturumu başlatılıyor", "ok", kind="startup")
     ui.root.mainloop()
+    session_record.phase("kapanış")
 
     # os._exit below bypasses Python's usual wait for non-daemon threads.
     # The Qt loop has ended, but the updater may still be replacing files.
@@ -4740,9 +4745,12 @@ def main():
     if aether is not None:
         try:
             aether.finish()
+            session_record.event("system", "Oturum özeti kaydedildi, motorlar durduruldu", "ok", kind="shutdown")
         except Exception as e:
             print(f"[FRIDAY] finish: {e!r}")
-    _exit_process(75 if getattr(ui._win, "_restart_requested", False) else 0)
+    code = 75 if getattr(ui._win, "_restart_requested", False) else 0
+    session_record.end(code)
+    _exit_process(code)
 
 # Compatibility with existing integrations.
 def __getattr__(name):

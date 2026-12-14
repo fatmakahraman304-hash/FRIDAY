@@ -67,6 +67,15 @@ def write(text: str) -> None:
             _rotate()
         except Exception:
             pass
+    try:                                          # the opening-to-closing record (SİSTEM DENETİMİ)
+        from core import session_record
+        if text.startswith("ÇÖKME"):
+            session_record.from_log(text.splitlines()[0] + " " + text.strip().splitlines()[-1])
+        else:
+            for line in text.splitlines():
+                session_record.from_log(line)
+    except Exception:
+        pass
 
 
 class _Tee:
@@ -108,6 +117,11 @@ def install(directory: Path | None = None) -> Path:
     _file = open(_path, "a", encoding="utf-8", errors="replace")
     _installed = True
     write(f"──────── FRIDAY başladı (Python {sys.version.split()[0]}, {sys.platform}) ────────")
+    try:
+        from core import session_record
+        session_record.begin(d.parent / "sessions")
+    except Exception:
+        pass
     sys.stdout = _Tee(sys.stdout)
     sys.stderr = _Tee(sys.stderr)
     old_hook = sys.excepthook
