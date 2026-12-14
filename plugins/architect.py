@@ -602,6 +602,14 @@ def _say(player, text):
             pass
 
 
+def _short_error(exc) -> str:
+    """The line that says what went wrong — never a whole traceback or the plan JSON read aloud."""
+    lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip()]
+    errs = [ln for ln in lines if re.match(r"^[A-Za-z_.]*(Error|Exception)\b", ln)]
+    line = errs[-1] if errs else (lines[0] if lines else type(exc).__name__)
+    return line[:220]
+
+
 def _background(player, title, work):
     """Long work off the voice thread; the result is shown and spoken when it is done."""
     global _status
@@ -618,7 +626,7 @@ def _background(player, title, work):
             _say(player, f"[ARCHITECT_DONE] {text[:700]} | Mimara bir-iki Türkçe cümleyle ne çizildiğini ve "
                          "kontrol notlarını söyle; dosya yollarını okuma.")
         except Exception as exc:
-            _status = f"{title} yapılamadı: {exc}"
+            _status = f"{title} yapılamadı: {_short_error(exc)}"
             _log(player, f"SYS: {_status}")
             _say(player, f"[ARCHITECT_FAILED] {_status[:300]} | Bunu bir cümleyle dürüstçe söyle.")
         finally:
