@@ -69,7 +69,7 @@ _TOOL_NODE = {
     "scan_research": "vision",
     "code_helper": "code", "dev_agent": "code", "github_develop": "code",
     "voice_prototype": "code",
-    "map_route": "maps", "normal_map": "maps",
+    "normal_map": "maps",
     "background_tasks": "tasks", "night_shift": "tasks", "workspace_mode": "tasks",
     "capacity_simulation": "tasks", "control_center": "tasks",
 }
@@ -87,7 +87,7 @@ _TOOL_TEXT = {
     "screen_process": "Ekran / kamera görüntüsü", "close_camera": "Kamerayı kapatma",
     "camera_scan": "Kamera taraması", "scan_research": "Tarama araştırması",
     "code_helper": "Kod yardımı", "dev_agent": "Kodlama görevi", "github_develop": "GitHub geliştirme",
-    "voice_prototype": "Prototip", "map_route": "Rota", "normal_map": "Harita",
+    "voice_prototype": "Prototip", "normal_map": "Harita",
     "background_tasks": "Arka plan görevi",
     "night_shift": "Gece vardiyası", "workspace_mode": "Çalışma modu",
     "capacity_simulation": "Kapasite simülasyonu",
