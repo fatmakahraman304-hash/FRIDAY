@@ -4084,9 +4084,10 @@ class MainWindow(QMainWindow):
         self._sync_cc_btn()
 
     def _open_memory_panel(self):
-        ov = MemoryOverlay(parent=self.centralWidget())
-        self._centre_overlay(ov)
-        self._memory_overlay = ov
+        """The memory now has its own page in Settings (gui/memory_view.py):
+        the old small overlay showed only the facts, and nobody found it."""
+        self._open_settings_page()
+        self._settings_page.show_category('Hafıza')
 
     # ── Irreversible-action confirmation ─────────────────────────────────────
 
