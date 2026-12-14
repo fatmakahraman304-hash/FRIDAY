@@ -35,10 +35,12 @@ class FakeDriver:
         import asyncio
         return asyncio.new_event_loop().run_until_complete(coro)
 
-    async def run(self, kind, prompt, say):
+    async def run(self, kind, prompt, say, files=None):
+        self.files = files
         return dict(self.result, kind=kind, prompt=prompt)
 
-    async def follow_up(self, prompt, say, kind):
+    async def follow_up(self, prompt, say, kind, files=None):
+        self.files = files
         return dict(self.result, kind=kind, prompt=prompt)
 
     async def download(self, url, dest):
@@ -130,6 +132,48 @@ class ArenaStudioTests(unittest.TestCase):
         tool.arena_studio({"action": "create", "kind": "image", "prompt": "x"}, speak=spoken.append)
         self.assertTrue(_wait(lambda: spoken))
         self.assertIn("başlatmadı", spoken[0])
+
+
+class ArenaEditTests(ArenaStudioTests):
+    def test_edit_uploads_the_users_picture_and_sends_it_back_to_the_phone(self):
+        from PIL import Image
+        drv = self._use({"url": "u", "answers": {
+            "A": {"imgs": ["https://s/a"], "vids": [], "text": ""},
+            "B": {"imgs": ["https://s/b"], "vids": [], "text": ""}}})
+        uploads = Path(self.tmp.name) / "FRIDAY Uploads"
+        uploads.mkdir()
+        photo = uploads / "salon.jpg"
+        Image.new("RGB", (40, 30), (10, 200, 10)).save(photo)
+        sent = []
+        with patch.object(tool, "_uploads_dirs", return_value=[uploads]), \
+             patch.object(tool, "_send", side_effect=lambda path, dev, title: sent.append((path, dev)) or "gönderildi"):
+            spoken = []
+            reply = tool.arena_studio({"action": "edit", "prompt": "make the walls white"},
+                                      player=FakePlayer(), speak=spoken.append)
+            self.assertIn("yükledim", reply)
+            self.assertTrue(_wait(lambda: spoken))
+        self.assertEqual(drv.files, [str(photo)])
+        self.assertEqual(sent[0][1], "telefon")
+        self.assertTrue(sent[0][0].endswith("-AB.png"))
+
+    def test_edit_without_a_picture_asks(self):
+        self._use({"answers": {}})
+        with patch.object(tool, "_uploads_dirs", return_value=[]):
+            self.assertIn("Hangi resmi", tool.arena_studio({"action": "edit", "prompt": "x"}))
+
+    def test_dropped_file_is_used_and_not_sent_anywhere(self):
+        from PIL import Image
+        drv = self._use({"url": "u", "answers": {"A": {"imgs": ["https://s/a"], "vids": [], "text": ""}}})
+        f = Path(self.tmp.name) / "plan.png"
+        Image.new("RGB", (20, 20)).save(f)
+        player = FakePlayer()
+        player.current_file = str(f)
+        spoken = []
+        with patch.object(tool, "_send") as send:
+            tool.arena_studio({"action": "edit", "prompt": "add trees"}, player=player, speak=spoken.append)
+            self.assertTrue(_wait(lambda: spoken))
+        send.assert_not_called()
+        self.assertEqual(drv.files, [str(f)])
 
 
 if __name__ == "__main__":
