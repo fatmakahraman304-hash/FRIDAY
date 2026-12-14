@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: ["android-receiver/**", "tools/android_signing.py", ".github/workflows/android-receiver.yml"]
   pull_request:
-    paths: ["android-receiver/**", "tools/android_signing.py", ".github/workflows/android-receiver.yml"]
+    paths: ["android-receiver/**", "tools/android_signing.py", ".github/workflows/android-receiver.yml", "web/android.js"]
   workflow_dispatch:
     inputs:
       sign_candidate:
@@ -85,6 +85,52 @@ jobs:
           from PIL import Image
           for p in sorted(glob.glob("shots/*.png")):
               im = Image.open(p).convert("RGB"); im.thumbnail((640, 360))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
+              print(f"SHOT {os.path.basename(p)} " + base64.b64encode(buf.getvalue()).decode())
+          PY
+  # FRIDAY on a PHONE emulator: the app, her background service, a real incoming call.
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: friday-receiver-unsigned-candidate
+          path: out
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test on an Android phone (API 30)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android-receiver/ci/phone_smoke.sh out/friday-receiver-debug.apk phone-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: friday-phone-emulator-shots
+          path: phone-shots/
+      - name: Results and screenshots into the log
+        if: always()
+        run: |
+          cat phone-shots/results.txt || true
+          grep -A25 "FATAL EXCEPTION" phone-shots/logcat-all.txt | head -80 || true
+          python3 -m pip install -q pillow >/dev/null 2>&1 || true
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for p in sorted(glob.glob("phone-shots/*.png")):
+              im = Image.open(p).convert("RGB"); im.thumbnail((360, 640))
               buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
               print(f"SHOT {os.path.basename(p)} " + base64.b64encode(buf.getvalue()).decode())
           PY

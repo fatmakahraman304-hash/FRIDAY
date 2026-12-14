@@ -534,6 +534,7 @@ S.name = "FRIDAY";
     if (n.geolocation) c.push('geo');
     if (battery.battery != null) c.push('battery');
     if (KIND === 'tv' || KIND === 'projector') c.push('remote');
+    if (window.FridayAndroid) { c.push('android_app'); try { c.push(...(window.FridayAndroidCaps?.() || [])); } catch {} }   // web/android.js
     if (Cloud.ok()) c.push('sync');
     return c;
   }
@@ -813,6 +814,7 @@ S.name = "FRIDAY";
       inboxDone.push(c.id); did = true;
       const from = c.from || 'Başka bir cihaz', title = String(c.title || '');
       try {
+        if (emit('inbox', c)) continue;            // a device module took it (web/android.js: kind 'phone')
         if (c.kind === 'open' && /^https?:\/\//i.test(c.url || '') && emit('open', c)) {
           sys(`${from} gönderdi: ${title || c.url}`);
         } else if (c.kind === 'open' && /^https?:\/\//i.test(c.url || '')) {
