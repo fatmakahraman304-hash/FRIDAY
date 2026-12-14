@@ -381,6 +381,32 @@ def t_scan_research():
     return judge(call("scan_research", {"subject": "kahve fincanı"}), "Taranan nesneyi araştırma")
 
 
+# ── mimari stüdyo ve AutoCAD ──────────────────────────────────────────────────
+def t_architect():
+    """The whole drawing set of the sample building, made in a throw-away folder and read back."""
+    from plugins import architect
+    with tempfile.TemporaryDirectory(prefix="friday-mimari-") as d:
+        files = architect.draw(dict(architect.SAMPLE), Path(d) / "proje")
+        dxf = files["dxf"].read_bytes().decode("cp1254", errors="replace")
+        dxf3 = files["dxf3d"].read_bytes().decode("cp1254", errors="replace")
+        titles = [t for t, _p in files["pngs"]]
+        if not dxf.rstrip().endswith("EOF") or "KESİTİ" not in dxf or dxf3.count("3DFACE") < 100:
+            return _r(FAIL, "Çizim seti eksik çıktı (DXF bozuk ya da kesit/3B yok)")
+        if not files["pdf"].is_file() or files["pdf"].stat().st_size < 10_000:
+            return _r(FAIL, "PDF pafta seti oluşmadı")
+    return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, A3 PDF")
+
+
+def t_autocad():
+    from plugins import architect
+    found = architect.autocad_paths()
+    if not found:
+        return _r(SKIP, "AutoCAD bu bilgisayarda bulunamadı; çizimler DXF olarak varsayılan CAD programında açılır",
+                  "AutoCAD kuruluysa: Ayarlar → Eklenti ayarları → Mimari stüdyo → AutoCAD yolu. DXF her CAD programında açılır.")
+    return _r(OK, f"AutoCAD bulundu ({found['acad'].parent.name})"
+              + ("; DWG'ye çevirme konsolu da hazır" if found.get("console") else ""))
+
+
 # ── konuşmadan işe: ses yolu ──────────────────────────────────────────────────
 def _this_run_texts() -> list[str]:
     from core import session_record
@@ -587,6 +613,9 @@ def tests():
         ("Eksik paket kurma", "Sistem sağlığı", t_install),
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
+        ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
+        ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
+        ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
         ("Ses oturumu bağlı", "Ses ve konuşma", t_voice_session),
         ("Seni duyuyor ve yanıtlıyor", "Ses ve konuşma", t_voice_heard),
         ("Komut → anlama → iş → sesli yanıt", "Ses ve konuşma", t_voice_roundtrip),

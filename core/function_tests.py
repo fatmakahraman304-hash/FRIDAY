@@ -742,7 +742,7 @@ def _real_tests():
 
 # Tools tried through their own functions above (or in core/function_tests_real.py) rather than call().
 DIRECT_TOOLS = {"image_search", "map_route", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check",
-                "reminder", "generate_image", "learn_new_skill", "camera_scan"}
+                "reminder", "generate_image", "learn_new_skill", "camera_scan", "architect"}
 # Every tool is tried now; an action of a tool that still cannot be tried is named in NOT_TRIED.
 NOT_TRIED_TOOLS: set = set()
 

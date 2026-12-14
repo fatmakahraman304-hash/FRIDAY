@@ -51,6 +51,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "game_updater": ("OYUN GÜNCELLEME", "⬇", ("game_name", "platform")),
     "wake_lan": ("CİHAZ UYANDIRILIYOR", "⏻", ("name",)),
     "blender_studio": ("BLENDER", "◈", ("request", "action")),
+    "architect": ("MİMARİ STÜDYO", "⌂", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
     # added after the end-to-end review (docs/hud-analizi.md)
     "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
