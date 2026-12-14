@@ -394,7 +394,11 @@ def t_architect():
             return _r(FAIL, "Çizim seti eksik çıktı (DXF bozuk ya da kesit/3B yok)")
         if not files["pdf"].is_file() or files["pdf"].stat().st_size < 10_000:
             return _r(FAIL, "PDF pafta seti oluşmadı")
-    return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, A3 PDF")
+        failed = [t for ok, t in files.get("quality") or [] if not ok]
+        if failed:
+            return _r(FAIL, "Kalite kontrol: " + "; ".join(failed[:3]))
+    return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, A3 PDF, "
+                  "IFC (Revit/ArchiCAD), SketchUp betiği, OBJ (Lumion/D5) — hepsi yeniden açılıp okundu")
 
 
 SHAPES = {
@@ -428,6 +432,21 @@ def t_architect_shapes():
                 return _r(FAIL, f"{name}: çatı planında mahya/kırma çizgisi çıkmadı")
             made.append(f"{name} ({len(files['pngs'])} çizim)")
     return _r(OK, "Serbest biçimli binalar çizildi: " + ", ".join(made))
+
+
+def t_arch_env():
+    """Which design programs are on this computer and how FRIDAY reaches each one (only looks)."""
+    from core import arch_env
+    found = arch_env.scan()
+    progs = {k: v for k, v in found.items() if not k.startswith("_")}
+    have = [p["title"] + (" (açık)" if p["running"] else "") for p in progs.values() if p["installed"]]
+    if not found["_system"]["windows"]:
+        return _r(SKIP, "Program taraması Windows'ta yapılır", "")
+    if not have:
+        return _r(WARN, "Bilgisayarda mimarlık programı bulunamadı; FRIDAY dosyaları (DXF, PDF, IFC, OBJ) yine üretir",
+                  "AutoCAD / SketchUp / Revit / ArchiCAD / Lumion / D5 / Photoshop kuruluysa ama görünmüyorsa: "
+                  "Ayarlar → Eklenti ayarları → Mimari stüdyo → AutoCAD yolu.")
+    return _r(OK, "Kurulu: " + ", ".join(have))
 
 
 def t_autocad():
@@ -690,6 +709,7 @@ def tests():
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
         ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
+        ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
         ("AutoCAD canlı (çizgi + 3B katı)", "Mimari ve AutoCAD", t_autocad_live),
