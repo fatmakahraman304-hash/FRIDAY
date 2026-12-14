@@ -1,4 +1,4 @@
-"""FRIDAY speaks like the films: 'efendim', the 'siz' forms, dry wit, calm reports — overridable by the user."""
+"""FRIDAY speaks like the films: 'patron', a close colleague's 'sen', status-first reports, dry wit — overridable by the user."""
 import unittest
 from pathlib import Path
 
@@ -9,14 +9,16 @@ class Persona(unittest.TestCase):
     def test_prompt_carries_the_film_manner(self):
         p = (ROOT / "core" / "prompt.txt").read_text(encoding="utf-8")
         self.assertIn("[ADDRESS AND MANNER — FRIDAY]", p)
-        for must in ('"efendim"', '"siz"', "Never in every sentence", "STANDING INSTRUCTIONS FROM THE USER",
+        for must in ('"patron"', '"sen"', "operations AI", "state first", "Never in every sentence", "STANDING INSTRUCTIONS FROM THE USER",
                      "Never during a failure", "No exclamation marks, no emoji"):
             self.assertIn(must, p)
         self.assertLess(p.index("[ADDRESS AND MANNER"), p.index("[ACKNOWLEDGE BEFORE A SILENCE]"))
 
     def test_greeting_follows_it(self):
         m = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn("in your usual style: calm, polite, faintly dry", m)
+        self.assertIn("in your usual style: calm, quick, a status report with a dry edge", m)
+        self.assertIn("Günaydın, patron", m)
+        self.assertNotIn("efendim", (ROOT / "core" / "prompt.txt").read_text(encoding="utf-8"))
         self.assertNotIn('f" Address the user as {name}."', m)
 
     def test_prompt_renders(self):

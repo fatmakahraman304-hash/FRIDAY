@@ -46,8 +46,8 @@ class NativeHudTests(unittest.TestCase):
 
     def test_status_chip_uses_friday_palette_and_turkish_names(self):
         from gui.widgets import StateChip
-        self.assertEqual(StateChip._TR["TEXT_READY"], "YAZILI KOMUT")
-        self.assertEqual(StateChip._TR["PTT_READY"], "BAS-KONUŞ")
+        self.assertEqual(StateChip._TR["TEXT_READY"], "Yazılı komut")
+        self.assertEqual(StateChip._TR["PTT_READY"], "Bas-konuş")
         self.assertEqual(StateChip._COLOURS["TEXT_READY"], "PRI")
 
     def test_text_only_hud_does_not_react_to_local_mic_peaks(self):

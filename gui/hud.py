@@ -41,10 +41,7 @@ from gui.theme import (
 
 from gui.style import blend, chamfer, px_font, with_alpha
 
-try:
-    from gui.reactor import Reactor3D
-except Exception:      # pragma: no cover — the classic core still draws
-    Reactor3D = None
+from gui.orb import LiquidOrb
 
 
 class HudCanvas(QWidget):
@@ -68,15 +65,7 @@ class HudCanvas(QWidget):
             except Exception:
                 self._avatar = None
 
-        # The reactor core in three dimensions (gui/reactor.py). The flat ring
-        # stack it replaced is kept whole as _paint_core_classic, and it is
-        # what draws if the model could not be built.
-        self._reactor = None
-        if Reactor3D is not None:
-            try:
-                self._reactor = Reactor3D()
-            except Exception:
-                self._reactor = None
+        self._reactor = LiquidOrb()           # the core: a liquid orb of violet light (gui/orb.py)
 
         # Which centrepiece to draw. Read once here and changed live by the
         # settings toggle; the avatar object is kept either way so switching
@@ -89,11 +78,6 @@ class HudCanvas(QWidget):
         self._core_phase = 0.0
 
         self._tick       = 0
-        self._scale      = 1.0
-        self._tgt_scale  = 1.0
-        self._halo       = 55.0
-        self._tgt_halo   = 55.0
-        self._last_t     = time.time()
         self._step_t     = time.time()
         self._blink      = True
         self._blink_tick = 0
@@ -118,8 +102,6 @@ class HudCanvas(QWidget):
         self._viseme_epoch = 0
         self._visemes = None
         self._vis_i = None        # first schedule frame not yet handed to the mouth
-        self._base_scale = 1.0    # slow "breathing" target; amp is added per-frame
-        self._base_halo  = 55.0
 
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
@@ -246,17 +228,28 @@ class HudCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         cx, cy = W / 2, H * 0.44
 
-        # warm light behind the core
-        g = QRadialGradient(cx, cy, max(W, H) * 0.55)
-        g.setColorAt(0.0, with_alpha(C.PRI, 0.13))
-        g.setColorAt(0.35, with_alpha(C.PRI, 0.045))
-        g.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-        p.fillRect(QRectF(0, 0, W, H), QBrush(g))
+        # Gece Moru backdrop: a night gradient, two soft auroras (violet, pink)
+        # and a few faint stars — the orb is the only bright thing on screen
+        p.fillRect(QRectF(0, 0, W, H), qcol(C.BG))       # same ground as the window: no visible edge
+        for x, y, rad, col, k in ((cx - W * 0.22, cy - H * 0.05, max(W, H) * 0.45, C.PRI, 0.16),
+                                  (cx + W * 0.24, cy + H * 0.18, max(W, H) * 0.40, C.ACC, 0.10),
+                                  (cx, cy, max(W, H) * 0.30, C.PRI_DIM, 0.06)):
+            g = QRadialGradient(x, y, rad)
+            g.setColorAt(0.0, with_alpha(col, k))
+            g.setColorAt(1.0, with_alpha(col, 0.0))
+            p.fillRect(QRectF(0, 0, W, H), QBrush(g))
+        rnd = random.Random(7)
+        p.setPen(Qt.PenStyle.NoPen)
+        for _ in range(int(W * H / 9000)):
+            sx, sy = rnd.uniform(0, W), rnd.uniform(0, H)
+            p.setBrush(QBrush(with_alpha(C.WHITE, rnd.uniform(0.05, 0.28))))
+            s = rnd.uniform(0.5, 1.3)
+            p.drawEllipse(QPointF(sx, sy), s, s)
 
         # vignette
         v = QRadialGradient(cx, H / 2, max(W, H) * 0.75)
-        v.setColorAt(0.55, with_alpha(C.BG, 0.0))
-        v.setColorAt(1.0, with_alpha(C.BG, 0.85))
+        v.setColorAt(0.50, with_alpha(C.BG, 0.0))
+        v.setColorAt(1.0, with_alpha(C.BG, 1.0))
         p.fillRect(QRectF(0, 0, W, H), QBrush(v))
         p.end()
         return pm
@@ -366,35 +359,9 @@ class HudCanvas(QWidget):
                               v_level=v_level, v_seq=v_seq,
                               v_hop=(sched[2] if sched is not None else 0.02))
         else:
-            if self._reactor is not None:
-                self._reactor.step(dt, self.speaking,
-                                   self.state in ("THINKING", "PROCESSING"), self.muted,
-                                   state=self.state, amp=amp)
-            # Fallback core: slow "breathing" base target, lifted by the level.
-            if now - self._last_t > (0.12 if self.speaking else 0.5):
-                if self.speaking:
-                    self._base_scale = 1.03
-                    self._base_halo  = 122.0
-                elif self.muted:
-                    self._base_scale = random.uniform(0.998, 1.002)
-                    self._base_halo  = random.uniform(15, 28)
-                else:
-                    self._base_scale = random.uniform(1.001, 1.008)
-                    self._base_halo  = random.uniform(48, 68)
-                self._last_t = now
-
-            if self.muted:
-                self._tgt_scale, self._tgt_halo = self._base_scale, self._base_halo
-            elif self.speaking:
-                self._tgt_scale = self._base_scale + amp * 0.13
-                self._tgt_halo  = self._base_halo  + amp * 95.0
-            else:
-                self._tgt_scale = self._base_scale + amp * 0.06
-                self._tgt_halo  = self._base_halo  + amp * 75.0
-
-            sp = 0.38 if self.speaking else (0.30 if amp > 0.02 else 0.15)
-            self._scale += (self._tgt_scale - self._scale) * sp
-            self._halo  += (self._tgt_halo  - self._halo)  * sp
+            self._reactor.step(dt, self.speaking,
+                               self.state in ("THINKING", "PROCESSING"), self.muted,
+                               state=self.state, amp=amp)
 
         self._blink_tick += 1
         if self._blink_tick >= 38:
@@ -458,158 +425,11 @@ class HudCanvas(QWidget):
         The 3-D model when it was built, the flat ring stack otherwise. Going
         back to the flat one for good is this method calling
         _paint_core_classic, which is kept whole for exactly that."""
-        if self._reactor is None:
-            return self._paint_core_classic(p, cx, cy, r, W, H)
         main, acc = self._core_colours()
         amp = 0.0 if self.state in ("SLEEPING", "TEXT_READY") else self._amp_disp
         live = (self.speaking or amp > 0.04) and not self.muted
         self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
                             "", muted=self.muted)       # no caption: the core speaks for itself
-
-    def _paint_core_classic(self, p: QPainter, cx: float, cy: float, r: float,
-                            W: float = 0.0, H: float = 0.0):
-        """Draw the reactor at (cx, cy) with outer radius r, using the whole
-        canvas (W x H) for the marks that frame it."""
-        main, acc = self._core_colours()
-        bg = qcol(C.BG)
-        amp = self._amp_disp
-        t = self._core_phase
-        live = (self.speaking or amp > 0.04) and not self.muted
-
-        def blend(col: QColor, a: float) -> QColor:
-            """Pre-mix onto the background instead of asking Qt to composite.
-            The raster engine's opaque path is several times faster than its
-            translucent one, and everything here is a line or an arc."""
-            k = max(0.0, min(1.0, a))
-            return QColor(int(bg.red()   + (col.red()   - bg.red())   * k),
-                          int(bg.green() + (col.green() - bg.green()) * k),
-                          int(bg.blue()  + (col.blue()  - bg.blue())  * k))
-
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-        # 1. The atmosphere. One radial gradient doing what a stack of discs did
-        #    badly: a wide, soft body of light that gives the thing presence
-        #    before any detail is read. This single element decides whether the
-        #    HUD looks vast or looks small, so it is drawn first and drawn big.
-        # Concentrated rather than spread: a gradient reaching the outer rim
-        # washes the whole disc a flat dim blue and reads as fog. Ending it at
-        # two thirds leaves it a body of light with somewhere to fall off to,
-        # which is what makes it look lit rather than tinted.
-        lift = 1.0 + 0.55 * amp + (0.18 if self.speaking else 0.0)
-        p.setPen(Qt.PenStyle.NoPen)
-        for gr, a0, a1 in ((r * 0.70, 0.30, 0.0), (r * 0.34, 0.34, 0.0)):
-            g = QRadialGradient(cx, cy, gr)
-            g.setColorAt(0.00, blend(main, min(0.95, a0 * lift)))
-            g.setColorAt(0.45, blend(main, min(0.95, a0 * lift * 0.52)))
-            g.setColorAt(0.78, blend(main, min(0.95, a0 * lift * 0.18)))
-            g.setColorAt(1.00, blend(main, a1))
-            p.setBrush(QBrush(g))
-            p.drawEllipse(QRectF(cx - gr, cy - gr, gr * 2, gr * 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-        # 2. Frame marks at the corners of the whole canvas, not of the circle.
-        #    They are what set the scale: the eye reads the reactor as filling
-        #    the room rather than sitting in the middle of it.
-        if W > 40 and H > 40:
-            m, arm = min(W, H) * 0.035, min(W, H) * 0.055
-            p.setPen(QPen(blend(main, 0.45), 1.4))
-            for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-                x = cx + sx * (W / 2 - m)
-                y = cy + sy * (H / 2 - m)
-                p.drawLine(QLineF(x, y, x - sx * arm, y))
-                p.drawLine(QLineF(x, y, x, y - sy * arm))
-
-        # 3. Crosshair across the full canvas, broken around the core so it
-        #    frames the reactor rather than crossing it.
-        p.setPen(QPen(blend(main, 0.16), 1))
-        gap = r * 0.62
-        if W > 40:
-            p.drawLine(QLineF(cx - W / 2, cy, cx - gap, cy))
-            p.drawLine(QLineF(cx + gap, cy, cx + W / 2, cy))
-        if H > 40:
-            p.drawLine(QLineF(cx, cy - H / 2, cx, cy - gap))
-            p.drawLine(QLineF(cx, cy + gap, cx, cy + H / 2))
-
-        # 4. Two thin outer circles. Sparse on purpose — a dense ring reads as a
-        #    grey band at this size, and restraint is what made the original
-        #    look expensive.
-        for rr, a in ((1.00, 0.34), (0.93, 0.16)):
-            rad = r * rr
-            p.setPen(QPen(blend(main, a), 1))
-            p.drawEllipse(QRectF(cx - rad, cy - rad, rad * 2, rad * 2))
-
-        # 5. Long, sparse graduations: 24 majors reaching well in from the rim,
-        #    with shorter minors between them.
-        major, minor = [], []
-        for i in range(72):
-            a = math.radians(i * 5.0)
-            ca, sa = math.cos(a), math.sin(a)
-            if i % 3 == 0:
-                major.append(QLineF(cx + ca * r * 0.885, cy + sa * r * 0.885,
-                                    cx + ca * r * 0.985, cy + sa * r * 0.985))
-            else:
-                minor.append(QLineF(cx + ca * r * 0.945, cy + sa * r * 0.945,
-                                    cx + ca * r * 0.985, cy + sa * r * 0.985))
-        p.setPen(QPen(blend(main, 0.42), 1.3))
-        p.drawLines(major)
-        p.setPen(QPen(blend(main, 0.18), 1))
-        p.drawLines(minor)
-
-        # 6. Sweeping arcs. Long spans, not dashes — the original's grandeur
-        #    came from a few big strokes. Speed is the state: idle drifts,
-        #    thinking hurries, speaking runs.
-        rate = 1.0 + (1.9 if self.state in ("THINKING", "PROCESSING") else 0.0) \
-                   + (1.2 if self.speaking else 0.0)
-        for k, (rr, span, count, dirn, col, a, wid) in enumerate((
-                (0.955, 118, 2, +1, acc,  0.75, 2.0),
-                (0.845, 82,  3, -1, main, 0.38, 1.3),
-                (0.760, 150, 1, +1, acc,  0.45, 1.6),
-                (0.660, 64,  4, -1, main, 0.26, 1.1),
-                (0.545, 128, 2, +1, main, 0.30, 1.2))):
-            rad = r * rr
-            p.setPen(QPen(blend(col, a), wid))
-            box = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
-            base = (t * rate * (9 + k * 6) * dirn) % 360.0
-            for sgm in range(count):
-                p.drawArc(box, int((base + sgm * (360.0 / count)) * 16),
-                          int(span * 16))
-
-        # 7. The voice, as a ring of graduations that grow with it. Kept out at
-        #    a wide radius so it never crowds the middle.
-        n = 60
-        ring = r * 0.415
-        spikes = []
-        for i in range(n):
-            a = math.radians(i * (360.0 / n))
-            ca, sa = math.cos(a), math.sin(a)
-            wob = 0.5 + 0.5 * math.sin(t * 2.3 + i * 0.42)
-            idle = 0.018 + 0.012 * math.sin(t * 1.2 + i * 0.7)
-            h = r * (idle + (amp * 0.20 * wob if live else 0.0))
-            spikes.append(QLineF(cx + ca * ring, cy + sa * ring,
-                                 cx + ca * (ring + h), cy + sa * (ring + h)))
-        p.setPen(QPen(blend(acc if live else main, 0.25 + 0.5 * amp), 1.6))
-        p.drawLines(spikes)
-
-        # 8. The inner ring the name sits in.
-        inner = r * 0.355
-        p.setPen(QPen(blend(acc, 0.30 + 0.45 * amp), 1.5))
-        p.drawEllipse(QRectF(cx - inner, cy - inner, inner * 2, inner * 2))
-
-        # 9. The name, sized from the string rather than from the radius alone:
-        #    "FRIDAY" and a name someone renamed to "MAX" are very
-        #    different widths, and a fixed fraction of r spills one of them past
-        #    the ring it is supposed to sit inside.
-        name = self._assistant_name or ""
-        if name:
-            space = max(1.0, r * 0.018)
-            fsz = max(8, int(min(r * 0.105,
-                                 (inner * 1.75) / max(1, len(name)) * 1.6 - space)))
-            f = px_font(fsz * 1.33, QFont.Weight.Bold)
-            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, space)
-            p.setFont(f)
-            p.setPen(QPen(blend(qcol(C.WHITE), 0.6 + 0.4 * min(1.0, amp * 2)), 1))
-            p.drawText(QRectF(cx - r, cy - fsz, r * 2, fsz * 2),
-                       Qt.AlignmentFlag.AlignCenter, name)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -653,20 +473,17 @@ class HudCanvas(QWidget):
                 else:
                     acc = qcol(C.PRI)
             self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
-        elif self._reactor is not None:
-            ext = Reactor3D.TOP + Reactor3D.BOTTOM
-            r = min(W * (.13 if dashboard else .25), band_h / ext)
-            core_cy = band_t + (band_h - ext * r) / 2.0 + Reactor3D.TOP * r
-            self._paint_core(p, cx, core_cy, r, W, band_h)
         else:
-            r = min(W * 0.46, band_h / 2.0)
-            self._paint_core_classic(p, cx, band_t + band_h / 2.0, r, W, band_h)
+            ext = LiquidOrb.TOP + LiquidOrb.BOTTOM
+            r = min(W * (.13 if dashboard else .22), band_h / ext)
+            core_cy = band_t + (band_h - ext * r) / 2.0 + LiquidOrb.TOP * r
+            self._paint_core(p, cx, core_cy, r, W, band_h)
 
         # state line: a quiet caption under the core, in the state's colour
-        tr = {"MUTED": "SESSİZ", "SPEAKING": "KONUŞUYOR", "THINKING": "DÜŞÜNÜYOR",
-              "PROCESSING": "İŞLİYOR", "LISTENING": "DİNLİYOR",
-              "TEXT_READY": "YAZILI KOMUT", "PTT_READY": "BAS-KONUŞ",
-              "SLEEPING": "UYKUDA", "INITIALISING": "BAŞLATILIYOR", "IDLE": "HAZIR", "ONLINE": "HAZIR"}
+        tr = {"MUTED": "Sessiz", "SPEAKING": "Konuşuyor", "THINKING": "Düşünüyor",
+              "PROCESSING": "İşliyor", "LISTENING": "Dinliyorum, patron",
+              "TEXT_READY": "Yazılı komut", "PTT_READY": "Bas-konuş",
+              "SLEEPING": "Uykuda", "INITIALISING": "Sistemler açılıyor", "IDLE": "Çevrimiçi", "ONLINE": "Çevrimiçi"}
         if self.muted:
             key, col = "MUTED", qcol(C.MUTED_C)
         elif self.speaking:
@@ -678,8 +495,8 @@ class HudCanvas(QWidget):
         else:
             key, col = str(self.state), qcol(C.PRI)
         txt = tr.get(key, key)
-        p.setFont(px_font(12, QFont.Weight.DemiBold, spacing=6))
-        p.setPen(QPen(with_alpha(col, 0.85)))
+        p.setFont(px_font(15, QFont.Weight.Medium, spacing=0.6))
+        p.setPen(QPen(with_alpha(C.TEXT, 0.88)))
         p.drawText(QRectF(W*.60 if dashboard else 0, sy, W*.38 if dashboard else W, 22), Qt.AlignmentFlag.AlignCenter, txt)
 
         # voice line: a smooth glowing curve, still while idle, alive with the

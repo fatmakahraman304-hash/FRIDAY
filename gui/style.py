@@ -1,4 +1,4 @@
-"""gui/style.py — the Reactor look: type, colour mixing, shapes, button styles.
+"""gui/style.py — the Gece Moru look: type, colour mixing, shapes, button styles.
 
 Everything visual that more than one panel needs lives here, so the HUD has
 one voice instead of forty slightly different ones.
@@ -112,19 +112,20 @@ def chamfer(r: QRectF, cut: float, corners=("tl", "br")) -> QPolygonF:
 
 
 def btn_css(kind: str = "dim", align: str = "left") -> str:
-    """Stylesheet for a drawer/panel button: a rounded glass pill.
+    """Stylesheet for a drawer/panel button: a soft glass capsule (Gece Moru).
 
     kind: "primary" (the main action), "dim" (ordinary), "on" / "off" (a switch),
     "choice" (one of two equal options — neither reads as disabled)."""
-    pad = "padding: 0 14px;" if align == "left" else "padding: 0 8px;"
-    base = f"text-align: {align}; {pad} border-radius: 10px;"
+    pad = "padding: 0 16px;" if align == "left" else "padding: 0 10px;"
+    base = f"text-align: {align}; {pad} border-radius: 14px; font-weight: 600;"
     if kind == "primary":
         return f"""
-            QPushButton {{ background: {C.PRI_GHO}; color: {C.ACC2};
-                border: 1px solid {C.BORDER_B}; {base} }}
-            QPushButton:hover {{ border-color: {C.PRI}; color: {C.WHITE}; background: {C.BORDER_A}; }}
-            QPushButton:pressed {{ background: {C.BORDER_B}; }}
-            QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: {C.BORDER}; }}"""
+            QPushButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {C.BORDER_A}, stop:1 {C.ACC});
+                color: {C.WHITE}; border: 1px solid {C.BORDER_B}; {base} }}
+            QPushButton:hover {{ border-color: {C.ACC2}; background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 {C.BORDER_B}, stop:1 {C.ACC}); }}
+            QPushButton:pressed {{ background: {C.BORDER_A}; }}
+            QPushButton:disabled {{ color: {C.TEXT_DIM}; background: {C.PANEL2}; border-color: {C.BORDER}; }}"""
     if kind == "on":
         return f"""
             QPushButton {{ background: {C.PANEL2}; color: {C.GREEN};
@@ -133,14 +134,14 @@ def btn_css(kind: str = "dim", align: str = "left") -> str:
             QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: {C.BORDER}; }}"""
     if kind == "choice":
         return f"""
-            QPushButton {{ background: {C.PANEL2}; color: {C.PRI};
+            QPushButton {{ background: {C.PANEL2}; color: {C.PRI_DIM};
                 border: 1px solid {C.BORDER_A}; {base} }}
-            QPushButton:hover {{ color: {C.WHITE}; border-color: {C.PRI}; }}"""
+            QPushButton:hover {{ color: {C.WHITE}; border-color: {C.ACC}; }}"""
     # "dim" and "off"
     return f"""
         QPushButton {{ background: {C.PANEL}; color: {C.TEXT_MED if kind == 'dim' else C.TEXT_DIM};
             border: 1px solid {C.BORDER}; {base} }}
-        QPushButton:hover {{ color: {C.WHITE}; border-color: {C.BORDER_B}; background: {C.PANEL2}; }}
+        QPushButton:hover {{ color: {C.WHITE}; border-color: {C.PRI}; background: {C.PANEL2}; }}
         QPushButton:pressed {{ background: {C.PRI_GHO}; }}
         QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: {C.BORDER}; }}"""
 

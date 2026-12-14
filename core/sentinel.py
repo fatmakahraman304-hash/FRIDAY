@@ -294,5 +294,5 @@ class Sentinel:
 
 def instruction(notes: list[str]) -> str:
     return ("[ENVIRONMENT] " + " ".join(notes) + " Mention it the way FRIDAY would — one short "
-            "sentence, the useful detail only (e.g. 'USB bellek takıldı, efendim: KINGSTON, 64 GB.'), "
+            "sentence, the useful detail only (e.g. 'USB bellek takıldı, patron: KINGSTON, 64 GB.'), "
             "offering the obvious next step at most once. Do not call any tool.")

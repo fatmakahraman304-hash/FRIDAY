@@ -109,11 +109,11 @@ def instruction(note: dict) -> str:
     if note["kind"] == "late":
         fact = (f"It is {note['clock']} at night and the user has been working for {_span(note['minutes'])} "
                 "without a break.")
-        example = "'Saat gecenin ikisi, efendim. Yarın da bir gün; isterseniz kaldığınız yeri not edeyim.'"
+        example = "'Saat gecenin ikisi, patron. Yarın da bir gün; istersen kaldığın yeri not edeyim.'"
     else:
         fact = f"The user has been working for {_span(note['minutes'])} without a real break."
         example = "'Efendim, üç saattir aralıksız çalışıyorsunuz. Kısa bir mola fena olmazdı.'"
     return ("[CARE_NOTE] " + fact + " Say so once, the way FRIDAY would — one warm, dry sentence "
             f"with the real figure, e.g. {example} No lecture, no health advice, no repeating it. "
-            "If they say they will keep going, accept it at once ('Peki, efendim.'). Do not call any tool. "
+            "If they say they will keep going, accept it at once ('Peki, patron.'). Do not call any tool. "
             "If they ask not to be reminded again, call care_notes(action='off').")

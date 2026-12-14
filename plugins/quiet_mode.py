@@ -45,7 +45,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     player.write_log("SYS: Sessiz mod açık — " + quiet.describe())
                 except Exception:
                     pass
-            return quiet.describe() + " Confirm in a few words ('Anlaşıldı, efendim; sessizim.') and say nothing more."
+            return quiet.describe() + " Confirm in a few words ('Anlaşıldı, patron; sessizim.') and say nothing more."
         if action == "off":
             was = quiet.stop()
             if not was:

@@ -134,5 +134,5 @@ class ChipTest(unittest.TestCase):
         from gui.widgets import StateChip
         chip = StateChip()
         chip.set_note("sessiz mod")
-        self.assertEqual(chip._note, "SESSİZ MOD")
+        self.assertEqual(chip._note, "Sessiz mod")
         chip.grab()                              # paints without error

@@ -2289,7 +2289,7 @@ class FridayLive:
                     self.ui.write_log(f"SYS: Siz yokken {len(items)} gelişme oldu — özetliyorum.")
                     text = away.welcome_instruction(items, gone)
                 elif away.should_welcome(gone, woke_by_command):
-                    self.ui.write_log("SYS: Tekrar hoş geldiniz.")
+                    self.ui.write_log("SYS: Tekrar hoş geldin, patron.")
                     text = away.greeting_instruction(gone, datetime.now().hour)
                 else:
                     continue
@@ -3545,7 +3545,7 @@ class FridayLive:
                        f"user's own language from their first reply onward."
                        if lang else "")
         name_clause = (f" Their name is {name}; address them as [ADDRESS AND MANNER] says "
-                       f"('efendim' unless they set another form)." if name else "")
+                       f"('patron' unless they set another form)." if name else "")
 
         # Inject last session context if available — pop removes it so it's never repeated
         last = await asyncio.to_thread(pop_last_session)
@@ -3561,8 +3561,8 @@ class FridayLive:
             )
 
         p1 = (
-            f"Greet the user in your usual style: calm, polite, faintly dry "
-            f"(e.g. the feel of 'Günaydın, efendim'), mention it is {time_str}"
+            f"Greet the user in your usual style: calm, quick, a status report with a dry edge "
+            f"(e.g. the feel of 'Günaydın, patron. Sistemler çevrimiçi.'), mention it is {time_str}"
             f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
             f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
         )
