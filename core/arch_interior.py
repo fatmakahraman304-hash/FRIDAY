@@ -471,7 +471,7 @@ def furniture(b, level) -> list[Piece]:
             try:
                 layout(f)
             except Exception as exc:                          # one room never stops the drawing set
-                print(f"[Mimari] {name} döşenemedi: {exc}")
+                print(f"[Mimari] room could not be furnished: {exc!r}")
         out += f.pieces
     return out
 

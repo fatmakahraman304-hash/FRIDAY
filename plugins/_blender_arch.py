@@ -443,6 +443,196 @@ def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall, along_x=None):
     return out
 
 
+# ── interiors: furniture, sanitary ware, lights (the same layout as the furniture and electrical plans) ──
+
+def _interior():
+    import sys
+    mod = sys.modules.get("_arch_interior")
+    if mod is None:
+        from core import arch_interior as mod            # outside Blender (tests)
+    return mod
+
+
+def _frame(rect, side):
+    """(origin, rz, length along the wall, depth) of a piece standing against `side` of its rect:
+    local x runs along the wall, local y from the wall into the room."""
+    x0, y0, x1, y1 = rect
+    side = side or "S"
+    if side == "S":
+        return (x0, y0), 0.0, x1 - x0, y1 - y0
+    if side == "N":
+        return (x1, y1), 180.0, x1 - x0, y1 - y0
+    if side == "W":
+        return (x0, y1), -90.0, y1 - y0, x1 - x0
+    return (x1, y0), 90.0, y1 - y0, x1 - x0
+
+
+def _local(origin, rz, u, v):
+    c, s_ = math.cos(math.radians(rz)), math.sin(math.radians(rz))
+    return (origin[0] + u * c - v * s_, origin[1] + u * s_ + v * c)
+
+
+def _legs(L, D, h, t=0.045, inset=0.04):
+    return [(u, v, h / 2, t, t, h) for u in (inset + t / 2, L - inset - t / 2) for v in (inset + t / 2, D - inset - t / 2)]
+
+
+def _piece_boxes(kind, L, D, parts_u=()):
+    """{material key: [(u, v, z, su, sv, sz)]} — centres in the piece frame, z from the floor."""
+    b = {}
+
+    def add(key, u, v, z, su, sv, sz):
+        b.setdefault(key, []).append((u, v, z, su, sv, sz))
+    if kind == "bed":
+        add("wood", L / 2, D / 2, 0.15, L, D, 0.3)
+        add("bedding", L / 2, D / 2 + 0.03, 0.4, L - 0.06, D - 0.1, 0.2)
+        add("wood", L / 2, 0.04, 0.55, L, 0.08, 1.1)
+        n = 2 if L > 1.2 else 1
+        for k in range(n):
+            w = (L - 0.3) / n
+            add("bedding_white", 0.15 + w * (k + 0.5), 0.33, 0.56, w - 0.06, 0.38, 0.12)
+        add("bedding", L / 2, D * 0.66, 0.53, L - 0.02, D * 0.62, 0.06)
+    elif kind == "nightstand":
+        add("wood", L / 2, D / 2, 0.25, L, D, 0.5)
+    elif kind in ("wardrobe", "shelf", "shoe"):
+        h = {"wardrobe": 2.2, "shelf": 2.0, "shoe": 1.0}[kind]
+        add("wood_light" if kind != "shelf" else "wood", L / 2, D / 2, h / 2, L, D, h)
+        if kind != "shelf":
+            doors = max(1, int(L / 0.5))
+            for k in range(doors):
+                add("metal", L * (k + 0.5) / doors, D + 0.015, h * 0.5, 0.02, 0.03, 0.25)
+    elif kind in ("desk", "table", "meeting", "coffee"):
+        h = 0.4 if kind == "coffee" else 0.75
+        add("wood", L / 2, D / 2, h - 0.02, L, D, 0.04)
+        for leg in _legs(L, D, h - 0.04):
+            add("metal" if kind != "coffee" else "wood", *leg)
+    elif kind == "chair":
+        add("wood", L / 2, D / 2, 0.455, L * 0.95, D * 0.95, 0.05)
+        for leg in _legs(L, D, 0.43, 0.035, 0.03):
+            add("wood", *leg)
+        add("wood", L / 2, 0.03, 0.72, L * 0.95, 0.04, 0.48)
+    elif kind in ("sofa", "armchair"):
+        add("fabric", L / 2, D / 2, 0.21, L, D, 0.42)
+        add("fabric", L / 2, 0.11, 0.66, L, 0.22, 0.48)
+        for u in (0.09, L - 0.09):
+            add("fabric", u, D / 2, 0.55, 0.18, D, 0.26)
+        n = 3 if kind == "sofa" and L > 1.8 else (2 if kind == "sofa" else 1)
+        inner = L - 0.36
+        for k in range(n):
+            add("fabric_light", 0.18 + inner * (k + 0.5) / n, 0.22 + (D - 0.22) / 2, 0.48, inner / n - 0.02,
+                D - 0.24, 0.12)
+    elif kind == "tv":
+        add("wood_dark", L / 2, D / 2, 0.225, L, D, 0.45)
+        add("black", L / 2, 0.15, 0.475, 0.3, 0.18, 0.05)
+        add("black", L / 2, 0.15, 0.5 + 0.38, min(1.4, L - 0.2), 0.05, 0.76)
+    elif kind == "counter":
+        add("cabinet", L / 2, (D - 0.03) / 2, 0.43, L, D - 0.03, 0.86)
+        add("worktop", L / 2, D / 2, 0.88, L, D, 0.04)
+        for part, u in parts_u:
+            if part == "sink":
+                add("metal", u, D / 2, 0.905, 0.56, 0.4, 0.012)
+            elif part == "hob":
+                add("black", u, D / 2, 0.905, 0.6, 0.5, 0.01)
+    elif kind == "fridge":
+        add("metal", L / 2, D / 2, 0.925, L, D, 1.85)
+    elif kind == "wc":
+        add("ceramic", L / 2, 0.45, 0.2, L * 0.85, 0.5, 0.4)
+        add("ceramic", L / 2, 0.1, 0.6, L * 0.95, 0.2, 0.4)
+    elif kind == "basin":
+        add("cabinet", L / 2, D / 2, 0.4, L, D, 0.8)
+        add("ceramic", L / 2, D / 2, 0.825, L - 0.04, D - 0.04, 0.05)
+        add("mirror", L / 2, 0.01, 1.55, L, 0.02, 0.7)
+    elif kind == "bath":
+        add("ceramic", L / 2, D / 2, 0.275, L, D, 0.55)
+    elif kind == "shower":
+        add("ceramic", L / 2, D / 2, 0.025, L, D, 0.05)
+        add("shower_glass", L / 2, D - 0.006, 1.05, L, 0.012, 2.0)
+        add("shower_glass", L - 0.006, D / 2, 1.05, 0.012, D, 2.0)
+    elif kind == "washer":
+        add("ceramic", L / 2, D / 2, 0.425, L, D, 0.85)
+        add("black", L / 2, D + 0.01, 0.45, 0.34, 0.02, 0.34)
+    else:
+        add("wood", L / 2, D / 2, 0.375, L, D, 0.75)
+    return b
+
+
+def _interior_materials():
+    return {"wood": wood("Mobilya ahşap", (0.42, 0.27, 0.15)), "wood_light": wood("Açık ahşap", (0.7, 0.55, 0.38)),
+            "wood_dark": wood("Koyu ahşap", (0.18, 0.11, 0.07)), "metal": metal("Mobilya metal", (0.75, 0.75, 0.77), 0.3),
+            "fabric": fabric("Döşemelik", (0.38, 0.40, 0.42)), "fabric_light": fabric("Minder", (0.62, 0.6, 0.55)),
+            "bedding": fabric("Yatak örtüsü", (0.55, 0.6, 0.66)), "bedding_white": fabric("Yastık", (0.92, 0.92, 0.9)),
+            "black": plastic("Siyah", (0.02, 0.02, 0.02), 0.3), "cabinet": plastic("Dolap kapağı", (0.9, 0.9, 0.88), 0.35),
+            "worktop": stone("Tezgah taşı", (0.25, 0.25, 0.26)), "ceramic": plastic("Vitrifiye", (0.97, 0.97, 0.97), 0.08),
+            "mirror": metal("Ayna", (0.95, 0.95, 0.95), 0.02), "shower_glass": glass("Duşakabin", (0.9, 0.95, 0.97), 0.02),
+            "light": emission("Armatür", (1.0, 0.92, 0.78), 3.0), "lamp_body": plastic("Armatür gövdesi", (0.9, 0.9, 0.88), 0.4)}
+
+
+def furnish(b, plan):
+    """Every floor's furniture, sanitary ware and light fittings, from the same layout the furniture and
+    electrical plans draw — what the architect sees in the plan is what stands in the model."""
+    ai = _interior()
+    m = _interior_materials()
+    made = []
+    for f in b.levels:
+        pieces = ai.furniture(b, f.level)
+        for k, p in enumerate(pieces):
+            origin, rz, L, D = _frame(p.rect, p.side)
+            parts_u = []
+            for part, at in p.parts:
+                x0, y0, x1, y1 = p.rect
+                u = {"S": at - x0, "N": x1 - at, "W": y1 - at, "E": at - y0}.get(p.side or "S", at - x0)
+                parts_u.append((part, u))
+            for key, boxes in _piece_boxes(p.kind, L, D, parts_u).items():
+                world = []
+                for u, v, z, su, sv, sz in boxes:
+                    wx, wy = _local(origin, rz, u, v)
+                    world.append(((wx, wy, f.z + z), (su, sv, sz), rz))
+                obj = _boxes_mesh(f"{p.name} {f.level}-{k + 1}" + ("" if key in ("wood", "fabric", "ceramic", "metal",
+                                                                                   "cabinet", "wood_light") else f" {key}"),
+                                  world)
+                assign(obj, m.get(key, m["wood"]))
+                made.append(obj)
+        if plan.get("services", True) is False:
+            continue
+        sv = ai.services(b, f.level, pieces)
+        ceiling = f.z + b.wall_h
+        rooms = {c["room"]: c["box"] for c in sv["ceilings"]}
+        for k, l in enumerate(sv["lights"]):
+            kind, at = l["kind"], l["at"]
+            name = f"Armatür {f.level}-{k + 1}"
+            if kind in ("cove", "linear", "fan"):
+                continue
+            if kind in ("wall", "mirror"):
+                x0, y0, x1, y1 = rooms.get(l["room"], (at[0] - 1, at[1] - 1, at[0] + 1, at[1] + 1))
+                dist = {"S": abs(at[1] - y0), "N": abs(at[1] - y1), "W": abs(at[0] - x0), "E": abs(at[0] - x1)}
+                side = min(dist, key=dist.get)
+                wall = {"S": (at[0], y0 - 0.06), "N": (at[0], y1 + 0.06), "W": (x0 - 0.06, at[1]), "E": (x1 + 0.06, at[1])}[side]
+                inward = {"S": (0, 1), "N": (0, -1), "W": (1, 0), "E": (-1, 0)}[side]
+                cx, cy = wall[0] + inward[0] * 0.1, wall[1] + inward[1] * 0.1
+                z = f.z + (1.95 if kind == "mirror" else 1.3)
+                size = (0.3, 0.08, 0.08) if side in ("S", "N") else (0.08, 0.3, 0.08)
+                lamp = box(name, size, (cx, cy, z), bevel=0.01)
+                assign(lamp, m["light"])
+                made.append(lamp)
+                continue
+            if kind == "pendant":
+                drop = 0.7
+                cord = cylinder(f"{name} kablo", 0.006, drop, (at[0], at[1], ceiling - drop / 2), bevel=0)
+                shade = cylinder(name, 0.2, 0.18, (at[0], at[1], ceiling - drop - 0.09), bevel=0.003)
+                assign(cord, m["black"])
+                assign(shade, m["light"])
+                lamp = join([shade, cord], name)
+            elif kind == "panel":
+                lamp = box(name, (0.6, 0.6, 0.03), (at[0], at[1], ceiling - 0.015), bevel=0.003)
+                assign(lamp, m["light"])
+            else:
+                r, h = (0.05, 0.02) if kind == "spot" else (0.2, 0.06)
+                lamp = cylinder(name, r, h, (at[0], at[1], ceiling - h / 2), bevel=0.003)
+                assign(lamp, m["light"])
+            lamp["aether_hangs"] = True
+            made.append(lamp)
+    return made
+
+
 # ── the building ─────────────────────────────────────────────────────────────
 
 def _layout():
@@ -627,6 +817,8 @@ def building(plan):
             for obj in parts:
                 obj.location.x += (x0 + x1) / 2
                 obj.location.y += (y0 + y1) / 2
+    if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
+        furnish(b, p)
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
         code = str(ex.get("code") or "")
         if not code.strip():

@@ -283,15 +283,16 @@ def apply(step):
         raise ValueError(f"Desteklenmeyen işlem: {op}")
 
 
-def load_layout(path):
-    """plugins/_arch_layout.py as the module `_arch_layout` (the building geometry building() uses)."""
+def load_layout(path, name="_arch_layout"):
+    """plugins/_arch_layout.py as the module `_arch_layout` (the building geometry building() uses), and
+    core/arch_interior.py as `_arch_interior` (furniture and lights)."""
     import sys
     import types
     if not Path(path).is_file():
         return None
-    mod = types.ModuleType("_arch_layout")
+    mod = types.ModuleType(name)
     mod.__file__ = str(path)
-    sys.modules["_arch_layout"] = mod
+    sys.modules[name] = mod
     exec(compile(Path(path).read_text(encoding="utf8"), str(path), "exec"), mod.__dict__)
     return mod
 
@@ -308,6 +309,7 @@ def run_script(job, request):
     out.mkdir(exist_ok=True)
     env = {"__name__": "aether_kit", "OUT": out, "bpy": bpy}
     load_layout(Path(__file__).with_name("_arch_layout.py"))
+    load_layout(Path(__file__).resolve().parent.parent / "core" / "arch_interior.py", "_arch_interior")
     for name in ("_blender_kit.py", "_blender_arch.py"):   # box(), wood(), place_on(), studio(), building() …
         kit = Path(__file__).with_name(name)
         if kit.is_file():
@@ -340,7 +342,7 @@ def geometry_issues(limit=40):
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
         lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        boxes.append((o.name, lo, hi))
+        boxes.append((o.name, lo, hi, bool(o.get("aether_hangs"))))
     if not boxes:
         return ["Sahnede görünen hiçbir nesne yok."]
     ground = min(b[1].z for b in boxes)
@@ -354,6 +356,8 @@ def geometry_issues(limit=40):
         touching = [b for j, b in enumerate(boxes) if j != i and near(a, b)]
         if len(boxes) > 1 and not touching:
             issues.append(f"'{a[0]}' hiçbir parçaya değmiyor (havada / kopuk).")
+        elif a[3] and any(abs(b[1].z - a[2].z) <= tol for b in touching):
+            pass                                    # hangs from what is above it (a pendant from the ceiling)
         elif a[1].z > ground + tol and not any(b[2].z >= a[1].z - tol and b[1].z < a[1].z for b in touching):
             issues.append(f"'{a[0]}' altında onu taşıyan bir şey yok (alt yüzü z={a[1].z:.3f} m).")
         if len(issues) >= limit:
