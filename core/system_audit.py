@@ -197,16 +197,32 @@ def wish_projector():
     proj = {n: d for n, d in devices.items() if isinstance(d, dict) and d.get("kind") == "projector"} or devices
     if not proj:                          # not set up yet is not broken
         return _r(WARN, "Projeksiyon henüz tanıtılmadı (isteğe bağlı)",
-                  "Projeksiyonda Geliştirici seçenekleri → Kablosuz hata ayıklamayı aç, sonra FRIDAY'a 'projeksiyonu bul' de; eşleştirme kodu isterse kodu söyle.")
+                  "Projeksiyonda FRIDAY Alıcı → 'Geliştirici ayarlarını aç' → USB hata ayıklamayı aç, sonra FRIDAY'a 'projeksiyonu bul' de.")
     if not adb:
         return _r(WARN, f"Projeksiyon kayıtlı ({', '.join(proj)}) ama ADB aracı bu bilgisayarda yok",
                   "İlk projeksiyon komutunda FRIDAY ADB'yi kendisi indirir.")
     name = next(iter(proj))
     ok, out = adb_control.shell("getprop ro.product.model", name=name, timeout=8)
     if not ok:
-        return _r(FAIL, f"{name} kayıtlı ama ulaşılamadı: {out[:100]}",
-                  "Projeksiyon açık ve aynı Wi-Fi'de mi? Kablosuz hata ayıklama açık mı?")
+        # Off (or asleep) is not broken: the Alıcı on it says when it was last on.
+        rx_age = _receiver_age()
+        if rx_age is None or rx_age > 600:
+            seen = f"Alıcı son görülme {_ago(rx_age)}" if rx_age is not None else "Alıcı'dan haber yok"
+            return _r(WARN, f"{name} şu an kapalı görünüyor ({seen})",
+                      "Projeksiyonu açınca FRIDAY yeniden bağlanır; adresi değiştiyse kendisi bulur.")
+        return _r(FAIL, f"{name} açık (Alıcı bağlı, telefondan kontrol çalışır) ama bilgisayar ADB ile ulaşamadı: {out[:80]}",
+                  "Projeksiyonda Alıcı → 'Geliştirici ayarlarını aç' → USB hata ayıklama açık olsun; sonra 'projeksiyonu bul' de.")
     return _r(OK, f"{name} bağlı ve komut alıyor (model: {out.strip()[:40]}) · bilgisayardan ve telefondan kontrol")
+
+
+def _receiver_age():
+    """Seconds since the projector's Alıcı was last heard (Gist or live presence), None if never."""
+    try:
+        from core import sync_hub
+        ages = [_age(d) for d in sync_hub.devices() if d.get("kind") == "receiver"]
+        return min(ages) if ages else None
+    except Exception:
+        return None
 
 
 def wish_hands():

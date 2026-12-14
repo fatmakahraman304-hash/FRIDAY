@@ -210,6 +210,13 @@ public class ReceiverService extends Service {
         }
     }
 
+    /** What this projector can do through the Alıcı (shown in "sistemi denetle" and Cihazlar). */
+    private JSONArray caps() {
+        JSONArray c = new JSONArray().put("screen").put("speaker").put("relay").put("store").put("home");
+        if (RemoteAccessibility.instance != null) c.put("keys").put("touch_agent");
+        return c;
+    }
+
     private void presenceBeat(boolean bye) throws Exception {
         SharedPreferences p = prefs(this);
         String tok = p.getString("tok", ""), gist = p.getString("gist", "");
@@ -244,6 +251,7 @@ public class ReceiverService extends Service {
                 .put("controls", name).put("seen", now()).put("commands", true).put("active", false)
                 .put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE)
                 .put("a11y", RemoteAccessibility.instance != null).put("apps", apps)
+                .put("caps", caps())
                 // The phone's home-screen app picks this up by itself (Safari and the home-screen
                 // app keep separate storage on iOS, so a QR scan alone cannot reach it).
                 .put("lan", lanAddress != null && lanAddress.startsWith("http") ? lanAddress : "");

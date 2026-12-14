@@ -79,3 +79,27 @@ class ErrorLog(unittest.TestCase):
         line = "2026-12-13 10:40:00 [FRIDAY] ❌ Mic: wrapped C/C++ object of type MainWindow has been deleted"
         with mock.patch("core.logbook.recent_errors", return_value=[line]):
             self.assertEqual(self_check.check_errors()[0], self_check.OK)
+
+
+class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
+    def test_projector_off_is_a_warning_not_a_failure(self):
+        from unittest import mock
+        from core import system_audit as SA, adb_control
+        with mock.patch.object(adb_control, "adb_path", return_value="adb"), \
+             mock.patch.object(adb_control, "devices", return_value={"Projeksiyon": {"kind": "projector"}}), \
+             mock.patch.object(adb_control, "shell", return_value=(False, "zaman aşımı")), \
+             mock.patch.object(SA, "_receiver_age", return_value=14 * 3600):
+            r = SA.wish_projector()
+        text = str(r)
+        self.assertIn("kapalı görünüyor", text)
+        self.assertEqual(r[0], SA.WARN)
+
+    def test_dns_blips_are_not_friday_errors(self):
+        from unittest import mock
+        from core import logbook
+        from plugins import self_check
+        lines = ["2026-12-14 07:00:00 HATA socket.gaierror: [Errno 11001] getaddrinfo failed"] * 3
+        with mock.patch.object(logbook, "recent_errors", return_value=lines):
+            status, text, _fix = self_check.check_errors()
+        self.assertEqual(status, self_check.OK)
+        self.assertIn("internet kesintisi", text)

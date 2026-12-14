@@ -6,6 +6,8 @@ works, what does not, and the concrete fix for each problem.
 """
 from __future__ import annotations
 
+import re
+
 import concurrent.futures as cf
 import importlib.util
 import json
@@ -150,13 +152,23 @@ def check_packages():
     return OK, f"{py}; temel paketler tam", ""
 
 
+NET_BLIP = re.compile(r"gaierror|getaddrinfo failed|Name or service not known|timed out|Temporary failure in name"
+                      r"|ConnectionResetError|RemoteDisconnected|Network is unreachable|No route to host", re.I)
+
+
 def check_errors():
     from core import logbook
     # The window closing under the microphone loop is a shutdown, not a fault
     # (it was logged as one before that was fixed); it does not count.
     errs = [e for e in logbook.recent_errors(hours=24, limit=20)
-            if "has been deleted" not in e][-5:]
+            if "has been deleted" not in e]
+    # A dropped internet connection (DNS lookup failed, timed out) is the network, not FRIDAY;
+    # it is counted separately so a real fault is not lost among them.
+    net = [e for e in errs if NET_BLIP.search(e)]
+    errs = [e for e in errs if not NET_BLIP.search(e)][-5:]
     if not errs:
+        if net:
+            return OK, f"FRIDAY hatası yok; son 24 saatte {len(net)} kısa internet kesintisi kaydı", ""
         return OK, "Son 24 saatte kayda geçen hata yok", ""
     crashes = [e for e in errs if "ÇÖKME" in e]
     last = errs[-1][20:140]

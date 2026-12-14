@@ -1202,6 +1202,8 @@ CAP_NAMES = {
     "code": "kod yazma", "blender": "Blender", "projector": "projeksiyon kontrolü (ADB)",
     "holo": "Holo Masa", "apps": "150+ uygulama (Composio)", "sync": "ortak hafıza",
     "tasks": "arka plan görevleri", "screen_share": "ekranını gösterme",
+    "keys": "kumanda tuşları", "touch_agent": "kendi başına kullanma (dokunma/kaydırma)",
+    "relay": "telefondan anlık komut", "home": "FRIDAY ana ekranı", "store": "Play Store'dan kurma",
 }
 KIND_NAMES = {"phone": "telefon", "tablet": "tablet", "tv": "televizyon", "projector": "projeksiyon",
               "watch": "akıllı saat", "pc": "bilgisayar", "receiver": "projeksiyon alıcısı"}
