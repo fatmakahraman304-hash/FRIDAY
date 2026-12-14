@@ -1,0 +1,647 @@
+"""Every job FRIDAY does, really done once: "does everything work?"
+
+The SİSTEM DENETİMİ's HER İŞ DENENİYOR group. Each test calls the tool the
+same way the voice session does (core.action_loader / core.plugin_loader, the
+same arguments the model would give), then checks that the thing really
+happened — an app opened and closed again, a web search brought results, a
+file was written and read back — and puts back whatever it touched.
+
+Rules every test keeps:
+  * nothing is sent to anyone (no message, mail, post or device command);
+  * nothing of the user's is changed for good: test files live in a temporary
+    folder, a test to-do item and the volume step are undone, an app is opened
+    and closed only if it was not already open;
+  * anything that cannot be tried without a real effect (sending a message,
+    shutting down, buying, installing) is tested up to that step, and the row
+    says exactly what was and was not tried;
+  * jobs that use the screen (open/close, browser, clipboard, volume) run one
+    at a time.
+
+tests() -> [(title, area, fn)]; fn() -> (status, detail, fix).
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
+WINDOWS = os.name == "nt"
+
+_reg_lock = threading.Lock()
+_registries: dict = {}
+DESK = threading.Lock()          # one screen job at a time
+_player = {"ui": None}
+
+
+def set_player(ui) -> None:
+    """The desktop window, so panel jobs (map, chess, Control Centre…) can be opened and closed."""
+    _player["ui"] = ui
+
+
+def _r(status, detail, fix=""):
+    return status, str(detail)[:400], str(fix or "")
+
+
+def use_registries(actions, plugins) -> None:
+    """The live voice session's tool registries: the audit then calls the very same tool objects."""
+    with _reg_lock:
+        _registries.update(actions=actions, plugins=plugins)
+
+
+def registries():
+    with _reg_lock:
+        if not _registries:
+            from core.action_loader import discover_actions
+            from core.plugin_loader import discover_plugins
+            quiet = lambda _m: None
+            acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=quiet)
+            plug = discover_plugins(ROOT / "plugins", acts.names(), logger=quiet)
+            _registries.update(actions=acts, plugins=plug)
+        return _registries["actions"], _registries["plugins"]
+
+
+def call(name: str, args: dict | None = None) -> str:
+    """Run a tool exactly as the voice session does."""
+    acts, plug = registries()
+    args = dict(args or {})
+    if acts.has(name):
+        return str(acts.run(name, args, {"player": _player["ui"]}))
+    if plug.has(name):
+        return str(plug.run(name, args, player=_player["ui"]))
+    raise LookupError(f"'{name}' aracı yüklenmedi")
+
+
+def judge(result: str, what: str, need: str | tuple = "", fix: str = ""):
+    """ok/warn/fail from the tool's own outcome line, plus an optional must-contain."""
+    from core import activity
+    text = str(result or "").strip()
+    state = activity.status_of(text)
+    short = " ".join(text.split())[:160]
+    if not text:
+        return _r(FAIL, f"{what}: boş yanıt döndü", fix)
+    if state == "fail":
+        return _r(FAIL, f"{what} yapılamadı: {short}", fix)
+    needs = (need,) if isinstance(need, str) else need
+    if any(n and n.casefold() not in text.casefold() for n in needs):
+        return _r(FAIL, f"{what}: beklenen sonuç gelmedi: {short}", fix)
+    if state == "warn":
+        return _r(WARN, f"{what} doğrulanamadı: {short}", fix)
+    return _r(OK, f"{what} çalışıyor: {short}")
+
+
+def _offline():
+    import socket
+    try:
+        with socket.create_connection(("www.google.com", 443), timeout=4):
+            return False
+    except OSError:
+        return True
+
+
+NO_NET = _r(SKIP, "İnternet yok; internet gerektiren iş denenmedi", "Bağlantı gelince yeniden denetle.")
+
+
+# ── bilgisayar ────────────────────────────────────────────────────────────────
+OPEN_CLOSE_CANDIDATES = ("charmap", "mspaint", "notepad")   # rarely left open → safe to close again
+
+
+def t_open_close():
+    if not WINDOWS:
+        return _r(SKIP, "Aç/kapat denemesi Windows'ta yapılır")
+    from core import appidentity
+    with DESK:
+        app = next((a for a in OPEN_CLOSE_CANDIDATES if not appidentity.running(a)), "")
+        if not app:
+            return _r(SKIP, "Deneme uygulamaları zaten açık; senin pencereni kapatmamak için denenmedi")
+        call("open_app", {"app_name": app})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not appidentity.running(app):
+            time.sleep(0.5)
+        if not appidentity.running(app):
+            return _r(FAIL, f"'{app}' açılmadı (20 sn beklendi)", "'son hataları göster' de; uygulama açma günlüğe yazar.")
+        time.sleep(1.0)
+        result = call("computer_control", {"action": "close_app", "app_name": app})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and appidentity.running(app):
+            time.sleep(0.5)
+        if appidentity.running(app):
+            return _r(FAIL, f"'{app}' açıldı ama kapanmadı: {result[:120]}")
+        return _r(OK, f"'{app}' açıldı, penceresi görüldü ve kapatıldı")
+
+
+def t_windows_list():
+    return judge(call("pc_extra", {"action": "windows", "op": "list"}), "Açık pencereleri listeleme")
+
+
+def t_processes():
+    return judge(call("pc_extra", {"action": "processes", "op": "top"}), "En çok kaynak kullanan programlar")
+
+
+def t_pc_info():
+    return judge(call("pc_extra", {"action": "info"}), "Bilgisayar bilgisi")
+
+
+def t_clipboard():
+    try:
+        import pyperclip
+    except Exception:
+        return _r(FAIL, "Pano kütüphanesi yok", "FRIDAY_BASLAT.cmd --install-only")
+    mark = f"FRIDAY pano denemesi {int(time.time())}"
+    with DESK:
+        try:
+            saved = pyperclip.paste()
+        except Exception as exc:
+            return _r(SKIP, f"Bu oturumda pano okunamıyor: {str(exc)[:80]}")
+        try:
+            wrote = call("pc_extra", {"action": "clipboard", "op": "write", "text": mark})
+            read = call("pc_extra", {"action": "clipboard", "op": "read"})
+        finally:
+            try:
+                pyperclip.copy(saved)
+            except Exception:
+                pass
+    if mark not in read:
+        return _r(FAIL, f"Panoya yazılan geri okunamadı: {wrote[:80]} / {read[:80]}")
+    return _r(OK, "Panoya yazma ve okuma çalışıyor (eski pano içeriği geri kondu)")
+
+
+def t_volume():
+    if not WINDOWS:
+        return _r(SKIP, "Ses düzeyi denemesi Windows'ta yapılır")
+    with DESK:
+        up = call("computer_settings", {"action": "volume_up", "times": 1})
+        down = call("computer_settings", {"action": "volume_down", "times": 1})
+    first = judge(up, "Sesi açma")
+    if first[0] == FAIL:
+        return first
+    second = judge(down, "Sesi kısma")
+    if second[0] == FAIL:
+        return second
+    return _r(OK, "Ses bir kademe açıldı ve geri kısıldı (düzey eskisi gibi)")
+
+
+def t_screenshot():
+    try:
+        from actions import screen_processor
+        data, mime = screen_processor._capture_screen()
+    except Exception as exc:
+        return _r(FAIL, f"Ekran görüntüsü alınamadı: {str(exc)[:120]}",
+                  "Windows'ta ekran kaydı izni ve ekran kartı sürücüsünü kontrol et.")
+    if not data or len(data) < 2000:
+        return _r(FAIL, "Ekran görüntüsü boş geldi")
+    return _r(OK, f"Ekrana bakma çalışıyor ({len(data) // 1024} KB görüntü, kaydedilmedi)")
+
+
+def t_system_status():
+    from actions import system_monitor
+    s = system_monitor.get_system_status()
+    if not isinstance(s, dict) or not s:
+        return _r(FAIL, "Sistem durumu okunamadı")
+    cpu = s.get("cpu") or s.get("cpu_percent")
+    return _r(OK, f"İşlemci/bellek/disk okunuyor (işlemci %{cpu})" if cpu is not None else "Sistem durumu okunuyor")
+
+
+PAGE_TITLE = "Example Domain"
+
+
+def _page_window():
+    from core import appidentity
+    for m in appidentity.running("chrome"):
+        if any(PAGE_TITLE in t for t in (m.titles or [])):
+            return m
+    return None
+
+
+def t_browser():
+    """Open a page in the user's Chrome, see its window, close only that tab."""
+    if not WINDOWS:
+        return _r(SKIP, "Chrome aç/kapat denemesi Windows'ta yapılır")
+    if _offline():
+        return NO_NET
+    from core import appidentity, front
+    with DESK:
+        if _page_window() is not None:
+            return _r(SKIP, "Deneme sayfası zaten açık; senin sekmene dokunmamak için denenmedi")
+        opened = call("browser_control", {"action": "go_to", "url": "https://example.com"})
+        if activity_fail(opened):
+            return judge(opened, "Chrome'da sayfa açma", fix="Chrome kurulu mu? 'Chrome'u aç' diyerek dene.")
+        win, deadline = None, time.monotonic() + 20
+        while win is None and time.monotonic() < deadline:
+            time.sleep(0.7)
+            win = _page_window()
+        if win is None:
+            return _r(FAIL, "Chrome'da sayfa açıldı denildi ama sayfanın penceresi 20 sn içinde görünmedi",
+                      "Chrome'u bir kez elle açıp kapat; sonra yeniden denetle.")
+        appidentity.focus(win)
+        time.sleep(0.6)
+        if PAGE_TITLE not in front._window_title():
+            return _r(WARN, "Sayfa Chrome'da açıldı ve görüldü; öne getirilemediği için sekmesi kapatılmadı "
+                            "(senin sekmelerine dokunmamak için)")
+        call("computer_settings", {"action": "close_tab"})
+        deadline = time.monotonic() + 6
+        while _page_window() is not None and time.monotonic() < deadline:
+            time.sleep(0.5)
+        if _page_window() is not None:
+            return _r(WARN, "Sayfa Chrome'da açıldı ama deneme sekmesi kapanmadı")
+    return _r(OK, "Chrome'da sayfa açıldı, penceresi görüldü, öne getirildi ve deneme sekmesi kapatıldı")
+
+
+def activity_fail(result) -> bool:
+    from core import activity
+    return activity.status_of(result) == "fail"
+
+
+# ── dosyalar ──────────────────────────────────────────────────────────────────
+def _work_dir():
+    """A throw-away folder where FRIDAY's file tools are allowed (inside the user's home)."""
+    return tempfile.TemporaryDirectory(prefix=".friday-denetim-", dir=str(Path.home()))
+
+
+def t_files():
+    with _work_dir() as d:
+        folder = Path(d)
+        target = folder / "deneme.txt"
+        steps = [("Dosya oluşturma", call("file_controller", {"action": "create_file", "path": str(target),
+                                                               "content": "FRIDAY dosya denemesi"}))]
+        if not target.exists():
+            return _r(FAIL, f"Dosya oluşturulmadı: {steps[0][1][:120]}")
+        steps.append(("Dosyaya yazma", call("file_controller", {"action": "write", "path": str(target),
+                                                                "content": "ikinci satır"})))
+        read = call("file_controller", {"action": "read", "path": str(target)})
+        if "FRIDAY dosya denemesi" not in read and "ikinci satır" not in read:
+            return _r(FAIL, f"Dosya okunamadı: {read[:120]}")
+        steps.append(("Yeniden adlandırma", call("file_controller", {"action": "rename", "path": str(target),
+                                                                     "new_name": "deneme2.txt"})))
+        if not (folder / "deneme2.txt").exists():
+            return _r(FAIL, f"Yeniden adlandırma olmadı: {steps[-1][1][:120]}")
+        steps.append(("Klasörü listeleme", call("file_controller", {"action": "list", "path": str(folder)})))
+        bad = [w for w, res in steps if activity_fail(res)]
+        if bad:
+            return _r(FAIL, "Dosya işlerinde yapılamayan: " + ", ".join(bad))
+    return _r(OK, "Geçici klasörde oluşturma, yazma, okuma, yeniden adlandırma ve listeleme çalışıyor (silme onaylı işlemdir)")
+
+
+def t_file_processor():
+    try:
+        from PIL import Image
+    except Exception:
+        return _r(FAIL, "Resim kütüphanesi yok")
+    with tempfile.TemporaryDirectory(prefix="friday-belge-denemesi-") as d:
+        path = Path(d) / "deneme.png"
+        Image.new("RGB", (321, 123), (30, 144, 255)).save(path)
+        res = call("file_processor", {"file_path": str(path), "action": "info"})
+    return judge(res, "Dosya/resim inceleme", need="321")
+
+
+def t_disk():
+    return judge(call("disk_cleanup", {"action": "scan"}), "Disk taraması (silmeden)")
+
+
+# ── internet ──────────────────────────────────────────────────────────────────
+def t_web_search():
+    if _offline():
+        return NO_NET
+    res = call("web_search", {"query": "Ankara nüfusu"})
+    st = judge(res, "Web araması")
+    if st[0] == OK and len(res) < 60:
+        return _r(WARN, f"Web araması çok kısa sonuç verdi: {res[:100]}")
+    return st
+
+
+def t_weather():
+    if _offline():
+        return NO_NET
+    return judge(call("weather_report", {"city": "İstanbul"}), "Hava durumu")
+
+
+def t_currency():
+    if _offline():
+        return NO_NET
+    return judge(call("currency", {"base": "dolar", "targets": "TRY", "amount": 1}), "Döviz kuru")
+
+
+def t_network():
+    return judge(call("network_check", {}), "İnternet kontrolü")
+
+
+def t_image_search():
+    if _offline():
+        return NO_NET
+    from plugins import image_search
+    found = image_search.find("kartal", 4)
+    if not found:
+        return _r(FAIL, "Fotoğraf araması sonuç getirmedi")
+    return _r(OK, f"Fotoğraf araması çalışıyor ({len(found)} açık lisanslı fotoğraf bulundu)")
+
+
+def t_youtube():
+    if _offline():
+        return NO_NET
+    from actions import youtube_video as yt
+    url = yt._scrape_first_video_url("NASA uzay")
+    if not url:
+        return _r(FAIL, "YouTube'da video bulunamadı", "YouTube sayfa yapısı değişmiş olabilir; 'pip install -U yt-dlp'.")
+    info = yt._scrape_video_info(yt._extract_video_id(url) or "")
+    title = (info or {}).get("title", "")
+    return _r(OK if title else WARN, f"YouTube'da video bulundu{': ' + title[:60] if title else ' ama bilgisi okunamadı'}"
+              " (oynatılmadı)")
+
+
+def t_route():
+    if _offline():
+        return NO_NET
+    from plugins import map_route
+    from plugins.normal_map import search
+    a, b = search("Taksim, İstanbul"), search("Kadıköy, İstanbul")
+    if not a or not b:
+        return _r(FAIL, "Harita yer araması sonuç vermedi")
+    r = map_route.route(a, b)
+    km = (r or {}).get("distance_km") or (r or {}).get("km") or (r or {}).get("distance")
+    return _r(OK, f"Yer arama ve rota hesaplama çalışıyor{f' ({km})' if km else ''}")
+
+
+def t_apps():
+    from core import composio
+    if not composio.is_configured():
+        return _r(SKIP, "Composio anahtarı yok; Gmail/Notion işleri denenemedi",
+                  "Ayarlar → Bağlantılar → Composio anahtarı.")
+    return judge(call("apps", {"action": "connected"}), "Bağlı uygulamaları okuma (hiçbir şey gönderilmedi)")
+
+
+def t_self_update():
+    if _offline():
+        return NO_NET
+    return judge(call("self_update", {"action": "check"}), "Güncelleme kontrolü (kurulmadı)")
+
+
+# ── günlük araçlar ────────────────────────────────────────────────────────────
+TODO_MARK = "FRIDAY denetim maddesi"
+
+
+def t_todo():
+    added = call("todo_list", {"action": "add", "item": TODO_MARK})
+    listed = call("todo_list", {"action": "list"})
+    done = call("todo_list", {"action": "done", "item": TODO_MARK})
+    after = call("todo_list", {"action": "list"})
+    if TODO_MARK not in listed:
+        return _r(FAIL, f"Eklenen madde listede yok: {added[:80]}")
+    if TODO_MARK in after:
+        return _r(FAIL, f"Madde tamamlanınca listeden çıkmadı: {done[:80]}")
+    return _r(OK, "Yapılacaklar: ekleme, listeleme ve tamamlama çalışıyor (deneme maddesi silindi)")
+
+
+def t_focus():
+    start = call("focus_mode", {"action": "start", "minutes": 25})
+    status = call("focus_mode", {"action": "status"})
+    stop = call("focus_mode", {"action": "stop"})
+    for what, res in (("Odak başlatma", start), ("Odak durumu", status), ("Odak bitirme", stop)):
+        if activity_fail(res):
+            return judge(res, what)
+    return _r(OK, "Odak modu başladı, durumu okundu ve bitirildi")
+
+
+def t_chess():
+    from core import chess_engine
+    board = chess_engine.Board() if hasattr(chess_engine, "Board") else None
+    if board is None:
+        return _r(FAIL, "Satranç motoru yüklenemedi")
+    move = chess_engine.search(board, "kolay")
+    if not move:
+        return _r(FAIL, "Satranç motoru hamle bulamadı")
+    return _r(OK, f"Satranç motoru düşünüp hamle buluyor ({move if isinstance(move, str) else 'hamle hazır'})")
+
+
+def t_studio_math():
+    res = call("studio_utilities", {"operation": "stats", "arguments": {"values": [2, 4, 6]}})
+    return judge(res, "Kesin hesap aracı", need="4")
+
+
+def simple(tool, args, what, need=""):
+    return lambda: judge(call(tool, args), what, need=need)
+
+
+# ── beyin, ses, cihazlar ──────────────────────────────────────────────────────
+def t_model():
+    from core import gemini
+    text = gemini.text("Reply with the single word: OK", tier=gemini.FAST)
+    if not text:
+        return _r(FAIL, "Yapay zekâ yanıt vermedi", "Ayarlar → API anahtarı ve kota.")
+    return _r(OK if text.strip().casefold().startswith("ok") else WARN, f"Yapay zekâ yanıt veriyor: {text.strip()[:40]}")
+
+
+def t_debate():
+    from core import debate
+    brain = debate.jarvis_brain()
+    try:
+        reply = brain.reply("Kısa cevap ver.", "Tek kelimeyle: merhaba de.")
+    except Exception as exc:
+        return _r(FAIL, f"JARVIS ({brain.label}) yanıt vermedi: {str(exc)[:100]}")
+    if not str(reply or "").strip():
+        return _r(FAIL, f"JARVIS ({brain.label}) boş yanıt verdi")
+    return _r(WARN if getattr(brain, "stand_in", False) else OK,
+              f"Tartışma odasında JARVIS ({brain.label}) konuşuyor: “{str(reply).strip()[:40]}”")
+
+
+def t_voice_out():
+    try:
+        import sounddevice as sd
+        sd.query_devices(kind="output")
+    except Exception as exc:
+        return _r(FAIL, f"Hoparlör açılamadı: {str(exc)[:100]}", "Ses çıkış aygıtını kontrol et.")
+    return _r(OK, "Hoparlör hazır (ses çalınmadı)")
+
+
+def t_devices():
+    from core import sync_hub
+    try:
+        devs = [d for d in sync_hub.devices() if d.get("kind") != "pc"]
+    except Exception as exc:
+        return _r(FAIL, f"Cihaz listesi okunamadı: {str(exc)[:100]}")
+    if not devs:
+        return _r(SKIP, "Bağlı başka cihaz yok; cihaza gönderme işleri denenmedi",
+                  "'FRIDAY'ı her cihaza kur' de.")
+    return _r(OK, f"{len(devs)} cihaz görünüyor; gönderme işi kimseye bir şey göndermemek için denenmedi")
+
+
+def t_projector():
+    from core import adb_control
+    devices = adb_control.devices() or {}
+    if not devices:
+        return _r(SKIP, "Projeksiyon/TV tanıtılmadı; komut denenmedi", "'projeksiyonu bul' de.")
+    name = next(iter(devices))
+    ok, out = adb_control.shell("getprop ro.product.model", name=name, timeout=8)
+    return _r(OK if ok else WARN, f"{name}: {'komut aldı (' + out.strip()[:40] + ')' if ok else 'şu an ulaşılamadı (kapalı olabilir)'}")
+
+
+def t_smart_home():
+    from plugins import smart_home
+    cfg = smart_home._cfg()
+    if not (cfg.get("url") and cfg.get("token")):
+        return _r(SKIP, "Akıllı ev cihazı yok; ışık/priz komutu denenmedi")
+    return judge(call("smart_home", {"action": "status"}), "Akıllı ev durumu (hiçbir cihaz açılıp kapanmadı)")
+
+
+def t_blender():
+    try:
+        from plugins import blender_studio
+        exe = blender_studio.executable()
+    except Exception:
+        return _r(SKIP, "Blender kurulu değil; 3D işler denenmedi", "'Blender'ı kur' de.")
+    import subprocess
+    code = "import bpy; bpy.ops.mesh.primitive_cube_add(); print('FRIDAY_OBJ', len(bpy.data.objects))"
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+    try:
+        out = subprocess.run([exe, "--background", "--factory-startup", "--python-expr", code],
+                             capture_output=True, text=True, timeout=90, **kw)
+    except Exception as exc:
+        return _r(FAIL, f"Blender arka planda çalıştırılamadı: {str(exc)[:100]}")
+    if "FRIDAY_OBJ" not in (out.stdout or ""):
+        return _r(FAIL, "Blender açıldı ama sahneye nesne eklenemedi", (out.stderr or "")[-160:])
+    return _r(OK, "Blender arka planda açıldı, sahneye küp eklendi ve kapandı")
+
+
+def t_holo():
+    import numpy as np
+    from core.holo_desk import mesh, obj_text, parse_obj
+    v, f = mesh("Küp")
+    v1, f1 = parse_obj(obj_text(v, f))
+    v2, f2 = parse_obj(obj_text(v1, f1))
+    if not np.allclose(v1, v2, atol=1e-5) or len(f1) != len(f) or len(f2) != len(f1):
+        return _r(FAIL, "Holo Masa modeli dışa/içe aktarımda bozuldu")
+    return _r(OK, "Holo Masa 3D model üretme ve OBJ aktarma çalışıyor (kamera açılmadı)")
+
+
+def t_hand_tracking():
+    from importlib.util import find_spec
+    if find_spec("mediapipe") is None:
+        return _r(SKIP, "El takibi kurulmamış; elle kontrol denenmedi", "Holo Masa → 'El takibini kur'.")
+    try:
+        import mediapipe  # noqa: F401
+    except Exception as exc:
+        return _r(FAIL, f"El takibi yüklenemedi: {str(exc)[:100]}")
+    return _r(OK, "El takibi kütüphanesi yükleniyor (kamera açılmadı)")
+
+
+def t_code_run():
+    with _work_dir() as d:
+        script = Path(d) / "deneme.py"
+        script.write_text("print(6 * 7)\n", encoding="utf-8")
+        res = call("code_helper", {"action": "run", "file_path": str(script), "timeout": 20})
+    return judge(res, "Kod çalıştırma", need="42")
+
+
+def t_coding_status():
+    return judge(call("coding_setup", {"action": "status"}), "Kod ajanı modelleri")
+
+
+def t_tasks():
+    return judge(call("background_tasks", {"action": "list"}), "Arka plan görevleri listesi")
+
+
+def t_routines():
+    res = call("routines", {"action": "list"})
+    if "not running in this session" in res:
+        return _r(SKIP, "Rutinler FRIDAY'ın ses oturumu açıkken denenir")
+    return judge(res, "Rutinler")
+
+
+def t_memory():
+    from memory import memory_manager as mm
+    try:
+        mm.load_memory()
+    except Exception as exc:
+        return _r(FAIL, f"Hafıza okunamadı: {str(exc)[:100]}")
+    return _r(OK, "Hafıza okunuyor (yazma/unutma BİLEŞENLER'de geçici kopyada denendi)")
+
+
+def t_history():
+    return judge(call("search_history", {"query": "merhaba", "days": 7}), "Geçmiş konuşmalarda arama")
+
+
+def _ui_panel(tool, open_args, close_args, what):
+    def run():
+        if _player["ui"] is None:
+            return _r(SKIP, f"{what}: masaüstü penceresi açıkken denenir")
+        with DESK:
+            first = call(tool, open_args)
+            time.sleep(1.0)
+            second = call(tool, close_args)
+        for label, res in (("açma", first), ("kapatma", second)):
+            if activity_fail(res):
+                return judge(res, f"{what} {label}")
+        return _r(OK, f"{what} açıldı ve kapandı")
+    return run
+
+
+# title, area, function
+def tests():
+    return [
+        ("Uygulama aç ve kapat", "Bilgisayar kontrolü", t_open_close),
+        ("Açık pencereleri listele", "Bilgisayar kontrolü", t_windows_list),
+        ("Çalışan programlar", "Bilgisayar kontrolü", t_processes),
+        ("Bilgisayar bilgisi", "Bilgisayar kontrolü", t_pc_info),
+        ("Pano (kopyala/yapıştır)", "Bilgisayar kontrolü", t_clipboard),
+        ("Ses aç/kıs", "Bilgisayar kontrolü", t_volume),
+        ("Ekrana bakma", "Bilgisayar kontrolü", t_screenshot),
+        ("Chrome'da sayfa aç ve kapat", "Bilgisayar kontrolü", t_browser),
+        ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
+        ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
+        ("Disk taraması", "Günlük araçlar", t_disk),
+        ("Sistem durumu", "Sistem sağlığı", t_system_status),
+        ("Web araması", "Günlük araçlar", t_web_search),
+        ("Hava durumu", "Günlük araçlar", t_weather),
+        ("Döviz kuru", "Günlük araçlar", t_currency),
+        ("İnternet kontrolü", "Günlük araçlar", t_network),
+        ("Fotoğraf arama", "Günlük araçlar", t_image_search),
+        ("YouTube'da video bulma", "Günlük araçlar", t_youtube),
+        ("Harita: yer ve rota", "Arayüz ve HUD", t_route),
+        ("Yapılacaklar listesi", "Günlük araçlar", t_todo),
+        ("Odak modu", "Günlük araçlar", t_focus),
+        ("Satranç", "Günlük araçlar", t_chess),
+        ("Kesin hesap", "Günlük araçlar", t_studio_math),
+        ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),
+        ("Ekran süresi", "Günlük araçlar", simple("screen_time", {"action": "report"}, "Ekran süresi raporu")),
+        ("Gün sonu raporu", "Günlük araçlar", simple("day_report", {}, "Gün raporu")),
+        ("Durum raporu", "Günlük araçlar", simple("status_report", {}, "Durum raporu")),
+        ("Ne yapabilirim listesi", "Günlük araçlar", simple("capabilities", {}, "Yetenek listesi")),
+        ("Protokoller", "Günlük araçlar", simple("protocol", {"action": "list"}, "Protokol listesi")),
+        ("Sessiz mod durumu", "Günlük araçlar", simple("quiet_mode", {"action": "status"}, "Sessiz mod")),
+        ("FRIDAY'ın ses düzeyi", "Ses ve konuşma", simple("voice_volume", {"action": "status"}, "Ses düzeyi")),
+        ("Hoparlör", "Ses ve konuşma", t_voice_out),
+        ("Yapay zekâ yanıtı", "Ses ve konuşma", t_model),
+        ("Hafıza", "Tek beyin ve cihazlar", t_memory),
+        ("Geçmişte arama", "Tek beyin ve cihazlar", t_history),
+        ("Diğer cihazlar", "Tek beyin ve cihazlar", t_devices),
+        ("Güncelleme kontrolü", "Sistem sağlığı", t_self_update),
+        ("Kod yazıp çalıştırma", "Kod ajanı", t_code_run),
+        ("Kod modelleri", "Kod ajanı", t_coding_status),
+        ("Arka plan görevleri", "Arka plan görevleri", t_tasks),
+        ("Rutinler", "Arka plan görevleri", t_routines),
+        ("Uzun işler listesi", "Arka plan görevleri", simple("job_control", {"action": "list"}, "Uzun işler")),
+        ("Tartışma odası: JARVIS konuşuyor", "Tartışma odası", t_debate),
+        ("Gmail/Notion bağlantıları", "Uygulamalar (Composio)", t_apps),
+        ("Projeksiyon/TV komutu", "Projeksiyon ve TV", t_projector),
+        ("Akıllı ev", "Akıllı ev", t_smart_home),
+        ("Blender'da nesne oluşturma", "Blender", t_blender),
+        ("Holo Masa 3D model", "Hologram ve Holo Masa", t_holo),
+        ("El takibi", "Hologram ve Holo Masa", t_hand_tracking),
+        ("Kontrol Merkezi aç/kapat", "Arayüz ve HUD",
+         _ui_panel("control_center", {"action": "open"}, {"action": "close"}, "Kontrol Merkezi")),
+        ("Dünya haritası aç/kapat", "Arayüz ve HUD",
+         _ui_panel("normal_map", {"action": "open"}, {"action": "close"}, "Dünya haritası")),
+        ("Holo Masa aç/kapat", "Arayüz ve HUD",
+         _ui_panel("holo_desk", {"mode": "open"}, {"mode": "close"}, "Holo Masa")),
+    ]
+
+
+NOT_TRIED = (
+    "Mesaj gönderme (WhatsApp/Instagram/Telegram) — birine gerçekten gider",
+    "Bilgisayarı kapatma/yeniden başlatma, Wi-Fi değiştirme — oturumu keser",
+    "Dosya silme, disk temizleme, paket kurma, oyun güncelleme — kalıcı değişiklik",
+    "Resim çizdirme, kod ajanıyla proje yazma, gece mesaisi — uzun sürer ve kota harcar; ayrı başlat",
+)

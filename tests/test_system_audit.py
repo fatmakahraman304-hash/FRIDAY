@@ -20,8 +20,9 @@ class Audit(unittest.TestCase):
         for words in ("150+ uygulama", "Her cihazda", "yalnız biri konuşur", "iPhone", "kod yazma",
                       "HY320", "Holo Masa", "Hugging Face", "Blender", "tasarımcı", "Görev mi"):
             self.assertTrue(any(words in t for t in titles), words)
-        rows = sa.run(components=False, timeout=60)
-        self.assertEqual(len(rows), len(sa.plan(components=False)))
+        items = sa.plan(components=False, jobs=False)       # the real jobs are core/function_tests (own tests)
+        rows = sa.run(components=False, timeout=60, items=items)
+        self.assertEqual(len(rows), len(items))
         for r in rows:
             self.assertIn(r["status"], (sa.OK, sa.WARN, sa.FAIL, sa.SKIP), r)
             self.assertIn(r["group"], sa.GROUPS)

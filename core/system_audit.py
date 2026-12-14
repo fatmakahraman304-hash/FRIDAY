@@ -1,6 +1,11 @@
 """FRIDAY's full self-audit: does every feature the user asked for really work?
 
-Four groups, each check a real attempt rather than a file listing:
+Groups, each check a real attempt rather than a file listing:
+
+    HER İŞ DENENİYOR every job FRIDAY does, really done once through the same
+                     tool call the voice session makes and checked afterwards
+                     (open and close an app, web search, files, Chrome…;
+                     core/function_tests.py), everything put back afterwards
 
     İSTEKLERİN       one check per thing the user asked FRIDAY to do
                      (apps, devices, one voice, phone, computer, coding,
@@ -35,7 +40,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "BAĞLI CİHAZLAR", "ÇALIŞMA ORTAMI", "BİLEŞENLER", "KOD SAĞLIĞI"
 G_LIFE = "AÇILIŞTAN KAPANIŞA"
-GROUPS = (G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
+G_DO = "HER İŞ DENENİYOR"
+GROUPS = (G_DO, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -682,7 +688,7 @@ def life_items():
 # area with nothing measurable shows no percentage at all.
 AREAS = ("Ses ve konuşma", "Tek beyin ve cihazlar", "Bilgisayar kontrolü", "Kod ajanı", "Projeksiyon ve TV",
          "Hologram ve Holo Masa", "Blender", "Uygulamalar (Composio)", "Akıllı ev", "Tartışma odası",
-         "Arayüz ve HUD", "Arka plan görevleri", "Sistem sağlığı")
+         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Sistem sağlığı")
 _WISH_AREA = {
     "150+ uygulama (Gmail, Google, Notion…)": "Uygulamalar (Composio)",
     "Her cihazda FRIDAY · ortak beyin ve hafıza": "Tek beyin ve cihazlar",
@@ -715,6 +721,8 @@ _PART_AREA = {"Ses ve konuşma": "Ses ve konuşma", "Hafıza": "Tek beyin ve cih
 
 def area_of(row) -> str:
     group, title = row.get("group", ""), row.get("title", "")
+    if group == G_DO:
+        return _do_areas().get(title, "Sistem sağlığı")
     if group == G_WISH:
         return _WISH_AREA.get(title, "Sistem sağlığı")
     if group == G_DEV:
@@ -724,6 +732,19 @@ def area_of(row) -> str:
     if group == G_PARTS:
         return _PART_AREA.get(title.split(" — ")[0], "Sistem sağlığı")
     return "Sistem sağlığı"
+
+
+def _do_areas() -> dict:
+    from core import function_tests as ft
+    return {title: area for title, area, _fn in ft.tests()}
+
+
+def do_items():
+    from core import function_tests as ft
+    items = [(title, fn) for title, _area, fn in ft.tests()]
+    items.append(("Bilerek denenmeyenler", lambda: _r(SKIP, " · ".join(ft.NOT_TRIED),
+                                                         "Bunları sen istediğinde FRIDAY yapar; denetim kimseye bir şey göndermez.")))
+    return items
 
 
 def _points(rows) -> int | None:
@@ -750,8 +771,9 @@ def area_line(rows) -> str:
 
 
 # ── runner ────────────────────────────────────────────────────────────────────
-def plan(registry=None, components=True, devices=True):
-    out = [(G_WISH, t, f) for t, f in WISHES]
+def plan(registry=None, components=True, devices=True, jobs=True):
+    out = [(G_DO, t, f) for t, f in do_items()] if jobs else []
+    out += [(G_WISH, t, f) for t, f in WISHES]
     if devices:
         try:
             out += [(G_DEV, t, f) for t, f in device_items()]
@@ -768,7 +790,7 @@ def plan(registry=None, components=True, devices=True):
     return out
 
 
-def run(progress=None, registry=None, components=True, timeout=120.0, workers=6, items=None) -> list[dict]:
+def run(progress=None, registry=None, components=True, timeout=300.0, workers=8, items=None) -> list[dict]:
     """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
     items = plan(registry, components) if items is None else items
     rows = []

@@ -127,6 +127,11 @@ class FridayUI:
         from gui.style import px_font
         self._app.setFont(px_font(13))
         self._win = MainWindow(face_path)
+        try:                                   # SİSTEM DENETİMİ opens and closes panels through this object
+            from core import function_tests
+            function_tests.set_player(self)
+        except Exception:
+            pass
         self._win._application_player = self
         self.root = _RootShim(self._app)
         self._win.show()
