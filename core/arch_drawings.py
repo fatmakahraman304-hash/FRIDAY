@@ -32,7 +32,8 @@ from pathlib import Path
 
 # ── layers: name → AutoCAD colour index ──────────────────────────────────────
 LAYERS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI": 7, "KESIT": 1, "CATI": 30,
-          "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7}
+          "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7,
+          "MOBILYA": 8, "TAVAN": 9, "AYDINLATMA": 2, "ELEKTRIK": 1, "LINYE": 6}
 SIDES = ("front", "back", "left", "right")
 SIDE_TR = {"front": "ÖN", "back": "ARKA", "left": "SOL", "right": "SAĞ"}
 
@@ -105,8 +106,10 @@ class Drawing:
                 xs += [cx - r, cx + r]; ys += [cy - r, cy + r]
             elif kind == "text":
                 (x, y), s, h = d[0], d[1], d[2]
-                w = len(s) * h * 0.6
-                xs += [x - w / 2, x + w / 2]; ys += [y - h, y + h]
+                w = len(s) * h * 0.7
+                align = d[3] if len(d) > 3 else "center"
+                x_lo = x if align == "left" else (x - w if align == "right" else x - w / 2)
+                xs += [x_lo, x_lo + w]; ys += [y - h, y + h]
         if not xs:
             return (0, 0, 1, 1)
         return (min(xs), min(ys), max(xs), max(ys))
@@ -142,9 +145,34 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
     if b.floors > 2 and level > 0 and all(_same_floor(b, level, k) for k in range(1, b.floors)):
         name = "NORMAL KAT PLANI" if level == 1 else name
     d = Drawing(name)
-    t = b.t
-    W, D = b.W, b.D
     cx, cy = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2
+    plan_shell(b, level, d)
+    for r in f.rooms:
+        x0, y0, x1, y1 = (float(v) for v in r["rect"])
+        c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        h = 0.28 if min(abs(x1 - x0), abs(y1 - y0)) > 2.2 else 0.2
+        d.text((c[0], c[1] + h * 0.7), str(r.get("name", "")).upper(), h, "YAZI")
+        d.text((c[0], c[1] - h * 0.8), f"{net_area(r, b, level):.2f} m²", h * 0.8, "YAZI")
+    if level == 0:
+        door_ = [(w, o) for w in f.walls for o in w.openings if o.kind == "entrance"]
+        if door_:
+            w, o = door_[0]
+            pt = w.point(o.u, 0)
+            at = (pt[0] + w.outward[0] * 0.9, pt[1] + w.outward[1] * 0.9)
+            d.text(at, "GİRİŞ", 0.3, "YAZI")
+    _plan_dims(b, f, d)
+    _north(d, (b.x1 + 2.4, b.y1 + 1.2))
+    for label, (p, q) in (cuts or {}).items():
+        _cut_mark(d, label, p, q)
+    d.text((cx, b.y0 - 3.6), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
+           0.4, "YAZI")
+    return d
+
+
+def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
+    """The cut walls, openings, terraces, balconies and stairs of a floor — the base of every plan."""
+    f = b.levels[level]
+    t = b.t
     for w in f.walls:
         for u0, u1 in _solid_spans(w, CUT_HEIGHT):
             d.poly(_wall_strip(w, u0, u1), "DUVAR", fill=True)
@@ -158,7 +186,7 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
             if o.kind == "window":
                 for off in (-w.t / 2, -0.03, 0.03, w.t / 2):
                     d.line(w.point(u0, off), w.point(u1, off), "PENCERE")
-            else:
+            elif doors:
                 _door(d, w, o, inward=-1 if w.side else 1)
     # outer and inner faces of the facade close the corners
     d.poly(f.poly, "DUVAR")
@@ -171,28 +199,8 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
             if c:
                 d.text(c, "TERAS", 0.25, "YAZI")
     _balconies_plan(b, level, d)
-    if b.stairs and (level < b.floors - 1 or level > 0):
+    if stairs and b.stairs and (level < b.floors - 1 or level > 0):
         _stairs_plan(b, d, up=f.stairs_up)
-    for r in f.rooms:
-        x0, y0, x1, y1 = (float(v) for v in r["rect"])
-        c = ((x0 + x1) / 2, (y0 + y1) / 2)
-        h = 0.28 if min(abs(x1 - x0), abs(y1 - y0)) > 2.2 else 0.2
-        d.text((c[0], c[1] + h * 0.7), str(r.get("name", "")).upper(), h, "YAZI")
-        d.text((c[0], c[1] - h * 0.8), f"{net_area(r, b, level):.2f} m²", h * 0.8, "YAZI")
-    if level == 0:
-        ex = float(b.ent.get("x", 0))
-        door_ = [(w, o) for w in f.walls for o in w.openings if o.kind == "entrance"]
-        if door_:
-            w, o = door_[0]
-            pt = w.point(o.u, 0)
-            at = (pt[0] + w.outward[0] * 0.9, pt[1] + w.outward[1] * 0.9)
-            d.text(at, "GİRİŞ", 0.3, "YAZI")
-    _plan_dims(b, f, d)
-    _north(d, (b.x1 + 2.4, b.y1 + 1.2))
-    for label, (p, q) in (cuts or {}).items():
-        _cut_mark(d, label, p, q)
-    d.text((cx, b.y0 - 3.6), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
-           0.4, "YAZI")
     return d
 
 
@@ -683,13 +691,25 @@ def drawing_set(plan: dict) -> list[Drawing]:
     cuts = section_lines(b)
     out = []
     seen = []
+    drawn = []
     for level in range(b.floors):
         rooms = b.rooms_of(level)
         key = (level == 0, level == b.floors - 1 and b.floors > 1, repr(rooms))
         if level not in (0, b.floors - 1) and key in seen:
             continue
         seen.append(key)
-        out.append(floor_plan(b, level, cuts))
+        fp = floor_plan(b, level, cuts)
+        out.append(fp)
+        drawn.append((level, fp.title.replace(" PLANI", "")))
+    if plan.get("services", True) is not False:            # interiors: furniture, ceiling, electrical/lighting
+        from core import arch_interior as ai
+        for level, floor_name in drawn:                     # the same floors the plans show (a normal floor once)
+            if not b.rooms_of(level):
+                continue
+            if plan.get("furniture", True) is not False:
+                out.append(ai.furniture_plan(b, level, floor_name))
+            out.append(ai.ceiling_plan(b, level, floor_name))
+            out.append(ai.electrical_plan(b, level, floor_name))
     out += [section(b, "A"), section(b, "B")]
     out += [elevation(b, s) for s in SIDES]
     out += [roof_plan(b), area_table(b)]
@@ -902,7 +922,9 @@ def write_dxf_3d(plan: dict, path: Path) -> Path:
 # ── PNG / PDF ────────────────────────────────────────────────────────────────
 INK = {"DUVAR": (20, 20, 20), "PENCERE": (0, 110, 160), "KAPI": (0, 120, 60), "MERDIVEN": (120, 40, 140),
        "OLCU": (180, 30, 30), "YAZI": (20, 20, 20), "KESIT": (200, 20, 20), "CATI": (150, 80, 20), "AKS": (140, 140, 140),
-       "DOSEME": (40, 40, 40), "BALKON": (30, 60, 160), "ZEMIN": (90, 90, 90), "GORUNUS": (30, 30, 30), "CERCEVE": (20, 20, 20)}
+       "DOSEME": (40, 40, 40), "BALKON": (30, 60, 160), "ZEMIN": (90, 90, 90), "GORUNUS": (30, 30, 30), "CERCEVE": (20, 20, 20),
+       "MOBILYA": (110, 110, 110), "TAVAN": (130, 130, 130), "AYDINLATMA": (200, 140, 0), "ELEKTRIK": (200, 30, 30),
+       "LINYE": (150, 60, 160)}
 
 
 def _font(px):

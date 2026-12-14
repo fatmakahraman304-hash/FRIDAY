@@ -31,7 +31,15 @@ KINDS = {
     "CAM": ("Cam", (0.60, 0.75, 0.82)),
     "KAPI": ("Kapi", (0.35, 0.20, 0.10)),
     "PARAPET": ("Parapet", (0.86, 0.83, 0.77)),
+    "MOBILYA": ("Mobilya", (0.62, 0.50, 0.38)),
+    "SIHHI": ("Vitrifiye", (0.95, 0.95, 0.94)),
+    "ELEKTRIK": ("Elektrik", (0.92, 0.86, 0.30)),
 }
+
+SANITARY = {"wc": ".TOILETPAN.", "basin": ".WASHHANDBASIN.", "bath": ".BATH.", "shower": ".SHOWER."}
+FURNITURE_TYPE = {"chair": ".CHAIR.", "table": ".TABLE.", "meeting": ".TABLE.", "coffee": ".TABLE.", "desk": ".DESK.",
+                  "bed": ".BED.", "shelf": ".SHELF.", "wardrobe": ".USERDEFINED.", "sofa": ".SOFA.",
+                  "armchair": ".CHAIR."}
 
 
 # ── the building as solids: one list for every exchange format ──────────────
@@ -90,7 +98,7 @@ def elements(plan: dict) -> dict:
         z = k * b.fh
         st = {"level": k, "z": z, "name": "Zemin kat" if k == 0 else (f"{k}. kat" if k < b.floors else "Çatı katı"),
               "slab": (_ccw(b.slab_poly(k)), z, b.ts), "walls": [], "spaces": [], "stairs": [], "balconies": [],
-              "parapets": [], "slab_hole": None}
+              "parapets": [], "slab_hole": None, "furniture": [], "points": []}
         if 0 < k < b.floors and b.stairs:
             x0, y0, x1, y1 = (float(v) for v in b.stairs)
             st["slab_hole"] = _ccw([(min(x0, x1), min(y0, y1)), (max(x0, x1), min(y0, y1)),
@@ -115,6 +123,42 @@ def elements(plan: dict) -> dict:
             st["stairs"] = stair_solids(b, f.z)
         for rect in _balcony_rects(b, f.level):
             st["balconies"].append((_ccw(rect), f.level * b.fh, b.ts))
+    if plan.get("furniture", True) is not False or plan.get("services", True) is not False:
+        from core import arch_interior as ai
+        for f in b.levels:
+            st = storeys[f.level]
+            pieces = ai.furniture(b, f.level) if plan.get("furniture", True) is not False else []
+            for p in pieces:
+                x0, y0, x1, y1 = p.rect
+                st["furniture"].append({"name": p.name, "kind": p.kind, "room": p.room, "z": f.z, "h": p.height,
+                                        "outline": _ccw([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])})
+            if plan.get("services", True) is False:
+                continue
+            sv = ai.services(b, f.level, pieces)
+
+            def point(at, w, d, z, h, name, ifc, kind):
+                x, y = at
+                st["points"].append({"name": name, "ifc": ifc, "kind": kind, "z": z, "h": h,
+                                     "outline": _ccw([(x - w / 2, y - d / 2), (x + w / 2, y - d / 2),
+                                                      (x + w / 2, y + d / 2), (x - w / 2, y + d / 2)])})
+            ceiling = f.z + b.wall_h
+            for l in sv["lights"]:
+                if l["kind"] in ("cove", "linear"):
+                    continue
+                low = l["kind"] in ("mirror", "wall")
+                point(l["at"], 0.3, 0.3 if not low else 0.1, f.z + (2.1 if low else b.wall_h - (0.6 if l["kind"] == "pendant" else 0.05)),
+                      0.05 if not low else 0.15, ai.LIGHT_SYMBOL.get(l["kind"], "Armatür"), "light", l["kind"])
+            for o in sv["outlets"]:
+                point(o["at"], 0.08, 0.08, f.z + o.get("h", 0.4), 0.08,
+                      {"data": "Data prizi", "tv": "TV prizi"}.get(o["kind"], "Priz"), "outlet", o["kind"])
+            for sw in sv["switches"]:
+                point(sw["at"], 0.08, 0.08, f.z + 1.1, 0.08, "Vavien anahtar" if sw["two_way"] else "Anahtar",
+                      "switch", "switch")
+            if sv["panel"]:
+                point(sv["panel"]["at"], 0.5 if sv["panel"].get("side", "S") in ("S", "N") else 0.12,
+                      0.12 if sv["panel"].get("side", "S") in ("S", "N") else 0.5, f.z + 1.4, 0.6,
+                      sv["panel"]["name"].title(), "board", "board")
+            del ceiling
     by_level = {}
     for k, p, q in b.terrace_edges():
         by_level.setdefault(k, []).append((p, q))
@@ -199,6 +243,10 @@ def _solids_by_kind(e):
             out.append(("BALKON", f"Balkon {st['level']}", poly, z0, hh))
         for poly, z0, hh in st["parapets"]:
             out.append(("PARAPET", f"Teras korkuluğu {st['level']}", poly, z0, hh))
+        for fu in st["furniture"]:
+            out.append(("SIHHI" if fu["kind"] in SANITARY else "MOBILYA", fu["name"], fu["outline"], fu["z"], fu["h"]))
+        for pt in st["points"]:
+            out.append(("ELEKTRIK", pt["name"], pt["outline"], pt["z"], pt["h"]))
     for poly, z0, hh in e["roof"]["solids"]:
         out.append(("CATI", "Çatı", poly, z0, hh))
     for poly, z0, hh, kind, _o in _glass_and_doors(e):
@@ -281,7 +329,7 @@ def write_sketchup_rb(plan: dict, path: Path, skp_out: Path | None = None) -> Pa
            f"    root.name = \"{name}\""]
     tag_names = {"DUVAR": "A-DUVAR", "IC_DUVAR": "A-DUVAR-IC", "DOSEME": "A-DOSEME", "CATI": "A-CATI",
                  "BALKON": "A-BALKON", "MERDIVEN": "A-MERDIVEN", "CAM": "A-PENCERE", "KAPI": "A-KAPI",
-                 "PARAPET": "A-PARAPET"}
+                 "PARAPET": "A-PARAPET", "MOBILYA": "I-MOBILYA", "SIHHI": "P-VITRIFIYE", "ELEKTRIK": "E-ELEKTRIK"}
     for key, tname in tag_names.items():
         rb.append(f"    tags['{key}'] = m.layers['{tname}'] || m.layers.add('{tname}')")
 
@@ -510,6 +558,24 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
         for k, (poly, z0, h) in enumerate(st["parapets"]):
             contained.append(element("IFCRAILING", f"Teras korkuluğu {k + 1}", placement(st_pl),
                                      [extrusion(poly, local(z0), h)], "PARAPET", ",.PARAPET."))
+        for fu in st["furniture"]:
+            solid = [extrusion(fu["outline"], local(fu["z"]), fu["h"])]
+            if fu["kind"] in SANITARY:
+                contained.append(element("IFCSANITARYTERMINAL", fu["name"], placement(st_pl), solid, "SIHHI",
+                                         f",{SANITARY[fu['kind']]}"))
+            elif fu["kind"] in ("counter", "fridge", "washer", "tv", "shoe", "nightstand"):
+                contained.append(element("IFCFURNISHINGELEMENT", fu["name"], placement(st_pl), solid, "MOBILYA", ""))
+            else:
+                contained.append(element("IFCFURNITURE", fu["name"], placement(st_pl), solid, "MOBILYA",
+                                         f",{FURNITURE_TYPE.get(fu['kind'], '.NOTDEFINED.')}"))
+        for pt in st["points"]:
+            solid = [extrusion(pt["outline"], local(pt["z"]), pt["h"])]
+            entity, ptype = {"light": ("IFCLIGHTFIXTURE", ".POINTSOURCE."),
+                             "outlet": ("IFCOUTLET", ".DATAOUTLET." if pt["kind"] in ("data",) else
+                                        ".AUDIOVISUALOUTLET." if pt["kind"] == "tv" else ".POWEROUTLET."),
+                             "switch": ("IFCSWITCHINGDEVICE", ".TOGGLESWITCH."),
+                             "board": ("IFCELECTRICDISTRIBUTIONBOARD", ".DISTRIBUTIONBOARD.")}[pt["ifc"]]
+            contained.append(element(entity, pt["name"], placement(st_pl), solid, "ELEKTRIK", f",{ptype}"))
         for sp in st["spaces"]:
             sp_pl = placement(st_pl)
             sp_id = x.add(f"IFCSPACE('{ifc_guid()}',{hist},{_s(sp['name'])},$,$,{sp_pl},"

@@ -26,6 +26,7 @@ PLUGIN = {
     "name": "architect",
     "description": (
         "Mimari stüdyo (kullanıcı mimar): Türkçe tariften bina projesi ve TAM ÇİZİM SETİ üretir — kat planları, "
+        "mobilya yerleşim, tavan ve elektrik-aydınlatma planları (priz, anahtar, armatür, linye, pano, devreler), "
         "A-A/B-B kesitleri, ön/arka/sol/sağ görünüşler, çatı planı, alan tablosu; AutoCAD DXF (2B set + 3B model), "
         "A3 PDF pafta seti ve ekranda resim. action=design yeni proje ('3+1 iki katlı villa çiz', 'kesit ve görünüşleri "
         "çıkar'); edit son projede YALNIZCA söylenen değişiklik ('balkonu kaldır', 'salonu 1 m büyüt', 'çatıyı kırma yap') "
@@ -47,7 +48,8 @@ PLUGIN = {
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
                                                      "teach: the rule; acad: the AutoCAD question"},
-        "which": {"type": "STRING", "description": "show: plan | kesit | gorunus | cati | alan | hepsi (default plan)"},
+        "which": {"type": "STRING", "description": "show: plan | mobilya | tavan | elektrik | kesit | gorunus | cati | alan | hepsi "
+                                                   "(default plan)"},
         "project": {"type": "STRING", "description": "Optional project folder name (default: the last one)"},
     }, "required": ["action"]},
 }
@@ -82,8 +84,9 @@ SAMPLE = {
     "roof": {"type": "hip", "pitch": 30, "overhang": 0.5},
 }
 
-WHICH = {"plan": ("PLANI",), "kesit": ("KESİTİ",), "gorunus": ("GÖRÜNÜŞ",), "görünüş": ("GÖRÜNÜŞ",),
-         "cati": ("ÇATI",), "çatı": ("ÇATI",), "alan": ("ALAN",)}
+WHICH = {"plan": ("KAT PLANI",), "kesit": ("KESİTİ",), "gorunus": ("GÖRÜNÜŞ",), "görünüş": ("GÖRÜNÜŞ",),
+         "cati": ("ÇATI",), "çatı": ("ÇATI",), "alan": ("ALAN",), "mobilya": ("MOBİLYA",), "tavan": ("TAVAN",),
+         "elektrik": ("ELEKTRİK",), "aydinlatma": ("ELEKTRİK",), "aydınlatma": ("ELEKTRİK",)}
 
 
 # ── the architect's own rules ────────────────────────────────────────────────
