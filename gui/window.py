@@ -2557,7 +2557,7 @@ class MainWindow(QMainWindow):
                 index = labels.index(label)
             selected.append(places[index])
         def work():
-            from plugins.map_route import route
+            from plugins._map_route import route
             try:
                 self._route_result_sig.emit(route(*selected))
             except Exception:

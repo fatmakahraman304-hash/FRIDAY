@@ -1,4 +1,4 @@
-"""Driving routes drawn on the native map; no live traffic claims."""
+"""Driving routes for normal_map action=route (a helper, not a tool of its own); no live traffic claims."""
 import json
 import math
 import os
@@ -30,7 +30,7 @@ def route(start, end):
     return {'points':points,'distance':distance,'duration':duration,'title':start['name']+' → '+end['name']}
 
 
-def run(parameters, player=None, session_memory=None):
+def start(parameters, player=None):
     origin=str(parameters.get('origin','')).strip()
     destination=str(parameters.get('destination','')).strip()
     if not origin or not destination or max(len(origin),len(destination))>500:

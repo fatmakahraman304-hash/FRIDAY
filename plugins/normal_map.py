@@ -10,9 +10,11 @@ from urllib.request import Request, urlopen
 
 PLUGIN = {
     'name': 'normal_map',
-    'description': 'Control the native Turkish 2D Dünya Haritası within FRIDAY. Use action=open to open the world overview, action=close to return to CORE, or pass place to show a city, country, street or landmark. Include known location context. For driving directions use map_route.',
+    'description': 'Control the native Turkish 2D Dünya Haritası within FRIDAY. Use action=open to open the world overview, action=close to return to CORE, or pass place to show a city, country, street or landmark (include known location context). Driving route / yol tarifi / rota oluştur: action=route with origin and destination (ask for the origin when missing; never use an approximate IP location as a precise start; no live traffic or turn-by-turn).',
     'parameters': {'type': 'OBJECT', 'properties': {
-        'action': {'type': 'STRING', 'enum': ['open', 'close'], 'description': 'Only for opening the world overview or closing the map.'},
+        'action': {'type': 'STRING', 'enum': ['open', 'close', 'route'], 'description': 'open / close the world map, or route between origin and destination.'},
+        'origin': {'type': 'STRING', 'description': 'route: start place'},
+        'destination': {'type': 'STRING', 'description': 'route: destination'},
         'place': {'type': 'STRING', 'description': 'Place or full address, with city or country if known.'},
     }}}
 _lock = threading.Lock()
@@ -68,6 +70,9 @@ def search(place):
 
 def run(parameters, player=None, session_memory=None):
     action = parameters.get('action')
+    if action == 'route' or (parameters.get('origin') and parameters.get('destination')):
+        from plugins import _map_route
+        return _map_route.start(parameters, player)
     if action in ('open', 'close'):
         show = getattr(player, 'show_world_map', None)
         if not callable(show):
