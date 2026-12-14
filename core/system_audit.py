@@ -44,7 +44,8 @@ G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE = "İSTEKLERİN", "BAĞLI CİHAZLAR", "ÇA
 G_LIFE = "AÇILIŞTAN KAPANIŞA"
 G_DO = "HER İŞ DENENİYOR"
 G_UI = "ARAYÜZ: AÇ / KAPAT"
-GROUPS = (G_DO, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
+G_GET = "İNDİRİLMESİ GEREKENLER"
+GROUPS = (G_GET, G_DO, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -813,6 +814,9 @@ def area_of(row) -> str:
         return _ENV_AREA.get(title, "Sistem sağlığı")
     if group == G_PARTS:
         return _PART_AREA.get(title.split(" — ")[0], "Sistem sağlığı")
+    if group == G_GET:
+        return "Tek beyin ve cihazlar" if ("Telefon" in title or "Projeksiyon" in title) else \
+            "Mimari ve AutoCAD" if "Mimarlık" in title else "Blender" if title == "Blender" else "Sistem sağlığı"
     return "Sistem sağlığı"
 
 
@@ -861,8 +865,14 @@ def area_line(rows) -> str:
 
 
 # ── runner ────────────────────────────────────────────────────────────────────
+def get_items():
+    from core import downloads
+    return downloads.items()
+
+
 def plan(registry=None, components=True, devices=True, jobs=True):
-    out = [(G_DO, t, f) for t, f in do_items()] if jobs else []
+    out = [(G_GET, t, f) for t, f in get_items()]          # first: what to download, with the cmd line
+    out += [(G_DO, t, f) for t, f in do_items()] if jobs else []
     out += [(G_WISH, t, f) for t, f in WISHES]
     if devices:
         try:
@@ -933,6 +943,17 @@ def report(rows) -> str:
     if s["life"]["total"]:
         lines.append(f"Açılıştan bu yana kayıtlı {s['life']['total']} satır · {s['life']['fail']} kırmızı "
                      "(bu satırlar puana katılmaz; ayrıntı en altta)")
+    try:
+        from core import downloads
+        cmds, urls = downloads.commands(rows), downloads.links(rows)
+    except Exception:
+        cmds, urls = [], []
+    if cmds or urls:
+        lines.append("\n## İNDİRİLECEKLER — komut satırına (cmd) yapıştır")
+        lines += [f"  {c}" for c in cmds] + [f"  elle indir: {u}" for u in urls]
+        script = downloads.write_script(rows) if cmds else None
+        if script:
+            lines.append(f"  hepsi tek dosyada: {script} (çift tıklayınca kurar; isteğe bağlı olanlar yok)")
     if s["areas"]:
         lines.append("\n## ALAN PUANLARI")
         for area, v in s["areas"].items():

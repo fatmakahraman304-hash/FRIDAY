@@ -208,8 +208,13 @@
     if (p.accessibility) c.push('phone_agent');
     if (s.wake && p.mic) c.push('wake_word');
     if (p.battery) c.push('background');
+    try { const v = A.versionCode(); if (v) c.push('apk_' + v); } catch {}
     return c;
   };
+
+  // the laptop's system audit asks: the phone tries its own parts (reads only — nothing is sent, nothing rings)
+  J.diag(() => { try { return JSON.parse(A.selfTest() || '[]').map(c => ({ name: '📱 ' + c.name, ok: c.ok, detail: c.detail })); }
+                 catch (e) { return [{ name: '📱 Telefon öz-denetimi', ok: false, detail: String(e.message || e) }]; } });
 
   // the wake word steps aside while this page has the microphone
   const tell = () => { try { A.micState(!!(J.micOn || J.speaking)); } catch {} };

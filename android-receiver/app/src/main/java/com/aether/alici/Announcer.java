@@ -45,6 +45,12 @@ final class Announcer {
         }));
     }
 
+    /** The phone's speech engine is up and speaks Turkish. */
+    boolean turkishReady() {
+        try { return ready && tts != null && tts.isLanguageAvailable(new Locale("tr", "TR")) >= TextToSpeech.LANG_AVAILABLE; }
+        catch (Exception e) { return false; }
+    }
+
     /** Speak; `then` runs (on the main thread) when done — also when speech is unavailable. */
     void say(String text, Runnable then) {
         main.post(() -> {

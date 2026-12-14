@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
+import os
 import time
 
 from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
@@ -95,6 +96,7 @@ class AuditRow(QFrame):
         self.fix.setWordWrap(True)
         self.fix.setFont(px_font(11))
         self.fix.setStyleSheet(f"color: {C.ACC}; background: transparent;")
+        self.fix.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)     # cmd lines can be copied
         self.fix.hide()
         col.addWidget(self.title)
         col.addWidget(self.detail)
@@ -162,8 +164,11 @@ class AuditPage(QWidget):
         head.addStretch()
         self.run_btn = QPushButton("▶  DENETİMİ BAŞLAT")
         self.copy_btn = QPushButton("⧉  RAPORU KOPYALA")
+        self.get_btn = QPushButton("⤓  İNDİRİLECEKLER")
+        self.get_btn.setToolTip("Eksikleri kuran komutları panoya kopyalar ve tek bir .cmd dosyasına yazar (kendin çalıştırırsın)")
+        self.get_btn.hide()
         back = QPushButton("◂  ANA EKRAN")
-        for b, kind in ((self.run_btn, "primary"), (self.copy_btn, "dim"), (back, "dim")):
+        for b, kind in ((self.run_btn, "primary"), (self.get_btn, "dim"), (self.copy_btn, "dim"), (back, "dim")):
             b.setStyleSheet(btn_css(kind, align="center"))
             b.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
             b.setMinimumSize(170, 40)
@@ -171,6 +176,7 @@ class AuditPage(QWidget):
             head.addWidget(b)
         self.run_btn.clicked.connect(self.start)
         self.copy_btn.clicked.connect(self.copy_report)
+        self.get_btn.clicked.connect(self.copy_downloads)
         back.clicked.connect(self.back_requested)
         root.addLayout(head)
 
@@ -405,10 +411,40 @@ class AuditPage(QWidget):
         self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
                           else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
                           else "Bütün sistemler çalışıyor, efendim.")
+        try:
+            from core import downloads
+            need = [r for r in rows if r.get("group") == "İNDİRİLMESİ GEREKENLER" and r["status"] in ("warn", "fail")]
+            if need:
+                self.get_btn.show()
+                self.lead.setText(self.lead.text() + f"  İndirmen gereken {len(need)} şey var: en üstte, "
+                                  "komutlarıyla (⤓ İNDİRİLECEKLER hepsini kopyalar).")
+            else:
+                self.get_btn.hide()
+        except Exception:
+            pass
         life = s.get("life") or {}
         if life.get("total"):
             self.lead.setText(self.lead.text() + f"  Açılıştan beri yaptığı {life['total']} iş en altta"
                               + (f" ({life['fail']} tanesi yapılamadı)." if life.get("fail") else "."))
+
+    def copy_downloads(self):
+        """The install lines of what is missing: on the clipboard and in one .cmd file (the user runs it)."""
+        from core import downloads
+        cmds = downloads.commands(self._results)
+        urls = downloads.links(self._results)
+        if not cmds and not urls:
+            self.now.setText("› İndirilecek bir şey yok.")
+            return
+        QGuiApplication.clipboard().setText("\n".join(cmds + [f"elle indir: {u}" for u in urls]))
+        path = downloads.write_script(self._results)
+        self.now.setText("› Komutlar panoya kopyalandı" + (f"; hepsi tek dosyada: {path}" if path else "")
+                         + ". Komut satırına (cmd) yapıştır ya da dosyaya çift tıkla.")
+        if path and os.name == "nt":
+            try:
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            except Exception:
+                pass
 
     def _show_areas(self, s):
         parts = [f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in s.get("areas", {}).items()]

@@ -517,6 +517,183 @@ def t_architect():
                   "IFC (Revit/ArchiCAD), SketchUp betiği, OBJ (Lumion/D5) — hepsi yeniden açılıp okundu")
 
 
+ARCH_SITE = {"name": "Denetim Parseli", "boundary": [[-13, -14], [12, -14], [14, 11], [-13, 10]],
+             "setbacks": {"front": 5, "side": 3, "back": 3}, "taks": 0.3, "kaks": 0.6, "north": 15}
+
+
+def t_arch_project():
+    """A project as the architect keeps it: 01–08 folders, a second version beside the first (nothing written over),
+    the site plan, furniture / ceiling / electrical plans, the final copy — in a throw-away folder."""
+    import copy
+    from plugins import architect
+    plan = dict(copy.deepcopy(architect.SAMPLE), site=ARCH_SITE)
+    with tempfile.TemporaryDirectory(prefix="friday-mimari-") as d:
+        folder = Path(d) / "proje"
+        first = architect.draw(plan, folder)
+        second = architect.draw(dict(plan, floors=1), folder)
+        missing = [n for n in architect.FOLDERS if n != "08_Final" and not (folder / n).is_dir()]
+        if missing:
+            return _r(FAIL, "Proje klasörleri eksik: " + ", ".join(missing))
+        if second["version"] != first["version"] + 1 or not first["pdf"].is_file() or first["pdf"] == second["pdf"]:
+            return _r(FAIL, "İkinci sürüm birincinin yanına yazılmadı (eski dosya korunmalı)")
+        titles = " | ".join(t for t, _p in first["pngs"])
+        need = ("VAZİYET", "MOBİLYA", "TAVAN", "ELEKTRİK", "KESİT", "GÖRÜNÜŞ", "ÇATI")
+        lack = [w for w in need if w not in titles.upper()]
+        if lack:
+            return _r(FAIL, "Çizim setinde eksik paftalar: " + ", ".join(lack))
+        dxf = first["dxf"].read_bytes().decode("cp1254", errors="replace")
+        if not all(layer in dxf for layer in ("PARSEL", "CEKME", "YOL")):
+            return _r(FAIL, "Vaziyet planı DXF'te parsel / çekme mesafesi / yol katmanı yok")
+        final = architect.finalize(folder)
+        if len(final) < 8:
+            return _r(FAIL, f"08_Final'e yalnız {len(final)} dosya kopyalandı")
+    return _r(OK, f"Proje: 01–08 klasörleri, v{first['version']:02d} ve v{second['version']:02d} yan yana, "
+                  f"{len(first['pngs'])} pafta (vaziyet, mobilya, tavan, elektrik dahil), DXF katmanları, 08_Final ({len(final)} dosya)")
+
+
+def _arch_model_ready():
+    try:
+        from core import gemini
+        return bool(gemini.api_key())
+    except Exception:
+        return False
+
+
+def _arch_read(parts, note):
+    """plan_from_material, drawn in a throw-away folder; (plan, files) or raises."""
+    from plugins import architect
+    plan = architect.plan_from_material(parts, note)
+    with tempfile.TemporaryDirectory(prefix="friday-mimari-") as d:
+        files = architect.draw(plan, Path(d) / "p")
+        n = len(files["pngs"])
+    return plan, n
+
+
+def t_arch_from_brief():
+    """An assignment brief as text: FRIDAY reads it with the model and draws the building it asks for."""
+    if _offline():
+        return NO_NET
+    if not _arch_model_ready():
+        return _r(SKIP, "Gemini anahtarı yok; ödevden proje denenmedi")
+    brief = ("MİMARİ PROJE ÖDEVİ\nArsa 24 m x 26 m, yol ön cepheden. Çekme: ön 5 m, yan ve arka 3 m. TAKS 0,30, KAKS 0,60.\n"
+             "İki katlı müstakil konut: zemin katta salon, mutfak, WC ve hol; birinci katta 3 yatak odası ve banyo. "
+             "Kat yüksekliği 3 m. Kırma çatı.")
+    from plugins import architect
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "odev.txt"
+        p.write_text(brief, encoding="utf-8")
+        try:
+            parts, _label = architect.material_parts(p)
+            plan, n = _arch_read(parts, "Ödevdeki binayı çiz.")
+        except Exception as exc:
+            return _r(FAIL, f"Ödev okunup çizilemedi: {str(exc)[:160]}", "Yapay zekâ kotasını kontrol et; tekrar dene.")
+    floors = int(plan.get("floors") or 0)
+    rooms = len(plan.get("rooms") or []) + sum(len(v) for v in (plan.get("floor_rooms") or {}).values())
+    if floors != 2 or rooms < 5 or not plan.get("site"):
+        return _r(WARN, f"Ödev okundu ama eksik anlaşıldı: {floors} kat, {rooms} oda, arsa {'var' if plan.get('site') else 'yok'}")
+    return _r(OK, f"Ödev metninden proje: {floors} kat, {rooms} mahal, arsa ve çekmelerle; {n} pafta çizildi")
+
+
+def t_arch_from_sketch():
+    """A hand sketch (drawn here as a picture with sizes and room names): FRIDAY reads the picture and draws it."""
+    if _offline():
+        return NO_NET
+    if not _arch_model_ready():
+        return _r(SKIP, "Gemini anahtarı yok; krokiden proje denenmedi")
+    from PIL import Image, ImageDraw
+    from google.genai import types
+    import io
+    img = Image.new("RGB", (900, 700), "white")
+    g = ImageDraw.Draw(img)
+    g.rectangle([100, 100, 800, 600], outline="black", width=6)          # 14 m x 10 m
+    g.line([450, 100, 450, 600], fill="black", width=4)
+    g.line([100, 380, 450, 380], fill="black", width=4)
+    for xy, t in (((230, 230), "SALON"), ((580, 330), "MUTFAK"), ((230, 480), "YATAK")):
+        g.text(xy, t, fill="black")
+    g.text((420, 60), "14.00 m", fill="black")
+    g.text((820, 340), "10.00 m", fill="black")
+    g.text((110, 640), "Tek katli ev - kroki", fill="black")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    try:
+        plan, n = _arch_read([types.Part.from_bytes(data=buf.getvalue(), mime_type="image/png")], "Bu krokideki evi çiz.")
+    except Exception as exc:
+        return _r(FAIL, f"Kroki okunup çizilemedi: {str(exc)[:160]}", "Yapay zekâ kotasını kontrol et; tekrar dene.")
+    w, dpt = float(plan.get("width") or 0), float(plan.get("depth") or 0)
+    names = " ".join(str(r.get("name", "")) for r in plan.get("rooms") or []).upper()
+    good = abs(w - 14) <= 1.5 and abs(dpt - 10) <= 1.5 and sum(k in names for k in ("SALON", "MUTFAK", "YATAK")) >= 2
+    if not good:
+        return _r(WARN, f"Kroki okundu ama ölçüler/odalar farklı anlaşıldı: {w:g}×{dpt:g} m, odalar: {names[:80]}")
+    return _r(OK, f"Krokiden proje: {w:g}×{dpt:g} m, {len(plan.get('rooms') or [])} oda okundu, {n} pafta çizildi")
+
+
+def t_blender_building():
+    """The sample house in real Blender (in the background): walls, windows, stairs, furniture and lights where
+    the plans draw them, the parcel with kerb and road — nothing floating."""
+    try:
+        from plugins import blender_studio as bs
+        exe = bs.executable()
+    except Exception:
+        return _r(SKIP, "Blender kurulu değil; 3B bina denenmedi", "İNDİRİLMESİ GEREKENLER → Blender")
+    import copy
+    from plugins import architect
+    plan = dict(copy.deepcopy(architect.SAMPLE), site=ARCH_SITE)
+    with tempfile.TemporaryDirectory(prefix="friday-blender-") as d:
+        folder, views = Path(d) / "b", Path(d) / "v"
+        folder.mkdir(); views.mkdir()
+        try:
+            bs.building_project(exe, folder, "bina", plan)
+            report = bs.invoke(exe, folder / "scene.blend", views, "views")
+        except Exception as exc:
+            return _r(FAIL, f"Blender'da bina kurulamadı: {str(exc)[:180]}")
+    names = [o[0] for o in report.get("objects") or []]
+    issues = report.get("issues") or []
+    from core import arch_interior as ai
+    from plugins._arch_layout import Building
+    b = Building(plan)
+    want = [f"{p.name} {lv}-{k + 1}" for lv in range(b.floors) for k, p in enumerate(ai.furniture(b, lv))]
+    furniture = [w for w in want if any(n.startswith(w) for n in names)]
+    lights = [n for n in names if n.startswith("Armatür")]
+    site = [n for n in ("Parsel", "Yol 1", "Kaldırım 1") if n in names]
+    warn = [w for w in report.get("warnings") or [] if "FURNISH" in w]
+    if issues or warn:
+        return _r(FAIL, f"Blender binası sorunlu: {'; '.join((issues + warn)[:3])}")
+    if len(furniture) < len(want) or not lights or len(site) < 3:
+        return _r(WARN, f"Bina kuruldu ama eksik: {len(furniture)}/{len(want)} mobilya, {len(lights)} armatür, "
+                        f"arsa: {', '.join(site) or 'yok'}")
+    return _r(OK, f"Blender'da bina: {len(names)} nesne, {len(furniture)} mobilya, {len(lights)} armatür, parsel + yol; "
+                  "havada duran yok, görünüşler alındı")
+
+
+def t_phone_ring():
+    """"FRIDAY arıyor" on the user's phone: really rings (the user can press Reddet)."""
+    from core import sync_hub
+    phone = sync_hub.app_phone()
+    if not phone:
+        return _r(SKIP, "Telefonda FRIDAY uygulaması yok; arama denenmedi", "İNDİRİLMESİ GEREKENLER → telefon uygulaması")
+    if not sync_hub.device_online(phone):
+        return _r(SKIP, f"{phone.get('name')} şu an çevrimdışı; arama denenmedi", "Telefonda FRIDAY'i bir kez aç.")
+    ok, msg = sync_hub.ring_phone("Sistem denetimi: arama testi — Reddet'e basabilirsin")
+    if not ok:
+        return _r(FAIL, msg)
+    return _r(OK, f"{phone.get('name')} telefonuna 'FRIDAY arıyor' gönderildi; telefon çaldıysa arama çalışıyor (Reddet'e basman yeterli)")
+
+
+def t_call_when_done():
+    """Long jobs ring the phone when the user is away from this computer: the setting and the away check."""
+    from core import away, sync_hub
+    on = sync_hub.settings().get("call_when_done") is not False
+    idle = away.input_idle_seconds()
+    if not on:
+        return _r(SKIP, "İş bitince arama kapalı", "Açmak için FRIDAY'e 'işler bitince beni ara' de.")
+    if idle is None:
+        return _r(WARN, "Bu sistemde bilgisayardan uzak olduğunu anlayamıyorum; iş bitince arama çalışmaz (yalnız Windows)")
+    phone = sync_hub.app_phone()
+    who = phone.get("name") if phone else "telefon uygulaması kurulunca telefon"
+    return _r(OK, f"İş bitince arama açık: bilgisayara {sync_hub.AWAY_SECONDS // 60} dk dokunmazsan uzun işler bitince {who} çalar "
+                  f"(şu an {int(idle)} sn'dir dokunulmadı)")
+
+
 SHAPES = {
     "L kat geri çekilmeli": {"floors": 2, "footprint": [[-8, -5], [8, -5], [8, 1], [0, 1], [0, 6], [-8, 6]],
                              "floor_footprints": {"1": [[-8, -5], [0, -5], [0, 6], [-8, 6]]},
@@ -850,6 +1027,12 @@ def tests():
         ("Arena açılıyor, giriş istemiyor", "Tarayıcı ve Arena", t_arena_page),
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
         ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
+        ("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD", t_arch_project),
+        ("Ödev metninden proje", "Mimari ve AutoCAD", t_arch_from_brief),
+        ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD", t_arch_from_sketch),
+        ("Blender'da mobilyalı bina ve arsa", "Blender", t_blender_building),
+        ("Telefonu arama (FRIDAY arıyor)", "Tek beyin ve cihazlar", t_phone_ring),
+        ("İş bitince telefonu arama", "Tek beyin ve cihazlar", t_call_when_done),
         ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),

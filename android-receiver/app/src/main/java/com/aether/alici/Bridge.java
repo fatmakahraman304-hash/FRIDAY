@@ -29,6 +29,66 @@ final class Bridge {
         catch (Exception e) { return ""; }
     }
 
+    @JavascriptInterface public int versionCode() {
+        try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode; }
+        catch (Exception e) { return 0; }
+    }
+
+    /** The phone tries each of its own parts for the system audit — reads, never sends or rings:
+     *  [{name, ok, detail}]. */
+    @JavascriptInterface public String selfTest() {
+        org.json.JSONArray out = new org.json.JSONArray();
+        java.util.function.BiConsumer<String, Object[]> add = (name, r) -> {
+            try { out.put(new JSONObject().put("name", name).put("ok", (Boolean) r[0]).put("detail", String.valueOf(r[1]))); }
+            catch (Exception ignored) { }
+        };
+        add.accept("Uygulama sürümü", new Object[]{true, version() + " (" + versionCode() + ")"});
+        add.accept("Arka plan hizmeti", new Object[]{PhoneService.instance != null,
+                PhoneService.instance != null ? "çalışıyor" : "kapalı — FRIDAY'i bir kez aç"});
+        boolean wake = Hub.wake(ctx);
+        String ws = PhoneService.wakeStatus();
+        add.accept("'FRIDAY' ile uyanma", new Object[]{!wake || !(ws.contains("hata") || ws.contains("izni yok") || ws.contains("hazırlanamadı")),
+                wake ? ws : "kapalı (ayardan açılır)"});
+        add.accept("Mikrofon izni", new Object[]{Phone.has(ctx, Manifest.permission.RECORD_AUDIO), Phone.has(ctx, Manifest.permission.RECORD_AUDIO) ? "var" : "YOK"});
+        int contacts = -1;
+        if (Phone.has(ctx, Manifest.permission.READ_CONTACTS)) {
+            try (android.database.Cursor c = ctx.getContentResolver().query(android.provider.ContactsContract.Contacts.CONTENT_URI,
+                    new String[]{android.provider.ContactsContract.Contacts._ID}, null, null, null)) {
+                contacts = c == null ? 0 : c.getCount();
+            } catch (Exception e) { contacts = -2; }
+        }
+        add.accept("Rehber okuma", new Object[]{contacts >= 0, contacts >= 0 ? contacts + " kişi okundu" : contacts == -1 ? "izin YOK" : "okunamadı"});
+        boolean call = Phone.has(ctx, Manifest.permission.CALL_PHONE), ans = Phone.has(ctx, Manifest.permission.ANSWER_PHONE_CALLS);
+        add.accept("Arama yapma / cevaplama", new Object[]{call && ans, (call ? "arama var" : "arama YOK") + ", " + (ans ? "cevaplama var" : "cevaplama YOK")});
+        add.accept("Gelen aramayı duyma", new Object[]{Phone.has(ctx, Manifest.permission.READ_PHONE_STATE),
+                Phone.has(ctx, Manifest.permission.READ_PHONE_STATE) ? "var" : "telefon durumu izni YOK"});
+        String calls = Phone.recentCalls(ctx, 1);
+        add.accept("Arama geçmişi", new Object[]{!calls.startsWith("Bunun için") && !calls.startsWith("Arama geçmişi okunamadı"), calls.length() > 80 ? calls.substring(0, 80) : calls});
+        add.accept("SMS izni", new Object[]{Phone.has(ctx, Manifest.permission.SEND_SMS), Phone.has(ctx, Manifest.permission.SEND_SMS) ? "var (denetim mesaj göndermez)" : "YOK"});
+        boolean notif = Notifs.enabled(ctx);
+        add.accept("Bildirimleri okuma", new Object[]{notif && Notifs.instance != null,
+                !notif ? "bildirim erişimi KAPALI" : Notifs.instance == null ? "erişim açık ama hizmet bağlı değil" : "bağlı"});
+        RemoteAccessibility a = RemoteAccessibility.instance;
+        String text = a == null ? "" : a.screenText(300);
+        add.accept("Ekranı okuma / dokunma", new Object[]{a != null && !text.isEmpty(),
+                a == null ? "erişilebilirlik KAPALI" : text.isEmpty() ? "ekran okunamadı (kilitli olabilir)" : "okundu: " + text.split("\n")[0]});
+        boolean shot = false;
+        if (a != null && Build.VERSION.SDK_INT >= 30) shot = a.screenshotJpeg() != null;
+        add.accept("Ekran görüntüsü", new Object[]{shot, Build.VERSION.SDK_INT < 30 ? "Android 11 gerekir" : a == null ? "erişilebilirlik KAPALI" : shot ? "alındı" : "alınamadı (ekran kilitli olabilir)"});
+        add.accept("Arka planda kalma (pil)", new Object[]{batteryFree(), batteryFree() ? "pil kısıtlaması yok" : "pil kısıtlaması VAR — Android kapatabilir"});
+        boolean full = true;
+        if (Build.VERSION.SDK_INT >= 34) {
+            try { full = ctx.getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent(); } catch (Exception ignored) { }
+        }
+        add.accept("'FRIDAY arıyor' tam ekran", new Object[]{full, full ? "izinli (" + Ring.saved(ctx).length() + " kurulu arama)"
+                : "tam ekran bildirim izni KAPALI — Ayarlar → Uygulamalar → FRIDAY Alıcı → Tam ekran bildirimler"});
+        add.accept("Türkçe sesli okuma", new Object[]{Announcer.get(ctx).turkishReady(),
+                Announcer.get(ctx).turkishReady() ? "var" : "Türkçe ses motoru yok — Ayarlar → Metin okuma → Google, Türkçe"});
+        boolean sr = android.speech.SpeechRecognizer.isRecognitionAvailable(ctx);
+        add.accept("Konuşma tanıma (arama cevabı)", new Object[]{sr, sr ? "var" : "yok — Google uygulamasını güncelle"});
+        return out.toString();
+    }
+
     /** Which permissions and settings are on, for the brain's "telefon durumu" and the setup screen. */
     @JavascriptInterface public String info() {
         try {
