@@ -70,3 +70,28 @@ class ReadingTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkspaceRemoved(unittest.TestCase):
+    """The FRIDAY workspace was removed (user, 14.12.2026): its old queued tasks are closed, never left waiting."""
+
+    def test_old_workspace_task_is_cancelled_with_a_reason(self):
+        import tempfile
+        from pathlib import Path
+        from core.tasks.engine import TaskEngine
+        with tempfile.TemporaryDirectory() as d:
+            eng = TaskEngine(Path(d) / "tasks", Path(d) / "reports", [], autostart=False,
+                             notify=lambda *a: None, log=lambda *_: None)
+            t = eng.start("Eski çalışma alanı işi", deliver="silent", origin="workspace",
+                          extra={"workspace": {"name": "workspace", "reference": "x"}})
+            eng._dispatch()
+            got = eng.store.get(t["id"])
+            self.assertEqual(got["status"], "cancelled")
+            self.assertIn("çalışma alanı kaldırıldı", got.get("error", ""))
+
+    def test_nothing_of_it_is_left(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        self.assertFalse((root / "integrations").exists())
+        for rel in ("gui/workspace_panel.py", "plugins/second_brain.py", "core/workspace_service.py", "web/workspace.js"):
+            self.assertFalse((root / rel).exists(), rel)

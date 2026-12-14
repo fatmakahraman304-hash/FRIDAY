@@ -60,6 +60,33 @@ class Furniture(unittest.TestCase):
         self.assertEqual(ai.furniture(Building(dict(plan, furniture=False)), 0), [])
 
 
+class GivenFurniture(unittest.TestCase):
+    """The user's report of 14.12.2026 19:58: 'add furniture' made the model place pieces itself, without a
+    wall side — services() then failed with KeyError ''."""
+
+    def test_pieces_without_a_side_find_their_wall_and_turkish_names_work(self):
+        plan = copy.deepcopy(architect.SAMPLE)
+        plan["furniture"] = {
+            "Mutfak": [{"item": "Tezgah", "rect": [1.56, -4.69, 6.69, -4.09]},          # against the south wall
+                       {"item": "yemek masası", "rect": [3.0, -2.0, 4.2, -1.2]}],        # free-standing
+            "Salon": [{"name": "Köşe koltuk", "rect": [-6.6, -0.3, -4.2, 0.44], "side": "arka"}]}
+        b = Building(plan)
+        pieces = {p.name: p for p in ai.furniture(b, 0)}
+        self.assertEqual(pieces["Tezgah"].kind, "counter")
+        self.assertEqual(pieces["Tezgah"].side, "S")
+        self.assertEqual(pieces["Yemek masası"].side, "")
+        self.assertEqual(pieces["Köşe koltuk"].kind, "sofa")
+        self.assertEqual(pieces["Köşe koltuk"].side, "N")
+        sv = ai.services(b, 0)                                              # the call that failed
+        self.assertTrue(any(l["room"] == "Mutfak" for l in sv["lights"]))
+        for d in ad.drawing_set(plan):
+            pass                                                              # every plan draws them
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(ax.verify(ax.write_ifc(plan, Path(tmp) / "m.ifc"))[0])
+
+
 class Services(unittest.TestCase):
     def test_switches_lights_sockets_and_panels(self):
         b = Building(copy.deepcopy(architect.SAMPLE))

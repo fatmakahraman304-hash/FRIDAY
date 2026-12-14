@@ -277,6 +277,9 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     report = json.loads((folder / "report.json").read_text(encoding="utf8"))
     if report.get("error"):
         raise ValueError(report["error"])
+    warnings = [line.split("::", 1)[1] for line in (result.stdout or "").splitlines() if "AETHER_FURNISH_FAILED::" in line]
+    if warnings:
+        report["warnings"] = warnings[:3]
     return report
 
 
@@ -452,7 +455,11 @@ def building_project(binary, folder, request, plan=None, player=None):
         code = ("import bpy, json\nclear()\nplan = json.loads(" + repr(json.dumps(plan, ensure_ascii=False)) +
                 ")\nbuilding(plan)\noutdoor()\n")
         try:
-            run_script(binary, None, folder, code)
+            rep = run_script(binary, None, folder, code) or {}
+            for w in rep.get("warnings") or []:          # the building stands; say what did not
+                print(f"[Blender] {w}")
+                if player is not None:
+                    player.write_log(f"⚠ {w}")
             break
         except ValueError as exc:
             hits = re.findall(r"RuntimeError: AETHER_EXTRA_FAILED::(.+?)::(.*)", str(exc))
@@ -481,7 +488,7 @@ def edit_building(binary, folder, source, instruction, player=None):
     new = brain.edit_plan(plan, instruction)
     if player is not None:
         player.write_log(f"🟧 Binada değişiklik: {instruction}")
-    building_project(binary, folder, instruction, new, player=None)
+    building_project(binary, folder, instruction, new, player=player)
     return new
 
 

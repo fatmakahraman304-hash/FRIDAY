@@ -36,7 +36,7 @@ jobs:
       - name: Browser engines
         run: python -m playwright install --with-deps chromium firefox
       - name: Identity, compatibility and Qt layout regressions
-        run: python -m unittest -v tests.test_friday_identity tests.test_friday_earth tests.test_restart_and_layout tests.test_second_brain_ui
+        run: python -m unittest -v tests.test_friday_identity tests.test_friday_earth tests.test_restart_and_layout
       - name: Actual Qt desktop layout
         run: python tools/verify_friday_interfaces.py friday-design --qt-preview
       - name: Real browser layouts with private-data-free fixtures

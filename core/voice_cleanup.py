@@ -23,7 +23,7 @@ RECORDING = re.compile(r"(?:[0-9a-f]{8}-)?mikrofon-\d+\.(?:webm|m4a)")
 
 
 def workspace_roots() -> list[Path]:
-    roots = [ROOT / "memory" / "workspace", ROOT / "integrations" / "workspace" / "data"]
+    roots = [ROOT / "memory" / "workspace"]
     try:
         import os
         extra = os.environ.get("FRIDAY_DATA_DIR")

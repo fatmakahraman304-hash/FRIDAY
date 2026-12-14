@@ -386,12 +386,6 @@ class FridayUI:
     def show_holo_object(self, text: str) -> dict:
         return self.holo_desk_command({"mode":"object","text":text})
 
-    def show_second_brain(self):
-        self._win._second_brain_sig.emit()
-
-    def open_workspace_page(self, page: str) -> None:
-        """Thread-safe: open one page of the workspace (e.g. 'Video Üret')."""
-        self._win._workspace_page_sig.emit(str(page))
 
     def show_ar(self, payload: dict) -> None:
         """Thread-safe: AR HUD — hologram pages over the live camera (gui/ar_view.py)."""

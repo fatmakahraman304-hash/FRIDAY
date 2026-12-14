@@ -139,7 +139,6 @@ class TaskEngine:
         self._context_fn = context_fn or default_context
         self._lock = threading.RLock()
         self._workers: dict[str, threading.Thread] = {}
-        self._workspace_handlers = {}
         self._flags: dict[str, dict] = {}
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -340,12 +339,9 @@ class TaskEngine:
                     continue
                 if now < float(t.get("not_before") or 0) or now < float(t.get("quota_until") or 0):
                     continue
-                if t.get('workspace') and t['workspace']['name'] not in self._workspace_handlers:
+                if t.get('workspace'):                  # the FRIDAY workspace was removed: close its old tasks
+                    self._finish(t["id"], "cancelled", error="FRIDAY çalışma alanı kaldırıldı; bu görev çalıştırılmadı.")
                     continue
-                if t.get('workspace'):
-                    from core.tasks.workspaces import resource_busy
-                    if resource_busy(self,t):
-                        continue
                 self._flags[t["id"]] = {"cancel": False, "finish": bool(t.get("wrap_up")), "halt": False}
                 th = threading.Thread(target=self._work, args=(t["id"],), daemon=True,
                                       name=f"task-{t['id']}")
@@ -388,10 +384,6 @@ class TaskEngine:
     def _run(self, tid: str) -> None:
         task = self.store.get(tid)
         flags = self._flags[tid]
-        if task.get('workspace'):
-            from core.tasks.workspaces import run
-            run(self,task,flags)
-            return
         if task.get("cognitive_ref"):
             from core.tasks.cognitive_tools import has_uncertain_call
             if has_uncertain_call(task):

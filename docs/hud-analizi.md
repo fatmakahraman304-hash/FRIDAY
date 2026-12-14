@@ -108,7 +108,6 @@ ayrılan cihaz · çalan hatırlatma.
 | `scan_research` | ✓ İşlem kartı «NESNE ARAŞTIRMASI» |
 | `screen_time` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
 | `search_history` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
-| `friday_workspace` | — Kendi tam ekranını açar; açılışta hologram açılış efekti oynar. |
 | `self_check` | ✓ İşlem kartı «SİSTEM DENETİMİ» |
 | `self_update` | ✓ İşlem kartı «GÜNCELLEME» |
 | `send_to_device` | ✓ İşlem kartı «CİHAZA GÖNDERİLİYOR» |

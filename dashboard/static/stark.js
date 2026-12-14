@@ -45,17 +45,15 @@
   if(tools){const drawer=el('details','stark-modules','<summary><span>MODÜLLER</span><em>＋</em></summary>');tools.before(drawer);drawer.append(tools);}
   const nav=el('nav','stark-nav');nav.setAttribute('aria-label','FRIDAY bölümleri');
   nav.innerHTML='<button type="button" data-stark-device="chat" aria-current="page"><i>01</i>KONUŞ</button>'+
-   '<button type="button" data-stark-device="workspace"><i>02</i>ÇALIŞMA</button>'+
-   '<button type="button" data-stark-device="devices"><i>03</i>CİHAZLAR</button>'+
-   '<button type="button" data-stark-device="diagnostics"><i>04</i>DENETİM</button>';
+   '<button type="button" data-stark-device="devices"><i>02</i>CİHAZLAR</button>'+
+   '<button type="button" data-stark-device="diagnostics"><i>03</i>DENETİM</button>';
   (document.querySelector('.bottom')||app).append(nav);
   nav.querySelectorAll('button').forEach(button=>button.onclick=()=>{
    nav.querySelectorAll('button').forEach(b=>b.removeAttribute('aria-current'));button.setAttribute('aria-current','page');
    const what=button.dataset.starkDevice;
-   if(what==='workspace'){window.FridayCommandCenter?.open();return;}
    if(what==='devices'){(document.querySelector('#t-devs')||document.querySelector('#m-refresh'))?.click();return;}
    if(what==='diagnostics'){location.href=document.querySelector('script[src^="/assets/"]')?'/denetim':'denetim.html';return;}
-   const panel=document.querySelector('#friday-command-center');if(panel)panel.hidden=true;document.querySelector('#inp')?.focus();
+   document.querySelector('#inp')?.focus();
   });
  }
 

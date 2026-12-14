@@ -1696,8 +1696,9 @@ def _cycle() -> None:
             with _state["lock"]:
                 _state["pending"] = [p for p in _state["pending"] if p.get("id") != cid]
             continue
-        if cmd.get('kind') == 'workspace':
-            _run_workspace_command(cid,cmd.get('command'))
+        if cmd.get('kind') == 'workspace':                 # from a device still on the old web app
+            _reply(cid, json.dumps({'ok': False, 'error': 'workspace_removed',
+                                    'message': 'FRIDAY çalışma alanı kaldırıldı.'}, ensure_ascii=False))
         elif cmd.get("kind") in _ITEM_KINDS:
             _receive_item(cid, cmd, str(cmd.get("from") or "cihaz"))
         else:
@@ -2070,13 +2071,3 @@ def _assistant_name() -> str:
         return "FRIDAY"
 
 
-def _run_workspace_command(cid,command):
-    """The existing paired private mailbox carries structured FRIDAY commands."""
-    def work():
-        try:
-            from core.workspace_commands import dispatch
-            result=dispatch(command)
-        except Exception as exc:
-            result={'ok':False,'error':'workspace_unavailable','message':type(exc).__name__}
-        _reply(cid,json.dumps(result,ensure_ascii=False))
-    threading.Thread(target=work,daemon=True,name='sync-workspace').start()

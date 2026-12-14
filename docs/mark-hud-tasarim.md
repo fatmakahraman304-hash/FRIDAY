@@ -120,7 +120,6 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
 - **Telefon / web** (`web/stark.js`, `friday-theme.css`): aynı nabız her
   dokunuşta, `.sheet` paneller açılırken hologram açılışı.
   `prefers-reduced-motion` açıksa efektler kapanır.
-- **Çalışma alanı** (`integrations/workspace/dist/mark.js`): aynı nabız.
 
 ## HUD kartları
 

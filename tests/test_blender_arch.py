@@ -220,6 +220,15 @@ class ShapedBuildings(unittest.TestCase):
         bare = self.build(dict(plan, furniture=False), "mobilyasiz")
         self.assertFalse(any(n.startswith(("Yatak ", "Kanepe ")) for n in [o[0] for o in bare["objects"]]))
 
+    def test_furniture_the_model_placed_without_sides(self):
+        from plugins import architect
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        plan["furniture"] = {"Mutfak": [{"item": "counter", "rect": [1.56, -4.69, 6.69, -4.09]},
+                                        {"item": "table", "rect": [3.0, -2.0, 4.2, -1.2]}]}
+        report = self.build(plan, "verilen-mobilya")
+        self.assertTrue(any(o[0].startswith("Tezgah 0-") for o in report["objects"]))
+        self.assertEqual(report["issues"], [])
+
     def test_site_with_parcel_kerb_and_road(self):
         from plugins import architect
         plan = json.loads(json.dumps(architect.SAMPLE))

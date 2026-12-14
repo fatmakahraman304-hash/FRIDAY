@@ -851,7 +851,13 @@ def building(plan):
                 obj.location.x += (x0 + x1) / 2
                 obj.location.y += (y0 + y1) / 2
     if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
-        furnish(b, p)
+        try:
+            furnish(b, p)
+        except Exception as exc:                           # the building stands even if a piece cannot be placed
+            import traceback
+            traceback.print_exc()
+            root_note = f"Mobilya yerleştirilemedi: {type(exc).__name__}: {exc}"
+            print("AETHER_FURNISH_FAILED::" + root_note[:300])
     if b.site:                                             # the parcel, its kerb and the road
         site_works(b, mats)
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …

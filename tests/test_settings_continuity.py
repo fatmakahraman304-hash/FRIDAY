@@ -30,8 +30,8 @@ with patch('core.application_learning.report', return_value=''), \
     dialog = SettingsPage(owner)
     assert dialog.show_category('Zekâ ve hafıza')
     entries = {b.accessibleName() for b in dialog.findChildren(QPushButton)}
-    assert 'Motor ve sağlayıcılar' not in entries and 'Hafıza' not in entries
-    assert 'Çalışma Merkezi' in entries
+    assert 'Motor ve sağlayıcılar' in entries and 'Hafıza' in entries      # the workspace that held them is gone
+    assert 'Çalışma Merkezi' not in entries
     control = next(x for x in dialog.findChildren(Toggle) if x.accessibleName() == 'Yerel teşhis ölçümlerini modelle paylaş')
     assert not control.isChecked() and not state['sharing']
     control.click()

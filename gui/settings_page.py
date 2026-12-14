@@ -208,8 +208,8 @@ class SettingsPage(QDialog):
         switch(look, 'Tam ekran', 'Arayüzü ekranın tamamında göster.', owner.isFullScreen, owner._toggle_fullscreen)
         action(look, 'Merkez görünümü', 'CORE ile animasyonlu yüz arasında geçiş yap.', owner._toggle_hud_style)
         brain = page('Zekâ ve hafıza', 'Modellerini ve asistanın hatırladıklarını yönet.')
-        # Model routing and memory have one home in the full workspace.
-        action(brain, 'Çalışma Merkezi', 'Modeller, hafıza, ajanlar ve üretimlerini tek yerde yönet.', owner._open_second_brain)
+        action(brain, 'Hafıza', 'FRIDAY’ın senin hakkında bildiklerini gör, düzelt ya da sil.', owner._open_memory_panel)
+        action(brain, 'Motor ve sağlayıcılar', 'Konuşma ve arka plan modellerini seç.', owner._open_providers)
         # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
         # and for hard questions. Keys are stored by config_manager (encrypted).
         from core import aether_agent as _agent, frontier as _frontier

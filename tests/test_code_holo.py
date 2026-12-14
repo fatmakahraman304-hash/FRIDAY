@@ -179,7 +179,7 @@ class ClickEffects(unittest.TestCase):
 
 
 class WebEffects(unittest.TestCase):
-    def test_phone_and_workspace_have_the_pulse(self):
+    def test_phone_has_the_pulse(self):
         root = Path(__file__).resolve().parent.parent
         stark = (root / "web" / "stark.js").read_text(encoding="utf-8")
         self.assertIn("stark-pulse", stark)
@@ -188,7 +188,6 @@ class WebEffects(unittest.TestCase):
         css = (root / "web" / "friday-theme.css").read_text(encoding="utf-8")
         self.assertIn("@keyframes stark-ring", css)
         self.assertIn("prefers-reduced-motion", css)
-        self.assertIn("mark-pulse", (root / "integrations" / "workspace" / "dist" / "mark.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

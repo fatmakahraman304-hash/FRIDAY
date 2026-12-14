@@ -16,14 +16,12 @@ class InterfaceTour(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
         cls.home = tempfile.TemporaryDirectory()
-        # Web pages (workspace, Dünya, prototype) are opened without their web view here: a
+        # Web pages (Dünya, prototype) are opened without their web view here: a
         # QWebEngine page left behind by a test crashes the whole test process at exit, and those
         # pages have their own lifecycle tests. Opening and closing them is what is tried here.
         import gui.prototype_panel as prototype_panel
-        import gui.workspace_panel as workspace_panel
         cls.patches = [patch.dict(os.environ, {"HOME": cls.home.name, "USERPROFILE": cls.home.name}),
                        patch("webbrowser.open", return_value=True),
-                       patch.object(workspace_panel, "QWebEngineView", None),
                        patch.object(prototype_panel, "QWebEngineView", None),
                        patch.dict(sys.modules, {"PyQt6.QtWebEngineWidgets": None})]
         for p in cls.patches:
@@ -50,7 +48,7 @@ class InterfaceTour(unittest.TestCase):
     def test_everything_opens_and_closes_every_way(self):
         with patch.object(self.tour, "STEP", 0.25):
             rows = self.tour.run(self.w)
-        self.assertGreaterEqual(len(rows), 35)
+        self.assertGreaterEqual(len(rows), 29)          # 36 before the workspace (and its 6 entries) was removed
         bad = [f"{r['title']}: {r['detail']}" for r in rows if r["status"] != "ok"]
         self.assertEqual(bad, [], "\n".join(bad))
         self.assertIs(self.w._hud_cam_stack.currentWidget(), self.w.hud)

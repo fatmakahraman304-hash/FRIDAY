@@ -962,7 +962,7 @@ S.name = "FRIDAY";
       try {
         const g = await Cloud.read();
         const hit = J(g[`outbox-${pc.id}.json`], []).find(o => o.id === id);
-        if (hit) return item?.kind==='workspace' ? hit.reply : `${pc.name}: ${hit.reply}`;
+        if (hit) return `${pc.name}: ${hit.reply}`;
       } catch {}
     }
     return `${pc.name} komutu aldı ama henüz yanıt vermedi.`;
@@ -2629,17 +2629,8 @@ S.name = "FRIDAY";
   checkVersion();
 
   // ── device modules: web/dev-*.js reach the app only through this object ──
-  let workspaceTransport=Promise.resolve();
   window.FRIDAY = {
     get kind() { return KIND; }, selftest: !!SELFTEST, S, save, $, esc, toast, sys, openSheet, closeSheets, askUser,
-    async workspaceTarget(){await syncNow();const pc=findPc('');if(!pc)throw new Error('Bağlı bilgisayar bulunamadı');return pc.id;},
-    workspaceRequest(command){
-      const task=workspaceTransport.catch(()=>{}).then(async()=>{
-        const raw=await sendToPc('', '', {kind:'workspace',command},command.target||'');
-        try{return JSON.parse(raw);}catch{throw new Error(raw||'Bilgisayara ulaşılamadı');}
-      });
-      workspaceTransport=task;return task;
-    },
     on(ev, fn) { (hooks[ev] = hooks[ev] || []).push(fn); if (ev === 'weather' && hudWeather) fn(hudWeather); },
     tool(decl, fn) { if (!TOOLS.some(t => t.name === decl.name)) TOOLS.push(decl); extraTools[decl.name] = fn; },
     prompt(fn) { extraPrompt.push(fn); },

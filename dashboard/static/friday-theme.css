@@ -130,16 +130,6 @@ body .card .rule{background:linear-gradient(90deg,var(--pri),transparent 70%)}
 body .card .logo{color:var(--hot);letter-spacing:.4em;text-shadow:0 0 14px var(--glow)}
 body :is(.hint,.enc){color:var(--dim)}
 body #pair{background:transparent}body #pair h1{color:var(--hot);letter-spacing:.4em;text-shadow:0 0 18px var(--glow)}body #code{color:var(--pri);text-shadow:0 0 18px var(--glow);letter-spacing:.3em}body #pair p{color:var(--dim)}
-html body #friday-command-center{inset:0;width:100%;max-width:none;margin:0;background:linear-gradient(180deg,#041320,#02070d);border:0;border-radius:0;color:var(--text);padding:max(22px,env(safe-area-inset-top)) 22px max(20px,env(safe-area-inset-bottom));box-shadow:none}
-html body #friday-command-center .fc-head{padding-bottom:16px;border-bottom:1px solid var(--line2)}
-html body #friday-command-center h2{font-size:18px;font-weight:700;letter-spacing:.3em;color:var(--pri)}
-html body #friday-command-center h3{font-size:14px;font-weight:700;letter-spacing:.16em;color:var(--hot)}
-html body #friday-command-center :is(article,form){border:1px solid var(--line);border-radius:0;background:var(--panel);padding:20px;box-shadow:inset 0 2px 0 var(--pri)}
-html body #friday-command-center .fc-tabs{padding:12px 0;gap:4px}
-html body #friday-command-center .fc-tabs button{border:1px solid var(--line);border-radius:0;color:var(--dim);background:none;font-size:11px;letter-spacing:.14em}
-html body #friday-command-center .fc-tabs .active{background:rgba(53,212,255,.16);color:var(--hot);border-color:var(--pri)}
-html body #friday-command-center .fc-primary{background:var(--pri);color:var(--bg);border-radius:0}
-html body #friday-command-center .fc-note{color:var(--dim)}
 
 /* big screens: TV and projector */
 html body.big .app{max-width:none;gap:18px}
@@ -191,7 +181,6 @@ html body #tv-update{background:var(--panel);color:var(--pri);border:1px solid v
  html body .brand b{font-size:19px;letter-spacing:.32em}html body .brand small{display:none}
  .stark-nav button{font-size:9.5px;letter-spacing:.12em}
  .stark-frame i{width:22px;height:22px}
- body .card{max-width:calc(100vw - 24px);padding:22px}html body #friday-command-center{padding-inline:14px}}
 @media(max-width:360px){.stark-read{display:none}.stark-reticle{width:min(72vw,34vh)}}
 @media(max-height:650px) and (min-width:600px){.stark-reticle{width:min(36vh,300px)}.stark-nav button{min-height:36px;padding:5px}html body:not(.watch) .app{gap:6px;padding-top:10px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
