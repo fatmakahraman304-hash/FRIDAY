@@ -270,3 +270,25 @@ class OverlayWiring(unittest.TestCase):
         self.assertTrue(flags & Qt.WindowType.WindowTransparentForInput)
         w._agent_overlay.close()
         w.close()
+
+
+class Speed(unittest.TestCase):
+    """The screen agent thinks hard only when it needs to: the first look, a miss, a move that changed nothing."""
+
+    def test_needs_heavy(self):
+        from core import screen_agent as sa
+        self.assertTrue(sa.needs_heavy([]))
+        self.assertFalse(sa.needs_heavy([sa.Step(1, "click")]))
+        self.assertTrue(sa.needs_heavy([sa.Step(1, "click", ok=False)]))
+        self.assertTrue(sa.needs_heavy([sa.Step(1, "click", changed=False)]))
+
+    def test_fast_tier_on_an_ordinary_move(self):
+        from unittest import mock
+        from core import gemini, screen_agent as sa
+        view = mock.Mock(); view.to_model_block.return_value = ""
+        with mock.patch.object(gemini, "as_json", return_value={"action": "wait"}) as aj:
+            sa.default_decide("g", view, b"jpg", {"w": 10, "h": 10}, [sa.Step(1, "click")])
+        self.assertEqual(aj.call_args.kwargs["tier"], gemini.FAST)
+        with mock.patch.object(gemini, "as_json", return_value={"action": "wait"}) as aj:
+            sa.default_decide("g", view, b"jpg", {"w": 10, "h": 10}, [])
+        self.assertEqual(aj.call_args.kwargs["tier"], gemini.SMART)

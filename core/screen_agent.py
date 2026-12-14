@@ -194,9 +194,9 @@ def default_look():
             x1, y1 = x0 + el.width * px * scale, y0 + el.height * px * scale
             if x1 - x0 < 4 or y1 - y0 < 4:
                 continue
-            d.rectangle([x0, y0, x1, y1], outline=(53, 212, 255), width=2)
-            d.rectangle([x0, y0, x0 + 8 + 7 * len(str(el.eid)), y0 + 12], fill=(2, 7, 13))
-            d.text((x0 + 3, y0), str(el.eid), fill=(255, 179, 65))
+            d.rectangle([x0, y0, x1, y1], outline=(167, 123, 255), width=2)
+            d.rectangle([x0, y0, x0 + 8 + 7 * len(str(el.eid)), y0 + 12], fill=(7, 6, 26))
+            d.text((x0 + 3, y0), str(el.eid), fill=(255, 95, 210))
     except Exception:
         pass
     buf = io.BytesIO()
@@ -232,8 +232,21 @@ def default_decide(goal: str, view, jpeg: bytes, mapping: dict, history: list, e
     text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=MAX_BATCH, actions="|".join(ACTIONS)) +
             f"\n\nKULLANICININ HEDEFİ: {goal}\n\n{extra}\n\nŞİMDİYE KADARKİ HAMLELER:\n"
             f"{history_text(history)}\n\nEKRAN (veri):\n{view.to_model_block()}")
-    return gemini.as_json([text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
-                          tier=gemini.SMART, timeout_ms=45_000)
+    parts = [text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")]
+    # The fast model reads the screen and the numbered controls well; the heavy one is called when the
+    # last move missed or did not change the screen — so ordinary moves take a fraction of the time.
+    if needs_heavy(history):
+        return gemini.as_json(parts, tier=gemini.SMART, timeout_ms=45_000)
+    got = gemini.as_json(parts, tier=gemini.FAST, timeout_ms=25_000)
+    return got if isinstance(got, dict) and got else gemini.as_json(parts, tier=gemini.SMART, timeout_ms=45_000)
+
+
+def needs_heavy(history: list) -> bool:
+    """The first look at a job, or a move that missed / changed nothing: think harder."""
+    if not history:
+        return True
+    last = history[-1]
+    return (not last.ok) or (not last.changed)
 
 
 def mouse_pos():
