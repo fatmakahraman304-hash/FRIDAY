@@ -277,12 +277,15 @@ def start(name: str, worker_source: str, limits: dict) -> Process:
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
     si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = in_r, out_w, err_w
     si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
-    env = "SystemRoot=" + os.environ.get("SystemRoot", r"C:\Windows") + "\0PYTHONDONTWRITEBYTECODE=1\0PYTHONIOENCODING=utf-8\0\0"
+    # a minimal environment: no key, token or path of the user's reaches the plugin
+    entries = ["PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8",
+               "SystemRoot=" + os.environ.get("SystemRoot", r"C:\Windows")]
+    env = "\0".join(sorted(entries, key=str.upper)) + "\0\0"
     cmdline = subprocess.list2cmdline([str(py), "-I", "-S", "-B", "-c", worker_source])
     pi = PROCESS_INFORMATION()
     flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
     cmd_buf = ctypes.create_unicode_buffer(cmdline)
-    env_buf = ctypes.create_unicode_buffer(env, len(env))
+    env_buf = ctypes.create_unicode_buffer(env, len(env) + 1)
     _check(k.CreateProcessW(str(py), cmd_buf, None, None, True, flags, ctypes.cast(env_buf, ctypes.c_void_p),
                             str(runtime), ctypes.addressof(si),
                             ctypes.addressof(pi)), "CreateProcessW")
