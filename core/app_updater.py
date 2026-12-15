@@ -180,6 +180,60 @@ def _publisher_files(sha, progress):
     return {name: data for name, data in contents.items() if not _protected(name)}
 
 
+RELEASE_ASSETS = ('friday-keyring.json', 'friday-release.signed.json')
+
+
+def _git_blob(data):
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+def _verified_release(root, sha, branch, progress, is_git):
+    """Manifest v2 (core/update_security.py). (None, None) only when no root is pinned here;
+    once one is, every failure stops the update (fail closed)."""
+    from core import update_security as us
+    if not us.enrolled():
+        return None, None
+    us.roots()                                   # a damaged trust store raises here
+    from tools.release_package import MAX_TOTAL, private_path, verified_files
+    progress('Yayıncı imzası ve sürüm politikası doğrulanıyor…')
+    base = f'https://github.com/{REPOSITORY}/releases/download/friday-source-{sha}/'
+    try:
+        keyring = us.verify_keyring(_get(base + RELEASE_ASSETS[0], limit=us.MAX_DOC))
+        st = us.state()
+        doc = us.verify_manifest(
+            _get(base + RELEASE_ASSETS[1], limit=us.MAX_DOC), keyring,
+            expect={'source_commit': sha, 'channel': branch, 'platform': 'any', 'architecture': 'any',
+                    'artifact_name': 'friday-source.zip', 'max_size': MAX_TOTAL},
+            installed_version=st['installed_version'], last_timestamp=st['last_timestamp'])
+        payload = _get(base + doc['artifact']['name'], limit=doc['artifact']['size'], progress=progress)
+        us.check_artifact(doc, payload)
+        _, contents = verified_files(payload, sha)
+        if is_git:
+            # The signature names a commit; also prove the Git tree at that commit holds
+            # exactly the signed bytes (no reliance on SHA-1 alone, nothing extra).
+            tree = {}
+            for line in _git(root, 'ls-tree', '-rz', '--full-tree', sha).split('\0'):
+                if not line:
+                    continue
+                meta, _, name = line.partition('\t')
+                if not meta.startswith(('100644 ', '100755 ')):
+                    raise us.UpdateSecurityError('imzalı commit bağlantı ya da alt modül içeriyor')
+                tree[name] = meta.split()[2]
+            shipped = {n: b for n, b in tree.items() if not private_path(n)}
+            if shipped.keys() != contents.keys() or any(
+                    _git_blob(contents[n]) != b for n, b in shipped.items()):
+                raise us.UpdateSecurityError('Git içeriği imzalı paketle aynı değil')
+    except ValueError as exc:                    # UpdateSecurityError and package checks
+        us.log_event('rejected', commit=sha, reason=exc)
+        raise RuntimeError(f'Güncelleme reddedildi — güvenlik doğrulaması başarısız: {exc}. '
+                           'Mevcut sürüm korunuyor.') from None
+    if 'gui/window.py' not in contents:
+        raise RuntimeError('İmzalı paket FRIDAY arayüzünü içermiyor.')
+    us.accept_keyring(keyring)
+    us.log_event('verified', commit=sha, version=doc['version'], key=','.join(doc['_signers']))
+    return {n: d for n, d in contents.items() if not _protected(n)}, doc
+
+
 def _protected(name):
     name = name.casefold()
     if name == '.gitignore':
@@ -635,7 +689,12 @@ def _update_locked(root, progress, *, prepared_manifest=None):
         if current == sha:
             return False, f'FRIDAY güncel · {sha[:8]}'
 
-        signed_files = _publisher_files(sha, progress)
+        signed_files, release_doc = _verified_release(root, sha, branch, progress, is_git)
+        if release_doc is None:
+            signed_files = _publisher_files(sha, progress)
+            if signed_files is None:
+                progress('UYARI: DOĞRULANMAMIŞ güncelleme — bu bilgisayarda yayıncı güven kökü kurulu değil '
+                         '(docs/update-security.md). Yalnız GitHub HTTPS bağlantısına güveniliyor.')
         if is_git:
             if int(_git(root, 'rev-list', '--count', f'{sha}..{current}')):
                 raise RuntimeError('Bu dalda GitHub sürümünde bulunmayan yerel commit var. Güncelleme durduruldu.')
@@ -694,6 +753,9 @@ def _update_locked(root, progress, *, prepared_manifest=None):
                 note = _restore(root, label)
         else:
             _apply_zip(root, files, sha, branch, progress, marker=lock)
+        if release_doc is not None:
+            from core import update_security
+            update_security.installed(release_doc)
         return True, f'Güncellendi · {sha[:8]}. FRIDAY otomatik yeniden başlatılıyor.{note}'
     except _RecoveryRequired:
         release_marker = False
@@ -717,7 +779,7 @@ def check(root=ROOT) -> dict:
         if behind and not ahead:
             changes = _git(root, 'log', '-15', '--format=%s', f'{current}..{sha}').splitlines()
         return {"newer": bool(behind and not ahead), "sha": sha, "current": current, "changes": changes,
-                "branch": branch, "ahead": ahead, "behind": behind}
+                "branch": branch, "ahead": ahead, "behind": behind, "security": security_status()}
     state = _zip_state(root)
     channel = json.loads((root / 'update_channel.json').read_text('utf-8'))
     branch = state.get('branch', channel['branch'])
@@ -725,7 +787,22 @@ def check(root=ROOT) -> dict:
     sha = commit['sha']
     return {"newer": sha != state.get('sha'), "sha": sha, "current": state.get('sha') or "",
             "changes": str(commit.get('commit', {}).get('message', '')).splitlines()[:1] if sha != state.get('sha') else [],
-            "branch": branch}
+            "branch": branch, "security": security_status()}
+
+
+def security_status() -> dict:
+    """How this computer verifies updates, in words for the window ("label") and for code."""
+    from core import update_security
+    st = update_security.status()
+    if st["problem"]:
+        st["label"] = "Güncelleme güvenliği: güven deposu bozuk — güncellemeler durduruldu"
+    elif st["enforced"]:
+        st["label"] = (f"Güncelleme güvenliği: imza zorunlu · anahtar listesi v{st['keyring_version']}"
+                       f" · sürüm {st['installed_version'] or '—'}")
+    else:
+        st["label"] = "Güncelleme güvenliği: DOĞRULANMAMIŞ — yayıncı güven kökü bu bilgisayarda kurulu değil"
+    return st
+
 
 if __name__ == "__main__":
     if sys.stdout is not None and not sys.stdout.isatty():

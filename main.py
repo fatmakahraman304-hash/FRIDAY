@@ -2534,7 +2534,13 @@ class FridayLive:
                     while not self._is_idle():
                         await asyncio.sleep(20)
                     self._update_offered = info["sha"]
-                    if (get_plugin_config("self_update") or {}).get("auto"):
+                    verified = bool((info.get("security") or {}).get("enforced"))
+                    if (get_plugin_config("self_update") or {}).get("auto") and not verified:
+                        # Unattended installs need cryptographic verification; without a pinned
+                        # publisher root the user decides (docs/update-security.md).
+                        self.ui.write_log("SYS: Otomatik güncelleme beklemede — yayıncı imzası bu bilgisayarda "
+                                          "doğrulanamıyor; sormadan kurmuyorum.")
+                    if (get_plugin_config("self_update") or {}).get("auto") and verified:
                         self.ui.write_log(f"SYS: Yeni sürüm ({info['sha'][:8]}) kuruluyor — otomatik güncelleme açık.")
                         self.ui.start_update()
                     else:

@@ -1,0 +1,30 @@
+name: FRIDAY update security
+on:
+  push:
+    branches: [main]
+    paths: ["core/update_security.py", "core/app_updater.py", "core/adb_control.py", "core/update_trust.py", "core/release_signatures.py", "tools/publisher_keys.py", "tools/release_package.py", "tools/sbom.py", "tests/test_update_security.py", ".github/workflows/**"]
+  pull_request:
+    paths: ["core/update_security.py", "core/app_updater.py", "core/adb_control.py", "core/update_trust.py", "core/release_signatures.py", "tools/publisher_keys.py", "tools/release_package.py", "tools/sbom.py", "tests/test_update_security.py", ".github/workflows/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  attacks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --disable-pip-version-check "cryptography>=42,<47" pytest
+      - name: Attack tests (manifest, keyring, rollback, replay, ZIP, Git, APK, workflows)
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q tests/test_update_security.py tests/test_release_signatures.py tests/test_package_first_update.py tests/test_release_package.py

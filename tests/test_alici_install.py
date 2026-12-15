@@ -7,6 +7,24 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class AliciInstall(unittest.TestCase):
     def test_install_replaces_old_key_and_enables_accessibility(self):
+        self._install(verified=True)
+
+    def test_unverified_apk_never_removes_a_differently_signed_install(self):
+        from core import adb_control as A
+        calls = []
+
+        def run(args, timeout=20, binary=False):
+            calls.append(args)
+            return 1, "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]"
+        with mock.patch.object(A, "_target", return_value=("1.2.3.4:5555", "")), \
+             mock.patch.object(A, "_fetch_alici", return_value=(str(ROOT / "nonexistent.apk"), "", False)), \
+             mock.patch.object(A, "_run", side_effect=run):
+            ok, msg = A.install_receiver()
+        self.assertFalse(ok)
+        self.assertNotIn(["-s", "1.2.3.4:5555", "uninstall", A.ALICI_PKG], calls)
+        self.assertIn("silip değiştirmiyorum", msg)
+
+    def _install(self, verified):
         from core import adb_control as A
         calls = []
 
@@ -17,7 +35,7 @@ class AliciInstall(unittest.TestCase):
             return 0, "Success"
         shells = []
         with mock.patch.object(A, "_target", return_value=("1.2.3.4:5555", "")), \
-             mock.patch.object(A, "_fetch_alici", return_value=(str(ROOT / "nonexistent.apk"), "")), \
+             mock.patch.object(A, "_fetch_alici", return_value=(str(ROOT / "nonexistent.apk"), "", verified)), \
              mock.patch.object(A, "_run", side_effect=run), \
              mock.patch.object(A, "shell", side_effect=lambda c, n="", timeout=20: (shells.append(c), (True, "null"))[1]):
             ok, msg = A.install_receiver()
@@ -46,7 +64,7 @@ class AutoUpdate(__import__("unittest").TestCase):
              mock.patch.object(A, "receiver_versions", return_value=(30, 31)), \
              mock.patch.object(A, "install_receiver", return_value=(True, "ok")) as inst:
             self.assertIn("30 → 31", A.auto_update_receiver())
-            inst.assert_called_once_with("", launch=False)
+            inst.assert_called_once_with("", launch=False, replace=False)
         with mock.patch.object(A, "resolve", return_value=("p", {"ip": "1"})), \
              mock.patch.object(A, "_target", return_value=("1:5555", "")), \
              mock.patch.object(A, "receiver_versions", return_value=(31, 31)), \

@@ -9,7 +9,17 @@ import tempfile
 from core import app_updater
 
 
-def apply(target, progress=print):
+def _say(message):
+    """Progress on any console: a Windows cp1252 console cannot encode Turkish letters, and a
+    status line must never be the reason an update stops."""
+    stream = sys.stdout
+    if stream is None:
+        return
+    encoding = getattr(stream, 'encoding', None) or 'utf-8'
+    print(str(message).encode(encoding, 'replace').decode(encoding, 'replace'), file=stream, flush=True)
+
+
+def apply(target, progress=_say):
     target = Path(target).resolve()
     if (Path(sys.prefix).resolve() != (target / '.venv').resolve()
             or sys.prefix == sys.base_prefix):

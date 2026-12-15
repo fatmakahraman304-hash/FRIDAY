@@ -29,7 +29,9 @@ def summary(info: dict) -> str:
     ch = info.get("changes") or []
     lines = "\n".join(f"- {c}" for c in ch[:10])
     count = f", {info['behind']} değişiklik" if info.get('behind') else ""
+    sec = (info.get("security") or {}).get("label", "")
     return (f"Yeni bir FRIDAY sürümü var ({info.get('sha', '')[:8]}{count}).\n{lines}\n"
+            + (f"{sec}\n" if sec else "") +
             "(Kullanıcıya en önemli yenilikleri bir iki cümleyle anlat ve şimdi güncelleyip yeniden başlatayım mı diye sor.)")
 
 

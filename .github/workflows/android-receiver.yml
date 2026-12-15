@@ -20,14 +20,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "8.9"
       - name: Build without release credentials
@@ -38,7 +38,7 @@ jobs:
           mkdir -p out
           cp android-receiver/app/build/outputs/apk/release/app-release-unsigned.apk out/friday-receiver-unsigned.apk
           cp android-receiver/app/build/outputs/apk/debug/app-debug.apk out/friday-receiver-debug.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: friday-receiver-unsigned-candidate
           path: out/
@@ -49,10 +49,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: friday-receiver-unsigned-candidate
           path: out
@@ -62,7 +62,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Smoke test on Android TV (API 30)
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 30
           target: android-tv
@@ -71,7 +71,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash android-receiver/ci/smoke.sh out/friday-receiver-debug.apk shots && python3 -m pip install -q pillow && python3 android-receiver/ci/laptop_smoke.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: alici-emulator-shots
@@ -94,10 +94,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: friday-receiver-unsigned-candidate
           path: out
@@ -107,7 +107,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Smoke test on an Android phone (API 30)
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 30
           target: google_apis
@@ -115,7 +115,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash android-receiver/ci/phone_smoke.sh out/friday-receiver-debug.apk phone-shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: friday-phone-emulator-shots
@@ -144,10 +144,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: friday-receiver-unsigned-candidate
           path: out
@@ -159,7 +159,7 @@ jobs:
           FRIDAY_ANDROID_KEY_PASSWORD: ${{ secrets.FRIDAY_ANDROID_KEY_PASSWORD }}
           FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 || secrets.FRIDAY_ANDROID_CERT_SHA256 }}
         run: python tools/android_signing.py out/friday-receiver-unsigned.apk out/friday-receiver-signed-candidate.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: friday-receiver-signed-candidate
           path: out/friday-receiver-signed-candidate.apk
@@ -180,3 +180,22 @@ jobs:
           sed -n "s/^ *versionCode \([0-9]*\).*/\1/p" android-receiver/app/build.gradle | head -1 > out/alici-version.txt
           test -s out/alici-version.txt
           gh release upload alici out/friday-alici.apk out/aether-alici.apk out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber
+      # Manifest v2 for the laptop's ADB install (core/adb_control.py): size, SHA-256 and the
+      # signing-certificate fingerprint, signed with the FRIDAY release key. Without that key
+      # (before the bootstrap) nothing is signed and laptops with a pinned root refuse the APK.
+      - name: Sign the Alıcı manifest (when the release key is set)
+        env:
+          FRIDAY_RELEASE_KEY: ${{ secrets.FRIDAY_RELEASE_KEY }}
+          FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 || secrets.FRIDAY_ANDROID_CERT_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$FRIDAY_RELEASE_KEY" ] || [ ! -s security/friday-keyring.json ]; then
+            echo "Yayın anahtarı ya da anahtar listesi yok: Alıcı manifesti imzalanmadı."; exit 0; fi
+          python -m pip install --disable-pip-version-check "cryptography>=42,<47"
+          cert=$(echo "$FRIDAY_ANDROID_CERT_SHA256" | tr -d ' :\n' | tr 'A-F' 'a-f')
+          python tools/publisher_keys.py sign-release --key-env FRIDAY_RELEASE_KEY \
+            --artifact out/friday-alici.apk --name friday-alici.apk --version "$(cat out/alici-version.txt)" \
+            --commit "$GITHUB_SHA" --channel alici --platform android --android-cert "$cert" \
+            --expires-days 3650 --out out/friday-alici.signed.json
+          cp security/friday-keyring.json out/friday-keyring.json
+          gh release upload alici out/friday-alici.signed.json out/friday-keyring.json --repo "$GITHUB_REPOSITORY" --clobber
