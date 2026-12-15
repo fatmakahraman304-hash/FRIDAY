@@ -173,6 +173,7 @@ JobObjectExtendedLimitInformation = 9
 JobObjectCpuRateControlInformation = 15
 CPU_RATE_ENABLE, CPU_RATE_HARD_CAP = 0x1, 0x4
 HRESULT_ALREADY_EXISTS = 0x800700B7 - (1 << 32)
+UI_LIMITS = 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x80
 
 
 def _check(ok, what):
@@ -242,7 +243,7 @@ class Process:
         self._h = self._job = None
 
 
-def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True) -> Process:
+def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True, _ui=None) -> Process:
     k = _k32()
     runtime = ensure_runtime()
     py = runtime / "python.exe"
@@ -279,8 +280,11 @@ def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True
     si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = in_r, out_w, err_w
     si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
     # a minimal environment: no key, token or path of the user's reaches the plugin
-    entries = _entries if _entries is not None else ["PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8",
-               "SystemRoot=" + os.environ.get("SystemRoot", r"C:\Windows")]
+    # Windows sets up an app container's own folders from these (paths only, no secrets);
+    # without them CreateProcess refuses with ERROR_ENVVAR_NOT_FOUND
+    entries = _entries if _entries is not None else (
+        ["PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8"]
+        + [f"{k}={os.environ[k]}" for k in ("SystemRoot", "USERPROFILE", "LOCALAPPDATA", "TEMP", "TMP") if os.environ.get(k)])
     env = ("\0".join(sorted(entries, key=str.upper)) + "\0\0") if entries else ""
     cmdline = subprocess.list2cmdline([str(py), "-I", "-S", "-B", "-c", worker_source])
     pi = PROCESS_INFORMATION()
@@ -307,7 +311,9 @@ def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True
                                          ctypes.sizeof(info)), "job limits")
         rate = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION(CPU_RATE_ENABLE | CPU_RATE_HARD_CAP, 50 * 100)
         k.SetInformationJobObject(job, JobObjectCpuRateControlInformation, ctypes.addressof(rate), ctypes.sizeof(rate))
-        ui = JOBOBJECT_BASIC_UI_RESTRICTIONS(0xFF)
+        # clipboard, system settings, display settings, global atoms, logoff — not desktop/handles,
+        # which make user32 fail to initialise (STATUS_DLL_INIT_FAILED)
+        ui = JOBOBJECT_BASIC_UI_RESTRICTIONS(UI_LIMITS if _ui is None else _ui)
         _check(k.SetInformationJobObject(job, JobObjectBasicUIRestrictions, ctypes.addressof(ui), ctypes.sizeof(ui)),
                "job UI limits")
         _check(k.AssignProcessToJobObject(job, pi.hProcess), "AssignProcessToJobObject")
