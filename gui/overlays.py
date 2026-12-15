@@ -643,40 +643,53 @@ class PluginManagerOverlay(HudFramed, QWidget):
 
     def _approve_local_plugin(self):
         from PyQt6.QtWidgets import QMessageBox
-        from core.user_plugin_approval import directory, inspect_bytes, read_source, approve
+        from core.user_plugin_approval import read_source
+        from core.sandbox import manager
 
         selected, _ = QFileDialog.getOpenFileName(self, "Python eklentisi seç", "", "Python (*.py)")
         if not selected:
             return
         try:
             raw = read_source(Path(selected))
-            name, digest = inspect_bytes(raw)
+            report = manager.inspect(raw)
+            name, digest = report["name"], report["sha256"]
             if name.casefold() in {n.casefold() for n in self._reserved_plugins}:
                 raise ValueError("Yerleşik eklenti adı.")
+            if report["problem"]:
+                QMessageBox.warning(self, "Eklenti onaylanamaz", f"{name}: {report['problem']}")
+                return
+            isolated, how = report["isolation"]
+            if not isolated:
+                QMessageBox.warning(self, "Eklenti yalıtımı yok",
+                                    f"Bu bilgisayarda eklentiler güvenle yalıtılamıyor ({how}).\n"
+                                    "FRIDAY yalıtımsız eklenti çalıştırmaz.")
+                return
             dialog = QMessageBox(self)
-            dialog.setIcon(QMessageBox.Icon.Warning)
+            dialog.setIcon(QMessageBox.Icon.Question)
             dialog.setWindowTitle("Python eklentisi onayı")
             dialog.setTextFormat(Qt.TextFormat.PlainText)
+            flags = ("\nKodda dikkat çeken: " + ", ".join(report["flags"])) if report["flags"] else ""
             dialog.setText(
                 f"Eklenti: {name}\nSHA-256: {digest}\n\n"
-                "Bu Python kodu bilgisayarınızdaki izinlerle çalışabilir. "
-                "FRIDAY kodu sınırlandıramaz. Yalnızca kodunu okuyup güvendiğiniz "
-                "tek dosyalı eklentileri onaylayın. Bu onay aynı adlı eski "
-                "kullanıcı eklentisinin yerini alabilir. Yeni eklenti yeniden "
-                "başlatıldığında etkin olarak yüklenir; daha önce kapatılmışsa kapalı kalır."
+                f"Ayrı ve yalıtılmış bir süreçte çalışır ({how}). FRIDAY'in anahtarlarını, "
+                "dosyalarını ve belleğini göremez; yalnız aşağıdakileri FRIDAY'den isteyebilir:\n\n• "
+                + "\n• ".join(report["lines"]) + flags +
+                "\n\nKod ya da izinler değişirse yeniden onay istenir."
             )
             dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
             if dialog.exec() != int(QMessageBox.StandardButton.Yes):
                 return
-            approve(directory(), raw, digest, self._reserved_plugins)
+            manager.install(selected)
+            manager.approve(name, digest, self._reserved_plugins)
             QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlatın.")
         except Exception as exc:
-            QMessageBox.warning(self, "Eklenti eklenemedi", f"Dosya onaylanmadı ({type(exc).__name__}).")
+            QMessageBox.warning(self, "Eklenti eklenemedi", f"Dosya onaylanmadı ({type(exc).__name__}: {str(exc)[:160]}).")
 
     def _manage_local_plugin(self, delete_source: bool):
         from PyQt6.QtWidgets import QInputDialog, QMessageBox
-        from core.user_plugin_approval import directory, installed_names, remove, revoke
+        from core.user_plugin_approval import directory, installed_names
+        from core.sandbox import manager
 
         try:
             root = directory()
@@ -698,14 +711,13 @@ class PluginManagerOverlay(HudFramed, QWidget):
                        if delete_source else "Python dosyası ve ayarları korunur.")
             dialog.setText(
                 f"{name} eklentisini {verb} istiyor musunuz?\n\n{details}\n"
-                "Yeni araç çağrıları engellenir. Önceden başlatılan işlemler "
-                "ve import yan etkileri geri alınmaz; FRIDAY'i yeniden başlatın."
+                "Çalışan eklenti süreci hemen durdurulur ve yeni çağrılar engellenir."
             )
             dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
             if dialog.exec() != int(QMessageBox.StandardButton.Yes):
                 return
-            (remove if delete_source else revoke)(root, name)
+            (manager.uninstall if delete_source else manager.revoke)(name)
             QMessageBox.information(self, "İşlem tamamlandı", "FRIDAY'i yeniden başlatın.")
             self.close()
         except Exception as exc:

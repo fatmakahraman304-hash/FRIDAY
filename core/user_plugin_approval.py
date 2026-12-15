@@ -1,7 +1,11 @@
 """Local user plugin approval store. Never executes a plugin.
 
-An approval is tied to exact source bytes. This is a consent mechanism, not
-a sandbox, signature, or defense against another process running as the user.
+An approval is tied to exact source bytes AND to the permissions those bytes declare
+(core/sandbox/permissions.py): change either and the plugin needs approving again. Approved
+plugins run only inside the operating system sandbox (core/sandbox); an approval made before the
+sandbox existed ("legacy", no "sandbox" field in the receipt) is not honoured — the plugin is
+marked and waits for the user to see its permissions and approve it again. A plugin FRIDAY put in
+quarantine (it broke the sandbox protocol or a hard limit) also waits for a new approval.
 Only the desktop's explicit human approval flow should call approve().
 """
 from __future__ import annotations
@@ -44,6 +48,47 @@ def inspect_bytes(raw: bytes) -> tuple[str, str]:
     return name, hashlib.sha256(raw).hexdigest()
 
 
+SANDBOX_VERSION = 1
+
+
+def declaration(raw: bytes) -> dict:
+    """The literal PLUGIN dict of a source, read without running any of it."""
+    tree = ast.parse(raw.decode("utf-8-sig"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PLUGIN" for t in node.targets):
+            meta = ast.literal_eval(node.value)
+            if isinstance(meta, dict):
+                return meta
+    raise ValueError("Tek bir sabit PLUGIN sözlüğü gerekli.")
+
+
+def requested_permissions(raw: bytes) -> dict:
+    from core.sandbox.permissions import parse
+    return parse(declaration(raw))
+
+
+def quarantined(root: Path, name: str) -> str:
+    """Why FRIDAY quarantined this plugin, or '' when it did not."""
+    q = root / (name + ".quarantine.json")
+    if q.is_symlink() or not q.is_file():
+        return ""
+    try:
+        return str(json.loads(q.read_text(encoding="utf-8")).get("reason") or "güvenlik ihlali")
+    except (OSError, ValueError):
+        return "güvenlik ihlali"
+
+
+def receipt(root: Path, name: str) -> dict:
+    path = root / (name + ".approval.json")
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_bytes()[:65536])
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def read_source(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".py":
         raise ValueError("Normal bir Python dosyası gerekli.")
@@ -76,14 +121,17 @@ def approve(root: Path, raw: bytes, reviewed_digest: str, reserved: set[str]) ->
     root.mkdir(parents=True, exist_ok=True)
     if root.is_symlink():
         raise ValueError("Bağlantılı eklenti klasörü desteklenmiyor.")
+    perms = requested_permissions(raw)              # a permission that cannot be given: no approval
     source = root / (name + ".py")
-    receipt = root / (name + ".approval.json")
-    if source.is_symlink() or receipt.is_symlink():
+    receipt_path = root / (name + ".approval.json")
+    if source.is_symlink() or receipt_path.is_symlink():
         raise ValueError("Bağlantılı dosya desteklenmiyor.")
     # Source first; interruption before the receipt leaves an unapproved
     # file or a digest mismatch, never approval for different bytes.
     _atomic_write(source, raw)
-    _atomic_write(receipt, json.dumps({"name": name, "sha256": digest}).encode("utf-8"))
+    _atomic_write(receipt_path, json.dumps({"name": name, "sha256": digest, "sandbox": SANDBOX_VERSION,
+                                            "permissions": perms}, ensure_ascii=False).encode("utf-8"))
+    (root / (name + ".quarantine.json")).unlink(missing_ok=True)     # seen and approved again
     return name
 
 
@@ -100,6 +148,13 @@ def approved_source(root: Path, name: str) -> bytes:
     if (declared != name or not isinstance(data, dict)
             or data.get("name") != name or data.get("sha256") != digest):
         raise ValueError("Eklenti değişti; yeniden onay gerekli.")
+    if data.get("sandbox") != SANDBOX_VERSION:
+        raise ValueError("Eski onay (yalıtımsız dönemden): izinleri görüp yeniden onaylayın.")
+    if data.get("permissions") != requested_permissions(raw):
+        raise ValueError("İzinler değişti; yeniden onay gerekli.")
+    why = quarantined(root, name)
+    if why:
+        raise ValueError(f"Karantinada: {why}")
     return raw
 
 
@@ -113,6 +168,8 @@ def installed_names(root: Path) -> list[str]:
     for entry in root.iterdir():
         if entry.name.endswith(".approval.json"):
             name = entry.name[:-len(".approval.json")]
+        elif entry.name.endswith(".quarantine.json"):
+            name = entry.name[:-len(".quarantine.json")]
         elif entry.suffix == ".py":
             name = entry.stem
         else:
@@ -135,3 +192,4 @@ def remove(root: Path, name: str) -> None:
     """Revoke first; if deletion fails, the remaining source stays unapproved."""
     revoke(root, name)
     (root / (name + ".py")).unlink(missing_ok=True)
+    (root / (name + ".quarantine.json")).unlink(missing_ok=True)
