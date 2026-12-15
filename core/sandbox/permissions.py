@@ -62,9 +62,10 @@ def secret_places() -> list[Path]:
     """Folders and files no plugin may reach, even inside a folder the user granted."""
     home = Path.home()
     root = Path(__file__).resolve().parents[2]
+    from core import identity
     places = [root, home / ".ssh", home / ".gnupg", home / ".aws", home / ".config" / "gcloud",
-              home / ".friday", home / ".friday_profiles", home / ".aether", home / ".aether_profiles",
-              home / ".git-credentials", home / ".netrc"]
+              home / ".friday", home / ".friday_profiles", home / identity.LEGACY_HOME_DIR,
+              home / identity.LEGACY_PROFILES_DIR, home / ".git-credentials", home / ".netrc"]
     try:
         from core.identity import data_home
         places.append(data_home())
@@ -73,7 +74,7 @@ def secret_places() -> list[Path]:
     for var in ("LOCALAPPDATA", "APPDATA"):
         base = os.environ.get(var)
         if base:
-            places += [Path(base) / "FridayAssistant", Path(base) / "AetherMurat", Path(base) / "FRIDAY",
+            places += [Path(base) / "FridayAssistant", Path(base) / identity.LEGACY_DATA_DIR, Path(base) / "FRIDAY",
                        Path(base) / "Google" / "Chrome", Path(base) / "Microsoft" / "Credentials",
                        Path(base) / "Microsoft" / "Protect"]
     out = []
