@@ -408,11 +408,6 @@ class MainWindow(QMainWindow):
 
         self._log._ai_name_lc = self._assistant_name.lower()
 
-        self._clock_tmr = QTimer(self)
-        self._clock_tmr.timeout.connect(self._tick_clock)
-        self._clock_tmr.start(1000)
-        self._tick_clock()
-
         # Metric update timer
         self._metric_tmr = QTimer(self)
         self._metric_tmr.timeout.connect(self._update_metrics)
@@ -1581,52 +1576,33 @@ class MainWindow(QMainWindow):
             self._row_proc.set_value("--")
 
     def _build_header(self) -> QWidget:
-        """The top of the screen: a large greeting on the left ("İyi akşamlar, patron"),
-        and a small glass island on the right with what FRIDAY is doing, the time and
-        the date. The mark and every section live in the rail on the left."""
+        """The top of the screen holds one thing: a glass pill in the middle saying
+        what FRIDAY is doing. No greeting, clock or date. The mark and every section
+        live in the rail on the left."""
         w = HeaderBar()
-        w.setFixedHeight(96)
+        w.setFixedHeight(76)
         self._header = w
         grid = QGridLayout(w)
-        grid.setContentsMargins(130, 18, 28, 10)
-        grid.setColumnStretch(0, 1)
+        grid.setContentsMargins(130, 18, 28, 6)
 
-        left = QWidget(w)
-        col = QVBoxLayout(left)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(2)
-        self._greet_lbl = QLabel("Merhaba, patron")
-        self._greet_lbl.setFont(px_font(30, QFont.Weight.Light, spacing=0.2))
-        self._greet_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        col.addWidget(self._greet_lbl)
         self._title_lbl = QLabel("FRIDAY")                 # kept for code that renames the assistant
         self._title_lbl.hide()
-        self._date_lbl = QLabel("")
-        self._date_lbl.setFont(px_font(12, QFont.Weight.Medium, spacing=0.6))
-        self._date_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        col.addWidget(self._date_lbl)
 
         island = QFrame(w)
         island.setObjectName("statusIsland")
         island.setStyleSheet(f"QFrame#statusIsland {{ background: {C.PANEL}; border: 1px solid {C.BORDER};"
                              f" border-radius: 24px; }}")
         lay = QHBoxLayout(island)
-        lay.setContentsMargins(8, 6, 18, 6)
-        lay.setSpacing(14)
+        lay.setContentsMargins(8, 6, 8, 6)
         self._state_chip = StateChip(island)
         lay.addWidget(self._state_chip)
-        self._clock_lbl = QLabel("00:00")
-        self._clock_lbl.setFont(px_font(22, QFont.Weight.Light, mono=False, spacing=0.5))
-        self._clock_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        lay.addWidget(self._clock_lbl)
 
         self._drawer_btn = QPushButton("AYARLAR")                # kept hidden: settings live in the rail
         self._drawer_btn.setCheckable(True)
         self._drawer_btn.clicked.connect(self._open_settings_page)
         self._drawer_btn.hide()
 
-        grid.addWidget(left, 0, 0, Qt.AlignmentFlag.AlignVCenter)
-        grid.addWidget(island, 0, 1, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        grid.addWidget(island, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         return w
 
     def _build_update_button(self):
@@ -1738,20 +1714,8 @@ class MainWindow(QMainWindow):
         finally:
             self._restart_in_progress = False
 
-    @staticmethod
-    def greeting(hour: int) -> str:
-        return ("İyi geceler" if hour < 5 or hour >= 22 else "Günaydın" if hour < 12
-                else "İyi günler" if hour < 18 else "İyi akşamlar") + ", patron"
-
     def _tick_clock(self):
-        self._clock_lbl.setText(time.strftime("%H:%M"))
-        days = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
-        months = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
-                  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
-        now = time.localtime()
-        self._date_lbl.setText(f"{now.tm_mday} {months[now.tm_mon - 1]} {now.tm_year}, {days[now.tm_wday]}")
-        if hasattr(self, "_greet_lbl"):
-            self._greet_lbl.setText(self.greeting(now.tm_hour))
+        """No clock on screen any more; the timer is kept for code that hangs off it."""
 
     @staticmethod
     def _wordmark(display: str) -> str:
@@ -2002,8 +1966,6 @@ class MainWindow(QMainWindow):
                 lbl.setVisible(H >= 760)
         left0 = m + rail + 22                                  # everything else starts right of the rail
         self._header.layout().setContentsMargins(left0, 18, 28, 10)
-        self._date_lbl.setVisible(W >= 760)
-        self._greet_lbl.setVisible(W >= 620)
         stack = getattr(self, '_hud_cam_stack', None)
         page_open = stack is not None and stack.currentWidget() is not getattr(self, 'hud', None)
         top = self._header.height() + 4
