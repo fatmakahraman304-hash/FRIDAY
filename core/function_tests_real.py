@@ -960,7 +960,7 @@ def composio_items():
                 try:
                     r = composio.execute(tool["slug"], {})
                 except Exception as exc:
-                    return _r(FAIL, f"{label}: {tool['slug']} çalışmadı: {str(exc)[:120]}")
+                    r = {"ok": False, "error": str(exc)}     # read like any failed reply: maybe it wants an id
                 if r.get("ok"):
                     return _r(OK, f"{label} gerçekten çalışıyor: {tool['slug']} okundu "
                                   "(hiçbir şey gönderilmedi/değiştirilmedi)")
@@ -969,6 +969,25 @@ def composio_items():
                     return _r(WARN, f"{label}: {last[:200]}", "composio.dev → Connected accounts: fazla olan hesabı kaldır.")
                 if not NEEDS_INPUT.search(r.get("error", "")):
                     break
+            for extra in ("search", "list"):  # only id-hungry tools came up: ask for a list/search tool by name
+                if NEEDS_INPUT.search(last) and "_tried_" + extra not in state:
+                    state["_tried_" + extra] = True
+                    try:
+                        more = composio.search(f"{extra} {label} files or items without an id (read only)")
+                        more = [x for x in _read_only_tools(more.get("tools", []))
+                                if str(x.get("slug", "")).lower().startswith(slug)
+                                and {"LIST", "SEARCH", "FIND", "FETCH"} & set(str(x["slug"]).upper().split("_"))
+                                and x["slug"] not in {y["slug"] for y in tools[:3]}]
+                        if more:
+                            r = composio.execute(more[0]["slug"], {})
+                            if r.get("ok"):
+                                return _r(OK, f"{label} gerçekten çalışıyor: {more[0]['slug']} okundu "
+                                              "(hiçbir şey gönderilmedi/değiştirilmedi)")
+                            last = f"{more[0]['slug']}: {r.get('error', '')}"
+                    except Exception as exc:
+                        last = f"{last} · {str(exc)[:80]}"
+            state.pop("_tried_search", None)
+            state.pop("_tried_list", None)
             if NEEDS_INPUT.search(last):
                 return _r(WARN, f"{label} bağlı ama okuma araçları bir belge/kimlik istiyor; boş okuma yapılamadı "
                                 f"({last[:120]})")
