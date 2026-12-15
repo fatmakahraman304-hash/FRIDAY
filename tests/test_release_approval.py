@@ -25,7 +25,7 @@ class Api:
         self.routes = routes
         self.calls = []
 
-    def __call__(self, method, path, tok="", body=None, timeout=20):
+    def __call__(self, method, path, tok="", body=None, timeout=20, step=""):
         self.calls.append((method, path, tok, body))
         for key, val in self.routes.items():
             if key in path:
@@ -90,10 +90,19 @@ class ApproveTests(unittest.TestCase):
     def test_bad_token_is_a_clear_sentence(self):
         def boom(req, timeout=20):
             raise HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b'{"message":"Bad credentials"}'))
-        with mock.patch.object(ra, "urlopen", boom):
+        with mock.patch.object(ra, "urlopen", boom), mock.patch.object(ra, "forget_token") as forget:
             with self.assertRaises(ra.ApprovalError) as c:
-                ra._call("GET", "/x", "github_pat_bad")
-        self.assertIn("anahtar", str(c.exception))
+                ra._call("GET", "/x", "github_pat_bad", step="onayı gönderme")
+        msg = str(c.exception)
+        self.assertIn("Bad credentials", msg)          # GitHub's own words are shown
+        self.assertIn("onayı gönderme", msg)           # and which step failed
+        forget.assert_called_once()                    # so the next GÜNCELLE asks for a new token
+
+    def test_reading_runs_needs_no_token(self):
+        api = Api(**{"/actions/runs?head_sha": runs("waiting"), "/compare/": {"commits": []}})
+        with mock.patch.object(ra, "_call", api), mock.patch.object(ra, "token", return_value="github_pat_x"):
+            ra.pending(SHA, CUR)
+        self.assertTrue(all(c[2] == "" for c in api.calls))
 
     def test_wait_signed(self):
         seq = iter([{"state": "waiting"}, {"state": "running"}, {"state": "running"}, {"state": "done"}])

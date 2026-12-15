@@ -61,7 +61,7 @@ def looks_like_token(value: str) -> bool:
 
 
 def save_token(value: str) -> None:
-    value = str(value or "").strip()
+    value = "".join(str(value or "").split())          # pasted with a space or line break
     if not looks_like_token(value):
         raise ApprovalError("Bu bir GitHub anahtarına benzemiyor (github_pat_… ile başlamalı).")
     from memory.config_manager import update_config
@@ -74,7 +74,8 @@ def forget_token() -> None:
 
 
 # ── GitHub ──────────────────────────────────────────────────────────────────
-def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeout: float = 20):
+def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeout: float = 20,
+          step: str = ""):
     headers = {"User-Agent": "Friday-Updater", "Accept": "application/vnd.github+json",
                "X-GitHub-Api-Version": "2022-11-28"}
     if tok:
@@ -95,10 +96,18 @@ def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeo
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         e.close()
+        where = f" ({step})" if step else ""
         if e.code in (401, 403) and tok:
-            raise ApprovalError("GitHub onay anahtarı kabul edilmedi (süresi dolmuş ya da izni eksik). "
-                                "Yeni bir anahtar gir: " + TOKEN_HELP) from None
-        raise ApprovalError(f"GitHub {e.code}: {detail or e.reason}") from None
+            # The saved token cannot do this: forget it, so the next GÜNCELLE asks for a new one.
+            try:
+                forget_token()
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+            why = {401: "anahtar geçersiz ya da süresi dolmuş"}.get(e.code, "anahtarın bu işe izni yok")
+            raise ApprovalError(f"GitHub onay anahtarını reddetti{where}: {why} — GitHub'ın cevabı: "
+                                f"\"{detail or e.reason}\". Kayıtlı anahtar silindi; GÜNCELLE'ye yeniden "
+                                "basınca yenisi sorulur. " + TOKEN_HELP) from None
+        raise ApprovalError(f"GitHub {e.code}{where}: {detail or e.reason}") from None
 
 
 def signing_run(sha: str, tok: str = "") -> dict | None:
@@ -127,8 +136,7 @@ def changes(base: str, head: str, tok: str = "") -> list[str]:
 def pending(sha: str, current: str = "") -> dict:
     """What GÜNCELLE should do for `sha`:
     {"state": "waiting" | "running" | "done" | "failed" | "none", "run_id", "changes": [...]}"""
-    tok = token()
-    run = signing_run(sha, tok)
+    run = signing_run(sha)               # public repository: reading needs no token
     if run is None:
         return {"state": "none", "run_id": None, "changes": []}
     st, concl = run.get("status"), run.get("conclusion")
@@ -141,7 +149,7 @@ def pending(sha: str, current: str = "") -> dict:
     else:
         state = "running"
     return {"state": state, "run_id": run.get("id"), "url": run.get("html_url", ""),
-            "conclusion": concl, "changes": changes(current, sha, tok) if current and state == "waiting" else []}
+            "conclusion": concl, "changes": changes(current, sha) if current and state == "waiting" else []}
 
 
 def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onaylandı") -> int:
@@ -149,7 +157,8 @@ def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onayland
     tok = token()
     if not tok:
         raise ApprovalError("GitHub onay anahtarı kayıtlı değil.")
-    waits = _call("GET", f"/actions/runs/{int(run_id)}/pending_deployments", tok) or []
+    waits = _call("GET", f"/actions/runs/{int(run_id)}/pending_deployments", tok,
+                  step="bekleyen onayı okuma — Actions: Read-only izni gerekir") or []
     ids = [w["environment"]["id"] for w in waits
            if w.get("current_user_can_approve") and (w.get("environment") or {}).get("name") == ENVIRONMENT]
     if not ids:
@@ -158,7 +167,8 @@ def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onayland
                                 "onaylayıcı olarak ekli olmalı).")
         raise ApprovalError("Onay bekleyen bir imzalama yok.")
     _call("POST", f"/actions/runs/{int(run_id)}/pending_deployments", tok,
-          {"environment_ids": ids, "state": "approved", "comment": comment})
+          {"environment_ids": ids, "state": "approved", "comment": comment},
+          step="onayı gönderme — Deployments: Read and write izni gerekir")
     return len(ids)
 
 
