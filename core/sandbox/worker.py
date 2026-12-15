@@ -167,9 +167,22 @@ def main():
     # The pipes move to private descriptors; 0, 1 and 2 become the null device, so a
     # print() in the plugin cannot write into the channel by accident.
     rfd, wfd = os.dup(0), os.dup(1)
-    null = os.open(os.devnull, os.O_RDWR)
-    for fd in (0, 1):
-        os.dup2(null, fd)
+    try:
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1):
+            os.dup2(null, fd)
+    except OSError:                  # Windows app container: not even NUL may be opened
+        for fd in (0, 1):
+            os.close(fd)
+
+    class _Discard:
+        def write(self, s):
+            return len(s)
+
+        def flush(self):
+            pass
+    sys.stdout = _Discard()
+    sys.stdin = None
     ch = Channel(rfd, wfd)
     init = ch.recv()
     if init.get("type") != "init":
