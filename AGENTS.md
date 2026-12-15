@@ -66,9 +66,17 @@ A plugin is one file `plugins/<name>.py` (no leading underscore) with:
 Helper modules may live beside it with a leading underscore
 (`plugins/_helper.py`); the loader skips those. See `plugins/_template.py`.
 
-A new plugin is **enabled automatically** the moment its file exists — nothing
-needs to be registered or switched on. Never edit `config/api_keys.json` to
-"enable" one; that file holds the user's API keys and settings.
+A new built-in plugin must also be listed in `plugins/_shipped.txt` (an action in
+`actions/_shipped.txt`): FRIDAY runs inside its own process only the files it ships, and
+any other `.py` found in those folders is moved to the user plugin store, where it can only
+run in the sandbox after the user approves it (`core/shipped_code.py`). Once listed, a
+plugin is enabled automatically — nothing else needs to be registered or switched on.
+Never edit `config/api_keys.json` to "enable" one; that file holds the user's API keys and
+settings.
+
+Tools FRIDAY learns at the user's request (`plugins/learn_new_skill.py`) are NOT built-in
+plugins: they are written to the user plugin store and run only in the operating-system
+sandbox after the user approves them (`core/sandbox/`, `docs/learned-tools-sandbox.md`).
 
 ## Asking a model for something
 

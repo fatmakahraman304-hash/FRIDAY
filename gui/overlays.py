@@ -664,21 +664,12 @@ class PluginManagerOverlay(HudFramed, QWidget):
                                     f"Bu bilgisayarda eklentiler güvenle yalıtılamıyor ({how}).\n"
                                     "FRIDAY yalıtımsız eklenti çalıştırmaz.")
                 return
-            dialog = QMessageBox(self)
-            dialog.setIcon(QMessageBox.Icon.Question)
-            dialog.setWindowTitle("Python eklentisi onayı")
-            dialog.setTextFormat(Qt.TextFormat.PlainText)
-            flags = ("\nKodda dikkat çeken: " + ", ".join(report["flags"])) if report["flags"] else ""
-            dialog.setText(
-                f"Eklenti: {name}\nSHA-256: {digest}\n\n"
-                f"Ayrı ve yalıtılmış bir süreçte çalışır ({how}). FRIDAY'in anahtarlarını, "
-                "dosyalarını ve belleğini göremez; yalnız aşağıdakileri FRIDAY'den isteyebilir:\n\n• "
-                + "\n• ".join(report["lines"]) + flags +
-                "\n\nKod ya da izinler değişirse yeniden onay istenir."
-            )
-            dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            dialog.setDefaultButton(QMessageBox.StandardButton.No)
-            if dialog.exec() != int(QMessageBox.StandardButton.Yes):
+            from core.sandbox import learned
+            report.update({"agent": "kullanıcı (dosyadan)", "summary": learned.analyze(raw)["summary"],
+                           "risks": sorted(set(learned.analyze(raw)["risks"]) | set(report.get("flags", []))),
+                           "description": str(learned.analyze(raw)["meta"].get("description", ""))[:300]})
+            from gui.tool_approval import ask
+            if not ask(self, report):
                 return
             manager.install(selected)
             manager.approve(name, digest, self._reserved_plugins)
@@ -702,6 +693,18 @@ class PluginManagerOverlay(HudFramed, QWidget):
             )
             if not accepted:
                 return
+            if not delete_source:
+                from core.user_plugin_approval import approved_source
+                try:
+                    approved_source(root, name)
+                except ValueError:                     # waiting (a learned tool, a changed one): approve it
+                    from core.sandbox import learned
+                    from gui.tool_approval import ask
+                    info = learned.report(name)
+                    if ask(self, info):
+                        manager.approve(name, info["sha256"], self._reserved_plugins)
+                        QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlatın.")
+                    return
             verb = "kaldırmak" if delete_source else "onayını geri çekmek"
             dialog = QMessageBox(self)
             dialog.setIcon(QMessageBox.Icon.Warning)

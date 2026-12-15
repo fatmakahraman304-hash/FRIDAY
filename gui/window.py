@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
     _engine_status_sig = pyqtSignal(str, str)
     _mode_note_sig  = pyqtSignal(str)        # a standing mode beside the state: quiet, meeting …
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
+    _tool_approval_sig = pyqtSignal(object, object)   # (report, decided) — a learned tool awaits the user
     _audit_sig      = pyqtSignal(bool)       # open the system audit page (True: run it now)
     _world_map_sig = pyqtSignal(bool)
     _map_search_sig = pyqtSignal(object, str)
@@ -437,6 +438,7 @@ class MainWindow(QMainWindow):
         self._scan_request_sig.connect(self._start_camera_scan)
         self._scan_result_sig.connect(self._show_camera_scan)
         self._content_sig.connect(self._show_content)
+        self._tool_approval_sig.connect(self._ask_tool_approval)
         self._audit_sig.connect(lambda run: self._open_audit_page(run=False) if not run else (self._open_audit_page(), self._audit_page.start()))
         self._prototype_sig.connect(self._open_prototype)
         self._holo_desk_sig.connect(self._holo_desk_command)
@@ -1385,6 +1387,21 @@ class MainWindow(QMainWindow):
             done.write_text("1", encoding="utf-8")
         except Exception as exc:
             print(f"[FRIDAY] shortcut icon: {exc}")
+
+    def _ask_tool_approval(self, report, decided):
+        """A learned tool waits: the person decides here, with a click."""
+        try:
+            from gui.tool_approval import ask
+            self.raise_()
+            self.activateWindow()
+            approved = ask(self, report)
+        except Exception as exc:
+            print(f"[FRIDAY] tool approval dialog: {exc}")
+            approved = False
+        try:
+            decided(bool(approved))
+        except Exception as exc:
+            print(f"[FRIDAY] tool approval: {exc}")
 
     def _create_desktop_shortcut(self):
         """
