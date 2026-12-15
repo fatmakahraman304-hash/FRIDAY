@@ -44,6 +44,7 @@ from collections import deque
 from PyQt6.QtGui import QPolygonF, QTextBlockFormat, QTextCharFormat
 
 from gui.style import (blend, chamfer, hud_font, px_font, scroll_css, with_alpha)
+from core.identity import BACKUP_DIRS
 
 
 class MetricBar(QWidget):
@@ -144,7 +145,7 @@ class LogWidget(QTextEdit):
         self._pos     = 0
         self._tag     = "sys"
         self._fmt     = QTextCharFormat()
-        self._ai_name_lc = "aether"   # updated when assistant name changes
+        self._ai_name_lc = "friday"   # updated when assistant name changes
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._enqueue)
@@ -163,7 +164,7 @@ class LogWidget(QTextEdit):
         tl = text.lower()
         if tl.startswith("you:"):
             return "you", "SİZ", rest.strip()
-        if sep and (tl.startswith(f"{self._ai_name_lc}:") or tl.startswith("aether:")):
+        if sep and (tl.startswith(f"{self._ai_name_lc}:") or tl.startswith("friday:")):
             return "ai", head.strip().upper(), rest.strip()
         key = head.strip().lower()
         if sep and key in self._TAGS:
@@ -274,7 +275,7 @@ def _fmt_size(size: int) -> str:
 # the count of files the coding model will actually look at.
 _SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
               "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
-              ".idea", ".vscode", ".next", "target", ".aether_backup"}
+              ".idea", ".vscode", ".next", "target", *BACKUP_DIRS}
 
 
 def _count_files(folder: Path, cap: int = 5000) -> int:

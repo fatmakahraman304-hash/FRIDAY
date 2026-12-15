@@ -207,7 +207,7 @@ def check_code(code: str) -> str:
     if bad:
         return f"Betikte izin verilmeyen ifade: {bad.group(0)}"
     try:
-        compile(code, "<aether-blender>", "exec")
+        compile(code, "<friday-blender>", "exec")
     except SyntaxError as exc:
         return f"SyntaxError: {exc.msg} (satır {exc.lineno})"
     return ""

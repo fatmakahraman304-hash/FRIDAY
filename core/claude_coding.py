@@ -30,7 +30,7 @@ def _executable() -> str:
 
 def generate_content(prompt: str):
     executable = _executable()
-    with tempfile.TemporaryDirectory(prefix="aether-claude-") as folder:
+    with tempfile.TemporaryDirectory(prefix="friday-claude-") as folder:
         try:
             result = subprocess.run(
                 [executable, "--print", "--output-format", "json", "--tools", "",

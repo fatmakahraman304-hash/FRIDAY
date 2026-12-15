@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from core import aether_agent
+from core import friday_agent
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _COOL_FILE = BASE_DIR / "config" / "coding_cooldown.json"
@@ -20,17 +20,17 @@ LIMIT_REST = 60 * 60           # usage limit: try the best again after an hour
 DOWN_REST = 15 * 60            # signed out / not installed / would not start
 GEMINI = ""                    # the Gemini ladder (never rests)
 
-AGENTS = (aether_agent.PROVIDER_ID,)
-NAMES = {aether_agent.PROVIDER_ID: "FRIDAY kod ajanı (NVIDIA → Gemini)",
+AGENTS = (friday_agent.PROVIDER_ID,)
+NAMES = {friday_agent.PROVIDER_ID: "FRIDAY kod ajanı (NVIDIA → Gemini)",
          GEMINI: "Gemini"}
 
 _lock = threading.Lock()
 
 
 def name(provider: str) -> str:
-    if provider == aether_agent.PROVIDER_ID:
+    if provider == friday_agent.PROVIDER_ID:
         try:
-            top = [b.model for b in aether_agent.frontier_brains()]
+            top = [b.model for b in friday_agent.frontier_brains()]
         except Exception:
             top = []
         if top:

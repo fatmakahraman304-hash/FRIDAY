@@ -62,7 +62,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             stopped.append(f"sıradaki {len(waiting)} Blender işi")
         w = which.lower()
         if action == "cancel" and (not w or any(
-                term in w for term in ("kod", "code", "agent", "aether"))):
+                term in w for term in ("kod", "code", "agent", "friday"))):
             try:
                 from actions import dev_agent
                 if dev_agent.request_code_agent_cancel():

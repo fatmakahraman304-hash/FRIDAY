@@ -31,11 +31,11 @@ def log_dir() -> Path:
 
 
 def path() -> Path:
-    return _path or (log_dir() / "aether.log")
+    return _path or (log_dir() / "friday.log")
 
 
 def _rotate():
-    """aether.log → aether.log.1 → … → aether.log.KEEP (the oldest is dropped) once it passes MAX_BYTES."""
+    """friday.log → friday.log.1 → … → friday.log.KEEP (the oldest is dropped) once it passes MAX_BYTES."""
     global _file
     p = path()
     try:
@@ -113,7 +113,7 @@ def install(directory: Path | None = None) -> Path:
         return path()
     d = Path(directory) if directory else log_dir()
     d.mkdir(parents=True, exist_ok=True)
-    _path = d / "aether.log"
+    _path = d / "friday.log"
     _file = open(_path, "a", encoding="utf-8", errors="replace")
     _installed = True
     write(f"──────── FRIDAY başladı (Python {sys.version.split()[0]}, {sys.platform}) ────────")

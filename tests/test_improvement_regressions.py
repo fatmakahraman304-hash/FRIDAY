@@ -26,7 +26,7 @@ class QtFixtureTests(unittest.TestCase):
             "gui/test_book_panel.py": fixture,
             "actions/book_panel.py": fixture,
             "ui.py": fixture,
-        }, {"profiles": ["aether"]})
+        }, {"profiles": ["friday"]})
         self.assertEqual(set(checks), {
             "gui/book_panel.py", "gui/test_book_panel.py", "actions/book_panel.py",
         })

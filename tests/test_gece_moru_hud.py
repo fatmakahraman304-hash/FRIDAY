@@ -1,4 +1,4 @@
-"""MARK HUD design and the self-check page stay wired on every surface."""
+"""Gece Moru design and the self-check page stay wired on every surface."""
 import re
 import unittest
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class MarkHud(unittest.TestCase):
+class GeceMoruHud(unittest.TestCase):
     def test_shared_files_are_identical_copies(self):
         for name in ("stark.js", "reactor.js", "friday-theme.css", "denetim.html"):
             self.assertEqual((ROOT / "web" / name).read_bytes(),
@@ -46,7 +46,7 @@ class MarkHud(unittest.TestCase):
     def test_app_selftest_mode_never_touches_the_saved_profile(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
         self.assertIn("q.get('selftest') === '1'", app)
-        self.assertIn("if (!SELFTEST) localStorage.setItem('aether_web'", app)
+        self.assertIn("if (!SELFTEST) localStorage.setItem('friday_web'", app)
         self.assertIn("!SELFTEST && 'serviceWorker' in navigator", app)
 
     def test_desktop_palette_is_gece_moru(self):
@@ -55,7 +55,7 @@ class MarkHud(unittest.TestCase):
         self.assertEqual(theme.C.ACC, "#ff5fd2")
         self.assertEqual(theme.C.BG, "#07061a")
         self.assertIn('"gece-moru-v1"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
-        self.assertNotIn('"mark-hud-v1"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
+        self.assertNotIn("\"" + "mark" + "-hud-v1\"", (ROOT / "gui/window.py").read_text(encoding="utf-8"))
         self.assertNotIn('"rose-v2"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
 
 

@@ -62,13 +62,13 @@ class FreePoolTests(unittest.TestCase):
             self.assertEqual(free_models.usage_report()["groq:test"]["tokens"], 15)
 
     def test_code_agent_uses_pool_without_gemini(self):
-        from core import aether_agent
+        from core import friday_agent
         with patch.object(free_models, "settings", return_value=self.block), \
-             patch.object(aether_agent, "_gemini_key", return_value=""), \
-             patch.object(aether_agent, "_settings", return_value={}):
-            brains = aether_agent.brains()
+             patch.object(friday_agent, "_gemini_key", return_value=""), \
+             patch.object(friday_agent, "_settings", return_value={}):
+            brains = friday_agent.brains()
             self.assertEqual(brains[0].model, "openai/gpt-oss-120b")
-            self.assertTrue(aether_agent.available())
+            self.assertTrue(friday_agent.available())
 
 
 if __name__ == "__main__":

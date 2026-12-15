@@ -20,7 +20,7 @@ class RestartManagerTests(unittest.TestCase):
         self.helper.write_text("# restart helper for test\n", encoding="utf-8")
         self.env = patch.dict(os.environ, {
             "LOCALAPPDATA": self.tmp.name,
-            "AETHER_MANAGED_RESTART": "0",
+            "FRIDAY_MANAGED_RESTART": "0",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -41,7 +41,7 @@ class RestartManagerTests(unittest.TestCase):
         self.assertTrue((Path(self.tmp.name) / "Friday/logs/restart.log").is_file())
 
     def test_supervised_restart_does_not_launch_second_process(self):
-        os.environ["AETHER_MANAGED_RESTART"] = "1"
+        os.environ["FRIDAY_MANAGED_RESTART"] = "1"
         self.helper.unlink()
         with patch("core.restart_manager.subprocess.Popen") as launch:
             self.assertEqual(schedule_restart(self.root, 1234), "managed")

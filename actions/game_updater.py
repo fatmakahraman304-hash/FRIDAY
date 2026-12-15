@@ -809,10 +809,17 @@ def _schedule_daily_update(hour: int = 3, minute: int = 0) -> str:
     return _schedule_linux(hour, minute)
 
 
+TASK = "FRIDAY_GameUpdater"
+TASKS = (TASK, "AETHER_GameUpdater")            # the second: made by a version before the rename
+LABEL = "com.friday.gameupdater"
+LABELS = (LABEL, "com.aether.gameupdater")
+
+
 def _schedule_windows(hour: int, minute: int) -> str:
-    task_name   = "AETHER_GameUpdater"
+    task_name   = TASK
     script_path = Path(__file__).resolve()
-    subprocess.run(["schtasks", "/Delete", "/TN", task_name, "/F"], capture_output=True, **_CNW)
+    for old in TASKS:                                  # today's task and the one an older version made
+        subprocess.run(["schtasks", "/Delete", "/TN", old, "/F"], capture_output=True, **_CNW)
     for extra in (["/RL", "HIGHEST", "/RU", "SYSTEM"], []):
         cmd    = ["schtasks", "/Create", "/TN", task_name,
                   "/TR", f'"{sys.executable}" "{script_path}" --scheduled',
@@ -826,13 +833,13 @@ def _schedule_windows(hour: int, minute: int) -> str:
 def _schedule_mac(hour: int, minute: int) -> str:
     plist_dir   = Path.home() / "Library" / "LaunchAgents"
     plist_dir.mkdir(parents=True, exist_ok=True)
-    plist_path  = plist_dir / "com.aether.gameupdater.plist"
+    plist_path  = plist_dir / f"{LABEL}.plist"
     script_path = Path(__file__).resolve()
     plist_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>Label</key><string>com.aether.gameupdater</string>
+    <key>Label</key><string>{LABEL}</string>
     <key>ProgramArguments</key>
     <array>
         <string>{sys.executable}</string>
@@ -860,12 +867,12 @@ def _schedule_mac(hour: int, minute: int) -> str:
 
 def _schedule_linux(hour: int, minute: int) -> str:
     script_path = Path(__file__).resolve()
-    marker      = "# AETHER_GameUpdater"
+    marker      = "# " + TASK
     cron_entry  = f"{minute} {hour} * * * {sys.executable} {script_path} --scheduled  {marker}"
     try:
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
         lines    = [l for l in existing.stdout.splitlines()
-                    if marker not in l and str(script_path) not in l]
+                    if not any(t in l for t in TASKS) and str(script_path) not in l]
         lines.append(cron_entry)
         proc = subprocess.run(["crontab", "-"],
                               input="\n".join(lines) + "\n",
@@ -879,24 +886,24 @@ def _schedule_linux(hour: int, minute: int) -> str:
 
 def _cancel_scheduled_update() -> str:
     if is_windows():
-        result = subprocess.run(
-            ["schtasks", "/Delete", "/TN", "AETHER_GameUpdater", "/F"],
-            capture_output=True, text=True, **_CNW
-        )
+        codes = [subprocess.run(["schtasks", "/Delete", "/TN", t, "/F"],
+                                capture_output=True, text=True, **_CNW).returncode for t in TASKS]
         return ("Scheduled update cancelled."
-                if result.returncode == 0 else "No scheduled update found.")
+                if 0 in codes else "No scheduled update found.")
     if is_mac():
-        plist_path = Path.home() / "Library" / "LaunchAgents" / "com.aether.gameupdater.plist"
-        if plist_path.exists():
-            subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True)
-            plist_path.unlink()
-            return "Scheduled update cancelled."
-        return "No scheduled update found."
+        found = False
+        for label in LABELS:
+            plist_path = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+            if plist_path.exists():
+                subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True)
+                plist_path.unlink()
+                found = True
+        return "Scheduled update cancelled." if found else "No scheduled update found."
 
     try:
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
         lines    = [l for l in existing.stdout.splitlines()
-                    if "AETHER_GameUpdater" not in l]
+                    if not any(t in l for t in TASKS)]
         subprocess.run(["crontab", "-"],
                        input="\n".join(lines) + "\n", text=True)
         return "Scheduled update cancelled."
@@ -906,10 +913,11 @@ def _cancel_scheduled_update() -> str:
 
 def _get_schedule_status() -> str:
     if is_windows():
-        result = subprocess.run(
-            ["schtasks", "/Query", "/TN", "AETHER_GameUpdater", "/FO", "LIST"],
-            capture_output=True, text=True, **_CNW
-        )
+        for t in TASKS:
+            result = subprocess.run(["schtasks", "/Query", "/TN", t, "/FO", "LIST"],
+                                    capture_output=True, text=True, **_CNW)
+            if result.returncode == 0:
+                break
         if result.returncode != 0:
             return "No scheduled game update found."
         for line in result.stdout.strip().splitlines():
@@ -918,16 +926,14 @@ def _get_schedule_status() -> str:
                 return f"Game update scheduled. {line.strip()}"
         return "Game update is scheduled."
     if is_mac():
-        plist_path = (Path.home() / "Library" / "LaunchAgents"
-                      / "com.aether.gameupdater.plist")
-        return ("Game update is scheduled via launchd."
-                if plist_path.exists() else "No scheduled game update found.")
+        scheduled = any((Path.home() / "Library" / "LaunchAgents" / f"{label}.plist").exists() for label in LABELS)
+        return "Game update is scheduled via launchd." if scheduled else "No scheduled game update found."
 
     try:
         result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-        if "AETHER_GameUpdater" in result.stdout:
+        if any(t in result.stdout for t in TASKS):
             for line in result.stdout.splitlines():
-                if "AETHER_GameUpdater" in line:
+                if any(t in line for t in TASKS):
                     return f"Game update is scheduled: {line.split('#')[0].strip()}"
         return "No scheduled game update found."
     except Exception:

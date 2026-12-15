@@ -41,7 +41,7 @@ ok = True
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=next(c for c in ("/usr/bin/google-chrome", __import__("shutil").which("google-chrome") or "", __import__("shutil").which("chromium") or "") if c), args=["--no-sandbox"])
     ctx = b.new_context(viewport={"width": 430, "height": 900}, user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile")
-    ctx.add_init_script("localStorage.setItem('aether_web', JSON.stringify({id:'wPhone1', tok:'t', gist:'g', key:'', devName:'iPhone', kind:'phone'}));")
+    ctx.add_init_script("localStorage.setItem('friday_web', JSON.stringify({id:'wPhone1', tok:'t', gist:'g', key:'', devName:'iPhone', kind:'phone'}));")
     ctx.route("https://api.github.com/**", gist)
     ctx.route("https://ntfy.sh/**", ntfy)
     ctx.route("https://generativelanguage.googleapis.com/**", lambda r: r.abort())

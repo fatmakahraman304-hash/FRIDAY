@@ -41,7 +41,6 @@ def artifact_home(base, *, logs=False):
     legacy = base / ('Aether' if logs else 'AETHER')
     return legacy if legacy.is_dir() else base / ('Friday' if logs else 'FRIDAY')
 
-LEGACY_SPOKEN_NAME = 'aether'
 
 
 DEV_BRANCH_PREFIX = 'friday-dev/'
@@ -50,3 +49,31 @@ LEGACY_DEV_BRANCH_PREFIX = 'aether-dev/'
 
 def is_development_branch(name):
     return name.startswith((DEV_BRANCH_PREFIX, LEGACY_DEV_BRANCH_PREFIX))
+
+
+LEGACY_PROFILES_DIR = '.aether_profiles'
+LEGACY_HOME_DIR = '.aether'
+LEGACY_BACKUP_DIR = '.aether_backup'
+
+
+def _first_existing(legacy, fresh):
+    """The folder a store already lives in (kept where it is, never moved), else the FRIDAY name."""
+    return legacy if legacy.is_dir() else fresh
+
+
+def profiles_home():
+    """Browser profiles (FRIDAY's own Chrome with its Google sign-in) — an existing one is never moved."""
+    return _first_existing(Path.home() / LEGACY_PROFILES_DIR, Path.home() / '.friday_profiles')
+
+
+def reminders_home():
+    return _first_existing(Path.home() / LEGACY_HOME_DIR / 'reminders', Path.home() / '.friday' / 'reminders')
+
+
+BACKUP_DIR = '.friday_backup'
+# a project's backups written before the rename are still skipped and still restorable
+BACKUP_DIRS = (BACKUP_DIR, LEGACY_BACKUP_DIR)
+TEMP_PREFIX = 'friday-'
+# hidden working files of the coding agents, today's and those left by older versions
+HIDDEN_PREFIXES = ('.friday', '.aether')
+

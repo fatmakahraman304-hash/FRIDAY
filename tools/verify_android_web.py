@@ -63,7 +63,7 @@ def check(label, cond, detail=""):
 
 chrome = next(c for c in ("/usr/bin/google-chrome", shutil.which("google-chrome") or "", shutil.which("chromium") or "") if c)
 UA = "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 FridayAndroid/5.0"
-PROFILE = "localStorage.setItem('aether_web', JSON.stringify({id:'wAnd', tok:'t', gist:'g', key:'k', devName:'Telefonum', kind:'phone'}));"
+PROFILE = "localStorage.setItem('friday_web', JSON.stringify({id:'wAnd', tok:'t', gist:'g', key:'k', devName:'Telefonum', kind:'phone'}));"
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
 

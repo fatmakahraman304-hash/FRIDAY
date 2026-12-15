@@ -16,7 +16,7 @@ class RestartTests(unittest.TestCase):
         events = []
         def launch(*args, **kwargs):
             events.append("launch")
-            Path(kwargs["env"]["AETHER_RESTART_RECEIPT"]).touch()
+            Path(kwargs["env"]["FRIDAY_RESTART_RECEIPT"]).touch()
             return SimpleNamespace(poll=lambda: None)
         with patch('tools.restart_app.psutil.Process') as process, patch('tools.restart_app.subprocess.Popen', side_effect=launch):
             process.return_value.wait.side_effect = lambda **kw: events.append('exit')
@@ -41,7 +41,7 @@ class RestartTests(unittest.TestCase):
         real_launch = subprocess.Popen
         with tempfile.TemporaryDirectory() as directory:
             source = ("import os,time\nfrom pathlib import Path\n"
-                      "Path(os.environ['AETHER_RESTART_RECEIPT']).touch()\n" + ending)
+                      "Path(os.environ['FRIDAY_RESTART_RECEIPT']).touch()\n" + ending)
             (Path(directory) / "main.py").write_text(source, encoding="utf-8")
             def launch(*args, **kwargs):
                 child = real_launch(*args, **kwargs)
@@ -49,7 +49,7 @@ class RestartTests(unittest.TestCase):
                 if wait_for_exit:
                     child.wait(timeout=5)
                 else:
-                    receipt = Path(kwargs["env"]["AETHER_RESTART_RECEIPT"])
+                    receipt = Path(kwargs["env"]["FRIDAY_RESTART_RECEIPT"])
                     deadline = time.monotonic() + 5
                     while not receipt.exists() and child.poll() is None and time.monotonic() < deadline:
                         time.sleep(.005)

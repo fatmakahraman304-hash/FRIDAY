@@ -14,7 +14,7 @@ WHY THIS EXISTS
     anyway.
 
 WHAT IT DOES NOW
-    One dedicated profile, ~/.aether_profiles/chrome (the folder FRIDAY already
+    One dedicated profile, profiles_home()/chrome (the folder FRIDAY already
     used, so whatever was signed in there stays). FRIDAY starts the real
     chrome.exe on it — no automation flags, so no warning bar — with a remote
     debugging port on 127.0.0.1 only, and every feature ATTACHES to that one
@@ -39,9 +39,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-PROFILE = Path.home() / ".aether_profiles" / "chrome"
+from core.identity import profiles_home as _profiles
+PROFILE = _profiles() / "chrome"
 _PORT_FILE = PROFILE / "friday_debug_port.txt"
-_LOG = Path.home() / ".aether_profiles" / "friday_chrome.log"
+_LOG = _profiles() / "friday_chrome.log"
 _lock = threading.Lock()
 _OS = platform.system()
 _fresh = False     # set when ensure() has just started Chrome: its first window gets hidden

@@ -50,8 +50,4 @@ _CLOSE_COMMANDS = {
 
 def is_close_command(text: str) -> bool:
     """Yalnızca FRIDAY'ı kapatma niyeti açık olan tam komutları kabul et."""
-    command = normalize_command(text)
-    from core.identity import LEGACY_SPOKEN_NAME
-    return command in _CLOSE_COMMANDS or command in {
-        c.replace("friday", LEGACY_SPOKEN_NAME) for c in _CLOSE_COMMANDS
-    }
+    return normalize_command(text) in _CLOSE_COMMANDS

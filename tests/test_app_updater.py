@@ -470,7 +470,7 @@ class GitLocalChangesTests(unittest.TestCase):
         self.assertIn('stash', msg)
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.new)
         self.assertIn(b'line three', (self.root / 'main.py').read_bytes())
-        self.assertIn('aether-update', self.git('stash', 'list'))
+        self.assertIn('friday-update', self.git('stash', 'list'))
         self.assertIn('MY VERSION', self.git('stash', 'show', '-p', 'stash@{0}'))
         self.assertEqual(self.git('status', '--porcelain', '--untracked-files=no'), '')
 

@@ -23,7 +23,7 @@ def schedule_restart(project_root: Path, current_pid: int,
     if not isinstance(current_pid, int) or current_pid <= 0:
         raise ValueError("FRIDAY yeniden başlatma PID değeri geçersiz.")
 
-    if os.environ.get("AETHER_MANAGED_RESTART") == "1":
+    if "1" in (os.environ.get("FRIDAY_MANAGED_RESTART"), os.environ.get("AETHER_MANAGED_RESTART")):
         # A supervisor from a previous installation restarts on exit code 75.
         return "managed"
 

@@ -25,7 +25,7 @@ def _command() -> list[str]:
 
 
 def generate_content(prompt: str):
-    with tempfile.TemporaryDirectory(prefix="aether-codex-") as folder:
+    with tempfile.TemporaryDirectory(prefix="friday-codex-") as folder:
         reply = Path(folder) / "reply.txt"
         try:
             result = subprocess.run(

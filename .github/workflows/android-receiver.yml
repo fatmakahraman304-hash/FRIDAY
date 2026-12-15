@@ -169,6 +169,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp out/friday-receiver-signed-candidate.apk out/friday-alici.apk
+          # the same file under its old name too: apps installed before the rename update from it
           cp out/friday-receiver-signed-candidate.apk out/aether-alici.apk
           gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
@@ -177,4 +179,4 @@ jobs:
           # can tell that a newer one is out and update without the user hunting for it.
           sed -n "s/^ *versionCode \([0-9]*\).*/\1/p" android-receiver/app/build.gradle | head -1 > out/alici-version.txt
           test -s out/alici-version.txt
-          gh release upload alici out/aether-alici.apk out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload alici out/friday-alici.apk out/aether-alici.apk out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber

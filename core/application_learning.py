@@ -82,7 +82,7 @@ def start(name, goal, player, publish=False):
                 from actions import dev_agent
                 if not (github.WORK / ".git").exists():
                     github.workflow("prepare", "", [])
-                if not github.command(["git", "branch", "--show-current"]).startswith("aether-dev/"):
+                if not github.command(["git", "branch", "--show-current"]).startswith(("friday-dev/", "aether-dev/")):
                     raise RuntimeError("Geliştirme dalı bulunamadı.")
                 if not dev_agent._job_lock.acquire(False):
                     raise RuntimeError("Başka bir kod geliştirme işi sürüyor.")
@@ -113,7 +113,7 @@ def start(name, goal, player, publish=False):
             github._LOCK.release()
             _LOCK.release()
     try:
-        threading.Thread(target=work, daemon=True, name="aether-application-learning").start()
+        threading.Thread(target=work, daemon=True, name="friday-application-learning").start()
     except Exception:
         try:
             set_application(name, "durduruldu", "İş parçacığı başlatılamadı.")

@@ -100,7 +100,7 @@ class BackgroundJobTrackingTests(unittest.TestCase):
                          "Gemini (flash)")
 
     def test_cancel_command_reaches_running_code_agent(self):
-        from core import aether_agent
+        from core import friday_agent
         self._new()
         self.assertTrue(dev_agent._job_lock.acquire(blocking=False))
         try:
@@ -108,16 +108,16 @@ class BackgroundJobTrackingTests(unittest.TestCase):
                  mock.patch("core.jobs.cancel", return_value=[]):
                 message = job_control.run({"action": "cancel", "which": "kod ajanı"})
             self.assertIn("iptal isteği gönderildi", message)
-            self.assertTrue(aether_agent.cancel_requested())
+            self.assertTrue(friday_agent.cancel_requested())
             snapshot = dev_agent._job_snapshot()
             self.assertEqual(snapshot["status"], "cancelling")
             self.assertIsNone(snapshot["finished"])
         finally:
             dev_agent._job_lock.release()
-            aether_agent.reset_cancel()
+            friday_agent.reset_cancel()
 
     def test_cancel_does_not_claim_worker_has_stopped(self):
-        from core import aether_agent
+        from core import friday_agent
         self._new()
         self.assertTrue(dev_agent._job_lock.acquire(blocking=False))
         try:
@@ -126,7 +126,7 @@ class BackgroundJobTrackingTests(unittest.TestCase):
             self.assertIsNone(dev_agent._job_snapshot()["finished"])
         finally:
             dev_agent._job_lock.release()
-            aether_agent.reset_cancel()
+            friday_agent.reset_cancel()
 
     def test_job_control_list_includes_running_code_agent(self):
         self._new()

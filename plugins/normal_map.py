@@ -26,7 +26,7 @@ _last_request = 0.0
 
 def map_command_for_text(text):
     text = " ".join(text.replace("İ", "i").casefold().split()).rstrip(".!?")
-    text = re.sub(r"^(?:friday|aether)[, ]+", "", text)
+    text = re.sub(r"^(?:friday)[, ]+", "", text)
     match = re.fullmatch(r"(?:dünya haritası(?:nı)?|haritayı|harita) (aç|göster|kapat)", text)
     return match[1] != "kapat" if match else None
 
@@ -41,9 +41,9 @@ def search(place):
         _cache.pop(key, None)
         time.sleep(max(0, 1.1 - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
-        endpoint = os.environ.get('AETHER_GEOCODER_URL', 'https://nominatim.openstreetmap.org/search')
+        endpoint = (os.environ.get('FRIDAY_GEOCODER_URL') or os.environ.get('AETHER_GEOCODER_URL') or 'https://nominatim.openstreetmap.org/search')
         request = Request(endpoint + '?' + urlencode({'q':place, 'format':'jsonv2', 'limit':5, 'accept-language':'tr'}),
-            headers={'User-Agent':'AetherPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/JARV-S)'})
+            headers={'User-Agent':'FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/JARV-S)'})
         with urlopen(request, timeout=12) as response:
             values = json.loads(response.read(200000))
         if not isinstance(values, list):
@@ -93,5 +93,5 @@ def run(parameters, player=None, session_memory=None):
                 player.write_log('HARİTA: Yer bulunamadı. Şehir veya ülkeyi de belirtin.')
         except Exception:
             player.write_log('HARİTA: Yer arama servisine ulaşılamadı. Mevcut harita korundu; tekrar deneyin.')
-    threading.Thread(target=work, daemon=True, name='aether-map-search').start()
+    threading.Thread(target=work, daemon=True, name='friday-map-search').start()
     return 'Yer normal haritada aranıyor; birden fazla eşleşme varsa seçim gösterilecek.'

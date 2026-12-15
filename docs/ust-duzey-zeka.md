@@ -22,7 +22,7 @@ girdiğinde dünyanın en güçlü iki modelini önce kullanır:
 → NVIDIA Build → Gemini. Bir model hata verirse (kota, anahtar, kesinti) iş
 geçmişiyle birlikte sıradakine geçer.
 
-**Kod ajanı nasıl daha geniş düşünür** (`core/aether_agent.py`):
+**Kod ajanı nasıl daha geniş düşünür** (`core/friday_agent.py`):
 - Sistem talimatı: amacı ve söylenmeyen beklentileri belirle, en az iki yaklaşımı
   tart, kök nedeni düzelt, sınır durumlarını düşün.
 - `plan` aracı: çok adımlı işte plan yazılır, ilerledikçe güncellenir (kayıtta görünür).

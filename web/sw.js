@@ -1,7 +1,8 @@
 /* FRIDAY web — app shell cache. Network first, so an update reaches every
  * device on its next open; the cache only answers when offline. */
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'development';
-const PREFIX = 'aether-web:' + self.registration.scope + ':';
+const PREFIX = 'friday-web:' + self.registration.scope + ':';
+const OLD_PREFIX = 'aether-web:' + self.registration.scope + ':';   // caches of the build before the rename
 const CACHE = PREFIX + BUILD;
 const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone',
                  'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
@@ -14,7 +15,7 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith(PREFIX) && key !== CACHE).map(key => caches.delete(key))
+    keys.filter(key => (key.startsWith(PREFIX) && key !== CACHE) || key.startsWith(OLD_PREFIX)).map(key => caches.delete(key))
   )).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {
@@ -43,7 +44,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || 'FRIDAY', {
-    body: d.body || '', tag: d.tag || 'aether', renotify: true, icon: 'icon-192.png', badge: 'icon-192.png',
+    body: d.body || '', tag: d.tag || 'friday', renotify: true, icon: 'icon-192.png', badge: 'icon-192.png',
     vibrate: d.tag === 'alarm' ? [500, 200, 500, 200, 500] : [200, 100, 200], data: { url: './' } }));
 });
 self.addEventListener('notificationclick', e => {

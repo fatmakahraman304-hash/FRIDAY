@@ -26,7 +26,7 @@ PLUGIN = {
         "type (text: odaklı kutuya yazar; enter true ise gönderir) | key (key: home, back, up, down, left, right, ok, "
         "volume_up, volume_down, mute, play_pause, power …; times) | wifi (ssid, password: internete bağlar) | "
         "tap / long_press (x, y: projeksiyon pikseli) | swipe / drag (x, y, x2, y2) | scroll (direction) | "
-        "pointer (on: dokunduğu yeri gösteren imleç) | home_screen (on: true FRIDAY ana ekranını projeksiyonun ana ekranı yapar, false eskisine döner) | look (ekranına bakar ve ne olduğunu söyler; question) | aether (FRIDAY'ı projeksiyonda açar: orada da dinler, "
+        "pointer (on: dokunduğu yeri gösteren imleç) | home_screen (on: true FRIDAY ana ekranını projeksiyonun ana ekranı yapar, false eskisine döner) | look (ekranına bakar ve ne olduğunu söyler; question) | friday (FRIDAY'ı projeksiyonda açar: orada da dinler, "
         "konuşur, araştırır) | apps (yüklü uygulamalar) | install_receiver (FRIDAY Alıcı uygulamasını projeksiyona "
         "kurar; bir kez yapılır, sonra laptop kapalıyken de çalışır). device: cihazın adı (boşsa son kullanılan)."
     ),
@@ -64,7 +64,7 @@ def _log(player, text):
 def _describe(png: bytes, question: str) -> str:
     """Gemini looks at the projector's screen."""
     try:
-        from core import gemini, aether_agent
+        from core import gemini, friday_agent
         key = gemini.api_key()
         if not key:
             return ""
@@ -72,7 +72,7 @@ def _describe(png: bytes, question: str) -> str:
                   "ya da ekranda ne var, seçili olan ne." + (f" Ayrıca şunu yanıtla: {question}" if question else ""))
         body = {"contents": [{"role": "user", "parts": [
             {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(png).decode()}}, {"text": prompt}]}]}
-        for model in aether_agent.gemini_models(key)[:4]:
+        for model in friday_agent.gemini_models(key)[:4]:
             if "-pro" in model:
                 continue
             try:
@@ -310,7 +310,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             threading.Thread(target=_look, args=(dev, str(p.get("question") or ""), player), daemon=True,
                              name="adb-look").start()
             return "Projeksiyonun ekranına bakıyorum; görüntü birazdan ekranda, ne olduğunu söyleyeceğim."
-        if act == "aether":
+        if act in ("friday", "aether"):     # the old action name still works
             from core import sync_hub
             key = ""
             try:

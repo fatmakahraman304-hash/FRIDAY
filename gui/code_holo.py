@@ -10,7 +10,7 @@ While a coding job runs, a translucent panel floats over the reactor:
     $ friday modül kur yalan-haber --test
     · damga.ts yazılıyor
 
-Fed by core.aether_agent's event stream through a Qt signal (the agent runs on
+Fed by core.friday_agent's event stream through a Qt signal (the agent runs on
 a worker thread). Code is revealed character by character, so a file the agent
 wrote in one go is still seen being typed. Click the panel to tuck it away;
 it comes back with the next job.

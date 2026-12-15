@@ -32,7 +32,7 @@ Altyapı (hafıza kaydı, ayar okuma) hiç görünmez.
 | Telefon web uygulaması (`web/`) | HUD | Aynı kartlar (`FRIDAY_HUD`), dokunuş nabzı, panel açılışında hologram |
 | Telefon uzaktan kumandası (`dashboard/static/app.html`) | HUD | Masaüstünün kartları telefona da yansır (`type: "hud"` mesajı) |
 | TV sayfası (`tv.html`) | Kalıyor | Tam ekran içerik gösterir; üstüne kart konmaz |
-| Çalışma alanı (QWebEngine) | HUD | MARK teması + dokunuş nabzı; görev ayrıntısı yenilenirken yerinde kalır |
+| Çalışma alanı (QWebEngine) | HUD | Gece Moru teması + dokunuş nabzı; görev ayrıntısı yenilenirken yerinde kalır |
 | Sistem denetimi (`denetim.html`, denetim sayfası) | Zaten HUD | Puan halkası, gruplu satırlar |
 
 ## Sistem olayları (günlükten karta)
@@ -68,7 +68,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `web_search` | ✓ İşlem kartı «WEB ARAMASI» |
 | `windows_power` | ✓ İşlem kartı «GÜÇ» |
 | `youtube_video` | ✓ İşlem kartı «YOUTUBE» |
-| `aether_everywhere` | — Ayar / kurulum / teşhis; sonucu konuşarak ve panelde verir. |
+| `friday_everywhere` | — Ayar / kurulum / teşhis; sonucu konuşarak ve panelde verir. |
 | `android_device` | ✓ İşlem kartı «PROJEKSİYON / TV» |
 | `application_learning` | ✓ İşlem kartı «UYGULAMA ÖĞRENİLİYOR» |
 | `apps` | ✓ İşlem kartı «UYGULAMA BAĞLANTISI» |

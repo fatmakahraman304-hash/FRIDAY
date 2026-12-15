@@ -1349,7 +1349,7 @@ class FridayLive:
             if getattr(loop, "_executor_shutdown_called", False):
                 loop._executor_shutdown_called = False
             loop.set_default_executor(
-                ThreadPoolExecutor(max_workers=32, thread_name_prefix="aether"))
+                ThreadPoolExecutor(max_workers=32, thread_name_prefix="friday"))
 
     async def _watch_reconnect(self):
         """Session-scoped task: when a voluntary reconnect is requested, raise a
@@ -1553,7 +1553,7 @@ class FridayLive:
             return
 
         command, _, instruction = text.strip().partition(" ")
-        if command.casefold() in ("/friday-gelistir", "/friday-yayinla", "/aether-gelistir", "/aether-yayinla"):
+        if command.casefold() in ("/friday-gelistir", "/friday-yayinla"):
             mode = "self_release" if command.casefold().endswith("-yayinla") else "self_edit"
             result = self._plugin_registry.run(
                 "github_develop", {"mode": mode, "instruction": instruction}, player=self.ui
@@ -2602,7 +2602,7 @@ class FridayLive:
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
-        if name == "shutdown_aether":
+        if name in ("shutdown_friday", "shutdown_aether"):
             return types.FunctionResponse(
                 id=fc.id, name=name, response={"result": "Use the explicit application close command."}
             )
@@ -2933,7 +2933,7 @@ class FridayLive:
                     self._wake_detector.feed(indata)
                 return
             with self._speaking_lock:
-                aether_speaking = self._is_speaking
+                friday_speaking = self._is_speaking
 
             if (self.ui.muted or self._phone_active or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
@@ -2942,7 +2942,7 @@ class FridayLive:
                 return
             if interruption_pending:
                 return
-            if aether_speaking:
+            if friday_speaking:
                 if self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
                     speech_blocks.append(indata.tobytes())
                     if len(speech_blocks) >= self._echo.required_blocks:
@@ -3268,7 +3268,7 @@ class FridayLive:
                                 self._persist_turn("FRIDAY", full_out)
                                 if self._dashboard and not getattr(self, "_session_realtime", False):
                                     self._keep_task(asyncio.create_task(self._dashboard.broadcast({
-                                        "type": "log", "speaker": "aether",
+                                        "type": "log", "speaker": "friday",
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
                                     })))
@@ -4718,10 +4718,10 @@ def main():
 
     def runner():
         ui.wait_for_api_key()
-        aether = FridayLive(ui)
-        holder["aether"] = aether
+        friday = FridayLive(ui)
+        holder["friday"] = friday
         try:
-            asyncio.run(aether.run())
+            asyncio.run(friday.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 
@@ -4737,10 +4737,10 @@ def main():
         worker.join()
 
     # The window is closed: write the session summary, stop the engines, go.
-    aether = holder.get("aether")
-    if aether is not None:
+    friday = holder.get("friday")
+    if friday is not None:
         try:
-            aether.finish()
+            friday.finish()
             session_record.event("system", "Oturum özeti kaydedildi, motorlar durduruldu", "ok", kind="shutdown")
         except Exception as e:
             print(f"[FRIDAY] finish: {e!r}")

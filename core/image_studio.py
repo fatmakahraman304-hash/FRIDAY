@@ -239,7 +239,7 @@ def free_url(prompt_en: str, aspect: str, seed: int) -> str:
     seed give the same picture, so other devices can open it from this link."""
     w, h = _size(aspect)
     q = urllib.parse.urlencode({"width": w, "height": h, "seed": seed, "model": "flux",
-                                "nologo": "true", "enhance": "false", "referrer": "aether"})
+                                "nologo": "true", "enhance": "false", "referrer": "friday"})
     return FREE_API.format(prompt=urllib.parse.quote(prompt_en[:1500], safe="")) + "?" + q
 
 
@@ -252,7 +252,7 @@ def history_entry(path: str | Path) -> dict:
 def _free_call(prompt_en: str, aspect: str, seed: int) -> tuple[bytes | None, str, str]:
     """(image bytes, mime, error) from the free, keyless painter."""
     url = free_url(prompt_en, aspect, seed)
-    req = urllib.request.Request(url, headers={"User-Agent": "AETHER/1.0", "Accept": "image/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": "FRIDAY/1.0", "Accept": "image/*"})
     ctx = None
     try:
         from core import tls

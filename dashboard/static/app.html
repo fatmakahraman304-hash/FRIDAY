@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
+<script>/* storage saved under the assistant's old name moves to FRIDAY's, once */(function(){for(const st of[localStorage,sessionStorage]){try{for(const k of Object.keys(st)){if(k.startsWith('aether_')){const n='friday_'+k.slice(7);if(st.getItem(n)===null)st.setItem(n,st.getItem(k));st.removeItem(k);}}}catch(_){}}})();</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#07061a">
@@ -314,16 +315,16 @@
     // ── Devices and auth ─────────────────────────────────────────────────────
     // The phone can command several computers: this one (same origin) and the
     // other FRIDAY computers on the network, each with a token it issued.
-    let selfToken = sessionStorage.getItem('aether_token');
-    const _sessionKey = sessionStorage.getItem('aether_key');
+    let selfToken = sessionStorage.getItem('friday_token');
+    const _sessionKey = sessionStorage.getItem('friday_key');
     if (!selfToken) location.replace('/login');
 
     const _load = (store, k) => { try { return JSON.parse(store.getItem(k) || '{}'); } catch { return {}; } };
-    const peers   = _load(localStorage, 'aether_peers');      // id -> {url, dev, name}
-    const peerTok = _load(sessionStorage, 'aether_peer_tok'); // id -> token
-    const _savePeers = () => { localStorage.setItem('aether_peers', JSON.stringify(peers));
-                               sessionStorage.setItem('aether_peer_tok', JSON.stringify(peerTok)); };
-    let target = localStorage.getItem('aether_target') || 'self';
+    const peers   = _load(localStorage, 'friday_peers');      // id -> {url, dev, name}
+    const peerTok = _load(sessionStorage, 'friday_peer_tok'); // id -> token
+    const _savePeers = () => { localStorage.setItem('friday_peers', JSON.stringify(peers));
+                               sessionStorage.setItem('friday_peer_tok', JSON.stringify(peerTok)); };
+    let target = localStorage.getItem('friday_target') || 'self';
     if (target !== 'self' && !peers[target]) target = 'self';
     let devState = { self: null, peers: [], screens: [] };
 
@@ -391,7 +392,7 @@
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
     function append(speaker, text) {
       const d = document.createElement('div');
-      if (speaker === 'aether') {
+      if (speaker === 'friday' || speaker === 'aether') {
         d.className = 'msg msg-j'; d.innerHTML = `<div class="lbl">FRIDAY</div>${esc(text)}`;
         replyText.textContent = text; replyBox.hidden = false; replyBox.scrollTop = 0;
         speak(text);
@@ -415,10 +416,10 @@
 
     // ── Speak replies on the phone (optional) ─────────────────────────────────
     const spk = document.getElementById('spk');
-    let speakOn = localStorage.getItem('aether_speak') === '1';
+    let speakOn = localStorage.getItem('friday_speak') === '1';
     function _spkUi() { spk.textContent = speakOn ? '🔊' : '🔈'; spk.classList.toggle('off', !speakOn); }
     _spkUi();
-    spk.onclick = () => { speakOn = !speakOn; localStorage.setItem('aether_speak', speakOn ? '1' : '0'); _spkUi();
+    spk.onclick = () => { speakOn = !speakOn; localStorage.setItem('friday_speak', speakOn ? '1' : '0'); _spkUi();
                           if (!speakOn && window.speechSynthesis) speechSynthesis.cancel();
                           toast(speakOn ? 'Yanıtlar telefonda da seslendirilecek' : 'Telefon sesi kapalı'); };
     function speak(text) {
@@ -510,9 +511,9 @@
         setState('offline');
         if (e.code === 4001) {
           if (t.self) {
-            const d = await deviceLogin('', localStorage.getItem('aether_device_token'));
+            const d = await deviceLogin('', localStorage.getItem('friday_device_token'));
             if (!d) { location.replace('/login'); return; }
-            selfToken = d.token; sessionStorage.setItem('aether_token', d.token);
+            selfToken = d.token; sessionStorage.setItem('friday_token', d.token);
           } else {
             delete peerTok[t.id]; _savePeers();
             if (!(await ensurePeer(t.id))) { sys('Bu cihazın eşleşmesi bitti, yeniden eşle.'); selectDevice('self'); return; }
@@ -600,7 +601,7 @@
       openPair('peer', key);
     });
     function selectDevice(key) {
-      target = key; localStorage.setItem('aether_target', key);
+      target = key; localStorage.setItem('friday_target', key);
       feed.innerHTML = ''; replyBox.hidden = true;
       setState('offline'); connectWS(); renderDevices();
       const nm = key === 'self' ? (devState.self?.name || 'bu bilgisayar') : (peers[key]?.name || 'cihaz');
@@ -1118,7 +1119,7 @@
       if (!txt) return;
       inp.value = '';
       const scanCommand = txt.replaceAll('İ', 'i').toLowerCase()
-        .replace(/^(aether|aether)[, ]+/, '').trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+        .replace(/^(friday)[, ]+/, '').trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
       if (['verileri aktar ve yansıt', 'kamerayı tara', 'kamerayı tara ve yansıt'].includes(scanCommand)) {
         if (!scanDialog.open) scanDialog.showModal();
         return;

@@ -303,7 +303,7 @@ def recover_jobs():
         db.execute("UPDATE projects SET status=?, updated=? WHERE status=?",
                    ("yarıda kaldı", datetime.now(timezone.utc).isoformat(), "çalışıyor"))
         db.execute("UPDATE applications SET status=?,detail=detail || ? WHERE status IN (?,?)",
-                   ("yarıda kaldı", "\nAETHER kapandı. Yeniden başlatmak için Uygulamalar ekranını kullan.",
+                   ("yarıda kaldı", "\nFRIDAY kapandı. Yeniden başlatmak için Uygulamalar ekranını kullan.",
                     "araştırılıyor", "geliştiriliyor"))
 
 

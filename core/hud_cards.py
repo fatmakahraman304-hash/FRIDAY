@@ -85,7 +85,7 @@ NO_CARD = {
                     "a switch; its events reach the HUD through the log"),
     **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
                     "opens its own screen; the page reveal plays"),
-    **dict.fromkeys(("coding_setup", "aether_everywhere", "job_control", "window_flash"),
+    **dict.fromkeys(("coding_setup", "friday_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
     "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
@@ -102,7 +102,7 @@ NO_CARD = {
 #     home_alerts, care_notes, system_alerts, routines
 #   tools that open their own full screen (the page-reveal effect plays) — chess,
 #     holo_desk, control_center
-#   settings and bookkeeping — coding_setup, aether_everywhere, job_control,
+#   settings and bookkeeping — coding_setup, friday_everywhere, job_control,
 #     window_flash, remember/forget-style memory tools
 
 _LEVEL_ACTIONS = {

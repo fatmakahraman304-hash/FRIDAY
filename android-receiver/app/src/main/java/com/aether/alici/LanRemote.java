@@ -75,7 +75,7 @@ final class LanRemote {
                     if (running) android.util.Log.w("FRIDAY-LAN", "accept", e);
                 }
             }
-        }, "aether-lan").start();
+        }, "friday-lan").start();
     }
 
     void stop() {
@@ -137,7 +137,7 @@ final class LanRemote {
             if (!secret.equals(csrf)) { respond(s, 403, "Gecersiz kumanda anahtari"); return; }
             if (!("key".equals(op) || "app".equals(op) || "url".equals(op) || "search".equals(op))) { respond(s, 400, "Komut desteklenmiyor"); return; }
             String reply = handler.command(op, arg);
-            if ("aether".equals(back)) {
+            if ("friday".equals(back) || "aether".equals(back)) {
                 // Fixed redirect target: do not accept arbitrary callback URLs.
                 // The fragment carries only the command result, never the LAN secret.
                 String fragment = URLEncoder.encode(reply.length() > 500 ? reply.substring(0, 500) : reply, "UTF-8")

@@ -23,8 +23,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from core.identity import BACKUP_DIRS, HIDDEN_PREFIXES
 
-PROVIDER_ID = "aether_agent"
+PROVIDER_ID = "friday_agent"
 MAX_STEPS = 90
 MAX_OUTPUT = 8000
 MAX_READ_LINES = 500
@@ -46,7 +47,7 @@ RUN_FORBIDDEN = re.compile(r"\b(rm|rmdir|del|erase|rd|format|shutdown|reboot|mkf
                            r"powershell|pwsh|reg|sudo|su)\b|git\s+(commit|push|reset|checkout|clean|rebase)|"
                            r">\s*/dev/|\bnpm\s+(publish|login)\b", re.I)
 _SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "env", "__pycache__", "dist", "build", ".next",
-              ".idea", ".vscode", ".mypy_cache", ".pytest_cache", ".aether_backup"}
+              ".idea", ".vscode", ".mypy_cache", ".pytest_cache", *BACKUP_DIRS}
 
 SYSTEM = (
     "Sen FRIDAY'ın kodlama ajanısın. Yalnızca verilen proje klasöründe çalışırsın. "
@@ -206,7 +207,7 @@ class Workspace:
             relative = resolved.relative_to(self.root).as_posix()
         except (OSError, ValueError):
             return "Proje klasörünün dışına çıkılamaz."
-        if any(part in (".git", ".aether_backup", ".hg", ".svn")
+        if any(part in (".git", *BACKUP_DIRS, ".hg", ".svn")
                for part in Path(relative).parts):
             return "Sürüm geçmişi ve yedekler korumalıdır."
         return self.protection.reason(relative)
@@ -242,7 +243,7 @@ class Workspace:
         try:
             with tempfile.NamedTemporaryFile(
                 "w", encoding="utf-8", newline="", dir=path.parent,
-                prefix=".aether-write-", delete=False,
+                prefix=".friday-write-", delete=False,
             ) as stream:
                 tmp = Path(stream.name)
                 stream.write(content)
@@ -275,7 +276,7 @@ class Workspace:
             if len(rel.parts) >= depth:
                 dirs[:] = []
             dirs[:] = sorted(
-                d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".aether")
+                d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIXES)
                 and not self._protected(Path(root) / d))
             for d in dirs:
                 out.append(str((rel / d).as_posix()) + "/")
@@ -314,7 +315,7 @@ class Workspace:
         rx = re.compile(pattern, re.I)
         hits = []
         for root, dirs, files in os.walk(self.root):
-            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".aether")
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(HIDDEN_PREFIXES)
                        and not self._protected(Path(root) / d)]
             for f in files:
                 if not fnmatch.fnmatch(f, glob or "*"):

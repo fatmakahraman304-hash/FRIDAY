@@ -101,5 +101,5 @@ def run(parameters, player=None, session_memory=None):
             result = f"Pencere işlemi tamamlanamadı: {exc}"
         player.write_log("ÇALIŞMA ALANI: " + result)
 
-    threading.Thread(target=work, daemon=True, name="aether-workspace").start()
+    threading.Thread(target=work, daemon=True, name="friday-workspace").start()
     return "Pencere işlemi başladı. Sonuç etkinlik günlüğünde görünecek."

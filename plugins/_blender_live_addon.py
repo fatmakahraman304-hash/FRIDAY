@@ -23,7 +23,7 @@ from pathlib import Path
 import bpy
 
 # filled in by FRIDAY when it installs the file
-AETHER_DIR = r"__AETHER_DIR__"
+FRIDAY_DIR = r"__FRIDAY_DIR__"
 PORT = 47863
 
 _server = None
@@ -31,24 +31,24 @@ _server = None
 
 def _token():
     try:
-        return (Path(AETHER_DIR) / "memory" / "blender_live.token").read_text(encoding="utf8").strip()
+        return (Path(FRIDAY_DIR) / "memory" / "blender_live.token").read_text(encoding="utf8").strip()
     except OSError:
         return ""
 
 
 def _kit_env():
-    env = {"__name__": "aether_kit", "bpy": bpy}
+    env = {"__name__": "friday_kit", "bpy": bpy}
     import sys
     import types
-    for lay, modname in ((Path(AETHER_DIR) / "plugins" / "_arch_layout.py", "_arch_layout"),
-                         (Path(AETHER_DIR) / "core" / "arch_interior.py", "_arch_interior")):
+    for lay, modname in ((Path(FRIDAY_DIR) / "plugins" / "_arch_layout.py", "_arch_layout"),
+                         (Path(FRIDAY_DIR) / "core" / "arch_interior.py", "_arch_interior")):
         if lay.is_file():                               # building geometry and interiors, as their own modules
             mod = types.ModuleType(modname)
             mod.__file__ = str(lay)
             sys.modules[modname] = mod
             exec(compile(lay.read_text(encoding="utf8"), str(lay), "exec"), mod.__dict__)
     for name in ("_blender_kit.py", "_blender_arch.py"):
-        f = Path(AETHER_DIR) / "plugins" / name
+        f = Path(FRIDAY_DIR) / "plugins" / name
         if f.is_file():
             exec(compile(f.read_text(encoding="utf8"), str(f), "exec"), env)
     env["__name__"] = "__main__"
@@ -94,7 +94,7 @@ def _issues():
     ctx.view_layer.update()
     boxes = []
     for o in ctx.scene.objects:
-        if o.type not in ("MESH", "CURVE", "FONT") or o.get("aether_floor") or o.hide_render:
+        if o.type not in ("MESH", "CURVE", "FONT") or (o.get("friday_floor") or o.get("aether_floor")) or o.hide_render:
             continue
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
         boxes.append((o.name, Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))),
@@ -145,13 +145,13 @@ def handle(req: dict) -> dict:
                 pass
             before = _snapshot()
             try:
-                exec(compile(req.get("code", ""), "aether_script.py", "exec"), env)
+                exec(compile(req.get("code", ""), "friday_script.py", "exec"), env)
                 bpy.context.view_layer.update()
             except Exception:
                 tb = traceback.format_exc()
                 lines = req.get("code", "").splitlines()
                 import re
-                hit = [int(n) for n in re.findall(r'aether_script.py", line (\d+)', tb)]
+                hit = [int(n) for n in re.findall(r'friday_script.py", line (\d+)', tb)]
                 if hit and 0 < hit[-1] <= len(lines):
                     tb += f"\nFailing line {hit[-1]}: {lines[hit[-1] - 1].strip()}"
                 return {"ok": False, "error": tb}

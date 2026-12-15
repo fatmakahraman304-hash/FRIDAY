@@ -318,7 +318,7 @@ def parse(text: str):
     if not isinstance(text, str) or not text.strip() or any(c in text for c in '?"“”'):
         return None
     value = normalize_command(text)
-    for prefix in ("friday ", "jarvis ", "aether "):
+    for prefix in ("friday ",):
         if value.startswith(prefix):
             value = value[len(prefix):]
             break
@@ -341,7 +341,7 @@ def control_command(text):
     if ids and all(n <= 0 for n in ids):
         return ids
     if ids == (27,) and normalize_command(text) in (
-            "sessiz eslik", "friday sessiz eslik", "jarvis sessiz eslik", "aether sessiz eslik"):
+            "sessiz eslik", "friday sessiz eslik"):
         return ids
     return None
 

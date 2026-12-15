@@ -135,7 +135,7 @@ class FridayUI:
         self._win._application_player = self
         self.root = _RootShim(self._app)
         self._win.show()
-        receipt = os.environ.pop("AETHER_RESTART_RECEIPT", "")
+        receipt = os.environ.pop("FRIDAY_RESTART_RECEIPT", "")
         if receipt:
             def acknowledge():
                 try:

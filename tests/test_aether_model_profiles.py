@@ -122,10 +122,10 @@ class AetherSmartModelTests(unittest.TestCase):
         with mock.patch.object(coding_router, "resting", return_value=0.0):
             self.assertEqual(
                 coding_router.ladder("openai_compat@aether", lambda p: True),
-                ["openai_compat@aether", "aether_agent", ""])
+                ["openai_compat@aether", "friday_agent", ""])
             self.assertEqual(
                 coding_router.ladder("", lambda p: True),
-                ["aether_agent", ""])
+                ["friday_agent", ""])
 
 
 if __name__ == "__main__":

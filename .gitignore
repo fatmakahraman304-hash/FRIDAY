@@ -35,6 +35,7 @@ memory/*.db-*
 /reports/
 /uploads/
 /.aether_backup/
+/.friday_backup/
 
 # ── Python build noise ────────────────────────────────────────────────────────
 __pycache__/
@@ -72,7 +73,7 @@ screenshots/
 *.aether-new
 /config/coding_cooldown.json
 /config/device_id
-/config/aether_kurulum_qr.png
+/config/friday_kurulum_qr.png
 /config/shared_reminders.json
 /config/neural_sync.sqlite3*
 /config/neural_sync.key

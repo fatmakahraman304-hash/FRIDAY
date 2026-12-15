@@ -75,7 +75,7 @@ jobs:
       - name: Open the first-run desktop window and close it normally
         shell: pwsh
         run: |
-          $process = Start-Process -PassThru -FilePath ".\.venv\Scripts\pythonw.exe" -ArgumentList "main.py" -RedirectStandardError "$env:RUNNER_TEMP/aether-error.log"
+          $process = Start-Process -PassThru -FilePath ".\.venv\Scripts\pythonw.exe" -ArgumentList "main.py" -RedirectStandardError "$env:RUNNER_TEMP/friday-error.log"
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(90)
             $windowOwner = $null
@@ -95,7 +95,7 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "FRIDAY exited with $($process.ExitCode)" }
           } finally {
             if (-not $process.HasExited) { $process.Kill($true) }
-            Get-Content "$env:RUNNER_TEMP/aether-error.log" -Tail 30
+            Get-Content "$env:RUNNER_TEMP/friday-error.log" -Tail 30
           }
       - name: Verify the installed browser engines
         shell: python

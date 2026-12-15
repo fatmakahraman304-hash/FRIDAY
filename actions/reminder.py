@@ -31,7 +31,8 @@ def _get_os() -> str:
 
 
 def _scripts_dir() -> Path:
-    d = Path.home() / ".aether" / "reminders"
+    from core.identity import reminders_home
+    d = reminders_home()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -207,7 +208,7 @@ def _schedule_mac(target_dt: datetime, task_name: str,
     agents_dir = Path.home() / "Library" / "LaunchAgents"
     agents_dir.mkdir(parents=True, exist_ok=True)
 
-    label     = f"com.aether.reminder.{task_name}"
+    label     = f"com.friday.reminder.{task_name}"
     plist_path = agents_dir / f"{label}.plist"
 
     plist_content = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -311,7 +312,7 @@ def reminder(
 
     os_name    = _get_os()
     safe_msg   = _sanitise(message)
-    task_name  = f"AETHERReminder_{target_dt.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(4)}"
+    task_name  = f"FRIDAYReminder_{target_dt.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(4)}"
 
     # The phone copy is made first and independently: if this machine's
     # scheduler fails, the reminder still reaches the phone, and the other way

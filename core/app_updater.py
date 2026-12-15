@@ -60,7 +60,7 @@ def _local_changes(root):
 
 def _set_aside(root):
     """Keep real local edits in a named stash so the update can proceed."""
-    label = f'aether-update {time.strftime("%Y-%m-%d %H:%M:%S")}'
+    label = f'friday-update {time.strftime("%Y-%m-%d %H:%M:%S")}'
     _git(root, 'stash', 'push', '-m', label)
     return label
 
@@ -187,7 +187,7 @@ def _protected(name):
     p = PurePosixPath(name)
     return (any(part.startswith('.') for part in p.parts)
             or p.parts[0] in {'venv', 'env', 'ENV', 'logs', 'downloads', 'screenshots', '__pycache__', 'uploads', 'reports'}
-            or (p.parts[0] == 'config' and name not in {'config/__init__.py', 'config/aether.ico'})
+            or (p.parts[0] == 'config' and name not in {'config/__init__.py', 'config/friday.ico'})
             or p.suffix.partition('-')[0] in {'.db', '.sqlite', '.sqlite3'}
             or p.suffix in {'.log', '.pyc',
                                     '.jks', '.keystore', '.p12', '.pfx', '.key', '.pem'}

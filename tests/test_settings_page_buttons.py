@@ -41,7 +41,7 @@ class SettingsButtons(unittest.TestCase):
              patch.object(smart_home, "connect", return_value=(True, "3 cihaz bulundu")), \
              patch("core.frontier.check", return_value=(True, "gpt-6-astra ✓")), \
              patch("core.frontier.save_keys") as save_frontier, \
-             patch("core.aether_agent.frontier_brains", return_value=[types.SimpleNamespace(model="gpt-6-astra")]), \
+             patch("core.friday_agent.frontier_brains", return_value=[types.SimpleNamespace(model="gpt-6-astra")]), \
              patch("core.application_learning.start", return_value="Başladı"), \
              patch("gui.window.MainWindow._toggle_wake_word"), \
              patch.object(QDialog, "exec", lambda self, *a: 0), \

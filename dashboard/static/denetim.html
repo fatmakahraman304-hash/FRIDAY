@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
+<script>/* storage saved under the assistant's old name moves to FRIDAY's, once */(function(){for(const st of[localStorage,sessionStorage]){try{for(const k of Object.keys(st)){if(k.startsWith('aether_')){const n='friday_'+k.slice(7);if(st.getItem(n)===null)st.setItem(n,st.getItem(k));st.removeItem(k);}}}catch(_){}}})();</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#07061a">
@@ -98,7 +99,7 @@
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
   let results = [], total = 0, running = false;
 
-  function profile() { try { return JSON.parse(localStorage.getItem('aether_web') || '{}'); } catch { return {}; } }
+  function profile() { try { return JSON.parse(localStorage.getItem('friday_web') || '{}'); } catch { return {}; } }
   async function timed(promise, ms, what) {
     let t; const guard = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${what || 'İşlem'} ${ms / 1000} sn içinde bitmedi`)), ms); });
     try { return await Promise.race([promise, guard]); } finally { clearTimeout(t); }
@@ -355,7 +356,7 @@
     // 7 · the desktop FRIDAY's own component checks
     add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {
       if (!DASH) return skip('Bilgisayardaki FRIDAY panelinden açıldığında 12 bileşeni ayrıca dener (/assets/denetim.html)');
-      const tok = sessionStorage.getItem('aether_token'); if (!tok) return warn('Panelde oturum açın, sonra denetimi yeniden çalıştırın');
+      const tok = sessionStorage.getItem('friday_token'); if (!tok) return warn('Panelde oturum açın, sonra denetimi yeniden çalıştırın');
       const r = await timed(fetch('/api/selftest', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }), 300000, 'Masaüstü denetimi');
       if (r.status === 401) return warn('Oturum süresi doldu — yeniden giriş yapın');
       const j = await r.json(); ctx.desk = j.results || [];

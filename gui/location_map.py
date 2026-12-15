@@ -203,7 +203,7 @@ class LocationPanel(QWidget):
         super().__init__(parent)
         self.network = QNetworkAccessManager(self)
         cache = QNetworkDiskCache(self.network)
-        cache.setCacheDirectory(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation) + "/aether-map")
+        cache.setCacheDirectory(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation) + "/friday-map")
         cache.setMaximumCacheSize(32 * 1024 * 1024)
         self.network.setCache(cache)
         self._busy = False

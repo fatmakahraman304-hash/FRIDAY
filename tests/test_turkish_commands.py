@@ -27,7 +27,7 @@ class ApplicationClose(unittest.TestCase):
             "FRIDAY programını kapat",
             "Friday çıkış yap",
             "lütfen FRIDAY uygulamasını kapat",
-            "close the aether app",
+            "close the friday app",
         ):
             with self.subTest(phrase=phrase):
                 self.assertTrue(is_close_command(phrase))
@@ -41,6 +41,7 @@ class ApplicationClose(unittest.TestCase):
             "FRIDAY kamera görüntüsünü kapat",
             "FRIDAY uygulamasını kapatma",
             "Friday güncellemeyi kapat",
+            "close the aether app",          # an old name no longer closes FRIDAY
         ):
             with self.subTest(phrase=phrase):
                 self.assertFalse(is_close_command(phrase))

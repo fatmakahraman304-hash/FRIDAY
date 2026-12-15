@@ -118,7 +118,7 @@ def main() -> None:
     # this thread, model calls stubbed. Any other project gets neither — its
     # own `core` package, if it has one, is not ours to import.
     app = None
-    if SPEC.get("profile") == "aether":
+    if SPEC.get("profile") == "friday":
         try:
             from PyQt6.QtCore import qInstallMessageHandler
             from PyQt6.QtWidgets import QApplication

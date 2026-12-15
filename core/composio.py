@@ -104,7 +104,7 @@ def user_id() -> str:
         uid = str(_cfg().get("user_id") or "").strip()
         if not uid:
             from memory.config_manager import save_plugin_config
-            uid = f"aether-{uuid.uuid4().hex[:12]}"
+            uid = f"friday-{uuid.uuid4().hex[:12]}"   # an existing id is kept: it holds the connected apps
             try:
                 save_plugin_config(_NS, {"user_id": uid})
             except Exception as exc:
