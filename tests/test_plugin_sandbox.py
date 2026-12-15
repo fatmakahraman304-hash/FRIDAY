@@ -38,7 +38,7 @@ class Sandbox(unittest.TestCase):
             self.assertTrue(ISOLATED, f"CI'da yalıtım zorunlu: {HOW}")
         self.tmp = Path(tempfile.mkdtemp(prefix="friday-sbx-test-"))
         self.secret = self.tmp / "gizli.txt"
-        self.secret.write_text("SIR-ANAHTAR-123")
+        self.secret.write_text("SIR-ANAHTAR-123", encoding="utf-8")
         self.store = self.tmp / "store"
         self.patch = mock.patch.object(store, "directory", return_value=self.store)
         self.patch.start()
@@ -81,7 +81,7 @@ class Sandbox(unittest.TestCase):
     def test_reads_only_inside_the_granted_folder(self):
         shared = self.tmp / "paylasilan"
         shared.mkdir()
-        (shared / "not.txt").write_text("izinli içerik")
+        (shared / "not.txt").write_text("izinli içerik", encoding="utf-8")
         sp = self.sandboxed(f"""
             a = friday.read_text({str(shared / 'not.txt')!r})
             try:
@@ -103,7 +103,7 @@ class Sandbox(unittest.TestCase):
             except PermissionError:
                 return 'yazdi'""", perms={"write": [str(out)]})
         self.assertEqual(sp.invoke({}), "yazdi")
-        self.assertEqual((out / "rapor.txt").read_text(), "tamam")
+        self.assertEqual((out / "rapor.txt").read_text(encoding="utf-8"), "tamam")
         self.assertFalse((self.tmp / "disari.txt").exists())
 
     # 2 ── FRIDAY's secrets
@@ -235,7 +235,7 @@ class Sandbox(unittest.TestCase):
     def test_request_count_limit(self):
         shared = self.tmp / "s"
         shared.mkdir()
-        (shared / "a").write_text("a")
+        (shared / "a").write_text("a", encoding="utf-8")
         sp = self.sandboxed(f"""
             for _ in range(50):
                 friday.read_text({str(shared / 'a')!r})
@@ -280,7 +280,7 @@ class Sandbox(unittest.TestCase):
     def test_revoked_approval_stops_it_at_once(self):
         src = plugin("return 'calisti'", name="iyi")
         f = self.tmp / "iyi.py"
-        f.write_text(src)
+        f.write_text(src, encoding="utf-8")
         name = manager.install(f)
         manager.approve(name, store.inspect_bytes(f.read_bytes())[1])
         self.assertIn("calisti", manager.run(name, {}))
@@ -292,11 +292,11 @@ class Sandbox(unittest.TestCase):
 
     def test_changed_code_or_permissions_need_new_approval(self):
         f = self.tmp / "iyi.py"
-        f.write_text(plugin("return 'v1'", name="iyi"))
+        f.write_text(plugin("return 'v1'", name="iyi"), encoding="utf-8")
         name = manager.install(f)
         manager.approve(name, store.inspect_bytes(f.read_bytes())[1])
         self.assertIn("v1", manager.run(name, {}))
-        (self.store / "iyi.py").write_text(plugin("return 'v2'", perms={"network": ["api.ornek.com"]}, name="iyi"))
+        (self.store / "iyi.py").write_text(plugin("return 'v2'", perms={"network": ["api.ornek.com"]}, name="iyi"), encoding="utf-8")
         self.assertIn("yeniden onay", manager.run(name, {}))
 
     def test_legacy_approval_is_marked_not_run(self):
@@ -331,7 +331,7 @@ class Sandbox(unittest.TestCase):
     # 10 ── no sandbox, no plugin
     def test_without_a_sandbox_the_plugin_is_refused(self):
         f = self.tmp / "iyi.py"
-        f.write_text(plugin("return 'calisti'", name="iyi"))
+        f.write_text(plugin("return 'calisti'", name="iyi"), encoding="utf-8")
         name = manager.install(f)
         manager.approve(name, store.inspect_bytes(f.read_bytes())[1])
         with mock.patch.object(host, "isolation", return_value=(False, "deneme: yalıtım yok")):
@@ -344,7 +344,7 @@ class Sandbox(unittest.TestCase):
         f = self.tmp / "iyi.py"
         marker = self.tmp / "import-yan-etkisi"
         f.write_text(f"try:\n    open({str(marker)!r}, 'w').write('x')\nexcept Exception:\n    pass\n"
-                     + plugin("return 'sandbox'", name="iyi"))
+                     + plugin("return 'sandbox'", name="iyi"), encoding="utf-8")
         name = manager.install(f)
         manager.approve(name, store.inspect_bytes(f.read_bytes())[1])
         empty = self.tmp / "bos"
@@ -364,11 +364,11 @@ class Sandbox(unittest.TestCase):
                 pass
             return 'ok'""")
         sp.invoke({})
-        lines = [json.loads(x) for x in (self.store / "sandbox_audit.jsonl").read_text().splitlines()]
+        lines = [json.loads(x) for x in (self.store / "sandbox_audit.jsonl").read_text(encoding="utf-8").splitlines()]
         events = [x["event"] for x in lines]
         self.assertIn("started", events)
         self.assertIn("denied", events)
-        self.assertNotIn("SIR-ANAHTAR", (self.store / "sandbox_audit.jsonl").read_text())
+        self.assertNotIn("SIR-ANAHTAR", (self.store / "sandbox_audit.jsonl").read_text(encoding="utf-8"))
 
 
 class Permissions(unittest.TestCase):
