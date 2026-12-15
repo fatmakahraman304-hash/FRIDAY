@@ -297,6 +297,17 @@ def load_layout(path, name="_arch_layout"):
     return mod
 
 
+def _guard():
+    """plugins/_blender_guard.py as module '_blender_guard' (the kit's building extras use it too)."""
+    if "_blender_guard" not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_blender_guard", str(Path(__file__).with_name("_blender_guard.py")))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["_blender_guard"] = mod
+    return sys.modules["_blender_guard"]
+
+
 def run_script(job, request):
     """A bpy script FRIDAY wrote: run it; a failure becomes a report with the traceback
     (FRIDAY reads it and fixes the script)."""
@@ -308,6 +319,7 @@ def run_script(job, request):
     out = job / "out"
     out.mkdir(exist_ok=True)
     env = {"__name__": "friday_kit", "OUT": out, "bpy": bpy}
+    _guard()
     load_layout(Path(__file__).with_name("_arch_layout.py"))
     load_layout(Path(__file__).resolve().parent.parent / "core" / "arch_interior.py", "_arch_interior")
     for name in ("_blender_kit.py", "_blender_arch.py"):   # box(), wood(), place_on(), studio(), building() …
@@ -316,6 +328,10 @@ def run_script(job, request):
             exec(compile(kit.read_text(encoding="utf8"), str(kit), "exec"), env)
     env["__name__"] = "__main__"
     try:
+        try:
+            _guard().check(code)                               # model output is read before it runs
+        except Exception as exc:                               # → the same report as any failure,
+            raise RuntimeError(f"FRIDAY_UNSAFE_SCRIPT: {exc}. Betiği yalnız bpy/bmesh/mathutils ile yaz.") from None
         exec(compile(code, "friday_script.py", "exec"), env)
         bpy.context.view_layer.update()
     except Exception:

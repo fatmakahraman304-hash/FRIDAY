@@ -64,6 +64,8 @@ def _spawn(coro):
 PORT        = 8000      # HTTP, redirects to SECURE_PORT
 SECURE_PORT = 8001      # HTTPS, the dashboard itself
 MAX_UPLOAD_MB = 500
+# All uploads together (audit L-2): a phone cannot fill the disk.
+MAX_UPLOADS_TOTAL_MB = 4096
 
 # What the phone can put on a paired TV screen.
 _SCREEN_KINDS = ("video", "url", "image", "text", "clear", "home")
@@ -733,6 +735,16 @@ def _read(name: str) -> str:
 # limit is that an attacker's cost grows while a person who mistypes their key
 # twice never notices it exists.
 _TOKEN_TTL_SECONDS = 12 * 3600
+# A remembered phone ("device token") used to work until the app restarted, however long ago it
+# was paired. Now it lasts 30 days and at most 20 are kept (the oldest goes first).
+_DEVICE_TTL_SECONDS = 30 * 24 * 3600
+_DEVICE_MAX = 20
+
+
+def https_wanted(config) -> bool:
+    """HTTPS unless the user explicitly chose plain HTTP (audit H-2)."""
+    value = (config or {}).get("dashboard_https", True)
+    return not (value is False or str(value).strip().lower() in ("false", "0", "no", "off"))
 _LOGIN_MAX_TRIES   = 6
 _LOGIN_WINDOW      = 300.0      # seconds the counter looks back over
 _LOGIN_LOCKOUT     = 300.0      # seconds an address waits after using them up
@@ -842,7 +854,13 @@ class DashboardServer:
 
     @staticmethod
     def _ssl_enabled() -> bool:
-        """Is HTTPS switched on? Off unless the user asked for it.
+        """Is HTTPS switched on? ON unless the user explicitly set "dashboard_https": false.
+
+        2026-12 security audit (H-2): over plain HTTP the pairing key, the bearer token and the
+        remembered device token crossed the local network in clear, so anyone on the same Wi-Fi
+        could take over the session (and read the desktop through the screenshot button). The
+        history below explains why HTTP was once the default; it stays available as an explicit
+        choice, and in that mode the screenshot button is refused.
 
         WHY THE DEFAULT IS PLAIN HTTP, AFTER A RELEASE THAT MADE TLS MANDATORY
             The certificate has to be self-signed — there is no certificate
@@ -869,7 +887,7 @@ class DashboardServer:
         """
         try:
             from memory.config_manager import read_config
-            if not read_config(BASE_DIR / "config" / "api_keys.json").get("dashboard_https"):
+            if not https_wanted(read_config(BASE_DIR / "config" / "api_keys.json")):
                 return False
         except Exception:
             return False
@@ -975,6 +993,21 @@ class DashboardServer:
         self._update_callback = fn
 
     # ── broadcast ────────────────────────────────────────────────────────
+
+    def _remember_device(self, dev_tok: str, session_key: str) -> None:
+        self._device_sessions[dev_tok] = {"session_key": session_key, "at": time.time()}
+        while len(self._device_sessions) > _DEVICE_MAX:
+            oldest = min(self._device_sessions, key=lambda k: self._device_sessions[k].get("at", 0))
+            self._device_sessions.pop(oldest, None)
+
+    def _device_valid(self, dev_tok: str) -> bool:
+        got = self._device_sessions.get(dev_tok)
+        if not got:
+            return False
+        if time.time() - got.get("at", 0) > _DEVICE_TTL_SECONDS:
+            self._device_sessions.pop(dev_tok, None)
+            return False
+        return True
 
     def _valid(self, tok: str) -> bool:
         """Is this token live? Expired ones are dropped as they are found,
@@ -1146,7 +1179,7 @@ class DashboardServer:
                     {"type": "sys", "text": "Remote connection established."}
                 ))
                 dev_tok = secrets.token_urlsafe(32)
-                self._device_sessions[dev_tok] = {"session_key": entered}
+                self._remember_device(dev_tok, entered)
                 # Bearer token in response body — no cookies needed (works on any browser/HTTP)
                 return JSONResponse({"ok": True, "token": tok, "device_token": dev_tok,
                                      "device": self._self_info()})
@@ -1176,7 +1209,7 @@ class DashboardServer:
             self._tokens[tok] = time.time()
             self._token_keys[tok] = key
             self._aes_key(key)
-            self._device_sessions[dev_tok] = {"session_key": key}
+            self._remember_device(dev_tok, key)
 
             if self._connect_callback:
                 self._connect_callback()
@@ -1209,7 +1242,7 @@ class DashboardServer:
             except Exception:
                 return JSONResponse({"ok": False}, status_code=400)
             dev_tok = str(body.get("device_token") or "").strip()
-            if not dev_tok or dev_tok not in self._device_sessions:
+            if not dev_tok or not self._device_valid(dev_tok):
                 return JSONResponse({"ok": False}, status_code=401)
             session_key = self._device_sessions[dev_tok]["session_key"]
             tok = secrets.token_urlsafe(32)
@@ -1409,8 +1442,18 @@ class DashboardServer:
             action = str(body.get("action") or "")
             if action not in remote_control.ACTIONS:
                 return JSONResponse({"ok": False, "message": "Bilinmeyen komut"}, status_code=400)
+            if (action == "screenshot" and req.url.scheme != "https"
+                    and _who(req) not in ("127.0.0.1", "::1")):
+                # Over plain HTTP the picture of the desktop would cross the network in clear,
+                # and the token that asked for it may have been read off the same network.
+                return JSONResponse({"ok": False, "message": "Ekran görüntüsü yalnız HTTPS ile verilir"},
+                                    status_code=403)
+            try:
+                times = int(body.get("times") or 1)
+            except (TypeError, ValueError):
+                times = 1
             ok, message, extra = await asyncio.get_running_loop().run_in_executor(
-                None, remote_control.perform, action, int(body.get("times") or 1))
+                None, remote_control.perform, action, times)
             return JSONResponse({"ok": ok, "message": message, **extra})
 
         _ASSETS = {"reactor.js": "application/javascript", "stark.js": "application/javascript", "friday-theme.css": "text/css",
@@ -1594,6 +1637,13 @@ class DashboardServer:
                 if not _auth(req):
                     return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
+                try:
+                    used = sum(p.stat().st_size for p in self._uploads_dir.iterdir() if p.is_file())
+                except OSError:
+                    used = 0
+                if used > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
+                    return JSONResponse({"error": "Yükleme klasörü dolu; önce eski dosyaları silin."},
+                                        status_code=507)
                 safe = _safe_filename(file.filename or "upload")
                 dest = self._uploads_dir / safe
                 stem, suffix = Path(safe).stem, Path(safe).suffix
@@ -1611,7 +1661,7 @@ class DashboardServer:
                             if not chunk:
                                 break
                             size += len(chunk)
-                            if size > max_bytes:
+                            if size > max_bytes or used + size > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
                                 fout.close()
                                 dest.unlink(missing_ok=True)
                                 return JSONResponse(
@@ -1779,7 +1829,7 @@ class DashboardServer:
         try:
             from memory.config_manager import read_config
             config = read_config(settings)
-            use_ssl = bool(config.get("dashboard_https"))
+            use_ssl = https_wanted(config)
             if use_ssl and not _ensure_certs():
                 raise ValueError("HTTPS sertifikası hazırlanamadı")
         except (OSError, ValueError, AttributeError, RuntimeError) as exc:
@@ -1791,11 +1841,9 @@ class DashboardServer:
         if use_ssl:
             _spawn(self._serve_redirector())
         else:
-            print("[Dashboard] Plain HTTP on your local network. Commands are "
-                  "not encrypted; the pairing key still gates access.")
-            print('[Dashboard] For HTTPS set "dashboard_https": true in '
-                  'config/api_keys.json (your phone will ask you to trust the '
-                  'certificate once).')
+            print("[Dashboard] UYARI: düz HTTP seçilmiş (\"dashboard_https\": false). Eşleştirme "
+                  "anahtarı ve oturum aynı ağdakilere açık; ekran görüntüsü kapalı. HTTPS için bu "
+                  "ayarı silin ya da true yapın.")
 
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0",

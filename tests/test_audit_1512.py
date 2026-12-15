@@ -62,7 +62,15 @@ class GoodNewsIsNotAnError(unittest.TestCase):
 
 
 class SmallProjectsAreRunToCheck(unittest.TestCase):
-    """A project with no tests stopped at stage 1 as 'unverified': now its program is run."""
+    """A project with no tests stopped at stage 1 as 'unverified': now its program is run
+    (after the user's on-screen yes, which these tests give; see tests/test_audit_security.py)."""
+
+    def setUp(self):
+        from unittest import mock
+        from actions import dev_agent
+        patcher = mock.patch.object(dev_agent, "_approve", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _folder(self, code):
         d = Path(tempfile.mkdtemp())

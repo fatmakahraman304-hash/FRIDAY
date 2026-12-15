@@ -10,6 +10,12 @@ from actions import dev_agent
 
 
 class ProjectRunnerUtf8Tests(unittest.TestCase):
+    def setUp(self):
+        # These check how an approved run behaves; refusal without approval: test_audit_security.py
+        patcher = mock.patch.object(dev_agent, "_approve", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_python_turkish_output_survives_windows_codepage(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

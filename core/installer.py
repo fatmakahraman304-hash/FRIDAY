@@ -218,6 +218,11 @@ def missing_package(text: str) -> str:
     return pkg if _base(pkg) in known_packages() else ""
 
 
+def allowed(pkg: str) -> bool:
+    """Is this one of FRIDAY's own dependencies (the only packages it may install)?"""
+    return _base(pkg) in known_packages()
+
+
 def install(pkg: str, log: Callable | None = None) -> tuple[bool, str]:
     if _base(pkg) not in known_packages():
         return False, f"'{pkg}' FRIDAY'ın kendi paketlerinden değil; güvenlik için kurmuyorum."
