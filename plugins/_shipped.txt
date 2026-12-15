@@ -57,6 +57,7 @@ system_alerts.py
 thinking_studio.py
 todo_list.py
 tv_screen.py
+video_studio.py
 voice_prototype.py
 voice_volume.py
 wake_lan.py
