@@ -7,6 +7,7 @@ line, and records uncaught exceptions from any thread. `recent_errors()` reads
 the problems back for the self check and for "son hataları göster".
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import re
@@ -49,8 +50,8 @@ def _rotate():
                 os.replace(src, p.with_suffix(f".log.{i + 1}"))
         os.replace(p, p.with_suffix(".log.1"))
         _file = open(p, "a", encoding="utf-8", errors="replace")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def write(text: str) -> None:
@@ -65,8 +66,8 @@ def write(text: str) -> None:
                     _file.write(f"{stamp} {line}\n")
             _file.flush()
             _rotate()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     try:                                          # the opening-to-closing record (SİSTEM DENETİMİ)
         from core import session_record
         if text.startswith("ÇÖKME"):
@@ -74,8 +75,8 @@ def write(text: str) -> None:
         else:
             for line in text.splitlines():
                 session_record.from_log(line)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 class _Tee:
@@ -87,8 +88,8 @@ class _Tee:
         try:
             if self._stream is not None:
                 self._stream.write(s)
-        except Exception:
-            pass                                   # a console that went away must not stop the log
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # a console that went away must not stop the log
         self._buf += s
         if "\n" in self._buf:
             done, self._buf = self._buf.rsplit("\n", 1)
@@ -99,8 +100,8 @@ class _Tee:
         try:
             if self._stream is not None:
                 self._stream.flush()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def __getattr__(self, name):
         return getattr(self._stream, name)
@@ -120,8 +121,8 @@ def install(directory: Path | None = None) -> Path:
     try:
         from core import session_record
         session_record.begin(d.parent / "sessions")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     sys.stdout = _Tee(sys.stdout)
     sys.stderr = _Tee(sys.stderr)
     old_hook = sys.excepthook
@@ -131,8 +132,8 @@ def install(directory: Path | None = None) -> Path:
         write("ÇÖKME (yakalanmamış hata):\n" + "".join(traceback.format_exception(etype, value, tb)))
         try:
             old_hook(etype, value, tb)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     sys.excepthook = hook
 
     def thread_hook(args):

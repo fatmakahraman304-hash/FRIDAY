@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -1138,8 +1139,8 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
             # headphones; a slider labelled with one device that moves the
             # other is worse than no slider at all.
             _vol_now = get_output_volume(self._out_box.currentData() or "")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         if _vol_now is not None:
             vcap = QLabel("ÇIKIŞ SES DÜZEYİ")

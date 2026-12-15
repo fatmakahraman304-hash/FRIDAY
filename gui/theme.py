@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -204,8 +205,8 @@ def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
                 if s2 != ss:
                     w.setStyleSheet(s2)
             w.update()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def qcol(h: str, a: int = 255) -> QColor:

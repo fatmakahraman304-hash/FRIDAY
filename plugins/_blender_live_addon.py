@@ -170,8 +170,8 @@ def handle(req: dict) -> dict:
             env = _kit_env()
             try:
                 _in_window(lambda: bpy.ops.ed.undo_push(message="FRIDAY öncesi"))
-            except Exception:
-                pass
+            except Exception as _exc:
+                print(f"[yutulan hata] _blender_live_addon.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
             before = _snapshot()
             why = _guard_reason(req.get("code", ""))
             if why:
@@ -189,8 +189,8 @@ def handle(req: dict) -> dict:
                 return {"ok": False, "error": tb}
             try:
                 _in_window(lambda: bpy.ops.ed.undo_push(message="FRIDAY: " + (req.get("label") or "değişiklik")[:60]))
-            except Exception:
-                pass
+            except Exception as _exc:
+                print(f"[yutulan hata] _blender_live_addon.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
             return {"ok": True, "state": _state(), "diff": _diff(before, _snapshot())}
         if op == "copy":                                  # a copy of the open scene, for renders and checks
             path = _copy_target(req.get("path"))

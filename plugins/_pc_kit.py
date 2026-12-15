@@ -2,6 +2,7 @@
 laptop_battery, screen_time, system_alerts, …). The leading underscore keeps
 the plugin loader from treating this file as a tool."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import threading
@@ -28,8 +29,8 @@ def out(text: str) -> None:
         print(text)
     except UnicodeEncodeError:
         print(text.encode("ascii", "replace").decode("ascii"))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def load(name: str, default=None):
@@ -51,8 +52,8 @@ def log(player, text: str) -> None:
     if player:
         try:
             player.write_log(f"FRIDAY: {text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     out(f"[pc] {text}")
 
 
@@ -94,14 +95,14 @@ def cancel(source: str, shared_ids=()) -> int:
             for r in eng.list():
                 if r.get("source") == source:
                     n += bool(eng.remove(r["id"]))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core import sync_hub
         for rid in shared_ids:
             sync_hub.cancel_reminder(rid)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return n
 
 

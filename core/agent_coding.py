@@ -5,6 +5,7 @@ Dosya yedeği, değişiklik denetimi ve geri alma işlemleri korunur.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -87,8 +88,8 @@ def _kill(proc: subprocess.Popen, flag: dict) -> None:
     flag["timeout"] = True
     try:
         proc.kill()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _stream(cmd: list[str], cwd: Path, stdin_text: str, on_line, timeout: float,
@@ -116,8 +117,8 @@ def _stream(cmd: list[str], cwd: Path, stdin_text: str, on_line, timeout: float,
         try:
             with proc.stdin as stream:
                 stream.write(stdin_text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         with proc.stdout as stream:
             for line in stream:
                 line = line.rstrip("\n")
@@ -126,8 +127,8 @@ def _stream(cmd: list[str], cwd: Path, stdin_text: str, on_line, timeout: float,
                 lines.append(line)
                 try:
                     on_line(line)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
         proc.wait()
     finally:
         timer.cancel()
@@ -413,11 +414,11 @@ def restore(folder: Path, before: dict, after_paths: list[str]) -> None:
             if not p.exists() or p.read_bytes() != data:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(data)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     for rel in after_paths:
         if rel not in before:
             try:
                 (folder / rel).unlink()
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)

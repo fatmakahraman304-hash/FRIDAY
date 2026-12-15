@@ -8,6 +8,7 @@ Bilgisayar kontrolünün computer_control / computer_settings'te olmayan kısmı
   power      zamanlı kapat / yeniden başlat / uyku, ya da iptal — confirm=true şart
   info       işletim sistemi, işlemci, bellek, disk, pil, açık kalma süresi
 """
+from core.swallowed import note as _swallowed
 
 import platform
 import subprocess
@@ -88,8 +89,8 @@ def windows(op: str, name: str) -> str:
         win32gui.ShowWindow(h, win32con.SW_RESTORE)
         try:
             win32gui.SetForegroundWindow(h)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return f"Öne getirildi: {t[:60]}"
     if op == "minimize":
         win32gui.ShowWindow(h, win32con.SW_MINIMIZE)

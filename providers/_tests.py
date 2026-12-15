@@ -30,6 +30,7 @@ WHAT IT IS FOR
     It needs no network and no API key — every service is a local mock.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import json
@@ -713,8 +714,8 @@ async def test_a_tool_is_not_run_twice():
         turns={"role": "user", "parts": [{"text": "open whatsapp"}]})
     try:
         await asyncio.wait_for(finished.wait(), 20)
-    except asyncio.TimeoutError:
-        pass
+    except asyncio.TimeoutError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     task.cancel()
 
     check(f"the app was launched ONCE, not {len(executed)} times",

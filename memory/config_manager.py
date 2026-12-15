@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import functools
 import json
 import os
@@ -107,8 +108,8 @@ def _write_config(data: dict) -> None:
     if CONFIG_FILE.exists():
         try:
             previous = _storage.read_document(CONFIG_FILE)
-        except (OSError, ValueError):
-            pass  # A damaged primary must not replace a valid backup.
+        except (OSError, ValueError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # A damaged primary must not replace a valid backup.
     inherited_backup = _from_backup()
     if (_storage.protected(data) or (previous is not None and _storage.protected(previous))
             or (inherited_backup is not None and _storage.protected(inherited_backup))):
@@ -205,8 +206,8 @@ def _read_for_write() -> dict:
     try:
         os.replace(CONFIG_FILE, backup)
         print(f"[Config] api_keys.json could not be read ({last}) - kept as {backup.name}")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     good = _from_backup()
     if good is not None:
         print("[Config] Settings restored from the last good copy")
@@ -764,8 +765,8 @@ def purge_deepseek_settings() -> bool:
                 safe = _purged_deepseek_data(original)
                 if safe != original:
                     _atomic_config(backup, safe)
-        except (OSError, ValueError, TypeError):
-            pass  # Hatalı yedek dosyayı silmeyelim.
+        except (OSError, ValueError, TypeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # Hatalı yedek dosyayı silmeyelim.
     return changed
 
 
@@ -832,8 +833,8 @@ def purge_abacus_settings() -> bool:
                 if clean != original:
                     _atomic_config(backup, clean)
                     changed = True
-        except (OSError, ValueError, TypeError):
-            pass  # Preserve malformed files for manual recovery, never delete them.
+        except (OSError, ValueError, TypeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # Preserve malformed files for manual recovery, never delete them.
     return changed
 
 

@@ -7,6 +7,7 @@ small file per day, so "bugün neler yaptın?" and "bu hafta neler yaptık?" are
 answered from the record, not from memory. Old days are pruned after KEEP_DAYS.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import threading
@@ -42,8 +43,8 @@ def record(tool: str, ok: str, text: str, when: float | None = None) -> None:
             if _pruned["day"] != day.isoformat():
                 _pruned["day"] = day.isoformat()
                 _prune(day)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _prune(today: date) -> None:
@@ -52,8 +53,8 @@ def _prune(today: date) -> None:
         if p.stem < cutoff:
             try:
                 p.unlink()
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
 
 def entries(start: date, end: date) -> list[dict]:
@@ -67,8 +68,8 @@ def entries(start: date, end: date) -> list[dict]:
                         out.append(json.loads(raw))
                     except ValueError:
                         continue
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         day += timedelta(days=1)
     return out
 

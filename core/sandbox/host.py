@@ -15,6 +15,7 @@ to it over two pipes, one JSON object per line, and trusts nothing that comes ba
 Nothing secret is ever sent to the worker: no API key, no setting, no environment.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import ipaddress
 import json
@@ -86,8 +87,8 @@ def audit(name: str, event: str, **detail) -> None:
                 **{k: (str(v)[:300] if not isinstance(v, (int, float, bool)) else v) for k, v in detail.items()}}
         with (root / "sandbox_audit.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def quarantine(name: str, reason: str) -> None:
@@ -98,8 +99,8 @@ def quarantine(name: str, reason: str) -> None:
         (root / f"{name}.quarantine.json").write_text(
             json.dumps({"name": name, "reason": reason[:300], "ts": time.strftime("%Y-%m-%dT%H:%M:%S")},
                        ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     audit(name, "quarantined", reason=reason)
 
 
@@ -214,8 +215,8 @@ class SandboxedPlugin:
                 if len(buf) > MAX_LINE:
                     self._q.put(b"\x00too-long")
                     break
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self._q.put(None)
 
     def _err_reader(self, stream):
@@ -226,8 +227,8 @@ class SandboxedPlugin:
                 if not chunk:
                     break
                 self._stderr = (self._stderr + chunk)[-8192:]
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _send(self, msg: dict) -> None:
         self._out_seq += 1
@@ -346,17 +347,17 @@ class SandboxedPlugin:
             return
         try:
             self.proc.kill()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             self.proc.wait(timeout=5)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if hasattr(self.proc, "close"):
             try:
                 self.proc.close()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self.proc = None
 
     def stop(self) -> None:
@@ -364,8 +365,8 @@ class SandboxedPlugin:
             try:
                 self._send({"type": "stop"})
                 self.proc.wait(timeout=2)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self.kill()
         audit(self.name, "stopped")
 

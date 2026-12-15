@@ -15,6 +15,7 @@ camera is opened once. Without a camera the view still works on a dark
 background — drag with the mouse or use ← → instead. Esc or × closes it.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import math
 import threading
@@ -203,8 +204,8 @@ class ArView(QWidget):
         finally:
             try:
                 tracker.close()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             if camera is not None:
                 camera.release()
             if not stop.is_set():

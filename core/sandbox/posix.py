@@ -12,6 +12,7 @@ does not enforce an address-space limit, so FRIDAY watches memory from outside a
 plugin when it passes its limit).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import shutil
@@ -82,17 +83,17 @@ def _limits(limits: dict):
                            (resource.RLIMIT_NOFILE, 64), (resource.RLIMIT_CORE, 0)):
             try:
                 resource.setrlimit(res, (value, value))
-            except (ValueError, OSError):
-                pass
+            except (ValueError, OSError) as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         if sys.platform.startswith("linux"):
             try:
                 resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-            except (ValueError, OSError):
-                pass
+            except (ValueError, OSError) as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         try:
             os.nice(10)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return apply
 
 

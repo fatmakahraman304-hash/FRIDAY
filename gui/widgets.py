@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -1402,8 +1403,8 @@ class CommandFrame(QWidget):
     def _on_focus(self, *_a):
         try:
             self.update()
-        except RuntimeError:        # the C++ object is already gone at shutdown
-            pass
+        except RuntimeError as _swallowed_exc:  # the C++ object is already gone at shutdown
+            _swallowed(_swallowed_exc)
 
     def paintEvent(self, _):
         p = QPainter(self)

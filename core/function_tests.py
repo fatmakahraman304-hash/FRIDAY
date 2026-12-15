@@ -20,6 +20,7 @@ Rules every test keeps:
 tests() -> [(title, area, fn)]; fn() -> (status, detail, fix).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import sys
@@ -174,8 +175,8 @@ def t_clipboard():
         finally:
             try:
                 pyperclip.copy(saved)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     if mark not in read:
         return _r(FAIL, f"Panoya yazılan geri okunamadı: {wrote[:80]} / {read[:80]}")
     return _r(OK, "Panoya yazma ve okuma çalışıyor (eski pano içeriği geri kondu)")
@@ -317,8 +318,8 @@ def _delete_through_confirmation(target: Path):
     try:
         if confirm._hide_cb:
             confirm._hide_cb()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     confirm.resolve(True, token)
     deadline = time.monotonic() + 10
     while target.exists() and time.monotonic() < deadline:

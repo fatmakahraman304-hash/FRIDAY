@@ -24,6 +24,7 @@ on Windows:
     guide       "Photoshop'ta X nasıl yapılır": steps, tools, shortcuts
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -197,8 +198,8 @@ def _learn(request: str, script: str) -> None:
         from memory import config_manager as cm
         lessons = [x for x in _lessons() if x.get("request") != request] + [{"request": request[:200], "script": script[:3000]}]
         cm.save_plugin_config("photoshop", {"lessons": lessons[-40:]})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _similar_lessons(request: str, k=3) -> str:
@@ -309,8 +310,8 @@ def _default_photo(player) -> str:
         cur = getattr(player, "current_file", "") if player is not None else ""
         if cur and str(cur).lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".psd")):
             return str(cur)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core import image_studio
         last = image_studio.last_image()

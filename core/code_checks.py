@@ -37,6 +37,7 @@ WHY THIS EXISTS
               adding a class to _PROFILES.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import ast
 import hashlib
@@ -346,8 +347,8 @@ def project_guide(folder: Path, stack: dict | None = None) -> str:
         try:
             parts.append(f"## The project's own rules ({rf.name})\n\n"
                          + rf.read_text(encoding="utf-8")[:_GUIDE_CHARS])
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     parts.append(_facts(stack))
     for prof in _PROFILES:
         if prof.name in stack["profiles"]:
@@ -364,8 +365,8 @@ def fingerprint(folder: Path) -> str:
     for p in sorted(_walk(folder, 5000)):
         try:
             h.update(f"{p.relative_to(folder).as_posix()}:{p.stat().st_size}\n".encode())
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return h.hexdigest()
 
 

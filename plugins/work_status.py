@@ -6,6 +6,7 @@ into, the background task engine's task files, and the long jobs that keep
 their own state (Blender). Read-only: it never starts or repeats anything.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import time
@@ -50,16 +51,16 @@ def _background() -> list[str]:
     try:
         from core import jobs
         out += [line.replace("- ", "- ŞU AN SÜRÜYOR: ", 1) for line in jobs.describe()]
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from plugins import blender_studio
         lock = getattr(blender_studio, "_lock", None)
         running = lock is not None and lock.locked()
         out.append(f"- Blender: {'ŞU AN ÇALIŞIYOR — ' if running else ''}{blender_studio._status}")
         out += [f"- Sırada (Blender): {q}" for q in blender_studio.queued()]
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core.tasks.desktop import tasks_dir
         tasks = []
@@ -72,15 +73,15 @@ def _background() -> list[str]:
                 tasks.append(f"- Görev '{t.get('title')}': {t.get('status', '?')}"
                              + (f" ({_ago(f.stat().st_mtime)})" if f.stat().st_mtime else ""))
         out += tasks
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from actions import dev_agent
         # dev_agent.status_text() tek bir gerçek kaynaktan, aktif iş
         # parçacığı ve SQLite günlük kaydından durumu okur.
         out.append(f"- Kodlama ajanı: {dev_agent.status_text()}")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -123,8 +124,8 @@ class HudCanvas(QWidget):
         try:
             if self._avatar is not None:
                 self._avatar.glance(dx, dy, hold)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def clear_voice_animation(self, epoch=None):
         """Drop interrupted audio schedules without touching Qt from a worker."""
@@ -192,8 +193,8 @@ class HudCanvas(QWidget):
                             return
                 self._visemes = (new, at, hop)
                 self._vis_i = None
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def set_audio_level(self, level: float) -> None:
         """Thread-safe entry point for the audio threads. Stores the louder of

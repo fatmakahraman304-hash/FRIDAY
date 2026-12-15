@@ -7,6 +7,7 @@ program stay as they are): the user's chosen level, and between NIGHT_FROM and
 NIGHT_TO a softer one, unless they turned the night setting off.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from datetime import datetime
 
@@ -19,8 +20,8 @@ def settings() -> dict:
         from memory.config_manager import get_plugin_config
         cfg = get_plugin_config("voice_level") or {}
         out.update({k: cfg[k] for k in DEFAULTS if k in cfg})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     out["level"] = min(150, max(10, int(out["level"])))
     out["night_level"] = min(150, max(10, int(out["night_level"])))
     out["night_from"] = int(out["night_from"]) % 24

@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 #youtube_video.py
 import json
 import re
@@ -119,8 +120,8 @@ def _ask_for_url(prompt_text: str = "YouTube video URL:", parameters: dict | Non
         clip = (pyperclip.paste() or "").strip()
         if _is_valid_youtube_url(clip) and _extract_video_id(clip):
             return clip
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return None
 
 
@@ -135,8 +136,8 @@ def _get_transcript(video_id: str) -> str | None:
 
         try:
             transcript = transcript_list.find_manually_created_transcript(lang_priority)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         if transcript is None:
             try:

@@ -22,6 +22,7 @@ Standard library only; nothing raises — callers get (path | None, message).
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import base64
 import json
@@ -86,8 +87,8 @@ def _save_state(data: dict) -> None:
     try:
         _STATE.parent.mkdir(parents=True, exist_ok=True)
         _STATE.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def last_image() -> Path | None:
@@ -345,8 +346,8 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
     try:
         from core import sync_hub           # into the gallery every device sees
         sync_hub.add_image(full_prompt, free_url(prompt_en, aspect, seed), en=prompt_en, seed=seed)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return path, note
 
 

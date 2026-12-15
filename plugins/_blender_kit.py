@@ -55,8 +55,8 @@ def _bevel(obj, width, segments=3):
         m.limit_method = "ANGLE"
         try:
             m.harden_normals = True
-        except Exception:
-            pass
+        except Exception as _exc:
+            print(f"[yutulan hata] _blender_kit.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     return obj
 
 
@@ -362,8 +362,8 @@ def smooth(obj, angle=35):
         try:
             obj.data.use_auto_smooth = True
             obj.data.auto_smooth_angle = math.radians(angle)
-        except Exception:
-            pass
+        except Exception as _exc:
+            print(f"[yutulan hata] _blender_kit.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     return obj
 
 
@@ -468,7 +468,7 @@ def studio(target=None, floor=True, samples=128):
     try:
         scene.view_settings.view_transform = "AgX"
         scene.view_settings.look = "AgX - Medium High Contrast"
-    except Exception:
-        pass
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_kit.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     frame_camera(objs)
     return scene.camera

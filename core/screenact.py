@@ -59,6 +59,7 @@ NO LANGUAGE, ANYWHERE
     the world does not use one.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import platform as _platform
@@ -932,8 +933,8 @@ def _paste(text: str) -> Optional[str]:
         if previous:
             try:
                 pyperclip.copy(previous)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     return None
 
 

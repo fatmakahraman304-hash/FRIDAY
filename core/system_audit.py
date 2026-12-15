@@ -27,6 +27,7 @@ the user, opens the camera, or sends anything anywhere except the probes
 named in each check (Google, GitHub, Composio, Hugging Face, the projector).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import concurrent.futures as cf
 import json
@@ -277,8 +278,8 @@ def wish_blender():
     try:
         from plugins import _blender_live as live
         parts.append("canlı pencereye bağlı" if live.available() else "canlı bağlantı Blender açılınca kurulur")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     arch = (ROOT / "plugins/_blender_arch.py").read_text(encoding="utf-8")
     if "def building(" in arch and "stairs" in arch:
         parts.append("bina motoru: kat, duvar, pencere, merdiven, çatı")

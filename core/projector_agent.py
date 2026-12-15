@@ -19,6 +19,7 @@ Pure logic with injectable parts (adb functions, model, confirm), tested
 without a projector.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import io
 import re
@@ -255,8 +256,8 @@ class ProjectorAgent:
         if callable(fn):
             try:
                 fn(on, self.device)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def _full(self, v) -> float:
         """Screenshot pixels → projector pixels."""

@@ -24,6 +24,7 @@ objects, arrays, strings, booleans, null and integers (no floats). Parsing rejec
 so two spellings of the same JSON cannot carry different meanings past the check.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import base64
 import binascii
@@ -320,8 +321,8 @@ def log_event(event: str, **detail) -> None:
         trust_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
         with open(trust_dir() / "update_security.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 # ── keyring ────────────────────────────────────────────────────────────────────────────────

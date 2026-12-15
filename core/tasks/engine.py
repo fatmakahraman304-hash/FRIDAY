@@ -30,6 +30,7 @@ task does next is the `notify` callback's business, so the desktop and the
 server can each announce it their own way.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -111,14 +112,14 @@ def default_context() -> dict:
         cfg = load_api_keys()
         ctx["assistant_name"] = (cfg.get("assistant_name") or "FRIDAY").strip() or "FRIDAY"
         ctx["user_name"] = (cfg.get("user_name") or "").strip()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from memory.memory_manager import load_memory
         lang = (load_memory().get("identity") or {}).get("language") or {}
         ctx["language"] = str(lang.get("value") if isinstance(lang, dict) else lang or "").strip()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return ctx
 
 

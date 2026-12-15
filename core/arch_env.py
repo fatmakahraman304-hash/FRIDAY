@@ -6,6 +6,7 @@ report(scan()) is the written analysis in Turkish under the seven headings the a
 Nothing is installed, bought or switched on here — only looked at.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import re
@@ -210,14 +211,14 @@ def scan(registry=None, processes=None, exe_finder=None, com_check=None, port_ch
             try:
                 from plugins.architect import autocad_paths
                 exe = autocad_paths().get("acad")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         if key == "blender" and exe is None:
             try:
                 from plugins import blender_studio
                 exe = Path(blender_studio.executable())
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         versions = sorted({r["version"] or r["name"] for r in hits}, reverse=True)
         out[key] = {
             "title": spec["title"], "installed": bool(exe or hits), "path": str(exe) if exe else "",

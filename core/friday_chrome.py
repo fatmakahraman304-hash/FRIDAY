@@ -27,6 +27,7 @@ Thread-safe, blocking; call it off the Qt thread (Playwright callers wrap it in
 asyncio.to_thread).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -184,8 +185,8 @@ async def set_window(context, page, state: str) -> bool:
                                {"windowId": wid, "bounds": {"windowState": "normal"}})
                 await cdp.send("Browser.setWindowBounds",
                                {"windowId": wid, "bounds": {"left": -32000, "top": -32000}})
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             await cdp.send("Browser.setWindowBounds",
                            {"windowId": wid, "bounds": {"windowState": "minimized"}})
         else:

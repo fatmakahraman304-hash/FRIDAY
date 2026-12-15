@@ -51,6 +51,7 @@ NO LANGUAGE DETECTION HERE EITHER
     has been synthesised.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import os
@@ -142,8 +143,8 @@ def prefetch(on_ready=None) -> None:
         if on_ready:
             try:
                 on_ready()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     threading.Thread(target=work, daemon=True).start()
 

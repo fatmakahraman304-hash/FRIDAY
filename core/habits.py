@@ -8,6 +8,7 @@ once — to make it a routine ("Her akşam 21:00 civarı Spotify'ı açtırıyor
 rutin yapayım mı?"). Nothing is ever set up without the user's yes.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -67,8 +68,8 @@ def record(tool: str, args: dict | None, ok: bool = True, when: float | None = N
             if LOG.stat().st_size > 2_000_000:          # keep the newest lines
                 lines = LOG.read_text(encoding="utf-8").splitlines()[-KEEP_LINES:]
                 LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _events(now: float) -> list[dict]:
@@ -92,8 +93,8 @@ def mark_offered(sig: str) -> None:
     try:
         OFFERED.parent.mkdir(parents=True, exist_ok=True)
         OFFERED.write_text(json.dumps(sorted(done), ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _circular_mean(minutes: list[float]) -> float:

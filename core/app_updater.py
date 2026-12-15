@@ -26,6 +26,16 @@ LIMIT = 150 * 1024 * 1024
 DOWNLOAD_SECONDS = 120
 
 
+def _swallowed(exc=None):
+    """core.swallowed.note, imported only when an error is actually swallowed: this module is
+    loaded by the stdlib-only startup preflight, before FRIDAY's other modules may load."""
+    try:
+        from core.swallowed import note
+        note(exc, _depth=2)
+    except Exception:   # noqa: S110 — logging an error must never become one
+        return
+
+
 def _git(root, *args):
     p = subprocess.run(['git', '-C', str(root), *args], capture_output=True,
                        text=True, encoding='utf-8', errors='replace', timeout=180,

@@ -41,6 +41,7 @@ NO LANGUAGE LOGIC ANYWHERE IN THIS FILE
     and the transcript is passed through without being inspected.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -905,8 +906,8 @@ class PipelineEngine:
         try:
             self._queue.put_nowait(msg)
             return
-        except asyncio.QueueFull:
-            pass
+        except asyncio.QueueFull as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         # Only allocate a task when saturated. Tracking it lets close wake a
         # blocked producer without waiting for a consumer that may have left.
         put = asyncio.create_task(self._queue.put(msg))
@@ -1207,8 +1208,8 @@ def _console(text: str) -> None:
         try:
             enc = getattr(sys.stdout, "encoding", None) or "ascii"
             print(text.encode(enc, "replace").decode(enc, "replace"))
-        except Exception:
-            pass                # a message is never worth an exception
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # a message is never worth an exception
 
 
 def _name_of(provider) -> str:

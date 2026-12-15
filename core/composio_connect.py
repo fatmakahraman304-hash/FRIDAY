@@ -16,6 +16,7 @@ breaking, and answers are read defensively (JSON or server-sent events, data
 wrapped or not). core/composio.py calls into it when the saved key is a `ck_`.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import threading
@@ -110,8 +111,8 @@ class McpClient:
             self._sid = ""            # stateless server: no session header needed
         try:
             self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        except ConnectError:
-            pass
+        except ConnectError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _call_rpc(self, method, params):
         with self._lock:

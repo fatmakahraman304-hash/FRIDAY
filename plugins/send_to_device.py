@@ -6,6 +6,7 @@ Gönderilen şey ortak gist'teki o cihazın gelen kutusuna gider (core/sync_hub.
 send_to_device); telefondaki/TV'deki FRIDAY sayfası birkaç saniye içinde alır ve
 açar, gösterir ya da söyler (web/app.js runInbox).
 """
+from core.swallowed import note as _swallowed
 
 import base64
 import mimetypes
@@ -88,8 +89,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if player and ok:
             try:
                 player.write_log(f"FRIDAY: {msg}")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return msg
     except Exception as exc:
         return f"Cihaza gönderemedim: {exc}"

@@ -1,5 +1,6 @@
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import concurrent.futures
@@ -256,8 +257,8 @@ def _find_opera_windows() -> Optional[str]:
                         return exe
                 except Exception:
                     continue
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     return shutil.which("opera") or None
 
@@ -279,8 +280,8 @@ def _find_exe_windows(prog_name: str) -> Optional[str]:
                         return exe
                 except Exception:
                     continue
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return None
 
 _BROWSER_SPECS: dict[str, dict] = {
@@ -407,8 +408,8 @@ def _detect_default_browser() -> str:
             for kw in ("firefox", "opera", "brave", "vivaldi", "chrome"):
                 if kw in out:
                     return kw
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return "chrome"
 
 
@@ -586,8 +587,8 @@ def _open_native(url: str, browser_name: Optional[str]) -> str:
                     "the address was handed to the default browser, which does "
                     "not report back - the page is not confirmed open",
                     url=url)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return outcome.failed(
             "browser_control",
             "no browser on this system could be opened", url=url)
@@ -725,8 +726,8 @@ class _BrowserSession:
             try:
                 if self._page is not None and not self._page.is_closed():
                     await self._page.close()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             try:
                 await self._browser.close()     # over CDP this only disconnects
             except Exception as exc:
@@ -939,8 +940,8 @@ class _BrowserSession:
             try:
                 await p.goto(url, wait_until="domcontentloaded", timeout=30_000)
                 await asyncio.sleep(0.3)
-            except PlaywrightTimeout:
-                pass   # page may have partially loaded — check URL below
+            except PlaywrightTimeout as _swallowed_exc:
+                _swallowed(_swallowed_exc)  # page may have partially loaded — check URL below
             except Exception as e:
                 print(f"[Browser] goto exception (non-fatal): {e}")
             return p.url
@@ -1051,8 +1052,8 @@ class _BrowserSession:
             try:
                 if await element.input_value() == text:
                     return outcome.done("browser_control", typed=True, verified=True)
-            except Exception:
-                pass  # contenteditable and script-controlled fields may not expose a value
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)  # contenteditable and script-controlled fields may not expose a value
         return outcome.unverified("browser_control", "text entry requested; final value could not be verified", typed=True)
 
     async def fill_form(self, fields: dict) -> str:

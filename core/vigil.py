@@ -16,6 +16,7 @@ COOLDOWN, and not at all when the user turned it off ("bana mola hatırlatma"
 → care_notes off). It never decides for the user: a sentence, then nothing.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import time
 from datetime import datetime, timedelta
@@ -36,8 +37,8 @@ def settings() -> dict:
         cfg = get_plugin_config("care") or {}
         out.update({k: cfg[k] for k in out if k in cfg})
         out["stretch_hours"] = min(12.0, max(1.0, float(out["stretch_hours"])))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

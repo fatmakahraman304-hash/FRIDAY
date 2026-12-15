@@ -13,6 +13,7 @@ gui/hud_cards.py draws. Three kinds:
     info    a headline value with a line under it: weather, a reminder, a device
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import re
 
@@ -235,8 +236,8 @@ def _level(label: str, args: dict, result: str):
         now = cs.volume_get() if label == "SES" else cs.brightness_get()
         if isinstance(now, (int, float)):
             return max(0, min(100, int(now)))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     m = re.search(r"(\d{1,3})\s*%|%\s*(\d{1,3})", str(result or ""))
     if m:
         return max(0, min(100, int(m.group(1) or m.group(2))))

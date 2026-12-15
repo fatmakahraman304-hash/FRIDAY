@@ -5,6 +5,7 @@ kumanda tuşları, ses, internete (Wi-Fi) bağla, ekranına bak (görüntü + Ge
 ne olduğunu anlatır), FRIDAY web uygulamasını üzerinde aç ve cihazı tanı.
 Bağlantı Wi-Fi üzerinden ADB ile (core/adb_control.py).
 """
+from core.swallowed import note as _swallowed
 
 import base64
 import json
@@ -57,8 +58,8 @@ def _log(player, text):
     if player:
         try:
             player.write_log(f"FRIDAY: {text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _describe(png: bytes, question: str) -> str:
@@ -88,8 +89,8 @@ def _describe(png: bytes, question: str) -> str:
                     return text
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return ""
 
 
@@ -104,8 +105,8 @@ def _look(device, question, player):
         path.write_bytes(png)
         if player:
             player.show_image(str(path), f"{info} ekranı")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     text = _describe(png, question)
     if player:
         try:
@@ -113,8 +114,8 @@ def _look(device, question, player):
                 player.request_say(f"[PROJECTOR SCREEN] {text} | Tell the user this in one or two Turkish sentences.")
             else:
                 player.write_log(f"FRIDAY: {text or 'Ekran görüntüsü ekranda.'}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 _agent = {"agent": None, "thread": None}
@@ -316,8 +317,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             try:
                 from core import gemini
                 key = gemini.api_key()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             link = sync_hub.setup_link(key)
             ok, msg = A.open_url(link, dev)
             return ("FRIDAY projeksiyonda açılıyor: orada da konuşur, araştırır, resim çizer; bilgisayara iş de verebilir. "

@@ -1,4 +1,5 @@
 """Build versioned Blender projects from spoken directions."""
+from core.swallowed import note as _swallowed
 import json
 import os
 import re
@@ -115,8 +116,8 @@ def windows_candidates():
         try:
             with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths\blender.exe") as key:
                 yield Path(os.path.expandvars(winreg.QueryValueEx(key, None)[0].strip('"')))
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     for variable in ("ProgramW6432", "ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"):
         root = os.environ.get(variable)
         if not root:
@@ -176,8 +177,8 @@ def _registry_path():
         try:
             with winreg.OpenKey(hive, path) as key:
                 parts += os.path.expandvars(str(winreg.QueryValueEx(key, "Path")[0])).split(";")
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     for d in parts:
         if d.strip():
             yield Path(d.strip().strip('"')) / "blender.exe"
@@ -243,8 +244,8 @@ def stop_all():
     for proc in list(_procs):
         try:
             proc.kill()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def invoke(binary, source, folder, mode, steps=(), query="", **extra):
@@ -370,8 +371,8 @@ def _save_design(folder, history, request):
     try:
         (Path(folder) / "design.json").write_text(json.dumps([*history, request][-20:], ensure_ascii=False),
                                                   encoding="utf8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _run_phases(binary, source, folder, request, brief, prompt, first, phases, tasks, scene):
@@ -646,8 +647,8 @@ def install():
         return "winget bulunamadı. Blender'ı blender.org/download adresinden kur, sonra bana söyle."
     try:
         return f"Blender zaten kurulu: {executable()}"
-    except ValueError:
-        pass
+    except ValueError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     r = subprocess.run([winget, "install", "-e", "--id", "BlenderFoundation.Blender", "--accept-package-agreements",
                         "--accept-source-agreements", "--silent"], capture_output=True, timeout=1800,
                        encoding="utf8", errors="replace")
@@ -669,8 +670,8 @@ def install():
         try:
             from memory.config_manager import save_plugin_config
             save_plugin_config("blender_studio", {"executable": path})      # found once, known for good
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return f"Blender kuruldu ve hazır: {path}"
     if ok:
         return ("Blender kuruldu ama blender.exe'yi bulamadım. Eklenti ayarlarında Blender bölümüne blender.exe'nin "
@@ -698,8 +699,8 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
     if action == "install":
         try:
             return f"Blender zaten kurulu: {executable()}"
-        except ValueError:
-            pass
+        except ValueError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         def approved():
             out = install()
@@ -885,8 +886,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     ans = know.answer(request)
                     if ans:
                         return intent.not_a_command(request) + "\nAnswer from the Blender manual:\n" + ans
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             try:
                 where = executable()
                 state = f"Blender kurulu ({where}). {_status}"

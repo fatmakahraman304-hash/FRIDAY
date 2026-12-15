@@ -2,6 +2,7 @@
 "Kapadokya nasıl bir yer". Open-licence sources (Openverse, Wikimedia Commons), no key.
 Same sources as the phone's image_search (web/smart.js)."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import io
 import json
@@ -43,8 +44,8 @@ def find(query: str, n: int = 9) -> list[dict]:
         for x in js.get("results") or []:
             out.append({"thumb": x.get("thumbnail") or x.get("url"), "full": x.get("url"),
                         "title": x.get("title") or query, "page": x.get("foreign_landing_url") or x.get("url")})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if len(out) < 4:
         try:
             u = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6"
@@ -57,8 +58,8 @@ def find(query: str, n: int = 9) -> list[dict]:
                     out.append({"thumb": ii.get("thumburl") or ii.get("url"), "full": ii.get("url"),
                                 "title": str(p.get("title", "")).replace("File:", "").rsplit(".", 1)[0],
                                 "page": ii.get("descriptionurl") or ii.get("url")})
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return [x for x in out if x.get("thumb")][:n]
 
 

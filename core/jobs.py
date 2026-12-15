@@ -5,6 +5,7 @@ and disappears when it ends. "dur", "iptal et", "vazgeçtim" go through `cancel(
 the matching job (or every job) is asked to stop; work_status lists them.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import itertools
 import threading
@@ -56,6 +57,6 @@ def cancel(which: str = "") -> list[str]:
             if fn:
                 fn()
             stopped.append(j["name"])
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return stopped

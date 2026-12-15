@@ -23,6 +23,7 @@ Standard library only (urllib); nothing here raises into the caller.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import platform
@@ -117,8 +118,8 @@ def _log(msg: str) -> None:
     except Exception:
         try:
             print(str(msg).encode("ascii", "replace").decode("ascii"))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 # ── settings ──────────────────────────────────────────────────────────────────
@@ -191,8 +192,8 @@ def _req(method: str, path: str, token: str, body: dict | None = None,
         try:
             if e.headers.get("X-RateLimit-Remaining") == "0":
                 _state["rate_reset"] = float(e.headers.get("X-RateLimit-Reset") or 0)
-        except (TypeError, ValueError, AttributeError):
-            pass
+        except (TypeError, ValueError, AttributeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             msg = json.loads(e.read().decode("utf-8"))
         except Exception:
@@ -273,8 +274,8 @@ def remove_devices(names_or_ids, stale_only: bool = False) -> tuple[list[str], s
                 d = json.loads(text)
                 if isinstance(d, dict) and d.get("id") and d["id"] != me:
                     devs.append(d)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     wanted = [str(x).strip() for x in (names_or_ids or []) if str(x).strip()]
     if wanted:
         chosen = []
@@ -517,8 +518,8 @@ def _save_known() -> None:
     try:
         _REM_FILE.parent.mkdir(parents=True, exist_ok=True)
         _REM_FILE.write_text(json.dumps({"known": sorted(_known())[-500:]}), "utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _sync_reminders(files: dict, writes: dict, now: float) -> list:
@@ -717,14 +718,14 @@ def health() -> dict:
         out["ram"] = round(psutil.virtual_memory().percent)
         try:
             out["disk"] = round(psutil.disk_usage(str(Path.home().anchor or "/")).percent)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         bat = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         if bat is not None:
             out["battery"] = round(bat.percent)
             out["charging"] = bool(bat.power_plugged)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 
@@ -805,8 +806,8 @@ def _battery_watch(me: str) -> None:
     if inject:
         try:
             inject("[Sistem notu, kullanıcı söylemedi] " + " ".join(notes) + " Kullanıcıya kısaca söyle.")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 # ── shared picture gallery (images.json): every device's pictures that can be
@@ -1228,34 +1229,34 @@ def capabilities() -> list[str]:
             caps.append("mic")
         if any(d.get("max_output_channels", 0) > 0 for d in devs):
             caps.append("speaker")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if find_spec("cv2") is not None:
         caps.append("camera")
     try:
         from plugins import blender_studio
         blender_studio.executable()
         caps.append("blender")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core import adb_control
         if adb_control.devices():
             caps.append("projector")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core import composio
         if composio.is_configured():
             caps.append("apps")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         import psutil
         if hasattr(psutil, "sensors_battery") and psutil.sensors_battery() is not None:
             caps.append("battery")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     _caps_cache.update(at=time.time(), caps=caps)
     return list(caps)
 
@@ -1358,8 +1359,8 @@ def _save_known_devices(known: dict) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _turn_key(t: dict) -> str:
@@ -1411,8 +1412,8 @@ def _collect_diags(files: dict) -> None:
                 d = json.loads(text)
                 if isinstance(d, dict):
                     diags[name[5:-5]] = d
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     _state["diags"] = diags
 
 
@@ -1451,8 +1452,8 @@ def snapshot_devices() -> list[dict]:
                 d = json.loads(text)
                 if isinstance(d, dict) and d.get("id"):
                     out.append(d)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     _collect_diags(files)
     return out
 
@@ -1623,8 +1624,8 @@ def _cycle() -> None:
                 d = json.loads(text)
                 if isinstance(d, dict) and d.get("id"):
                     others.append(d)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     _state["devices"] = others
     _update_owner(me)
     _watch_devices(others, now)
@@ -2050,8 +2051,8 @@ def _run_command(cid: str, text: str, sender: str) -> None:
         if cb:
             try:
                 cb()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return
     if text.startswith("adb:"):
         # the phone's projector/TV remote: "adb:key:up", "adb:app:youtube", "adb:type:…", "adb:url:…"

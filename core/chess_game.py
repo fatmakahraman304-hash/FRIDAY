@@ -11,6 +11,7 @@ may be called from any thread — the board passes a Qt signal's emit, which Qt
 delivers on its own thread.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import threading
 
@@ -43,8 +44,8 @@ class ChessGame:
         for fn in list(self._listeners):
             try:
                 fn()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     # ── state ─────────────────────────────────────────────────────────────────
     def _reset(self) -> None:

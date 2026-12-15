@@ -24,6 +24,7 @@ is what lets the HueWheel accent picker retint the avatar for free.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import math
 import random
@@ -602,8 +603,8 @@ class HoloAvatar:
             try:
                 import sys
                 print(f"[Avatar] {self.render_note}", file=sys.stderr)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return False
 
     def _paint_surface(self, p: QPainter, xs, ys, norms, verts,

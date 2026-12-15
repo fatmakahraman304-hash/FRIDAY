@@ -1,4 +1,5 @@
 """Categorised settings with accessible, draggable switches."""
+from core.swallowed import note as _swallowed
 from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (QAbstractButton, QDialog, QVBoxLayout, QHBoxLayout,
@@ -443,8 +444,8 @@ class SettingsPage(QDialog):
         if view is not None:
             try:
                 view.refresh()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def show_category(self, name):
         """Switch to a category by its title (e.g. 'Bağlantılar')."""

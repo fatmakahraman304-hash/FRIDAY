@@ -5,6 +5,7 @@ here through a signal, so the window never freezes and nothing is touched from
 the wrong thread.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import math
 import threading
@@ -230,8 +231,8 @@ class AuditPage(QWidget):
             emit = self._device_sig.emit          # keep the bound emitter: the page may be gone later
             sync_hub.on_device_event(emit)
             self.destroyed.connect(lambda *_, emit=emit: sync_hub.off_device_event(emit))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     # ── building the list ─────────────────────────────────────────────────
     def _build(self, items):
@@ -314,8 +315,8 @@ class AuditPage(QWidget):
             box["rows"] = rows
             try:
                 self.window()._hud_cam_stack.setCurrentWidget(self)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             done.set()
 
     def _on_planned(self, items):
@@ -420,8 +421,8 @@ class AuditPage(QWidget):
                                   "komutlarıyla (⤓ İNDİRİLECEKLER hepsini kopyalar).")
             else:
                 self.get_btn.hide()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         life = s.get("life") or {}
         if life.get("total"):
             self.lead.setText(self.lead.text() + f"  Açılıştan beri yaptığı {life['total']} iş en altta"
@@ -443,8 +444,8 @@ class AuditPage(QWidget):
             try:
                 import subprocess
                 subprocess.Popen(["explorer", "/select,", str(path)])
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def _show_areas(self, s):
         parts = [f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in s.get("areas", {}).items()]

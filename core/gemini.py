@@ -63,6 +63,7 @@ THE LADDER, MEASURED
     request per WhatsApp language for the lifetime of the install.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from collections import deque
 import asyncio
@@ -562,14 +563,14 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
         # the same way and for the same reason.
         try:
             await asyncio.wait_for(drain(), timeout=1.5)
-        except asyncio.TimeoutError:
-            pass
+        except asyncio.TimeoutError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return "".join(chunks).strip()
     finally:
         try:
             await cm.__aexit__(None, None, None)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _live_call(contents, config, timeout_ms: int, key: str):
@@ -797,8 +798,8 @@ def call(contents, tier: str = FAST, config=None,
             from core import frontier, free_models as _fm
             if _fm.text_only(contents):
                 ladder = tuple(frontier.rungs()) + tuple(ladder)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     # A service the caller chose for THIS job — dev_agent's coding model — goes
     # in front of everything, because somebody picked it on purpose. The rest

@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -110,8 +111,8 @@ class _SysMetrics:
         while self._running:
             try:
                 self._update()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             time.sleep(2.0)
 
     def _update(self):
@@ -187,8 +188,8 @@ class _SysMetrics:
             u = _Util()
             nv.nvmlDeviceGetUtilizationRates(dev, ctypes.byref(u))
             return float(u.gpu)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         return -1.0   # N/A — zero subprocess on all platforms
 
@@ -203,8 +204,8 @@ class _SysMetrics:
             for entries in temps.values():
                 if entries:
                     return entries[0].current
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         # Windows: wmi module (pure Python COM, zero subprocess). Reuse a single
         # connection — building a fresh wmi.WMI() on every poll spins up a COM

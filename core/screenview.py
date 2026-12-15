@@ -80,6 +80,7 @@ WHAT THIS FILE DOES NOT DO
     goal is.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import hashlib
 import io
@@ -702,8 +703,8 @@ def _physical_to_logical() -> float:
         physical_w = float(primary.get("width") or 0)
         if physical_w > 0:
             return float(logical_w) / physical_w
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return 1.0
 
 
@@ -714,15 +715,15 @@ def _logical_screen() -> tuple[int, int, int, int]:
             import pyautogui
             w, h = pyautogui.size()
             return 0, 0, int(w), int(h)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     if _HAS_MSS:
         try:
             with _mss() as sct:
                 m = sct.monitors[0]
             return int(m["left"]), int(m["top"]), int(m["width"]), int(m["height"])
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return 0, 0, 0, 0
 
 
@@ -796,8 +797,8 @@ def _all_windows_windows() -> list[tuple[str, str]]:
                 except Exception:
                     names[key] = ""
             found.append((names[key], title))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return True
 
     user32.EnumWindows(callback(visit), None)
@@ -870,8 +871,8 @@ def _foreground_windows() -> tuple[str, str, int, Any]:
     try:
         import psutil
         name = psutil.Process(int(pid.value)).name()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return name, title, int(pid.value), int(hwnd)
 
 
@@ -1025,8 +1026,8 @@ def _uia_value(info: Any, role: str, name: str) -> str:
                     _UIA.IUIAutomationValuePattern).CurrentValue
                 if isinstance(text, str) and text:
                     return text[:_UIA_TEXT_LIMIT]
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             pattern = raw.GetCurrentPattern(_UIA_TEXT_PATTERN)
             if pattern:
@@ -1035,15 +1036,15 @@ def _uia_value(info: Any, role: str, name: str) -> str:
                 ).DocumentRange.GetText(_UIA_TEXT_LIMIT)
                 if isinstance(text, str) and text.strip():
                     return text[:_UIA_TEXT_LIMIT]
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     try:
         rich = getattr(info, "rich_text", None)
         if isinstance(rich, str) and rich and rich != name:
             return rich[:_UIA_TEXT_LIMIT]
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return ""
 
 
@@ -1281,8 +1282,8 @@ def _scan_linux(window: Any, deadline: float) -> list[Element]:
                 for child in node:
                     if child is not None:
                         frontier.append((child, depth + 1))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     return out
 
@@ -1326,8 +1327,8 @@ def _element_from_atspi(pyatspi: Any, node: Any, eid: int, depth: int) -> Option
             value = str(text_iface.getText(0, -1) or "")
             if value == name:
                 value = ""
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     enabled, focused, showing = True, False, True
     try:
@@ -1336,8 +1337,8 @@ def _element_from_atspi(pyatspi: Any, node: Any, eid: int, depth: int) -> Option
             pyatspi.STATE_SENSITIVE)
         focused = state.contains(pyatspi.STATE_FOCUSED)
         showing = state.contains(pyatspi.STATE_SHOWING)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if not showing:
         return None
 
@@ -1882,8 +1883,8 @@ def own_window_rects() -> list[tuple[int, int, int, int]]:
                         if w > 0 and h > 0:
                             found.append((int(rect.left * scale), int(rect.top * scale),
                                           int(w * scale), int(h * scale)))
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 return True
 
             user32.EnumWindows(callback(visit), 0)
@@ -1936,8 +1937,8 @@ def _foreground_rect(handle: Any, pid: int, scale: float) -> tuple[int, int, int
             ext = handle.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
             if ext.width > 0 and ext.height > 0:
                 return int(ext.x), int(ext.y), int(ext.width), int(ext.height)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return 0, 0, 0, 0
 
 

@@ -6,6 +6,7 @@ Plan IDs determine child task IDs before creation, so a restart between task
 creation and a plan update cannot launch a second copy of the same step.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import hashlib
 import os
@@ -177,8 +178,8 @@ class PlanCoordinator:
                     actual = target.read_bytes()
                     row["status"] = "verified" if actual == content else "changed"
                     row["sha256"] = hashlib.sha256(actual).hexdigest()
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             checked.append(row)
         return checked
 

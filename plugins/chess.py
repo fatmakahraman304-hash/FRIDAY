@@ -5,6 +5,7 @@ asked to show the board through player.show_chess, which is thread-safe.
 After the user's move this waits for the assistant's reply (a few seconds at
 most, set by the difficulty) so the answer can say both moves aloud.
 """
+from core.swallowed import note as _swallowed
 import time
 
 from core import outcome
@@ -95,8 +96,8 @@ def _show(player):
     try:
         if player is not None and hasattr(player, "show_chess"):
             player.show_chess(True)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _state(game) -> dict:

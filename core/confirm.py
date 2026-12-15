@@ -34,6 +34,7 @@ WHAT BELONGS HERE AND WHAT DOES NOT
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from core import outcome
 
@@ -79,8 +80,8 @@ def _log(msg: str) -> None:
     if _log_cb:
         try:
             _log_cb(msg)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:

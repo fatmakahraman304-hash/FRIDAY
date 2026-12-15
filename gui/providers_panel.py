@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -139,8 +140,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                         ready = threading.Event()
                         _pf(ready.set)
                         self._voice_prefetch.append(ready)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
         if self._voice_prefetch:
             self._voice_timer.start()
         self._edits: dict[str, dict] = {}       # provider id -> {key: (widget, Field)}
@@ -1138,8 +1139,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 continue
             try:
                 save_provider_config(pid, self._values(pid))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def _say(self, pid: str, text: str, colour: str) -> None:
         lb = self._status.get(pid)
@@ -1192,8 +1193,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 try:
                     self._nvidia_probe_ready.emit(
                         pid, ok, msg, str(values.get("model") or ""), working_model)
-                except RuntimeError:
-                    pass  # Panel kapatılmış olabilir.
+                except RuntimeError as _swallowed_exc:
+                    _swallowed(_swallowed_exc)  # Panel kapatılmış olabilir.
 
             threading.Thread(target=work, daemon=True).start()
             return
@@ -1330,8 +1331,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         # on being served by an object built from the old one.
         try:
             self._registry.reset()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         self.hide()
         # Background-request and coding settings take effect on the next call

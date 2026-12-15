@@ -2,6 +2,7 @@
 inside Blender): install the add-on, talk to the open Blender, and let the
 user direct the scene in their own window."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import secrets
@@ -21,8 +22,8 @@ def token() -> str:
         t = TOKEN.read_text(encoding="utf8").strip()
         if t:
             return t
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     TOKEN.parent.mkdir(parents=True, exist_ok=True)
     t = secrets.token_hex(16)
     TOKEN.write_text(t, encoding="utf8")
@@ -50,8 +51,8 @@ def install(binary: str) -> Path:
     if old.is_file():
         try:
             old.unlink()                            # two copies would both try to listen on the port
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     code = ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
     if not target.is_file() or target.read_text(encoding="utf8") != code:
         target.write_text(code, encoding="utf8")
@@ -104,8 +105,8 @@ def run(code: str, label: str = "") -> dict:
         try:
             LAST.parent.mkdir(parents=True, exist_ok=True)
             LAST.write_text(json.dumps({"request": label, **d}, ensure_ascii=False), encoding="utf8")
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return r["state"]
 
 

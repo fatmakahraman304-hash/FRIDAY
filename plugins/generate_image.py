@@ -5,6 +5,7 @@ Resim üret ve değiştir — FRIDAY'ın kendi çizimi.
 üstüne bir taç koy". Ek bir uygulama yok: Gemini'nin resim modelleri çizer
 (core/image_studio.py). Resim HUD'da açılır ve Resimler/FRIDAY'e kaydedilir.
 """
+from core.swallowed import note as _swallowed
 
 import threading
 
@@ -40,8 +41,8 @@ def _say(player, text: str) -> None:
     if player:
         try:
             player.write_log(f"FRIDAY: {text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
@@ -61,8 +62,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     cur = player.current_file
                     if cur and str(cur).lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
                         source = cur
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             if not source:
                 last = image_studio.last_image()
                 source = str(last) if last else ""
@@ -80,14 +81,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 if player:
                     try:
                         player.show_image(str(path), "Düzenlenen resim" if source else "FRIDAY çizdi")
-                    except Exception:
-                        pass
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
                 _say(player, f"Resim hazır: {path}" + (f" — {info[:200]}" if info else ""))
                 try:
                     from core import activity
                     activity.record("image", f"Resim {'değiştirildi' if source else 'çizildi'}: {prompt[:60]}", "info")
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             finally:
                 _busy.release()
 

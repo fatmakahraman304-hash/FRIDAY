@@ -12,6 +12,7 @@ other Space is driven by reading its published API. Every step can fail; the
 error says which Space and which step.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import inspect
 import json
@@ -65,8 +66,8 @@ def token() -> str:
         saved = str(get_plugin_setting(NAMESPACE, "hf_token", "") or "").strip()
         if saved:
             return saved
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return _find_hf(_config())
 
 
@@ -132,8 +133,8 @@ def _trellis(client, image, log):
     from gradio_client import handle_file
     try:
         client.predict(api_name="/start_session")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     log("Görüntü hazırlanıyor (arka plan siliniyor)…")
     pre = client.predict(image=handle_file(image), api_name="/preprocess_image")
     log("3D yapı üretiliyor; kuyruk varsa birkaç dakika sürebilir…")

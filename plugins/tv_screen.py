@@ -6,6 +6,7 @@ ekrandır (ya da bilgisayara HDMI ile bağlı televizyon). Bu araç oraya YouTub
 videosu, web sayfası, resim ya da yazı gönderir, ekranı kapatır, ya da
 bilgisayarın kendi TV'sinde FRIDAY ekranını açar.
 """
+from core.swallowed import note as _swallowed
 
 import threading
 
@@ -49,8 +50,8 @@ def _log(player, text: str) -> None:
     if player:
         try:
             player.write_log(f"TV: {text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:

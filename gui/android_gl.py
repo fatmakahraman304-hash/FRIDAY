@@ -24,6 +24,7 @@ install. If a machine has no usable OpenGL the renderer reports why and the
 avatar falls back to the hologram drawing.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import numpy as np
 from PyQt6.QtCore import QSize
@@ -883,8 +884,8 @@ class AndroidGL:
             self.renderer_name = ""
             try:
                 self.renderer_name = str(gl.glGetString(0x1F01) or "")      # GL_RENDERER
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             ctx.doneCurrent()
             return True
         except Exception as exc:
@@ -1058,6 +1059,6 @@ class AndroidGL:
             self.ok = False
             try:
                 ctx.doneCurrent()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return None

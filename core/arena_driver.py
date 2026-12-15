@@ -32,6 +32,7 @@ Everything that reads the page is written to tolerate those labels changing
 language, and to report clearly rather than hang when they change shape.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import re
@@ -283,8 +284,8 @@ class ArenaDriver:
                 if await item.count():
                     await item.first.click(timeout=5000)
                     return
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         # Not fatal: the URL already asked for this modality.
 
     async def _attach(self, files: list[str]) -> None:
@@ -405,8 +406,8 @@ class ArenaDriver:
         if kind in ("image", "video"):
             try:
                 await self._page.evaluate(_JS_EAGER)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             await asyncio.sleep(1.5)
 
     async def _previews(self) -> dict:
@@ -420,8 +421,8 @@ class ArenaDriver:
                 if await tab.count():
                     await tab.first.click(timeout=4000)
                     await asyncio.sleep(2.5)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             srcs = await page.evaluate(_JS_PREVIEW)
             if srcs:
                 found[letter] = srcs[0]

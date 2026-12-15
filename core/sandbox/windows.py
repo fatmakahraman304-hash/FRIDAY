@@ -13,6 +13,7 @@ The runtime copy lives in %LOCALAPPDATA%\\FridaySandbox (outside FRIDAY's own fo
 If any step fails, start() raises and the plugin does not run — there is no unsandboxed fallback.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import ctypes
 import hashlib
@@ -198,8 +199,8 @@ def container_sid(name: str):
 def delete_container(name: str) -> None:
     try:
         ctypes.WinDLL("userenv").DeleteAppContainerProfile(ctypes.c_wchar_p(name))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def available() -> tuple[bool, str]:

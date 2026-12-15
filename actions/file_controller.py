@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import os
 import shutil
 import platform
@@ -613,8 +614,8 @@ def organize_desktop() -> str:
                     try:
                         if folder.exists() and folder.is_dir() and not any(folder.iterdir()):
                             folder.rmdir()
-                    except Exception:
-                        pass
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
                 return f"{restored} file(s) put back on the desktop."
             push_undo(f"organized the desktop ({len(journal)} files)", _undo_organize)
 

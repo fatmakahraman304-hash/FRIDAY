@@ -14,6 +14,7 @@ A plugin that breaks the protocol or a hard limit is quarantined by the host: it
 says why, and it does not run again until the user inspects and approves it again.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import shutil
 import threading
@@ -71,8 +72,8 @@ def inspect(name_or_raw) -> dict:
         from plugins.plugin_review import inspect_source
         found = inspect_source(raw)
         report["flags"] = list(found.get("flags") or found.get("risks") or [])
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if report["legacy"]:
         report["lines"].insert(0, "Eski biçim: izin beyanı yok; yalnız hesap yapabilir (dosya, ağ, araç kapalı).")
     return report

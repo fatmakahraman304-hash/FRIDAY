@@ -28,6 +28,7 @@ reports `scope == "window"` and the Qt shortcut carries it.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import platform
 import threading
@@ -142,8 +143,8 @@ class PushToTalk:
         self._held = held
         try:
             self._on_change(held)
-        except Exception:
-            pass          # a listener fault must never kill the watcher
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # a listener fault must never kill the watcher
 
     def _poll_loop(self) -> None:
         import ctypes

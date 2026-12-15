@@ -6,6 +6,7 @@ Kokoro      – fully offline neural TTS (~330 MB model)
 ElevenLabs  – cloud API (API key required, best quality)
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import os
@@ -251,8 +252,8 @@ class KokoroTTSEngine:
                 try:
                     torch.set_num_threads(n_threads)
                     torch.set_num_interop_threads(2)
-                except RuntimeError:
-                    pass
+                except RuntimeError as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 print(
                     f"[TTS] Kokoro on CPU — for faster speech install CUDA PyTorch:\n"
                     "      pip install torch --index-url https://download.pytorch.org/whl/cu118"

@@ -6,6 +6,7 @@ and re-exports every name ui.py has ever defined, so `from ui import X`
 written against an older version still finds X here.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -105,13 +106,13 @@ class FridayUI:
         try:
             from memory.config_manager import purge_deepseek_settings
             purge_deepseek_settings()
-        except (OSError, ValueError, TypeError):
-            pass
+        except (OSError, ValueError, TypeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             from memory.config_manager import purge_abacus_settings
             purge_abacus_settings()
-        except (OSError, ValueError, TypeError):
-            pass
+        except (OSError, ValueError, TypeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         _apply_ui_scale()
         if QApplication.instance() is None:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -120,8 +121,8 @@ class FridayUI:
             try:
                 QApplication.setHighDpiScaleFactorRoundingPolicy(
                     Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
         from gui.style import px_font
@@ -130,8 +131,8 @@ class FridayUI:
         try:                                   # SİSTEM DENETİMİ opens and closes panels through this object
             from core import function_tests
             function_tests.set_player(self)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self._win._application_player = self
         self.root = _RootShim(self._app)
         self._win.show()
@@ -256,15 +257,15 @@ class FridayUI:
         GIL, so no signal/lock is needed for this cosmetic value."""
         try:
             self._win.hud.set_audio_level(level)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
         """Ask the avatar to look somewhere for a moment (see HoloAvatar.glance)."""
         try:
             self._win.hud.glance(dx, dy, hold)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     @property
     def ptt_hold(self):
@@ -291,8 +292,8 @@ class FridayUI:
         sound, not the time of the call. See HudCanvas.push_visemes()."""
         try:
             self._win.hud.push_visemes(frames, hop, at, epoch=epoch)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def notify_phone_connected(self) -> None:
         self._win.notify_phone_connected()
@@ -307,8 +308,8 @@ class FridayUI:
         """A standing mode beside the state chip ('SESSİZ MOD', 'TOPLANTI'); '' clears it. Any thread."""
         try:
             self._win._mode_note_sig.emit(str(note or ""))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def write_log(self, text: str):
         if str(text).startswith(('GELİŞTİRME:', '[msg]')):
@@ -322,8 +323,8 @@ class FridayUI:
             from core.hud_cards import log_cards
             for card in log_cards(text):
                 self._win._hud_card_sig.emit(card)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def wait_for_api_key(self):
         while not self._win._ready:

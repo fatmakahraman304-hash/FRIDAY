@@ -13,6 +13,7 @@ window from the SİSTEM DENETİMİ and on a hidden window in the tests.
 run(window) -> [{"title", "status", "detail", "fix"}].
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import sys
@@ -149,14 +150,14 @@ def reset(w, base) -> None:
     """Back to the starting state whatever happened (so one failure does not spoil the next)."""
     try:
         w.close_all()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     pump(0.15)
     for t in snapshot(w)[2] - base[2]:
         try:
             t.close()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     pump(0.1)
 
 

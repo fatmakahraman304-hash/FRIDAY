@@ -15,6 +15,7 @@ previous run closed properly. Nothing here is sent anywhere; old runs are
 pruned after KEEP_SESSIONS. Every public function is cheap and never raises.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -81,10 +82,10 @@ def _prune() -> None:
         for old in files[:-KEEP_SESSIONS]:
             try:
                 old.unlink()
-            except OSError:
-                pass
-    except Exception:
-        pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def phase(name: str) -> None:
@@ -123,8 +124,8 @@ def event(node: str, text: str, status: str = "ok", kind: str = "event") -> None
                    "kind": kind}
             with open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def from_log(line: str) -> None:
@@ -142,8 +143,8 @@ def from_log(line: str) -> None:
         text = line if crash else (m.group(2) if m.group(1) == "FRIDAY" else f"{m.group(1)}: {m.group(2)}")
         status = "fail" if crash or _FAIL.search(line) else "warn" if _WARN.search(line) else "ok"
         event("log", text, status, kind="log")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def end(exit_code: int = 0) -> None:
@@ -172,8 +173,8 @@ def read(path: Path) -> list[dict]:
                     out.append(json.loads(raw))
                 except ValueError:
                     continue
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

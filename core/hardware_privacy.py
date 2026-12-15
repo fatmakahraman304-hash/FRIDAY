@@ -4,6 +4,7 @@ The user's opt-in is deliberately narrow: it does not authorize device sync,
 file transfer, screenshots, conversations or other classes of private data.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -33,8 +34,8 @@ def system_status_result(snapshot, player=None):
         try:
             player.show_content("SİSTEM DURUMU", json.dumps(snapshot, ensure_ascii=False, indent=2))
             shown = True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     result = outcome.done("system_status", observed=True, panel_shown=shown)
     if model_sharing_enabled():
         selected = {key: _percentage(snapshot.get(key)) for key in ("cpu_percent", "ram_percent")}
@@ -54,8 +55,8 @@ async def route_monitor_alert(alert, player, send_model=None):
         return False
     try:
         player.write_log("SYS: " + str(alert))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if send_model is None or not model_sharing_enabled():
         return False
     await send_model("[SYSTEM_ALERT] The local system monitor raised a resource warning. "

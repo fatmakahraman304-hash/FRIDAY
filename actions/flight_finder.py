@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 #flight_finder.py
 import json
 import re
@@ -48,8 +49,8 @@ def _parse_date(raw: str) -> str:
     for fmt in ("%d/%m/%Y", "%m/%d/%Y", "%d.%m.%Y", "%d-%m-%Y"):
         try:
             return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            pass
+        except ValueError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     relative = {
         "today": today,

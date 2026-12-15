@@ -21,6 +21,7 @@ lines and receives events through `on_event(kind, data)` on a worker thread:
   ("idle", {})
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import queue
@@ -138,8 +139,8 @@ def jarvis_brain() -> Brain:
                             last = exc
                     raise BrainError(f"NVIDIA: {last}")
                 return Brain(_short(pool[0]), fn)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from core import free_models
         specs = [s for s in free_models.specs("smart") if s[2] and s[3]]
@@ -155,8 +156,8 @@ def jarvis_brain() -> Brain:
                         last = exc
                 raise BrainError(f"ücretsiz havuz: {last}")
             return Brain(_short(specs[0][1]), fn)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     brain = _gemini_brain("gemini (yedek)")
     brain.stand_in = True
     return brain
@@ -249,8 +250,8 @@ class DebateRoom:
         try:
             while True:
                 self._jobs.get_nowait()
-        except queue.Empty:
-            pass
+        except queue.Empty as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def close(self) -> None:
         self.stop()
@@ -329,8 +330,8 @@ class DebateRoom:
             self.on_event("speaking", {"who": who})
             try:
                 self.speak(who, text)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             self.on_event("quiet", {})
         return True
 
@@ -420,6 +421,6 @@ def stop_voice() -> None:
     try:
         import sounddevice as sd
         sd.stop()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     _speaking.clear()

@@ -12,6 +12,7 @@ isterse öne gelir ve kullanıcı halleder — FRIDAY bunu atlatmaya çalışmaz
 İş core/arena_driver.py'de.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import threading
 import time
@@ -68,8 +69,8 @@ def _say(player, text: str) -> None:
     if player:
         try:
             player.write_log(f"FRIDAY: {text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _card(player, title: str, detail: str, state: str = "running") -> None:
@@ -78,8 +79,8 @@ def _card(player, title: str, detail: str, state: str = "running") -> None:
         try:
             player.show_hud({"id": "arena-job", "kind": "action", "title": title, "icon": "◆",
                              "detail": " ".join(detail.split())[:90], "state": state})
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 _IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -214,8 +215,8 @@ def _collect(drv, result: dict, player) -> str:
         if len(files) > 1:
             try:
                 show = _side_by_side(files, OUT_DIR / f"{stamp}-AB.png")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         shown["combined"] = str(show)
         if player:
             player.show_image(str(show), "ARENA · A | B" if len(files) > 1 else "ARENA")
@@ -306,8 +307,8 @@ def _work(kind: str, prompt: str, player, speak=None, refine: bool = False,
         if speak:
             try:
                 speak(f"[Arena işi bitti — kullanıcıya kısaca söyle] {sentence}")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
 
 def arena_studio(parameters: dict = None, player=None, speak=None) -> str:
