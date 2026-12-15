@@ -243,7 +243,8 @@ class Process:
         self._h = self._job = None
 
 
-def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True, _ui=None) -> Process:
+def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True, _ui=None,
+          _job=True, _policy=True) -> Process:
     k = _k32()
     runtime = ensure_runtime()
     py = runtime / "python.exe"
@@ -271,7 +272,7 @@ def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True
     _check(k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_HANDLE_LIST, ctypes.cast(handles, ctypes.c_void_p), ctypes.sizeof(handles), None, None),
            "HANDLE_LIST")
     child_policy = wt.DWORD(CHILD_PROCESS_RESTRICTED)
-    _check(k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_CHILD_PROCESS_POLICY, ctypes.addressof(child_policy),
+    _check(not _policy or k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_CHILD_PROCESS_POLICY, ctypes.addressof(child_policy),
                                        ctypes.sizeof(child_policy), None, None), "CHILD_PROCESS_POLICY")
 
     si = STARTUPINFOEXW()
@@ -316,7 +317,8 @@ def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True
         ui = JOBOBJECT_BASIC_UI_RESTRICTIONS(UI_LIMITS if _ui is None else _ui)
         _check(k.SetInformationJobObject(job, JobObjectBasicUIRestrictions, ctypes.addressof(ui), ctypes.sizeof(ui)),
                "job UI limits")
-        _check(k.AssignProcessToJobObject(job, pi.hProcess), "AssignProcessToJobObject")
+        if _job:
+            _check(k.AssignProcessToJobObject(job, pi.hProcess), "AssignProcessToJobObject")
     except Exception:
         k.TerminateProcess(pi.hProcess, 1)
         raise
