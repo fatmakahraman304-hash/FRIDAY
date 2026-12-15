@@ -294,9 +294,15 @@ def discover_actions(actions_dir: Path, reserved_names: set[str] | None = None,
     valid: dict[str, ActionRecord] = {}
     all_records: list[ActionRecord] = []
 
+    from core import shipped_code
+    bundled = actions_dir.resolve() == Path(__file__).resolve().parent.parent / "actions"
+    shipped = shipped_code.shipped(actions_dir) if bundled else None
     files = sorted(actions_dir.glob("*.py"), key=lambda p: p.name)  # deterministic order
     for path in files:
         if path.name.startswith("_"):
+            continue
+        if shipped is not None and path.name not in shipped:
+            print(f"[Actions] {path.name} was not shipped with FRIDAY — not imported")
             continue
         try:
             module_name = f"actions.{path.stem}"

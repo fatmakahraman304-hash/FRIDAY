@@ -7,10 +7,12 @@ on:
   push:
     branches: [main]
     paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
-            "tests/test_user_plugin_approval.py", ".github/workflows/plugin-sandbox.yml"]
+            "tests/test_user_plugin_approval.py", "tests/test_learned_tools_sandbox.py", "plugins/learn_new_skill.py",
+            "core/shipped_code.py", "actions/code_helper.py", ".github/workflows/plugin-sandbox.yml"]
   pull_request:
     paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
-            "tests/test_user_plugin_approval.py", ".github/workflows/plugin-sandbox.yml"]
+            "tests/test_user_plugin_approval.py", "tests/test_learned_tools_sandbox.py", "plugins/learn_new_skill.py",
+            "core/shipped_code.py", "actions/code_helper.py", ".github/workflows/plugin-sandbox.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,4 +53,4 @@ jobs:
       - name: One sandboxed call and timings
         run: python tools/measure_sandbox.py
       - name: Malicious plugin tests
-        run: python -m unittest -v tests.test_plugin_sandbox tests.test_user_plugin_approval
+        run: python -m unittest -v tests.test_plugin_sandbox tests.test_user_plugin_approval tests.test_learned_tools_sandbox tests.test_learn_new_skill

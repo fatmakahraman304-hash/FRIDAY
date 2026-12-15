@@ -361,6 +361,11 @@ class FridayUI:
         """Thread-safe: press GÜNCELLE — used when the phone or another device asks."""
         self._win._remote_update_sig.emit()
 
+    def request_tool_approval(self, report: dict, decided) -> None:
+        """Thread-safe: show the approval dialog for a learned tool; decided(True|False) is called
+        on the Qt thread with the PERSON's answer. Nothing else can approve a tool."""
+        self._win._tool_approval_sig.emit(report, decided)
+
     def show_content(self, title: str, text: str):
         """Thread-safe: display content in the panel below the HUD."""
         self._win._content_sig.emit(title[:48], text[:4000])

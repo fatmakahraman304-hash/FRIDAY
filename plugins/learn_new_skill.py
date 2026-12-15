@@ -1,24 +1,22 @@
-"""Learn a new skill: when FRIDAY cannot do something, the coding agent writes
-the tool, FRIDAY loads it and says "Az önce dediğiniz şeyi yapamıyordum ama
-şimdi yapabiliyorum".
+"""Learn a new skill: when FRIDAY cannot do something, its coding model writes a tool — and the
+tool runs only inside the plugin sandbox, and only after the user has approved it.
 
-Flow
-  1. The model has no tool for the request (or a tool said the feature does
-     not exist) and calls learn_new_skill(request=…).
-  2. The coding agent (actions/dev_agent, mode improve) is given FRIDAY's own
-     folder and asked to add ONE new plugin, plugins/<skill>.py, following
-     AGENTS.md — plus a small test. It runs in the background, on the free
-     coding models, with progress on screen.
-  3. When the job ends the new file is checked: it must exist, compile, load
-     through the plugin loader and declare its tool. Only then are the plugins
-     reloaded and the session rebuilt (the conversation is kept), and FRIDAY
-     tells the user it can do it now — and does it.
-  4. If the agent failed or the file does not load, FRIDAY says so honestly
-     and the half-made file is removed so it can never break the app.
+Flow (core/sandbox/learned.py does the work)
+  1. The model has no tool for the request and calls learn_new_skill(request=…).
+  2. generate: the coding model writes ONE sandbox tool from the sandbox guide — not into
+     FRIDAY's folder, and nothing of it is run while it is written (no tests, no import).
+  3. inspect + validate: read without running — standard library only, nothing of FRIDAY,
+     permissions that can be given. A failing file goes back to the model, then is dropped.
+  4. The tool waits in the user plugin store, UNAPPROVED. FRIDAY's window shows the user what it
+     is, who wrote it, what it asks for and its risks; only a click on "Onayla" approves it
+     (the conversation model has no way to approve anything).
+  5. Approved: the plugins are reloaded and FRIDAY says "Az önce dediğiniz şeyi yapamıyordum ama
+     şimdi yapabiliyorum" — then does it, in the sandbox. Refused: the tool stays unapproved
+     (the plugin manager can approve or delete it later).
+  Learning the same skill again is an update: a new version, a new approval.
 """
 from __future__ import annotations
 
-import ast
 import re
 import threading
 import unicodedata
@@ -32,10 +30,12 @@ PLUGIN = {
     "description": (
         "Teach FRIDAY a new ability. Call this when the user asks for something that NONE of "
         "your tools can do, or a tool answered that the feature does not exist — instead of "
-        "saying you can't. The coding agent writes a new tool for it in the background; when "
-        "it is ready FRIDAY loads it and tells the user 'Az önce dediğiniz şeyi yapamıyordum "
-        "ama şimdi yapabiliyorum' and then does it. Before calling, say one short sentence "
-        "that you can't do it yet and are teaching yourself. Do NOT use it when an existing "
+        "saying you can't. FRIDAY's coding model writes a small sandboxed tool for it; the user "
+        "sees it in FRIDAY's window and approves it with a click; then FRIDAY tells the user 'Az "
+        "önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum' and does it. Learned tools have "
+        "no file system, network or computer control of their own — only what the user grants. "
+        "Before calling, say one short sentence that you can't do it yet and are teaching yourself. "
+        "Pass the same skill name again to update a learned tool. Do NOT use it when an existing "
         "tool can do the job, for questions you can simply answer, or for anything harmful, "
         "illegal, spying on people or bypassing security."
     ),
@@ -60,87 +60,71 @@ def slug(text: str) -> str:
     return text or "yeni_yetenek"
 
 
+def _taken(name: str) -> bool:
+    from core.sandbox import manager
+    return (PLUGINS / f"{name}.py").exists() or (manager.root() / f"{name}.py").exists()
+
+
 def free_name(base: str) -> str:
     name, n = base, 2
-    while (PLUGINS / f"{name}.py").exists():
+    while _taken(name):
         name, n = f"{base}_{n}", n + 1
     return name
 
 
-def instruction_for(request: str, name: str) -> str:
-    return (
-        f"FRIDAY (this project) cannot yet do what the user asked: \"{request}\".\n"
-        f"Add exactly ONE new plugin file: plugins/{name}.py, with PLUGIN['name'] = '{name}', "
-        f"that does it. Follow AGENTS.md strictly: a PLUGIN dict and run(parameters, player=None, "
-        f"session_memory=None) -> short Turkish string; run() never raises and returns within a "
-        f"few seconds (slow work on a thread, results through player methods); no Qt widgets in "
-        f"the plugin; models only through core.gemini; settings through memory/config_manager.py; "
-        f"only libraries already in requirements.txt. The PLUGIN description must say clearly "
-        f"when to use the tool. Also add tests/test_{name}.py with a few unittest checks that run "
-        f"without network or hardware. Do NOT modify or delete any other file. Nothing harmful, "
-        f"no spying, no bypassing security; if the request needs that, write nothing.")
-
-
-def validate(name: str) -> str:
-    """'' when plugins/<name>.py is a loadable FRIDAY tool, else why not."""
-    path = PLUGINS / f"{name}.py"
-    if not path.is_file():
-        return "kod ajanı yeni aracı yazmadı"
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (SyntaxError, UnicodeDecodeError, OSError) as exc:
-        return f"yazılan kod derlenmiyor ({type(exc).__name__})"
-    names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-    has_plugin = any(isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "PLUGIN" for t in n.targets)
-                     for n in tree.body)
-    if "run" not in names or not has_plugin:
-        return "yazılan dosyada PLUGIN ya da run() yok"
-    try:
-        from core.plugin_loader import discover_plugins
-        import tempfile
-        import shutil
-        with tempfile.TemporaryDirectory() as tmp:
-            shutil.copy2(path, Path(tmp) / path.name)
-            notes = []
-            registry = discover_plugins(Path(tmp), set(), logger=notes.append)
-            if not registry.has(name):
-                return "araç yüklenemedi: " + ("; ".join(notes)[-160:] or "bilinmeyen hata")
-    except Exception as exc:
-        return f"araç yüklenemedi ({type(exc).__name__})"
-    return ""
-
-
-def _discard(name: str) -> None:
-    for path in (PLUGINS / f"{name}.py", ROOT / "tests" / f"test_{name}.py"):
-        try:
-            path.unlink()
-        except OSError:
-            pass
-
-
-def finish(name: str, request: str, agent_result: str, player) -> str:
-    """After the coding job: check, load, announce. Returns what was decided."""
-    problem = validate(name)
-    say = getattr(player, "request_say", None)
-    if problem:
-        _discard(name)
-        msg = (f"[LEARN_SKILL_FAILED] Kullanıcının '{request}' isteği için yeni yetenek "
-               f"öğrenilemedi: {problem}. Bunu bir cümlede dürüstçe söyle; başka bir yol öner.")
-        if callable(getattr(player, "write_log", None)):
-            player.write_log(f"SYS: Yeni yetenek öğrenilemedi — {problem}")
-        if callable(say):
-            say(msg)
-        return problem
-    announce = (f"[LEARNED_SKILL] '{name}' adlı yeni aracın hazır. Kullanıcıya tam olarak şunu söyle: "
-                f"'Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum.' Sonra "
-                f"'{request}' isteğini {name} aracıyla hemen yap.")
-    reload = getattr(player, "reload_plugins", None)
+def _say(player, text: str) -> None:
     if callable(getattr(player, "write_log", None)):
-        player.write_log(f"SYS: ✅ Yeni yetenek öğrenildi: {name}")
-    if callable(reload):
-        reload(announce)
-    elif callable(say):
-        say(announce)
+        player.write_log("SYS: " + text.split("]", 1)[-1].strip()[:200])
+    if callable(getattr(player, "request_say", None)):
+        player.request_say(text)
+
+
+def finish(name: str, request: str, src: str, problems: list, agent: str, player) -> str:
+    """After generation: store the tool unapproved and ask the user. Returns what was decided."""
+    from core.sandbox import learned, manager
+    if problems or not src.strip():
+        why = "; ".join(problems)[:200] or "kod yazılmadı"
+        _say(player, f"[LEARN_SKILL_FAILED] Kullanıcının '{request}' isteği için yeni araç yazılamadı: {why}. "
+                     "Bunu bir cümlede dürüstçe söyle; başka bir yol öner.")
+        return why
+    try:
+        learned.install(src, request, agent)
+        info = learned.report(name)
+    except Exception as exc:
+        _say(player, f"[LEARN_SKILL_FAILED] Yeni araç kaydedilemedi ({type(exc).__name__}). Dürüstçe söyle.")
+        return str(exc)
+    if info.get("problem"):
+        _say(player, f"[LEARN_SKILL_FAILED] Yazılan araç onaya sunulamaz: {info['problem'][:200]}. Dürüstçe söyle.")
+        return info["problem"]
+    ask = getattr(player, "request_tool_approval", None)
+    if not callable(ask):
+        _say(player, f"[LEARNED_SKILL_WAITING] '{name}' aracı yazıldı ama onay bekliyor; onay yalnız bilgisayardaki "
+                     "FRIDAY penceresinde verilebilir. Kullanıcıya bunu bir cümlede söyle.")
+        return "onay bekliyor"
+
+    def decided(approved: bool) -> None:
+        if not approved:
+            _say(player, f"[LEARNED_SKILL_DECLINED] Kullanıcı '{name}' aracını onaylamadı; araç çalıştırılmadı. "
+                         "Bunu kabul et, bir cümlede söyle.")
+            return
+        try:
+            manager.approve(name, info["sha256"], getattr(player, "reserved_tool_names", lambda: set())())
+        except Exception as exc:
+            _say(player, f"[LEARN_SKILL_FAILED] Onay kaydedilemedi ({str(exc)[:120]}).")
+            return
+        announce = (f"[LEARNED_SKILL] '{name}' adlı yeni aracın onaylandı ve hazır. Kullanıcıya tam olarak şunu söyle: "
+                    f"'Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum.' Sonra '{request}' isteğini "
+                    f"{name} aracıyla hemen yap.")
+        reload = getattr(player, "reload_plugins", None)
+        if callable(getattr(player, "write_log", None)):
+            player.write_log(f"SYS: ✅ Yeni araç onaylandı (sandbox'ta çalışır): {name}")
+        if callable(reload):
+            reload(announce)
+        else:
+            _say(player, announce)
+    _say(player, f"[LEARNED_SKILL_PENDING] '{name}' aracı yazıldı. Kullanıcıya bir cümlede söyle: araç hazır, "
+                 "ekrandaki pencerede ne yapacağına ve izinlerine bakıp onaylarsa çalışacak.")
+    ask(info, decided)
     return ""
 
 
@@ -152,30 +136,36 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Ne öğrenmem gerektiğini söyle."
         if player is None:
             return "Yeni yetenek öğrenme masaüstündeki FRIDAY'da çalışır."
+        from core.sandbox import host, learned, manager
+        ok, how = host.isolation()
+        if not ok:
+            return (f"Bu bilgisayarda araç yalıtımı yok ({how}); öğrenilen araçlar yalnız sandbox'ta çalışabildiği "
+                    "için yeni araç yazmıyorum.")
         if not _busy.acquire(blocking=False):
             return "Şu anda zaten yeni bir yetenek öğreniyorum; bitince bunu da yaparım."
-        name = free_name(slug(p.get("skill") or request))
-        try:
-            from actions import dev_agent
-        except Exception as exc:
-            _busy.release()
-            return f"Kod ajanına ulaşılamadı: {exc}"
-
-        def done(text: str) -> None:
+        base = slug(p.get("skill") or request)
+        update = learned.is_learned(base)                   # the same skill again: a new version
+        name = base if update else free_name(base)
+        previous = ""
+        if update:
             try:
-                finish(name, request, str(text or ""), player)
+                previous = (manager.root() / f"{name}.py").read_text(encoding="utf-8")
+            except OSError:
+                previous = ""
+
+        def work():
+            try:
+                src, problems, agent = learned.generate(request, name, previous)
+                finish(name, request, src, problems, agent, player)
+            except Exception as exc:
+                _say(player, f"[LEARN_SKILL_FAILED] Yeni araç yazılamadı ({type(exc).__name__}).")
             finally:
                 if _busy.locked():
                     _busy.release()
-
-        started = dev_agent._start_improve(str(ROOT), instruction_for(request, name),
-                                            speak=done, player=player)
-        if not str(started).startswith("[STARTED]"):
-            _busy.release()
-            return f"Kod ajanı başlatılamadı: {started}"
-        return (f"[STARTED] Bunu henüz yapamıyorum; kod ajanı '{name}' aracını yazıyor. "
-                f"Kullanıcıya bir cümlede şunu söyle: şu an yapamıyorsun, kendine öğretiyorsun, "
-                f"hazır olunca haber vereceksin.")
+        threading.Thread(target=work, daemon=True, name="friday-learn-skill").start()
+        verb = "güncelliyorum" if update else "yazıyorum"
+        return (f"[STARTED] Bunu henüz yapamıyorum; '{name}' aracını {verb}. Hazır olunca ekranda onayına sunacağım. "
+                "Kullanıcıya bir cümlede söyle: şu an yapamıyorsun, kendine öğretiyorsun, hazır olunca onay isteyeceksin.")
     except Exception as exc:
         if _busy.locked():
             _busy.release()

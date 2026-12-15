@@ -1616,6 +1616,10 @@ class TelegramFront:
 
     def load(self) -> bool:
         path = BASE_DIR / "plugins" / "telegram_remote.py"
+        from core import shipped_code
+        if path.exists() and not shipped_code.is_shipped(path):
+            self.rt.log("SYS: plugins/telegram_remote.py was not shipped with FRIDAY — not run.")
+            return False
         if not path.exists():
             self.rt.log("SYS: plugins/telegram_remote.py is not here — Telegram unavailable.")
             return False

@@ -324,11 +324,30 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
     valid: dict[str, PluginRecord] = {}
     all_records: list[PluginRecord] = []
 
+    # FRIDAY's own folder runs only the files FRIDAY ships. A stray .py (a tool learned before
+    # learned tools were sandboxed, anything dropped there) is never imported here: it is moved to
+    # the user plugin store, unapproved, and can only run in the sandbox after the user approves it.
+    from core import shipped_code
+    bundled = plugins_dir.resolve() == Path(__file__).resolve().parent.parent / "plugins"
+    shipped = shipped_code.shipped(plugins_dir) if bundled else None
+    if shipped is not None:
+        for stray in shipped_code.strays(plugins_dir):
+            try:
+                from core.sandbox import learned
+                moved = learned.migrate_stray(stray)
+                logger(f"Plugin not shipped with FRIDAY: {stray.name} — moved to the user store as "
+                       f"'{moved}', waiting for approval (runs only in the sandbox)")
+                notify(f"'{stray.stem}' aracı FRIDAY'in içinden çıkarıldı; onaylarsan yalnız sandbox'ta çalışır.") if notify else None
+            except Exception as exc:
+                logger(f"Plugin not shipped with FRIDAY: {stray.name} — not loaded ({type(exc).__name__})")
+
     files = sorted(plugins_dir.glob("*.py"), key=lambda p: p.name)  # deterministic order
     for path in files:
         # An older ZIP installation may still have this removed built-in plugin.
         if path.name.startswith("_") or path.name == "chat_draft.py":
             continue
+        if shipped is not None and path.name not in shipped:
+            continue                       # could not be moved: still never imported
         try:
             module_name = f"plugins.{path.stem}"
             spec = importlib.util.spec_from_file_location(module_name, path)

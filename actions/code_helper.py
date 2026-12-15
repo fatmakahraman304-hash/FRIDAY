@@ -244,6 +244,45 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
         return f"Execution error: {e}"
 
 
+def _run_sandboxed(path: Path, timeout: int) -> str:
+    """Model-written Python, tried the safe way: inside the plugin sandbox (core/sandbox), with no
+    file system, network, processes or secrets — the same rules as learned tools. Its prints come
+    back as the output. Code that needs files or the internet fails here and says so."""
+    from core.sandbox import host, permissions as P
+    ok, how = host.isolation()
+    if not ok:
+        return f"SANDBOX_UNAVAILABLE: {how}"
+    script = path.read_text(encoding="utf-8")
+    wrapper = ("PLUGIN = {'name': 'kod_denemesi', 'description': 'kod denemesi'}\n"
+               "SRC = " + repr(script) + "\n"
+               "def run(p):\n"
+               "    import io, sys, traceback\n"
+               "    buf, old = io.StringIO(), sys.stdout\n"
+               "    sys.stdout = buf\n"
+               "    try:\n"
+               "        exec(compile(SRC, 'program.py', 'exec'), {'__name__': '__main__'})\n"
+               "    except SystemExit:\n"
+               "        pass\n"
+               "    except BaseException:\n"
+               "        buf.write('\\nTraceback (most recent call last):\\n' + traceback.format_exc())\n"
+               "    finally:\n"
+               "        sys.stdout = old\n"
+               "    return buf.getvalue()\n")
+    perms = P.parse({"permissions": {"limits": {"timeout_seconds": max(5, min(int(timeout or 30), 120))}}})
+    sp = host.SandboxedPlugin("kod_denemesi", wrapper, perms)
+    try:
+        out = sp.invoke({}).strip()
+    finally:
+        sp.stop()
+    if "Traceback" in out:
+        return f"Stderr:\n{out}"
+    return f"Output:\n{out}" if out else "Executed with no output."
+
+
+_SANDBOX_LIMITED = ("PermissionError", "FileNotFoundError", "ModuleNotFoundError", "OSError", "ConnectionError",
+                    "socket", "No module named", "EOFError")
+
+
 def _build(description, language, output_path, args, timeout, speak=None, player=None) -> str:
     if not description:
         return "Please describe what you want me to build."
@@ -261,13 +300,30 @@ def _build(description, language, output_path, args, timeout, speak=None, player
         if speak: speak(msg)
         return msg
 
+    if path.suffix.lower() != ".py":
+        # only Python can be tried inside the sandbox; other languages are never run unasked
+        msg = (f"Kod yazıldı: {path}. {path.suffix} dosyaları güvenlik için kendiliğinden çalıştırılmaz; "
+               "denemek istersen 'çalıştır' de ya da kendin çalıştır.")
+        if speak: speak(msg)
+        return msg
+
     last_output = ""
     for attempt in range(1, MAX_BUILD_ATTEMPTS + 1):
         print(f"[Code] 🔄 Attempt {attempt}/{MAX_BUILD_ATTEMPTS}")
         if player:
-            player.write_log(f"[Code] Attempt {attempt}...")
+            player.write_log(f"[Code] Attempt {attempt} (sandbox)...")
 
-        last_output = _run_file(path, args, timeout)
+        last_output = _run_sandboxed(path, timeout)
+        if last_output.startswith("SANDBOX_UNAVAILABLE"):
+            msg = (f"Kod yazıldı: {path}. Bu bilgisayarda kod yalıtımı olmadığı için yazılan kodu kendiliğinden "
+                   "çalıştırmadım; kendin çalıştırabilirsin.")
+            if speak: speak(msg)
+            return msg
+        if _has_error(last_output) and any(k in last_output for k in _SANDBOX_LIMITED):
+            msg = (f"Kod yazıldı: {path}. Dosya, internet ya da başka program gerektirdiği için güvenli "
+                   "denemede (sandbox) tam çalıştırılamadı; kendin çalıştırabilirsin.")
+            if speak: speak(msg)
+            return f"{msg}\n\nSandbox çıktısı:\n{last_output[:1500]}"
 
         if not _has_error(last_output):
             msg = (

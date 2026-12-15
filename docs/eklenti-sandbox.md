@@ -12,7 +12,7 @@ CI'da yalıtım kurulamazsa testler başarısız sayılır, atlanmaz.
 | --- | --- | --- |
 | Kullanıcı eklentileri (`~/.friday/user_plugins/*.py`) | **Sandbox** | Üçüncü taraf kodu; tehdit modelinin konusu |
 | Yerleşik eklentiler (`plugins/*.py`, 67 adet) | FRIDAY süreci | FRIDAY'in kendi kodu: Qt, dosya, donanım erişimi gerekir; uygulamayla birlikte güncellenir |
-| "Yeni yetenek öğrenme" ile yazılan araçlar | FRIDAY süreci (`plugins/`) | **Bilinen risk**, aşağıda "Bilinen sınırlar" bölümünde |
+| "Yeni yetenek öğrenme" ile yazılan araçlar | **Sandbox**, kullanıcı onayından sonra | `docs/learned-tools-sandbox.md` |
 
 ## Mimari
 
@@ -173,10 +173,7 @@ yorumlayıcı kopyası bir kez birkaç saniye sürer.
 
 ## Bilinen sınırlar
 
-- **"Yeni yetenek öğrenme" ile yazılan araçlar** hâlâ `plugins/` içine yazılıyor ve FRIDAY sürecinde
-  çalışıyor. Kod ajanının yazdığı kod, isteğin içine gizlenmiş talimatlardan (prompt injection)
-  etkilenebilir. Önerilen sonraki adım: bu araçları da kullanıcı eklentisi olarak sandbox'a koymak
-  ve ilk çalışmadan önce izinlerini göstermek.
+- Öğrenilen araçlar artık aynı sandbox'ta (bkz. `docs/learned-tools-sandbox.md`).
 - Kamera, mikrofon, ekran ve komut çalıştırma için güvenli bir aracı yok; bunları isteyen eklenti onaylanamaz.
 - macOS: profil yazıldı ama doğrulanmadı; doğrulanana kadar macOS'ta kullanıcı eklentileri çalışmaz.
 

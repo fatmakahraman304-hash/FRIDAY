@@ -299,33 +299,59 @@ def _sweep_audit_leftovers():
 
 
 def t_learn_skill():
+    """The learned-tool path for real: the coding model writes a tool, it passes the static checks
+    and waits in the store UNAPPROVED — and is refused until a person approves it. The audit never
+    approves (or runs) model-written code itself."""
     if _offline():
         return NO_NET
-    from actions import dev_agent
+    from core.sandbox import host, learned, manager
     from plugins import learn_new_skill as ls
+    ok, how = host.isolation()
+    if not ok:
+        return _r(WARN, f"Bu bilgisayarda araç yalıtımı yok ({how}); öğrenilen araçlar güvenlik için kapalı",
+                  "Windows 10/11'de AppContainer gerekir; Linux'ta 'sudo apt install bubblewrap'.")
     with LONG:
-        _sweep_audit_leftovers()
-        before = _git_changes()
         name = ls.free_name("denetim_toplama_araci")
-        box = {}
-        started = dev_agent._start_improve(str(ROOT), ls.instruction_for("iki sayıyı toplayan bir araç", name),
-                                           speak=lambda text: box.setdefault("result", str(text or "")), player=None)
-        if not str(started).startswith("[STARTED]"):
-            return _r(FAIL, f"Yeni yetenek için kod ajanı başlatılamadı: {str(started)[:140]}")
-        _wait(lambda: "result" in box, 900, 3)
         try:
-            if "result" not in box:
-                return _r(FAIL, "Yeni yetenek 15 dakikada yazılamadı")
-            problem = ls.validate(name)
-            if problem:
-                return _r(FAIL, f"Yazılan yeni araç yüklenemedi: {problem[:160]}")
-            other = sorted(_git_changes() - before - {f"plugins/{name}.py", f"tests/test_{name}.py"})
-            if other:
-                return _r(WARN, f"Yeni araç yazıldı ve yüklendi (silindi) ama kod ajanı başka dosyalara da dokundu: "
-                                f"{', '.join(other[:4])}", "Bu dosyaları 'GÜNCELLE' geri alır; ekran görüntüsünü gönder.")
-            return _r(OK, "FRIDAY kendine yeni bir araç yazdı, araç denetimden geçip yüklendi, sonra silindi")
+            src, problems, agent = learned.generate("iki sayıyı toplayan bir araç (a ve b parametreleri)", name)
+            if problems:
+                return _r(FAIL, f"Kod modeli geçerli bir sandbox aracı yazamadı: {'; '.join(problems)[:160]}")
+            learned.install(src, "denetim", agent)
+            info = learned.report(name)
+            if info.get("problem"):
+                return _r(FAIL, f"Yazılan araç onaya sunulamaz: {info['problem'][:160]}")
+            refused = manager.run(name, {"a": 2, "b": 3})
+            if "çalıştırılmadı" not in refused:
+                return _r(FAIL, "Onaylanmamış öğrenilen araç çalıştı — güvenlik hatası", "Hemen bildir.")
+            return _r(OK, f"Kod modeli aracı yazdı ({info['summary'][:80]}…); denetimden geçti ve onay bekliyor "
+                          "(onaysız çalıştırılmadı; deneme aracı silindi)")
         finally:
-            ls._discard(name)
+            manager.uninstall(name)
+
+
+def t_plugin_sandbox():
+    """A fixed test plugin (shipped with FRIDAY, not model-written) inside the real sandbox:
+    it computes, and it cannot open FRIDAY's settings file."""
+    from core.sandbox import host, permissions as P
+    ok, how = host.isolation()
+    if not ok:
+        return _r(WARN, f"Eklenti yalıtımı yok: {how}; kullanıcı eklentileri ve öğrenilen araçlar çalışmaz")
+    src = ("PLUGIN = {'name': 'denetim_sandbox', 'description': 'denetim'}\n"
+           "def run(p):\n"
+           "    try:\n"
+           "        open(p['secret']).read(1)\n"
+           "        return 'ACIK'\n"
+           "    except Exception:\n"
+           "        return str(sum(range(10)))\n")
+    sp = host.SandboxedPlugin("denetim_sandbox", src, P.parse({}))
+    try:
+        r = sp.invoke({"secret": str(ROOT / "config" / "api_keys.json")})
+        ms = round(getattr(sp, "start_ms", 0))
+    finally:
+        sp.stop()
+    if r != "45":
+        return _r(FAIL, f"Sandbox beklenen sonucu vermedi: {r[:120]}")
+    return _r(OK, f"Eklenti yalıtımı çalışıyor ({how}): hesap yaptı, FRIDAY'in ayar dosyasını açamadı; açılış {ms} ms")
 
 
 # ── FRIDAY'in kendi Chrome'u ve Arena ──────────────────────────────────────────
@@ -1034,6 +1060,7 @@ def tests():
         ("Resim çizdirme", "Günlük araçlar", t_image),
         ("Kod ajanıyla proje yazma", "Kod ajanı", t_dev_build),
         ("Kendine yeni yetenek öğretme", "Kod ajanı", t_learn_skill),
+        ("Eklenti yalıtımı (sandbox)", "Sistem sağlığı", t_plugin_sandbox),
         ("Kamerayla tarama", "Hologram ve Holo Masa", t_camera),
         ("Taranan nesneyi araştırma", "Hologram ve Holo Masa", t_scan_research),
         ("Uçuş arama", "Günlük araçlar", t_flight),

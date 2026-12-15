@@ -193,3 +193,4 @@ def remove(root: Path, name: str) -> None:
     revoke(root, name)
     (root / (name + ".py")).unlink(missing_ok=True)
     (root / (name + ".quarantine.json")).unlink(missing_ok=True)
+    (root / (name + ".origin.json")).unlink(missing_ok=True)
