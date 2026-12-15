@@ -354,6 +354,17 @@ def t_plugin_sandbox():
     return _r(OK, f"Eklenti yalıtımı çalışıyor ({how}): hesap yaptı, FRIDAY'in ayar dosyasını açamadı; açılış {ms} ms")
 
 
+def t_update_security():
+    """Is update verification enforced on this computer? Read-only: no network, no key."""
+    from core import app_updater
+    st = app_updater.security_status()
+    if st.get("problem"):
+        return _r(FAIL, st["label"] + f" ({st['problem']})")
+    if not st.get("enforced"):
+        return _r(WARN, st["label"] + "; kurulum: docs/publisher-key-management.md")
+    return _r(OK, st["label"])
+
+
 # ── FRIDAY'in kendi Chrome'u ve Arena ──────────────────────────────────────────
 def _chrome_google_account() -> str:
     """The Google account FRIDAY's Chrome profile is signed in to ('' when none), masked."""
@@ -1061,6 +1072,7 @@ def tests():
         ("Kod ajanıyla proje yazma", "Kod ajanı", t_dev_build),
         ("Kendine yeni yetenek öğretme", "Kod ajanı", t_learn_skill),
         ("Eklenti yalıtımı (sandbox)", "Sistem sağlığı", t_plugin_sandbox),
+        ("Güncelleme imza doğrulaması", "Sistem sağlığı", t_update_security),
         ("Kamerayla tarama", "Hologram ve Holo Masa", t_camera),
         ("Taranan nesneyi araştırma", "Hologram ve Holo Masa", t_scan_research),
         ("Uçuş arama", "Günlük araçlar", t_flight),

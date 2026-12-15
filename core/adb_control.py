@@ -466,20 +466,62 @@ ALICI_PKG = "com.aether.alici"
 ALICI_A11Y = "com.aether.alici/com.aether.alici.RemoteAccessibility"
 
 
-def _fetch_alici() -> tuple[str | None, str]:
-    import tempfile
-    import urllib.request
+ALICI_MANIFEST = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/friday-alici.signed.json"
+ALICI_KEYRING = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/friday-keyring.json"
+
+
+def _download(url: str, limit: int) -> bytes:
+    with urllib.request.urlopen(url, timeout=60) as r:
+        blob = r.read(limit + 1)
+    if len(blob) > limit:
+        raise ValueError("dosya beklenenden büyük")
+    return blob
+
+
+def _verify_alici(blob: bytes) -> tuple[bool, str]:
+    """(verified, note). With a pinned publisher root the APK must match a signed manifest
+    (size, SHA-256 and signing certificate); any failure refuses the install."""
+    from core import update_security as us
+    if not us.enrolled():
+        return False, "DOĞRULANMAMIŞ (yayıncı güven kökü kurulu değil)"
     try:
-        with urllib.request.urlopen(ALICI_APK, timeout=60) as r:
-            blob = r.read(64 * 1024 * 1024)
-    except Exception as exc:
-        return None, f"Alıcı indirilemedi: {exc}"
+        keyring = us.verify_keyring(_download(ALICI_KEYRING, us.MAX_DOC))
+        doc = us.verify_manifest(_download(ALICI_MANIFEST, us.MAX_DOC), keyring,
+                                 expect={"channel": "alici", "platform": "android", "architecture": "any",
+                                         "artifact_name": "friday-alici.apk", "max_size": 64 * 1024 * 1024},
+                                 installed_version=0)
+        us.check_artifact(doc, blob)
+        want = str((doc.get("security") or {}).get("android_cert_sha256", "")).lower()
+        if not want or us.apk_signer_certs(blob) != [want]:
+            raise us.UpdateSecurityError("APK imzacı sertifikası beklenen değil")
+    except (us.UpdateSecurityError, OSError, ValueError) as exc:
+        us.log_event("apk_rejected", reason=exc)
+        raise us.UpdateSecurityError(f"Alıcı güvenlik doğrulaması başarısız: {exc}") from None
+    us.log_event("apk_verified", version=doc["version"])
+    return True, f"imza doğrulandı (sürüm {doc['version']})"
+
+
+def _fetch_alici() -> tuple[str | None, str, bool]:
+    """(path, why, verified)."""
+    import tempfile
+    from core import update_security as us
+    try:
+        blob = _download(ALICI_APK.replace("aether-alici.apk", "friday-alici.apk"), 64 * 1024 * 1024)
+    except Exception:
+        try:
+            blob = _download(ALICI_APK, 64 * 1024 * 1024)
+        except Exception as exc:
+            return None, f"Alıcı indirilemedi: {exc}", False
     if len(blob) < 50_000 or not blob.startswith(b"PK"):
-        return None, "İndirilen Alıcı dosyası bozuk görünüyor."
+        return None, "İndirilen Alıcı dosyası bozuk görünüyor.", False
+    try:
+        verified, _note = _verify_alici(blob)
+    except us.UpdateSecurityError as exc:
+        return None, str(exc) + " Kurulum yapılmadı.", False
     fd, path = tempfile.mkstemp(prefix="friday-alici-", suffix=".apk")
     with os.fdopen(fd, "wb") as f:
         f.write(blob)
-    return path, ""
+    return path, "", verified
 
 
 ALICI_VERSION_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/alici-version.txt"
@@ -512,24 +554,32 @@ def auto_update_receiver(name: str = "") -> str:
     installed, latest = receiver_versions(name)
     if not installed or not latest or latest <= installed:
         return ""
-    ok, msg = install_receiver(name, launch=False)
+    # Unattended: never removes an installed copy whose signature differs (replace=False).
+    ok, msg = install_receiver(name, launch=False, replace=False)
     return f"Projeksiyondaki FRIDAY Alıcı güncellendi ({installed} → {latest})." if ok else ""
 
 
-def install_receiver(name: str = "", launch: bool = True) -> tuple[bool, str]:
+def install_receiver(name: str = "", launch: bool = True, replace: bool = True) -> tuple[bool, str]:
     """Put the signed FRIDAY Alıcı on the projector over ADB (one time; afterwards the
     projector works without the laptop). An old copy signed with the retired key is
     replaced, which is what the owner chose when the key was rotated."""
     target, why = _target(name)
     if not target:
         return False, why
-    path, why = _fetch_alici()
+    path, why, verified = _fetch_alici()
     if not path:
         return False, why
     try:
         code, out = _run(["-s", target, "install", "-r", path], timeout=240)
         if code or "Success" not in out:
-            if "UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out.lower():
+            mismatch = "UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out.lower()
+            if mismatch and not (replace and verified):
+                # Android refused because the signer changed. Removing the installed copy to
+                # force it would defeat that protection, so only a publisher-signed APK the
+                # user asked for may replace it.
+                return False, ("Alıcı kurulamadı: yüklü sürümün imzası farklı. İmzası doğrulanmış bir sürüm "
+                               "olmadan yüklü uygulamayı silip değiştirmiyorum.")
+            if mismatch:
                 _run(["-s", target, "uninstall", ALICI_PKG], timeout=60)
                 code, out = _run(["-s", target, "install", path], timeout=240)
             if code or "Success" not in out:

@@ -1,0 +1,109 @@
+name: FRIDAY signed source release
+# Builds the exact main commit twice (reproducible), then — only in the protected
+# `friday-release` environment and only after the owner switched signing on — signs a
+# manifest v2 with the online release key and publishes it next to the archive.
+# Pull requests can never reach the signing job: it runs on pushes to main only.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: friday-release-sign
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0            # the version number is the commit count on main
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - id: meta
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build twice (reproducible; also refuses secrets and private files)
+        run: |
+          python tools/release_package.py build --out build/release/friday-source.zip
+          python tools/release_package.py build --out build/repeat/friday-source.zip
+          cmp build/release/friday-source.zip build/repeat/friday-source.zip
+          python tools/release_package.py verify build/release/friday-source.zip --commit "${{ steps.meta.outputs.sha }}" --extract build/extracted
+      - name: SBOM
+        run: python tools/sbom.py --requirements requirements.txt --artifact build/release/friday-source.zip --commit "${{ steps.meta.outputs.sha }}" --version "${{ steps.meta.outputs.version }}" --out build/release/friday-sbom.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: friday-source-release
+          path: |
+            build/release/friday-source.zip
+            build/release/friday-sbom.json
+
+  sign:
+    needs: build
+    # The owner switches this on (repository variable FRIDAY_RELEASE_SIGNING=on) after the
+    # bootstrap in docs/publisher-key-management.md. Until then nothing is signed.
+    if: github.ref == 'refs/heads/main' && vars.FRIDAY_RELEASE_SIGNING == 'on'
+    environment: friday-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write          # create the release
+      id-token: write          # OIDC for the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --disable-pip-version-check "cryptography>=42,<47"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: friday-source-release
+          path: out
+      - name: Sign manifest v2 with the release key
+        env:
+          FRIDAY_RELEASE_KEY: ${{ secrets.FRIDAY_RELEASE_KEY }}
+        run: |
+          test -s security/friday-keyring.json || { echo "security/friday-keyring.json yok: önce bootstrap"; exit 1; }
+          cp security/friday-keyring.json out/friday-keyring.json
+          python tools/publisher_keys.py sign-release --key-env FRIDAY_RELEASE_KEY \
+            --artifact out/friday-source.zip --name friday-source.zip \
+            --version "${{ needs.build.outputs.version }}" --commit "${{ needs.build.outputs.sha }}" \
+            --channel main --dependencies-sha256 "$(sha256sum requirements.txt | cut -d' ' -f1)" \
+            --out out/friday-release.signed.json
+          # Check exactly as a client would, before anything is published.
+          python - <<'PY'
+          import json, base64
+          from pathlib import Path
+          from core import update_security as us
+          ring = json.loads(Path("out/friday-keyring.json").read_bytes())
+          keys = {k["key_id"]: base64.b64decode(k["public_key"]) for k in ring["signed"]["keys"]}
+          doc, _ = us.verify_envelope(us.MANIFEST, Path("out/friday-release.signed.json").read_bytes(), keys)
+          us.check_artifact(doc, Path("out/friday-source.zip").read_bytes())
+          print("manifest OK", doc["version"], doc["key_id"])
+          PY
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: out/friday-source.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: friday-source-${{ needs.build.outputs.sha }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "zaten yayınlanmış"; exit 0; }
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "${{ needs.build.outputs.sha }}" \
+            --title "FRIDAY ${{ needs.build.outputs.version }}" --notes "İmzalı kaynak sürümü (manifest v2)." \
+            out/friday-source.zip out/friday-release.signed.json out/friday-keyring.json out/friday-sbom.json
