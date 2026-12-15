@@ -242,7 +242,7 @@ class Process:
         self._h = self._job = None
 
 
-def start(name: str, worker_source: str, limits: dict) -> Process:
+def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True) -> Process:
     k = _k32()
     runtime = ensure_runtime()
     py = runtime / "python.exe"
@@ -263,8 +263,9 @@ def start(name: str, worker_source: str, limits: dict) -> Process:
     attrs = ctypes.create_string_buffer(size.value)
     _check(k.InitializeProcThreadAttributeList(ctypes.cast(attrs, ctypes.c_void_p), 3, 0, ctypes.byref(size)), "InitializeProcThreadAttributeList")
     caps = SECURITY_CAPABILITIES(sid, None, 0, 0)
-    _check(k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_SECURITY_CAPABILITIES, ctypes.addressof(caps),
-                                       ctypes.sizeof(caps), None, None), "SECURITY_CAPABILITIES")
+    if _caps:
+        _check(k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_SECURITY_CAPABILITIES, ctypes.addressof(caps),
+                                           ctypes.sizeof(caps), None, None), "SECURITY_CAPABILITIES")
     handles = (wt.HANDLE * 3)(in_r, out_w, err_w)            # and only these three are
     _check(k.UpdateProcThreadAttribute(ctypes.cast(attrs, ctypes.c_void_p), 0, ATTR_HANDLE_LIST, ctypes.cast(handles, ctypes.c_void_p), ctypes.sizeof(handles), None, None),
            "HANDLE_LIST")
@@ -278,15 +279,15 @@ def start(name: str, worker_source: str, limits: dict) -> Process:
     si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = in_r, out_w, err_w
     si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
     # a minimal environment: no key, token or path of the user's reaches the plugin
-    entries = ["PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8",
+    entries = _entries if _entries is not None else ["PYTHONDONTWRITEBYTECODE=1", "PYTHONIOENCODING=utf-8",
                "SystemRoot=" + os.environ.get("SystemRoot", r"C:\Windows")]
-    env = "\0".join(sorted(entries, key=str.upper)) + "\0\0"
+    env = ("\0".join(sorted(entries, key=str.upper)) + "\0\0") if entries else ""
     cmdline = subprocess.list2cmdline([str(py), "-I", "-S", "-B", "-c", worker_source])
     pi = PROCESS_INFORMATION()
     flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
     cmd_buf = ctypes.create_unicode_buffer(cmdline)
     env_buf = ctypes.create_unicode_buffer(env, len(env) + 1)
-    _check(k.CreateProcessW(str(py), cmd_buf, None, None, True, flags, ctypes.cast(env_buf, ctypes.c_void_p),
+    _check(k.CreateProcessW(str(py), cmd_buf, None, None, True, flags, ctypes.cast(env_buf, ctypes.c_void_p) if env else None,
                             str(runtime), ctypes.addressof(si),
                             ctypes.addressof(pi)), "CreateProcessW")
     k.DeleteProcThreadAttributeList(ctypes.cast(attrs, ctypes.c_void_p))

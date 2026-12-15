@@ -43,6 +43,10 @@ jobs:
         run: python -m pip install "cryptography>=50,<51" "httpx>=0.27,<1" psutil packaging
       - name: Isolation available
         run: python -c "from core.sandbox import host; ok, how = host.isolation(); print(ok, how); raise SystemExit(0 if ok else 1)"
+      - name: Windows start-up variants
+        if: runner.os == 'Windows'
+        run: python tools/diag_win_sandbox.py
+        continue-on-error: true
       - name: One sandboxed call and timings
         run: python tools/measure_sandbox.py
       - name: Malicious plugin tests
