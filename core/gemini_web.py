@@ -67,7 +67,10 @@ _JS_STATE = r"""
   const imgs = last ? [...last.querySelectorAll('img')]
       .filter(i => (i.naturalWidth || i.width) >= 256 && !/avatar|profile|icon/i.test(i.className + i.alt))
       .map(i => i.currentSrc || i.src) : [];
-  return {editor: !!ed, stop, captcha, login, url: location.href, responses: resp.length,
+  const acct = [...document.querySelectorAll('a[aria-label*="@"], button[aria-label*="@"], [data-email]')]
+      .map(e => e.getAttribute('data-email') || e.getAttribute('aria-label') || '')
+      .map(t => (t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0]).find(Boolean) || '';
+  return {editor: !!ed, stop, captcha, login, url: location.href, responses: resp.length, account: acct,
           text: last ? (last.innerText || '').slice(0, 1500) : '', imgs};
 }
 """
@@ -311,8 +314,56 @@ class GeminiWeb(BgWindow):
             ask += f" (aspect ratio {aspect})"
         await self._ask(ask, src)
         st = await self._wait(before, time.monotonic() + TIME_LIMIT)
-        got = await self.page.evaluate(_JS_FETCH, st["imgs"][-1])
-        return base64.b64decode(got["data"]), got.get("mime") or "image/png"
+        return await self.fetch_image(st["imgs"][-1])
+
+    async def fetch_image(self, src: str) -> tuple[bytes, str]:
+        """The picture's bytes. Gemini's pictures live on googleusercontent.com: a fetch
+        from the page is blocked by CORS, so http(s) pictures are fetched with the
+        browser's own cookies outside the page; blob:/data: ones from inside it. Last
+        resort: a screenshot of the picture element itself."""
+        errors = []
+        if src.startswith(("http://", "https://")):
+            try:
+                r = await self.page.request.get(src, timeout=60_000)
+                if r.ok:
+                    body = await r.body()
+                    mime = (r.headers.get("content-type") or "image/png").split(";")[0]
+                    if body and mime.startswith("image/"):
+                        return body, mime
+                errors.append(f"HTTP {r.status}")
+            except Exception as e:
+                errors.append(str(e)[:80])
+        try:
+            got = await self.page.evaluate(_JS_FETCH, src)
+            return base64.b64decode(got["data"]), got.get("mime") or "image/png"
+        except Exception as e:
+            errors.append(str(e)[:80])
+        try:
+            el = self.page.locator(f'img[src="{src}"]').last
+            return await el.screenshot(timeout=10_000), "image/png"
+        except Exception as e:
+            errors.append(str(e)[:80])
+        raise PageError("Gemini resmi çizdi ama dosyasını alamadım: " + "; ".join(errors))
+
+    async def snapshot(self, why: str) -> str:
+        """On a failure: a screenshot and the page state into Pictures/FRIDAY/gemini-hata,
+        so the reason can be seen (and the driver fixed) without guessing."""
+        try:
+            d = Path.home() / "Pictures" / "FRIDAY" / "gemini-hata"
+            d.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            await self.page.screenshot(path=str(d / f"{stamp}.png"))
+            st = await self.state()
+            st["why"] = why
+            (d / f"{stamp}.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), "utf-8")
+            old = sorted(d.glob("*.png"))[:-10]
+            for f in old:
+                f.unlink(missing_ok=True)
+                f.with_suffix(".json").unlink(missing_ok=True)
+            return str(d / f"{stamp}.png")
+        except Exception as e:
+            _swallowed(e)
+            return ""
 
     async def draw(self, prompt: str, src: str | None = None, aspect: str = "",
                    say=lambda t: None) -> tuple[bytes | None, str, str]:
@@ -333,18 +384,25 @@ class GeminiWeb(BgWindow):
                 else:
                     rest(account, 3600)            # not signed in: ask again in an hour
                     tried.append(str(e))
+            except PageError as e:
+                shot = "" if self._given else await self.snapshot(str(e))
+                raise PageError(f"{e}" + (f" (ekran görüntüsü: {shot})" if shot else "")) from None
         why = "; ".join(tried) or "tüm Gemini hesaplarının limiti dolu"
         return None, "", why
 
     async def scan(self) -> list[int]:
         """Which /u/N accounts are signed in here (stops at the first gap)."""
-        found = []
+        found, seen = [], set()
         for a in range(MAX_ACCOUNTS):
             try:
-                await self._open(a)
-                found.append(a)
+                st = await self._open(a)
             except Unavailable:
                 break
+            who = (st.get("account") or "").lower()
+            if who and who in seen:            # Google showed an account we already have
+                break
+            seen.add(who)
+            found.append(a)
         return found
 
     async def login_needed(self) -> bool:

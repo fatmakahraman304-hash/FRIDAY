@@ -279,6 +279,22 @@ def _free_call(prompt_en: str, aspect: str, seed: int) -> tuple[bytes | None, st
     return None, "", err
 
 
+# Which way the last picture was made, and why the earlier ways did not work —
+# so FRIDAY says the truth about it instead of guessing.
+last_route: dict = {"engine": "", "web": "", "api": ""}
+
+ENGINE_TR = {"free": "ücretsiz ressam (pollinations.ai)"}
+
+
+def engine_name(engine: str) -> str:
+    e = str(engine or "")
+    if e.startswith("gemini-web/u"):
+        return f"Gemini sayfası, hesap {int(e.rsplit('u', 1)[1]) + 1}"
+    if e.startswith("gemini-"):
+        return f"Gemini API ({e})"
+    return ENGINE_TR.get(e, e or "bilinmiyor")
+
+
 def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
          models=MODELS, say=None, web: bool = True) -> tuple[Path | None, str]:
     """Draw a new picture, or change `edit_from` as `prompt` says.
@@ -297,6 +313,7 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
 
     errors: list[str] = []
     web_note = ""
+    last_route.update(engine="", web="", api="")
     # ── 1. Gemini's own page in FRIDAY's Chrome, account after account ──
     if web:
         try:
@@ -309,9 +326,11 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
             path = _save(data, mime_out, prompt)
             if path:
                 _remember(path, prompt, engine=info)
+                last_route.update(engine=info)
                 return path, ""
         if info:
             web_note = info
+            last_route["web"] = info
             print("[Resim] Gemini web çizemedi: " + info[:160].encode("ascii", "replace").decode())
 
     # ── 2. Gemini API key ──
@@ -330,11 +349,13 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
                 if not path:
                     return None, "Resim kaydedilemedi."
                 _remember(path, prompt, engine=model)
+                last_route.update(engine=model)
                 return path, info.strip()
             errors.append(f"{model}: {info}")
             if not _usable_error(info):
                 break             # a refusal or a bad request: another model would refuse too
         last = errors[-1] if errors else ""
+        last_route["api"] = last[:200]
         if "blocked" in last or "SAFETY" in last.upper():
             return None, "Bu resmi çizemem; isteği güvenlik kuralları engelledi. Başka türlü tarif eder misin?"
         if errors and all(_no_quota(e) for e in errors):
@@ -361,6 +382,11 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
     if not path:
         return None, "Resim kaydedilemedi."
     full_prompt = (_entry_for(src).get("prompt", "") + " → " + prompt) if src else prompt
+    if not key:
+        last_route["api"] = last_route["api"] or "Gemini API anahtarı yok"
+    elif not last_route["api"] and gemini_resting():
+        last_route["api"] = "Gemini API anahtarının resim kotası yok (bir süre denenmiyor)"
+    last_route["engine"] = "free"
     _remember(path, full_prompt, en=prompt_en, seed=seed, engine="free", url=free_url(prompt_en, aspect, seed))
     try:
         from core import sync_hub           # into the gallery every device sees
