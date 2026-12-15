@@ -282,7 +282,7 @@ class Sandbox(unittest.TestCase):
         f = self.tmp / "iyi.py"
         f.write_text(src)
         name = manager.install(f)
-        manager.approve(name, store.inspect_bytes(src.encode())[1])
+        manager.approve(name, store.inspect_bytes(f.read_bytes())[1])
         self.assertIn("calisti", manager.run(name, {}))
         running = manager._pool[name]
         self.assertTrue(running.alive())
