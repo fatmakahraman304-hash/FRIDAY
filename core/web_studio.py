@@ -1,0 +1,369 @@
+"""FRIDAY's web-design studio: a site designed, written, checked and served in the background.
+
+Free and without limits of its own: the design and the code come from the
+model FRIDAY already talks to (core.gemini, the user's chosen provider), the
+hero picture from FRIDAY's own image pipeline (Gemini web accounts → API →
+free painter), and the site is served from this computer. The user never sees
+a browser or an editor: the result opens on the HUD (player.show_web) and is
+changed by voice ("başlığı büyüt", "renkleri koyulaştır", "geri al").
+
+One job, start to finish (`build` / `revise`):
+  1. BRIEF    a short JSON design brief: name, sections, palette, fonts, tone.
+  2. HERO     optionally one picture for the top of the page.
+  3. CODE     one complete, self-contained index.html (inline CSS/JS).
+  4. CHECK    opened in a headless browser at desktop and phone width:
+              script errors, a horizontal scrollbar on the phone, missing
+              basics. Problems found go back to the model once to be fixed.
+  5. SERVE    127.0.0.1 only; every version is kept so "geri al" works.
+
+Sites live in ~/Documents/FRIDAY/Web Tasarımları/<name>/.
+"""
+from __future__ import annotations
+from core.swallowed import note as _swallowed
+
+import functools
+import html.parser
+import http.server
+import json
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+
+ROOT = Path.home() / "Documents" / "FRIDAY" / "Web Tasarımları"
+MODEL_TIMEOUT_MS = 240_000
+
+DESIGN_RULES = """You are a senior web designer and front-end engineer. Produce ONE complete, production-quality
+index.html for the brief below.
+Hard rules:
+- One file: <!doctype html>, <html lang="tr">, <meta charset>, <meta name="viewport" content="width=device-width, initial-scale=1">,
+  a <title>, all CSS in one <style>, any JS in one <script> at the end. No frameworks, no build step.
+- External requests: ONLY Google Fonts (fonts.googleapis.com / fonts.gstatic.com). No other CDNs, no remote images,
+  no analytics, no forms that post anywhere (a form shows a thank-you message in place).
+- Images: use "hero.png" if the brief says a hero image exists; otherwise CSS gradients, inline SVG and shapes.
+- Real, specific copy in the brief's language — never lorem ipsum, never "Your Company".
+- Premium, distinctive design: a clear typographic scale, generous spacing, a defined palette in CSS variables,
+  subtle motion (respect prefers-reduced-motion), hover/focus states, accessible contrast, semantic sections.
+- Fully responsive: no horizontal scrolling at 390 px wide; a working mobile menu if there is a nav.
+- No JavaScript errors.
+Reply with the HTML file only."""
+
+
+# ── names, folders, versions ────────────────────────────────────────────────
+def slug(text: str) -> str:
+    t = str(text or "").translate(str.maketrans("ıİ", "iI"))
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+    return (t[:48].strip("-") or "site")
+
+
+def site_dir(name: str, root: Path | None = None) -> Path:
+    return (root or ROOT) / slug(name)
+
+
+def versions(d: Path) -> list[Path]:
+    v = sorted((d / ".versions").glob("v*.html"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
+    return v
+
+
+def save_version(d: Path, page: str) -> Path:
+    vd = d / ".versions"
+    vd.mkdir(parents=True, exist_ok=True)
+    n = len(versions(d)) + 1
+    p = vd / f"v{n}.html"
+    p.write_text(page, "utf-8")
+    tmp = d / "index.html.tmp"
+    tmp.write_text(page, "utf-8")
+    tmp.replace(d / "index.html")
+    return p
+
+
+def undo(d: Path) -> bool:
+    v = versions(d)
+    if len(v) < 2:
+        return False
+    v[-1].unlink()
+    (d / "index.html").write_text(v[-2].read_text("utf-8"), "utf-8")
+    return True
+
+
+def list_sites(root: Path | None = None) -> list[Path]:
+    r = root or ROOT
+    if not r.is_dir():
+        return []
+    return sorted((p for p in r.iterdir() if (p / "index.html").is_file()),
+                  key=lambda p: (p / "index.html").stat().st_mtime, reverse=True)
+
+
+# ── the model's answer → a page ─────────────────────────────────────────────
+_FENCE = re.compile(r"```(?:html|HTML)?\s*(.*?)```", re.S)
+
+
+def extract_html(reply: str) -> str:
+    s = str(reply or "")
+    m = _FENCE.search(s)
+    if m and "<html" in m.group(1).lower():
+        s = m.group(1)
+    i = s.lower().find("<!doctype")
+    if i < 0:
+        i = s.lower().find("<html")
+    j = s.lower().rfind("</html>")
+    if i < 0 or j < 0:
+        return ""
+    return s[i:j + len("</html>")].strip() + "\n"
+
+
+class _Scan(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags: set = set()
+        self.viewport = False
+        self.remote: list = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.tags.add(tag)
+        if tag == "meta" and (a.get("name") or "").lower() == "viewport":
+            self.viewport = True
+        for key in ("src", "href"):
+            v = (a.get(key) or "").strip()
+            if v.startswith(("http://", "https://", "//")) and not re.match(
+                    r"(https?:)?//fonts\.(googleapis|gstatic)\.com/", v):
+                if not (tag == "a" and key == "href"):          # links to other sites are fine
+                    self.remote.append(v[:80])
+
+
+def static_problems(page: str) -> list[str]:
+    """Things wrong with a page that need no browser to see."""
+    if not page:
+        return ["boş sayfa"]
+    sc = _Scan()
+    try:
+        sc.feed(page)
+    except Exception as e:
+        return [f"HTML okunamadı: {e}"]
+    out = []
+    for t in ("html", "head", "body", "title"):
+        if t not in sc.tags:
+            out.append(f"<{t}> yok")
+    if not sc.viewport:
+        out.append("viewport meta etiketi yok (telefonda bozulur)")
+    if sc.remote:
+        out.append("izin verilmeyen dış kaynaklar: " + ", ".join(sc.remote[:4]))
+    if re.search(r"lorem ipsum", page, re.I):
+        out.append("lorem ipsum metni var")
+    return out
+
+
+def browser_check(index: Path, shot: Path | None = None, timeout_s: float = 40) -> tuple[list[str], str]:
+    """(problems, note). Opens the page at desktop and phone width in a headless
+    browser. If no browser can run here the page is not judged by it (note says so)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return [], "tarayıcı denetimi yapılamadı (playwright yok)"
+    problems: list[str] = []
+    try:
+        with sync_playwright() as pw:
+            try:
+                b = pw.chromium.launch()
+            except Exception:
+                try:
+                    b = pw.chromium.launch(channel="chrome")
+                except Exception as e:
+                    return [], f"tarayıcı denetimi yapılamadı ({str(e)[:80]})"
+            try:
+                for w, h, label in ((1280, 800, "masaüstü"), (390, 844, "telefon")):
+                    page = b.new_page(viewport={"width": w, "height": h})
+                    errs: list[str] = []
+                    page.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:160]))
+                    page.on("console", lambda m, errs=errs: m.type == "error" and
+                            "fonts.g" not in (m.text or "") and errs.append(m.text[:160]))
+                    page.route(re.compile(r"^https?://(?!fonts\.(googleapis|gstatic)\.com)"),
+                               lambda route: route.abort())
+                    page.goto(index.as_uri(), wait_until="load", timeout=timeout_s * 1000)
+                    page.wait_for_timeout(600)
+                    for e in errs:
+                        if "net::ERR" not in e and "Failed to load resource" not in e:
+                            problems.append(f"{label}: JavaScript hatası: {e}")
+                    if w < 500:
+                        over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                        if over > 4:
+                            problems.append(f"telefonda sayfa {int(over)} px yana taşıyor")
+                    else:
+                        empty = page.evaluate("(document.body.innerText || '').trim().length < 80")
+                        if empty:
+                            problems.append("sayfada neredeyse hiç yazı yok")
+                        if shot is not None:
+                            page.screenshot(path=str(shot), full_page=False)
+                    page.close()
+            finally:
+                b.close()
+    except Exception as e:
+        return [], f"tarayıcı denetimi yapılamadı ({str(e)[:80]})"
+    return problems, ""
+
+
+# ── local preview server ────────────────────────────────────────────────────
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+_srv = {"server": None, "root": None}
+_srv_lock = threading.Lock()
+
+
+def serve(root: Path | None = None) -> str:
+    """Base URL of the preview server for `root` (started once, 127.0.0.1 only)."""
+    root = Path(root or ROOT)
+    root.mkdir(parents=True, exist_ok=True)
+    with _srv_lock:
+        s = _srv["server"]
+        if s is not None and _srv["root"] == root:
+            return f"http://127.0.0.1:{s.server_port}"
+        if s is not None:
+            s.shutdown()
+        handler = functools.partial(_Quiet, directory=str(root))
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=s.serve_forever, daemon=True, name="web-studio-preview").start()
+        _srv.update(server=s, root=root)
+        return f"http://127.0.0.1:{s.server_port}"
+
+
+def url_for(d: Path, root: Path | None = None) -> str:
+    from urllib.parse import quote
+    return f"{serve(root)}/{quote(d.name)}/index.html?v={int(time.time())}"
+
+
+# ── the job ─────────────────────────────────────────────────────────────────
+def _model_text(prompt, tier=None) -> str:
+    from core import gemini
+    return gemini.text(prompt, tier=tier or gemini.SMART, timeout_ms=MODEL_TIMEOUT_MS) or ""
+
+
+def make_brief(request: str, ask=None) -> dict:
+    ask = ask or _model_text
+    from core import gemini
+    raw = ask(
+        "Write a JSON design brief for this website request. Keys: name (short site/brand name), "
+        "language (the language of the copy; Turkish unless the request says otherwise), audience, "
+        "tone, palette (4-5 hex colours with roles), fonts (two Google Fonts: display, body), "
+        "sections (ordered list of {id, purpose, content}), hero_image (an English prompt for one "
+        "striking hero photo/illustration, or empty if none fits), notes. JSON only.\n\n"
+        f"REQUEST: {request}")
+    brief = gemini.parse_json(raw, default=None) if raw else None
+    if not isinstance(brief, dict):
+        brief = {"name": request[:40], "language": "Turkish", "sections": [], "hero_image": ""}
+    brief["request"] = request
+    return brief
+
+
+def write_page(brief: dict, *, hero: bool, ask=None, current: str = "", change: str = "",
+               problems: list | None = None) -> str:
+    ask = ask or _model_text
+    b = dict(brief)
+    b["hero_image_file"] = "hero.png" if hero else ""
+    if current:
+        prompt = (DESIGN_RULES + "\n\nCHANGE the existing page below as the user asks. Keep everything "
+                  "they did not ask to change. Return the whole updated file.\n\nUSER'S CHANGE: " + change +
+                  "\n\nBRIEF:\n" + json.dumps(b, ensure_ascii=False) + "\n\nCURRENT index.html:\n" + current)
+    else:
+        prompt = DESIGN_RULES + "\n\nBRIEF:\n" + json.dumps(b, ensure_ascii=False)
+    if problems:
+        prompt += ("\n\nThe last version had these problems; fix every one and change nothing else:\n- "
+                   + "\n- ".join(problems))
+    return extract_html(ask(prompt))
+
+
+def _hero(brief: dict, d: Path, say) -> bool:
+    prompt = str(brief.get("hero_image") or "").strip()
+    if not prompt:
+        return (d / "hero.png").is_file()
+    try:
+        from core import image_studio
+        path, info = image_studio.make(prompt + ". Wide 16:9 website hero image, no text.", aspect="16:9", say=say)
+        if path:
+            from PIL import Image
+            im = Image.open(path).convert("RGB")
+            im.thumbnail((1920, 1920))
+            im.save(d / "hero.png", "PNG")
+            return True
+        say(f"Kapak resmi yapılamadı, resimsiz devam ediyorum ({info[:80]}).")
+    except Exception as e:
+        _swallowed(e)
+    return False
+
+
+def build(request: str, *, root: Path | None = None, ask=None, images: bool = True,
+          check=browser_check, say=lambda t: None, stage=lambda t: None) -> dict:
+    """Design a new site. Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
+    try:
+        stage("tasarım planı")
+        brief = make_brief(request, ask)
+        d = site_dir(brief.get("name") or request, root)
+        if (d / "index.html").exists():
+            d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=1), "utf-8")
+        hero = False
+        if images:
+            stage("kapak resmi")
+            hero = _hero(brief, d, say)
+        stage("kod yazılıyor")
+        page = write_page(brief, hero=hero, ask=ask)
+        return _finish(d, brief, page, hero, ask, check, stage, root, change="")
+    except Exception as e:
+        return {"ok": False, "note": f"Web tasarımı yarıda kaldı: {e}"}
+
+
+def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=browser_check,
+           stage=lambda t: None) -> dict:
+    try:
+        d = Path(d)
+        brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}
+        current = (d / "index.html").read_text("utf-8")
+        hero = (d / "hero.png").is_file()
+        stage("değişiklik yapılıyor")
+        page = write_page(brief, hero=hero, ask=ask, current=current, change=change)
+        return _finish(d, brief, page, hero, ask, check, stage, root, change=change, current=current)
+    except Exception as e:
+        return {"ok": False, "note": f"Değişiklik yapılamadı: {e}"}
+
+
+def _finish(d, brief, page, hero, ask, check, stage, root, *, change: str, current: str = "") -> dict:
+    if not page:
+        return {"ok": False, "dir": str(d), "note": "Model bir HTML sayfası döndürmedi; biraz sonra tekrar deneyelim."}
+    stage("kontrol ediliyor")
+    problems = static_problems(page)
+    tmp = d / "_check.html"
+    tmp.write_text(page, "utf-8")
+    shot = d / "onizleme.png"
+    found, note = check(tmp, shot) if check else ([], "")
+    problems += found
+    if problems:
+        stage("hatalar düzeltiliyor")
+        fixed = write_page(brief, hero=hero, ask=ask, current=page, change=change or "fix the problems",
+                           problems=problems)
+        if fixed:
+            p2 = static_problems(fixed)
+            tmp.write_text(fixed, "utf-8")
+            f2, note = check(tmp, shot) if check else ([], "")
+            if len(p2 + f2) <= len(problems):
+                page, problems = fixed, p2 + f2
+    try:
+        tmp.unlink()
+    except OSError as e:
+        _swallowed(e)
+    save_version(d, page)
+    url = url_for(d, root)
+    left = ("; kalan küçük sorunlar: " + "; ".join(problems[:3])) if problems else ""
+    return {"ok": True, "dir": str(d), "url": url, "problems": problems,
+            "shot": str(shot) if shot.is_file() else "",
+            "name": brief.get("name") or d.name,
+            "note": (note + left).strip("; ")}

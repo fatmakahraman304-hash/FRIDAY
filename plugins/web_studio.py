@@ -1,0 +1,171 @@
+"""Web Stüdyosu — FRIDAY bir web sitesini arka planda tasarlar, sonucu HUD'da açar.
+
+"Bana bir mimarlık ofisi sitesi tasarla", "başlığı büyüt", "renkleri koyulaştır",
+"geri al", "siteyi göster", "sitelerimi listele". Tasarım, kod, kapak resmi ve
+denetim arka planda yapılır (core/web_studio.py); kullanıcı yalnız HUD'daki canlı
+önizlemeyi görür. Ücretsiz: FRIDAY'in kendi modeli ve bu bilgisayar.
+"""
+from core.swallowed import note as _swallowed
+
+import threading
+import time
+from pathlib import Path
+
+PLUGIN = {
+    "name": "web_studio",
+    "description": (
+        "Design a WEBSITE / landing page / portfolio / web page for the user, in the background, and "
+        "show it live on FRIDAY's HUD. action='create' with prompt = what the site is for, in the "
+        "user's words plus any details (business, style, sections, colours); 'edit' with prompt = "
+        "the change ('başlığı büyüt', 'iletişim bölümü ekle', 'daha koyu yap') changes the site on "
+        "screen (or the named one); 'undo' goes back one version; 'show' opens a site again; 'list' "
+        "lists the user's sites; 'folder' opens the site's folder; 'status' says how the job is "
+        "going. images=false skips the hero picture. The work takes a minute or two and the result "
+        "opens by itself — tell the user it is being designed, don't wait."
+    ),
+    "parameters": {
+        "type": "OBJECT",
+        "properties": {
+            "action": {"type": "STRING", "description": "create | edit | undo | show | list | folder | status"},
+            "prompt": {"type": "STRING", "description": "create: what to design; edit: the change"},
+            "site": {"type": "STRING", "description": "optional: which site (its name); empty = the last one"},
+            "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true)"},
+        },
+        "required": ["action"],
+    },
+}
+
+_job = {"state": "idle", "note": "", "dir": ""}
+_lock = threading.Lock()
+
+
+def _log(player, text):
+    if player:
+        try:
+            player.write_log(f"FRIDAY: {text}")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def _card(player, title, detail, state="running"):
+    if player and hasattr(player, "show_hud"):
+        try:
+            player.show_hud({"id": "web-studio", "kind": "action", "title": title, "icon": "◇",
+                             "detail": " ".join(str(detail).split())[:90], "state": state})
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def _show(player, url, name):
+    if player and hasattr(player, "show_web"):
+        try:
+            player.show_web(url, f"WEB STÜDYOSU · {name}")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def _pick(site: str):
+    from core import web_studio as ws
+    sites = ws.list_sites()
+    if site:
+        key = ws.slug(site)
+        for d in sites:
+            if d.name == key or key in d.name:
+                return d
+        return None
+    last = _job.get("dir")
+    if last and (Path(last) / "index.html").is_file():
+        return Path(last)
+    return sites[0] if sites else None
+
+
+def _run(kind, player, speak, **kw):
+    from core import web_studio as ws
+    title = "WEB STÜDYOSU"
+    stage = lambda t: _card(player, title, t)            # noqa: E731
+    say = lambda t: _log(player, t)                      # noqa: E731
+    with _lock:
+        _job.update(state="running", started=time.time(), note="")
+    try:
+        if kind == "create":
+            res = ws.build(kw["prompt"], images=kw.get("images", True), say=say, stage=stage)
+        else:
+            res = ws.revise(kw["dir"], kw["prompt"], stage=stage)
+        if res.get("ok"):
+            _show(player, res["url"], res.get("name", ""))
+            _card(player, title, "hazır · " + str(res.get("name", "")), "ok")
+            sentence = (f"Site hazır, ekranda: {res.get('name', '')}."
+                        if kind == "create" else "Değişikliği yaptım, ekranda.")
+            if res.get("note"):
+                sentence += " Not: " + res["note"][:200]
+        else:
+            _card(player, title, res.get("note", "olmadı"), "fail")
+            sentence = res.get("note") or "Web tasarımı yapılamadı."
+        with _lock:
+            _job.update(state="done" if res.get("ok") else "failed", note=sentence,
+                        dir=res.get("dir") or _job.get("dir", ""))
+    except Exception as e:
+        sentence = f"Web tasarımı yarıda kaldı: {e}"
+        _card(player, title, sentence, "fail")
+        with _lock:
+            _job.update(state="failed", note=sentence)
+    _log(player, sentence)
+    if speak:
+        try:
+            speak(f"[Web stüdyosu işi bitti — kullanıcıya kısaca söyle] {sentence}")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
+    try:
+        from core import web_studio as ws
+        p = parameters or {}
+        action = str(p.get("action") or "create").strip().lower()
+        prompt = str(p.get("prompt") or "").strip()
+        site = str(p.get("site") or "").strip()
+        speak = speak or getattr(player, "request_say", None)
+
+        if action == "status":
+            if _job["state"] == "running":
+                return f"Siteyi tasarlıyorum, {int((time.time() - _job.get('started', time.time())) // 60)} dakikadır."
+            return _job.get("note") or "Bekleyen bir web tasarımı yok."
+        if action == "list":
+            sites = ws.list_sites()
+            if not sites:
+                return "Henüz tasarlanmış bir site yok."
+            return "Sitelerin: " + ", ".join(d.name for d in sites[:10]) + "."
+        if action in ("create", "edit") and _job["state"] == "running":
+            return "Bir siteyi hâlâ tasarlıyorum; bitince söylerim."
+        if action == "create":
+            if not prompt:
+                return "Nasıl bir site istiyorsun? Ne için olduğunu söyle."
+            threading.Thread(target=_run, args=("create", player, speak),
+                             kwargs={"prompt": prompt, "images": p.get("images", True) is not False},
+                             daemon=True, name="web-studio").start()
+            return "Siteyi arka planda tasarlıyorum; bir iki dakika içinde ekranda açılacak."
+        d = _pick(site)
+        if d is None:
+            return "Böyle bir site bulamadım." if site else "Henüz tasarlanmış bir site yok; önce bir tane yapayım mı?"
+        if action == "edit":
+            if not prompt:
+                return "Neyi değiştireyim?"
+            threading.Thread(target=_run, args=("edit", player, speak), kwargs={"prompt": prompt, "dir": d},
+                             daemon=True, name="web-studio").start()
+            return "Değiştiriyorum; az sonra ekranda."
+        if action == "undo":
+            if not ws.undo(d):
+                return "Geri alınacak önceki bir sürüm yok."
+            _show(player, ws.url_for(d), d.name)
+            return "Bir önceki sürüme döndüm, ekranda."
+        if action == "show":
+            _job["dir"] = str(d)
+            _show(player, ws.url_for(d), d.name)
+            return f"{d.name} ekranda."
+        if action == "folder":
+            import webbrowser
+            webbrowser.open(d.as_uri())
+            return f"Klasörü açtım: {d}"
+        return "Bunu anlamadım; oluştur, değiştir, geri al, göster ya da listele diyebilirsin."
+    except Exception as e:
+        return f"Web stüdyosu hatası: {e}"
