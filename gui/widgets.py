@@ -441,7 +441,7 @@ class _DropCanvas(QWidget):
         p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.4))
         p.setPen(QPen(qcol(C.TEXT) if hover else qcol(C.TEXT_MED)))
         p.drawText(QRectF(36, 0, W - 44, H), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText("DOSYA YA DA KLASÖR SÜRÜKLE  ·  YA DA TIKLA",
+                   p.fontMetrics().elidedText("Dosya ya da klasör sürükle · ya da tıkla",
                                               Qt.TextElideMode.ElideRight, int(W - 44)))
 
     def _paint_drag_over(self, p, W, H):
@@ -565,6 +565,17 @@ class _CameraPreview(QWidget):
 # edge, and painting reads the palette at paint time, so every one of these
 # re-themes live with the accent picker at no cost.
 
+def sentence(text: str) -> str:
+    """'SİSTEM DURUMU' → 'Sistem durumu' (Turkish letters right): Gece Moru writes like a sentence."""
+    t = str(text or "")
+    if not t or t != t.upper() or len(t) <= 4:          # CPU, GPU, AĞ stay as they are
+        return t
+    low = t.replace("I", "ı").replace("İ", "i").lower()
+    first = low[0]
+    first = "İ" if first == "i" else "I" if first == "ı" else first.upper()
+    return first + low[1:]
+
+
 class HoloPanel(QWidget):
     """A glass card: a translucent rounded panel with a softly lit edge and a
     header carrying a title and a short code. Children go in `body`; small
@@ -651,32 +662,29 @@ class HoloPanel(QWidget):
             p.drawLine(QLineF(self.RADIUS, 1, W - self.RADIUS, 1))
         if self._title:
             cy = self.HEADER / 2 + 1
-            p.setPen(Qt.PenStyle.NoPen)
-            dot = QRadialGradient(x0 + 3, cy, 7)
-            dot.setColorAt(0.0, with_alpha(C.PRI, 0.9))
-            dot.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-            p.setBrush(QBrush(dot))
-            p.drawEllipse(QPointF(x0 + 3, cy), 7, 7)
-            p.setBrush(QBrush(qcol(C.ACC2)))
-            p.drawEllipse(QPointF(x0 + 3, cy), 2.4, 2.4)
             right = self._header_right()
             code_w = 0.0
-            if self._code:
-                p.setFont(px_font(10, QFont.Weight.Medium, mono=True))
-                code_w = p.fontMetrics().horizontalAdvance(self._code) + 8
+            if self._code:                                   # a small pill on the right
+                p.setFont(px_font(10, QFont.Weight.DemiBold))
+                code = sentence(self._code)
+                code_w = p.fontMetrics().horizontalAdvance(code) + 18
+                pill = QRectF(right - code_w, cy - 10, code_w, 20)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(with_alpha(C.PRI, 0.16)))
+                p.drawRoundedRect(pill, 10, 10)
                 p.setPen(QPen(qcol(C.PRI_DIM)))
-                p.drawText(QRectF(right - code_w, cy - 10, code_w, 20),
-                           Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, self._code)
-            p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=2.2))
-            p.setPen(QPen(qcol(C.TEXT_MED)))
-            room = max(10.0, right - code_w - x0 - 16)
-            p.drawText(QRectF(x0 + 14, cy - 10, room, 20), Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(self._title, Qt.TextElideMode.ElideRight, int(room)))
-            lg = QLinearGradient(x0, 0, W - x0, 0)
-            lg.setColorAt(0.0, with_alpha(C.PRI, 0.35))
-            lg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-            p.setPen(QPen(QBrush(lg), 1))
-            p.drawLine(QLineF(x0, self.HEADER, W - x0, self.HEADER))
+                p.drawText(pill, Qt.AlignmentFlag.AlignCenter, code)
+            p.setFont(px_font(14 if not self._flat else 12.5, QFont.Weight.DemiBold, spacing=0.2))
+            p.setPen(QPen(qcol(C.TEXT if not self._flat else C.TEXT_MED)))
+            room = max(10.0, right - code_w - x0 - 8)
+            p.drawText(QRectF(x0, cy - 11, room, 22), Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(sentence(self._title), Qt.TextElideMode.ElideRight, int(room)))
+            if not self._flat:
+                lg = QLinearGradient(x0, 0, W - x0, 0)
+                lg.setColorAt(0.0, with_alpha(C.PRI, 0.30))
+                lg.setColorAt(1.0, with_alpha(C.ACC, 0.0))
+                p.setPen(QPen(QBrush(lg), 1))
+                p.drawLine(QLineF(x0, self.HEADER, W - x0, self.HEADER))
         p.end()
 
 
@@ -701,14 +709,14 @@ class PanelText:
 
 
 class RingGauge(QWidget):
-    """A 270° dial: graduations, a track, the value arc with a soft glow, the
-    figure in the middle and the label in the gauge's open mouth."""
+    """A smooth ring: a faint track, the value as a violet→pink arc with round ends,
+    the figure in the middle and the name under it."""
 
     def __init__(self, label: str, parent=None):
         super().__init__(parent)
         self._label = label
         self._v, self._text = 0.0, "--"
-        self.setMinimumSize(70, 74)
+        self.setMinimumSize(68, 92)
 
     def set_value(self, pct: float, text: str) -> None:
         v = max(0.0, min(100.0, float(pct)))
@@ -723,48 +731,31 @@ class RingGauge(QWidget):
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         W, H = self.width(), self.height()
-        r = min(W - 4, H - 4) / 2
-        cx, cy = W / 2, H / 2
+        label_h = 18
+        r = min(W - 6, H - label_h - 6) / 2
+        cx, cy = W / 2, (H - label_h) / 2
         na = self._text in ("N/A", "--")
-        col = (blend(C.PRI, 0.5) if na else qcol(C.RED) if self._v > 85
-               else qcol(C.ACC) if self._v > 65 else qcol(C.PRI))
-        maj, mnr = [], []
-        for i in range(37):
-            a = math.radians(225 - i * 7.5)
-            ca, sa = math.cos(a), -math.sin(a)
-            if i % 6 == 0:
-                maj.append(QLineF(cx + ca * r * 0.80, cy + sa * r * 0.80, cx + ca * r * 0.98, cy + sa * r * 0.98))
-            else:
-                mnr.append(QLineF(cx + ca * r * 0.90, cy + sa * r * 0.90, cx + ca * r * 0.98, cy + sa * r * 0.98))
-        p.setPen(QPen(blend(C.PRI, 0.40), 1.2))
-        p.drawLines(maj)
-        p.setPen(QPen(blend(C.PRI, 0.16), 1))
-        p.drawLines(mnr)
-        ar = r * 0.70
-        box = QRectF(cx - ar, cy - ar, ar * 2, ar * 2)
-        track = QPen(blend(C.PRI, 0.13), 5)
-        track.setCapStyle(Qt.PenCapStyle.FlatCap)
+        box = QRectF(cx - r + 4, cy - r + 4, (r - 4) * 2, (r - 4) * 2)
+        track = QPen(with_alpha(C.PRI, 0.14), 6)
+        track.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(track)
-        p.drawArc(box, 225 * 16, -270 * 16)
-        span = int(-270 * 16 * self._v / 100)
-        if span:
-            glow = QPen(with_alpha(col, 0.22), 11)
-            glow.setCapStyle(Qt.PenCapStyle.FlatCap)
-            p.setPen(glow)
-            p.drawArc(box, 225 * 16, span)
-            arc = QPen(col, 5)
-            arc.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.drawEllipse(box)
+        if not na and self._v > 0:
+            hot = self._v > 85
+            g = QConicalGradient(cx, cy, 90)
+            g.setColorAt(0.0, qcol(C.RED if hot else C.ACC))
+            g.setColorAt(1.0, qcol(C.RED if hot else C.PRI))
+            arc = QPen(QBrush(g), 6)
+            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(arc)
-            p.drawArc(box, 225 * 16, span)
-        p.setPen(QPen(blend(C.PRI, 0.25), 1))
-        ir = r * 0.52
-        p.drawEllipse(QRectF(cx - ir, cy - ir, ir * 2, ir * 2))
-        p.setFont(px_font(max(10, r * 0.30), QFont.Weight.DemiBold, mono=True))
+            p.drawArc(box, 90 * 16, int(-360 * 16 * self._v / 100))
+        p.setFont(px_font(max(11, r * 0.34), QFont.Weight.DemiBold))
         p.setPen(QPen(qcol(C.TEXT_DIM) if na else qcol(C.WHITE)))
-        p.drawText(QRectF(cx - r, cy - r * 0.24, r * 2, r * 0.46), Qt.AlignmentFlag.AlignCenter, self._text)
-        p.setFont(px_font(max(8, r * 0.16), QFont.Weight.DemiBold, spacing=1.4))
-        p.setPen(QPen(blend(col, 0.9)))
-        p.drawText(QRectF(cx - r, cy + r * 0.66, r * 2, r * 0.3), Qt.AlignmentFlag.AlignCenter, self._label)
+        p.drawText(QRectF(cx - r, cy - r * 0.3, r * 2, r * 0.6), Qt.AlignmentFlag.AlignCenter,
+                   "—" if na else self._text)
+        p.setFont(px_font(11, QFont.Weight.Medium))
+        p.setPen(QPen(qcol(C.TEXT_DIM)))
+        p.drawText(QRectF(0, H - label_h, W, label_h), Qt.AlignmentFlag.AlignCenter, sentence(self._label))
         p.end()
 
 
@@ -789,11 +780,8 @@ class Sparkline(QWidget):
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         W, H = self.width(), self.height()
-        p.setPen(QPen(blend(C.PRI, 0.10), 1))
-        for i in range(1, 4):
-            p.drawLine(QLineF(0, H * i / 4, W, H * i / 4))
-        for i in range(1, 8):
-            p.drawLine(QLineF(W * i / 8, 0, W * i / 8, H))
+        p.setPen(QPen(with_alpha(C.PRI, 0.10), 1))
+        p.drawLine(QLineF(0, H - 1, W, H - 1))
         vals = list(self._vals)
         if len(vals) < 2:
             p.end()
@@ -810,10 +798,13 @@ class Sparkline(QWidget):
         area.lineTo(pts[0].x(), H)
         area.closeSubpath()
         g = QLinearGradient(0, 0, 0, H)
-        g.setColorAt(0, with_alpha(C.PRI, 0.35))
+        g.setColorAt(0, with_alpha(C.ACC, 0.28))
         g.setColorAt(1, with_alpha(C.PRI, 0.0))
         p.fillPath(area, QBrush(g))
-        p.setPen(QPen(qcol(C.PRI), 1.5))
+        lg = QLinearGradient(0, 0, W, 0)
+        lg.setColorAt(0.0, qcol(C.PRI))
+        lg.setColorAt(1.0, qcol(C.ACC))
+        p.setPen(QPen(QBrush(lg), 2))
         p.drawPath(path)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(qcol(C.WHITE)))
@@ -827,7 +818,7 @@ class DataRow(QWidget):
     def __init__(self, key: str, value: str = "--", colour: str | None = None, parent=None):
         super().__init__(parent)
         self._key, self._value, self._colour = key, value, colour
-        self.setFixedHeight(20)
+        self.setFixedHeight(24)
 
     def set_value(self, value: str, colour: str | None = None) -> None:
         if value == self._value and colour == self._colour:
@@ -840,19 +831,17 @@ class DataRow(QWidget):
         if not p.isActive():
             return
         W, H = self.width(), self.height()
-        p.setFont(px_font(10, QFont.Weight.DemiBold, spacing=1.2))
+        key = sentence(self._key)
+        p.setFont(px_font(12, QFont.Weight.Normal))
         p.setPen(QPen(qcol(C.TEXT_DIM)))
-        kw = p.fontMetrics().horizontalAdvance(self._key) + 6
-        p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignVCenter, self._key)
-        p.setFont(px_font(11, QFont.Weight.Medium, mono=True))
+        kw = p.fontMetrics().horizontalAdvance(key) + 6
+        p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignVCenter, key)
+        p.setFont(px_font(12, QFont.Weight.DemiBold))
         room = max(10, int(W - kw - 12))
         value = p.fontMetrics().elidedText(self._value, Qt.TextElideMode.ElideRight, room)
         vw = p.fontMetrics().horizontalAdvance(value) + 6
         p.setPen(QPen(qcol(_pal(self._colour) or C.TEXT)))
         p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, value)
-        p.setPen(QPen(blend(C.PRI, 0.22), 1, Qt.PenStyle.DotLine))
-        if W - vw > kw:
-            p.drawLine(QLineF(kw, H / 2 + 3, W - vw, H / 2 + 3))
         p.end()
 
 
@@ -1105,7 +1094,28 @@ class IconButton(QPushButton):
             col = qcol(C.TEXT_DIM)
         hot = self.underMouse() or self.isDown()
         on = self.isChecked()
-        # Gece Moru: a rounded glass tile; lit with the violet→pink light when on
+        # Gece Moru: a rounded glass tile; lit with the violet→pink light when on.
+        # A "hero" button (the microphone) is a round light of its own.
+        if getattr(self, "_hero", False):
+            live = not getattr(self, "_hero_off", False)
+            ring = QRadialGradient(W / 2, H / 2, W / 2)
+            ring.setColorAt(0.70, with_alpha(C.ACC, 0.0))
+            ring.setColorAt(0.92, with_alpha(C.ACC if live else C.MUTED_C, 0.45 if hot else 0.28))
+            ring.setColorAt(1.0, with_alpha(C.ACC, 0.0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(ring))
+            p.drawEllipse(QRectF(0, 0, W, H))
+            g = QLinearGradient(0, 0, W, H)
+            g.setColorAt(0.0, qcol(C.PRI if live else C.PANEL2))
+            g.setColorAt(1.0, qcol(C.ACC if live else C.PANEL2))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(with_alpha(C.WHITE, 0.45 if live else 0.18), 1))
+            inset = W * 0.08
+            p.drawEllipse(QRectF(inset, inset, W - 2 * inset, H - 2 * inset))
+            paint_icon(p, self._kind, QRectF(W * 0.32, H * 0.32, W * 0.36, H * 0.36),
+                       qcol(C.WHITE) if live else qcol(C.TEXT_DIM))
+            p.end()
+            return
         rad = min(14.0, H * 0.32)
         frame = QPainterPath()
         frame.addRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), rad, rad)
