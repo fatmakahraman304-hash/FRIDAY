@@ -48,7 +48,7 @@
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
    const x=w/2,y=h/2,R=Math.min(w,h)*.40;
-   let main=rgb(colour('--pri','#a77bff')),acc=rgb(colour('--acc','#ff5fd2'));const white=[255,255,255];
+   let main=rgb(colour('--pri','#35d4ff')),acc=rgb(colour('--acc','#ffb341'));const white=[255,255,255];
    if(asleep){main=mix(main,[106,101,133],.7);acc=main;}
    const deep=mix(main,[11,6,36],.55);
    // forming: points of light gathering

@@ -24,6 +24,7 @@ file_to_device.py
 focus_mode.py
 friday_everywhere.py
 gallery.py
+gemini_accounts.py
 generate_image.py
 github_develop.py
 holo_desk.py

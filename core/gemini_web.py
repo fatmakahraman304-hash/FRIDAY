@@ -1,0 +1,381 @@
+"""Gemini's own web page draws the picture, in FRIDAY's Chrome, out of sight.
+
+The user is signed in to several Google accounts in FRIDAY's Chrome. Google
+numbers them in the address: gemini.google.com/u/0/app, /u/1/app, ... This
+module types the request into one account's Gemini, waits for the picture and
+takes it. When that account says its daily limit is reached, the account rests
+until tomorrow and the next one is tried; when every account is resting the
+caller (core/image_studio.py) falls back to the API and then the free painter.
+
+The user accepted the risk that Google may restrict accounts used this way.
+FRIDAY still behaves like a person: one request at a time, normal pages, and
+a sign-in or CAPTCHA is never solved for them — the account is skipped and
+the user is told, or the window comes forward when they ask ("Gemini'ye giriş").
+
+Everything that reads the page tolerates English and Turkish labels and
+reports clearly rather than hanging when the page changes shape.
+"""
+from __future__ import annotations
+from core.swallowed import note as _swallowed
+
+import asyncio
+import base64
+import json
+import re
+import threading
+import time
+from pathlib import Path
+
+from core.bg_chrome import BgWindow, PageError
+
+HOME = "https://gemini.google.com"
+BASE_DIR = Path(__file__).resolve().parent.parent
+_STATE = BASE_DIR / "config" / "gemini_accounts.json"
+MAX_ACCOUNTS = 10
+REST_SECONDS = 20 * 3600          # a full account rests about a day
+TIME_LIMIT = 240                  # seconds for one picture
+_slock = threading.Lock()
+
+# Words Gemini uses when an account cannot make more pictures today.
+LIMIT_RE = re.compile(
+    r"(reached|hit) (your|the) (daily )?(image )?(generation )?limit|limit (resets|will reset)|"
+    r"can'?t (create|generate) (more )?images (right now|today)|try again (later|tomorrow)|"
+    r"sınırına (ulaştınız|ulaştın)|limitinize ulaştınız|günlük sınır|daha sonra tekrar deneyin|"
+    r"şu anda daha fazla (resim|görsel) oluşturamıyorum", re.I)
+REFUSE_RE = re.compile(
+    r"can'?t (help with|create) (that|this) (image|request)|bu (görseli|resmi) oluşturamıyorum|"
+    r"politikalarımız|against (my|our) (policies|guidelines)", re.I)
+
+# --------------------------------------------------------------- page JS
+_JS_STATE = r"""
+() => {
+  const vis = e => { const r = e.getBoundingClientRect();
+                     return r.width > 30 && r.height > 8 &&
+                            getComputedStyle(e).visibility !== 'hidden'; };
+  const ed = [...document.querySelectorAll(
+      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].find(vis);
+  const stop = [...document.querySelectorAll('button')].some(b =>
+      /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
+  const captcha = [...document.querySelectorAll('iframe')].some(f =>
+      /recaptcha\/.*bframe|hcaptcha|challenges\.cloudflare/.test(f.src || '') && vis(f));
+  const login = /accounts\.google\.com|ServiceLogin|signin/i.test(location.href) ||
+      (!ed && [...document.querySelectorAll('a,button')].some(b =>
+          /^\s*(sign in|oturum aç|giriş yap)\s*$/i.test(b.innerText || '') && vis(b)));
+  const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
+  const last = resp[resp.length - 1];
+  const imgs = last ? [...last.querySelectorAll('img')]
+      .filter(i => (i.naturalWidth || i.width) >= 256 && !/avatar|profile|icon/i.test(i.className + i.alt))
+      .map(i => i.currentSrc || i.src) : [];
+  return {editor: !!ed, stop, captcha, login, url: location.href, responses: resp.length,
+          text: last ? (last.innerText || '').slice(0, 1500) : '', imgs};
+}
+"""
+
+_JS_FETCH = r"""
+async (src) => {
+  const r = await fetch(src, {credentials: 'include'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const b = await r.blob();
+  const buf = new Uint8Array(await b.arrayBuffer());
+  let s = ''; for (let i = 0; i < buf.length; i += 0x8000)
+      s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return {mime: b.type || 'image/png', data: btoa(s)};
+}
+"""
+
+
+# ----------------------------------------------------------- account state
+def _load() -> dict:
+    try:
+        d = json.loads(_STATE.read_text("utf-8"))
+        if isinstance(d, dict):
+            return d
+    except (OSError, ValueError) as e:
+        if _STATE.exists():
+            _swallowed(e)
+    return {}
+
+
+def _save(d: dict) -> None:
+    try:
+        _STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+        tmp.replace(_STATE)
+    except OSError as e:
+        _swallowed(e)
+
+
+def settings() -> dict:
+    """{"enabled": bool, "accounts": [0, 1, ...], "current": i, "resting": {i: until}}"""
+    with _slock:
+        d = _load()
+    d.setdefault("enabled", True)
+    acc = [int(a) for a in d.get("accounts") or [0] if str(a).isdigit() and 0 <= int(a) < MAX_ACCOUNTS]
+    d["accounts"] = sorted(set(acc)) or [0]
+    d.setdefault("current", d["accounts"][0])
+    d["resting"] = {str(k): float(v) for k, v in (d.get("resting") or {}).items()}
+    return d
+
+
+def set_accounts(accounts: list[int]) -> dict:
+    with _slock:
+        d = _load()
+        d["accounts"] = sorted({int(a) for a in accounts if 0 <= int(a) < MAX_ACCOUNTS}) or [0]
+        if d.get("current") not in d["accounts"]:
+            d["current"] = d["accounts"][0]
+        _save(d)
+    return settings()
+
+
+def set_enabled(on: bool) -> None:
+    with _slock:
+        d = _load()
+        d["enabled"] = bool(on)
+        _save(d)
+
+
+def rest(account: int, seconds: float = REST_SECONDS) -> None:
+    with _slock:
+        d = _load()
+        r = d.get("resting") or {}
+        r[str(int(account))] = time.time() + seconds
+        d["resting"] = r
+        _save(d)
+
+
+def _mark_current(account: int) -> None:
+    with _slock:
+        d = _load()
+        d["current"] = int(account)
+        r = d.get("resting") or {}
+        r.pop(str(int(account)), None)
+        d["resting"] = r
+        _save(d)
+
+
+def order(now: float | None = None) -> list[int]:
+    """Accounts to try, starting at the current one, without resting ones."""
+    s = settings()
+    now = time.time() if now is None else now
+    acc = s["accounts"]
+    start = acc.index(s["current"]) if s["current"] in acc else 0
+    turn = acc[start:] + acc[:start]
+    return [a for a in turn if s["resting"].get(str(a), 0) <= now]
+
+
+def summary() -> str:
+    s = settings()
+    now = time.time()
+    parts = []
+    for a in s["accounts"]:
+        until = s["resting"].get(str(a), 0)
+        if until > now:
+            parts.append(f"hesap {a + 1}: limit doldu, {int((until - now) // 3600) + 1} saat sonra")
+        else:
+            parts.append(f"hesap {a + 1}: hazır" + (" (sıradaki)" if a == s["current"] else ""))
+    head = "Gemini web açık" if s["enabled"] else "Gemini web kapalı"
+    return head + " · " + "; ".join(parts)
+
+
+def account_url(account: int) -> str:
+    return f"{HOME}/u/{int(account)}/app"
+
+
+class Unavailable(PageError):
+    """This account cannot draw now (limit, sign-in); try the next one."""
+
+
+class GeminiWeb(BgWindow):
+    name = "gemini-web"
+    _instance: "GeminiWeb | None" = None
+    _ilock = threading.Lock()
+
+    @classmethod
+    def get(cls) -> "GeminiWeb":
+        with cls._ilock:
+            if cls._instance is None:
+                cls._instance = cls()
+            return cls._instance
+
+    def __init__(self, home: str = HOME):
+        super().__init__()
+        self.home = home
+
+    def url_for(self, account: int) -> str:
+        return f"{self.home}/u/{int(account)}/app"
+
+    async def state(self) -> dict:
+        try:
+            return await self.page.evaluate(_JS_STATE)
+        except Exception:
+            return {}
+
+    async def _open(self, account: int) -> dict:
+        await self.ensure()
+        await self.page.goto(self.url_for(account), wait_until="domcontentloaded", timeout=45_000)
+        st: dict = {}
+        for _ in range(30):
+            st = await self.state()
+            if st.get("editor") or st.get("login") or st.get("captcha"):
+                break
+            await asyncio.sleep(0.5)
+        url = st.get("url", "")
+        # Google sends an account number it does not know back to /u/0 (or sign-in).
+        if account and f"/u/{account}/" not in url and "accounts.google" not in url:
+            raise Unavailable(f"hesap {account + 1} bu Chrome'da oturum açmamış")
+        if st.get("login"):
+            raise Unavailable(f"hesap {account + 1} için Google girişi gerekiyor")
+        if st.get("captcha"):
+            raise Unavailable(f"hesap {account + 1} doğrulama (CAPTCHA) istiyor")
+        if not st.get("editor"):
+            raise PageError("Gemini sayfasında yazı kutusunu bulamadım (sayfa değişmiş olabilir).")
+        return st
+
+    async def _attach(self, path: str) -> None:
+        page = self.page
+        inp = page.locator("input[type=file]")
+        if not await inp.count():
+            for label in ("Upload", "Yükle", "Dosya", "Add files", "Dosya ekle", "Open upload file menu"):
+                btn = page.locator(f'button[aria-label*="{label}"]')
+                if await btn.count():
+                    try:
+                        async with page.expect_file_chooser(timeout=5000) as fc:
+                            await btn.first.click(timeout=3000)
+                            more = page.locator('[role=menuitem]', has_text=re.compile("upload|yükle", re.I))
+                            if await more.count():
+                                await more.first.click(timeout=3000)
+                        await (await fc.value).set_files(path)
+                        return
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
+            raise PageError("Gemini'ye resmi yükleyemedim (yükleme düğmesi bulunamadı).")
+        await inp.first.set_input_files(path)
+
+    async def _ask(self, text: str, src: str | None) -> None:
+        page = self.page
+        if src:
+            await self._attach(src)
+            await asyncio.sleep(1.5)
+        ed = page.locator('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], '
+                          '[contenteditable=true][role=textbox], textarea').first
+        await ed.click(timeout=8000)
+        if await ed.evaluate("e => e.tagName == 'TEXTAREA'"):
+            await ed.fill(text)
+        else:
+            await page.keyboard.insert_text(text)
+        await asyncio.sleep(0.4)
+        send = page.locator('button[aria-label*="Send"], button[aria-label*="Gönder"], button.send-button')
+        if await send.count():
+            await send.first.click(timeout=5000)
+        else:
+            await page.keyboard.press("Enter")
+
+    async def _wait(self, before: int, deadline: float) -> dict:
+        seen_work = False
+        while time.monotonic() < deadline:
+            await asyncio.sleep(1.0)
+            st = await self.state()
+            if st.get("responses", 0) <= before:
+                continue
+            if st.get("stop"):
+                seen_work = True
+                continue
+            text = st.get("text", "")
+            if LIMIT_RE.search(text):
+                raise Unavailable("limit")
+            if st.get("imgs"):
+                await asyncio.sleep(1.0)          # let the full-size picture settle
+                return await self.state()
+            if REFUSE_RE.search(text):
+                raise PageError("Gemini bu resmi çizmeyi reddetti; isteği başka türlü anlatır mısın?")
+            if seen_work or text.strip():
+                # finished with words only: wait a little for a late image
+                for _ in range(6):
+                    await asyncio.sleep(1.0)
+                    st = await self.state()
+                    if st.get("imgs"):
+                        return st
+                if LIMIT_RE.search(st.get("text", "")):
+                    raise Unavailable("limit")
+                raise PageError("Gemini resim yerine yazıyla cevap verdi: " + st.get("text", "")[:200])
+        raise PageError("Gemini zamanında resim vermedi.")
+
+    async def draw_one(self, account: int, prompt: str, src: str | None,
+                       aspect: str = "") -> tuple[bytes, str]:
+        st = await self._open(account)
+        before = st.get("responses", 0)
+        ask = ("Edit this image: " if src else "Generate an image: ") + prompt
+        if aspect:
+            ask += f" (aspect ratio {aspect})"
+        await self._ask(ask, src)
+        st = await self._wait(before, time.monotonic() + TIME_LIMIT)
+        got = await self.page.evaluate(_JS_FETCH, st["imgs"][-1])
+        return base64.b64decode(got["data"]), got.get("mime") or "image/png"
+
+    async def draw(self, prompt: str, src: str | None = None, aspect: str = "",
+                   say=lambda t: None) -> tuple[bytes | None, str, str]:
+        """(data, mime, note). data None = no account could draw; note says why."""
+        tried = []
+        for account in order():
+            try:
+                data, mime = await self.draw_one(account, prompt, src, aspect)
+                _mark_current(account)
+                return data, mime, f"gemini-web/u{account}"
+            except Unavailable as e:
+                if str(e) == "limit":
+                    rest(account)
+                    tried.append(f"hesap {account + 1} limit doldu")
+                    nxt = order()
+                    if nxt:
+                        say(f"Gemini hesap {account + 1} limiti doldu, hesap {nxt[0] + 1} ile deniyorum.")
+                else:
+                    rest(account, 3600)            # not signed in: ask again in an hour
+                    tried.append(str(e))
+        why = "; ".join(tried) or "tüm Gemini hesaplarının limiti dolu"
+        return None, "", why
+
+    async def scan(self) -> list[int]:
+        """Which /u/N accounts are signed in here (stops at the first gap)."""
+        found = []
+        for a in range(MAX_ACCOUNTS):
+            try:
+                await self._open(a)
+                found.append(a)
+            except Unavailable:
+                break
+        return found
+
+    async def login_needed(self) -> bool:
+        st = await self.state()
+        return bool(st.get("login") or st.get("captcha"))
+
+
+def draw(prompt: str, src: str | None = None, aspect: str = "",
+         say=lambda t: None, timeout: float = 900) -> tuple[bytes | None, str, str]:
+    """Blocking entry for core/image_studio.py. Never raises."""
+    import os
+    import sys
+    if "unittest" in sys.modules and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
+        return None, "", ""            # tests never open a real Chrome by accident
+    s = settings()
+    if not s["enabled"]:
+        return None, "", "Gemini web kapalı"
+    if not order():
+        return None, "", "tüm Gemini hesaplarının limiti dolu"
+    try:
+        from core import friday_chrome
+        if not friday_chrome.chrome_exe():
+            return None, "", "Google Chrome kurulu değil"
+    except Exception as e:
+        return None, "", str(e)
+    drv = GeminiWeb.get()
+    if not drv.busy.acquire(timeout=timeout):
+        return None, "", "Gemini penceresi meşgul"
+    try:
+        return drv.call(drv.draw(prompt, src, aspect, say), timeout)
+    except Exception as e:
+        return None, "", f"Gemini web: {str(e)[:200]}"
+    finally:
+        drv.busy.release()

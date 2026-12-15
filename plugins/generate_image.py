@@ -2,8 +2,9 @@
 Resim üret ve değiştir — FRIDAY'ın kendi çizimi.
 
 "Bana gün batımında bir kartal çiz", sonra "gökyüzünü mor yap", "kartalın
-üstüne bir taç koy". Ek bir uygulama yok: Gemini'nin resim modelleri çizer
-(core/image_studio.py). Resim HUD'da açılır ve Resimler/FRIDAY'e kaydedilir.
+üstüne bir taç koy". Önce FRIDAY'in Chrome'unda Gemini'nin kendi sayfası çizer; bir Google
+hesabının günlük sınırı dolunca sıradaki hesaba geçer (core/gemini_web.py).
+Hepsi doluysa Gemini API, o da yoksa ücretsiz ressam (core/image_studio.py). Resim HUD'da açılır ve Resimler/FRIDAY'e kaydedilir.
 """
 from core.swallowed import note as _swallowed
 
@@ -74,7 +75,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
         def work():
             try:
-                path, info = image_studio.make(prompt, edit_from=source, aspect=aspect)
+                path, info = image_studio.make(prompt, edit_from=source, aspect=aspect,
+                                               say=lambda t: _say(player, t))
                 if path is None:
                     _say(player, info)
                     return

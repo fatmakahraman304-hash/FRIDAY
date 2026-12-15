@@ -2,10 +2,10 @@
 
 WHY THIS EXISTS
     Every time FRIDAY had to click or type on a site (browser_control, the web
-    agent, Arena) Playwright launched Chrome for it. That Chrome was a stranger:
+    agent, Gemini) Playwright launched Chrome for it. That Chrome was a stranger:
     a profile with no Google account, no bookmarks, no passwords, a yellow
-    "unsupported command-line flag" bar across the top, and — for Arena — a
-    second profile of its own. The user saw "a Chrome opened from zero" every
+    "unsupported command-line flag" bar across the top, and the
+    old image feature had a second profile of its own. The user saw "a Chrome opened from zero" every
     time, and signing in once did not help the next feature.
 
     The user's everyday Chrome profile cannot be used for this: since Chrome 136
@@ -20,7 +20,7 @@ WHAT IT DOES NOW
     debugging port on 127.0.0.1 only, and every feature ATTACHES to that one
     browser instead of launching its own. The user signs in to Chrome (Google
     sync brings their bookmarks, passwords and extensions) and to sites like
-    Arena ONCE, and from then on every FRIDAY feature finds them signed in.
+    Gemini ONCE, and from then on every FRIDAY feature finds them signed in.
     Closing FRIDAY's session only disconnects; the window and its tabs stay.
 
 Thread-safe, blocking; call it off the Qt thread (Playwright callers wrap it in
@@ -116,7 +116,7 @@ def ensure(start_url: str = "") -> str:
             "--remote-debugging-address=127.0.0.1",
             "--no-first-run",
             "--no-default-browser-check",
-            # The Arena window lives minimised; without these Chrome would slow
+            # Background windows (Gemini) live minimised; without these Chrome would slow
             # a hidden page down and its live updates would stall.
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",

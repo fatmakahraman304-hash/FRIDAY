@@ -366,7 +366,7 @@ def t_update_security():
     return _r(OK, st["label"])
 
 
-# ── FRIDAY'in kendi Chrome'u ve Arena ──────────────────────────────────────────
+# ── FRIDAY'in kendi Chrome'u ve Gemini ──────────────────────────────────────────
 def _chrome_google_account() -> str:
     """The Google account FRIDAY's Chrome profile is signed in to ('' when none), masked."""
     import json as _json
@@ -420,15 +420,15 @@ def t_friday_chrome():
     return _r(OK, f"FRIDAY'in Chrome'u {how}, sayfa açıp okudu ve kapattı; Google hesabı: {account}")
 
 
-def t_arena_page():
-    """Arena opens in FRIDAY's Chrome, out of sight, and does not ask for a sign-in — nothing is generated."""
+def t_gemini_page():
+    """Gemini opens in FRIDAY's Chrome, out of sight, signed in, with its prompt box — nothing is generated."""
     from core import friday_chrome
     if not friday_chrome.chrome_exe():
-        return _r(SKIP, "Google Chrome kurulu değil; Arena onunla çalışır")
+        return _r(SKIP, "Google Chrome kurulu değil; Gemini resimleri onunla çalışır")
     if _offline():
         return NO_NET
     import asyncio
-    from core import arena_driver
+    from core import gemini_web
 
     async def go():
         from playwright.async_api import async_playwright
@@ -437,24 +437,23 @@ def t_arena_page():
             page = await context.new_page()
             try:
                 await friday_chrome.set_window(context, page, "hidden")
-                await page.goto(arena_driver.ARENA, timeout=45_000, wait_until="domcontentloaded")
+                await page.goto(gemini_web.account_url(0), timeout=45_000, wait_until="domcontentloaded")
                 await page.wait_for_timeout(5000)
-                state = await page.evaluate(arena_driver._JS_STATE)
-                has_box = await page.locator(".ProseMirror").count()
-                return state, has_box
+                return await page.evaluate(gemini_web._JS_STATE)
             finally:
                 await page.close()
     try:
-        state, has_box = asyncio.run(go())
+        state = asyncio.run(go())
     except Exception as exc:
-        return _r(FAIL, f"Arena açılamadı: {str(exc)[:160]}", "İnternet bağlantısını ve arena.ai'yi kontrol et.")
+        return _r(FAIL, f"Gemini açılamadı: {str(exc)[:160]}", "İnternet bağlantısını kontrol et.")
     if state.get("captcha") or state.get("login"):
-        return _r(WARN, "Arena açıldı ama giriş ya da doğrulama istiyor; resim/video istekleri beklemede kalır",
-                  "FRIDAY'e 'Arena'ya giriş yap' de; pencere öne gelir, bir kez giriş yap.")
-    if not has_box:
-        return _r(WARN, "Arena açıldı ama istek kutusu bulunamadı (sayfa değişmiş olabilir)",
-                  "Ekran görüntüsünü gönder; Arena sürücüsü yeni sayfaya uyarlanır.")
-    return _r(OK, "Arena FRIDAY'in Chrome'unda görünmeden açıldı, istek kutusu hazır, giriş istemedi (hiçbir şey üretilmedi)")
+        return _r(WARN, "Gemini açıldı ama Google girişi istiyor; resimler API ya da ücretsiz ressamla yapılır",
+                  "FRIDAY'e 'Gemini'ye giriş yap' de; pencere öne gelir, hesaplarınla bir kez giriş yap.")
+    if not state.get("editor"):
+        return _r(WARN, "Gemini açıldı ama yazı kutusu bulunamadı (sayfa değişmiş olabilir)",
+                  "Ekran görüntüsünü gönder; Gemini sürücüsü yeni sayfaya uyarlanır.")
+    return _r(OK, "Gemini FRIDAY'in Chrome'unda görünmeden açıldı, oturum açık, yazı kutusu hazır (hiçbir şey üretilmedi); "
+              + gemini_web.summary())
 
 
 # ── kamera ────────────────────────────────────────────────────────────────────
@@ -1082,8 +1081,8 @@ def tests():
         ("Eksik paket kurma", "Sistem sağlığı", t_install),
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
         ("Uygulama öğrenme", "Kod ajanı", t_app_learning),
-        ("FRIDAY'in kendi Chrome'u (görünmez)", "Tarayıcı ve Arena", t_friday_chrome),
-        ("Arena açılıyor, giriş istemiyor", "Tarayıcı ve Arena", t_arena_page),
+        ("FRIDAY'in kendi Chrome'u (görünmez)", "Tarayıcı ve Gemini", t_friday_chrome),
+        ("Gemini açılıyor, oturum açık", "Tarayıcı ve Gemini", t_gemini_page),
         ("Mimari çizim seti", "Mimari ve AutoCAD", t_architect),
         ("L / U / eğri binalar, teras, U merdiven", "Mimari ve AutoCAD", t_architect_shapes),
         ("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD", t_arch_project),

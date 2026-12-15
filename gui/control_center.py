@@ -29,7 +29,7 @@ from gui.style import btn_css, px_font, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
-from gui.orb import LiquidOrb
+from gui.reactor import ArcReactor
 
 _ICON_OF = {k: icon for k, _l, icon, _r in activity.NODES}
 _STATUS_COL = {"fail": "RED", "warn": "ACC", "ok": "TEXT", "info": "TEXT"}
@@ -65,7 +65,7 @@ class NetworkCanvas(QWidget):
         self.core_label = ""
         self.setMouseTracking(True)
         self.setMinimumSize(520, 420)
-        self._reactor = LiquidOrb()
+        self._reactor = ArcReactor()
         self._pos: dict[str, QPointF] = {}
         self._core = QPointF(0, 0)
         self._core_r = 60.0
