@@ -122,8 +122,9 @@ class LayoutContractTests(unittest.TestCase):
         for item in ("_update_btn", "_fs_btn", "ÖZELLEŞTİR", "_ctrl_btn"):
             self.assertNotIn(item, header)
         self.assertIn("lay.addWidget(self._state_chip)", header)       # status island on the right
-        self.assertIn("grid.addWidget(island, 0, 1", header)
-        self.assertIn("self._greet_lbl", header)                      # greeting on the left
+        self.assertIn("grid.addWidget(island, 0, 0", header)          # centred at the top
+        for gone in ("_greet_lbl", "_clock_lbl", "_date_lbl"):        # no greeting, clock or date
+            self.assertNotIn(gone, header)
 
     def test_update_auto_schedules_restart(self):
         text = self.source
