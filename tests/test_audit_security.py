@@ -71,6 +71,10 @@ class DashboardSessions(unittest.IsolatedAsyncioTestCase):
 
 class CodingAgentGate(unittest.TestCase):
     def setUp(self):
+        import contextlib, io
+        quiet = contextlib.redirect_stdout(io.StringIO())     # the agent prints emoji; a cp1252 console cannot
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
         from actions import dev_agent
         self.dev = dev_agent
         self.tmp = Path(tempfile.mkdtemp())
@@ -181,7 +185,9 @@ class BlenderGuard(unittest.TestCase):
         self.assertTrue(target(tmp / "friday-copy-x.blend"))
         self.assertEqual(target(ROOT / "x.blend"), "")
         self.assertEqual(target(tmp / "x.py"), "")
-        existing = Path(tempfile.mkstemp(suffix=".blend")[1])
+        fd, name = tempfile.mkstemp(suffix=".blend")
+        os.close(fd)
+        existing = Path(name)
         self.addCleanup(existing.unlink)
         self.assertEqual(target(existing), "")
 
