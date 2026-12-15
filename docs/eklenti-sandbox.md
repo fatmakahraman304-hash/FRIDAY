@@ -69,7 +69,7 @@ başka yazılımlar, yerleşik eklentiler.
 | --- | --- | --- |
 | Linux | bubblewrap: kullanıcı, mount, PID, ağ, IPC, UTS, cgroup ad alanları; bütün yetkiler (capabilities) düşürülür; salt okunur sistem + Python; 4 MB `/tmp`; seccomp; rlimit (adres alanı, CPU, dosya boyutu, açık dosya) | **Doğrulandı** — yerelde ve GitHub Actions `ubuntu-latest`, 26/26 test |
 | Windows | AppContainer (yeteneksiz); Job Object (bellek, %50 CPU sınırı, CPU süresi, 1 süreç, pano/sistem ayarı/oturum kapatma yasağı, FRIDAY kapanınca öldür); çekirdek alt süreç politikası; konsolsuz başlatma | **Doğrulandı** — GitHub Actions `windows-latest`, test raporu aşağıda |
-| macOS | sandbox-exec deny-default profil (sistem + Python okuma, yazma yok, ağ yok, fork yok); rlimit (CPU, dosya boyutu); bellek dışarıdan izlenir | **Doğrulanmadı** — CI'daki macOS makinesi henüz çalışmadı; doğrulanana kadar tamamlandı sayılmaz |
+| macOS | sandbox-exec deny-default profil (sistem + Python okuma, yazma yok, ağ yok, fork yok); rlimit (CPU, dosya boyutu); bellek dışarıdan izlenir | **Doğrulanmadı, kapalı** — CI'daki macOS makinesi henüz çalışmadı. Doğrulanana kadar FRIDAY macOS'ta kullanıcı eklentisi **başlatmaz** (`posix.MACOS_VERIFIED = False`) |
 
 Linux notu: bubblewrap kurulu değilse ya da çekirdek kullanıcı ad alanlarını kapatmışsa (Ubuntu
 24.04'te AppArmor varsayılanı) FRIDAY kullanıcı eklentilerini **başlatmaz** ve nedenini söyler.
@@ -178,7 +178,7 @@ yorumlayıcı kopyası bir kez birkaç saniye sürer.
   etkilenebilir. Önerilen sonraki adım: bu araçları da kullanıcı eklentisi olarak sandbox'a koymak
   ve ilk çalışmadan önce izinlerini göstermek.
 - Kamera, mikrofon, ekran ve komut çalıştırma için güvenli bir aracı yok; bunları isteyen eklenti onaylanamaz.
-- macOS doğrulanana kadar "tamamlandı" sayılmaz.
+- macOS: profil yazıldı ama doğrulanmadı; doğrulanana kadar macOS'ta kullanıcı eklentileri çalışmaz.
 
 ## Geri alma
 

@@ -50,7 +50,15 @@ def linux_available() -> tuple[bool, str]:
     return True, "bubblewrap + seccomp + rlimit"
 
 
+# The macOS profile has not yet passed the malicious-plugin tests on a real Mac (CI). Until it
+# has, FRIDAY does not run user plugins on macOS. CI sets FRIDAY_SANDBOX_TRY_MACOS=1 to put the
+# profile itself to the test; that turns ON an untested sandbox, it never turns a sandbox off.
+MACOS_VERIFIED = False
+
+
 def macos_available() -> tuple[bool, str]:
+    if not MACOS_VERIFIED and os.environ.get("FRIDAY_SANDBOX_TRY_MACOS") != "1":
+        return False, "macOS yalıtımı henüz gerçek bir Mac'te doğrulanmadı; kullanıcı eklentileri başlatılmıyor"
     if not Path("/usr/bin/sandbox-exec").exists():
         return False, "sandbox-exec bulunamadı"
     try:

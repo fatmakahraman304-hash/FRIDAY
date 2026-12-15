@@ -25,6 +25,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       FRIDAY_REQUIRE_SANDBOX: "1"
+      FRIDAY_SANDBOX_TRY_MACOS: "1"     # macOS: test the profile (FRIDAY keeps it off until this passes)
     steps:
       - uses: actions/checkout@v4
         with:
