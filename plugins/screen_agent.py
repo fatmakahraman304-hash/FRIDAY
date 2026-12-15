@@ -8,7 +8,8 @@ import time
 PLUGIN = {
     "name": "screen_agent",
     "description": (
-        "FRIDAY uses the computer BY HERSELF like a person: plans, looks at the screen, moves the "
+        "FRIDAY uses the computer BY HERSELF like a person, fluidly (a live screen stream, chains of "
+        "up to 8 moves per look, a gliding cursor): plans, looks at the screen, moves the "
         "mouse, clicks, types, scrolls, opens apps and websites, switches windows — step after "
         "step — until the goal is done, and reports what she found. Use it for any multi-step "
         "job in any program or website on this laptop: 'Chrome'da X'i bul', 'Not Defteri'ni aç ve "

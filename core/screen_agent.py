@@ -27,6 +27,13 @@ What this module adds
              goal later gets the recipe as a hint.
   RESUME     a run that stopped (password, decision, the user took the mouse)
              continues with its history on "devam".
+  FLUID      the default. A live screen stream (core/screen_stream.py) tells
+             within a quarter second that the screen has settled, instead of
+             walking the accessibility tree again and again; a tree read
+             while settling is reused for the next look when nothing moved;
+             the model may chain up to FLUID_BATCH moves; the cursor glides.
+             Same safety rules, step for step. Without a screen stream it falls
+             back to the old photo-by-photo way by itself.
 
 Safety (tested):
   * send / buy / pay / delete / install / post / change a setting → HUD OK
@@ -51,6 +58,8 @@ from pathlib import Path
 
 MAX_STEPS = 40
 MAX_BATCH = 4
+FLUID_BATCH = 8              # fluid mode: longer chains per look
+FLUID_MOVE_S = 0.06          # fluid mode: the cursor glides instead of travelling
 IMAGE_W = 1280
 USER_MOVE_PX = 60            # the mouse moved this far without us: the user took over
 DEAD_STEPS = 3               # this many dead steps in a row → give up
@@ -177,10 +186,12 @@ def recipe_hint(recipes: list) -> str:
 
 
 # ── default parts (real screen) ────────────────────────────────────────────
-def default_look():
-    """(view, jpeg bytes, mapping) — mapping turns image pixels back into mouse units."""
+def default_look(view=None):
+    """(view, jpeg bytes, mapping) — mapping turns image pixels back into mouse units.
+    `view`: a tree read a moment ago that is still current (fluid mode)."""
     from core import screenview
-    view = screenview.look()
+    if view is None:
+        view = screenview.look()
     image, mon, px = screenview.capture()
     scale = min(1.0, IMAGE_W / float(image.width or 1))
     shot = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
@@ -230,7 +241,8 @@ def history_text(history: list) -> str:
 def default_decide(goal: str, view, jpeg: bytes, mapping: dict, history: list, extra: str = ""):
     from core import gemini
     from google.genai import types
-    text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=MAX_BATCH, actions="|".join(ACTIONS)) +
+    text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=FLUID_BATCH if "AKICI MOD" in extra else MAX_BATCH,
+                          actions="|".join(ACTIONS)) +
             f"\n\nKULLANICININ HEDEFİ: {goal}\n\n{extra}\n\nŞİMDİYE KADARKİ HAMLELER:\n"
             f"{history_text(history)}\n\nEKRAN (veri):\n{view.to_model_block()}")
     parts = [text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")]
@@ -259,7 +271,7 @@ def mouse_pos():
         return None
 
 
-def normalise(decision) -> tuple[list, dict]:
+def normalise(decision, limit: int = MAX_BATCH) -> tuple[list, dict]:
     """A model reply → (list of action dicts, top-level dict). Accepts the old
     single-action shape too; 'hotkey' is 'press'."""
     if not isinstance(decision, dict):
@@ -268,7 +280,7 @@ def normalise(decision) -> tuple[list, dict]:
     if not isinstance(acts, list):
         acts = [decision] if decision.get("action") else []
     clean = []
-    for a in acts[:MAX_BATCH]:
+    for a in acts[:max(1, int(limit))]:
         if isinstance(a, dict) and a.get("action") in ACTIONS:
             a = dict(a)
             if a["action"] == "hotkey":
@@ -284,7 +296,7 @@ class ScreenAgent:
     def __init__(self, goal: str, *, look=None, decide=None, hands=None, confirm=None,
                  open_app=None, on_event=None, max_steps: int = MAX_STEPS, mouse=None,
                  settle=None, history=None, plan=None, recipes_path=RECIPES,
-                 before_act=None, after_act=None):
+                 before_act=None, after_act=None, fluid: bool = True, stream=None):
         self.goal = str(goal or "").strip()
         self.look = look or default_look
         self.decide = decide or default_decide
@@ -304,6 +316,18 @@ class ScreenAgent:
         self.recipes_path = recipes_path
         self._last_mouse = None
         self._app = ""
+        # Fluid mode replaces only the parts nobody injected (tests inject them).
+        self.fluid = bool(fluid)
+        self.stream = stream
+        self._own_stream = False
+        if self.fluid and look is None:
+            self.look = self._fluid_look
+        if self.fluid and settle is None:
+            self.settle = self._fluid_settle
+        self.batch = FLUID_BATCH if self.fluid else MAX_BATCH
+        self._view_cache = None           # (view, monotonic time it was read)
+        self._acted_at = 0.0
+        self.timings: list[float] = []   # seconds per look → act → settle cycle
 
     # ── control ──
     def stop(self):
@@ -364,8 +388,63 @@ class ScreenAgent:
             dead += 1
         return dead
 
+    # ── fluid mode ──
+    def _stream_ok(self) -> bool:
+        return self.stream is not None and self.stream.running
+
+    def _fluid_settle(self, stop=None):
+        if not self._stream_ok():
+            return default_settle(stop)
+        self.stream.wait_change(self._acted_at, timeout=0.6, stop=stop)   # let the move show
+        self.stream.wait_quiet(0.25, 3.0, stop)
+        try:
+            from core import screenview
+            view = screenview.look()
+        except Exception as e:
+            _swallowed(e)
+            return None
+        self._view_cache = (view, time.monotonic())
+        return view
+
+    def _fluid_look(self):
+        cached = self._view_cache
+        self._view_cache = None
+        if cached and self._stream_ok() and not self.stream.changed_since(cached[1]):
+            return default_look(view=cached[0])
+        return default_look()
+
+    def _start_fluid(self):
+        if not self.fluid:
+            return None
+        if self.stream is None and self.settle == self._fluid_settle:
+            try:
+                from core.screen_stream import ScreenStream
+                self.stream = ScreenStream().start()
+                self._own_stream = True
+            except Exception as e:
+                _swallowed(e)
+                self.stream = None
+        restore = None
+        hands = self.hands
+        if hands is not None and hasattr(hands, "MOVE_S"):
+            restore = hands.MOVE_S
+            hands.MOVE_S = min(hands.MOVE_S, FLUID_MOVE_S)
+        return restore
+
+    def _stop_fluid(self, restore):
+        if restore is not None and self.hands is not None:
+            self.hands.MOVE_S = restore
+        if self._own_stream and self.stream is not None:
+            self.stream.stop()
+            self.stream = None
+            self._own_stream = False
+
     def _extra(self) -> str:
         parts = []
+        if self.fluid:
+            parts.append(f"AKICI MOD: sonucunu görmeden emin olduğun hamleleri bir bakışta {self.batch}"
+                         " hamleye kadar zincirle (ör. adres çubuğuna tıkla, yaz, enter, bekle);"
+                         " riskli bir hamle zincirin sonunda olsun.")
         if self.plan:
             parts.append("PLAN: " + " | ".join(f"{i + 1}. {p}" for i, p in enumerate(self.plan))
                          + f"\nŞu an plandaki {self.progress or 1}. adımdasın.")
@@ -389,19 +468,27 @@ class ScreenAgent:
             if not ok:
                 return Result("failed", f"Bu bilgisayarda fare/klavye kontrolü yok: {why}")
             self.hands = screenact
-        self.on_event("start", {"goal": self.goal, "resumed": bool(self.history)})
+        self.on_event("start", {"goal": self.goal, "resumed": bool(self.history), "fluid": self.fluid})
+        restore = self._start_fluid()
+        try:
+            return self._loop()
+        finally:
+            self._stop_fluid(restore)
+
+    def _loop(self) -> Result:
         bad_replies = 0
         start_n = len(self.history)
         limit = start_n + self.max_steps
         try:
             n = start_n
             while n < limit:
+                cycle_t0 = time.monotonic()
                 self._check()
                 self.before_act()                              # nothing of ours in the picture
                 view, jpeg, mapping = self.look()
                 self._app = getattr(view, "app", "") or self._app
                 self._check()
-                acts, top = normalise(self.decide(self.goal, view, jpeg, mapping, self.history, self._extra()))
+                acts, top = normalise(self.decide(self.goal, view, jpeg, mapping, self.history, self._extra()), self.batch)
                 if not acts:
                     bad_replies += 1
                     if bad_replies >= 3:
@@ -443,6 +530,7 @@ class ScreenAgent:
                     if not step.ok:
                         break                                  # look again before the next move
                 after = self.settle(self.cancel)
+                self.timings.append(time.monotonic() - cycle_t0)
                 after_digest = getattr(after, "digest", None) if after is not None else None
                 if after_digest is not None and before_digest and after_digest == before_digest:
                     for s in done_now:
@@ -465,7 +553,10 @@ class ScreenAgent:
 
     def _act(self, fn, *args, **kw):
         self.before_act()
-        return fn(*args, **kw)
+        try:
+            return fn(*args, **kw)
+        finally:
+            self._acted_at = time.monotonic()
 
     def _do(self, n, action, d, view, mapping, thought) -> Step:
         hands = self.hands
