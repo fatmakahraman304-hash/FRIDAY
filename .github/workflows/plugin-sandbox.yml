@@ -21,7 +21,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS only when started by hand: its hosted runners rarely start for this repository
+        # (queued, then cancelled), which turned main red although Linux and Windows passed.
+        # macOS stays fail-closed in the code (MACOS_VERIFIED = False) until a run there passes.
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
