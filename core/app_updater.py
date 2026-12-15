@@ -193,6 +193,15 @@ def _publisher_files(sha, progress):
 RELEASE_ASSETS = ('friday-keyring.json', 'friday-release.signed.json')
 
 
+class SignaturePending(RuntimeError):
+    """The newest version exists but its signature is not published yet: the signing
+    run waits for the owner's approval (core/release_approval.py) or is still running."""
+
+    def __init__(self, sha, current, branch):
+        super().__init__(f'Yeni sürüm {sha[:8]} henüz imzalanmadı; imzalama onayı bekleniyor.')
+        self.sha, self.current, self.branch = sha, current, branch
+
+
 def _git_blob(data):
     return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
 
@@ -208,7 +217,13 @@ def _verified_release(root, sha, branch, progress, is_git):
     progress('Yayıncı imzası ve sürüm politikası doğrulanıyor…')
     base = f'https://github.com/{REPOSITORY}/releases/download/friday-source-{sha}/'
     try:
-        keyring = us.verify_keyring(_get(base + RELEASE_ASSETS[0], limit=us.MAX_DOC))
+        try:
+            raw_keyring = _get(base + RELEASE_ASSETS[0], limit=us.MAX_DOC)
+        except HTTPError as exc:
+            if exc.code == 404:                  # not signed yet: nothing was trusted or changed
+                raise SignaturePending(sha, '', branch) from None
+            raise
+        keyring = us.verify_keyring(raw_keyring)
         st = us.state()
         if st['installed_version'] == 0:
             # A computer enrolled without a recorded version: never accept anything older than
@@ -705,7 +720,11 @@ def _update_locked(root, progress, *, prepared_manifest=None):
         if current == sha:
             return False, f'FRIDAY güncel · {sha[:8]}'
 
-        signed_files, release_doc = _verified_release(root, sha, branch, progress, is_git)
+        try:
+            signed_files, release_doc = _verified_release(root, sha, branch, progress, is_git)
+        except SignaturePending as pend:
+            pend.current = current
+            raise
         if release_doc is None:
             signed_files = _publisher_files(sha, progress)
             if signed_files is None:

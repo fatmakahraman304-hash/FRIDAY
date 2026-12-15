@@ -106,3 +106,22 @@ doğrulanmamış uyarısı, iş akışlarında SHA sabitleme, en az yetki, PR'da
 - Web sürümü ve Android uygulama içi güncelleme Ed25519 ile bağlı değil.
 - Python bağımlılıkları hash sabitli değil.
 - Sürüm anahtarı GitHub'da çevrimiçi; çalınırsa: iptal + yeni anahtar listesi (docs/update-recovery.md).
+
+## Approving a release from GÜNCELLE (core/release_approval.py)
+
+The `friday-release` environment still needs the owner's approval for every
+release. The owner can give it on GitHub ("Review deployments") or from
+FRIDAY: GÜNCELLE finds that the newest version is not signed yet, shows the
+commits it would bring, and only after "Onayla ve güncelle" approves the
+waiting signing run, waits for the signature, verifies it and installs.
+
+- The approval uses a fine-grained token of the owner (a required reviewer),
+  limited to this repository with **Actions: Read** and **Deployments: Read
+  and write**. It cannot push code or read secrets, so it cannot make a
+  release on its own. It is typed into FRIDAY once and kept encrypted
+  (`github_release_token`, Windows DPAPI).
+- Nothing approves without the click: not the phone, not a voice command, not
+  a schedule. A request from another device only opens the dialog on the
+  computer.
+- A run that is already approved is just waited for; a failed or missing
+  signing run stops the update and the current version stays.

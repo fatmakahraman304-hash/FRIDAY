@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
     _request_update_sig = pyqtSignal()
     _update_progress_sig = pyqtSignal(str)
     _update_done_sig = pyqtSignal(bool, str)
+    _update_approval_sig = pyqtSignal(object)      # a signed release waits for the owner's OK
     _remote_update_sig = pyqtSignal()   # an update asked for from another device
     _close_assistant_sig = pyqtSignal()
     _log_sig        = pyqtSignal(str)
@@ -421,6 +422,7 @@ class MainWindow(QMainWindow):
         self._request_update_sig.connect(self._start_update)
         self._update_progress_sig.connect(self._update_progress)
         self._update_done_sig.connect(self._update_done)
+        self._update_approval_sig.connect(self._ask_release_approval)
         self._remote_update_sig.connect(self._start_update)
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
@@ -1674,13 +1676,38 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_update_btn"):
             self._update_btn.setEnabled(False)
             self._update_btn.setText("KONTROL…")
-        def work():
+        self._run_update_worker(self._update_work)
+
+    def _update_work(self, approve_run=None, sha=""):
+        """Worker thread. With approve_run: approve that signing run first (the owner
+        said yes in _ask_release_approval), wait for the signature, then update."""
+        from core import release_approval as ra
+        from core.app_updater import SignaturePending, update
+        emit = self._update_progress_sig.emit
+        try:
+            if approve_run:
+                emit("Sürüm onaylanıyor…")
+                ra.approve(approve_run)
+                ra.wait_signed(sha, progress=emit)
             try:
-                from core.app_updater import update
-                changed, message = update(progress=self._update_progress_sig.emit)
-                self._update_done_sig.emit(changed, message)
-            except Exception as exc:
-                self._update_done_sig.emit(False, f"Güncelleme uygulanamadı: {exc}")
+                changed, message = update(progress=emit)
+            except SignaturePending as pend:
+                info = ra.pending(pend.sha, pend.current)
+                if info["state"] == "running":            # already approved: just wait for it
+                    ra.wait_signed(pend.sha, progress=emit)
+                    changed, message = update(progress=emit)
+                elif info["state"] == "waiting" and not approve_run:
+                    self._update_approval_sig.emit({"sha": pend.sha, "current": pend.current, **info})
+                    return
+                else:
+                    raise ra.ApprovalError(str(pend) + (f" {info.get('url', '')}" if info.get("url") else ""))
+            self._update_done_sig.emit(changed, message)
+        except Exception as exc:
+            self._update_done_sig.emit(False, f"Güncelleme uygulanamadı: {exc}")
+
+    def _run_update_worker(self, fn, *args):
+        def work():
+            fn(*args)
         # Non-daemon: an ordinary window close must not interrupt a file transaction.
         self._update_worker = threading.Thread(target=work, name="friday-update", daemon=False)
         try:
@@ -1688,6 +1715,44 @@ class MainWindow(QMainWindow):
         except RuntimeError as exc:
             self._update_worker = None
             self._update_done(False, f"Güncelleme başlatılamadı: {exc}")
+
+    def _ask_release_approval(self, info):
+        """Qt thread. Show what would be approved; approve only on the owner's yes."""
+        from PyQt6.QtWidgets import QInputDialog, QLineEdit, QMessageBox
+        from core import release_approval as ra
+        sha = str(info.get("sha") or "")
+        changes = info.get("changes") or []
+        listing = "\n".join("• " + c for c in changes[-15:]) or "(değişiklik listesi alınamadı)"
+        box = QMessageBox(self)
+        box.setWindowTitle("FRIDAY · yeni sürümü onayla")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(f"Yeni sürüm {sha[:8]} imzalanmak için senin onayını bekliyor.\n\n"
+                    f"Gelecek değişiklikler:\n{listing}\n\n"
+                    "Onaylarsan GitHub sürümü imzalar, FRIDAY imzayı doğrular ve kurar.")
+        yes = box.addButton("Onayla ve güncelle", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Vazgeç", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not yes:
+            self._update_done(False, "Güncelleme onaylanmadı; mevcut sürüm korunuyor.")
+            return
+        if not ra.token():
+            value, ok = QInputDialog.getText(
+                self, "GitHub onay anahtarı",
+                "Bir kez gerekli. Yalnız sürüm onaylayabilen bir anahtar oluştur ve buraya yapıştır:\n\n"
+                + ra.TOKEN_HELP, QLineEdit.EchoMode.Password)
+            if not ok or not value.strip():
+                self._update_done(False, "Onay anahtarı girilmedi; güncelleme yapılmadı.")
+                return
+            try:
+                ra.save_token(value)
+            except Exception as exc:
+                self._update_done(False, f"Anahtar kaydedilemedi: {exc}")
+                return
+        self._updating = True
+        if hasattr(self, "_update_btn"):
+            self._update_btn.setEnabled(False)
+            self._update_btn.setText("ONAYLANIYOR…")
+        self._run_update_worker(self._update_work, info.get("run_id"), sha)
 
     def _update_progress(self, message):
         if hasattr(self, "_update_btn"):
