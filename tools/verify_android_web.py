@@ -86,13 +86,20 @@ with sync_playwright() as p:
     r = run("phone_call", {"who": "annemi"})
     check("phone_call dials through the phone", r == "annemi aranıyor." and calls()[-1] == {"op": "call", "who": "annemi"}, r)
 
-    r = run("phone_reply", {"who": "Annem", "text": "Geliyorum"})
-    check("a reply waits for the user's yes", "kullanıcıya sor" in r and not any(c.get("op") == "reply" for c in calls()), r)
+    # The model cannot confirm for the user: a confirmed flag it writes changes nothing.
     r = run("phone_reply", {"who": "Annem", "text": "Geliyorum", "confirmed": True})
-    check("after yes the reply goes from the notification", r == "Yazdım: Geliyorum", r)
+    check("a reply waits for the user's press, even with confirmed=true",
+          "onay" in r and not any(c.get("op") == "reply" for c in calls()), r)
+    check("the question is on screen", page.evaluate("!document.getElementById('s-ask').hidden"),
+          page.evaluate("document.getElementById('ask-text').textContent"))
+    page.evaluate("document.getElementById('ask-yes').click()"); page.wait_for_timeout(200)
+    check("after the press the reply goes from the notification",
+          any(c.get("op") == "reply" and c.get("text") == "Geliyorum" for c in calls()), str(calls()[-1]))
 
-    r = run("phone_sms", {"who": "Ahmet", "text": "Selam"})
-    check("an SMS waits for the user's yes", "Onaylarsa" in r and not any(c.get("op") == "sms" for c in calls()), r)
+    r = run("phone_sms", {"who": "Ahmet", "text": "Selam", "confirmed": True})
+    check("an SMS waits for the user's press, even with confirmed=true",
+          "onay" in r and not any(c.get("op") == "sms" for c in calls()), r)
+    page.evaluate("window.FRIDAY.closeSheets()")
 
     r = run("phone_notifications", {"app": "whatsapp"})
     check("notifications are read", "Annem" in r, r)
@@ -173,5 +180,34 @@ with sync_playwright() as p:
     r = plain.evaluate("window.FRIDAY.runTool('phone_call', {who: 'x'})")
     check("outside the app there are no phone tools", r == "Bilinmeyen araç.", r)
     check("no page errors in the browser", not perr, "; ".join(perr[:3]))
+    # ── the new app: a per-page secret; iframes and other pages get nothing ─────────
+    NATIVE = r"""
+window.__ncalls = [];
+(() => { let secret = '', given = false;
+  window.FridayAndroidNative = {
+    hello: () => { if (given) return ''; given = true; secret = 's3cr3t-' + Math.random(); return secret; },
+    call: (n, m, args) => { if (n !== secret) return '__refused__'; const a = JSON.parse(args); window.__ncalls.push([m, a]);
+      if (m === 'info') return JSON.stringify({version: '6.0', perms: {sms: true}, settings: {}});
+      if (m === 'run') { const c = JSON.parse(a[0]); return c.op === 'sms' ? 'Kullanıcı iptal etti; mesaj gönderilmedi.' : 'tamam ' + c.op; }
+      if (m === 'versionCode') return '60'; if (m === 'takeListen') return 'false'; return ''; },
+  };
+  window.__raw = window.FridayAndroidNative;     // what an iframe would see: the raw object
+  window.__otherFrame = () => window.FridayAndroidNative ? 'visible' : 'gone';
+})();
+"""
+    ctx2 = b.new_context(viewport={"width": 400, "height": 860}, user_agent=UA)
+    ctx2.add_init_script(PROFILE + NATIVE)
+    ctx2.route("https://api.github.com/**", gist)
+    ctx2.route("https://generativelanguage.googleapis.com/**", lambda r: r.fulfill(status=500, headers=CORS, body="{}"))
+    ctx2.route("https://ntfy.sh/**", lambda r: r.fulfill(status=200, body=": ok\n\n", headers={**CORS, "Content-Type": "text/event-stream"}))
+    p2 = ctx2.new_page(); p2.goto(f"http://127.0.0.1:{port}/index.html"); p2.wait_for_timeout(2500)
+    check("the page takes the secret once; nothing else can get it",
+          p2.evaluate("window.__otherFrame()") == "gone" and p2.evaluate("typeof window.FridayAndroid.run") == "function")
+    r2 = p2.evaluate("([n,a]) => window.FRIDAY.runTool(n, a)", ["phone_sms", {"who": "Ahmet", "text": "Selam", "confirmed": True}])
+    check("with the new app the SMS goes to the phone's own Gönder / İptal", "gönderilmedi" in r2, r2)
+    check("the page's own calls work with its secret", p2.evaluate("window.FridayAndroid.versionCode()") == 60)
+    check("a second hello gets no secret and a wrong one is refused",
+          p2.evaluate("window.__raw.hello()") == "" and p2.evaluate("window.__raw.call('x', 'info', '[]')") == "__refused__")
     b.close()
+
 print("PASS" if ok else "FAILED")

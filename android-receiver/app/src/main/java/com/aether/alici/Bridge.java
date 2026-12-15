@@ -22,21 +22,110 @@ final class Bridge {
     private final Context ctx;
     private volatile ProjectorAgent agent;
 
+    /* ── who may call ─────────────────────────────────────────────────────────────────────
+     * Android puts a JavaScript interface into EVERY frame of the WebView, whatever its origin:
+     * a YouTube iframe or a page the WebView was sent to could otherwise send SMS or read the
+     * notifications. So nothing below is reachable without a per-page secret: hello() hands it
+     * out once per main-frame page load, and only while that page is FRIDAY's own
+     * (ReceiverService.WEB). A cross-origin iframe cannot read the top page's variables, and an
+     * iframe made after the page asked gets nothing. */
+    private volatile String nonce = null;
+    private volatile boolean issued = false, trustedTop = false;
+
     Bridge(FridayActivity a) { act = a; ctx = a.getApplicationContext(); }
 
-    @JavascriptInterface public String version() {
+    static boolean trusted(String url) {
+        return url != null && url.startsWith(ReceiverService.WEB);
+    }
+
+    /** Main frame only (WebViewClient.onPageStarted): a new page gets a new secret. */
+    synchronized void pageStarted(String url) {
+        trustedTop = trusted(url);
+        nonce = null;
+        issued = false;
+    }
+
+    /** The secret, once per page load, to FRIDAY's own top page only; "" for anyone else. */
+    @JavascriptInterface public synchronized String hello() {
+        if (issued || !trustedTop) return "";
+        issued = true;
+        byte[] b = new byte[24];
+        new java.security.SecureRandom().nextBytes(b);
+        nonce = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
+        return nonce;
+    }
+
+    private boolean allowed(String n) {
+        String want = nonce;
+        return trustedTop && want != null && n != null
+                && java.security.MessageDigest.isEqual(want.getBytes(), n.getBytes());
+    }
+
+    /** The one door: call(secret, method, [args…] as JSON). Unknown secret → refused, nothing done. */
+    @JavascriptInterface public String call(String n, String method, String argsJson) {
+        if (!allowed(n)) return "__refused__";
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(argsJson == null || argsJson.isEmpty() ? "[]" : argsJson);
+            switch (method == null ? "" : method) {
+                case "version": return version();
+                case "versionCode": return String.valueOf(versionCode());
+                case "selfTest": return selfTest();
+                case "info": return info();
+                case "run": return run(a.optString(0));
+                case "screen": screen(a.optString(0), a.optString(1)); return "";
+                case "agent": return agent(a.optString(0), a.optString(1), a.optString(2));
+                case "stopAgent": return stopAgent();
+                case "setting": return setting(a.optString(0), a.optString(1));
+                case "permissions": return permissions(a.optString(0));
+                case "micState": micState(a.optBoolean(0)); return "";
+                case "toBack": toBack(); return "";
+                case "takeCall": return takeCall();
+                case "ring": return ring(a.optString(0), a.optString(1), a.optDouble(2, 0));
+                case "rings": return rings(a.optString(0));
+                case "takeListen": return String.valueOf(takeListen());
+                case "confirms": return "true";            // sms/reply ask on the phone itself
+                default: return "__unknown__";
+            }
+        } catch (Exception e) {
+            return "Telefonda olmadı: " + e.getMessage();
+        }
+    }
+
+    /** A message to someone else leaves only after the user presses "Gönder" on the phone itself:
+     *  the page (or anything that got into it) cannot press it. */
+    private String confirmSend(String title, String detail, java.util.function.Supplier<String> send) {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] ok = {false};
+        act.toFront();                                   // the question must be seen, not hidden behind another app
+        act.runOnUiThread(() -> {
+            try {
+                new android.app.AlertDialog.Builder(act)
+                        .setTitle(title).setMessage(detail).setCancelable(true)
+                        .setPositiveButton("Gönder", (d, w) -> { ok[0] = true; done.countDown(); })
+                        .setNegativeButton("İptal", (d, w) -> done.countDown())
+                        .setOnCancelListener(d -> done.countDown())
+                        .show();
+            } catch (Exception e) { done.countDown(); }
+        });
+        try {
+            if (!done.await(90, java.util.concurrent.TimeUnit.SECONDS)) return "Onay gelmedi; mesaj gönderilmedi.";
+        } catch (InterruptedException e) { return "Mesaj gönderilmedi."; }
+        return ok[0] ? send.get() : "Kullanıcı iptal etti; mesaj gönderilmedi.";
+    }
+
+    public String version() {
         try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
         catch (Exception e) { return ""; }
     }
 
-    @JavascriptInterface public int versionCode() {
+    public int versionCode() {
         try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode; }
         catch (Exception e) { return 0; }
     }
 
     /** The phone tries each of its own parts for the system audit — reads, never sends or rings:
      *  [{name, ok, detail}]. */
-    @JavascriptInterface public String selfTest() {
+    public String selfTest() {
         org.json.JSONArray out = new org.json.JSONArray();
         java.util.function.BiConsumer<String, Object[]> add = (name, r) -> {
             try { out.put(new JSONObject().put("name", name).put("ok", (Boolean) r[0]).put("detail", String.valueOf(r[1]))); }
@@ -90,7 +179,7 @@ final class Bridge {
     }
 
     /** Which permissions and settings are on, for the brain's "telefon durumu" and the setup screen. */
-    @JavascriptInterface public String info() {
+    public String info() {
         try {
             JSONObject p = new JSONObject()
                     .put("mic", Phone.has(ctx, Manifest.permission.RECORD_AUDIO))
@@ -120,7 +209,7 @@ final class Bridge {
     }
 
     /** One quick thing: {"op": call|answer|reject|sms|reply|notifications|calls|app|url|search|key|type|screen_text, …}. */
-    @JavascriptInterface public String run(String json) {
+    public String run(String json) {
         try {
             JSONObject c = new JSONObject(json);
             String op = c.optString("op");
@@ -129,8 +218,15 @@ final class Bridge {
                 case "call": return Phone.call(ctx, c.optString("who"));
                 case "answer": return Phone.answer(ctx);
                 case "reject": return Phone.reject(ctx, c.optString("number"), c.optBoolean("message") ? Hub.callReply(ctx) : c.optString("text"));
-                case "sms": return Phone.sms(ctx, c.optString("who"), c.optString("text"));
-                case "reply": return Notifs.reply(ctx, c.optString("who"), c.optString("app"), c.optString("text"));
+                case "sms": {
+                    String who = c.optString("who"), text = c.optString("text");
+                    return confirmSend("SMS gönderilsin mi?", who + "\n\n" + text, () -> Phone.sms(ctx, who, text));
+                }
+                case "reply": {
+                    String who = c.optString("who"), app = c.optString("app"), text = c.optString("text");
+                    return confirmSend("Mesaj gönderilsin mi?", who + (app.isEmpty() ? "" : " (" + app + ")") + "\n\n" + text,
+                            () -> Notifs.reply(ctx, who, app, text));
+                }
                 case "notifications": return Notifs.list(ctx, c.optString("app"), c.optInt("limit", 10));
                 case "calls": return Phone.recentCalls(ctx, c.optInt("limit", 8));
                 case "app": act.toBack(); return ops.openApp(c.optString("app"));
@@ -155,7 +251,7 @@ final class Bridge {
     }
 
     /** A picture of the screen the user means (the one under FRIDAY), sent back as an event. */
-    @JavascriptInterface public void screen(String question, String id) {
+    public void screen(String question, String id) {
         new Thread(() -> {
             JSONObject ev = Hub.event("screen");
             try {
@@ -184,7 +280,7 @@ final class Bridge {
     }
 
     /** "telefonda YouTube'u aç ve X'i oynat": FRIDAY uses the phone's screen herself. */
-    @JavascriptInterface public String agent(String goal, String key, String model) {
+    public String agent(String goal, String key, String model) {
         if (goal == null || goal.trim().isEmpty()) return "Ne yapayım?";
         DeviceOps ops = new DeviceOps(ctx);
         if (RemoteAccessibility.instance == null) return ops.needA11y();
@@ -210,7 +306,7 @@ final class Bridge {
         return "Telefonda başladım: ekrana bakıp kendim dokunuyorum. Bitince söyleyeceğim; durdurmak için 'dur' de.";
     }
 
-    @JavascriptInterface public String stopAgent() {
+    public String stopAgent() {
         ProjectorAgent a = agent;
         if (a == null) return "Telefonda süren bir iş yok.";
         a.stop();
@@ -218,7 +314,7 @@ final class Bridge {
     }
 
     /** wake | calls | messages: "true"/"false"; call_reply: the busy message. */
-    @JavascriptInterface public String setting(String name, String value) {
+    public String setting(String name, String value) {
         android.content.SharedPreferences.Editor e = Hub.prefs(ctx).edit();
         switch (name) {
             case "wake": case "calls": case "messages":
@@ -234,7 +330,7 @@ final class Bridge {
     }
 
     /** basic (runtime permissions) | notifications | accessibility | battery | restricted (app info). */
-    @JavascriptInterface public String permissions(String which) {
+    public String permissions(String which) {
         try {
             switch (which == null ? "basic" : which) {
                 case "notifications":
@@ -257,29 +353,29 @@ final class Bridge {
     }
 
     /** The page's microphone is open (listening or talking): the wake word steps aside. */
-    @JavascriptInterface public void micState(boolean on) { Hub.webMic = on; }
+    public void micState(boolean on) { Hub.webMic = on; }
 
-    @JavascriptInterface public void toBack() { act.toBack(); }
+    public void toBack() { act.toBack(); }
 
     /** The answered "FRIDAY arıyor" ({reason, text}) once, or "". */
-    @JavascriptInterface public String takeCall() {
+    public String takeCall() {
         String c = Hub.answeredCall;
         Hub.answeredCall = null;
         return c == null ? "" : c;
     }
 
     /** "FRIDAY arıyor" now (seconds = 0) or later; action list | cancel. */
-    @JavascriptInterface public String ring(String reason, String text, double atMillis) {
+    public String ring(String reason, String text, double atMillis) {
         if (atMillis > System.currentTimeMillis() + 2000) return Ring.scheduleAt(ctx, reason, text, (long) atMillis);
         return Ring.ring(ctx, reason, text);
     }
 
-    @JavascriptInterface public String rings(String action) {
+    public String rings(String action) {
         return "cancel".equals(action) ? Ring.cancelAll(ctx) : Ring.list(ctx);
     }
 
     /** true once after "FRIDAY" was heard: the page then opens its microphone. */
-    @JavascriptInterface public boolean takeListen() {
+    public boolean takeListen() {
         boolean p = Hub.listenPending;
         Hub.listenPending = false;
         return p;

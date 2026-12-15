@@ -183,16 +183,32 @@ class AndroidSources(unittest.TestCase):
 
     def test_bridge_methods_used_by_the_page_exist(self):
         bridge = (self.SRC / "java/com/aether/alici/Bridge.java").read_text(encoding="utf-8")
-        exposed = set(re.findall(r"@JavascriptInterface public \w+ (\w+)\(", bridge))
+        exposed = set(re.findall(r'case "(\w+)":', bridge.split("public String call(", 1)[1].split("default:", 1)[0]))
         page = (ROOT / "web/android.js").read_text(encoding="utf-8")
         used = set(re.findall(r"\bA\.(\w+)\(", page))
         self.assertTrue(used, "android.js calls the bridge")
         self.assertEqual(used - exposed, set())
 
-    def test_messages_to_others_need_a_yes(self):
+    def test_only_the_secret_gated_door_is_exposed(self):
+        """Android puts a JS interface into every frame (iframes, foreign pages): only hello()
+        and the secret-checked call() may be reachable from JavaScript."""
+        bridge = (self.SRC / "java/com/aether/alici/Bridge.java").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r"@JavascriptInterface public[\w ]* (\w+)\(", bridge)), ["call", "hello"])
+        self.assertIn('if (!allowed(n)) return "__refused__";', bridge)
+        self.assertIn("if (issued || !trustedTop) return \"\";", bridge)
+        act = (self.SRC / "java/com/aether/alici/FridayActivity.java").read_text(encoding="utf-8")
+        self.assertIn("bridge.pageStarted(url)", act)
+        self.assertNotIn('startsWith("https://api.")', act)
+        self.assertNotIn('startsWith("data:")', act)
+
+    def test_messages_to_others_need_the_users_own_press(self):
         page = (ROOT / "web/android.js").read_text(encoding="utf-8")
-        self.assertIn("a.confirmed ? (settle(a), run({ op: 'sms'", page)
-        self.assertIn("a.confirmed ? (settle(a), run({ op: 'reply'", page)
+        self.assertNotIn("a.confirmed", page)
+        self.assertIn("askThen('SMS gönderilsin mi?'", page)
+        self.assertIn("askThen('Mesaj gönderilsin mi?'", page)
+        bridge = (self.SRC / "java/com/aether/alici/Bridge.java").read_text(encoding="utf-8")
+        self.assertIn('confirmSend("SMS gönderilsin mi?"', bridge)
+        self.assertIn('confirmSend("Mesaj gönderilsin mi?"', bridge)
 
     def test_the_page_loads_the_module_everywhere(self):
         self.assertIn('<script src="android.js"></script>', (ROOT / "web/index.html").read_text(encoding="utf-8"))
