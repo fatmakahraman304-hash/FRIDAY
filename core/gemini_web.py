@@ -75,6 +75,63 @@ _JS_STATE = r"""
 }
 """
 
+# Gemini's page holds more than one editor element (hidden copies for other
+# modes). Only the one a person can see is typed into; it is focused from the
+# page itself, so nothing depends on a mouse click landing (the window lives
+# off screen) or on an overlay not covering it.
+_JS_EDITOR = r"""
+(text) => {
+  const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+                     return r.width > 30 && r.height > 8 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const eds = [...document.querySelectorAll(
+      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const ed = eds[eds.length - 1];
+  if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
+  ed.scrollIntoView({block: 'center'});
+  ed.focus();
+  if (ed.tagName === 'TEXTAREA') {
+    ed.value = text; ed.dispatchEvent(new Event('input', {bubbles: true}));
+    return {ok: true, typed: true};
+  }
+  const sel = window.getSelection(); const range = document.createRange();
+  range.selectNodeContents(ed); range.collapse(false); sel.removeAllRanges(); sel.addRange(range);
+  return {ok: document.activeElement === ed || ed.contains(document.activeElement), typed: false};
+}
+"""
+
+_JS_EDITOR_TEXT = r"""
+() => {
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')];
+  return eds.map(e => e.value || e.innerText || '').join(' ');
+}
+"""
+
+_JS_FILL = r"""
+(text) => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox]')].filter(vis);
+  const ed = eds[eds.length - 1]; if (!ed) return false;
+  ed.focus();
+  const p = document.createElement('p'); p.textContent = text; ed.replaceChildren(p);
+  ed.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
+  return true;
+}
+"""
+
+_JS_SEND = r"""
+() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
+  const b = [...document.querySelectorAll('button')].filter(vis).find(b =>
+      /send|gönder/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) &&
+      !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+  if (!b) return false;
+  b.click(); return true;
+}
+"""
+
 _JS_FETCH = r"""
 async (src) => {
   const r = await fetch(src, {credentials: 'include'});
@@ -261,18 +318,20 @@ class GeminiWeb(BgWindow):
         if src:
             await self._attach(src)
             await asyncio.sleep(1.5)
-        ed = page.locator('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], '
-                          '[contenteditable=true][role=textbox], textarea').first
-        await ed.click(timeout=8000)
-        if await ed.evaluate("e => e.tagName == 'TEXTAREA'"):
-            await ed.fill(text)
-        else:
+        got = await page.evaluate(_JS_EDITOR, text)
+        if not got.get("ok"):
+            raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or "odaklanmadı"))
+        if not got.get("typed"):
             await page.keyboard.insert_text(text)
         await asyncio.sleep(0.4)
-        send = page.locator('button[aria-label*="Send"], button[aria-label*="Gönder"], button.send-button')
-        if await send.count():
-            await send.first.click(timeout=5000)
-        else:
+        if text[:30] not in (await page.evaluate(_JS_EDITOR_TEXT)):
+            if not await page.evaluate(_JS_FILL, text):          # last way in: set it from the page
+                raise PageError("Gemini'nin yazı kutusuna yazı girmedi.")
+            await asyncio.sleep(0.4)
+            if text[:30] not in (await page.evaluate(_JS_EDITOR_TEXT)):
+                raise PageError("Gemini'nin yazı kutusuna yazı girmedi.")
+        await asyncio.sleep(0.3)
+        if not await page.evaluate(_JS_SEND):
             await page.keyboard.press("Enter")
 
     async def _wait(self, before: int, deadline: float) -> dict:
@@ -384,9 +443,10 @@ class GeminiWeb(BgWindow):
                 else:
                     rest(account, 3600)            # not signed in: ask again in an hour
                     tried.append(str(e))
-            except PageError as e:
-                shot = "" if self._given else await self.snapshot(str(e))
-                raise PageError(f"{e}" + (f" (ekran görüntüsü: {shot})" if shot else "")) from None
+            except Exception as e:                   # Playwright timeouts too: keep the evidence
+                msg = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
+                shot = "" if self._given else await self.snapshot(msg)
+                raise PageError(msg + (f" (ekran görüntüsü: {shot})" if shot else "")) from None
         why = "; ".join(tried) or "tüm Gemini hesaplarının limiti dolu"
         return None, "", why
 

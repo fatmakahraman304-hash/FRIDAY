@@ -17,18 +17,21 @@ from unittest import mock
 from core import gemini_web
 
 _PAGE = r"""<!doctype html><html><body>
+<rich-textarea style="display:none"><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>
+<div style="position:fixed;inset:0;z-index:9;background:transparent"></div>
 <rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>
 <button aria-label="Send message" class="send-button" onclick="go()">send</button>
+<script>document.querySelectorAll('.ql-editor')[1].addEventListener('keydown', e => { if (e.key === 'Enter') go(); });</script>
 <input type="file" style="display:none">
 <div id="chat"></div>
 <script>
 function go(){
-  const q = document.querySelector('.ql-editor').innerText;
+  const q = document.querySelectorAll('.ql-editor')[1].innerText;
   const r = document.createElement('model-response');
   const stop = document.createElement('button'); stop.setAttribute('aria-label','Stop response');
   stop.textContent='stop'; r.appendChild(stop);
   document.getElementById('chat').appendChild(r);
-  document.querySelector('.ql-editor').innerText='';
+  document.querySelectorAll('.ql-editor')[1].innerText='';
   setTimeout(() => {
     stop.remove();
     if (MODE === 'limit') { r.innerText = "You've reached your image generation limit. Try again tomorrow."; return; }
