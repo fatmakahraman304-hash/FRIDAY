@@ -20,10 +20,22 @@ class MissingPackage(unittest.TestCase):
         self.assertIn("güvenlik", msg)
 
     def test_plugin_installs_after_yes(self):
-        with patch.object(installer, "_pip", return_value=True) as pip:
+        # the yes is the user's press on the HUD (core.confirm), which runs the stored install
+        with patch.object(installer, "_pip", return_value=True) as pip, \
+                patch("core.confirm.request", side_effect=lambda key, title, detail, fn: fn()):
             out = install_package.run({"package": "pyautogui"})
         pip.assert_called_once()
         self.assertIn("kuruldu", out)
+
+    def test_nothing_is_installed_before_the_press(self):
+        with patch.object(installer, "_pip", return_value=True) as pip, \
+                patch("core.confirm.request", return_value="[CONFIRMATION_PENDING] ..."):
+            out = install_package.run({"package": "pyautogui"})
+        pip.assert_not_called()
+        self.assertIn("CONFIRMATION_PENDING", out)
+        with patch.object(installer, "_pip") as pip:
+            self.assertIn("listesinde yok", install_package.run({"package": "evil-pkg"}))
+        pip.assert_not_called()
 
     def test_main_adds_the_offer(self):
         src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")

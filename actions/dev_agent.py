@@ -302,6 +302,49 @@ Code for {file_path}:"""
             raise RateLimitError(str(e))
         raise
 
+# ── what model-written code may touch (2026-12 security audit, H-3) ──────────────────────────
+# Projects this agent writes are model output. They run as the user, outside the plugin sandbox,
+# because that is the job (a real project with real libraries). Two limits keep that honest:
+#   1. nothing is installed or started before the user presses CONFIRM on the HUD, with the
+#      exact package list and command in front of them (core/confirm: the model cannot forge it);
+#   2. the program never inherits FRIDAY's secrets: API keys, tokens and passwords are taken out
+#      of its environment.
+_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|SESSION)", re.I)
+_APPROVED: dict[str, set] = {}          # project folder → packages the user agreed to
+_APPROVAL_SECONDS = 90
+
+
+def _child_env(**extra) -> dict:
+    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+    env.update(extra)
+    return env
+
+
+def _approve(project_dir: Path, packages: list[str], command: str) -> bool:
+    """Block this worker until the user confirms on the HUD (or 90 s pass). True only after a press."""
+    key = str(project_dir.resolve())
+    wanted = {re.split(r"[>=<!\[; ]", p)[0].strip().lower() for p in packages if p.strip()}
+    if key in _APPROVED and wanted <= _APPROVED[key]:
+        return True
+    from core import confirm
+    import threading
+    pressed = threading.Event()
+
+    def go():
+        _APPROVED.setdefault(key, set()).update(wanted)
+        pressed.set()
+        return "Onaylandı."
+    detail = (f"Klasör: {project_dir}\n"
+              + (f"Kurulacak paketler: {', '.join(sorted(wanted))}\n" if wanted else "")
+              + (f"Çalıştırılacak komut: {command}" if command else ""))
+    said = confirm.request("dev-agent-run", "Model yazdığı kodu çalıştırsın mı?", detail, go)
+    if not said.startswith("[CONFIRMATION_PENDING]"):
+        print(f"[DevAgent] onay sorulamadı: {said[:120]}")     # no HUD, or another question is open
+        return False
+    print("[DevAgent] onay bekleniyor")
+    return pressed.wait(_APPROVAL_SECONDS)
+
+
 def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
     if not dependencies:
         return "Harici bağımlılık gerekmiyor."
@@ -317,6 +360,8 @@ def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
             to_install.append(dep)
         else:
             print(f"[DevAgent] ✓ Already installed: {pkg_name}")
+    if to_install and not _approve(project_dir, to_install, ""):
+        return "Paket kurulumu onaylanmadı; hiçbir şey kurulmadı: " + ", ".join(to_install)
 
     if not to_install:
         return f"Tüm bağımlılıklar kurulu: {', '.join(dependencies)}"
@@ -324,8 +369,8 @@ def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
     print(f"[DevAgent] 📦 Installing: {to_install}")
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "pip", "install"] + to_install,
-            capture_output=True, text=True,
+            [sys.executable, "-m", "pip", "install", "--"] + to_install,
+            capture_output=True, text=True, env=_child_env(),
             encoding="utf-8", errors="replace",
             timeout=120, cwd=str(project_dir)
         )
@@ -360,9 +405,11 @@ def _open_vscode(project_dir: Path) -> bool:
 
 def _run_project(run_command: str, project_dir: Path, timeout: int = 30) -> str:
     print(f"[DevAgent] 🚀 Running: {run_command}")
+    if not _approve(project_dir, [], run_command):
+        return "BAŞARISIZ (onay yok)\nKullanıcı çalıştırmayı onaylamadı; program başlatılmadı."
     try:
         parts = run_command.split()
-        env = os.environ.copy()
+        env = _child_env()
         if parts[0].lower() in ("python", "python3", "py"):
             parts[0] = sys.executable
             # Windows Python can emit cp1254/cp1252 into pipes by default.
@@ -410,11 +457,15 @@ def _try_auto_install(error_output: str, project_dir: Path) -> bool:
         return False
 
     pkg = match.group(1).replace("_", "-").split(".")[0]
+    # The name comes from an error message the generated program printed: never install it
+    # without the user seeing that exact name first.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", pkg) or not _approve(project_dir, [pkg], ""):
+        return False
     print(f"[DevAgent] 🔧 Auto-installing missing package: {pkg}")
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "pip", "install", pkg],
-            capture_output=True, text=True,
+            [sys.executable, "-m", "pip", "install", "--", pkg],
+            capture_output=True, text=True, env=_child_env(),
             encoding="utf-8", errors="replace",
             timeout=60, cwd=str(project_dir)
         )
@@ -1826,8 +1877,10 @@ def _smoke_run(folder: Path, written: dict, stack: dict):
     if not entry:
         return None, ""
     py = stack.get("python") or sys.executable
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
-               SDL_VIDEODRIVER="dummy", MPLBACKEND="Agg")
+    if not _approve(folder, [], f"{Path(py).name} {entry}"):
+        return None, "çalıştırma onaylanmadı"
+    env = _child_env(QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
+                     SDL_VIDEODRIVER="dummy", MPLBACKEND="Agg")
     try:
         r = subprocess.run([py, entry], cwd=str(folder), env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, encoding="utf-8", errors="replace",

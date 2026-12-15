@@ -91,6 +91,10 @@ def state() -> dict:
 
 def run(code: str, label: str = "") -> dict:
     """Run a script in the open Blender; raises ValueError(traceback) when it fails (for the fix loop)."""
+    from plugins import _blender_guard
+    why = _blender_guard.reason(code)                 # Blender checks again; this gives a clear error early
+    if why:
+        raise ValueError("FRIDAY_UNSAFE_SCRIPT: " + why + ". Betiği yalnız bpy/bmesh/mathutils ile yeniden yaz.")
     r = call("exec", timeout=600.0, code=code, label=label)
     if not r.get("ok"):
         raise ValueError(r.get("error") or "Blender betiği çalışmadı")

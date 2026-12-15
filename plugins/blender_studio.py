@@ -696,12 +696,24 @@ def ensure_live(binary):
 
 def process(action, request, project, topic="", *, binary=None, result="save", player=None):
     if action == "install":
-        out = install()
         try:
-            ensure_live(executable())
-        except Exception:
+            return f"Blender zaten kurulu: {executable()}"
+        except ValueError:
             pass
-        return out
+
+        def approved():
+            out = install()
+            try:
+                ensure_live(executable())
+            except Exception:
+                pass
+            return out
+        # Installing software (and accepting its licence) is the user's decision, pressed on the
+        # HUD — never a flag the model writes (security audit M-8).
+        from core import confirm
+        return confirm.request("blender-install", "Blender kurulsun mu?",
+                               "winget ile BlenderFoundation.Blender kurulacak; lisans sözleşmesi kabul edilecek.",
+                               approved)
     if action in ("undo", "redo"):
         from plugins import _blender_live as live
         if not live.available():

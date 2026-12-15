@@ -24,10 +24,17 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if not pkg:
             return "Hangi paketi kurayım?"
         log = (lambda m: player.write_log(m)) if player is not None and hasattr(player, "write_log") else None
-        ok, msg = installer.install(pkg, log)
-        if ok:
-            return (msg + " Şimdi kullanıcının az önceki isteğini tekrar dene. Yine aynı hata çıkarsa FRIDAY'ın yeniden "
-                    "başlatılması gerekiyor; bunu kullanıcıya söyle.")
-        return msg
+        if not installer.allowed(pkg):
+            return f"'{pkg}' FRIDAY'in kendi bağımlılık listesinde yok; kurmuyorum."
+
+        def approved():
+            ok, msg = installer.install(pkg, log)
+            if ok:
+                return (msg + " Şimdi kullanıcının az önceki isteğini tekrar dene. Yine aynı hata çıkarsa FRIDAY'ın "
+                        "yeniden başlatılması gerekiyor; bunu kullanıcıya söyle.")
+            return msg
+        # The user's yes is a press on the HUD, not the model's word (security audit M-8).
+        from core import confirm
+        return confirm.request("install-package", "Paket kurulsun mu?", f"pip ile kurulacak: {pkg}", approved)
     except Exception as exc:
         return f"Paket kurulamadı: {exc}"

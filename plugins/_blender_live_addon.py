@@ -37,6 +37,7 @@ def _token():
 
 
 def _kit_env():
+    _guard_reason("")                                   # registers _blender_guard for the kit
     env = {"__name__": "friday_kit", "bpy": bpy}
     import sys
     import types
@@ -122,6 +123,34 @@ def _in_window(fn):
         return fn()
 
 
+def _guard_reason(code: str) -> str:
+    """Model-written code is read before it runs (plugins/_blender_guard.py). No guard file: refuse."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_friday_blender_guard",
+                                                      str(Path(FRIDAY_DIR) / "plugins" / "_blender_guard.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        import sys
+        sys.modules["_blender_guard"] = mod              # the kit's building extras use it too
+        return mod.reason(code)
+    except Exception as exc:
+        return f"güvenlik denetimi yüklenemedi: {exc}"
+
+
+def _copy_target(path) -> str:
+    """A scene copy goes only to a new .blend file in the temporary folder."""
+    import tempfile
+    try:
+        p = Path(str(path)).resolve()
+        tmp = Path(tempfile.gettempdir()).resolve()
+    except Exception:
+        return ""
+    if p.suffix.lower() != ".blend" or tmp not in p.parents or p.exists():
+        return ""
+    return str(p)
+
+
 def handle(req: dict) -> dict:
     if req.get("token") != _token() or not req.get("token"):
         return {"ok": False, "error": "token"}
@@ -144,6 +173,9 @@ def handle(req: dict) -> dict:
             except Exception:
                 pass
             before = _snapshot()
+            why = _guard_reason(req.get("code", ""))
+            if why:
+                return {"ok": False, "error": "FRIDAY_UNSAFE_SCRIPT: " + why}
             try:
                 exec(compile(req.get("code", ""), "friday_script.py", "exec"), env)
                 bpy.context.view_layer.update()
@@ -161,7 +193,9 @@ def handle(req: dict) -> dict:
                 pass
             return {"ok": True, "state": _state(), "diff": _diff(before, _snapshot())}
         if op == "copy":                                  # a copy of the open scene, for renders and checks
-            path = req.get("path")
+            path = _copy_target(req.get("path"))
+            if not path:
+                return {"ok": False, "error": "kopya yalnız geçici klasörde yeni bir .blend dosyasına yazılır"}
             bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, check_existing=False)
             return {"ok": True, "path": path}
         return {"ok": False, "error": f"unknown op {op}"}
