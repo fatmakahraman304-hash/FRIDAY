@@ -28,7 +28,13 @@ def main() -> int:
     for _ in range(5):
         sp = host.SandboxedPlugin("olcum", SOURCE, P.parse({}))
         t = time.perf_counter()
-        sp.start()
+        try:
+            sp.start()
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            print("worker stderr:", bytes(sp._stderr).decode("utf-8", errors="replace")[-3000:])
+            return 1
         starts.append((time.perf_counter() - t) * 1000)
         for _ in range(20):
             t = time.perf_counter()
