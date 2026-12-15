@@ -156,6 +156,7 @@ class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 CREATE_SUSPENDED = 0x00000004
 CREATE_NO_WINDOW = 0x08000000
+DETACHED_PROCESS = 0x00000008      # no console at all: no conhost.exe child for the policy to refuse
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 STARTF_USESTDHANDLES = 0x00000100
 HANDLE_FLAG_INHERIT = 0x1
@@ -289,7 +290,7 @@ def start(name: str, worker_source: str, limits: dict, _entries=None, _caps=True
     env = ("\0".join(sorted(entries, key=str.upper)) + "\0\0") if entries else ""
     cmdline = subprocess.list2cmdline([str(py), "-I", "-S", "-B", "-c", worker_source])
     pi = PROCESS_INFORMATION()
-    flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
+    flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT
     cmd_buf = ctypes.create_unicode_buffer(cmdline)
     env_buf = ctypes.create_unicode_buffer(env, len(env) + 1)
     _check(k.CreateProcessW(str(py), cmd_buf, None, None, True, flags, ctypes.cast(env_buf, ctypes.c_void_p) if env else None,
