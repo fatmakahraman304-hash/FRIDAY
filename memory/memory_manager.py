@@ -622,7 +622,25 @@ def forget(key: str, category: str = "notes") -> str:
             deleted[path] = max(timestamps)
             memory[category] = cat
             save_memory(memory)
-            return f"Forgotten: {category}/{key}"
+            # Security audit M-7: "forget" now forgets everywhere this machine keeps it — the
+            # archive copy is removed, not only hidden, and conversation lines that quote the
+            # forgotten value are erased from the local journal.
+            values = [v.get("value") for v in (entry, archived.get(key) if isinstance(archived, dict) else None)
+                      if isinstance(v, dict)]
+            if isinstance(archived, dict) and key in archived:
+                whole = _load_archive()
+                whole.get(category, {}).pop(key, None)
+                if not whole.get(category):
+                    whole.pop(category, None)
+                _atomic_json(ARCHIVE_PATH, whole)
+            erased = 0
+            try:
+                from memory import continuity
+                for value in values:
+                    erased += continuity.forget_text(str(value or ""))
+            except Exception as exc:
+                _log(f"[Memory] Günlükten silinemedi: {exc}")
+            return f"Forgotten: {category}/{key}" + (f" (konuşma günlüğünden {erased} satır silindi)" if erased else "")
         return f"Not found: {category}/{key}"
 
 

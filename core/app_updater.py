@@ -784,16 +784,50 @@ def check(root=ROOT) -> dict:
         changes = []
         if behind and not ahead:
             changes = _git(root, 'log', '-15', '--format=%s', f'{current}..{sha}').splitlines()
+        sec = security_status()
+        if sec.get("enforced") and not sec.get("problem"):
+            stale = _freshness(sha)
+            if stale:
+                sec["label"] += " · " + stale
+                sec["stale"] = True
         return {"newer": bool(behind and not ahead), "sha": sha, "current": current, "changes": changes,
-                "branch": branch, "ahead": ahead, "behind": behind, "security": security_status()}
+                "branch": branch, "ahead": ahead, "behind": behind, "security": sec}
     state = _zip_state(root)
     channel = json.loads((root / 'update_channel.json').read_text('utf-8'))
     branch = state.get('branch', channel['branch'])
     commit = json.loads(_get(f'https://api.github.com/repos/{REPOSITORY}/commits/{quote(branch, safe="")}'))
     sha = commit['sha']
+    sec = security_status()
+    if sec.get("enforced") and not sec.get("problem"):
+        stale = _freshness(sha)
+        if stale:
+            sec["label"] += " · " + stale
+            sec["stale"] = True
     return {"newer": sha != state.get('sha'), "sha": sha, "current": state.get('sha') or "",
             "changes": str(commit.get('commit', {}).get('message', '')).splitlines()[:1] if sha != state.get('sha') else [],
-            "branch": branch, "security": security_status()}
+            "branch": branch, "security": sec}
+
+
+def _freshness(sha: str) -> str:
+    """Freeze check (security audit M-9). With a pinned root, the newest release GitHub shows
+    must carry a signed manifest that is still in date: otherwise someone may be holding back
+    updates by showing an old, still-signed release. '' = fine, else a warning sentence."""
+    from core import update_security as us
+    try:
+        if not us.enrolled():
+            return ""
+        base = f'https://github.com/{REPOSITORY}/releases/download/friday-source-{sha}/'
+        keyring = us.verify_keyring(_get(base + RELEASE_ASSETS[0], limit=us.MAX_DOC))
+        doc, _ = us.verify_envelope(us.MANIFEST, _get(base + RELEASE_ASSETS[1], limit=us.MAX_DOC),
+                                    {**us.release_keys(keyring, int(time.time())), **us.roots()})
+        if doc.get("source_commit") != sha:
+            return "UYARI: en yeni yayının imzası başka bir commit için; güncellemeler bekletiliyor olabilir"
+        if int(doc.get("expires", 0)) <= time.time():
+            return ("UYARI: GitHub'daki en yeni FRIDAY yayınının imzalı belgesinin süresi dolmuş; "
+                    "güncellemeler bekletiliyor (dondurma) olabilir")
+        return ""
+    except (us.UpdateSecurityError, RuntimeError, OSError) as exc:
+        return f"UYARI: en yeni yayının imzası doğrulanamadı ({str(exc)[:120]})"
 
 
 def security_status() -> dict:

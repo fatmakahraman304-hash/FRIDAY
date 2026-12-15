@@ -71,9 +71,20 @@ def main() -> None:
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
     _check_python()
 
-    # requirements.txt filters OS-specific extras by itself via pip markers.
-    _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
-         [sys.executable, "-m", "pip", "install", "-r", str(HERE / "requirements.txt")])
+    # requirements.lock = the exact versions and SHA-256 hashes of every package (and every
+    # package they pull in) for Python 3.13 on Windows, macOS and Linux (security audit M-10):
+    # pip refuses a download whose hash differs. Regenerate it whenever requirements.txt changes:
+    #   uv pip compile requirements.txt --universal --generate-hashes --python-version 3.13 -o requirements.lock
+    lock = HERE / "requirements.lock"
+    if sys.version_info[:2] == (3, 13) and lock.exists():
+        _run("Installing Python dependencies (pinned, hash-checked)…",
+             [sys.executable, "-m", "pip", "install", "--require-hashes", "-r", str(lock)])
+    else:
+        print("⚠️  requirements.lock yalnız Python 3.13 içindir; bu Python'da sürüm aralıklarıyla "
+              "(hash denetimi olmadan) kuruluyor. Önerilen: Python 3.13.")
+        # requirements.txt filters OS-specific extras by itself via pip markers.
+        _run("Installing Python dependencies (OS-specific extras auto-filtered)…",
+             [sys.executable, "-m", "pip", "install", "-r", str(HERE / "requirements.txt")])
 
     # Chromium covers Chrome/Edge/Opera/Brave/Vivaldi; Firefox for Firefox.
     # (Safari automation additionally needs: python -m playwright install webkit)
