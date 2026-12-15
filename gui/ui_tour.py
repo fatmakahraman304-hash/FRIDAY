@@ -189,11 +189,7 @@ def entries(w, include_audit: bool = True):
     out = []
     for button, tip in getattr(w, "_rose_nav", []):
         out.append((tip, button.click, button, True))
-    rail = getattr(w, "_rose_rail", None)
-    nav = {id(b) for b, _t in getattr(w, "_rose_nav", [])}
-    for button in (rail.findChildren(QAbstractButton) if rail else []):
-        if id(button) in nav or button is getattr(w, "_rose_home_btn", None):
-            continue
+    for button in getattr(w, "_nav_extras", []):
         if button is getattr(w, "_audit_btn", None) and not include_audit:
             continue
         out.append((button.toolTip().split(" — ")[0] or type(button).__name__, button.click, button, True))
