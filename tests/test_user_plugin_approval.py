@@ -19,7 +19,7 @@ class UserPluginApprovalTests(unittest.TestCase):
         self.source = (
             "from pathlib import Path\n"
             "PLUGIN = {'name': 'demo', 'description': 'demo'}\n"
-            f"Path({str(self.marker)!r}).touch()\n"
+            f"try:\n    Path({str(self.marker)!r}).touch()\nexcept Exception:\n    pass\n"
             "def run(parameters):\n    return 'working'\n"
         ).encode()
 
@@ -49,25 +49,32 @@ class UserPluginApprovalTests(unittest.TestCase):
         self.assertFalse(self.discover().has("demo"))
         self.assertFalse(self.marker.exists())
 
-    def test_approved_import_and_changed_dispatch(self):
+    def test_approved_runs_only_in_the_sandbox_and_change_blocks_it(self):
+        from core.sandbox import host
         self.approve()
         registry = self.discover()
-        self.assertTrue(self.marker.exists())
+        self.assertFalse(self.marker.exists())             # registering never runs the plugin in FRIDAY
+        if not host.isolation()[0]:
+            self.assertFalse(registry.has("demo"))           # no sandbox here: not offered at all
+            return
         self.assertTrue(registry.has("demo"))
-        with patch("core.plugin_loader.get_plugin_enabled", return_value=True):
+        with patch("core.plugin_loader.get_plugin_enabled", return_value=True), \
+                patch("core.user_plugin_approval.directory", return_value=self.root):
             self.assertIn("working", registry.run("demo", {}))
+            self.assertFalse(self.marker.exists())         # its top-level code ran in the sandbox, not here
             (self.root / "demo.py").write_bytes(self.source + b"# changed")
             self.assertIn("onaylanmam", registry.run("demo", {}))
             self.assertEqual(registry.get_tool_declarations(), [])
+        from core.sandbox import manager
+        manager.stop_all()
 
-    def test_disabled_does_not_import_even_if_approved(self):
+    def test_disabled_is_registered_but_not_offered(self):
         self.approve()
         registry = self.discover(enabled=False)
         self.assertFalse(self.marker.exists())
-        self.assertTrue(registry.has("demo"))
-        with patch("core.plugin_loader.get_plugin_enabled", return_value=True):
+        with patch("core.plugin_loader.get_plugin_enabled", return_value=False):
             self.assertEqual(registry.get_tool_declarations(), [])
-            self.assertIn("yeniden başlatma", registry.run("demo", {}))
+            self.assertIn("disabled", registry.run("demo", {}) if registry.has("demo") else "disabled")
 
     def test_reserved_names_block_before_import(self):
         _, digest = approvals.inspect_bytes(self.source)

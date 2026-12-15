@@ -374,6 +374,17 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
 
     notify = notify or (lambda _msg: None)
     registry = PluginRegistry(valid, logger, notify)
+    if user_plugins_dir is not None:
+        try:   # a sandboxed plugin's granted tool calls go through the same registry and its checks
+            from core.sandbox import manager
+            def tool_runner(tool, params):
+                rec = registry._plugins.get(tool)
+                if rec is not None and rec.user_root is not None:
+                    return "Bir kullanıcı eklentisi başka bir kullanıcı eklentisini çağıramaz."
+                return registry.run(tool, params)
+            manager.configure(tool_runner=tool_runner)
+        except Exception:
+            pass
     registry._all_records = all_records
     rejected = len(all_records) - len(valid)
     logger(f"Plugin discovery complete: {len(valid)} active, "
@@ -387,44 +398,51 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
 
 
 def _discover_user_plugins(root, core_names, valid, records, logger):
-    """Load only explicitly approved, enabled standalone user plugin bytes."""
-    from core.user_plugin_approval import approved_source
+    """Register approved, enabled user plugins — WITHOUT running a line of them in FRIDAY.
+
+    The declaration is read from the source as a literal; run() becomes a call into the
+    operating-system sandbox (core/sandbox). A plugin approved before the sandbox existed, one
+    whose bytes or permissions changed, or one in quarantine stays listed with the reason and
+    is not offered to the model. If this computer cannot isolate plugins, none of them runs."""
+    from core.user_plugin_approval import approved_source, declaration, installed_names
+    from core.sandbox import host, manager
     if root.is_symlink() or not root.is_dir():
         return
     reserved = {n.casefold() for n in core_names | set(valid)}
-    for path in sorted(root.glob("*.py")):
-        name = path.stem
+    isolated, how = host.isolation()
+    try:
+        names = installed_names(root)
+    except ValueError:
+        return
+    for name in names:
+        path = root / f"{name}.py"
         rec = PluginRecord(name=name, file=path.name, user_root=root)
         try:
             if name.casefold() in reserved:
                 raise ValueError("Yerleşik araç veya eklenti adıyla çakışıyor.")
             raw = approved_source(root, name)
-            digest = hashlib.sha256(raw).hexdigest()
+            if not isolated:
+                raise ValueError(f"Bu bilgisayarda eklenti yalıtımı yok ({how}); güvenlik için başlatılmadı.")
+            meta = declaration(raw)
+            parameters = meta.get("parameters", _DEFAULT_PARAMS)
+            if not isinstance(parameters, dict) or parameters.get("type") != "OBJECT":
+                raise ValueError("PLUGIN['parameters'] geçersiz.")
+
+            def sandboxed_run(parameters, player=None, _name=name):
+                return manager.run(_name, parameters, player)
+            rec = PluginRecord(name=name, description=str(meta.get("description", "")).strip(),
+                               parameters=parameters, run=sandboxed_run, file=path.name, valid=True,
+                               behavior=_opt_upper(meta.get("behavior"), _BEHAVIORS),
+                               scheduling=_opt_upper(meta.get("scheduling"), _SCHEDULING),
+                               tier=_opt_tier(meta.get("tier")) or "extra", brief=_opt_text(meta.get("brief")),
+                               user_root=root, user_digest=hashlib.sha256(raw).hexdigest())
             if not get_plugin_enabled(name):
-                rec.valid = True
-                rec.description = "Kullanıcı eklentisi kapalı; etkinleştirdikten sonra yeniden başlatın."
-                rec.user_digest = digest
-            else:
-                # Compile the exact bytes checked above, not a second disk read
-                # or a potentially stale bytecode cache.
-                module_name = "_friday_user_plugin_" + name
-                module = types.ModuleType(module_name)
-                module.__file__ = str(path)
-                sys.modules[module_name] = module
-                try:
-                    exec(compile(raw, str(path), "exec"), module.__dict__)
-                    rec = _validate(module, path.name)
-                    if not rec.valid or rec.name != name:
-                        raise ValueError("Eklenti bildirimi onaylanan adla eşleşmiyor.")
-                except Exception:
-                    sys.modules.pop(module_name, None)
-                    raise
-                rec.user_root = root
-                rec.user_digest = digest
+                rec.description = "Kullanıcı eklentisi kapalı."
             valid[name] = rec
             reserved.add(name.casefold())
         except Exception as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
             rec = PluginRecord(name=name, file=path.name, user_root=root,
-                               error=f"Kullanıcı eklentisi yüklenmedi ({type(exc).__name__}); onayı kontrol edin.")
+                               error=f"Kullanıcı eklentisi yüklenmedi: {reason[:200]}")
         records.append(rec)
-        logger(f"User plugin: {path.name} — {'registered' if rec.valid else 'rejected'}")
+        logger(f"User plugin: {path.name} — {'registered (sandboxed)' if rec.valid else 'not loaded: ' + rec.error}")

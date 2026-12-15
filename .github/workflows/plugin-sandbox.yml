@@ -1,0 +1,49 @@
+name: FRIDAY plugin sandbox
+# A malicious user plugin, approved by the user, must not reach FRIDAY's process, secrets,
+# files it was not given, the network, other processes or unlimited resources. These tests run
+# real plugins inside the real sandbox of each platform; FRIDAY_REQUIRE_SANDBOX=1 turns a
+# missing sandbox into a failure, so a skip can never pass for "isolated".
+on:
+  push:
+    branches: [main]
+    paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
+            "tests/test_user_plugin_approval.py", ".github/workflows/plugin-sandbox.yml"]
+  pull_request:
+    paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
+            "tests/test_user_plugin_approval.py", ".github/workflows/plugin-sandbox.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      FRIDAY_REQUIRE_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Linux sandbox tool
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          # Ubuntu 24.04 keeps unprivileged user namespaces behind AppArmor; FRIDAY refuses to
+          # run plugins there until this is allowed (the test checks the refusal path too)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Test dependencies
+        run: python -m pip install "cryptography>=50,<51" "httpx>=0.27,<1" psutil packaging
+      - name: Isolation available
+        run: python -c "from core.sandbox import host; ok, how = host.isolation(); print(ok, how); raise SystemExit(0 if ok else 1)"
+      - name: Malicious plugin tests
+        run: python -m unittest -v tests.test_plugin_sandbox tests.test_user_plugin_approval
+      - name: Startup and call timings
+        run: python tools/measure_sandbox.py
