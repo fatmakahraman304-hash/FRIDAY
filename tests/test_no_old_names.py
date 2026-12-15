@@ -36,7 +36,7 @@ ALLOWED = (
     "aether-presence", "aether-p-", "aether-v1-", "'aether-' + hex", '"aether-" + digestHex', "aether-https-relay",
     # lines that only read or move an old name
     "before the rename", "old name", "older version", "eski ad", "aether_')", "aether_…",
-    "AETHER_MANAGED_RESTART", "AETHER_BLENDER", "AETHER_ROUTER_URL", "AETHER_GEOCODER_URL",
+    "AETHER_MANAGED_RESTART", "AETHER_RESTART_RECEIPT", "AETHER_BLENDER", "AETHER_ROUTER_URL", "AETHER_GEOCODER_URL",
     '"AETHER_GameUpdater")', '"com.aether.gameupdater")', '"AETHER_AI")', '"com.aether.assistant.plist")',
     '"aether.desktop")', '(certs / "aether.key", certs / "aether.crt")', 'folder / "aether_live.py"',
     'o.get("aether_floor")', 'o.get("aether_hangs")', '"aether" + "_agent"', "speaker === 'aether'",

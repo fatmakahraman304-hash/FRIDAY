@@ -63,6 +63,7 @@ def measure(root: Path, interpreter: Path, output: Path, *, installed=False):
         app_root = root if installed else clean
         receipt = clean / "window-ready"
         env = {**os.environ, "FRIDAY_RESTART_RECEIPT": str(receipt), "QT_OPENGL": "software",
+               "AETHER_RESTART_RECEIPT": str(receipt),     # the baseline is a version from before the rename
                "LOCALAPPDATA": str(clean / "LocalAppData"), "APPDATA": str(clean / "AppData"),
                "XDG_DATA_HOME": str(clean / "Data")}
         for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
