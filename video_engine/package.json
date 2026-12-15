@@ -1,0 +1,14 @@
+{
+  "name": "friday-video-engine",
+  "private": true,
+  "version": "1.0.0",
+  "description": "FRIDAY Video Stüdyosu: Remotion ile MP4 animasyon",
+  "type": "module",
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  }
+}

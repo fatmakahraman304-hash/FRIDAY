@@ -680,6 +680,7 @@ def tests():
         ("Ses aç/kıs", "Bilgisayar kontrolü", t_volume),
         ("Ekrana bakma", "Bilgisayar kontrolü", t_screenshot),
         ("Web stüdyosu sitelerim", "Günlük araçlar", simple("web_studio", {"action": "list"}, "Web stüdyosu sitelerim")),
+        ("Video stüdyosu durumu", "Günlük araçlar", simple("video_studio", {"action": "status"}, "Video stüdyosu durumu")),
         ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Gemini", t_browser),
         ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
