@@ -85,7 +85,20 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                         player.show_image(str(path), "Düzenlenen resim" if source else "FRIDAY çizdi")
                     except Exception as _swallowed_exc:
                         _swallowed(_swallowed_exc)
-                _say(player, f"Resim hazır: {path}" + (f" — {info[:200]}" if info else ""))
+                route = dict(image_studio.last_route)
+                how = image_studio.engine_name(route.get("engine"))
+                why = ""
+                if not str(route.get("engine")).startswith("gemini-web"):
+                    parts = [f"Gemini sayfası: {route['web']}" if route.get("web") else "",
+                             f"API: {route['api']}" if route.get("api") else ""]
+                    why = " (" + "; ".join(p for p in parts if p) + ")" if any(parts) else ""
+                _say(player, f"Resim hazır ({how}){why}: {path}" + (f" — {info[:200]}" if info else ""))
+                say = getattr(player, "request_say", None)
+                if callable(say):
+                    try:     # the model must not guess where the picture came from
+                        say(f"[RESİM BİTTİ] Kullanıcıya tek kısa cümleyle resmin hazır olduğunu ve onu kimin çizdiğini söyle; başka bir şey uydurma. Çizen: {how}.{why}")
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
                 try:
                     from core import activity
                     activity.record("image", f"Resim {'değiştirildi' if source else 'çizildi'}: {prompt[:60]}", "info")

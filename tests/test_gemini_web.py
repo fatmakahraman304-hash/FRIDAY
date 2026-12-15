@@ -226,3 +226,39 @@ class ImageStudioUsesWebFirst(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HonestRouteTests(unittest.TestCase):
+    def test_route_names_the_free_painter_and_why(self):
+        from core import image_studio
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(image_studio, "out_dir", return_value=Path(d)), \
+                mock.patch.object(image_studio, "_STATE", Path(d) / "s.json"), \
+                mock.patch.object(gemini_web, "draw", return_value=(None, "", "Gemini web: yazı kutusu yok")), \
+                mock.patch.object(image_studio, "_key", return_value=""), \
+                mock.patch.object(image_studio, "_free_call", return_value=(_png(), "image/png", "")), \
+                mock.patch.object(image_studio, "describe", side_effect=lambda p, b="": p):
+            path, _ = image_studio.make("a castle")
+        self.assertTrue(path)
+        r = image_studio.last_route
+        self.assertEqual(r["engine"], "free")
+        self.assertIn("yazı kutusu", r["web"])
+        self.assertIn("anahtarı yok", r["api"])
+        self.assertIn("pollinations", image_studio.engine_name("free"))
+        self.assertEqual(image_studio.engine_name("gemini-web/u2"), "Gemini sayfası, hesap 3")
+
+
+class ImageDownloadTests(ImitationPageTests):
+    """Pictures on another origin (googleusercontent) are fetched with the browser's cookies, not from the page."""
+
+    def test_cross_origin_picture_is_downloaded(self):
+        other = self.home.replace("127.0.0.1", "localhost")      # a different origin, no CORS headers
+        data, mime = self.drv.call(self.drv.fetch_image(other + "/pic.png"), 30)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(mime, "image/png")
+
+    def test_scan_stops_at_a_repeated_account(self):
+        gemini_web.set_accounts([0])
+        with mock.patch.object(gemini_web.GeminiWeb, "_open",
+                               new=lambda self, a: asyncio.sleep(0, {"account": "ayni@gmail.com", "editor": True})):
+            self.assertEqual(self.drv.call(self.drv.scan(), 30), [0])
