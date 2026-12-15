@@ -1,5 +1,5 @@
 """
-Quiet mode — "Mute, sir." / "Bir saat rahatsız etme." / "Toplantıdayım."
+Quiet mode — "Mute." / "Bir saat rahatsız etme." / "Toplantıdayım."
 
 While it is on FRIDAY volunteers nothing: finished jobs, things it noticed, care
 notes, offers, check-ins and news all wait (in the same digest as when the user

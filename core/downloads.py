@@ -30,8 +30,20 @@ def _r(status, detail, fix=""):
     return status, detail, fix
 
 
+def console_python(exe: str = "") -> str:
+    """The python that shows its work in a cmd window: pythonw.exe (FRIDAY runs windowless) prints
+    nothing, so a pasted pip command would look like it did nothing. Use python.exe beside it."""
+    exe = exe or sys.executable or "python"
+    folder, name = os.path.split(exe)
+    if name.lower() == "pythonw.exe":
+        alt = os.path.join(folder, "python.exe")
+        if os.path.exists(alt) or os.name != "nt":
+            return alt
+    return exe
+
+
 def _pip() -> str:
-    exe = sys.executable or "python"
+    exe = console_python()
     return f'"{exe}" -m pip install' if " " in exe else f"{exe} -m pip install"
 
 

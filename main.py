@@ -1818,12 +1818,9 @@ class FridayLive:
         # already knows the respectful register of whatever language it is in.
         _addr = (f"ADDRESS: Always call the user '{_user_name}'."
                  if _user_name
-                 else 'ADDRESS: Address the user with the ordinary respectful form '
-                      'for a superior in the language you are currently speaking — '
-                      '"sir" in English, its everyday equivalent in any other '
-                      'language. Never an archaic or aristocratic form, and never '
-                      'the form from a different language than the one you are '
-                      'speaking in this sentence.')
+                 else 'ADDRESS: Call the user "patron" in Turkish ("boss" in English, the same '
+                      'friendly word for a boss in any other language) and use "sen". Never '
+                      '"efendim", "beyefendi", "sir" or any archaic or servile form.')
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "

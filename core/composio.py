@@ -353,11 +353,20 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
     def go(cc, cl):
         return cl.call("COMPOSIO_MULTI_EXECUTE_TOOL",
                        cc.execute_args(cl, str(tool_slug).strip(), arguments or {}, account))
-    data = _c(go)
+    try:
+        data = _c(go)
+    except ComposioError as exc:
+        # Composio sends a failed tool back as an error whose text is the reply itself:
+        # read it like a reply, so two accounts or a missing id are handled the same way
+        data = _error_reply(str(exc))
+        if data is None:
+            raise
     result = _c_result(data)
     err = result.get("error", "")
     if not result["ok"] and _retry and re.search(r"multiple .{0,40}accounts?", err, re.I):
         ids = re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", json.dumps(data, default=str))
+        if not ids:
+            ids = _account_ids(_toolkit_of(tool_slug))
         if ids:
             # the app is connected twice: use the first account (the same one every time) and say so once
             _ACCOUNTS[_toolkit_of(tool_slug)] = ids[0]
@@ -366,6 +375,40 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
         result["error"] = (f"{_toolkit_of(tool_slug)} uygulamasına birden çok hesap bağlı ve hangisinin "
                            "kullanılacağı seçilemedi; composio.dev'de fazla olan hesabı kaldır. " + err)[:400]
     return result
+
+
+def _error_reply(text: str):
+    """The JSON reply inside an error's text ('COMPOSIO_MULTI_EXECUTE_TOOL: {...}'), or None."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    try:
+        data = json.loads(text[start:])
+    except ValueError:
+        data = None
+    if data is None:                               # cut short: keep the words so the error can be read
+        return {"results": [{"error": text[start:][:600]}]}
+    if isinstance(data, dict) and isinstance(data.get("data"), dict) and "results" in data["data"]:
+        data = data["data"]
+    return data if isinstance(data, dict) else None
+
+
+def _account_ids(toolkit: str) -> list[str]:
+    """The connected account ids of one app, read from Composio's connection list (never adds one)."""
+    def go(cc, cl):
+        action = ((cl.schema("COMPOSIO_MANAGE_CONNECTIONS").get("properties") or {}).get("action") or {})
+        if "list" not in (action.get("enum") or []):
+            return {}
+        return cl.call("COMPOSIO_MANAGE_CONNECTIONS", cc.manage_args(cl, toolkit, "list"))
+    try:
+        data = _c(go)
+    except ComposioError:
+        return []
+    seen = []
+    for i in re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", json.dumps(data, default=str)):
+        if i not in seen:
+            seen.append(i)
+    return seen
 
 
 def _c_result(data) -> dict:

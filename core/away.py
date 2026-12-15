@@ -2,7 +2,7 @@
 While you were away — what FRIDAY had to say when nobody was there to hear it.
 
 In the films FRIDAY never reports to an empty room: Tony walks back in and
-hears "Welcome home, sir" and then what happened. Here, before this module, a
+hears "Welcome home" and then what happened. Here, before this module, a
 result that arrived while FRIDAY was asleep (wake-word mode) was spoken by the
 model and its audio thrown away, and one that arrived while the user had simply
 left the desk was said to no one. Both were lost.
@@ -190,7 +190,7 @@ def ready_to_tell(awake: bool, speaking: bool, busy: bool, speech_quiet: float,
 
 
 # ── welcome home ──────────────────────────────────────────────────────────────
-# "Welcome home, sir." After a long absence FRIDAY greets the user even when
+# "Welcome home." After a long absence FRIDAY greets the user even when
 # nothing happened — but only when they came back to the desk on their own (not
 # when they woke FRIDAY with a command: that command comes first), and only when
 # the user has not turned it off.

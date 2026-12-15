@@ -147,6 +147,9 @@ _PROBLEM = re.compile(r"(Traceback|Error\b|Exception|ÇÖKME|❌|failed|crashed|
 # also: a tool's spoken result echoed into the log ("📤 self_check → Günlükteki son hatalar…")
 # mentions errors without being one — counting it made each audit find the previous one
 _NOISE = re.compile(r"(DeprecationWarning|FutureWarning|ResourceWarning|📤)")
+# good news that happens to contain the word: "yeni bir hata bulunmadı", "0 hata", "hatasız", "no errors"
+_GOOD = re.compile(r"(hata\s+(bulunmadı|yok|çıkmadı|görülmedi)|\b0 hata|hatasız|no (new )?errors?|"
+                   r"0 failed|without errors?|başarısız olan .{0,20}yok)", re.I)
 
 
 def recent_errors(hours: float = 24.0, limit: int = 12) -> list[str]:
@@ -160,7 +163,7 @@ def recent_errors(hours: float = 24.0, limit: int = 12) -> list[str]:
         except OSError:
             continue
         for line in lines:
-            if not _PROBLEM.search(line) or _NOISE.search(line):
+            if not _PROBLEM.search(line) or _NOISE.search(line) or _GOOD.search(line):
                 continue
             try:
                 ts = time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))

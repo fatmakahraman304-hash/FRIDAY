@@ -637,7 +637,7 @@ def _build_project(
 
         if not _has_error(last_output, run_command):
             msg = (
-                f"Project '{proj_name}' is working, sir. "
+                f"Project '{proj_name}' is working. "
                 f"Built in {attempt} attempt{'s' if attempt > 1 else ''}. "
                 f"Saved to: {project_dir}"
             )
@@ -680,7 +680,7 @@ def _build_project(
             log(f"Düzeltme adımı başarısız: {e}")
 
     msg = (
-        f"I couldn't fully fix '{proj_name}' after {MAX_FIX_ATTEMPTS} attempts, sir. "
+        f"I couldn't fully fix '{proj_name}' after {MAX_FIX_ATTEMPTS} attempts. "
         f"Project is saved at {project_dir} — open it in VSCode and check manually."
     )
     if speak: speak(msg)
@@ -1548,7 +1548,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
     _update("reading")
     tree, texts, outlines = _scan(folder)
     if not texts:
-        return f"Okunabilir kaynak dosya bulunamadı: '{folder.name}', sir."
+        return f"Okunabilir kaynak dosya bulunamadı: '{folder.name}'."
     _log(player, f"Read {len(texts)} of {len(tree)} files"
                  + (f", outlined {len(outlines)} large ones." if outlines else "."))
     context = _context(tree, texts, _CONTEXT_CHARS, outlines)
@@ -1787,13 +1787,62 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
         verification = "done"
         msg += " Proje testleri geçti."
     else:
-        msg += " Proje testleriyle doğrulanamadı."
+        ran, note = _smoke_run(folder, written, stack or {})
+        if ran is True:
+            verification = "done"
+            msg += " " + note
+        elif ran is False:
+            verification = "failed"
+            msg += " " + note
+        else:
+            msg += " Proje testleriyle doğrulanamadı." + (f" ({note})" if note else "")
     with _state_lock:
         if _JOB:
             _JOB["verification"] = verification
     msg += " Geri almak için 'geri al' diyebilirsiniz."
     _log(player, msg)
     return msg
+
+
+_SMOKE_SECONDS = 8
+
+
+def _smoke_entry(folder: Path, written: dict) -> str:
+    """The file a person would run: main.py / app.py / run.py, or the only Python file at the top."""
+    for name in ("main.py", "app.py", "run.py", "__main__.py"):
+        if (folder / name).is_file():
+            return name
+    top = [r for r in written if r.endswith(".py") and "/" not in r.replace("\\", "/")
+           and not Path(r).name.startswith("test")]
+    return top[0] if len(top) == 1 else ""
+
+
+def _smoke_run(folder: Path, written: dict, stack: dict):
+    """A project with no tests of its own: run its program for a few seconds, the way the user
+    would. (True, note) it finished cleanly or kept running without crashing; (False, note) it
+    crashed; (None, note) there is nothing to run, or it waits for typed input."""
+    entry = _smoke_entry(folder, written)
+    if not entry:
+        return None, ""
+    py = stack.get("python") or sys.executable
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
+               SDL_VIDEODRIVER="dummy", MPLBACKEND="Agg")
+    try:
+        r = subprocess.run([py, entry], cwd=str(folder), env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=_SMOKE_SECONDS,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return True, f"{entry} çalıştırıldı ve {_SMOKE_SECONDS} sn hatasız çalıştı."
+    except OSError as e:
+        return None, f"{entry} başlatılamadı: {str(e)[:80]}"
+    err = (r.stderr or "").strip()
+    if r.returncode == 0:
+        out = (r.stdout or "").strip().splitlines()
+        return True, f"{entry} çalıştırıldı ve hatasız bitti" + (f" (çıktı: {out[-1][:60]})." if out else ".")
+    if "EOFError" in err:
+        return None, f"{entry} klavyeden giriş bekliyor"
+    return False, f"{entry} çalıştırılınca hata verdi: {err[-300:] or r.returncode}"
 
 
 # ── agent mode: Claude Code or Codex working inside the folder ────────────────
@@ -2063,7 +2112,7 @@ def _start_improve(folder_raw: str, instruction: str, speak=None, player=None) -
     if why:
         return why
     if not _job_lock.acquire(blocking=False):
-        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}', sir. Aynı anda tek klasör işlenebilir."
+        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}'. Aynı anda tek klasör işlenebilir."
     _job_name = folder.name
 
     provider = _coding_provider()
@@ -2198,7 +2247,7 @@ def _start_build(description: str, language: str, project_name: str,
     """A new project, built in the background like a folder job."""
     global _job_name
     if not _job_lock.acquire(blocking=False):
-        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}', sir. One job at a time."
+        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}'. One job at a time."
     name = re.sub(r"[^\w\-]", "_", project_name) if project_name else "new project"
     _job_name = name
     provider = _coding_provider()
@@ -2367,7 +2416,7 @@ def _start_resume(target: str, speak=None, player=None) -> str:
         return f"Hangi projeye devam edeyim? {choices}"
     pick = matches[0]
     if not _job_lock.acquire(blocking=False):
-        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}', sir. One job at a time."
+        return f"Üzerinde çalışmaya devam ediyorum: '{_job_name}'. One job at a time."
     if not str(pick.get("folder") or "").strip():
         _job_lock.release()
         return "Bu projenin klasörü kaydedilmemiş. Proje kaydı saklandı."
@@ -2411,7 +2460,7 @@ def dev_agent(
         return _start_resume(str(p.get("project_name") or description or ""), speak=speak, player=player)
     if mode == "improve" or (folder and mode != "build"):
         if not description:
-            return "Tell me what to change in the folder, sir."
+            return "Tell me what to change in the folder."
         return _start_improve(folder, description, speak=speak, player=player)
     language     = p.get("language", "python").strip()
     project_name = p.get("project_name", "").strip()
