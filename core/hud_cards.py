@@ -92,6 +92,7 @@ NO_CARD = {
     "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
     "web_agent": "the browser window itself shows the work; each step is in the log",
     "gemini_accounts": "status / settings; account switches are written to the log",
+    "web_studio": "draws its own WEB STÜDYOSU job card (stage by stage, then ✓ / ✕) and opens the site",
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is

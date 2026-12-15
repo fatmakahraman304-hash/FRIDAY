@@ -1,0 +1,169 @@
+"""Web Stüdyosu: brief → page → browser check → fix → versions → served preview."""
+import json
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from core import web_studio as ws
+
+GOOD = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Kahraman Mimarlık</title>
+<style>body{margin:0;font-family:sans-serif}section{padding:40px}</style></head>
+<body><header><h1>Kahraman Mimarlık</h1></header>
+<section><h2>Projeler</h2><p>Konut, ofis ve iç mimarlık projelerinde yirmi yıllık deneyim. İstanbul ve Bükreş'te
+tasarladığımız yapılar ışığı, malzemeyi ve insanı merkeze alıyor.</p></section>
+<script>document.querySelector('h1').dataset.ok='1'</script></body></html>"""
+
+BROKEN = GOOD.replace("<script>document.querySelector('h1').dataset.ok='1'</script>",
+                      "<script>undefinedFunction()</script><div style='width:900px'>geniş</div>")
+
+
+class Ask:
+    """A fake model: first the brief, then pages in order."""
+
+    def __init__(self, *pages):
+        self.pages = list(pages)
+        self.prompts = []
+
+    def __call__(self, prompt, tier=None):
+        self.prompts.append(prompt)
+        if "JSON design brief" in prompt:
+            return json.dumps({"name": "Kahraman Mimarlık", "language": "Turkish", "sections": [],
+                               "hero_image": ""})
+        return "```html\n" + self.pages.pop(0) + "\n```"
+
+
+def _has_browser():
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pw.chromium.launch().close()
+        return True
+    except Exception:
+        return False
+
+
+HAVE_BROWSER = _has_browser()
+
+
+class PureTests(unittest.TestCase):
+    def test_extract_html_from_fences_and_prose(self):
+        self.assertTrue(ws.extract_html("Here:\n```html\n" + GOOD + "\n```\nenjoy").startswith("<!doctype"))
+        self.assertTrue(ws.extract_html("blah " + GOOD + " blah").rstrip().endswith("</html>"))
+        self.assertEqual(ws.extract_html("no page here"), "")
+
+    def test_static_problems(self):
+        self.assertEqual(ws.static_problems(GOOD), [])
+        bad = GOOD.replace('<meta name="viewport" content="width=device-width, initial-scale=1">', "")
+        bad = bad.replace("</head>", '<script src="https://cdn.example.com/x.js"></script></head>')
+        bad = bad.replace("Projeler", "Lorem ipsum")
+        probs = " | ".join(ws.static_problems(bad))
+        self.assertIn("viewport", probs)
+        self.assertIn("cdn.example.com", probs)
+        self.assertIn("lorem", probs)
+        fonts = GOOD.replace("</head>", '<link href="https://fonts.googleapis.com/css2?family=Inter" rel="stylesheet"></head>')
+        self.assertEqual(ws.static_problems(fonts), [])
+
+    def test_slug_and_versions_and_undo(self):
+        self.assertEqual(ws.slug("Kahraman Mimarlık Ofisi!"), "kahraman-mimarlik-ofisi")
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "s"
+            d.mkdir()
+            ws.save_version(d, "one")
+            ws.save_version(d, "two")
+            self.assertEqual((d / "index.html").read_text(), "two")
+            self.assertTrue(ws.undo(d))
+            self.assertEqual((d / "index.html").read_text(), "one")
+            self.assertFalse(ws.undo(d))
+
+
+@unittest.skipUnless(HAVE_BROWSER, "headless browser not available")
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.root = Path(self.t.name)
+
+    def tearDown(self):
+        with ws._srv_lock:
+            if ws._srv["server"] is not None:
+                ws._srv["server"].shutdown()
+                ws._srv.update(server=None, root=None)
+        self.t.cleanup()
+
+    def test_build_checks_serves_and_keeps_a_version(self):
+        stages = []
+        res = ws.build("mimarlık ofisi sitesi", root=self.root, ask=Ask(GOOD), images=False, stage=stages.append)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["problems"], [])
+        self.assertIn("kontrol ediliyor", stages)
+        d = Path(res["dir"])
+        self.assertEqual(len(ws.versions(d)), 1)
+        self.assertTrue((d / "onizleme.png").is_file())
+        body = urllib.request.urlopen(res["url"], timeout=5).read().decode()
+        self.assertIn("Kahraman Mimarlık", body)
+        self.assertTrue(res["url"].startswith("http://127.0.0.1:"))
+
+    def test_browser_errors_go_back_to_the_model_once(self):
+        ask = Ask(BROKEN, GOOD)
+        res = ws.build("x", root=self.root, ask=ask, images=False)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["problems"], [])
+        fix_prompt = ask.prompts[-1]
+        self.assertIn("JavaScript", fix_prompt)
+        self.assertIn("yana taşıyor", fix_prompt)
+        self.assertIn("dataset.ok", (Path(res["dir"]) / "index.html").read_text("utf-8"))
+
+    def test_revise_changes_and_undo_returns(self):
+        res = ws.build("x", root=self.root, ask=Ask(GOOD), images=False)
+        d = Path(res["dir"])
+        ask = Ask(GOOD.replace("Projeler", "Seçili İşler"))
+        r2 = ws.revise(d, "başlığı değiştir", root=self.root, ask=ask)
+        self.assertTrue(r2["ok"])
+        self.assertIn("CURRENT index.html", ask.prompts[0])
+        self.assertIn("Seçili İşler", (d / "index.html").read_text("utf-8"))
+        self.assertTrue(ws.undo(d))
+        self.assertIn("Projeler", (d / "index.html").read_text("utf-8"))
+
+
+class PluginTests(unittest.TestCase):
+    def test_create_returns_at_once_and_reports_through_the_hud(self):
+        from plugins import web_studio as plug
+
+        class Player:
+            def __init__(self):
+                self.cards, self.web, self.logs = [], [], []
+
+            def show_hud(self, c):
+                self.cards.append(c)
+
+            def show_web(self, url, title):
+                self.web.append((url, title))
+
+            def write_log(self, t):
+                self.logs.append(t)
+
+        player = Player()
+        fake = {"ok": True, "url": "http://127.0.0.1:1/x/index.html", "dir": "/tmp/x", "name": "X", "note": ""}
+        with mock.patch.object(ws, "build", side_effect=lambda *a, **k: time.sleep(0.2) or fake):
+            t0 = time.monotonic()
+            out = plug.run({"action": "create", "prompt": "bir site"}, player=player)
+            self.assertLess(time.monotonic() - t0, 0.15)
+            self.assertIn("arka planda", out)
+            end = time.monotonic() + 3
+            while time.monotonic() < end and not player.web:
+                time.sleep(0.02)
+        self.assertEqual(player.web[0][0], fake["url"])
+        self.assertEqual(player.cards[-1]["state"], "ok")
+        self.assertIn("hazır", plug.run({"action": "status"}))
+
+    def test_never_raises(self):
+        from plugins import web_studio as plug
+        with mock.patch.object(ws, "list_sites", side_effect=RuntimeError("boom")):
+            self.assertIn("hata", plug.run({"action": "list"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
