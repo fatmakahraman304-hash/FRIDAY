@@ -1,8 +1,8 @@
-# FRIDAY · MARK HUD tasarımı ve sistem denetimi
+# FRIDAY · Gece Moru tasarımı ve sistem denetimi
 
 ## Tasarım
 Eski "Rose" (pembe/mor) tasarımı tamamen kaldırıldı. Yeni görünüm Iron Man'deki
-JARVIS arayüzünden esinlenen holografik bir HUD'dur:
+film FRIDAY'ından esinlenen holografik bir HUD'dur:
 
 - **Renkler:** derin uzay siyahı `#02070d`, buz camgöbeği ışık `#35d4ff`,
   uyarı ve "düşünüyor" durumu için kehribar `#ffb341`.
@@ -13,7 +13,7 @@ JARVIS arayüzünden esinlenen holografik bir HUD'dur:
   göstergeleri, açılı komut satırı ve 4 bölümlü gezinme (Konuş, Çalışma,
   Cihazlar, Denetim) kurar. Yalnız mevcut öğeleri taşır; `app.js` aynı kalır.
 - Kayıtlı eski Rose vurgu rengi artık yeni temayı boyamaz (`ui_design`
-  anahtarı `mark-hud-v1`).
+  anahtarı `gece-moru-v1`).
 
 ## Sistem denetimi (`denetim.html`)
 Web uygulamasında **04 DENETİM** düğmesi ya da doğrudan
@@ -108,7 +108,7 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
 - **Kodlama hologramı** (`gui/code_holo.py`): kod ajanı çalışırken HUD'un
   üstünde yarı saydam bir panel açılır — `MODÜL: <klasör> · KURULUYOR %NN` ve
   ilerleme çubuğu, ✓/▸ işaretli dosya ağacı, harf harf yazılan renklendirilmiş
-  kod ve son komutlar. Veri `core/aether_agent.py` olay akışından
+  kod ve son komutlar. Veri `core/friday_agent.py` olay akışından
   (`add_listener`: start, plan, write, read, run, run_result, step, review,
   finish, fail) bir Qt sinyaliyle gelir. Tıklayınca gizlenir; sonraki işte
   yeniden açılır. Bitince 7 sn yeşil, hata olursa 10 sn kırmızı kalır.

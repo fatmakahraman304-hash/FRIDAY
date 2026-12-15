@@ -42,7 +42,7 @@ class PhoneControl(unittest.TestCase):
 
     def test_no_phone_says_how_to_set_it_up(self):
         r, sent = self.run_with([], {"action": "call", "who": "annem"})
-        self.assertIn("APK", r.replace("aether-alici.apk", "APK"))
+        self.assertIn("APK", r)
         self.assertEqual(sent, [])
 
     def test_a_browser_phone_cannot_call(self):

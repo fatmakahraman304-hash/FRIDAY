@@ -11,8 +11,8 @@ PLUGIN = {'name':'map_route', 'description':'Draw a driving route between two ex
 
 def route(start, end):
     coords = f"{start['lon']},{start['lat']};{end['lon']},{end['lat']}"
-    endpoint = os.environ.get('AETHER_ROUTER_URL', 'https://router.project-osrm.org').rstrip('/')
-    req = Request(endpoint+'/route/v1/driving/'+coords+'?overview=full&geometries=geojson', headers={'User-Agent':'AetherPersonalMap/1.0'})
+    endpoint = (os.environ.get('FRIDAY_ROUTER_URL') or os.environ.get('AETHER_ROUTER_URL') or 'https://router.project-osrm.org').rstrip('/')
+    req = Request(endpoint+'/route/v1/driving/'+coords+'?overview=full&geometries=geojson', headers={'User-Agent':'FridayPersonalMap/1.0'})
     with urlopen(req, timeout=20) as response:
         data=json.loads(response.read(4000000))
     if data.get('code') != 'Ok' or not data.get('routes'):

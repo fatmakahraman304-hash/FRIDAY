@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import aether_agent as ja
+from core import friday_agent as ja
 
 
 class ScriptedBrain:

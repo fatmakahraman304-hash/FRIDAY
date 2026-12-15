@@ -32,10 +32,10 @@ def token() -> str:
 def startup_dir(binary: str) -> Path:
     """Blender's own user scripts/startup folder (asked from Blender, so every OS and version is right)."""
     r = subprocess.run([binary, "-b", "--factory-startup", "--python-expr",
-                        "import bpy;print('AETHER_STARTUP=' + bpy.utils.user_resource('SCRIPTS', path='startup', create=True))"],
+                        "import bpy;print('FRIDAY_STARTUP=' + bpy.utils.user_resource('SCRIPTS', path='startup', create=True))"],
                        capture_output=True, encoding="utf8", errors="replace", timeout=180)
     for line in (r.stdout or "").splitlines():
-        if line.startswith("AETHER_STARTUP="):
+        if line.startswith("FRIDAY_STARTUP="):
             return Path(line.split("=", 1)[1].strip())
     raise ValueError("Blender'ın eklenti klasörü bulunamadı: " + ((r.stderr or r.stdout or "").strip().splitlines() or [""])[-1][:200])
 
@@ -45,8 +45,14 @@ def install(binary: str) -> Path:
     token()
     folder = startup_dir(binary)
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / "aether_live.py"
-    code = ADDON.read_text(encoding="utf8").replace("__AETHER_DIR__", str(ROOT).replace("\\", "\\\\"))
+    target = folder / "friday_live.py"
+    old = folder / "aether_live.py"                 # the same link under its name before the rename
+    if old.is_file():
+        try:
+            old.unlink()                            # two copies would both try to listen on the port
+        except OSError:
+            pass
+    code = ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
     if not target.is_file() or target.read_text(encoding="utf8") != code:
         target.write_text(code, encoding="utf8")
     return target

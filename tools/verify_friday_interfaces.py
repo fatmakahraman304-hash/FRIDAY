@@ -55,7 +55,7 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                     kind = 'phone' if profile == 'small-phone' else profile
                     context = browser.new_context(viewport={'width': width, 'height': height},
                                                   reduced_motion='reduce', service_workers='block')
-                    context.add_init_script('localStorage.setItem("aether_web", ' +
+                    context.add_init_script('localStorage.setItem("friday_web", ' +
                                             json.dumps(json.dumps({'kind': kind, 'name': 'old saved name'})) + ');')
                     context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
                     page = context.new_page()
@@ -94,7 +94,7 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                             page.keyboard.press('Tab')
                         page.screenshot(path=str(output / f'{engine}-{profile}.png'))
                         # Existing settings survive the brand refresh; no API key is supplied.
-                        assert page.evaluate('JSON.parse(localStorage.getItem("aether_web")).kind') == kind
+                        assert page.evaluate('JSON.parse(localStorage.getItem("friday_web")).kind') == kind
                         evidence.append({'engine': engine, 'profile': profile, 'viewport': [width, height],
                                          'runtime_errors': errors, 'horizontal_overflow': False,
                                          'real_device_verified': False})
@@ -104,7 +104,7 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                     context = browser.new_context(viewport={'width': 1280 if name == 'tv' else 390,
                                                           'height': 800 if name == 'tv' else 844}, service_workers='block')
                     # Layout fixture only: this never authenticates to a real server.
-                    context.add_init_script("sessionStorage.setItem('aether_token','preview-only');")
+                    context.add_init_script("sessionStorage.setItem('friday_token','preview-only');")
                     def routes(route):
                         url = route.request.url
                         if not url.startswith(origin + '/'):

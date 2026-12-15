@@ -202,12 +202,12 @@ def deep_search():
 
 def executable():
     from memory.config_manager import get_plugin_setting
-    override = get_plugin_setting("blender_studio", "executable") or os.environ.get("AETHER_BLENDER_EXE")
+    override = get_plugin_setting("blender_studio", "executable") or (os.environ.get("FRIDAY_BLENDER_EXE") or os.environ.get("AETHER_BLENDER_EXE"))
     if override:
         path = Path(override.strip('"')).expanduser()
         if path.is_file() and (os.name != "nt" or path.name.lower() == "blender.exe"):
             return str(path)
-        raise ValueError("Blender yolu geçersiz. Eklenti ayarındaki veya AETHER_BLENDER_EXE değişkenindeki yolu kontrol et.")
+        raise ValueError("Blender yolu geçersiz. Eklenti ayarındaki veya FRIDAY_BLENDER_EXE değişkenindeki yolu kontrol et.")
     if os.name == "nt":
         for path in windows_candidates():
             if path.is_file():
@@ -277,7 +277,7 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     report = json.loads((folder / "report.json").read_text(encoding="utf8"))
     if report.get("error"):
         raise ValueError(report["error"])
-    warnings = [line.split("::", 1)[1] for line in (result.stdout or "").splitlines() if "AETHER_FURNISH_FAILED::" in line]
+    warnings = [line.split("::", 1)[1] for line in (result.stdout or "").splitlines() if "FRIDAY_FURNISH_FAILED::" in line]
     if warnings:
         report["warnings"] = warnings[:3]
     return report
@@ -462,7 +462,7 @@ def building_project(binary, folder, request, plan=None, player=None):
                     player.write_log(f"⚠ {w}")
             break
         except ValueError as exc:
-            hits = re.findall(r"RuntimeError: AETHER_EXTRA_FAILED::(.+?)::(.*)", str(exc))
+            hits = re.findall(r"RuntimeError: FRIDAY_EXTRA_FAILED::(.+?)::(.*)", str(exc))
             if not hits:
                 raise
             name, why = hits[-1]

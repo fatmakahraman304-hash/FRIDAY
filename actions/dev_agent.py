@@ -19,6 +19,7 @@ def get_base_dir():
 BASE_DIR         = get_base_dir()
 API_CONFIG_PATH  = BASE_DIR / "config" / "api_keys.json"
 from core.identity import projects_home
+from core import identity as _identity
 PROJECTS_DIR     = projects_home()
 MAX_FIX_ATTEMPTS = 5
 # Model choice, timeout and fallback ladder all live in core/gemini.py.
@@ -44,7 +45,7 @@ def _coding_provider() -> str:
 
 def _get_model(model_name: str = gemini.SMART):
     """Kod üretiminde NVIDIA Build → Gemini; DeepSeek kullanılmaz."""
-    from core import coding_router, aether_agent, nvidia_account
+    from core import coding_router, friday_agent, nvidia_account
     from types import SimpleNamespace
 
     class _Routed:
@@ -52,7 +53,7 @@ def _get_model(model_name: str = gemini.SMART):
             chosen = _coding_provider()
             for p in coding_router.ladder(chosen):
                 try:
-                    if p == aether_agent.PROVIDER_ID:
+                    if p == friday_agent.PROVIDER_ID:
                         key = nvidia_account.api_key()
                         if not key:
                             raise RuntimeError("NVIDIA API anahtarı bulunamadı.")
@@ -551,7 +552,7 @@ def _build_project(
         if speak: speak(msg)
         return msg
 
-    proj_name    = project_name or plan.get("project_name", "aether_project")
+    proj_name    = project_name or plan.get("project_name", "friday_project")
     proj_name    = re.sub(r"[^\w\-]", "_", proj_name)
     project_dir  = PROJECTS_DIR / proj_name
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -714,14 +715,14 @@ def _build_project(
 #   built off the Qt thread, a separate window instead of the quiz board.
 #
 # WHAT MAKES IT SAFE TO SAY YES TO
-#   Every file is copied to .aether_backup/<time>/ inside the folder before it
+#   Every file is copied to .friday_backup/<time>/ inside the folder before it
 #   is changed, and the whole job is one entry on the shared undo stack: "undo"
 #   puts every file back and removes the ones it created.
 
 _SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
               "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
-              ".idea", ".vscode", ".next", "target", ".aether_backup"}
-_BACKUP_DIR     = ".aether_backup"
+              ".idea", ".vscode", ".next", "target", *_identity.BACKUP_DIRS}
+_BACKUP_DIR     = _identity.BACKUP_DIR
 _MAX_FILE_CHARS = 120_000     # bigger than this is generated or data, not code
 _CONTEXT_CHARS  = 350_000     # file text sent to plan; MiniMax M3.1 takes 512K tokens
 _MAX_TREE       = 1500        # paths listed for the model
@@ -752,8 +753,8 @@ def _new_job(folder: Path, model: str, instruction: str, player,
     global _JOB, _player_ref
     # One coding job at a time. A new job clears the previous cancellation
     # request; resuming an agent round must NOT clear it.
-    from core import aether_agent
-    aether_agent.reset_cancel()
+    from core import friday_agent
+    friday_agent.reset_cancel()
     now = time.time()
     with _state_lock:
         _JOB = {"folder": folder.name, "path": str(folder), "model": model,
@@ -771,13 +772,13 @@ def request_code_agent_cancel() -> bool:
     The current HTTP turn/subprocess may need to return first; the agent checks
     between model and tool calls, and the job status changes only when it exits.
     """
-    from core import aether_agent
+    from core import friday_agent
     if not _job_lock.locked():
         return False
     snap = _job_snapshot()
     if not snap or snap.get("finished") is not None:
         return False
-    aether_agent.request_cancel()
+    friday_agent.request_cancel()
     _update("cancelling", cancel_requested=True)
     _log(None, "Kodlama ajanı için iptal istendi; çalışan adım sonlandırılıyor.")
     return True
@@ -1948,7 +1949,7 @@ def _improve_with_agent(folder: Path, instruction: str, guide: str, stack, basel
             summary = agent_coding.run(provider, folder, instruction, guide, extra,
                                        log=lambda m: _agent_progress(player, m)) or summary
         except RuntimeError as e:
-            from core.aether_agent import AgentCancelled
+            from core.friday_agent import AgentCancelled
             if round_no == 0 or isinstance(e, AgentCancelled):
                 after = agent_coding.snapshot(folder)
                 conflicts = agent_coding.restore_checked(folder, before, after)
@@ -2061,7 +2062,7 @@ def _build_with_agent(description: str, language: str, project_name: str, provid
     """A new project, written, run and tested by the agent in its own folder."""
     from core import agent_coding
     who = "FRIDAY kod ajanı"
-    base = project_name or re.sub(r"[^\w]+", "_", description.lower())[:40].strip("_") or "aether_project"
+    base = project_name or re.sub(r"[^\w]+", "_", description.lower())[:40].strip("_") or "friday_project"
     name = re.sub(r"[^\w\-]", "_", base)
     project_dir = PROJECTS_DIR / name
     n = 2
@@ -2172,7 +2173,7 @@ def _run_job(job, name: str, who: str, speak=None, player=None, pid=None) -> str
                   or "still fail their test" in result):
                 status = "finished with problems"
         except Exception as e:
-            from core.aether_agent import AgentCancelled
+            from core.friday_agent import AgentCancelled
             if isinstance(e, AgentCancelled):
                 status = "cancelled"
                 result = f"'{name}' kodlama görevi kullanıcı isteğiyle iptal edildi."
@@ -2335,7 +2336,7 @@ def _build_staged(description: str, language: str, project_name: str, player, pi
         _update("planning")
         _log(player, "Proje aşamalar halinde planlanıyor…")
         plan = _plan_stages(description, language)
-        base = re.sub(r"[^\w\-]", "_", project_name or plan.get("project_name") or "aether_project")
+        base = re.sub(r"[^\w\-]", "_", project_name or plan.get("project_name") or "friday_project")
         folder = PROJECTS_DIR / base
         n = 2
         while folder.exists() and any(folder.iterdir()):

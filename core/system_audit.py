@@ -190,9 +190,9 @@ def wish_computer():
 
 
 def wish_coding():
-    from core import coding_router, nvidia_account, aether_agent
+    from core import coding_router, nvidia_account, friday_agent
     order = " → ".join(coding_router.name(p) for p in coding_router.ladder(""))
-    top = [b.model for b in aether_agent.frontier_brains()]
+    top = [b.model for b in friday_agent.frontier_brains()]
     if top:
         return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
@@ -444,7 +444,7 @@ WISHES = (
     ("Web FRIDAY yayında ve güncel", wish_web),
     ("Hepsi anlar, yalnız biri konuşur", wish_one_voice),
     ("iPhone 14 Pro Max ana ekran düzeni", wish_phone),
-    ("Bilgisayarı JARVIS gibi kontrol", wish_computer),
+    ("Bilgisayarı film FRIDAY’ı gibi kontrol", wish_computer),
     ("Aboneliksiz kod yazma", wish_coding),
     ("HY320 projeksiyon kontrolü", wish_projector),
     ("Hologram · elle kontrol (Holo Masa)", wish_hands),
@@ -776,7 +776,7 @@ _WISH_AREA = {
     "Web FRIDAY yayında ve güncel": "Tek beyin ve cihazlar",
     "Hepsi anlar, yalnız biri konuşur": "Tek beyin ve cihazlar",
     "iPhone 14 Pro Max ana ekran düzeni": "Tek beyin ve cihazlar",
-    "Bilgisayarı JARVIS gibi kontrol": "Bilgisayar kontrolü",
+    "Bilgisayarı film FRIDAY’ı gibi kontrol": "Bilgisayar kontrolü",
     "Aboneliksiz kod yazma": "Kod ajanı",
     "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",
     "Hologram · elle kontrol (Holo Masa)": "Hologram ve Holo Masa",

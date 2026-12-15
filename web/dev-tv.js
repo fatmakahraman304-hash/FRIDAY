@@ -73,7 +73,7 @@
   let capOff = null;
   setInterval(() => {
     if (!J.speaking || !player.hidden) return;
-    const last = J.transcript.reverse().find(t => t.role === 'aether'); if (!last) return;
+    const last = J.transcript.reverse().find(t => t.role === 'friday'); if (!last) return;
     const t = last.text.trim(); const tail = t.length > 150 ? '…' + t.slice(-150).replace(/^\S*\s/, '') : t;
     cap.textContent = tail; cap.classList.add('on'); clearTimeout(capOff); capOff = setTimeout(() => cap.classList.remove('on'), 4000);
   }, 300);

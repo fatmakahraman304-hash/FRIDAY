@@ -14,6 +14,7 @@ import subprocess
 import threading
 import webbrowser
 from pathlib import Path
+from core.identity import profiles_home
 from typing import TYPE_CHECKING, Optional
 
 from core import appidentity, outcome
@@ -175,7 +176,7 @@ def _real_profile_dir(browser: str) -> str:
             print(f"[Browser] ✅ Real profile found for {browser}: {p}")
             return str(p)
 
-    fallback = home / ".aether_profiles" / browser
+    fallback = profiles_home() / browser
     fallback.mkdir(parents=True, exist_ok=True)
     print(f"[Browser] ⚠️  Real profile not found for {browser}, using: {fallback}")
     return str(fallback)
@@ -779,7 +780,7 @@ class _BrowserSession:
 
         if engine_name == "firefox":
             profile = _firefox_profile_dir() or str(
-                Path.home() / ".aether_profiles" / "firefox"
+                profiles_home() / "firefox"
             )
             kwargs: dict = {
                 "headless":    False,
@@ -794,16 +795,16 @@ class _BrowserSession:
                 self._context = await engine_obj.launch_persistent_context(profile, **kwargs)
             except Exception as e:
                 print(f"[Browser] Firefox real profile failed ({e}), using FRIDAY profile")
-                aether = str(Path.home() / ".aether_profiles" / "firefox_aether")
-                Path(aether).mkdir(parents=True, exist_ok=True)
-                self._context = await engine_obj.launch_persistent_context(aether, **kwargs)
+                own = str(profiles_home() / "firefox_friday")
+                Path(own).mkdir(parents=True, exist_ok=True)
+                self._context = await engine_obj.launch_persistent_context(own, **kwargs)
 
             self._page = await self._adopt_page()
             print(f"[Browser] ✅ Firefox launched")
             return
 
         if engine_name == "webkit":
-            safari_profile = str(Path.home() / ".aether_profiles" / "safari")
+            safari_profile = str(profiles_home() / "safari")
             Path(safari_profile).mkdir(parents=True, exist_ok=True)
             kwargs = {
                 "headless":    False,
@@ -905,12 +906,12 @@ class _BrowserSession:
         # profile / newer Chrome versions block the real profile under
         # automation). Fall back to a persistent FRIDAY automation profile —
         # accounts logged in here once stay logged in on later sessions too.
-        aether_profile = str(Path.home() / ".aether_profiles" / self.browser_name)
-        Path(aether_profile).mkdir(parents=True, exist_ok=True)
-        print(f"[Browser] Retrying with FRIDAY profile: {aether_profile}")
+        own_profile = str(profiles_home() / self.browser_name)
+        Path(own_profile).mkdir(parents=True, exist_ok=True)
+        print(f"[Browser] Retrying with FRIDAY profile: {own_profile}")
 
         try:
-            self._context = await engine_obj.launch_persistent_context(aether_profile, **kwargs)
+            self._context = await engine_obj.launch_persistent_context(own_profile, **kwargs)
             self._page = await self._adopt_page()
             self.profile_kind = "separate"
             print(f"[Browser] ✅ Launched [{label}] with FRIDAY profile "
@@ -1147,7 +1148,7 @@ class _BrowserSession:
     async def screenshot(self, path: str = None) -> str:
         page = await self._get_page()
         try:
-            save_path = path or str(Path.home() / "Desktop" / "aether_screenshot.png")
+            save_path = path or str(Path.home() / "Desktop" / "friday_screenshot.png")
             await page.screenshot(path=save_path, full_page=False)
             if Path(save_path).is_file() and Path(save_path).stat().st_size:
                 return outcome.done("browser_control", screenshot=save_path, verified=True)

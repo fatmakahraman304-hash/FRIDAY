@@ -51,10 +51,10 @@ class FridayEarth(unittest.TestCase):
         self.assertNotIn("WhatsApp Business", settings)
         self.assertNotIn("Kişiselleştirme", settings)
 
-    def test_friday_wake_and_explicit_close_keep_legacy(self):
+    def test_friday_wake_and_explicit_close(self):
         from core.wake_word import KEYPHRASES
         from core.voice_commands import is_close_command
         self.assertIn("hey friday", KEYPHRASES)
-        self.assertIn("hey aether", KEYPHRASES)
+        self.assertFalse(any("aether" in k for k in KEYPHRASES))   # old names do not wake FRIDAY
         self.assertTrue(is_close_command("FRIDAY uygulamasını kapat"))
         self.assertFalse(is_close_command("FRIDAY bilgisayarı kapat"))

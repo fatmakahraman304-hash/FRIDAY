@@ -119,9 +119,9 @@ class RemovedAbacus(unittest.TestCase):
             self.assertEqual(backup.read_text(), "{broken")
 
     def test_stale_coding_request_cannot_restore_removed_model(self):
-        from core import coding_router, aether_agent
+        from core import coding_router, friday_agent
         with patch.object(coding_router, "resting", return_value=0):
-            self.assertEqual(coding_router.ladder("openai_compat@abacus", lambda _:True), [aether_agent.PROVIDER_ID, coding_router.GEMINI])
+            self.assertEqual(coding_router.ladder("openai_compat@abacus", lambda _:True), [friday_agent.PROVIDER_ID, coding_router.GEMINI])
 
 
     def test_unrelated_legacy_ids_and_malformed_selections_are_preserved(self):

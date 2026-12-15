@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core import aether_agent as ja
+from core import friday_agent as ja
 
 
 def call(name, **args):

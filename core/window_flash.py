@@ -220,14 +220,14 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
                     try:
                         process = psutil.Process(pid)
                         name = process.name()
-                        from_mayk = any(p.pid == current_pid
+                        from_friday = any(p.pid == current_pid
                                         for p in process.parents())
                     except (psutil.NoSuchProcess, psutil.AccessDenied,
                             psutil.ZombieProcess):
-                        name, from_mayk = f"PID {pid}", False
-                    if not (is_console or from_mayk):
+                        name, from_friday = f"PID {pid}", False
+                    if not (is_console or from_friday):
                         return
-                    source = ("FRIDAY alt işlemi" if from_mayk else
+                    source = ("FRIDAY alt işlemi" if from_friday else
                               "Windows konsolu (kaynağı kesin değil)")
                     label = f"{source}: {name} [{class_name}]"
                     pending[key] = label
@@ -260,5 +260,5 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
         finally:
             user32.UnhookWinEvent(hook)
 
-    threading.Thread(target=work, name="mayk-flash-diagnostics",
+    threading.Thread(target=work, name="friday-flash-diagnostics",
                      daemon=True).start()

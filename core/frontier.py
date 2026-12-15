@@ -7,12 +7,12 @@ first, and fall back to the Gemini ladder when they cannot answer. Quick
 one-line decisions (FAST) and anything carrying images or audio stay on
 Gemini: cheaper, faster, and those models do not need the help.
 
-Text only, no tools: the coding agent (core/aether_agent.py) is where these
+Text only, no tools: the coding agent (core/friday_agent.py) is where these
 models act; here they only think and answer.
 """
 from __future__ import annotations
 
-from core import aether_agent as _agent
+from core import friday_agent as _agent
 
 ANSWER_SYSTEM = (
     "You are FRIDAY's reasoning engine, answering for a voice assistant. Think the problem "

@@ -14,7 +14,8 @@ import threading
 import time
 from pathlib import Path
 
-from core import claude_coding, codex_coding, aether_agent
+from core import claude_coding, codex_coding, friday_agent
+from core.identity import BACKUP_DIRS, HIDDEN_PREFIXES
 
 AGENT_TIMEOUT = 45 * 60          # one agent round, seconds (a whole site or app takes a while)
 
@@ -43,13 +44,13 @@ _CLAUDE_TOOLS = ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS", "To
                  "WebSearch", "WebFetch", "NotebookEdit"] + \
     [f"Bash({c}:*)" for c in _CLAUDE_BASH]
 
-AGENT_PROVIDERS = {aether_agent.PROVIDER_ID}
+AGENT_PROVIDERS = {friday_agent.PROVIDER_ID}
 
 
 def available(provider: str) -> bool:
     """Is this provider one that can work as an agent, and is it installed?"""
     try:
-        return provider == aether_agent.PROVIDER_ID and aether_agent.available()
+        return provider == friday_agent.PROVIDER_ID and friday_agent.available()
     except Exception:
         return False
 
@@ -266,7 +267,7 @@ def _codex_event(line: str, log) -> None:
 
 def _run_codex(folder: Path, prompt: str, log) -> str:
     import tempfile
-    with tempfile.TemporaryDirectory(prefix="aether-codex-agent-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="friday-codex-agent-") as tmp:
         reply = Path(tmp) / "reply.txt"
         cmd = [*codex_coding._command(), "--ask-for-approval", "never", "exec",
                "--sandbox", "workspace-write", "--skip-git-repo-check", "--json",
@@ -290,15 +291,15 @@ def run(provider: str, folder: Path, instruction: str, guide: str = "", extra: s
         log=print) -> str:
     """One agent round in `folder`. Returns the agent's own summary."""
     prompt = _brief(instruction, guide, extra)
-    if provider == aether_agent.PROVIDER_ID:
-        return aether_agent.run(folder, prompt, log)
+    if provider == friday_agent.PROVIDER_ID:
+        return friday_agent.run(folder, prompt, log)
     raise RuntimeError("Bu model ajan olarak çalışamıyor.")
 
 
 # ── snapshot: what the agent really changed, and undo ───────────────────────
 
 _SKIP = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env", "__pycache__",
-         ".aether_backup", "dist", "build", ".idea", ".vscode", ".mypy_cache", ".pytest_cache"}
+         *BACKUP_DIRS, "dist", "build", ".idea", ".vscode", ".mypy_cache", ".pytest_cache"}
 _MAX_BYTES = 2_000_000
 _MAX_TOTAL = 300_000_000         # content kept for undo; past this only hashes
 
@@ -309,7 +310,7 @@ def snapshot(folder: Path) -> dict[str, tuple[float, int, bytes]]:
     out = {}
     kept = 0
     for root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in _SKIP and not d.startswith(".aether")]
+        dirs[:] = [d for d in dirs if d not in _SKIP and not d.startswith(HIDDEN_PREFIXES)]
         for name in files:
             p = Path(root) / name
             try:
@@ -386,7 +387,7 @@ def restore_checked(folder: Path, before: dict, after: dict) -> list[str]:
             temp_name = None
             try:
                 with tempfile.NamedTemporaryFile(
-                    mode="wb", dir=target.parent, prefix=".aether-restore-",
+                    mode="wb", dir=target.parent, prefix=".friday-restore-",
                     delete=False,
                 ) as temp:
                     temp_name = Path(temp.name)

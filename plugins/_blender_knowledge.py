@@ -274,7 +274,7 @@ def ensure(binary, invoke, version: str = "", log=print) -> None:
         version = version or str((have or {}).get("version", ""))
     except Exception as exc:
         log(f"[Blender] API dizini çıkarılamadı: {exc}")
-    if os.environ.get("AETHER_BLENDER_NO_MANUAL"):
+    if os.environ.get("FRIDAY_BLENDER_NO_MANUAL") or os.environ.get("AETHER_BLENDER_NO_MANUAL"):
         return
     with _lock:
         if not MANUAL.is_file() and (_manual_job is None or not _manual_job.is_alive()):

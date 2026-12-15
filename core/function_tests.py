@@ -541,11 +541,11 @@ def t_phone_app():
     except Exception as exc:
         return _r(FAIL, f"Telefon bilgisi okunamadı: {str(exc)[:100]}")
     if phone is None:
-        return _r(SKIP, "Bağlı telefon yok", "Telefona FRIDAY uygulamasını (aether-alici.apk) kur, içinden FRIDAY'i aç ve bağla.")
+        return _r(SKIP, "Bağlı telefon yok", "Telefona FRIDAY uygulamasını kur, içinden FRIDAY'i aç ve bağla.")
     name = phone.get("name", "Telefon")
     if not has_app:
         return _r(WARN, f"{name} FRIDAY'i tarayıcıda çalıştırıyor: arama, bildirim, ekran ve arka plan işleri yok",
-                  "Telefona FRIDAY uygulamasını (aether-alici.apk) kur ve FRIDAY'i onun içinden aç.")
+                  "Telefona FRIDAY uygulamasını kur ve FRIDAY'i onun içinden aç.")
     if not sync_hub.device_online(phone):
         return _r(WARN, f"{name}: FRIDAY uygulaması kurulu ama şu an kapalı ya da çevrimdışı",
                   "Telefonda FRIDAY uygulamasını bir kez aç; sonra arka planda kalır.")
@@ -732,7 +732,7 @@ def tests():
         ("Ajanda", "Arka plan görevleri", t_agenda),
         ("Arka plan ajanları", "Arka plan görevleri", simple("background_tasks", {"action": "agents"}, "Ajan listesi")),
         ("Her cihazda FRIDAY durumu", "Tek beyin ve cihazlar",
-         simple("aether_everywhere", {"action": "status"}, "Cihaz ağı durumu")),
+         simple("friday_everywhere", {"action": "status"}, "Cihaz ağı durumu")),
         ("Ortak galeri", "Tek beyin ve cihazlar", simple("gallery", {"action": "list"}, "Galeri listesi")),
         ("Siz yokken olanlar", "Tek beyin ve cihazlar", simple("while_away", {"action": "report"}, "Siz-yokken raporu")),
         ("Son yapılan işler", "Arka plan görevleri", simple("work_status", {}, "İş durumu")),

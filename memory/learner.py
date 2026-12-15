@@ -40,7 +40,7 @@ def turn(role: str, text: str) -> None:
         return
     user = str(role).lower().startswith(("kullan", "user"))
     with _lock:
-        _buf.append(("user" if user else "aether", text[:600]))
+        _buf.append(("user" if user else "friday", text[:600]))
         n_user = sum(1 for r, _ in _buf if r == "user")
         if _timer:
             _timer.cancel()

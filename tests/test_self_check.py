@@ -72,13 +72,13 @@ class Logbook(unittest.TestCase):
                 raise RuntimeError("ana iş çöktü")
             """)
             subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30)
-            text = (Path(d) / "aether.log").read_text(encoding="utf-8")
+            text = (Path(d) / "friday.log").read_text(encoding="utf-8")
             self.assertIn("normal bir satır", text)
             self.assertIn("ÇÖKME (arka-is)", text)
             self.assertIn("ZeroDivisionError", text)
             self.assertIn("RuntimeError: ana iş çöktü", text)
             from core import logbook
-            with patch.object(logbook, "_path", Path(d) / "aether.log"):
+            with patch.object(logbook, "_path", Path(d) / "friday.log"):
                 errs = logbook.recent_errors()
             self.assertTrue(any("bağlantı koptu" in e for e in errs))
             self.assertTrue(any("ÇÖKME" in e for e in errs))
@@ -88,13 +88,13 @@ class Logbook(unittest.TestCase):
         from pathlib import Path
         from core import logbook
         with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "aether.log"
+            p = Path(d) / "friday.log"
             with patch.object(logbook, "_path", p), patch.object(logbook, "MAX_BYTES", 2000):
                 logbook._file = open(p, "a", encoding="utf-8")
                 for i in range(400):
                     logbook.write(f"satır {i} " + "x" * 40)
                 logbook._file.close()
                 logbook._file = None
-            sizes = [f.stat().st_size for f in Path(d).glob("aether.log*")]
+            sizes = [f.stat().st_size for f in Path(d).glob("friday.log*")]
             self.assertLessEqual(len(sizes), logbook.KEEP + 1)
             self.assertTrue(all(s < 4000 for s in sizes))

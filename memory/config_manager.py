@@ -914,6 +914,8 @@ def get_coding_provider() -> str:
     enable Friday when it is not actually selected and configured locally.
     """
     chosen = str(get_providers().get("coding", "") or "").strip()
+    if chosen == "aether" + "_agent":                 # the agent's old id in settings saved before the rename
+        chosen = "friday_agent"
     if chosen:
         return chosen
     # FRIDAY may be using the gateway for background requests OR as the

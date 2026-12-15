@@ -396,7 +396,7 @@ def note_turn(role: str, text: str) -> None:
     if not text or not _state["thread"]:
         return
     turn = {"ts": _now(), "device": device_name(),
-            "role": "user" if role.lower().startswith(("kullan", "user")) else "aether",
+            "role": "user" if role.lower().startswith(("kullan", "user")) else "friday",
             "text": str(text)[:600], "sync_id": uuid.uuid4().hex}
     with _state["lock"]:
         _enqueue_locked("turns", turn)
@@ -965,7 +965,7 @@ def _push_setup(files: dict, writes: dict) -> None:
         _state["push_gone"].discard(dev_id)
 
 
-def push_to(dev_id: str, title: str, body: str, tag: str = "aether") -> bool:
+def push_to(dev_id: str, title: str, body: str, tag: str = "friday") -> bool:
     """Send a notification to `dev_id` if it turned notifications on. In the
     background; True when one was sent off."""
     sub = (_state.get("push_subs") or {}).get(dev_id)
@@ -1091,7 +1091,7 @@ def _presence_send(msg: dict, wait: bool = False) -> None:
     if wait:
         go()
     else:
-        threading.Thread(target=go, daemon=True, name="aether-presence-send").start()
+        threading.Thread(target=go, daemon=True, name="friday-presence-send").start()
 
 
 def _presence_seen(msg: dict) -> None:
@@ -1517,10 +1517,10 @@ def _start_locked(inject) -> bool:
     _state["goodbye_sent"] = False
     import atexit
     atexit.register(say_goodbye)
-    t = threading.Thread(target=_loop, daemon=True, name="aether-sync")
+    t = threading.Thread(target=_loop, daemon=True, name="friday-sync")
     _state["thread"] = t
     t.start()
-    threading.Thread(target=_presence_loop, daemon=True, name="aether-presence").start()
+    threading.Thread(target=_presence_loop, daemon=True, name="friday-presence").start()
     return True
 
 
@@ -2018,7 +2018,7 @@ def _receive_image(cid: str, cmd: dict, sender: str) -> None:
         if cmd.get("data"):
             data = base64.b64decode(cmd["data"])
         elif str(cmd.get("url") or "").startswith("https://"):
-            req = urllib.request.Request(cmd["url"], headers={"User-Agent": "AETHER/1.0"})
+            req = urllib.request.Request(cmd["url"], headers={"User-Agent": "FRIDAY/1.0"})
             with urllib.request.urlopen(req, timeout=150) as r:
                 mime = (r.headers.get("Content-Type") or mime).split(";")[0]
                 data = r.read()

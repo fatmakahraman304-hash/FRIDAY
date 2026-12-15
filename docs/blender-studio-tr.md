@@ -49,7 +49,7 @@ olarak render al” komutu her kareyi ayrı bir PNG olarak kaydeder.
 
 Windows'ta FRIDAY, çalışan Blender veya Blender Launcher işleminin klasöründeki
 `blender.exe` dosyasını da bulabilir. Özel bir kurulumu elle seçmek için
-`AETHER_BLENDER_EXE` ortam değişkenine dosyanın tam yolunu verip FRIDAY'ı yeniden
+`FRIDAY_BLENDER_EXE` ortam değişkenine dosyanın tam yolunu verip FRIDAY'ı yeniden
 başlatabilirsin. “Mahalleyi oluştur, projeyi ve renderi aç” isteği kaydedilen
 projeyi Blender'da açar ve PNG çıktısını FRIDAY'ta gösterir.
 
@@ -61,6 +61,6 @@ Otomatik bulma başarısızsa eklenti ayarlarında Blender bölümüne tam
 
 Yeni tasarımını `/blender` ile serbestçe tarif edebilirsin. Sonraki mesajda
 `/blender Son sahnede kanatları uzat, gövdeyi koru` gibi bir düzenleme iste.
-JARVIS oluşturduğu projenin önceki tariflerini saklar. Düzenlemede bu tarifleri
+FRIDAY oluşturduğu projenin önceki tariflerini saklar. Düzenlemede bu tarifleri
 ve kaydedilmiş sahneyi birlikte okuyabilir. Özgün, bükülen veya asimetrik
 biçimler için farklı kesitleri birleştirerek düzenlenebilir mesh üretebilir.

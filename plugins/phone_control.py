@@ -69,7 +69,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return msg
         phone, has_app = phone_device()
         if phone is None:
-            return ("Bağlı bir telefon görünmüyor. Telefona FRIDAY uygulamasını (aether-alici.apk) kur, içinden FRIDAY'i aç "
+            return ("Bağlı bir telefon görünmüyor. Telefona FRIDAY uygulamasını (APK) kur, içinden FRIDAY'i aç "
                     "ve bir kez 'FRIDAY'ı her cihaza kur' bağlantısıyla bağla.")
         if not has_app:
             return (f"{phone.get('name', 'Telefon')} FRIDAY'i tarayıcıda çalıştırıyor; arama, bildirim ve telefonu kullanma "

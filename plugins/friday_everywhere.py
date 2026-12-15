@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 PLUGIN = {
-    "name": "aether_everywhere",
+    "name": "friday_everywhere",
     "description": (
         "Set up or manage FRIDAY on the user's other devices (phone, tablet, TV, projector, "
         "smart watch) so they work on their own even when this computer is off, with the "
@@ -61,7 +61,7 @@ def _qr_file(link: str) -> Path | None:
         from core.sync_hub import settings  # noqa: F401  (ensures config is importable)
         base = Path(__file__).resolve().parent.parent / "config"
         base.mkdir(parents=True, exist_ok=True)
-        path = base / "aether_kurulum_qr.png"
+        path = base / "friday_kurulum_qr.png"
         img = qrcode.make(link, box_size=8, border=3)
         img.save(path)
         return path

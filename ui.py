@@ -135,7 +135,9 @@ class FridayUI:
         self._win._application_player = self
         self.root = _RootShim(self._app)
         self._win.show()
-        receipt = os.environ.pop("AETHER_RESTART_RECEIPT", "")
+        receipt = os.environ.pop("FRIDAY_RESTART_RECEIPT", "")
+        old = os.environ.pop("AETHER_RESTART_RECEIPT", "")   # set by a launcher from before the rename
+        receipt = receipt or old
         if receipt:
             def acknowledge():
                 try:

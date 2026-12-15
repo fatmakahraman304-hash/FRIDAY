@@ -403,6 +403,7 @@ class MainWindow(QMainWindow):
         self._ctrl_drawer = self._build_controls_drawer()
         self._warm_wake_state()
         self._update_autostart_btn(self._check_autostart())
+        QTimer.singleShot(4000, self._refresh_shortcut_icon)
         from memory.config_manager import get_brief_enabled as _gbe
         self._update_brief_btn(_gbe())
 
@@ -459,7 +460,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             print(f"[UI] page reveal unavailable: {exc}")
         try:
-            from core import aether_agent as _agent
+            from core import friday_agent as _agent
             listener = self._code_holo_sig.emit
             _agent.add_listener(listener)
             self.destroyed.connect(lambda *_a, _f=listener: _agent.remove_listener(_f))
@@ -671,7 +672,7 @@ class MainWindow(QMainWindow):
                 self._scan_result_sig.emit(jpeg, result)
 
         try:
-            threading.Thread(target=worker, daemon=True, name="aether-camera-scan").start()
+            threading.Thread(target=worker, daemon=True, name="friday-camera-scan").start()
         except RuntimeError:
             self._desktop_scan_busy = False
             self._log.append_log("SYS: Kamera taraması başlatılamadı.")
@@ -730,7 +731,7 @@ class MainWindow(QMainWindow):
             self._scan_research_result_sig.emit(generation, subject, pages)
 
         try:
-            threading.Thread(target=worker, daemon=True, name="aether-scan-research").start()
+            threading.Thread(target=worker, daemon=True, name="friday-scan-research").start()
         except RuntimeError:
             self._research_busy = False
             scan.research_status.setText("Araştırma başlatılamadı.")
@@ -779,7 +780,7 @@ class MainWindow(QMainWindow):
         self._book_panel.status.setText("Kamera açık · Elini sola kaydır: ileri, sağa kaydır: geri.")
         self._gesture_thread = threading.Thread(
             target=self._book_gesture_loop, args=(generation, self._gesture_stop),
-            daemon=True, name="aether-book-gestures",
+            daemon=True, name="friday-book-gestures",
         )
         try:
             self._gesture_thread.start()
@@ -1364,6 +1365,27 @@ class MainWindow(QMainWindow):
         # display-only). Everything else lands here as a last resort.
         return home / "Desktop"
 
+    def _refresh_shortcut_icon(self) -> None:
+        """Once, on Windows: a FRIDAY.lnk made before the icon was renamed still points at the old
+        file name, so it is pointed at config/friday.ico again (nothing else about it changes)."""
+        if platform.system() != "Windows":
+            return
+        try:
+            from core.identity import data_home
+            done = data_home() / "shortcut_icon_friday"
+            lnk = self._get_desktop_dir() / "FRIDAY.lnk"
+            ico = Path(__file__).resolve().parent.parent / "config" / "friday.ico"
+            if done.exists() or not lnk.exists() or not ico.exists():
+                return
+            script = Path(__file__).resolve().parent.parent / "main.py"
+            pythonw = Path(sys.executable).parent / "pythonw.exe"
+            target = str(pythonw if pythonw.exists() else sys.executable)
+            self._create_lnk_windows(str(lnk), target, str(script), str(script.parent), str(ico))
+            done.parent.mkdir(parents=True, exist_ok=True)
+            done.write_text("1", encoding="utf-8")
+        except Exception as exc:
+            print(f"[FRIDAY] shortcut icon: {exc}")
+
     def _create_desktop_shortcut(self):
         """
         Create a desktop shortcut on Windows / macOS / Linux.
@@ -1375,7 +1397,7 @@ class MainWindow(QMainWindow):
         desktop = self._get_desktop_dir()
 
         # Arc-reactor icon (.ico — also exported as .png for Linux/macOS)
-        ico_path = Path(__file__).resolve().parent.parent / "config" / "aether.ico"
+        ico_path = Path(__file__).resolve().parent.parent / "config" / "friday.ico"
         if not ico_path.exists():
             self._build_friday_icon(ico_path)
 
@@ -1418,7 +1440,7 @@ class MainWindow(QMainWindow):
                     '<plist version="1.0"><dict>\n'
                     '  <key>CFBundleExecutable</key><string>FRIDAY</string>\n'
                     '  <key>CFBundleIdentifier</key>'
-                    '<string>com.aether.assistant</string>\n'
+                    '<string>com.friday.assistant</string>\n'
                     '  <key>CFBundleName</key><string>FRIDAY</string>\n'
                     '  <key>CFBundlePackageType</key><string>APPL</string>\n'
                     '  <key>CFBundleVersion</key><string>1.0</string>\n'
@@ -1642,7 +1664,7 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 self._update_done_sig.emit(False, f"Güncelleme uygulanamadı: {exc}")
         # Non-daemon: an ordinary window close must not interrupt a file transaction.
-        self._update_worker = threading.Thread(target=work, name="aether-update", daemon=False)
+        self._update_worker = threading.Thread(target=work, name="friday-update", daemon=False)
         try:
             self._update_worker.start()
         except RuntimeError as exc:
@@ -1725,7 +1747,7 @@ class MainWindow(QMainWindow):
     def _subtitle(display: str) -> str:
         return "Kişisel yapay zekâ asistanı"
 
-    # ── MARK HUD layout: the core alone in the middle, every section as an
+    # ── Gece Moru layout: the core alone in the middle, every section as an
     # icon-only button in one bar above the command deck. No side columns, no
     # captions — the names live in the buttons' tooltips.
     _BAR_H, _BAR_BTN = 58, 42
@@ -2726,7 +2748,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 self._map_search_sig.emit([], "Yer arama servisine ulaşılamadı. Tekrar deneyin.")
 
-        threading.Thread(target=work, daemon=True, name="aether-map-search").start()
+        threading.Thread(target=work, daemon=True, name="friday-map-search").start()
 
     def _finish_map_search(self, places, message):
         self._map_search_button.setEnabled(True)
@@ -3623,25 +3645,41 @@ class MainWindow(QMainWindow):
 
     # ── Auto-start ──────────────────────────────────────────────────────────────
 
+    # Start-with-the-computer entries: today's name first, then the one a version before the
+    # rename made (an existing old entry is moved to the new name, never left behind)
+    _AUTOSTART_NAMES = ("FRIDAY", "AETHER_AI")
+    _MAC_PLISTS = ("com.friday.assistant.plist", "com.aether.assistant.plist")
+    _LINUX_DESKTOPS = ("friday.desktop", "aether.desktop")
+
     def _check_autostart(self) -> bool:
         """Returns True if auto-start is currently registered on this OS."""
         try:
             if _OS == "Windows":
                 import winreg
                 key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ)
+                    r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
                 try:
-                    winreg.QueryValueEx(key, "AETHER_AI")
-                    return True
-                except FileNotFoundError:
-                    return False
+                    found = {}
+                    for name in self._AUTOSTART_NAMES:
+                        try:
+                            found[name] = winreg.QueryValueEx(key, name)[0]
+                        except FileNotFoundError:
+                            pass
+                    new, old = self._AUTOSTART_NAMES
+                    if old in found:                       # move the old entry under FRIDAY's name
+                        try:
+                            if new not in found:
+                                winreg.SetValueEx(key, new, 0, winreg.REG_SZ, found[old])
+                            winreg.DeleteValue(key, old)
+                        except OSError:
+                            pass
+                    return bool(found)
                 finally:
                     winreg.CloseKey(key)
             elif _OS == "Darwin":
-                return (Path.home() / "Library" / "LaunchAgents"
-                        / "com.aether.assistant.plist").exists()
+                return any((Path.home() / "Library" / "LaunchAgents" / n).exists() for n in self._MAC_PLISTS)
             else:
-                return (Path.home() / ".config" / "autostart" / "aether.desktop").exists()
+                return any((Path.home() / ".config" / "autostart" / n).exists() for n in self._LINUX_DESKTOPS)
         except Exception:
             return False
 
@@ -3654,26 +3692,31 @@ class MainWindow(QMainWindow):
                 reg = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                     r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
                 if currently_on:
-                    winreg.DeleteValue(reg, "AETHER_AI")
+                    for name in self._AUTOSTART_NAMES:
+                        try:
+                            winreg.DeleteValue(reg, name)
+                        except FileNotFoundError:
+                            pass
                 else:
                     pythonw = Path(sys.executable).parent / "pythonw.exe"
                     exe = str(pythonw if pythonw.exists() else sys.executable)
-                    winreg.SetValueEx(reg, "AETHER_AI", 0, winreg.REG_SZ,
+                    winreg.SetValueEx(reg, self._AUTOSTART_NAMES[0], 0, winreg.REG_SZ,
                                       f'"{exe}" "{script}"')
                 winreg.CloseKey(reg)
             elif _OS == "Darwin":
                 plist_dir = Path.home() / "Library" / "LaunchAgents"
                 plist_dir.mkdir(parents=True, exist_ok=True)
-                plist = plist_dir / "com.aether.assistant.plist"
+                plist = plist_dir / self._MAC_PLISTS[0]
                 if currently_on:
-                    plist.unlink(missing_ok=True)
+                    for n in self._MAC_PLISTS:
+                        (plist_dir / n).unlink(missing_ok=True)
                 else:
                     plist.write_text(
                         '<?xml version="1.0" encoding="UTF-8"?>\n'
                         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
                         '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
                         '<plist version="1.0"><dict>\n'
-                        '  <key>Label</key><string>com.aether.assistant</string>\n'
+                        '  <key>Label</key><string>com.friday.assistant</string>\n'
                         '  <key>ProgramArguments</key><array>\n'
                         f'    <string>{sys.executable}</string>\n'
                         f'    <string>{script}</string>\n'
@@ -3684,9 +3727,10 @@ class MainWindow(QMainWindow):
             else:
                 desk_dir = Path.home() / ".config" / "autostart"
                 desk_dir.mkdir(parents=True, exist_ok=True)
-                desk = desk_dir / "aether.desktop"
+                desk = desk_dir / self._LINUX_DESKTOPS[0]
                 if currently_on:
-                    desk.unlink(missing_ok=True)
+                    for n in self._LINUX_DESKTOPS:
+                        (desk_dir / n).unlink(missing_ok=True)
                 else:
                     desk.write_text(
                         "[Desktop Entry]\n"

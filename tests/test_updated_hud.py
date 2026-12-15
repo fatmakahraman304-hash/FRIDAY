@@ -93,7 +93,7 @@ class UpdatedHudTests(unittest.TestCase):
                     "import os\n"
                     "from pathlib import Path\n"
                     "receipt = Path('hud-ready')\n"
-                    "os.environ['AETHER_RESTART_RECEIPT'] = str(receipt.resolve())\n"
+                    "os.environ['FRIDAY_RESTART_RECEIPT'] = str(receipt.resolve())\n"
                     "from PyQt6.QtCore import QTimer\n"
                     "from PyQt6.QtWidgets import QTextEdit\n"
                     "from core import confirm\n"

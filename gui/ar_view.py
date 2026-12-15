@@ -784,5 +784,5 @@ class ArView(QWidget):
             body = self.info
         else:
             body = info.get("summary", "")
-        self._card(p, {"meta": "JARVIS · ÖZET", "title": "", "body": body + (
+        self._card(p, {"meta": "FRIDAY · ÖZET", "title": "", "body": body + (
             f"\n\n({info['note']})" if info.get("note") else ""), "body_px": 19}, right, self.selected + 1)

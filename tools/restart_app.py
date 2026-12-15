@@ -18,11 +18,11 @@ def restart(pid, project):
     except psutil.TimeoutExpired:
         print('Restart cancelled: original FRIDAY did not exit.', flush=True)
         return 1
-    with tempfile.TemporaryDirectory(prefix="aether-restart-") as directory:
+    with tempfile.TemporaryDirectory(prefix="friday-restart-") as directory:
         receipt = Path(directory) / "hud-ready"
         try:
             child = subprocess.Popen([sys.executable, str(Path(project) / 'main.py')], cwd=project,
-                                     env=dict(os.environ, AETHER_RESTART_RECEIPT=str(receipt)),
+                                     env=dict(os.environ, FRIDAY_RESTART_RECEIPT=str(receipt), AETHER_RESTART_RECEIPT=str(receipt)),
                                      stdout=sys.stdout, stderr=sys.stderr)
         except OSError as exc:
             print(f"FRIDAY başlatılamadı: {exc}", flush=True)

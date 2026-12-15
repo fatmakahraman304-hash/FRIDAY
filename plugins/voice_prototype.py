@@ -120,7 +120,7 @@ def run(parameters, player=None, session_memory=None):
             _LOCK.release()
 
     try:
-        threading.Thread(target=work, daemon=True, name="aether-prototype").start()
+        threading.Thread(target=work, daemon=True, name="friday-prototype").start()
     except RuntimeError:
         _LOCK.release()
         return "Prototip işlemi başlatılamadı. Tekrar deneyebilirsiniz."

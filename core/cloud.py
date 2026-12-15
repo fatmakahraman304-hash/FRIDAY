@@ -90,14 +90,18 @@ from core.routines.rules import hhmm as _hhmm
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SCHEME = "aether-cloud"
+SCHEME = "friday-cloud"
+LEGACY_SCHEME = "aether-cloud"          # pairing codes printed by a server installed before the rename
 DEFAULT_PORT = 7443
 API_VERSION = "v1"
 POLL_SECONDS = 25
 MAX_BODY = 12_000_000
 
-INSTALL_DIR = Path("/opt/aether-cloud")
-SERVICE_USER = "aether"
+# A server installed before the rename keeps its folder, user and service name; a new one is FRIDAY's.
+_LEGACY_SERVER = Path("/opt/aether-cloud").is_dir()
+INSTALL_DIR = Path("/opt/aether-cloud") if _LEGACY_SERVER else Path("/opt/friday-cloud")
+SERVICE_USER = "aether" if _LEGACY_SERVER else "friday"
+SERVICE = "aether-cloud" if _LEGACY_SERVER else "friday-cloud"
 STATE_DIR = BASE_DIR / "cloud_state"
 WORKSPACE = BASE_DIR / "workspace"
 
@@ -188,6 +192,8 @@ def make_pair_code(host: str, port: int, secret: str, fingerprint: str) -> str:
 def parse_pair_code(code: str) -> dict:
     raw = "".join(str(code or "").split())
     prefix = f"{SCHEME}://"
+    if raw.startswith(f"{LEGACY_SCHEME}://"):
+        raw = prefix + raw[len(LEGACY_SCHEME) + 3:]
     if not raw.startswith(prefix):
         raise ValueError(f"A pairing code starts with {prefix} — copy the whole line "
                          f"the server printed.")
@@ -283,7 +289,7 @@ class LinkError(RuntimeError):
 def _network_sentence(host: str, port: int, exc: Exception) -> str:
     text = str(exc).lower()
     if "refused" in text:
-        return (f"{host}:{port} refused the connection — is aether-cloud running, and is "
+        return (f"{host}:{port} refused the connection — is the FRIDAY server running, and is "
                 f"port {port} open in the server's firewall?")
     if "timed out" in text or isinstance(exc, socket.timeout):
         return (f"Nothing answered at {host}:{port}. Check the address, and open TCP port "
@@ -416,7 +422,7 @@ def send_wake(cfg: dict) -> str:
     cfg = cfg or {}
     url = str(cfg.get("wake_url") or "").strip()
     if url:
-        req = urllib.request.Request(url, headers={"User-Agent": "aether-cloud-wake"})
+        req = urllib.request.Request(url, headers={"User-Agent": "friday-cloud-wake"})
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 code = resp.status
@@ -589,7 +595,7 @@ def weather_today(city: str) -> dict:
     import urllib.request
 
     def get(url):
-        req = urllib.request.Request(url, headers={"User-Agent": "aether-cloud"})
+        req = urllib.request.Request(url, headers={"User-Agent": "friday-cloud"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
@@ -1153,7 +1159,7 @@ def _inside(root: Path, rel: str) -> Path:
     root = root.resolve()
     given = Path(str(rel or ""))
     # Absolute is fine when it lands inside — that is how telegram_remote names
-    # a file the phone sent: "[FILE] /opt/aether-cloud/workspace/inbox/x.pdf".
+    # a file the phone sent: "[FILE] /opt/friday-cloud/workspace/inbox/x.pdf".
     target = (given if given.is_absolute() else root / given).resolve()
     if target != root and root not in target.parents:
         raise PermissionError("that path is outside the workspace")
@@ -1790,7 +1796,7 @@ def serve(runtime, host: str, port: int, cert: Path, key: Path):
             pass                    # scanners and half-open sockets are the weather here
 
     class Handler(BaseHTTPRequestHandler):
-        server_version, sys_version = "aether-cloud", ""
+        server_version, sys_version = "friday-cloud", ""
 
         def setup(self):
             self.request.settimeout(70)
@@ -2510,7 +2516,7 @@ class Runtime:
 
     def hello(self) -> dict:
         from core import gemini
-        return {"server": "aether-cloud", "name": _assistant_name(), "host": platform.node(),
+        return {"server": "friday-cloud", "name": _assistant_name(), "host": platform.node(),
                 "desktop_online": self.state.desktop_online(),
                 "telegram_configured": self.telegram.configured(),
                 "telegram_running": self.telegram.running(),
@@ -2770,7 +2776,7 @@ def install(port: int, host: str) -> None:
 
     _say("▶ Service user")
     if _sh("id", SERVICE_USER, check=False, capture_output=True).returncode:
-        _sh("useradd", "--system", "--create-home", "--home-dir", "/var/lib/aether",
+        _sh("useradd", "--system", "--create-home", "--home-dir", f"/var/lib/{SERVICE_USER}",
             "--shell", "/usr/sbin/nologin", SERVICE_USER)
 
     _say("▶ Code")
@@ -2831,10 +2837,10 @@ def install(port: int, host: str) -> None:
                            "or a package from REQUIREMENTS.")
 
     _say("▶ Service")
-    Path("/etc/systemd/system/aether-cloud.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest))
+    Path(f"/etc/systemd/system/{SERVICE}.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest))
     _sh("systemctl", "daemon-reload")
-    _sh("systemctl", "enable", "aether-cloud", capture_output=True)
-    _sh("systemctl", "restart", "aether-cloud")
+    _sh("systemctl", "enable", SERVICE, capture_output=True)
+    _sh("systemctl", "restart", SERVICE)
 
     _say("▶ Firewall")
     _sh("ufw", "allow", "OpenSSH", capture_output=True)
@@ -2842,10 +2848,10 @@ def install(port: int, host: str) -> None:
     _sh("ufw", "--force", "enable", capture_output=True)
 
     time.sleep(2)
-    _sh("systemctl", "--no-pager", "--lines=5", "status", "aether-cloud", check=False)
+    _sh("systemctl", "--no-pager", "--lines=5", "status", SERVICE, check=False)
     _as_service(dest, "--pair-code")
     _say(f"If your VPS provider has a firewall panel, allow TCP {port} there too.\n"
-         f"Logs:  journalctl -u aether-cloud -f")
+         f"Logs:  journalctl -u {SERVICE} -f")
 
 
 def deploy(target: str, port: int, host: str, ssh_port: int, key: str = "") -> None:
@@ -2888,18 +2894,18 @@ def deploy(target: str, port: int, host: str, ssh_port: int, key: str = "") -> N
         raise SystemExit("These files are missing from this FRIDAY folder, so nothing was uploaded:\n  "
                          + "\n  ".join(missing))
     with tempfile.TemporaryDirectory() as tmp:
-        bundle = Path(tmp) / "aether-cloud.tgz"
+        bundle = Path(tmp) / "friday-cloud.tgz"
         with tarfile.open(bundle, "w:gz") as tar:
             for rel in MANIFEST:
                 data = (BASE_DIR / rel).read_bytes().replace(b"\r\n", b"\n")
-                info = tarfile.TarInfo(f"aether-src/{rel}")
+                info = tarfile.TarInfo(f"friday-src/{rel}")
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
         _say(f"▶ Uploading {len(MANIFEST)} files to {target}")
-        _sh("scp", "-P", str(ssh_port), *opts, str(bundle), f"{target}:/tmp/aether-cloud.tgz")
+        _sh("scp", "-P", str(ssh_port), *opts, str(bundle), f"{target}:/tmp/friday-cloud.tgz")
     args = f"install --port {int(port)}" + (f" --host {host}" if host else "")
-    remote = ("set -e; rm -rf ~/aether-src; tar xzf /tmp/aether-cloud.tgz -C ~; "
-              "rm -f /tmp/aether-cloud.tgz; cd ~/aether-src; "
+    remote = ("set -e; rm -rf ~/friday-src; tar xzf /tmp/friday-cloud.tgz -C ~; "
+              "rm -f /tmp/friday-cloud.tgz; cd ~/friday-src; "
               "command -v python3 >/dev/null || (apt-get update -q && apt-get install -y -q python3); "
               f"if [ \"$(id -u)\" -eq 0 ]; then python3 -m core.cloud {args}; "
               f"else sudo python3 -m core.cloud {args}; fi")

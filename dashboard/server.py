@@ -420,7 +420,7 @@ def _ensure_network_access(*ports: int) -> None:
                   "dashboard unreachable, and nothing else is affected.")
 
         bat_body = "\r\n".join(bat_lines) + "\r\n"
-        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="aether_fw_")
+        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="friday_fw_")
         try:
             os.write(fd, bat_body.encode("mbcs"))   # Windows cmd.exe expects ANSI
             os.close(fd)
@@ -622,6 +622,16 @@ def _local_ip() -> str:
     return "127.0.0.1"
 
 
+def _cert_paths():
+    """This install's HTTPS key and certificate. A pair made before the rename keeps its old file
+    names, so every phone that already trusted it keeps trusting it."""
+    certs = BASE_DIR / "config" / "certs"
+    old = (certs / "aether.key", certs / "aether.crt")
+    if old[0].exists() and old[1].exists():
+        return old
+    return certs / "friday.key", certs / "friday.crt"
+
+
 def _ensure_certs() -> bool:
     """
     Make sure config/certs holds a TLS key pair, generating a self-signed one the
@@ -635,9 +645,7 @@ def _ensure_certs() -> bool:
     Returns True when a usable pair exists afterwards; False leaves the caller on
     plain HTTP, which still works — the QR code simply encodes http:// instead.
     """
-    certs = BASE_DIR / "config" / "certs"
-    key_p = certs / "aether.key"
-    crt_p = certs / "aether.crt"
+    key_p, crt_p = _cert_paths()
     if key_p.exists() and crt_p.exists():
         return True
 
@@ -654,7 +662,7 @@ def _ensure_certs() -> bool:
         return False
 
     try:
-        certs.mkdir(parents=True, exist_ok=True)
+        key_p.parent.mkdir(parents=True, exist_ok=True)
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
         who = x509.Name([
@@ -865,8 +873,8 @@ class DashboardServer:
                 return False
         except Exception:
             return False
-        certs = BASE_DIR / "config" / "certs"
-        return (certs / "aether.key").exists() and (certs / "aether.crt").exists()
+        key_p, crt_p = _cert_paths()
+        return key_p.exists() and crt_p.exists()
 
     def get_url(self) -> str:
         """The full URL the QR code carries — always with its scheme, so a
@@ -1185,9 +1193,9 @@ class DashboardServer:
 </style></head>
 <body>
 <script>
-  sessionStorage.setItem('aether_token','{tok}');
-  sessionStorage.setItem('aether_key','{key}');
-  localStorage.setItem('aether_device_token','{dev_tok}');
+  sessionStorage.setItem('friday_token','{tok}');
+  sessionStorage.setItem('friday_key','{key}');
+  localStorage.setItem('friday_device_token','{dev_tok}');
   setTimeout(function(){{location.replace('/')}},400);
 </script>
 <p>Connecting to FRIDAY…</p>
@@ -1779,8 +1787,7 @@ class DashboardServer:
             print(self._bind_error)
             return
 
-        ssl_key = BASE_DIR / "config" / "certs" / "aether.key"
-        ssl_cert = BASE_DIR / "config" / "certs" / "aether.crt"
+        ssl_key, ssl_cert = _cert_paths()
         if use_ssl:
             _spawn(self._serve_redirector())
         else:

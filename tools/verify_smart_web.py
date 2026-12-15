@@ -64,7 +64,7 @@ chrome = next(c for c in ("/usr/bin/google-chrome", shutil.which("google-chrome"
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
     ctx = b.new_context(viewport={"width": 430, "height": 900}, user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile")
-    ctx.add_init_script("localStorage.setItem('aether_web', JSON.stringify({id:'wPh', tok:'t', gist:'g', key:'k', devName:'iPhone', kind:'phone'}));")
+    ctx.add_init_script("localStorage.setItem('friday_web', JSON.stringify({id:'wPh', tok:'t', gist:'g', key:'k', devName:'iPhone', kind:'phone'}));")
     ctx.route("https://api.github.com/**", gist)
     ctx.route("https://generativelanguage.googleapis.com/**", gemini)
     ctx.route("https://api.openverse.org/**", openverse)

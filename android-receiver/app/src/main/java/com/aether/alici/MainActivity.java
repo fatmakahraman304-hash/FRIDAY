@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private LocalPairing pairing;
     private long updateDownloadId = -1;
     private boolean updateInstallLaunched = false;
-    private static final String APK_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/aether-alici.apk";
+    private static final String APK_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/friday-alici.apk";
     private final Handler ui = new Handler(Looper.getMainLooper());
     // Keep exactly one status refresh loop. Do not cancel the APK updater's
     // separate checkUpdateDownload callback (regression in older versions).

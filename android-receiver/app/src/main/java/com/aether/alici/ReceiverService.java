@@ -277,7 +277,7 @@ public class ReceiverService extends Service {
                 }
                 case "look": return look(c, files, writes);
                 case "wifi": return wifi(arg, c.optString("password", ""));
-                case "aether": return openUrl(WEB);
+                case "friday": case "aether": return openUrl(WEB);
                 case "apps": return "Uygulamalar: " + String.join(", ", appLabels().keySet());
                 case "do": ProjectorAgent.preferModel(c.optString("model")); return startAgent(arg, c.optString("key"), c.optString("reply_to"));
                 case "stop": {

@@ -154,8 +154,8 @@ class Discovery:
         if self._started:
             return
         self._started = True
-        threading.Thread(target=self._listen, daemon=True, name="aether-discovery-rx").start()
-        threading.Thread(target=self._announce, daemon=True, name="aether-discovery-tx").start()
+        threading.Thread(target=self._listen, daemon=True, name="friday-discovery-rx").start()
+        threading.Thread(target=self._announce, daemon=True, name="friday-discovery-tx").start()
 
     def stop(self) -> None:
         self._stop.set()

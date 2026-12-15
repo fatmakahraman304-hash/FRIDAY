@@ -82,18 +82,12 @@ _LOCAL_COMMANDS = {
     "friday github testlerini çalıştır": "test",
 }
 from core.voice_commands import normalize_command
+from core.identity import BACKUP_DIRS
 
 _NORMALIZED_LOCAL_COMMANDS = {
     normalize_command(text): mode for text, mode in _LOCAL_COMMANDS.items()
 }
 
-
-# Accept old explicit invocations without presenting an old assistant identity.
-from core.identity import LEGACY_SPOKEN_NAME
-_NORMALIZED_LOCAL_COMMANDS.update({
-    key.replace('friday', LEGACY_SPOKEN_NAME, 1): value
-    for key, value in tuple(_NORMALIZED_LOCAL_COMMANDS.items()) if key.startswith('friday ')
-})
 
 
 def local_command_mode(text: str) -> str | None:
@@ -352,7 +346,7 @@ def self_release(instruction, player):
         changed = command(["git", "-c", "core.quotePath=false", "ls-files",
                            "--modified", "--others", "--exclude-standard"], cwd=folder)
         files = sorted(set(changed.splitlines()) - {""})
-        generated = (".aether_backup/",)
+        generated = tuple(d + "/" for d in BACKUP_DIRS)
         files = [name for name in files if not name.startswith(generated)]
         if not files:
             raise RuntimeError("Kod değişikliği üretilmedi.")
@@ -455,7 +449,7 @@ def _start(parameters, player):
                 _LOCK.release()
 
         try:
-            threading.Thread(target=prepare_and_edit, daemon=True, name="aether-self-edit").start()
+            threading.Thread(target=prepare_and_edit, daemon=True, name="friday-self-edit").start()
         except Exception:
             _LOCK.release()
             raise
@@ -490,7 +484,7 @@ def _start(parameters, player):
         finally:
             _LOCK.release()
     try:
-        threading.Thread(target=work,daemon=True,name='aether-github').start()
+        threading.Thread(target=work,daemon=True,name='friday-github').start()
     except RuntimeError:
         _LOCK.release()
         return 'Geliştirme işi başlatılamadı. Tekrar deneyebilirsiniz.'

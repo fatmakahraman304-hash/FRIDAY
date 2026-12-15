@@ -20,7 +20,7 @@ class AliciTest(unittest.TestCase):
         self.assertIn('.put("kind", "receiver")', svc)
         js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         ops = set(re.findall(r'case "(\w+)":', svc))
-        for op in ("key", "app", "url", "search", "type", "look", "wifi", "aether"):
+        for op in ("key", "app", "url", "search", "type", "look", "wifi", "friday"):
             self.assertIn(op, ops)
         self.assertIn("sendToReceiver(rx, { op", js)
         self.assertIn("aetheralici://setup?s=", js)

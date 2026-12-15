@@ -395,7 +395,7 @@ def group(name, objs):
 # ── studio ───────────────────────────────────────────────────────────────────
 
 def _meshes():
-    return [o for o in bpy.context.scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("aether_floor")]
+    return [o for o in bpy.context.scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
 
 
 def frame_camera(objs=None, yaw=-35.0, pitch=18.0, lens=60.0, margin=1.08):
@@ -443,7 +443,7 @@ def studio(target=None, floor=True, samples=128):
         bm = bmesh.new()
         bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=s * 20)
         fl = _mesh_obj("Zemin", bm)
-        fl["aether_floor"] = True
+        fl["friday_floor"] = True
         fl.location.z = min(lo.z, 0.0)
         fl.data.materials.append(plastic("Zemin", (0.16, 0.155, 0.15), 0.55))
     for name, loc, power, sz in (("Ana ışık", (-1.6, -1.4, 1.9), 110, 1.4), ("Dolgu", (1.9, -1.0, 0.9), 30, 2.0),

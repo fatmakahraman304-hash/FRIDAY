@@ -974,7 +974,7 @@ def test_panel_settings_survive():
     except Exception as e:
         check("PyQt6 available", False, str(e))
         return
-    app = QApplication.instance() or QApplication(["aether-providers-test"])  # noqa: F841 — must stay referenced
+    app = QApplication.instance() or QApplication(["friday-providers-test"])  # noqa: F841 — must stay referenced
 
     import ui as UI
     from memory.config_manager import (get_pipeline, get_provider_config,

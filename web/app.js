@@ -13,12 +13,23 @@
   const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
   const GH = 'https://api.github.com';
 
+  // Everything saved under the assistant's old name (aether_…) moves to FRIDAY's (friday_…), once.
+  for (const st of [localStorage, sessionStorage]) {
+    try {
+      for (const k of Object.keys(st)) if (k.startsWith('aether_')) {
+        const n = 'friday_' + k.slice(7);
+        if (st.getItem(n) === null) st.setItem(n, st.getItem(k));
+        st.removeItem(k);
+      }
+    } catch (_) { /* restricted/private browser storage */ }
+  }
+
   // Migrate user memory/settings to the new identity without dropping stored data.
   // Only the assistant's known keys are eligible; other applications' storage stays intact.
   try {
     const known = ['mem', 'recent', 'projects', 'arch_q', 'web'];
     for (const suffix of known) {
-      const target = 'aether_' + suffix;
+      const target = 'friday_' + suffix;
       if (localStorage.getItem(target) !== null) continue;
       const previous = Object.keys(localStorage).find(key =>
         key !== target && key.endsWith('_' + suffix));
@@ -30,11 +41,11 @@
   // ?selftest=1&kind=… — the FRIDAY self-check page loads the app in a frame with
   // an empty, throw-away profile: no keys, no shared memory, nothing saved.
   const SELFTEST = (() => { try { const q = new URLSearchParams(location.search); return q.get('selftest') === '1' ? { kind: q.get('kind') || 'auto', id: 'selftest' } : null; } catch { return null; } })();
-  const S = SELFTEST || (() => { try { const key = "aether_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); return JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); } catch { return {}; } })();
+  const S = SELFTEST || (() => { try { const key = "friday_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); return JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); } catch { return {}; } })();
 S.name = "FRIDAY";
   const assistantName = value => "FRIDAY";
   S.name = assistantName(S.name);
-  const save = () => { if (!SELFTEST) localStorage.setItem('aether_web', JSON.stringify(S)); };
+  const save = () => { if (!SELFTEST) localStorage.setItem('friday_web', JSON.stringify(S)); };
   if (!S.id) { S.id = 'w' + Math.random().toString(36).slice(2, 12); save(); }
   if (!['Aoede', 'Charon'].includes(S.voice)) S.voice = 'Aoede';  // only FRIDAY's and JARVIS's own voices
   // A setup link (…#s=<code>) carries the keys from one device to another —
@@ -96,7 +107,7 @@ S.name = "FRIDAY";
   // When Safari allows closing script-opened tabs the main assistant remains
   // at its current position, without losing the microphone/chat UI state.
   if (lanResult && window.opener) {
-    try { window.opener.postMessage({ type: 'aether-lan-result', text: lanResult }, location.origin); } catch {}
+    try { window.opener.postMessage({ type: 'friday-lan-result', text: lanResult }, location.origin); } catch {}
     try { window.close(); } catch {}
     // On iOS versions which refuse window.close(), keep this extra tab
     // lightweight instead of booting another FRIDAY session / GitHub sync.
@@ -207,7 +218,7 @@ S.name = "FRIDAY";
     const L = transcript.slice(-60);
     $('log').innerHTML = L.map(t => `<div class="msg ${t.role === 'user' ? 'u' : t.role === 'sys' ? 's' : 'j'}">${esc(t.text)}</div>`).join('');
     $('side-log').innerHTML = L.filter(t => t.role !== 'sys').slice(-10).map(t => `<div><b>${t.role === 'user' ? 'Sen' : 'FRIDAY'}:</b> ${esc(t.text.slice(0, 160))}</div>`).join('');
-    const lastJ = [...L].reverse().find(t => t.role === 'aether'), lastU = [...L].reverse().find(t => t.role === 'user');
+    const lastJ = [...L].reverse().find(t => t.role === 'friday'), lastU = [...L].reverse().find(t => t.role === 'user');
     if (lastJ || lastU) {
       $('reply').hidden = false;
       $('reply-you').textContent = lastU ? '“' + lastU.text.slice(0, 120) + '”' : '';
@@ -270,11 +281,11 @@ S.name = "FRIDAY";
     },
   };
   const J = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
-  let memory = J(localStorage.getItem('aether_mem'), {});
-  let recent = J(localStorage.getItem('aether_recent'), []);
+  let memory = J(localStorage.getItem('friday_mem'), {});
+  let recent = J(localStorage.getItem('friday_recent'), []);
   let devices = [];
   let recentQueue = [];
-  let pcProjects = J(localStorage.getItem('aether_projects'), []);
+  let pcProjects = J(localStorage.getItem('friday_projects'), []);
   // shared gallery (images.json; core/sync_hub.merge_gallery is the same rule)
   let gallery = [], galleryNew = [];
   function mergeGallery(a, b) {
@@ -301,9 +312,9 @@ S.name = "FRIDAY";
   // can be answered. Not read on every sync — only when searching.
   // Desktop side: core/sync_hub.py (archive_*).
   const Archive = {
-    pending: J(localStorage.getItem('aether_arch_q'), []), last: 0, busy: false,
+    pending: J(localStorage.getItem('friday_arch_q'), []), last: 0, busy: false,
     queue(t) { this.pending.push(t); this.save(); if (this.pending.length >= 16) this.flush(); },
-    save() { try { localStorage.setItem('aether_arch_q', JSON.stringify(this.pending.slice(-400))); } catch {} },
+    save() { try { localStorage.setItem('friday_arch_q', JSON.stringify(this.pending.slice(-400))); } catch {} },
     async id() {
       if (!Cloud.ok()) return '';
       const f = Cloud.cache || await Cloud.read();
@@ -411,7 +422,7 @@ S.name = "FRIDAY";
             if (!k || !v || entry((memory[c] || {})[k] || '').value === v) continue;
             memory[c] = memory[c] || {}; memory[c][k] = { value: v, updated: nowIso() }; n++;
           }
-          if (n) { localStorage.setItem('aether_mem', JSON.stringify(memory)); syncNow(); console.info('[öğrenme]', n, 'yeni bilgi'); }
+          if (n) { localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow(); console.info('[öğrenme]', n, 'yeni bilgi'); }
           return;
         } catch {}
       }
@@ -431,7 +442,7 @@ S.name = "FRIDAY";
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
       if (recentQueue.length) { recent = recent.concat(recentQueue).slice(-40); recentQueue = []; writes['recent.json'] = JSON.stringify(recent); }
       pcProjects = Object.entries(f).filter(([k]) => k.startsWith('projects-')).map(([, v]) => J(v, null)).filter(Boolean);
-      try { localStorage.setItem('aether_projects', JSON.stringify(pcProjects)); } catch {}
+      try { localStorage.setItem('friday_projects', JSON.stringify(pcProjects)); } catch {}
       const myInbox = J(f[`inbox-${S.id}.json`], []);
       if (myInbox.length) { runInbox(myInbox); writes[`inbox-${S.id}.json`] = '[]'; }
       const cloudG = J(f['images.json'], []);
@@ -447,8 +458,8 @@ S.name = "FRIDAY";
         writes['device-' + S.id + '.json'] = JSON.stringify(myBeat());
       }
       if (Object.keys(writes).length) await Cloud.write(writes);
-      localStorage.setItem('aether_mem', JSON.stringify(memory));
-      localStorage.setItem('aether_recent', JSON.stringify(recent));
+      localStorage.setItem('friday_mem', JSON.stringify(memory));
+      localStorage.setItem('friday_recent', JSON.stringify(recent));
       renderDevices();
       updateOwner();
       batteryWatch();
@@ -465,10 +476,10 @@ S.name = "FRIDAY";
     setTimeout(syncLoop, document.visibilityState !== 'visible' ? 180000 : isActive() ? 10000 : 45000);
   }
   // a device joining for the first time is learnt at once and said by the device with the voice
-  let knownDevs = J(localStorage.getItem('aether_known_devs'), null);
+  let knownDevs = J(localStorage.getItem('friday_known_devs'), null);
   function watchDevices() {
     const others = devices.filter(d => d.id && d.id !== S.id);
-    if (!knownDevs) { knownDevs = others.map(d => d.id); localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs)); return; }
+    if (!knownDevs) { knownDevs = others.map(d => d.id); localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs)); return; }
     for (const d of others) {
       if (knownDevs.includes(d.id)) continue;
       knownDevs.push(d.id);
@@ -477,7 +488,7 @@ S.name = "FRIDAY";
       toast('🔗 ' + d.name + ' bağlandı'); sys('🔗 ' + msg);
       if (amOwner() && ws && ready) tellBrain(msg);
     }
-    localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs.slice(-50)));
+    localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs.slice(-50)));
   }
   const CAP_TR = { mic: 'mikrofon', speaker: 'hoparlör', speech: 'konuşma tanıma', voice_tr: 'Türkçe ses', camera: 'kamera', screen: 'ekran',
     touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
@@ -564,7 +575,7 @@ S.name = "FRIDAY";
     upd(); b.addEventListener('levelchange', upd); b.addEventListener('chargingchange', upd); } catch {} })();
   // Low battery anywhere: said once by the device that has the voice
   // (core/sync_hub.low_battery is the same rule).
-  const batAlerted = new Set(J(sessionStorage.getItem('aether_bat'), []));
+  const batAlerted = new Set(J(sessionStorage.getItem('friday_bat'), []));
   function lowBattery(list) {
     const out = [];
     for (const d of list) {
@@ -572,7 +583,7 @@ S.name = "FRIDAY";
       if (d.charging || d.battery > 30) { batAlerted.delete(d.id); continue; }
       if (d.battery <= 15 && online(d) && !batAlerted.has(d.id)) { batAlerted.add(d.id); out.push(d); }
     }
-    try { sessionStorage.setItem('aether_bat', JSON.stringify([...batAlerted])); } catch {}
+    try { sessionStorage.setItem('friday_bat', JSON.stringify([...batAlerted])); } catch {}
     return out;
   }
   function batteryWatch() {
@@ -748,7 +759,7 @@ S.name = "FRIDAY";
         if (name in f) writes[name] = null;
       if (Object.keys(writes).length) await Cloud.write(writes);
       devices = devices.filter(d => !ids.includes(d.id));
-      if (Array.isArray(knownDevs)) { knownDevs = knownDevs.filter(id => !ids.includes(id)); localStorage.setItem('aether_known_devs', JSON.stringify(knownDevs)); }
+      if (Array.isArray(knownDevs)) { knownDevs = knownDevs.filter(id => !ids.includes(id)); localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs)); }
       renderDevices(); updateOwner();
       toast(ids.length === 1 ? 'Cihaz kaldırıldı' : `${ids.length} cihaz kaldırıldı`);
     } catch (e) { toast('Kaldırılamadı: ' + (e.message || e)); }
@@ -806,7 +817,7 @@ S.name = "FRIDAY";
     return ofKind.sort((a, b) => (online(b) - online(a)) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
   }
   // Something sent to this device by another one (desktop: sync_hub.send_to_device).
-  let inboxDone = J(localStorage.getItem('aether_inbox_done'), []);
+  let inboxDone = J(localStorage.getItem('friday_inbox_done'), []);
   function runInbox(cmds) {
     let did = false;
     for (const c of Array.isArray(cmds) ? cmds : []) {
@@ -851,7 +862,7 @@ S.name = "FRIDAY";
         }
       } catch (e) { console.warn('inbox', e); }
     }
-    if (did) localStorage.setItem('aether_inbox_done', JSON.stringify(inboxDone.slice(-200)));
+    if (did) localStorage.setItem('friday_inbox_done', JSON.stringify(inboxDone.slice(-200)));
     return did;
   }
   // ── "telefonumu bul": this device rings loudly until touched (or 30 s) ──
@@ -1084,7 +1095,7 @@ S.name = "FRIDAY";
       case 'remember': {
         const c = CATS.includes(a.category) ? a.category : 'notes';
         memory[c] = memory[c] || {}; memory[c][String(a.key)] = { value: String(a.value), updated: nowIso() };
-        localStorage.setItem('aether_mem', JSON.stringify(memory)); syncNow();
+        localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
         return `Kaydedildi: ${c}/${a.key}`;
       }
       case 'forget': {
@@ -1093,7 +1104,7 @@ S.name = "FRIDAY";
           delete memory[c][a.key]; done = true;
           memory._deleted = memory._deleted || {}; memory._deleted[c + '/' + a.key] = nowIso();
         }
-        localStorage.setItem('aether_mem', JSON.stringify(memory));
+        localStorage.setItem('friday_mem', JSON.stringify(memory));
         if (done && Cloud.ok()) { try { await Cloud.write({ 'memory.json': JSON.stringify(memory) }); } catch {} }
         return done ? 'Silindi.' : 'Bulunamadı.';
       }
@@ -1207,7 +1218,7 @@ S.name = "FRIDAY";
       case 'weather': return await weatherTool(a);
       case 'currency': return await currencyTool(a);
       case 'notifications': {
-        if ('Notification' in window && Notification.permission === 'granted' && J(localStorage.getItem('aether_push_key'), '')) return 'Bildirimler bu cihazda zaten açık.';
+        if ('Notification' in window && Notification.permission === 'granted' && J(localStorage.getItem('friday_push_key'), '')) return 'Bildirimler bu cihazda zaten açık.';
         openSetup(); return 'Ayarlar açıldı: kullanıcı "🔔 Bildirimleri aç" tuşuna bassın (izin bir dokunuş ister). Bunu ona söyle.';
       }
       case 'background_task': {
@@ -1296,16 +1307,16 @@ S.name = "FRIDAY";
     return [...new Set([S.textModel, ...TEXT_MODELS, ...found].filter(Boolean))];
   }
   const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview'];   // 2.5 is closed to new keys (404)
-  const NOQ_KEY = 'aether_img_noq', NOQ_REST = 6 * 3600e3;
-  let lastImage = (() => { try { return JSON.parse(sessionStorage.getItem('aether_img') || 'null'); } catch { return null; } })();
+  const NOQ_KEY = 'friday_img_noq', NOQ_REST = 6 * 3600e3;
+  let lastImage = (() => { try { return JSON.parse(sessionStorage.getItem('friday_img') || 'null'); } catch { return null; } })();
   let imgBusy = false;
   const geminiResting = () => { try { return Number(localStorage.getItem(NOQ_KEY) || 0) > Date.now(); } catch { return false; } };
   const restGemini = (on) => { try { on ? localStorage.setItem(NOQ_KEY, String(Date.now() + NOQ_REST)) : localStorage.removeItem(NOQ_KEY); } catch {} };
   const noQuota = (e) => /limit: 0|free_tier|billing|^40[34]\b/i.test(e);
   function keepImage(img) {
     lastImage = img;
-    try { sessionStorage.setItem('aether_img', JSON.stringify(lastImage)); }
-    catch { try { sessionStorage.setItem('aether_img', JSON.stringify({ ...img, data: '' })); } catch {} }
+    try { sessionStorage.setItem('friday_img', JSON.stringify(lastImage)); }
+    catch { try { sessionStorage.setItem('friday_img', JSON.stringify({ ...img, data: '' })); } catch {} }
   }
   async function geminiImage(prompt, edit, aspect) {
     const parts = edit && lastImage?.data
@@ -1362,7 +1373,7 @@ S.name = "FRIDAY";
   const blobToB64 = (blob) => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
   async function freeImage(en, aspect, seed) {
     const [w, h] = imageSize(aspect);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(en)}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true&enhance=false&referrer=aether`;
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(en)}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true&enhance=false&referrer=friday`;
     let err = '';
     for (let i = 0; i < 3; i++) {
       try {
@@ -1431,11 +1442,11 @@ S.name = "FRIDAY";
   });
   function imageBlob() { if (!lastImage.data) return null; const b = atob(lastImage.data), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], { type: lastImage.mime }); }
   $('img-dl').onclick = () => { if (!lastImage) return; if (!lastImage.data) { window.open(lastImage.url, '_blank'); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(imageBlob());
-    a.download = 'aether-' + Date.now() + (lastImage.mime.includes('jpeg') ? '.jpg' : '.png'); a.click(); };
+    a.download = 'friday-' + Date.now() + (lastImage.mime.includes('jpeg') ? '.jpg' : '.png'); a.click(); };
   $('img-share').onclick = async () => {
     if (!lastImage) return;
     if (!lastImage.data) { try { await navigator.share({ url: lastImage.url, title: 'FRIDAY' }); } catch { window.open(lastImage.url, '_blank'); } return; }
-    const file = new File([imageBlob()], 'aether.png', { type: lastImage.mime });
+    const file = new File([imageBlob()], 'friday.png', { type: lastImage.mime });
     try { if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'FRIDAY' }); else $('img-dl').click(); } catch {}
   };
   $('img-full').onclick = () => { try { $('img-view').requestFullscreen(); } catch {} };
@@ -1501,13 +1512,13 @@ S.name = "FRIDAY";
       const text = steps.join(' | ');
       if (text.length > 370) return 'Bu protokol çok uzun; adımları kısalt (en fazla 370 harf).';
       memory.preferences = memory.preferences || {}; memory.preferences[PROTO + n] = { value: text, updated: nowIso() };
-      localStorage.setItem('aether_mem', JSON.stringify(memory)); syncNow();
+      localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
       return `'${n}' protokolü kaydedildi (${steps.length} adım); bütün cihazlar biliyor.`;
     }
     if (act === 'delete') {
       if (!(n in saved)) return 'Böyle kayıtlı bir protokol yok.';
       delete memory.preferences[PROTO + n]; memory._deleted = memory._deleted || {}; memory._deleted['preferences/' + PROTO + n] = nowIso();
-      localStorage.setItem('aether_mem', JSON.stringify(memory));
+      localStorage.setItem('friday_mem', JSON.stringify(memory));
       if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `'${n}' protokolü silindi.`;
     }
@@ -1540,14 +1551,14 @@ S.name = "FRIDAY";
       let c; try { c = await here(); } catch (e) { return e.message; }
       const when = new Date().toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
       memory.notes[PLACE + name] = { value: `${c.latitude.toFixed(6)},${c.longitude.toFixed(6)} | ${when} | ±${Math.round(c.accuracy)} m`, updated: nowIso() };
-      localStorage.setItem('aether_mem', JSON.stringify(memory)); syncNow();
+      localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
       return `"${name}" konumu kaydedildi (±${Math.round(c.accuracy)} m). Bütün cihazlar biliyor.`;
     }
     const hit = places.find(([k]) => k.slice(PLACE.length) === name) || places.find(([k]) => k.includes(name));
     if (!hit) return `"${name}" diye kayıtlı bir yer yok.`;
     if (act === 'forget') {
       delete memory.notes[hit[0]]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + hit[0]] = nowIso();
-      localStorage.setItem('aether_mem', JSON.stringify(memory)); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
+      localStorage.setItem('friday_mem', JSON.stringify(memory)); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `"${hit[0].slice(PLACE.length)}" silindi.`;
     }
     const [coords, when] = entry(hit[1]).value.split('|').map(x => x.trim());
@@ -1616,10 +1627,10 @@ S.name = "FRIDAY";
     const color = piece === piece.toUpperCase() ? 'white' : 'black';
     return `<svg class="ch-piece ${color}" viewBox="0 0 45 45" aria-hidden="true" focusable="false"><g fill="var(--piece-fill)" stroke="var(--piece-stroke)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${PIECE_SHAPES[piece.toLowerCase()]}</g></svg>`;
   }
-  const chess = (() => { const g = J(localStorage.getItem('aether_chess'), null);
+  const chess = (() => { const g = J(localStorage.getItem('friday_chess'), null);
     return { sans: g?.sans || [], userWhite: g?.userWhite ?? true, level: g?.level || 'orta', teach: !!g?.teach, sel: null, hint: null, coach: '' }; })();
   function chessBoard() { const b = new CH.Board(); for (const san of chess.sans) { const m = b.parse(san); if (!m) break; b.push(m); } return b; }
-  const saveChess = () => localStorage.setItem('aether_chess', JSON.stringify({ sans: chess.sans, userWhite: chess.userWhite, level: chess.level, teach: chess.teach }));
+  const saveChess = () => localStorage.setItem('friday_chess', JSON.stringify({ sans: chess.sans, userWhite: chess.userWhite, level: chess.level, teach: chess.teach }));
   function chessState(b = chessBoard()) {
     const out = b.outcome(), pgn = chess.sans.map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '. ') + m).join(' ');
     const userTurn = b.white === chess.userWhite;
@@ -1756,7 +1767,7 @@ S.name = "FRIDAY";
   window.addEventListener('message', e => {
     // Only accept results from the actual window we opened, on our HTTPS origin.
     if (e.origin !== location.origin || !lanPopup || e.source !== lanPopup) return;
-    if (!e.data || e.data.type !== 'aether-lan-result') return;
+    if (!e.data || e.data.type !== 'friday-lan-result') return;
     const message = String(e.data.text || 'Komutun sonucu gelmedi').slice(0, 500);
     lanPopup = null;
     const result = $('rm-lan-result');
@@ -1924,7 +1935,7 @@ S.name = "FRIDAY";
     const act = String(a.action || 'list').toLowerCase(), item = String(a.item || '').trim();
     memory.notes = memory.notes || {};
     const items = Object.entries(memory.notes).filter(([k]) => k.startsWith(TODO));
-    const persist = () => { localStorage.setItem('aether_mem', JSON.stringify(memory)); syncNow(); };
+    const persist = () => { localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow(); };
     const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
     if (act === 'add') {
       if (!item) return 'Neyi ekleyeyim?';
@@ -1969,9 +1980,9 @@ S.name = "FRIDAY";
   // merge_reminders), so one set on the phone is known to the computer and the
   // other way round. Every device marks it due on its own; only the device that
   // has the voice says it out loud.
-  let reminders = J(localStorage.getItem('aether_rem'), []);
-  let remFired = J(localStorage.getItem('aether_rem_fired'), []);
-  const saveRem = () => { localStorage.setItem('aether_rem', JSON.stringify(reminders)); localStorage.setItem('aether_rem_fired', JSON.stringify(remFired.slice(-200))); };
+  let reminders = J(localStorage.getItem('friday_rem'), []);
+  let remFired = J(localStorage.getItem('friday_rem_fired'), []);
+  const saveRem = () => { localStorage.setItem('friday_rem', JSON.stringify(reminders)); localStorage.setItem('friday_rem_fired', JSON.stringify(remFired.slice(-200))); };
   const REM_KEEP = 24 * 3600e3;
   function mergeReminders(a, b, now = Date.now()) {
     const by = new Map();
@@ -2084,14 +2095,14 @@ S.name = "FRIDAY";
   window.addEventListener('online', () => { toast('İnternet geri geldi'); if (wantLive || micOn || offlineQueue.length) connect().then(flushOffline).catch(() => {}); else setState('idle'); });
 
   // ── the brain: Gemini Live ───────────────────────────────────────────────
-  let ws = null, ready = false, wantLive = false, variant = +(localStorage.getItem('aether_variant') || 0), connecting = null;
+  let ws = null, ready = false, wantLive = false, variant = +(localStorage.getItem('friday_variant') || 0), connecting = null;
   // Gemini closes a live session every ~10 minutes and on network blips. With the
   // resumption handle the next session carries on the same conversation instead
   // of starting from nothing (the desktop does the same in main.py).
   const RESUME_MS = 2 * 3600e3;
-  let resume = J(sessionStorage.getItem('aether_resume'), null);
+  let resume = J(sessionStorage.getItem('friday_resume'), null);
   const resumeHandle = () => (resume && Date.now() - resume.t < RESUME_MS ? resume.h : '');
-  function setResume(h) { resume = h ? { h, t: Date.now() } : null; try { h ? sessionStorage.setItem('aether_resume', JSON.stringify(resume)) : sessionStorage.removeItem('aether_resume'); } catch {} }
+  function setResume(h) { resume = h ? { h, t: Date.now() } : null; try { h ? sessionStorage.setItem('friday_resume', JSON.stringify(resume)) : sessionStorage.removeItem('friday_resume'); } catch {} }
   function systemText() {
     const r = recent.slice(-16).map(t => `[${t.device}] ${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${t.text}`).join('\n');
     const pcs = devices.filter(d => d.kind === 'pc').map(d => `${d.name} (${online(d) ? 'açık' : 'kapalı'})`).join(', ') || 'yok';
@@ -2140,7 +2151,7 @@ S.name = "FRIDAY";
           const msg = typeof e.data === 'string' ? JSON.parse(e.data) : JSON.parse(new TextDecoder().decode(e.data));
           if (msg.setupComplete !== undefined) {
             opened = true; ws = sock; ready = true; connecting = null;
-            if (v !== variant) { variant = v; localStorage.setItem('aether_variant', String(v)); }
+            if (v !== variant) { variant = v; localStorage.setItem('friday_variant', String(v)); }
             setState(micOn ? 'listening' : 'idle'); resolve(); return;
           }
           onServer(msg);
@@ -2172,7 +2183,7 @@ S.name = "FRIDAY";
       const sc = m.serverContent;
       if (sc.interrupted) { stopPlayback(); }
       if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); setState('thinking'); }
-      if (sc.outputTranscription?.text) { if (!outOpen) { closeTurnsOf('user'); outOpen = true; } addTurn('aether', sc.outputTranscription.text); }
+      if (sc.outputTranscription?.text) { if (!outOpen) { closeTurnsOf('user'); outOpen = true; } addTurn('friday', sc.outputTranscription.text); }
       for (const p of sc.modelTurn?.parts || []) {
         if (p.thought) continue;          // the model's own reasoning: never shown, never spoken
         if (p.inlineData?.data && /audio/.test(p.inlineData.mimeType || 'audio')) playPcm(p.inlineData.data);
@@ -2182,7 +2193,7 @@ S.name = "FRIDAY";
       }
       if (sc.modelTurn?.parts?.some(p => p.inlineData?.data && !p.thought)) hadAudio = true;
       if (sc.turnComplete) {
-        if (pendingText && !hadAudio && !transcript.some(t => t.open && t.role === 'aether')) addTurn('aether', pendingText);
+        if (pendingText && !hadAudio && !transcript.some(t => t.open && t.role === 'friday')) addTurn('friday', pendingText);
         pendingText = ''; hadAudio = false;
         outOpen = false; closeTurns(); syncSoon(); emit('turn'); if (!playing()) setState(micOn ? 'listening' : 'idle'); }
     }
@@ -2288,7 +2299,7 @@ S.name = "FRIDAY";
     if (!parseLanUrl(S.lanRemote)) return null;
     let t = String(input || '').trim().toLocaleLowerCase('tr-TR')
       .replace(/[’‘]/g, "'").replace(/[.!?]+$/g, '').trim()
-      .replace(/^(?:hey\s+)?(?:aether|aether|cervis)\s*[,:\s]+/u, '');
+      .replace(/^(?:hey\s+)?(?:friday|fraydey|fırayday)\s*[,:\s]+/u, '');
     const explicit = /^(?:projeksiyonda|projeksiyonumda|projektörde|perdede|televizyonda|tv'de|tvde)\s+/u.test(t);
     if (explicit) t = t.replace(/^(?:projeksiyonda|projeksiyonumda|projektörde|perdede|televizyonda|tv'de|tvde)\s+/u, '');
     if (!t || /^(?:nasıl|neden|niye|hangi|kim|kaç|ne\s+zaman)\b/u.test(t)) return null;
@@ -2546,9 +2557,9 @@ S.name = "FRIDAY";
     if (!pub) return 'Bildirim anahtarı henüz yok: bilgisayarda FRIDAY bir kez açılınca oluşur. Sonra tekrar dene.';
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
-    if (sub && J(localStorage.getItem('aether_push_key'), '') !== pub) { await sub.unsubscribe(); sub = null; }
+    if (sub && J(localStorage.getItem('friday_push_key'), '') !== pub) { await sub.unsubscribe(); sub = null; }
     sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(pub) });
-    localStorage.setItem('aether_push_key', JSON.stringify(pub));
+    localStorage.setItem('friday_push_key', JSON.stringify(pub));
     await Cloud.write({ [`push-sub-${S.id}.json`]: JSON.stringify(sub.toJSON()) });
     return 'Bildirimler açık: sayfa kapalıyken de hatırlatıcılar, gönderilenler ve güvenlik uyarıları bildirim olarak gelecek (bilgisayardaki FRIDAY açıkken).';
   }
@@ -2557,7 +2568,7 @@ S.name = "FRIDAY";
   $('f-alici').onclick = async () => {
     const st = $('f-status');
     const isAndroidTv = /Android/i.test(navigator.userAgent) && !/Mobile/i.test(navigator.userAgent);
-    if (isAndroidTv) { window.open(ALICI_APK, '_blank'); st.textContent = 'İndirilen aether-alici.apk\'yı aç ve kur (bilinmeyen kaynaklara izin ver). Sonra telefonda "Alıcıyı bağla"ya bas.'; return; }
+    if (isAndroidTv) { window.open(ALICI_APK, '_blank'); st.textContent = 'İndirilen FRIDAY uygulamasını (APK) aç ve kur (bilinmeyen kaynaklara izin ver). Sonra telefonda "Alıcıyı bağla"ya bas.'; return; }
     const manual = 'Alıcı projeksiyona kurulur, telefona değil. Projeksiyonun tarayıcısında şu adresi aç: ' + ALICI_SHORT + ' — indirilen dosyayı kur, sonra burada "Alıcıyı bağla"ya bas.';
     try { if (Cloud.ok()) await syncNow(); } catch (e) {}
     const pc = findPc('');
@@ -2682,18 +2693,18 @@ S.name = "FRIDAY";
   if (lanResult) {
     let wasMic = false, restore = '';
     try {
-      wasMic = sessionStorage.getItem('aether_lan_was_mic') === '1';
-      restore = sessionStorage.getItem('aether_lan_restore') || '';
-      sessionStorage.removeItem('aether_lan_restore');
-      sessionStorage.removeItem('aether_lan_was_mic');
+      wasMic = sessionStorage.getItem('friday_lan_was_mic') === '1';
+      restore = sessionStorage.getItem('friday_lan_restore') || '';
+      sessionStorage.removeItem('friday_lan_restore');
+      sessionStorage.removeItem('friday_lan_was_mic');
     } catch {}
     setTimeout(() => {
       sys('📽️ Projeksiyon: ' + lanResult + (wasMic ? ' Konuşmak için mikrofona yeniden dokun.' : ''));
       toast('📽️ ' + lanResult);
       if (restore === 'remote') {
         $('t-remote').click();
-        try { $('s-remote').scrollTop = Number(sessionStorage.getItem('aether_lan_scroll') || 0); } catch {}
-        sessionStorage.removeItem('aether_lan_scroll');
+        try { $('s-remote').scrollTop = Number(sessionStorage.getItem('friday_lan_scroll') || 0); } catch {}
+        sessionStorage.removeItem('friday_lan_scroll');
       }
     }, 350);
   }

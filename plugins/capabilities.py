@@ -27,7 +27,7 @@ GROUPS = [
                              "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control"]),
     ("Dosyalar", ["file_controller", "file_processor", "disk_cleanup", "search_history"]),
     ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "file_to_device", "android_device", "tv_screen",
-                              "wake_lan", "aether_everywhere"]),
+                              "wake_lan", "friday_everywhere"]),
     ("Bilgi ve araştırma", ["web_search", "weather_report", "currency", "flight_finder", "scan_research"]),
     ("Medya ve görsel", ["youtube_video", "video_player", "generate_image", "gallery", "normal_map"]),
     ("3B ve tasarım", ["blender_studio", "camera_scan", "capacity_simulation"]),

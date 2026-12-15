@@ -68,7 +68,7 @@ class RestartHelperTests(unittest.TestCase):
             (root / "tools/restart_app.py").write_text("# test")
             child = Mock()
             child.poll.return_value = 0
-            with patch.dict(os.environ, {"LOCALAPPDATA": directory, "AETHER_MANAGED_RESTART": "0"}), patch(
+            with patch.dict(os.environ, {"LOCALAPPDATA": directory, "FRIDAY_MANAGED_RESTART": "0"}), patch(
                     "core.restart_manager.subprocess.Popen", return_value=child):
                 with self.assertRaisesRegex(RuntimeError, "hemen sonlandı"):
                     schedule_restart(root, 1234, executable=sys.executable)

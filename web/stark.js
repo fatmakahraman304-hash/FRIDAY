@@ -1,5 +1,5 @@
 /* FRIDAY · Gece Moru shell. Rearranges the live controls of every FRIDAY page
- * into a JARVIS-style heads-up display: corner brackets, a telemetry column,
+ * into a holographic heads-up display: corner brackets, a telemetry column,
  * the holographic core in the centre and a command deck at the bottom.
  * It only moves existing elements, so every id app.js relies on keeps working. */
 (() => {

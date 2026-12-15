@@ -59,7 +59,7 @@ def private_path(name):
         return True
     if path.parts[0] == 'memory' and path.suffix != '.py':
         return True
-    if path.parts[0] == 'config' and name not in ('config/__init__.py', 'config/aether.ico'):
+    if path.parts[0] == 'config' and name not in ('config/__init__.py', 'config/friday.ico'):
         return True
     if path.name.startswith('.aether-update') or path.name.endswith('.aether-new'):
         return True

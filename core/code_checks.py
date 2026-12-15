@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from core.identity import BACKUP_DIRS
 
 _GUIDE_FILES = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
                 ".cursorrules", ".github/copilot-instructions.md")
@@ -54,7 +55,7 @@ _GUIDE_CHARS = 40_000
 _HARNESS = Path(__file__).with_name("_smoke_harness.py")
 _SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
               "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
-              ".idea", ".vscode", ".next", "target", ".aether_backup"}
+              ".idea", ".vscode", ".next", "target", *BACKUP_DIRS}
 _TEST_TIMEOUT = 180
 
 
@@ -484,7 +485,7 @@ def runtime_problems(folder: Path, written: dict[str, str], originals: dict[str,
         r = subprocess.run(
             [stack["python"], str(_HARNESS), str(folder),
              json.dumps({"imports": imports, "plugins": plugin_runs,
-                         "profile": "aether" if "aether" in stack["profiles"] else ""})],
+                         "profile": "friday" if "friday" in stack["profiles"] else ""})],
             cwd=str(folder), env=env, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=limit)
     except subprocess.TimeoutExpired as e:
@@ -597,13 +598,13 @@ def test_regressions(before: dict | None, after: dict | None) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 #  Profiles
 # ─────────────────────────────────────────────────────────────────────────────
-class _AetherProfile:
+class _FridayProfile:
     """This assistant, improved by itself. Its rules cannot be read from the
     files alone: tools run on worker threads, Qt widgets may only be made on
     the main thread, and the screen is reached through thread-safe `player`
     methods. Learned the hard way — see AGENTS.md."""
 
-    name = "aether"
+    name = "friday"
     _WIDGETS = ("PyQt6.QtWidgets", "PyQt6.QtGui")
     _TOOL_DIRS = ("plugins/", "actions/")
     # run() is only called when nothing in the plugin can act on the world:
@@ -731,7 +732,7 @@ class _AetherProfile:
         return out
 
 
-_PROFILES = [_AetherProfile()]
+_PROFILES = [_FridayProfile()]
 
 
 def static_problems(folder: Path, written: dict[str, str], stack: dict) -> dict[str, str]:

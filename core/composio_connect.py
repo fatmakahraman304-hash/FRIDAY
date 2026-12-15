@@ -105,7 +105,7 @@ class McpClient:
         if self._sid is not None:
             return
         self._rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                 "clientInfo": {"name": "aether", "version": "1.0"}})
+                                 "clientInfo": {"name": "friday", "version": "1.0"}})
         if self._sid is None:
             self._sid = ""            # stateless server: no session header needed
         try:

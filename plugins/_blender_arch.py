@@ -628,7 +628,7 @@ def furnish(b, plan):
                 r, h = (0.05, 0.02) if kind == "spot" else (0.2, 0.06)
                 lamp = cylinder(name, r, h, (at[0], at[1], ceiling - h / 2), bevel=0.003)
                 assign(lamp, m["light"])
-            lamp["aether_hangs"] = True
+            lamp["friday_hangs"] = True
             made.append(lamp)
     return made
 
@@ -857,7 +857,7 @@ def building(plan):
             import traceback
             traceback.print_exc()
             root_note = f"Mobilya yerleştirilemedi: {type(exc).__name__}: {exc}"
-            print("AETHER_FURNISH_FAILED::" + root_note[:300])
+            print("FRIDAY_FURNISH_FAILED::" + root_note[:300])
     if b.site:                                             # the parcel, its kerb and the road
         site_works(b, mats)
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
@@ -867,7 +867,7 @@ def building(plan):
         try:
             exec(compile(code, f"ek: {ex.get('name', 'ek')}", "exec"), globals())
         except Exception as exc:
-            raise RuntimeError(f"AETHER_EXTRA_FAILED::{ex.get('name', 'ek')}::{type(exc).__name__}: {exc}") from exc
+            raise RuntimeError(f"FRIDAY_EXTRA_FAILED::{ex.get('name', 'ek')}::{type(exc).__name__}: {exc}") from exc
     bpy.context.view_layer.update()
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
@@ -878,7 +878,7 @@ def building(plan):
 def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0):
     """Grass site, sun and sky for buildings, and an architectural camera (35 mm)."""
     scene = bpy.context.scene
-    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("aether_floor")]
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
     span = max((size(o).length for o in objs), default=10.0)
     bm = bmesh.new()
     bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=span * 6)
@@ -887,7 +887,7 @@ def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0):
     bm.free()
     site = bpy.data.objects.new("Arazi", me)
     scene.collection.objects.link(site)
-    site["aether_floor"] = True
+    site["friday_floor"] = True
     site.location.z = -0.001
     mat, nt, bsdf = _principled("Çim")
     noise = nt.nodes.new("ShaderNodeTexNoise")

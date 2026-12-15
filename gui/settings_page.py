@@ -217,7 +217,7 @@ class SettingsPage(QDialog):
         action(brain, 'Motor ve sağlayıcılar', 'Konuşma ve arka plan modellerini seç.', owner._open_providers)
         # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
         # and for hard questions. Keys are stored by config_manager (encrypted).
-        from core import aether_agent as _agent, frontier as _frontier
+        from core import friday_agent as _agent, frontier as _frontier
         smart_row = card(brain, 'İsteğe bağlı ücretli zekâ (GPT-6 Astra · Claude Opus)',
                          'FRIDAY varsayılan olarak tamamen ücretsizdir: kod ajanı ücretsiz NVIDIA ve Gemini '
                          'modelleriyle plan yapar, geniş düşünür, test eder ve kendi değişikliğini gözden '
