@@ -18,6 +18,10 @@ def main():
     args = parser.parse_args()
     try:
         changed = config.configure_credential_storage(args.enable) if not args.status else False
+        if args.disable:      # FRIDAY switches protection on by itself only while this marker is absent
+            config._protection_opt_out().write_text("kullanıcı kapattı\n", encoding="utf-8")
+        elif args.enable:
+            config._protection_opt_out().unlink(missing_ok=True)
         print(json.dumps({**config.credential_storage_status(), 'changed': changed}))
     except (OSError, ValueError, StorageError):
         raise SystemExit('Credential storage operation failed. Files were preserved; check the Windows profile and existing backups.') from None

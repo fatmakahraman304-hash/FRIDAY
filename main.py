@@ -4724,6 +4724,13 @@ def main():
 
     def runner():
         ui.wait_for_api_key()
+        try:
+            from memory.config_manager import protect_by_default
+            note = protect_by_default()
+            if note:
+                ui.write_log("SYS: " + note)
+        except Exception as exc:
+            print(f"[FRIDAY] Anahtar koruması denetlenemedi: {type(exc).__name__}")
         friday = FridayLive(ui)
         holder["friday"] = friday
         try:

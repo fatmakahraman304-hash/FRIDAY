@@ -705,8 +705,8 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             out = install()
             try:
                 ensure_live(executable())
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[Blender] canlı bağlantı eklentisi kurulamadı: {type(exc).__name__}: {exc}")
             return out
         # Installing software (and accepting its licence) is the user's decision, pressed on the
         # HUD — never a flag the model writes (security audit M-8).

@@ -25,7 +25,9 @@ def summary(info: dict) -> str:
             return "Yerel dal ile GitHub dalı ayrı ayrı ilerlemiş. Güncellemek için önce commitleri birleştirmek gerekiyor."
         return "Yerel dal GitHub sürümünün ilerisinde. Alınacak güncelleme yok."
     if not info.get("newer"):
-        return f"FRIDAY güncel (sürüm {info.get('current', '')[:8]})."
+        sec = info.get("security") or {}
+        warn = f" {sec['label']}" if sec.get("stale") else ""
+        return f"FRIDAY güncel (sürüm {info.get('current', '')[:8]}).{warn}"
     ch = info.get("changes") or []
     lines = "\n".join(f"- {c}" for c in ch[:10])
     count = f", {info['behind']} değişiklik" if info.get('behind') else ""

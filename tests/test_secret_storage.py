@@ -50,6 +50,19 @@ class ProtectedSettings(unittest.TestCase):
     def enable(self):
         self.assertTrue(config.configure_credential_storage(True))
 
+    def test_protection_is_on_by_default_unless_the_user_turned_it_off(self):
+        """Security audit M-6: keys are bound to the Windows profile without being asked,
+        once, and an explicit --disable is respected afterwards."""
+        with patch.object(config, 'CONFIG_DIR', self.root):
+            self.assertIn('DPAPI', config.protect_by_default())
+            self.assertNotIn(b'synthetic-primary-secret', self.path.read_bytes())
+            self.assertEqual(config.read_config()['gemini_api_key'], 'synthetic-primary-secret')
+            self.assertEqual(config.protect_by_default(), '')          # already protected
+            self.assertTrue(config.configure_credential_storage(False))
+            config._protection_opt_out().write_text('x', encoding='utf-8')
+            self.assertEqual(config.protect_by_default(), '')          # the user's choice stands
+            self.assertIn(b'synthetic-primary-secret', self.path.read_bytes())
+
     def without_mode(self, data):
         return {k: v for k, v in data.items() if k != storage.MARKER}
 

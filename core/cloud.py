@@ -1786,8 +1786,15 @@ def serve(runtime, host: str, port: int, cert: Path, key: Path):
 
     def blocked(ip):
         with fails_lock:
-            fails[ip] = [t for t in fails.get(ip, []) if time.time() - t < 900]
-            return len(fails[ip]) >= 10
+            recent = [t for t in fails.get(ip, []) if time.time() - t < 900]
+            if recent:
+                fails[ip] = recent[-20:]
+            else:
+                fails.pop(ip, None)              # an address that stopped failing is forgotten
+            if len(fails) > 10000:               # a scan from many addresses cannot fill memory (audit L-1)
+                for old in sorted(fails, key=lambda a: fails[a][-1])[:len(fails) - 10000]:
+                    fails.pop(old, None)
+            return len(recent) >= 10
 
     class Server(ThreadingHTTPServer):
         daemon_threads = allow_reuse_address = True

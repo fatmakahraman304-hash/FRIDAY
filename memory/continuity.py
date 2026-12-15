@@ -80,6 +80,21 @@ def record(role, text):
 
 
 
+def forget_text(value) -> int:
+    """Erase journal lines that quote a forgotten memory (security audit M-7). Only values of
+    six characters or more, so a short word cannot wipe unrelated conversation. secure_delete
+    overwrites the freed pages instead of leaving the text in the file. Returns rows erased."""
+    value = str(value or "").strip()
+    if len(value) < 6:
+        return 0
+    with _write_lock, connect() as db:
+        db.execute("PRAGMA secure_delete=ON")
+        n = 0
+        for table in ("events", "realtime_events"):
+            n += db.execute(f"DELETE FROM {table} WHERE instr(text, ?) > 0", (value,)).rowcount
+        return n
+
+
 def record_realtime(role, text):
     """Separate local journal; not included in shared prompt_context or search."""
     if role not in ("Kullanıcı", "FRIDAY"):

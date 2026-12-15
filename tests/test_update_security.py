@@ -442,6 +442,19 @@ class UpdaterIntegration(Trust):
                 self.assertTrue(app_updater.update(f.root, progress=lambda _: None)[0])
             self.assertEqual(f.git("rev-parse", "HEAD").strip(), new)
 
+    def test_38b_freeze_is_reported(self):
+        """Security audit M-9: an out-of-date signed manifest for the newest release is a warning."""
+        from core import app_updater
+        sha = "c" * 40
+        fresh = self.manifest(commit=sha)
+        old = self.manifest(commit=sha, now=NOW - 40 * 86400)
+        with patch.object(app_updater, "_get", side_effect=[self.keyring_bytes, fresh]):
+            self.assertEqual(app_updater._freshness(sha), "")
+        with patch.object(app_updater, "_get", side_effect=[self.keyring_bytes, old]):
+            self.assertIn("dondurma", app_updater._freshness(sha))
+        with patch.object(app_updater, "_get", side_effect=[self.keyring_bytes, self.manifest(commit="d" * 40)]):
+            self.assertIn("başka bir commit", app_updater._freshness(sha))
+
     def test_39_unenrolled_update_is_labelled_unverified(self):
         from core import app_updater
         (self.dir / "roots.json").unlink()

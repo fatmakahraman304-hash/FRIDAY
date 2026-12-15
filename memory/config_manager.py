@@ -153,6 +153,27 @@ def configure_credential_storage(enabled: bool) -> bool:
     return True
 
 
+def _protection_opt_out() -> Path:
+    return CONFIG_DIR / ".credential_protection_off"
+
+
+def protect_by_default() -> str:
+    """Windows: bind the stored API keys to this Windows profile (DPAPI) unless the user turned
+    that off (tools/credential_storage.py --disable). Security audit M-6: keys used to sit in
+    plain text by default, readable by any program the user runs. Reversible at any time with
+    --disable. Returns what happened, in a short sentence ('' when nothing changed)."""
+    try:
+        if not _storage.available() or not CONFIG_FILE.exists() or _protection_opt_out().exists():
+            return ""
+        if credential_storage_status().get("primary") != "plaintext":
+            return ""
+        if configure_credential_storage(True):
+            return "API anahtarları bu Windows hesabına bağlandı (DPAPI). Kapatmak: tools/credential_storage.py --disable"
+    except Exception as exc:                      # never risk the settings file over this
+        return f"Anahtar koruması açılamadı, dosya olduğu gibi bırakıldı: {type(exc).__name__}"
+    return ""
+
+
 def credential_storage_status() -> dict:
     def state(path):
         if not path.exists():

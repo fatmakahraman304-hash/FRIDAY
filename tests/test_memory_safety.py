@@ -58,6 +58,22 @@ class MemorySafety(unittest.TestCase):
         with patch("memory.continuity.search", return_value=""):
             self.assertNotIn("private avocado", mm.search_memory("avocado"))
 
+    def test_forgetting_erases_the_archive_copy_and_journal_lines(self):
+        """Security audit M-7: forgotten means gone from the disk, not only hidden."""
+        from memory import continuity
+        with patch.object(continuity, "data_dir", return_value=Path(self.tmp.name) / "data"):
+            continuity.record("Kullanıcı", "kapı şifresi 4471-KIRMIZI, unutma")
+            continuity.record("Kullanıcı", "bugün hava güzel")
+            mm.ARCHIVE_PATH.write_text(json.dumps({"notes": {"kapi": {"value": "4471-KIRMIZI"}, "other": {"value": "x"}}}))
+            out = mm.forget("kapi")
+            self.assertIn("1 satır", out)
+            self.assertNotIn("4471-KIRMIZI", mm.ARCHIVE_PATH.read_text())
+            self.assertIn("other", json.loads(mm.ARCHIVE_PATH.read_text())["notes"])
+            with continuity.connect() as db:
+                texts = [r[0] for r in db.execute("SELECT text FROM events")]
+            self.assertEqual(texts, ["bugün hava güzel"])
+            self.assertEqual(continuity.forget_text("abc"), 0)       # too short to erase safely
+
     def test_second_forget_beats_fast_relearning_on_another_device(self):
         from datetime import datetime, timezone
         from core.sync_hub import merge_memory
