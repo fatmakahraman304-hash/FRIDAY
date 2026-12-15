@@ -21,11 +21,31 @@ BANNED_NAMES = {"__import__", "exec", "eval", "compile", "open", "globals", "loc
                 "breakpoint", "input", "help", "memoryview", "__builtins__", "getattr", "setattr",
                 "delattr", "exit", "quit"}
 # Blender calls that open, save, install, link or run something outside the scene being built.
+# Names that never appear in ordinary modelling are refused wherever they occur (an alias such
+# as `w = bpy.ops.wm` does not get round them); common words (link, append …) only on the
+# Blender paths where they load or run files, so objects.link() and materials.append() still work.
 BANNED_ATTRS = {"save_as_mainfile", "save_mainfile", "open_mainfile", "read_homefile",
                 "read_factory_settings", "python_file_run", "execfile", "run_script", "as_module",
                 "driver_namespace", "handlers", "addon_install", "addon_enable", "addon_remove",
-                "script", "preferences", "link", "append", "lib_relocate", "quit_blender",
-                "url_open", "system", "popen", "subprocess"}
+                "lib_relocate", "quit_blender", "url_open", "popen", "subprocess", "libraries"}
+BANNED_PATHS = ("bpy.ops.wm.", "bpy.ops.script.", "bpy.ops.preferences.", "bpy.ops.text.",
+                "bpy.ops.file.", "bpy.data.libraries.", "bpy.utils.", "bpy.app.")
+ALLOWED_PATHS = ("bpy.app.version", "bpy.app.version_string", "bpy.utils.units",
+                 # importing / exporting a model is part of modelling (_blender_brain.py's guide)
+                 "bpy.ops.wm.obj_import.", "bpy.ops.wm.obj_export.", "bpy.ops.wm.stl_import.",
+                 "bpy.ops.wm.stl_export.", "bpy.ops.wm.ply_import.", "bpy.ops.wm.ply_export.",
+                 "bpy.ops.wm.usd_import.", "bpy.ops.wm.usd_export.")
+
+
+def _dotted(node) -> str:
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
 
 
 class UnsafeScript(ValueError):
@@ -38,6 +58,7 @@ def check(code: str, *, filename: str = "friday_script.py") -> None:
         tree = ast.parse(code or "", filename=filename)
     except SyntaxError as exc:
         raise UnsafeScript(f"betik okunamadı: {exc.msg} (satır {exc.lineno})") from None
+    inner = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}   # judge whole chains
     for node in ast.walk(tree):
         line = getattr(node, "lineno", "?")
         if isinstance(node, ast.Import):
@@ -52,6 +73,12 @@ def check(code: str, *, filename: str = "friday_script.py") -> None:
         elif isinstance(node, ast.Attribute):
             if node.attr.startswith("__") or node.attr in BANNED_ATTRS:
                 raise UnsafeScript(f"satır {line}: '.{node.attr}' kullanılamaz")
+            if (node.attr in ("link", "append", "open_mainfile") and isinstance(node.value, ast.Attribute)
+                    and node.value.attr == "wm"):
+                raise UnsafeScript(f"satır {line}: '.wm.{node.attr}' kullanılamaz")
+            path = _dotted(node) + "."
+            if id(node) not in inner and path.startswith(BANNED_PATHS) and not path.startswith(ALLOWED_PATHS):
+                raise UnsafeScript(f"satır {line}: '{path[:-1]}' kullanılamaz")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__") \
                 and node.value.endswith("__"):
             raise UnsafeScript(f"satır {line}: '{node.value}' kullanılamaz")

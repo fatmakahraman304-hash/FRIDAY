@@ -328,10 +328,10 @@ def run_script(job, request):
             exec(compile(kit.read_text(encoding="utf8"), str(kit), "exec"), env)
     env["__name__"] = "__main__"
     try:
-        _guard().check(code)                                   # model output is read before it runs
-    except Exception as exc:
-        raise RuntimeError(f"FRIDAY_UNSAFE_SCRIPT::{exc}") from None
-    try:
+        try:
+            _guard().check(code)                               # model output is read before it runs
+        except Exception as exc:                               # → the same report as any failure,
+            raise RuntimeError(f"FRIDAY_UNSAFE_SCRIPT: {exc}. Betiği yalnız bpy/bmesh/mathutils ile yaz.") from None
         exec(compile(code, "friday_script.py", "exec"), env)
         bpy.context.view_layer.update()
     except Exception:

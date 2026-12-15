@@ -135,7 +135,13 @@ class BlenderGuard(unittest.TestCase):
               "bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 1))\n"
               "o = bpy.context.active_object\no.name = 'Masa'\no.location += Vector((1, 0, 0))\n"
               "bpy.context.scene.render.filepath = str(OUT / 'r.png')\n"
-              "for i in range(3):\n    box(f'k{i}', (i, 0, 0), (1, 1, 1))\n")
+              "for i in range(3):\n    box(f'k{i}', (i, 0, 0), (1, 1, 1))\n"
+              "cam = bpy.data.objects.new('Kamera', bpy.data.cameras.new('K'))\n"
+              "bpy.context.collection.objects.link(cam)\n"
+              "mat = bpy.data.materials.new('Krom')\no.data.materials.append(mat)\n"
+              "bpy.context.preferences.system.memory_cache_limit = 1024\n"
+              "if bpy.app.version >= (4, 0, 0):\n    pass\n"
+              "bpy.ops.wm.obj_import(filepath=str(OUT / 'm.obj'))\n")
         self.assertEqual(self.g.reason(ok), "")
 
     def test_reaching_outside_modelling_is_refused(self):
@@ -153,6 +159,12 @@ class BlenderGuard(unittest.TestCase):
                "bpy.app.handlers.load_post.append(f)",
                "bpy.ops.preferences.addon_install(filepath='x.zip')",
                "bpy.data.texts['a'].as_module()",
+               "bpy.ops.wm.link(filepath='x.blend')",
+               "w = bpy.ops.wm\nw.save_as_mainfile(filepath='x')",
+               "o = bpy.ops\no.wm.link(filepath='x.blend')",
+               "w = bpy.ops.wm",
+               "bpy.data.libraries.load('x.blend')",
+               "bpy.utils.register_class(X)",
                "x = '__globals__'",
                "from . import y",
                "def f(:"]
