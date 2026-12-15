@@ -14,8 +14,39 @@
  */
 (() => {
   'use strict';
-  const A = window.FridayAndroid, J = window.FRIDAY;
+  // The app's object is in every frame of its WebView; only this top page gets the per-page
+  // secret (hello(), once), so an iframe or a foreign page can do nothing with it.
+  // An older app (before the secret) still exposes window.FridayAndroid directly.
+  const native = window.FridayAndroidNative;
+  const A = native ? (() => {
+    const secret = String(native.hello() || '');
+    if (!secret) return null;
+    const call = (m, ...args) => {
+      const r = native.call(secret, m, JSON.stringify(args));
+      if (r === '__refused__') throw new Error('telefon köprüsü reddetti');
+      return r;
+    };
+    const names = ['version', 'selfTest', 'info', 'run', 'screen', 'agent', 'stopAgent', 'setting', 'permissions',
+                   'micState', 'toBack', 'takeCall', 'ring', 'rings'];
+    const o = Object.fromEntries(names.map(n => [n, (...a) => call(n, ...a)]));
+    o.versionCode = () => Number(call('versionCode')) || 0;
+    o.takeListen = () => call('takeListen') === 'true';
+    o.confirms = true;                          // the app asks before SMS / replies itself
+    return Object.freeze(o);
+  })() : window.FridayAndroid;
+  const J = window.FRIDAY;
   if (!A || !J) return;
+  if (native) {
+    try { delete window.FridayAndroidNative; } catch {}
+    window.FridayAndroid = A;                   // app.js checks for it (android_app capability)
+  }
+  // Sending to someone else always waits for the user's own press — never for a flag the
+  // model writes. A new app asks natively; with an older app this page asks.
+  const askThen = (title, detail, send) => {
+    if (A.confirms) return send();
+    J.askUser(title, detail, () => { const r = send(); J.sys('📱 ' + r); });
+    return 'Ekranda onay soruyorum; kullanıcı Gönder\'e basmadan gitmez.';
+  };
   const info = () => { try { return JSON.parse(A.info() || '{}'); } catch { return {}; } };
   const run = cmd => { try { return String(A.run(JSON.stringify(cmd))); } catch (e) { return 'Telefonda olmadı: ' + (e && e.message || e); } };
   const STR = { type: 'STRING' }, NUM = { type: 'NUMBER' }, BOOL = { type: 'BOOLEAN' };
@@ -54,20 +85,21 @@
       return run({ op: 'reject', message: act === 'reject_message' && !a.text, text: String(a.text || ''), number: lastCall.number || '' });
     });
 
-  J.tool({ name: 'phone_sms', description: 'SMS gönder. ÖNCE metni ve kişiyi kullanıcıya söyleyip onay al; confirmed=true ancak kullanıcı onayladıysa.',
-    parameters: obj({ who: STR, text: STR, confirmed: BOOL }, ['who', 'text']) },
-    a => a.confirmed ? (settle(a), run({ op: 'sms', who: String(a.who || ''), text: String(a.text || '') }))
-                     : `Göndermeden önce kullanıcıya sor: "${a.who}" kişisine "${a.text}" yazayım mı? Onaylarsa confirmed=true ile tekrar çağır.`);
+  J.tool({ name: 'phone_sms', description: 'SMS gönder. Telefon ekranında kullanıcıya Gönder / İptal sorulur; o basmadan gitmez.',
+    parameters: obj({ who: STR, text: STR }, ['who', 'text']) },
+    a => { settle(a); const who = String(a.who || ''), text = String(a.text || '');
+           return askThen('SMS gönderilsin mi?', `${who}\n"${text}"`, () => run({ op: 'sms', who, text })); });
 
   J.tool({ name: 'phone_notifications', description: 'Telefondaki son bildirimleri ve gelen mesajları oku. app: whatsapp, gmail, instagram… (boşsa hepsi).',
     parameters: obj({ app: STR, limit: NUM }) },
     a => run({ op: 'notifications', app: String(a.app || ''), limit: Number(a.limit) || 10 }));
 
   J.tool({ name: 'phone_reply', description: 'Gelen bir mesaja bildiriminin kendi cevap kutusundan yaz (WhatsApp, Telegram, SMS, Instagram…). ' +
-      'ÖNCE metni ve kişiyi kullanıcıya söyleyip onay al; confirmed=true ancak kullanıcı onayladıysa. who: mesajı gönderenin adı.',
-    parameters: obj({ who: STR, text: STR, app: STR, confirmed: BOOL }, ['who', 'text']) },
-    a => a.confirmed ? (settle(a), run({ op: 'reply', who: String(a.who || ''), text: String(a.text || ''), app: String(a.app || '') }))
-                     : `Göndermeden önce kullanıcıya sor: ${a.who} kişisine "${a.text}" yazayım mı? Onaylarsa confirmed=true ile tekrar çağır.`);
+      'Telefon ekranında kullanıcıya Gönder / İptal sorulur. who: mesajı gönderenin adı.',
+    parameters: obj({ who: STR, text: STR, app: STR }, ['who', 'text']) },
+    a => { settle(a); const who = String(a.who || ''), text = String(a.text || ''), app = String(a.app || '');
+           return askThen('Mesaj gönderilsin mi?', `${who}${app ? ' (' + app + ')' : ''}\n"${text}"`,
+                          () => run({ op: 'reply', who, text, app })); });
 
   J.tool({ name: 'phone_calls', description: 'Telefonun son aramaları (gelen, giden, cevapsız).', parameters: obj({ limit: NUM }) },
     a => run({ op: 'calls', limit: Number(a.limit) || 8 }));
@@ -229,11 +261,27 @@
     if (c.op === 'ring') {
       const when = Number(c.minutes) > 0 ? Date.now() + Number(c.minutes) * 60000 : 0;
       reply = String(A.ring(String(c.reason || c.title || `${from} arıyor`), String(c.text || ''), when));
-    } else if (c.op === 'do') reply = String(A.agent(String(c.goal || c.text || ''), J.S.key || '', (J.textModels || [])[0] || ''));
+    } else if (c.op === 'do' || c.op === 'type') {
+      // another device wants this phone used (its screen, or typing into an app): the user here says yes first
+      const goal = String(c.goal || c.text || '');
+      J.askUser('Telefonda işlem yapılsın mı?', `${from} istiyor: ${c.op === 'type' ? 'yazı yaz' : 'telefonu kullan'}\n"${goal}"`, () => {
+        const r = c.op === 'do' ? String(A.agent(goal, J.S.key || '', (J.textModels || [])[0] || ''))
+                                : run({ op: 'type', text: goal, enter: !!c.enter });
+        J.sys('📱 ' + r); J.sendToDevice(from, { kind: 'say', text: 'Telefon: ' + r }).catch(() => {});
+      });
+      reply = 'Telefonda onay soruyorum.';
+    }
     else if (c.op === 'status') reply = status();
     else if (['sms', 'reply'].includes(c.op)) {
       // a message to someone else leaves only after the user says yes, here on the phone
       pendingSend = { who: c.who, text: c.text };
+      if (A.confirms) {                        // the app itself shows Gönder / İptal
+        pendingSend = null;
+        reply = run({ op: c.op, who: c.who || '', text: c.text || '', app: c.app || '' });
+        J.sys(`📱 ${from}: ${reply}`);
+        if (c.reply !== false) J.sendToDevice(from, { kind: 'say', text: 'Telefon: ' + reply.slice(0, 1500) }).catch(() => {});
+        return true;
+      }
       const send = () => {
         if (!pendingSend) return;              // already sent by voice ("evet")
         pendingSend = null;

@@ -36,6 +36,7 @@ public class FridayActivity extends Activity {
     static final String CALL_REASON = "friday_call_reason", CALL_TEXT = "friday_call_text";
     static volatile FridayActivity instance;
     private WebView web;
+    private Bridge bridge;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest pendingWebPermission;
 
@@ -53,10 +54,18 @@ public class FridayActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
-        s.setUserAgentString(s.getUserAgentString() + " FridayAndroid/" + new Bridge(this).version());
-        web.addJavascriptInterface(new Bridge(this), "FridayAndroid");
+        bridge = new Bridge(this);
+        s.setUserAgentString(s.getUserAgentString() + " FridayAndroid/" + bridge.version());
+        // Every frame sees this object; Bridge.call() refuses anyone without the top page's secret.
+        web.addJavascriptInterface(bridge, "FridayAndroidNative");
         web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl()); }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return r.isForMainFrame() ? outside(r.getUrl()) : false;
+            }
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                bridge.pageStarted(url);
+                super.onPageStarted(v, url, icon);
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest r) { runOnUiThread(() -> webPermission(r)); }
@@ -98,7 +107,9 @@ public class FridayActivity extends Activity {
     private boolean outside(Uri u) {
         String url = u.toString();
         if (url.startsWith(ReceiverService.WEB)) return false;
-        if (url.startsWith("https://api.") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("blob:")) return false;
+        // Only FRIDAY's own pages stay in here; anything else (an API host, a data: page) opens
+        // outside, away from the phone bridge.
+        if (url.equals("about:blank") || url.startsWith("blob:" + ReceiverService.WEB.replaceAll("/JARV-S/$", ""))) return false;
         open(u);
         return true;
     }
