@@ -127,7 +127,8 @@ install → approve → sandbox.
 | Ortam | Sonuç |
 | --- | --- |
 | Linux (yerel) | 22/22 geçti; bütün FRIDAY takımı geçti (1871) |
-| GitHub Actions ubuntu-latest / windows-latest | CI sonuçları PR'da (`FRIDAY plugin sandbox` iş akışı) |
+| GitHub Actions ubuntu-latest | 63/63 geçti (sandbox + onay + öğrenilen araç + öğrenme akışı testleri), atlanan yok |
+| GitHub Actions windows-latest | 63/63 geçti, atlanan yok (AppContainer + Job Object) |
 | macOS | Önceki politika geçerli: doğrulanana kadar kapalı (fail-closed) |
 
 ## Platform desteği
@@ -140,7 +141,7 @@ Object, macOS'ta kapalı.
 | Ölçüm | Değer |
 | --- | --- |
 | Statik doğrulama + analiz (300 satır) | 4 ms |
-| Sandbox açılışı / çağrısı | Linux 82 ms / 1,1 ms · Windows 349 ms / 1,9 ms (`tools/measure_sandbox.py`) |
+| Sandbox açılışı / çağrısı | Linux 77–82 ms / 1–3 ms · Windows 248–349 ms / 1,5–1,9 ms (`tools/measure_sandbox.py`, CI ve yerel) |
 | Üretim | Kod modelinin yanıt süresi kadar (birkaç saniye); onaya kadar hiçbir şey çalışmaz |
 
 ## Geri alma
