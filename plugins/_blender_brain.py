@@ -10,6 +10,7 @@
   fixes the script (up to MAX_TRIES). A working script is learned.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -410,8 +411,8 @@ def check_plan(plan) -> list[str]:
     try:
         if float(win.get("width", 1.4)) > float(win.get("spacing", 3.2)) - 0.5:
             out.append("Pencere aralığı pencere genişliğine göre çok dar.")
-    except (TypeError, ValueError):
-        pass
+    except (TypeError, ValueError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

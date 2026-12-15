@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 #computer_control.py
 import io
 import copy
@@ -79,8 +80,8 @@ def _safe_screenshot_path(requested: str | None) -> Path:
             if p.is_relative_to(root.resolve()):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 return p
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return fallback
 
 def _require_pyautogui():
@@ -172,8 +173,8 @@ def _user_profile() -> dict:
             data     = json.loads(_MEMORY_PATH.read_text(encoding="utf-8"))
             identity = data.get("identity", {})
             return {k: v.get("value", "") for k, v in identity.items()}
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return {}
 
 def _typeable(text: str) -> bool:
@@ -340,8 +341,8 @@ def _focus_window(title: str) -> str:
             if result.returncode == 0:
                 time.sleep(0.3)
                 return f"Focused window: {title}"
-        except FileNotFoundError:
-            pass
+        except FileNotFoundError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             result = subprocess.run(
                 ["xdotool", "search", "--name", title, "windowactivate"],

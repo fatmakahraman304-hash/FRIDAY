@@ -23,6 +23,7 @@ SOUND IS OFF UNTIL ASKED FOR
     the video header, or by saying so. Closing it works both ways too.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import re
 import threading
@@ -77,8 +78,8 @@ def _local_path(text: str) -> str:
         p = Path(raw).expanduser()
         if p.is_file():
             return str(p.resolve())
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return ""
 
 
@@ -420,8 +421,8 @@ def _say(player, instruction: str) -> None:
     if player is not None and hasattr(player, "request_say"):
         try:
             player.request_say(instruction)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────

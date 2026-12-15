@@ -24,6 +24,7 @@ Some things are never granted, whatever the plugin asks and the user clicks:
     code, controlling the computer, sending messages).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import ipaddress
 import os
@@ -69,8 +70,8 @@ def secret_places() -> list[Path]:
     try:
         from core.identity import data_home
         places.append(data_home())
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     for var in ("LOCALAPPDATA", "APPDATA"):
         base = os.environ.get(var)
         if base:
@@ -81,8 +82,8 @@ def secret_places() -> list[Path]:
     for p in places:
         try:
             out.append(Path(os.path.realpath(p)))
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return out
 
 

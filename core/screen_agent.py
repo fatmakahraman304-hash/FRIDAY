@@ -39,6 +39,7 @@ Safety (tested):
 Pure logic with injectable parts, so it is tested without a screen.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import io
 import json
@@ -160,8 +161,8 @@ def save_recipe(goal: str, app: str, steps: list, path: Path = RECIPES) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(rows[-MAX_RECIPES:], ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(path)
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def recipe_hint(recipes: list) -> str:
@@ -197,8 +198,8 @@ def default_look():
             d.rectangle([x0, y0, x1, y1], outline=(167, 123, 255), width=2)
             d.rectangle([x0, y0, x0 + 8 + 7 * len(str(el.eid)), y0 + 12], fill=(7, 6, 26))
             d.text((x0 + 3, y0), str(el.eid), fill=(255, 95, 210))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     buf = io.BytesIO()
     shot.save(buf, "JPEG", quality=72)
     mapping = {"left": mon["left"], "top": mon["top"], "k": px * scale,
@@ -412,8 +413,8 @@ class ScreenAgent:
                     self.on_event("plan", {"plan": self.plan})
                 try:
                     self.progress = max(self.progress, int(top.get("progress") or 0))
-                except (TypeError, ValueError):
-                    pass
+                except (TypeError, ValueError) as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 thought = str(top.get("thought") or acts[0].get("thought") or "")[:300]
                 summary = str(top.get("summary") or "")
                 before_digest = getattr(view, "digest", "")

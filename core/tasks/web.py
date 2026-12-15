@@ -23,6 +23,7 @@ PUBLIC ADDRESSES ONLY
     and the accidental case, which is the one that happens.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import ipaddress
 import re
@@ -112,8 +113,8 @@ def _text_from_pdf(data: bytes) -> str:
     finally:
         try:
             tmp.unlink()
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def fetch_document(url: str) -> dict:

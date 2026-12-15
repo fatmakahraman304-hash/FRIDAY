@@ -13,6 +13,7 @@ Only the change is said, once; the first look after starting just learns the
 current state. The kinds can be switched off (home_alerts off doors).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 OPENINGS = ("door", "window", "garage_door", "opening")
 ALARMS = ("smoke", "gas", "moisture", "carbon_monoxide", "safety")
@@ -26,8 +27,8 @@ def settings() -> dict:
         from memory.config_manager import get_plugin_config
         cfg = get_plugin_config("home_alerts") or {}
         out.update({k: bool(cfg[k]) for k in out if k in cfg})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

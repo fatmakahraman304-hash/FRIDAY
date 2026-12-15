@@ -4,6 +4,7 @@ Reaches every kind of long job: the ones registered in core.jobs (Blender …) a
 the background task engine (research, drafting).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 PLUGIN = {
     "name": "job_control",
@@ -52,8 +53,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     if snap and snap.get("finished") is None:
                         lines.append(f"- ŞU AN SÜRÜYOR: Kodlama '{snap['folder']}' "
                                      f"(aşama: {snap.get('phase') or snap.get('status')})")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return "Şu an süren işler:\n" + "\n".join(lines) if lines else "Şu an süren bir iş yok."
         stopped = jobs.cancel(which)
         if waiting and (not which or "blender" in which.lower() or "sıra" in which.lower()):
@@ -67,15 +68,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 from actions import dev_agent
                 if dev_agent.request_code_agent_cancel():
                     stopped.append("Kod Ajanı (iptal isteği gönderildi)")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         for t in tasks:
             if not w or w in str(t.get("title", "")).lower() or w in ("görev", "araştırma", "task", "research", "arka plan"):
                 try:
                     if eng.cancel(t["id"]):
                         stopped.append(f"Arka plan görevi '{t.get('title')}'")
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
         if not stopped:
             return "Durduracak süren bir iş bulamadım." + (f" ('{which}' ile eşleşen yok.)" if which else "")
         if any("iptal isteği gönderildi" in item for item in stopped):

@@ -11,6 +11,7 @@ Written through a temporary file and a rename, so a crash or a power cut
 mid-write leaves the previous version rather than half of a new one.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -186,6 +187,6 @@ class TaskStore:
             for p in [self._path(tid)] + list(self.root.glob(f"{tid}.*turns.json")):
                 try:
                     p.unlink()
-                except OSError:
-                    pass
+                except OSError as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             shutil.rmtree(self.workdir(tid), ignore_errors=True)

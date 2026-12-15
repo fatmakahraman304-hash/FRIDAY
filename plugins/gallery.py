@@ -4,6 +4,7 @@ Ortak resim galerisi: hangi cihazda çizilmiş olursa olsun son resimler
 Liste ortak gist'teki images.json'dan gelir (core/sync_hub.gallery); web
 uygulamasındaki `gallery` aracı aynı listeyi kullanır.
 """
+from core.swallowed import note as _swallowed
 
 import threading
 import time
@@ -57,8 +58,8 @@ def _show(g: dict, player) -> None:
         if player:
             try:
                 player.write_log(f"FRIDAY: Galerideki resim açılamadı: {exc}")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:

@@ -9,6 +9,7 @@ No clipboard content, passwords, full process command lines or unrelated
 window titles are ever recorded. Diagnostics are local and size capped.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 from pathlib import Path
@@ -83,18 +84,18 @@ class FlashRecorder:
             with dest.open("a", encoding="utf-8") as stream:
                 stream.write(time.strftime("%Y-%m-%d %H:%M:%S") +
                              " " + message + "\n")
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             from core import logbook
             logbook.write("PENCERE İZİ: " + message)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if self.notify:
             try:
                 self.notify("SYS: " + message)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
 
 def start(app, window, notify=None):
@@ -136,8 +137,8 @@ def start(app, window, notify=None):
                     recorder.show(key, label)
                 else:
                     recorder.hide(key)
-            except (RuntimeError, AttributeError, TypeError):
-                pass
+            except (RuntimeError, AttributeError, TypeError) as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return False
 
     monitor = QtWindows(app)
@@ -249,8 +250,8 @@ def _start_native(recorder: FlashRecorder, main_hwnd: int) -> None:
             try:
                 from core import logbook
                 logbook.write("PENCERE İZİ: WinEventHook oluşturulamadı.")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return
         try:
             msg = wintypes.MSG()

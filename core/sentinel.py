@@ -19,6 +19,7 @@ through the same channel as plugins' speech, so they wait for the user to be
 back when nobody is at the desk (core/away.py).
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import socket
@@ -39,8 +40,8 @@ def settings() -> dict:
         from memory.config_manager import get_plugin_config
         cfg = get_plugin_config("awareness") or {}
         out.update({k: bool(cfg[k]) for k in KINDS if k in cfg})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 
@@ -77,8 +78,8 @@ def removable_drives() -> dict[str, dict]:
             except Exception:
                 continue          # an empty card reader slot
             out[p.mountpoint] = {"label": _label(p.mountpoint), "total": total}
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 
@@ -89,8 +90,8 @@ def _label(mount: str) -> str:
             buf = ctypes.create_unicode_buffer(261)
             if ctypes.windll.kernel32.GetVolumeInformationW(mount, buf, 261, None, None, None, None, 0):
                 return buf.value or mount
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return mount
     return os.path.basename(mount.rstrip("/")) or mount
 
@@ -136,8 +137,8 @@ def download_listing(folder: Path | None) -> dict[str, int]:
                         out[e.name] = e.stat().st_size
                 except OSError:
                     continue
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 
@@ -162,8 +163,8 @@ def remember(kind: str, text: str, path: str = "") -> None:
     try:
         RECENT_PATH.parent.mkdir(parents=True, exist_ok=True)
         RECENT_PATH.write_text(json.dumps(items[-RECENT_MAX:], ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def recent(kind: str = "", limit: int = 8) -> list[dict]:

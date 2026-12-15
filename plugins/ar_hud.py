@@ -1,6 +1,7 @@
 """AR HUD: news, weather, the to-do list or the computer's state as holographic
 pages over the live camera, turned with a wave of the hand (gui/ar_view.py)."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import threading
 import time
@@ -124,21 +125,21 @@ def system_payload() -> dict:
         du = psutil.disk_usage(os.path.abspath(os.sep))
         cards.append({"meta": "disk", "value": f"%{round(du.percent)}",
                       "title": f"{du.free / 2**30:.0f} GB boş", "body": ""})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         bat = psutil.sensors_battery()
         if bat is not None:
             cards.append({"meta": "pil", "value": f"%{round(bat.percent)}",
                           "title": "şarj oluyor" if bat.power_plugged else "pilde", "body": ""})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         boot = time.time() - psutil.boot_time()
         cards.append({"meta": "açık kalma", "value": f"{int(boot // 3600)} sa", "title": f"{int(boot % 3600 // 60)} dk",
                       "body": ""})
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return {"title": "SİSTEM", "subtitle": f"Bu bilgisayar · {_now()}", "pages": _pages(cards),
             "speak": f"İşlemci {cards[0]['value']}, bellek {cards[1]['value']}."}
 

@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -616,8 +617,8 @@ class MainWindow(QMainWindow):
                 from memory.config_manager import read_config
                 cfg = read_config(CONFIG_DIR / "api_keys.json")
                 cam_idx = int(cfg.get("camera_index", 0))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             try:
                 backend = cv2.CAP_DSHOW if _OS == "Windows" else cv2.CAP_ANY
             except AttributeError:
@@ -976,8 +977,8 @@ class MainWindow(QMainWindow):
                                     native.height() * scale))
             self._video_scene.setSceneRect(item.sceneBoundingRect())
             self._video_widget.centerOn(item)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _on_video_close(self) -> None:
         if self._video_sync:
@@ -1054,8 +1055,8 @@ class MainWindow(QMainWindow):
             drift = self._video_sound.position() - self._video_player.position()
             if abs(drift) > 300:
                 self._video_sound.setPosition(self._video_player.position())
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _sync_video_mute_btn(self) -> None:
         out = self._video_sound_out if self._video_split else self._video_audio
@@ -1071,8 +1072,8 @@ class MainWindow(QMainWindow):
         err = ""
         try:
             err = self._video_player.errorString()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self._log.append_log(f"SYS: The video could not be played{(' — ' + err) if err else ''}.")
         self._on_video_close()
 
@@ -1255,8 +1256,8 @@ class MainWindow(QMainWindow):
             sc.IconLocation     = icon_loc
             sc.save()
             return
-        except ImportError:
-            pass
+        except ImportError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         # ── Option 2: wscript.exe + VBScript (always available on Windows,
         #    GUI-mode executable — never opens a console window) ────────────
@@ -1283,8 +1284,8 @@ class MainWindow(QMainWindow):
         finally:
             try:
                 os.unlink(tmp)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     @staticmethod
     def _get_desktop_dir() -> Path:
@@ -1324,8 +1325,8 @@ class MainWindow(QMainWindow):
                     ctypes.windll.ole32.CoTaskMemFree(buf)
                     if p.is_dir():
                         return p
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
             # ── 2) Registry: User Shell Folders (may contain %VARS%) ──────
             try:
@@ -1338,8 +1339,8 @@ class MainWindow(QMainWindow):
                 p = Path(os.path.expandvars(val))
                 if p.is_dir():
                     return p
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
         elif _os == "Linux":
             # ── xdg-user-dir honours localized names (~/Masaüstü, …) ──────
@@ -1349,8 +1350,8 @@ class MainWindow(QMainWindow):
                 p = Path(out.stdout.strip())
                 if out.stdout.strip() and p != home and p.is_dir():
                     return p
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             try:
                 cfg = home / ".config" / "user-dirs.dirs"
                 for line in cfg.read_text(encoding="utf-8").splitlines():
@@ -1360,8 +1361,8 @@ class MainWindow(QMainWindow):
                         p = Path(val.replace("$HOME", str(home)))
                         if p != home and p.is_dir():
                             return p
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
         # macOS: ~/Desktop is always the real path (localization is
         # display-only). Everything else lands here as a last resort.
@@ -1479,8 +1480,8 @@ class MainWindow(QMainWindow):
                             '<string>AppIcon</string>\n</dict></plist>\n',
                         )
                     )
-                except Exception:
-                    pass  # icon is optional
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)  # icon is optional
 
             # ── Linux — .desktop file (Terminal=false, no console) ────────────
             else:
@@ -1860,8 +1861,8 @@ class MainWindow(QMainWindow):
         try:
             self.hud._reactor.collapse()
             self.hud._reactor.dying = True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
         anim = QPropertyAnimation(self, b"windowOpacity", self)
         anim.setDuration(650)
@@ -2558,8 +2559,8 @@ class MainWindow(QMainWindow):
         def work():
             try:
                 self._wake_state()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             self._wake_btns_sig.emit()
         threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
@@ -2845,8 +2846,8 @@ class MainWindow(QMainWindow):
             try:
                 btn_x = self._ctrl_btn.mapTo(self.centralWidget(), QPoint(0, 0)).x()
                 left = max(12, btn_x + self._ctrl_btn.width() - 270)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             self._place_drawer(self._ctrl_drawer, left, above_dock=True)
 
     def _build_input_row(self) -> QWidget:
@@ -3116,8 +3117,8 @@ class MainWindow(QMainWindow):
             try:
                 from gui.click_fx import reveal
                 reveal(view)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             view.open(str(data.get("topic") or ""), data.get("voice"))
             return
         view = getattr(self, "_debate", None)
@@ -3144,8 +3145,8 @@ class MainWindow(QMainWindow):
         try:
             from gui.click_fx import reveal
             reveal(view)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if payload.get("keep_camera") and view.frame is not None:
             pass                                    # a chip switch: the camera is already running
         elif payload.get("camera", True):
@@ -3680,16 +3681,16 @@ class MainWindow(QMainWindow):
                     for name in self._AUTOSTART_NAMES:
                         try:
                             found[name] = winreg.QueryValueEx(key, name)[0]
-                        except FileNotFoundError:
-                            pass
+                        except FileNotFoundError as _swallowed_exc:
+                            _swallowed(_swallowed_exc)
                     new, old = self._AUTOSTART_NAMES
                     if old in found:                       # move the old entry under FRIDAY's name
                         try:
                             if new not in found:
                                 winreg.SetValueEx(key, new, 0, winreg.REG_SZ, found[old])
                             winreg.DeleteValue(key, old)
-                        except OSError:
-                            pass
+                        except OSError as _swallowed_exc:
+                            _swallowed(_swallowed_exc)
                     return bool(found)
                 finally:
                     winreg.CloseKey(key)
@@ -3712,8 +3713,8 @@ class MainWindow(QMainWindow):
                     for name in self._AUTOSTART_NAMES:
                         try:
                             winreg.DeleteValue(reg, name)
-                        except FileNotFoundError:
-                            pass
+                        except FileNotFoundError as _swallowed_exc:
+                            _swallowed(_swallowed_exc)
                 else:
                     pythonw = Path(sys.executable).parent / "pythonw.exe"
                     exe = str(pythonw if pythonw.exists() else sys.executable)
@@ -3793,16 +3794,16 @@ class MainWindow(QMainWindow):
                 return {"ready": bool(s.get("ready")),
                         "enabled": bool(s.get("enabled")),
                         "awake": bool(s.get("awake"))}
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         # Before FridayLive has wired its callback (drawer built at startup).
         ready, enabled = False, False
         try:
             from core.wake_word import is_ready
             from memory.config_manager import get_wake_word_enabled
             ready, enabled = is_ready(), get_wake_word_enabled()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return {"ready": ready, "enabled": enabled, "awake": True}
 
     def _refresh_wake_btns(self):
@@ -3870,8 +3871,8 @@ class MainWindow(QMainWindow):
         try:
             self.hud.hud_style = want
             self.hud.update()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self._refresh_hud_btn()
         self._log.append_log(
             "SYS: Görünüm hareketli yüze geçirildi." if want == "face"
@@ -3937,8 +3938,8 @@ class MainWindow(QMainWindow):
         if cb:
             try:
                 cb(bool(held))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def _toggle_wake_word(self):
         if self._wake_busy:
@@ -3980,8 +3981,8 @@ class MainWindow(QMainWindow):
         if self.on_wake_manual:
             try:
                 self.on_wake_manual()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self._refresh_wake_btns()
 
     def _update_brief_btn(self, enabled: bool):
@@ -4195,8 +4196,8 @@ class MainWindow(QMainWindow):
             text = QApplication.clipboard().text().strip()
             if len(text) >= 10:
                 self._clipboard_sig.emit(text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _show_clipboard_panel(self, text: str):
         self._clipboard_panel.show_clipboard(text)
@@ -4400,8 +4401,8 @@ class MainWindow(QMainWindow):
         try:
             from core import gemini as _gemini
             _gemini.api_key(refresh=True)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if not key:
             QTimer.singleShot(400, self._open_providers)
         self._ready = True

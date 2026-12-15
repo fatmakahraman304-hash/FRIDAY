@@ -24,6 +24,7 @@ collisions are logged and the offending file is skipped — they NEVER raise out
 of discover_actions() and never abort the scan of the remaining files.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from core import outcome
 
@@ -216,16 +217,16 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
             elif want == "NUMBER" and isinstance(value, str):
                 try:
                     value = float(value.strip().replace(",", "."))
-                except ValueError:
-                    pass
+                except ValueError as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             elif want == "BOOLEAN" and isinstance(value, str):
                 low = value.strip().lower()
                 if low in ("true", "1", "yes", "evet", "on"):
                     value = True
                 elif low in ("false", "0", "no", "hayır", "hayir", "off"):
                     value = False
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         out[key] = value
     return out
 

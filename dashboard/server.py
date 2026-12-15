@@ -6,6 +6,7 @@ configuration must have a usable local certificate before serving controls.
 
 Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 """
+from core.swallowed import note as _swallowed
 
 import asyncio
 import base64
@@ -24,8 +25,8 @@ try:
     from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
     import uvicorn
     _DEPS_OK = True
-except ImportError:
-    pass
+except ImportError as _swallowed_exc:
+    _swallowed(_swallowed_exc)
 
 # python-multipart is required for file uploads — optional dependency
 _UPLOAD_OK = False
@@ -34,8 +35,8 @@ try:
     from fastapi import UploadFile, File as FastAPIFile
     version("python-multipart")
     _UPLOAD_OK = True
-except Exception:
-    pass
+except Exception as _swallowed_exc:
+    _swallowed(_swallowed_exc)
 
 BASE_DIR    = Path(__file__).resolve().parent.parent
 STATIC_DIR  = Path(__file__).parent / "static"
@@ -84,8 +85,8 @@ def _app_version() -> str:
             sha = _json.loads(st.read_text("utf-8")).get("sha", "")
             if sha:
                 return sha[:12]
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         head = (BASE_DIR / ".git" / "HEAD").read_text("utf-8").strip()
         if head.startswith("ref:"):
@@ -111,8 +112,8 @@ def _make_uploads_dir() -> Path:
         try:
             candidate.mkdir(parents=True, exist_ok=True)
             return candidate
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return BASE_DIR / "uploads"
 
 
@@ -429,8 +430,8 @@ def _ensure_network_access(*ports: int) -> None:
         except Exception:
             try:
                 os.close(fd)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return
 
         # ── Try running directly (succeeds when already admin) ────────────────
@@ -442,11 +443,11 @@ def _ensure_network_access(*ports: int) -> None:
                 print(f"[Dashboard] Firewall configured for {', '.join(str(pt) for pt in ports)}.")
                 try:
                     os.unlink(bat_path)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 return
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         # ── ShellExecuteW: native UAC elevation (most reliable on Windows) ────
         # ShellExecuteW with verb "runas" always shows the UAC dialog regardless
@@ -502,8 +503,8 @@ def _ensure_network_access(*ports: int) -> None:
                 time.sleep(5)
                 try:
                     os.unlink(path)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             threading.Thread(target=_cleanup, args=(bat_path,), daemon=True).start()
         return
 
@@ -531,8 +532,8 @@ def _ensure_network_access(*ports: int) -> None:
                  f' with administrator privileges'],
                 timeout=60,
             )
-        except Exception:
-            pass  # macOS firewall is off by default — silent failure is fine
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # macOS firewall is off by default — silent failure is fine
         return
 
     # ── Linux ─────────────────────────────────────────────────────────────────
@@ -542,8 +543,8 @@ def _ensure_network_access(*ports: int) -> None:
                 r = subprocess.run(prefix + cmd, capture_output=True, timeout=30)
                 if r.returncode == 0:
                     return True
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return False
 
     if not ports:
@@ -601,16 +602,16 @@ def _local_ip() -> str:
                 ip = s.getsockname()[0]
             if not ip.startswith("127."):
                 return ip
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     # Method 2: hostname resolution (works offline on most systems)
     try:
         ip = socket.gethostbyname(socket.gethostname())
         if not ip.startswith("127."):
             return ip
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     # Method 3: enumerate all interfaces (fully offline, no external deps)
     try:
@@ -618,8 +619,8 @@ def _local_ip() -> str:
             ip = info[4][0]
             if not ip.startswith("127.") and not ip.startswith("169.254."):
                 return ip
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     return "127.0.0.1"
 
@@ -680,8 +681,8 @@ def _ensure_certs() -> bool:
             lan = _local_ip()
             if not lan.startswith("127."):
                 alt.append(x509.IPAddress(ipaddress.IPv4Address(lan)))
-        except Exception:
-            pass          # no LAN address resolvable — localhost entries still work
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)  # no LAN address resolvable — localhost entries still work
 
         # Timezone-aware UTC: datetime.utcnow() is deprecated from Python 3.12 on,
         # and the builder normalises aware values to UTC itself.
@@ -709,8 +710,8 @@ def _ensure_certs() -> bool:
         try:
             import os as _os
             _os.chmod(key_p, 0o600)   # best effort — largely a no-op on Windows
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         print(f"[Dashboard] Generated a self-signed certificate for this machine: {certs}")
         return True
@@ -979,8 +980,8 @@ class DashboardServer:
         except (TimeoutError, WebSocketDisconnect):
             try:
                 await websocket.close(code=1000)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         finally:
             pcm.clear()
             self._realtime_recording = False
@@ -1076,8 +1077,8 @@ class DashboardServer:
             return
         try:
             loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.broadcast(msg, history)))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def set_state(self, state: str) -> None:
         """idle | thinking | speaking | sleeping — drives the phone's reactor,
@@ -1124,8 +1125,8 @@ class DashboardServer:
             from fastapi.middleware.cors import CORSMiddleware
             app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                                allow_headers=["*"])
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         def _auth(req: Request) -> bool:
             return self._valid(req.headers.get("authorization", "")
@@ -1540,8 +1541,8 @@ class DashboardServer:
                 if s_id == sid:
                     try:
                         await ws.close(code=4003)
-                    except Exception:
-                        pass
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
             return JSONResponse({"ok": ok})
 
         @app.post("/api/screen/send")
@@ -1615,10 +1616,10 @@ class DashboardServer:
                         self._phone_audio_queue.put_nowait(
                             {"data": data, "mime_type": "audio/pcm"}
                         )
-                    except asyncio.QueueFull:
-                        pass  # drop frame rather than block
-            except WebSocketDisconnect:
-                pass
+                    except asyncio.QueueFull as _swallowed_exc:
+                        _swallowed(_swallowed_exc)  # drop frame rather than block
+            except WebSocketDisconnect as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             finally:
                 _spawn(self.broadcast(
                     {"type": "sys", "text": "Phone microphone stopped."}
@@ -1672,8 +1673,8 @@ class DashboardServer:
                 except Exception as exc:
                     try:
                         dest.unlink(missing_ok=True)
-                    except Exception:
-                        pass
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
                     return JSONResponse({"error": str(exc)}, status_code=500)
 
                 _spawn(self.broadcast({
@@ -1703,8 +1704,8 @@ class DashboardServer:
                     reverse=True,
                 ):
                     files.append({"name": f.name, "size": f.stat().st_size})
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             return JSONResponse({"files": files})
 
         @app.get("/uploads/{filename}")
@@ -1735,8 +1736,8 @@ class DashboardServer:
             try:
                 await websocket.send_json({"type": "hello", "device": self._self_info(),
                                            "state": self._state, "screen": screen_id or ""})
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             for entry in self._history[-50:]:
                 if screen_id and entry.get("type") == "screen" and entry.get("target") not in ("all", screen_id):
                     continue
@@ -1763,8 +1764,8 @@ class DashboardServer:
                             self.set_state("thinking")
                             if self._wake_callback:
                                 self._wake_callback()
-            except WebSocketDisconnect:
-                pass
+            except WebSocketDisconnect as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             finally:
                 self._clients.pop(websocket, None)
                 self._screen_ws.pop(websocket, None)

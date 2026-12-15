@@ -13,6 +13,7 @@ the caller: a network without broadcast simply shows this computer alone.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import platform
@@ -31,8 +32,8 @@ def _log(msg: str) -> None:
     except Exception:
         try:
             print(str(msg).encode("ascii", "replace").decode("ascii"))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DISCOVERY_PORT = 8002          # UDP, beside the dashboard's 8000/8001
@@ -55,14 +56,14 @@ def device_id() -> str:
         v = p.read_text(encoding="utf-8").strip()
         if v:
             return v
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     v = uuid.uuid4().hex[:12]
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(v, encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return v
 
 
@@ -82,8 +83,8 @@ def device_name() -> str:
         name = str(cfg.get("device_name") or "").strip()
         if name:
             return name[:40]
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return (platform.node() or "Bilgisayar")[:40]
 
 
@@ -183,8 +184,8 @@ class Discovery:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 s.sendto(encode_announce(self._info_fn()), ("255.255.255.255", DISCOVERY_PORT))
                 s.close()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             self._stop.wait(ANNOUNCE_EVERY)
 
     def _listen(self) -> None:

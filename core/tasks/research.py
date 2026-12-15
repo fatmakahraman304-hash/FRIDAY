@@ -45,6 +45,7 @@ MEASURED ON THE FIRST LIVE RUN (4-minute budget)
     English, inside a Turkish report.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import hashlib
 import json
@@ -314,8 +315,8 @@ class ResearchRunner:
         for line in path.read_text(encoding="utf-8").splitlines():
             try:
                 out.append(json.loads(line))
-            except ValueError:
-                pass
+            except ValueError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return out
 
     def _record(self, sid: int, args: dict) -> str:

@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import webbrowser
 from urllib.parse import quote_plus
 
@@ -26,8 +27,8 @@ def weather_action(
         try:
             webbrowser.open(f"https://www.google.com/search?q={quote_plus(f'weather in {city} {when}')}")
             msg += " Tarayıcıda açtım."
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     _log(msg.splitlines()[0], player)
     return msg
 
@@ -40,8 +41,8 @@ def _log(message: str, player=None) -> None:
     if player:
         try:
             player.write_log(f"FRIDAY: {message}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────

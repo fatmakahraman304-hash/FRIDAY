@@ -16,6 +16,7 @@ Safety (decided HERE, never by the model):
 Uses the browser_control session (Playwright) that FRIDAY already opens.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -184,8 +185,8 @@ async def _observe(session) -> dict:
     page = await session._get_page()
     try:
         await page.wait_for_load_state("domcontentloaded", timeout=8000)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return await page.evaluate(OBSERVE_JS)
 
 
@@ -214,8 +215,8 @@ async def _act(session, d: dict) -> str:
     if action in ("click", "goto", "back") or (action == "press" and str(d.get("key") or "").lower() == "enter"):
         try:                                         # only moves that can load a page wait for it
             await page.wait_for_load_state("domcontentloaded", timeout=6000)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         await page.wait_for_timeout(250)
     elif action == "scroll":
         await page.wait_for_timeout(150)

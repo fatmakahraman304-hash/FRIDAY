@@ -13,6 +13,7 @@ Three steps the model follows, all through this one tool:
 The key is entered once in Settings → Bağlantılar → Uygulamalar (free Composio
 Hobby plan). Results are facts for the model (core.outcome), never prose.
 """
+from core.swallowed import note as _swallowed
 import json
 import webbrowser
 
@@ -57,8 +58,8 @@ def _log(player, text: str) -> None:
     try:
         if player is not None:
             player.write_log(text)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:

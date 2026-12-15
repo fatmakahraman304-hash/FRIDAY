@@ -5,6 +5,7 @@ Called automatically on first launch and after engine reconfiguration.
 Installs only the packages that are actually missing, then exits cleanly.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import importlib.util
 import platform
@@ -198,8 +199,8 @@ def known_packages() -> set[str]:
             m = re.match(r"\s*([A-Za-z0-9_.\-\[\]]+)", line.split("#")[0])
             if m:
                 names.add(m.group(1))
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return {_base(n) for n in names}
 
 

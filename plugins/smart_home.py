@@ -13,6 +13,7 @@ or not), never by raw entity ids. Locks and alarms are read freely but only chan
 the user names them explicitly — a fuzzy match never unlocks a door.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -264,8 +265,8 @@ def _save_timers(items: list[dict]) -> None:
     try:
         _timers_path().parent.mkdir(parents=True, exist_ok=True)
         _timers_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 TIMER_GRACE = 30 * 60

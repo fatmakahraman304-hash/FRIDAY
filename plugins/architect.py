@@ -11,6 +11,7 @@ büyüt") updates plans, sections, elevations and the 3D model together.
 The user is the architect: FRIDAY draws exactly what they say.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -403,8 +404,8 @@ def _files_of(folder: Path) -> dict:
         for k in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb"):
             out[k] = folder / m[k] if m.get(k) else folder / f"__yok__.{k}"
         return out
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         pngs = [(e["title"], folder / e["file"]) for e in json.loads((folder / "cizimler.json").read_text(encoding="utf-8"))]
     except Exception:
@@ -693,8 +694,8 @@ def _log(player, text):
     if player is not None and hasattr(player, "write_log"):
         try:
             player.write_log(text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _say(player, text):
@@ -702,8 +703,8 @@ def _say(player, text):
     if callable(say):
         try:
             say(text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _short_error(exc) -> str:

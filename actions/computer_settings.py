@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 #computer_settings.py
 import json
 import re
@@ -57,8 +58,8 @@ def _get_macos_wifi_interface() -> str:
                 for j in range(i, min(i + 4, len(lines))):
                     if lines[j].startswith("Device:"):
                         return lines[j].split(":", 1)[1].strip()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return "en0" 
 
 # ── Volume ───────────────────────────────────────────────────────────────────
@@ -249,8 +250,8 @@ def brightness_get() -> int | None:
                                  encoding="utf-8", errors="replace", timeout=5).stdout
             m = re.search(r"Brightness:\s*([\d.]+)", out)
             return max(0, min(100, round(float(m.group(1)) * 100))) if m else None
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return None
 
 
@@ -428,15 +429,15 @@ def snap_left():
         # macOS has no built-in snap; try Rectangle app shortcut if installed
         try:
             subprocess.run(["open", "-a", "Rectangle"], capture_output=True, timeout=1)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         pyautogui.hotkey("ctrl", "option", "left")
     else:  # Linux
         try:
             subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-e", "0,0,0,960,1080"],
                 capture_output=True)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 def snap_right():
     if _OS == "Windows":
@@ -444,15 +445,15 @@ def snap_right():
     elif _OS == "Darwin":
         try:
             subprocess.run(["open", "-a", "Rectangle"], capture_output=True, timeout=1)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         pyautogui.hotkey("ctrl", "option", "right")
     else:  # Linux
         try:
             subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-e", "0,960,0,960,1080"],
                 capture_output=True)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 def switch_window():
     if _OS == "Darwin": pyautogui.hotkey("command", "tab")

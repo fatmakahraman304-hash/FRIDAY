@@ -5,6 +5,7 @@ plugin shows up by itself), arranged in groups a person thinks in, each with a
 couple of example sentences.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from pathlib import Path
 
@@ -91,8 +92,8 @@ def _declared(path: Path) -> tuple[str, str] | None:
                 if isinstance(k, ast.Constant) and k.value in ("name", "description"):
                     try:
                         fields[k.value] = ast.literal_eval(v)
-                    except ValueError:
-                        pass
+                    except ValueError as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
             if fields.get("name"):
                 return str(fields["name"]), str(fields.get("description") or "")
     return None

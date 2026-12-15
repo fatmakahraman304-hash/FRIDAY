@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 #desktop.py
 import os
 import sys
@@ -355,8 +356,8 @@ def _verify(expected: Path, since: float) -> bool | None:
             try:
                 if Path(reported).resolve() == expected.resolve():
                     return True
-            except Exception:                               # noqa: BLE001
-                pass
+            except Exception as _swallowed_exc:  # noqa: BLE001
+                _swallowed(_swallowed_exc)
             if Path(reported).name.lower() == expected.name.lower():
                 return True
         if _OS == "Windows":
@@ -364,8 +365,8 @@ def _verify(expected: Path, since: float) -> bool | None:
                 cache = _transcoded()
                 if cache.exists() and cache.stat().st_mtime >= since - 1.0:
                     return True
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         if time.monotonic() >= deadline:
             break
         time.sleep(0.15)

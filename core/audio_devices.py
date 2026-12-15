@@ -24,6 +24,7 @@ WHY THIS IS CACHED
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import threading
 import time
@@ -235,8 +236,8 @@ def _usable(idx: int, kind: str) -> bool:
         if st is not None:
             try:
                 st.stop(); st.close()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
 # Aliases for "the default device" and internal routing endpoints.
 #
@@ -503,8 +504,8 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
             if on_level is not None:
                 try:
                     on_level(min(1.0, block / 12000.0))
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
 
         stream = sd.RawInputStream(samplerate=rate, channels=1, dtype="int16",
                                    blocksize=int(rate / 20), device=idx,

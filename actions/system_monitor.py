@@ -2,6 +2,7 @@
 System Monitor — background metric checks with voice alert support.
 Zero subprocess calls on all platforms — uses ctypes/pynvml/psutil/wmi only.
 """
+from core.swallowed import note as _swallowed
 import ctypes
 import platform
 import time
@@ -76,8 +77,8 @@ def _get_gpu_usage() -> float:
         pynvml.nvmlInit()
         h = pynvml.nvmlDeviceGetHandleByIndex(0)
         return float(pynvml.nvmlDeviceGetUtilizationRates(h).gpu)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     return _nvml_gpu()
 
@@ -93,8 +94,8 @@ def _get_cpu_temp() -> float:
         for entries in temps.values():
             if entries:
                 return entries[0].current
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     # Windows: wmi module (pure Python COM, zero subprocess)
     if _OS == "Windows":
@@ -104,8 +105,8 @@ def _get_cpu_temp() -> float:
             tz = w.MSAcpi_ThermalZoneTemperature()
             if tz:
                 return (tz[0].CurrentTemperature / 10.0) - 273.15
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     return -1.0
 

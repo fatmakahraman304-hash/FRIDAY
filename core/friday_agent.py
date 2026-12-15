@@ -6,6 +6,7 @@ NVIDIA kullanılamadığında otomatik olarak Gemini'ye geçilir.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import fnmatch
 import html
@@ -146,8 +147,8 @@ def _emit(kind: str, **data) -> None:
     for fn in audience:
         try:
             fn(dict(event))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 class BrainError(RuntimeError):

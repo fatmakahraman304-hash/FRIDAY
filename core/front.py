@@ -10,6 +10,7 @@ Chrome · Google"), then fades by itself.
 Pure logic with injectable parts; main.py calls present() on a worker thread.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import time
 
@@ -89,8 +90,8 @@ def present(tool: str, args: dict, result, *, focus=None, title=None,
     window = ""
     try:
         window = str(title() or "")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     detail = str(result or "").strip().splitlines()[0][:140] if result else ""
     return {"head": TITLES.get(tool, "AÇILDI"), "app": name.title() if name.islower() else name,
             "window": window[:120], "detail": detail, "seconds": 5.0}

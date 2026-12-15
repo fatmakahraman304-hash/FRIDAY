@@ -23,6 +23,7 @@ ONE RULE IF YOUR PLUGIN NEEDS TO ASK A MODEL SOMETHING
     A hardcoded client gets none of that and hangs forever when its one model is
     unwell, which is the exact fault the ladder was built to end.
 """
+from core.swallowed import note as _swallowed
 
 PLUGIN = {
     "name": "my_plugin",                     # snake_case, unique, ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$
@@ -59,6 +60,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     if player:
         try:
             player.write_log(f"FRIDAY: {result_text}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return result_text

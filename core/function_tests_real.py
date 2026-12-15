@@ -18,6 +18,7 @@ real effect kept to the user's own world and undone where it can be:
                  FRIDAY knows checked for its connection
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -57,8 +58,8 @@ def _wait(cond, seconds: float, step: float = 0.5) -> bool:
         try:
             if cond():
                 return True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         time.sleep(step)
     return False
 
@@ -905,8 +906,8 @@ def t_voice_engines():
     mode = ""
     try:
         mode = str(cm.get_provider_mode() or "")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if mode == "pipeline":
         try:
             from core.tts import create_tts_player

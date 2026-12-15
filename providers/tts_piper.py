@@ -40,6 +40,7 @@ IT FOLLOWS THE LANGUAGE BEING SPOKEN, WITHOUT GUESSING AT IT
     of a sentence would be a worse failure than answering in the wrong voice.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import asyncio
 import json
@@ -75,8 +76,8 @@ def _voice_dir() -> Path:
         probe.write_text("", encoding="utf-8")
         probe.unlink()
         return here
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     import os
     import platform
@@ -93,8 +94,8 @@ def _voice_dir() -> Path:
     fallback = root / "MarkAssistant" / "piper-voices"
     try:
         fallback.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return fallback
 
 
@@ -164,8 +165,8 @@ def prefetch(on_ready=None) -> None:
         if on_ready:
             try:
                 on_ready()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     threading.Thread(target=work, daemon=True).start()
 

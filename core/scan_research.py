@@ -1,4 +1,5 @@
 """Research a user-selected scan item and prepare HUD reading pages."""
+from core.swallowed import note as _swallowed
 
 import re
 import textwrap
@@ -73,6 +74,6 @@ def research(subject, author="", book=True):
     if book:
         try:
             pages.extend(_gutenberg(subject, author))
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            pass
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return pages

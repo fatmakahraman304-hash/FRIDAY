@@ -34,6 +34,7 @@ WHY IT IS NOT A LIST OF APPLICATIONS
     through untouched, which is what makes software nobody here has heard of
     work exactly as well as the software we have.
 """
+from core.swallowed import note as _swallowed
 import os
 import platform
 import shutil
@@ -102,8 +103,8 @@ def _mark(proc):
     try:
         from core import appidentity
         appidentity.mark_user_app(proc.pid)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return proc
 
 
@@ -155,8 +156,8 @@ def _launch_macos(app_name: str) -> bool:
             )
             if result.returncode == 0:
                 return True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     binary = shutil.which(app_name) or shutil.which(app_name.lower())
     if binary:
@@ -165,8 +166,8 @@ def _launch_macos(app_name: str) -> bool:
                 [binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             ))
             return True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     return _desktop_search(app_name)
 
@@ -204,8 +205,8 @@ def _launch_linux(app_name: str) -> bool:
                 [binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             ))
             return True
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     for name in (
         app_name.lower(),
@@ -220,8 +221,8 @@ def _launch_linux(app_name: str) -> bool:
                 return True
         except FileNotFoundError:
             break
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     try:
         result = subprocess.run(
@@ -229,8 +230,8 @@ def _launch_linux(app_name: str) -> bool:
         )
         if result.returncode == 0:
             return True
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     return _desktop_search(app_name)
 
@@ -249,16 +250,16 @@ def _log(player, message: str) -> None:
     if player:
         try:
             player.write_log(message)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _say(player, instruction: str) -> None:
     if player and hasattr(player, "request_say"):
         try:
             player.request_say(instruction)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

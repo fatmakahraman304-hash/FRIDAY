@@ -13,6 +13,7 @@ touched — other audio in outputs/ (transcripts, Piper speech) stays.
 Idempotent and quick: it runs on every start and does nothing once clean.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -29,8 +30,8 @@ def workspace_roots() -> list[Path]:
         extra = os.environ.get("FRIDAY_DATA_DIR")
         if extra:
             roots.append(Path(extra))
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return [r for r in dict.fromkeys(roots) if r.is_dir()]
 
 
@@ -71,8 +72,8 @@ def purge_user_voice(roots=None) -> list[str]:
                 if path.is_file():
                     path.unlink()
                     deleted.append(path.name)
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
     return deleted
 
 
@@ -94,8 +95,8 @@ def purge_clone_engine(root: Path = ROOT, forget=None) -> list[str]:
             if path.is_file():
                 path.unlink()
                 gone.append(rel)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     try:
         if forget is None:
             from memory.config_manager import forget_voice_clone as forget
@@ -108,8 +109,8 @@ def purge_clone_engine(root: Path = ROOT, forget=None) -> list[str]:
             if path.suffix.lower() in AUDIO_SUFFIXES and path.is_file():
                 path.unlink()
                 gone.append(path.name)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return gone
 
 
@@ -120,12 +121,12 @@ def run_in_background(log=None) -> None:
         gone = []
         try:
             gone += purge_clone_engine()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             gone += purge_user_voice()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if gone and callable(log):
             log(f"SYS: Kayıtlı sesin silindi ({len(gone)} dosya). FRIDAY artık yalnızca kendi sesini "
                 f"ve JARVIS'in sesini kullanıyor.")

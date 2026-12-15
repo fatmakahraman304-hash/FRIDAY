@@ -15,6 +15,7 @@ the outer ring. A node lights up and counts once something in this session has
 gone through it — the count is real activity, never decoration.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import threading
 import time
@@ -171,13 +172,13 @@ def record(node: str, text: str, status: str = "ok", count: bool = True) -> None
             if count:
                 _counts[node] = _counts.get(node, 0) + 1
                 _last_hit[node] = now
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:                                          # kept on disk for the SİSTEM DENETİMİ
         from core import session_record
         session_record.event(node, text, status)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def record_tool(name: str, args: dict | None, result=None, error: BaseException | None = None) -> None:
@@ -216,8 +217,8 @@ def record_tool(name: str, args: dict | None, result=None, error: BaseException 
     try:
         from core import journal                       # the record that outlives this run
         journal.record(name, "fail" if error is not None else status_of(result), base)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     if error is not None:
         record(node, f"Yapılamadı: {base}", "fail")
         return

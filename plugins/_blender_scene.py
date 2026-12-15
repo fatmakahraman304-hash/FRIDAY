@@ -394,8 +394,8 @@ def views(job, request):
     scene.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", True)
     try:
         scene.cycles.device = "CPU"
-    except Exception:
-        pass
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_scene.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     r.resolution_x, r.resolution_y, r.resolution_percentage = int(request.get("w", 480)), int(request.get("h", 360)), 100
     r.image_settings.file_format = "PNG"
     if not any(o.type == "LIGHT" for o in scene.objects):          # unlit scenes still need to be seen
@@ -441,8 +441,8 @@ def build_index(job):
             if p.type == "ENUM":
                 try:
                     d["e"] = [i.identifier for i in p.enum_items][:40]
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    print(f"[yutulan hata] _blender_scene.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
             elif p.type in ("POINTER", "COLLECTION") and getattr(p, "fixed_type", None) is not None:
                 d["r"] = p.fixed_type.identifier
             if p.description:
@@ -483,8 +483,8 @@ def build_index(job):
     trees["FunctionNode"] = trees["GeometryNode"]
     try:
         trees["CompositorNode"] = bpy.data.node_groups.new("_friday_comp", "CompositorNodeTree")
-    except Exception:
-        pass
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_scene.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     for name in dir(bpy.types):
         prefix = next((k for k in trees if name.startswith(k) and name != k), None)
         if not prefix or trees.get(prefix) is None:

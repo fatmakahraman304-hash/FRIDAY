@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import subprocess
 import sys
 import json
@@ -553,8 +554,8 @@ Be specific and actionable. If you see an error message, quote it exactly."""
 
         try:
             screenshot_path.unlink()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         if file_path and file_content:
 
@@ -572,8 +573,8 @@ Be specific and actionable. If you see an error message, quote it exactly."""
 
         try:
             screenshot_path.unlink()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return f"Screen analysis failed: {e}"
 
 

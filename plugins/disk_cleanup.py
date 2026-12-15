@@ -1,6 +1,7 @@
 """Disk temizliği: geçici dosyaların ne kadar yer kapladığını söyler; onay
 verilirse 2 günden eski geçici dosyaları siler."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import sys
@@ -76,8 +77,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             try:
                 f.unlink()
                 freed += s; n += 1
-            except OSError:
-                pass                                # in use: skipped
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)  # in use: skipped
         kit.log(player, f"Disk temizliği: {n} dosya, {kit.human_size(freed)}")
         return f"{n} geçici dosya silindi, {kit.human_size(freed)} yer açıldı (kullanımdaki {len(files) - n} dosyaya dokunmadım). {free_text()}"
     except Exception as exc:

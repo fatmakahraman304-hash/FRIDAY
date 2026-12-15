@@ -30,6 +30,7 @@ No Qt; nothing raises — functions return (ok, text) or text.
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import io
 import json
@@ -84,8 +85,8 @@ def _save(d: dict) -> None:
     try:
         _STATE.parent.mkdir(parents=True, exist_ok=True)
         _STATE.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 # ── adb itself ───────────────────────────────────────────────────────────────
@@ -226,8 +227,8 @@ def _local_subnets() -> list[str]:
         probe.close()
         if re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", ip):
             prefixes.append(ip.rsplit(".", 1)[0] + ".")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return prefixes
 
 
@@ -590,8 +591,8 @@ def install_receiver(name: str = "", launch: bool = True, replace: bool = True) 
     finally:
         try:
             os.remove(path)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     # Some projector ROMs switch the service off when Settings closes; with this one-time
     # grant the Alıcı turns it back on by itself (SelfHeal.java).
     shell(f"pm grant {ALICI_PKG} android.permission.WRITE_SECURE_SETTINGS", name)

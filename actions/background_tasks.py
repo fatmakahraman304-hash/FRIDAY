@@ -7,6 +7,7 @@ engine and turns the answer back into facts (core/outcome.py) for the model to
 say in the user's language.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import time
 from datetime import datetime, timedelta
@@ -19,8 +20,8 @@ def _when(at: str) -> float:
     for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"):
         try:
             return datetime.strptime(text, fmt).timestamp()
-        except ValueError:
-            pass
+        except ValueError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     try:
         hm = datetime.strptime(text, "%H:%M")
     except ValueError:
@@ -112,8 +113,8 @@ def background_tasks(parameters: dict, player=None) -> str:
                 try:
                     player.show_content("GÖREV KURTARMA KOPYASI", str(path))
                     shown = True
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 return outcome.done("task_checkpoint_recover", folder_shown=shown, live_tasks_changed=False,
                                     note="isolated plaintext recovery copy; no tasks were started")
             return confirm.request("task_checkpoint_recover", "Görev kurtarma kopyası oluştur",

@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import json
 import os
 from datetime import datetime, timezone, timedelta
@@ -16,8 +17,8 @@ def _log(message):
         encoding = getattr(stream, "encoding", None) or "utf-8"
         safe = str(message).encode(encoding, errors="backslashreplace").decode(encoding)
         stream.write(safe + "\n")
-    except (OSError, UnicodeError, ValueError):
-        pass
+    except (OSError, UnicodeError, ValueError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def get_base_dir() -> Path:
@@ -147,8 +148,8 @@ def _recover(error) -> dict:
             if _trim_notifier:
                 try:
                     _trim_notifier("SYS: Hafıza dosyası bozulmuştu — son sağlam kopyadan geri yüklendi.")
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             return data
     except Exception as exc:
         _log(f"[Memory] No usable backup: {exc}")
@@ -156,8 +157,8 @@ def _recover(error) -> dict:
         try:
             _trim_notifier("SYS: Hafıza sağlam yedekten kurtarılamadı. Mevcut dosyalar korunuyor; "
                            "eski kurulum hafızası otomatik içe aktarılmadı.")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return _empty_memory()
 
 def _all_entries(memory: dict) -> list[tuple]:
@@ -204,8 +205,8 @@ def _trim_to_limit(memory: dict) -> dict:
                 f"SYS: Memory full — moved {len(dropped)} oldest entries to the archive "
                 f"({', '.join(dropped[:3])}{'…' if len(dropped) > 3 else ''}); they can still be recalled"
             )
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return memory
 
 def save_memory(memory: dict) -> None:
@@ -332,8 +333,8 @@ def update_memory(memory_update: dict) -> dict:
                                 try:
                                     when = datetime.fromisoformat(str(deleted).replace("Z", "+00:00"))
                                     entry["updated"] = (when + timedelta(seconds=1)).isoformat().replace("+00:00", "Z")
-                                except ValueError:
-                                    pass
+                                except ValueError as _swallowed_exc:
+                                    _swallowed(_swallowed_exc)
             save_memory(memory)
             _log(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
         return memory

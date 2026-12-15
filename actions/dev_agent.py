@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import os
 import subprocess
 import sys
@@ -848,8 +849,8 @@ def _publish() -> None:
         return
     try:
         show(_job_snapshot())
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _update(status: str | None = None, file: str | None = None,
@@ -877,8 +878,8 @@ def _update(status: str | None = None, file: str | None = None,
 def _log(player, msg: str) -> None:
     try:
         print(f"[DevAgent] {msg}")
-    except UnicodeEncodeError:       # a console on a legacy code page
-        pass
+    except UnicodeEncodeError as _swallowed_exc:  # a console on a legacy code page
+        _swallowed(_swallowed_exc)
     with _state_lock:
         if _JOB and _JOB.get("finished") is None:
             now = time.time()
@@ -898,8 +899,8 @@ def _log(player, msg: str) -> None:
     if player:
         try:
             player.write_log(f"[DevAgent] {msg}")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _agent_progress(player, message: str) -> None:
@@ -1451,8 +1452,8 @@ def _project_brief(folder: Path, context: str, stack: dict, player=None) -> str:
         if saved.get("fingerprint") == fp and saved.get("brief"):
             _log(player, "Bu proje hakkında önce öğrendiklerimi kullanıyorum.")
             return saved["brief"]
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     _log(player, "Projenin nasıl çalıştığı inceleniyor…")
     prompt = f"""You are a senior engineer joining this project. Study it and write the
 rules another engineer must follow to change it WITHOUT breaking it.
@@ -1481,8 +1482,8 @@ Markdown:"""
         _BRIEF_DIR.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"folder": str(folder), "fingerprint": fp,
                                      "brief": brief}), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return brief
 
 
@@ -1495,8 +1496,8 @@ def _refresh_brief(folder: Path) -> None:
         saved = json.loads(cache.read_text(encoding="utf-8"))
         saved["fingerprint"] = fingerprint(folder)
         cache.write_text(json.dumps(saved), encoding="utf-8")
-    except (OSError, ValueError, ImportError):
-        pass
+    except (OSError, ValueError, ImportError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _blame(output: str, written: dict[str, str]) -> list[str]:
@@ -1644,8 +1645,8 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
                 brief = _project_brief(folder, context, stack or {}, player)
                 if brief:
                     guide = brief + ("\n\n" + guide if guide else "")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     if guide:
         # In front of everything else, because it decides HOW the code must
         # be written — the files only show what is already there.
@@ -1799,20 +1800,20 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
         for rel in edited:
             try:
                 shutil.copy2(backup / rel, folder / rel)
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         for rel in created:
             try:
                 (folder / rel).unlink()
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return f"Put '{folder.name}' back as it was before the change."
 
     try:
         from core.undo import push_undo
         push_undo(f"changes to {folder.name}", restore)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     # What was learned about the project still holds after a change made
     # within its rules — without this, every job would invalidate the study
@@ -2080,8 +2081,8 @@ def _improve_with_agent(folder: Path, instruction: str, guide: str, stack, basel
     try:
         from core.undo import push_undo
         push_undo(f"changes to {folder.name}", restore)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     _refresh_brief(folder)
     if open_editor:
         _open_vscode(folder)
@@ -2250,8 +2251,8 @@ def _run_job(job, name: str, who: str, speak=None, player=None, pid=None) -> str
             from core import sync_hub           # the user is on the phone: tell it there too
             sync_hub.deliver_to_voice(f"Kodlama işi: {name} ({journal_status})", result)
             sync_hub.call_when_done(f"Kodlama işi: {name}", str(result)[:1500])
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if speak:
             speak(f"[DEV_AGENT_DONE] {result[:900]} | Kullanıcıya bir veya iki "
                   f"Türkçe cümlede ne yapıldığını anlat. Dosya yollarını sesli okuma.")

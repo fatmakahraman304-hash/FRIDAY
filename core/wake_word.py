@@ -1,5 +1,6 @@
 """Offline 'Hey FRIDAY' detection on 16 kHz microphone frames."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from importlib.util import find_spec
 import json
@@ -110,8 +111,8 @@ class WakeWordDetector:
         # unblock the thread if it's waiting on the queue
         try:
             self._queue.put_nowait(None)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self._model = None
         self._ready = False
 
@@ -133,8 +134,8 @@ class WakeWordDetector:
         # to sleep — so it could wake again on words said minutes earlier.
         try:
             model.Reset()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def feed(self, frame_int16) -> None:
         """Called from the mic callback (real-time thread). Must stay cheap and
@@ -146,10 +147,10 @@ class WakeWordDetector:
             # frame_int16 is a numpy int16 array (possibly 2-D mono) — flatten to 1-D
             data = frame_int16[:, 0].copy() if getattr(frame_int16, "ndim", 1) > 1 else frame_int16.copy()
             frames.put_nowait((generation, data))
-        except queue.Full:
-            pass
-        except Exception:
-            pass
+        except queue.Full as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _loop(self, frames, model) -> None:
         import numpy as np

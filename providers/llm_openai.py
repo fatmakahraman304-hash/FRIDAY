@@ -28,6 +28,7 @@ WHAT IS DELIBERATELY NOT HERE
     every other one.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import time
@@ -441,8 +442,8 @@ class OpenAICompatLLM:
             try:
                 from memory.config_manager import get_gemini_key
                 self.key = (get_gemini_key() or "").strip()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self.timeout = float(cfg.get("timeout") or 60.0)
 
         # A budget on a model running on your own hardware, unless the user
@@ -749,8 +750,8 @@ class OpenAICompatLLM:
             try:
                 save({"vision": "1" if seen else "",
                       "vision_model": self.model})
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return seen
 
     @staticmethod
@@ -908,8 +909,8 @@ def _terse(text: str, limit: int = 160) -> str:
                 text = str(err.get("message") or err)
             else:
                 text = str(err)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return text[:limit] + ("..." if len(text) > limit else "")
 
 

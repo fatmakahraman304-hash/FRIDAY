@@ -7,6 +7,7 @@ worked." Lessons are kept on disk, the recent ones go into every session, and
 when the same mistake is about to repeat, the failing result carries the cure.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import os
@@ -70,8 +71,8 @@ def record(tool: str, args: dict | None, ok: bool, result: str = "", now: float 
         items.append(lesson)
         try:
             _save(items)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return lesson
 
 

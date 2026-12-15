@@ -58,6 +58,7 @@ TIME
     its UTC offset with every sync, and every time here is read in it.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import base64
 import hashlib
@@ -109,7 +110,7 @@ WORKSPACE = BASE_DIR / "workspace"
 # which drive a desktop (open_app, file_controller, send_message, the screen,
 # the keyboard) are not "disabled" there, but absent.
 MANIFEST = (
-    "core/__init__.py", "core/cloud.py", "core/action_loader.py", "core/confirm.py",
+    "core/__init__.py", "core/cloud.py", "core/swallowed.py", "core/action_loader.py", "core/confirm.py",
     "core/gemini.py", "core/lazyimport.py", "core/outcome.py", "core/plugin_loader.py",
     "core/identity.py", "core/retired_providers.py", "core/tls.py",
     "core/prompt.txt", "core/undo.py",
@@ -239,8 +240,8 @@ def generate_cert(cert_path: Path, key_path: Path, host: str) -> None:
             check=True, capture_output=True, timeout=60)
     try:
         key_path.chmod(0o600)
-    except OSError:
-        pass
+    except OSError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _cert_with_cryptography(cert_path: Path, key_path: Path, host: str) -> None:
@@ -553,8 +554,8 @@ def normalise_briefing(raw: dict | None) -> dict:
     for t in times or []:
         try:
             clean.add(_hhmm(t))
-        except (ValueError, TypeError):
-            pass
+        except (ValueError, TypeError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     b["times"] = sorted(clean) or ["08:00"]
     try:
         b["days"] = parse_days(raw.get("days"))
@@ -693,8 +694,8 @@ class CloudState:
         self.dir.mkdir(parents=True, exist_ok=True)
         try:
             self.dir.chmod(0o700)
-        except OSError:
-            pass
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         d = self.dir
         self.link = _Doc(d / "link.json", {})
         self.wake_cfg = _Doc(d / "wake.json", {})
@@ -1438,8 +1439,8 @@ class ToolBox:
             facts = {"cpu_percent": psutil.cpu_percent(interval=0.5), "cpus": psutil.cpu_count(),
                      "ram_percent": vm.percent, "ram_total_gb": round(vm.total / 2 ** 30, 1),
                      "uptime_hours": round((time.time() - psutil.boot_time()) / 3600, 1)}
-        except ImportError:
-            pass
+        except ImportError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         du = shutil.disk_usage(str(self.workspace))
         facts.update(disk_free_gb=round(du.free / 2 ** 30, 1), disk_total_gb=round(du.total / 2 ** 30, 1),
                      os=f"{platform.system()} {platform.release()}",
@@ -1574,8 +1575,8 @@ class _Tee:
     def write(self, text):
         try:
             self._stream.write(text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         for line in str(text).splitlines():
             if line.strip():
                 stamp = "" if re.match(r"\[\d\d:\d\d:\d\d\]", line) else f"[{time.strftime('%H:%M:%S')}] "
@@ -1585,8 +1586,8 @@ class _Tee:
     def flush(self):
         try:
             self._stream.flush()
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def __getattr__(self, name):
         return getattr(self._stream, name)
@@ -1779,8 +1780,8 @@ def serve(runtime, host: str, port: int, cert: Path, key: Path):
             try:
                 secret_cache["secret"] = json.loads(state.link.path.read_text(encoding="utf-8")).get("secret", "")
                 secret_cache["mtime"] = mtime
-            except (OSError, ValueError):
-                pass                          # mid-write: keep the previous one for this request
+            except (OSError, ValueError) as _swallowed_exc:
+                _swallowed(_swallowed_exc)  # mid-write: keep the previous one for this request
         return secret_cache["secret"]
     fails_lock = threading.Lock()
 
@@ -1828,8 +1829,8 @@ def serve(runtime, host: str, port: int, cert: Path, key: Path):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            except OSError:
-                pass
+            except OSError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
         def do_GET(self):
             self._send(405, {"error": "POST only"})
@@ -2658,8 +2659,8 @@ class Runtime:
         try:
             while not self.stop.wait(1):
                 pass
-        except KeyboardInterrupt:
-            pass
+        except KeyboardInterrupt as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self.routines.shutdown()
         # A task mid-round stops after that round and stays `running` on disk,
         # which is exactly what the next start resumes from its checkpoint.

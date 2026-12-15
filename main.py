@@ -33,8 +33,8 @@ for _stream in ("stdout", "stderr"):
         _s = getattr(_sys, _stream, None)
         if _s is not None and hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass          # pythonw / redirected pipes / anything exotic — never fatal
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)  # pythonw / redirected pipes / anything exotic — never fatal
 
 # Do not load Qt, audio, settings or memory from a partially applied version.
 if __name__ == "__main__":
@@ -111,6 +111,16 @@ from memory.config_manager     import (
     get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
 )
 from core                     import gemini as _gemini
+
+
+def _swallowed(exc=None):
+    """core.swallowed.note, imported only when an error is actually swallowed: this module is
+    loaded by the stdlib-only startup preflight, before FRIDAY's other modules may load."""
+    try:
+        from core.swallowed import note
+        note(exc, _depth=2)
+    except Exception:   # noqa: S110 — logging an error must never become one
+        return
 
 
 def _debate_speaking() -> bool:
@@ -769,8 +779,8 @@ class FridayLive:
         try:                                           # SİSTEM DENETİMİ tries every job with these same tools
             from core import function_tests
             function_tests.use_registries(self._action_registry, self._plugin_registry)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
         self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
@@ -879,8 +889,8 @@ class FridayLive:
             if reason != "remote command":          # spoken to on purpose: answer here
                 sync_hub.claim()
                 self._yield_voice = False
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
         self.ui.write_log(f"SYS: Awake — {reason}.")
@@ -892,8 +902,8 @@ class FridayLive:
         try:
             from core import sync_hub
             sync_hub.set_active(False)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         detector = getattr(self, "_wake_detector", None)
         if detector is not None:
             detector.reset()        # nothing heard before sleeping may wake it again
@@ -1094,8 +1104,8 @@ class FridayLive:
                 self.ui.show_hud({"id": f"reminder:{time.monotonic()}", "kind": "info", "title": "HATIRLATMA",
                                   "icon": "⏰", "value": time.strftime("%H:%M"),
                                   "detail": " ".join(str(text).split())[:80], "state": "ok"})
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self.plugin_say(
             "[REMINDER — the user asked earlier to be reminded of this now]\n"
             f"{text}\n"
@@ -1429,13 +1439,13 @@ class FridayLive:
         try:
             from core import sync_hub
             sync_hub.note_turn(role, text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             from memory import learner
             learner.turn(role, text)        # files lasting facts about the user now and then
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             from memory.continuity import record
             record(role, text)
@@ -1514,8 +1524,8 @@ class FridayLive:
                 from core import sync_hub
                 sync_hub.claim()
                 self._yield_voice = False
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         from memory.continuity import record, resume_text
         if not (realtime_selected or realtime_active) and not str(text).startswith("["):
             try:
@@ -1638,8 +1648,8 @@ class FridayLive:
         if dash is not None:
             try:
                 dash.set_state("speaking" if value else ("idle" if self._awake else "sleeping"))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     def set_push_to_talk(self, enabled: bool) -> str:
         """Turn hold-to-talk on or off. Returns the scope actually achieved."""
@@ -1670,8 +1680,8 @@ class FridayLive:
                 f"SYS: Push-to-talk on — hold {self._ptt.label}"
                 + ("." if scope == "global"
                    else " (works while this window is focused)."))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         return scope
 
     def _on_ptt(self, held: bool) -> None:
@@ -1709,8 +1719,8 @@ class FridayLive:
                 state = ("SLEEPING" if not self._awake
                          else "LISTENING")
             self.ui.set_state(state)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def interrupt(self) -> None:
         """Stop FRIDAY mid-speech: drain queued audio and open mic immediately."""
@@ -1742,8 +1752,8 @@ class FridayLive:
         if self._engine is not None:
             try:
                 self._engine.interrupt()
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         self.ui.write_log("SYS: Interrupted — listening...")
 
     def speak(self, text: str):
@@ -2226,8 +2236,8 @@ class FridayLive:
                     self._chip_note = note
                     if hasattr(self.ui, "set_mode_note"):
                         self.ui.set_mode_note(note)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             try:
                 now = time.monotonic()
                 quiet = now - (self._last_user_speech or 0.0)
@@ -2339,13 +2349,13 @@ class FridayLive:
                 from core import heartbeat
                 heartbeat.stopped(str(getattr(watcher, "__name__", watcher)).replace("_watch_", "").replace("_drain_say", "say_queue"),
                                   repr(exc))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             try:
                 from core import logbook
                 logbook.write(f"watcher {getattr(watcher, '__name__', watcher)} stopped: {exc!r}")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
     async def _run_home_timers(self) -> None:
         """Delayed smart-home commands whose time has come ('yarım saat sonra ışıkları kapat')."""
@@ -2406,8 +2416,8 @@ class FridayLive:
                     from core import away
                     away.push_to_phones(*msg)
                     self.ui.write_log("SYS: " + msg[1])
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             notes = [n for n in notes if n[0] != "leave"]
             if not notes:
                 return
@@ -2422,8 +2432,8 @@ class FridayLive:
                 if items:
                     text += "\nAlso, briefly, what came up while they were out:\n" + away.describe(items)
                 self._away_since, self._away_asleep = None, False
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             if not self._awake:
                 self.wake(reason="eve geliş")
             self._say_queue.append((time.monotonic(), text))
@@ -2432,8 +2442,8 @@ class FridayLive:
             try:
                 from core import away
                 away.push_to_phones("FRIDAY — EV ALARMI", " ".join(t for sev, t in notes if sev == "alarm"))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             if not self._awake:
                 self.wake(reason="ev alarmı")       # asleep, its voice would be thrown away
             if self.session:
@@ -2593,8 +2603,8 @@ class FridayLive:
         try:
             from core import activity
             activity.record_tool(name, {}, result=text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self.ui.write_log(f"SYS: {name} tamamlandı: {text[:160]}")
         self.plugin_say(f"[TOOL_LATE_RESULT] The '{name}' tool you started earlier has just finished. Tell the user "
                         f"its outcome briefly, in their language. Do not call it again. {self._CONTINUE} Result: {text}")
@@ -2984,8 +2994,8 @@ class FridayLive:
             )
             try:
                 self.ui.set_audio_level(_pcm_level(indata))
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
 
         try:
             def _open_mic(dev):
@@ -3057,8 +3067,8 @@ class FridayLive:
                 try:
                     from core import activity
                     activity.record("voice", "Mikrofon kendiliğinden yeniden bağlandı", "ok", count=False)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
         except Exception as e:
             if isinstance(e, RuntimeError) and "has been deleted" in str(e):
                 # The window was closed while the microphone loop was still
@@ -3269,8 +3279,8 @@ class FridayLive:
                                     try:
                                         from core import sync_hub
                                         sync_hub.note_reply(full_out)
-                                    except Exception:
-                                        pass
+                                    except Exception as _swallowed_exc:
+                                        _swallowed(_swallowed_exc)
                                 self._persist_turn("FRIDAY", full_out)
                                 if self._dashboard and not getattr(self, "_session_realtime", False):
                                     self._keep_task(asyncio.create_task(self._dashboard.broadcast({
@@ -3345,8 +3355,8 @@ class FridayLive:
                 self._out_latency = lat
             print(f"[FRIDAY] 🔊 Output latency {self._out_latency*1000:.0f} ms "
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         try:
             while True:
@@ -3433,8 +3443,8 @@ class FridayLive:
                         if self._dashboard:
                             self._dashboard.level(lvl)
                         self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
 
                 if (self._yield_voice or self._interrupted
                         or epoch != getattr(self, "_playback_epoch", 0)):
@@ -3448,8 +3458,8 @@ class FridayLive:
                     if abs(self._voice_gain - 1.0) >= 0.01:
                         from core import voice_level
                         out_bytes = voice_level.apply(out_bytes, self._voice_gain)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 try:
                     await asyncio.to_thread(stream.write, out_bytes)
                 except (RuntimeError, asyncio.CancelledError):
@@ -3461,8 +3471,8 @@ class FridayLive:
                     print(f"[FRIDAY] 🔧 Speaker error ({e}) — reopening")
                     try:
                         stream.stop()
-                    except Exception:
-                        pass
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
                     stream = None
                     for attempt in range(1, 31):
                         await asyncio.sleep(min(1.0 * attempt, 5.0))
@@ -3493,8 +3503,8 @@ class FridayLive:
                 try:
                     stream.stop()
                     stream.close()
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
 
     # ── Morning briefing ────────────────────────────────────────────────────────
 
@@ -3510,8 +3520,8 @@ class FridayLive:
         try:
             from core import away as _away
             _away.mark_briefed(datetime.now().date().isoformat())   # one morning briefing a day
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         memory   = load_memory()
         identity = memory.get("identity", {})
 
@@ -3597,8 +3607,8 @@ class FridayLive:
                     try:
                         await asyncio.wait_for(self._turn_done_event.wait(), timeout=6.0)
                         turn_waited = True
-                    except asyncio.TimeoutError:
-                        pass
+                    except asyncio.TimeoutError as _swallowed_exc:
+                        _swallowed(_swallowed_exc)
 
                 # Extra buffer: turn_complete fires when Gemini finishes *generating*
                 # Phase 1, but audio may still be playing.  Waiting a beat here
@@ -3961,8 +3971,8 @@ class FridayLive:
                     self.ui.write_log(f"[Web]: {text}")
                 else:
                     print(f"[Dashboard] Dropped command (no session): {text}")
-            except asyncio.TimeoutError:
-                pass
+            except asyncio.TimeoutError as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             except Exception as e:
                 print(f"[Dashboard] Command error: {e}")
                 await asyncio.sleep(0.5)
@@ -4189,8 +4199,8 @@ class FridayLive:
         try:
             from core import voice_cleanup
             voice_cleanup.run_in_background(self.ui.write_log)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
         # Tell the device picker the exact rates the streams open at, from the
         # constants that actually open them — so it can never list a device that
@@ -4260,8 +4270,8 @@ class FridayLive:
                                                  if event == "new" else "")
                     if card:
                         self._show_hud_everywhere(card)
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
                 if event == "new":
                     caps = sync_hub.describe_caps(dev.get("caps"))
                     ui.write_log(f"SYS: Yeni cihaz bağlandı — {who}. Yapabildikleri: {caps}.")
@@ -4269,8 +4279,8 @@ class FridayLive:
                         try:
                             _inject_remote(f"[Sistem notu, kullanıcı söylemedi] Yeni cihaz bağlandı: {who}. "
                                            f"Yapabildikleri: {caps}. Kullanıcıya tek kısa cümleyle söyle.")
-                        except Exception:
-                            pass
+                        except Exception as _swallowed_exc:
+                            _swallowed(_swallowed_exc)
                 elif event == "online":
                     ui.write_log(f"SYS: {who} bağlandı.")
                 elif event == "offline":
@@ -4686,13 +4696,13 @@ def _exit_process(code: int = 0) -> None:
     import os as _os
     try:
         atexit._run_exitfuncs()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         sys.stdout.flush()
         sys.stderr.flush()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     _os._exit(code)
 
 

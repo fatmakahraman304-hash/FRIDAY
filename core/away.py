@@ -17,6 +17,7 @@ it AND nobody has touched the computer for AWAY_AFTER seconds. When the system
 cannot report input idleness, silence alone counts, over a longer window.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import sys
@@ -135,8 +136,8 @@ def _remember_last(items: list[dict]) -> None:
     try:
         _LAST_PATH.write_text(json.dumps({"told_at": time.time(), "items": items},
                                          ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def last_told() -> dict:
@@ -299,8 +300,8 @@ def mark_briefed(today: str) -> None:
     try:
         BRIEFED_PATH.parent.mkdir(parents=True, exist_ok=True)
         BRIEFED_PATH.write_text(json.dumps({"date": today}), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def last_briefed() -> str:

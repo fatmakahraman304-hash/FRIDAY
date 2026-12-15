@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import json
 import subprocess
 import sys
@@ -390,8 +391,8 @@ def _send_and_report(player, platform: str, receiver: str,
                 "receipt=delivered means delivered, and receipt=read means read. Report only "
                 "the observed status and do not send or retry anything: " + result
             )
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     return result
 

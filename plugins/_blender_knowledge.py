@@ -9,6 +9,7 @@ into every Blender script / plan / answer, so FRIDAY writes correct names and
 knows how a feature is meant to be used.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import gzip
 import html
@@ -388,8 +389,8 @@ def keywords(request: str) -> list[str]:
         got = gemini.parse_json((getattr(resp, "text", None) or "") if resp is not None else "", default=None)
         if isinstance(got, dict):
             words = _tokens(" ".join(map(str, got.get("keywords") or []))) + words
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     words = list(dict.fromkeys(words))[:24]
     _cache["kw"][key] = words
     return words

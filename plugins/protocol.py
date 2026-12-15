@@ -10,6 +10,7 @@ telefonda kaydedilen bir protokolü bilgisayar da bilir; web uygulamasındaki
 `protocol` aracı aynı biçimi ve aynı hazır protokolleri kullanır (web/app.js
 PROTOCOLS). İleride akıllı ampul/priz eklenince adımlara onlar da yazılır.
 """
+from core.swallowed import note as _swallowed
 
 PLUGIN = {
     "name": "protocol",
@@ -133,8 +134,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if player:
             try:
                 player.write_log(f"FRIDAY: {key.upper()} PROTOKOLÜ başladı")
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
         return (f"{key.upper()} PROTOKOLÜ BAŞLADI. Şimdi bu adımları sırayla, kendi araçlarınla yap; "
                 f"yapamadığın adımı atla ve sonunda kullanıcıya ne yaptığını kısaca söyle:\n{numbered}")

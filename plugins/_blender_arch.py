@@ -86,8 +86,8 @@ def _cut(obj, cutters, name="Boşluk"):
     mod.object = cutter
     try:
         mod.solver = "EXACT"
-    except Exception:
-        pass
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_arch.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     _bake(obj)
     bpy.data.objects.remove(cutter, do_unlink=True)
     return obj
@@ -393,8 +393,8 @@ def _roof(name, W, D, z, kind, pitch, overhang, mats, t_wall, along_x=None):
     for f in faces:
         try:
             roof_faces.append(bm.faces.new(f))
-        except ValueError:
-            pass
+        except ValueError as _exc:
+            print(f"[yutulan hata] _blender_arch.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     if kind == "gable":                                     # gable ends are walls, not roof
         for f in list(bm.faces):
             if len(f.verts) == 3:
@@ -927,7 +927,7 @@ def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0):
     try:
         scene.view_settings.view_transform = "AgX"
         scene.view_settings.look = "AgX - Medium High Contrast"
-    except Exception:
-        pass
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_arch.py: {type(_exc).__name__}: {_exc}")   # Blender: written to its output (audit L-5)
     frame_camera(objs, yaw=yaw, pitch=pitch, lens=35.0, margin=1.06)
     return scene.camera

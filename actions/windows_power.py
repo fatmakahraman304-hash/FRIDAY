@@ -1,5 +1,6 @@
 """User-facing Windows power scheme control, with a durable encrypted journal."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import platform
@@ -23,8 +24,8 @@ def windows_power(parameters: dict, player=None) -> str:
                 try:
                     player.show_content("WINDOWS GÜÇ PLANI", json.dumps(snapshot, ensure_ascii=False, indent=2))
                     shown = True
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             result = outcome.done("windows_power_status", observed=True, panel_shown=shown,
                                   pending_count=len(pending))
             from core.hardware_privacy import model_sharing_enabled

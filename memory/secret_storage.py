@@ -4,6 +4,7 @@ No keys are generated, stored beside the file, or sent to a service. This is
 at-rest protection, not isolation from code already running as the same user.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 import base64
 import hashlib
 import json
@@ -184,6 +185,6 @@ def read_settings(path):
     for candidate in (path, path.with_name(path.name + '.bak')):
         try:
             return read_document(candidate)
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     return {}

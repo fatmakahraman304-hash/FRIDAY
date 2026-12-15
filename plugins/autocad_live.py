@@ -20,6 +20,7 @@ Nothing is claimed that did not happen: every result says how many objects the
 drawing had before and after.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import json
 import math
@@ -75,8 +76,8 @@ def _layers(doc):
         try:
             layer = doc.Layers.Add(name)
             layer.color = color
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _send(doc, command: str):

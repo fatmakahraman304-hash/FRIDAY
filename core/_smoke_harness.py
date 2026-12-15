@@ -17,6 +17,7 @@ core.gemini is replaced with stubs that answer "nothing came back", which is
 also the case every plugin must survive.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import importlib
 import importlib.util
@@ -49,8 +50,8 @@ def _trace(kind: str, text: str) -> None:
     try:
         sys.stderr.write(f"@@{kind}@@ {text}\n")
         sys.stderr.flush()
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _stub_models() -> None:

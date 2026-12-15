@@ -7,6 +7,7 @@ clicked window, drawn on top and gone in half a second. Nothing about the
 button's own behaviour changes; the filter only looks.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import math
 
@@ -98,8 +99,8 @@ class ClickFx(QObject):
                     colour = C.ACC if obj.property("danger") else C.PRI
                     Pulse(host, pos, colour)
                     self.pulses += 1
-            except Exception:
-                pass                       # an effect must never cost a click
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)  # an effect must never cost a click
         return False
 
 
@@ -183,5 +184,5 @@ def reveal(widget: QWidget) -> None:
     try:
         if widget is not None and widget.isVisible() and widget.width() > 40 and widget.height() > 40:
             Reveal(widget)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)

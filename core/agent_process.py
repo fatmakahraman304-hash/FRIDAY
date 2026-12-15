@@ -8,6 +8,7 @@ This is a process supervisor, not a sandbox: arbitrary project test scripts
 still execute with the user's OS permissions.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import signal
@@ -49,23 +50,23 @@ def _kill_tree(proc) -> None:
                 timeout=4,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+        except (OSError, subprocess.TimeoutExpired) as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except OSError:
-            pass
+        except ProcessLookupError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     try:
         proc.kill()
-    except (OSError, ProcessLookupError):
-        pass
+    except (OSError, ProcessLookupError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         proc.wait(timeout=3)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    except (OSError, subprocess.TimeoutExpired) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def execute(

@@ -4,6 +4,7 @@ The state and rules are core/quiet.py; FRIDAY holds back everything it would
 volunteer and tells it in one short report when quiet ends.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 PLUGIN = {
     "name": "quiet_mode",
@@ -38,13 +39,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not listen and player is not None and hasattr(player, "request_sleep"):
                 try:
                     player.request_sleep("sessiz mod — dinlemiyorum")   # after the confirmation is heard
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             if player is not None:
                 try:
                     player.write_log("SYS: Sessiz mod açık — " + quiet.describe())
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             return quiet.describe() + " Confirm in a few words ('Anlaşıldı, patron; sessizim.') and say nothing more."
         if action == "off":
             was = quiet.stop()

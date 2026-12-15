@@ -5,6 +5,7 @@ the microphone …), each within a few seconds, all at once; the report says wha
 works, what does not, and the concrete fix for each problem.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import re
 
@@ -137,13 +138,13 @@ def check_blender():
     try:
         from plugins import _blender_live as live
         parts.append("açık pencereye bağlı" if live.available() else "canlı bağlantı yok (Blender kapalı olabilir)")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         from plugins import _blender_knowledge as know
         parts.append("bilgi bankası hazır" if know.API.is_file() else "bilgi bankası ilk komutta kurulacak")
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return OK, "; ".join(parts) + f" ({Path(exe).name})", ""
 
 

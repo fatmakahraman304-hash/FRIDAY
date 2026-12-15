@@ -8,6 +8,7 @@ and nothing raises — every action returns (ok, message).
 """
 
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import base64
 import io
@@ -22,8 +23,8 @@ def _log(msg: str) -> None:
     except Exception:
         try:
             print(str(msg).encode("ascii", "replace").decode("ascii"))
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 # action -> (pyautogui key, Turkish label)
 _KEYS = {
@@ -131,8 +132,8 @@ def open_screen_page(url: str, monitor: int = 0) -> tuple[bool, str]:
         if mons:
             m = mons[-1] if monitor == 0 else mons[min(monitor, len(mons)) - 1]
             left, top = int(m["left"]), int(m["top"])
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     flags = [f"--app={url}", "--start-fullscreen", f"--window-position={left},{top}",
              "--autoplay-policy=no-user-gesture-required", "--new-window"]
     candidates: list[list[str]] = []
@@ -164,8 +165,8 @@ def open_screen_page(url: str, monitor: int = 0) -> tuple[bool, str]:
         import webbrowser
         if webbrowser.open(url):
             return True, "Ekran sayfası tarayıcıda açıldı (tam ekran için F11)"
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return False, "Tarayıcı açılamadı"
 
 

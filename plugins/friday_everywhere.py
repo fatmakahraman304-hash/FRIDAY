@@ -7,6 +7,7 @@ dokunuşla kuran bir bağlantı ve karekod üretilir. Web FRIDAY (web/, GitHub
 Pages) o bağlantıyla açılınca beyni Gemini olur ve bu bilgisayar kapalıyken de
 konuşur, dinler, görür, kod yazar, hafızayı kullanır.
 """
+from core.swallowed import note as _swallowed
 
 import os
 import threading
@@ -51,8 +52,8 @@ def _show(player, title: str, text: str) -> None:
     if player:
         try:
             player.show_content(title, text)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def _qr_file(link: str) -> Path | None:
@@ -106,8 +107,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if player and hasattr(player, "start_update"):
                 try:
                     player.start_update()
-                except Exception:
-                    pass
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             if sent:
                 return ("Bütün cihazlara güncelleme gönderdim; açık olanlar yenileniyor, "
                         "bu bilgisayar da güncelleniyor.")

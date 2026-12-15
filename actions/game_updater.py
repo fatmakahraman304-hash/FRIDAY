@@ -1,3 +1,4 @@
+from core.swallowed import note as _swallowed
 import os
 import platform
 import re
@@ -82,8 +83,8 @@ def _find_steam_windows() -> Path | None:
                     return p
             except Exception:
                 continue
-    except ImportError:
-        pass
+    except ImportError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     for p in [
         Path(os.environ.get("ProgramFiles(x86)", "")) / "Steam",
         Path(os.environ.get("ProgramFiles", ""))       / "Steam",
@@ -142,8 +143,8 @@ def _get_steam_libraries(steam_path: Path) -> list[Path]:
             lib = Path(raw_path.replace("\\\\", "/")) / "steamapps"
             if lib.exists() and lib not in libraries:
                 libraries.append(lib)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return libraries
 
 
@@ -188,8 +189,8 @@ def _get_steam_window_rect() -> tuple[int, int, int, int] | None:
         for w in gw.getAllWindows():
             if "steam" in w.title.lower() and w.width > 200 and w.visible:
                 return w.left, w.top, w.width, w.height
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return None
 
 
@@ -268,10 +269,10 @@ def _handle_steam_profile_selection() -> bool:
         if not is_small and white_pixels <= 100:
             print("[GameUpdater] ℹ️ No profile dialog — Steam is already logged in")
             return False
-    except ImportError:
-        pass
-    except Exception:
-        pass
+    except ImportError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     print("[GameUpdater] 👤 Profile selection detected — clicking the first profile")
     return _click_first_profile_by_screenshot()
@@ -314,16 +315,16 @@ def _select_drive_in_dialog(dialog, drive_letter: str) -> bool:
                 combo.collapse()
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     try:
         for ctrl in dialog.descendants():
             txt = ctrl.window_text().upper()
             if f"{target}:" in txt and len(txt) < 80:
                 ctrl.click_input()
                 return True
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return False
 
 
@@ -337,8 +338,8 @@ def _click_button(window, keywords: list[str]) -> bool:
                     return True
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return False
 
 
@@ -370,8 +371,8 @@ def _handle_install_dialog_pyautogui(game_name: str, best_drive: dict) -> str:
     try:
         install_win.activate()
         time.sleep(0.4)
-    except Exception:
-        pass
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     wx, wy = install_win.left, install_win.top
     ww, wh = install_win.width, install_win.height
@@ -422,8 +423,8 @@ def _handle_install_dialog(game_name: str) -> str:
                                 break
                     except Exception:
                         continue
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             if dialog:
                 break
 
@@ -691,8 +692,8 @@ def _find_epic_exe_windows() -> Path | None:
                     return exe
             except Exception:
                 continue
-    except ImportError:
-        pass
+    except ImportError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     for candidate in [
         Path(os.environ.get("ProgramFiles(x86)", "")) / "Epic Games" / "Launcher" / "Portal" / "Binaries" / "Win64" / "EpicGamesLauncher.exe",
         Path(os.environ.get("ProgramFiles", ""))       / "Epic Games" / "Launcher" / "Portal" / "Binaries" / "Win64" / "EpicGamesLauncher.exe",

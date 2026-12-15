@@ -1,5 +1,6 @@
 """Explicit Realtime preview settings; never share another provider's key."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from .realtime_transport import MODELS, session_event
 
@@ -40,6 +41,6 @@ def check_dependency():
     try:
         if Version(version("websockets")) >= Version("15"):
             return
-    except PackageNotFoundError:
-        pass
+    except PackageNotFoundError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     raise RuntimeError("Realtime için websockets>=15 gerekli.")

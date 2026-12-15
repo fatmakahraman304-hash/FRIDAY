@@ -7,6 +7,7 @@ from config on every call to get_tool_declarations() / run() / list_for_ui(), so
 toggling a plugin does not require restarting the app or re-importing anything.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from core import outcome
 
@@ -402,8 +403,8 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
                     return "Bir kullanıcı eklentisi başka bir kullanıcı eklentisini çağıramaz."
                 return registry.run(tool, params)
             manager.configure(tool_runner=tool_runner)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
     registry._all_records = all_records
     rejected = len(all_records) - len(valid)
     logger(f"Plugin discovery complete: {len(valid)} active, "

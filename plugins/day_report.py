@@ -1,6 +1,7 @@
 """Gün sonu raporu: bugün bilgisayarda ne kadar zaman geçti, kaç odak turu
 yapıldı, yapılacaklar ve yarının hatırlatıcıları — ekranda ve kısaca sesli."""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import time
 from datetime import date, datetime, timedelta
@@ -105,8 +106,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if player:
             try:
                 player.show_content("HAFTALIK RAPOR", text)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return text + "\n(Report it like FRIDAY: two or three sentences, the numbers that matter.)"
     try:
         from plugins import screen_time, laptop_battery
@@ -117,8 +118,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             b = laptop_battery._battery()
             if b is not None:
                 battery = laptop_battery.advice(b.percent, bool(b.power_plugged), b.secsleft)
-        except Exception:
-            pass
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         try:
             from plugins import todo_list
             todos = todo_list.run({"action": "list"})
@@ -140,8 +141,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if player:
             try:
                 player.show_content("GÜN SONU", full)
-            except Exception:
-                pass
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
         return spoken
     except Exception as exc:
         return f"Gün sonu raporu hazırlanamadı: {exc}"

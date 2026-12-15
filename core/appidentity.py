@@ -45,6 +45,7 @@ THE ASSISTANT IS NEVER A TARGET
     refuse rather than guess.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 import os
 import platform
@@ -360,8 +361,8 @@ def mark_user_app(pid: int) -> None:
     own helpers (a driven browser, a worker) are never marked and stay protected."""
     try:
         _USER_APPS.add(int(pid))
-    except (TypeError, ValueError):
-        pass
+    except (TypeError, ValueError) as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
 
 def _user_app_tree() -> set[int]:
@@ -1010,10 +1011,10 @@ def focus(match: "Match") -> bool:
             capture_output=True, timeout=5)
         if r.returncode == 0:
             return True
-    except FileNotFoundError:
-        pass
-    except Exception:
-        pass
+    except FileNotFoundError as _swallowed_exc:
+        _swallowed(_swallowed_exc)
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
 
     for title in (match.titles or [match.label]):
         if not title:
