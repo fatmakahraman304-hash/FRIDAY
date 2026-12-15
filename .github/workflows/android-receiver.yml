@@ -191,11 +191,11 @@ jobs:
         run: |
           if [ -z "$FRIDAY_RELEASE_KEY" ] || [ ! -s security/friday-keyring.json ]; then
             echo "Yayın anahtarı ya da anahtar listesi yok: Alıcı manifesti imzalanmadı."; exit 0; fi
-          python -m pip install --disable-pip-version-check "cryptography>=42,<47"
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r security/sign-requirements.txt
           cert=$(echo "$FRIDAY_ANDROID_CERT_SHA256" | tr -d ' :\n' | tr 'A-F' 'a-f')
           python tools/publisher_keys.py sign-release --key-env FRIDAY_RELEASE_KEY \
             --artifact out/friday-alici.apk --name friday-alici.apk --version "$(cat out/alici-version.txt)" \
             --commit "$GITHUB_SHA" --channel alici --platform android --android-cert "$cert" \
-            --expires-days 3650 --out out/friday-alici.signed.json
+            --expires-days 365 --out out/friday-alici.signed.json
           cp security/friday-keyring.json out/friday-keyring.json
           gh release upload alici out/friday-alici.signed.json out/friday-keyring.json --repo "$GITHUB_REPOSITORY" --clobber

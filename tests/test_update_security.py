@@ -52,7 +52,8 @@ class Trust(unittest.TestCase):
                    for k in release_keys]
         doc = pk.keyring_doc(version, entries, revoked=revoked, min_secure_version=min_secure,
                              next_roots=[b64(k) for k in next_roots], expires_days=expires_days, now=NOW)
-        return us.sign(us.KEYRING, doc, [signer or self.root])
+        signers = signer if isinstance(signer, list) else [signer or self.root]
+        return us.sign(us.KEYRING, doc, signers)
 
     def manifest(self, artifact=b"artifact", *, signer=None, version=10, commit="c" * 40, channel="main",
                  recovery=False, now=NOW, expires_days=30, name="friday-source.zip", **extra):
@@ -180,11 +181,67 @@ class AttackTests(Trust):
 
     def test_26_root_rotation(self):
         new_root = Ed25519PrivateKey.generate()
-        ring = us.verify_keyring(self.ring(2, [self.release], next_roots=[new_root]), NOW)
+        # the new root must prove itself by signing the rotation keyring too (audit M-2)
+        self.refused(us.verify_keyring, self.ring(2, [self.release], next_roots=[new_root]), NOW)
+        ring = us.verify_keyring(self.ring(2, [self.release], next_roots=[new_root], signer=[self.root, new_root]), NOW)
         us.accept_keyring(ring)
         self.assertEqual(set(us.roots()), {us.key_id(us.public_raw(new_root))})
         self.refused(us.verify_keyring, self.ring(3, [self.release]), NOW)      # old root retired
         us.verify_keyring(self.ring(3, [self.release], signer=new_root), NOW)
+
+    def test_26b_offline_computer_follows_a_rotation_it_missed(self):
+        new_root = Ed25519PrivateKey.generate()
+        # never saw v2; v3 is signed by both roots and still names the next root (transition)
+        v3 = self.ring(3, [self.release], next_roots=[new_root], signer=[self.root, new_root])
+        us.accept_keyring(us.verify_keyring(v3, NOW))
+        self.assertEqual(set(us.roots()), {us.key_id(us.public_raw(new_root))})
+        us.verify_keyring(self.ring(4, [self.release], signer=new_root), NOW)
+
+    def test_26c_enrolment_records_the_installed_version(self):
+        (self.dir / "roots.json").unlink(); (self.dir / "state.json").unlink()
+        us.enroll_root(b64(self.root), us.fingerprint(us.public_raw(self.root)), installed_version=900)
+        self.assertEqual(us.state()["installed_version"], 900)
+        self.refused(self.check, self.manifest(version=500), installed=us.state()["installed_version"])
+
+    def test_26d_hostile_input_ends_in_one_kind_of_refusal(self):
+        import random
+        good = self.manifest()
+        rnd = random.Random(7)
+        for i in range(400):
+            b = bytearray(good)
+            for _ in range(3):
+                b[rnd.randrange(len(b))] = rnd.randrange(256)
+            try:
+                self.check(bytes(b))
+            except us.UpdateSecurityError:
+                pass
+        env = {"signed": {"type": us.MANIFEST}, "signatures": [{"key_id": ["x"], "sig": "AA=="}]}
+        self.refused(us.verify_envelope, us.MANIFEST, json.dumps(env).encode(), {})
+        self.refused(us.loads_strict, b"[" * 100000)
+        from tests.test_update_security import fake_apk
+        apk = fake_apk(b"cert")
+        eocd = apk.rfind(b"PK\x05\x06")
+        for i in range(400):
+            b = bytearray(apk)
+            for _ in range(3):
+                b[rnd.randrange(eocd - 200, eocd)] = rnd.randrange(256)
+            try:
+                us.apk_signer_certs(bytes(b))
+            except us.UpdateSecurityError:
+                pass
+
+    def test_26e_lost_or_damaged_state_is_refused_not_reset(self):
+        (self.dir / "state.json").unlink()
+        self.refused(us.state)
+        self.assertTrue(us.status()["problem"])
+        (self.dir / "state.json").write_text('{"installed_version": "abc"}')
+        self.refused(us.state)
+
+    def test_26f_roles_must_be_a_list(self):
+        doc = pk.keyring_doc(2, [dict(pk.release_key_entry(b64(self.release), not_before=NOW - 100))], now=NOW)
+        doc["keys"][0]["roles"] = "xreleasex"
+        ring = us.verify_keyring(us.sign(us.KEYRING, doc, [self.root]), NOW)
+        self.assertEqual(us.release_keys(ring, NOW), {})
 
     def test_27_damaged_or_linked_trust_store_fails_closed(self):
         (self.dir / "roots.json").write_text('{"roots": [{"key_id": "x", "public_key": "AAAA"}]}')
@@ -272,6 +329,8 @@ class ApkTests(Trust):
             return lambda url, limit: self.keyring_bytes if url == A.ALICI_KEYRING else manifest
         with patch.object(A, "_download", side_effect=fetch(m(good))):
             self.assertTrue(A._verify_alici(good)[0])
+            self.assertTrue(A._verify_alici(good, installed_code=10)[0])     # the same version again
+            self.refused(A._verify_alici, good, installed_code=11)            # never older (audit M-4)
         for apk, manifest in ((evil, m(evil)), (good + b"x", m(good)), (good, m(good, security={}))):
             with self.subTest(), patch.object(A, "_download", side_effect=fetch(manifest)):
                 self.refused(A._verify_alici, apk)
@@ -416,6 +475,15 @@ class WorkflowHardening(unittest.TestCase):
         missing = [wf.name for wf in (self.ROOT / ".github/workflows").glob("*.yml")
                    if "\npermissions:" not in "\n" + wf.read_text("utf-8")]
         self.assertEqual(missing, [])
+
+    def test_41b_every_workflow_parses(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML yok")
+        for wf in sorted((self.ROOT / ".github/workflows").glob("*.yml")):
+            with self.subTest(wf.name):
+                self.assertIsInstance(yaml.safe_load(wf.read_text("utf-8")), dict)
 
     def test_42_signing_never_runs_for_pull_requests(self):
         text = (self.ROOT / ".github/workflows/release-sign.yml").read_text("utf-8")

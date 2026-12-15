@@ -46,6 +46,25 @@ class UpdateSecurityError(ValueError):
     """The update is not trusted. The message says why, in Turkish, for the user."""
 
 
+def _only_security_errors(fn):
+    """Hostile input must end in ONE kind of refusal, logged and shown the same way: a malformed
+    document that made a parser raise TypeError, struct.error or RecursionError used to escape
+    the callers' handlers (security audit M-3)."""
+    import functools
+    import struct
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except UpdateSecurityError:
+            raise
+        except (TypeError, KeyError, IndexError, AttributeError, ValueError, OverflowError,
+                RecursionError, struct.error, UnicodeError) as exc:
+            raise UpdateSecurityError(f"belge bozuk ya da beklenmedik biçimde ({type(exc).__name__})") from None
+    return wrapper
+
+
 # ── canonical JSON ─────────────────────────────────────────────────────────────────────────
 def _check_types(value, depth=0):
     if depth > 16:
@@ -88,6 +107,7 @@ def _no_float(_text):
     raise UpdateSecurityError("ondalık sayı kabul edilmez")
 
 
+@_only_security_errors
 def loads_strict(data: bytes):
     if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_DOC:
         raise UpdateSecurityError("belge boyutu geçersiz")
@@ -132,6 +152,7 @@ def sign(doc_type: str, doc, private_keys) -> bytes:
     return canonical({"signed": doc, "signatures": sigs}) + b"\n"
 
 
+@_only_security_errors
 def verify_envelope(doc_type: str, data: bytes, trusted: dict) -> tuple[dict, list]:
     """(document, ids of the trusted keys that signed it). `trusted` = {key_id: raw public key}.
     At least one valid signature by a trusted key is required; others are ignored."""
@@ -192,6 +213,7 @@ def _read_json(path: Path) -> dict:
     return data
 
 
+@_only_security_errors
 def roots() -> dict:
     """{key_id: raw} — the root keys pinned on this computer (empty: not enrolled yet).
     The older single-key pin (core/update_trust.py, v1 signatures) is a separate, legacy policy."""
@@ -223,29 +245,71 @@ def fingerprint(raw: bytes) -> str:
     return hashlib.sha256(bytes(raw)).hexdigest()
 
 
-def enroll_root(public_b64: str, expected_fingerprint: str) -> str:
-    """Pin a root key. The fingerprint must come from an independent channel (the owner)."""
+def enroll_root(public_b64: str, expected_fingerprint: str, installed_version: int = 0) -> str:
+    """Pin a root key. The fingerprint must come from an independent channel (the owner).
+    installed_version = what this computer runs now: from then on only NEWER signed releases
+    install (audit M-1: starting at 0 let the first signed update be any old release)."""
     raw = _raw(public_b64)
     if fingerprint(raw) != str(expected_fingerprint).strip().lower():
         raise UpdateSecurityError("parmak izi eşleşmedi; anahtar kaydedilmedi")
+    if type(installed_version) is not int or installed_version < 0:
+        raise UpdateSecurityError("kurulu sürüm geçersiz")
     path = trust_dir() / "roots.json"
     data = _read_json(path)
     items = [i for i in data.get("roots", []) if i.get("key_id") != key_id(raw)]
     items.append({"key_id": key_id(raw), "public_key": public_b64})
+    first = not (trust_dir() / "state.json").exists()
+    if first:
+        save_state(installed_version=installed_version)
+    else:
+        current = state()
+        save_state(installed_version=max(current["installed_version"], installed_version))
     _atomic_json(path, {"roots": items})
     return key_id(raw)
 
 
+def local_version(root) -> int:
+    """This installation's release number: the commit count on its branch (what CI signs as
+    `version`). 0 when it cannot be read (a ZIP install without a recorded version)."""
+    import subprocess
+    from pathlib import Path as _P
+    root = _P(root)
+    if (root / ".git").exists():
+        try:
+            out = subprocess.run(["git", "-C", str(root), "rev-list", "--count", "HEAD"], capture_output=True,
+                                 text=True, timeout=30, stdin=subprocess.DEVNULL)
+            return int(out.stdout.strip()) if out.returncode == 0 else 0
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return 0
+    try:
+        v = json.loads((root / ".aether-update.json").read_text("utf-8")).get("version", 0)
+        return v if type(v) is int and v > 0 else 0
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+@_only_security_errors
 def state() -> dict:
-    s = _read_json(trust_dir() / "state.json")
-    return {"keyring_version": int(s.get("keyring_version", 0)), "installed_version": int(s.get("installed_version", 0)),
-            "last_timestamp": int(s.get("last_timestamp", 0)), "channel": s.get("channel", "")}
+    path = trust_dir() / "state.json"
+    if not path.exists() and (trust_dir() / "roots.json").exists():
+        # Deleting the state file must not quietly erase rollback protection (audit L-4).
+        raise UpdateSecurityError("güncelleme durum dosyası eksik; tools/publisher_keys.py repair-state ile onarın")
+    s = _read_json(path)
+    out = {}
+    for key in ("keyring_version", "installed_version", "last_timestamp"):
+        v = s.get(key, 0)
+        if type(v) is not int or v < 0:
+            raise UpdateSecurityError("güncelleme durum dosyası bozuk")
+        out[key] = v
+    out["channel"] = str(s.get("channel", ""))
+    return out
 
 
 def save_state(**changes) -> dict:
-    s = state()
+    path = trust_dir() / "state.json"
+    s = state() if path.exists() else {"keyring_version": 0, "installed_version": 0, "last_timestamp": 0, "channel": ""}
     s.update(changes)
-    _atomic_json(trust_dir() / "state.json", s)
+    _atomic_json(path, s)
     return s
 
 
@@ -268,6 +332,7 @@ def _int(doc, key, low=0):
     return v
 
 
+@_only_security_errors
 def verify_keyring(data: bytes, now: int | None = None, *, pinned: dict | None = None,
                    floor: int | None = None) -> dict:
     """The keyring, checked against the pinned roots; never older than one already seen here."""
@@ -292,15 +357,32 @@ def verify_keyring(data: bytes, now: int | None = None, *, pinned: dict | None =
     for k in keys:
         if not isinstance(k, dict) or key_id(_raw(k.get("public_key", ""))) != k.get("key_id"):
             raise UpdateSecurityError("anahtar kimliği tutarsız")
+    nxt = doc.get("next_roots")
+    if nxt is not None:
+        # Root rotation (audit M-2): the new root proves it is held by signing this same keyring.
+        # The publisher keeps signing every keyring with BOTH roots and listing next_roots until
+        # all computers have moved, so one that was offline for a while still follows.
+        if not isinstance(nxt, list) or not nxt:
+            raise UpdateSecurityError("yeni kök listesi geçersiz")
+        new = {}
+        for item in nxt:
+            raw = _raw(item.get("public_key", ""))
+            if key_id(raw) != item.get("key_id"):
+                raise UpdateSecurityError("yeni kök kimliği tutarsız")
+            new[key_id(raw)] = raw
+        _, new_signers = verify_envelope(KEYRING, data, new)
+        doc = dict(doc, _next_roots=new)
     return dict(doc, _signers=signers)
 
 
+@_only_security_errors
 def release_keys(keyring: dict, now: int, *, at: int | None = None) -> dict:
     """{key_id: raw} of release keys valid now (and at the manifest's time), never revoked ones."""
     revoked = set(keyring.get("revoked", []))
     out = {}
     for k in keyring["keys"]:
-        if "release" not in k.get("roles", []) or k["key_id"] in revoked:
+        roles = k.get("roles", [])
+        if not isinstance(roles, list) or "release" not in roles or k["key_id"] in revoked:
             continue
         nb, na = int(k.get("not_before", 0)), int(k.get("not_after", MAX_INT))
         if not (nb - CLOCK_SKEW <= now <= na):
@@ -314,12 +396,9 @@ def release_keys(keyring: dict, now: int, *, at: int | None = None) -> dict:
 def accept_keyring(keyring: dict) -> None:
     """Remember the newest keyring version (so revocations stick) and rotate roots if it says so."""
     changes = {"keyring_version": max(state()["keyring_version"], keyring["version"])}
-    nxt = keyring.get("next_roots")
+    nxt = keyring.get("_next_roots")
     if nxt:
-        items = []
-        for item in nxt:
-            raw = _raw(item["public_key"])
-            items.append({"key_id": key_id(raw), "public_key": item["public_key"]})
+        items = [{"key_id": kid, "public_key": base64.b64encode(raw).decode("ascii")} for kid, raw in sorted(nxt.items())]
         _atomic_json(trust_dir() / "roots.json", {"roots": items})
         log_event("root_rotated", keyring_version=keyring["version"], roots=",".join(i["key_id"] for i in items))
     save_state(**changes)
@@ -331,6 +410,7 @@ MANIFEST_FIELDS = {"type", "format", "product", "channel", "version", "release_i
                    "key_id", "timestamp", "expires", "recovery", "security"}
 
 
+@_only_security_errors
 def verify_manifest(data: bytes, keyring: dict, *, expect: dict, installed_version: int,
                     now: int | None = None, last_timestamp: int = 0) -> dict:
     """The release manifest, checked: signer, identity, platform, version policy, freshness."""
@@ -387,6 +467,7 @@ def verify_manifest(data: bytes, keyring: dict, *, expect: dict, installed_versi
     return dict(doc, _signers=signers)
 
 
+@_only_security_errors
 def check_artifact(doc: dict, payload: bytes) -> None:
     art = doc["artifact"]
     if len(payload) != art["size"]:
@@ -404,6 +485,7 @@ def installed(doc: dict) -> None:
               key=",".join(doc.get("_signers", [])))
 
 
+@_only_security_errors
 def apk_signer_certs(payload: bytes) -> list[str]:
     """SHA-256 of each signer certificate in an APK's v2/v3 signing block (read, not verified:
     Android itself verifies the signature on install; we only check WHO it claims to be)."""
