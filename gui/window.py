@@ -95,7 +95,7 @@ from gui.widgets import (ArcLogo, CommandFrame, DataRow, DockBar, DockDivider, H
 
 
 class MainWindow(QMainWindow):
-    _DOCK_H = 62          # height of the floating command dock
+    _DOCK_H = 68          # height of the floating command capsule
     _CARD_GAP = 22        # space between floating cards and the window edge
     _request_update_sig = pyqtSignal()
     _update_progress_sig = pyqtSignal(str)
@@ -1581,71 +1581,52 @@ class MainWindow(QMainWindow):
             self._row_proc.set_value("--")
 
     def _build_header(self) -> QWidget:
-        """The top bar: the mark and the name on the left, what the assistant is
-        doing in the middle, the time and the settings on the right."""
+        """The top of the screen: a large greeting on the left ("İyi akşamlar, patron"),
+        and a small glass island on the right with what FRIDAY is doing, the time and
+        the date. The mark and every section live in the rail on the left."""
         w = HeaderBar()
-        w.setFixedHeight(66)
+        w.setFixedHeight(96)
         self._header = w
         grid = QGridLayout(w)
-        grid.setContentsMargins(242, 10, 26, 10)
+        grid.setContentsMargins(130, 18, 28, 10)
         grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(2, 1)
 
         left = QWidget(w)
-        left_lay = QHBoxLayout(left)
-        left_lay.setContentsMargins(0, 0, 0, 0)
-        left_lay.setSpacing(12)
-        # The wordmark lives once, in the navigation rail.
-        name_col = QVBoxLayout()
-        name_col.setSpacing(0)
-        left_lay.addWidget(ArcLogo(left))               # the violet→pink diamond mark
-        self._title_lbl = QLabel("FRIDAY")
-        self._title_lbl.setFont(px_font(20, QFont.Weight.DemiBold, spacing=5))
-        self._title_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        name_col.addWidget(self._title_lbl)
-        sub = QLabel("")
-        sub.hide()
-        sub.setFont(px_font(9, QFont.Weight.Medium, spacing=0.8))
-        sub.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
-        name_col.addWidget(sub)
-        left_lay.addLayout(name_col)
-        left_lay.addStretch()
-
-        self._state_chip = StateChip(w)
-
-        right = QWidget(w)
-        lay = QHBoxLayout(right)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(18)
-        lay.addStretch()
-        clock_col = QVBoxLayout()
-        clock_col.setSpacing(0)
-        self._clock_lbl = QLabel("00:00")
-        self._clock_lbl.setFont(px_font(22, QFont.Weight.Normal, mono=True, spacing=0))
-        self._clock_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        self._clock_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
-        clock_col.addWidget(self._clock_lbl)
+        col = QVBoxLayout(left)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
+        self._greet_lbl = QLabel("Merhaba, patron")
+        self._greet_lbl.setFont(px_font(30, QFont.Weight.Light, spacing=0.2))
+        self._greet_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        col.addWidget(self._greet_lbl)
+        self._title_lbl = QLabel("FRIDAY")                 # kept for code that renames the assistant
+        self._title_lbl.hide()
         self._date_lbl = QLabel("")
-        self._date_lbl.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2))
-        self._date_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
-        self._date_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
-        clock_col.addWidget(self._date_lbl)
-        lay.addLayout(clock_col)
+        self._date_lbl.setFont(px_font(12, QFont.Weight.Medium, spacing=0.6))
+        self._date_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        col.addWidget(self._date_lbl)
 
-        # The settings page: everything you set once.
-        self._drawer_btn = QPushButton("AYARLAR")
-        self._drawer_btn.setStyleSheet(btn_css("primary", align="center"))
-        self._drawer_btn.setFixedSize(112, 38)
-        self._drawer_btn.setFont(px_font(11, QFont.Weight.DemiBold, spacing=2))
-        self._drawer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        island = QFrame(w)
+        island.setObjectName("statusIsland")
+        island.setStyleSheet(f"QFrame#statusIsland {{ background: {C.PANEL}; border: 1px solid {C.BORDER};"
+                             f" border-radius: 24px; }}")
+        lay = QHBoxLayout(island)
+        lay.setContentsMargins(8, 6, 18, 6)
+        lay.setSpacing(14)
+        self._state_chip = StateChip(island)
+        lay.addWidget(self._state_chip)
+        self._clock_lbl = QLabel("00:00")
+        self._clock_lbl.setFont(px_font(22, QFont.Weight.Light, mono=False, spacing=0.5))
+        self._clock_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
+        lay.addWidget(self._clock_lbl)
+
+        self._drawer_btn = QPushButton("AYARLAR")                # kept hidden: settings live in the rail
         self._drawer_btn.setCheckable(True)
-        self._drawer_btn.setToolTip("Ayarlar — bir kez yapılandırılan her şey")
         self._drawer_btn.clicked.connect(self._open_settings_page)
-        self._drawer_btn.hide()  # Settings has one visible entry in the navigation rail.
+        self._drawer_btn.hide()
 
-        grid.addWidget(left, 0, 0)
-        grid.addWidget(self._state_chip, 0, 1, Qt.AlignmentFlag.AlignCenter)
-        grid.addWidget(right, 0, 2)
+        grid.addWidget(left, 0, 0, Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(island, 0, 1, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         return w
 
     def _build_update_button(self):
@@ -1757,13 +1738,20 @@ class MainWindow(QMainWindow):
         finally:
             self._restart_in_progress = False
 
+    @staticmethod
+    def greeting(hour: int) -> str:
+        return ("İyi geceler" if hour < 5 or hour >= 22 else "Günaydın" if hour < 12
+                else "İyi günler" if hour < 18 else "İyi akşamlar") + ", patron"
+
     def _tick_clock(self):
         self._clock_lbl.setText(time.strftime("%H:%M"))
-        days = ("PZT", "SAL", "ÇAR", "PER", "CUM", "CMT", "PAZ")
-        months = ("OCA", "ŞUB", "MAR", "NİS", "MAY", "HAZ",
-                  "TEM", "AĞU", "EYL", "EKİ", "KAS", "ARA")
+        days = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+        months = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+                  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
         now = time.localtime()
-        self._date_lbl.setText(f"{days[now.tm_wday]}  {now.tm_mday:02d} {months[now.tm_mon - 1]} {now.tm_year}")
+        self._date_lbl.setText(f"{now.tm_mday} {months[now.tm_mon - 1]} {now.tm_year}, {days[now.tm_wday]}")
+        if hasattr(self, "_greet_lbl"):
+            self._greet_lbl.setText(self.greeting(now.tm_hour))
 
     @staticmethod
     def _wordmark(display: str) -> str:
@@ -1776,31 +1764,70 @@ class MainWindow(QMainWindow):
     # ── MARK HUD layout: the core alone in the middle, every section as an
     # icon-only button in one bar above the command deck. No side columns, no
     # captions — the names live in the buttons' tooltips.
-    _BAR_H, _BAR_BTN = 58, 46
+    _BAR_H, _BAR_BTN = 58, 44
+
+    _RAIL_W = 92
 
     def _build_rose_navigation(self, central):
-        self._rose_rail=QFrame(central);self._rose_rail.setObjectName('buttonBar')
-        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:29px;}}')
-        row=QHBoxLayout(self._rose_rail);row.setContentsMargins(14,6,14,6);row.setSpacing(8)
-        size=self._BAR_BTN
+        """The rail on the left: FRIDAY's mark, every section as an icon with its name under it,
+        and the audit and settings at the bottom."""
+        self._rose_rail = QFrame(central)
+        self._rose_rail.setObjectName('buttonBar')
+        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:30px;}}')
+        col = QVBoxLayout(self._rose_rail)
+        col.setContentsMargins(10, 16, 10, 16)
+        col.setSpacing(4)
+        self._rail_labels = []
+        mark = ArcLogo(self._rose_rail)
+        col.addWidget(mark, 0, Qt.AlignmentFlag.AlignHCenter)
+        col.addSpacing(14)
+        size = self._BAR_BTN
 
-        def icon(kind,tip,fn,colour=None):
-            b=IconButton(kind,size,'',colour);b.setToolTip(tip);b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            if fn:b.clicked.connect(fn)
-            row.addWidget(b);return b
-        self._rose_home_btn=icon('home','Ana ekran — açık olan her şeyi kapatır',self.close_all)
-        row.addWidget(DockDivider())
-        self._rose_nav=[]
-        for name,tip in [('_chat_btn','Konuşmalar'),('_sys_btn','Sistem kartı'),('_cc_btn','Bağlantılar'),
-                         ('_earth_btn','Dünya'),('_holo_btn','Holo masa'),('_chess_btn','Satranç')]:
-            button=getattr(self,name);self._dock.layout().removeWidget(button);button.setParent(self._rose_rail)
-            button._compact=True;button.setText('');button.setFixedSize(size,size);button.setToolTip(tip)
-            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus);row.addWidget(button);self._rose_nav.append((button,tip))
-        row.addWidget(DockDivider())
-        self._audit_btn=icon('shield','Sistem denetimi — FRIDAY her özelliği dener',
-                             self._rail_toggle('audit',lambda:self._open_audit_page(run=True)),'ACC')
-        self._rose_settings_btn=icon('gear','Tercihler',self._toggle_settings_page)
-        self._rose_rail.adjustSize();self._rose_rail.show()
+        def item(button, name):
+            box = QWidget(self._rose_rail)
+            box.setStyleSheet("background: transparent;")
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 2, 0, 4)
+            v.setSpacing(3)
+            v.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+            lbl = QLabel(name, box)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            lbl.setFont(px_font(10, QFont.Weight.Medium, spacing=0.2))
+            lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            v.addWidget(lbl)
+            self._rail_labels.append(lbl)
+            col.addWidget(box)
+            return button
+
+        def icon(kind, name, tip, fn, colour=None):
+            b = IconButton(kind, size, '', colour)
+            b._compact = True
+            b.setToolTip(tip)
+            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            if fn:
+                b.clicked.connect(fn)
+            return item(b, name)
+
+        self._rose_home_btn = icon('home', 'Ana', 'Ana ekran — açık olan her şeyi kapatır', self.close_all)
+        self._rose_nav = []
+        for attr, name, tip in [('_chat_btn', 'Sohbet', 'Konuşmalar'), ('_sys_btn', 'Sistem', 'Sistem kartı'),
+                                ('_cc_btn', 'Ağ', 'Bağlantılar'), ('_earth_btn', 'Dünya', 'Dünya'),
+                                ('_holo_btn', 'Holo', 'Holo masa'), ('_chess_btn', 'Satranç', 'Satranç')]:
+            button = getattr(self, attr)
+            self._dock.layout().removeWidget(button)
+            button.setParent(self._rose_rail)
+            button._compact = True
+            button.setText('')
+            button.setFixedSize(size, size)
+            button.setToolTip(tip)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            item(button, name)
+            self._rose_nav.append((button, tip))
+        col.addStretch(1)
+        self._audit_btn = icon('shield', 'Denetim', 'Sistem denetimi — FRIDAY her özelliği dener',
+                               self._rail_toggle('audit', lambda: self._open_audit_page(run=True)), 'ACC')
+        self._rose_settings_btn = icon('gear', 'Ayarlar', 'Tercihler', self._toggle_settings_page)
+        self._rose_rail.show()
 
     # ── Leaving: the orb drains into a point and the window fades out ────────
     def closeEvent(self, event):                  # noqa: N802 - Qt naming
@@ -1963,39 +1990,42 @@ class MainWindow(QMainWindow):
         return super().eventFilter(watched, event)
 
     def _fit_side_columns(self) -> None:
-        cw=self.centralWidget()
-        if cw is None or not hasattr(self,'_dock'):return
-        W,H=cw.width(),cw.height()
-        self._header.layout().setContentsMargins(24,10,24,10)
-        self._clock_lbl.setVisible(W>=700);self._date_lbl.setVisible(W>=900)
-        dock_w=min(W-48,max(400,int(W*.62)))
-        bar_h=self._BAR_H
-        rail_w=min(W-24,self._rose_rail.sizeHint().width()) if hasattr(self,'_rose_rail') else 0
-        # On a full page (workspace, audit, settings…) the button rail and the
-        # talk bar share ONE row when they fit, so the page gets their height.
-        stack=getattr(self,'_hud_cam_stack',None)
-        page_open=stack is not None and stack.currentWidget() is not getattr(self,'hud',None)
-        one_row=bool(rail_w) and page_open and W-48-rail_w-16>=560
-        if one_row:
-            dock_w=W-48-rail_w-16
-            x0=24
-            self._rose_rail.setGeometry(x0,H-self._DOCK_H-18+(self._DOCK_H-bar_h)//2,rail_w,bar_h)
-            self._dock.setGeometry(x0+rail_w+16,H-self._DOCK_H-18,dock_w,self._DOCK_H)
+        cw = self.centralWidget()
+        if cw is None or not hasattr(self, '_dock'):
+            return
+        W, H = cw.width(), cw.height()
+        m = 18
+        rail = self._RAIL_W if hasattr(self, '_rose_rail') else 0
+        if rail:
+            self._rose_rail.setGeometry(m, m, rail, H - 2 * m)
+            for lbl in getattr(self, '_rail_labels', ()):             # a short window: icons only
+                lbl.setVisible(H >= 760)
+        left0 = m + rail + 22                                  # everything else starts right of the rail
+        self._header.layout().setContentsMargins(left0, 18, 28, 10)
+        self._date_lbl.setVisible(W >= 760)
+        self._greet_lbl.setVisible(W >= 620)
+        stack = getattr(self, '_hud_cam_stack', None)
+        page_open = stack is not None and stack.currentWidget() is not getattr(self, 'hud', None)
+        top = self._header.height() + 4
+        card_w = min(400, max(300, int(W * .27)))
+        card_h = max(200, H - top - m)
+        right_open = self._right_panel.isVisible()
+        left_open = self._left_panel.isVisible()
+        self._left_panel.setGeometry(left0, top, card_w, card_h - self._DOCK_H - 30)
+        self._right_panel.setGeometry(W - card_w - m, top, card_w, card_h)
+        area_l = left0 + (card_w + 18 if left_open else 0)
+        area_r = W - m - (card_w + 18 if right_open else 0)
+        dock_w = min(area_r - area_l, max(420, min(820, int((area_r - area_l) * .78))))
+        self._dock.setGeometry(area_l + (area_r - area_l - dock_w) // 2, H - self._DOCK_H - 22, dock_w, self._DOCK_H)
+        self._body_lay.setContentsMargins(area_l - 10, 0 if not page_open else 4, W - area_r + 4,
+                                          self._DOCK_H + (46 if not page_open else 30))
+        self.hud.rose_dashboard = False
+        if hasattr(self, '_net_panel'):
+            self._net_panel.setVisible(card_h >= 700)
+        for wdg in (self._left_panel, self._right_panel, self._dock):
+            wdg.raise_()
+        if rail:
             self._rose_rail.raise_()
-            bar_h=0                                   # nothing stacked above the dock any more
-        else:
-            self._dock.setGeometry((W-dock_w)//2,H-self._DOCK_H-18,dock_w,self._DOCK_H)
-            if rail_w:
-                self._rose_rail.setGeometry((W-rail_w)//2,H-self._DOCK_H-18-bar_h-10,rail_w,bar_h)
-                self._rose_rail.raise_()
-        top=self._header.height()+12;card_h=max(200,H-top-self._DOCK_H-bar_h-60);card_w=min(380,max(280,int(W*.3)))
-        for card in (self._left_panel,self._right_panel):card.setGeometry(24,top,card_w,card_h)
-        drawer=card_w+24 if self._left_panel.isVisible() or self._right_panel.isVisible() else 0
-        self._body_lay.setContentsMargins(24+drawer,12 if not page_open else 4,24,
-                                          self._DOCK_H+bar_h+(58 if not one_row else 30))
-        self.hud.rose_dashboard=False
-        if hasattr(self,'_net_panel'):self._net_panel.setVisible(card_h>=700)
-        for w in (self._left_panel,self._right_panel,self._dock):w.raise_()
 
     def _set_card_open(self, card: QWidget, opened: bool) -> None:
         if opened:
@@ -2094,14 +2124,14 @@ class MainWindow(QMainWindow):
         grid_w = QWidget()
         grid_w.setStyleSheet("background: transparent;")
         grid = QGridLayout(grid_w)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setSpacing(10)
         self._g_cpu = RingGauge("CPU")
         self._g_mem = RingGauge("BELLEK")
         self._g_gpu = RingGauge("GPU")
         self._g_tmp = RingGauge("SICAKLIK")
         for i, g in enumerate((self._g_cpu, self._g_mem, self._g_gpu, self._g_tmp)):
-            grid.addWidget(g, i // 2, i % 2)
+            grid.addWidget(g, 0, i)                       # one row of four rings
         sysp.body.addWidget(grid_w)
         lay.addWidget(sysp)
 
@@ -2200,9 +2230,9 @@ class MainWindow(QMainWindow):
         self._tasks_stack.setCurrentIndex(2)
         self._tasks_panel.body.addWidget(self._tasks_stack)
 
-        self._panel_switch = QPushButton("GÖREVLER")
-        self._panel_switch.setFixedSize(76, 20)
-        self._panel_switch.setFont(px_font(9, QFont.Weight.DemiBold))
+        self._panel_switch = QPushButton("Görevler")
+        self._panel_switch.setFixedSize(84, 24)
+        self._panel_switch.setFont(px_font(11, QFont.Weight.DemiBold))
         self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
@@ -2219,7 +2249,7 @@ class MainWindow(QMainWindow):
         index = (self._tasks_stack.currentIndex() + 1) % 3
         self._tasks_stack.setCurrentIndex(index)
         self._tasks_panel.set_title(("GÖREVLER", "RUTİNLER", "KONUM")[index])
-        self._panel_switch.setText(("RUTİNLER", "HARİTA", "GÖREVLER")[index])
+        self._panel_switch.setText(("Rutinler", "Harita", "Görevler")[index])
         self._tasks_panel.set_code("")
         self._refresh_tasks()
 
@@ -2373,7 +2403,7 @@ class MainWindow(QMainWindow):
         the right."""
         dock = DockBar()
         row = QHBoxLayout(dock)
-        row.setContentsMargins(12, 10, 12, 10)
+        row.setContentsMargins(14, 9, 10, 9)
         row.setSpacing(8)
 
         self._sys_btn = IconButton("pulse", 42)
@@ -2414,7 +2444,8 @@ class MainWindow(QMainWindow):
         row.addWidget(self._build_input_row(), stretch=1)
         row.addWidget(DockDivider())
 
-        self._mute_btn = IconButton("mic", 42, "", "GREEN")
+        self._mute_btn = IconButton("mic", 50, "", "GREEN")       # the big round voice button
+        self._mute_btn._hero = True
         self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
@@ -4190,6 +4221,7 @@ class MainWindow(QMainWindow):
             self._log.append_log(message + (f" {note}" if note else ""))
 
     def _style_mute_btn(self):
+        self._mute_btn._hero_off = bool(self._muted or (self._realtime_mode and not self._realtime_mic_permitted))
         if self._realtime_mode and not self._realtime_mic_permitted:
             self._mute_btn.set_look("mic_off", "SES AKTARIMI KAPALI", "MUTED_C")
             self._mute_btn.setToolTip("Realtime ses aktarımı motor ayarlarında kapalı. F4 yalnızca yerel mikrofonu değiştirir.")

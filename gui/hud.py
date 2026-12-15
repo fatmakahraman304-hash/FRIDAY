@@ -246,11 +246,18 @@ class HudCanvas(QWidget):
             s = rnd.uniform(0.5, 1.3)
             p.drawEllipse(QPointF(sx, sy), s, s)
 
-        # vignette
+        # vignette, and every edge melts into the window's own ground (no visible frame)
         v = QRadialGradient(cx, H / 2, max(W, H) * 0.75)
         v.setColorAt(0.50, with_alpha(C.BG, 0.0))
         v.setColorAt(1.0, with_alpha(C.BG, 1.0))
         p.fillRect(QRectF(0, 0, W, H), QBrush(v))
+        fade = min(90.0, W * 0.08, H * 0.12)
+        for x0, y0, x1, y1, rect in ((0, 0, fade, 0, QRectF(0, 0, fade, H)), (W, 0, W - fade, 0, QRectF(W - fade, 0, fade, H)),
+                                     (0, 0, 0, fade, QRectF(0, 0, W, fade)), (0, H, 0, H - fade, QRectF(0, H - fade, W, fade))):
+            e = QLinearGradient(x0, y0, x1, y1)
+            e.setColorAt(0.0, qcol(C.BG))
+            e.setColorAt(1.0, with_alpha(C.BG, 0.0))
+            p.fillRect(rect, QBrush(e))
         p.end()
         return pm
 
