@@ -1,4 +1,4 @@
-"""The audit follows what was added and removed: FRIDAY's Chrome, Arena, the Hafıza page, tidy start-up rows."""
+"""The audit follows what was added and removed: FRIDAY's Chrome, Gemini, the Hafıza page, tidy start-up rows."""
 import unittest
 from unittest import mock
 
@@ -8,19 +8,19 @@ from core import system_audit as sa
 
 
 class NewFeatures(unittest.TestCase):
-    def test_browser_area_exists_and_holds_chrome_and_arena(self):
-        self.assertIn("Tarayıcı ve Arena", sa.AREAS)
+    def test_browser_area_exists_and_holds_chrome_and_gemini(self):
+        self.assertIn("Tarayıcı ve Gemini", sa.AREAS)
         rows = {t: a for t, a, _ in ft.tests()}
-        self.assertEqual(rows["Arena Stüdyosu durumu"], "Tarayıcı ve Arena")
-        self.assertEqual(rows["Chrome'da sayfa aç ve kapat"], "Tarayıcı ve Arena")
-        self.assertEqual(rows["FRIDAY'in kendi Chrome'u (görünmez)"], "Tarayıcı ve Arena")
-        self.assertEqual(rows["Arena açılıyor, giriş istemiyor"], "Tarayıcı ve Arena")
-        self.assertEqual(sa._WISH_AREA["Yalnız Chrome, Edge asla"], "Tarayıcı ve Arena")
+        self.assertEqual(rows["Gemini hesapları durumu"], "Tarayıcı ve Gemini")
+        self.assertEqual(rows["Chrome'da sayfa aç ve kapat"], "Tarayıcı ve Gemini")
+        self.assertEqual(rows["FRIDAY'in kendi Chrome'u (görünmez)"], "Tarayıcı ve Gemini")
+        self.assertEqual(rows["Gemini açılıyor, oturum açık"], "Tarayıcı ve Gemini")
+        self.assertEqual(sa._WISH_AREA["Yalnız Chrome, Edge asla"], "Tarayıcı ve Gemini")
 
     def test_no_chrome_is_a_skip_not_an_error(self):
         with mock.patch("core.friday_chrome.chrome_exe", return_value=""):
             self.assertEqual(ftr.t_friday_chrome()[0], ft.SKIP)
-            self.assertEqual(ftr.t_arena_page()[0], ft.SKIP)
+            self.assertEqual(ftr.t_gemini_page()[0], ft.SKIP)
 
     def test_google_account_is_masked(self):
         import json, tempfile, pathlib

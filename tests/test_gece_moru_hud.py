@@ -49,13 +49,13 @@ class GeceMoruHud(unittest.TestCase):
         self.assertIn("if (!SELFTEST) localStorage.setItem('friday_web'", app)
         self.assertIn("!SELFTEST && 'serviceWorker' in navigator", app)
 
-    def test_desktop_palette_is_gece_moru(self):
+    def test_desktop_palette_is_arc_mavi(self):
         from gui import theme
-        self.assertEqual(theme.C.PRI, "#a77bff")
-        self.assertEqual(theme.C.ACC, "#ff5fd2")
-        self.assertEqual(theme.C.BG, "#07061a")
-        self.assertIn('"gece-moru-v1"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
-        self.assertNotIn("\"" + "mark" + "-hud-v1\"", (ROOT / "gui/window.py").read_text(encoding="utf-8"))
+        self.assertEqual(theme.C.PRI, "#35d4ff")
+        self.assertEqual(theme.C.ACC, "#ffb341")
+        self.assertEqual(theme.C.BG, "#02070d")
+        self.assertIn('"arc-mavi-v1"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
+        self.assertNotIn('"gece-moru-v1"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
         self.assertNotIn('"rose-v2"', (ROOT / "gui/window.py").read_text(encoding="utf-8"))
 
 

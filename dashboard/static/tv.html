@@ -8,16 +8,16 @@
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root { --line: rgba(38,217,255,.18); --line2: rgba(38,217,255,.35); --blue: #26d9ff; --cyan: #a3efff;
-            --text: #f1ebff; --muted: #8f86ba; --green: #3ddc97; --card: rgba(13,28,49,.6); }
+            --text: #e6f7ff; --muted: #7fa6bd; --green: #3ddc97; --card: rgba(13,28,49,.6); }
     html, body { height: 100%; overflow: hidden; }
-    body { background: radial-gradient(90% 80% at 50% 45%, #1a1442 0%, #0d0a26 45%, #07061a 85%); color: var(--text);
+    body { background: radial-gradient(90% 80% at 50% 45%, #0b2433 0%, #04101a 45%, #02070d 85%); color: var(--text);
            font-family: 'Rajdhani', 'Segoe UI', system-ui, sans-serif; }
     [hidden] { display: none !important; }
     .vw { font-size: 1vw; }
     /* pairing */
     #pair { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; }
     #pair h1 { font-size: 3vw; letter-spacing: 1.2vw; padding-left: 1.2vw; text-shadow: 0 0 2vw rgba(38,217,255,.7); }
-    #pair p { color: #c8bdef; font-size: 1.6vw; margin-top: 1.2vw; line-height: 1.5; }
+    #pair p { color: #b8d6e6; font-size: 1.6vw; margin-top: 1.2vw; line-height: 1.5; }
     #code { font-size: 9vw; letter-spacing: 2.2vw; padding-left: 2.2vw; font-weight: 700; color: #fff; margin-top: 2vw;
             text-shadow: 0 0 3vw rgba(38,217,255,.8); font-variant-numeric: tabular-nums; }
     #pair small { display: block; margin-top: 2vw; color: var(--muted); font-size: 1.2vw; }
@@ -43,7 +43,7 @@
     #a { font-size: 1.5vw; line-height: 1.4; margin-top: .4vw; max-height: 4.4em; overflow: hidden; }
     .side { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 1vw; padding: 1.1vw 1.2vw; }
-    .card h3 { font-size: .85vw; letter-spacing: .3vw; color: #c8bdef; display: flex; justify-content: space-between; }
+    .card h3 { font-size: .85vw; letter-spacing: .3vw; color: #b8d6e6; display: flex; justify-content: space-between; }
     .card h3 i { font-style: normal; color: var(--cyan); }
     .rule { height: .15vw; margin: .6vw 0 .8vw; background: linear-gradient(90deg, var(--blue), transparent 60%); }
     .dev { display: flex; gap: .8vw; align-items: center; padding: .6vw 0; }
@@ -52,7 +52,7 @@
     .dev .dt { margin-left: auto; width: .6vw; height: .6vw; border-radius: 50%; background: var(--muted); }
     .dev .dt.on { background: var(--green); box-shadow: 0 0 .6vw var(--green); }
     #log { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: .5vw; }
-    #log div { font-size: .95vw; line-height: 1.35; color: #c8bdef; } #log div b { color: var(--cyan); font-weight: 700; }
+    #log div { font-size: .95vw; line-height: 1.35; color: #b8d6e6; } #log div b { color: var(--cyan); font-weight: 700; }
     /* content shown from the phone */
     #stage { position: fixed; inset: 0; background: #000; display: grid; place-items: center; z-index: 5; }
     #stage iframe, #stage img { width: 100%; height: 100%; border: 0; object-fit: contain; }
@@ -95,7 +95,7 @@
     </aside>
   </section>
 
-  <button id="tv-update" type="button" style="position:fixed;left:2vw;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#c8bdef;border:1px solid rgba(38,217,255,.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
+  <button id="tv-update" type="button" style="position:fixed;left:2vw;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#b8d6e6;border:1px solid rgba(38,217,255,.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
   <div id="stage" hidden></div>
   <div id="stage-title" hidden></div>
 

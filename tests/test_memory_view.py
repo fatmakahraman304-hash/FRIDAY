@@ -28,7 +28,7 @@ class MemoryViewTests(unittest.TestCase):
             self.addCleanup(p.stop)
         mm.remember("meslek", "mimar", "identity")
         mm.remember("tarayici", "Chrome", "preferences")
-        continuity.record("user", "Arena'da bir resim yap")
+        continuity.record("user", "Gemini'de bir resim yap")
 
     def texts(self, view):
         return " ".join(l.text() for l in view.findChildren(QLabel))

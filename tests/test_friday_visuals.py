@@ -14,28 +14,29 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AetherVisuals(unittest.TestCase):
-    def test_core_is_a_liquid_violet_orb_drawn_procedurally(self):
-        from gui.orb import LiquidOrb
+    def test_core_is_a_cyan_arc_reactor_drawn_procedurally(self):
+        from gui.reactor import ArcReactor
         from gui.theme import C
-        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).green())          # violet, not cyan
-        self.assertGreater(QColor(C.ACC).red(), QColor(C.ACC).green())           # neon pink edge
+        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).red())            # cyan
+        self.assertGreater(QColor(C.PRI).green(), QColor(C.PRI).red())
+        self.assertGreater(QColor(C.ACC).red(), QColor(C.ACC).blue())            # amber second channel
         self.assertGreater(QColor(C.TEXT).lightness(), QColor(C.BG).lightness())
-        p = (ROOT / "gui" / "orb.py").read_text(encoding="utf8")
+        p = (ROOT / "gui" / "reactor.py").read_text(encoding="utf8")
         self.assertNotIn("QPixmap(", p)
-        self.assertFalse((ROOT / "gui" / "reactor.py").exists())                 # the old ring stack is gone
         app = QApplication.instance() or QApplication([])
-        orb = LiquidOrb()
+        core = ArcReactor()
+        core.born = 1.0
         img = QImage(320, 320, QImage.Format.Format_ARGB32)
         img.fill(QColor(C.BG))
         painter = QPainter(img)
         try:
-            orb.step(.06, True, False, False, state="SPEAKING", amp=.5)
-            orb.paint(painter, 160, 160, 90, QColor(C.PRI), QColor(C.ACC), QColor(C.WHITE), .5, True)
+            core.step(.06, True, False, False, state="SPEAKING", amp=.5)
+            core.paint(painter, 160, 160, 90, QColor(C.PRI), QColor(C.ACC), QColor(C.WHITE), .5, True)
         finally:
             painter.end()
         centre = img.pixelColor(160, 160)
         self.assertNotEqual(centre, QColor(C.BG))
-        self.assertGreater(centre.blue(), centre.green())
+        self.assertGreater(centre.lightness(), 200)                              # white-hot centre
 
     def test_both_web_surfaces_share_procedural_renderer(self):
         desktop = (ROOT / "dashboard/static/reactor.js").read_text(encoding="utf8")

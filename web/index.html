@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#07061a">
+  <meta name="theme-color" content="#02070d">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,14 +14,14 @@
   <title>FRIDAY</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root { --pri: #a77bff; --acc: #cdb4ff; --hot: #ffffff; --text: #f1ebff; --dim: #8f86ba; --med: #c8bdef;
-            --line: rgba(167,123,255,.18); --line2: rgba(167,123,255,.42); --card: rgba(22,16,58,.62);
+    :root { --pri: #35d4ff; --acc: #7fe3ff; --hot: #ffffff; --text: #e6f7ff; --dim: #7fa6bd; --med: #b8d6e6;
+            --line: rgba(167,123,255,.18); --line2: rgba(167,123,255,.42); --card: rgba(6,22,32,.62);
             --green: #5ef0a8; --red: #ff5f5f; --glow: rgba(167,123,255,.45); }
     /* The iPhone home-screen app: the page must paint the whole screen, under the
        status bar and the home bar too — the root background was white there. */
-    html { height: 100%; background: #07061a; }
+    html { height: 100%; background: #02070d; }
     body { height: 100%; min-height: 100vh; min-height: 100dvh; }
-    body { background: radial-gradient(120% 75% at 50% 30%, #1a1442 0%, #0d0a26 42%, #07061a 80%); color: var(--text);
+    body { background: radial-gradient(120% 75% at 50% 30%, #0b2433 0%, #04101a 42%, #02070d 80%); color: var(--text);
            font-family: Bahnschrift, 'Segoe UI', system-ui, -apple-system, sans-serif; overflow: hidden;
            -webkit-tap-highlight-color: transparent; }
     [hidden] { display: none !important; }
@@ -61,9 +61,9 @@
     .ask input::placeholder { color: var(--dim); }
     .mic { width: 50px; height: 50px; border-radius: 50%; border: 1.5px solid var(--line2); background: radial-gradient(circle, #3a2412, #1a110a);
            color: var(--acc); font-size: 20px; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-    .mic.live { background: radial-gradient(circle, #a77bff, #ff5fd2); color: #ffffff; animation: live 1.4s infinite; }
+    .mic.live { background: radial-gradient(circle, #35d4ff, #ffb341); color: #ffffff; animation: live 1.4s infinite; }
     @keyframes live { 50% { box-shadow: 0 0 0 10px rgba(167,123,255,.15); } }
-    .send { background: linear-gradient(145deg, #2cdcff, #ff5fd2); color: #ffffff; border: 0; }
+    .send { background: linear-gradient(145deg, #2cdcff, #ffb341); color: #ffffff; border: 0; }
     .tools { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
     .chip { padding: 8px 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); color: var(--med); font-size: 13px; cursor: pointer; }
     .chip.new { border-color: var(--green); color: var(--green); box-shadow: 0 0 10px rgba(94,240,168,.35); }
@@ -100,7 +100,7 @@
     .board .ch-piece.white { --piece-fill: #fff8ea; --piece-stroke: #332e2a; --piece-detail: #777066; }
     .board .ch-piece.black { --piece-fill: #222; --piece-stroke: #080808; --piece-detail: #989898; }
     .board > .ch-square:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; z-index: 1; }
-    .board .sel { box-shadow: inset 0 0 0 4px #a77bff; } .board .last { box-shadow: inset 0 0 0 3px rgba(255,200,60,.85); }
+    .board .sel { box-shadow: inset 0 0 0 4px #35d4ff; } .board .last { box-shadow: inset 0 0 0 3px rgba(255,200,60,.85); }
     .board .tgt::after { content: ""; width: 26%; height: 26%; border-radius: 50%; background: rgba(20,20,20,.35); position: absolute; pointer-events: none; }
     .board .hint { box-shadow: inset 0 0 0 4px #5ef0a8; }
     .coach { margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(94,240,168,.08); border: 1px solid rgba(94,240,168,.3); font-size: 14px; }
@@ -110,7 +110,7 @@
     .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 280px; margin: 8px auto 0; }
     .pad .btn { padding: 16px 0; font-size: 18px; }
     .pcgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .btn.pri { background: linear-gradient(145deg, #2cdcff, #ff5fd2); color: #ffffff; border: 0; font-weight: 700; }
+    .btn.pri { background: linear-gradient(145deg, #2cdcff, #ffb341); color: #ffffff; border: 0; font-weight: 700; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
     .msg { padding: 9px 12px; border-radius: 12px; margin: 6px 0; font-size: 14px; line-height: 1.45; max-width: 90%; }
     .msg.u { margin-left: auto; background: rgba(255,255,255,.05); border: 1px solid var(--line); }

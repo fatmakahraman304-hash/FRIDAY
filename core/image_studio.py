@@ -280,7 +280,7 @@ def _free_call(prompt_en: str, aspect: str, seed: int) -> tuple[bytes | None, st
 
 
 def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
-         models=MODELS) -> tuple[Path | None, str]:
+         models=MODELS, say=None, web: bool = True) -> tuple[Path | None, str]:
     """Draw a new picture, or change `edit_from` as `prompt` says.
     Returns (saved file | None, message)."""
     prompt = str(prompt or "").strip()
@@ -295,8 +295,27 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
         if not mime.startswith("image/"):
             return None, "Bu dosya bir resim değil."
 
-    key = _key()
     errors: list[str] = []
+    web_note = ""
+    # ── 1. Gemini's own page in FRIDAY's Chrome, account after account ──
+    if web:
+        try:
+            from core import gemini_web
+            data, mime_out, info = gemini_web.draw(prompt, str(src) if src else None, aspect,
+                                                   say or (lambda t: None))
+        except Exception as e:                 # never let the web path stop the others
+            data, mime_out, info = None, "", f"Gemini web: {e}"
+        if data:
+            path = _save(data, mime_out, prompt)
+            if path:
+                _remember(path, prompt, engine=info)
+                return path, ""
+        if info:
+            web_note = info
+            print("[Resim] Gemini web çizemedi: " + info[:160].encode("ascii", "replace").decode())
+
+    # ── 2. Gemini API key ──
+    key = _key()
     if key and models and not gemini_resting():
         if src:
             parts = [{"inlineData": {"mimeType": mime, "data": base64.b64encode(src.read_bytes()).decode()}},
@@ -336,7 +355,7 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
     prompt_en = describe(prompt, base) if (key or base) else prompt
     data, mime_out, err = _free_call(prompt_en, aspect, seed)
     if not data:
-        why = "; ".join(errors[-1:] + [f"ücretsiz ressam: {err}"])
+        why = "; ".join(([web_note] if web_note else []) + errors[-1:] + [f"ücretsiz ressam: {err}"])
         return None, "Resim üretilemedi (" + why[:240] + "). Biraz sonra tekrar deneyeyim mi?"
     path = _save(data, mime_out, prompt)
     if not path:

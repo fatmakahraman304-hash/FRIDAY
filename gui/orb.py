@@ -171,7 +171,7 @@ class LiquidOrb:
         p.setBrush(Qt.BrushStyle.NoBrush)
         for k in self._ripples:
             rad = r * (.70 + .58 * k)
-            p.setPen(QPen(_a(_mix(main, acc, k), (1 - k) ** 1.6 * (.35 + .35 * self._listen)), 1.4 + 1.6 * (1 - k)))
+            p.setPen(QPen(_a(_mix(main, acc, k), max(0.0, 1 - k) ** 1.6 * (.35 + .35 * self._listen)), 1.4 + 1.6 * (1 - k)))
             p.drawEllipse(QPointF(cx, cy), rad, rad)
 
         # 3. the liquid body

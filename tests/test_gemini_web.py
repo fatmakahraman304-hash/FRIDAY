@@ -1,0 +1,228 @@
+"""Gemini web image making: account rotation, limits, and the real driver on an imitation page.
+
+The driver runs against a small local copy of Gemini's page (no internet, no
+Google account): /u/0 answers "limit reached", /u/1 draws a picture, any other
+number is sent back to /u/0 like Google does. Playwright's own Chromium is used.
+"""
+import asyncio
+import http.server
+import io
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from core import gemini_web
+
+_PAGE = r"""<!doctype html><html><body>
+<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>
+<button aria-label="Send message" class="send-button" onclick="go()">send</button>
+<input type="file" style="display:none">
+<div id="chat"></div>
+<script>
+function go(){
+  const q = document.querySelector('.ql-editor').innerText;
+  const r = document.createElement('model-response');
+  const stop = document.createElement('button'); stop.setAttribute('aria-label','Stop response');
+  stop.textContent='stop'; r.appendChild(stop);
+  document.getElementById('chat').appendChild(r);
+  document.querySelector('.ql-editor').innerText='';
+  setTimeout(() => {
+    stop.remove();
+    if (MODE === 'limit') { r.innerText = "You've reached your image generation limit. Try again tomorrow."; return; }
+    if (MODE === 'refuse') { r.innerText = "I can't create that image."; return; }
+    const img = document.createElement('img'); img.src = '/pic.png'; img.width = 512; img.height = 512;
+    r.appendChild(document.createTextNode('Here you go: ' + q)); r.appendChild(img);
+  }, 800);
+}
+</script></body></html>"""
+
+
+def _png() -> bytes:
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (512, 512), (40, 120, 220)).save(b, "PNG")
+    return b.getvalue()
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    modes = {0: "limit", 1: "draw"}
+    png = b""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/pic.png":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            self.wfile.write(self.png)
+            return
+        parts = self.path.strip("/").split("/")
+        if len(parts) == 3 and parts[0] == "u" and parts[2] == "app":
+            n = int(parts[1])
+            if n not in self.modes:
+                self.send_response(302)
+                self.send_header("Location", "/u/0/app")
+                self.end_headers()
+                return
+            body = _PAGE.replace("MODE", repr(self.modes[n])).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.end_headers()
+
+
+class AccountRotationTests(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(gemini_web, "_STATE", Path(self.d.name) / "g.json")
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.d.cleanup()
+
+    def test_order_starts_at_current_and_skips_resting(self):
+        gemini_web.set_accounts([0, 1, 2])
+        self.assertEqual(gemini_web.order(), [0, 1, 2])
+        gemini_web.rest(0)
+        self.assertEqual(gemini_web.order(), [1, 2])
+        gemini_web._mark_current(2)
+        self.assertEqual(gemini_web.order(), [2, 1])
+        self.assertEqual(gemini_web.order(now=time.time() + gemini_web.REST_SECONDS + 5), [2, 0, 1])
+
+    def test_summary_and_disable(self):
+        gemini_web.set_accounts([0, 1])
+        gemini_web.rest(1)
+        s = gemini_web.summary()
+        self.assertIn("hesap 1: hazır", s)
+        self.assertIn("hesap 2: limit doldu", s)
+        gemini_web.set_enabled(False)
+        with mock.patch.dict("os.environ", {"FRIDAY_GEMINI_WEB_IN_TESTS": "1"}):
+            data, _, why = gemini_web.draw("x")
+        self.assertIsNone(data)
+        self.assertIn("kapalı", why)
+
+    def test_never_opens_chrome_in_tests_by_default(self):
+        self.assertEqual(gemini_web.draw("x"), (None, "", ""))
+
+    def test_limit_words(self):
+        for t in ("You've reached your image generation limit", "Günlük sınırınıza ulaştınız",
+                  "Limitinize ulaştınız. Daha sonra tekrar deneyin"):
+            self.assertTrue(gemini_web.LIMIT_RE.search(t), t)
+        self.assertFalse(gemini_web.LIMIT_RE.search("Here is your image"))
+
+
+class ImitationPageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import playwright.async_api  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("playwright yok")
+        _Handler.png = _png()
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.home = f"http://127.0.0.1:{cls.srv.server_port}"
+        cls.drv = gemini_web.GeminiWeb(home=cls.home)
+
+        async def setup():
+            from playwright.async_api import async_playwright
+            cls.pw = await async_playwright().start()
+            try:
+                cls.browser = await cls.pw.chromium.launch()
+            except Exception as e:
+                raise unittest.SkipTest(f"chromium yok: {e}")
+            cls.drv.use_page(await cls.browser.new_page())
+        cls.drv.call(setup(), 60)
+
+    @classmethod
+    def tearDownClass(cls):
+        async def down():
+            await cls.browser.close()
+            await cls.pw.stop()
+        try:
+            cls.drv.call(down(), 30)
+        finally:
+            cls.srv.shutdown()
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(gemini_web, "_STATE", Path(self.d.name) / "g.json")
+        self.p.start()
+        _Handler.modes = {0: "limit", 1: "draw"}
+
+    def tearDown(self):
+        self.p.stop()
+        self.d.cleanup()
+
+    def test_full_account_rests_and_next_account_draws(self):
+        gemini_web.set_accounts([0, 1])
+        said = []
+        data, mime, note = self.drv.call(self.drv.draw("a blue square", say=said.append), 90)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(mime, "image/png")
+        self.assertEqual(note, "gemini-web/u1")
+        self.assertTrue(any("hesap 2 ile" in s for s in said), said)
+        self.assertEqual(gemini_web.order(), [1])           # account 1 rests, 2 is current
+        # the next request goes straight to the working account
+        data, _, note = self.drv.call(self.drv.draw("again"), 90)
+        self.assertEqual(note, "gemini-web/u1")
+
+    def test_all_full_returns_none_with_reason(self):
+        _Handler.modes = {0: "limit", 1: "limit"}
+        gemini_web.set_accounts([0, 1])
+        data, _, why = self.drv.call(self.drv.draw("x"), 90)
+        self.assertIsNone(data)
+        self.assertIn("hesap 1 limit doldu", why)
+        self.assertIn("hesap 2 limit doldu", why)
+        self.assertEqual(gemini_web.order(), [])
+
+    def test_unknown_account_is_skipped(self):
+        gemini_web.set_accounts([3, 1])     # Google sends /u/3 back to /u/0
+        data, _, note = self.drv.call(self.drv.draw("x"), 90)
+        self.assertEqual(note, "gemini-web/u1")
+        self.assertEqual(self.drv.call(self.drv.scan(), 60), [0, 1])
+
+    def test_refusal_is_a_sentence(self):
+        _Handler.modes = {0: "refuse"}
+        gemini_web.set_accounts([0])
+        with self.assertRaises(gemini_web.PageError) as c:
+            self.drv.call(self.drv.draw("x"), 90)
+        self.assertIn("reddetti", str(c.exception))
+
+
+class ImageStudioUsesWebFirst(unittest.TestCase):
+    def test_web_picture_is_saved_and_api_not_called(self):
+        from core import image_studio
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(image_studio, "out_dir", return_value=Path(d)), \
+                mock.patch.object(image_studio, "_STATE", Path(d) / "s.json"), \
+                mock.patch.object(gemini_web, "draw", return_value=(_png(), "image/png", "gemini-web/u2")), \
+                mock.patch.object(image_studio, "_call") as api:
+            path, info = image_studio.make("a fox")
+            self.assertTrue(path and path.is_file())
+            api.assert_not_called()
+            self.assertEqual(image_studio.history_entry(path).get("engine"), "gemini-web/u2")
+
+    def test_web_failure_falls_back_to_api(self):
+        from core import image_studio
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(image_studio, "out_dir", return_value=Path(d)), \
+                mock.patch.object(image_studio, "_STATE", Path(d) / "s.json"), \
+                mock.patch.object(gemini_web, "draw", return_value=(None, "", "tüm Gemini hesaplarının limiti dolu")), \
+                mock.patch.object(image_studio, "_key", return_value="k"), \
+                mock.patch.object(image_studio, "_call", return_value=(_png(), "image/png", "")):
+            path, _ = image_studio.make("a fox")
+            self.assertTrue(path and path.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

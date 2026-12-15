@@ -91,8 +91,8 @@ def check_packages():
 def check_chrome():
     from core.system_audit import _chrome_installed
     if _chrome_installed():
-        return _r(OK, "Google Chrome kurulu (FRIDAY'in tarayıcı işleri, Arena)")
-    return _r(FAIL, "Google Chrome yok: web ajanı, Arena ve tarayıcı işleri çalışmaz",
+        return _r(OK, "Google Chrome kurulu (FRIDAY'in tarayıcı işleri, Gemini resimleri)")
+    return _r(FAIL, "Google Chrome yok: web ajanı, Gemini resimleri ve tarayıcı işleri çalışmaz",
               f"{CMD}winget install -e --id Google.Chrome\nya da: https://www.google.com/chrome/")
 
 

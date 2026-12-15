@@ -769,7 +769,7 @@ def life_items():
 # area with nothing measurable shows no percentage at all.
 AREAS = ("Ses ve konuşma", "Tek beyin ve cihazlar", "Bilgisayar kontrolü", "Kod ajanı", "Projeksiyon ve TV",
          "Hologram ve Holo Masa", "Blender", "Uygulamalar (Composio)", "Akıllı ev", "Tartışma odası",
-         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Tarayıcı ve Arena", "Mimari ve AutoCAD", "Photoshop",
+         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Tarayıcı ve Gemini", "Mimari ve AutoCAD", "Photoshop",
          "Sistem sağlığı")
 _WISH_AREA = {
     "150+ uygulama (Gmail, Google, Notion…)": "Uygulamalar (Composio)",
@@ -788,7 +788,7 @@ _WISH_AREA = {
     "Yalnız iki ses: FRIDAY ve JARVIS": "Ses ve konuşma",
     "Mikrofon gerçekten duyuyor": "Ses ve konuşma",
     "Tartışma odası · farklı modeller": "Tartışma odası",
-    "Yalnız Chrome, Edge asla": "Tarayıcı ve Arena",
+    "Yalnız Chrome, Edge asla": "Tarayıcı ve Gemini",
     "Açılan iş öne gelir · HUD kartı": "Arayüz ve HUD",
     "Yapamadığını öğrenir": "Kod ajanı",
     "Akıllı ev": "Akıllı ev",

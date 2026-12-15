@@ -164,11 +164,11 @@ class MainWindow(QMainWindow):
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
         _ui_color = (_cfg.get("ui_color") or "").strip()
-        # A colour saved under an older design (the cyan HUD) was a choice for
-        # THAT design; Gece Moru starts from its own violet unless the user
+        # A colour saved under an older design (Gece Moru's violet) was a choice
+        # for THAT design; ARC MAVİ starts from its own cyan unless the user
         # picks a colour again under it.
         apply_ui_accent(DEFAULT_UI_COLOR)
-        if _cfg.get("ui_design") == "gece-moru-v1" and _ui_color:
+        if _cfg.get("ui_design") == "arc-mavi-v1" and _ui_color:
             apply_ui_accent(_ui_color)
 
         self.setWindowTitle(self._wordmark(_display))
@@ -545,7 +545,7 @@ class MainWindow(QMainWindow):
         panel.show_html(text)
 
     def _open_web(self, url: str, title: str) -> None:
-        """A live site on the HUD (Arena's Code results). Back / stop closes it."""
+        """A live site on the HUD (sites FRIDAY built). Back / stop closes it."""
         from gui.web_panel import WebPanel
 
         panel = getattr(self, "_web_panel", None)
@@ -4056,7 +4056,7 @@ class MainWindow(QMainWindow):
             fields = {"assistant_name": self._assistant_name, "user_name": user_name.strip()}
             if ui_color:
                 fields["ui_color"] = ui_color.strip().lower()
-                fields["ui_design"] = "gece-moru-v1"
+                fields["ui_design"] = "arc-mavi-v1"
             update_config(**fields)
             self._log.append_log(f"SYS: Identity updated — {display}")
             if color_changed:

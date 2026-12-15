@@ -42,7 +42,7 @@ from gui.theme import (
 
 from gui.style import blend, chamfer, px_font, with_alpha
 
-from gui.orb import LiquidOrb
+from gui.reactor import ArcReactor
 
 
 class HudCanvas(QWidget):
@@ -66,7 +66,9 @@ class HudCanvas(QWidget):
             except Exception:
                 self._avatar = None
 
-        self._reactor = LiquidOrb()           # the core: a liquid orb of violet light (gui/orb.py)
+        self._reactor = ArcReactor()          # the core: an arc reactor of cyan light (gui/reactor.py)
+        self._load_t = 0.0                    # last processor / memory sample for its arcs
+        self._streams = None                  # the data columns at the edges (built on first paint)
 
         # Which centrepiece to draw. Read once here and changed live by the
         # settings toggle; the avatar object is kept either way so switching
@@ -215,10 +217,9 @@ class HudCanvas(QWidget):
         """Pre-render the static backdrop once per size and theme, so paintEvent
         blits one pixmap instead of redrawing a scene every frame.
 
-        Deep black, a warm glow behind the core, a faint dot grid that fades
-        out towards the edges, two thin orbit rings on the floor of the scene
-        and a soft vignette. Quiet on purpose: the core is the only bright
-        thing on the screen. Painted at the device pixel ratio, so a 4K screen
+        Deep space blue, a cyan glow behind the core, a hexagon mesh that fades
+        out from it, a faint grid, corner brackets and a soft vignette. Quiet
+        on purpose: the core is the only bright thing on the screen. Painted at the device pixel ratio, so a 4K screen
         gets a 4K backdrop."""
         W, H = max(1, W), max(1, H)
         dpr = self.devicePixelRatioF()
@@ -229,23 +230,53 @@ class HudCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         cx, cy = W / 2, H * 0.44
 
-        # Gece Moru backdrop: a night gradient, two soft auroras (violet, pink)
-        # and a few faint stars — the orb is the only bright thing on screen
-        p.fillRect(QRectF(0, 0, W, H), qcol(C.BG))       # same ground as the window: no visible edge
-        for x, y, rad, col, k in ((cx - W * 0.22, cy - H * 0.05, max(W, H) * 0.45, C.PRI, 0.16),
-                                  (cx + W * 0.24, cy + H * 0.18, max(W, H) * 0.40, C.ACC, 0.10),
-                                  (cx, cy, max(W, H) * 0.30, C.PRI_DIM, 0.06)):
+        # ARC MAVİ backdrop (the "petek ve veri akışı" design): deep space
+        # blue, a cyan glow behind the core, a hexagon mesh that is brightest
+        # round the core and fades out, a faint square grid and corner
+        # brackets. The live data columns at the edges are drawn per frame
+        # (_paint_streams); everything here is static and cached.
+        p.fillRect(QRectF(0, 0, W, H), qcol(C.BG))
+        for x, y, rad, col, k in ((cx, cy, max(W, H) * 0.42, C.PRI, 0.16),
+                                  (cx, cy, max(W, H) * 0.20, C.PRI_DIM, 0.08)):
             g = QRadialGradient(x, y, rad)
             g.setColorAt(0.0, with_alpha(col, k))
             g.setColorAt(1.0, with_alpha(col, 0.0))
             p.fillRect(QRectF(0, 0, W, H), QBrush(g))
-        rnd = random.Random(7)
-        p.setPen(Qt.PenStyle.NoPen)
-        for _ in range(int(W * H / 9000)):
-            sx, sy = rnd.uniform(0, W), rnd.uniform(0, H)
-            p.setBrush(QBrush(with_alpha(C.WHITE, rnd.uniform(0.05, 0.28))))
-            s = rnd.uniform(0.5, 1.3)
-            p.drawEllipse(QPointF(sx, sy), s, s)
+        p.setPen(QPen(with_alpha(C.PRI, 0.045), 1.0))
+        step = 48
+        for gx in range(0, int(W) + 1, step):
+            p.drawLine(QPointF(gx, 0), QPointF(gx, H))
+        for gy in range(0, int(H) + 1, step):
+            p.drawLine(QPointF(0, gy), QPointF(W, gy))
+        # hexagon mesh, alpha falling off with distance from the core
+        hr = 26.0
+        hw, hh = math.sqrt(3) * hr, 1.5 * hr
+        reach = max(W, H) * 0.55
+        row = 0
+        y = -hr
+        while y < H + hr:
+            off = (hw / 2) if row % 2 else 0.0
+            x = -hw + off
+            while x < W + hw:
+                d = math.hypot(x - cx, y - cy) / reach
+                a = 0.22 * max(0.0, 1.0 - d) ** 1.6
+                if a > 0.01:
+                    path = QPainterPath()
+                    for i in range(7):
+                        th = math.radians(60 * i - 30)
+                        pt = QPointF(x + hr * math.cos(th), y + hr * math.sin(th))
+                        path.moveTo(pt) if i == 0 else path.lineTo(pt)
+                    p.setPen(QPen(with_alpha(C.PRI, a), 1.0))
+                    p.drawPath(path)
+                x += hw
+            y += hh
+            row += 1
+        # corner brackets
+        p.setPen(QPen(with_alpha(C.PRI, 0.55), 1.6))
+        L, m = 26.0, 14.0
+        for bx, by, sx, sy in ((m, m, 1, 1), (W - m, m, -1, 1), (m, H - m, 1, -1), (W - m, H - m, -1, -1)):
+            p.drawLine(QPointF(bx, by), QPointF(bx + sx * L, by))
+            p.drawLine(QPointF(bx, by), QPointF(bx, by + sy * L))
 
         # vignette, and every edge melts into the window's own ground (no visible frame)
         v = QRadialGradient(cx, H / 2, max(W, H) * 0.75)
@@ -367,6 +398,13 @@ class HudCanvas(QWidget):
                               v_level=v_level, v_seq=v_seq,
                               v_hop=(sched[2] if sched is not None else 0.02))
         else:
+            if now - self._load_t > 1.0:
+                self._load_t = now
+                try:
+                    import psutil
+                    self._reactor.set_load(psutil.cpu_percent(None), psutil.virtual_memory().percent)
+                except Exception as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             self._reactor.step(dt, self.speaking,
                                self.state in ("THINKING", "PROCESSING"), self.muted,
                                state=self.state, amp=amp)
@@ -436,8 +474,57 @@ class HudCanvas(QWidget):
         main, acc = self._core_colours()
         amp = 0.0 if self.state in ("SLEEPING", "TEXT_READY") else self._amp_disp
         live = (self.speaking or amp > 0.04) and not self.muted
+        self._reactor.labels = W >= cx + r * 1.7 and cx - r * 1.7 >= 0
         self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
-                            "", muted=self.muted)       # no caption: the core speaks for itself
+                            "", muted=self.muted, amber=qcol(C.ACC))   # no caption: the core speaks for itself
+
+    # ── data streams at the edges ──────────────────────────────────────────
+    # Real numbers, not decoration: processor, memory, network and disk
+    # readings rise slowly up two columns at the left and right edges.
+    def _stream_lines(self) -> list[str]:
+        r = self._reactor
+        lines = [f"İŞL {round(r.cpu * 100):>3}%", f"BEL {round(r.ram * 100):>3}%"]
+        try:
+            import psutil
+            n = psutil.net_io_counters()
+            lines.append(f"AĞ ↑{n.bytes_sent // 1048576}M ↓{n.bytes_recv // 1048576}M")
+            d = psutil.disk_usage(str(Path.home()))
+            lines.append(f"DİSK {d.percent:.0f}%")
+            lines.append(f"SÜREÇ {len(psutil.pids())}")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+        lines.append(time.strftime("%H:%M:%S"))
+        lines.append(f"0x{random.getrandbits(24):06X}")
+        return lines
+
+    def _paint_streams(self, p: QPainter, W: float, H: float) -> None:
+        if W < 640 or H < 360:
+            return
+        now = time.time()
+        st = self._streams
+        if st is None or now - st["at"] > 1.0:
+            lines = self._stream_lines()
+            rows = (st or {}).get("rows") or []
+            rows = (rows + [lines[(len(rows) + i) % len(lines)] for i in range(2)])[-40:]
+            st = self._streams = {"at": now, "rows": rows, "t0": (st or {}).get("t0", now)}
+        p.save()
+        p.setFont(px_font(11, spacing=0.8))
+        lh = 26.0
+        shift = ((now - st["t0"]) * 12.0) % lh
+        rows = st["rows"]
+        for side, x in ((0, 26.0), (1, W - 170.0)):
+            col = rows[side::2] or rows
+            n = int(H // lh) + 2
+            for i in range(n):
+                y = H - 60 - i * lh - shift
+                if y < 70:
+                    break
+                txt = col[-1 - (i % len(col))] if col else ""
+                fade = min(1.0, (y - 70) / 160.0) * min(1.0, (H - 40 - y) / 80.0)
+                p.setPen(QPen(with_alpha(C.PRI if i % 4 else C.ACC, 0.05 + 0.24 * max(0.0, fade))))
+                p.drawText(QRectF(x, y, 150, lh), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                           if side == 0 else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, txt)
+        p.restore()
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -455,6 +542,7 @@ class HudCanvas(QWidget):
             self._grid_cache = self._make_grid(W, H)
             self._grid_key = key
         p.drawPixmap(0, 0, self._grid_cache)
+        self._paint_streams(p, W, H)
 
         dashboard=getattr(self,"rose_dashboard",False)
         cx, cy = (W*.79 if dashboard else W/2), H/2
@@ -482,9 +570,9 @@ class HudCanvas(QWidget):
                     acc = qcol(C.PRI)
             self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
         else:
-            ext = LiquidOrb.TOP + LiquidOrb.BOTTOM
+            ext = ArcReactor.TOP + ArcReactor.BOTTOM
             r = min(W * (.13 if dashboard else .22), band_h / ext)
-            core_cy = band_t + (band_h - ext * r) / 2.0 + LiquidOrb.TOP * r
+            core_cy = band_t + (band_h - ext * r) / 2.0 + ArcReactor.TOP * r
             self._paint_core(p, cx, core_cy, r, W, band_h)
 
         # state line: a quiet caption under the core, in the state's colour

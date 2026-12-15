@@ -1,4 +1,3 @@
-arena_studio.py
 background_monitor.py
 background_tasks.py
 browser_control.py
