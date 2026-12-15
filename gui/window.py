@@ -1728,70 +1728,84 @@ class MainWindow(QMainWindow):
     # ── MARK HUD layout: the core alone in the middle, every section as an
     # icon-only button in one bar above the command deck. No side columns, no
     # captions — the names live in the buttons' tooltips.
-    _BAR_H, _BAR_BTN = 58, 44
+    _BAR_H, _BAR_BTN = 58, 42
 
-    _RAIL_W = 92
 
     def _build_rose_navigation(self, central):
-        """The rail on the left: FRIDAY's mark, every section as an icon with its name under it,
-        and the audit and settings at the bottom."""
-        self._rose_rail = QFrame(central)
-        self._rose_rail.setObjectName('buttonBar')
-        self._rose_rail.setStyleSheet(f'QFrame#buttonBar {{background:{C.PANEL};border:1px solid {C.BORDER};border-radius:30px;}}')
-        col = QVBoxLayout(self._rose_rail)
-        col.setContentsMargins(10, 16, 10, 16)
-        col.setSpacing(4)
-        self._rail_labels = []
-        mark = ArcLogo(self._rose_rail)
-        col.addWidget(mark, 0, Qt.AlignmentFlag.AlignHCenter)
-        col.addSpacing(14)
-        size = self._BAR_BTN
+        """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo on the
+        left; microphone, stop, controls, Satranç, Denetim, Ayarlar on the right. The
+        two groups get the same fixed width so the command line is exactly centred."""
+        row, s = self._dock_row, self._BAR_BTN
+        dock = self._dock
 
-        def item(button, name):
-            box = QWidget(self._rose_rail)
-            box.setStyleSheet("background: transparent;")
-            v = QVBoxLayout(box)
-            v.setContentsMargins(0, 2, 0, 4)
-            v.setSpacing(3)
-            v.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
-            lbl = QLabel(name, box)
-            lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            lbl.setFont(px_font(10, QFont.Weight.Medium, spacing=0.2))
-            lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-            v.addWidget(lbl)
-            self._rail_labels.append(lbl)
-            col.addWidget(box)
-            return button
-
-        def icon(kind, name, tip, fn, colour=None):
-            b = IconButton(kind, size, '', colour)
-            b._compact = True
+        def icon(kind, tip, fn, colour=None):
+            b = IconButton(kind, s, '', colour)
             b.setToolTip(tip)
             b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             if fn:
                 b.clicked.connect(fn)
-            return item(b, name)
+            return b
 
-        self._rose_home_btn = icon('home', 'Ana', 'Ana ekran — açık olan her şeyi kapatır', self.close_all)
+        self._rose_home_btn = icon('home', 'Ana ekran — açık olan her şeyi kapatır', self.close_all)
+        self._audit_btn = icon('shield', 'Sistem denetimi — FRIDAY her özelliği dener',
+                               self._rail_toggle('audit', lambda: self._open_audit_page(run=True)), 'ACC')
+        self._rose_settings_btn = icon('gear', 'Tercihler', self._toggle_settings_page)
         self._rose_nav = []
-        for attr, name, tip in [('_chat_btn', 'Sohbet', 'Konuşmalar'), ('_sys_btn', 'Sistem', 'Sistem kartı'),
-                                ('_cc_btn', 'Ağ', 'Bağlantılar'), ('_earth_btn', 'Dünya', 'Dünya'),
-                                ('_holo_btn', 'Holo', 'Holo masa'), ('_chess_btn', 'Satranç', 'Satranç')]:
+        for attr, tip in [('_chat_btn', 'Konuşmalar'), ('_sys_btn', 'Sistem kartı'), ('_cc_btn', 'Bağlantılar'),
+                          ('_earth_btn', 'Dünya'), ('_holo_btn', 'Holo masa'), ('_chess_btn', 'Satranç')]:
             button = getattr(self, attr)
-            self._dock.layout().removeWidget(button)
-            button.setParent(self._rose_rail)
             button._compact = True
-            button.setText('')
-            button.setFixedSize(size, size)
             button.setToolTip(tip)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            item(button, name)
             self._rose_nav.append((button, tip))
-        col.addStretch(1)
-        self._audit_btn = icon('shield', 'Denetim', 'Sistem denetimi — FRIDAY her özelliği dener',
-                               self._rail_toggle('audit', lambda: self._open_audit_page(run=True)), 'ACC')
-        self._rose_settings_btn = icon('gear', 'Ayarlar', 'Tercihler', self._toggle_settings_page)
-        self._rose_rail.show()
+        self._nav_extras = [self._audit_btn, self._rose_settings_btn]   # the UI tour presses these too
+
+        def group(buttons, align):
+            box = QWidget(dock)
+            box.setStyleSheet("background: transparent;")
+            lay = QHBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(6)
+            if align == "right":
+                lay.addStretch(1)
+            for b in buttons:
+                b.setParent(box)
+                lay.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+            if align == "left":
+                lay.addStretch(1)
+            return box
+
+        left = group([self._rose_home_btn, self._chat_btn, self._sys_btn, self._cc_btn,
+                      self._earth_btn, self._holo_btn], "right")
+        right = group([self._mute_btn, self._interrupt_btn, self._ctrl_btn, self._chess_btn,
+                       self._audit_btn, self._rose_settings_btn], "left")
+        side = 50 + 5 * s + 5 * 6                        # the wider group (it has the round mic)
+        for g in (left, right):
+            g.setFixedWidth(side)
+        self._dock_groups = (left, right)
+        row.addWidget(left)
+        row.addWidget(DockDivider())
+        row.addWidget(self._build_input_row(), stretch=1)
+        row.addWidget(DockDivider())
+        row.addWidget(right)
+        self._dock_side_w = side
+        self._dock_compact = None
+
+    def _size_dock_buttons(self, compact: bool) -> None:
+        """A narrow window gets smaller dock buttons, so the command line keeps its room."""
+        groups = getattr(self, '_dock_groups', None)
+        if not groups or compact == self._dock_compact:
+            return
+        self._dock_compact = compact
+        s, mic, gap = (34, 42, 4) if compact else (self._BAR_BTN, 50, 6)
+        for g in groups:
+            g.layout().setSpacing(gap)
+            for b in g.findChildren(IconButton):
+                b.setFixedSize(mic if b is self._mute_btn else s, mic if b is self._mute_btn else s)
+        side = mic + 5 * s + 5 * gap
+        for g in groups:
+            g.setFixedWidth(side)
+        self._dock_side_w = side
 
     # ── Leaving: the orb drains into a point and the window fades out ────────
     def closeEvent(self, event):                  # noqa: N802 - Qt naming
@@ -1959,35 +1973,30 @@ class MainWindow(QMainWindow):
             return
         W, H = cw.width(), cw.height()
         m = 18
-        rail = self._RAIL_W if hasattr(self, '_rose_rail') else 0
-        if rail:
-            self._rose_rail.setGeometry(m, m, rail, H - 2 * m)
-            for lbl in getattr(self, '_rail_labels', ()):             # a short window: icons only
-                lbl.setVisible(H >= 760)
-        left0 = m + rail + 22                                  # everything else starts right of the rail
-        self._header.layout().setContentsMargins(left0, 18, 28, 10)
+        self._header.layout().setContentsMargins(28, 18, 28, 6)      # status pill centred on the window
         stack = getattr(self, '_hud_cam_stack', None)
         page_open = stack is not None and stack.currentWidget() is not getattr(self, 'hud', None)
+        self._size_dock_buttons(W < 1100)
+        side = getattr(self, '_dock_side_w', 300)
+        dock_w = min(W - 2 * m, max(2 * side + 300, min(1240, int(W * (.96 if W < 1100 else .80)))))
+        dock_y = H - self._DOCK_H - 20
+        self._dock.setGeometry((W - dock_w) // 2, dock_y, dock_w, self._DOCK_H)   # always dead centre
         top = self._header.height() + 4
         card_w = min(400, max(300, int(W * .27)))
-        card_h = max(200, H - top - m)
+        card_h = max(160, dock_y - 16 - top)                      # cards end above the dock
         right_open = self._right_panel.isVisible()
         left_open = self._left_panel.isVisible()
-        self._left_panel.setGeometry(left0, top, card_w, card_h - self._DOCK_H - 30)
+        self._left_panel.setGeometry(m, top, card_w, card_h)
         self._right_panel.setGeometry(W - card_w - m, top, card_w, card_h)
-        area_l = left0 + (card_w + 18 if left_open else 0)
+        area_l = m + (card_w + 18 if left_open else 0)
         area_r = W - m - (card_w + 18 if right_open else 0)
-        dock_w = min(area_r - area_l, max(420, min(820, int((area_r - area_l) * .78))))
-        self._dock.setGeometry(area_l + (area_r - area_l - dock_w) // 2, H - self._DOCK_H - 22, dock_w, self._DOCK_H)
-        self._body_lay.setContentsMargins(area_l - 10, 0 if not page_open else 4, W - area_r + 4,
+        self._body_lay.setContentsMargins(area_l - m, 0 if not page_open else 4, W - area_r - m,
                                           self._DOCK_H + (46 if not page_open else 30))
         self.hud.rose_dashboard = False
         if hasattr(self, '_net_panel'):
-            self._net_panel.setVisible(card_h >= 700)
+            self._net_panel.setVisible(card_h >= 640)
         for wdg in (self._left_panel, self._right_panel, self._dock):
             wdg.raise_()
-        if rail:
-            self._rose_rail.raise_()
 
     def _set_card_open(self, card: QWidget, opened: bool) -> None:
         if opened:
@@ -2360,67 +2369,54 @@ class MainWindow(QMainWindow):
         return w
 
     def _build_dock(self) -> QWidget:
-        """The floating command dock: card switches on the left, the command
-        line in the middle, the microphone, interrupt and everyday controls on
-        the right."""
+        """The floating command dock, the only bar on screen: six section buttons on the
+        left, the command line exactly in the middle, the voice buttons and the rest of
+        the sections on the right. Both groups are the same width, so the command
+        line sits dead centre. The buttons are made here; _build_rose_navigation
+        puts them in their places."""
         dock = DockBar()
         row = QHBoxLayout(dock)
-        row.setContentsMargins(14, 9, 10, 9)
+        row.setContentsMargins(12, 9, 12, 9)
         row.setSpacing(8)
+        self._dock_row = row
+        s = self._BAR_BTN
 
-        self._sys_btn = IconButton("pulse", 42)
+        self._sys_btn = IconButton("pulse", s)
         self._sys_btn.setCheckable(True)
         self._sys_btn.setToolTip("Sistem kartı")
         self._sys_btn.toggled.connect(lambda on: self._set_card_open(self._left_panel, on))
-        row.addWidget(self._sys_btn)
-        self._chat_btn = IconButton("chat", 42)
+        self._chat_btn = IconButton("chat", s)
         self._chat_btn.setCheckable(True)
         self._chat_btn.setToolTip("Sohbet kartı")
         self._chat_btn.toggled.connect(lambda on: self._set_card_open(self._right_panel, on))
-        row.addWidget(self._chat_btn)
-        self._cc_btn = IconButton("grid", 42)
+        self._cc_btn = IconButton("grid", s)
         self._cc_btn.setCheckable(True)
         self._cc_btn.setToolTip("Kontrol Merkezi — sinir ağı ve canlı etkinlik")
         self._cc_btn.clicked.connect(lambda: self._set_control_center(self._cc_btn.isChecked()))
-        row.addWidget(self._cc_btn)
-        self._earth_btn = IconButton("globe", 42)
+        self._earth_btn = IconButton("globe", s)
         self._earth_btn.setToolTip("Dünya — 3D küre, uydu ve sokak haritası [Ctrl+Shift+O]")
         self._earth_btn.clicked.connect(lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
-        row.addWidget(self._earth_btn)
-        self._holo_btn = IconButton("cube", 42)
+        self._holo_btn = IconButton("cube", s)
         self._holo_btn.setToolTip("Holo Masa — el hareketleri, yüzen paneller ve 3D nesneler")
         self._holo_btn.clicked.connect(lambda: self._holo_desk_command(
             {"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
-        row.addWidget(self._holo_btn)
-        self._chess_btn = IconButton("knight", 42)
+        self._chess_btn = IconButton("knight", s)
         self._chess_btn.setCheckable(True)
         self._chess_btn.setToolTip("Satranç — asistanla oyna")
         self._chess_btn.clicked.connect(lambda: self._set_chess(self._chess_btn.isChecked()))
-        row.addWidget(self._chess_btn)
-        attach = IconButton("attach", 42)
-        attach.setToolTip("Dosya veya klasör ekle")
-        attach.clicked.connect(lambda: self._drop_zone._browse())
-        row.addWidget(attach)
-        row.addWidget(DockDivider())
-
-        row.addWidget(self._build_input_row(), stretch=1)
-        row.addWidget(DockDivider())
 
         self._mute_btn = IconButton("mic", 50, "", "GREEN")       # the big round voice button
         self._mute_btn._hero = True
         self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
-        row.addWidget(self._mute_btn)
-        self._interrupt_btn = IconButton("stop", 42, "", "MUTED_C")
+        self._interrupt_btn = IconButton("stop", s, "", "MUTED_C")
         self._interrupt_btn.setToolTip("Asistanı sözünün ortasında durdur  [ESC]")
         self._interrupt_btn.clicked.connect(self._do_interrupt)
-        row.addWidget(self._interrupt_btn)
-        self._ctrl_btn = IconButton("sliders", 42)
+        self._ctrl_btn = IconButton("sliders", s)
         self._ctrl_btn.setCheckable(True)
         self._ctrl_btn.setToolTip("Kontroller — her gün kullanılan anahtarlar")
         self._ctrl_btn.clicked.connect(self._toggle_controls)
-        row.addWidget(self._ctrl_btn)
         return dock
 
     def _build_quick_drawer(self) -> QWidget:
@@ -2818,8 +2814,12 @@ class MainWindow(QMainWindow):
         box = CommandFrame()
         box.setFixedHeight(42)
         row = QHBoxLayout(box)
-        row.setContentsMargins(18, 0, 4, 0)
+        row.setContentsMargins(6, 0, 4, 0)
         row.setSpacing(8)
+        attach = IconButton("attach", 34)
+        attach.setToolTip("Dosya veya klasör ekle")
+        attach.clicked.connect(lambda: self._drop_zone._browse())
+        row.addWidget(attach)
         prompt = QLabel("›")
         prompt.setFont(px_font(22, QFont.Weight.Light))
         prompt.setStyleSheet(f"color: {C.PRI}; background: transparent;")

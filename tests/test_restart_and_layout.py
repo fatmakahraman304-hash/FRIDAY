@@ -101,17 +101,21 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("self._fit_side_columns()", text[beginning:beginning + 200])
         fit = text[text.index("    def _fit_side_columns(self)"):
                    text.index("    def _set_card_open(self")]
-        for item in ("self._dock.setGeometry", "self._left_panel.setGeometry", "self._right_panel.setGeometry", "self._rose_rail.setGeometry", "self._body_lay.setContentsMargins"):
+        for item in ("self._dock.setGeometry", "self._left_panel.setGeometry", "self._right_panel.setGeometry", "self._body_lay.setContentsMargins"):
             self.assertIn(item, fit)
 
     def test_dock_holds_command_line_and_voice_controls(self):
         text = self.source
         dock = text[text.index("    def _build_dock(self)"):
                     text.index("    def _build_quick_drawer(self)")]
-        for item in ("self._build_input_row()", "self._mute_btn = IconButton",
-                     "self._interrupt_btn = IconButton", "self._ctrl_btn = IconButton",
-                     "self._sys_btn", "self._chat_btn"):
+        for item in ("self._mute_btn = IconButton", "self._interrupt_btn = IconButton",
+                     "self._ctrl_btn = IconButton", "self._sys_btn", "self._chat_btn"):
             self.assertIn(item, dock)
+        nav = text[text.index("    def _build_rose_navigation(self"):
+                   text.index("    def _size_dock_buttons(self")]
+        for item in ("row.addWidget(self._build_input_row(), stretch=1)", "g.setFixedWidth(side)",
+                     "self._audit_btn", "self._rose_settings_btn"):
+            self.assertIn(item, nav)           # both sides equal width, command line in the middle
 
     def test_header_has_settings_state_and_clock_only(self):
         text = self.source
