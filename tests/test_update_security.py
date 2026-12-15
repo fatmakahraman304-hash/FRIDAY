@@ -476,6 +476,15 @@ class WorkflowHardening(unittest.TestCase):
                    if "\npermissions:" not in "\n" + wf.read_text("utf-8")]
         self.assertEqual(missing, [])
 
+    def test_41b_every_workflow_parses(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML yok")
+        for wf in sorted((self.ROOT / ".github/workflows").glob("*.yml")):
+            with self.subTest(wf.name):
+                self.assertIsInstance(yaml.safe_load(wf.read_text("utf-8")), dict)
+
     def test_42_signing_never_runs_for_pull_requests(self):
         text = (self.ROOT / ".github/workflows/release-sign.yml").read_text("utf-8")
         self.assertNotIn("pull_request", text)
