@@ -200,6 +200,12 @@ def _verified_release(root, sha, branch, progress, is_git):
     try:
         keyring = us.verify_keyring(_get(base + RELEASE_ASSETS[0], limit=us.MAX_DOC))
         st = us.state()
+        if st['installed_version'] == 0:
+            # A computer enrolled without a recorded version: never accept anything older than
+            # what is on disk now (audit M-1).
+            local = us.local_version(root)
+            if local:
+                st = us.save_state(installed_version=local)
         doc = us.verify_manifest(
             _get(base + RELEASE_ASSETS[1], limit=us.MAX_DOC), keyring,
             expect={'source_commit': sha, 'channel': branch, 'platform': 'any', 'architecture': 'any',

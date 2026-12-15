@@ -29,6 +29,10 @@ Yedek kökünüz varsa: yedekle imzalı, `--next-root` ile yeni kök bildiren li
 güven deposunu (`%LOCALAPPDATA%\FRIDAY\update-trust\roots.json` ve `state.json`) sahip olarak elle
 silip yeni kökü `enroll-root` ile kaydedin. Bu elle ve bilinçli yapılmalıdır; FRIDAY bunu kendiliğinden yapmaz.
 
+## Durum dosyası kayboldu
+`state.json` silinirse FRIDAY güncellemeyi durdurur (eski sürüme düşürme koruması sessizce
+sıfırlanmasın diye). Onarım: `python tools/publisher_keys.py repair-state --installed-version <kurulu sürüm>`.
+
 ## Güven deposu bozuldu
 FRIDAY güncellemeyi durdurur ("güven deposu bozuk"). Dosyayı sahip olarak inceleyin; gerekirse silip kökü
 yeniden kaydedin. Kayıtlar: `update_security.jsonl`.

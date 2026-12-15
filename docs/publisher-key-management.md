@@ -26,7 +26,9 @@ FRIDAY ya da Claude bu adımları sizin yerinize yapmaz; özel anahtarlar sohbet
 4. Depo değişkeni `FRIDAY_RELEASE_SIGNING` = `on`. Bundan sonra `main`'e her birleşmede imzalı yayın çıkar.
 5. Her FRIDAY bilgisayarında (parmak izini siz söyleyin, indirilen bir dosyadan okumayın):
    `python tools/publisher_keys.py enroll-root --public <kök açık anahtar> --fingerprint <parmak izi>`
-   Bundan sonra o bilgisayar imzasız ya da doğrulanamayan güncellemeyi **kurmaz**.
+   Kayıt, o bilgisayarda kurulu sürümü de not eder (Git kurulumunda kendiliğinden; ZIP kurulumunda
+   `--installed-version <sayı>` ile). Bundan sonra o bilgisayar imzasız, doğrulanamayan ya da daha
+   eski bir güncellemeyi **kurmaz**.
 
 Sıra önemli: bilgisayara kök kaydetmeden önce en az bir imzalı yayın çıkmış olsun, yoksa güncellemeler
 (doğru biçimde) durur.
@@ -44,8 +46,15 @@ gördüğünde sürümünü kaydeder; eski liste bir daha kabul edilmez (iptalle
 
 ## Kök anahtarı döndürme
 
-Yeni kök oluşturun, eski kökle imzalı listeye `--next-root <yeni kök açık anahtarı>` ekleyin. İstemci bu
-listeyi kabul ettiği anda kökü yenisiyle değiştirir; sonraki listeler yeni kökle imzalanmalıdır.
+1. Yeni kök oluşturun (`release-key` gibi, ama parolalı saklayın).
+2. Yeni listeyi **iki kökle birlikte** imzalayın ve yeni kökü bildirin:
+   `keyring --root-key eski.pem --root-key yeni.pem --next-root <yeni kök açık anahtarı> ...`
+   Yeni kökün kendi imzası zorunludur: istemci, imzalamayan bir "yeni kök"ü kabul etmez.
+3. Geçiş süresince (en az bir anahtar listesi süresi, öntanım 365 gün) her yeni listeyi yine iki
+   kökle imzalayıp `--next-root` ile yayınlayın. Böylece uzun süre kapalı kalmış bir bilgisayar
+   da ara sürümleri görmeden geçişi yapar.
+4. Geçiş bitince yalnız yeni kökle imzalayın. Bu tarihten sonra hiç açılmamış bir bilgisayara kök
+   elle yeniden kaydedilir (`enroll-root`).
 
 ## En düşük güvenli sürüm
 
@@ -54,5 +63,5 @@ manifestiyle bile — kurulmaz.
 
 ## Süreler
 
-Anahtar listesi 365 gün, sürüm anahtarı 400 gün, kaynak manifesti 30 gün, Alıcı manifesti 3650 gün
+Anahtar listesi 365 gün, sürüm anahtarı 400 gün, kaynak manifesti 30 gün, Alıcı manifesti 365 gün
 (öntanımlar). Süresi dolan liste yenilenmezse güncellemeler durur — kasıtlı (fail closed).

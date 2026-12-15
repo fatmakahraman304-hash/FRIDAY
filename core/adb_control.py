@@ -478,7 +478,7 @@ def _download(url: str, limit: int) -> bytes:
     return blob
 
 
-def _verify_alici(blob: bytes) -> tuple[bool, str]:
+def _verify_alici(blob: bytes, installed_code: int = 0) -> tuple[bool, str]:
     """(verified, note). With a pinned publisher root the APK must match a signed manifest
     (size, SHA-256 and signing certificate); any failure refuses the install."""
     from core import update_security as us
@@ -489,7 +489,8 @@ def _verify_alici(blob: bytes) -> tuple[bool, str]:
         doc = us.verify_manifest(_download(ALICI_MANIFEST, us.MAX_DOC), keyring,
                                  expect={"channel": "alici", "platform": "android", "architecture": "any",
                                          "artifact_name": "friday-alici.apk", "max_size": 64 * 1024 * 1024},
-                                 installed_version=0)
+                                 # never an older Alıcı than the one installed (audit M-4)
+                                 installed_version=max(int(installed_code or 0) - 1, 0))
         us.check_artifact(doc, blob)
         want = str((doc.get("security") or {}).get("android_cert_sha256", "")).lower()
         if not want or us.apk_signer_certs(blob) != [want]:
@@ -501,7 +502,7 @@ def _verify_alici(blob: bytes) -> tuple[bool, str]:
     return True, f"imza doğrulandı (sürüm {doc['version']})"
 
 
-def _fetch_alici() -> tuple[str | None, str, bool]:
+def _fetch_alici(installed_code: int = 0) -> tuple[str | None, str, bool]:
     """(path, why, verified)."""
     import tempfile
     from core import update_security as us
@@ -515,7 +516,7 @@ def _fetch_alici() -> tuple[str | None, str, bool]:
     if len(blob) < 50_000 or not blob.startswith(b"PK"):
         return None, "İndirilen Alıcı dosyası bozuk görünüyor.", False
     try:
-        verified, _note = _verify_alici(blob)
+        verified, _note = _verify_alici(blob, installed_code)
     except us.UpdateSecurityError as exc:
         return None, str(exc) + " Kurulum yapılmadı.", False
     fd, path = tempfile.mkstemp(prefix="friday-alici-", suffix=".apk")
@@ -566,7 +567,9 @@ def install_receiver(name: str = "", launch: bool = True, replace: bool = True) 
     target, why = _target(name)
     if not target:
         return False, why
-    path, why, verified = _fetch_alici()
+    ok_v, out_v = shell(f"dumpsys package {ALICI_PKG} | grep versionCode", name, timeout=15)
+    m_v = re.search(r"versionCode=(\d+)", out_v or "") if ok_v else None
+    path, why, verified = _fetch_alici(int(m_v.group(1)) if m_v else 0)
     if not path:
         return False, why
     try:

@@ -9,7 +9,9 @@ passphrase-encrypted files the owner keeps offline (e.g. a USB stick plus a seco
                  next roots for root rotation) with the root key(s)
   sign-release   sign a release manifest for an artifact (CI uses this with the release key)
   sign-recovery  sign a ROOT-signed recovery manifest (the only allowed downgrade)
-  enroll-root    pin a root public key on THIS computer (needs its fingerprint from the owner)
+  enroll-root    pin a root public key on THIS computer (needs its fingerprint from the owner);
+                 records the installed version so nothing older installs afterwards
+  repair-state   rewrite a lost state file (never lower than the installed version you give)
   fingerprint    show a public key's fingerprint and key id
   verify         check a keyring + manifest + artifact offline, exactly as FRIDAY does
 
@@ -183,8 +185,24 @@ def cmd_sign(a, recovery=False):
 
 
 def cmd_enroll(a):
-    kid = us.enroll_root(a.public, a.fingerprint)
-    print(f"Güven kökü bu bilgisayara kaydedildi: {kid}. Bundan sonra imzasız güncelleme kurulmaz.")
+    version = a.installed_version if a.installed_version is not None else us.local_version(Path(__file__).resolve().parents[1])
+    if not version:
+        raise SystemExit("Bu kurulumun sürüm numarası okunamadı (ZIP kurulumu). FRIDAY'in yayın başlığındaki "
+                         "sayıyı --installed-version ile verin; daha eski sürümler bundan sonra kurulmaz.")
+    kid = us.enroll_root(a.public, a.fingerprint, installed_version=version)
+    print(f"Güven kökü bu bilgisayara kaydedildi: {kid}. Kurulu sürüm {version}; bundan sonra yalnız daha yeni, "
+          "imzalı güncellemeler kurulur.")
+
+
+def cmd_repair_state(a):
+    """The state file was lost: write it again, never lower than what the owner says is installed."""
+    path = us.trust_dir() / "state.json"
+    if path.exists():
+        raise SystemExit("Durum dosyası zaten var; onarım gerekmiyor.")
+    if not a.installed_version or a.installed_version < 1:
+        raise SystemExit("--installed-version gerekli (kurulu FRIDAY sürüm numarası).")
+    us.save_state(installed_version=a.installed_version, keyring_version=a.keyring_version or 0)
+    print("Durum dosyası yeniden yazıldı.")
 
 
 def cmd_fingerprint(a):
@@ -227,7 +245,10 @@ def main(argv=None):
         s.add_argument("--dependencies-sha256"); s.add_argument("--out", required=True)
         s.set_defaults(f=lambda a, r=rec: cmd_sign(a, recovery=r))
     s = sub.add_parser("enroll-root"); s.add_argument("--public", required=True)
-    s.add_argument("--fingerprint", required=True); s.set_defaults(f=cmd_enroll)
+    s.add_argument("--fingerprint", required=True); s.add_argument("--installed-version", type=int)
+    s.set_defaults(f=cmd_enroll)
+    s = sub.add_parser("repair-state"); s.add_argument("--installed-version", type=int)
+    s.add_argument("--keyring-version", type=int); s.set_defaults(f=cmd_repair_state)
     s = sub.add_parser("fingerprint"); s.add_argument("--public", required=True); s.set_defaults(f=cmd_fingerprint)
     s = sub.add_parser("verify"); s.add_argument("--root", action="append", required=True)
     s.add_argument("--keyring", required=True); s.add_argument("--manifest", required=True)
