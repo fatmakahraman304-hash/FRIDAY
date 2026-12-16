@@ -162,6 +162,34 @@ class LiveTests(unittest.TestCase):
         self.assertIn("Ödev", text)
         page.close()
 
+    def test_web_agent_does_a_task_in_the_owners_chrome(self):
+        from plugins import web_agent as wa
+        seen = []
+
+        def decide(goal, obs, history, smart=False):
+            seen.append(obs)
+            els = obs.get("elements") or []
+            if "Gönderildi: Murat" in obs.get("text", ""):
+                return {"action": "done", "answer": "Ödev yüklendi."}
+            box = next(e for e in els if e["tag"] == "input")
+            btn = next(e for e in els if "Yükle" in e["text"])
+            return {"steps": [{"action": "type", "index": box["i"], "text": "Murat", "note": "adı yazdım"},
+                              {"action": "click", "index": btn["i"], "note": "Yükle'ye bastım"}]}
+        sess = wa.BridgeSession(bridge=self.bridge)
+        out = wa.run_task("ödevi yükle", self.home + "/form", "", None, session=sess, decide_fn=decide,
+                          ask_fn=lambda t, d: True)
+        self.assertEqual(out, "Ödev yüklendi.")
+        self.assertIn("/form", seen[0]["url"])
+        self.bridge.call("close", 10, job=wa.BridgeSession.JOB)
+
+    def test_web_agent_picks_the_bridge_when_connected(self):
+        from plugins import web_agent as wa
+        with mock.patch.object(chrome_bridge, "available", return_value=True), \
+                mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge):
+            self.assertIsInstance(wa.bridge_session(), wa.BridgeSession)
+        with mock.patch.object(chrome_bridge, "available", return_value=False):
+            self.assertIsNone(wa.bridge_session())
+
     def test_driver_prefers_the_bridge(self):
         with mock.patch.object(chrome_bridge, "available", return_value=True):
             self.assertIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)

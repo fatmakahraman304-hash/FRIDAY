@@ -159,7 +159,7 @@ class Bridge:
         return await asyncio.wrap_future(fut)
 
 
-NEEDED = "1.2.0"
+NEEDED = "1.3.0"
 
 
 def outdated(version: str) -> bool:
