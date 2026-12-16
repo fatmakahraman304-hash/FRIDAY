@@ -17,8 +17,13 @@ BASES = {
     "openrouter": "https://openrouter.ai/api/v1",
     "aether": "https://api.aetherapi.dev/v1",
     "ollama": "http://127.0.0.1:11434/v1",
+    # FreeLLMAPI (github.com/tashfeenahmed/freellmapi) running on this computer:
+    # one address in front of ~87 providers' free tiers; its router picks the
+    # best model that still has quota ("auto") and moves on when one is full.
+    "freellmapi": "http://127.0.0.1:3001/v1",
 }
 FAST = (
+    ("freellmapi", "auto"),
     ("groq", "openai/gpt-oss-20b"),
     ("cloudflare", "@cf/openai/gpt-oss-20b"),
     ("groq", "qwen/qwen3.8-27b"),
@@ -27,6 +32,7 @@ FAST = (
     ("openrouter", "openrouter/free"),
 )
 SMART = (
+    ("freellmapi", "auto"),
     ("groq", "openai/gpt-oss-120b"),
     ("cloudflare", "@cf/openai/gpt-oss-120b"),
     ("groq", "qwen/qwen3.8-27b"),
@@ -35,6 +41,7 @@ SMART = (
     ("openrouter", "openrouter/free"),
 )
 CODING = (
+    ("freellmapi", "auto"),
     ("groq", "openai/gpt-oss-120b"),
     ("cloudflare", "@cf/openai/gpt-oss-120b"),
     ("groq", "qwen/qwen3.8-27b"),
