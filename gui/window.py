@@ -1697,13 +1697,18 @@ class MainWindow(QMainWindow):
                 emit("Sürüm onaylanıyor…")
                 ra.approve(approve_run)
                 ra.wait_signed(sha, progress=emit)
+                changed, message = self._update_after_signing(update, emit)
+                self._update_done_sig.emit(changed, message)
+                return
             try:
                 changed, message = update(progress=emit)
             except SignaturePending as pend:
                 info = ra.pending(pend.sha, pend.current)
                 if info["state"] in ("running", "queued"):  # already approved / about to start: wait
                     ra.wait_signed(pend.sha, progress=emit)
-                    changed, message = update(progress=emit)
+                    changed, message = self._update_after_signing(update, emit)
+                elif info["state"] == "done":               # signed a moment ago: GitHub is still publishing
+                    changed, message = self._update_after_signing(update, emit)
                 elif info["state"] == "waiting" and not approve_run:
                     self._update_approval_sig.emit({"sha": pend.sha, "current": pend.current, **info})
                     return
@@ -1712,6 +1717,23 @@ class MainWindow(QMainWindow):
             self._update_done_sig.emit(changed, message)
         except Exception as exc:
             self._update_done_sig.emit(False, f"Güncelleme uygulanamadı: {exc}")
+
+    @staticmethod
+    def _update_after_signing(update, emit, tries=8, pause=10.0, sleep=None):
+        """Right after signing, GitHub's download servers can still answer 'not
+        found' for the new release for up to about a minute. Try again a few times
+        instead of reporting 'not signed'."""
+        import time as _time
+        from core.app_updater import SignaturePending
+        sleep = sleep or _time.sleep
+        for attempt in range(tries):
+            try:
+                return update(progress=emit)
+            except SignaturePending:
+                if attempt == tries - 1:
+                    raise
+                emit("İmzalı sürüm GitHub'da yayınlanıyor, birazdan alınacak…")
+                sleep(pause)
 
     def _run_update_worker(self, fn, *args):
         def work():
