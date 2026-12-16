@@ -781,6 +781,11 @@ class FridayLive:
             function_tests.use_registries(self._action_registry, self._plugin_registry)
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        try:                                           # the owner's own Chrome (browser_bridge/ extension)
+            from core import chrome_bridge
+            threading.Thread(target=chrome_bridge.Bridge.get, name="chrome-bridge-start", daemon=True).start()
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
         self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool

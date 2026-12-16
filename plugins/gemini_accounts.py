@@ -46,7 +46,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             gemini_web.set_enabled(action == "on")
             return ("Resimleri yine Gemini'nin sayfasından, hesap hesap yapacağım."
                     if action == "on" else "Gemini web kapalı; resimler API ya da ücretsiz ressamla yapılacak.")
-        drv = gemini_web.GeminiWeb.get()
+        drv = gemini_web.driver()
         if action == "login":
             drv.submit(drv.show_window(gemini_web.account_url(0)))
             return ("Gemini penceresini öne getirdim. Sağ üstteki profil resminden 'Başka hesap ekle' ile "

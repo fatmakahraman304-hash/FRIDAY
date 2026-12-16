@@ -272,9 +272,12 @@ class GeminiWeb(BgWindow):
         except Exception:
             return {}
 
-    async def _open(self, account: int) -> dict:
+    async def _goto(self, url: str) -> None:
         await self.ensure()
-        await self.page.goto(self.url_for(account), wait_until="domcontentloaded", timeout=45_000)
+        await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+
+    async def _open(self, account: int) -> dict:
+        await self._goto(self.url_for(account))
         st: dict = {}
         for _ in range(30):
             st = await self.state()
@@ -470,6 +473,105 @@ class GeminiWeb(BgWindow):
         return bool(st.get("login") or st.get("captcha"))
 
 
+class GeminiBridge(GeminiWeb):
+    """The same driver, working in the OWNER'S OWN Chrome through the FRIDAY Köprüsü
+    extension (core/chrome_bridge.py): their sign-ins, their accounts, a minimised
+    window of its own. The extension does each step with its own fixed code."""
+
+    name = "gemini-bridge"
+    JOB = "gemini"
+    _binstance: "GeminiBridge | None" = None
+
+    @classmethod
+    def get(cls) -> "GeminiBridge":
+        with cls._ilock:
+            if cls._binstance is None:
+                cls._binstance = cls()
+            return cls._binstance
+
+    def __init__(self, bridge=None, home: str = HOME):
+        super().__init__(home=home)
+        self._bridge = bridge
+
+    @property
+    def bridge(self):
+        if self._bridge is None:
+            from core import chrome_bridge
+            self._bridge = chrome_bridge.Bridge.get()
+        return self._bridge
+
+    async def ensure(self):
+        return None
+
+    async def _goto(self, url: str) -> None:
+        await self.bridge.acall("open", 60, job=self.JOB, url=url)
+
+    async def state(self) -> dict:
+        try:
+            return await self.bridge.acall("state", 20, job=self.JOB) or {}
+        except Exception as e:
+            _swallowed(e)
+            return {}
+
+    async def _ask(self, text: str, src: str | None) -> None:
+        if src:
+            raise PageError("Kendi Chrome'undaki Gemini'ye dosya yükleme henüz yok; düzenleme API ile yapılır.")
+        got = await self.bridge.acall("type", 20, job=self.JOB, text=text) or {}
+        if not got.get("ok"):
+            raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or ""))
+        await asyncio.sleep(0.4)
+        await self.bridge.acall("send", 20, job=self.JOB)
+
+    async def fetch_image(self, src: str) -> tuple[bytes, str]:
+        got = await self.bridge.acall("fetch", 90, job=self.JOB, url=src) or {}
+        if not got.get("data"):
+            raise PageError("Gemini resmi çizdi ama dosyasını alamadım.")
+        return base64.b64decode(got["data"]), got.get("mime") or "image/png"
+
+    async def snapshot(self, why: str) -> str:
+        try:
+            d = Path.home() / "Pictures" / "FRIDAY" / "gemini-hata"
+            d.mkdir(parents=True, exist_ok=True)
+            st = await self.state()
+            st["why"] = why
+            p = d / f"{time.strftime('%Y%m%d-%H%M%S')}-kopru.json"
+            p.write_text(json.dumps(st, ensure_ascii=False, indent=1), "utf-8")
+            return str(p)
+        except Exception as e:
+            _swallowed(e)
+            return ""
+
+    async def show(self):
+        await self.bridge.acall("show", 10, job=self.JOB)
+        self.visible = True
+
+    async def hide(self):
+        try:
+            await self.bridge.acall("hide", 10, job=self.JOB)
+        except Exception as e:
+            _swallowed(e)
+        self.visible = False
+
+    async def show_window(self, url: str = ""):
+        await self.bridge.acall("open", 60, job=self.JOB, url=url or self.url_for(0), show=True)
+        self.visible = True
+
+    async def close(self):
+        await self.bridge.acall("close", 10, job=self.JOB)
+
+
+def driver() -> GeminiWeb:
+    """The owner's own Chrome when the FRIDAY Köprüsü extension is connected,
+    otherwise FRIDAY's own Chrome window."""
+    try:
+        from core import chrome_bridge
+        if chrome_bridge.available():
+            return GeminiBridge.get()
+    except Exception as e:
+        _swallowed(e)
+    return GeminiWeb.get()
+
+
 def draw(prompt: str, src: str | None = None, aspect: str = "",
          say=lambda t: None, timeout: float = 900) -> tuple[bytes | None, str, str]:
     """Blocking entry for core/image_studio.py. Never raises."""
@@ -482,13 +584,14 @@ def draw(prompt: str, src: str | None = None, aspect: str = "",
         return None, "", "Gemini web kapalı"
     if not order():
         return None, "", "tüm Gemini hesaplarının limiti dolu"
-    try:
-        from core import friday_chrome
-        if not friday_chrome.chrome_exe():
-            return None, "", "Google Chrome kurulu değil"
-    except Exception as e:
-        return None, "", str(e)
-    drv = GeminiWeb.get()
+    drv = driver()
+    if not isinstance(drv, GeminiBridge):
+        try:
+            from core import friday_chrome
+            if not friday_chrome.chrome_exe():
+                return None, "", "Google Chrome kurulu değil"
+        except Exception as e:
+            return None, "", str(e)
     if not drv.busy.acquire(timeout=timeout):
         return None, "", "Gemini penceresi meşgul"
     try:
