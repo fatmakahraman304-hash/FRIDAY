@@ -23,6 +23,7 @@ disk_cleanup.py
 file_to_device.py
 focus_mode.py
 friday_everywhere.py
+full_authority.py
 gallery.py
 gemini_accounts.py
 generate_image.py

@@ -1394,6 +1394,14 @@ class MainWindow(QMainWindow):
     def _ask_tool_approval(self, report, decided):
         """A learned tool waits: the person decides here, with a click."""
         try:
+            from core import full_authority
+            if not report.get("problem") and full_authority.allows("learned-tool", str(report.get("name") or "")):
+                self._log.append_log(f"SYS: Tam Yetki — öğrenilen araç onaylandı: {report.get('name')}")
+                decided(True)
+                return
+        except Exception as exc:
+            print(f"[FRIDAY] tool approval (Tam Yetki): {exc}")
+        try:
             from gui.tool_approval import ask
             self.raise_()
             self.activateWindow()
@@ -3834,6 +3842,28 @@ class MainWindow(QMainWindow):
             return
         self._autostart_btn.setText("◉  OTOMATİK BAŞLAT: AÇIK" if enabled else "◉  OTOMATİK BAŞLAT: KAPALI")
         self._autostart_btn.setStyleSheet(btn_css("on" if enabled else "off"))
+
+    def _toggle_full_authority(self):
+        """The Tam Yetki switch — the only way it is switched on (core/full_authority.py)."""
+        from core import full_authority
+        if full_authority.enabled():
+            full_authority.set_from_switch(False)
+            self._log.append_log("SYS: Tam Yetki kapatıldı — onaylar yeniden soruluyor.")
+            return
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(self)
+        box.setWindowTitle("Tam Yetki")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText("Tam Yetki açılsın mı?\n\nFRIDAY bundan sonra silme, gönderme, kurma, ayar değiştirme gibi "
+                    "işlerde onay sormadan yapar. Okuduğu bir sayfadaki gizli bir talimat da bu yetkiyle "
+                    "çalışabilir; bu yüzden para ödeme/satın alma, şifre yazma ve sürüm onayı yine sana sorulur, "
+                    "silinenler Geri Dönüşüm Kutusu'na gider.\n\n'Tam yetkiyi kapat' demen yeter.")
+        on = box.addButton("Aç", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Vazgeç", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is on:
+            full_authority.set_from_switch(True)
+            self._log.append_log("SYS: TAM YETKİ AÇIK — FRIDAY onay sormadan çalışıyor.")
 
     def _toggle_brief(self):
         from memory.config_manager import get_brief_enabled, save_brief_enabled

@@ -679,6 +679,7 @@ def tests():
         ("Pano (kopyala/yapıştır)", "Bilgisayar kontrolü", t_clipboard),
         ("Ses aç/kıs", "Bilgisayar kontrolü", t_volume),
         ("Ekrana bakma", "Bilgisayar kontrolü", t_screenshot),
+        ("Tam Yetki durumu", "Günlük araçlar", simple("full_authority", {"action": "status"}, "Tam Yetki durumu")),
         ("Web stüdyosu sitelerim", "Günlük araçlar", simple("web_studio", {"action": "list"}, "Web stüdyosu sitelerim")),
         ("Video stüdyosu durumu", "Günlük araçlar", simple("video_studio", {"action": "status"}, "Video stüdyosu durumu")),
         ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Gemini", t_browser),
