@@ -45,6 +45,25 @@ class PlanChecks(unittest.TestCase):
         self.assertEqual(brain.check_plan(APARTMENT), [])
         self.assertEqual(brain.check_plan(HOUSE), [])
 
+    def test_duplex_and_standalone_house_requests_are_classified(self):
+        request = "dubleks 2 katlı lüks L şeklinde garajı ve bahçesi olan ev yap"
+        self.assertTrue(brain.is_building(request))
+        self.assertTrue(brain.is_big(request))
+        self.assertTrue(brain.is_building("lüks müstakil konut tasarla"))
+
+    def test_missing_rectangular_dimensions_match_engine_defaults(self):
+        plan = dict(HOUSE)
+        plan.pop("width")
+        plan.pop("depth")
+        self.assertEqual(brain.check_plan(plan), [])
+
+    def test_non_object_plan_is_reprompted_as_a_json_object(self):
+        from core import gemini
+        with patch.object(gemini, "as_json", side_effect=[["not", "a", "plan"], HOUSE]) as model:
+            self.assertEqual(brain.make_plan("iki katlı ev"), HOUSE)
+        self.assertIn("JSON NESNESİ", model.call_args.args[0])
+        self.assertIn("not an array", model.call_args.args[0])
+
     def test_mistakes_are_found(self):
         bad = json.loads(json.dumps(APARTMENT))
         bad["rooms"][1]["rect"] = [-9, -5.25, -1.5, 0.5]          # out of the walls

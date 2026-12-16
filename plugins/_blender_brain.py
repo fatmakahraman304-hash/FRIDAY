@@ -233,11 +233,13 @@ def write_script(request: str, scene: dict, version: str, previous: str = "", er
     return clean_code(gemini.text(prompt, tier=gemini.SMART) or "")
 
 
-BIG_WORDS = re.compile(r"\b(bina|apartman|ev|evi|villa|köşk|konak|okul|hastane|otel|kule|gökdelen|ofis|plaza|site|"
-                       r"mahalle|şehir|kent|köprü|cami|kilise|saray|kale|müze|stadyum|fabrika|depo|dükkan|mağaza|"
-                       r"building|house|apartment|villa|tower|office|school|hotel|bridge|city)\w*", re.I)
-BUILDING_WORDS = re.compile(r"\b(bina|apartman|ev\b|evi|villa|köşk|konak|okul|hastane|otel|ofis|plaza|dükkan|mağaza|"
-                            r"building|house|apartment|villa|office|school|hotel)", re.I)
+BIG_WORDS = re.compile(r"\b(bina|apartman|ev|evi|villa|dubleks|müstakil|konut|rezidans|bungalov|köşk|konak|"
+                       r"okul|hastane|otel|kule|gökdelen|ofis|plaza|site|mahalle|şehir|kent|köprü|cami|kilise|"
+                       r"saray|kale|müze|stadyum|fabrika|depo|dükkan|mağaza|building|house|apartment|tower|"
+                       r"office|school|hotel|bridge|city)\w*", re.I)
+BUILDING_WORDS = re.compile(r"\b(bina|apartman|ev\b|evi|villa|dubleks|müstakil|konut|rezidans|bungalov|"
+                            r"köşk|konak|okul|hastane|otel|ofis|plaza|dükkan|mağaza|"
+                            r"building|house|apartment|office|school|hotel)", re.I)
 
 
 def is_big(request: str) -> bool:
@@ -316,7 +318,11 @@ def check_plan(plan) -> list[str]:
         return ["Plan JSON değil."]
     out = []
     try:
-        W, D = float(plan.get("width", 0)), float(plan.get("depth", 0))
+        # Keep the validator consistent with Building(), whose rectangular defaults are 12 × 9 m.
+        # An explicit footprint below replaces these with its measured bounding-box dimensions.
+        raw_w = plan.get("width", 12)
+        raw_d = plan.get("depth", 9)
+        W, D = float(12 if raw_w is None else raw_w), float(9 if raw_d is None else raw_d)
         floors, fh = int(plan.get("floors", 1)), float(plan.get("floor_height", 3.0))
         t = float(plan.get("wall", 0.25))
     except (TypeError, ValueError):
@@ -447,14 +453,25 @@ def _checked(request, plan, keep=None):
         rules = list(dict.fromkeys((keep.get("user_rules") or []) + (plan.get("user_rules") or [])))
         if rules:
             plan["user_rules"] = rules
-    for _ in range(3):
+    for attempt in range(3):
         bad = check_plan(plan)
         if not bad:
             return plan
-        plan = gemini.as_json(f"{PLAN_DOC}\nUser request: {request}\nThis plan has measurable mistakes:\n"
-                              f"{json.dumps(plan, ensure_ascii=False)}\nFix them:\n- " + "\n- ".join(bad), tier=gemini.SMART)
+        if not isinstance(plan, dict):
+            correction = ("Önceki yanıt geçerli bir bina planı JSON NESNESİ değildi. "
+                          "Dizi, metin, null veya açıklama döndürme; tek bir {...} nesnesi döndür. "
+                          "width ve depth alanlarını da mutlaka sayısal ver.")
+        else:
+            correction = "Bu plandaki ölçülebilir hataları düzelt; geçerli alanları ve kullanıcının isteklerini koru."
+        prompt = (f"{PLAN_DOC}\nUser request: {request}\n{correction}\n"
+                  f"Previous plan: {json.dumps(plan, ensure_ascii=False)}\n"
+                  "Problems:\n- " + "\n- ".join(bad) +
+                  "\nReturn ONLY one complete JSON object, not an array or markdown.")
+        plan = gemini.as_json(prompt, tier=gemini.SMART)
     bad = check_plan(plan)
     if bad:
+        if not isinstance(plan, dict):
+            raise ValueError("Bina planı üretilemedi: model üç denemede de JSON nesnesi döndürmedi.")
         raise ValueError("Bina planını doğru kuramadım: " + "; ".join(bad[:3]))
     return plan
 
