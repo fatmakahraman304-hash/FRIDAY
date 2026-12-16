@@ -71,7 +71,7 @@ PRESETS: dict[str, str] = {
     "Cerebras":             "https://api.cerebras.ai/v1",
     "MiniMax":              "https://api.minimax.io/v1",
     "Google Gemini":        "https://generativelanguage.googleapis.com/v1beta/openai",
-    "FreeLLMAPI":           "http://127.0.0.1:3001/v1",
+    "FreeLLMAPI":           "http://127.0.0.1:31415/v1",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
