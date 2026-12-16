@@ -118,6 +118,7 @@ _LOCAL_BUDGET = {"max_tools": "14", "max_tool_chars": "12000"}
 # user to a cloud model that has no use for it.
 _LOCAL = {"model": "", **_LOCAL_BUDGET}
 _CLOUD = {"model": "", "max_tools": "", "max_tool_chars": ""}
+_FREELLMAPI_DEFAULTS = ("http://127.0.0.1:3001/v1", "http://127.0.0.1:31415/v1")
 
 # Aether API's advertised free chat model IDs, grouped by workload.
 # These are practical STARTING choices, not benchmark-proven rankings.
@@ -434,6 +435,14 @@ class OpenAICompatLLM:
                 raise ValueError("Cloudflare: geçerli hesap kimliği veya resmi API adresi gerekli.")
         else:
             self.base = self.fixed_base or _normalise(cfg.get("base_url") or "")
+        if not self.fixed_base and (cfg.get("catalog") == "freellmapi" or
+                                    self.base.rstrip("/") in _FREELLMAPI_DEFAULTS):
+            # The desktop app listens on 31415, Docker on 3001, and a busy port
+            # makes it pick another: find the one that is actually running.
+            from core.free_models import freellmapi_base
+            found = freellmapi_base("")
+            if found:
+                self.base = found
         self.model = aether_role_model(cfg, str(cfg.get("aether_role") or "conversation"))
         self.key = (cfg.get("api_key") or "").strip()
         self._aether = self.base.rstrip("/") == PRESETS["Aether API"]

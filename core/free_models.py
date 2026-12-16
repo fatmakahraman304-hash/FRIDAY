@@ -109,7 +109,10 @@ def specs(role="smart", block=None):
         if provider == "cloudflare":
             base = cloudflare_base(cfg.get("base_url"))
         elif provider == "freellmapi":
-            base = freellmapi_base(cfg.get("base_url"))
+            saved = str(cfg.get("base_url") or "").strip().rstrip("/")
+            # the two well-known addresses mean "wherever it runs": look for it
+            base = freellmapi_base("" if saved in ("http://127.0.0.1:3001/v1", "http://127.0.0.1:31415/v1")
+                                   else saved)
         else:
             base = str(cfg.get("base_url") or BASES[provider]).rstrip("/")
             if base != BASES[provider]:
