@@ -66,9 +66,37 @@ DEAD_STEPS = 3               # this many dead steps in a row → give up
 RECIPES = Path(__file__).resolve().parent.parent / "memory" / "screen_recipes.json"
 MAX_RECIPES = 80
 
-ACTIONS = ("click", "double_click", "right_click", "hover", "drag", "type", "clear_and_type",
-           "press", "hotkey", "scroll", "go_url", "open_app", "switch_window", "wait",
+ACTIONS = ("click", "double_click", "triple_click", "right_click", "middle_click", "modifier_click",
+           "hover", "drag", "mouse_down", "mouse_up", "type", "clear_and_type",
+           "press", "hotkey", "hold_key", "scroll", "go_url", "open_app", "switch_window", "wait",
            "done", "ask_user", "fail")
+
+# What FRIDAY knows of the keyboard: told to the model with every look, so a
+# job is done the way a fluent user does it (Windows names; on a Mac "ctrl" is
+# sent as Command by core/screenact.py).
+SHORTCUTS = (
+    "Metin: ctrl+c kopyala, ctrl+x kes, ctrl+v yapıştır, ctrl+shift+v biçimsiz yapıştır, ctrl+a tümünü seç, "
+    "ctrl+z geri al, ctrl+y yinele, ctrl+f bul, ctrl+h bul-değiştir, ctrl+s kaydet, ctrl+shift+s farklı kaydet, "
+    "ctrl+p yazdır, ctrl+b/i/u kalın/italik/altı çizili, home/end satır başı/sonu, ctrl+home/ctrl+end belge "
+    "başı/sonu, shift+ok seçimi genişlet, ctrl+shift+sağ/sol kelime seç, ctrl+backspace kelime sil, "
+    "backspace/delete karakter sil. "
+    "Pencere/sistem: alt+tab pencere değiştir, win+d masaüstü, win+e Dosya Gezgini, win+r Çalıştır, "
+    "win+s arama, win+shift+s ekran alıntısı, win+v pano geçmişi, win+ok pencereyi yasla, win+up büyüt, "
+    "win+down küçült, alt+f4 kapat, ctrl+shift+esc Görev Yöneticisi, win+l kilitle, win+i Ayarlar, win+. emoji. "
+    "Tarayıcı: ctrl+l adres çubuğu, ctrl+t yeni sekme, ctrl+w sekmeyi kapat, ctrl+shift+t kapanan sekmeyi aç, "
+    "ctrl+tab/ctrl+shift+tab sekmeler arası, ctrl+1..9 sekmeye git, ctrl+r/f5 yenile, alt+sol/sağ geri/ileri, "
+    "ctrl+d yer imi, ctrl+j indirilenler, ctrl+h geçmiş, ctrl+ +/-/0 yakınlaştır, space/shift+space sayfa kaydır, "
+    "ctrl+click yeni sekmede aç. "
+    "Dosya Gezgini: f2 yeniden adlandır, delete Geri Dönüşüm Kutusu'na taşı, ctrl+shift+n yeni klasör, "
+    "alt+enter özellikler, alt+up üst klasör, ctrl+click çoklu seçim, shift+click aralık seçimi. "
+    "Office: ctrl+n yeni, ctrl+o aç, f12 farklı kaydet, ctrl+enter sayfa sonu; Excel: ctrl+ok veri sonu, "
+    "ctrl+space sütun seç, shift+space satır seç, f2 hücreyi düzenle, alt+= toplam. "
+    "Fare: click sol tık, right_click sağ tık (bağlam menüsü), middle_click orta tık, double_click aç, "
+    "triple_click satırı/paragrafı seç, modifier_click (modifiers='ctrl' ya da 'shift'), drag tek hamlede "
+    "sürükle-bırak, mouse_down basılı tut → (gerekirse bak) → mouse_up hedefte bırak, scroll tekerlek "
+    "(direction=up|down|left|right, amount=çentik, element verilirse o alanın üstünde), hold_key tuşu "
+    "basılı tut (keys, seconds)."
+)
 TERMINAL = ("done", "ask_user", "fail")
 RISKY_WORDS = re.compile(
     r"\b(gönder|send|satın|buy|öde|pay|sipariş|order|sil|delete|remove|kaldır|uninstall|"
@@ -82,6 +110,7 @@ SYSTEM = (
     "kullanıyorsun. Her bakışta ekran görüntüsünü (kontroller mavi kutu ve turuncu id ile "
     "işaretli), pencerenin kontrol listesini ve açık pencereleri görürsün.\n"
     "Kurallar:\n"
+    "- Fare ve klavyeyi akıcı bir kullanıcı gibi kullan; kısayollar ve fare hamleleri: {shortcuts}\n"
     "- Bir kontrolü 'element' id'siyle hedefle; listede yoksa görüntüdeki piksel konumunu "
     "'x','y' ile ver (görüntü {w}x{h}).\n"
     "- Bir bakışta en fazla {batch} hamlelik bir zincir verebilirsin (ör. kutuya tıkla, yaz, enter) "
@@ -102,7 +131,8 @@ SYSTEM = (
     "{{\"plan\": [\"ilk bakışta 2-6 kısa adım, sonra boş bırak\"], \"progress\": plandaki adım no, "
     "\"thought\": \"kısa Türkçe gerekçe\", \"actions\": [{{\"action\": \"{actions}\", "
     "\"element\": id ya da null, \"x\": null, \"y\": null, \"to_element\": null, \"text\": \"\", "
-    "\"keys\": \"\", \"direction\": \"down\", \"seconds\": 1, \"risky\": false, "
+    "\"to_x\": null, \"to_y\": null, \"keys\": \"\", \"modifiers\": \"\", \"button\": \"left\", "
+    "\"direction\": \"down\", \"amount\": 3, \"seconds\": 1, \"risky\": false, "
     "\"risk_reason\": \"\"}}], \"summary\": \"\"}}"
 )
 
@@ -241,7 +271,7 @@ def history_text(history: list) -> str:
 def default_decide(goal: str, view, jpeg: bytes, mapping: dict, history: list, extra: str = ""):
     from core import gemini
     from google.genai import types
-    text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=FLUID_BATCH if "AKICI MOD" in extra else MAX_BATCH,
+    text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], shortcuts=SHORTCUTS, batch=FLUID_BATCH if "AKICI MOD" in extra else MAX_BATCH,
                           actions="|".join(ACTIONS)) +
             f"\n\nKULLANICININ HEDEFİ: {goal}\n\n{extra}\n\nŞİMDİYE KADARKİ HAMLELER:\n"
             f"{history_text(history)}\n\nEKRAN (veri):\n{view.to_model_block()}")
@@ -474,6 +504,12 @@ class ScreenAgent:
             return self._loop()
         finally:
             self._stop_fluid(restore)
+            release = getattr(self.hands, "release_all", None)
+            if callable(release):              # nothing stays pressed after a run
+                try:
+                    release()
+                except Exception as e:
+                    _swallowed(e)
 
     def _loop(self) -> Result:
         bad_replies = 0
@@ -590,14 +626,35 @@ class ScreenAgent:
             keys = str(d.get("keys") or d.get("text") or "").strip()
             if not keys:
                 return Step(n, action, thought, ok=False, note="tuş yok")
+            if re.sub(r"\s", "", keys.lower()) in ("shift+delete", "shift+del", "delete+shift"):
+                keys = "delete"           # never past the Recycle Bin: a deleted file can come back
             if self._is_risky(d, keys) and not self._approve(f"Tuş: {keys}", thought, d):
                 raise Stopped("Onay verilmedi — durdum.")
             act = self._act(hands.press, keys)
             self.after_act("keys")
             return Step(n, action, thought, keys, ok=bool(act), note=str(act)[:120])
         if action == "scroll":
-            act = self._act(hands.scroll, str(d.get("direction") or "down"), int(d.get("amount") or 3))
+            where = None
+            if d.get("element") is not None or (d.get("x") is not None and d.get("y") is not None):
+                where, _ = self._target(view, d, mapping)
+            kw = {"target": where} if where is not None else {}
+            act = self._act(hands.scroll, str(d.get("direction") or "down"), int(d.get("amount") or 3), **kw)
             return Step(n, action, thought, str(d.get("direction") or "down"), ok=bool(act))
+        if action == "hold_key":
+            keys = str(d.get("keys") or d.get("text") or "").strip()
+            if not keys:
+                return Step(n, action, thought, ok=False, note="tuş yok")
+            try:
+                secs = float(d.get("seconds", 0.5))
+            except (TypeError, ValueError):
+                secs = 0.5
+            act = self._act(hands.hold_key, keys, secs)
+            self.after_act("keys")
+            return Step(n, action, thought, keys, ok=bool(act), note=str(act)[:120])
+        if action == "mouse_up" and d.get("element") is None and d.get("x") is None:
+            act = self._act(hands.mouse_up, None)
+            self.after_act("click")
+            return Step(n, action, thought, "burada", ok=bool(act), note=str(act)[:120])
         target, label = self._target(view, d, mapping)
         if action in ("type", "clear_and_type"):
             text = str(d.get("text") or "")
@@ -627,10 +684,28 @@ class ScreenAgent:
         if action == "hover":
             act = self._act(hands.hover, target)
             return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
+        if action == "mouse_down":
+            act = self._act(hands.mouse_down, target, button=str(d.get("button") or "left"))
+            self.after_act("click")
+            return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
+        if action == "mouse_up":
+            if self._is_risky(d, label) and not self._approve(label, thought, d):
+                self._act(hands.mouse_up, None)
+                raise Stopped("Onay verilmedi — bıraktım ve durdum.")
+            act = self._act(hands.mouse_up, target, button=str(d.get("button") or "left"))
+            self.after_act("click")
+            return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
         if self._is_risky(d, label) and not self._approve(label, thought, d):
             raise Stopped("Onay verilmedi — durdum.")
-        fn = {"click": hands.click, "double_click": hands.double_click, "right_click": hands.right_click}[action]
-        act = self._act(fn, target)
+        if action == "modifier_click":
+            act = self._act(hands.modifier_click, target, str(d.get("modifiers") or d.get("keys") or "ctrl"))
+        elif action == "triple_click":
+            act = self._act(hands.click, target, clicks=3)
+        elif action == "middle_click":
+            act = self._act(hands.click, target, button="middle")
+        else:
+            fn = {"click": hands.click, "double_click": hands.double_click, "right_click": hands.right_click}[action]
+            act = self._act(fn, target)
         self.after_act("click")
         return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
 

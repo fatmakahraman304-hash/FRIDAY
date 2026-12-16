@@ -502,6 +502,142 @@ def drag(start: Target, end: Target, *, duration: float = 0.45) -> Act:
                point=(b.x, b.y), detail=f"{a.x},{a.y} -> {b.x},{b.y}")
 
 
+# ---------------------------------------------------------------------------
+# Holding: the mouse button or keys stay down across steps
+# ---------------------------------------------------------------------------
+# A drag in one call (drag) covers most cases. Some need the button held while
+# the agent looks again — dragging a file onto a folder it has to find, a
+# selection box over several icons, a slider moved until a value shows. These
+# keep track of what is held and let it all go in release_all(), which the
+# agent calls whenever a run ends, so nothing stays pressed after FRIDAY stops.
+_held = {"buttons": set(), "keys": set()}
+
+
+def mouse_down(target: Target, *, button: str = "left") -> Act:
+    ok, why = available()
+    if not ok:
+        return _fail("mouse_down", why)
+    point, refusal = _resolve(target, "mouse_down")
+    if refusal is not None:
+        return refusal
+    assert point is not None
+    try:
+        _move_to(point)
+        if _lands_on_self(point.x, point.y):
+            return _fail("mouse_down", SELF_POINT, target=point.label, origin=point.origin)
+        pyautogui.mouseDown(button=button)
+        _held["buttons"].add(button)
+    except Exception as e:
+        return _fail("mouse_down", f"the button could not be pressed: {e}", target=point.label)
+    return Act(ok=True, action="mouse_down", target=point.label, origin=point.origin,
+               point=(point.x, point.y), detail=f"{button} held at {point.x},{point.y}")
+
+
+def mouse_up(target: Optional[Target] = None, *, button: str = "left", duration: float = 0.35) -> Act:
+    """Move (with the button still down) to `target`, then let go. No target: let go here."""
+    ok, why = available()
+    if not ok:
+        return _fail("mouse_up", why)
+    label, xy = "here", None
+    try:
+        if target is not None:
+            point, refusal = _resolve(target, "mouse_up")
+            if refusal is not None:
+                pyautogui.mouseUp(button=button)
+                _held["buttons"].discard(button)
+                return refusal
+            assert point is not None
+            if _lands_on_self(point.x, point.y):
+                pyautogui.mouseUp(button=button)
+                _held["buttons"].discard(button)
+                return _fail("mouse_up", SELF_POINT, target=point.label)
+            pyautogui.moveTo(point.x, point.y, duration=max(0.1, duration))
+            label, xy = point.label, (point.x, point.y)
+        pyautogui.mouseUp(button=button)
+        _held["buttons"].discard(button)
+    except Exception as e:
+        return _fail("mouse_up", f"the button could not be released: {e}")
+    return Act(ok=True, action="mouse_up", target=label, point=xy, detail=f"{button} released")
+
+
+def modifier_click(target: Target, modifiers: str, *, button: str = "left") -> Act:
+    """Click while holding keys: ctrl+click (add to a selection, open in a new tab),
+    shift+click (select a range), alt+click."""
+    mods = [normalise_key(k) for k in re.split(r"[+\s,]+", str(modifiers or "")) if k.strip()]
+    if not mods:
+        return click(target, button=button)
+    ok, why = available()
+    if not ok:
+        return _fail("modifier_click", why)
+    point, refusal = _resolve(target, "modifier_click")
+    if refusal is not None:
+        return refusal
+    assert point is not None
+    try:
+        _move_to(point)
+        if _lands_on_self(point.x, point.y):
+            return _fail("modifier_click", SELF_POINT, target=point.label)
+        for k in mods:
+            pyautogui.keyDown(k)
+        try:
+            pyautogui.click(button=button)
+        finally:
+            for k in reversed(mods):
+                pyautogui.keyUp(k)
+        time.sleep(AFTER_CLICK_S)
+    except Exception as e:
+        return _fail("modifier_click", f"the click could not be delivered: {e}", target=point.label)
+    return Act(ok=True, action="modifier_click", target=point.label, origin=point.origin,
+               point=(point.x, point.y), detail="+".join(mods) + f"+{button} click")
+
+
+def hold_key(keys: str, seconds: float = 0.5) -> Act:
+    """Hold a key (or chord) down for a while: a game's arrow key, shift while
+    selecting, a key that repeats."""
+    ok, why = available()
+    if not ok:
+        return _fail("hold_key", why)
+    parts = [normalise_key(k) for k in re.split(r"[+\s]+", str(keys or "")) if k.strip()]
+    if not parts:
+        return _fail("hold_key", "no key was given")
+    if _self_has_keyboard():
+        return _fail("hold_key", SELF_FOCUS, target="+".join(parts))
+    seconds = max(0.05, min(10.0, float(seconds or 0.5)))
+    try:
+        for k in parts:
+            pyautogui.keyDown(k)
+            _held["keys"].add(k)
+        time.sleep(seconds)
+    finally:
+        for k in reversed(parts):
+            try:
+                pyautogui.keyUp(k)
+            except Exception as _e:
+                print(f"[screenact] key up failed: {_e}")
+            _held["keys"].discard(k)
+    return Act(ok=True, action="hold_key", target="+".join(parts), detail=f"{seconds:.1f}s")
+
+
+def release_all() -> None:
+    """Let go of every held button and key (end of a run, stop, failure)."""
+    for b in list(_held["buttons"]):
+        try:
+            pyautogui.mouseUp(button=b)
+        except Exception as e:
+            print(f"[screenact] mouse up failed: {e}")
+        _held["buttons"].discard(b)
+    for k in list(_held["keys"]):
+        try:
+            pyautogui.keyUp(k)
+        except Exception as e:
+            print(f"[screenact] key up failed: {e}")
+        _held["keys"].discard(k)
+
+
+def held() -> dict:
+    return {"buttons": sorted(_held["buttons"]), "keys": sorted(_held["keys"])}
+
+
 # What one notch of a mouse wheel is, in the unit each platform's scroll call
 # counts in. pyautogui passes its number straight through, and the three
 # platforms read it three different ways:
