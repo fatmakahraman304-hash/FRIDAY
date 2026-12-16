@@ -339,6 +339,8 @@ def _approve(project_dir: Path, packages: list[str], command: str) -> bool:
               + (f"Kurulacak paketler: {', '.join(sorted(wanted))}\n" if wanted else "")
               + (f"Çalıştırılacak komut: {command}" if command else ""))
     said = confirm.request("dev-agent-run", "Model yazdığı kodu çalıştırsın mı?", detail, go)
+    if said.startswith(confirm.AUTO):
+        return pressed.is_set()                               # Tam Yetki: already approved
     if not said.startswith("[CONFIRMATION_PENDING]"):
         print(f"[DevAgent] onay sorulamadı: {said[:120]}")     # no HUD, or another question is open
         return False

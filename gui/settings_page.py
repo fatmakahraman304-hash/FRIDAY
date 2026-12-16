@@ -196,6 +196,10 @@ class SettingsPage(QDialog):
         general = page('Genel', 'Başlangıç ve günlük kullanım tercihlerin.')
         update_row = card(general, 'FRIDAY güncellemesi', 'GitHub’daki yeni sürümü kontrol et ve yükle.')
         update_row.addWidget(owner._build_update_button())
+        from core import full_authority as _fa
+        switch(general, 'Tam Yetki', 'Açıkken FRIDAY hiçbir şey için onay sormaz; her şeyi onaylamışsın gibi yapar. '
+               'Para ödeme/satın alma, şifre yazma ve sürüm onayı yine sana kalır. Sesle kapatılabilir, yalnız buradan açılır.',
+               _fa.enabled, owner._toggle_full_authority)
         switch(general, 'Windows ile başlat', 'Bilgisayar açıldığında FRIDAY hazır olsun.', owner._check_autostart, owner._toggle_autostart)
         switch(general, 'Günlük özet', 'Günlük bilgilendirme rutinini etkinleştir.', cfg.get_brief_enabled, owner._toggle_brief)
         action(general, 'Masaüstü kısayolu', 'FRIDAY’a masaüstünden hızlı eriş.', owner._create_desktop_shortcut)

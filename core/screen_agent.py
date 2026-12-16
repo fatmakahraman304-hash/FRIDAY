@@ -371,6 +371,14 @@ class ScreenAgent:
         return d.get("action") in ("click", "double_click", "press") and bool(RISKY_WORDS.search(words))
 
     def _approve(self, what: str, thought: str, d: dict) -> bool:
+        try:
+            from core import full_authority
+            if full_authority.allows("screen_agent", what, thought, str(d.get("text") or ""),
+                                     str(d.get("risk_reason") or ""), self.goal):
+                self.on_event("auto", {"what": what})
+                return True                                # Tam Yetki: the owner already said yes
+        except Exception as e:
+            _swallowed(e)
         if self.confirm is None:
             return False                                   # no way to ask: never do it
         self.on_event("confirm", {"what": what})
@@ -645,6 +653,8 @@ def hud_confirm(title: str, detail: str) -> bool:
     from core import confirm
     ok = threading.Event()
     out = confirm.request("screen_agent", title, detail, lambda: (ok.set(), "onaylandı")[1])
+    if out.startswith(confirm.AUTO):
+        return ok.is_set()
     if "CONFIRMATION_PENDING" not in out:
         return False
     deadline = time.monotonic() + confirm.TIMEOUT_SECONDS + 1

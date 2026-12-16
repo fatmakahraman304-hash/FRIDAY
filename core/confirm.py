@@ -84,13 +84,42 @@ def _log(msg: str) -> None:
             _swallowed(_swallowed_exc)
 
 
+AUTO = "[TAM_YETKI]"
+PENDING = "[CONFIRMATION_PENDING]"
+
+
+def started(answer: str) -> bool:
+    """Did request() either put the question up or (Tam Yetki) do it already?"""
+    return str(answer or "").startswith((PENDING, AUTO))
+
+
 def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
     instruction so the assistant asks the user out loud in their own language,
-    rather than reading an English string verbatim."""
+    rather than reading an English string verbatim.
+
+    With Tam Yetki on (core/full_authority.py) the owner has already said yes:
+    the action runs at once, here, and its result is returned — except money,
+    which is still asked."""
     global _pending
+
+    try:
+        from core import full_authority
+        auto = full_authority.allows(key, title, detail)
+    except Exception as e:
+        _swallowed(e)
+        auto = False
+    if auto:
+        _log(f"SYS: Tam Yetki — onay beklemeden: {title}")
+        try:
+            result = outcome.result_text(key, run())
+        except Exception as e:
+            _log(f"ERR: {title} failed — {e}")
+            return f"{AUTO} '{title}' Tam Yetki ile denendi ama olmadı: {e}"
+        return (f"{AUTO} Tam Yetki açık, onay sormadan yaptım: {title}. Sonuç: {result} "
+                "Kullanıcıya kısaca ne yapıldığını söyle.")
 
     if _show_cb is None:
         # No interface bound (headless, or a very early call). Refuse rather

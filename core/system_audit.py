@@ -893,6 +893,12 @@ def plan(registry=None, components=True, devices=True, jobs=True):
 
 def run(progress=None, registry=None, components=True, timeout=1900.0, workers=8, items=None) -> list[dict]:
     """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
+    from core import full_authority
+    with full_authority.suspended():           # the audit must meet every gate, Tam Yetki or not
+        return _run(progress, registry, components, timeout, workers, items)
+
+
+def _run(progress, registry, components, timeout, workers, items) -> list[dict]:
     items = plan(registry, components) if items is None else items
     rows = []
     pool = cf.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="friday-audit")

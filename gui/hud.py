@@ -478,6 +478,28 @@ class HudCanvas(QWidget):
         self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
                             "", muted=self.muted, amber=qcol(C.ACC))   # no caption: the core speaks for itself
 
+    def _paint_authority(self, p: QPainter, W: float) -> None:
+        """A red TAM YETKİ mark while FRIDAY acts without asking (core/full_authority.py)."""
+        now = time.time()
+        if now - getattr(self, "_fa_t", 0.0) > 1.0:
+            self._fa_t = now
+            try:
+                from core import full_authority
+                self._fa_on = full_authority.enabled()
+            except Exception:
+                self._fa_on = False
+        if not getattr(self, "_fa_on", False):
+            return
+        p.save()
+        p.setFont(px_font(12, QFont.Weight.DemiBold, spacing=1.6))
+        rect = QRectF(W - 150, 14, 132, 26)
+        p.setPen(QPen(qcol(C.RED), 1.4))
+        p.setBrush(QBrush(with_alpha(C.RED, 0.14)))
+        p.drawRoundedRect(rect, 6, 6)
+        p.setPen(QPen(qcol(C.RED)))
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "TAM YETKİ")
+        p.restore()
+
     # ── data streams at the edges ──────────────────────────────────────────
     # Real numbers, not decoration: processor, memory, network and disk
     # readings rise slowly up two columns at the left and right edges.
@@ -543,6 +565,7 @@ class HudCanvas(QWidget):
             self._grid_key = key
         p.drawPixmap(0, 0, self._grid_cache)
         self._paint_streams(p, W, H)
+        self._paint_authority(p, W)
 
         dashboard=getattr(self,"rose_dashboard",False)
         cx, cy = (W*.79 if dashboard else W/2), H/2
