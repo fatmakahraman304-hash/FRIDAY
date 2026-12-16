@@ -229,3 +229,31 @@ class GameTests(unittest.TestCase):
         p.write_text(GAME.replace("let W,H", "boom();let W,H"), "utf-8")
         probs, _ = ws.game_check(p)
         self.assertTrue(any("JavaScript" in x for x in probs), probs)
+
+
+class CompletePageTests(unittest.TestCase):
+    def test_a_cut_off_page_is_continued_and_joined(self):
+        half = GOOD.index("<section>")
+        parts = ["```html\n" + GOOD[:half], GOOD[half - 30:half + 200], GOOD[half + 200:]]
+        calls = []
+
+        def ask(p, tier=None):
+            calls.append(p)
+            return parts.pop(0)
+        page = ws.complete_page(ask, "make it")
+        self.assertEqual(page.strip(), GOOD.strip())
+        self.assertEqual(len(calls), 3)
+        self.assertIn("Continue EXACTLY", calls[1])
+
+    def test_empty_and_prose_replies_say_why(self):
+        self.assertEqual(ws.complete_page(lambda p: "", "x"), "")
+        self.assertIn("cevap vermedi", ws.last_reply["why"])
+        self.assertEqual(ws.complete_page(lambda p: "Üzgünüm, bunu yapamam.", "x"), "")
+        self.assertIn("Üzgünüm", ws.last_reply["why"])
+
+    def test_build_reports_the_reason(self):
+        with tempfile.TemporaryDirectory() as t:
+            res = ws.build("x", root=Path(t), ask=Ask("Sorry, I can only describe it."), images=False,
+                           check=lambda *a: ([], ""))
+        self.assertFalse(res["ok"])
+        self.assertIn("Sorry", res["note"])

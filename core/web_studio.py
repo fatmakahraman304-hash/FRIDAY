@@ -389,7 +389,64 @@ def write_page(brief: dict, *, hero: bool, ask=None, current: str = "", change: 
     if problems:
         prompt += ("\n\nThe last version had these problems; fix every one and change nothing else:\n- "
                    + "\n- ".join(problems))
-    return extract_html(ask(prompt))
+    return complete_page(ask, prompt)
+
+
+# What the last model reply was when no page came out of it, for the message.
+last_reply = {"text": "", "why": ""}
+MAX_CONTINUE = 4
+
+
+def _start_of_page(s: str) -> int:
+    low = s.lower()
+    i = low.find("<!doctype")
+    return i if i >= 0 else low.find("<html")
+
+
+def complete_page(ask, prompt: str) -> str:
+    """Ask for the page and make sure the WHOLE page comes back.
+
+    Many free models stop after a few thousand words: the page arrives cut off
+    with no </html>. Then the model is asked to continue from exactly where it
+    stopped, and the pieces are joined (up to MAX_CONTINUE times). An empty or
+    page-less reply is recorded in `last_reply` so the user hears why."""
+    reply = str(ask(prompt) or "")
+    last_reply.update(text=reply[:400], why="")
+    if not reply.strip():
+        last_reply["why"] = "model cevap vermedi (bağlantı, kota ya da model kapalı olabilir)"
+        return ""
+    page = extract_html(reply)
+    if page:
+        return page
+    m = _FENCE.search(reply + "\n```")
+    body = m.group(1) if (m and "<html" in m.group(1).lower()) else reply
+    i = _start_of_page(body)
+    if i < 0:
+        last_reply["why"] = "model sayfa yerine yazı döndürdü: " + " ".join(reply.split())[:160]
+        return ""
+    page = body[i:].rstrip().rstrip("`").rstrip()
+    for _ in range(MAX_CONTINUE):
+        tail = page[-1500:]
+        more = str(ask("You were writing one HTML file and stopped in the middle. Continue EXACTLY where it "
+                       "stopped — the next characters only, no repetition, no explanation, no code fence — "
+                       "until the file ends with </html>.\n\nTHE LAST CHARACTERS YOU WROTE:\n" + tail) or "")
+        if not more.strip():
+            break
+        mm = _FENCE.search(more + "\n```")
+        if mm:
+            more = mm.group(1)
+        more = more.lstrip("\n")
+        # the model sometimes repeats the end it was shown: drop the overlap
+        for k in range(min(len(tail), len(more), 400), 20, -1):
+            if tail.endswith(more[:k]):
+                more = more[k:]
+                break
+        page += more
+        j = page.lower().rfind("</html>")
+        if j >= 0:
+            return page[:j + len("</html>")].strip() + "\n"
+    last_reply["why"] = "model sayfayı yarıda kesti ve tamamlayamadı"
+    return ""
 
 
 def _hero(brief: dict, d: Path, say) -> bool:
@@ -459,7 +516,9 @@ def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=No
 
 def _finish(d, brief, page, hero, ask, check, stage, root, *, change: str, current: str = "") -> dict:
     if not page:
-        return {"ok": False, "dir": str(d), "note": "Model bir HTML sayfası döndürmedi; biraz sonra tekrar deneyelim."}
+        why = last_reply.get("why") or "model bir HTML sayfası döndürmedi"
+        print(f"[Web Stüdyosu] sayfa yok: {why} | cevap: {last_reply.get('text', '')[:300]!r}")
+        return {"ok": False, "dir": str(d), "note": f"Sayfa çıkmadı: {why}. Biraz sonra tekrar deneyelim."}
     stage("kontrol ediliyor")
     problems = static_problems(page)
     tmp = d / "_check.html"
