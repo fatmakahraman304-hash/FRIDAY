@@ -114,8 +114,39 @@ def _restore(root, label):
     return ' Yerel değişikliklerin yeniden uygulandı.'
 
 
-def _get(url, *, limit=LIMIT, progress=None):
-    req = Request(url, headers={'User-Agent': 'Friday-Updater', 'Accept': 'application/vnd.github+json'})
+def _api_token():
+    """The owner's release token, for api.github.com reads only: 5000 requests an hour
+    instead of the 60 an address gets without one (core/release_approval.py)."""
+    try:
+        from core import release_approval
+        return release_approval.token()
+    except Exception:
+        return ''
+
+
+def _get(url, *, limit=LIMIT, progress=None, _auth=True):
+    headers = {'User-Agent': 'Friday-Updater', 'Accept': 'application/vnd.github+json'}
+    tok = _api_token() if _auth and url.startswith('https://api.github.com/') else ''
+    if tok:
+        headers['Authorization'] = f'Bearer {tok}'
+    req = Request(url, headers=headers)
+    try:
+        return _get_req(req, url, limit, progress)
+    except HTTPError as exc:
+        hdr = exc.headers or {}
+        if exc.code in (403, 429) and hdr.get('X-RateLimit-Remaining') == '0':
+            try:
+                left = max(1, round((int(hdr.get('X-RateLimit-Reset')) - time.time()) / 60))
+                when = f' Yaklaşık {left} dakika sonra yeniden dene.'
+            except (TypeError, ValueError):
+                when = ' Bir saat içinde yeniden dene.'
+            raise RuntimeError('GitHub bu internet adresinden gelen saatlik istek sınırını doldurdu.' + when) from None
+        if tok and exc.code in (401, 403):
+            return _get(url, limit=limit, progress=progress, _auth=False)        # public data: try without
+        raise
+
+
+def _get_req(req, url, limit, progress):
     deadline = time.monotonic() + DOWNLOAD_SECONDS
     for attempt in range(3):
         remaining = deadline - time.monotonic()

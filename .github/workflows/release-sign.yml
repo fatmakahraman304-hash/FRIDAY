@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces an older release still waiting for approval: otherwise
+# an unapproved old run blocks every newer one and GÜNCELLE waits for nothing.
 concurrency:
   group: friday-release-sign
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:

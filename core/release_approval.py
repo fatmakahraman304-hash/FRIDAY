@@ -46,6 +46,23 @@ class ApprovalError(RuntimeError):
     """A sentence for the user, in Turkish."""
 
 
+class RateLimited(ApprovalError):
+    """GitHub's hourly request allowance for this address is used up. Never a
+    reason to forget the token."""
+
+    def __init__(self, reset=None):
+        self.reset = None
+        minutes = ""
+        try:
+            self.reset = int(reset)
+            left = max(1, round((self.reset - time.time()) / 60))
+            minutes = f" Yaklaşık {left} dakika sonra yeniden açılır."
+        except (TypeError, ValueError):
+            minutes = " Bir saat içinde yeniden açılır."
+        super().__init__("GitHub bu internet adresinden gelen saatlik istek sınırını doldurdu." + minutes +
+                         " (Onay anahtarı kayıtlıysa FRIDAY artık anahtarla sorar; sınırı çok daha yüksek.)")
+
+
 # ── the token ───────────────────────────────────────────────────────────────
 def token() -> str:
     try:
@@ -95,8 +112,15 @@ def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeo
             detail = json.loads(e.read() or b"{}").get("message", "")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        reset = e.headers.get("X-RateLimit-Reset") if e.headers else None
+        remaining = e.headers.get("X-RateLimit-Remaining") if e.headers else None
         e.close()
         where = f" ({step})" if step else ""
+        if e.code in (403, 429) and (remaining == "0" or "rate limit" in detail.lower()):
+            raise RateLimited(reset) from None
+        if e.code in (401, 403) and tok and method == "GET" and not step:
+            # a read that the token may not make: public data, try once without it
+            return _call(method, path, "", body, timeout, step)
         if e.code in (401, 403) and tok:
             # The saved token cannot do this: forget it, so the next GÜNCELLE asks for a new one.
             try:
@@ -136,20 +160,22 @@ def changes(base: str, head: str, tok: str = "") -> list[str]:
 def pending(sha: str, current: str = "") -> dict:
     """What GÜNCELLE should do for `sha`:
     {"state": "waiting" | "running" | "done" | "failed" | "none", "run_id", "changes": [...]}"""
-    run = signing_run(sha)               # public repository: reading needs no token
+    run = signing_run(sha, token())      # with the token: 5000 requests an hour instead of 60
     if run is None:
         return {"state": "none", "run_id": None, "changes": []}
     st, concl = run.get("status"), run.get("conclusion")
     if st == "waiting":
         state = "waiting"
-    elif st in ("queued", "in_progress", "requested", "pending"):
+    elif st in ("queued", "requested", "pending"):
+        state = "queued"
+    elif st == "in_progress":
         state = "running"
     elif st == "completed":
         state = "done" if concl == "success" else "failed"
     else:
         state = "running"
     return {"state": state, "run_id": run.get("id"), "url": run.get("html_url", ""),
-            "conclusion": concl, "changes": changes(current, sha) if current and state == "waiting" else []}
+            "conclusion": concl, "changes": changes(current, sha, token()) if current and state == "waiting" else []}
 
 
 def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onaylandı") -> int:
@@ -172,11 +198,12 @@ def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onayland
     return len(ids)
 
 
-def wait_signed(sha: str, progress=lambda m: None, timeout_s: float = 900, poll_s: float = 10,
+def wait_signed(sha: str, progress=lambda m: None, timeout_s: float = 900, poll_s: float = 15,
                 sleep=time.sleep) -> None:
     """Block until the signing run for `sha` finished successfully."""
     end = time.monotonic() + timeout_s
     shown = ""
+    queued_since = 0.0
     while True:
         p = pending(sha)
         if p["state"] == "done":
@@ -185,7 +212,14 @@ def wait_signed(sha: str, progress=lambda m: None, timeout_s: float = 900, poll_
             raise ApprovalError(f"İmzalama başarısız oldu ({p.get('conclusion')}); sürüm kurulmadı. {p.get('url', '')}")
         if p["state"] == "none":
             raise ApprovalError("Bu sürüm için imzalama çalışması bulunamadı.")
-        msg = "İmza bekleniyor (onay gerekli)…" if p["state"] == "waiting" else "Sürüm imzalanıyor…"
+        if p["state"] == "queued":
+            queued_since = queued_since or time.monotonic()
+            if time.monotonic() - queued_since > 120:
+                raise ApprovalError("GitHub'da daha eski bir imzalama sırayı tutuyor; yeni sürüm başlayamadı. "
+                                    "Actions sayfasında bekleyen eski 'FRIDAY signed source release' çalışmasını "
+                                    "iptal et ya da onayla, sonra GÜNCELLE'ye yeniden bas.")
+        msg = {"waiting": "İmza bekleniyor (onay gerekli)…", "queued": "İmzalama sırada bekliyor…"}.get(
+            p["state"], "Sürüm imzalanıyor…")
         if msg != shown:
             progress(msg)
             shown = msg
