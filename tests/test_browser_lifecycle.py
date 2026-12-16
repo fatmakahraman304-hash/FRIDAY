@@ -227,3 +227,16 @@ class BrowserToolOutcomes(unittest.TestCase):
                         result = browser.browser_control({"action": action, "url": "https://example.invalid"})
                     self.assertTrue(result.startswith(f"status={status} "), result)
                     self.assertTrue(outcome.is_problem(result))
+
+
+def setUpModule():
+    # These tests are about FRIDAY's own browser window, which the owner's
+    # "only my Chrome" setting would otherwise keep closed.
+    global _own_only_patch
+    from core import chrome_bridge
+    _own_only_patch = patch.object(chrome_bridge, "own_only", return_value=False)
+    _own_only_patch.start()
+
+
+def tearDownModule():
+    _own_only_patch.stop()

@@ -21,6 +21,18 @@ function connect() {
   ws.onmessage = async (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    // FRIDAY says which version it ships. An unpacked extension does not reload
+    // its files by itself after FRIDAY updates them: do it now, once.
+    if (msg && msg.want && msg.want !== chrome.runtime.getManifest().version) {
+      // at most once in 10 minutes, so a folder that never changes cannot loop
+      const {lastReload = 0} = await chrome.storage.local.get('lastReload');
+      if (Date.now() - lastReload > 600000) {
+        await chrome.storage.local.set({lastReload: Date.now()});
+        try { ws.close(); } catch (e) {}
+        chrome.runtime.reload();
+      }
+      return;
+    }
     if (!msg || typeof msg.id === 'undefined') return;
     let reply;
     try { reply = {id: msg.id, ok: true, result: await handle(msg)}; }

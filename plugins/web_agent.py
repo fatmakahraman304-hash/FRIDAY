@@ -359,6 +359,12 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
         session = bridge_session()            # the owner's own Chrome, with their sign-ins
         if session is not None:
             _log(player, "senin Chrome'unda çalışıyorum")
+    if session is None and (not browser or str(browser).lower() in ("chrome", "google chrome", "default")):
+        from core import chrome_bridge
+        if chrome_bridge.own_only():
+            why = chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor."
+            _state.update(result=why)
+            return why + " Ayrı FRIDAY penceresini kullanmıyorum, çünkü işlerin senin Chrome'unda yapılmasını istedin."
     if session is None:
         from actions import browser_control
         session = browser_control._registry.get(browser or None)

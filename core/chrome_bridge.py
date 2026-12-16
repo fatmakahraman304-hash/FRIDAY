@@ -105,6 +105,10 @@ class Bridge:
                     continue
                 if msg.get("hello"):
                     self.version = str(msg.get("version") or "")
+                    want = shipped_version()
+                    if want and self.version != want:
+                        # the extension reloads its files from disk and connects again as `want`
+                        await conn.send(json.dumps({"want": want}))
                     continue
                 fut = self._waiting.pop(msg.get("id"), None)
                 if fut is not None and not fut.done():
@@ -162,6 +166,14 @@ class Bridge:
 NEEDED = "1.4.0"
 
 
+def shipped_version() -> str:
+    """The version of browser_bridge/ that came with this FRIDAY."""
+    try:
+        return str(json.loads((FOLDER / "manifest.json").read_text("utf-8")).get("version") or "")
+    except (OSError, ValueError):
+        return ""
+
+
 def outdated(version: str) -> bool:
     try:
         return tuple(int(x) for x in str(version).split(".")) < tuple(int(x) for x in NEEDED.split("."))
@@ -173,6 +185,31 @@ def available() -> bool:
     """Connected right now? Never starts the server (main.py does that at start-up)."""
     b = Bridge._instance
     return bool(b is not None and b.connected())
+
+
+def own_only() -> bool:
+    """The owner wants FRIDAY to work in THEIR Chrome only: no separate FRIDAY
+    window as a fallback (setting `own_chrome_only`, on unless switched off)."""
+    try:
+        from memory.config_manager import read_config
+        return read_config().get("own_chrome_only", True) is not False
+    except Exception as e:
+        _swallowed(e)
+        return True
+
+
+def why_not() -> str:
+    """Why FRIDAY cannot use the owner's Chrome right now ('' when it can)."""
+    b = Bridge._instance
+    if b is None:
+        return "FRIDAY Köprüsü henüz başlamadı."
+    if not b.connected():
+        return ("Chrome'daki FRIDAY Köprüsü uzantısı bağlı değil. Chrome açık mı? Değilse aç; açıksa "
+                "chrome://extensions sayfasında FRIDAY Köprüsü'nün açık olduğuna bak.")
+    if outdated(b.version):
+        return (f"Chrome'daki FRIDAY Köprüsü eski sürümde ({b.version or '?'}). Kendini yenilemesi için "
+                "birkaç saniye bekle; olmazsa chrome://extensions sayfasında ⟳'ye bas.")
+    return ""
 
 
 def status() -> str:
