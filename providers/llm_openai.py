@@ -215,8 +215,8 @@ CATALOG = (
      "note": "bulut · API anahtarı gerekir", "local": False,
      "values": {"base_url": PRESETS["Cerebras"], **_CLOUD, "model": "gpt-oss-120b"}},
     {"id": "freellmapi", "label": "FreeLLMAPI (tüm ücretsiz sağlayıcılar tek adreste)",
-     "note": "bu bilgisayarda · FreeLLMAPI uygulaması açık olmalı · onun birleşik anahtarı (freellmapi-…)",
-     "local": True,
+     "note": "bu bilgisayarda çalışır, modelleri buluttadır · FreeLLMAPI açık olmalı · birleşik anahtarı (freellmapi-…)",
+     "local": False,          # the models behind it are hosted ones: no small-model tool budget
      "values": {"base_url": PRESETS["FreeLLMAPI"], **_CLOUD, "model": "auto"}},
     {"id": "custom",     "label": "Diğer sağlayıcı",
      "note": "API adresini kendiniz girin", "local": None,

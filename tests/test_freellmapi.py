@@ -23,7 +23,7 @@ class FreeLLMAPITests(unittest.TestCase):
 
     def test_offered_in_the_provider_list(self):
         entry = next(e for e in llm_openai.CATALOG if e["id"] == "freellmapi")
-        self.assertTrue(entry["local"])
+        self.assertFalse(entry["local"])     # hosted models behind it: full tool list
         self.assertEqual(entry["values"]["base_url"], "http://127.0.0.1:3001/v1")
         self.assertEqual(entry["values"]["model"], "auto")
 
