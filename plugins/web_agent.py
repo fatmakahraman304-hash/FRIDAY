@@ -31,7 +31,7 @@ PLUGIN = {
         "going until it is done. USE THIS for any multi-step job on websites: 'YouTube'da X'i aç "
         "ve oynat', 'Trendyol'da en ucuz X'i bul', 'şu formu doldur', 'Gmail'de son maili aç', "
         "'hava durumu sitesinden bak', 'X'i araştır ve özetle'. action=start with goal = the "
-        "user's request in their own words (url optional). action=stop to stop it, "
+        "user's request in their own words (url optional); it works in the user's OWN Chrome (their sign-ins) when the FRIDAY Köprüsü is connected. action=stop to stop it, "
         "action=status to ask how it is going. It asks the user on the HUD before buying, "
         "paying, sending, posting or deleting anything, and it never types passwords or card "
         "numbers. For ONE simple step (just open a site) browser_control is enough."
@@ -180,8 +180,96 @@ def moves(d: dict) -> list[dict]:
     return [d]
 
 
+# ── the owner's own Chrome (FRIDAY Köprüsü) ─────────────────────────────────
+class BridgeSession:
+    """The same moves, done in the owner's own Chrome through the extension, in a
+    window of the agent's own (their sign-ins, their cookies). The extension
+    carries the code for every move (observe / act / open / back / scroll)."""
+
+    JOB = "web-agent"
+
+    def __init__(self, bridge=None):
+        if bridge is None:
+            from core import chrome_bridge
+            bridge = chrome_bridge.Bridge.get()
+        self.bridge = bridge
+        self.opened = False
+
+    def run(self, coro):
+        """_observe/_act never await on this path: drive the coroutine to its end
+        directly (works whether or not the calling thread has an event loop)."""
+        try:
+            coro.send(None)
+        except StopIteration as done:
+            return done.value
+        coro.close()
+        raise RuntimeError("köprü adımı beklenmedik biçimde bekledi")
+
+    def call(self, op, timeout=30, **kw):
+        return self.bridge.call(op, timeout, job=self.JOB, **kw)
+
+    def settle(self, timeout=6.0):
+        end = time.monotonic() + timeout
+        time.sleep(0.25)
+        while time.monotonic() < end:
+            try:
+                if self.call("status", 10).get("status") == "complete":
+                    break
+            except Exception as e:
+                _swallowed(e)
+                break
+            time.sleep(0.2)
+
+    def observe(self) -> dict:
+        if not self.opened:
+            self.goto("https://www.google.com/")
+        self.settle(8)
+        return self.call("observe", 20) or {}
+
+    def goto(self, url: str) -> str:
+        r = self.call("open", 60, url=_url(url), show=True)
+        self.opened = True
+        return (r or {}).get("url", url)
+
+    def act(self, d: dict) -> str:
+        action = d.get("action")
+        if action == "goto":
+            return self.goto(d.get("url"))
+        if not self.opened:
+            self.goto("https://www.google.com/")
+        if action in ("click", "type", "press"):
+            if d.get("index") is None and action == "press":
+                raise RuntimeError("tuş için öğe yok")
+            r = self.call("act", 20, kind=action, index=int(d["index"]), text=str(d.get("text") or ""),
+                          key=str(d.get("key") or "Enter"))
+            if not (r or {}).get("ok"):
+                raise RuntimeError((r or {}).get("why") or "olmadı")
+        elif action == "scroll":
+            self.call("scroll", 15, direction="up" if d.get("direction") == "up" else "down", amount=700)
+        elif action == "back":
+            self.call("back", 15)
+        elif action == "wait":
+            time.sleep(1.2)
+        if action in ("click", "back") or (action == "press" and str(d.get("key") or "").lower() == "enter"):
+            self.settle(6)
+        return (self.call("status", 10) or {}).get("url", "")
+
+
+def bridge_session():
+    """A BridgeSession when the extension is connected, else None."""
+    try:
+        from core import chrome_bridge
+        if chrome_bridge.available() and not chrome_bridge.outdated(chrome_bridge.Bridge.get().version):
+            return BridgeSession()
+    except Exception as e:
+        _swallowed(e)
+    return None
+
+
 # ── doing it ────────────────────────────────────────────────────────────────
 async def _observe(session) -> dict:
+    if isinstance(session, BridgeSession):
+        return session.observe()
     page = await session._get_page()
     try:
         await page.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -191,6 +279,8 @@ async def _observe(session) -> dict:
 
 
 async def _act(session, d: dict) -> str:
+    if isinstance(session, BridgeSession):
+        return session.act(d)
     page = await session._get_page()
     action = d.get("action")
     loc = page.locator(f'[data-fa="{int(d["index"])}"]') if d.get("index") is not None else None
@@ -265,6 +355,10 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
     """The loop. Returns the final sentence (also spoken)."""
     decide_fn = decide_fn or decide
     ask_fn = ask_fn or ask_user
+    if session is None and (not browser or str(browser).lower() in ("chrome", "google chrome", "default")):
+        session = bridge_session()            # the owner's own Chrome, with their sign-ins
+        if session is not None:
+            _log(player, "senin Chrome'unda çalışıyorum")
     if session is None:
         from actions import browser_control
         session = browser_control._registry.get(browser or None)

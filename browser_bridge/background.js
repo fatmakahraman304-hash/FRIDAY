@@ -114,6 +114,14 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
     case 'send':
       return inPage((await tabOf(job)).id, opSend, []);
+    case 'observe':
+      return inPage((await tabOf(job)).id, opObserve, []);
+    case 'act':
+      return inPage((await tabOf(job)).id, opAct, [String(msg.kind || ''), Number(msg.index), String(msg.text || ''),
+                                                    String(msg.key || 'Enter')]);
+    case 'status': {
+      const t = await tabOf(job); return {status: t.status, url: t.url};
+    }
     case 'page_text':
       return inPage((await tabOf(job)).id, opPageText, []);
     case 'click':
@@ -252,6 +260,71 @@ function opAttach(name, mime, b64) {
     inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true}));
   }
   return {ok: !!(ed || inp)};
+}
+
+function opObserve() {
+  const out = [];
+  const seen = new Set();
+  const sel = 'a[href],button,input,textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[contenteditable=true],summary,label[for]';
+  document.querySelectorAll('[data-fa]').forEach(e => e.removeAttribute('data-fa'));
+  for (const el of document.querySelectorAll(sel)) {
+    if (out.length >= 140) break;
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    if (r.width < 2 || r.height < 2 || st.visibility === 'hidden' || st.display === 'none') continue;
+    if (el.disabled) continue;
+    const field = /^(input|textarea|select)$/i.test(el.tagName);
+    const text = (el.getAttribute('aria-label') || (field ? (el.placeholder || el.labels?.[0]?.innerText) : el.innerText) ||
+                  el.getAttribute('title') || el.getAttribute('alt') || el.name || (field ? '' : el.value) || '').trim().replace(/\s+/g, ' ');
+    const value = field && el.type !== 'password' ? String(el.value || '').slice(0, 60) : '';
+    const key = el.tagName + '|' + text + '|' + (el.getAttribute('href') || '');
+    if (seen.has(key) && el.tagName === 'A') continue;
+    seen.add(key);
+    const i = out.length;
+    el.setAttribute('data-fa', String(i));
+    out.push({i, tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase(),
+              role: el.getAttribute('role') || '', text: text.slice(0, 90),
+              name: (el.name || el.id || '').slice(0, 40),
+              autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
+              href: (el.getAttribute('href') || '').slice(0, 120), value,
+              inview: r.top < innerHeight && r.bottom > 0,
+              form: !!el.closest('form')});
+  }
+  const text = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 3500);
+  return {url: location.href, title: document.title, elements: out, text};
+}
+
+function opAct(kind, index, text, key) {
+  // Acts on an element opObserve numbered (data-fa).
+  const el = document.querySelector('[data-fa="' + index + '"]');
+  if (!el) return {ok: false, why: 'öğe artık yok'};
+  el.scrollIntoView({block: 'center'});
+  if (kind === 'click') { el.click(); return {ok: true}; }
+  if (kind === 'type') {
+    el.focus();
+    if (el.isContentEditable) {
+      const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection();
+      sel.removeAllRanges(); sel.addRange(r); document.execCommand('insertText', false, text);
+    } else {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype :
+                    el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      const d = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (d && d.set) d.set.call(el, text); else el.value = text;
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    return {ok: true};
+  }
+  if (kind === 'press') {
+    el.focus();
+    const o = {key, code: key, keyCode: key === 'Enter' ? 13 : 0, which: key === 'Enter' ? 13 : 0, bubbles: true, cancelable: true};
+    const go = el.dispatchEvent(new KeyboardEvent('keydown', o));
+    el.dispatchEvent(new KeyboardEvent('keypress', o));
+    el.dispatchEvent(new KeyboardEvent('keyup', o));
+    if (key === 'Enter' && go && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
+    return {ok: true};
+  }
+  return {ok: false, why: 'bilinmeyen: ' + kind};
 }
 
 function opPageText() {
