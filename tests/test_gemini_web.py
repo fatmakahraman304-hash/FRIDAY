@@ -21,7 +21,12 @@ _PAGE = r"""<!doctype html><html><body>
 <div style="position:fixed;inset:0;z-index:9;background:transparent"></div>
 <rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>
 <button aria-label="Send message" class="send-button" onclick="go()">send</button>
-<script>document.querySelectorAll('.ql-editor')[1].addEventListener('keydown', e => { if (e.key === 'Enter') go(); });</script>
+<script>document.querySelectorAll('.ql-editor')[1].addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+document.querySelectorAll('.ql-editor')[1].addEventListener('paste', e => {
+  const f = e.clipboardData && e.clipboardData.files[0];
+  if (f) { const d = document.createElement('div'); d.className = 'file-preview'; d.style.width = '40px';
+           d.style.height = '40px'; d.textContent = f.name + ':' + f.size; document.body.appendChild(d); window.UP = f.name; }
+});</script>
 <input type="file" style="display:none">
 <div id="chat"></div>
 <script>
@@ -36,6 +41,12 @@ function go(){
     stop.remove();
     if (MODE === 'limit') { r.innerText = "You've reached your image generation limit. Try again tomorrow."; return; }
     if (MODE === 'refuse') { r.innerText = "I can't create that image."; return; }
+    if (MODE === 'code') {
+      r.appendChild(document.createTextNode('İşte oyun: '));
+      const pre = document.createElement('pre'); const code = document.createElement('code');
+      code.textContent = '<!doctype html><html><head><title>' + q.slice(0, 20) + '</title></head><body><canvas></canvas></body></html>';
+      pre.appendChild(code); r.appendChild(pre); return;
+    }
     const img = document.createElement('img'); img.src = '/pic.png'; img.width = 512; img.height = 512;
     r.appendChild(document.createTextNode('Here you go: ' + q)); r.appendChild(img);
   }, 800);

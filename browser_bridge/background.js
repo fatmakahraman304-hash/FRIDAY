@@ -108,6 +108,13 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
     case 'send':
       return inPage((await tabOf(job)).id, opSend, []);
+    case 'attached':
+      return inPage((await tabOf(job)).id, opAttached, []);
+    case 'answer':
+      return inPage((await tabOf(job)).id, opAnswer, []);
+    case 'attach':
+      return inPage((await tabOf(job)).id, opAttach, [String(msg.name || 'resim.png'), String(msg.mime || 'image/png'),
+                                                      String(msg.data || '')]);
     case 'fetch': {                     // with the owner's cookies; the extension is not bound by CORS
       if (!allowedUrl(msg.url) && !/^blob:|^data:/.test(msg.url || '')) throw new Error('adres yok');
       if (/^blob:/.test(msg.url)) return inPage((await tabOf(job)).id, opBlob, [msg.url]);
@@ -179,6 +186,44 @@ function opSend() {
   const ed = document.activeElement;
   if (ed) ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
   return false;
+}
+
+function opAnswer() {
+  // The last answer: its text and every code block in it, exactly as written.
+  const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
+  const last = resp[resp.length - 1];
+  if (!last) return {text: '', codes: [], canvas: false};
+  const codes = [...last.querySelectorAll('pre')].map(p => {
+    const c = p.querySelector('code') || p; return c.textContent || '';
+  }).filter(t => t.trim().length > 0);
+  const canvas = !!last.querySelector('immersive-entry-chip, [data-test-id*="immersive"], .immersive-entry-chip');
+  return {text: (last.innerText || '').slice(0, 200000), codes, canvas};
+}
+
+function opAttach(name, mime, b64) {
+  // Hand a picture to the page the way pasting it would.
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const file = new File([u], name, {type: mime});
+  const dt = new DataTransfer(); dt.items.add(file);
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const ed = eds[eds.length - 1];
+  if (ed) {
+    ed.focus();
+    ed.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+  }
+  const inp = [...document.querySelectorAll('input[type=file]')].pop();
+  if (inp && !ed) {
+    inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  return {ok: !!(ed || inp)};
+}
+
+function opAttached() {
+  return [...document.querySelectorAll('uploader-file-preview, .file-preview, [data-test-id*="file-preview"], img[src^="blob:"]')]
+    .filter(e => { const r = e.getBoundingClientRect(); return r.width > 10; }).length;
 }
 
 async function opBlob(src) {

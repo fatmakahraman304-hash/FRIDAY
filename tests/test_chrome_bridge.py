@@ -119,6 +119,29 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(drv.call(drv.scan(), 60), [0, 1])
         drv.call(drv.close(), 20)
 
+    def test_gemini_writes_code_through_the_owners_chrome(self):
+        _Handler.modes = {0: "limit", 1: "code"}
+        gemini_web.set_accounts([0, 1])
+        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        ans = drv.call(drv.ask_text("uzay oyunu yap"), 120)
+        self.assertEqual(ans["account"], 1)
+        self.assertEqual(len(ans["codes"]), 1)
+        self.assertIn("<canvas></canvas>", ans["codes"][0])
+        self.assertIn("uzay oyunu", ans["codes"][0])
+        drv.call(drv.close(), 20)
+
+    def test_a_picture_is_uploaded_to_gemini_for_editing(self):
+        _Handler.modes = {0: "draw"}
+        gemini_web.set_accounts([0])
+        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "ofis.png"
+            src.write_bytes(_png())
+            data, mime, note = drv.call(drv.draw("arka planı gece yap", src=str(src)), 120)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(note, "gemini-web/u0")
+        drv.call(drv.close(), 20)
+
     def test_driver_prefers_the_bridge(self):
         with mock.patch.object(chrome_bridge, "available", return_value=True):
             self.assertIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)

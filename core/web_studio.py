@@ -57,7 +57,9 @@ Hard rules:
   the game in one <script> at the end. Plain JavaScript + <canvas> (2D) — no libraries, no build step,
   no external requests at all (no fonts, images, sounds from the network). Graphics are drawn in code
   (shapes, gradients, particles); sound effects, if any, are made with the Web Audio API in code.
-- A real game loop with requestAnimationFrame and delta time; the canvas fills the window and resizes.
+- A real game loop with requestAnimationFrame and delta time; the canvas fills the window and resizes
+  (size it on load AND on every 'resize' event; if the window reports 0×0, try again next frame).
+- The title screen is drawn at once, before any key is pressed, so the page is never blank.
 - A title screen ("Başlamak için Enter / dokun"), the game, a visible score/lives/level HUD, game over and
   restart. Pause on P or Escape.
 - Controls: keyboard (arrow keys / WASD, Space) AND touch/mouse, explained on the title screen.
@@ -345,6 +347,27 @@ def _model_text(prompt, tier=None) -> str:
     return gemini.text(prompt, tier=tier or gemini.SMART, timeout_ms=MODEL_TIMEOUT_MS) or ""
 
 
+GEMINI_NOTE = ("\n\nAnswer right here in the chat with exactly ONE ```html code block holding the complete "
+               "file. Do not open Canvas or any editor, do not split it into several files.")
+last_writer = {"who": ""}
+
+
+def _page_text(prompt, tier=None, say=lambda t: None) -> str:
+    """The page or game is written by Gemini in the owner's own Chrome when the
+    FRIDAY Köprüsü is connected (the strongest free model, their 7 accounts in
+    turn); otherwise, or if Gemini cannot, by FRIDAY's own model."""
+    try:
+        from core import gemini_web
+        reply = gemini_web.ask_code(prompt + GEMINI_NOTE, say=say)
+        if reply and extract_html(reply):
+            last_writer["who"] = "Gemini (senin Chrome'un)"
+            return reply
+    except Exception as e:
+        _swallowed(e)
+    last_writer["who"] = "FRIDAY'in modeli"
+    return _model_text(prompt, tier)
+
+
 def make_brief(request: str, ask=None, kind: str = "site") -> dict:
     ask = ask or _model_text
     from core import gemini
@@ -376,7 +399,7 @@ def make_brief(request: str, ask=None, kind: str = "site") -> dict:
 
 def write_page(brief: dict, *, hero: bool, ask=None, current: str = "", change: str = "",
                problems: list | None = None) -> str:
-    ask = ask or _model_text
+    ask = ask or _page_text
     b = dict(brief)
     b["hero_image_file"] = "hero.png" if hero else ""
     rules = GAME_RULES if b.get("kind") == "game" else DESIGN_RULES
@@ -472,6 +495,7 @@ def build(request: str, *, root: Path | None = None, ask=None, images: bool = Tr
           check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site") -> dict:
     """Design a new site (kind="site") or game (kind="game").
     Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
+    last_writer["who"] = ""
     try:
         game = kind == "game"
         if game:
@@ -498,6 +522,7 @@ def build(request: str, *, root: Path | None = None, ask=None, images: bool = Tr
 
 def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=None,
            stage=lambda t: None) -> dict:
+    last_writer["who"] = ""
     try:
         d = Path(d)
         brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}
@@ -543,6 +568,8 @@ def _finish(d, brief, page, hero, ask, check, stage, root, *, change: str, curre
     save_version(d, page)
     url = url_for(d, root)
     left = ("; kalan küçük sorunlar: " + "; ".join(problems[:3])) if problems else ""
+    if last_writer.get("who"):
+        note = (note + f"; kodu yazan: {last_writer['who']}").strip("; ")
     return {"ok": True, "dir": str(d), "url": url, "problems": problems,
             "shot": str(shot) if shot.is_file() else "",
             "name": brief.get("name") or d.name,

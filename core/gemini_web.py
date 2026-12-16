@@ -132,6 +132,21 @@ _JS_SEND = r"""
 }
 """
 
+_JS_ANSWER = r"""
+() => {
+  const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
+  const last = resp[resp.length - 1];
+  if (!last) return {text: '', codes: [], canvas: false};
+  const codes = [...last.querySelectorAll('pre')].map(p => {
+    const c = p.querySelector('code') || p; return c.textContent || '';
+  }).filter(t => t.trim().length > 0);
+  const canvas = !!last.querySelector('immersive-entry-chip, [data-test-id*="immersive"], .immersive-entry-chip');
+  return {text: (last.innerText || '').slice(0, 200000), codes, canvas};
+}
+"""
+
+CODE_TIME_LIMIT = 420        # seconds for one long answer (a whole site or game)
+
 _JS_FETCH = r"""
 async (src) => {
   const r = await fetch(src, {credentials: 'include'});
@@ -427,6 +442,64 @@ class GeminiWeb(BgWindow):
             _swallowed(e)
             return ""
 
+    # ── text / code answers (Web and Game Studio use these) ──
+    async def answer(self) -> dict:
+        try:
+            return await self.page.evaluate(_JS_ANSWER) or {}
+        except Exception as e:
+            _swallowed(e)
+            return {}
+
+    async def _wait_answer(self, before: int, deadline: float) -> dict:
+        """Wait until the new answer has stopped growing, then return it."""
+        last_len, still = -1, 0.0
+        while time.monotonic() < deadline:
+            await asyncio.sleep(1.5)
+            st = await self.state()
+            if st.get("responses", 0) <= before:
+                continue
+            if LIMIT_RE.search(st.get("text", "")):
+                raise Unavailable("limit")
+            ans = await self.answer()
+            size = len(ans.get("text", "")) + sum(len(c) for c in ans.get("codes", []))
+            if st.get("stop") or size != last_len:
+                last_len, still = size, 0.0
+                continue
+            still += 1.5
+            if still >= 4.5 and size > 0:
+                return ans
+        raise PageError("Gemini cevabı zamanında bitirmedi.")
+
+    async def ask_text_one(self, account: int, prompt: str, src: str | None = None) -> dict:
+        st = await self._open(account)
+        before = st.get("responses", 0)
+        await self._ask(prompt, src)
+        ans = await self._wait_answer(before, time.monotonic() + CODE_TIME_LIMIT)
+        if ans.get("canvas") and not ans.get("codes"):
+            raise PageError("Gemini kodu Canvas'ta açtı, sohbete yazmadı.")
+        return ans
+
+    async def ask_text(self, prompt: str, say=lambda t: None) -> dict:
+        """{"text", "codes", "account"} from the first account that answers."""
+        tried = []
+        for account in order():
+            try:
+                ans = await self.ask_text_one(account, prompt)
+                _mark_current(account)
+                ans["account"] = account
+                return ans
+            except Unavailable as e:
+                if str(e) == "limit":
+                    rest(account)
+                    tried.append(f"hesap {account + 1} limit doldu")
+                    nxt = order()
+                    if nxt:
+                        say(f"Gemini hesap {account + 1} limiti doldu, hesap {nxt[0] + 1} ile devam ediyorum.")
+                else:
+                    rest(account, 3600)
+                    tried.append(str(e))
+        raise PageError("; ".join(tried) or "tüm Gemini hesaplarının limiti dolu")
+
     async def draw(self, prompt: str, src: str | None = None, aspect: str = "",
                    say=lambda t: None) -> tuple[bytes | None, str, str]:
         """(data, mime, note). data None = no account could draw; note says why."""
@@ -513,9 +586,37 @@ class GeminiBridge(GeminiWeb):
             _swallowed(e)
             return {}
 
+    async def answer(self) -> dict:
+        try:
+            return await self.bridge.acall("answer", 30, job=self.JOB) or {}
+        except Exception as e:
+            _swallowed(e)
+            return {}
+
+    async def _attach(self, path: str) -> None:
+        import mimetypes
+        p = Path(path)
+        data = p.read_bytes()
+        if len(data) > 20 * 1024 * 1024:
+            raise PageError("Resim Gemini'ye yüklemek için çok büyük (20 MB'tan büyük).")
+        mime = mimetypes.guess_type(p.name)[0] or "image/png"
+        got = await self.bridge.acall("attach", 30, job=self.JOB, name=p.name, mime=mime,
+                                      data=base64.b64encode(data).decode()) or {}
+        if not got.get("ok"):
+            raise PageError("Resmi Gemini'ye veremedim (yazı kutusu bulunamadı).")
+        for _ in range(20):                          # wait until the preview shows the upload
+            await asyncio.sleep(0.5)
+            try:
+                if await self.bridge.acall("attached", 10, job=self.JOB):
+                    return
+            except Exception as e:
+                _swallowed(e)
+        raise PageError("Gemini resmi kabul etmedi (yükleme önizlemesi görünmedi).")
+
     async def _ask(self, text: str, src: str | None) -> None:
         if src:
-            raise PageError("Kendi Chrome'undaki Gemini'ye dosya yükleme henüz yok; düzenleme API ile yapılır.")
+            await self._attach(src)
+            await asyncio.sleep(1.0)
         got = await self.bridge.acall("type", 20, job=self.JOB, text=text) or {}
         if not got.get("ok"):
             raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or ""))
@@ -570,6 +671,39 @@ def driver() -> GeminiWeb:
     except Exception as e:
         _swallowed(e)
     return GeminiWeb.get()
+
+
+def ask_code(prompt: str, say=lambda t: None, timeout: float = 900) -> str:
+    """Blocking, for core/web_studio.py: Gemini in the owner's own Chrome writes the
+    page or game. Returns the answer with its code in a fence, or "" (never raises)
+    when the bridge is not connected or no account could answer."""
+    import os
+    import sys
+    if "unittest" in sys.modules and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
+        return ""
+    try:
+        from core import chrome_bridge
+        if not chrome_bridge.available() or not settings()["enabled"] or not order():
+            return ""
+    except Exception as e:
+        _swallowed(e)
+        return ""
+    drv = GeminiBridge.get()
+    if not drv.busy.acquire(timeout=timeout):
+        return ""
+    try:
+        ans = drv.call(drv.ask_text(prompt, say), timeout)
+        codes = ans.get("codes") or []
+        html_codes = [c for c in codes if "<html" in c.lower() or "<!doctype" in c.lower()]
+        body = max(html_codes or codes, key=len) if codes else ""
+        print(f"[Gemini] kod yazdı: hesap {ans.get('account', 0) + 1}, {len(body)} karakter")
+        return ("```html\n" + body + "\n```") if body else ans.get("text", "")
+    except Exception as e:
+        print(f"[Gemini] kod yazamadı: {str(e)[:200]}")
+        say(f"Gemini kodu yazamadı ({str(e)[:120]}); FRIDAY'in kendi modeliyle devam ediyorum.")
+        return ""
+    finally:
+        drv.busy.release()
 
 
 def draw(prompt: str, src: str | None = None, aspect: str = "",
