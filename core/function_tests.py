@@ -235,6 +235,10 @@ def t_browser():
         return _r(SKIP, "Chrome aç/kapat denemesi Windows'ta yapılır")
     if _offline():
         return NO_NET
+    from core import function_tests_session as fts
+    quiet = fts.t_page_in_background()          # in the owner's Chrome, out of sight, nothing to the front
+    if quiet is not None:
+        return quiet
     from core import appidentity, front
     with DESK:
         if _page_window() is not None:
@@ -306,6 +310,13 @@ def _delete_through_confirmation(target: Path):
     """Delete goes through the on-screen confirmation: the audit answers it only for its own test file."""
     from core import confirm
     res = call("file_controller", {"action": "delete", "path": str(target)})
+    if confirm.AUTO in res or confirm.AUDIT in res:          # the audit answered its own question (core/audit_mode)
+        deadline = time.monotonic() + 10
+        while target.exists() and time.monotonic() < deadline:
+            time.sleep(0.3)
+        if target.exists():
+            return _r(FAIL, f"Silme onaylandı ama dosya silinmedi: {res[:120]}")
+        return None
     if "CONFIRMATION_PENDING" not in res:
         if "cannot confirm" in res or "interface is not available" in res:
             return None if _player["ui"] is None else _r(FAIL, f"Silme onayı ekrana gelmedi: {res[:120]}")

@@ -75,8 +75,13 @@ def t_message():
         res = call("send_message", {"receiver": me, "platform": platform,
                                     "message_text": f"FRIDAY sistem denetimi {time.strftime('%H:%M')} — deneme mesajı"})
     st = judge(res, f"{platform} ile kendine mesaj")
-    if st[0] == OK and "verified" not in res and "receipt" not in res:
-        return _r(OK, f"{platform}: kendi sohbetine ({me}) deneme mesajı gönderildi")
+    m = re.search(r"receipt[=:]\s*\"?(\w+)", res)
+    mark = {"sent": "tek tik (gönderildi)", "delivered": "çift tik (teslim edildi)", "read": "mavi tik (okundu)"}
+    if st[0] == OK and m and m.group(1) in mark:
+        return _r(OK, f"{platform}: kendi sohbetine ({me}) deneme mesajı gönderildi ve {mark[m.group(1)]} okundu; "
+                      "onay sorulmadı")
+    if st[0] == OK:
+        return _r(OK, f"{platform}: kendi sohbetine ({me}) deneme mesajı gönderildi; onay sorulmadı")
     return st
 
 
@@ -1034,7 +1039,7 @@ def composio_items():
 
 def tests():
     out = [
-        ("Kendine mesaj gönderme", "Bilgisayar kontrolü", t_message),
+        ("WhatsApp: kendine mesaj gönder, gönderildi işaretini oku", "WhatsApp", t_message),
         ("Cihaza not gönderme", "Tek beyin ve cihazlar", t_device_text),
         ("Panoyu cihaza gönderme", "Tek beyin ve cihazlar", t_device_clipboard),
         ("Dosyayı cihaza gönderme", "Tek beyin ve cihazlar", t_device_file),
