@@ -52,3 +52,15 @@ class FreeLLMAPITests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SavedOldAddressTests(unittest.TestCase):
+    def test_a_saved_3001_still_reaches_the_app_on_its_real_port(self):
+        from unittest import mock
+        with mock.patch.object(free_models, "freellmapi_base", wraps=free_models.freellmapi_base) as fb, \
+                mock.patch("socket.create_connection") as conn:
+            conn.side_effect = lambda addr, timeout=0: (_ for _ in ()).throw(OSError()) if addr[1] != 31415 \
+                else mock.MagicMock()
+            c = llm_openai.OpenAICompatLLM({"base_url": "http://127.0.0.1:3001/v1", "api_key": "k", "model": "auto"})
+        self.assertEqual(c.base.rstrip("/"), "http://127.0.0.1:31415/v1")
+        fb.assert_called()
