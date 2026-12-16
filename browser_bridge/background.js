@@ -122,6 +122,18 @@ async function handle(msg) {
     case 'status': {
       const t = await tabOf(job); return {status: t.status, url: t.url};
     }
+    case 'arena_state':
+      return inPage((await tabOf(job)).id, opArenaState, []);
+    case 'arena_answers':
+      return inPage((await tabOf(job)).id, opArenaAnswers, []);
+    case 'arena_previews':
+      return inPage((await tabOf(job)).id, opArenaPreviews, []);
+    case 'arena_tab':
+      return inPage((await tabOf(job)).id, opArenaTab, [String(msg.letter || 'A')]);
+    case 'arena_type':
+      return inPage((await tabOf(job)).id, opArenaType, [String(msg.text || '')]);
+    case 'arena_send':
+      return inPage((await tabOf(job)).id, opArenaSend, []);
     case 'page_text':
       return inPage((await tabOf(job)).id, opPageText, []);
     case 'click':
@@ -325,6 +337,100 @@ function opAct(kind, index, text, key) {
     return {ok: true};
   }
   return {ok: false, why: 'bilinmeyen: ' + kind};
+}
+
+function opArenaState() {
+  const vis = e => { const r = e.getBoundingClientRect();
+                     return r.width > 40 && r.height > 40 &&
+                            getComputedStyle(e).visibility !== 'hidden'; };
+  const pm = document.querySelector('.ProseMirror');
+  let composer = pm; for (let i = 0; i < 6 && composer; i++) composer = composer.parentElement;
+  const stop = !!(composer && [...composer.querySelectorAll('button')]
+      .some(b => /durdur|stop/i.test(b.getAttribute('aria-label') || '')));
+  const captcha = [...document.querySelectorAll('iframe')].some(f =>
+      /recaptcha\/.*bframe|challenges\.cloudflare|hcaptcha/.test(f.src || '') && vis(f));
+  const dialogs = [...document.querySelectorAll('[role=dialog],[role=alertdialog]')]
+      .filter(vis).map(d => (d.innerText || '').slice(0, 300)).join(' | ');
+  const login = /sign in|log in|giriş yap|oturum aç|continue with|ile devam|create an account|hesap oluştur/i
+      .test(dialogs);
+  const limit = /rate limit|too many|limit reached|sınır|daily limit|günlük/i.test(dialogs);
+  const busy = [...document.querySelectorAll('main *, body *')].some(e =>
+      e.childElementCount === 0 && /^(Görüntü oluşturuluyor|Oluşturuluyor|Generating|Video oluşturuluyor)/
+      .test((e.innerText || '').trim()));
+  return { stop, captcha, login, limit, busy, dialogs, url: location.pathname, href: location.href, editor: !!pm };
+}
+
+function opArenaAnswers() {
+  const re = /^(Asistan|Assistant|Seçenek|Option|Model)\s*([AB])$/;
+  const heads = [...document.querySelectorAll('span,div,p,h2,h3,h4')]
+      .filter(e => e.childElementCount === 0 && re.test((e.innerText || '').trim()));
+  const out = {};
+  for (const h of heads) {
+    const letter = re.exec(h.innerText.trim())[2];
+    const others = heads.filter(o => o !== h);
+    // The answer card: the largest box around this header that holds no other
+    // header.
+    let n = h, card = null;
+    for (let i = 0; i < 14 && n.parentElement; i++) {
+      n = n.parentElement;
+      if (others.some(o => n.contains(o))) break;
+      card = n;
+    }
+    if (!card) continue;
+    const text = (card.innerText || '').replace(h.innerText, '').trim();
+    // Arena's pictures are loading="lazy"; in a minimised window they may not
+    // have decoded yet, so their laid-out size counts as much as their pixels.
+    const imgs = [...card.querySelectorAll('img')]
+        .filter(i => /^https?:/.test(i.src) &&
+                     (i.naturalWidth >= 200 || i.getBoundingClientRect().width >= 150))
+        .map(i => i.src);
+    const vids = [...card.querySelectorAll('video')]
+        .map(v => v.currentSrc || v.src || (v.querySelector('source') || {}).src || '')
+        .filter(s => /^https?:/.test(s));
+    // A real answer has media or real text; the preview tab's copy of the
+    // header has neither. Later in the page = newer turn, so the last real one wins.
+    const real = imgs.length + vids.length > 0 || text.length > 150;
+    if (out[letter] && out[letter]._real && !real) continue;
+    out[letter] = { text, imgs, vids, _real: real };
+  }
+  return out;
+}
+
+function opArenaPreviews() {
+  return [...document.querySelectorAll('iframe')]
+    .filter(f => /^https?:/.test(f.src || '') && !/recaptcha|google\.com|cloudflare/.test(f.src))
+    .filter(f => { const r = f.getBoundingClientRect(); return r.width > 200 && r.height > 150; })
+    .map(f => f.src);
+}
+
+function opArenaTab(letter) {
+  const re = new RegExp('(^|\\s)' + letter + '(\\s|$)');
+  const tab = [...document.querySelectorAll('[role=tab]')].find(t => re.test((t.innerText || '').trim()));
+  if (tab) { tab.click(); return true; }
+  return false;
+}
+
+function opArenaType(text) {
+  const ed = document.querySelector('.ProseMirror');
+  if (!ed) return {ok: false, why: 'Arena yazı kutusu yok'};
+  ed.focus();
+  const r = document.createRange(); r.selectNodeContents(ed); const s = getSelection();
+  s.removeAllRanges(); s.addRange(r);
+  document.execCommand('insertText', false, text);
+  return {ok: (ed.innerText || '').indexOf(text.slice(0, 30)) >= 0, why: 'yazı kutuya girmedi'};
+}
+
+function opArenaSend() {
+  const ed = document.querySelector('.ProseMirror');
+  const isSend = b => /send|gönder|submit/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.type || '')) &&
+                      !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+  // the composer's own send button: the nearest one going outwards from the editor
+  let box = ed ? ed.parentElement : null, btn = null;
+  for (let i = 0; i < 8 && box && !btn; i++, box = box.parentElement) btn = [...box.querySelectorAll('button')].find(isSend);
+  if (btn) { btn.click(); return 'button'; }
+  if (ed) ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+                                                         bubbles: true, cancelable: true}));
+  return 'enter';
 }
 
 function opPageText() {

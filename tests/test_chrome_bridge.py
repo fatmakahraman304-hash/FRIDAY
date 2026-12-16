@@ -190,6 +190,24 @@ class LiveTests(unittest.TestCase):
         with mock.patch.object(chrome_bridge, "available", return_value=False):
             self.assertIsNone(wa.bridge_session())
 
+    def test_arena_builds_and_hands_back_both_previews(self):
+        from core import arena_web
+        stages = []
+        patcher = mock.patch.object(arena_web, "TIME_LIMIT", 60)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        a = arena_web.Arena(bridge=self.bridge, home=self.home, poll=0.5)
+        res = a.run("bir uzay oyunu", stage=stages.append)
+        self.assertTrue(res["url"].endswith("/c/77"))
+        self.assertTrue(res["previews"]["A"].endswith("/pa"))
+        self.assertTrue(res["previews"]["B"].endswith("/pb"))
+        self.assertIn("A", res["answers"])
+        self.assertIn("Arena'da iki model yapıyor", stages)
+        # a change continues the same conversation
+        res2 = a.run("başlığı büyüt", conversation=res["url"])
+        self.assertTrue(res2["previews"]["A"].endswith("/pa"))
+        self.bridge.call("close", 10, job=arena_web.JOB)
+
     def test_driver_prefers_the_bridge(self):
         with mock.patch.object(chrome_bridge, "available", return_value=True):
             self.assertIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)

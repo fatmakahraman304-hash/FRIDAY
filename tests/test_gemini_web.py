@@ -54,6 +54,32 @@ function go(){
 </script></body></html>"""
 
 
+_ARENA = r"""<!doctype html><html><body>
+<div><div><div><div class="ProseMirror" contenteditable="true" style="width:500px;height:40px"></div>
+<button aria-label="Send" onclick="go()">send</button></div></div></div>
+<div id="out"></div>
+<script>
+function go(){
+  const q = document.querySelector('.ProseMirror').innerText;
+  history.pushState({}, '', '/c/77');
+  const stop = document.createElement('button'); stop.setAttribute('aria-label','Stop generation'); stop.textContent='x';
+  document.querySelector('.ProseMirror').parentElement.appendChild(stop);
+  setTimeout(() => {
+    stop.remove();
+    const out = document.getElementById('out');
+    out.innerHTML = '<div><span>Assistant A</span><p>' + 'A '.repeat(100) + '</p></div>' +
+                    '<div><span>Assistant B</span><p>' + 'B '.repeat(100) + '</p></div>' +
+                    '<div role="tab" onclick="show(\'a\')">A</div><div role="tab" onclick="show(\'b\')">B</div>' +
+                    '<iframe id="fa" src="/pa" style="width:400px;height:300px"></iframe>' +
+                    '<iframe id="fb" src="/pb" style="width:400px;height:300px;display:none"></iframe>';
+    window.Q = q;
+  }, 1200);
+}
+function show(w){ document.getElementById('fa').style.display = w=='a'?'block':'none';
+                  document.getElementById('fb').style.display = w=='b'?'block':'none'; }
+</script></body></html>"""
+
+
 def _png() -> bytes:
     from PIL import Image
     b = io.BytesIO()
@@ -69,6 +95,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path in ("/code", "/c/77", "/pa", "/pb"):
+            if self.path in ("/pa", "/pb"):
+                body = f"<!doctype html><html><body><h1>Önizleme {self.path}</h1></body></html>".encode()
+            else:
+                body = _ARENA.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/form":
             body = ("<!doctype html><html><head><title>Ödev</title></head><body><h1>Ödev yükleme</h1>"
                     "<input id='ad' placeholder='Ad'><button onclick=\"document.getElementById('sonuc')"
