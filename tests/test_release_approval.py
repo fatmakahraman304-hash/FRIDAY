@@ -98,10 +98,10 @@ class ApproveTests(unittest.TestCase):
         self.assertIn("onayı gönderme", msg)           # and which step failed
         forget.assert_called_once()                    # so the next GÜNCELLE asks for a new token
 
-    def test_reading_runs_needs_no_token(self):
+    def test_reading_works_without_a_token(self):
         api = Api(**{"/actions/runs?head_sha": runs("waiting"), "/compare/": {"commits": []}})
-        with mock.patch.object(ra, "_call", api), mock.patch.object(ra, "token", return_value="github_pat_x"):
-            ra.pending(SHA, CUR)
+        with mock.patch.object(ra, "_call", api), mock.patch.object(ra, "token", return_value=""):
+            self.assertEqual(ra.pending(SHA, CUR)["state"], "waiting")
         self.assertTrue(all(c[2] == "" for c in api.calls))
 
     def test_a_run_stuck_in_the_queue_gives_up_with_a_reason(self):
@@ -225,3 +225,59 @@ class DialogTests(unittest.TestCase):
         self.assertIn("Video", seen["text"])
         w2._run_update_worker.assert_not_called()
         self.assertIn("onaylanmadı", done[0])
+
+
+class RateLimitTests(unittest.TestCase):
+    def _err(self, url, code, headers, body=b'{"message":"API rate limit exceeded for 1.2.3.4."}'):
+        from email.message import Message
+        m = Message()
+        for k, v in headers.items():
+            m[k] = v
+        return HTTPError(url, code, "Forbidden", m, io.BytesIO(body))
+
+    def test_rate_limit_keeps_the_token_and_says_when(self):
+        import time as _t
+        reset = str(int(_t.time()) + 600)
+        def boom(req, timeout=20):
+            raise self._err(req.full_url, 403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset})
+        with mock.patch.object(ra, "urlopen", boom), mock.patch.object(ra, "forget_token") as forget:
+            with self.assertRaises(ra.RateLimited) as c:
+                ra._call("GET", "/actions/runs", "github_pat_x")
+        forget.assert_not_called()
+        self.assertIn("10 dakika", str(c.exception))
+
+    def test_reads_use_the_token(self):
+        seen = []
+        def ok(req, timeout=20):
+            seen.append(req.get_header("Authorization"))
+            class R:
+                def __enter__(s): return s
+                def __exit__(s, *a): return False
+                def read(s): return b'{"workflow_runs": []}'
+            return R()
+        with mock.patch.object(ra, "urlopen", ok), mock.patch.object(ra, "token", return_value="github_pat_x"):
+            ra.pending(SHA)
+        self.assertEqual(seen, ["Bearer github_pat_x"])
+
+    def test_updater_uses_the_token_for_api_reads_only(self):
+        from core import app_updater
+        seen = []
+        def fake(req, url, limit, progress):
+            seen.append((url, req.get_header("Authorization")))
+            return b"{}"
+        with mock.patch.object(app_updater, "_get_req", fake), \
+                mock.patch.object(app_updater, "_api_token", return_value="github_pat_x"):
+            app_updater._get("https://api.github.com/repos/x/y/commits/main")
+            app_updater._get("https://github.com/x/y/releases/download/a/b")
+        self.assertEqual(seen[0][1], "Bearer github_pat_x")
+        self.assertIsNone(seen[1][1])                       # downloads never carry the token
+
+    def test_updater_rate_limit_is_a_turkish_sentence(self):
+        from core import app_updater
+        def fake(req, url, limit, progress):
+            raise self._err(url, 403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "0"})
+        with mock.patch.object(app_updater, "_get_req", fake), \
+                mock.patch.object(app_updater, "_api_token", return_value=""):
+            with self.assertRaises(RuntimeError) as c:
+                app_updater._get("https://api.github.com/repos/x/y/commits/main")
+        self.assertIn("saatlik istek sınırı", str(c.exception))
