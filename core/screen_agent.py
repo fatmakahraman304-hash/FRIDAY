@@ -58,8 +58,8 @@ from pathlib import Path
 
 MAX_STEPS = 40
 MAX_BATCH = 4
-FLUID_BATCH = 8              # fluid mode: longer chains per look
-FLUID_MOVE_S = 0.06          # fluid mode: the cursor glides instead of travelling
+FLUID_BATCH = 16             # fluid mode: long chains per look (a game, a form, a menu path)
+FLUID_MOVE_S = 0.03          # fluid mode: the cursor all but jumps
 IMAGE_W = 1280
 USER_MOVE_PX = 60            # the mouse moved this far without us: the user took over
 DEAD_STEPS = 3               # this many dead steps in a row → give up
@@ -433,8 +433,8 @@ class ScreenAgent:
     def _fluid_settle(self, stop=None):
         if not self._stream_ok():
             return default_settle(stop)
-        self.stream.wait_change(self._acted_at, timeout=0.6, stop=stop)   # let the move show
-        self.stream.wait_quiet(0.25, 3.0, stop)
+        self.stream.wait_change(self._acted_at, timeout=0.35, stop=stop)  # let the move show
+        self.stream.wait_quiet(0.15, 2.5, stop)
         try:
             from core import screenview
             view = screenview.look()
@@ -465,13 +465,18 @@ class ScreenAgent:
         restore = None
         hands = self.hands
         if hands is not None and hasattr(hands, "MOVE_S"):
-            restore = hands.MOVE_S
+            restore = {k: getattr(hands, k) for k in ("MOVE_S", "HOVER_S", "AFTER_CLICK_S", "AFTER_KEY_S")
+                       if hasattr(hands, k)}
             hands.MOVE_S = min(hands.MOVE_S, FLUID_MOVE_S)
+            for k, v in (("HOVER_S", 0.02), ("AFTER_CLICK_S", 0.02), ("AFTER_KEY_S", 0.01)):
+                if hasattr(hands, k):
+                    setattr(hands, k, min(getattr(hands, k), v))
         return restore
 
     def _stop_fluid(self, restore):
         if restore is not None and self.hands is not None:
-            self.hands.MOVE_S = restore
+            for k, v in restore.items():
+                setattr(self.hands, k, v)
         if self._own_stream and self.stream is not None:
             self.stream.stop()
             self.stream = None

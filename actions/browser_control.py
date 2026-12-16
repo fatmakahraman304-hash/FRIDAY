@@ -1321,6 +1321,76 @@ def _unknown_action(action: str) -> str:
         valid_actions=", ".join(_ACTIONS))
 
 
+_BRIDGE_ACTIONS = ("click", "smart_click", "type", "smart_type", "fill_form", "press", "scroll",
+                   "get_text", "get_url", "screenshot", "back", "forward", "reload", "close_tab")
+
+
+def _bridge_ok(browser) -> bool:
+    if browser and str(browser).lower().strip() not in ("chrome", "google chrome", "google-chrome", "default", ""):
+        return False
+    try:
+        from core import chrome_bridge
+        return chrome_bridge.available()
+    except Exception as e:
+        print(f"[Browser] köprü yok: {e}")
+        return False
+
+
+def _via_bridge(action: str, params: dict) -> str:
+    """Do one browser step in the owner's own Chrome (active tab)."""
+    from core import chrome_bridge
+    b = chrome_bridge.Bridge.get()
+    where = "senin Chrome'unda"
+    try:
+        if action in ("click", "smart_click"):
+            r = b.call("click", 20, job="active", selector=params.get("selector") or "",
+                       text=params.get("text") or params.get("description") or "")
+            if not r.get("ok"):
+                return outcome.failed("browser_control", r.get("why", "tıklanamadı"), operation=action)
+            return outcome.done("browser_control", operation=action, detail=f"{where} tıklandı: {r.get('clicked', '')}")
+        if action in ("type", "smart_type"):
+            r = b.call("fill", 20, job="active", selector=params.get("selector") or "",
+                       text=params.get("text", ""), clear=params.get("clear_first", True))
+            if not r.get("ok"):
+                return outcome.failed("browser_control", r.get("why", "yazılamadı"), operation=action)
+            return outcome.done("browser_control", operation=action, detail=f"{where} yazıldı")
+        if action == "fill_form":
+            done = 0
+            for sel, val in (params.get("fields") or {}).items():
+                if b.call("fill", 20, job="active", selector=str(sel), text=str(val), clear=True).get("ok"):
+                    done += 1
+            return outcome.done("browser_control", operation=action, detail=f"{where} {done} alan dolduruldu")
+        if action == "press":
+            b.call("key", 15, job="active", key=params.get("key", "Enter"))
+            return outcome.unverified("browser_control", "tuş gönderildi; etkisi doğrulanmadı", operation=action, detail=f"{where} {params.get('key', 'Enter')}")
+        if action == "scroll":
+            b.call("scroll", 15, job="active", direction=params.get("direction", "down"),
+                   amount=int(params.get("amount", 500)))
+            return outcome.unverified("browser_control", "kaydırma gönderildi", operation=action, detail=where)
+        if action == "get_text":
+            r = b.call("page_text", 30, job="active")
+            return f"{r.get('title', '')} — {r.get('url', '')}\n\n{r.get('text', '')[:12000]}"
+        if action == "get_url":
+            r = b.call("url", 10, job="active")
+            return f"{r.get('url', '')} ({r.get('title', '')})"
+        if action == "screenshot":
+            import base64
+            import time as _t
+            from pathlib import Path
+            r = b.call("screenshot", 20, job="active")
+            path = Path(params.get("path") or (Path.home() / "Pictures" / "FRIDAY" /
+                                                  f"chrome-{_t.strftime('%Y%m%d-%H%M%S')}.png"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(base64.b64decode(r["data"]))
+            return outcome.done("browser_control", operation=action, detail=f"ekran görüntüsü: {path}")
+        if action in ("back", "forward", "reload", "close_tab"):
+            b.call(action, 15, job="active")
+            return outcome.unverified("browser_control", "komut gönderildi", operation=action, detail=f"{where} {action}")
+    except Exception as e:
+        return outcome.failed("browser_control", f"Chrome köprüsü: {e}", operation=action)
+    return _unknown_action(action)
+
+
 def _browser_control(
     parameters:    dict = None,
     response=None,
@@ -1396,6 +1466,14 @@ def _browser_control(
         # resuming the page the user is actually looking at.
         if nav_url and not result.startswith(f"status={outcome.FAILED} "):
             _registry.note_native_url(_normalize_url(nav_url))
+        _log(player, result)
+        return result
+
+    # ── The owner's own Chrome, through the FRIDAY Köprüsü extension ────────
+    # When the extension is connected, reading and acting happen in the tab the
+    # owner is looking at, with their sign-ins — not in a separate guest window.
+    if _bridge_ok(browser) and action in _BRIDGE_ACTIONS:
+        result = _via_bridge(action, params)
         _log(player, result)
         return result
 

@@ -44,6 +44,12 @@ function allowedUrl(u) {
 }
 
 async function tabOf(job) {
+  if (job === 'active') {                 // the tab the owner is looking at, in their own window
+    const [t] = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+    if (!t) throw new Error('açık sekme yok');
+    if (!/^https?:/.test(t.url || '')) throw new Error('bu sekmede çalışılamaz: ' + (t.url || '').slice(0, 40));
+    return t;
+  }
   const wid = windows[job];
   if (wid === undefined) throw new Error('pencere yok: ' + job);
   const tabs = await chrome.tabs.query({windowId: wid});
@@ -108,6 +114,33 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
     case 'send':
       return inPage((await tabOf(job)).id, opSend, []);
+    case 'page_text':
+      return inPage((await tabOf(job)).id, opPageText, []);
+    case 'click':
+      return inPage((await tabOf(job)).id, opClick, [String(msg.selector || ''), String(msg.text || '')]);
+    case 'fill':
+      return inPage((await tabOf(job)).id, opFill, [String(msg.selector || ''), String(msg.text || ''),
+                                                    msg.clear !== false]);
+    case 'key':
+      return inPage((await tabOf(job)).id, opKey, [String(msg.key || 'Enter')]);
+    case 'scroll':
+      return inPage((await tabOf(job)).id, opScroll, [String(msg.direction || 'down'), Number(msg.amount || 500)]);
+    case 'url': {
+      const t = await tabOf(job); return {url: t.url, title: t.title};
+    }
+    case 'back':
+      await chrome.tabs.goBack((await tabOf(job)).id); return true;
+    case 'forward':
+      await chrome.tabs.goForward((await tabOf(job)).id); return true;
+    case 'reload':
+      await chrome.tabs.reload((await tabOf(job)).id); return true;
+    case 'close_tab':
+      await chrome.tabs.remove((await tabOf(job)).id); return true;
+    case 'screenshot': {
+      const t = await tabOf(job);
+      const data = await chrome.tabs.captureVisibleTab(t.windowId, {format: 'png'});
+      return {data: data.split(',')[1]};
+    }
     case 'attached':
       return inPage((await tabOf(job)).id, opAttached, []);
     case 'answer':
@@ -219,6 +252,98 @@ function opAttach(name, mime, b64) {
     inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true}));
   }
   return {ok: !!(ed || inp)};
+}
+
+function opPageText() {
+  return {url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 60000)};
+}
+
+function opClick(selector, text) {
+  // helpers live inside: executeScript sends only this one function to the page
+  function _visible(e) {
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  function _find(selector, text) {
+    if (selector) {
+      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
+    }
+    if (text) {
+      const want = text.trim().toLowerCase();
+      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
+                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
+        .filter(_visible);
+      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
+      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
+             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
+    }
+    return null;
+  }
+
+
+  const el = _find(selector, text);
+  if (!el) return {ok: false, why: 'bulunamadı: ' + (text || selector)};
+  el.scrollIntoView({block: 'center'});
+  el.click();
+  return {ok: true, clicked: ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').slice(0, 80)};
+}
+
+function opFill(selector, text, clear) {
+  // helpers live inside: executeScript sends only this one function to the page
+  function _visible(e) {
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  function _find(selector, text) {
+    if (selector) {
+      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
+    }
+    if (text) {
+      const want = text.trim().toLowerCase();
+      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
+                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
+        .filter(_visible);
+      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
+      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
+             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
+    }
+    return null;
+  }
+
+
+  let el = selector ? _find(selector, '') : null;
+  if (!el && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) el = document.activeElement;
+  if (!el) el = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable=true]')].find(_visible);
+  if (!el) return {ok: false, why: 'yazılacak alan yok'};
+  el.focus();
+  if (el.isContentEditable) {
+    if (clear) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    document.execCommand('insertText', false, text);
+  } else {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    const v = clear ? text : (el.value || '') + text;
+    if (setter && setter.set) setter.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+    el.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  return {ok: true};
+}
+
+function opKey(key) {
+  const el = document.activeElement || document.body;
+  const opts = {key, code: key, bubbles: true, cancelable: true};
+  el.dispatchEvent(new KeyboardEvent('keydown', opts));
+  el.dispatchEvent(new KeyboardEvent('keyup', opts));
+  if (key === 'Enter' && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
+  return {ok: true};
+}
+
+function opScroll(direction, amount) {
+  const d = direction === 'up' ? -amount : amount;
+  window.scrollBy({top: d, behavior: 'instant'});
+  return {ok: true, y: window.scrollY};
 }
 
 function opAttached() {

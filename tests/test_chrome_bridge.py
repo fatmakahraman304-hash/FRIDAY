@@ -15,6 +15,7 @@ from tests.test_gemini_web import _Handler, _png
 
 def _port_free(port):
     s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # a just-closed test server lingers in TIME_WAIT
     try:
         s.bind(("127.0.0.1", port))
         return True
@@ -141,6 +142,25 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(data, _Handler.png)
         self.assertEqual(note, "gemini-web/u0")
         drv.call(drv.close(), 20)
+
+    def test_browser_control_works_in_the_owners_active_tab(self):
+        from actions import browser_control as bc
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        page.bring_to_front()
+        time.sleep(0.5)
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), \
+                mock.patch.object(chrome_bridge, "available", return_value=True):
+            self.assertTrue(bc._bridge_ok(None))
+            self.assertFalse(bc._bridge_ok("firefox"))
+            out = bc._via_bridge("type", {"selector": "#ad", "text": "Murat"})
+            self.assertIn("status=done", out)
+            out = bc._via_bridge("click", {"text": "Yükle"})
+            self.assertIn("status=done", out)
+            text = bc._via_bridge("get_text", {})
+        self.assertIn("Gönderildi: Murat", text)
+        self.assertIn("Ödev", text)
+        page.close()
 
     def test_driver_prefers_the_bridge(self):
         with mock.patch.object(chrome_bridge, "available", return_value=True):

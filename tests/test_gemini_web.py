@@ -69,6 +69,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/form":
+            body = ("<!doctype html><html><head><title>Ödev</title></head><body><h1>Ödev yükleme</h1>"
+                    "<input id='ad' placeholder='Ad'><button onclick=\"document.getElementById('sonuc')"
+                    ".textContent='Gönderildi: '+document.getElementById('ad').value\">Yükle</button>"
+                    "<p id='sonuc'></p></body></html>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/pic.png":
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
