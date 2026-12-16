@@ -71,6 +71,7 @@ PRESETS: dict[str, str] = {
     "Cerebras":             "https://api.cerebras.ai/v1",
     "MiniMax":              "https://api.minimax.io/v1",
     "Google Gemini":        "https://generativelanguage.googleapis.com/v1beta/openai",
+    "FreeLLMAPI":           "http://127.0.0.1:3001/v1",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -213,6 +214,10 @@ CATALOG = (
     {"id": "cerebras",   "label": "Cerebras",
      "note": "bulut · API anahtarı gerekir", "local": False,
      "values": {"base_url": PRESETS["Cerebras"], **_CLOUD, "model": "gpt-oss-120b"}},
+    {"id": "freellmapi", "label": "FreeLLMAPI (tüm ücretsiz sağlayıcılar tek adreste)",
+     "note": "bu bilgisayarda · FreeLLMAPI uygulaması açık olmalı · onun birleşik anahtarı (freellmapi-…)",
+     "local": True,
+     "values": {"base_url": PRESETS["FreeLLMAPI"], **_CLOUD, "model": "auto"}},
     {"id": "custom",     "label": "Diğer sağlayıcı",
      "note": "API adresini kendiniz girin", "local": None,
      "values": {}},
