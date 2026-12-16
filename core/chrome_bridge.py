@@ -1,0 +1,177 @@
+"""The owner's own Chrome, through the FRIDAY Köprüsü extension (browser_bridge/).
+
+Chrome (136+) refuses remote control of a person's everyday profile, so that
+malware cannot read its cookies. The supported way to work inside it — with
+every site the owner is signed in to — is an extension. This module is
+FRIDAY's end of that extension:
+
+    * a WebSocket server on 127.0.0.1:47115 (this computer only);
+    * it accepts ONLY the FRIDAY Köprüsü extension: the connection's Origin
+      must be chrome-extension://<its fixed ID> (the ID comes from the public
+      key in browser_bridge/manifest.json), so no web page can connect;
+    * it sends named operations (open, state, type, send, fetch, show, hide,
+      close). The extension carries the code for each one itself and never
+      runs code it is sent.
+
+`available()` says whether the extension is connected right now; Gemini
+drawing (core/gemini_web.py) uses it first and falls back to FRIDAY's own
+Chrome window when it is not.
+"""
+from __future__ import annotations
+from core.swallowed import note as _swallowed
+
+import asyncio
+import itertools
+import json
+import threading
+from pathlib import Path
+
+PORT = 47115
+EXTENSION_ID = "jjakholollndjidffommjdkdfekhbkfo"
+ORIGIN = f"chrome-extension://{EXTENSION_ID}"
+FOLDER = Path(__file__).resolve().parent.parent / "browser_bridge"
+
+
+class BridgeError(RuntimeError):
+    """A sentence for the user, in Turkish."""
+
+
+class Bridge:
+    _instance: "Bridge | None" = None
+    _ilock = threading.Lock()
+
+    @classmethod
+    def get(cls) -> "Bridge":
+        with cls._ilock:
+            if cls._instance is None:
+                cls._instance = cls()
+                cls._instance.start()
+            return cls._instance
+
+    def __init__(self, port: int = PORT, origin: str = ORIGIN):
+        self.port = port
+        self.origin = origin
+        self._loop = asyncio.new_event_loop()
+        self._conn = None
+        self._waiting: dict = {}
+        self._ids = itertools.count(1)
+        self.version = ""
+        self.error = ""
+        self._ready = threading.Event()
+        self._server = None
+
+    # ── server ──
+    def start(self) -> "Bridge":
+        threading.Thread(target=self._run, name="chrome-bridge", daemon=True).start()
+        self._ready.wait(5)
+        return self
+
+    def _run(self):
+        asyncio.set_event_loop(self._loop)
+        try:
+            self._loop.run_until_complete(self._serve())
+        except Exception as e:
+            self.error = str(e)
+            _swallowed(e)
+        self._ready.set()
+        self._loop.run_forever()
+
+    async def _serve(self):
+        from websockets.asyncio.server import serve
+        from websockets.http11 import Response
+        from websockets.datastructures import Headers
+
+        def gate(connection, request):
+            if request.path != "/bridge" or request.headers.get("Origin") != self.origin:
+                return Response(403, "Forbidden", Headers(), b"FRIDAY: yalniz FRIDAY Koprusu\n")
+            return None
+
+        self._server = await serve(self._handler, "127.0.0.1", self.port, process_request=gate,
+                                   max_size=32 * 1024 * 1024, ping_interval=20)
+        self._ready.set()
+
+    async def _handler(self, conn):
+        old, self._conn = self._conn, conn
+        if old is not None:
+            try:
+                await old.close()
+            except Exception as e:
+                _swallowed(e)
+        try:
+            async for raw in conn:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if msg.get("hello"):
+                    self.version = str(msg.get("version") or "")
+                    continue
+                fut = self._waiting.pop(msg.get("id"), None)
+                if fut is not None and not fut.done():
+                    fut.set_result(msg)
+        finally:
+            if self._conn is conn:
+                self._conn = None
+                for fut in self._waiting.values():
+                    if not fut.done():
+                        fut.set_exception(BridgeError("FRIDAY Köprüsü bağlantısı koptu."))
+                self._waiting.clear()
+
+    def stop(self):
+        async def down():
+            if self._server is not None:
+                self._server.close()
+                await self._server.wait_closed()
+        try:
+            asyncio.run_coroutine_threadsafe(down(), self._loop).result(5)
+        except Exception as e:
+            _swallowed(e)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+
+    # ── use ──
+    def connected(self) -> bool:
+        return self._conn is not None
+
+    async def _call(self, op: str, timeout: float, **args):
+        conn = self._conn
+        if conn is None:
+            raise BridgeError("FRIDAY Köprüsü uzantısı bağlı değil.")
+        mid = next(self._ids)
+        fut = self._loop.create_future()
+        self._waiting[mid] = fut
+        await conn.send(json.dumps({"id": mid, "op": op, **args}))
+        try:
+            msg = await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError:
+            self._waiting.pop(mid, None)
+            raise BridgeError(f"Chrome '{op}' işlemine zamanında cevap vermedi.") from None
+        if not msg.get("ok"):
+            raise BridgeError(f"Chrome: {msg.get('error') or 'olmadı'}")
+        return msg.get("result")
+
+    def call(self, op: str, timeout: float = 60, **args):
+        """Blocking, from any thread except the bridge's own."""
+        return asyncio.run_coroutine_threadsafe(self._call(op, timeout, **args), self._loop).result(timeout + 5)
+
+    async def acall(self, op: str, timeout: float = 60, **args):
+        """Awaitable from ANOTHER event loop (e.g. core/gemini_web.py's)."""
+        fut = asyncio.run_coroutine_threadsafe(self._call(op, timeout, **args), self._loop)
+        return await asyncio.wrap_future(fut)
+
+
+def available() -> bool:
+    """Connected right now? Never starts the server (main.py does that at start-up)."""
+    b = Bridge._instance
+    return bool(b is not None and b.connected())
+
+
+def status() -> str:
+    b = Bridge._instance
+    if b is None:
+        return "FRIDAY Köprüsü henüz başlatılmadı (FRIDAY açılırken başlar)."
+    if b.error:
+        return f"FRIDAY Köprüsü dinleyemiyor ({b.error[:80]})."
+    if b.connected():
+        return f"FRIDAY Köprüsü bağlı (uzantı {b.version or '?'}); siteler senin Chrome'unda açılıyor."
+    return ("FRIDAY Köprüsü uzantısı bağlı değil. Chrome'da chrome://extensions sayfasında Geliştirici modu'nu "
+            f"aç, 'Paketlenmemiş öğe yükle' ile şu klasörü seç: {FOLDER}")

@@ -1,0 +1,130 @@
+"""FRIDAY Köprüsü: the real extension, loaded into Chromium, drives an imitation Gemini page."""
+import asyncio
+import http.server
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from core import chrome_bridge, gemini_web
+from tests.test_gemini_web import _Handler, _png
+
+
+def _port_free(port):
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+class StaticTests(unittest.TestCase):
+    def test_manifest_key_gives_the_id_friday_trusts(self):
+        import base64
+        import hashlib
+        import json
+        m = json.loads((chrome_bridge.FOLDER / "manifest.json").read_text("utf-8"))
+        h = hashlib.sha256(base64.b64decode(m["key"])).hexdigest()[:32]
+        self.assertEqual("".join(chr(ord("a") + int(c, 16)) for c in h), chrome_bridge.EXTENSION_ID)
+        self.assertEqual(m["manifest_version"], 3)
+
+    def test_extension_never_evaluates_what_it_is_sent(self):
+        js = (chrome_bridge.FOLDER / "background.js").read_text("utf-8")
+        for bad in ("eval(", "new Function", "Function(", "world: 'MAIN'", "msg.code", "msg.func"):
+            self.assertNotIn(bad, js)
+        self.assertIn("127.0.0.1:47115", js)
+
+
+@unittest.skipUnless(_port_free(chrome_bridge.PORT), "port 47115 in use")
+class LiveTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            raise unittest.SkipTest("playwright yok")
+        _Handler.png = _png()
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.home = f"http://127.0.0.1:{cls.srv.server_port}"
+        cls.bridge = chrome_bridge.Bridge().start()
+        cls.pw = sync_playwright().start()
+        cls.profile = tempfile.TemporaryDirectory()
+        ext = str(chrome_bridge.FOLDER)
+        try:
+            cls.ctx = cls.pw.chromium.launch_persistent_context(
+                cls.profile.name, channel="chromium", headless=True,
+                args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
+        except Exception as e:
+            cls.pw.stop()
+            cls.bridge.stop()
+            raise unittest.SkipTest(f"chromium uzantıyla açılamadı: {e}")
+        end = time.monotonic() + 30
+        while time.monotonic() < end and not cls.bridge.connected():
+            time.sleep(0.2)
+        if not cls.bridge.connected():
+            cls.tearDownClass()
+            raise unittest.SkipTest("uzantı bağlanmadı")
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.ctx.close()
+        finally:
+            cls.pw.stop()
+            cls.bridge.stop()
+            cls.srv.shutdown()
+            cls.profile.cleanup()
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(gemini_web, "_STATE", Path(self.d.name) / "g.json")
+        self.p.start()
+        _Handler.modes = {0: "limit", 1: "draw"}
+
+    def tearDown(self):
+        self.p.stop()
+        self.d.cleanup()
+
+    def test_only_the_extension_may_connect(self):
+        from websockets.sync.client import connect
+        from websockets.exceptions import InvalidStatus
+        with self.assertRaises(InvalidStatus):
+            connect(f"ws://127.0.0.1:{chrome_bridge.PORT}/bridge", origin="https://evil.example").close()
+        with self.assertRaises(InvalidStatus):
+            connect(f"ws://127.0.0.1:{chrome_bridge.PORT}/bridge").close()
+        self.assertTrue(self.bridge.connected())          # the extension is still the one connected
+
+    def test_ping_and_refuses_unknown_ops(self):
+        self.assertTrue(self.bridge.call("ping", 10)["version"])
+        with self.assertRaises(chrome_bridge.BridgeError):
+            self.bridge.call("run_code", 10, code="alert(1)")
+        with self.assertRaises(chrome_bridge.BridgeError):
+            self.bridge.call("open", 10, job="x", url="file:///etc/passwd")
+
+    def test_gemini_draws_through_the_owners_chrome(self):
+        gemini_web.set_accounts([0, 1])
+        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        said = []
+        data, mime, note = drv.call(drv.draw("a blue square", say=said.append), 120)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(note, "gemini-web/u1")
+        self.assertTrue(any("hesap 2 ile" in s for s in said), said)
+        self.assertEqual(drv.call(drv.scan(), 60), [0, 1])
+        drv.call(drv.close(), 20)
+
+    def test_driver_prefers_the_bridge(self):
+        with mock.patch.object(chrome_bridge, "available", return_value=True):
+            self.assertIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)
+        with mock.patch.object(chrome_bridge, "available", return_value=False):
+            self.assertNotIsInstance(gemini_web.driver(), gemini_web.GeminiBridge)
+
+
+if __name__ == "__main__":
+    unittest.main()

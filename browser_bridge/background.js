@@ -1,0 +1,190 @@
+// FRIDAY Köprüsü — lets FRIDAY (on this computer only) use the owner's own Chrome.
+//
+// It connects to ws://127.0.0.1:47115/bridge, where FRIDAY listens, and does a
+// small, FIXED set of things it is asked: open a page in a minimised window of
+// its own, read a page's state, type into the visible text box, press send,
+// fetch a picture with the owner's cookies, close the window. It never runs
+// code it is sent: every operation is written out below, so a compromised
+// FRIDAY message cannot make it do anything else.
+//
+// FRIDAY accepts only this extension (its fixed ID comes from the "key" in
+// manifest.json, checked against the connection's Origin).
+
+const URL_ = 'ws://127.0.0.1:47115/bridge';
+let ws = null;
+let windows = {};            // job name -> window id (FRIDAY's own windows only)
+
+function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  try { ws = new WebSocket(URL_); } catch (e) { ws = null; return; }
+  ws.onopen = () => ws.send(JSON.stringify({hello: 'friday-bridge', version: chrome.runtime.getManifest().version}));
+  ws.onmessage = async (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (!msg || typeof msg.id === 'undefined') return;
+    let reply;
+    try { reply = {id: msg.id, ok: true, result: await handle(msg)}; }
+    catch (e) { reply = {id: msg.id, ok: false, error: String(e && e.message || e).slice(0, 500)}; }
+    try { ws.send(JSON.stringify(reply)); } catch (e) { /* FRIDAY went away */ }
+  };
+  ws.onclose = () => { ws = null; };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+
+// Keep the service worker alive while connected; reconnect when FRIDAY starts.
+setInterval(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send('{"ping":1}'); else connect(); }, 20000);
+chrome.alarms.create('friday-bridge', {periodInMinutes: 0.5});
+chrome.alarms.onAlarm.addListener(() => connect());
+chrome.runtime.onStartup.addListener(() => connect());
+chrome.runtime.onInstalled.addListener(() => connect());
+connect();
+
+function allowedUrl(u) {
+  return typeof u === 'string' && /^https?:\/\//.test(u);
+}
+
+async function tabOf(job) {
+  const wid = windows[job];
+  if (wid === undefined) throw new Error('pencere yok: ' + job);
+  const tabs = await chrome.tabs.query({windowId: wid});
+  if (!tabs.length) throw new Error('sekme yok: ' + job);
+  return tabs[0];
+}
+
+async function waitLoaded(tabId, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === 'complete') return t;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  return chrome.tabs.get(tabId);
+}
+
+async function inPage(tabId, func, args) {
+  const [res] = await chrome.scripting.executeScript({target: {tabId}, func, args: args || []});
+  return res ? res.result : null;
+}
+
+async function handle(msg) {
+  const job = String(msg.job || 'default');
+  switch (msg.op) {
+    case 'ping':
+      return {version: chrome.runtime.getManifest().version};
+    case 'open': {                      // a minimised window of FRIDAY's own, or reuse it
+      if (!allowedUrl(msg.url)) throw new Error('yalnız http(s) adresleri');
+      if (windows[job] !== undefined) {
+        try {
+          const tab = await tabOf(job);
+          await chrome.tabs.update(tab.id, {url: msg.url});
+          const t = await waitLoaded(tab.id, msg.timeout || 45000);
+          return {url: t.url};
+        } catch (e) { delete windows[job]; }
+      }
+      const w = await chrome.windows.create({url: msg.url, focused: false, state: msg.show ? 'normal' : 'minimized'});
+      windows[job] = w.id;
+      const t = await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
+      return {url: t.url};
+    }
+    case 'show': {
+      const tab = await tabOf(job);
+      await chrome.windows.update(tab.windowId, {state: 'normal', focused: true});
+      return true;
+    }
+    case 'hide': {
+      const tab = await tabOf(job);
+      await chrome.windows.update(tab.windowId, {state: 'minimized'});
+      return true;
+    }
+    case 'close': {
+      const wid = windows[job];
+      delete windows[job];
+      if (wid !== undefined) { try { await chrome.windows.remove(wid); } catch (e) {} }
+      return true;
+    }
+    case 'state':
+      return inPage((await tabOf(job)).id, opState, []);
+    case 'type':
+      return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
+    case 'send':
+      return inPage((await tabOf(job)).id, opSend, []);
+    case 'fetch': {                     // with the owner's cookies; the extension is not bound by CORS
+      if (!allowedUrl(msg.url) && !/^blob:|^data:/.test(msg.url || '')) throw new Error('adres yok');
+      if (/^blob:/.test(msg.url)) return inPage((await tabOf(job)).id, opBlob, [msg.url]);
+      const r = await fetch(msg.url, {credentials: 'include'});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const b = new Uint8Array(await r.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return {mime: (r.headers.get('content-type') || 'image/png').split(';')[0], data: btoa(s)};
+    }
+    default:
+      throw new Error('bilinmeyen işlem: ' + msg.op);
+  }
+}
+
+// ── the operations that run inside the page (fixed code, never sent by FRIDAY) ──
+function opState() {
+  const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+                     return r.width > 30 && r.height > 8 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const stop = [...document.querySelectorAll('button')].some(b =>
+      /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
+  const captcha = [...document.querySelectorAll('iframe')].some(f =>
+      /recaptcha\/.*bframe|hcaptcha|challenges\.cloudflare/.test(f.src || '') && vis(f));
+  const login = /accounts\.google\.com|ServiceLogin|signin/i.test(location.href) ||
+      (!eds.length && [...document.querySelectorAll('a,button')].some(b =>
+          /^\s*(sign in|oturum aç|giriş yap)\s*$/i.test(b.innerText || '') && vis(b)));
+  const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
+  const last = resp[resp.length - 1];
+  const imgs = last ? [...last.querySelectorAll('img')]
+      .filter(i => (i.naturalWidth || i.width) >= 256 && !/avatar|profile|icon/i.test(i.className + i.alt))
+      .map(i => i.currentSrc || i.src) : [];
+  const acct = [...document.querySelectorAll('a[aria-label*="@"], button[aria-label*="@"], [data-email]')]
+      .map(e => e.getAttribute('data-email') || e.getAttribute('aria-label') || '')
+      .map(t => (t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0]).find(Boolean) || '';
+  return {editor: eds.length > 0, stop, captcha, login, url: location.href, responses: resp.length,
+          account: acct, text: last ? (last.innerText || '').slice(0, 1500) : '', imgs};
+}
+
+function opType(text) {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const ed = eds[eds.length - 1];
+  if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
+  ed.scrollIntoView({block: 'center'});
+  ed.focus();
+  if (ed.tagName === 'TEXTAREA') {
+    ed.value = text; ed.dispatchEvent(new Event('input', {bubbles: true}));
+  } else {
+    const sel = window.getSelection(); const range = document.createRange();
+    range.selectNodeContents(ed); sel.removeAllRanges(); sel.addRange(range);
+    if (!document.execCommand('insertText', false, text)) {
+      const p = document.createElement('p'); p.textContent = text; ed.replaceChildren(p);
+      ed.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
+    }
+  }
+  const now = ed.value || ed.innerText || '';
+  return {ok: now.indexOf(text.slice(0, 30)) >= 0, why: 'yazı kutuya girmedi'};
+}
+
+function opSend() {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
+  const b = [...document.querySelectorAll('button')].filter(vis).find(b =>
+      /send|gönder/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) &&
+      !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+  if (b) { b.click(); return true; }
+  const ed = document.activeElement;
+  if (ed) ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
+  return false;
+}
+
+async function opBlob(src) {
+  const r = await fetch(src);
+  const b = new Uint8Array(await (await r.blob()).arrayBuffer());
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return {mime: 'image/png', data: btoa(s)};
+}
