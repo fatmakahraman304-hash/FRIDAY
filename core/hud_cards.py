@@ -58,7 +58,6 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     # added after the end-to-end review (docs/hud-analizi.md)
     "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
     "android_device": ("PROJEKSİYON / TV", "▭", ("action", "device")),
-    "phone_control": ("TELEFON", "📱", ("action", "who")),
     "tv_screen": ("TV", "▭", ("action", "value")),
     "application_learning": ("UYGULAMA ÖĞRENİLİYOR", "◈", ("name",)),
     "camera_scan": ("KAMERA TARAMASI", "◉", ()),

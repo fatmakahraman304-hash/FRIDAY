@@ -1952,8 +1952,13 @@ def deliver_to_voice(title: str, text: str) -> str:
 AWAY_SECONDS = 180          # no mouse / keyboard on this computer for 3 minutes: the user is not at it
 
 
+PHONE_APP_RETIRED = True     # the owner no longer uses the Android app (Dec 2026); the projector receiver stays
+
+
 def app_phone() -> dict | None:
-    """The phone that runs the FRIDAY app (its heartbeat says android_app), the freshest first."""
+    """The phone that runs the FRIDAY Android app — none since the app was retired."""
+    if PHONE_APP_RETIRED:
+        return None
     phones = [d for d in devices() if d.get("kind") == "phone" and "android_app" in (d.get("caps") or [])]
     phones.sort(key=lambda d: (device_online(d), str(d.get("seen", ""))), reverse=True)
     return phones[0] if phones else None
@@ -1965,7 +1970,7 @@ def ring_phone(reason: str, text: str = "", minutes: float = 0) -> tuple[bool, s
         return False, "Cihazlar bağlı değil; önce 'FRIDAY'ı her cihaza kur' de."
     phone = app_phone()
     if not phone:
-        return False, "Telefonda FRIDAY uygulaması görünmüyor; aramak için telefona FRIDAY uygulamasını (APK) kurup içinden aç."
+        return False, "Telefonu arama kaldırıldı (Android uygulaması artık kullanılmıyor)."
     cmd = {"kind": "phone", "op": "ring", "reason": str(reason)[:200], "text": str(text)[:1500], "reply": False}
     if minutes and minutes > 0:
         cmd["minutes"] = float(minutes)
@@ -1976,9 +1981,9 @@ def ring_phone(reason: str, text: str = "", minutes: float = 0) -> tuple[bool, s
 
 def call_when_done(title: str, text: str = "") -> str:
     """A long job finished while the user is away from this computer: FRIDAY calls the phone
-    ("işler bitince beni ara"). Off with phone_control action=auto_call_off. Returns the phone's
+    ("işler bitince beni ara") — off since the Android app was retired. Returns the phone's
     name when it rang, "" otherwise."""
-    if settings().get("call_when_done") is False:
+    if PHONE_APP_RETIRED or settings().get("call_when_done") is False:
         return ""
     try:
         from core import away

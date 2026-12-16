@@ -40,7 +40,6 @@ network_check.py
 night_shift.py
 normal_map.py
 pc_extra.py
-phone_control.py
 photoshop.py
 plugin_review.py
 protocol.py

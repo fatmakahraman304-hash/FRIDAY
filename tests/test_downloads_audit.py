@@ -42,7 +42,7 @@ class Rows(unittest.TestCase):
         self.assertEqual(sa.GROUPS[0], sa.G_GET)
         titles = [t for g, t, _f in items if g == sa.G_GET]
         for need in ("Python paketleri (requirements.txt)", "Google Chrome", "Git", "Blender",
-                     "Telefondaki FRIDAY uygulaması (APK) sürümü", "Mimarlık programları"):
+                     "Projeksiyondaki FRIDAY Alıcı sürümü", "Mimarlık programları"):
             self.assertIn(need, titles)
         with mock.patch("core.sync_hub.devices", return_value=[]), \
              mock.patch("core.adb_control.devices", return_value={}):
@@ -51,17 +51,10 @@ class Rows(unittest.TestCase):
                 self.assertIn(status, ("ok", "warn", "fail", "skip"), title)
                 self.assertTrue(detail, title)
 
-    def test_old_phone_app_shows_the_download_link(self):
-        phone = {"id": "p", "name": "Telefonum", "kind": "phone", "caps": ["android_app", "apk_39"]}
-        with mock.patch("core.sync_hub.devices", return_value=[phone]), \
-             mock.patch.object(downloads, "_published_apk", return_value=41):
-            status, detail, fix = downloads.check_phone_app()
-        self.assertEqual(status, downloads.WARN)
-        self.assertIn("39", detail)
-        self.assertIn(downloads.APK_URL, fix)
-        with mock.patch("core.sync_hub.devices", return_value=[dict(phone, caps=["android_app", "apk_41"])]), \
-             mock.patch.object(downloads, "_published_apk", return_value=41):
-            self.assertEqual(downloads.check_phone_app()[0], downloads.OK)
+    def test_the_android_phone_app_is_gone_from_the_audit(self):
+        titles = [t for t, _ in downloads.items()]
+        self.assertFalse(any("APK" in t or "Telefondaki" in t for t in titles), titles)
+        self.assertIn("Projeksiyondaki FRIDAY Alıcı sürümü", titles)       # the projector receiver stays
 
     def test_paid_programs_are_links_never_commands(self):
         found = {"_system": {"windows": True}, "autocad": {"title": "AutoCAD", "installed": False},
@@ -110,9 +103,36 @@ class NewJobs(unittest.TestCase):
         rows = {t: a for t, a, _ in ft.tests()}
         for title, area in (("Proje klasörü, sürümler, vaziyet / mobilya / tavan / elektrik paftaları", "Mimari ve AutoCAD"),
                             ("Ödev metninden proje", "Mimari ve AutoCAD"), ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD"),
-                            ("Blender'da mobilyalı bina ve arsa", "Blender"), ("Telefonu arama (FRIDAY arıyor)", "Tek beyin ve cihazlar"),
-                            ("İş bitince telefonu arama", "Tek beyin ve cihazlar")):
+                            ("Blender'da mobilyalı bina ve arsa", "Blender"),
+                            ("Kendi Chrome'unda sayfa aç, oku, kapat (köprü)", "Tarayıcı ve Gemini"),
+                            ("Gemini kendi Chrome'unda (oturum, yazı kutusu)", "Tarayıcı ve Gemini"),
+                            ("Arena kendi Chrome'unda (site / oyun tasarımı)", "Tarayıcı ve Gemini"),
+                            ("FreeLLMAPI (ücretsiz model yönlendirici)", "Sistem sağlığı"),
+                            ("GÜNCELLE'den imza onayı (GitHub anahtarı)", "Sistem sağlığı"),
+                            ("Fare ve klavye: basılı tut, sürükle, kısayollar", "Bilgisayar kontrolü"),
+                            ("Tam Yetki koruması (para asla otomatik değil)", "Bilgisayar kontrolü"),
+                            ("Oyun stüdyosu: oyunu oynatma", "Arayüz ve HUD"), ("Ark reaktörü arayüzü", "Arayüz ve HUD")):
             self.assertEqual(rows.get(title), area, title)
+        self.assertFalse(any("Telefon" in t and "arama" in t for t in rows), "phone rows are retired")
+
+    def test_session_rows_without_the_bridge_and_router(self):
+        from core import function_tests_session as s
+        with mock.patch("core.chrome_bridge.why_not", return_value="Chrome açık değil."), \
+             mock.patch.object(s, "_offline", return_value=False):
+            self.assertEqual(s.t_own_chrome()[0], "warn")
+            self.assertEqual(s.t_gemini_own()[0], "warn")
+            self.assertEqual(s.t_arena()[0], "warn")
+        with mock.patch("core.free_models.freellmapi_base", return_value="http://127.0.0.1:9/v1"):
+            self.assertEqual(s.t_freellmapi()[0], "warn")
+        self.assertEqual(s.t_full_authority()[0], "ok")
+        with mock.patch("core.release_approval.token", return_value=""):
+            self.assertEqual(s.t_release_token()[0], "skip")
+
+    def test_separate_chrome_rows_skip_when_own_chrome_only(self):
+        from core import function_tests_real as r
+        with mock.patch("core.chrome_bridge.own_only", return_value=True):
+            self.assertEqual(r.t_friday_chrome()[0], "skip")
+            self.assertEqual(r.t_gemini_page()[0], "skip")
 
     def test_project_row_really_draws(self):
         from core import function_tests_real as r
@@ -129,12 +149,12 @@ class NewJobs(unittest.TestCase):
             status, detail, _ = r.t_arch_from_brief()
         self.assertEqual(status, "ok", detail)
 
-    def test_ring_row_skips_without_the_phone_app(self):
-        from core import function_tests_real as r
-        with mock.patch("core.sync_hub.app_phone", return_value=None), mock.patch("core.sync_hub.ring_phone") as ring:
-            self.assertEqual(r.t_phone_ring()[0], "skip")
-        ring.assert_not_called()
-
+    def test_long_jobs_never_ring_a_phone(self):
+        from core import sync_hub
+        with mock.patch("core.sync_hub._queue_to") as q:
+            self.assertEqual(sync_hub.call_when_done("iş"), "")
+            self.assertFalse(sync_hub.ring_phone("deneme")[0])
+        q.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

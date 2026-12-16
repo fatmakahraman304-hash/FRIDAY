@@ -550,7 +550,9 @@ def device_items(live: bool = True):
                                               "'FRIDAY'ı her cihaza kur' de, çıkan karekodu telefonla okut.")))
         return items
     me = sync_hub.device_id()
-    devs = [d for d in sync_hub.snapshot_devices() if d.get("id") != me]
+    # the Android FRIDAY app is retired (Dec 2026): its phones are no longer judged here
+    devs = [d for d in sync_hub.snapshot_devices() if d.get("id") != me
+            and not (d.get("kind") == "phone" and "android_app" in (d.get("caps") or []))]
     devs.sort(key=lambda d: (_age(d) >= 180, _age(d)))
     if not devs:
         items.append(("Ortak beyin", lambda: _r(WARN, "Ortak beyin kurulu ama başka cihaz yok",
@@ -611,7 +613,9 @@ def code_tools():
     acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=logs.append)
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=logs.append)
     decls = acts.get_tool_declarations() + plug.get_tool_declarations()
-    bad = [r.get("file") for r in plug.list_for_ui() if not r.get("valid", True)]
+    rows = plug.list_for_ui()
+    clash = [r.get("file") for r in rows if not r.get("valid", True) and "çakışıyor" in str(r.get("error") or "")]
+    bad = [r.get("file") for r in rows if not r.get("valid", True) and r.get("file") not in clash]
     errors = []
     for d in decls:
         for convert in (schema.to_gemini, schema.to_openai):
@@ -625,6 +629,10 @@ def code_tools():
         return _r(FAIL, "; ".join(filter(None, [
             bad and "yüklenmeyen eklenti: " + ", ".join(bad), errors and "şema hatası: " + " | ".join(errors[:3]),
             dupes and "aynı adlı araç: " + ", ".join(dupes)])))
+    if clash:
+        return _r(WARN, f"{len(decls)} araç yüklendi; kullanıcı eklentileri klasöründe yerleşik araçla aynı adlı eski kopya: "
+                        + ", ".join(clash) + " (yerleşik olan çalışıyor, kopya yüklenmedi)",
+                  "Eklenti yöneticisinden o eski kopyayı kaldırabilirsin; FRIDAY kendisi silmez.")
     return _r(OK, f"{len(decls)} araç yüklendi; hepsi Gemini ve OpenAI biçimine çevrilebiliyor")
 
 

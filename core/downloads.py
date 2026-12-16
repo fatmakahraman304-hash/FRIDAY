@@ -19,8 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 CMD = "cmd› "
-APK_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/aether-alici.apk"
-APK_VERSION_URL = "https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/alici-version.txt"
 # FRIDAY cannot start without these; the rest switch off one feature each
 CORE = {"pyqt6", "numpy", "google-genai", "sounddevice", "httpx", "requests", "pillow", "psutil", "playwright",
         "opencv-python", "cryptography", "fastapi", "uvicorn", "packaging", "certifi"}
@@ -133,36 +131,6 @@ def check_wake_word():
               f"{CMD}{_pip()} vosk\nSonra Ayarlar → Ses ve mikrofon → uyandırma kelimesini kapatıp aç (model kendisi iner).")
 
 
-def _published_apk() -> int:
-    try:
-        with urllib.request.urlopen(APK_VERSION_URL, timeout=15) as r:
-            return int((r.read(32) or b"0").decode("ascii", "ignore").strip() or 0)
-    except Exception:
-        return 0
-
-
-def check_phone_app():
-    from core import sync_hub
-    phones = [d for d in sync_hub.devices() if d.get("kind") == "phone"]
-    app = [d for d in phones if "android_app" in (d.get("caps") or [])]
-    if not phones:
-        return _r(SKIP, "Bağlı telefon yok", f"Android telefona FRIDAY uygulaması: {APK_URL}")
-    if not app:
-        return _r(WARN, f"{phones[0].get('name', 'Telefon')} FRIDAY'i tarayıcıda çalıştırıyor; uygulama (APK) kurulu değil",
-                  f"Telefonda bu bağlantıyı aç ve kur: {APK_URL}")
-    d = app[0]
-    codes = [int(c[4:]) for c in d.get("caps") or [] if re.fullmatch(r"apk_\d+", str(c))]
-    have, latest = (codes[0] if codes else 0), _published_apk()
-    if not latest:
-        return _r(SKIP, f"{d.get('name')}: uygulama kurulu (yayındaki sürüm okunamadı)")
-    if not have:
-        return _r(WARN, f"{d.get('name')}: uygulama sürümünü bildirmiyor (eski sürüm)", f"Telefonda güncelle: {APK_URL}")
-    if have < latest:
-        return _r(WARN, f"{d.get('name')}: FRIDAY uygulaması eski (kurulu {have}, yayında {latest})",
-                  f"Telefonda bu bağlantıyı aç ve üstüne kur: {APK_URL}")
-    return _r(OK, f"{d.get('name')}: FRIDAY uygulaması güncel (sürüm {have})")
-
-
 def check_receiver():
     try:
         from core import adb_control
@@ -232,7 +200,7 @@ def design_programs():
 
 def items():
     rows = [("Python paketleri (requirements.txt)", check_packages), ("Google Chrome", check_chrome), ("Git", check_git),
-            ("Blender", check_blender), ("Telefondaki FRIDAY uygulaması (APK) sürümü", check_phone_app),
+            ("Blender", check_blender),
             ("Projeksiyondaki FRIDAY Alıcı sürümü", check_receiver), ("Bilgisayarda 'Hey FRIDAY' modeli", check_wake_word),
             ("Mimarlık programları", design_programs), ("ffmpeg", check_ffmpeg)]
     rows += [(t, optional(t, m, s, w)) for t, m, s, w in OPTIONAL]

@@ -222,10 +222,16 @@ def t_image():
         path, info = image_studio.make("Düz beyaz arka planda tek küçük mavi daire, basit simge")
     except Exception as exc:
         return _r(FAIL, f"Resim çizilemedi: {str(exc)[:120]}")
+    route = dict(getattr(image_studio, "last_route", {}) or {})
+    why = "; ".join(f"{k}: {v}" for k, v in (("Gemini sayfası", route.get("web")), ("API", route.get("api"))) if v)
     if path is None or not Path(path).exists():
-        return _r(FAIL, f"Resim çizilemedi: {str(info)[:160]}", "Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar: resim modeli ve kota.")
+        return _r(FAIL, f"Resim çizilemedi: {str(info)[:120]}" + (f" ({why[:200]})" if why else ""),
+                  "Chrome açık ve FRIDAY Köprüsü bağlıyken tekrar denetle; Gemini sayfası kendi Chrome'unda çizer.")
     size = Path(path).stat().st_size
-    return _r(OK, f"Resim modeli çizdi ({size // 1024} KB, galeride: {Path(path).name})")
+    who = image_studio.engine_name(route.get("engine", ""))
+    status = OK if route.get("engine") not in ("free", "") else WARN
+    return _r(status, f"Resim çizildi: {who or 'resim modeli'} ({size // 1024} KB, galeride: {Path(path).name})"
+              + ("" if status == OK else f" · Gemini çizemedi: {why[:160]}"))
 
 
 # ── kod ajanı ve yeni yetenek ─────────────────────────────────────────────────
@@ -385,7 +391,9 @@ def _chrome_google_account() -> str:
 
 def t_friday_chrome():
     """FRIDAY's own Chrome: started out of sight (or the running one), a page opened in it, read and closed."""
-    from core import friday_chrome
+    from core import friday_chrome, function_tests_session as fts
+    if fts.own_only():
+        return _r(SKIP, fts.SEPARATE_CHROME_OFF)
     if not friday_chrome.chrome_exe():
         return _r(SKIP, "Google Chrome kurulu değil; FRIDAY'in tarayıcı işleri onu kullanır", "Chrome'u kur.")
     import asyncio
@@ -422,7 +430,9 @@ def t_friday_chrome():
 
 def t_gemini_page():
     """Gemini opens in FRIDAY's Chrome, out of sight, signed in, with its prompt box — nothing is generated."""
-    from core import friday_chrome
+    from core import friday_chrome, function_tests_session as fts
+    if fts.own_only():
+        return _r(SKIP, fts.SEPARATE_CHROME_OFF)
     if not friday_chrome.chrome_exe():
         return _r(SKIP, "Google Chrome kurulu değil; Gemini resimleri onunla çalışır")
     if _offline():
@@ -692,35 +702,6 @@ def t_blender_building():
                         f"arsa: {', '.join(site) or 'yok'}")
     return _r(OK, f"Blender'da bina: {len(names)} nesne, {len(furniture)} mobilya, {len(lights)} armatür, parsel + yol; "
                   "havada duran yok, görünüşler alındı")
-
-
-def t_phone_ring():
-    """"FRIDAY arıyor" on the user's phone: really rings (the user can press Reddet)."""
-    from core import sync_hub
-    phone = sync_hub.app_phone()
-    if not phone:
-        return _r(SKIP, "Telefonda FRIDAY uygulaması yok; arama denenmedi", "İNDİRİLMESİ GEREKENLER → telefon uygulaması")
-    if not sync_hub.device_online(phone):
-        return _r(SKIP, f"{phone.get('name')} şu an çevrimdışı; arama denenmedi", "Telefonda FRIDAY'i bir kez aç.")
-    ok, msg = sync_hub.ring_phone("Sistem denetimi: arama testi — Reddet'e basabilirsin")
-    if not ok:
-        return _r(FAIL, msg)
-    return _r(OK, f"{phone.get('name')} telefonuna 'FRIDAY arıyor' gönderildi; telefon çaldıysa arama çalışıyor (Reddet'e basman yeterli)")
-
-
-def t_call_when_done():
-    """Long jobs ring the phone when the user is away from this computer: the setting and the away check."""
-    from core import away, sync_hub
-    on = sync_hub.settings().get("call_when_done") is not False
-    idle = away.input_idle_seconds()
-    if not on:
-        return _r(SKIP, "İş bitince arama kapalı", "Açmak için FRIDAY'e 'işler bitince beni ara' de.")
-    if idle is None:
-        return _r(WARN, "Bu sistemde bilgisayardan uzak olduğunu anlayamıyorum; iş bitince arama çalışmaz (yalnız Windows)")
-    phone = sync_hub.app_phone()
-    who = phone.get("name") if phone else "telefon uygulaması kurulunca telefon"
-    return _r(OK, f"İş bitince arama açık: bilgisayara {sync_hub.AWAY_SECONDS // 60} dk dokunmazsan uzun işler bitince {who} çalar "
-                  f"(şu an {int(idle)} sn'dir dokunulmadı)")
 
 
 SHAPES = {
@@ -1080,8 +1061,6 @@ def tests():
         ("Ödev metninden proje", "Mimari ve AutoCAD", t_arch_from_brief),
         ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD", t_arch_from_sketch),
         ("Blender'da mobilyalı bina ve arsa", "Blender", t_blender_building),
-        ("Telefonu arama (FRIDAY arıyor)", "Tek beyin ve cihazlar", t_phone_ring),
-        ("İş bitince telefonu arama", "Tek beyin ve cihazlar", t_call_when_done),
         ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
@@ -1096,6 +1075,8 @@ def tests():
         ("Komut → anlama → iş → sesli yanıt", "Ses ve konuşma", t_voice_roundtrip),
         ("Konuşma motoru", "Ses ve konuşma", t_voice_engines),
     ]
+    from core import function_tests_session
+    out += function_tests_session.tests()
     try:
         out += composio_items()
     except Exception as exc:
