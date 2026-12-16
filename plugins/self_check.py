@@ -121,6 +121,11 @@ def check_plugins(registry=None):
         return OK, f"{count} eklenti dosyası bulundu. Yükleme durumu masaüstü oturumunda denetlenir.", ""
     records = registry()
     invalid = [r for r in records if not r["valid"]]
+    clash = [r for r in invalid if "çakışıyor" in str(r.get("error") or "")]
+    if clash and len(clash) == len(invalid):
+        names = ", ".join(r["file"] for r in clash[:5])
+        return WARN, (f"Kullanıcı eklentileri klasöründe yerleşik araçla aynı adlı eski kopya: {names} "
+                      "(yerleşik olan çalışıyor)"), "Eklenti yöneticisinden o eski kopyayı kaldırabilirsin."
     if invalid:
         names = ", ".join(r["file"] for r in invalid[:5])
         return WARN, f"{len(invalid)} eklenti yüklenemedi: {names}", "Ayrıntılar için eklenti yöneticisini aç."

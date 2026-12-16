@@ -208,7 +208,6 @@ def entries(w, include_audit: bool = True):
         ("Onay şeridi (Esc = İptal)", sig("_confirm_sig", "Arayüz turu onayı", "Deneme — onaylanmaz", "ui-tour"),
          None, True),
         ("Pano paneli", sig("_clipboard_sig", "FRIDAY arayüz turu panosu"), None, True),
-        ("Sesli komut: prototip sayfası", sig("_prototype_sig", "<h1>FRIDAY arayüz turu</h1>"), None, True),
         ("Düşünce stüdyosu (Ctrl+Shift+M)", lambda: _keys(w, "Ctrl+Shift+M"), None, True),
         ("Dünya haritası (Ctrl+Shift+O)", lambda: _keys(w, "Ctrl+Shift+O"), None, True),
         ("Holo Masa (Ctrl+Shift+H)", lambda: _keys(w, "Ctrl+Shift+H"), None, True),

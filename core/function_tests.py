@@ -527,38 +527,6 @@ def t_devices():
     return _r(OK, f"{len(devs)} cihaz görünüyor; gönderme işi kimseye bir şey göndermemek için denenmedi")
 
 
-PHONE_CAPS = {"calls": "arama (telefon ve rehber izni)", "sms": "SMS izni", "notifications_read": "bildirim erişimi",
-              "phone_agent": "erişilebilirlik (ekranı görme ve dokunma)", "wake_word": "'FRIDAY' deyince uyanma (mikrofon)",
-              "background": "pil kısıtlamasının kaldırılması (arka planda çalışma)"}
-
-
-def t_phone_app():
-    """FRIDAY on the Android phone (the app, not the browser): seen, and what it can do now — from its heartbeat,
-    without sending it anything."""
-    from plugins import phone_control
-    from core import sync_hub
-    try:
-        phone, has_app = phone_control.phone_device()
-    except Exception as exc:
-        return _r(FAIL, f"Telefon bilgisi okunamadı: {str(exc)[:100]}")
-    if phone is None:
-        return _r(SKIP, "Bağlı telefon yok", "Telefona FRIDAY uygulamasını kur, içinden FRIDAY'i aç ve bağla.")
-    name = phone.get("name", "Telefon")
-    if not has_app:
-        return _r(WARN, f"{name} FRIDAY'i tarayıcıda çalıştırıyor: arama, bildirim, ekran ve arka plan işleri yok",
-                  "Telefona FRIDAY uygulamasını kur ve FRIDAY'i onun içinden aç.")
-    if not sync_hub.device_online(phone):
-        return _r(WARN, f"{name}: FRIDAY uygulaması kurulu ama şu an kapalı ya da çevrimdışı",
-                  "Telefonda FRIDAY uygulamasını bir kez aç; sonra arka planda kalır.")
-    caps = set(phone.get("caps") or [])
-    off = [v for k, v in PHONE_CAPS.items() if k not in caps]
-    if off:
-        return _r(WARN, f"{name}: FRIDAY uygulaması açık; kapalı olanlar: " + ", ".join(off),
-                  "Telefonda FRIDAY'e 'telefon izinlerini ver' de; bildirim ve erişilebilirlik için açılan ekranda "
-                  "FRIDAY Alıcı'yı aç (açılmazsa önce Uygulama bilgisi → ⋮ → Kısıtlı ayarlara izin ver).")
-    return _r(OK, f"{name}: FRIDAY uygulaması açık; arama, SMS, bildirimler, ekranı kullanma, 'FRIDAY' ile uyanma ve arka plan hazır")
-
-
 def t_projector():
     from core import adb_control
     devices = adb_control.devices() or {}
@@ -712,7 +680,6 @@ def tests():
         ("Hafıza", "Tek beyin ve cihazlar", t_memory),
         ("Geçmişte arama", "Tek beyin ve cihazlar", t_history),
         ("Diğer cihazlar", "Tek beyin ve cihazlar", t_devices),
-        ("Telefondaki FRIDAY uygulaması", "Tek beyin ve cihazlar", t_phone_app),
         ("Güncelleme kontrolü", "Sistem sağlığı", t_self_update),
         ("Kod yazıp çalıştırma", "Kod ajanı", t_code_run),
         ("Kod modelleri", "Kod ajanı", t_coding_status),
@@ -781,8 +748,7 @@ def _real_tests():
 
 # Tools tried through their own functions above (or in core/function_tests_real.py) rather than call().
 DIRECT_TOOLS = {"image_search", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check",
-                "reminder", "generate_image", "learn_new_skill", "camera_scan", "architect",
-                "phone_control"}            # t_phone_app reads its heartbeat: nothing is sent to the phone
+                "reminder", "generate_image", "learn_new_skill", "camera_scan", "architect"}
 # Every tool is tried now; an action of a tool that still cannot be tried is named in NOT_TRIED.
 NOT_TRIED_TOOLS: set = set()
 
