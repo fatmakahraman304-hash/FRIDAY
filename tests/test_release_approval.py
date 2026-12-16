@@ -155,7 +155,8 @@ class WindowFlowTests(unittest.TestCase):
         w = SimpleNamespace(
             _update_progress_sig=SimpleNamespace(emit=emitted["progress"].append),
             _update_done_sig=SimpleNamespace(emit=lambda c, m: emitted["done"].append((c, m))),
-            _update_approval_sig=SimpleNamespace(emit=emitted["ask"].append))
+            _update_approval_sig=SimpleNamespace(emit=emitted["ask"].append),
+            _update_after_signing=lambda u, e: MainWindow._update_after_signing(u, e, sleep=lambda s: None))
         return (lambda *a: MainWindow._update_work(w, *a)), emitted
 
     def test_waiting_release_asks_and_approves_nothing(self):
@@ -281,3 +282,43 @@ class RateLimitTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as c:
                 app_updater._get("https://api.github.com/repos/x/y/commits/main")
         self.assertIn("saatlik istek sınırı", str(c.exception))
+
+
+class PublishDelayTests(unittest.TestCase):
+    def test_retries_while_github_publishes(self):
+        from core import app_updater
+        from gui.window import MainWindow
+        seq = iter([app_updater.SignaturePending(SHA, CUR, "main")] * 2 + [(True, "Güncellendi")])
+
+        def upd(progress=None):
+            v = next(seq)
+            if isinstance(v, Exception):
+                raise v
+            return v
+        said = []
+        out = MainWindow._update_after_signing(upd, said.append, sleep=lambda s: None)
+        self.assertEqual(out, (True, "Güncellendi"))
+        self.assertEqual(len(said), 2)
+
+    def test_gives_up_in_the_end(self):
+        from core import app_updater
+        from gui.window import MainWindow
+
+        def upd(progress=None):
+            raise app_updater.SignaturePending(SHA, CUR, "main")
+        with self.assertRaises(app_updater.SignaturePending):
+            MainWindow._update_after_signing(upd, lambda m: None, tries=3, sleep=lambda s: None)
+
+    def test_signed_moments_ago_is_not_reported_as_unsigned(self):
+        from core import app_updater
+        from types import SimpleNamespace
+        from gui.window import MainWindow
+        done = []
+        w = SimpleNamespace(_update_progress_sig=SimpleNamespace(emit=lambda m: None),
+                            _update_done_sig=SimpleNamespace(emit=lambda c, m: done.append((c, m))),
+                            _update_approval_sig=SimpleNamespace(emit=lambda i: None),
+                            _update_after_signing=lambda u, e: (True, "ok"))
+        with mock.patch.object(app_updater, "update", side_effect=app_updater.SignaturePending(SHA, CUR, "main")), \
+                mock.patch.object(ra, "pending", return_value={"state": "done", "run_id": 1}):
+            MainWindow._update_work(w)
+        self.assertEqual(done, [(True, "ok")])
