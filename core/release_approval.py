@@ -142,7 +142,9 @@ def pending(sha: str, current: str = "") -> dict:
     st, concl = run.get("status"), run.get("conclusion")
     if st == "waiting":
         state = "waiting"
-    elif st in ("queued", "in_progress", "requested", "pending"):
+    elif st in ("queued", "requested", "pending"):
+        state = "queued"
+    elif st == "in_progress":
         state = "running"
     elif st == "completed":
         state = "done" if concl == "success" else "failed"
@@ -177,6 +179,7 @@ def wait_signed(sha: str, progress=lambda m: None, timeout_s: float = 900, poll_
     """Block until the signing run for `sha` finished successfully."""
     end = time.monotonic() + timeout_s
     shown = ""
+    queued_since = 0.0
     while True:
         p = pending(sha)
         if p["state"] == "done":
@@ -185,7 +188,14 @@ def wait_signed(sha: str, progress=lambda m: None, timeout_s: float = 900, poll_
             raise ApprovalError(f"İmzalama başarısız oldu ({p.get('conclusion')}); sürüm kurulmadı. {p.get('url', '')}")
         if p["state"] == "none":
             raise ApprovalError("Bu sürüm için imzalama çalışması bulunamadı.")
-        msg = "İmza bekleniyor (onay gerekli)…" if p["state"] == "waiting" else "Sürüm imzalanıyor…"
+        if p["state"] == "queued":
+            queued_since = queued_since or time.monotonic()
+            if time.monotonic() - queued_since > 120:
+                raise ApprovalError("GitHub'da daha eski bir imzalama sırayı tutuyor; yeni sürüm başlayamadı. "
+                                    "Actions sayfasında bekleyen eski 'FRIDAY signed source release' çalışmasını "
+                                    "iptal et ya da onayla, sonra GÜNCELLE'ye yeniden bas.")
+        msg = {"waiting": "İmza bekleniyor (onay gerekli)…", "queued": "İmzalama sırada bekliyor…"}.get(
+            p["state"], "Sürüm imzalanıyor…")
         if msg != shown:
             progress(msg)
             shown = msg

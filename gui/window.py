@@ -1701,7 +1701,7 @@ class MainWindow(QMainWindow):
                 changed, message = update(progress=emit)
             except SignaturePending as pend:
                 info = ra.pending(pend.sha, pend.current)
-                if info["state"] == "running":            # already approved: just wait for it
+                if info["state"] in ("running", "queued"):  # already approved / about to start: wait
                     ra.wait_signed(pend.sha, progress=emit)
                     changed, message = update(progress=emit)
                 elif info["state"] == "waiting" and not approve_run:

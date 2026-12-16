@@ -46,7 +46,7 @@ class TokenTests(unittest.TestCase):
 class PendingTests(unittest.TestCase):
     def test_states(self):
         for status, concl, want in (("waiting", None, "waiting"), ("in_progress", None, "running"),
-                                    ("queued", None, "running"), ("completed", "success", "done"),
+                                    ("queued", None, "queued"), ("pending", None, "queued"), ("completed", "success", "done"),
                                     ("completed", "cancelled", "failed")):
             api = Api(**{"/actions/runs?head_sha": runs(status, concl),
                          "/compare/": {"commits": [{"commit": {"message": "Yeni arayüz\n\nayrıntı"}}]}})
@@ -103,6 +103,22 @@ class ApproveTests(unittest.TestCase):
         with mock.patch.object(ra, "_call", api), mock.patch.object(ra, "token", return_value="github_pat_x"):
             ra.pending(SHA, CUR)
         self.assertTrue(all(c[2] == "" for c in api.calls))
+
+    def test_a_run_stuck_in_the_queue_gives_up_with_a_reason(self):
+        clock = [0.0]
+        with mock.patch.object(ra, "pending", return_value={"state": "queued"}), \
+                mock.patch.object(ra.time, "monotonic", side_effect=lambda: clock[0]):
+            def sleep(s):
+                clock[0] += s
+            with self.assertRaises(ra.ApprovalError) as c:
+                ra.wait_signed(SHA, sleep=sleep, timeout_s=900)
+        self.assertIn("eski bir imzalama", str(c.exception))
+        self.assertLess(clock[0], 200)
+
+    def test_workflow_replaces_an_unapproved_old_run(self):
+        from pathlib import Path
+        y = (Path(__file__).resolve().parents[1] / ".github/workflows/release-sign.yml").read_text("utf-8")
+        self.assertIn("cancel-in-progress: true", y)
 
     def test_wait_signed(self):
         seq = iter([{"state": "waiting"}, {"state": "running"}, {"state": "running"}, {"state": "done"}])
