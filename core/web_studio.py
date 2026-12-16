@@ -50,6 +50,25 @@ Hard rules:
 Reply with the HTML file only."""
 
 
+GAME_RULES = """You are a senior game designer and HTML5 game programmer. Produce ONE complete, polished,
+PLAYABLE browser game as index.html for the brief below.
+Hard rules:
+- One file: <!doctype html>, <html lang="tr">, <meta charset>, viewport meta, <title>, CSS in one <style>,
+  the game in one <script> at the end. Plain JavaScript + <canvas> (2D) — no libraries, no build step,
+  no external requests at all (no fonts, images, sounds from the network). Graphics are drawn in code
+  (shapes, gradients, particles); sound effects, if any, are made with the Web Audio API in code.
+- A real game loop with requestAnimationFrame and delta time; the canvas fills the window and resizes.
+- A title screen ("Başlamak için Enter / dokun"), the game, a visible score/lives/level HUD, game over and
+  restart. Pause on P or Escape.
+- Controls: keyboard (arrow keys / WASD, Space) AND touch/mouse, explained on the title screen.
+- Real gameplay: goals, increasing difficulty, collisions, feedback (particles, screen shake, flashes).
+- Original: no real game's characters, names or logos. Text in the brief's language.
+- No JavaScript errors.
+Reply with the HTML file only."""
+
+GAMES_ROOT = Path.home() / "Documents" / "FRIDAY" / "Oyunlar"
+
+
 # ── names, folders, versions ────────────────────────────────────────────────
 def slug(text: str) -> str:
     t = str(text or "").translate(str.maketrans("ıİ", "iI"))
@@ -88,8 +107,8 @@ def undo(d: Path) -> bool:
     return True
 
 
-def list_sites(root: Path | None = None) -> list[Path]:
-    r = root or ROOT
+def list_sites(root: Path | None = None, games: bool = False) -> list[Path]:
+    r = root or (GAMES_ROOT if games else ROOT)
     if not r.is_dir():
         return []
     return sorted((p for p in r.iterdir() if (p / "index.html").is_file()),
@@ -205,6 +224,82 @@ def browser_check(index: Path, shot: Path | None = None, timeout_s: float = 40) 
     return problems, ""
 
 
+_JS_CANVAS = r"""
+() => {
+  const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  if (!c) return {canvas: false};
+  let sig = '', lit = 0;
+  try {
+    const x = document.createElement('canvas'); x.width = 64; x.height = 36;
+    const g = x.getContext('2d'); g.drawImage(c, 0, 0, 64, 36);
+    const d = g.getImageData(0, 0, 64, 36).data;
+    let h = 0;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; h = (h * 31 + v) | 0; if (v > 30) lit++; }
+    sig = String(h);
+  } catch (e) { sig = 'x'; }
+  const r = c.getBoundingClientRect();
+  return {canvas: true, w: r.width, h: r.height, sig, lit};
+}
+"""
+
+
+def game_check(index: Path, shot: Path | None = None, timeout_s: float = 40) -> tuple[list[str], str]:
+    """Play the game for a few seconds in a headless browser: it must draw, move,
+    take input and raise no errors. (problems, note)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return [], "oyun denetimi yapılamadı (playwright yok)"
+    problems: list[str] = []
+    try:
+        with sync_playwright() as pw:
+            try:
+                b = pw.chromium.launch()
+            except Exception:
+                try:
+                    b = pw.chromium.launch(channel="chrome")
+                except Exception as e:
+                    return [], f"oyun denetimi yapılamadı ({str(e)[:80]})"
+            try:
+                page = b.new_page(viewport={"width": 1280, "height": 720})
+                errs: list[str] = []
+                page.on("pageerror", lambda e: errs.append(str(e)[:160]))
+                page.route(re.compile(r"^https?://"), lambda route: route.abort())
+                page.goto(index.as_uri(), wait_until="load", timeout=timeout_s * 1000)
+                page.wait_for_timeout(700)
+                first = page.evaluate(_JS_CANVAS)
+                if not first.get("canvas"):
+                    problems.append("oyunda <canvas> yok")
+                else:
+                    if first.get("w", 0) < 300 or first.get("h", 0) < 200:
+                        problems.append("oyun alanı çok küçük (pencereyi doldurmuyor)")
+                    for key in ("Enter", "Space"):
+                        page.keyboard.press(key)
+                        page.wait_for_timeout(250)
+                    page.mouse.click(640, 360)
+                    for key in ("ArrowRight", "ArrowLeft", "ArrowUp", "KeyD", "Space"):
+                        page.keyboard.down(key)
+                        page.wait_for_timeout(180)
+                        page.keyboard.up(key)
+                    page.wait_for_timeout(600)
+                    a = page.evaluate(_JS_CANVAS)
+                    page.wait_for_timeout(700)
+                    z = page.evaluate(_JS_CANVAS)
+                    if a.get("lit", 0) < 4 and z.get("lit", 0) < 4:
+                        problems.append("ekran boş görünüyor (bir şey çizilmiyor)")
+                    if len({first.get("sig"), a.get("sig"), z.get("sig")}) < 2:
+                        problems.append("oyun hareket etmiyor (başladıktan sonra görüntü değişmedi)")
+                    if shot is not None:
+                        page.screenshot(path=str(shot))
+                for e in errs:
+                    problems.append(f"JavaScript hatası: {e}")
+            finally:
+                b.close()
+    except Exception as e:
+        return [], f"oyun denetimi yapılamadı ({str(e)[:80]})"
+    return problems, ""
+
+
 # ── local preview server ────────────────────────────────────────────────────
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
@@ -237,8 +332,11 @@ def serve(root: Path | None = None) -> str:
 
 
 def url_for(d: Path, root: Path | None = None) -> str:
+    """One preview server for sites and games: it serves the folder above both
+    (Documents/FRIDAY), so opening a game never closes a site's preview."""
     from urllib.parse import quote
-    return f"{serve(root)}/{quote(d.name)}/index.html?v={int(time.time())}"
+    d = Path(d)
+    return f"{serve(d.parent.parent)}/{quote(d.parent.name)}/{quote(d.name)}/index.html?v={int(time.time())}"
 
 
 # ── the job ─────────────────────────────────────────────────────────────────
@@ -247,9 +345,21 @@ def _model_text(prompt, tier=None) -> str:
     return gemini.text(prompt, tier=tier or gemini.SMART, timeout_ms=MODEL_TIMEOUT_MS) or ""
 
 
-def make_brief(request: str, ask=None) -> dict:
+def make_brief(request: str, ask=None, kind: str = "site") -> dict:
     ask = ask or _model_text
     from core import gemini
+    if kind == "game":
+        raw = ask(
+            "Write a JSON design brief for this browser game request. Keys: name (short title), "
+            "language (Turkish unless the request says otherwise), genre, goal, mechanics (list), controls, "
+            "difficulty_curve, palette (4-5 hex colours), art_style, sounds (list of effects), "
+            "screens (title/game/game over), notes. JSON only.\n\n"
+            f"REQUEST: {request}")
+        brief = gemini.parse_json(raw, default=None) if raw else None
+        if not isinstance(brief, dict):
+            brief = {"name": request[:40], "language": "Turkish"}
+        brief.update(request=request, kind="game")
+        return brief
     raw = ask(
         "Write a JSON design brief for this website request. Keys: name (short site/brand name), "
         "language (the language of the copy; Turkish unless the request says otherwise), audience, "
@@ -269,12 +379,13 @@ def write_page(brief: dict, *, hero: bool, ask=None, current: str = "", change: 
     ask = ask or _model_text
     b = dict(brief)
     b["hero_image_file"] = "hero.png" if hero else ""
+    rules = GAME_RULES if b.get("kind") == "game" else DESIGN_RULES
     if current:
-        prompt = (DESIGN_RULES + "\n\nCHANGE the existing page below as the user asks. Keep everything "
+        prompt = (rules + "\n\nCHANGE the existing page below as the user asks. Keep everything "
                   "they did not ask to change. Return the whole updated file.\n\nUSER'S CHANGE: " + change +
                   "\n\nBRIEF:\n" + json.dumps(b, ensure_ascii=False) + "\n\nCURRENT index.html:\n" + current)
     else:
-        prompt = DESIGN_RULES + "\n\nBRIEF:\n" + json.dumps(b, ensure_ascii=False)
+        prompt = rules + "\n\nBRIEF:\n" + json.dumps(b, ensure_ascii=False)
     if problems:
         prompt += ("\n\nThe last version had these problems; fix every one and change nothing else:\n- "
                    + "\n- ".join(problems))
@@ -301,11 +412,17 @@ def _hero(brief: dict, d: Path, say) -> bool:
 
 
 def build(request: str, *, root: Path | None = None, ask=None, images: bool = True,
-          check=browser_check, say=lambda t: None, stage=lambda t: None) -> dict:
-    """Design a new site. Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
+          check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site") -> dict:
+    """Design a new site (kind="site") or game (kind="game").
+    Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
     try:
-        stage("tasarım planı")
-        brief = make_brief(request, ask)
+        game = kind == "game"
+        if game:
+            root = root or GAMES_ROOT
+            images = False                     # a game draws its own graphics
+        check = check or (game_check if game else browser_check)
+        stage("oyun tasarımı" if game else "tasarım planı")
+        brief = make_brief(request, ask, kind="game" if game else "site")
         d = site_dir(brief.get("name") or request, root)
         if (d / "index.html").exists():
             d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
@@ -322,11 +439,15 @@ def build(request: str, *, root: Path | None = None, ask=None, images: bool = Tr
         return {"ok": False, "note": f"Web tasarımı yarıda kaldı: {e}"}
 
 
-def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=browser_check,
+def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=None,
            stage=lambda t: None) -> dict:
     try:
         d = Path(d)
         brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}
+        if brief.get("kind") == "game":
+            check = check or game_check
+            root = root or GAMES_ROOT
+        check = check or browser_check
         current = (d / "index.html").read_text("utf-8")
         hero = (d / "hero.png").is_file()
         stage("değişiklik yapılıyor")

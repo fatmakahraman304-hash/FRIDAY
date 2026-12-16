@@ -167,3 +167,65 @@ class PluginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+GAME = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Yıldız Avcısı</title>
+<style>html,body{margin:0;height:100%;background:#02070d}canvas{display:block}</style></head><body>
+<canvas id="c"></canvas><script>
+const c=document.getElementById('c'),g=c.getContext('2d');let W,H,t=0,x=100,on=false,score=0;
+function rs(){W=c.width=innerWidth;H=c.height=innerHeight}addEventListener('resize',rs);rs();
+addEventListener('keydown',e=>{if(e.key==='Enter')on=true;if(e.key==='ArrowRight')x+=20;});
+addEventListener('pointerdown',()=>on=true);
+function loop(ts){t+=1;g.fillStyle='#02070d';g.fillRect(0,0,W,H);g.fillStyle='#35d4ff';
+g.beginPath();g.arc(x+Math.sin(t/10)*50,H/2,40,0,7);g.fill();g.fillStyle='#fff';g.font='30px sans-serif';
+g.fillText(on?'Skor '+(score++):'Başlamak için Enter',40,60);requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script></body></html>"""
+
+FROZEN = GAME.replace("requestAnimationFrame(loop)}requestAnimationFrame(loop);", "}loop(0);")
+
+
+class GameAsk(Ask):
+    def __call__(self, prompt, tier=None):
+        self.prompts.append(prompt)
+        if "JSON design brief" in prompt:
+            return json.dumps({"name": "Yıldız Avcısı", "genre": "arcade"})
+        return self.pages.pop(0)
+
+
+@unittest.skipUnless(HAVE_BROWSER, "headless browser not available")
+class GameTests(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.root = Path(self.t.name) / "Oyunlar"
+
+    def tearDown(self):
+        with ws._srv_lock:
+            if ws._srv["server"] is not None:
+                ws._srv["server"].shutdown()
+                ws._srv.update(server=None, root=None)
+        self.t.cleanup()
+
+    def test_a_game_is_played_checked_and_served(self):
+        ask = GameAsk(GAME)
+        res = ws.build("uzay oyunu", root=self.root, ask=ask, kind="game")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["problems"], [])
+        self.assertIn("PLAYABLE browser game", ask.prompts[1])
+        brief = json.loads((Path(res["dir"]) / "brief.json").read_text("utf-8"))
+        self.assertEqual(brief["kind"], "game")
+        self.assertIn("/Oyunlar/", res["url"])
+        self.assertIn("Yıldız Avcısı", urllib.request.urlopen(res["url"], timeout=5).read().decode())
+
+    def test_a_frozen_game_goes_back_for_a_fix(self):
+        ask = GameAsk(FROZEN, GAME)
+        res = ws.build("uzay oyunu", root=self.root, ask=ask, kind="game")
+        self.assertTrue(res["ok"])
+        self.assertIn("hareket etmiyor", ask.prompts[-1])
+        self.assertIn("requestAnimationFrame(loop)}", (Path(res["dir"]) / "index.html").read_text("utf-8"))
+
+    def test_game_check_finds_errors(self):
+        p = Path(self.t.name) / "g.html"
+        p.write_text(GAME.replace("let W,H", "boom();let W,H"), "utf-8")
+        probs, _ = ws.game_check(p)
+        self.assertTrue(any("JavaScript" in x for x in probs), probs)

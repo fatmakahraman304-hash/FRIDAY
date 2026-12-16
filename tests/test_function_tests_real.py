@@ -99,7 +99,7 @@ class Undo(unittest.TestCase):
 
     def test_long_jobs_wait_for_the_internet(self):
         with mock.patch.object(fr, "_offline", return_value=True):
-            for fn in (fr.t_dev_build, fr.t_learn_skill, fr.t_image, fr.t_flight, fr.t_prototype):
+            for fn in (fr.t_dev_build, fr.t_learn_skill, fr.t_image, fr.t_flight):
                 self.assertEqual(fn()[0], fr.SKIP, fn.__name__)
 
 

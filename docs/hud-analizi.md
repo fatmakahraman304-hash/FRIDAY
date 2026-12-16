@@ -118,7 +118,6 @@ ayrılan cihaz · çalan hatırlatma.
 | `thinking_studio` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
 | `todo_list` | ✓ Bilgi kartı (eklendi / tamamlandı) |
 | `tv_screen` | ✓ İşlem kartı «TV» |
-| `voice_prototype` | ✓ İşlem kartı «PROTOTİP» |
 | `voice_volume` | ✓ Gösterge (FRIDAY'ın kendi sesi) |
 | `wake_lan` | ✓ İşlem kartı «CİHAZ UYANDIRILIYOR» |
 | `while_away` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |

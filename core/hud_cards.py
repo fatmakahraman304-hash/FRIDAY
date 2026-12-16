@@ -69,7 +69,6 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "night_shift": ("GECE MESAİSİ", "☾", ("mode", "topic")),
     "pc_extra": ("BİLGİSAYAR", "⌘", ("op", "action", "name")),
     "protocol": ("PROTOKOL", "▶", ("name", "action")),
-    "voice_prototype": ("PROTOTİP", "◈", ("mode", "instruction")),
     "workspace_mode": ("ÇALIŞMA DÜZENİ", "▦", ("mode",)),
 }
 

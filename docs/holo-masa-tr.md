@@ -57,10 +57,9 @@ Kapanış ve güncellemede korunur. Bozuk veya sınırı aşan eski not dosyası
 yazılmaz. Widget paneli gerçek saat ve CPU/RAM değerlerini gösterir.
 
 Sesli `holo_desk` aracı aç/kapat, görünümü sıfırla, hazır nesne ve gerçek durum
-sorgusunu destekler. Kamera açma işlemi araç şemasında yoktur. Karmaşık bir
-3D nesne için mevcut `voice_prototype(format=object)` yolu kullanılır: modelden
-gelen OBJ doğrulanır, kaydedilir ve Holo Masa'da gösterilir. Model/araç hatası
-başarı gibi bildirilmez. Bir UI sonucu zamanında alınmazsa `unverified` döner.
+sorgusunu destekler. Kamera açma işlemi araç şemasında yoktur. Karmaşık 3D
+nesneler Blender Stüdyosu ile yapılır. Model/araç hatası başarı gibi
+bildirilmez. Bir UI sonucu zamanında alınmazsa `unverified` döner.
 
 ## Gizlilik ve yaşam döngüsü
 
