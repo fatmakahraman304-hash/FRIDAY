@@ -217,3 +217,42 @@ class LiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnChromeOnlyTests(unittest.TestCase):
+    def test_web_agent_never_opens_the_separate_window(self):
+        from plugins import web_agent as wa
+        from actions import browser_control as bc
+        with mock.patch.object(chrome_bridge, "available", return_value=False), \
+                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
+                mock.patch.object(chrome_bridge, "why_not", return_value="uzantı bağlı değil."), \
+                mock.patch.object(bc._registry, "get") as guest:
+            out = wa.run_task("youtube'da müzik aç", "", "", None, decide_fn=lambda *a: {"action": "done"})
+        guest.assert_not_called()
+        self.assertIn("uzantı bağlı değil", out)
+
+    def test_browser_steps_refuse_instead_of_the_separate_window(self):
+        from actions import browser_control as bc
+        with mock.patch.object(chrome_bridge, "available", return_value=False), \
+                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
+                mock.patch.object(bc._registry, "get") as guest:
+            out = bc._browser_control({"action": "get_text"}, None, None)
+        guest.assert_not_called()
+        self.assertIn("status=failed", out)
+
+    def test_gemini_does_not_fall_back_to_the_separate_window(self):
+        with mock.patch.dict("os.environ", {"FRIDAY_GEMINI_WEB_IN_TESTS": "1"}), \
+                mock.patch.object(chrome_bridge, "available", return_value=False), \
+                mock.patch.object(chrome_bridge, "own_only", return_value=True), \
+                mock.patch.object(gemini_web, "order", return_value=[0]), \
+                mock.patch.object(gemini_web.GeminiWeb, "get") as guest:
+            data, _, why = gemini_web.draw("kale")
+        self.assertIsNone(data)
+        self.assertIn("Gemini", why)
+        guest.return_value.call.assert_not_called()
+
+    def test_shipped_version_matches_the_folder(self):
+        import json
+        v = json.loads((chrome_bridge.FOLDER / "manifest.json").read_text("utf-8"))["version"]
+        self.assertEqual(chrome_bridge.shipped_version(), v)
+        self.assertFalse(chrome_bridge.outdated(v))

@@ -1336,6 +1336,17 @@ def _bridge_ok(browser) -> bool:
         return False
 
 
+def _own_chrome_only(browser) -> bool:
+    if browser and str(browser).lower().strip() not in ("chrome", "google chrome", "google-chrome", "default", ""):
+        return False
+    try:
+        from core import chrome_bridge
+        return chrome_bridge.own_only()
+    except Exception as e:
+        print(f"[Browser] köprü ayarı okunamadı: {e}")
+        return False
+
+
 def _via_bridge(action: str, params: dict) -> str:
     """Do one browser step in the owner's own Chrome (active tab)."""
     from core import chrome_bridge
@@ -1474,6 +1485,13 @@ def _browser_control(
     # owner is looking at, with their sign-ins — not in a separate guest window.
     if _bridge_ok(browser) and action in _BRIDGE_ACTIONS:
         result = _via_bridge(action, params)
+        _log(player, result)
+        return result
+    if action in _BRIDGE_ACTIONS and _own_chrome_only(browser):
+        from core import chrome_bridge
+        result = outcome.failed("browser_control", (chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor.")
+                                + " Ayrı FRIDAY penceresi kullanılmıyor (yalnız senin Chrome'un).",
+                                operation=action)
         _log(player, result)
         return result
 
