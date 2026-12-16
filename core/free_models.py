@@ -20,8 +20,28 @@ BASES = {
     # FreeLLMAPI (github.com/tashfeenahmed/freellmapi) running on this computer:
     # one address in front of ~87 providers' free tiers; its router picks the
     # best model that still has quota ("auto") and moves on when one is full.
-    "freellmapi": "http://127.0.0.1:3001/v1",
+    "freellmapi": "http://127.0.0.1:31415/v1",     # the desktop app; Docker uses :3001
 }
+FREELLMAPI_PORTS = (31415, 3001)
+
+
+def freellmapi_base(value) -> str:
+    """FreeLLMAPI runs on THIS computer only: accept 127.0.0.1/localhost on any port.
+    An empty value means: find it (desktop app 31415, Docker 3001)."""
+    value = str(value or "").strip().rstrip("/")
+    m = re.fullmatch(r"https?://(127\.0\.0\.1|localhost)(:\d{2,5})?(/v1)?", value)
+    if m:
+        return f"http://127.0.0.1{m.group(2) or ''}/v1"
+    if value:
+        return ""
+    import socket
+    for port in FREELLMAPI_PORTS:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                return f"http://127.0.0.1:{port}/v1"
+        except OSError:
+            continue
+    return BASES["freellmapi"]
 FAST = (
     ("freellmapi", "auto"),
     ("groq", "openai/gpt-oss-20b"),
@@ -88,6 +108,8 @@ def specs(role="smart", block=None):
         key = str(cfg.get("api_key") or "").strip()
         if provider == "cloudflare":
             base = cloudflare_base(cfg.get("base_url"))
+        elif provider == "freellmapi":
+            base = freellmapi_base(cfg.get("base_url"))
         else:
             base = str(cfg.get("base_url") or BASES[provider]).rstrip("/")
             if base != BASES[provider]:
