@@ -777,8 +777,8 @@ def life_items():
 # area with nothing measurable shows no percentage at all.
 AREAS = ("Ses ve konuşma", "Tek beyin ve cihazlar", "Bilgisayar kontrolü", "Kod ajanı", "Projeksiyon ve TV",
          "Hologram ve Holo Masa", "Blender", "Uygulamalar (Composio)", "Akıllı ev", "Tartışma odası",
-         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Tarayıcı ve Gemini", "Mimari ve AutoCAD", "Photoshop",
-         "Sistem sağlığı")
+         "Arayüz ve HUD", "Arka plan görevleri", "Günlük araçlar", "Tarayıcı ve Gemini", "WhatsApp", "Mimari ve AutoCAD",
+         "Photoshop", "Sistem sağlığı")
 _WISH_AREA = {
     "150+ uygulama (Gmail, Google, Notion…)": "Uygulamalar (Composio)",
     "Her cihazda FRIDAY · ortak beyin ve hafıza": "Tek beyin ve cihazlar",
@@ -901,8 +901,10 @@ def plan(registry=None, components=True, devices=True, jobs=True):
 
 def run(progress=None, registry=None, components=True, timeout=1900.0, workers=8, items=None) -> list[dict]:
     """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
-    from core import full_authority
-    with full_authority.suspended():           # the audit must meet every gate, Tam Yetki or not
+    from core import audit_mode, full_authority
+    # Tam Yetki never answers for the audit; the audit answers its own questions (core/audit_mode.py):
+    # yes for its own test things, no for anything that could not be undone — the HUD is never asked.
+    with full_authority.suspended(), audit_mode.running():
         return _run(progress, registry, components, timeout, workers, items)
 
 

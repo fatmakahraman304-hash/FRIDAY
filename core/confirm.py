@@ -85,6 +85,7 @@ def _log(msg: str) -> None:
 
 
 AUTO = "[TAM_YETKI]"
+AUDIT = "[DENETIM]"
 PENDING = "[CONFIRMATION_PENDING]"
 
 
@@ -104,6 +105,26 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     the action runs at once, here, and its result is returned — except money,
     which is still asked."""
     global _pending
+
+    try:
+        from core import audit_mode
+        on_audit = audit_mode.on_audit_thread() or audit_mode.is_audit_thing(key, detail)
+    except Exception as e:
+        _swallowed(e)
+        on_audit = False
+    if on_audit:
+        # The system audit asks nobody: its own test things are a yes, everything else a no.
+        yes, why = audit_mode.decide(key, title, detail)
+        audit_mode._note(f"{title}: {'evet' if yes else 'hayır'} ({why})")
+        if not yes:
+            _log(f"SYS: Denetim — yapılmadı: {title} ({why})")
+            return f"{AUDIT} Denetim sırasında yapılmadı: {title} ({why}). Hiçbir şey değişmedi."
+        _log(f"SYS: Denetim — onay sormadan: {title} ({why})")
+        try:
+            result = outcome.result_text(key, run())
+        except Exception as e:
+            return f"{AUDIT} '{title}' denendi ama olmadı: {e}"
+        return f"{AUTO} Denetim kendi deneme işini onaylayıp yaptı: {title}. Sonuç: {result}"
 
     try:
         from core import full_authority

@@ -93,6 +93,29 @@ def t_own_chrome():
               + (" · " + " · ".join(notes) if notes else "; ayrı FRIDAY penceresi kullanılmıyor"))
 
 
+def t_page_in_background():
+    """example.com in a minimised window of its own in the owner's Chrome, read, closed — or None
+    when the bridge is not there (the caller then uses the older, visible way)."""
+    bridge, _why = _bridge_or_reason()
+    if bridge is None:
+        return None
+    job = "denetim-sayfa"
+    try:
+        bridge.call("open", 60, job=job, url="https://example.com")
+        got = bridge.call("url", 10, job=job) or {}
+    except Exception as exc:
+        return _r(FAIL, f"Chrome'da sayfa açılamadı: {str(exc)[:120]}")
+    finally:
+        try:
+            bridge.call("close", 10, job=job)
+        except Exception as e:
+            _swallowed(e)
+    if "Example Domain" not in str(got.get("title", "")):
+        return _r(FAIL, f"Sayfa açıldı ama başlığı okunamadı ({str(got)[:80]})")
+    return _r(OK, "Chrome'unda arka planda (küçültülmüş ayrı pencerede) sayfa açıldı, okundu ve penceresi kapatıldı; "
+                  "senin sekmelerine dokunulmadı")
+
+
 def _gemini_state():
     import asyncio
     from core import gemini_web
@@ -321,8 +344,39 @@ def t_reactor():
                   "petek + veri akışı arka planı" + extra)
 
 
+# ── WhatsApp ────────────────────────────────────────────────────────────────
+def t_whatsapp_app():
+    """WhatsApp Desktop is installed (FRIDAY sends and reads through it)."""
+    import os
+    import subprocess
+    if os.name != "nt":
+        return _r(SKIP, "WhatsApp Masaüstü denetimi Windows'ta yapılır")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "(Get-AppxPackage -Name '*WhatsApp*' | Select-Object -First 1).Version"],
+                             capture_output=True, text=True, timeout=25, creationflags=0x08000000).stdout.strip()
+    except Exception as exc:
+        return _r(WARN, f"WhatsApp kurulumu okunamadı: {str(exc)[:80]}")
+    if not out:
+        return _r(FAIL, "WhatsApp Masaüstü kurulu değil; FRIDAY WhatsApp'tan mesaj gönderemez",
+                  "Microsoft Store'dan WhatsApp'ı kur (ücretsiz) ve telefonunla bir kez eşle.")
+    return _r(OK, f"WhatsApp Masaüstü kurulu (sürüm {out})")
+
+
+def t_whatsapp_self():
+    """Who 'kendime' is in WhatsApp: the audit sends its test message only there."""
+    from core import audit_mode
+    me = audit_mode._self_contact()
+    if not me:
+        return _r(WARN, "WhatsApp'taki kendi sohbetinin adı kayıtlı değil; mesaj denemesi yapılamıyor",
+                  "FRIDAY'e 'denetim için kendime mesaj adım: <WhatsApp'taki kendi adın>' de.")
+    return _r(OK, f"Denetim WhatsApp'ta yalnız kendi sohbetine ({me}) yazar; başkasına asla göndermez, onay da sormaz")
+
+
 def tests():
     return [
+        ("WhatsApp Masaüstü kurulu", "WhatsApp", t_whatsapp_app),
+        ("WhatsApp: kendi sohbetin", "WhatsApp", t_whatsapp_self),
         ("Kendi Chrome'unda sayfa aç, oku, kapat (köprü)", "Tarayıcı ve Gemini", t_own_chrome),
         ("Gemini kendi Chrome'unda (oturum, yazı kutusu)", "Tarayıcı ve Gemini", t_gemini_own),
         ("Arena kendi Chrome'unda (site / oyun tasarımı)", "Tarayıcı ve Gemini", t_arena),

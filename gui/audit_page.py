@@ -128,6 +128,7 @@ class AuditPage(QWidget):
     _planned = pyqtSignal(list)
     _ui_tour_sig = pyqtSignal(object, object)      # (result box, threading.Event) — runs on the Qt thread
     _device_sig = pyqtSignal(str, dict)
+    _tidy_sig = pyqtSignal(object, object)         # (result box, threading.Event) — closes panels on the Qt thread
 
     def __init__(self, parent=None, registry=None):
         super().__init__(parent)
@@ -225,6 +226,7 @@ class AuditPage(QWidget):
         self._ui_tour_sig.connect(self._run_ui_tour)
         self._planned.connect(self._on_planned)
         self._device_sig.connect(self._on_device)
+        self._tidy_sig.connect(self._tidy_panels)
         # a device joining while this page is open is checked at once
         try:
             from core import sync_hub
@@ -272,6 +274,9 @@ class AuditPage(QWidget):
         self._started = time.monotonic()
 
         def work():
+            from core import audit_mode
+            snap = audit_mode.snapshot()
+            audit_mode.bind_ui(self._panels_closer())
             try:
                 items = system_audit.plan(self._registry)
                 self._planned.emit(items)
@@ -280,9 +285,49 @@ class AuditPage(QWidget):
             except Exception as exc:
                 rows = [{"group": system_audit.G_CODE, "title": "Denetim", "status": "fail",
                          "detail": f"Denetim yarıda kaldı: {exc}", "fix": "", "seconds": 0}]
+            try:                                   # close everything the audit opened
+                t = audit_mode.tidy(snap)
+                rows.append({"group": system_audit.G_ENV, "title": "Denetim sonrası temizlik", "fix": t["fix"],
+                             "status": t["status"], "detail": t["detail"], "seconds": 0})
+            except Exception as exc:
+                rows.append({"group": system_audit.G_ENV, "title": "Denetim sonrası temizlik", "status": "warn",
+                             "detail": f"Temizlik yarıda kaldı: {exc}", "fix": "", "seconds": 0})
             self._done.emit(rows)
         self._thread = threading.Thread(target=work, daemon=True, name="friday-system-audit")
         self._thread.start()
+
+    # ── after the audit: every panel it opened is closed, this page stays ─────
+    def _panels_closer(self):
+        def close() -> list:
+            box, done = {}, threading.Event()
+            self._tidy_sig.emit(box, done)
+            done.wait(30)
+            return box.get("closed", [])
+        return close
+
+    def _tidy_panels(self, box, done):
+        closed = []
+        try:
+            win = self.window()
+            for _ in range(16):
+                things = [(n, c) for n, c in (win.open_things() if hasattr(win, "open_things") else [])
+                          if n != type(self).__name__]
+                if not things:
+                    break
+                name, fn = things[0]
+                try:
+                    fn()
+                except Exception as e:
+                    _swallowed(e)
+                closed.append(name)
+                if closed.count(name) > 2:         # it will not close: leave it
+                    break
+            win._hud_cam_stack.setCurrentWidget(self)
+        except Exception as e:
+            _swallowed(e)
+        finally:
+            box["closed"] = sorted(set(closed))
+            done.set()
 
     # ── ARAYÜZ: every panel opened and closed, on the Qt thread ──────────────
     def _ui_tour_rows(self) -> list:
