@@ -14,8 +14,12 @@ from pathlib import Path
 PLUGIN = {
     "name": "web_studio",
     "description": (
-        "Design a WEBSITE / landing page / portfolio / web page for the user, in the background, and "
-        "show it live on FRIDAY's HUD. action='create' with prompt = what the site is for, in the "
+        "THE tool for every WEBSITE and every GAME the user wants made — always use this (not background "
+        "tasks, not the coding agent) for 'web sitesi yap / tasarla', 'landing page', 'portfolyo', "
+        "'bir oyun yap', 'yılan oyunu', 'platform oyunu', 'uzay oyunu'. kind='site' (default) designs a "
+        "website; kind='game' makes a complete PLAYABLE browser game (title screen, score, levels, "
+        "keyboard + touch). It works in the background and shows the result live on FRIDAY's HUD, where "
+        "the user can play / click it. action='create' with prompt = what the site or game is, in the "
         "user's words plus any details (business, style, sections, colours); 'edit' with prompt = "
         "the change ('başlığı büyüt', 'iletişim bölümü ekle', 'daha koyu yap') changes the site on "
         "screen (or the named one); 'undo' goes back one version; 'show' opens a site again; 'list' "
@@ -29,7 +33,8 @@ PLUGIN = {
             "action": {"type": "STRING", "description": "create | edit | undo | show | list | folder | status"},
             "prompt": {"type": "STRING", "description": "create: what to design; edit: the change"},
             "site": {"type": "STRING", "description": "optional: which site (its name); empty = the last one"},
-            "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true)"},
+            "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true; sites only)"},
+            "kind": {"type": "STRING", "description": "site | game"},
         },
         "required": ["action"],
     },
@@ -56,17 +61,18 @@ def _card(player, title, detail, state="running"):
             _swallowed(_swallowed_exc)
 
 
-def _show(player, url, name):
+def _show(player, url, name, game=False):
     if player and hasattr(player, "show_web"):
         try:
-            player.show_web(url, f"WEB STÜDYOSU · {name}")
+            player.show_web(url, f"{'OYUN' if game else 'WEB'} STÜDYOSU · {name}")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
 
 def _pick(site: str):
     from core import web_studio as ws
-    sites = ws.list_sites()
+    sites = sorted(ws.list_sites() + ws.list_sites(games=True),
+                   key=lambda p: (p / "index.html").stat().st_mtime, reverse=True)
     if site:
         key = ws.slug(site)
         for d in sites:
@@ -81,20 +87,24 @@ def _pick(site: str):
 
 def _run(kind, player, speak, **kw):
     from core import web_studio as ws
-    title = "WEB STÜDYOSU"
+    game = kw.get("what") == "game" or (kind == "edit" and "Oyunlar" in str(kw.get("dir", "")))
+    title = "OYUN STÜDYOSU" if game else "WEB STÜDYOSU"
     stage = lambda t: _card(player, title, t)            # noqa: E731
     say = lambda t: _log(player, t)                      # noqa: E731
     with _lock:
         _job.update(state="running", started=time.time(), note="")
     try:
         if kind == "create":
-            res = ws.build(kw["prompt"], images=kw.get("images", True), say=say, stage=stage)
+            res = ws.build(kw["prompt"], images=kw.get("images", True), say=say, stage=stage,
+                           kind="game" if game else "site")
         else:
             res = ws.revise(kw["dir"], kw["prompt"], stage=stage)
         if res.get("ok"):
-            _show(player, res["url"], res.get("name", ""))
+            _show(player, res["url"], res.get("name", ""), game)
             _card(player, title, "hazır · " + str(res.get("name", "")), "ok")
-            sentence = (f"Site hazır, ekranda: {res.get('name', '')}."
+            what = "Oyun" if game else "Site"
+            sentence = (f"{what} hazır, ekranda: {res.get('name', '')}."
+                        + (" Başlamak için Enter'a bas ya da ekrana dokun." if game else "")
                         if kind == "create" else "Değişikliği yaptım, ekranda.")
             if res.get("note"):
                 sentence += " Not: " + res["note"][:200]
@@ -131,19 +141,27 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
                 return f"Siteyi tasarlıyorum, {int((time.time() - _job.get('started', time.time())) // 60)} dakikadır."
             return _job.get("note") or "Bekleyen bir web tasarımı yok."
         if action == "list":
-            sites = ws.list_sites()
-            if not sites:
-                return "Henüz tasarlanmış bir site yok."
-            return "Sitelerin: " + ", ".join(d.name for d in sites[:10]) + "."
+            sites, games = ws.list_sites(), ws.list_sites(games=True)
+            if not sites and not games:
+                return "Henüz yapılmış bir site ya da oyun yok."
+            out = []
+            if sites:
+                out.append("Sitelerin: " + ", ".join(d.name for d in sites[:10]) + ".")
+            if games:
+                out.append("Oyunların: " + ", ".join(d.name for d in games[:10]) + ".")
+            return " ".join(out)
         if action in ("create", "edit") and _job["state"] == "running":
             return "Bir siteyi hâlâ tasarlıyorum; bitince söylerim."
         if action == "create":
             if not prompt:
                 return "Nasıl bir site istiyorsun? Ne için olduğunu söyle."
+            kind = str(p.get("kind") or "site").strip().lower()
+            kind = "game" if kind in ("game", "oyun", "games") else "site"
             threading.Thread(target=_run, args=("create", player, speak),
-                             kwargs={"prompt": prompt, "images": p.get("images", True) is not False},
+                             kwargs={"prompt": prompt, "images": p.get("images", True) is not False, "what": kind},
                              daemon=True, name="web-studio").start()
-            return "Siteyi arka planda tasarlıyorum; bir iki dakika içinde ekranda açılacak."
+            return ("Oyunu arka planda yapıyorum; bir iki dakika içinde ekranda oynanır hâlde açılacak."
+                    if kind == "game" else "Siteyi arka planda tasarlıyorum; bir iki dakika içinde ekranda açılacak.")
         d = _pick(site)
         if d is None:
             return "Böyle bir site bulamadım." if site else "Henüz tasarlanmış bir site yok; önce bir tane yapayım mı?"
@@ -160,7 +178,7 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             return "Bir önceki sürüme döndüm, ekranda."
         if action == "show":
             _job["dir"] = str(d)
-            _show(player, ws.url_for(d), d.name)
+            _show(player, ws.url_for(d), d.name, "Oyunlar" in str(d))
             return f"{d.name} ekranda."
         if action == "folder":
             import webbrowser

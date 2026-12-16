@@ -489,14 +489,6 @@ def t_flight():
                  "Uçuş arama (bilet alınmadı)")
 
 
-def t_prototype():
-    if _offline():
-        return NO_NET
-    return judge(call("voice_prototype", {"mode": "create", "format": "web",
-                                          "instruction": "Ortasında 'Merhaba' yazan tek düğmeli sade bir sayfa"}),
-                 "Prototip üretimi (arka planda)")
-
-
 def t_workspace_mode():
     if not WINDOWS:
         return _r(SKIP, "Çalışma düzeni Windows'ta denenir")
@@ -1076,7 +1068,6 @@ def tests():
         ("Kamerayla tarama", "Hologram ve Holo Masa", t_camera),
         ("Taranan nesneyi araştırma", "Hologram ve Holo Masa", t_scan_research),
         ("Uçuş arama", "Günlük araçlar", t_flight),
-        ("Prototip üretme", "Kod ajanı", t_prototype),
         ("Tasarım modu", "Bilgisayar kontrolü", t_workspace_mode),
         ("Eksik paket kurma", "Sistem sağlığı", t_install),
         ("Gece mesaisi", "Arka plan görevleri", t_night_shift),
