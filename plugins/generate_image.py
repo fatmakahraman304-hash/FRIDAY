@@ -18,20 +18,22 @@ PLUGIN = {
         "oluştur', 'logo tasarla'; mode='edit' for changes to the picture just made or a given "
         "image ('rengini değiştir', 'arka planı sil', 'şunu ekle', 'yazıyı kaldır'). Write the "
         "prompt in English, detailed (subject, style, light, composition) and add the user's "
-        "exact wording for any text that must appear. The picture opens on screen by itself."
+        "exact wording for any text that must appear. The picture opens on screen by itself. "
+        "mode='download' when the user likes the picture and says 'indir', 'kaydet', 'beğendim indir': "
+        "it copies the last picture (or image_path) into their Downloads folder (no prompt needed)."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "prompt": {"type": "STRING", "description": "what to draw, or what to change (detailed)"},
-            "mode": {"type": "STRING", "description": "new | edit"},
+            "mode": {"type": "STRING", "description": "new | edit | download"},
             "aspect_ratio": {"type": "STRING",
                              "description": "optional: 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9"},
             "image_path": {"type": "STRING",
                            "description": "edit only: a picture file to change; empty = the last one drawn "
                                           "or the file in the upload box"},
         },
-        "required": ["prompt"],
+        "required": [],
     },
 }
 
@@ -53,6 +55,22 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         prompt = str(p.get("prompt") or "").strip()
         mode = str(p.get("mode") or "new").strip().lower()
         aspect = str(p.get("aspect_ratio") or "").strip()
+        if mode == "download":
+            import shutil
+            from pathlib import Path
+            from core import image_studio
+            src = str(p.get("image_path") or "").strip() or str(image_studio.last_image() or "")
+            if not src or not Path(src).is_file():
+                return "İndirilecek bir resim yok; önce bir resim yapayım mı?"
+            dl = Path.home() / "Downloads"
+            dl.mkdir(parents=True, exist_ok=True)
+            target = dl / Path(src).name
+            n = 2
+            while target.exists():
+                target = dl / f"{Path(src).stem}-{n}{Path(src).suffix}"
+                n += 1
+            shutil.copy2(src, target)
+            return f"Resmi İndirilenler klasörüne kaydettim: {target.name}"
         if not prompt:
             return "Ne çizmemi istersin?"
         source = None

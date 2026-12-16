@@ -184,9 +184,9 @@ class FluidAgentTests(unittest.TestCase):
         self.assertEqual(calls, [1])
 
     def test_old_mode_still_caps_the_chain(self):
-        acts, _ = sa.normalise({"actions": [{"action": "wait"}] * 10})
+        acts, _ = sa.normalise({"actions": [{"action": "wait"}] * 30})
         self.assertEqual(len(acts), sa.MAX_BATCH)
-        acts, _ = sa.normalise({"actions": [{"action": "wait"}] * 10}, sa.FLUID_BATCH)
+        acts, _ = sa.normalise({"actions": [{"action": "wait"}] * 30}, sa.FLUID_BATCH)
         self.assertEqual(len(acts), sa.FLUID_BATCH)
 
     def test_risky_move_in_a_long_chain_still_asks(self):

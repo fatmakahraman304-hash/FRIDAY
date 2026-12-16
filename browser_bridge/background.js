@@ -44,6 +44,12 @@ function allowedUrl(u) {
 }
 
 async function tabOf(job) {
+  if (job === 'active') {                 // the tab the owner is looking at, in their own window
+    const [t] = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+    if (!t) throw new Error('açık sekme yok');
+    if (!/^https?:/.test(t.url || '')) throw new Error('bu sekmede çalışılamaz: ' + (t.url || '').slice(0, 40));
+    return t;
+  }
   const wid = windows[job];
   if (wid === undefined) throw new Error('pencere yok: ' + job);
   const tabs = await chrome.tabs.query({windowId: wid});
@@ -108,6 +114,40 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
     case 'send':
       return inPage((await tabOf(job)).id, opSend, []);
+    case 'page_text':
+      return inPage((await tabOf(job)).id, opPageText, []);
+    case 'click':
+      return inPage((await tabOf(job)).id, opClick, [String(msg.selector || ''), String(msg.text || '')]);
+    case 'fill':
+      return inPage((await tabOf(job)).id, opFill, [String(msg.selector || ''), String(msg.text || ''),
+                                                    msg.clear !== false]);
+    case 'key':
+      return inPage((await tabOf(job)).id, opKey, [String(msg.key || 'Enter')]);
+    case 'scroll':
+      return inPage((await tabOf(job)).id, opScroll, [String(msg.direction || 'down'), Number(msg.amount || 500)]);
+    case 'url': {
+      const t = await tabOf(job); return {url: t.url, title: t.title};
+    }
+    case 'back':
+      await chrome.tabs.goBack((await tabOf(job)).id); return true;
+    case 'forward':
+      await chrome.tabs.goForward((await tabOf(job)).id); return true;
+    case 'reload':
+      await chrome.tabs.reload((await tabOf(job)).id); return true;
+    case 'close_tab':
+      await chrome.tabs.remove((await tabOf(job)).id); return true;
+    case 'screenshot': {
+      const t = await tabOf(job);
+      const data = await chrome.tabs.captureVisibleTab(t.windowId, {format: 'png'});
+      return {data: data.split(',')[1]};
+    }
+    case 'attached':
+      return inPage((await tabOf(job)).id, opAttached, []);
+    case 'answer':
+      return inPage((await tabOf(job)).id, opAnswer, []);
+    case 'attach':
+      return inPage((await tabOf(job)).id, opAttach, [String(msg.name || 'resim.png'), String(msg.mime || 'image/png'),
+                                                      String(msg.data || '')]);
     case 'fetch': {                     // with the owner's cookies; the extension is not bound by CORS
       if (!allowedUrl(msg.url) && !/^blob:|^data:/.test(msg.url || '')) throw new Error('adres yok');
       if (/^blob:/.test(msg.url)) return inPage((await tabOf(job)).id, opBlob, [msg.url]);
@@ -179,6 +219,136 @@ function opSend() {
   const ed = document.activeElement;
   if (ed) ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
   return false;
+}
+
+function opAnswer() {
+  // The last answer: its text and every code block in it, exactly as written.
+  const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
+  const last = resp[resp.length - 1];
+  if (!last) return {text: '', codes: [], canvas: false};
+  const codes = [...last.querySelectorAll('pre')].map(p => {
+    const c = p.querySelector('code') || p; return c.textContent || '';
+  }).filter(t => t.trim().length > 0);
+  const canvas = !!last.querySelector('immersive-entry-chip, [data-test-id*="immersive"], .immersive-entry-chip');
+  return {text: (last.innerText || '').slice(0, 200000), codes, canvas};
+}
+
+function opAttach(name, mime, b64) {
+  // Hand a picture to the page the way pasting it would.
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const file = new File([u], name, {type: mime});
+  const dt = new DataTransfer(); dt.items.add(file);
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const ed = eds[eds.length - 1];
+  if (ed) {
+    ed.focus();
+    ed.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+  }
+  const inp = [...document.querySelectorAll('input[type=file]')].pop();
+  if (inp && !ed) {
+    inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  return {ok: !!(ed || inp)};
+}
+
+function opPageText() {
+  return {url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 60000)};
+}
+
+function opClick(selector, text) {
+  // helpers live inside: executeScript sends only this one function to the page
+  function _visible(e) {
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  function _find(selector, text) {
+    if (selector) {
+      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
+    }
+    if (text) {
+      const want = text.trim().toLowerCase();
+      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
+                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
+        .filter(_visible);
+      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
+      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
+             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
+    }
+    return null;
+  }
+
+
+  const el = _find(selector, text);
+  if (!el) return {ok: false, why: 'bulunamadı: ' + (text || selector)};
+  el.scrollIntoView({block: 'center'});
+  el.click();
+  return {ok: true, clicked: ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').slice(0, 80)};
+}
+
+function opFill(selector, text, clear) {
+  // helpers live inside: executeScript sends only this one function to the page
+  function _visible(e) {
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  function _find(selector, text) {
+    if (selector) {
+      try { const el = [...document.querySelectorAll(selector)].find(_visible); if (el) return el; } catch (e) {}
+    }
+    if (text) {
+      const want = text.trim().toLowerCase();
+      const pool = [...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],' +
+                                                 'input[type=submit],input[type=button],label,summary,li,span,div')]
+        .filter(_visible);
+      const label = e => ((e.innerText || e.value || e.getAttribute('aria-label') || e.title || '') + '').trim().toLowerCase();
+      return pool.find(e => label(e) === want) || pool.find(e => label(e).startsWith(want)) ||
+             pool.filter(e => label(e).includes(want)).sort((a, b) => label(a).length - label(b).length)[0] || null;
+    }
+    return null;
+  }
+
+
+  let el = selector ? _find(selector, '') : null;
+  if (!el && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) el = document.activeElement;
+  if (!el) el = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable=true]')].find(_visible);
+  if (!el) return {ok: false, why: 'yazılacak alan yok'};
+  el.focus();
+  if (el.isContentEditable) {
+    if (clear) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    document.execCommand('insertText', false, text);
+  } else {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    const v = clear ? text : (el.value || '') + text;
+    if (setter && setter.set) setter.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+    el.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  return {ok: true};
+}
+
+function opKey(key) {
+  const el = document.activeElement || document.body;
+  const opts = {key, code: key, bubbles: true, cancelable: true};
+  el.dispatchEvent(new KeyboardEvent('keydown', opts));
+  el.dispatchEvent(new KeyboardEvent('keyup', opts));
+  if (key === 'Enter' && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
+  return {ok: true};
+}
+
+function opScroll(direction, amount) {
+  const d = direction === 'up' ? -amount : amount;
+  window.scrollBy({top: d, behavior: 'instant'});
+  return {ok: true, y: window.scrollY};
+}
+
+function opAttached() {
+  return [...document.querySelectorAll('uploader-file-preview, .file-preview, [data-test-id*="file-preview"], img[src^="blob:"]')]
+    .filter(e => { const r = e.getBoundingClientRect(); return r.width > 10; }).length;
 }
 
 async function opBlob(src) {

@@ -15,6 +15,7 @@ from tests.test_gemini_web import _Handler, _png
 
 def _port_free(port):
     s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # a just-closed test server lingers in TIME_WAIT
     try:
         s.bind(("127.0.0.1", port))
         return True
@@ -118,6 +119,48 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(any("hesap 2 ile" in s for s in said), said)
         self.assertEqual(drv.call(drv.scan(), 60), [0, 1])
         drv.call(drv.close(), 20)
+
+    def test_gemini_writes_code_through_the_owners_chrome(self):
+        _Handler.modes = {0: "limit", 1: "code"}
+        gemini_web.set_accounts([0, 1])
+        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        ans = drv.call(drv.ask_text("uzay oyunu yap"), 120)
+        self.assertEqual(ans["account"], 1)
+        self.assertEqual(len(ans["codes"]), 1)
+        self.assertIn("<canvas></canvas>", ans["codes"][0])
+        self.assertIn("uzay oyunu", ans["codes"][0])
+        drv.call(drv.close(), 20)
+
+    def test_a_picture_is_uploaded_to_gemini_for_editing(self):
+        _Handler.modes = {0: "draw"}
+        gemini_web.set_accounts([0])
+        drv = gemini_web.GeminiBridge(bridge=self.bridge, home=self.home)
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "ofis.png"
+            src.write_bytes(_png())
+            data, mime, note = drv.call(drv.draw("arka planı gece yap", src=str(src)), 120)
+        self.assertEqual(data, _Handler.png)
+        self.assertEqual(note, "gemini-web/u0")
+        drv.call(drv.close(), 20)
+
+    def test_browser_control_works_in_the_owners_active_tab(self):
+        from actions import browser_control as bc
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        page.bring_to_front()
+        time.sleep(0.5)
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), \
+                mock.patch.object(chrome_bridge, "available", return_value=True):
+            self.assertTrue(bc._bridge_ok(None))
+            self.assertFalse(bc._bridge_ok("firefox"))
+            out = bc._via_bridge("type", {"selector": "#ad", "text": "Murat"})
+            self.assertIn("status=done", out)
+            out = bc._via_bridge("click", {"text": "Yükle"})
+            self.assertIn("status=done", out)
+            text = bc._via_bridge("get_text", {})
+        self.assertIn("Gönderildi: Murat", text)
+        self.assertIn("Ödev", text)
+        page.close()
 
     def test_driver_prefers_the_bridge(self):
         with mock.patch.object(chrome_bridge, "available", return_value=True):

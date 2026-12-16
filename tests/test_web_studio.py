@@ -257,3 +257,39 @@ class CompletePageTests(unittest.TestCase):
                            check=lambda *a: ([], ""))
         self.assertFalse(res["ok"])
         self.assertIn("Sorry", res["note"])
+
+
+class GeminiWriterTests(unittest.TestCase):
+    def test_gemini_in_the_owners_chrome_writes_when_connected(self):
+        from core import gemini_web
+        with mock.patch.object(gemini_web, "ask_code", return_value="```html\n" + GOOD + "```") as g, \
+                mock.patch.object(ws, "_model_text") as local:
+            out = ws._page_text("make it")
+        self.assertIn("Kahraman", out)
+        local.assert_not_called()
+        self.assertIn("ONE ```html", g.call_args[0][0])
+        self.assertIn("Gemini", ws.last_writer["who"])
+
+    def test_falls_back_to_fridays_model(self):
+        from core import gemini_web
+        with mock.patch.object(gemini_web, "ask_code", return_value=""), \
+                mock.patch.object(ws, "_model_text", return_value=GOOD) as local:
+            self.assertEqual(ws._page_text("make it"), GOOD)
+        local.assert_called_once()
+        self.assertIn("FRIDAY", ws.last_writer["who"])
+
+
+class DownloadPictureTests(unittest.TestCase):
+    def test_download_copies_into_downloads(self):
+        from plugins import generate_image as gi
+        from core import image_studio
+        with tempfile.TemporaryDirectory() as home:
+            pic = Path(home) / "kale.png"
+            pic.write_bytes(b"\x89PNG....")
+            with mock.patch.object(Path, "home", return_value=Path(home)), \
+                    mock.patch.object(image_studio, "last_image", return_value=pic):
+                out = gi.run({"mode": "download"})
+                out2 = gi.run({"mode": "download"})
+            self.assertIn("kale.png", out)
+            self.assertTrue((Path(home) / "Downloads" / "kale.png").is_file())
+            self.assertIn("kale-2.png", out2)

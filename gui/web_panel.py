@@ -63,7 +63,31 @@ class WebPanel(QWidget):
         self.profile = QWebEngineProfile("friday-web-preview", self)
         self.view = QWebEngineView(self)
         self.view.setPage(QWebEnginePage(self.profile, self.view))
+        self.view.loadFinished.connect(self._after_load)
         layout.addWidget(self.view, 1)
+
+    # A game sizes its canvas from the window when it starts. The panel is often
+    # still being laid out at that moment (0 px tall), so the canvas stayed empty.
+    # After loading — and whenever the panel changes size — the page is told its
+    # size changed, and the view takes the keyboard so the game's keys work.
+    _NUDGE = "window.dispatchEvent(new Event('resize')); try { window.focus(); } catch (e) {}"
+
+    def _after_load(self, ok: bool) -> None:
+        if self.view is None or not ok:
+            return
+        from PyQt6.QtCore import QTimer
+        for ms in (0, 250, 900):
+            QTimer.singleShot(ms, self._nudge)
+        self.view.setFocus()
+
+    def _nudge(self) -> None:
+        if self.view is not None and self.view.page() is not None:
+            self.view.page().runJavaScript(self._NUDGE)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.view is not None and self._url:
+            self._nudge()
 
     def show_url(self, url: str, title: str = "") -> None:
         self._url = url

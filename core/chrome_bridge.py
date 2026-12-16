@@ -159,6 +159,16 @@ class Bridge:
         return await asyncio.wrap_future(fut)
 
 
+NEEDED = "1.2.0"
+
+
+def outdated(version: str) -> bool:
+    try:
+        return tuple(int(x) for x in str(version).split(".")) < tuple(int(x) for x in NEEDED.split("."))
+    except ValueError:
+        return True
+
+
 def available() -> bool:
     """Connected right now? Never starts the server (main.py does that at start-up)."""
     b = Bridge._instance
@@ -172,6 +182,9 @@ def status() -> str:
     if b.error:
         return f"FRIDAY Köprüsü dinleyemiyor ({b.error[:80]})."
     if b.connected():
+        if outdated(b.version):
+            return (f"FRIDAY Köprüsü bağlı ama uzantı eski ({b.version or '?'}, gereken {NEEDED}). Chrome'da "
+                    "chrome://extensions sayfasında FRIDAY Köprüsü kartındaki ⟳ (yenile) düğmesine bas.")
         return f"FRIDAY Köprüsü bağlı (uzantı {b.version or '?'}); siteler senin Chrome'unda açılıyor."
     return ("FRIDAY Köprüsü uzantısı bağlı değil. Chrome'da chrome://extensions sayfasında Geliştirici modu'nu "
             f"aç, 'Paketlenmemiş öğe yükle' ile şu klasörü seç: {FOLDER}")
