@@ -18,7 +18,9 @@ PLUGIN = {
         "tasks, not the coding agent) for 'web sitesi yap / tasarla', 'landing page', 'portfolyo', "
         "'bir oyun yap', 'yılan oyunu', 'platform oyunu', 'uzay oyunu'. kind='site' (default) designs a "
         "website; kind='game' makes a complete PLAYABLE browser game (title screen, score, levels, "
-        "keyboard + touch). It works in the background and shows the result live on FRIDAY's HUD, where "
+        "keyboard + touch). With the FRIDAY Köprüsü connected it is built in ARENA's Code mode (two top "
+        "models side by side) in the user's own Chrome; pictures stay with Gemini. "
+        "It works in the background and shows the result live on FRIDAY's HUD, where "
         "the user can play / click it. action='create' with prompt = what the site or game is, in the "
         "user's words plus any details (business, style, sections, colours); 'edit' with prompt = "
         "the change ('başlığı büyüt', 'iletişim bölümü ekle', 'daha koyu yap') changes the site on "
@@ -30,7 +32,8 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "create | edit | undo | show | list | folder | status"},
+            "action": {"type": "STRING",
+                       "description": "create | edit | undo | show | other (the second Arena design) | list | folder | status"},
             "prompt": {"type": "STRING", "description": "create: what to design; edit: the change"},
             "site": {"type": "STRING", "description": "optional: which site (its name); empty = the last one"},
             "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true; sites only)"},
@@ -176,6 +179,13 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
                 return "Geri alınacak önceki bir sürüm yok."
             _show(player, ws.url_for(d), d.name)
             return "Bir önceki sürüme döndüm, ekranda."
+        if action == "other":
+            info = ws.arena_info(d)
+            prev = info.get("previews") or {}
+            if len(prev) < 2:
+                return "Bu tasarımın ikinci bir sürümü yok."
+            _show(player, prev.get("B"), f"{d.name} · B", "Oyunlar" in str(d))
+            return "Arena'daki ikinci modelin tasarımı ekranda."
         if action == "show":
             _job["dir"] = str(d)
             _show(player, ws.url_for(d), d.name, "Oyunlar" in str(d))

@@ -491,11 +491,79 @@ def _hero(brief: dict, d: Path, say) -> bool:
     return False
 
 
+ARENA_SITE = ("Design and build a premium, distinctive, fully responsive website for this request. Real, "
+              "specific copy in the request's language (Turkish unless it says otherwise) — no lorem ipsum. "
+              "Strong typography, generous spacing, a defined palette, subtle motion, working navigation and "
+              "mobile menu.\n\nREQUEST: ")
+ARENA_GAME = ("Build a complete, polished, PLAYABLE browser game for this request: title screen, the game, "
+              "score / lives / levels, increasing difficulty, game over and restart, keyboard AND touch "
+              "controls, juicy feedback (particles, screen shake, sounds made in code). Original — no real "
+              "game's characters or names. Text in the request's language (Turkish unless it says "
+              "otherwise).\n\nREQUEST: ")
+
+
+def _redirect_page(url: str, name: str) -> str:
+    from html import escape
+    u = escape(url, quote=True)
+    return (f'<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>{escape(name)}</title>'
+            f'<meta http-equiv="refresh" content="0;url={u}"></head><body>'
+            f'<p><a href="{u}">{escape(name)} — Arena önizlemesi</a></p></body></html>\n')
+
+
+def _save_arena(d: Path, name: str, res: dict) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "arena.json").write_text(json.dumps({"name": name, "conversation": res.get("url", ""),
+                                              "previews": res.get("previews", {})},
+                                             ensure_ascii=False, indent=1), "utf-8")
+    save_version(d, _redirect_page(res["previews"].get("A") or next(iter(res["previews"].values())), name))
+
+
+def arena_info(d: Path) -> dict:
+    try:
+        return json.loads((Path(d) / "arena.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _arena_result(d: Path, name: str, res: dict) -> dict:
+    prev = res.get("previews", {})
+    url = prev.get("A") or next(iter(prev.values()))
+    other = " İkinci modelin tasarımı için 'diğer tasarımı göster' de." if len(prev) > 1 else ""
+    return {"ok": True, "dir": str(d), "url": url, "problems": [], "shot": "", "name": name,
+            "note": f"kodu yazan: Arena (iki model yan yana).{other}", "arena": True}
+
+
 def build(request: str, *, root: Path | None = None, ask=None, images: bool = True,
-          check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site") -> dict:
+          check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site",
+          arena: bool | None = None) -> dict:
     """Design a new site (kind="site") or game (kind="game").
+    With the FRIDAY Köprüsü connected, Arena's Code mode builds it in the owner's
+    Chrome (core/arena_web.py); otherwise Gemini / FRIDAY's model writes one file.
     Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
     last_writer["who"] = ""
+    if arena is None:
+        arena = ask is None and check is None
+        if arena:
+            from core import arena_web
+            arena = arena_web.available()
+    if arena:
+        try:
+            from core import arena_web
+            game = kind == "game"
+            res = arena_web.build((ARENA_GAME if game else ARENA_SITE) + request, say=say, stage=stage)
+            if res.get("ok"):
+                name = request.strip()[:48] or ("oyun" if game else "site")
+                d = site_dir(name, root or (GAMES_ROOT if game else ROOT))
+                if (d / "index.html").exists():
+                    d = d.with_name(d.name + "-" + time.strftime("%H%M%S"))
+                (d / "brief.json").parent.mkdir(parents=True, exist_ok=True)
+                (d / "brief.json").write_text(json.dumps({"request": request, "kind": "game" if game else "site",
+                                                          "name": name}, ensure_ascii=False), "utf-8")
+                _save_arena(d, name, res)
+                return _arena_result(d, name, res)
+            say(f"Arena yapamadı ({res.get('note', '')[:120]}); Gemini ile yapıyorum.")
+        except Exception as e:
+            _swallowed(e)
     try:
         game = kind == "game"
         if game:
@@ -523,6 +591,15 @@ def build(request: str, *, root: Path | None = None, ask=None, images: bool = Tr
 def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=None,
            stage=lambda t: None) -> dict:
     last_writer["who"] = ""
+    info = arena_info(d)
+    if info.get("conversation") and ask is None and check is None:
+        from core import arena_web
+        if arena_web.available():
+            res = arena_web.build(change, conversation=info["conversation"], stage=stage)
+            if res.get("ok"):
+                _save_arena(Path(d), info.get("name") or Path(d).name, res)
+                return _arena_result(Path(d), info.get("name") or Path(d).name, res)
+            return {"ok": False, "note": "Arena'da değişiklik yapılamadı: " + res.get("note", "")}
     try:
         d = Path(d)
         brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}

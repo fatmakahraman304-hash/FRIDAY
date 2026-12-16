@@ -293,3 +293,37 @@ class DownloadPictureTests(unittest.TestCase):
             self.assertIn("kale.png", out)
             self.assertTrue((Path(home) / "Downloads" / "kale.png").is_file())
             self.assertIn("kale-2.png", out2)
+
+
+class ArenaRouteTests(unittest.TestCase):
+    def test_build_uses_arena_and_keeps_both_designs(self):
+        from core import arena_web
+        res = {"ok": True, "url": "https://arena.ai/c/1",
+               "previews": {"A": "https://a.example/x", "B": "https://b.example/y"}, "note": ""}
+        with tempfile.TemporaryDirectory() as t, \
+                mock.patch.object(arena_web, "available", return_value=True), \
+                mock.patch.object(arena_web, "build", return_value=res) as b:
+            out = ws.build("mimarlık ofisi sitesi", root=Path(t))
+            self.assertTrue(out["ok"])
+            self.assertEqual(out["url"], "https://a.example/x")
+            self.assertIn("Arena", out["note"])
+            self.assertIn("REQUEST: mimarlık ofisi sitesi", b.call_args[0][0])
+            d = Path(out["dir"])
+            self.assertEqual(ws.arena_info(d)["previews"]["B"], "https://b.example/y")
+            self.assertIn("https://a.example/x", (d / "index.html").read_text("utf-8"))
+            # a change goes to the same Arena conversation
+            with mock.patch.object(arena_web, "build", return_value=res) as b2:
+                ws.revise(d, "başlığı büyüt")
+            self.assertEqual(b2.call_args[1]["conversation"], "https://arena.ai/c/1")
+
+    def test_arena_failure_falls_back(self):
+        from core import arena_web
+        with tempfile.TemporaryDirectory() as t, \
+                mock.patch.object(arena_web, "available", return_value=True), \
+                mock.patch.object(arena_web, "build", return_value={"ok": False, "note": "giriş yok"}), \
+                mock.patch.object(ws, "_page_text", return_value="```html\n" + GOOD + "```"), \
+                mock.patch.object(ws, "browser_check", return_value=([], "")):
+            said = []
+            out = ws.build("x", root=Path(t), images=False, say=said.append)
+        self.assertTrue(out["ok"])
+        self.assertTrue(any("Arena yapamadı" in x for x in said))
