@@ -33,8 +33,9 @@ for _stream in ("stdout", "stderr"):
         _s = getattr(_sys, _stream, None)
         if _s is not None and hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8", errors="replace")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)  # pythonw / redirected pipes / anything exotic — never fatal
+    except Exception:
+        # Console reconfiguration is optional during early startup.
+        pass
 
 # Do not load Qt, audio, settings or memory from a partially applied version.
 if __name__ == "__main__":
