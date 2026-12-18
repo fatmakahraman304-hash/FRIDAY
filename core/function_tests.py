@@ -286,11 +286,14 @@ def t_files():
                                                                "content": "FRIDAY dosya denemesi"}))]
         if not target.exists():
             return _r(FAIL, f"Dosya oluşturulmadı: {steps[0][1][:120]}")
+        created_read = call("file_controller", {"action": "read", "path": str(target)})
+        if "FRIDAY dosya denemesi" not in created_read:
+            return _r(FAIL, f"Dosya oluşturuldu ama ilk içerik okunamadı: {created_read[:120]}")
         steps.append(("Dosyaya yazma", call("file_controller", {"action": "write", "path": str(target),
                                                                 "content": "ikinci satır"})))
         read = call("file_controller", {"action": "read", "path": str(target)})
-        if "FRIDAY dosya denemesi" not in read or "ikinci satır" not in read:
-            return _r(FAIL, f"Dosya okunamadı: {read[:120]}")
+        if "ikinci satır" not in read:
+            return _r(FAIL, f"Dosyaya yazılan yeni içerik okunamadı: {read[:120]}")
         steps.append(("Yeniden adlandırma", call("file_controller", {"action": "rename", "path": str(target),
                                                                      "new_name": "deneme2.txt"})))
         if not (folder / "deneme2.txt").exists():
