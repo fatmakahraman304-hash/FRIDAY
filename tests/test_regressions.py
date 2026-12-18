@@ -30,26 +30,33 @@ class RegressionTests(unittest.TestCase):
             "A startup path calls _swallowed before it is defined.",
         )
 
-    def test_file_check_rejects_either_missing_expected_line(self):
+    def test_file_check_validates_creation_and_write_separately(self):
         tree = _parse("core/function_tests.py")
-        expected = {"FRIDAY dosya denemesi", "ikinci satır"}
-        condition = next(
-            node.test for node in ast.walk(tree)
-            if isinstance(node, ast.If)
-            and expected.issubset({
-                value.value for value in ast.walk(node.test)
-                if isinstance(value, ast.Constant) and isinstance(value.value, str)
-            })
-            and any(
-                isinstance(value, ast.Name) and value.id == "read"
-                for value in ast.walk(node.test)
-            )
+        t_files = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "t_files"
         )
-        check = compile(ast.Expression(condition), "<file-test-condition>", "eval")
-        self.assertTrue(eval(check, {}, {"read": "FRIDAY dosya denemesi"}))
-        self.assertTrue(eval(check, {}, {"read": "ikinci satır"}))
-        self.assertFalse(
-            eval(check, {}, {"read": "FRIDAY dosya denemesi\nikinci satır"})
+        checks = {}
+        for node in ast.walk(t_files):
+            if not isinstance(node, ast.If):
+                continue
+            for value in ast.walk(node.test):
+                if (
+                    isinstance(value, ast.Compare)
+                    and isinstance(value.left, ast.Constant)
+                    and isinstance(value.left.value, str)
+                    and value.ops
+                    and isinstance(value.ops[0], ast.NotIn)
+                    and value.comparators
+                    and isinstance(value.comparators[0], ast.Name)
+                ):
+                    checks[value.comparators[0].id] = value.left.value
+        self.assertEqual(
+            checks,
+            {
+                "created_read": "FRIDAY dosya denemesi",
+                "read": "ikinci satır",
+            },
         )
 
 
