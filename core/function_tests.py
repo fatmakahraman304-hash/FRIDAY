@@ -289,7 +289,7 @@ def t_files():
         steps.append(("Dosyaya yazma", call("file_controller", {"action": "write", "path": str(target),
                                                                 "content": "ikinci satır"})))
         read = call("file_controller", {"action": "read", "path": str(target)})
-        if "FRIDAY dosya denemesi" not in read and "ikinci satır" not in read:
+        if "FRIDAY dosya denemesi" not in read or "ikinci satır" not in read:
             return _r(FAIL, f"Dosya okunamadı: {read[:120]}")
         steps.append(("Yeniden adlandırma", call("file_controller", {"action": "rename", "path": str(target),
                                                                      "new_name": "deneme2.txt"})))
