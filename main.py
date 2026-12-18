@@ -28,6 +28,15 @@ if _platform.system() == "Windows":
 # nothing and makes the app launch the same way in every locale.
 import sys as _sys
 
+def _swallowed(exc=None):
+    """core.swallowed.note, imported only when an error is actually swallowed: this module is
+    loaded by the stdlib-only startup preflight, before FRIDAY's other modules may load."""
+    try:
+        from core.swallowed import note
+        note(exc, _depth=2)
+    except Exception:   # noqa: S110 — logging an error must never become one
+        return
+
 for _stream in ("stdout", "stderr"):
     try:
         _s = getattr(_sys, _stream, None)
@@ -112,15 +121,6 @@ from memory.config_manager     import (
 )
 from core                     import gemini as _gemini
 
-
-def _swallowed(exc=None):
-    """core.swallowed.note, imported only when an error is actually swallowed: this module is
-    loaded by the stdlib-only startup preflight, before FRIDAY's other modules may load."""
-    try:
-        from core.swallowed import note
-        note(exc, _depth=2)
-    except Exception:   # noqa: S110 — logging an error must never become one
-        return
 
 
 def _debate_speaking() -> bool:
