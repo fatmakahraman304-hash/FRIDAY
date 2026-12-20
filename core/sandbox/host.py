@@ -127,9 +127,22 @@ class Broker:
                 raise P.PermissionError_("yazı boyut sınırını aşıyor")
             if path.exists() and not path.is_file():
                 raise P.PermissionError_("yalnız dosyaya yazılabilir")
-            tmp = path.with_name(path.name + ".friday-tmp")
-            tmp.write_text(text, encoding="utf-8")
-            os.replace(tmp, path)
+            # Never use a predictable sibling name: a pre-created symlink there would
+            # make write_text() follow it with FRIDAY's privileges before os.replace().
+            import tempfile
+            fd, tmp_name = tempfile.mkstemp(prefix=".friday-write-", dir=str(path.parent))
+            tmp = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                    stream.write(text)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp, path)
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError as _swallowed_exc:
+                    _swallowed(_swallowed_exc)
             return len(text)
         if op == "http_get":
             return _fetch(self.perms, args.get("url"), lim["http_kb"] << 10)
