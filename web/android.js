@@ -1,45 +1,44 @@
 /* FRIDAY inside the Android app (android-receiver: FridayActivity).
  *
- * Same page, same brain as every other device — same memory, same conversation, same
- * tasks — plus what only an app on the phone can do, through window.FridayAndroid:
- *   • call someone, answer / reject the ringing call (phone or WhatsApp), text by SMS
- *   • read the notifications and answer a message from its own "Yanıtla" box
- *   • look at the screen the user means ("ekranda ne var?") and use the phone herself
- *     ("YouTube'da X'i aç ve oynat") — screenshots + touches, like on the projector
- *   • "FRIDAY" heard in the background: the app comes up and this page opens its mic.
- * Events from the phone (a call, a message, a finished job) arrive at
- * window.FridayAndroidEvents.emit and go to the brain, so they are in the shared
- * conversation and FRIDAY says them in her own voice.
- * Outside the app (Safari, Chrome, the laptop) this file does nothing.
+ * The native object is exposed to every WebView frame, so the capability is
+ * injected into the committed main frame only. A cross-origin iframe cannot
+ * read a property on its parent window and receives no bridge secret.
  */
 (() => {
   'use strict';
-  // The app's object is in every frame of its WebView; only this top page gets the per-page
-  // secret (hello(), once), so an iframe or a foreign page can do nothing with it.
-  // An older app (before the secret) still exposes window.FridayAndroid directly.
-  const native = window.FridayAndroidNative;
-  const A = native ? (() => {
-    const secret = String(native.hello() || '');
-    if (!secret) return null;
-    const call = (m, ...args) => {
-      const r = native.call(secret, m, JSON.stringify(args));
-      if (r === '__refused__') throw new Error('telefon köprüsü reddetti');
-      return r;
-    };
-    const names = ['version', 'selfTest', 'info', 'run', 'screen', 'agent', 'stopAgent', 'setting', 'permissions',
-                   'micState', 'toBack', 'takeCall', 'ring', 'rings'];
-    const o = Object.fromEntries(names.map(n => [n, (...a) => call(n, ...a)]));
-    o.versionCode = () => Number(call('versionCode')) || 0;
-    o.takeListen = () => call('takeListen') === 'true';
-    o.confirms = true;                          // the app asks before SMS / replies itself
-    return Object.freeze(o);
-  })() : window.FridayAndroid;
-  const J = window.FRIDAY;
-  if (!A || !J) return;
-  if (native) {
-    try { delete window.FridayAndroidNative; } catch {}
-    window.FridayAndroid = A;                   // app.js checks for it (android_app capability)
-  }
+  let started = false;
+
+  function boot() {
+    if (started) return true;
+    const native = window.FridayAndroidNative;
+    // Desktop browsers have no Android bridge; older browser-only pages stay untouched.
+    if (!native && !window.FridayAndroid) { started = true; return true; }
+    const secret = native ? String(window.__FRIDAY_ANDROID_NONCE || '') : '';
+    if (native && !secret) return false; // wait for FridayActivity's main-frame injection
+
+    const A = native ? (() => {
+      const call = (m, ...args) => {
+        const r = native.call(secret, m, JSON.stringify(args));
+        if (r === '__refused__') throw new Error('telefon köprüsü reddetti');
+        return r;
+      };
+      const names = ['version', 'selfTest', 'info', 'run', 'screen', 'agent', 'stopAgent', 'setting', 'permissions',
+                     'micState', 'toBack', 'takeCall', 'ring', 'rings'];
+      const o = Object.fromEntries(names.map(n => [n, (...a) => call(n, ...a)]));
+      o.versionCode = () => Number(call('versionCode')) || 0;
+      o.takeListen = () => call('takeListen') === 'true';
+      o.confirms = true;                          // the app asks before SMS / replies itself
+      return Object.freeze(o);
+    })() : window.FridayAndroid;
+    const J = window.FRIDAY;
+    if (!A || !J) return false;
+    started = true;
+    if (native) {
+      try { delete window.__FRIDAY_ANDROID_NONCE; } catch {}
+      try { delete window.FridayAndroidNative; } catch {}
+      window.FridayAndroid = A;                   // app.js checks for it (android_app capability)
+    }
+
   // Sending to someone else always waits for the user's own press — never for a flag the
   // model writes. A new app asks natively; with an older app this page asks.
   const askThen = (title, detail, send) => {
@@ -313,4 +312,20 @@
   // the app opened because "FRIDAY" was heard before this page was ready
   setTimeout(() => { answered().catch(() => {}); try { if (A.takeListen()) J.startMic(); } catch {} }, 1500);
   document.documentElement.classList.add('in-android-app');
+
+    return true;
+  }
+
+  if (!boot()) {
+    let timer = null;
+    const retry = () => {
+      if (boot()) {
+        if (timer !== null) clearInterval(timer);
+        window.removeEventListener('fridayandroidnonce', retry);
+      }
+    };
+    window.addEventListener('fridayandroidnonce', retry);
+    timer = setInterval(retry, 50);
+    setTimeout(() => { if (timer !== null) clearInterval(timer); }, 15000);
+  }
 })();
