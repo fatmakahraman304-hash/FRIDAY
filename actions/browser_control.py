@@ -104,17 +104,23 @@ def _normalize_url(url: str) -> str:
     url = url.rstrip(".,;:!?'\"")
     if not url or url.casefold() == "about:blank":
         return "about:blank"
-    if "://" in url:
-        parsed = urlsplit(url)
-        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+    if "://" not in url:
+        # A host:port is a useful local development address, not a URI scheme.
+        if re.match(r"^[^/:]+:\\d+(?:/|$)", url):
+            url = "https://" + url
+        elif re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", url):
             raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
-        if parsed.username is not None or parsed.password is not None:
-            raise ValueError("Adres içinde kullanıcı adı veya parola kullanılamaz.")
-        return url
-    # No dot at all → assume .com  (e.g. "instagram" → "instagram.com")
-    if "." not in url:
-        url = url + ".com"
-    return "https://" + url
+        else:
+            # No dot at all → assume .com (e.g. "instagram" → "instagram.com").
+            if "." not in url:
+                url = url + ".com"
+            url = "https://" + url
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Adres içinde kullanıcı adı veya parola kullanılamaz.")
+    return url
 
 
 def _user_agent() -> str:
