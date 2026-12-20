@@ -59,11 +59,18 @@ final class ReceiverTokenStore {
         }
     }
 
-    static void save(Context context, String token) throws Exception {
+    static void save(Context context, String token, String gistId, String name) throws Exception {
         synchronized (LOCK) {
             String value = token == null ? "" : token.trim();
-            if (value.isEmpty()) throw new IllegalArgumentException("GitHub token boş.");
-            writeEncrypted(ReceiverService.prefs(context), value);
+            String gist = gistId == null ? "" : gistId.trim();
+            if (value.isEmpty() || gist.isEmpty()) throw new IllegalArgumentException("GitHub bağlantısı eksik.");
+            String encrypted = encrypt(value);
+            SharedPreferences.Editor edit = ReceiverService.prefs(context).edit()
+                    .putString(ENCRYPTED_KEY, encrypted)
+                    .remove(LEGACY_KEY)
+                    .putString("gist", gist);
+            if (name != null && !name.trim().isEmpty()) edit.putString("name", name.trim());
+            if (!edit.commit()) throw new IllegalStateException("Şifreli bağlantı kaydedilemedi.");
         }
     }
 
