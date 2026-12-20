@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- alici.xml contains the GitHub PAT used to read and write the paired Gist. -->
+    <exclude domain="sharedpref" path="alici.xml" />
+</full-backup-content>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Never copy the receiver's bearer credential into cloud backups. -->
+        <exclude domain="sharedpref" path="alici.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Pair the receiver again on a new device rather than transferring its PAT. -->
+        <exclude domain="sharedpref" path="alici.xml" />
+    </device-transfer>
+</data-extraction-rules>
