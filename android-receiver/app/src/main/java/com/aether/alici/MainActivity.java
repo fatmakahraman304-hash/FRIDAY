@@ -370,18 +370,10 @@ public class MainActivity extends Activity {
 
     private void applySetup(JSONObject j) {
         try {
-            // The bearer token is encrypted with an Android Keystore AES-GCM key.
-            // Never write it into SharedPreferences as plain text.
-            ReceiverTokenStore.save(this, j.optString("t"));
+            // Store the bearer token encrypted and commit the pairing details together.
+            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"));
         } catch (Exception e) {
             status.setText("GitHub anahtarı güvenli saklanamadı; eşleştirme yapılmadı.");
-            return;
-        }
-        SharedPreferences.Editor e = ReceiverService.prefs(this).edit();
-        e.putString("gist", j.optString("i"));
-        if (!j.optString("d").isEmpty()) e.putString("name", j.optString("d"));
-        if (!e.commit()) {
-            status.setText("Bağlantı bilgisi kaydedilemedi; eşleştirme tamamlanmadı.");
             return;
         }
         stopService(new Intent(this, ReceiverService.class));
