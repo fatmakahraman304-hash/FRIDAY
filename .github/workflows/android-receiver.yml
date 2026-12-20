@@ -2,9 +2,9 @@ name: FRIDAY Alıcı (Android APK)
 on:
   push:
     branches: [main]
-    paths: ["android-receiver/**", "tools/android_signing.py", ".github/workflows/android-receiver.yml"]
+    paths: ["android-receiver/**", "tools/android_signing.py", "tests/test_android_security_static.py", "web/android.js", ".github/workflows/android-receiver.yml"]
   pull_request:
-    paths: ["android-receiver/**", "tools/android_signing.py", ".github/workflows/android-receiver.yml", "web/android.js"]
+    paths: ["android-receiver/**", "tools/android_signing.py", "tests/test_android_security_static.py", ".github/workflows/android-receiver.yml", "web/android.js"]
   workflow_dispatch:
     inputs:
       sign_candidate:
@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Static Android credential and WebView security checks
+        run: python3 -m unittest -v tests.test_android_security_static
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
