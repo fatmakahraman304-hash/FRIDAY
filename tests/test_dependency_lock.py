@@ -24,7 +24,7 @@ def _locked_versions():
     return {
         canonicalize_name(name): Version(version)
         for name, version in re.findall(
-            r"^([A-Za-z0-9_.-]+)==([^\\s;\\\\]+)", lock, re.M
+            r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", lock, re.M
         )
     }
 
@@ -33,13 +33,13 @@ class DependencyLock(unittest.TestCase):
     def test_every_requirement_is_pinned_with_hashes(self):
         wanted = {canonicalize_name(req.name) for req in _requirements()}
         lock = (ROOT / "requirements.lock").read_text("utf-8")
-        entries = re.findall(r"^([A-Za-z0-9_.-]+)==([^\\s;\\\\]+)", lock, re.M)
+        entries = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", lock, re.M)
         pinned = {canonicalize_name(name) for name, _ in entries}
         self.assertEqual(
             wanted - pinned, set(),
             "requirements.lock'u yeniden üretin (setup.py'deki komut)",
         )
-        blocks = re.split(r"\\n(?=[A-Za-z0-9_.-]+==)", lock.split("\\n", 2)[2])
+        blocks = re.split(r"\n(?=[A-Za-z0-9_.-]+==)", lock.split("\n", 2)[2])
         for block in blocks:
             if re.match(r"[A-Za-z0-9_.-]+==", block):
                 self.assertRegex(block, r"--hash=sha256:[0-9a-f]{64}")
