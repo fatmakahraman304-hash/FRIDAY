@@ -106,7 +106,7 @@ def _normalize_url(url: str) -> str:
         return "about:blank"
     if "://" not in url:
         # A host:port is a useful local development address, not a URI scheme.
-        if re.match(r"^[^/:]+:\\d+(?:/|$)", url):
+        if re.match(r"^[^/:]+:\d+(?:/|$)", url):
             url = "https://" + url
         elif re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", url):
             raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
