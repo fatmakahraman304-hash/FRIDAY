@@ -385,6 +385,29 @@ class Permissions(unittest.TestCase):
         with self.assertRaises(P.PermissionError_):
             P.parse({"permissions": {"root": True}})
 
+    def test_write_does_not_follow_a_preexisting_temp_symlink(self):
+        import shutil
+        root = Path(tempfile.mkdtemp(prefix="friday-write-link-"))
+        try:
+            allowed = root / "allowed"
+            allowed.mkdir()
+            outside = root / "outside.txt"
+            outside.write_text("KEEP-SECRET", encoding="utf-8")
+            target = allowed / "report.txt"
+            trap = target.with_name(target.name + ".friday-tmp")
+            try:
+                trap.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is not available on this platform")
+            perms = P.parse({"permissions": {"write": [str(allowed)]}})
+            broker = host.Broker("symlink-test", perms)
+            broker.handle("write_text", {"path": str(target), "text": "SAFE-OUTPUT"})
+            self.assertEqual(outside.read_text(encoding="utf-8"), "KEEP-SECRET")
+            self.assertEqual(target.read_text(encoding="utf-8"), "SAFE-OUTPUT")
+            self.assertTrue(trap.is_symlink())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()
