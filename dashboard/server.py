@@ -1189,10 +1189,27 @@ class DashboardServer:
                                 status_code=401)
 
         @app.get("/auto-login")
-        async def auto_login(key: str = ""):
-            """QR code target — validates one-time key, creates session, redirects phone."""
+        async def auto_login(req: Request, key: str = ""):
+            """QR code target — validates one-time key, creates session, redirects phone.
+
+            QR login shares the same per-address throttle as the manual login form.
+            The pairing key is short-lived and appears in a URL, so this endpoint
+            must not become a rate-limit bypass.
+            """
+            who = _who(req)
+            wait = self._throttle.blocked_for(who)
+            headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+            if wait > 0:
+                return HTMLResponse(
+                    "<!DOCTYPE html><html><body><h2>Too many attempts</h2>"
+                    "<p>Wait a few minutes, then request a new QR code.</p></body></html>",
+                    status_code=429, headers=headers,
+                )
+
+            key = str(key or "").strip().upper()
             now = time.time()
             if not key or key not in self._pending_keys or self._pending_keys[key] <= now:
+                self._throttle.record_failure(who)
                 return HTMLResponse("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
 <style>
@@ -1202,8 +1219,9 @@ class DashboardServer:
 </style></head>
 <body><div><h2>Link Expired</h2>
 <p>Press <strong style="color:#dde3ed">Remote Control</strong> in FRIDAY to get a new QR code.</p>
-</div></body></html>""")
+</div></body></html>""", status_code=401, headers=headers)
 
+            self._throttle.clear(who)
             del self._pending_keys[key]
             tok     = secrets.token_urlsafe(32)
             dev_tok = secrets.token_urlsafe(32)
@@ -1233,7 +1251,7 @@ class DashboardServer:
   setTimeout(function(){{location.replace('/')}},400);
 </script>
 <p>Connecting to FRIDAY…</p>
-</body></html>""")
+</body></html>""", headers=headers)
 
         @app.post("/api/device-login")
         async def device_login_ep(req: Request):
