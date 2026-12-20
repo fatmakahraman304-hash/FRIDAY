@@ -46,6 +46,8 @@ def verify(engine: str) -> dict:
             finished = threading.Event()
             with patch.object(control._registry, "get", return_value=session), \
                  patch.object(control._registry, "pop_native_url", return_value=""), \
+                 patch.object(control, "_bridge_ok", return_value=False), \
+                 patch.object(control, "_own_chrome_only", return_value=False), \
                  patch.object(confirm, "_pending", None), \
                  patch.object(confirm, "_show_cb", side_effect=lambda *args: decisions.append(args)), \
                  patch.object(confirm, "_log_cb", side_effect=lambda msg: finished.set() if "Awaiting" not in msg else None):

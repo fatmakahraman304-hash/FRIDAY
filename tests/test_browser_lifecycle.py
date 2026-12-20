@@ -192,6 +192,25 @@ class BrowserObservations(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.startswith("status=unverified "))
 
 
+class BrowserUrlSafety(unittest.TestCase):
+    def test_only_http_and_https_schemes_are_navigable(self):
+        for url in ("file:///etc/passwd", "ftp://example.com/file", "chrome://settings",
+                    "data:text/html,secret", "javascript://example.com/run"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    browser._normalize_url(url)
+
+    def test_http_and_https_urls_are_preserved(self):
+        self.assertEqual(browser._normalize_url("https://example.com/path"), "https://example.com/path")
+        self.assertEqual(browser._normalize_url("http://127.0.0.1:8000"), "http://127.0.0.1:8000")
+        self.assertEqual(browser._normalize_url("example.com"), "https://example.com")
+        self.assertEqual(browser._normalize_url("localhost:8000"), "https://localhost:8000")
+
+    def test_credentials_in_url_are_rejected(self):
+        with self.assertRaises(ValueError):
+            browser._normalize_url("https://user:password@example.com")
+
+
 class BrowserToolOutcomes(unittest.TestCase):
     def test_unknown_action_does_not_open_a_session(self):
         with patch.object(browser, "_registry") as registry:
