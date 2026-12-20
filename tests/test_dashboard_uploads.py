@@ -61,7 +61,7 @@ class UploadQuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(
             dashboard.Request, "form",
             new=AsyncMock(side_effect=AssertionError("oversized multipart parsed")),
-        ) as parse_form, mock.patch.object(dashboard, "MAX_UPLOAD_MB", 1):
+        ) as parse_form, mock.patch.object(dashboard, "MAX_UPLOAD_MB", 2):
             response = await route.endpoint(request)
         self.assertEqual(response.status_code, 413)
         parse_form.assert_not_awaited()
@@ -77,10 +77,10 @@ class UploadQuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 return await client.post(
                     "/api/upload",
                     headers={"Authorization": "Bearer test-token"},
-                    files={"file": (name, b"x" * 700_000, "application/octet-stream")},
+                    files={"file": (name, b"x" * 1_400_000, "application/octet-stream")},
                 )
 
-            with mock.patch.object(dashboard, "MAX_UPLOADS_TOTAL_MB", 1), \
+            with mock.patch.object(dashboard, "MAX_UPLOADS_TOTAL_MB", 2), \
                  mock.patch.object(dashboard, "MAX_UPLOAD_MB", 1), \
                  mock.patch("dashboard.server._spawn", side_effect=lambda coro: coro.close()):
                 async with httpx.AsyncClient(transport=transport, base_url="https://test") as client:
@@ -94,7 +94,7 @@ class UploadQuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(saved), 1)
             self.assertLessEqual(
                 sum(path.stat().st_size for path in saved),
-                1024 * 1024,
+                2 * 1024 * 1024,
             )
 
 
