@@ -1650,58 +1650,60 @@ class DashboardServer:
             name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).strip(". ")
             return name or "upload"
 
+        upload_lock = asyncio.Lock()
         if _UPLOAD_OK:
             @app.post("/api/upload")
             async def upload_file(req: Request, file: UploadFile = FastAPIFile(...)):
                 if not _auth(req):
                     return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
-                try:
-                    used = sum(p.stat().st_size for p in self._uploads_dir.iterdir() if p.is_file())
-                except OSError:
-                    used = 0
-                if used > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
-                    return JSONResponse({"error": "Yükleme klasörü dolu; önce eski dosyaları silin."},
-                                        status_code=507)
-                safe = _safe_filename(file.filename or "upload")
-                dest = self._uploads_dir / safe
-                stem, suffix = Path(safe).stem, Path(safe).suffix
-                counter = 1
-                while dest.exists():
-                    dest = self._uploads_dir / f"{stem}_{counter}{suffix}"
-                    counter += 1
-
-                size = 0
-                max_bytes = MAX_UPLOAD_MB * 1024 * 1024
-                try:
-                    with open(dest, "wb") as fout:
-                        while True:
-                            chunk = await file.read(65536)
-                            if not chunk:
-                                break
-                            size += len(chunk)
-                            if size > max_bytes or used + size > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
-                                fout.close()
-                                dest.unlink(missing_ok=True)
-                                return JSONResponse(
-                                    {"error": f"File too large (max {MAX_UPLOAD_MB} MB)"},
-                                    status_code=413,
-                                )
-                            fout.write(chunk)
-                except Exception as exc:
+                async with upload_lock:
                     try:
-                        dest.unlink(missing_ok=True)
-                    except Exception as _swallowed_exc:
-                        _swallowed(_swallowed_exc)
-                    return JSONResponse({"error": str(exc)}, status_code=500)
+                        used = sum(p.stat().st_size for p in self._uploads_dir.iterdir() if p.is_file())
+                    except OSError:
+                        used = 0
+                    if used > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
+                        return JSONResponse({"error": "Yükleme klasörü dolu; önce eski dosyaları silin."},
+                                            status_code=507)
+                    safe = _safe_filename(file.filename or "upload")
+                    dest = self._uploads_dir / safe
+                    stem, suffix = Path(safe).stem, Path(safe).suffix
+                    counter = 1
+                    while dest.exists():
+                        dest = self._uploads_dir / f"{stem}_{counter}{suffix}"
+                        counter += 1
 
-                _spawn(self.broadcast({
-                    "type": "file_received",
-                    "name": dest.name,
-                    "size": size,
-                    "saved_to": str(self._uploads_dir),
-                }))
-                return JSONResponse({"ok": True, "name": dest.name, "size": size})
+                    size = 0
+                    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+                    try:
+                        with open(dest, "wb") as fout:
+                            while True:
+                                chunk = await file.read(65536)
+                                if not chunk:
+                                    break
+                                size += len(chunk)
+                                if size > max_bytes or used + size > MAX_UPLOADS_TOTAL_MB * 1024 * 1024:
+                                    fout.close()
+                                    dest.unlink(missing_ok=True)
+                                    return JSONResponse(
+                                        {"error": f"File too large (max {MAX_UPLOAD_MB} MB)"},
+                                        status_code=413,
+                                    )
+                                fout.write(chunk)
+                    except Exception as exc:
+                        try:
+                            dest.unlink(missing_ok=True)
+                        except Exception as _swallowed_exc:
+                            _swallowed(_swallowed_exc)
+                        return JSONResponse({"error": str(exc)}, status_code=500)
+
+                    _spawn(self.broadcast({
+                        "type": "file_received",
+                        "name": dest.name,
+                        "size": size,
+                        "saved_to": str(self._uploads_dir),
+                    }))
+                    return JSONResponse({"ok": True, "name": dest.name, "size": size})
         else:
             @app.post("/api/upload")
             async def upload_unavailable(req: Request):
