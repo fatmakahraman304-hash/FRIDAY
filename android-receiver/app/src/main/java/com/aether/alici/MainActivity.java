@@ -348,6 +348,27 @@ public class MainActivity extends Activity {
     private void setup(String text) {
         JSONObject j = Gist.parseSetup(text);
         if (j == null) { status.setText("Bu bir FRIDAY kurulum bağlantısı değil."); return; }
+
+        String gist = j.optString("i");
+        String current = ReceiverService.prefs(this).getString("gist", "");
+        String message = "Bu cihazı aşağıdaki GitHub Gist'ine bağlamak üzeresin:\n\n"
+                + gist
+                + "\n\nBu Gist'e erişimi olan kişi Alıcı'ya uzaktan komut gönderebilir. "
+                + "Yalnızca kendi FRIDAY kurulumundan oluşturduğun bağlantıyı onayla.";
+        if (!current.isEmpty() && !current.equals(gist)) {
+            message += "\n\nMevcut cihaz bağlantın değiştirilecek.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("FRIDAY Alıcı bağlantısını onayla")
+                .setMessage(message)
+                .setNegativeButton("İptal", (dialog, which) ->
+                        status.setText("Eşleştirme iptal edildi. Mevcut bağlantı değişmedi."))
+                .setPositiveButton("Bağlan", (dialog, which) -> applySetup(j))
+                .setCancelable(true)
+                .show();
+    }
+
+    private void applySetup(JSONObject j) {
         SharedPreferences.Editor e = ReceiverService.prefs(this).edit();
         e.putString("tok", j.optString("t")).putString("gist", j.optString("i"));
         if (!j.optString("d").isEmpty()) e.putString("name", j.optString("d"));
