@@ -369,10 +369,13 @@ public class MainActivity extends Activity {
     }
 
     private void applySetup(JSONObject j) {
-        SharedPreferences.Editor e = ReceiverService.prefs(this).edit();
-        e.putString("tok", j.optString("t")).putString("gist", j.optString("i"));
-        if (!j.optString("d").isEmpty()) e.putString("name", j.optString("d"));
-        e.apply();
+        try {
+            // Store the bearer token encrypted and commit the pairing details together.
+            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"));
+        } catch (Exception e) {
+            status.setText("GitHub anahtarı güvenli saklanamadı; eşleştirme yapılmadı.");
+            return;
+        }
         stopService(new Intent(this, ReceiverService.class));
         ReceiverService.start(this);
         refresh();

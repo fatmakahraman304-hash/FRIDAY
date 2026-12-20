@@ -52,6 +52,13 @@ public class FridayActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // The app is HTTPS-only: local file/content URLs and mixed content are not needed.
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(true);
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         bridge = new Bridge(this);
@@ -65,6 +72,12 @@ public class FridayActivity extends Activity {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
                 bridge.pageStarted(url);
                 super.onPageStarted(v, url, icon);
+            }
+
+            @Override public void onPageCommitVisible(WebView v, String url) {
+                super.onPageCommitVisible(v, url);
+                String script = bridge.pageNonceScript(url);
+                if (!script.isEmpty()) v.evaluateJavascript(script, null);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -125,12 +138,22 @@ public class FridayActivity extends Activity {
 
     /** The page's microphone / camera: allowed when Android has allowed them to the app. */
     private void webPermission(PermissionRequest r) {
+        // A permission already granted to the app must not silently become permission
+        // for an arbitrary cross-origin iframe embedded by the page.
+        if (!Bridge.trustedOrigin(r.getOrigin())) {
+            r.deny();
+            return;
+        }
         List<String> need = new ArrayList<>();
         for (String res : r.getResources()) {
-            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res) && !Phone.has(this, Manifest.permission.RECORD_AUDIO))
-                need.add(Manifest.permission.RECORD_AUDIO);
-            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res) && !Phone.has(this, Manifest.permission.CAMERA))
-                need.add(Manifest.permission.CAMERA);
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                if (!Phone.has(this, Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                if (!Phone.has(this, Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA);
+            } else {
+                r.deny();
+                return;
+            }
         }
         if (need.isEmpty()) { r.grant(r.getResources()); return; }
         pendingWebPermission = r;

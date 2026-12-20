@@ -22,43 +22,64 @@ final class Bridge {
     private final Context ctx;
     private volatile ProjectorAgent agent;
 
-    /* ── who may call ─────────────────────────────────────────────────────────────────────
-     * Android puts a JavaScript interface into EVERY frame of the WebView, whatever its origin:
-     * a YouTube iframe or a page the WebView was sent to could otherwise send SMS or read the
-     * notifications. So nothing below is reachable without a per-page secret: hello() hands it
-     * out once per main-frame page load, and only while that page is FRIDAY's own
-     * (ReceiverService.WEB). A cross-origin iframe cannot read the top page's variables, and an
-     * iframe made after the page asked gets nothing. */
+    /*
+     * addJavascriptInterface is visible in every WebView frame. Therefore the
+     * secret is never returned by a JavaScript method: it is injected by
+     * evaluateJavascript into the committed main-frame document only. A
+     * cross-origin iframe cannot read a parent window property.
+     */
     private volatile String nonce = null;
-    private volatile boolean issued = false, trustedTop = false;
+    private volatile String pageUrl = "";
+    private volatile boolean trustedTop = false;
 
     Bridge(FridayActivity a) { act = a; ctx = a.getApplicationContext(); }
 
+    static boolean trustedOrigin(Uri origin) {
+        return origin != null
+                && "https".equalsIgnoreCase(origin.getScheme())
+                && "fatmakahraman304-hash.github.io".equalsIgnoreCase(origin.getHost())
+                && (origin.getPort() == -1 || origin.getPort() == 443);
+    }
+
     static boolean trusted(String url) {
-        return url != null && url.startsWith(ReceiverService.WEB);
+        if (url == null) return false;
+        try {
+            Uri u = Uri.parse(url);
+            String path = u.getPath();
+            return trustedOrigin(u) && path != null && path.startsWith("/JARV-S/");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
-    /** Main frame only (WebViewClient.onPageStarted): a new page gets a new secret. */
+    /** Called only for a main-frame navigation; rotate the capability on every page load. */
     synchronized void pageStarted(String url) {
-        trustedTop = trusted(url);
-        nonce = null;
-        issued = false;
+        pageUrl = url == null ? "" : url;
+        trustedTop = trusted(pageUrl);
+        if (!trustedTop) {
+            nonce = null;
+            return;
+        }
+        byte[] random = new byte[24];
+        new java.security.SecureRandom().nextBytes(random);
+        nonce = android.util.Base64.encodeToString(
+                random, android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
     }
 
-    /** The secret, once per page load, to FRIDAY's own top page only; "" for anyone else. */
-    @JavascriptInterface public synchronized String hello() {
-        if (issued || !trustedTop) return "";
-        issued = true;
-        byte[] b = new byte[24];
-        new java.security.SecureRandom().nextBytes(b);
-        nonce = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
-        return nonce;
+    /** Inject into WebView's main frame after commit; never callable from an iframe. */
+    synchronized String pageNonceScript(String url) {
+        if (!trustedTop || nonce == null || url == null || !pageUrl.equals(url)) return "";
+        // nonce is URL-safe Base64 (letters, digits, '-' and '_'), so it is safe in this literal.
+        return "(function(){window.__FRIDAY_ANDROID_NONCE='" + nonce
+                + "';window.dispatchEvent(new Event('fridayandroidnonce'));})();";
     }
 
     private boolean allowed(String n) {
         String want = nonce;
         return trustedTop && want != null && n != null
-                && java.security.MessageDigest.isEqual(want.getBytes(), n.getBytes());
+                && java.security.MessageDigest.isEqual(
+                        want.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        n.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** The one door: call(secret, method, [args…] as JSON). Unknown secret → refused, nothing done. */

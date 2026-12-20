@@ -14,8 +14,8 @@ android {
         applicationId 'com.aether.alici'
         minSdk 24
         targetSdk 30          // sideloaded on TV boxes / projectors (Android 11 on the HY320)
-        versionCode 45
-        versionName '6.1'
+        versionCode 46
+        versionName '6.2'
     }
     buildTypes {
         // Release candidates are unsigned; protected CI signing is separate.
