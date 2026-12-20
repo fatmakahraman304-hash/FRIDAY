@@ -10,6 +10,7 @@ import json
 import importlib.util
 import os
 import platform
+import re
 import shutil
 import subprocess
 import threading
