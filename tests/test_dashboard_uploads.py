@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest import mock, IsolatedAsyncioTestCase
+from unittest import mock
 from unittest.mock import AsyncMock
 
 import httpx
@@ -53,7 +53,7 @@ class UploadQuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             "query_string": b"",
             "headers": [
                 (b"authorization", b"Bearer test-token"),
-                (b"content-length", str(3 * 1024 * 1024).encode()),
+                (b"content-length", str(4 * 1024 * 1024).encode()),
             ],
             "client": ("127.0.0.1", 12345), "server": ("test", 443),
         }
@@ -81,7 +81,7 @@ class UploadQuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 )
 
             with mock.patch.object(dashboard, "MAX_UPLOADS_TOTAL_MB", 2), \
-                 mock.patch.object(dashboard, "MAX_UPLOAD_MB", 1), \
+                 mock.patch.object(dashboard, "MAX_UPLOAD_MB", 2), \
                  mock.patch("dashboard.server._spawn", side_effect=lambda coro: coro.close()):
                 async with httpx.AsyncClient(transport=transport, base_url="https://test") as client:
                     responses = await asyncio.gather(
