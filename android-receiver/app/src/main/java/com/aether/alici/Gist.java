@@ -153,7 +153,15 @@ final class Gist {
             s = s.replaceAll("[^A-Za-z0-9_\\-]", "");
             byte[] raw = Base64.decode(s, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
             JSONObject j = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-            return j.optString("t").isEmpty() || j.optString("i").isEmpty() ? null : j;
+            String token = j.optString("t", "").trim();
+            String gist = j.optString("i", "").trim();
+            // The token is sent as a Bearer credential and the ID is appended to
+            // /gists/{id}; reject malformed deep-link data before persisting either.
+            if (!token.matches("[A-Za-z0-9_]{20,200}") || !gist.matches("(?i)[0-9a-f]{32}"))
+                return null;
+            j.put("t", token);
+            j.put("i", gist);
+            return j;
         } catch (Exception e) {
             return null;
         }
