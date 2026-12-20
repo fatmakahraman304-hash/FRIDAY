@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Static Android credential and WebView security checks
-        run: python3 -m unittest -v tests.test_android_security_static
+        run: python3 -m unittest -v tests.test_android_security_static && node --check web/android.js
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
