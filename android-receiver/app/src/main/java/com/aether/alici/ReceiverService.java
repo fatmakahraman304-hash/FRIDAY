@@ -55,10 +55,9 @@ public class ReceiverService extends Service {
     private final java.util.concurrent.ConcurrentLinkedQueue<String[]> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     static void start(Context ctx) {
-        SharedPreferences p = prefs(ctx);
         // On a phone the Alıcı is needed only when linked as a remote-controlled device;
         // FRIDAY herself runs there as FridayActivity + PhoneService.
-        if (DeviceOps.isPhone(ctx) && p.getString("tok", "").isEmpty()) return;
+        if (DeviceOps.isPhone(ctx) && ReceiverTokenStore.getToken(ctx).isEmpty()) return;
         Intent i = new Intent(ctx, ReceiverService.class);
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i);
     }
@@ -143,20 +142,27 @@ public class ReceiverService extends Service {
 
     private void loop() {
         SharedPreferences p = prefs(this);
-        Gist gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));   // replaced once linked
+        String token = ReceiverTokenStore.getToken(this);
+        String gistId = p.getString("gist", "");
+        Gist gist = new Gist(token, gistId);
         String me = deviceId(this);
         long lastBeat = 0;
         long delayMs = 15000;   // commands mostly come over the HTTPS relay now; spare GitHub's allowance
         String phase = "okuma";
         while (running) {
             SelfHeal.ensure(this);
-            if (p.getString("tok", "").isEmpty() || p.getString("gist", "").isEmpty()) {
+            String currentToken = ReceiverTokenStore.getToken(this);
+            String currentGist = p.getString("gist", "");
+            if (currentToken.isEmpty() || currentGist.isEmpty()) {
                 // not linked to the phone yet: nothing to read, and no scary "GitHub 404"
                 status = "telefonla bağlanmayı bekliyor (2. adım)";
                 SystemClock.sleep(5000);
-                if (!p.getString("tok", "").isEmpty() && !p.getString("gist", "").isEmpty())
-                    gist = new Gist(p.getString("tok", ""), p.getString("gist", ""));
                 continue;
+            }
+            if (!currentToken.equals(token) || !currentGist.equals(gistId)) {
+                token = currentToken;
+                gistId = currentGist;
+                gist = new Gist(token, gistId);
             }
             try {
                 phase = "okuma";
@@ -224,7 +230,7 @@ public class ReceiverService extends Service {
 
     private void presenceBeat(boolean bye) throws Exception {
         SharedPreferences p = prefs(this);
-        String tok = p.getString("tok", ""), gist = p.getString("gist", "");
+        String tok = ReceiverTokenStore.getToken(this), gist = p.getString("gist", "");
         if (tok.isEmpty() || gist.isEmpty()) return;
         java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
         byte[] h = md.digest(("aether-presence:" + gist + ":" + tok).getBytes(java.nio.charset.StandardCharsets.UTF_8));
