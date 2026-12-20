@@ -15,6 +15,7 @@ import subprocess
 import threading
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 from core.identity import profiles_home
 from typing import TYPE_CHECKING, Optional
 
@@ -101,9 +102,14 @@ def _normalize_url(url: str) -> str:
     # that looks like a page. Stripping it costs nothing and is true of every
     # site in every language.
     url = url.rstrip(".,;:!?'\"")
-    if not url:
+    if not url or url.casefold() == "about:blank":
         return "about:blank"
     if "://" in url:
+        parsed = urlsplit(url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            raise ValueError("Tarayıcı yalnız HTTP ve HTTPS adreslerini açabilir.")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("Adres içinde kullanıcı adı veya parola kullanılamaz.")
         return url
     # No dot at all → assume .com  (e.g. "instagram" → "instagram.com")
     if "." not in url:
