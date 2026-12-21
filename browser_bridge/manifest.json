@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FRIDAY Köprüsü",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "FRIDAY'in senin Chrome'unu ve açık oturumlarını kullanmasını sağlar (yalnız bu bilgisayardaki FRIDAY'e bağlanır).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA50gl/WnccpvNM2NBap5epGkM+BVWRF4aO+jjZuH988cGP7wBXn9D+XqkcV7fOICnlbBJY/Gir4AOPNvCAVTMsL5eoeuSRtiRS8O0w3E6kCLvK18ejMcIUDTzNqgX5yMCS5PlWeeISS84dCy0QzS04bDrjoBcR+JCbDZb/J6MDYPJ+Esk8MYqJWZn/RvzhRShaxy+H1HntbVB4NlEpMCID9hHUD1qLdbFUojB5WgiwyT6oe7l4w08tHF6GX40hFxSFjtvDp1xOgUtTJVC0EUQ2N6x5BRLNR1ysuINz9b+81devocwSx7RTNPYewNKIp6mLU/8BsuA3Bb44fXtlMEzKQIDAQAB",
   "minimum_chrome_version": "116",

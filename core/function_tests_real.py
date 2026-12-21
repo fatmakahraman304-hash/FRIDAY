@@ -745,8 +745,10 @@ def t_chat_sites():
                 login.append(info["name"])
             elif st.get("editor"):
                 ready.append(info["name"])
-            else:
-                broken.append(f"{info['name']} (yazı kutusu bulunamadı)")
+            else:                                        # what the page shows instead, for the next fix
+                seen = ", ".join((st.get("buttons") or [])[:6]) or "düğme yok"
+                broken.append(f"{info['name']} (yazı kutusu bulunamadı · sayfa: {str(st.get('title') or '')[:40]} "
+                              f"{str(st.get('url') or '')[:60]} · düğmeler: {seen[:120]})")
         except Exception as exc:
             broken.append(f"{info['name']} ({str(exc)[:60]})")
         finally:

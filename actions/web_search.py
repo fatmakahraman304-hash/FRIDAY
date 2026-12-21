@@ -1,5 +1,6 @@
 #web_search.py
 import json
+import re
 import sys
 import threading
 import time
@@ -128,21 +129,58 @@ def _get_ddgs():
         return DDGS
 
 
+ALT_BACKENDS = "bing, brave, mojeek, yahoo"     # ddgs' other engines, when its first choice says "rate limit"
+
+
 def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
     results = []
-    try:
-        DDGS = _get_ddgs()
-        with DDGS() as ddgs:
-            for r in ddgs.text(query, max_results=max_results):
-                results.append({
-                    "title":   r.get("title",  ""),
-                    "snippet": r.get("body",   ""),
-                    "url":     r.get("href",   ""),
-                    "date":    r.get("date",   ""),
-                })
-    except Exception as e:
-        print(f"[WebSearch] ⚠️ DDG text() failed: {e}")
+    for attempt, backend in enumerate(("auto", ALT_BACKENDS)):
+        try:
+            DDGS = _get_ddgs()
+            with DDGS() as ddgs:
+                try:
+                    rows = ddgs.text(query, max_results=max_results, backend=backend)
+                except TypeError:                         # the old duckduckgo_search has no backend choice
+                    if attempt:
+                        break
+                    rows = ddgs.text(query, max_results=max_results)
+                for r in rows or []:
+                    results.append({
+                        "title":   r.get("title",  ""),
+                        "snippet": r.get("body",   ""),
+                        "url":     r.get("href",   ""),
+                        "date":    r.get("date",   ""),
+                    })
+        except Exception as e:
+            print(f"[WebSearch] ⚠️ DDG text() failed ({backend}): {e}")
+        if results:
+            break
+        time.sleep(1.0)
     return results
+
+
+def _wiki_search(query: str, max_results: int = 5) -> list[dict]:
+    """Last free source, no key and no quota: Wikipedia's own search (Turkish first, then English)."""
+    import requests
+    out = []
+    for lang in ("tr", "en"):
+        try:
+            r = requests.get(f"https://{lang}.wikipedia.org/w/api.php",
+                             params={"action": "query", "list": "search", "srsearch": query, "format": "json",
+                                     "srlimit": max_results, "utf8": 1},
+                             headers={"User-Agent": "FRIDAY-assistant/1.0 (personal desktop assistant)"}, timeout=8)
+            r.raise_for_status()
+            for hit in (r.json().get("query") or {}).get("search") or []:
+                title = hit.get("title", "")
+                snippet = re.sub(r"<[^>]+>", "", hit.get("snippet", ""))
+                out.append({"title": f"{title} — Wikipedia", "snippet": snippet,
+                            "url": f"https://{lang}.wikipedia.org/wiki/{title.replace(' ', '_')}",
+                            "date": (hit.get("timestamp") or "")[:10]})
+        except Exception as e:
+            print(f"[WebSearch] ⚠️ Wikipedia ({lang}) failed: {e}")
+        if out:
+            break
+    return out
 
 
 def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
@@ -268,6 +306,9 @@ def _search(query: str) -> str:
                     + answer)
     except Exception as e:
         _log_gemini_failure("Gemini fallback search", e)
+    wiki = _wiki_search(query)
+    if wiki:
+        return _format_ddg(query, wiki)
     return f"No verified current search results available for: {query}"
 
 
@@ -319,6 +360,9 @@ def _research(query: str) -> str:
                     + answer)
     except Exception as e:
         _log_gemini_failure("Gemini fallback research", e)
+    wiki = _wiki_search(query, max_results=8)
+    if wiki:
+        return _format_ddg(query, wiki)
     return f"No verified current research sources available for: {query}"
 
 

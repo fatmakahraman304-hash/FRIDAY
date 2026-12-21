@@ -247,7 +247,13 @@ function opChat(kind, site, text) {
                      return shown(e) && (hidden || (r.width > 4 && r.height > 4)); };
   const pick = sel => { try { return [...document.querySelectorAll(sel)]; } catch (e) { return []; } };
   const all = sel => { const v = pick(sel).filter(vis); return v.length ? v : (hidden ? pick(sel).filter(shown) : v); };
-  const editor = () => { const eds = all(S.editor); return eds[eds.length - 1] || null; };
+  // A site's own selector first; if its page changed, any text box the page shows (not a search field)
+  const GENERIC = 'textarea:not([type=search]), [contenteditable=true][role=textbox], div[contenteditable=true]';
+  const editor = () => { let eds = all(S.editor);
+                         if (!eds.length) eds = all(GENERIC).filter(e => !/search|ara/i.test(
+                             (e.getAttribute('aria-label') || '') + (e.getAttribute('placeholder') || '') +
+                             (e.getAttribute('name') || '')) || e.tagName !== 'INPUT');
+                         return eds[eds.length - 1] || null; };
   const answers = () => [...document.querySelectorAll(S.answer)].filter(e => (e.innerText || '').trim().length > 0);
   const LIMIT = /(you'?ve|you have) (reached|hit) (the|your|our)[^.]{0,40}limit|usage (cap|limit)|out of (free )?messages|message limit|limit (resets|will reset)|try again (in|after|later|at)|too many (requests|messages)|rate limit|sınırına ulaştın|limitine ulaştın|mesaj sınırı|daha sonra tekrar dene/i;
   if (kind === 'state') {
@@ -256,8 +262,12 @@ function opChat(kind, site, text) {
     const captcha = [...document.querySelectorAll('iframe')].some(f =>
         /recaptcha\/.*bframe|hcaptcha|challenges\.cloudflare|turnstile/.test(f.src || '') && vis(f));
     const btnLogin = [...document.querySelectorAll('a,button')].some(b =>
-        /^\s*(log in|sign in|oturum aç|giriş yap)\s*$/i.test(b.innerText || '') && vis(b));
+        /^\s*(log ?in|sign ?in|sign ?up|get started|continue with .{1,20}|oturum aç|giriş yap|giriş|kaydol|kayıt ol|başlayın|başla)\s*$/i
+            .test(b.innerText || '') && shown(b));
     const login = S.login.test(location.href) || (!ed && btnLogin);
+    const buttons = ed ? [] : [...document.querySelectorAll('button,a[role=button],a')].filter(shown)
+        .map(b => (b.innerText || b.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ')).filter(Boolean)
+        .slice(0, 10);
     const notes = [...document.querySelectorAll('[role=alert],[role=dialog],[role=status],[class*="toast" i],[class*="banner" i],[class*="limit" i]')]
         .filter(vis).map(e => (e.innerText || '').trim()).filter(Boolean).join(' | ').slice(0, 1500);
     const ans = answers();
@@ -265,7 +275,7 @@ function opChat(kind, site, text) {
     const lastText = last ? (last.innerText || '') : '';
     const limit = LIMIT.test(notes) || LIMIT.test(lastText.slice(-600)) ? (notes || lastText.slice(-300)) : '';
     return {editor: !!ed, busy, login, captcha, limit, notes, url: location.href, answers: ans.length,
-            text: lastText.slice(-1500)};
+            text: lastText.slice(-1500), title: document.title.slice(0, 80), buttons};
   }
   if (kind === 'type') {
     const ed = editor();
