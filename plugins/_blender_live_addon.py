@@ -184,7 +184,9 @@ def handle(req: dict) -> dict:
             if why:
                 return {"ok": False, "error": "FRIDAY_UNSAFE_SCRIPT: " + why}
             try:
-                exec(compile(req.get("code", ""), "friday_script.py", "exec"), env)
+                import sys
+                guard = sys.modules["_blender_guard"]           # registered by _guard_reason
+                exec(guard.compile_safe(req.get("code", "")), guard.env_for(env))
                 bpy.context.view_layer.update()
             except Exception:
                 tb = traceback.format_exc()

@@ -906,11 +906,11 @@ def building(plan):
                 import _blender_guard                          # put in sys.modules by the Blender side
             except ImportError:
                 from plugins import _blender_guard             # outside Blender (tests)
-            _blender_guard.check(code, filename=f"ek: {ex.get('name', 'ek')}")
+            compiled = _blender_guard.compile_safe(code, filename=f"ek: {ex.get('name', 'ek')}")
         except Exception as exc:
             raise RuntimeError(f"FRIDAY_EXTRA_FAILED::{ex.get('name', 'ek')}::güvenlik: {exc}") from None
         try:
-            exec(compile(code, f"ek: {ex.get('name', 'ek')}", "exec"), globals())
+            exec(compiled, _blender_guard.env_for(globals()))
         except Exception as exc:
             raise RuntimeError(f"FRIDAY_EXTRA_FAILED::{ex.get('name', 'ek')}::{type(exc).__name__}: {exc}") from exc
     bpy.context.view_layer.update()

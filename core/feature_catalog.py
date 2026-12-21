@@ -15,6 +15,7 @@ Nothing here sends anything anywhere, opens a window or changes the user's files
 """
 from __future__ import annotations
 
+from core.swallowed import note as _swallowed
 import ast
 import importlib.util
 import json
@@ -214,6 +215,9 @@ CATALOG = [
         ("Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası",
          ["code:plugins/_blender_modern.py:sky", "code:plugins/_blender_modern.py:eye_camera",
           "code:plugins/_blender_modern.py:interior_camera", "code:plugins/_blender_modern.py:room_lights"]),
+        ("Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam",
+         ["code:plugins/_blender_guard.py:compile_safe", "code:plugins/_blender_guard.py:safe_path",
+          "code:plugins/blender_studio.py:blender_env", "run:blender_guard"]),
         ("Blender programı", ["bin:blender"]),
     ]),
     ("U", "Mimari proje ve çizimler", [
@@ -410,6 +414,46 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_blender_guard():
+    """Model-written Blender code: a handful of ways out must be refused, ordinary modelling must pass,
+    and the Blender process must start without FRIDAY's keys in its environment."""
+    from plugins import _blender_guard as g
+    from plugins import blender_studio
+    ways_out = ["import random\nrandom._os", "import typing\ntyping.sys", "m = json\nm.decoder",
+                "bpy.ops.console.execute()", "bpy.data.images.load('/etc/hosts')"]
+    held = []
+    for code in ways_out:
+        if g.reason(code):
+            continue
+        try:                                            # the path one is refused when it runs, not when read
+            exec(g.compile_safe(code), g.env_for({"bpy": _FakeBpy()}))
+        except PermissionError:
+            continue
+        except Exception as e:                          # noqa: BLE001 — anything else means it was not stopped
+            _swallowed(e)
+        held.append(code.splitlines()[-1])
+    ok_script = "import bpy, math\nbpy.ops.mesh.primitive_cube_add(size=2)\nbpy.context.object.scale.x = math.pi"
+    good = g.reason(ok_script) == ""
+    env = blender_studio.blender_env({"PATH": "x", "GEMINI_API_KEY": "s", "GITHUB_TOKEN": "s", "TEMP": "t"})
+    clean = set(env) == {"PATH", "TEMP"}
+    ok = not held and good and clean
+    detail = (f"{len(ways_out)} kaçış yolu reddedildi, sıradan modelleme geçiyor, Blender anahtarsız başlıyor"
+              if ok else "; ".join(filter(None, [
+                  f"geçen kaçış: {', '.join(held)}" if held else "",
+                  "" if good else "sıradan modelleme betiği reddedildi",
+                  "" if clean else "Blender ortamında anahtar kaldı"])))
+    return ok, detail
+
+
+class _FakeBpy:
+    """Enough of bpy for the guard's own run check: images.load only records nothing."""
+    class data:
+        class images:
+            @staticmethod
+            def load(path, check_existing=False):
+                return path
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +519,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "blender_guard": _run_blender_guard,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

@@ -248,6 +248,27 @@ def stop_all():
             _swallowed(_swallowed_exc)
 
 
+_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASS|CRED|AUTH|COOKIE|SESSION|PRIVATE|CERT)", re.I)
+_SECRET_PREFIX = ("GH_", "GITHUB", "OPENAI", "ANTHROPIC", "CLAUDE", "GEMINI", "GOOGLE", "AWS_", "AZURE",
+                  "COMPOSIO", "HF_", "HUGGING", "OPENROUTER", "GROQ", "CEREBRAS", "MISTRAL", "DEEPSEEK", "XAI",
+                  "ELEVEN", "TELEGRAM", "TWILIO", "SPOTIFY", "DISCORD", "SLACK", "NOTION", "CLOUDFLARE",
+                  "AETHER", "FREELLM", "MINIMAX", "OLLAMA_API")
+
+
+def blender_env(base=None) -> dict:
+    """The environment every Blender FRIDAY starts gets: the user's, minus anything that looks like a
+    key, token or password. Blender runs model-written modelling scripts; if one ever got past
+    _blender_guard it should find no credentials in its own process (docs/security-blender.md)."""
+    env = dict(os.environ if base is None else base)
+    for name in list(env):
+        upper = name.upper()
+        if upper == "PWD":
+            continue
+        if _SECRET_ENV.search(upper) or upper.startswith(_SECRET_PREFIX):
+            env.pop(name, None)
+    return env
+
+
 def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     from core.jobs import Cancelled
     if _stop.is_set():
@@ -258,7 +279,8 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     if source:
         cmd.append(str(source))
     cmd += ["--python-exit-code", "2", "--python", str(WORKER), "--", str(folder)]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf8", errors="replace")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf8", errors="replace",
+                            env=blender_env())
     _procs.add(proc)
     try:
         out, err = proc.communicate(timeout=1800)
@@ -795,7 +817,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         return gemini.text(prompt, tier=gemini.SMART) or "Blender açıklaması alınamadı."
     source = None if action == "new" or (action == "script" and not project) else project_path(project)
     if action == "open":
-        subprocess.Popen([binary, "--disable-autoexec", str(source)])
+        subprocess.Popen([binary, "--disable-autoexec", str(source)], env=blender_env())
         return f"Blender'a açma isteği gönderildi. {source}"
     ROOT.mkdir(parents=True, exist_ok=True)
     if action == "inspect":
@@ -866,7 +888,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):
-                    subprocess.Popen([binary, "--disable-autoexec", str(output)])
+                    subprocess.Popen([binary, "--disable-autoexec", str(output)], env=blender_env())
                 if result in ("render", "both"):
                     preview = process("render", "", output, binary=binary, player=player)
                     return f"Blender projesi hazır. {output}  {preview}"

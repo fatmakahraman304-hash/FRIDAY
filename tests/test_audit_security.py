@@ -175,13 +175,13 @@ class BlenderGuard(unittest.TestCase):
     def test_every_place_that_runs_model_code_checks_it_first(self):
         addon = (ROOT / "plugins/_blender_live_addon.py").read_text(encoding="utf-8")
         i = addon.index('if op == "exec":')
-        self.assertLess(addon.index("_guard_reason(req.get(\"code\"", i), addon.index("exec(compile(req.get(\"code\"", i))
+        self.assertLess(addon.index("_guard_reason(req.get(\"code\"", i), addon.index("exec(guard.compile_safe(req.get(\"code\"", i))
         self.assertIn("_copy_target(req.get(\"path\"))", addon)
         scene = (ROOT / "plugins/_blender_scene.py").read_text(encoding="utf-8")
         j = scene.index("def run_script")
-        self.assertLess(scene.index("_guard().check(code)", j), scene.index('exec(compile(code, "friday_script.py"', j))
+        self.assertLess(scene.index("guard.compile_safe(code)", j), scene.index("exec(compiled, env)", j))
         arch = (ROOT / "plugins/_blender_arch.py").read_text(encoding="utf-8")
-        self.assertLess(arch.index("_blender_guard.check(code"), arch.index("exec(compile(code, f\"ek:"))
+        self.assertLess(arch.index("_blender_guard.compile_safe(code"), arch.index("exec(compiled, _blender_guard.env_for("))
         live = (ROOT / "plugins/_blender_live.py").read_text(encoding="utf-8")
         self.assertIn("_blender_guard.reason(code)", live)
 

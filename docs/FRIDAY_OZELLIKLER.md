@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-153 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+154 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -157,6 +157,7 @@
 - Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi
 - Havuz, teras, şezlong, ağaç, çit, saksı, yol
 - Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası
+- Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam
 - Blender programı
 
 ## U. Mimari proje ve çizimler
@@ -210,4 +211,3 @@
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
 - İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
 - Pencere yanıp sönen uygulamalar — `window_flash`
-

@@ -89,7 +89,8 @@ SCRIPT_RULES = """Write ONE complete Python script for Blender {version} run in 
 Rules:
 - `import bpy` (and math, bmesh, mathutils, random as needed). No other imports, no file reads, no network,
   no subprocess, no os.system, no exec/eval, no input().
-- The variable OUT (a pathlib.Path folder) already exists — save extra files only inside it.
+- The variable OUT (the job's folder) already exists: join with OUT / 'name', write with .write_text()/.write_bytes();
+  every file path you give Blender must lie inside it (others are refused).
 - The scene file is saved for you afterwards; do not call save_as_mainfile or quit Blender.
 - For a new scene finish with studio() (camera, lights, floor) unless the user asked otherwise.
 - When the current scene already has objects and the request is a correction, CHANGE those objects (move, resize,
