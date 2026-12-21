@@ -80,6 +80,13 @@ def run(timeout: float = 1500.0) -> dict:
         for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
             if os.environ.get(key):
                 env[key] = os.environ[key]
+        try:                                    # the Blender tests look for `blender` on PATH; on Windows the
+            from plugins import blender_studio    # installer does not put it there, so they were all skipped
+            exe = Path(blender_studio.executable())
+            env["FRIDAY_BLENDER_EXE"] = str(exe)
+            env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
+        except Exception as _no_blender:
+            print(f"[Testler] Blender bulunamadı, Blender testleri atlanacak: {_no_blender}")
         try:
             proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
                                   cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8",
