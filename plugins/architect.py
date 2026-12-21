@@ -568,6 +568,10 @@ def plan_from_material(parts: list, note: str = "") -> dict:
     ask = READ_DOC + brain.PLAN_DOC + "\n" + brief_with_rules(note or "Bu malzemedeki binayı çiz.")
     got = gemini.as_json([ask] + parts, tier=gemini.SMART, timeout_ms=180_000)
     if not isinstance(got, dict) or not isinstance(got.get("plan"), dict):
+        # one more try on the fast ladder (other models): a busy or quota-bound smart model is the usual cause
+        got = gemini.as_json([ask + "\nAnswer with the JSON object only."] + parts, tier=gemini.FAST,
+                             timeout_ms=150_000)
+    if not isinstance(got, dict) or not isinstance(got.get("plan"), dict):
         raise ValueError("Krokiyi / ödevi okuyamadım; daha net bir fotoğraf ya da metin gönderir misin?")
     plan = got["plan"]
     plan.setdefault("brief", note or str(got.get("read") or ""))

@@ -328,6 +328,7 @@ def make(prompt: str, *, edit_from: str | Path | None = None, aspect: str = "",
                 _remember(path, prompt, engine=info)
                 last_route.update(engine=info)
                 return path, ""
+        info = info or "Gemini sayfası resim vermedi"
         if info:
             web_note = info
             last_route["web"] = info

@@ -786,6 +786,7 @@ class FridayLive:
             threading.Thread(target=chrome_bridge.Bridge.get, name="chrome-bridge-start", daemon=True).start()
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        threading.Thread(target=self._start_freellmapi, name="freellmapi-start", daemon=True).start()
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
         self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
@@ -859,6 +860,18 @@ class FridayLive:
         self.ui.on_wake_install  = self._ui_wake_install  # () -> (ok, msg)
 
     # ── Wake word: state machine ─────────────────────────────────────────────
+
+
+    @staticmethod
+    def _start_freellmapi():
+        """FreeLLMAPI set up as a provider but closed: open its desktop app (it then stays up)."""
+        try:
+            from core import free_models
+            creds = (free_models.settings().get("creds") or {})
+            if str((creds.get("openai_compat@freellmapi") or {}).get("api_key") or "").strip():
+                print(f"[FreeLLMAPI] {free_models.start_freellmapi(wait=30)}")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     def _wake_state(self) -> dict:
         # A loaded, running detector is definitively ready; otherwise fall back

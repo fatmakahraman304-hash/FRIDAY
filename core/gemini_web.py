@@ -722,6 +722,13 @@ def draw(prompt: str, src: str | None = None, aspect: str = "",
     if not isinstance(drv, GeminiBridge):
         try:
             from core import chrome_bridge
+            if chrome_bridge.own_only() and chrome_bridge.ensure():
+                drv = driver()
+        except Exception as e:
+            _swallowed(e)
+    if not isinstance(drv, GeminiBridge):
+        try:
+            from core import chrome_bridge
             if chrome_bridge.own_only():
                 return None, "", "Gemini: " + (chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor")
         except Exception as e:

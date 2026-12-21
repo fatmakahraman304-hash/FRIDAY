@@ -68,7 +68,7 @@ def t_own_chrome():
     text = ""
     try:
         d.mkdir(parents=True, exist_ok=True)
-        (d / "index.html").write_text("<!doctype html><title>FRIDAY denetim</title>"
+        (d / "index.html").write_text("<!doctype html><meta charset=\"utf-8\"><title>FRIDAY denetim</title>"
                                       "<p>FRIDAY köprü denetimi tamam</p>", "utf-8")
         bridge.call("open", 60, job=AUDIT_JOB, url=web_studio.url_for(d))
         got = bridge.call("page_text", 20, job=AUDIT_JOB) or {}
@@ -193,6 +193,10 @@ def t_freellmapi():
     """The local FreeLLMAPI router: running and listing models."""
     from core import free_models
     base = free_models.freellmapi_base("")
+    started = ""
+    if not free_models.running_freellmapi(base):
+        started = free_models.start_freellmapi(wait=30)       # closed: FRIDAY opens the desktop app itself
+        base = free_models.freellmapi_base("")
     try:
         with urllib.request.urlopen(base + "/models", timeout=8) as r:
             data = json.loads(r.read() or b"{}")
@@ -201,10 +205,11 @@ def t_freellmapi():
             return _r(OK, f"FreeLLMAPI çalışıyor ({base}); model listesi anahtar istiyor — FRIDAY kayıtlı anahtarla kullanır")
         return _r(WARN, f"FreeLLMAPI cevap verdi ama hata: {exc.code}")
     except Exception:
-        return _r(WARN, f"FreeLLMAPI çalışmıyor ({base}); FRIDAY diğer ücretsiz modellere geçiyor",
-                  "FreeLLMAPI masaüstü uygulamasını aç (bilgisayar açılınca başlasın).")
+        return _r(WARN, f"FreeLLMAPI çalışmıyor ({base}; açmayı denedim: {started or '—'}); FRIDAY diğer ücretsiz modellere geçiyor",
+                  "FreeLLMAPI masaüstü uygulaması kuruluysa bir kez elle aç; FRIDAY bundan sonra açılışta kendisi başlatır.")
     n = len(data.get("data") or [])
-    return _r(OK, f"FreeLLMAPI çalışıyor ({base}): {n} model; FRIDAY'in hızlı/akıllı/kod sıralarında ilk sırada")
+    note = " · FRIDAY kapalı olduğunu görüp kendisi başlattı" if started.startswith("başlatıldı") else ""
+    return _r(OK, f"FreeLLMAPI çalışıyor ({base}): {n} model; FRIDAY'in hızlı/akıllı/kod sıralarında ilk sırada" + note)
 
 
 def t_release_token():

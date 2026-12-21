@@ -5,6 +5,7 @@ provider's free account/credit settings still determine actual billing.
 Credentials stay in config_manager; no prompts or secrets are kept in metrics.
 """
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
 from datetime import datetime, timezone
 import threading
@@ -23,6 +24,68 @@ BASES = {
     "freellmapi": "http://127.0.0.1:31415/v1",     # the desktop app; Docker uses :3001
 }
 FREELLMAPI_PORTS = (31415, 3001)
+
+
+_started = [0.0]
+
+
+def _freellmapi_launcher() -> str:
+    """The FreeLLMAPI desktop app's shortcut or program on this computer ('' when not found)."""
+    import os
+    from pathlib import Path
+    if os.name != "nt":
+        return ""
+    roots = [Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+             Path(os.environ.get("PROGRAMDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+             Path.home() / "Desktop", Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"]
+    for root in roots:
+        if not str(root) or not root.is_dir():
+            continue
+        try:
+            for f in root.rglob("*"):
+                n = f.name.lower().replace(" ", "").replace("-", "")
+                if "freellm" in n and f.suffix.lower() in (".lnk", ".exe") and "uninstall" not in n:
+                    return str(f)
+        except Exception as e:
+            _swallowed(e)
+    return ""
+
+
+def running_freellmapi(base: str = "") -> bool:
+    import urllib.request
+    import urllib.error
+    try:
+        urllib.request.urlopen((base or freellmapi_base("")) + "/models", timeout=4).close()
+        return True
+    except urllib.error.HTTPError:
+        return True                                   # it answered (asks for the key)
+    except Exception:
+        return False
+
+
+def start_freellmapi(wait: float = 0.0) -> str:
+    """Open the FreeLLMAPI desktop app when it is not running (at most every 10 minutes).
+    Returns what happened, for the log or the audit."""
+    import os
+    import time
+    if running_freellmapi():
+        return "çalışıyor"
+    if time.monotonic() - _started[0] < 600 and _started[0]:
+        return "az önce başlatıldı, bekleniyor"
+    app = _freellmapi_launcher()
+    if not app:
+        return "bu bilgisayarda bulunamadı"
+    try:
+        os.startfile(app)                             # type: ignore[attr-defined]  (Windows only)
+        _started[0] = time.monotonic()
+    except Exception as e:
+        return f"açılamadı ({str(e)[:60]})"
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if running_freellmapi():
+            return "başlatıldı ve çalışıyor"
+        time.sleep(1)
+    return "başlatıldı"
 
 
 def freellmapi_base(value) -> str:

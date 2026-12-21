@@ -259,6 +259,8 @@ def bridge_session():
     """A BridgeSession when the extension is connected, else None."""
     try:
         from core import chrome_bridge
+        if not chrome_bridge.available() and chrome_bridge.own_only():
+            chrome_bridge.ensure()                     # Chrome closed: open the owner's own, minimised
         if chrome_bridge.available() and not chrome_bridge.outdated(chrome_bridge.Bridge.get().version):
             return BridgeSession()
     except Exception as e:

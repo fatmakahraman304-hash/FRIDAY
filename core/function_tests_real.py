@@ -266,7 +266,8 @@ def t_dev_build():
                       "O iş bitince denetimi yeniden çalıştır.")
         name = f"friday_denetim_{int(time.time())}"
         res = call("dev_agent", {"mode": "build", "project_name": name, "language": "python", "timeout": 30,
-                                 "description": "Tek dosyalık bir Python programı: çalışınca yalnızca 42 yazdırsın."})
+                                 "description": "Tek dosyalık bir Python programı: main.py adında tek dosya; "
+                                                "'python main.py' çalışınca ekrana yalnızca 42 yazdırsın. Test gerekmez."})
         if "[STARTED]" not in res and activity_fail(res):
             return judge(res, "Kod ajanını başlatma")
         job = _wait_job(900)
@@ -278,8 +279,9 @@ def t_dev_build():
                 return _r(FAIL, "Kod ajanı 15 dakikada küçük projeyi bitiremedi",
                           "'kod ajanının durumu' de; model kotası bitmiş olabilir.")
             status, result = str(job.get("status", "")), str(job.get("result", ""))
-            if status not in ("done", "bitti"):
+            if status not in ("done", "bitti", "unverified"):
                 return _r(FAIL, f"Kod ajanı işi bitirdi ama durumu '{status}': {result[:160]}")
+            # 'unverified' = the agent had no test of its own; the audit runs the program itself below
             ran = ""
             for f in (folders[0].rglob("*.py") if folders else []):
                 out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, timeout=30)
@@ -287,8 +289,12 @@ def t_dev_build():
                     ran = f.name
                     break
             if not ran:
+                if status == "unverified":
+                    return _r(FAIL, f"Kod ajanı işi doğrulayamadı ve yazdığı program 42 yazmadı: {result[:140]}",
+                              "'kod ajanının durumu' de; model kotası bitmiş olabilir.")
                 return _r(WARN, "Kod ajanı projeyi yazdı ama program çalıştırılınca 42 yazmadı")
-            return _r(OK, f"Kod ajanı projeyi yazdı, {ran} çalıştı ve 42 yazdı (proje silindi)")
+            return _r(OK, f"Kod ajanı projeyi yazdı, {ran} çalıştı ve 42 yazdı (proje silindi)"
+                      + (" · ajanın kendi testi yoktu, denetim programı kendisi çalıştırdı" if status == "unverified" else ""))
         finally:
             for f in folders:
                 shutil.rmtree(f, ignore_errors=True)
@@ -903,6 +909,11 @@ APP_LABELS = {"gmail": "Gmail", "googlecalendar": "Google Takvim", "googledocs":
               "googledrive": "Google Drive", "googlesheets": "Google E-Tablolar", "notion": "Notion"}
 
 
+# reading tools known to need no id, tried first (Sheets' first hits all want a spreadsheet id)
+FIRST_READ = {"googlesheets": ("GOOGLESHEETS_SEARCH_SPREADSHEETS", "GOOGLESHEETS_LIST_SPREADSHEETS"),
+              "googlecalendar": ("GOOGLECALENDAR_LIST_CALENDARS",)}
+
+
 def _read_only_tools(tools: list) -> list:
     """Safe reading tools, the ones that need no id first (list/search before get-one-thing)."""
     out = []
@@ -971,6 +982,16 @@ def composio_items():
             if not tools:
                 return _r(WARN, f"{label} bağlı ama güvenli bir okuma aracı bulunamadı (hiçbir şey değiştirilmedi)")
             last = ""
+            for name in FIRST_READ.get(slug, ()):
+                try:
+                    r = composio.execute(name, {})
+                except Exception as exc:
+                    r = {"ok": False, "error": str(exc)}
+                if r.get("ok"):
+                    return _r(OK, f"{label} gerçekten çalışıyor: {name} okundu (hiçbir şey gönderilmedi/değiştirilmedi)")
+                if "birden çok hesap" in str(r.get("error", "")):
+                    return _r(WARN, f"{label}: {name}: {str(r.get('error'))[:200]}",
+                              "composio.dev → Connected accounts: fazla olan hesabı kaldır.")
             for tool in tools[:3]:           # a tool that wants an id we cannot know: the next reading tool
                 try:
                     r = composio.execute(tool["slug"], {})

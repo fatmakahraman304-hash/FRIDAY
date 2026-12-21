@@ -20,6 +20,8 @@ Chrome window when it is not.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
+import time
+import os
 import asyncio
 import itertools
 import json
@@ -196,6 +198,45 @@ def own_only() -> bool:
     except Exception as e:
         _swallowed(e)
         return True
+
+
+def _chrome_running() -> bool:
+    try:
+        import psutil
+        for p in psutil.process_iter(["name"]):
+            if str(p.info.get("name") or "").lower() in ("chrome.exe", "chrome", "google chrome"):
+                return True
+    except Exception as e:
+        _swallowed(e)
+    return False
+
+
+def ensure(timeout: float = 25.0) -> bool:
+    """The owner's Chrome with the bridge, ready: when Chrome is closed it is opened — the owner's
+    own profile, minimised, nothing in front — and the extension is waited for. True when connected."""
+    if available():
+        return True
+    b = Bridge._instance
+    if b is None:
+        return False
+    if not _chrome_running():
+        try:
+            from core import friday_chrome
+            exe = friday_chrome.chrome_exe()
+            if exe:
+                import subprocess
+                flags = 0x08000000 if os.name == "nt" else 0          # no console window
+                subprocess.Popen([exe, "--start-minimized"], creationflags=flags,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # Chrome logs to its own files
+        except Exception as e:
+            _swallowed(e)
+            return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if available():
+            return True
+        time.sleep(0.5)
+    return available()
 
 
 def why_not() -> str:
