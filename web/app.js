@@ -50,30 +50,79 @@ S.name = "FRIDAY";
   if (!['Aoede', 'Charon'].includes(S.voice)) S.voice = 'Aoede';  // only FRIDAY's and JARVIS's own voices
   // A setup link (…#s=<code>) carries the keys from one device to another —
   // and from Safari to the home-screen FRIDAY on an iPhone, which Apple keeps
-  // in separate storage.
-  function importSetup(text) {
-    const m = String(text || '').match(/(?:[#&?]s=|^)([A-Za-z0-9_-]{20,})\s*$/);
-    if (!m) return false;
+  // in separate storage. web/setup_link.js reads it; nothing is saved, synced or
+  // sent until the owner confirms on the sheet below (a stranger's link could
+  // otherwise tie this device to someone else's memory).
+  const Setup = window.FridaySetup;
+  function importSetup(text) { return Setup ? Setup.decode(text) : null; }
+  function hasLocalMemory() {
     try {
-      const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
-      const j = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
-      if (!j.g && !j.t) return false;
-      if (j.g) S.key = j.g; if (j.t) S.tok = j.t; if (j.i) S.gist = j.i; if (j.n) S.name = assistantName(j.n);
-      if (j.d && !S.devName) S.devName = j.d;
-      save(); return true;
+      const m = JSON.parse(localStorage.getItem('friday_mem') || '{}');
+      const r = JSON.parse(localStorage.getItem('friday_rem') || '[]');
+      return (m && Object.keys(m).length > 0) || (Array.isArray(r) && r.length > 0);
     } catch { return false; }
   }
+  function askSheet(lines, yes, no) {
+    return new Promise(resolve => {
+      const back = document.createElement('div');
+      back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true');
+      back.className = 'friday-ask';
+      Object.assign(back.style, { position: 'fixed', inset: '0', background: 'rgba(4,3,16,.82)', zIndex: 99999,
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px' });
+      const box = document.createElement('div');
+      Object.assign(box.style, { maxWidth: '440px', background: '#0b0a22', border: '1px solid #6c4cff', borderRadius: '14px',
+                                 padding: '18px', color: '#e9e6ff', font: '15px/1.45 system-ui, sans-serif' });
+      for (const line of lines) { const p = document.createElement('p'); p.textContent = line; p.style.margin = '0 0 10px'; box.appendChild(p); }
+      const row = document.createElement('div'); Object.assign(row.style, { display: 'flex', gap: '10px', justifyContent: 'flex-end' });
+      const mk = (t, v, main) => { const b = document.createElement('button'); b.textContent = t; b.type = 'button';
+        Object.assign(b.style, { padding: '10px 16px', borderRadius: '10px', border: '1px solid #6c4cff', cursor: 'pointer',
+                                 background: main ? '#6c4cff' : 'transparent', color: '#fff', font: 'inherit' });
+        b.onclick = () => { back.remove(); resolve(v); }; return b; };
+      row.appendChild(mk(no, false, false)); row.appendChild(mk(yes, true, true));
+      box.appendChild(row); back.appendChild(box); document.body.appendChild(back);
+      row.lastChild.focus();
+      back.addEventListener('keydown', e => { if (e.key === 'Escape') { back.remove(); resolve(false); } });
+    });
+  }
+  // Ask, then (only on yes) save. Returns true when the device now uses the link's settings.
+  async function confirmSetup(link) {
+    const p = Setup.plan(S, link);
+    p.hasLocalMemory = hasLocalMemory();
+    if (!await askSheet(Setup.describe(p), 'Bağlan', 'İptal')) { toast('Kurulum iptal edildi — hiçbir şey değişmedi'); return false; }
+    let fresh = false;
+    if (p.accountChanges && p.hasLocalMemory) {
+      const send = await askSheet(['Bu cihazda eski hesabın hafızası ve hatırlatıcıları var.',
+        'Yeni hesaba gönderilsin mi? "Gönderme" dersen bu cihazda yedeklenir ve yeni hesapta yalnız oradaki hafıza kullanılır.'],
+        'Gönder', 'Gönderme');
+      fresh = !send;
+    }
+    if (fresh) {                                   // keep a copy here, start empty on the new account
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      for (const k of ['friday_mem', 'friday_rem', 'friday_recent']) {
+        const v = localStorage.getItem(k);
+        if (v != null) { localStorage.setItem(`${k}_yedek_${stamp}`, v); localStorage.removeItem(k); }
+      }
+    }
+    Object.assign(S, Setup.apply(S, link));
+    if (link.name) S.name = assistantName(link.name);
+    save();
+    if (fresh) { location.reload(); return true; }
+    return true;
+  }
   function setupLink() {
-    const j = JSON.stringify({ g: S.key || '', t: S.tok || '', i: S.gist || '', n: S.name || '' });
+    const j = JSON.stringify({ g: S.key || '', t: S.tok || '', i: S.gist || '', n: S.name || '', u: S.ghLogin || '', v: 2 });
     const b = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     return location.origin + location.pathname + '#s=' + b;
   }
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (/[#&]s=/.test(location.hash)) {
-    const ok = importSetup(location.hash);
-    setTimeout(() => toast(ok ? 'Kurulum tamam — FRIDAY bu cihazda hazır' : 'Kurulum bağlantısı okunamadı'), 600);
-    history.replaceState(null, '', location.pathname);
+    const link = importSetup(location.hash);
+    history.replaceState(null, '', location.pathname);          // the keys leave the address bar at once
+    setTimeout(async () => {
+      if (!link) { toast('Kurulum bağlantısı okunamadı'); return; }
+      if (await confirmSetup(link)) { toast('Kurulum tamam — FRIDAY bu cihazda hazır'); lastBeat = 0; syncNow(); setState(S.key ? 'idle' : 'setup'); }
+    }, 300);
   }
 
   // Private device pairing: the capability URL is saved only on this iPhone.
@@ -2447,7 +2496,9 @@ S.name = "FRIDAY";
     let text = '';
     try { text = await navigator.clipboard.readText(); } catch {}
     if (!importSetup(text)) text = prompt('Kurulum bağlantısını buraya yapıştır:') || '';
-    if (!importSetup(text)) { $('f-status').textContent = 'Bu bir FRIDAY kurulum bağlantısı değil.'; return; }
+    const link = importSetup(text);
+    if (!link) { $('f-status').textContent = 'Bu bir FRIDAY kurulum bağlantısı değil.'; return; }
+    if (!await confirmSetup(link)) { $('f-status').textContent = 'İptal edildi — hiçbir şey değişmedi.'; return; }
     $('f-status').textContent = 'Kurulum geldi, hafıza yükleniyor…';
     openSetup(); lastBeat = 0; await syncNow(); setState(S.key ? 'idle' : 'setup');
     $('f-status').textContent = 'Tamam — hafızan ve ayarların bu uygulamada.'; setTimeout(closeSheets, 1200);

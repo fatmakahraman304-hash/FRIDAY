@@ -93,7 +93,7 @@
   const core = window.FridayReactor ? FridayReactor($('core')) : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
+  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'setup_link', 'app', 'dev-common', 'smart', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
   const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
   const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
