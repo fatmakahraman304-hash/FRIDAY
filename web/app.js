@@ -352,7 +352,8 @@ S.name = "FRIDAY";
   }
   function queueRecent(role, text) {
     if (role === 'sys') return;
-    const t = { ts: new Date().toISOString(), device: devName(), role, text: text.slice(0, 600) };
+    const t = { ts: new Date().toISOString(), device: devName(), role, text: text.slice(0, 600),
+                sync_id: S.id + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     recentQueue.push(t); Archive.queue(t); Learn.turn(t);
   }
 
@@ -489,14 +490,29 @@ S.name = "FRIDAY";
       const writes = { ...extra };
       const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
-      if (recentQueue.length) { recent = recent.concat(recentQueue).slice(-40); recentQueue = []; writes['recent.json'] = JSON.stringify(recent); }
+      // A queued turn stays queued until the shared copy is seen to hold it: a failed write, or another device
+      // writing recent.json at the same moment, can no longer drop it (it is simply sent again).
+      const recentKey = t => t.sync_id || `${t.ts}|${t.device}|${t.text}`;
+      const haveRecent = new Set(recent.map(recentKey));
+      recentQueue = recentQueue.filter(t => !haveRecent.has(recentKey(t)));
+      if (recentQueue.length) { recent = recent.concat(recentQueue).slice(-40); writes['recent.json'] = JSON.stringify(recent); }
       pcProjects = Object.entries(f).filter(([k]) => k.startsWith('projects-')).map(([, v]) => J(v, null)).filter(Boolean);
       try { localStorage.setItem('friday_projects', JSON.stringify(pcProjects)); } catch {}
-      const myInbox = J(f[`inbox-${S.id}.json`], []);
-      if (myInbox.length) { runInbox(myInbox); writes[`inbox-${S.id}.json`] = '[]'; }
+      // Commands for this device: each in its own cmd-<id>-<command>.json (only that file is deleted once
+      // handled), plus the old inbox file that older FRIDAYs still write — read, never rewritten.
+      const fresh = c => !c || !c.ts || Date.now() - Date.parse(c.ts) < 12 * 3600e3;
+      const myInbox = J(f[`inbox-${S.id}.json`], []).filter(fresh);
+      const cmdPrefix = `cmd-${S.id}-`;
+      const myCmds = Object.keys(f).filter(k => k.startsWith(cmdPrefix)).map(k => [k, J(f[k], null)])
+        .filter(([, c]) => c && c.id);
+      const incoming = myInbox.concat(myCmds.map(([, c]) => c).filter(c => !myInbox.some(x => x.id === c.id)));
+      if (incoming.length) runInbox(incoming);
+      for (const [name, c] of myCmds) if (inboxDone.includes(c.id)) writes[name] = null;
       const cloudG = J(f['images.json'], []);
+      const haveG = new Set(cloudG.map(g => g && g.id));
+      galleryNew = galleryNew.filter(g => !haveG.has(g.id));      // kept until the shared copy holds it
       gallery = mergeGallery(cloudG, galleryNew);
-      if (galleryNew.length) { writes['images.json'] = JSON.stringify(gallery); galleryNew = []; }
+      if (galleryNew.length) writes['images.json'] = JSON.stringify(gallery);
       const cloudRem = J(f['reminders.json'], []);
       reminders = mergeReminders(reminders, cloudRem);
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
@@ -804,7 +820,7 @@ S.name = "FRIDAY";
     try {
       const f = await Cloud.read();
       const writes = {};
-      for (const id of ids) for (const name of [`device-${id}.json`, `inbox-${id}.json`, `outbox-${id}.json`, `diag-${id}.json`, `projects-${id}.json`])
+      for (const id of ids) for (const name of [`device-${id}.json`, `inbox-${id}.json`, `outbox-${id}.json`, `diag-${id}.json`, `projects-${id}.json`, ...Object.keys(f).filter(k => k.startsWith(`cmd-${id}-`))])
         if (name in f) writes[name] = null;
       if (Object.keys(writes).length) await Cloud.write(writes);
       devices = devices.filter(d => !ids.includes(d.id));
@@ -975,17 +991,32 @@ S.name = "FRIDAY";
     try {
       await syncNow();
       const targets = devices.filter(d => d.id !== S.id && online(d));
-      const f = await Cloud.read(), writes = {};
       for (const d of targets) {
-        const name = `inbox-${d.id}.json`, box = J(f[name], []);
         const base = { from: devName(), ts: nowIso() };
-        if (d.kind === 'pc') box.push({ ...base, id: S.id + '-g' + Date.now().toString(36), kind: 'image', data, mime: 'image/jpeg', title, text: title });
-        else box.push({ ...base, id: S.id + '-g' + Date.now().toString(36), kind: 'image', data, mime: 'image/jpeg', title },
-                      { ...base, id: S.id + '-s' + Date.now().toString(36), kind: 'say', text: `${devName()} kamerasında hareket algılandı, saat ${when}. Fotoğraf ekranda.` });
-        writes[name] = JSON.stringify(box.slice(-10));
+        await postCommand(d.id, { ...base, id: S.id + '-g' + Date.now().toString(36) + d.id.slice(-3), kind: 'image', data, mime: 'image/jpeg', title, text: title });
+        if (d.kind !== 'pc') await postCommand(d.id, { ...base, id: S.id + '-s' + Date.now().toString(36) + d.id.slice(-3), kind: 'say',
+                                                       text: `${devName()} kamerasında hareket algılandı, saat ${when}. Fotoğraf ekranda.` });
       }
-      if (Object.keys(writes).length) await Cloud.write(writes);
     } catch (e) { console.warn('guard', e); }
+  }
+  // One command to one device: its own cmd- file (nobody's write can erase it) and, for devices on an older
+  // FRIDAY, the old inbox file too. The same id is used on retry, so a write that went through but reported
+  // an error does not run the command twice. Remove the inbox half after 2027-03-01.
+  async function postCommand(target, item, keep = 10) {
+    const name = 'cmd-' + target + '-' + String(item.id).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80) + '.json';
+    const body = JSON.stringify(item);
+    if (body.length > 4e6) throw new Error('Gönderilecek şey çok büyük.');
+    let last;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const f = await Cloud.read();
+        const box = J(f[`inbox-${target}.json`], []).filter(x => x && x.id !== item.id);
+        box.push(item);
+        await Cloud.write({ [name]: body, [`inbox-${target}.json`]: JSON.stringify(box.slice(-keep)) });
+        return true;
+      } catch (e) { last = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
+    }
+    throw last;
   }
   async function sendToDevice(name, cmd) {
     if (!Cloud.ok()) return 'Ortak hafıza kurulu değil; başka cihaza ulaşamıyorum.';
@@ -999,12 +1030,8 @@ S.name = "FRIDAY";
       if (cmd.kind === 'say') return await sendToPc(d.name, words);
       return await sendToPc(d.name, words, { ...cmd, words });
     }
-    const f = await Cloud.read();
-    const box = J(f[`inbox-${d.id}.json`], []);
-    box.push({ ...cmd, id: S.id + '-' + Date.now().toString(36), from: devName(), ts: nowIso() });
-    let body = JSON.stringify(box.slice(-10));
-    if (body.length > 4e6) return 'Gönderilecek şey çok büyük.';
-    await Cloud.write({ [`inbox-${d.id}.json`]: body });
+    try { await postCommand(d.id, { ...cmd, id: S.id + '-' + Date.now().toString(36), from: devName(), ts: nowIso() }); }
+    catch (e) { return `${d.name} cihazına gönderilemedi: ${e.message || e}`; }
     return `${d.name} cihazına gönderildi${online(d) ? '' : ' (şu an kapalı görünüyor; açılınca görecek)'}.`;
   }
   async function sendToPc(name, text, item = null, fixedTarget = '') {
@@ -1014,20 +1041,25 @@ S.name = "FRIDAY";
     if (!pc) return 'Bağlı bir bilgisayar yok. Bilgisayarda FRIDAY açıkken "FRIDAY\'ı her cihaza kur" demen gerekiyor.';
     if (!online(pc)) return `${pc.name} şu an kapalı ya da çevrimdışı görünüyor.`;
     const id = S.id + '-' + (crypto.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2));
-    const f = await Cloud.read();
-    const inbox = J(f[`inbox-${pc.id}.json`], []);
-    inbox.push(item ? { ...item, text: item.kind === 'code' || item.kind === 'text' ? item.text : text, id, from: devName(), ts: nowIso() }
-                    : { id, text, from: devName(), ts: nowIso() });
-    await Cloud.write({ [`inbox-${pc.id}.json`]: JSON.stringify(inbox.slice(-20)) });
+    const cmd = item ? { ...item, text: item.kind === 'code' || item.kind === 'text' ? item.text : text, id, from: devName(), ts: nowIso() }
+                     : { id, text, from: devName(), ts: nowIso() };
+    try { await postCommand(pc.id, cmd, 20); }
+    catch (e) { return `${pc.name} bilgisayarına gönderilemedi: ${e.message || e}`; }
+    // gönderildi → (bilgisayar yazar) calisiyor → bitti | basarisiz | yanitsiz. "Aldı" only with that proof.
+    let state = 'gonderildi';
     for (let i = 0; i < 24; i++) {          // up to ~70 s
       await new Promise(r => setTimeout(r, 3000));
       try {
         const g = await Cloud.read();
         const hit = J(g[`outbox-${pc.id}.json`], []).find(o => o.id === id);
-        if (hit) return `${pc.name}: ${hit.reply}`;
+        if (hit && hit.reply != null && hit.state !== 'calisiyor') {
+          return hit.state === 'basarisiz' ? `${pc.name} denedi ama olmadı: ${hit.reply}` : `${pc.name}: ${hit.reply}`;
+        }
+        if (hit) state = 'calisiyor';
       } catch {}
     }
-    return `${pc.name} komutu aldı ama henüz yanıt vermedi.`;
+    return state === 'calisiyor' ? `${pc.name} komutu aldı ve hâlâ üzerinde çalışıyor; bitince sonucu göreceksin.`
+                                 : `${pc.name} komutu henüz almadı (70 saniyede yanıt yok). Bilgisayar uykuda olabilir; uyanınca çalıştıracak.`;
   }
 
   // ── tools the brain can use on every device ─────────────────────────────
@@ -1842,10 +1874,7 @@ S.name = "FRIDAY";
   }
   async function sendToReceiver(d, cmd) {
     const id = S.id + '-r' + Date.now().toString(36);
-    const f = await Cloud.read();
-    const box = J(f[`inbox-${d.id}.json`], []);
-    box.push({ ...cmd, id, from: devName(), reply_to: S.id, ts: nowIso() });
-    await Cloud.write({ [`inbox-${d.id}.json`]: JSON.stringify(box.slice(-10)) });
+    await postCommand(d.id, { ...cmd, id, from: devName(), reply_to: S.id, ts: nowIso() });
     for (let i = 0; i < 10; i++) {               // ~20 s
       await new Promise(r => setTimeout(r, 3000));
       try { const hit = J((await Cloud.read())[`outbox-${d.id}.json`], []).find(o => o.id === id); if (hit) return hit.reply; } catch {}
@@ -2708,10 +2737,8 @@ S.name = "FRIDAY";
       if (!Cloud.ok()) return 'Ortak hafıza kurulu değil.';
       await syncNow();
       const pc = findPc(''); if (!pc) return 'Bağlı bir bilgisayar yok.';
-      const f = await Cloud.read();
-      const inbox = J(f[`inbox-${pc.id}.json`], []);
-      inbox.push({ id: S.id + '-q' + Date.now().toString(36), text, from: devName(), ts: nowIso(), queued: true });
-      await Cloud.write({ [`inbox-${pc.id}.json`]: JSON.stringify(inbox.slice(-20)) });
+      try { await postCommand(pc.id, { id: S.id + '-q' + Date.now().toString(36), text, from: devName(), ts: nowIso(), queued: true }, 20); }
+      catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },

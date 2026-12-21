@@ -163,6 +163,8 @@ CATALOG = [
     ("N", "Telefon, tablet, TV, projeksiyon", [
         ("Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)",
          ["code:core/sync_hub.py:github_login", "run:setup_link"]),
+        ("Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla",
+         ["code:core/sync_hub.py:cmd_file", "run:command_delivery"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -497,6 +499,65 @@ def _run_setup_link():
         return False, f"web akışı okunamadı: {exc} {r.stderr[-200:]}"
     return ok, ("iptal: hiçbir ayar değişmedi, istek gitmedi · ilk kurulum tek onayla" if ok
                 else "kurulum bağlantısı onaysız bir şey değiştirdi ya da gönderdi")
+def _run_command_delivery():
+    """Two phones send 40 commands at once into a fake shared gist whose writes sometimes fail: every
+    command runs on this computer exactly once and its own file is cleaned up."""
+    import random
+    import threading
+    import time as _t
+    from unittest import mock
+    from core import sync_hub
+    rng = random.Random(7)
+    store = {"memory.json": "{}", "recent.json": "[]"}
+    lock = threading.Lock()
+
+    def read(*_a, **_k):
+        with lock:
+            return dict(store), "e", ""
+
+    def write(_tok, _gid, changes):
+        roll = rng.random()
+        if roll < 0.05:
+            return False
+        with lock:
+            for k, v in changes.items():
+                store.pop(k, None) if v is None else store.__setitem__(k, v)
+        return roll >= 0.1
+
+    def phone(name):
+        for i in range(20):
+            cid = f"{name}-{i}"
+            item = json.dumps({"id": cid, "text": f"denetim {cid}"})
+            while not write("t", "g", {sync_hub.cmd_file("denetim-pc", cid): item}):
+                pass
+    ran = []
+    saved = {k: sync_hub._state.get(k) for k in ("pending", "done", "etag", "last_memory", "last_beat", "turns",
+                                                 "out_cmds", "img_new", "rem_new", "journal", "inject")}
+    try:
+        sync_hub._state.update(pending=[], done=set(), etag="", last_memory=_t.time(), last_beat=_t.time(), turns=[],
+                               out_cmds=[], img_new=[], rem_new=[], journal=None, inject=ran.append)
+        threads = [threading.Thread(target=phone, args=(n,)) for n in ("telefon", "tablet")]
+        with mock.patch.object(sync_hub, "settings", return_value={"github_token": "t", "gist_id": "g"}), \
+                mock.patch.object(sync_hub, "device_id", return_value="denetim-pc"), \
+                mock.patch.object(sync_hub, "read_gist", side_effect=read), \
+                mock.patch.object(sync_hub, "write_files", side_effect=write), \
+                mock.patch.object(sync_hub, "_archive_flush"), mock.patch.object(sync_hub, "_battery_watch"), \
+                mock.patch.object(sync_hub, "_save_queues_locked"):
+            for t in threads:
+                t.start()
+            end = _t.time() + 20
+            while (any(t.is_alive() for t in threads) or any(k.startswith("cmd-denetim-pc-") for k in store)) \
+                    and _t.time() < end:
+                sync_hub._cycle()
+    finally:
+        sync_hub._state.update(saved)
+    got = [t.split("] ", 1)[-1] for t in ran]
+    lost = 40 - len(set(got))
+    twice = len(got) - len(set(got))
+    left = sum(1 for k in store if k.startswith("cmd-denetim-pc-"))
+    ok = not lost and not twice and not left
+    return ok, (f"40 eşzamanlı komut: kayıp 0, çift çalışma 0, artık dosya 0" if ok
+                else f"kayıp {lost}, çift çalışma {twice}, temizlenmeyen dosya {left}")
 
 
 def _run_drawings():
@@ -567,6 +628,7 @@ RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule,
         "blender_guard": _run_blender_guard,
         "action_risk": _run_action_risk,
         "setup_link": _run_setup_link,
+        "command_delivery": _run_command_delivery,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

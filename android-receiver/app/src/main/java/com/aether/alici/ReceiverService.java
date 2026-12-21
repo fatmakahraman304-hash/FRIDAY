@@ -166,9 +166,19 @@ public class ReceiverService extends Service {
             }
             try {
                 phase = "okuma";
+                if (done.isEmpty()) {
+                    for (String d : prefs(this).getString("done_ids", "").split("\n")) if (!d.isEmpty()) done.add(d);
+                }
                 Map<String, String> files = gist.files();
                 Map<String, String> writes = new HashMap<>();
+                // Commands: each in its own cmd-<me>-<id>.json (deleted by name once handled) plus the old inbox
+                // file, which is read but never rewritten — another device may have added to it meanwhile.
                 JSONArray inbox = new JSONArray(orEmpty(files.get("inbox-" + me + ".json"), "[]"));
+                java.util.List<String> cmdNames = new java.util.ArrayList<>();
+                for (String name : files.keySet()) {
+                    if (!name.startsWith("cmd-" + me + "-")) continue;
+                    try { inbox.put(new JSONObject(files.get(name))); cmdNames.add(name); } catch (Exception ignored) { /* broken file kept */ }
+                }
                 JSONArray outbox = new JSONArray(orEmpty(files.get("outbox-" + me + ".json"), "[]"));
                 boolean answered = false;
                 for (int i = 0; i < inbox.length(); i++) {
@@ -178,20 +188,21 @@ public class ReceiverService extends Service {
                     if (id.isEmpty() || done.contains(id)) continue;
                     done.add(id);
                     if (done.size() > 300) done.remove(done.iterator().next());
+                    // Kept across restarts: the old inbox is no longer emptied, so an id already run must stay known.
+                    prefs(this).edit().putString("done_ids", android.text.TextUtils.join("\n", done)).apply();
                     String reply = run(c, files, writes);
                     outbox.put(new JSONObject().put("id", id).put("ts", now()).put("reply", reply));
                     answered = true;
                 }
-                if (inbox.length() > 0) writes.put("inbox-" + me + ".json", "[]");
+                for (String name : cmdNames) writes.put(name, null);
                 // A projector job that ran here has finished: tell the phone that asked.
                 for (String[] r; (r = results.poll()) != null; ) {
                     if (r[0] == null || r[0].isEmpty()) continue;
-                    String name = "inbox-" + r[0] + ".json";
-                    JSONArray box = new JSONArray(orEmpty(writes.containsKey(name) ? writes.get(name) : files.get(name), "[]"));
-                    box.put(new JSONObject().put("id", me + "-a" + Long.toString(System.currentTimeMillis(), 36))
+                    String cid = me + "-a" + Long.toString(System.currentTimeMillis(), 36);
+                    JSONObject msg = new JSONObject().put("id", cid)
                             .put("kind", "say").put("text", "Projeksiyon: " + r[1])
-                            .put("from", prefs(this).getString("name", "Projeksiyon")).put("ts", now()));
-                    writes.put(name, box.toString());
+                            .put("from", prefs(this).getString("name", "Projeksiyon")).put("ts", now());
+                    writes.put("cmd-" + r[0] + "-" + cid + ".json", msg.toString());   // its own file: never overwritten
                 }
                 if (answered) {
                     JSONArray keep = new JSONArray();

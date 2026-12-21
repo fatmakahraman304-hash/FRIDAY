@@ -106,7 +106,7 @@ final class Gist {
             String name = it.next();
             JSONObject f = files.getJSONObject(name);
             if (f.optBoolean("truncated")) {
-                if (!name.startsWith("inbox-") && !name.startsWith("device-")) continue;   // not needed here
+                if (!name.startsWith("inbox-") && !name.startsWith("device-") && !name.startsWith("cmd-")) continue;   // not needed here
                 URL raw = new URL(f.getString("raw_url"));
                 if (!"https".equals(raw.getProtocol()) || !"gist.githubusercontent.com".equalsIgnoreCase(raw.getAuthority()))
                     throw new java.io.IOException("Beklenmeyen Gist dosya adresi.");
@@ -132,7 +132,8 @@ final class Gist {
 
     void write(Map<String, String> files) throws Exception {
         JSONObject body = new JSONObject(), fs = new JSONObject();
-        for (Map.Entry<String, String> e : files.entrySet()) fs.put(e.getKey(), new JSONObject().put("content", e.getValue()));
+        for (Map.Entry<String, String> e : files.entrySet())       // a null value deletes that one file
+            fs.put(e.getKey(), e.getValue() == null ? JSONObject.NULL : new JSONObject().put("content", e.getValue()));
         body.put("files", fs);
         HttpURLConnection c = open("PATCH", "/gists/" + id);
         c.setDoOutput(true);

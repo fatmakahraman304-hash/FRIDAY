@@ -28,6 +28,7 @@ from core import testing as _testing
 
 import json
 import platform
+import re
 import threading
 import time
 import urllib.error
@@ -625,6 +626,35 @@ def send_to_device(name: str, cmd: dict) -> tuple[bool, str]:
     return True, f"{d.get('name')} cihazına gönderiyorum{tail}."
 
 
+# One file per command (2026-12-22): cmd-<target device>-<command id>.json. A sender only ever creates its
+# own file and the receiver deletes only the files it handled, so two devices writing at the same time
+# can no longer erase each other's command (the old inbox-<id>.json was read and rewritten whole).
+# The old inbox file is still read (devices on an older FRIDAY) but never rewritten; remove that
+# compatibility after 2027-03-01, when every device runs a version that writes cmd- files.
+CMD_PREFIX = "cmd-"
+
+
+def cmd_file(target: str, cid: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(cid))[:80]
+    return f"{CMD_PREFIX}{target}-{safe}.json"
+
+
+def _cmd_files_for(files: dict, target: str) -> list[tuple[str, dict]]:
+    """[(file name, command)] addressed to `target`; a broken file is kept (not guessed at)."""
+    out = []
+    prefix = f"{CMD_PREFIX}{target}-"
+    for name in sorted(files):
+        if not name.startswith(prefix):
+            continue
+        try:
+            cmd = json.loads(files[name] or "null")
+        except ValueError:
+            continue
+        if isinstance(cmd, dict) and cmd.get("id"):
+            out.append((name, cmd))
+    return out
+
+
 def _deliver_out(files: dict, writes: dict) -> list:
     with _state["lock"]:
         out = list(_state["out_cmds"])
@@ -645,14 +675,18 @@ def _deliver_out(files: dict, writes: dict) -> list:
         for entry in entries:
             item = entry[1]
             cid = str(item.get("id") or "")
+            if cid:                                   # its own file: nobody else's write can erase it
+                writes[cmd_file(dev_id, cid)] = json.dumps(item, ensure_ascii=False)
             if cid and cid in ids:
                 delivered.append(entry)
-            elif len(box) < 10:
+            elif len(box) < 10:                       # the old inbox too, for a device on an older FRIDAY
                 box.append(item)
                 if cid:
                     ids.add(cid)
                 delivered.append(entry)
                 changed = True
+            elif cid:
+                delivered.append(entry)               # the cmd- file carries it
         if changed:
             writes[name] = json.dumps(box, ensure_ascii=False)
     return delivered
@@ -1663,10 +1697,18 @@ def _cycle() -> None:
     if not isinstance(inbox, list) or any(not isinstance(cmd, dict) for cmd in inbox):
         _log("[Sync] Geçersiz gelen kutusu korunuyor.")
         inbox = []
+    cmd_files = _cmd_files_for(files, me)
+    if cmd_files:
+        _state["busy_at"] = time.time()
+    handled_files = [name for name, cmd in cmd_files if str(cmd.get("id")) in _state["done"]]
+    for name, cmd in cmd_files:
+        if str(cmd.get("id")) not in {str(c.get("id")) for c in inbox}:
+            inbox.append(cmd)
     for cmd in inbox:
         cid = str(cmd.get("id") or "")
         if not cid or cid in _state["done"]:
             continue
+        handled_files += [name for name, c in cmd_files if str(c.get("id")) == cid]
         with _state["lock"]:
             journal = _state.get("journal")
             placeholder = {"id": cid, "at": time.time(), "reply": None}
@@ -1705,31 +1747,51 @@ def _cycle() -> None:
             _receive_item(cid, cmd, str(cmd.get("from") or "cihaz"))
         else:
             _run_command(cid, str(cmd.get("text") or ""), str(cmd.get("from") or "cihaz"))
-    if inbox:
-        # A malformed entry must not disappear merely because another entry
-        # was usable. Entries without an id cannot be safely deduplicated.
-        remaining = [cmd for cmd in inbox if not cmd.get("id")]
-        if len(remaining) != len(inbox):
-            writes[inbox_name] = json.dumps(remaining, ensure_ascii=False)
+    # The old inbox file is never rewritten: another device may have added a command to it since it was read.
+    # Its entries are not run twice (the device journal and `done` know every id). Only the cmd- files this
+    # computer claimed are deleted — each by name, so nothing else in the gist is touched.
+    for name in dict.fromkeys(handled_files):
+        writes[name] = None
 
-    # 2. answers
+    # 2. answers — and, before the answer, proof that the command arrived. Only this computer writes its
+    # outbox, so rewriting it is safe. States: calisiyor (claimed, running), bitti, basarisiz,
+    # yanitsiz (claimed, no answer within REPLY_WAIT). A phone says "aldı" only when it sees one of these.
     with _state["lock"]:
         answered = [p for p in _state["pending"] if p.get("reply") is not None or now - p["at"] > REPLY_WAIT][:10]
-    if answered:
-        try:
-            outbox = json.loads(files.get(f"outbox-{me}.json") or "[]")
-        except Exception:
-            outbox = None
-        if isinstance(outbox, list) and all(isinstance(o, dict) for o in outbox):
-            known = {str(o.get("id")) for o in outbox if o.get("id")}
-            for p in answered:
-                if str(p["id"]) not in known:
-                    outbox.append({"id": p["id"], "ts": _now(),
-                                   "reply": p.get("reply") or "Komutu aldım ama henüz bir yanıt üretmedim."})
-                    known.add(str(p["id"]))
-            writes[f"outbox-{me}.json"] = json.dumps(outbox[-30:], ensure_ascii=False)
-        else:
-            answered = []  # preserve both the malformed remote data and local replies
+        running = [p for p in _state["pending"] if p.get("reply") is None and now - p["at"] <= REPLY_WAIT]
+    try:
+        outbox = json.loads(files.get(f"outbox-{me}.json") or "[]")
+    except Exception:
+        outbox = None
+    if isinstance(outbox, list) and all(isinstance(o, dict) for o in outbox):
+        by_id = {str(o.get("id")): o for o in outbox if o.get("id")}
+        changed = False
+        for p in running:
+            if str(p["id"]) not in by_id:
+                entry = {"id": p["id"], "ts": _now(), "state": "calisiyor"}
+                outbox.append(entry)
+                by_id[str(p["id"])] = entry
+                changed = True
+        for p in answered:
+            reply = p.get("reply")
+            state = ("yanitsiz" if reply is None else
+                     "basarisiz" if str(reply).startswith(("status=failed", "status=error")) else "bitti")
+            final = {"id": p["id"], "ts": _now(), "state": state,
+                     "reply": reply or "Komutu aldım ama henüz bir yanıt üretmedim."}
+            old_entry = by_id.get(str(p["id"]))
+            if old_entry is None:
+                outbox.append(final)
+            elif old_entry.get("state") in (None, "calisiyor") and "reply" not in old_entry:
+                old_entry.clear()
+                old_entry.update(final)
+            else:
+                continue
+            by_id[str(p["id"])] = final
+            changed = True
+        if changed or answered:
+            writes[f"outbox-{me}.json"] = json.dumps(outbox[-40:], ensure_ascii=False)
+    else:
+        answered = []  # preserve both the malformed remote data and local replies
 
     # 3. recent conversation
     with _state["lock"]:
