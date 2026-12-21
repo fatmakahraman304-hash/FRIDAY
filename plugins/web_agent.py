@@ -92,12 +92,6 @@ OBSERVE_JS = r"""
 """
 
 # ── safety rules (not the model's to decide) ────────────────────────────────
-_RISKY = re.compile(
-    r"satın al|satin al|sepete ekle ve öde|öde\b|ödeme|ödemeyi|siparişi (?:tamamla|onayla|ver)|sipariş ver|"
-    r"\bgönder\b|paylaş|yayınla|tweetle|\bsil\b|silmek|kaldır|hesabı kapat|onayla|abone ol|üye ol|kaydol|"
-    r"para gönder|transfer|havale|eft|\bbuy\b|purchase|\bpay\b|checkout|place order|confirm|submit order|"
-    r"\bsend\b|\bpost\b|publish|delete|remove|unsubscribe|subscribe|sign up|create account|book now|rezervasyon yap",
-    re.I)
 _SECRET_FIELD = re.compile(r"pass|şifre|sifre|parola|card|kart|cc-|cvv|cvc|iban|otp|one-time|doğrulama kodu|"
                            r"verification|security code|pin\b|tckn|kimlik", re.I)
 
@@ -112,19 +106,35 @@ def secret_field(el: dict) -> bool:
     return bool(_SECRET_FIELD.search(blob))
 
 
+def risk_of(decision: dict, el: dict | None, obs: dict):
+    """core/action_risk.py on this move: the element's words, the page address and title, the page
+    text (amounts, basket) and — for a submit — whether the form holds a password/card/code field."""
+    from core import action_risk
+    action = str(decision.get("action") or "")
+    el = el or {}
+    label = " ".join(str(el.get(k) or "") for k in ("text", "name", "href", "value", "aria"))
+    risk = action_risk.classify(label, action=action, key=str(decision.get("key") or ""),
+                                url=str(obs.get("url") or ""), title=str(obs.get("title") or ""),
+                                context=str(obs.get("text") or ""), field=el,
+                                typed=str(decision.get("text") or "") if action == "type" else "",
+                                model_risky=decision.get("risky"), model_reason=str(decision.get("why") or ""))
+    secret_form = any(secret_field(e) for e in obs.get("elements", []) or [])
+    if not risk and secret_form and (el.get("type") == "submit" or
+                                     (action == "press" and str(decision.get("key", "")).lower() == "enter"
+                                      and el.get("form"))):
+        risk = action_risk.Risk(action_risk.SECRET, "giriş/ödeme formunu göndermek")
+    return risk
+
+
 def risky(decision: dict, el: dict | None, obs: dict) -> str:
     """Why this step needs the user's yes, or ''."""
-    action = decision.get("action")
-    if action == "click" and el:
-        label = " ".join(str(el.get(k) or "") for k in ("text", "name", "href"))
-        if _RISKY.search(label):
-            return f"'{el.get('text') or el.get('name')}' düğmesine basmak"
-        if el.get("type") == "submit" and any(secret_field(e) for e in obs.get("elements", [])):
-            return "giriş/ödeme formunu göndermek"
-    if action == "press" and str(decision.get("key", "")).lower() == "enter" and el and el.get("form"):
-        if any(secret_field(e) for e in obs.get("elements", [])):
-            return "giriş/ödeme formunu göndermek"
-    return ""
+    risk = risk_of(decision, el, obs)
+    if not risk:
+        return ""
+    if risk.reason == "giriş/ödeme formunu göndermek":
+        return risk.reason
+    name = (el or {}).get("text") or (el or {}).get("name") or decision.get("key") or decision.get("action")
+    return f"'{name}' ({risk.label}: {risk.reason})"
 
 
 # ── the model's next step ───────────────────────────────────────────────────
@@ -326,11 +336,11 @@ def _url(raw) -> str:
     return url
 
 
-def ask_user(title: str, detail: str) -> bool:
+def ask_user(title: str, detail: str, risk=None) -> bool:
     """Block this worker until the user presses CONFIRM (True) or not (False)."""
     from core import confirm
     approved = threading.Event()
-    answer = confirm.request("web_agent", title, detail, lambda: approved.set() or "onaylandı")
+    answer = confirm.request("web_agent", title, detail, lambda: approved.set() or "onaylandı", risk=risk)
     if "already awaits" in answer or "cannot confirm" in answer or "Could not" in answer:
         return False
     deadline = time.monotonic() + CONFIRM_WAIT_S
@@ -423,9 +433,13 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                 why = risky(mv, el, obs)
                 if why:
                     _log(player, f"onay bekliyor — {why}")
-                    if not ask_fn("Web ajanı onay istiyor",
-                                  f"Sayfa: {obs.get('url')}\nAdım: {why}\nGörev: {goal}\n"
-                                  f"Bu adım satın alma, gönderme ya da silme yapabilir."):
+                    risk = risk_of(mv, el, obs)
+                    detail = f"Sayfa: {obs.get('url')}\nAdım: {why}\nGörev: {goal}"
+                    try:
+                        said_yes = ask_fn("Web ajanı onay istiyor", detail, risk=risk)
+                    except TypeError:                         # an injected ask_fn(title, detail)
+                        said_yes = ask_fn("Web ajanı onay istiyor", detail)
+                    if not said_yes:
                         result = f"{why} adımını onaylamadın; orada durdum."
                         stop_all = True
                         break

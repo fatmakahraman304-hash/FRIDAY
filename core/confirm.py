@@ -94,7 +94,7 @@ def started(answer: str) -> bool:
     return str(answer or "").startswith((PENDING, AUTO))
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
+def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
@@ -103,7 +103,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
 
     With Tam Yetki on (core/full_authority.py) the owner has already said yes:
     the action runs at once, here, and its result is returned — except money,
-    which is still asked."""
+    which is still asked.
+
+    `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move
+    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`."""
     global _pending
 
     try:
@@ -114,7 +117,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         on_audit = False
     if on_audit:
         # The system audit asks nobody: its own test things are a yes, everything else a no.
-        yes, why = audit_mode.decide(key, title, detail)
+        yes, why = audit_mode.decide(key, title, detail, risk=risk)
         audit_mode._note(f"{title}: {'evet' if yes else 'hayır'} ({why})")
         if not yes:
             _log(f"SYS: Denetim — yapılmadı: {title} ({why})")
@@ -128,7 +131,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
 
     try:
         from core import full_authority
-        auto = full_authority.allows(key, title, detail)
+        auto = full_authority.allows(key, title, detail, risk=risk)
     except Exception as e:
         _swallowed(e)
         auto = False
