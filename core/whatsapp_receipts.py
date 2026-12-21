@@ -47,6 +47,24 @@ class Conversation:
     messages: dict[tuple[int, ...], str]
 
 
+def refocus(window: int) -> bool:
+    """Bring this WhatsApp window back to the front (something else took focus for a moment).
+    True when WhatsApp is in front again; never types or clicks anything."""
+    import ctypes
+    import time
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.ShowWindow(window, 9)                   # SW_RESTORE
+        user32.SetForegroundWindow(window)
+    except Exception:
+        return False
+    for _ in range(10):
+        if foreground_window() == window:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def foreground_window() -> int | None:
     from core.screenview import _foreground_windows
 

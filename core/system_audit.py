@@ -257,7 +257,8 @@ def wish_realistic_3d():
     fix = {"fail": "Holo Masa → 'Hugging Face anahtarı' düğmesiyle anahtarını ekle (huggingface.co → Settings → Access Tokens).",
            "warn": ("Holo Masa → 'Hugging Face anahtarı' düğmesiyle ücretsiz anahtarını ekle "
                     "(huggingface.co → Settings → Access Tokens)." if "isteğe bağlı" in detail
-                    else "Biraz sonra yeniden dene; Hugging Face yoğun olabilir.")}.get(status, "")
+                    else "Kendiliğinden düzelir; biraz sonra yeniden dene. Çalışan başka bir 3D Space biliyorsan "
+                         "Holo Masa ayarlarına adını yazabilirsin.")}.get(status, "")
     return _r(status, detail + (" · kameradakini/fotoğrafı gerçekçi GLB modele çevirir" if status == OK else ""), fix)
 
 

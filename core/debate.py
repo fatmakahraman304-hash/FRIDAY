@@ -247,11 +247,11 @@ class DebateRoom:
     def stop(self) -> None:
         """Stop the current speaker and drop queued turns."""
         self._cancel.set()
-        try:
-            while True:
+        while not self._jobs.empty():           # an empty queue is the normal end, not an error
+            try:
                 self._jobs.get_nowait()
-        except queue.Empty as _swallowed_exc:
-            _swallowed(_swallowed_exc)
+            except queue.Empty:
+                break
 
     def close(self) -> None:
         self.stop()

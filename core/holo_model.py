@@ -26,7 +26,10 @@ import numpy as np
 # Tried in order. TRELLIS gives the most detailed, textured result; TripoSR is
 # fast and usually free of queue time. A user can put their own Space first
 # with save_settings(space="owner/name").
-SPACES = ("trellis-community/TRELLIS", "JeffreyXiang/TRELLIS", "stabilityai/TripoSR")
+SPACES = ("trellis-community/TRELLIS", "JeffreyXiang/TRELLIS", "stabilityai/TripoSR", "tencent/Hunyuan3D-2")
+# a Space's own trouble (paused, broken build, waking up) — not the owner's key or setup
+SPACE_DOWN = ("invalid state", "runtime_error", "config_error", "build_error", "timed out", "timeout",
+              "sleeping", "paused", "503", "502", "queue is full")
 PREVIEW_FACES = 9000            # Holo Masa draws at most 10000 triangles
 NAMESPACE = "hologram"
 
@@ -238,6 +241,9 @@ def check(timeout: float = 15.0) -> tuple[str, str]:
         pool.shutdown(wait=False, cancel_futures=True)
     if space:
         return "ok", f"Anahtar kayıtlı · {space} hazır ({n} uç nokta)"
+    if errors and all(any(m in e.lower() for m in SPACE_DOWN) for e in errors):
+        return "warn", ("Anahtar kayıtlı ama Hugging Face'teki 3D motorlarının hepsi şu an kapalı ya da bozuk "
+                        "(sahiplerinin sorunu) — " + " | ".join(e[:70] for e in errors))
     return "fail", "3D motorlarına ulaşılamadı — " + " | ".join(errors)
 
 

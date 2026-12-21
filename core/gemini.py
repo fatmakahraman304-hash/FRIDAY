@@ -902,8 +902,14 @@ def call(contents, tier: str = FAST, config=None,
                 print(f"[Gemini] {model}: not answering — resting it for "
                       f"{_UNAVAILABLE_SECONDS // 60} minutes")
             else:
-                reason = "connection" if isinstance(e, ConnectionError) else "other"
-                print(f"[Gemini] {model}: {type(e).__name__}")
+                connect = isinstance(e, ConnectionError) or "connect" in type(e).__name__.lower()
+                reason = "connection" if connect else "other"
+                if connect and model.startswith("prov:free:"):
+                    _cool(model, _UNAVAILABLE_SECONDS)    # nothing listening there (FreeLLMAPI closed): rest it
+                    print(f"[Gemini] {model}: {type(e).__name__} — resting it for "
+                          f"{_UNAVAILABLE_SECONDS // 60} minutes")
+                else:
+                    print(f"[Gemini] {model}: {type(e).__name__}")
         finally:
             with _cool_lock:
                 _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
