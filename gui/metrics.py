@@ -196,7 +196,7 @@ class _SysMetrics:
     def _get_temp(self) -> float:
         # psutil — works on Linux; occasionally Windows with driver support
         try:
-            temps = psutil.sensors_temperatures()
+            temps = psutil.sensors_temperatures() if hasattr(psutil, "sensors_temperatures") else {}
             for name in ["coretemp", "k10temp", "cpu_thermal", "acpitz",
                          "cpu-thermal", "zenpower", "it8688"]:
                 if name in temps and temps[name]:

@@ -673,7 +673,7 @@ def stale_hints() -> list[str]:
                 key = _tr_lower(first)
                 if key in places or any(key.startswith(p) for p in OS_PATHS) or not first:
                     continue
-                out.append(f"{f.relative_to(ROOT).as_posix()}: Ayarlar → {first}")  # noqa: the report line
+                out.append(f"{f.relative_to(ROOT).as_posix()}: Ayarlar → {first}")  # the report line
     return sorted(set(out))
 
 

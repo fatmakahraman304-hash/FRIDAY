@@ -70,23 +70,32 @@ def _nvml_gpu() -> float:
         return -1.0
 
 
+_pynvml_failed = [False]
+
+
 def _get_gpu_usage() -> float:
     # pynvml — subprocess-free, works everywhere if installed
+    if _pynvml_failed[0]:
+        return _nvml_gpu()
     try:
         import pynvml  # type: ignore
         pynvml.nvmlInit()
         h = pynvml.nvmlDeviceGetHandleByIndex(0)
         return float(pynvml.nvmlDeviceGetUtilizationRates(h).gpu)
     except Exception as _swallowed_exc:
+        _pynvml_failed[0] = True                      # no NVIDIA card / driver: once is enough
         _swallowed(_swallowed_exc)
 
     return _nvml_gpu()
 
 
+_acpi_denied = [False]
+
+
 def _get_cpu_temp() -> float:
     # psutil — works on Linux; occasionally Windows with proper drivers
     try:
-        temps = psutil.sensors_temperatures()
+        temps = psutil.sensors_temperatures() if hasattr(psutil, "sensors_temperatures") else {}
         for name in ["coretemp", "k10temp", "cpu_thermal", "acpitz",
                      "cpu-thermal", "zenpower", "it8688"]:
             if name in temps and temps[name]:
@@ -98,7 +107,7 @@ def _get_cpu_temp() -> float:
         _swallowed(_swallowed_exc)
 
     # Windows: wmi module (pure Python COM, zero subprocess)
-    if _OS == "Windows":
+    if _OS == "Windows" and not _acpi_denied[0]:
         try:
             import wmi  # type: ignore
             w = wmi.WMI(namespace="root/wmi")
@@ -106,6 +115,7 @@ def _get_cpu_temp() -> float:
             if tz:
                 return (tz[0].CurrentTemperature / 10.0) - 273.15
         except Exception as _swallowed_exc:
+            _acpi_denied[0] = True                    # needs administrator rights: stop asking
             _swallowed(_swallowed_exc)
 
     return -1.0
