@@ -64,12 +64,14 @@ class VoiceOwnerTest(unittest.TestCase):
 class SetupLinkTest(unittest.TestCase):
     def test_link_carries_settings(self):
         with mock.patch.object(sync_hub, "settings", return_value={"github_token": "ghp_x", "gist_id": "abc"}), \
-             mock.patch.object(sync_hub, "_assistant_name", return_value="FRIDAY"):
+             mock.patch.object(sync_hub, "_assistant_name", return_value="FRIDAY"), \
+             mock.patch.object(sync_hub, "_req", return_value=(200, {"login": "patron"}, "")), \
+             mock.patch.object(sync_hub, "save_settings"):
             link = sync_hub.setup_link("AIzaKEY")
         self.assertTrue(link.startswith(sync_hub.WEB_URL + "#s="))
         blob = link.split("#s=", 1)[1]
         data = json.loads(base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)))
-        self.assertEqual(data, {"g": "AIzaKEY", "t": "ghp_x", "i": "abc", "n": "FRIDAY"})
+        self.assertEqual(data, {"g": "AIzaKEY", "t": "ghp_x", "i": "abc", "n": "FRIDAY", "u": "patron", "v": 2})
 
 
 class CommandTest(unittest.TestCase):

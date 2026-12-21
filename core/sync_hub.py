@@ -2102,12 +2102,29 @@ def _run_command(cid: str, text: str, sender: str) -> None:
 WEB_URL = "https://fatmakahraman304-hash.github.io/JARV-S/"
 
 
+def github_login(token: str = "") -> str:
+    """The GitHub account name the token belongs to (cached in the settings). The phone shows it before
+    it connects, so a stranger's link cannot quietly tie a device to someone else's memory."""
+    s = settings()
+    token = token or s.get("github_token", "")
+    if not token:
+        return ""
+    if s.get("github_login") and s.get("github_login_for") == token[-6:]:
+        return str(s["github_login"])
+    status, data, _ = _req("GET", "/user", token, timeout=8.0)
+    login = str((data or {}).get("login") or "") if status == 200 else ""
+    if login:
+        save_settings(github_login=login, github_login_for=token[-6:])
+    return login
+
+
 def setup_link(gemini_key: str) -> str:
-    """The link that sets up the web FRIDAY on another device in one tap."""
+    """The link that sets up the web FRIDAY on another device. The device decodes it, shows which GitHub
+    account it would join, and saves nothing until the owner confirms (web/setup_link.js)."""
     import base64
     s = settings()
     payload = {"g": gemini_key or "", "t": s.get("github_token", ""), "i": s.get("gist_id", ""),
-               "n": _assistant_name()}
+               "n": _assistant_name(), "u": github_login(), "v": 2}
     blob = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
     return f"{WEB_URL}#s={blob}"
 

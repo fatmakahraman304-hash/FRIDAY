@@ -160,6 +160,8 @@ CATALOG = [
         ("Cihaz hesabı", ["acct:Akıllı ev cihazın henüz yok; Home Assistant adresi ve anahtarı girilince çalışır"]),
     ]),
     ("N", "Telefon, tablet, TV, projeksiyon", [
+        ("Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)",
+         ["code:core/sync_hub.py:github_login", "run:setup_link"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -410,6 +412,26 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_setup_link():
+    """A setup link opened on a phone: cancel leaves everything as it was and sends nothing (web/app.js under node)."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    script = Path(__file__).resolve().parent.parent / "tests" / "js" / "setup_link_flow.js"
+    if not node or not script.is_file():
+        return True, "node yok — web akışı bu bilgisayarda denenemedi (kod testlerde denenir)"
+    r = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60)
+    try:
+        out = json.loads(r.stdout or "{}")
+        c = out["cancel"]
+        ok = (not c["ok"] and c["saved"] == 0 and not c["net"] and out["firstSetup"]["ok"]
+              and len(out["firstSetup"]["asked"]) == 1)
+    except (ValueError, KeyError, TypeError) as exc:
+        return False, f"web akışı okunamadı: {exc} {r.stderr[-200:]}"
+    return ok, ("iptal: hiçbir ayar değişmedi, istek gitmedi · ilk kurulum tek onayla" if ok
+                else "kurulum bağlantısı onaysız bir şey değiştirdi ya da gönderdi")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +497,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "setup_link": _run_setup_link,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 
