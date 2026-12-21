@@ -242,13 +242,9 @@ def _check_bpy_path(path: str, node, continues: bool, line) -> None:
 
 
 # ── file paths ───────────────────────────────────────────────────────────────
-def _home_root() -> Path:
-    base = Path.home()
-    legacy = base / "AETHER"
-    return (legacy if legacy.is_dir() else base / "FRIDAY") / "Blender"
-
-
-ROOTS: list[Path] = [_home_root()]
+# FRIDAY's Blender folder; the runners add the real one (core.identity.artifact_home, which this
+# stdlib-only file cannot import inside Blender) and the job's own folder with allow().
+ROOTS: list[Path] = [Path.home() / "FRIDAY" / "Blender"]
 
 
 def allow(folder) -> None:

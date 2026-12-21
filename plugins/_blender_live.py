@@ -58,7 +58,9 @@ def install(binary: str) -> Path:
             old.unlink()                            # two copies would both try to listen on the port
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
-    code = ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
+    from plugins.blender_studio import ROOT as WORK
+    code = (ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
+            .replace("__FRIDAY_WORK__", str(WORK).replace("\\", "\\\\")))
     if not target.is_file() or target.read_text(encoding="utf8") != code:
         target.write_text(code, encoding="utf8")
     return target

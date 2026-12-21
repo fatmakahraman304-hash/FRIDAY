@@ -252,7 +252,7 @@ _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASS|CRED|AUTH|COOKIE|SESSION|PRIVA
 _SECRET_PREFIX = ("GH_", "GITHUB", "OPENAI", "ANTHROPIC", "CLAUDE", "GEMINI", "GOOGLE", "AWS_", "AZURE",
                   "COMPOSIO", "HF_", "HUGGING", "OPENROUTER", "GROQ", "CEREBRAS", "MISTRAL", "DEEPSEEK", "XAI",
                   "ELEVEN", "TELEGRAM", "TWILIO", "SPOTIFY", "DISCORD", "SLACK", "NOTION", "CLOUDFLARE",
-                  "AETHER", "FREELLM", "MINIMAX", "OLLAMA_API")
+                  "FREELLM", "MINIMAX", "OLLAMA_API")
 
 
 def blender_env(base=None) -> dict:

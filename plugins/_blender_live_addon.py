@@ -24,6 +24,7 @@ import bpy
 
 # filled in by FRIDAY when it installs the file
 FRIDAY_DIR = r"__FRIDAY_DIR__"
+FRIDAY_WORK = r"__FRIDAY_WORK__"                  # FRIDAY's Blender folder: the only place scripts may write
 PORT = 47863
 
 _server = None
@@ -140,6 +141,8 @@ def _guard_reason(code: str) -> str:
         spec.loader.exec_module(mod)
         import sys
         sys.modules["_blender_guard"] = mod              # the kit's building extras use it too
+        if not FRIDAY_WORK.startswith("__"):
+            mod.allow(FRIDAY_WORK)
         return mod.reason(code)
     except Exception as exc:
         return f"güvenlik denetimi yüklenemedi: {exc}"
