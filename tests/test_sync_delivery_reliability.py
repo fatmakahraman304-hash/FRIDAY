@@ -84,11 +84,14 @@ class SyncDeliveryReliability(unittest.TestCase):
     def test_full_or_invalid_remote_inbox_does_not_discard_queued_command(self):
         item = ("tv", {"id": "new", "kind": "say"})
         hub._state["out_cmds"].append(item)
+        # Since 2026-12-22 every command also has its own cmd- file: a broken or full old inbox is left
+        # untouched and the command still reaches the device through that file.
         for raw in ("invalid", json.dumps([{"id": str(i)} for i in range(10)])):
             writes = {}
-            self.assertEqual(hub._deliver_out({"inbox-tv.json": raw}, writes), [])
+            self.assertEqual(hub._deliver_out({"inbox-tv.json": raw}, writes), [item])
             self.assertNotIn("inbox-tv.json", writes)
-            self.assertEqual(hub._state["out_cmds"], [item])
+            self.assertEqual(json.loads(writes[hub.cmd_file("tv", "new")]), item[1])
+            self.assertEqual(hub._state["out_cmds"], [item])      # acknowledged only after the write succeeds
 
     def test_invalid_remote_documents_are_not_overwritten_or_acknowledged(self):
         self.queue_everything()
@@ -110,7 +113,8 @@ class SyncDeliveryReliability(unittest.TestCase):
         hub._state["inject"] = lambda _text: None
         with patch.object(hub, "write_files", side_effect=lambda _t, _g, f: writes.append(f) or True):
             hub._cycle()
-        self.assertEqual(json.loads(writes[-1]["inbox-pc1.json"]), [{"text": "no identifier"}])
+        # the old inbox is never rewritten, so the entry without an id stays exactly where it was
+        self.assertNotIn("inbox-pc1.json", writes[-1])
 
     def test_enqueue_during_write_is_not_acknowledged_with_previous_batch(self):
         first = ("tv", {"id": "first", "kind": "say"})

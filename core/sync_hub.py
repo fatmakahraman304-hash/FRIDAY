@@ -664,19 +664,22 @@ def _deliver_out(files: dict, writes: dict) -> list:
     delivered = []
     for dev_id, entries in by.items():
         name = f"inbox-{dev_id}.json"
+        own = [e for e in entries if str(e[1].get("id") or "")]
+        for entry in own:                             # its own file: nobody else's write can erase it
+            writes[cmd_file(dev_id, str(entry[1]["id"]))] = json.dumps(entry[1], ensure_ascii=False)
         try:
             box = json.loads(writes.get(name) or files.get(name) or "[]")
         except Exception:
+            delivered += own                          # a broken old inbox is left alone; the cmd- file carries it
             continue
         if not isinstance(box, list) or any(not isinstance(b, dict) for b in box):
+            delivered += own
             continue
         ids = {str(b.get("id")) for b in box if b.get("id")}
         changed = False
         for entry in entries:
             item = entry[1]
             cid = str(item.get("id") or "")
-            if cid:                                   # its own file: nobody else's write can erase it
-                writes[cmd_file(dev_id, cid)] = json.dumps(item, ensure_ascii=False)
             if cid and cid in ids:
                 delivered.append(entry)
             elif len(box) < 10:                       # the old inbox too, for a device on an older FRIDAY
