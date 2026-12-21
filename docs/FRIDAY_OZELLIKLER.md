@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-153 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+154 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -116,6 +116,7 @@
 - Cihaz hesabı
 
 ## N. Telefon, tablet, TV, projeksiyon
+- Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
@@ -210,4 +211,3 @@
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
 - İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
 - Pencere yanıp sönen uygulamalar — `window_flash`
-

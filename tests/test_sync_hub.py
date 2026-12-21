@@ -112,7 +112,10 @@ class CycleTest(unittest.TestCase):
              mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, f: writes.append(f) or True):
             sync_hub._cycle()
             self.assertEqual(got, ["[Telefon cihazından komut] ekranda ne var"])
-            self.assertEqual(writes[-1]["inbox-pc1.json"], "[]")
+            # the old inbox is never rewritten (a command added meanwhile would be lost); the
+            # phone learns the command arrived from the outbox state instead
+            self.assertNotIn("inbox-pc1.json", writes[-1])
+            self.assertEqual(json.loads(writes[-1]["outbox-pc1.json"])[-1]["state"], "calisiyor")
             sync_hub.note_reply("Ekranda bir kod düzenleyici açık.")
             sync_hub._cycle()
         out = json.loads(writes[-1]["outbox-pc1.json"])
