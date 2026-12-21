@@ -205,8 +205,8 @@ def classify(label: str = "", *, action: str = "click", key: str = "", url: str 
     if model_risky is True or str(model_risky).lower() == "true":
         mk, mwhy = _words_kind(model_reason)
         return Risk(mk if mk != SAFE else SYSTEM, f"model riskli dedi: {(mwhy or model_reason)[:60]}")
-    mk, mwhy = _words_kind(model_reason)
-    if mk in NEVER_AUTO:
+    mk, mwhy = _words_kind(model_reason)               # the model's own words for the move ("mesajı gönder")
+    if mk != SAFE:
         return Risk(mk, f"modelin açıklaması: '{mwhy}'")
     return SAFE_RISK
 
