@@ -17,6 +17,7 @@ reports clearly rather than hanging when the page changes shape.
 """
 from __future__ import annotations
 from core.swallowed import note as _swallowed
+from core import testing as _testing
 
 import asyncio
 import base64
@@ -679,7 +680,7 @@ def ask_code(prompt: str, say=lambda t: None, timeout: float = 900) -> str:
     when the bridge is not connected or no account could answer."""
     import os
     import sys
-    if "unittest" in sys.modules and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
+    if _testing.running_tests() and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
         return ""
     try:
         from core import chrome_bridge
@@ -711,7 +712,7 @@ def draw(prompt: str, src: str | None = None, aspect: str = "",
     """Blocking entry for core/image_studio.py. Never raises."""
     import os
     import sys
-    if "unittest" in sys.modules and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
+    if _testing.running_tests() and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
         return None, "", ""            # tests never open a real Chrome by accident
     s = settings()
     if not s["enabled"]:

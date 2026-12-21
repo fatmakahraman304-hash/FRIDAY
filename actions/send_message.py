@@ -188,7 +188,7 @@ def _send_whatsapp(receiver: str, message: str) -> str:
     if not _open_app("WhatsApp") or not (window := receipts.foreground_window()):
         return outcome.failed("send_message", "WhatsApp could not be brought to the foreground", **facts)
     _search_in_app(receiver)
-    if receipts.foreground_window() != window:
+    if receipts.foreground_window() != window and not receipts.refocus(window):
         return outcome.failed("send_message", "WhatsApp lost focus during contact search", **facts)
     pyautogui.press("enter")
     time.sleep(0.8)
@@ -196,11 +196,11 @@ def _send_whatsapp(receiver: str, message: str) -> str:
     before = receipts.read_conversation(window, receiver, message)
     if before is not None and not before.matches_recipient:
         return outcome.failed("send_message", "the open WhatsApp chat does not match the requested contact", **facts)
-    if receipts.foreground_window() != window:
+    if receipts.foreground_window() != window and not receipts.refocus(window):
         return outcome.failed("send_message", "WhatsApp lost focus before typing", **facts)
     _paste_text(message)
     time.sleep(0.2)
-    if receipts.foreground_window() != window:
+    if receipts.foreground_window() != window and not receipts.refocus(window):
         return outcome.failed("send_message", "WhatsApp lost focus before sending", **facts)
     pyautogui.press("enter")
 

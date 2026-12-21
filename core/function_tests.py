@@ -435,7 +435,11 @@ def t_apps():
 def t_self_update():
     if _offline():
         return NO_NET
-    return judge(call("self_update", {"action": "check"}), "Güncelleme kontrolü (kurulmadı)")
+    res = call("self_update", {"action": "check"})
+    first = str(res or "").strip().splitlines()[0] if str(res or "").strip() else ""
+    if "yeni bir friday sürümü var" in first.casefold():
+        return _r(WARN, f"Güncelleme kontrolü çalışıyor: {first[:120]} (kurulmadı)", "GÜNCELLE'ye bas.")
+    return judge(res, "Güncelleme kontrolü (kurulmadı)")
 
 
 # ── günlük araçlar ────────────────────────────────────────────────────────────

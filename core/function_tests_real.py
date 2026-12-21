@@ -1001,6 +1001,10 @@ def composio_items():
                     return _r(OK, f"{label} gerçekten çalışıyor: {tool['slug']} okundu "
                                   "(hiçbir şey gönderilmedi/değiştirilmedi)")
                 last = f"{tool['slug']}: {r.get('error', '')}"
+                if "not available on the instant account" in last.lower():
+                    return _r(WARN, f"{label} bağlı ama okuma aracı Composio'nun bu hesap türünde açık değil "
+                                    "(bağlantı sağlam; bu uygulama yalnız yazma işlerinde kullanılabilir)",
+                              "Kullanmıyorsan composio.dev → Connected accounts'tan kaldırabilirsin.")
                 if "birden çok hesap" in last:
                     return _r(WARN, f"{label}: {last[:200]}", "composio.dev → Connected accounts: fazla olan hesabı kaldır.")
                 if not NEEDS_INPUT.search(r.get("error", "")):

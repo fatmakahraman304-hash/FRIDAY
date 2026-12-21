@@ -24,6 +24,7 @@ Standard library only (urllib); nothing here raises into the caller.
 
 from __future__ import annotations
 from core.swallowed import note as _swallowed
+from core import testing as _testing
 
 import json
 import platform
@@ -1074,7 +1075,7 @@ def _presence_msg(active: bool | None = None, bye: bool = False) -> dict:
 def _presence_send(msg: dict, wait: bool = False) -> None:
     import os
     import sys
-    if "unittest" in sys.modules and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
+    if _testing.running_tests() and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
         return                         # no network from the test suite
     s = settings()
     topic = presence_topic(s.get("gist_id", ""), s.get("github_token", ""))
@@ -1124,7 +1125,7 @@ def _with_presence(devs: list[dict]) -> list[dict]:
 def _presence_loop() -> None:
     import os
     import sys
-    if "unittest" in sys.modules and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
+    if _testing.running_tests() and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
         return
     backoff = 3.0
     while not _state["stop"].is_set():

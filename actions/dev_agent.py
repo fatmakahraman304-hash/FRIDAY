@@ -1495,6 +1495,8 @@ def _refresh_brief(folder: Path) -> None:
         from core.code_checks import fingerprint
         key = hashlib.sha1(str(folder).lower().encode()).hexdigest()[:16]
         cache = _BRIEF_DIR / f"{key}.json"
+        if not cache.exists():
+            return                                   # first time this project is seen: nothing to refresh
         saved = json.loads(cache.read_text(encoding="utf-8"))
         saved["fingerprint"] = fingerprint(folder)
         cache.write_text(json.dumps(saved), encoding="utf-8")
