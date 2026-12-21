@@ -764,6 +764,8 @@ def tests():
         ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Gemini", t_browser),
         ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
+        ("Yapay zekâ sohbetleri (ChatGPT, Claude…) hesap durumu", "Tarayıcı ve Gemini",
+         simple("ai_chat", {"action": "status"}, "Yapay zekâ sohbetleri durumu", need="ChatGPT")),
         ("Gönderilen fotoğrafı gerçekten görüyor", "Bilgisayar kontrolü", t_vision),
         ("Her model fotoğrafı görüyor (yedekler dahil)", "Bilgisayar kontrolü", t_vision_rungs),
         ("Disk taraması", "Günlük araçlar", t_disk),

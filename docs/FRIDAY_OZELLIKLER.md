@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-148 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+153 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -102,6 +102,10 @@
 - WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`
 - Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
 - Birden çok hesapta doğru hesabı seçme — `apps/account`
+- ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda) — `ai_chat/ask, ai_chat/continue`
+- Başka yapay zekâyla birkaç tur konuşup geliştirme — `ai_chat/develop`
+- Claude'a kod yazdırma, kodu dosyalara kaydetme — `ai_chat/code`
+- Sohbet sitesinin limiti dolunca işi başka yapay zekâya devretme — `ai_chat/status`
 
 ## M. Akıllı ev
 - Home Assistant: ışık, priz, klima, perde, sahne — `smart_home/scene, smart_home/set`
@@ -176,6 +180,7 @@
 - Kodlama ajanı: proje geliştir, durum, devam — `dev_agent`
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
+- Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/engine`
 - Kodlama modeli ayarı (NVIDIA vb.) — `coding_setup/status`
 
 ## Y. Yeni yetenek öğrenme ve eklentiler

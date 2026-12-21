@@ -143,6 +143,13 @@ CATALOG = [
         ("Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)", ["tool:apps/connect", "tool:apps/run",
                                                                        "code:core/composio.py:execute", "run:composio"]),
         ("Birden çok hesapta doğru hesabı seçme", ["tool:apps/account", "code:core/composio.py:choose_account"]),
+        ("ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda)",
+         ["tool:ai_chat/ask", "tool:ai_chat/continue", "code:core/web_chats.py:ask", "code:browser_bridge/background.js:__file__"]),
+        ("Başka yapay zekâyla birkaç tur konuşup geliştirme", ["tool:ai_chat/develop"]),
+        ("Claude'a kod yazdırma, kodu dosyalara kaydetme", ["tool:ai_chat/code", "code:plugins/ai_chat.py:save_codes"]),
+        ("Sohbet sitesinin limiti dolunca işi başka yapay zekâya devretme", ["tool:ai_chat/status",
+                                                                             "code:core/web_chats.py:stand_in",
+                                                                             "code:core/web_chats.py:rest"]),
     ]),
     ("M", "Akıllı ev", [
         ("Home Assistant: ışık, priz, klima, perde, sahne", ["tool:smart_home/scene", "tool:smart_home/set"]),
@@ -239,6 +246,9 @@ CATALOG = [
         ("GitHub: hazırla, geliştir, test, yayınla, birleştir", ["tool:github_develop/develop", "tool:github_develop/test",
                                                                  "tool:github_develop/merge", "bin:git"]),
         ("Web sitesi / oyun tasarlama (Arena)", ["tool:web_studio/create", "tool:web_studio/edit", "run:web"]),
+        ("Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince", ["tool:web_studio/engine",
+                                                                            "code:core/web_studio.py:_arena_ready",
+                                                                            "code:core/web_studio.py:_gemini_fallback_allowed"]),
         ("Kodlama modeli ayarı (NVIDIA vb.)", ["tool:coding_setup/status"]),
     ]),
     ("Y", "Yeni yetenek öğrenme ve eklentiler", [

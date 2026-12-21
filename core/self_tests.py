@@ -35,7 +35,8 @@ def _copy(dest: Path) -> str:
     """The installed FRIDAY, without the user's data. Returns how it was copied."""
     git = shutil.which("git")
     if git and (ROOT / ".git").exists():
-        r = subprocess.run([git, "clone", "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
+        r = subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true", "clone",
+                            "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
                            capture_output=True, text=True, timeout=300, **_HIDE)
         if r.returncode == 0 and (dest / "tests").is_dir():
             return "git"
@@ -44,19 +45,56 @@ def _copy(dest: Path) -> str:
     return "kopya"
 
 
+_SEP = re.compile(r"^(?:=+|-+)\s*$", re.M)
+
+
+def _reasons(output: str) -> dict:
+    """{test label: the last line of its traceback} — why each test broke."""
+    out = {}
+    blocks = re.split(r"^={50,}\s*$", output, flags=re.M)
+    for block in blocks:
+        m = re.search(r"^(FAIL|ERROR): (\S+) \(([\w.]+)\)", block, re.M)
+        if not m:
+            continue
+        name, where = m.group(2), m.group(3)
+        full = where if where.endswith("." + name) else f"{where}.{name}"
+        label = full[len("tests."):] if full.startswith("tests.") else full
+        body = block[m.end():]
+        stop = re.search(r"^-{50,}\s*$\n(?:Ran |\Z)", body, re.M)
+        lines = [ln.strip() for ln in (body[:stop.start()] if stop else body).splitlines()
+                 if ln.strip() and not set(ln.strip()) <= set("-=")]
+        why = next((ln for ln in reversed(lines) if re.match(r"[\w.]+(Error|Exception|Exit|Failure)\b|AssertionError",
+                                                             ln)), lines[-1] if lines else "")
+        out[label] = why[:240]
+    return out
+
+
 def parse(output: str) -> dict:
-    """unittest's summary → counts and the names of the tests that broke."""
+    """unittest's summary → counts, the tests that broke and why, grouped by cause."""
     ran = re.findall(r"^Ran (\d+) tests? in ([\d.]+)s", output, re.M)
     failed = re.findall(r"^(FAIL|ERROR): (\S+) \(([\w.]+)\)", output, re.M)
     skipped = re.search(r"skipped=(\d+)", output)
-    names = []
+    reasons = _reasons(output)
+    names, seen = [], set()
     for kind, name, where in failed:
         full = where if where.endswith("." + name) else f"{where}.{name}"     # 3.11+: module.Class.test
         label = full[len("tests."):] if full.startswith("tests.") else full
+        if label in seen:
+            continue
+        seen.add(label)
         names.append(("hata" if kind == "ERROR" else "başarısız", label))
+    causes: dict = {}
+    for _kind, label in names:
+        why = re.sub(r"(/|\\)[^ '\"]*(tmp|Temp|friday-testler)[^ '\"]*", "<geçici>", reasons.get(label, "?"))
+        causes.setdefault(why, []).append(label)
     return {"ran": int(ran[-1][0]) if ran else 0, "seconds": float(ran[-1][1]) if ran else 0.0,
-            "broken": names, "skipped": int(skipped.group(1)) if skipped else 0,
+            "broken": names, "skipped": int(skipped.group(1)) if skipped else 0, "reasons": reasons,
+            "causes": sorted(causes.items(), key=lambda kv: -len(kv[1])),
             "ok": bool(ran) and not names and re.search(r"^OK\b", output, re.M) is not None}
+
+
+def log_path() -> Path:
+    return Path.home() / "FRIDAY" / "denetim" / "testler-son.log"
 
 
 def run(timeout: float = 1500.0) -> dict:
@@ -77,6 +115,16 @@ def run(timeout: float = 1500.0) -> dict:
                    HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
                    LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),
                    TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), **{GUARD: "1"})
+        # git behaves the same on every computer inside the tests: an identity for the test repositories,
+        # no CRLF conversion, long Windows paths, no "dubious ownership" refusal in the throw-away folders
+        env.update(GIT_AUTHOR_NAME="FRIDAY test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                   GIT_COMMITTER_NAME="FRIDAY test", GIT_COMMITTER_EMAIL="test@example.invalid",
+                   GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="5",
+                   GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="false",
+                   GIT_CONFIG_KEY_1="core.longpaths", GIT_CONFIG_VALUE_1="true",
+                   GIT_CONFIG_KEY_2="safe.directory", GIT_CONFIG_VALUE_2="*",
+                   GIT_CONFIG_KEY_3="init.defaultBranch", GIT_CONFIG_VALUE_3="main",
+                   GIT_CONFIG_KEY_4="core.eol", GIT_CONFIG_VALUE_4="lf")
         for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
             if os.environ.get(key):
                 env[key] = os.environ[key]
@@ -99,6 +147,12 @@ def run(timeout: float = 1500.0) -> dict:
         res = parse(output)
         res.update(how=how, timed_out=timed_out, total_seconds=round(time.monotonic() - started, 1),
                    tail="\n".join(output.strip().splitlines()[-40:]))
+        try:                                     # the whole run, for the coding agent and for the user
+            log_path().parent.mkdir(parents=True, exist_ok=True)
+            log_path().write_text(output, encoding="utf-8")
+            res["log"] = str(log_path())
+        except OSError as exc:
+            print(f"[Testler] Günlük yazılamadı: {exc}")
         return res
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}", "ran": 0, "broken": [], "ok": False}
@@ -120,10 +174,15 @@ def audit_row():
         return "fail", "Hiç test çalışmadı: " + res.get("tail", "")[-200:], "tests klasörü eksik olabilir; FRIDAY'ı güncelle."
     minutes = res["total_seconds"] / 60
     if res["broken"]:
-        names = ", ".join(f"{label} ({kind})" for kind, label in res["broken"][:12])
-        more = f" +{len(res['broken']) - 12} test daha" if len(res["broken"]) > 12 else ""
-        return "fail", (f"{res['ran']} testten {len(res['broken'])} tanesi kırık: {names}{more} "
-                        f"({minutes:.1f} dk)"), \
-            "Kod ajanına 'kırık testleri düzelt' de; hangi testin neden kırıldığı denetim raporunda yazıyor."
+        parts = []
+        for why, labels in res.get("causes", [])[:6]:            # one line per cause: the common one first
+            who = ", ".join(labels[:4]) + (f" +{len(labels) - 4}" if len(labels) > 4 else "")
+            parts.append(f"{len(labels)} test → «{why}» ({who})")
+        rest = len(res.get("causes", [])) - 6
+        detail = (f"{res['ran']} testten {len(res['broken'])} tanesi kırık ({minutes:.1f} dk). Nedenleri: "
+                  + " | ".join(parts) + (f" | +{rest} başka neden" if rest > 0 else ""))
+        return "fail", detail, \
+            ("Kod ajanına 'kırık testleri düzelt' de. Tam günlük: " + res["log"]) if res.get("log") else \
+            "Kod ajanına 'kırık testleri düzelt' de."
     return "ok", f"{res['ran']} testin hepsi geçti ({res['skipped']} test bu bilgisayarda gereken program olmadığı " \
                  f"için atlandı) · {minutes:.1f} dk · temiz kopyada, senin dosyalarına dokunmadan", ""

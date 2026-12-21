@@ -146,6 +146,14 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opArenaType, [String(msg.text || '')]);
     case 'arena_send':
       return inPage((await tabOf(job)).id, opArenaSend, []);
+    case 'chat_state':
+      return inPage((await tabOf(job)).id, opChat, ['state', String(msg.site || ''), '']);
+    case 'chat_type':
+      return inPage((await tabOf(job)).id, opChat, ['type', String(msg.site || ''), String(msg.text || '')]);
+    case 'chat_send':
+      return inPage((await tabOf(job)).id, opChat, ['send', String(msg.site || ''), '']);
+    case 'chat_answer':
+      return inPage((await tabOf(job)).id, opChat, ['answer', String(msg.site || ''), '']);
     case 'page_text':
       return inPage((await tabOf(job)).id, opPageText, []);
     case 'click':
@@ -196,6 +204,108 @@ async function handle(msg) {
 }
 
 // ── the operations that run inside the page (fixed code, never sent by FRIDAY) ──
+
+// One chat site's page (ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity): read its state, type, send, and
+// read the last answer with its code blocks. Every selector lives here; FRIDAY only names the site.
+function opChat(kind, site, text) {
+  const SITES = {
+    chatgpt: {editor: '#prompt-textarea, div.ProseMirror[contenteditable=true], textarea[name="prompt-textarea"]',
+              send: 'button[data-testid="send-button"], button#composer-submit-button, button[aria-label*="Send" i], button[aria-label*="Gönder" i]',
+              stop: 'button[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '[data-message-author-role="assistant"]',
+              login: /auth\.openai\.com|\/auth\/login|\/log-in/i},
+    claude:  {editor: 'div.ProseMirror[contenteditable=true], [contenteditable=true][role=textbox], fieldset textarea',
+              send: 'button[aria-label*="Send" i], button[aria-label*="Gönder" i], button[type=submit]',
+              stop: 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '.font-claude-response, .font-claude-message, [data-testid="assistant-message"]',
+              streaming: '[data-is-streaming="true"]', login: /\/login|\/magic-link|\/onboarding/i},
+    copilot: {editor: 'textarea#userInput, textarea[placeholder], [contenteditable=true][role=textbox]',
+              send: 'button[aria-label*="Submit" i], button[aria-label*="Send" i], button[title*="Submit" i], button[aria-label*="Gönder" i]',
+              stop: 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '[data-content="ai-message"], [class*="ai-message"]', login: /login\.live\.com|\/signin/i},
+    grok:    {editor: 'textarea, div.ProseMirror[contenteditable=true], [contenteditable=true]',
+              send: 'button[type=submit], button[aria-label*="Submit" i], button[aria-label*="Send" i], button[aria-label*="Gönder" i]',
+              stop: 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '.message-bubble, [class*="response-content"]', login: /accounts\.x\.ai|\/sign-in/i},
+    mistral: {editor: 'textarea, div.ProseMirror[contenteditable=true]',
+              send: 'button[type=submit], button[aria-label*="Send" i], button[aria-label*="Gönder" i]',
+              stop: 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '[data-message-author-role="assistant"], [class*="assistant"] .prose, .prose', login: /auth\.mistral\.ai|\/login/i},
+    perplexity: {editor: '#ask-input, textarea, [contenteditable=true][role=textbox]',
+              send: 'button[aria-label*="Submit" i], button[aria-label*="Send" i], button[aria-label*="Gönder" i]',
+              stop: 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i]',
+              answer: '.prose', login: /\/login|\/signin/i},
+  };
+  const S = SITES[site];
+  if (!S) return {ok: false, why: 'bilinmeyen site: ' + site};
+  const hidden = document.visibilityState === 'hidden';
+  const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+                     return (hidden || (r.width > 4 && r.height > 4)) && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const all = sel => { try { return [...document.querySelectorAll(sel)].filter(vis); } catch (e) { return []; } };
+  const editor = () => { const eds = all(S.editor); return eds[eds.length - 1] || null; };
+  const answers = () => [...document.querySelectorAll(S.answer)].filter(e => (e.innerText || '').trim().length > 0);
+  const LIMIT = /(you'?ve|you have) (reached|hit) (the|your|our)[^.]{0,40}limit|usage (cap|limit)|out of (free )?messages|message limit|limit (resets|will reset)|try again (in|after|later|at)|too many (requests|messages)|rate limit|sınırına ulaştın|limitine ulaştın|mesaj sınırı|daha sonra tekrar dene/i;
+  if (kind === 'state') {
+    const ed = editor();
+    const busy = all(S.stop).length > 0 || (S.streaming ? document.querySelector(S.streaming) !== null : false);
+    const captcha = [...document.querySelectorAll('iframe')].some(f =>
+        /recaptcha\/.*bframe|hcaptcha|challenges\.cloudflare|turnstile/.test(f.src || '') && vis(f));
+    const btnLogin = [...document.querySelectorAll('a,button')].some(b =>
+        /^\s*(log in|sign in|oturum aç|giriş yap)\s*$/i.test(b.innerText || '') && vis(b));
+    const login = S.login.test(location.href) || (!ed && btnLogin);
+    const notes = [...document.querySelectorAll('[role=alert],[role=dialog],[role=status],[class*="toast" i],[class*="banner" i],[class*="limit" i]')]
+        .filter(vis).map(e => (e.innerText || '').trim()).filter(Boolean).join(' | ').slice(0, 1500);
+    const ans = answers();
+    const last = ans[ans.length - 1];
+    const lastText = last ? (last.innerText || '') : '';
+    const limit = LIMIT.test(notes) || LIMIT.test(lastText.slice(-600)) ? (notes || lastText.slice(-300)) : '';
+    return {editor: !!ed, busy, login, captcha, limit, notes, url: location.href, answers: ans.length,
+            text: lastText.slice(-1500)};
+  }
+  if (kind === 'type') {
+    const ed = editor();
+    if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
+    ed.scrollIntoView({block: 'center'});
+    ed.focus();
+    if (ed.tagName === 'TEXTAREA') {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ed, text); ed.dispatchEvent(new Event('input', {bubbles: true}));
+    } else {
+      const sel = window.getSelection(); const range = document.createRange();
+      range.selectNodeContents(ed); sel.removeAllRanges(); sel.addRange(range);
+      if (!document.execCommand('insertText', false, text)) {
+        const p = document.createElement('p'); p.textContent = text; ed.replaceChildren(p);
+        ed.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
+      }
+    }
+    const now = ed.value || ed.innerText || '';
+    return {ok: now.replace(/\s+/g, ' ').indexOf(text.replace(/\s+/g, ' ').slice(0, 30)) >= 0, why: 'yazı kutuya girmedi'};
+  }
+  if (kind === 'send') {
+    const b = all(S.send).find(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+    if (b) { b.click(); return {ok: true, how: 'button'}; }
+    const ed = editor();
+    if (ed) {
+      ed.focus();
+      ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}));
+      return {ok: true, how: 'enter'};
+    }
+    return {ok: false, why: 'gönder düğmesi yok'};
+  }
+  if (kind === 'answer') {
+    const ans = answers();
+    const last = ans[ans.length - 1];
+    if (!last) return {text: '', codes: [], count: 0, url: location.href};
+    const codes = [...last.querySelectorAll('pre')].map(p => {
+      const c = p.querySelector('code') || p;
+      const lang = ((c.className || '').match(/language-([\w+#-]+)/) || ['', ''])[1];
+      return {lang, code: c.textContent || ''};
+    }).filter(c => c.code.trim().length > 0);
+    return {text: (last.innerText || '').slice(0, 200000), codes, count: ans.length, url: location.href};
+  }
+  return {ok: false, why: 'bilinmeyen işlem'};
+}
+
 function opState() {
   // In a minimised window the page lays nothing out (sizes read 0): there only the style is judged.
   const hidden = document.visibilityState === 'hidden';

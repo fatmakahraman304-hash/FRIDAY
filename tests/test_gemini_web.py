@@ -322,3 +322,67 @@ class ImageDownloadTests(ImitationPageTests):
         with mock.patch.object(gemini_web.GeminiWeb, "_open",
                                new=lambda self, a: asyncio.sleep(0, {"account": "ayni@gmail.com", "editor": True})):
             self.assertEqual(self.drv.call(self.drv.scan(), 30), [0])
+
+
+class WordsBeforeThePicture(unittest.TestCase):
+    """The audit on 21.12.2026: 'Gemini resim yerine yazıyla cevap verdi'. Gemini's picture model writes a line
+    first and adds the picture seconds later; when it really answers in words, FRIDAY asks once more."""
+
+    def _driver(self, states, asked):
+        import asyncio
+        from core import gemini_web as gw
+
+        class Fake(gw.GeminiWeb):
+            def __init__(self):
+                self.states = list(states)
+
+            async def state(self):
+                return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+            async def _open(self, account):
+                return {"responses": 0}
+
+            async def _ask(self, text, src):
+                asked.append(text)
+
+            async def fetch_image(self, src):
+                return b"png", "image/png"
+        return Fake(), asyncio
+
+    def test_a_late_picture_after_words_is_waited_for(self):
+        from unittest.mock import patch
+        from core import gemini_web as gw
+        asked = []
+        words = {"responses": 1, "text": "İşte resminiz", "imgs": []}
+        pic = {"responses": 1, "text": "İşte resminiz", "imgs": ["blob:x"]}
+        drv, asyncio = self._driver([{"responses": 1, "stop": True}] + [words] * 10 + [pic], asked)
+        with patch.object(gw.asyncio, "sleep", side_effect=lambda s: asyncio.sleep(0)):
+            got = asyncio.run(drv.draw_one(0, "kırmızı kedi", None))
+        self.assertEqual(got, (b"png", "image/png"))
+        self.assertEqual(len(asked), 1)                       # no second request needed
+
+    def test_words_only_gets_one_more_request_for_the_picture(self):
+        from unittest.mock import patch
+        from core import gemini_web as gw
+        asked = []
+        words = {"responses": 1, "text": "Bir kedi tarif ediyorum…", "imgs": []}
+        pic = {"responses": 2, "text": "", "imgs": ["blob:y"]}
+        seq = [words] * (gw.LATE_IMAGE_SECONDS + 3) + [{"responses": 1}] + [pic] * 3
+        drv, asyncio = self._driver(seq, asked)
+        with patch.object(gw.asyncio, "sleep", side_effect=lambda s: asyncio.sleep(0)):
+            got = asyncio.run(drv.draw_one(0, "kırmızı kedi", None))
+        self.assertEqual(got[0], b"png")
+        self.assertEqual(len(asked), 2)
+        self.assertIn("görsel olarak", asked[1])
+
+    def test_words_twice_is_said_honestly(self):
+        from unittest.mock import patch
+        from core import gemini_web as gw
+        asked = []
+        words = {"responses": 1, "text": "Resim çizemem ama anlatayım", "imgs": []}
+        drv, asyncio = self._driver([words], asked)
+        drv.states = [words]
+        with patch.object(gw.asyncio, "sleep", side_effect=lambda s: asyncio.sleep(0)), \
+                patch.object(gw, "TIME_LIMIT", 0.5):
+            with self.assertRaisesRegex(gw.PageError, "iki kez|zamanında"):
+                asyncio.run(drv.draw_one(0, "kedi", None))

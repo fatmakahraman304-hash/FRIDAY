@@ -316,14 +316,41 @@ class ArenaRouteTests(unittest.TestCase):
                 ws.revise(d, "başlığı büyüt")
             self.assertEqual(b2.call_args[1]["conversation"], "https://arena.ai/c/1")
 
-    def test_arena_failure_falls_back(self):
+    def test_arena_failure_is_reported_not_handed_to_gemini(self):
+        """The owner wants sites from Arena: a failure is said, Gemini is not used behind their back."""
         from core import arena_web
         with tempfile.TemporaryDirectory() as t, \
                 mock.patch.object(arena_web, "available", return_value=True), \
                 mock.patch.object(arena_web, "build", return_value={"ok": False, "note": "giriş yok"}), \
-                mock.patch.object(ws, "_page_text", return_value="```html\n" + GOOD + "```"), \
-                mock.patch.object(ws, "browser_check", return_value=([], "")):
-            said = []
-            out = ws.build("x", root=Path(t), images=False, say=said.append)
-        self.assertTrue(out["ok"])
-        self.assertTrue(any("Arena yapamadı" in x for x in said))
+                mock.patch.object(ws, "_page_text", side_effect=AssertionError("Gemini kullanılmamalı")), \
+                mock.patch.object(ws, "_gemini_fallback_allowed", return_value=False):
+            out = ws.build("x", root=Path(t), images=False)
+        self.assertFalse(out["ok"])
+        self.assertIn("Arena yapamadı", out["note"])
+        self.assertIn("Gemini'ye geçmedim", out["note"])
+
+    def test_bridge_missing_is_prepared_then_reported(self):
+        from core import arena_web, chrome_bridge
+        with tempfile.TemporaryDirectory() as t, \
+                mock.patch.object(arena_web, "available", return_value=False), \
+                mock.patch.object(chrome_bridge, "ensure", return_value=False) as ensure, \
+                mock.patch.object(chrome_bridge, "why_not", return_value="Chrome kapalı."), \
+                mock.patch.object(ws, "_gemini_fallback_allowed", return_value=False):
+            out = ws.build("x", root=Path(t), images=False)
+        ensure.assert_called_once()                       # FRIDAY tried to open Chrome with the bridge first
+        self.assertFalse(out["ok"])
+        self.assertIn("Chrome kapalı", out["note"])
+
+    def test_gemini_only_when_asked_or_set(self):
+        from core import arena_web
+        for kw, allowed in (({"engine": "gemini"}, False), ({}, True)):
+            with tempfile.TemporaryDirectory() as t, \
+                    mock.patch.object(arena_web, "available", return_value=True), \
+                    mock.patch.object(arena_web, "build", return_value={"ok": False, "note": "giriş yok"}) as ab, \
+                    mock.patch.object(ws, "_page_text", return_value="```html\n" + GOOD + "```"), \
+                    mock.patch.object(ws, "browser_check", return_value=([], "")), \
+                    mock.patch.object(ws, "_gemini_fallback_allowed", return_value=allowed):
+                out = ws.build("x", root=Path(t), images=False, **kw)
+            self.assertTrue(out["ok"], kw)
+            if kw:
+                ab.assert_not_called()                    # "Gemini ile yap": Arena is not even opened

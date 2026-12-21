@@ -15,11 +15,13 @@ PLUGIN = {
     "name": "web_studio",
     "description": (
         "THE tool for every WEBSITE and every GAME the user wants made — always use this (not background "
-        "tasks, not the coding agent) for 'web sitesi yap / tasarla', 'landing page', 'portfolyo', "
+        "tasks, not the coding agent, not ai_chat, not generate_image) for 'web sitesi yap / tasarla', "
+        "'web sayfası oluştur / yap', 'site yap', 'landing page', 'portfolyo', "
         "'bir oyun yap', 'yılan oyunu', 'platform oyunu', 'uzay oyunu'. kind='site' (default) designs a "
         "website; kind='game' makes a complete PLAYABLE browser game (title screen, score, levels, "
-        "keyboard + touch). With the FRIDAY Köprüsü connected it is built in ARENA's Code mode (two top "
-        "models side by side) in the user's own Chrome; pictures stay with Gemini. "
+        "keyboard + touch). It is ALWAYS built in ARENA's Code mode (two top models side by side) in the user's "
+        "own Chrome — FRIDAY opens Chrome and its bridge itself if needed; Gemini writes it only when the user "
+        "explicitly says 'Gemini ile yap' (engine='gemini'). Pictures stay with Gemini. "
         "It works in the background and shows the result live on FRIDAY's HUD, where "
         "the user can play / click it. action='create' with prompt = what the site or game is, in the "
         "user's words plus any details (business, style, sections, colours); 'edit' with prompt = "
@@ -38,6 +40,8 @@ PLUGIN = {
             "site": {"type": "STRING", "description": "optional: which site (its name); empty = the last one"},
             "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true; sites only)"},
             "kind": {"type": "STRING", "description": "site | game"},
+            "engine": {"type": "STRING", "description": "arena (default — always) | gemini only when the user "
+                                                         "explicitly says 'Gemini ile yap'"},
         },
         "required": ["action"],
     },
@@ -99,7 +103,7 @@ def _run(kind, player, speak, **kw):
     try:
         if kind == "create":
             res = ws.build(kw["prompt"], images=kw.get("images", True), say=say, stage=stage,
-                           kind="game" if game else "site")
+                           kind="game" if game else "site", engine=kw.get("engine", ""))
         else:
             res = ws.revise(kw["dir"], kw["prompt"], stage=stage)
         if res.get("ok"):
@@ -161,7 +165,8 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             kind = str(p.get("kind") or "site").strip().lower()
             kind = "game" if kind in ("game", "oyun", "games") else "site"
             threading.Thread(target=_run, args=("create", player, speak),
-                             kwargs={"prompt": prompt, "images": p.get("images", True) is not False, "what": kind},
+                             kwargs={"prompt": prompt, "images": p.get("images", True) is not False, "what": kind,
+                                     "engine": str(p.get("engine") or "")},
                              daemon=True, name="web-studio").start()
             return ("Oyunu arka planda yapıyorum; bir iki dakika içinde ekranda oynanır hâlde açılacak."
                     if kind == "game" else "Siteyi arka planda tasarlıyorum; bir iki dakika içinde ekranda açılacak.")

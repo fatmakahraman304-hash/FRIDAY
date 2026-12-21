@@ -259,6 +259,15 @@ def account_url(account: int) -> str:
     return f"{HOME}/u/{int(account)}/app"
 
 
+LATE_IMAGE_SECONDS = 25
+NUDGE_NEW = "Lütfen bunu yazıyla anlatma: resmi şimdi görsel olarak oluştur (Generate the image now, as a picture)."
+NUDGE_EDIT = "Lütfen yazıyla anlatma: düzenlenmiş resmi şimdi görsel olarak ver (Return the edited picture now)."
+
+
+class TextOnly(PageError):
+    """Gemini answered a picture request with words only."""
+
+
 class Unavailable(PageError):
     """This account cannot draw now (limit, sign-in); try the next one."""
 
@@ -372,15 +381,16 @@ class GeminiWeb(BgWindow):
             if REFUSE_RE.search(text):
                 raise PageError("Gemini bu resmi çizmeyi reddetti; isteği başka türlü anlatır mısın?")
             if seen_work or text.strip():
-                # finished with words only: wait a little for a late image
-                for _ in range(6):
+                # words first: Gemini's picture model often writes a line and adds the picture seconds later
+                for _ in range(LATE_IMAGE_SECONDS):
                     await asyncio.sleep(1.0)
                     st = await self.state()
                     if st.get("imgs"):
-                        return st
+                        await asyncio.sleep(1.0)
+                        return await self.state()
                 if LIMIT_RE.search(st.get("text", "")):
                     raise Unavailable("limit")
-                raise PageError("Gemini resim yerine yazıyla cevap verdi: " + st.get("text", "")[:200])
+                raise TextOnly(st.get("text", "")[:200])
         raise PageError("Gemini zamanında resim vermedi.")
 
     async def draw_one(self, account: int, prompt: str, src: str | None,
@@ -391,7 +401,16 @@ class GeminiWeb(BgWindow):
         if aspect:
             ask += f" (aspect ratio {aspect})"
         await self._ask(ask, src)
-        st = await self._wait(before, time.monotonic() + TIME_LIMIT)
+        try:
+            st = await self._wait(before, time.monotonic() + TIME_LIMIT)
+        except TextOnly as first:
+            # it answered in words: ask once more, in the same conversation, for the picture itself
+            before = (await self.state()).get("responses", 0)
+            await self._ask(NUDGE_EDIT if src else NUDGE_NEW, None)
+            try:
+                st = await self._wait(before, time.monotonic() + TIME_LIMIT)
+            except TextOnly as second:
+                raise PageError(f"Gemini iki kez resim yerine yazıyla cevap verdi: {str(second) or str(first)}") from None
         return await self.fetch_image(st["imgs"][-1])
 
     async def fetch_image(self, src: str) -> tuple[bytes, str]:

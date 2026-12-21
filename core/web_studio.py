@@ -538,19 +538,51 @@ def _arena_result(d: Path, name: str, res: dict) -> dict:
             "note": f"kodu yazan: Arena (iki model yan yana).{other}", "arena": True}
 
 
+def _gemini_fallback_allowed() -> bool:
+    """The owner wants sites from Arena. Gemini writes one only when they say so ("Gemini ile yap") or switch
+    the setting `web_studio_fallback` to "gemini"."""
+    try:
+        from memory.config_manager import read_config
+        return str(read_config().get("web_studio_fallback", "")).lower() == "gemini"
+    except Exception as e:
+        _swallowed(e)
+        return False
+
+
+def _arena_ready(stage=lambda t: None) -> tuple[bool, str]:
+    """Arena needs the FRIDAY Köprüsü in the owner's Chrome: when Chrome is closed it is opened (minimised) and
+    the extension waited for, instead of quietly handing the site to Gemini. (ready, why not)."""
+    from core import arena_web
+    if arena_web.available():
+        return True, ""
+    try:
+        from core import chrome_bridge
+        stage("Chrome köprüsü hazırlanıyor")
+        if chrome_bridge.ensure() and arena_web.available():
+            return True, ""
+        return False, chrome_bridge.why_not() or "Chrome köprüsü kullanılamıyor."
+    except Exception as e:
+        _swallowed(e)
+        return False, str(e)[:160]
+
+
 def build(request: str, *, root: Path | None = None, ask=None, images: bool = True,
           check=None, say=lambda t: None, stage=lambda t: None, kind: str = "site",
-          arena: bool | None = None) -> dict:
+          arena: bool | None = None, engine: str = "") -> dict:
     """Design a new site (kind="site") or game (kind="game").
-    With the FRIDAY Köprüsü connected, Arena's Code mode builds it in the owner's
-    Chrome (core/arena_web.py); otherwise Gemini / FRIDAY's model writes one file.
+    Arena's Code mode builds it in the owner's Chrome (core/arena_web.py). If Arena cannot, the owner is told
+    why — Gemini / FRIDAY's model writes it only with engine="gemini" or the `web_studio_fallback` setting.
     Returns {"ok", "dir", "url", "note", "problems"}; never raises."""
     last_writer["who"] = ""
+    wants_gemini = str(engine or "").lower() == "gemini"
+    arena_why = ""
     if arena is None:
-        arena = ask is None and check is None
+        arena = ask is None and check is None and not wants_gemini
         if arena:
-            from core import arena_web
-            arena = arena_web.available()
+            arena, arena_why = _arena_ready(stage)
+            if not arena and not _gemini_fallback_allowed():
+                return {"ok": False, "note": f"Arena'yı kullanamadım: {arena_why} Gemini'ye geçmedim; "
+                                             "istersen 'Gemini ile yap' de."}
     if arena:
         try:
             from core import arena_web
@@ -566,9 +598,14 @@ def build(request: str, *, root: Path | None = None, ask=None, images: bool = Tr
                                                           "name": name}, ensure_ascii=False), "utf-8")
                 _save_arena(d, name, res)
                 return _arena_result(d, name, res)
-            say(f"Arena yapamadı ({res.get('note', '')[:120]}); Gemini ile yapıyorum.")
+            if not _gemini_fallback_allowed():
+                return {"ok": False, "note": f"Arena yapamadı: {res.get('note', '')[:200]} Gemini'ye geçmedim; "
+                                             "istersen 'Gemini ile yap' de."}
+            say(f"Arena yapamadı ({res.get('note', '')[:120]}); ayarın gereği Gemini ile yapıyorum.")
         except Exception as e:
             _swallowed(e)
+            if not _gemini_fallback_allowed():
+                return {"ok": False, "note": f"Arena'da hata: {str(e)[:200]} Gemini'ye geçmedim."}
     try:
         game = kind == "game"
         if game:
@@ -599,12 +636,15 @@ def revise(d: Path, change: str, *, root: Path | None = None, ask=None, check=No
     info = arena_info(d)
     if info.get("conversation") and ask is None and check is None:
         from core import arena_web
-        if arena_web.available():
+        ready, why = _arena_ready(stage)
+        if ready:
             res = arena_web.build(change, conversation=info["conversation"], stage=stage)
             if res.get("ok"):
                 _save_arena(Path(d), info.get("name") or Path(d).name, res)
                 return _arena_result(Path(d), info.get("name") or Path(d).name, res)
             return {"ok": False, "note": "Arena'da değişiklik yapılamadı: " + res.get("note", "")}
+        if not _gemini_fallback_allowed():          # an Arena site is changed in Arena, not rewritten by Gemini
+            return {"ok": False, "note": f"Bu site Arena'da yapıldı ama Arena'yı şu an kullanamıyorum: {why}"}
     try:
         d = Path(d)
         brief = json.loads((d / "brief.json").read_text("utf-8")) if (d / "brief.json").is_file() else {}

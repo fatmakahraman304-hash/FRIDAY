@@ -715,6 +715,72 @@ def t_blender_building():
                   "havada duran yok, görünüşler alındı")
 
 
+_OPEN, _CLOSE = "open", "close"          # the extension's window operations (not tools)
+
+
+def t_chat_sites():
+    """ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity and Arena in the owner's Chrome: each page opened out of
+    sight, its state read (ready / sign-in wanted / limit), nothing sent, every window closed again."""
+    try:
+        from core import arena_web, web_chats
+    except Exception as exc:
+        return _r(FAIL, f"Sohbet modülü yüklenmedi: {exc}")
+    ok, why = web_chats.available()
+    if not ok:
+        return _r(WARN, f"Sohbet siteleri denenemedi: {why}", "Chrome'u aç; FRIDAY Köprüsü uzantısı açık olsun.")
+    ready, login, limit, broken = [], [], [], []
+    for site, info in web_chats.SITES.items():
+        chat = web_chats.WebChat(site)
+        try:
+            chat.call(_OPEN, 60, url=info["home"])
+            st = {}
+            for _ in range(30):
+                st = chat.state()
+                if st.get("editor") or st.get("login") or st.get("captcha"):
+                    break
+                time.sleep(0.5)
+            if st.get("limit"):
+                limit.append(info["name"])
+            elif st.get("login") or st.get("captcha"):
+                login.append(info["name"])
+            elif st.get("editor"):
+                ready.append(info["name"])
+            else:
+                broken.append(f"{info['name']} (yazı kutusu bulunamadı)")
+        except Exception as exc:
+            broken.append(f"{info['name']} ({str(exc)[:60]})")
+        finally:
+            try:
+                chat.call(_CLOSE, 10)
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+    try:                                                        # Arena, where websites are made
+        a = arena_web.Arena()
+        a.call(_OPEN, 60, url=f"{a.home}/code")
+        st = {}
+        for _ in range(30):
+            st = a.state()
+            if st.get("editor") or st.get("login") or st.get("captcha"):
+                break
+            time.sleep(0.5)
+        (ready if st.get("editor") and not st.get("login") else login if st.get("login") or st.get("captcha")
+         else broken).append("Arena" if st.get("editor") or st.get("login") else "Arena (yazı kutusu bulunamadı)")
+        a.call(_CLOSE, 10)
+    except Exception as exc:
+        broken.append(f"Arena ({str(exc)[:60]})")
+    parts = [f"hazır: {', '.join(ready) or '-'}"]
+    if login:
+        parts.append(f"giriş istiyor: {', '.join(login)}")
+    if limit:
+        parts.append(f"limiti dolu: {', '.join(limit)}")
+    if broken:
+        return _r(FAIL, "Sayfası tanınmayan: " + "; ".join(broken) + " · " + " · ".join(parts),
+                  "Site görünümünü değiştirmiş olabilir: kod ajanına 'sohbet sitesi seçicilerini güncelle' de.")
+    if login or limit:
+        return _r(WARN, " · ".join(parts), "Giriş isteyenler için 'ChatGPT'yi aç giriş yapayım' de, bir kez giriş yap.")
+    return _r(OK, "Hepsi senin Chrome'unda hazır · " + parts[0])
+
+
 VOICE_VILLA = "Blender'da havuzlu iki katlı modern villa yap"
 ENGINE_PARTS = ("Dış duvar", "Döşeme", "Pencere", "Saçak", "Havuz suyu")
 
@@ -1151,6 +1217,7 @@ def tests():
         ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD", t_arch_from_sketch),
         ("Blender'da mobilyalı bina ve arsa", "Blender", t_blender_building),
         ("Sesle istenen villa (gerçek yol: istek → plan → Blender)", "Blender", t_blender_voice_request),
+        ("ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ve Arena hazır mı", "Tarayıcı ve Gemini", t_chat_sites),
         ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),

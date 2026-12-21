@@ -69,6 +69,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "pc_extra": ("BİLGİSAYAR", "⌘", ("op", "action", "name")),
     "protocol": ("PROTOKOL", "▶", ("name", "action")),
     "workspace_mode": ("ÇALIŞMA DÜZENİ", "▦", ("mode",)),
+    "ai_chat": ("YAPAY ZEKÂ SOHBETİ", "💬", ("site", "action")),
 }
 
 # Every tool has a decision: a card (above, or a special case in card_for) or

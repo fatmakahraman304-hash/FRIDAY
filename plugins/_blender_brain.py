@@ -549,6 +549,56 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     return _checked(instruction, gemini.as_json(ask, tier=gemini.SMART), keep=plan)
 
 
+def fit_site_limits(plan):
+    """Numbers the parcel fixes (height, floor count) are corrected by arithmetic, not by asking the model again:
+    too many floors → down to the limit; too tall → lower floor height (≥ 2.80 m), then a pitched roof becomes
+    flat. Returns (plan, [what changed]). The plan is changed in place only where a limit is broken."""
+    if not isinstance(plan, dict) or not isinstance(plan.get("site"), dict):
+        return plan, []
+    from plugins._arch_layout import Building
+    site, notes = plan["site"], []
+    try:
+        mf = site.get("max_floors")
+        if mf is not None and int(plan.get("floors", 1)) > int(mf):
+            notes.append(f"kat sayısı {plan['floors']} → {int(mf)} (arsa sınırı)")
+            plan["floors"] = int(mf)
+            for key in ("floor_rooms", "floor_footprints"):
+                if isinstance(plan.get(key), dict):
+                    plan[key] = {k: v for k, v in plan[key].items() if str(k).isdigit() and int(k) < int(mf)}
+            if int(mf) < 2:
+                plan.pop("stairs", None)
+        mh = site.get("max_height")
+        if mh is None:
+            return plan, notes
+        limit = float(mh)
+        height = Building(plan).ridge_height()
+        if height <= limit + 1e-6:
+            return plan, notes
+        floors = max(1, int(plan.get("floors", 1)))
+        fh0 = float(plan.get("floor_height", 3.0))
+        MIN_FH = 2.75                                   # gross storey height a dwelling still works with
+
+        def lower_floors(h):
+            fh = float(plan.get("floor_height", 3.0))
+            new = max(MIN_FH, round(fh - (h - limit) / floors - 0.005, 2))
+            if new < fh:
+                plan["floor_height"] = new
+            return Building(plan).ridge_height()
+        height = lower_floors(height)                            # keep the user's roof if lower storeys suffice
+        if height > limit + 1e-6 and str((plan.get("roof") or {}).get("type", "gable")) != "flat":
+            plan["floor_height"] = fh0
+            plan["roof"] = {"type": "flat"}
+            notes.append("çatı düz yapıldı")
+            height = lower_floors(Building(plan).ridge_height())
+        if float(plan.get("floor_height", fh0)) != fh0:
+            notes.append(f"kat yüksekliği {fh0:.2f} → {float(plan['floor_height']):.2f} m")
+        if notes:
+            notes.append(f"yükseklik {height:.2f} m ≤ {limit:.2f} m")
+    except Exception as exc:
+        print(f"[Mimari] Arsa sınırına uydurulamadı: {exc}")
+    return plan, notes
+
+
 def _checked(request, plan, keep=None):
     from core import gemini
     if isinstance(plan, dict) and keep is not None:           # never lose the user's decisions or extras by accident
@@ -556,6 +606,11 @@ def _checked(request, plan, keep=None):
         if rules:
             plan["user_rules"] = rules
     for attempt in range(3):
+        plan, fixed = fit_site_limits(plan)
+        if fixed:
+            print("[Mimari] Arsa sınırına uydurdum: " + "; ".join(fixed))
+            if isinstance(plan, dict):
+                plan.setdefault("notes", []).append("Arsa sınırı: " + "; ".join(fixed))
         bad = check_plan(plan)
         if not bad:
             return plan
