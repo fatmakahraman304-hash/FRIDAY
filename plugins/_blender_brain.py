@@ -197,13 +197,14 @@ def clean_code(text: str) -> str:
     m = re.search(r"```(?:python|py)?\s*\n(.*?)```", t, re.S)
     if m:
         t = m.group(1)
-    return t.strip() + "\n"
+    t = t.strip()
+    if not re.search(r"^\s*import bpy\b", t, re.M):      # the kit has bpy already; a forgotten import is no error
+        t = "import bpy\n" + t
+    return t + "\n"
 
 
 def check_code(code: str) -> str:
     """'' when the script may run, else why not."""
-    if "import bpy" not in code:
-        return "Betik bpy kullanmıyor."
     bad = FORBIDDEN.search(code)
     if bad:
         return f"Betikte izin verilmeyen ifade: {bad.group(0)}"
@@ -211,6 +212,10 @@ def check_code(code: str) -> str:
         compile(code, "<friday-blender>", "exec")
     except SyntaxError as exc:
         return f"SyntaxError: {exc.msg} (satır {exc.lineno})"
+    body = re.sub(r"^\s*import bpy\s*$", "", code, flags=re.M)          # the import alone does nothing
+    if "bpy." not in body and not re.search(r"\b(box|cylinder|sphere|tube|extrude|building|studio|outdoor|assign|"
+                                             r"lathe|place_on|join|frame_camera)\(", body):
+        return "Betik Blender'a hiçbir şey yapmıyor (bpy ya da araç kiti kullanmıyor)."
     return ""
 
 

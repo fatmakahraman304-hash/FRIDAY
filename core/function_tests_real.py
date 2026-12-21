@@ -715,6 +715,65 @@ def t_blender_building():
                   "havada duran yok, görünüşler alındı")
 
 
+VOICE_VILLA = "Blender'da havuzlu iki katlı modern villa yap"
+ENGINE_PARTS = ("Dış duvar", "Döşeme", "Pencere", "Saçak", "Havuz suyu")
+
+
+def t_blender_voice_request():
+    """Exactly what the user says, through the same tool path and the user's own models: the villa must come
+    from the architecture engine (walls, slabs, glass, cantilevers, a real pool) — not a few floating boxes and
+    spheres from a free-form script, which is what happened on 21.12.2026."""
+    try:
+        from plugins import blender_studio as bs
+        exe = bs.executable()
+    except Exception:
+        return _r(SKIP, "Blender kurulu değil; sesle villa isteği denenmedi", "İNDİRİLMESİ GEREKENLER → Blender")
+    started = time.monotonic()
+    try:
+        out = bs.process("new", VOICE_VILLA, None, "", binary=exe, result="save", player=None)
+    except Exception as exc:
+        return _r(FAIL, f"Sesle villa isteği çalışmadı: {str(exc)[:200]}")
+    try:
+        latest = (bs.ROOT / "latest.txt").read_text(encoding="utf8").strip()
+        blend = bs.ROOT / latest / "scene.blend"
+        with tempfile.TemporaryDirectory(prefix="friday-villa-") as d:
+            rep = bs.invoke(exe, blend, Path(d), "inspect")
+            look = Path(d) / "r"
+            look.mkdir()
+            views = bs.invoke(exe, blend, look, "views", w=480, h=270, samples=8)
+            shots = [p for _n, p in views.get("views", []) if Path(p).is_file()]
+            spread = _picture_spread(shots[0]) if shots else 0.0
+    except Exception as exc:
+        return _r(FAIL, f"Villa yapıldı dendi ama sahne açılamadı: {str(exc)[:160]} · araç yanıtı: {out[:120]}")
+    names = rep.get("names") or [n for n, _t in rep.get("objects") or []]
+    missing = [p for p in ENGINE_PARTS if not any(n.startswith(p) for n in names)]
+    issues = views.get("issues") or []
+    secs = time.monotonic() - started
+    if missing:
+        return _r(FAIL, f"Villa mimari motordan gelmedi — eksik: {', '.join(missing)}; sahnede {len(names)} nesne "
+                        f"(ör. {', '.join(names[:6])})",
+                  "Bina planı yolu kırık: denetim raporunu kod ajanına ver.")
+    if issues:
+        return _r(FAIL, f"Villa kuruldu ama sorunlu: {'; '.join(issues[:3])}")
+    if spread < 12:
+        return _r(FAIL, f"Villa görüntüsü boş ya da tek renk çıktı (kontrast {spread:.0f})")
+    try:
+        fell_back = bool(json.loads((blend.parent / "plan.json").read_text(encoding="utf8")).get("fallback"))
+    except Exception:
+        fell_back = False
+    planned = "FRIDAY'ın hazır planıyla (model plan vermedi — yapay zekâ kotasına / model ayarına bak)" if fell_back \
+        else "modelin planıyla"
+    return _r(OK, f"Sesle istenen villa {planned} mimari motordan geldi: {len(names)} nesne, havuz, saçak, cam; "
+                  f"havada duran yok · {secs / 60:.1f} dk")
+
+
+def _picture_spread(path) -> float:
+    """How much a picture varies (standard deviation of its grey levels): ~0 for an empty or one-colour frame."""
+    from PIL import Image, ImageStat
+    with Image.open(path) as im:
+        return float(ImageStat.Stat(im.convert("L")).stddev[0])
+
+
 SHAPES = {
     "L kat geri çekilmeli": {"floors": 2, "footprint": [[-8, -5], [8, -5], [8, 1], [0, 1], [0, 6], [-8, 6]],
                              "floor_footprints": {"1": [[-8, -5], [0, -5], [0, 6], [-8, 6]]},
@@ -1091,6 +1150,7 @@ def tests():
         ("Ödev metninden proje", "Mimari ve AutoCAD", t_arch_from_brief),
         ("Elle çizilmiş krokiden proje", "Mimari ve AutoCAD", t_arch_from_sketch),
         ("Blender'da mobilyalı bina ve arsa", "Blender", t_blender_building),
+        ("Sesle istenen villa (gerçek yol: istek → plan → Blender)", "Blender", t_blender_voice_request),
         ("Mimarlık programları (Revit, SketchUp, ArchiCAD, Lumion, D5…)", "Mimari ve AutoCAD", t_arch_env),
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),

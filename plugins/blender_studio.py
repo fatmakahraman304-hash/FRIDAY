@@ -412,12 +412,10 @@ TARGET_SCORE = 8.0
 
 
 def _try_building(binary, folder, request, player):
-    try:
-        building_project(binary, folder, request, player=player)
-        return True
-    except Exception as exc:
-        print(f"[Blender] Bina motoru olmadı, genel yola geçiyorum: {exc}")
-        return False
+    """A building always comes from the architecture engine. If even FRIDAY's own plan cannot be built the
+    error goes to the user — a free-form script would only fake a building out of loose boxes."""
+    building_project(binary, folder, request, player=player)
+    return True
 
 
 def brain_is_building(request):
@@ -447,7 +445,20 @@ def views_sheet(binary, blend, folder):
 def building_project(binary, folder, request, plan=None, player=None):
     """A building from a checked plan, built by the architecture engine (exact geometry, no guessed coordinates)."""
     from plugins import _blender_brain as brain
-    plan = plan or brain.make_plan(request)
+    if not plan:
+        try:
+            plan = brain.make_plan(request)
+        except Exception as exc:
+            # the model could not write a usable plan (quota, a weak free model …): never drop to a free-form
+            # script of floating boxes — build FRIDAY's own checked plan from the request's words instead
+            from plugins._arch_templates import fallback_plan
+            plan = fallback_plan(request)
+            note = (f"Model bina planı veremedi ({str(exc)[:120]}); isteğindeki sözlerden FRIDAY'ın hazır "
+                    f"planını kurdum: {plan['floors']} kat" + (", havuz" if plan.get("pool") else "")
+                    + (", bahçe" if plan.get("landscape") else ""))
+            print(f"[Blender] {note}")
+            if player is not None:
+                player.write_log(f"🟧 {note}")
     if player is not None:
         player.write_log(f"🟧 Bina planı: {plan.get('floors')} kat, {plan.get('width')}×{plan.get('depth')} m, "
                          f"{len(plan.get('rooms') or [])} oda/kat, çatı: {(plan.get('roof') or {}).get('type', 'beşik')}")
@@ -580,6 +591,8 @@ def make_it_match(binary, source, folder, output, request):
     """If the scene is not what was asked (a bird for a table), build it again with a Python
     script that is told what went wrong — and remember the mistake."""
     from plugins import _blender_brain as brain
+    if (Path(output).parent / "plan.json").is_file():
+        return output          # built by the architecture engine from a checked plan: never swapped for a script
     ok, wrong = check_match(binary, output, request)
     if ok:
         return output
@@ -829,6 +842,12 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                 output = make_it_match(binary, source, folder, output, request)
             big = brain.is_big(request)
             rounds = 2 if action == "edit" else 6 if big else MAX_ROUNDS
+            try:
+                from core import audit_mode
+                if audit_mode.active():                 # the system audit checks the path, not six polish rounds
+                    rounds = min(rounds, 1)
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
             output, score = refine(binary, folder, output, request, player=player, rounds=rounds)
             if player is not None and hasattr(player, "show_image"):     # show the result in FRIDAY's window
                 try:

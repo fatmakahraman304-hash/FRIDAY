@@ -1,0 +1,95 @@
+name: FRIDAY gerçek Windows testi (bütün testler + gerçek Blender)
+
+# Every change to main and every night: FRIDAY installed on a real Windows machine the way the user installs
+# it (setup.py), real Blender 5.3, the window opened and closed, then ALL of FRIDAY's tests — the Blender
+# ones included, among them the user's own sentence "Blender'da havuzlu iki katlı modern villa yap" going the
+# whole way from request to plan to scene. The renders are attached to the run.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+      AETHER_BLENDER_NO_MANUAL: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: FRIDAY'ı kullanıcının kurduğu gibi kur
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe setup.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Gerçek Blender 5.3 (Windows)
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\blender.zip"
+          $ok = $false
+          foreach ($h in @("download.blender.org", "mirror.blender.org")) {
+            try {
+              Invoke-WebRequest -Uri "https://$h/release/Blender5.3/blender-5.3.0-windows-x64.zip" -OutFile $zip -MaximumRetryCount 3
+              $ok = $true; break
+            } catch { Write-Host "Blender indirilemedi: $h" }
+          }
+          if (-not $ok) { throw "Blender indirilemedi" }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\blender"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\blender" -Recurse -Filter blender.exe | Select-Object -First 1
+          & $exe.FullName --version | Select-Object -First 1
+          "FRIDAY_BLENDER_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: FRIDAY penceresi açılıyor ve düzgün kapanıyor
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          $process = Start-Process -PassThru -FilePath ".\.venv\Scripts\pythonw.exe" -ArgumentList "main.py" -RedirectStandardError "$env:RUNNER_TEMP/friday-error.log"
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            $owner = $null
+            do {
+              Start-Sleep -Milliseconds 250
+              $process.Refresh()
+              if ($process.HasExited) { throw "FRIDAY pencere açmadan kapandı ($($process.ExitCode))" }
+              $ids = @($process.Id) + @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id)" | Select-Object -ExpandProperty ProcessId)
+              $owner = Get-Process -Id $ids -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -like 'FRIDAY*' } | Select-Object -First 1
+            } until ($owner -or [DateTime]::UtcNow -gt $deadline)
+            if (-not $owner) { throw "FRIDAY penceresi açılmadı" }
+            if (-not $owner.CloseMainWindow()) { throw "FRIDAY kapatma isteğini almadı" }
+            if (-not $process.WaitForExit(30000)) { throw "FRIDAY kapanmadı" }
+          } finally {
+            if (-not $process.HasExited) { $process.Kill($true) }
+            Get-Content "$env:RUNNER_TEMP/friday-error.log" -Tail 30
+          }
+      - name: Bütün testler, gerçek Blender ile (Windows)
+        env:
+          BLENDER_RENDER_DIR: ${{ runner.temp }}\renders
+        run: |
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -t . 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\tests.log"
+          $code = $LASTEXITCODE
+          Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern "^(FAIL|ERROR):|^Ran |^OK|^FAILED" | ForEach-Object { $_.Line }
+          exit $code
+      - name: Villa görüntüleri ve test günlüğü
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-sonuclar
+          path: |
+            ${{ runner.temp }}\renders
+            ${{ runner.temp }}\tests.log
+          if-no-files-found: ignore
