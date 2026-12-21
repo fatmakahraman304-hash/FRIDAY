@@ -3989,8 +3989,8 @@ class FridayLive:
                     self.ui.write_log(f"[Web]: {text}")
                 else:
                     print(f"[Dashboard] Dropped command (no session): {text}")
-            except asyncio.TimeoutError as _swallowed_exc:
-                _swallowed(_swallowed_exc)
+            except asyncio.TimeoutError:
+                continue                               # no command in this poll: normal, not an error
             except Exception as e:
                 print(f"[Dashboard] Command error: {e}")
                 await asyncio.sleep(0.5)

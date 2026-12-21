@@ -3772,12 +3772,15 @@ class MainWindow(QMainWindow):
                 key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                     r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_ALL_ACCESS)
                 try:
-                    found = {}
-                    for name in self._AUTOSTART_NAMES:
+                    found, i = {}, 0
+                    while True:                            # read what is there; a missing name is normal
                         try:
-                            found[name] = winreg.QueryValueEx(key, name)[0]
-                        except FileNotFoundError as _swallowed_exc:
-                            _swallowed(_swallowed_exc)
+                            vname, vdata, _t = winreg.EnumValue(key, i)
+                        except OSError:
+                            break
+                        if vname in self._AUTOSTART_NAMES:
+                            found[vname] = vdata
+                        i += 1
                     new, old = self._AUTOSTART_NAMES
                     if old in found:                       # move the old entry under FRIDAY's name
                         try:

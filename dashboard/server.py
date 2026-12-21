@@ -713,7 +713,7 @@ def _ensure_certs() -> bool:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
-        print(f"[Dashboard] Generated a self-signed certificate for this machine: {certs}")
+        print(f"[Dashboard] Generated a self-signed certificate for this machine: {key_p.parent}")
         return True
     except Exception as e:
         print(f"[Dashboard] Certificate generation failed ({e}) — HTTPS unavailable.")
