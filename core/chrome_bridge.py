@@ -12,6 +12,14 @@ FRIDAY's end of that extension:
     * it sends named operations (open, state, type, send, fetch, show, hide,
       close). The extension carries the code for each one itself and never
       runs code it is sent.
+    * PAIRING (2026-12-22): the Origin is only an extra check. Both ends hold a
+      secret the owner agreed to create (FRIDAY: its protected settings; the
+      extension: browser_bridge/pairing.json, written by FRIDAY, never in git).
+      Each connection proves itself both ways with HMAC-SHA256 over fresh
+      nonces; a connection that has not proved itself cannot replace the working
+      one and is sent nothing but the challenge. Limit: a program already running
+      under the owner's Windows account can read that file — no local scheme
+      stops that (docs/security-chrome-bridge.md).
 
 `available()` says whether the extension is connected right now; Gemini
 drawing (core/gemini_web.py) uses it first and falls back to FRIDAY's own
@@ -23,6 +31,9 @@ from core.swallowed import note as _swallowed
 import time
 import os
 import asyncio
+import hashlib
+import hmac
+import secrets
 import itertools
 import json
 import threading
@@ -36,6 +47,58 @@ FOLDER = Path(__file__).resolve().parent.parent / "browser_bridge"
 
 class BridgeError(RuntimeError):
     """A sentence for the user, in Turkish."""
+
+
+PAIRING_FILE = FOLDER / "pairing.json"           # read by the extension; listed in .gitignore
+SETTINGS = "chrome_bridge"
+
+
+def _saved_secret() -> str:
+    try:
+        from memory.config_manager import get_plugin_config
+        return str((get_plugin_config(SETTINGS) or {}).get("pairing_secret") or "")
+    except Exception as e:                       # noqa: BLE001 — no settings yet: not paired
+        _swallowed(e)
+        return ""
+
+
+def pairing_secret() -> str:
+    """The shared secret, or '' while the owner has not paired Chrome yet. The extension's copy is
+    rewritten from FRIDAY's when it is missing (a reinstalled extension folder)."""
+    secret = _saved_secret()
+    if secret and _file_secret() != secret:
+        _write_file(secret)
+    return secret
+
+
+def _file_secret() -> str:
+    try:
+        return str(json.loads(PAIRING_FILE.read_text("utf-8")).get("secret") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def _write_file(secret: str) -> None:
+    try:
+        tmp = PAIRING_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"secret": secret, "note": "FRIDAY eşleştirme sırrı. Paylaşma."}), "utf-8")
+        tmp.replace(PAIRING_FILE)
+    except OSError as e:
+        _swallowed(e)
+
+
+def create_pairing() -> str:
+    """Make a new secret (after the owner said yes) and give the extension its copy."""
+    secret = secrets.token_hex(32)
+    from memory.config_manager import save_plugin_config
+    save_plugin_config(SETTINGS, {"pairing_secret": secret})
+    _write_file(secret)
+    return secret
+
+
+def proof(secret: str, role: str, first: str, second: str) -> str:
+    """HMAC-SHA256 that only a holder of the secret can make: role 'ext' (the extension) or 'srv' (FRIDAY)."""
+    return hmac.new(bytes.fromhex(secret), f"{role}|{first}|{second}".encode(), hashlib.sha256).hexdigest()
 
 
 class Bridge:
@@ -93,24 +156,49 @@ class Bridge:
         self._ready.set()
 
     async def _handler(self, conn):
-        old, self._conn = self._conn, conn
-        if old is not None:
-            try:
-                await old.close()
-            except Exception as e:
-                _swallowed(e)
+        """A new connection must prove it holds the pairing secret before it becomes THE connection;
+        until then it cannot push the working one aside and is sent nothing but the challenge."""
+        challenge = secrets.token_hex(16)
+        verified = False
+        await conn.send(json.dumps({"challenge": challenge}))
         try:
             async for raw in conn:
                 try:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
-                if msg.get("hello"):
-                    self.version = str(msg.get("version") or "")
+                if not verified:
+                    if not msg.get("hello"):
+                        continue                             # nothing is answered before the proof
+                    version = str(msg.get("version") or "")
                     want = shipped_version()
-                    if want and self.version != want:
-                        # the extension reloads its files from disk and connects again as `want`
+                    if want and version != want:
+                        # an older extension reloads its own files from disk and comes back as `want`
                         await conn.send(json.dumps({"want": want}))
+                        continue
+                    secret = pairing_secret()
+                    if not secret:
+                        self.error = "eşleştirme gerekli"
+                        await conn.send(json.dumps({"pair": "needed"}))
+                        self._ask_to_pair()
+                        continue
+                    nonce = str(msg.get("nonce") or "")
+                    given = str(msg.get("proof") or "")
+                    if len(nonce) < 16 or not hmac.compare_digest(given, proof(secret, "ext", challenge, nonce)):
+                        self.error = "eşleştirme doğrulanamadı"
+                        await conn.close(4401, "eslestirme")
+                        return
+                    verified = True
+                    await conn.send(json.dumps({"welcome": proof(secret, "srv", nonce, challenge)}))
+                    old, self._conn = self._conn, conn
+                    self.version, self.error = version, ""
+                    if old is not None and old is not conn:
+                        try:
+                            await old.close()
+                        except Exception as e:
+                            _swallowed(e)
+                    continue
+                if msg.get("hello"):
                     continue
                 fut = self._waiting.pop(msg.get("id"), None)
                 if fut is not None and not fut.done():
@@ -122,6 +210,26 @@ class Bridge:
                     if not fut.done():
                         fut.set_exception(BridgeError("FRIDAY Köprüsü bağlantısı koptu."))
                 self._waiting.clear()
+
+    _asked_at = 0.0
+
+    def _ask_to_pair(self):
+        """The extension is there but Chrome is not paired yet: put the question on the HUD (at most every
+        ten minutes). Only the owner's CONFIRM creates the secret."""
+        if time.monotonic() - self._asked_at < 600:
+            return
+        self._asked_at = time.monotonic()
+
+        def ask():
+            try:
+                from core import confirm
+                confirm.request("chrome-pairing", "Chrome'u FRIDAY ile eşleştir",
+                                "FRIDAY Köprüsü uzantısı bağlanmak istiyor. Onaylarsan FRIDAY ile uzantı arasında "
+                                "ortak bir sır oluşturulur; bundan sonra yalnız bu ikisi birbirini tanır.",
+                                lambda: (create_pairing(), "Chrome eşleştirildi.")[1])
+            except Exception as e:                   # noqa: BLE001
+                _swallowed(e)
+        threading.Thread(target=ask, name="chrome-pair-ask", daemon=True).start()
 
     def stop(self):
         async def down():
@@ -165,7 +273,7 @@ class Bridge:
         return await asyncio.wrap_future(fut)
 
 
-NEEDED = "1.4.0"
+NEEDED = "1.8.0"
 
 
 def shipped_version() -> str:

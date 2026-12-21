@@ -8,19 +8,63 @@
 // FRIDAY message cannot make it do anything else.
 //
 // FRIDAY accepts only this extension (its fixed ID comes from the "key" in
-// manifest.json, checked against the connection's Origin).
+// manifest.json, checked against the connection's Origin) — and, since 1.8.0,
+// only after it proves it holds the pairing secret the owner agreed to
+// (pairing.json, written by FRIDAY into this folder). FRIDAY proves the same
+// back; until it has, this extension carries out nothing it is sent.
 
 const URL_ = 'ws://127.0.0.1:47115/bridge';
 let ws = null;
+let trusted = false;         // FRIDAY proved it holds the same secret on THIS connection
 let windows = {};            // job name -> window id (FRIDAY's own windows only)
+
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function pairingSecret() {
+  try {
+    const r = await fetch(chrome.runtime.getURL('pairing.json'), {cache: 'no-store'});
+    if (!r.ok) return '';
+    const j = await r.json();
+    return /^[0-9a-f]{64}$/.test(j.secret || '') ? j.secret : '';
+  } catch (e) { return ''; }
+}
+async function hmacHex(secretHex, text) {
+  const raw = new Uint8Array(secretHex.match(/../g).map(h => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', raw, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+}
+function sameText(a, b) {                       // compare without stopping at the first difference
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
 
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   try { ws = new WebSocket(URL_); } catch (e) { ws = null; return; }
-  ws.onopen = () => ws.send(JSON.stringify({hello: 'friday-bridge', version: chrome.runtime.getManifest().version}));
-  ws.onmessage = async (ev) => {
+  const sock = ws;
+  let nonce = '', secret = '', lastChallenge = '', welcomed = null;
+  trusted = false;
+  sock.onmessage = async (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg && msg.challenge && !trusted) {        // prove who we are, with a fresh nonce of our own
+      lastChallenge = String(msg.challenge);
+      secret = await pairingSecret();
+      nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+      const hello = {hello: 'friday-bridge', version: chrome.runtime.getManifest().version, nonce};
+      if (secret) hello.proof = await hmacHex(secret, `ext|${msg.challenge}|${nonce}`);
+      try { sock.send(JSON.stringify(hello)); } catch (e) {}
+      return;
+    }
+    if (msg && msg.welcome && !trusted) {          // FRIDAY's proof back
+      welcomed = (async () => {
+        const want = secret ? await hmacHex(secret, `srv|${nonce}|${lastChallenge}`) : '';
+        trusted = !!want && sameText(msg.welcome, want);
+        if (!trusted) { try { sock.close(); } catch (e) {} }
+      })();
+      return;
+    }
     // FRIDAY says which version it ships. An unpacked extension does not reload
     // its files by itself after FRIDAY updates them: do it now, once.
     if (msg && msg.want && msg.want !== chrome.runtime.getManifest().version) {
@@ -34,12 +78,14 @@ function connect() {
       return;
     }
     if (!msg || typeof msg.id === 'undefined') return;
+    if (!trusted && welcomed) await welcomed;      // FRIDAY's proof may still be being checked
+    if (!trusted) return;                          // nothing is carried out for an unproven FRIDAY
     let reply;
     try { reply = {id: msg.id, ok: true, result: await handle(msg)}; }
     catch (e) { reply = {id: msg.id, ok: false, error: String(e && e.message || e).slice(0, 500)}; }
     try { ws.send(JSON.stringify(reply)); } catch (e) { /* FRIDAY went away */ }
   };
-  ws.onclose = () => { ws = null; };
+  ws.onclose = () => { if (ws === sock) { ws = null; trusted = false; } };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
 
@@ -53,6 +99,16 @@ connect();
 
 function allowedUrl(u) {
   return typeof u === 'string' && /^https?:\/\//.test(u);
+}
+// Sites the owner's cookies may be sent to by 'fetch' (Gemini's pictures), and pages 'attach'/'attached'/
+// 'answer' may work in. Anything else is refused even if FRIDAY asks.
+const COOKIE_HOSTS = /(^|\.)(googleusercontent\.com|gstatic\.com|ggpht\.com|google\.com|gemini\.google\.com)$|^(127\.0\.0\.1|localhost)$/;
+const ATTACH_HOSTS = /(^|\.)(gemini\.google\.com|aistudio\.google\.com)$|^(127\.0\.0\.1|localhost)$/;   // + FRIDAY's own test pages
+function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
+async function attachTab(job) {
+  const t = await tabOf(job);
+  if (!ATTACH_HOSTS.test(hostOf(t.url || ''))) throw new Error('bu sayfada dosya işlemi yapılmaz');
+  return t;
 }
 
 async function tabOf(job) {
@@ -182,15 +238,18 @@ async function handle(msg) {
       return {data: data.split(',')[1]};
     }
     case 'attached':
-      return inPage((await tabOf(job)).id, opAttached, []);
+      return inPage((await attachTab(job)).id, opAttached, []);
     case 'answer':
-      return inPage((await tabOf(job)).id, opAnswer, []);
+      return inPage((await attachTab(job)).id, opAnswer, []);
     case 'attach':
-      return inPage((await tabOf(job)).id, opAttach, [String(msg.name || 'resim.png'), String(msg.mime || 'image/png'),
+      return inPage((await attachTab(job)).id, opAttach, [String(msg.name || 'resim.png'), String(msg.mime || 'image/png'),
                                                       String(msg.data || '')]);
     case 'fetch': {                     // with the owner's cookies; the extension is not bound by CORS
       if (!allowedUrl(msg.url) && !/^blob:|^data:/.test(msg.url || '')) throw new Error('adres yok');
-      if (/^blob:/.test(msg.url)) return inPage((await tabOf(job)).id, opBlob, [msg.url]);
+      if (/^blob:/.test(msg.url)) return inPage((await attachTab(job)).id, opBlob, [msg.url]);
+      if (/^data:/.test(msg.url)) { const m = msg.url.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
+        if (!m || !m[2]) throw new Error('adres yok'); return {mime: m[1] || 'image/png', data: m[3]}; }
+      if (!COOKIE_HOSTS.test(hostOf(msg.url))) throw new Error('bu siteye çerezle istek gönderilmez');
       const r = await fetch(msg.url, {credentials: 'include'});
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const b = new Uint8Array(await r.arrayBuffer());
