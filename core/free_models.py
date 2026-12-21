@@ -29,15 +29,54 @@ FREELLMAPI_PORTS = (31415, 3001)
 _started = [0.0]
 
 
+def remember_running_freellmapi() -> str:
+    """While FreeLLMAPI runs, note which program it is (the one listening on its port, or a
+    process named FreeLLMAPI), so FRIDAY can open that same program the next time it is closed."""
+    try:
+        import psutil
+        ports = {31415, 3001}
+        exe = ""
+        try:
+            for c in psutil.net_connections(kind="tcp"):
+                if c.laddr and c.laddr.port in ports and c.status == psutil.CONN_LISTEN and c.pid:
+                    exe = psutil.Process(c.pid).exe()
+                    break
+        except Exception as e:
+            _swallowed(e)                              # some systems need rights for the port list
+        if not exe:
+            for pr in psutil.process_iter(["name", "exe"]):
+                n = str(pr.info.get("name") or "").lower().replace(" ", "").replace("-", "")
+                if "freellm" in n and pr.info.get("exe"):
+                    exe = pr.info["exe"]
+                    break
+        if exe and not exe.lower().endswith(("python.exe", "pythonw.exe", "docker.exe", "com.docker.backend.exe")):
+            from memory.config_manager import get_plugin_setting, save_plugin_config
+            if get_plugin_setting("freellmapi", "exe", "") != exe:
+                save_plugin_config("freellmapi", {"exe": exe})
+            return exe
+    except Exception as e:
+        _swallowed(e)
+    return ""
+
+
 def _freellmapi_launcher() -> str:
     """The FreeLLMAPI desktop app's shortcut or program on this computer ('' when not found)."""
     import os
     from pathlib import Path
+    try:
+        from memory.config_manager import get_plugin_setting
+        seen = str(get_plugin_setting("freellmapi", "exe", "") or "")
+        if seen and Path(seen).is_file():
+            return seen                                # the program FRIDAY saw running last time
+    except Exception as e:
+        _swallowed(e)
     if os.name != "nt":
         return ""
-    roots = [Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
-             Path(os.environ.get("PROGRAMDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
-             Path.home() / "Desktop", Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"]
+    env = os.environ.get
+    roots = [Path(env("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+             Path(env("PROGRAMDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+             Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop", Path.home() / "Masaüstü",
+             Path(env("PUBLIC", "C:/Users/Public")) / "Desktop", Path(env("LOCALAPPDATA", "")) / "Programs"]
     for root in roots:
         if not str(root) or not root.is_dir():
             continue
@@ -48,6 +87,19 @@ def _freellmapi_launcher() -> str:
                     return str(f)
         except Exception as e:
             _swallowed(e)
+    # installed programs and downloads: two levels deep only (these folders are large)
+    for root in (Path(env("PROGRAMFILES", "")), Path(env("PROGRAMFILES(X86)", "")), Path.home() / "Downloads",
+                 Path(env("LOCALAPPDATA", ""))):
+        if not str(root) or not root.is_dir():
+            continue
+        for pattern in ("*freellm*/*.exe", "*FreeLLM*/*.exe", "*freellm*.exe", "*/*freellm*.exe"):
+            try:
+                for f in root.glob(pattern):
+                    n = f.name.lower()
+                    if "uninstall" not in n and "update" not in n:
+                        return str(f)
+            except Exception as e:
+                _swallowed(e)
     return ""
 
 
@@ -69,6 +121,7 @@ def start_freellmapi(wait: float = 0.0) -> str:
     import os
     import time
     if running_freellmapi():
+        remember_running_freellmapi()
         return "çalışıyor"
     if time.monotonic() - _started[0] < 600 and _started[0]:
         return "az önce başlatıldı, bekleniyor"

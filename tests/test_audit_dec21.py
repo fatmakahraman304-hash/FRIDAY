@@ -49,3 +49,50 @@ class Fixes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComposioAccounts(unittest.TestCase):
+    def test_candidates_from_a_multi_account_reply(self):
+        from core import composio
+        reply = {"results": [{"error": "Multiple googlecalendar accounts: a@x.com, b@y.com",
+                              "accounts": [{"id": "ca_abc12345", "email": "a@x.com"}]}]}
+        got = composio.account_candidates(reply)
+        self.assertEqual(got[0], "ca_abc12345")
+        self.assertIn("b@y.com", got)
+
+    def test_the_working_account_is_kept(self):
+        from core import composio
+        calls = []
+
+        def fake(slug, args, _retry=True, _account=""):
+            calls.append(_account)
+            if not _account:
+                return {"ok": False, "error": "Multiple google calendar accounts connected", "data": None}
+            return {"ok": _account == "b@y.com", "error": "" if _account == "b@y.com" else "no", "data": None}
+        # drive the selection loop through its public entry with Composio's reply faked
+        with mock.patch.object(composio, "_c", return_value={"results": [{"error":
+                "Multiple googlecalendar accounts connected: a@x.com, b@y.com"}]}), \
+             mock.patch.object(composio, "_saved_accounts", return_value={}), \
+             mock.patch.object(composio, "_save_account") as saved, \
+             mock.patch.object(composio, "_account_ids", return_value=[]):
+            real = composio._c_execute
+
+            def step(slug, args=None, _retry=True, _account=""):
+                if _account:
+                    return fake(slug, args, _retry, _account)
+                return real(slug, args, _retry, _account)
+            with mock.patch.object(composio, "_c_execute", side_effect=step):
+                out = composio._c_execute("GOOGLECALENDAR_LIST_CALENDARS", {})
+        self.assertTrue(out["ok"], out)
+        saved.assert_called_with("googlecalendar", "b@y.com")
+
+
+class FreeLLMAPIProgram(unittest.TestCase):
+    def test_saved_program_is_used_first(self):
+        import tempfile
+        from pathlib import Path
+        from core import free_models
+        exe = Path(tempfile.mkdtemp()) / "FreeLLMAPI.exe"
+        exe.write_bytes(b"x")
+        with mock.patch("memory.config_manager.get_plugin_setting", return_value=str(exe)):
+            self.assertEqual(free_models._freellmapi_launcher(), str(exe))

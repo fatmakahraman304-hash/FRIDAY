@@ -31,6 +31,9 @@ PLUGIN = {
         "connected, call action='connect' with toolkit (e.g. 'gmail') and tell the user to sign "
         "in on the page that opened, then search again. Then action='run' with tool_slug and "
         "arguments as a JSON object string. Use action='connected' to list connected apps. "
+        "When one app is connected with several accounts, FRIDAY picks one that works by itself; "
+        "if the user names one ('takvim için iş hesabımı kullan'), action='account' with toolkit and "
+        "account (the e-mail or account id). "
         "Every run requires on-screen confirmation because unknown external tools may modify data.  "
         "Not for WhatsApp/Telegram messages (send_message) or local files (file_controller)."
     ),
@@ -38,7 +41,10 @@ PLUGIN = {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "description": "'search', 'connect', 'run' or 'connected'."},
+                       "description": "'search', 'connect', 'run', 'connected' or 'account'."},
+            "account": {"type": "STRING",
+                        "description": "For account: which connected account to use for toolkit "
+                                       "(its e-mail address or Composio account id)."},
             "use_case": {"type": "STRING",
                          "description": "For search: the task in plain words."},
             "toolkit": {"type": "STRING",
@@ -86,6 +92,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                               for c in r["connections"]) or "unknown"
             return outcome.done("apps", tools=tools, connections=conns,
                                 guidance=r["guidance"][:400] or "-")
+        if action == "account":
+            toolkit = str(p.get("toolkit") or "").strip().lower()
+            account = str(p.get("account") or "").strip()
+            if not toolkit or not account:
+                return outcome.failed("apps", "toolkit and account are both needed")
+            composio.choose_account(toolkit, account)
+            return outcome.done("apps", toolkit=toolkit, account=account,
+                                note="this account is used from now on (remembered)")
         if action == "connect":
             toolkit = str(p.get("toolkit") or "").strip().lower()
             if not toolkit:

@@ -343,12 +343,52 @@ def _c_link(toolkit: str) -> str:
 _ACCOUNTS: dict = {}          # toolkit → the account chosen when several are connected
 
 
+def _saved_accounts() -> dict:
+    try:
+        from memory.config_manager import get_plugin_config
+        return dict((get_plugin_config("composio") or {}).get("accounts") or {})
+    except Exception:
+        return {}
+
+
+def _save_account(toolkit: str, account: str) -> None:
+    """Remember which of several connected accounts worked, across restarts."""
+    from core import testing
+    if testing.running_tests():
+        return                                        # tests never write the owner's settings
+    try:
+        from memory.config_manager import get_plugin_config, save_plugin_config
+        acc = dict((get_plugin_config("composio") or {}).get("accounts") or {})
+        if acc.get(toolkit) != account:
+            acc[toolkit] = account
+            save_plugin_config("composio", {"accounts": acc})
+    except Exception as e:
+        print(f"[Composio] hesap seçimi kaydedilemedi: {e}")
+
+
+_ID_KEYS = re.compile(r'"(?:connected_?account_?id|account_?id|accountId|connectedAccountId|nanoid|id)"\s*:\s*"([^"]{4,80})"')
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def account_candidates(*blobs) -> list[str]:
+    """Every way a connected account is named in Composio's replies: ca_… ids first, then other
+    account ids, then e-mail addresses (the multi-account error lists the accounts it found)."""
+    text = " ".join(json.dumps(b, default=str) if not isinstance(b, str) else b for b in blobs)
+    out: list[str] = []
+    for group in (re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", text), _ID_KEYS.findall(text), _EMAIL.findall(text)):
+        for v in group:
+            if v not in out and not v.startswith(("tool_", "COMPOSIO", "http")):
+                out.append(v)
+    return out[:6]
+
+
 def _toolkit_of(tool_slug: str) -> str:
     return str(tool_slug).split("_", 1)[0].lower()
 
 
-def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = True) -> dict:
-    account = _ACCOUNTS.get(_toolkit_of(tool_slug), "")
+def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = True, _account: str = "") -> dict:
+    tk = _toolkit_of(tool_slug)
+    account = _account or _ACCOUNTS.get(tk) or _saved_accounts().get(tk, "")
 
     def go(cc, cl):
         return cl.call("COMPOSIO_MULTI_EXECUTE_TOOL",
@@ -364,17 +404,34 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
     result = _c_result(data)
     err = result.get("error", "")
     if not result["ok"] and _retry and re.search(r"multiple .{0,40}accounts?", err, re.I):
-        ids = re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", json.dumps(data, default=str))
+        # the app is connected more than once: FRIDAY picks one itself — the remembered one, else
+        # each account Composio names in turn — and keeps the one that works (same one every time)
+        tried, ids = [], account_candidates(data) or account_candidates(_account_ids(tk))
         if not ids:
-            ids = _account_ids(_toolkit_of(tool_slug))
-        if ids:
-            # the app is connected twice: use the first account (the same one every time) and say so once
-            _ACCOUNTS[_toolkit_of(tool_slug)] = ids[0]
-            print(f"[Composio] {_toolkit_of(tool_slug)}: several accounts connected, using {ids[0]}")
-            return _c_execute(tool_slug, arguments, _retry=False)
-        result["error"] = (f"{_toolkit_of(tool_slug)} uygulamasına birden çok hesap bağlı ve hangisinin "
-                           "kullanılacağı seçilemedi; composio.dev'de fazla olan hesabı kaldır. " + err)[:400]
+            ids = _account_ids(tk)
+        for cand in ids[:4]:
+            if cand == account:
+                continue
+            tried.append(cand)
+            _ACCOUNTS[tk] = cand                      # tried with this account …
+            got = _c_execute(tool_slug, arguments, _retry=False, _account=cand)
+            if got["ok"]:                             # … and kept, also after a restart
+                _save_account(tk, cand)
+                print(f"[Composio] {tk}: several accounts connected, using {cand}")
+                return got
+            _ACCOUNTS.pop(tk, None)
+        print(f"[Composio] {tk}: several accounts; none chosen. Reply was: {json.dumps(data, default=str)[:600]}")
+        result["error"] = (f"{tk} uygulamasına birden çok hesap bağlı; FRIDAY "
+                           + (f"{len(tried)} hesabı denedi ({', '.join(tried)}) ama" if tried else "hesapların adını bulamadı,")
+                           + " hiçbiri seçilemedi. composio.dev'de fazla olan hesabı kaldırabilirsin. " + err)[:400]
     return result
+
+
+def choose_account(toolkit: str, account: str) -> None:
+    """The owner says which account to use for an app connected more than once."""
+    tk = str(toolkit).strip().lower()
+    _ACCOUNTS[tk] = str(account).strip()
+    _save_account(tk, _ACCOUNTS[tk])
 
 
 def _error_reply(text: str):
