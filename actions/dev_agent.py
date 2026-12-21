@@ -900,7 +900,7 @@ def _log(player, msg: str) -> None:
     _publish()
     if player:
         try:
-            player.write_log(f"[DevAgent] {msg}")
+            player.write_log(f"💻 Kod ajanı: {msg}")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 

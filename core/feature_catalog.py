@@ -73,6 +73,10 @@ CATALOG = [
         ("Kamera görüntüsünü inceleme, kamerayı kapatma", ["tool:close_camera", "pkg:cv2=opencv-python"]),
         ("Kitap / nesne tarayıp web'de araştırma", ["tool:scan_research", "tool:camera_scan"]),
         ("Ekrandaki yazıyı okuma (OCR)", ["tool:file_processor/ocr"]),
+        ("Gönderilen fotoğraf her modele ulaşıyor (REST, Live, sağlayıcı)", ["tool:file_processor/describe",
+                                                                             "code:core/gemini.py:normalize_media",
+                                                                             "run:vision"]),
+        ("Gerçekten siyah fotoğrafı ölçerek söyleme", ["code:actions/file_processor.py:_how_dark"]),
     ]),
     ("E", "Otonom bilgisayar kullanımı", [
         ("Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et", ["tool:screen_agent/start", "tool:screen_agent/resume",
@@ -426,6 +430,26 @@ def _run_web():
     return (isinstance(probs, (list, tuple)), f"site denetleyicisi çalışıyor ({len(probs)} not)")
 
 
+def _run_vision():
+    """Offline: the same photo, prepared for each rung, still carries the picture (no model is asked)."""
+    from PIL import Image
+    from core import gemini
+    from providers.llm_openai import parts_to_openai
+    img = Image.new("RGB", (40, 30), (200, 30, 30))
+    norm = gemini.normalize_media(["anlat", img])
+    live = gemini._to_live_parts(norm)
+    prov = parts_to_openai(list(norm))
+    raw_live = gemini._to_live_parts(["anlat", img])                 # even if a caller skips normalize
+    raw_prov = parts_to_openai(["anlat", img])
+    got = {"REST": gemini.has_image(norm),
+           "Live": any("inline_data" in p for p in live) and any("inline_data" in p for p in raw_live),
+           "sağlayıcı": all(isinstance(c, list) and any(x.get("type") == "image_url" for x in c)
+                            for c in (prov, raw_prov))}
+    lost = [k for k, v in got.items() if not v]
+    return (not lost, "fotoğraf REST, Live ve sağlayıcı yoluna ulaşıyor" if not lost else
+            "fotoğraf şu yolda kayboluyor: " + ", ".join(lost))
+
+
 def _run_chess():
     from core import chess_engine
     return (callable(chess_engine.search), "satranç motoru yüklü")
@@ -441,7 +465,8 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
-        "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess}
+        "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
+        "vision": _run_vision}
 
 
 # ── one feature → one audit row ───────────────────────────────────────────────

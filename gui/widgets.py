@@ -171,8 +171,14 @@ class LogWidget(QTextEdit):
         if sep and key in self._TAGS:
             tag = key if key in ("err", "file") else "sys"
             return tag, self._TAGS[key], rest.strip()
-        # Anything else keeps the old rule: an error if it says so.
-        return ("err" if "err" in tl else "sys"), "SİSTEM", text.strip()
+        # Anything else keeps the old rule: an error if it says so — shown in words for a person
+        # ("[FileProcessor] IMAGE | x.jpg | action=describe" never reaches the chat as it is).
+        try:
+            from core.chat_text import humanize
+            words = humanize(text)
+        except Exception:
+            words = text.strip()
+        return ("err" if "err" in tl else "sys"), "SİSTEM", words
 
     @staticmethod
     def _colours(tag: str) -> tuple[QColor, QColor]:

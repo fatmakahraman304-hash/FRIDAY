@@ -1006,8 +1006,8 @@ def _outdoor_plan(plan, root, samples):
         scene.cycles.caustics_reflective = False
         scene.cycles.caustics_refractive = False
         scene.cycles.blur_glossy = 1.0
-    except AttributeError:
-        pass
+    except AttributeError as exc:                         # an older Cycles without one of these settings
+        print(f"[yutulan hata] _blender_arch.py render ayarı: {exc}")
     import _cycles
     scene.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", True)
     try:

@@ -355,6 +355,98 @@ def t_file_processor():
     return judge(res, "Dosya/resim inceleme", need="321")
 
 
+VISION_NUMBER = "7342"
+VISION_ASK = "Bu resimde büyük yazılmış sayı nedir? Yalnızca sayıyı yaz."
+
+
+def vision_image(path: Path, kind: str = "jpg") -> Path:
+    """A test photo FRIDAY must really see: a big number on a coloured card (a model that only got the
+    prompt cannot guess it). kind = jpg | png_transparent | cmyk."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (720, 360), (250, 236, 200))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.load_default(size=170)
+    except TypeError:                                      # Pillow < 10.1
+        font = ImageFont.load_default()
+    d.rectangle([20, 20, 700, 340], outline=(180, 40, 40), width=10)
+    d.text((360, 180), VISION_NUMBER, fill=(20, 20, 20), font=font, anchor="mm")
+    if kind == "png_transparent":
+        rgba = img.convert("RGBA")
+        rgba.putalpha(Image.new("L", img.size, 255))
+        path = path.with_suffix(".png")
+        rgba.save(path)
+    elif kind == "cmyk":
+        path = path.with_suffix(".jpg")
+        img.convert("CMYK").save(path, "JPEG")
+    else:
+        path = path.with_suffix(".jpg")
+        img.save(path, "JPEG", quality=92)
+    return path
+
+
+def t_vision():
+    """The photo the user attaches really reaches the model: FRIDAY reads the number on it."""
+    if _offline():
+        return NO_NET
+    with tempfile.TemporaryDirectory(prefix="friday-goruntu-denemesi-") as d:
+        results = []
+        for kind in ("jpg", "png_transparent", "cmyk"):
+            path = vision_image(Path(d) / f"deneme_{kind}", kind)
+            res = call("file_processor", {"file_path": str(path), "action": "describe", "instruction": VISION_ASK})
+            results.append((kind, VISION_NUMBER in str(res), " ".join(str(res).split())[:80]))
+    seen = [k for k, ok, _ in results if ok]
+    if len(seen) == len(results):
+        return _r(OK, f"Gönderilen fotoğrafı gerçekten görüyor: JPG, şeffaf PNG ve CMYK resimde {VISION_NUMBER} okundu")
+    missed = "; ".join(f"{k}: '{t}'" for k, ok, t in results if not ok)
+    return _r(FAIL, f"Fotoğrafı göremedi ({missed})",
+              "Görüntü modele ulaşmıyor: 'Her model fotoğrafı görüyor' satırı hangi modelin görmediğini söyler.")
+
+
+def t_vision_rungs():
+    """Each rung of the model ladder, on its own, sees the same photo — so a fallback (Gemini quota full →
+    Live, or the user's FreeLLMAPI / provider) never answers 'the photo is black' again."""
+    if _offline():
+        return NO_NET
+    from PIL import Image
+    from core import gemini
+    with tempfile.TemporaryDirectory(prefix="friday-goruntu-basamak-") as d:
+        img = Image.open(vision_image(Path(d) / "basamak", "jpg"))
+        img.load()
+    contents = gemini.normalize_media([VISION_ASK, img])
+    checks = []
+    key = gemini.api_key()
+    if key:
+        checks.append(("Gemini Live", lambda: gemini._live_call(contents, None, 45000, key)))
+    for rung in gemini._provider_rungs(gemini.SMART):
+        pid = rung[len(gemini.PROVIDER_PREFIX):]
+        checks.append((f"sağlayıcı {pid}", lambda pid=pid: gemini.call(contents, tier=gemini.SMART, provider=pid,
+                                                                        provider_only=True, timeout_ms=60000)))
+    if not checks:
+        return _r(SKIP, "Yedek model yok (Live anahtarı ya da sağlayıcı ayarlı değil)")
+    good, blind, down = [], [], []
+    for name, fn in checks:
+        try:
+            reply = fn()
+            text = str(getattr(reply, "text", "") or "")
+        except Exception as exc:
+            down.append(f"{name} ({type(exc).__name__}: {str(exc)[:60]})")
+            continue
+        if not text.strip():
+            down.append(f"{name} (boş yanıt)")
+        elif VISION_NUMBER in text:
+            good.append(name)
+        else:
+            blind.append(f"{name}: '{' '.join(text.split())[:60]}'")
+    if blind:
+        return _r(FAIL, "Fotoğrafı GÖRMEYEN model: " + " · ".join(blind) + (f" | görenler: {', '.join(good)}" if good else ""),
+                  "Bu model resim kabul etmiyor olabilir: Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'dan görüntü destekli bir model seç.")
+    if down:
+        return _r(WARN, "Ulaşılamayan: " + " · ".join(down) + (f" | görenler: {', '.join(good)}" if good else ""),
+                  "Kota ya da bağlantı geçici olabilir; biraz sonra yeniden denetle.")
+    return _r(OK, "Her model fotoğrafı görüyor: " + ", ".join(good))
+
+
 def t_disk():
     return judge(call("disk_cleanup", {"action": "scan"}), "Disk taraması (silmeden)")
 
@@ -672,6 +764,8 @@ def tests():
         ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Gemini", t_browser),
         ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
+        ("Gönderilen fotoğrafı gerçekten görüyor", "Bilgisayar kontrolü", t_vision),
+        ("Her model fotoğrafı görüyor (yedekler dahil)", "Bilgisayar kontrolü", t_vision_rungs),
         ("Disk taraması", "Günlük araçlar", t_disk),
         ("Sistem durumu", "Sistem sağlığı", t_system_status),
         ("Web araması", "Günlük araçlar", t_web_search),

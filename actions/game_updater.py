@@ -1016,7 +1016,7 @@ def game_updater(parameters: dict, player=None, speak=None) -> str:
                                 daemon=True
                             ).start()
                             msg += " Auto-shutdown enabled."
-                        if player: player.write_log(f"[GameUpdater] {msg[:100]}")
+                        if player: player.write_log(f"🎮 Oyun güncelleme: {msg[:100]}")
                         if speak:  speak(msg)
                         return msg
                     else:
@@ -1052,7 +1052,7 @@ def game_updater(parameters: dict, player=None, speak=None) -> str:
                     results.append("Epic: Not installed.")
 
         output = " | ".join(results) or "Nothing to do."
-        if player: player.write_log(f"[GameUpdater] {output[:100]}")
+        if player: player.write_log(f"🎮 Oyun güncelleme: {output[:100]}")
         if speak:  speak(output)
         return output
 

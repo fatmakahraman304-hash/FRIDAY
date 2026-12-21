@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-146 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+148 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -40,6 +40,8 @@
 - Kamera görüntüsünü inceleme, kamerayı kapatma — `close_camera`
 - Kitap / nesne tarayıp web'de araştırma — `scan_research, camera_scan`
 - Ekrandaki yazıyı okuma (OCR) — `file_processor/ocr`
+- Gönderilen fotoğraf her modele ulaşıyor (REST, Live, sağlayıcı) — `file_processor/describe`
+- Gerçekten siyah fotoğrafı ölçerek söyleme
 
 ## E. Otonom bilgisayar kullanımı
 - Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et — `screen_agent/start, screen_agent/resume`

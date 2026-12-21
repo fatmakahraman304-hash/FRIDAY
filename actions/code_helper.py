@@ -289,7 +289,7 @@ def _build(description, language, output_path, args, timeout, speak=None, player
         return "Please describe what you want me to build."
 
     if player:
-        player.write_log("[Code] Build started...")
+        player.write_log("💻 Derleme başladı…")
 
     lang = language or "python"
 
@@ -312,7 +312,7 @@ def _build(description, language, output_path, args, timeout, speak=None, player
     for attempt in range(1, MAX_BUILD_ATTEMPTS + 1):
         print(f"[Code] 🔄 Attempt {attempt}/{MAX_BUILD_ATTEMPTS}")
         if player:
-            player.write_log(f"[Code] Attempt {attempt} (sandbox)...")
+            player.write_log(f"💻 Deneme {attempt} (güvenli alanda)…")
 
         last_output = _run_sandboxed(path, timeout)
         if last_output.startswith("SANDBOX_UNAVAILABLE"):
@@ -337,7 +337,7 @@ def _build(description, language, output_path, args, timeout, speak=None, player
 
         print(f"[Code] ⚠️ Error on attempt {attempt}, fixing...")
         if player:
-            player.write_log(f"[Code] Fixing (attempt {attempt})...")
+            player.write_log(f"💻 Düzeltiyorum (deneme {attempt})…")
 
         try:
             code = _fix_code(code, last_output, description)
@@ -358,7 +358,7 @@ def _write_action(description, language, output_path, player) -> str:
     if not description:
         return "Please describe what you want me to write."
     if player:
-        player.write_log("[Code] Writing code...")
+        player.write_log("💻 Kod yazıyorum…")
     try:
         code, path = _write(description, language, output_path, player)
         print(f"[Code] ✅ Written: {path}")
@@ -378,7 +378,7 @@ def _edit_action(file_path, instruction, player) -> str:
         return err
 
     if player:
-        player.write_log("[Code] Editing file...")
+        player.write_log("💻 Dosyayı düzenliyorum…")
 
     model  = _get_gemini()
     prompt = f"""You are an expert code editor.
@@ -412,7 +412,7 @@ def _explain_action(file_path, code, player) -> str:
         return "Please provide code or a file path to explain."
 
     if player:
-        player.write_log("[Code] Analyzing code...")
+        player.write_log("💻 Kodu inceliyorum…")
 
     model  = _get_gemini()
     prompt = f"""Explain what this code does in simple, clear language.
@@ -438,7 +438,7 @@ def _run_action(file_path, args, timeout, player) -> str:
     if not p.exists():
         return f"File not found: {file_path}"
     if player:
-        player.write_log(f"[Code] Running {p.name}...")
+        player.write_log(f"💻 Çalıştırıyorum: {p.name}…")
     return _run_file(p, args, timeout)
 
 
@@ -452,7 +452,7 @@ def _optimize_action(file_path, code, language, output_path, player) -> str:
         return "Please provide code or a file path to optimize."
 
     if player:
-        player.write_log("[Code] Optimizing code...")
+        player.write_log("💻 Kodu iyileştiriyorum…")
 
     lang  = language or "python"
     model = _get_gemini()
@@ -501,7 +501,7 @@ Optimized code:"""
 def _screen_debug_action(description, file_path, player, speak=None) -> str:
 
     if player:
-        player.write_log("[Code] Taking screenshot for analysis...")
+        player.write_log("💻 İncelemek için ekran görüntüsü alıyorum…")
 
     print("[Code] 📸 Capturing screen for debug...")
 

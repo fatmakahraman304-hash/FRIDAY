@@ -85,6 +85,19 @@ def _output_path(src: Path, suffix: str, new_ext: str = None) -> Path:
     name = f"{src.stem}_{suffix}{ext}"
     return src.parent / name
 
+def _how_dark(img) -> float | None:
+    """Share of pixels that are (nearly) black, measured on a small copy — so FRIDAY can say a photo is black
+    only when it really is, instead of guessing."""
+    try:
+        small = img.convert("L").copy()
+        small.thumbnail((256, 256))
+        hist = small.histogram()
+        total = sum(hist) or 1
+        return sum(hist[:12]) / total
+    except Exception:
+        return None
+
+
 def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     try:
         from PIL import Image
@@ -96,7 +109,17 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     if action in ("describe", "ocr", "analyze", "read", "extract_text"):
         try:
             model  = _gemini_client()
-            img    = Image.open(path)
+            try:
+                img = gemini.to_rgb(Image.open(path))
+                img.load()
+            except Exception as exc:
+                return (f"'{path.name}' resim olarak açılamadı (dosya bozuk ya da yarım inmiş olabilir): "
+                        f"{type(exc).__name__}")
+            dark = _how_dark(img)
+            if dark is not None and dark >= 0.995:
+                return (f"'{path.name}' gerçekten neredeyse tamamen siyah (piksellerin %{dark * 100:.1f}'i karanlık). "
+                        "Bu bir yükleme hatası değil, dosyanın kendisi böyle. Ekran görüntüsü alınırken pencere "
+                        "kararmış ya da kamera kapalıyken çekilmiş olabilir.")
             prompt = {
                 "describe": "Describe this image in detail.",
                 "ocr":      "Extract all text visible in this image. Return only the text, formatted clearly.",
@@ -783,6 +806,17 @@ def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
 
 from core import outcome
 
+_KIND_TR = {"image": "fotoğrafa", "pdf": "PDF'e", "docx": "Word belgesine", "text": "metne", "csv": "tabloya",
+            "excel": "Excel dosyasına", "json": "JSON dosyasına", "xml": "XML dosyasına", "code": "koda",
+            "audio": "ses dosyasına", "video": "videoya", "archive": "arşive", "pptx": "sunuma"}
+_DO_TR = {"describe": "bakıyorum", "ocr": "yazısını okuyorum", "read": "yazısını okuyorum", "summarize": "özetliyorum",
+          "analyze": "inceliyorum", "resize": "boyutlandırıyorum", "compress": "sıkıştırıyorum", "convert": "dönüştürüyorum"}
+
+
+def _friendly_line(file_type: str, name: str, action: str) -> str:
+    short = name if len(name) <= 42 else name[:24] + "…" + name[-14:]
+    return f"📎 {short} — {_KIND_TR.get(file_type, 'dosyaya')} {_DO_TR.get(action or '', 'bakıyorum')}"
+
 
 def file_processor(parameters: dict, player=None, speak=None) -> str:
     file_path_str = parameters.get("file_path", "").strip()
@@ -802,8 +836,8 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 
     log_msg = f"[FileProcessor] {file_type.upper()} | {path.name} | action={action or 'auto'}"
     print(log_msg)
-    if player:
-        player.write_log(log_msg)
+    if player:                                          # the chat shows what a person would say, not a debug line
+        player.write_log(_friendly_line(file_type, path.name, action))
 
     if file_type == "unknown":
         try:

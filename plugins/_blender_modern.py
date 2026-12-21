@@ -855,15 +855,15 @@ def sky(time="day", azimuth=-35.0):
                           ("sun_rotation", math.radians(180 + azimuth)), ("altitude", 200.0)):
             try:
                 setattr(sk, attr, val)
-            except (AttributeError, TypeError):
-                pass
+            except (AttributeError, TypeError) as exc:            # this Blender's sky has no such setting
+                print(f"[yutulan hata] _blender_modern.py gökyüzü {attr}: {exc}")
         if sk.sky_type == "HOSEK_WILKIE":
             try:
                 sk.sun_direction = (math.sin(math.radians(azimuth)), -math.cos(math.radians(azimuth)),
                                     math.sin(math.radians(elev)))
                 sk.turbidity = 2.5
-            except (AttributeError, TypeError):
-                pass
+            except (AttributeError, TypeError) as exc:
+                print(f"[yutulan hata] _blender_modern.py gökyüzü yönü: {exc}")
             strength *= 0.6
         nt.links.new(sk.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = strength

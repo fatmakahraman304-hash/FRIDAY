@@ -316,6 +316,10 @@ def parts_to_openai(parts: list) -> Any:
             out.append({"type": "text", "text": p})
             continue
         if not isinstance(p, dict):
+            mod = type(p).__module__ or ""
+            if mod.startswith("PIL.") and hasattr(p, "size"):      # a picture handed over unconverted
+                from core.gemini import image_part
+                p = image_part(p)
             # An SDK Part object.
             blob = getattr(p, "inline_data", None)
             if blob is not None:

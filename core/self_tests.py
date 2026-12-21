@@ -1,0 +1,118 @@
+"""FRIDAY'ın kendi testleri, sistem denetiminin içinde.
+
+FRIDAY ships with 2,000+ automatic tests (tests/). The system audit runs all of them, so a small mistake —
+a picture lost on the way to a model, a debug line in the chat, a settings hint naming a page that does not
+exist — shows up in the audit with the test's name instead of in front of the user.
+
+They never run in the user's own folder:
+    • a local `git clone` of the installed FRIDAY goes into a throw-away folder: the same code, the git
+      history the update tests need, and none of the user's keys, memory or settings (those are git-ignored);
+    • HOME / USERPROFILE / APPDATA point into that folder, so no test can touch the user's own files;
+    • Qt runs off-screen, so no test window flashes up;
+    • the folder is deleted afterwards.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+GUARD = "FRIDAY_SELF_TEST"                  # set inside the run: the audit's own tests never start it again
+_IGNORE = shutil.ignore_patterns(".git", "__pycache__", "api_keys.json*", "certs", "whatsapp_web", "token*.json",
+                                 "client_secret*.json", "*credentials*.json", "long_term.json*", "routines.json*",
+                                 "tasks", "*.db", "*.db-*", "*.log", "night_shift_report.*")
+
+
+def _copy(dest: Path) -> str:
+    """The installed FRIDAY, without the user's data. Returns how it was copied."""
+    git = shutil.which("git")
+    if git and (ROOT / ".git").exists():
+        r = subprocess.run([git, "clone", "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
+                           capture_output=True, text=True, timeout=300, **_HIDE)
+        if r.returncode == 0 and (dest / "tests").is_dir():
+            return "git"
+        shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(ROOT, dest, ignore=_IGNORE)
+    return "kopya"
+
+
+def parse(output: str) -> dict:
+    """unittest's summary → counts and the names of the tests that broke."""
+    ran = re.findall(r"^Ran (\d+) tests? in ([\d.]+)s", output, re.M)
+    failed = re.findall(r"^(FAIL|ERROR): (\S+) \(([\w.]+)\)", output, re.M)
+    skipped = re.search(r"skipped=(\d+)", output)
+    names = []
+    for kind, name, where in failed:
+        full = where if where.endswith("." + name) else f"{where}.{name}"     # 3.11+: module.Class.test
+        label = full[len("tests."):] if full.startswith("tests.") else full
+        names.append(("hata" if kind == "ERROR" else "başarısız", label))
+    return {"ran": int(ran[-1][0]) if ran else 0, "seconds": float(ran[-1][1]) if ran else 0.0,
+            "broken": names, "skipped": int(skipped.group(1)) if skipped else 0,
+            "ok": bool(ran) and not names and re.search(r"^OK\b", output, re.M) is not None}
+
+
+def run(timeout: float = 1500.0) -> dict:
+    """Every test of FRIDAY, once, in a clean copy. Never raises."""
+    if os.environ.get(GUARD):
+        return {"skipped_run": True}
+    started = time.monotonic()
+    work = Path(tempfile.mkdtemp(prefix="friday-testler-"))
+    try:
+        repo = work / "friday"
+        how = _copy(repo)
+        home = work / "ev"
+        for sub in ("AppData/Roaming", "AppData/Local", ".config"):
+            (home / sub).mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
+                   HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
+                   LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"), **{GUARD: "1"})
+        for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
+            if os.environ.get(key):
+                env[key] = os.environ[key]
+        try:
+            proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+                                  cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=timeout, **_HIDE)
+            output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+            timed_out = False
+        except subprocess.TimeoutExpired as exc:
+            output = str(exc.stdout or "") + "\n" + str(exc.stderr or "")
+            timed_out = True
+        res = parse(output)
+        res.update(how=how, timed_out=timed_out, total_seconds=round(time.monotonic() - started, 1),
+                   tail="\n".join(output.strip().splitlines()[-40:]))
+        return res
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}", "ran": 0, "broken": [], "ok": False}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def audit_row():
+    """(status, detail, fix) for the system audit."""
+    res = run()
+    if res.get("skipped_run"):
+        return "skip", "Testlerin içindeyken testler yeniden başlatılmaz", ""
+    if res.get("error"):
+        return "fail", f"Testler başlatılamadı: {res['error']}", "Git kurulu mu? İNDİRİLMESİ GEREKENLER → Git."
+    if res.get("timed_out"):
+        return "warn", f"Testler {res.get('total_seconds', 0):.0f} sn içinde bitmedi ({res['ran']} test sayıldı)", \
+            "Bilgisayar yoğunken uzun sürebilir; denetimi yeniden çalıştır."
+    if not res["ran"]:
+        return "fail", "Hiç test çalışmadı: " + res.get("tail", "")[-200:], "tests klasörü eksik olabilir; FRIDAY'ı güncelle."
+    minutes = res["total_seconds"] / 60
+    if res["broken"]:
+        names = ", ".join(f"{label} ({kind})" for kind, label in res["broken"][:12])
+        more = f" +{len(res['broken']) - 12} test daha" if len(res["broken"]) > 12 else ""
+        return "fail", (f"{res['ran']} testten {len(res['broken'])} tanesi kırık: {names}{more} "
+                        f"({minutes:.1f} dk)"), \
+            "Kod ajanına 'kırık testleri düzelt' de; hangi testin neden kırıldığı denetim raporunda yazıyor."
+    return "ok", f"{res['ran']} testin hepsi geçti ({res['skipped']} test bu bilgisayarda gereken program olmadığı " \
+                 f"için atlandı) · {minutes:.1f} dk · temiz kopyada, senin dosyalarına dokunmadan", ""

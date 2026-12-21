@@ -20,7 +20,8 @@ Groups, each check a real attempt rather than a file listing:
                      logbook, background watchers (plugins.self_check)
     BİLEŞENLER       core/feature_checks.py — 12 areas run in throw-away copies
     KOD SAĞLIĞI      every module compiles, every tool loads and converts for
-                     both model families, no duplicate tool names
+                     both model families, no duplicate tool names, no console line in the chat,
+                     and all 2,000+ of FRIDAY's own tests run in a clean copy (core/self_tests.py)
     AÇILIŞTAN KAPANIŞA  everything FRIDAY did in this run, from opening to the
                      audit itself, with its real outcome (core/session_record),
                      and whether the previous run closed properly
@@ -642,6 +643,38 @@ def code_tools():
     return _r(OK, f"{len(decls)} araç yüklendi; hepsi Gemini ve OpenAI biçimine çevrilebiliyor")
 
 
+def chat_lines():
+    """Every line a tool writes to the chat (player.write_log / ui.write_log), read from the code: after the
+    chat's own clean-up (core/chat_text.humanize) none may still look like a console line."""
+    import ast
+    from core.chat_text import humanize, is_debug
+    bad, n = [], 0
+    for folder in ("actions", "plugins", "core", "core/tasks"):
+        for path in sorted((ROOT / folder).glob("*.py")):
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "write_log" and node.args):
+                    continue
+                arg = node.args[0]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    sample = arg.value
+                elif isinstance(arg, ast.JoinedStr):
+                    sample = "".join(v.value if isinstance(v, ast.Constant) else "x" for v in arg.values)
+                else:
+                    continue
+                n += 1
+                if is_debug(humanize(sample)):
+                    bad.append(f"{path.relative_to(ROOT)}:{node.lineno} «{sample[:50]}»")
+    if bad:
+        return _r(FAIL, f"Sohbete teknik görünen {len(bad)} satır: " + " | ".join(bad[:6]),
+                  "Bu satırları insan diliyle yaz (core/chat_text.py ne gösterileceğini anlatır).")
+    return _r(OK, f"Sohbete yazılan {n} satırın hepsi insan dilinde (etiket, 'x=y', uzun dosya adı yok)")
+
+
 def _settings_places() -> set:
     """Every name a fix may send the user to: the Settings pages and the drawer's buttons."""
     import re as _re
@@ -692,6 +725,8 @@ def code_hints():
 
 
 CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools),
+        ("Sohbete teknik satır düşmüyor", chat_lines),
+        ("FRIDAY'ın kendi testleri (2.000+, temiz kopyada)", lambda: __import__("core.self_tests", fromlist=["x"]).audit_row()),
         ("Yol tarifleri güncel", code_hints))
 
 

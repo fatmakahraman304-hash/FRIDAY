@@ -3710,8 +3710,9 @@ class MainWindow(QMainWindow):
                                  daemon=True).start()
             return
         size = _fmt_size(p.stat().st_size)
-        self._file_hint.setText(f"{icon}  {p.name}  ·  {size}  ·  {self._assistant_name}’a bu dosyayla ne yapılacağını söyleyin")
-        self._log.append_log(f"FILE: {p.name} ({size}) loaded")
+        from core.chat_text import short_name
+        self._file_hint.setText(f"{icon}  {short_name(p.name)}  ·  {size}  ·  {self._assistant_name}’a bu dosyayla ne yapılacağını söyleyin")
+        self._log.append_log(f"FILE: {short_name(p.name)} ({size}) yüklendi")
         if self.on_text_command:
             msg = (
                 f"[FILE_UPLOADED] path={path} | name={p.name} | "

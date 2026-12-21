@@ -350,7 +350,7 @@ def reminder(
         return f"I couldn't register the reminder with the system scheduler.{phone}"
 
     if player:
-        player.write_log(f"[Reminder] ✅ {date_str} {time_str} — {safe_msg[:40]}")
+        player.write_log(f"⏰ Hatırlatıcı kuruldu: {date_str} {time_str} — {safe_msg[:40]}")
 
     friendly_time = target_dt.strftime("%B %d at %I:%M %p")
     return f"Reminder set for {friendly_time}.{phone}"

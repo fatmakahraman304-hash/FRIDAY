@@ -474,7 +474,86 @@ def _to_live_parts(contents) -> list:
             continue
         if isinstance(item, dict):
             parts.append(item)
+            continue
+        if _is_pil(item):
+            parts.append(_to_live_parts([image_part(item)])[0])
+            continue
+        print(f"[Gemini] ⚠ Live'a gönderilemeyen içerik atlandı: {type(item).__name__}")
     return parts
+
+
+MAX_IMAGE_SIDE = 2048
+
+
+def _is_pil(item) -> bool:
+    mod = type(item).__module__ or ""
+    return mod.startswith("PIL.") and hasattr(item, "mode") and hasattr(item, "size")
+
+
+def to_rgb(img):
+    """Any picture → an upright 8-bit RGB picture: phone photos turned by their EXIF tag, transparent PNGs
+    on white (not on black), 16-bit and float images scaled to 0–255, CMYK / palette / grey converted."""
+    from PIL import Image, ImageOps
+    try:
+        img = ImageOps.exif_transpose(img)
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
+    mode = img.mode
+    if mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+        import numpy as np
+        a = np.asarray(img, dtype=np.float64)
+        lo, hi = float(np.nanmin(a)), float(np.nanmax(a))
+        a = (a - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(a)
+        img = Image.fromarray(a.clip(0, 255).astype("uint8"), "L")
+        mode = "L"
+    if mode == "P" and "transparency" in img.info:
+        img = img.convert("RGBA")
+        mode = "RGBA"
+    if mode in ("RGBA", "LA", "PA"):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        bg.alpha_composite(rgba)
+        return bg.convert("RGB")
+    return img if mode == "RGB" else img.convert("RGB")
+
+
+def image_part(img):
+    """A PIL image as the `Part` every rung of the ladder understands (REST, Live and the OpenAI-shaped
+    providers). Before this, a PIL image reached the REST models only: on Live and on a provider it was
+    dropped without a word and the model, given just the prompt, said the photo was black."""
+    import io
+    from google.genai import types
+    pic = to_rgb(img)
+    if max(pic.size) > MAX_IMAGE_SIDE:
+        pic = pic.copy()
+        pic.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+    buf = io.BytesIO()
+    pic.save(buf, "JPEG", quality=90)
+    return types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
+
+
+def normalize_media(contents):
+    """Every picture in `contents` becomes an image Part (see image_part)."""
+    if isinstance(contents, (list, tuple)):
+        if not any(_is_pil(x) for x in contents):
+            return contents
+        return [image_part(x) if _is_pil(x) else x for x in contents]
+    return [image_part(contents)] if _is_pil(contents) else contents
+
+
+def has_image(contents) -> bool:
+    items = contents if isinstance(contents, (list, tuple)) else [contents]
+    for item in items:
+        if _is_pil(item):
+            return True
+        blob = getattr(item, "inline_data", None)
+        mime = getattr(blob, "mime_type", "") if blob is not None else ""
+        if isinstance(item, dict):
+            inline = item.get("inline_data") or item.get("inlineData") or {}
+            mime = inline.get("mime_type") or inline.get("mimeType") or ""
+        if str(mime).startswith("image/"):
+            return True
+    return False
 
 
 def _carries_recording(contents) -> bool:
@@ -768,6 +847,7 @@ def call(contents, tier: str = FAST, config=None,
     # is tried first, with the reasoning ladder behind it. So a user's choice is
     # honoured, and a user's choice that is having an outage still degrades to
     # something that answers instead of to nothing.
+    contents = normalize_media(contents)        # a picture reaches every rung, never only the first
     ladder = _LADDERS.get(tier)
     if ladder is None:
         ladder = (tier,) + tuple(m for m in _LADDERS[SMART] if m != tier)
