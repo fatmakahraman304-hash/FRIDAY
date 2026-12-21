@@ -206,9 +206,13 @@ def t_freellmapi():
         return _r(WARN, f"FreeLLMAPI cevap verdi ama hata: {exc.code}")
     except Exception:
         return _r(WARN, f"FreeLLMAPI çalışmıyor ({base}; açmayı denedim: {started or '—'}); FRIDAY diğer ücretsiz modellere geçiyor",
-                  "FreeLLMAPI masaüstü uygulaması kuruluysa bir kez elle aç; FRIDAY bundan sonra açılışta kendisi başlatır.")
+                  "FreeLLMAPI programını bir kez elle aç ve FRIDAY açıkken çalışır bırak: FRIDAY programın yerini "
+                  "öğrenir, bundan sonra kapalıysa kendisi açar.")
     n = len(data.get("data") or [])
     note = " · FRIDAY kapalı olduğunu görüp kendisi başlattı" if started.startswith("başlatıldı") else ""
+    exe = free_models.remember_running_freellmapi()
+    if exe and not started:
+        note += " · programın yeri hatırlandı; kapanırsa FRIDAY kendisi açar"
     return _r(OK, f"FreeLLMAPI çalışıyor ({base}): {n} model; FRIDAY'in hızlı/akıllı/kod sıralarında ilk sırada" + note)
 
 
