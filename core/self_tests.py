@@ -8,6 +8,7 @@ They never run in the user's own folder:
     • a local `git clone` of the installed FRIDAY goes into a throw-away folder: the same code, the git
       history the update tests need, and none of the user's keys, memory or settings (those are git-ignored);
     • HOME / USERPROFILE / APPDATA point into that folder, so no test can touch the user's own files;
+    • TMP / TEMP point to a folder of their own, so test leftovers go nowhere else;
     • Qt runs off-screen, so no test window flashes up;
     • the folder is deleted afterwards.
 """
@@ -68,11 +69,14 @@ def run(timeout: float = 1500.0) -> dict:
         repo = work / "friday"
         how = _copy(repo)
         home = work / "ev"
-        for sub in ("AppData/Roaming", "AppData/Local", ".config"):
+        temp = work / "gecici"                 # the tests' own temp folder: FRIDAY's copy is not inside it,
+        for sub in ("AppData/Roaming", "AppData/Local", ".config"):          # as on the user's computer
             (home / sub).mkdir(parents=True, exist_ok=True)
+        temp.mkdir()
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
                    HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
-                   LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"), **{GUARD: "1"})
+                   LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),
+                   TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), **{GUARD: "1"})
         for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
             if os.environ.get(key):
                 env[key] = os.environ[key]
