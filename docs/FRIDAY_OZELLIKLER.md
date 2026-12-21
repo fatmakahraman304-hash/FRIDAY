@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-157 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+158 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -199,6 +199,7 @@
 - İmzalı güncelleme — `self_update/check`
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
+- Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
 ## AA. Medya ve eğlence

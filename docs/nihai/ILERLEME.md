@@ -25,10 +25,10 @@ bkz. KARARLAR.md).
 | 1.2 | Ortak para/risk modülü (core/action_risk.py) | bitti | guvenlik/para-risk | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/para-risk) | 60+ etiket × 9 hareket × Tam Yetki açık/kapalı: para onaysız geçiş 0 |
 | 1.3 | Web kurulum bağlantısı onayı | bitti | guvenlik/kurulum-baglantisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kurulum-baglantisi) | node'da sayfanın kendi kodu: iptalde ayar 0, istek 0 |
 | 1.4 | Cihazlar arası komut kaybı | bitti | guvenlik/komut-kaybi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/komut-kaybi) | 2 cihaz × 100 komut, kararsız yazma: kayıp 0, çift 0 |
-| 1.5 | Onay yarışı | sırada | guvenlik/onay-yarisi | — | — |
+| 1.5 | Onay yarışı | bitti | guvenlik/onay-yarisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/onay-yarisi) | yapay gecikmeyle 1.000 deneme: yanlış ret 0, onaysız geçiş 0 |
 
 Entegrasyon (`friday/nihai-entegrasyon`, 1.1–1.3): **2151 geçti, 86 atlandı, 0 kaldı** (Linux).
 
 ## SIRADAKİ TEK ADIM
 
-1.5: `guvenlik/onay-yarisi` dalını main'den aç; core/confirm.py için 1.000 denemelik yapay gecikmeli yarış testini (önce başarısız) yaz.
+Aşama 1 tamam (entegrasyonda tam test sonucu bekleniyor). Sıradaki: 2.1 Chrome köprüsü — `guvenlik/chrome-eslestirme` dalı; sahte istemci/sunucu testi (önce başarısız).

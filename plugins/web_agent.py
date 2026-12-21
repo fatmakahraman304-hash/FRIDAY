@@ -339,17 +339,7 @@ def _url(raw) -> str:
 def ask_user(title: str, detail: str, risk=None) -> bool:
     """Block this worker until the user presses CONFIRM (True) or not (False)."""
     from core import confirm
-    approved = threading.Event()
-    answer = confirm.request("web_agent", title, detail, lambda: approved.set() or "onaylandı", risk=risk)
-    if "already awaits" in answer or "cannot confirm" in answer or "Could not" in answer:
-        return False
-    deadline = time.monotonic() + CONFIRM_WAIT_S
-    while time.monotonic() < deadline and not _stop.is_set():
-        if approved.wait(0.3):
-            return True
-        if not confirm.pending_title():            # cancelled or expired
-            return approved.is_set()
-    return approved.is_set()
+    return confirm.ask_and_wait("web_agent", title, detail, timeout=CONFIRM_WAIT_S, stop=_stop, risk=risk)
 
 
 def _log(player, text: str) -> None:

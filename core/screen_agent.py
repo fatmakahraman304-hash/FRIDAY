@@ -759,18 +759,7 @@ class ScreenAgent:
 
 # ── HUD confirmation, blocking ─────────────────────────────────────────────
 def hud_confirm(title: str, detail: str, risk=None) -> bool:
-    """Ask on the HUD and wait for the answer (False on cancel or timeout)."""
+    """Ask on the HUD and wait for the answer (False on cancel or timeout). core/confirm.ask_and_wait keeps
+    the answer and the question together, so a late-arriving yes is never read as a cancel."""
     from core import confirm
-    ok = threading.Event()
-    out = confirm.request("screen_agent", title, detail, lambda: (ok.set(), "onaylandı")[1], risk=risk)
-    if out.startswith(confirm.AUTO):
-        return ok.is_set()
-    if "CONFIRMATION_PENDING" not in out:
-        return False
-    deadline = time.monotonic() + confirm.TIMEOUT_SECONDS + 1
-    while time.monotonic() < deadline:
-        if ok.wait(0.3):
-            return True
-        if not confirm.pending_title():                    # cancelled or expired
-            return ok.is_set()
-    return False
+    return confirm.ask_and_wait("screen_agent", title, detail, risk=risk)

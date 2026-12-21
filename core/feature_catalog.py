@@ -273,6 +273,8 @@ CATALOG = [
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
         ("Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)",
          ["code:core/action_risk.py:classify", "run:action_risk"]),
+        ("Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)",
+         ["code:core/confirm.py:ask_and_wait", "run:confirm_race"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
@@ -560,6 +562,45 @@ def _run_command_delivery():
                 else f"kayıp {lost}, çift çalışma {twice}, temizlenmeyen dosya {left}")
 
 
+def _run_confirm_race():
+    """50 questions answered while the worker carrying the answer is delayed: every yes stays a yes and
+    every no a no. Runs on a private copy of the HUD hooks; nothing appears on screen."""
+    import random
+    import threading
+    import time as _t
+    from unittest import mock
+    from core import confirm
+    rng = random.Random(5)
+    tokens, wrong = [], 0
+    real = threading.Thread
+
+    class Slow(real):
+        def run(self_inner):
+            _t.sleep(rng.random() * 0.003)
+            super().run()
+    saved = (confirm._show_cb, confirm._hide_cb, confirm._log_cb, confirm._pending)
+    try:
+        confirm._pending = None
+        confirm.bind(lambda t, d, tok: tokens.append(tok), lambda: None)
+        with mock.patch.object(confirm.threading, "Thread", Slow), \
+                mock.patch("core.full_authority.enabled", return_value=False), \
+                mock.patch("core.audit_mode.on_audit_thread", return_value=False), \
+                mock.patch("core.audit_mode.is_audit_thing", return_value=False):
+            for i in range(50):
+                want, got, n = i % 2 == 0, [], len(tokens)
+                t = real(target=lambda: got.append(confirm.ask_and_wait("denetim", f"Deneme {i}", "", timeout=5)))
+                t.start()
+                end = _t.monotonic() + 2
+                while len(tokens) == n and _t.monotonic() < end:
+                    _t.sleep(0.0005)
+                confirm.resolve(want, tokens[-1])
+                t.join(5)
+                wrong += (got[:1] != [want])
+    finally:
+        confirm._show_cb, confirm._hide_cb, confirm._log_cb, confirm._pending = saved
+    return wrong == 0, ("50 gecikmeli onay/ret: yanlış sonuç 0" if not wrong else f"{wrong} cevap yanlış okundu")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -629,6 +670,7 @@ RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule,
         "action_risk": _run_action_risk,
         "setup_link": _run_setup_link,
         "command_delivery": _run_command_delivery,
+        "confirm_race": _run_confirm_race,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 
