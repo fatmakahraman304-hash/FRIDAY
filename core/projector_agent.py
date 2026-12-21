@@ -36,8 +36,6 @@ POINTER = ("tap", "long_press", "swipe", "scroll", "drag")
 KEY_NAMES = ("up", "down", "left", "right", "ok", "back", "home", "play_pause", "play", "pause",
              "next", "previous", "fast_forward", "rewind", "volume_up", "volume_down", "mute",
              "menu", "settings", "search", "delete", "enter", "apps")
-RISKY = re.compile(r"(kirala|rent|satın|buy|purchase|öde|pay|abone|subscribe|sil|delete|kaldır|uninstall|"
-                   r"sıfırla|reset|fabrika|factory|hesap|account|ödeme|payment|kart)", re.I)
 SECRET = re.compile(r"(şifre|parola|password|pin\b|kart numara|card number|cvv|doğrulama kodu|code)", re.I)
 
 SYSTEM = (
@@ -186,9 +184,10 @@ class ProjectorAgent:
             return self._end("failed", f"Projeksiyona ulaşılamadı: {str(exc)[:160] or type(exc).__name__}")
 
     def _risky(self, d: dict) -> bool:
-        if d.get("risky") is True:
-            return True
-        return bool(RISKY.search(" ".join(str(d.get(k) or "") for k in ("thought", "text"))))
+        """core/action_risk.py: a TV app has no labels to read, so the model's words for the move decide."""
+        from core import action_risk
+        words = " ".join(str(d.get(k) or "") for k in ("thought", "text"))
+        return bool(action_risk.classify(words, action="click", model_risky=d.get("risky"), model_reason=words))
 
     def _approve(self, what: str, d: dict) -> bool:
         if self.confirm is None:

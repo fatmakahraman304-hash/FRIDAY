@@ -98,10 +98,6 @@ SHORTCUTS = (
     "basılı tut (keys, seconds)."
 )
 TERMINAL = ("done", "ask_user", "fail")
-RISKY_WORDS = re.compile(
-    r"\b(gönder|send|satın|buy|öde|pay|sipariş|order|sil|delete|remove|kaldır|uninstall|"
-    r"yükle|install|onayla|confirm|submit|paylaş|post|yayınla|publish|tweet|transfer|"
-    r"biçimlendir|format|sıfırla|reset|kapat ve kaydetme|don't save|kaydetme)\b", re.I)
 SECRET_WORDS = re.compile(r"(şifre|parola|password|passcode|pin\b|cvv|cvc|kart numara|card number|"
                           r"iban|doğrulama kodu|verification code|2fa|otp)", re.I)
 
@@ -394,29 +390,48 @@ class ScreenAgent:
             return Point(int(round(lx)), int(round(ly)), origin="vision", label="görüntüden"), f"({int(x)},{int(y)})"
         return None, ""
 
-    def _is_risky(self, d: dict, label: str) -> bool:
-        if d.get("risky") is True:
-            return True
-        words = " ".join(str(d.get(k) or "") for k in ("thought", "text", "keys")) + " " + label
-        return d.get("action") in ("click", "double_click", "press") and bool(RISKY_WORDS.search(words))
+    view_title = ""
+    view_context = ""
 
-    def _approve(self, what: str, thought: str, d: dict) -> bool:
+    def _risk(self, d: dict, label: str):
+        """core/action_risk.py decides for every move: the control's words, the window's title and the
+        text in the window (an amount, a basket), plus the model's own flag — which can only raise it."""
+        from core import action_risk
+        return action_risk.classify(
+            label, action=str(d.get("action") or ""), key=str(d.get("keys") or d.get("text") or "")
+            if d.get("action") == "press" else "", title=self.view_title, context=self.view_context,
+            model_risky=d.get("risky"), model_reason=f"{d.get('risk_reason') or ''} {d.get('thought') or ''}")
+
+    def _is_risky(self, d: dict, label: str) -> bool:
+        return bool(self._risk(d, label))
+
+    def _approve(self, what: str, thought: str, d: dict, risk=None) -> bool:
+        from core import action_risk
+        risk = risk if risk is not None else self._risk(d, what)
         try:
             from core import full_authority
             if full_authority.allows("screen_agent", what, thought, str(d.get("text") or ""),
-                                     str(d.get("risk_reason") or ""), self.goal):
-                self.on_event("auto", {"what": what})
+                                     str(d.get("risk_reason") or ""), self.goal, risk=risk):
+                self.on_event("auto", {"what": what, "risk": risk.kind})
                 return True                                # Tam Yetki: the owner already said yes
         except Exception as e:
             _swallowed(e)
         if self.confirm is None:
             return False                                   # no way to ask: never do it
-        self.on_event("confirm", {"what": what})
+        self.on_event("confirm", {"what": what, "risk": risk.kind})
         try:
-            return bool(self.confirm(f"Ekran ajanı: {what[:60]}",
-                                     (str(d.get("risk_reason") or "") + " — " + thought)[:300]))
+            detail = f"[{action_risk.LABELS_TR.get(risk.kind, risk.kind)}] {risk.reason} — {thought}"
+            try:
+                return bool(self.confirm(f"Ekran ajanı: {what[:60]}", detail[:300], risk=risk))
+            except TypeError:                              # an injected confirm(title, detail) from a test
+                return bool(self.confirm(f"Ekran ajanı: {what[:60]}", detail[:300]))
         finally:
             self._remember_mouse()           # answering on the HUD moved the mouse: that is not a takeover
+
+    def _gate(self, d: dict, label: str, thought: str) -> bool:
+        """True when the move may go ahead (safe, or the owner said yes)."""
+        risk = self._risk(d, label)
+        return not risk or self._approve(label or str(d.get("action")), thought, d, risk)
 
     def _dead(self) -> int:
         dead = 0
@@ -609,6 +624,11 @@ class ScreenAgent:
 
     def _do(self, n, action, d, view, mapping, thought) -> Step:
         hands = self.hands
+        self.view_title = str(getattr(view, "title", "") or "")
+        try:
+            self.view_context = " ".join(str(getattr(e, "label", "") or "") for e in getattr(view, "elements", []))[:6000]
+        except TypeError:
+            self.view_context = ""
         if action == "wait":
             try:
                 wait = float(d.get("seconds", 1.5))
@@ -641,7 +661,10 @@ class ScreenAgent:
                 return Step(n, action, thought, ok=False, note="tuş yok")
             if re.sub(r"\s", "", keys.lower()) in ("shift+delete", "shift+del", "delete+shift"):
                 keys = "delete"           # never past the Recycle Bin: a deleted file can come back
-            if self._is_risky(d, keys) and not self._approve(f"Tuş: {keys}", thought, d):
+            focused = next((str(getattr(e, "label", "")) for e in getattr(view, "elements", [])
+                            if getattr(e, "focused", False)), "")
+            risk = self._risk(d, f"{focused} {keys}".strip())
+            if risk and not self._approve(f"Tuş: {keys}" + (f" ({focused[:40]})" if focused else ""), thought, d, risk):
                 raise Stopped("Onay verilmedi — durdum.")
             act = self._act(hands.press, keys)
             self.after_act("keys")
@@ -665,6 +688,10 @@ class ScreenAgent:
             self.after_act("keys")
             return Step(n, action, thought, keys, ok=bool(act), note=str(act)[:120])
         if action == "mouse_up" and d.get("element") is None and d.get("x") is None:
+            pressed = getattr(self, "_pressed_label", "")          # releasing here activates what was pressed
+            if not self._gate(d, pressed, thought):
+                self._act(hands.mouse_up, None)
+                raise Stopped("Onay verilmedi — bıraktım ve durdum.")
             act = self._act(hands.mouse_up, None)
             self.after_act("click")
             return Step(n, action, thought, "burada", ok=bool(act), note=str(act)[:120])
@@ -673,6 +700,8 @@ class ScreenAgent:
             text = str(d.get("text") or "")
             if SECRET_WORDS.search(label + " " + thought) or getattr(target, "protected", False):
                 raise Stopped("Burada şifre/kod gibi gizli bir bilgi gerekiyor — o kısmı sen yaz, sonra 'devam' de.")
+            if "\n" in text and not self._gate({**d, "action": "press", "keys": "enter"}, label, thought):
+                raise Stopped("Onay verilmedi — durdum.")
             if action == "clear_and_type":
                 if target is not None:
                     self._act(hands.click, target)
@@ -698,17 +727,18 @@ class ScreenAgent:
             act = self._act(hands.hover, target)
             return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
         if action == "mouse_down":
+            self._pressed_label = label
             act = self._act(hands.mouse_down, target, button=str(d.get("button") or "left"))
             self.after_act("click")
             return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
         if action == "mouse_up":
-            if self._is_risky(d, label) and not self._approve(label, thought, d):
+            if not self._gate(d, label or getattr(self, "_pressed_label", ""), thought):
                 self._act(hands.mouse_up, None)
                 raise Stopped("Onay verilmedi — bıraktım ve durdum.")
             act = self._act(hands.mouse_up, target, button=str(d.get("button") or "left"))
             self.after_act("click")
             return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
-        if self._is_risky(d, label) and not self._approve(label, thought, d):
+        if not self._gate(d, label, thought):
             raise Stopped("Onay verilmedi — durdum.")
         if action == "modifier_click":
             act = self._act(hands.modifier_click, target, str(d.get("modifiers") or d.get("keys") or "ctrl"))
@@ -728,11 +758,11 @@ class ScreenAgent:
 
 
 # ── HUD confirmation, blocking ─────────────────────────────────────────────
-def hud_confirm(title: str, detail: str) -> bool:
+def hud_confirm(title: str, detail: str, risk=None) -> bool:
     """Ask on the HUD and wait for the answer (False on cancel or timeout)."""
     from core import confirm
     ok = threading.Event()
-    out = confirm.request("screen_agent", title, detail, lambda: (ok.set(), "onaylandı")[1])
+    out = confirm.request("screen_agent", title, detail, lambda: (ok.set(), "onaylandı")[1], risk=risk)
     if out.startswith(confirm.AUTO):
         return ok.is_set()
     if "CONFIRMATION_PENDING" not in out:

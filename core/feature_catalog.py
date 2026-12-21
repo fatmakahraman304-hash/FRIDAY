@@ -263,6 +263,8 @@ CATALOG = [
         ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
+        ("Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)",
+         ["code:core/action_risk.py:classify", "run:action_risk"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
@@ -410,6 +412,29 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_action_risk():
+    """Money is never answered for the owner — with Tam Yetki on, by any move, on any agent's path."""
+    from unittest import mock
+    from core import action_risk, full_authority
+    labels = ("Siparişi tamamla", "Hemen al", "Place order", "Parayı gönder", "Ücretsiz denemeyi başlat")
+    moves = ("click", "double_click", "triple_click", "middle_click", "modifier_click", "mouse_up")
+    leaked = []
+    with mock.patch.object(full_authority, "enabled", return_value=True):
+        for label in labels:
+            for move in moves:
+                risk = action_risk.classify(label, action=move)
+                if risk.kind != action_risk.MONEY or full_authority.allows("screen_agent", label, risk=risk):
+                    leaked.append(f"{label}/{move}")
+        if action_risk.classify("Devam", url="https://magaza.example/odeme").kind != action_risk.MONEY:
+            leaked.append("ödeme sayfasında 'Devam'")
+    harmless = [x for x in ("Paylaş", "Sipariş geçmişi", "Kartvizit") if action_risk.classify(x).kind == action_risk.MONEY]
+    ok = not leaked and not harmless
+    detail = (f"{len(labels) * len(moves)} para hamlesi Tam Yetki açıkken bile soruluyor; yanlış alarm yok" if ok else
+              "; ".join(filter(None, [f"sorulmadan geçen: {', '.join(leaked[:4])}" if leaked else "",
+                                      f"yanlış alarm: {', '.join(harmless)}" if harmless else ""])))
+    return ok, detail
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +500,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "action_risk": _run_action_risk,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

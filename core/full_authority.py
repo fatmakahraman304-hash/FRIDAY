@@ -26,15 +26,10 @@ and the HUD shows a red "TAM YETKİ" mark while it is on.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import re
 import threading
 import time
 
 KEY = "full_authority"
-MONEY = re.compile(
-    r"\b(öde|ödeme|ödemeyi|ödeyin|satın|satin|sipariş|siparis|sepete|checkout|purchase|buy|pay|payment|"
-    r"bağış|bagis|donate|transfer|havale|eft|iban|kart\w*|card|abone ol|subscribe|kirala|rent|"
-    r"fatura öde|bahis|bet)\b", re.I)
 _state = {"on": None, "since": 0.0}
 _lock = threading.Lock()
 _listeners: list = []
@@ -93,7 +88,9 @@ def on_change(fn) -> None:
 
 
 def money(text: str) -> bool:
-    return bool(MONEY.search(str(text or "")))
+    """Paying, buying, ordering … — the shared rules in core/action_risk.py (Turkish suffixes, İ/I)."""
+    from core import action_risk
+    return action_risk.money_text(text)
 
 
 _suspended = [0]
@@ -114,10 +111,17 @@ class suspended:
         return False
 
 
-def allows(key: str, *texts: str) -> bool:
-    """Should this question be answered 'yes' without asking? Never for money."""
+def allows(key: str, *texts: str, risk=None) -> bool:
+    """Should this question be answered 'yes' without asking? Never for money or secrets.
+
+    `risk` (core.action_risk.Risk) is the structural answer the asking agent worked out from the move
+    itself; when given it decides, so an explanatory sentence ("this input could pay …") neither
+    blocks a harmless step nor lets a payment through. Without it the words decide."""
     if _suspended[0] > 0 or not enabled():
         return False
     if str(key) in ("release-approval", "full-authority"):
         return False
-    return not money(" ".join(str(t or "") for t in texts))
+    from core import action_risk
+    if risk is None:
+        risk = action_risk.classify_text(*texts)
+    return bool(risk.auto_ok)
