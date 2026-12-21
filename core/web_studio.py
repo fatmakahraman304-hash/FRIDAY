@@ -304,6 +304,11 @@ def game_check(index: Path, shot: Path | None = None, timeout_s: float = 40) -> 
 
 # ── local preview server ────────────────────────────────────────────────────
 class _Quiet(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                      ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+                      ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+                      ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml"}
+
     def log_message(self, *a):
         pass
 

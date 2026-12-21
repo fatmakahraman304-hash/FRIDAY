@@ -122,5 +122,37 @@ class Tidy(unittest.TestCase):
         self.assertIn("İçerik paneli", row["detail"])
 
 
+class Fixes(unittest.TestCase):
+    def test_preview_pages_are_utf8(self):
+        import urllib.request
+        from core import web_studio
+        d = Path(tempfile.mkdtemp()) / "a" / "b"
+        d.mkdir(parents=True)
+        (d / "index.html").write_text("<p>köprü</p>", "utf-8")
+        with mock.patch.object(web_studio, "GAMES_ROOT", d.parent / "Oyunlar"):
+            base = web_studio.serve(d.parent.parent)
+            with urllib.request.urlopen(f"{base}/a/b/index.html", timeout=5) as r:
+                self.assertIn("charset=utf-8", r.headers.get("Content-Type", ""))
+                self.assertIn("köprü", r.read().decode("utf-8"))
+
+    def test_ensure_without_bridge_is_quick(self):
+        from core import chrome_bridge
+        with mock.patch.object(chrome_bridge.Bridge, "_instance", None):
+            t0 = time.monotonic()
+            self.assertFalse(chrome_bridge.ensure(timeout=5))
+            self.assertLess(time.monotonic() - t0, 1)
+
+    def test_freellmapi_not_installed(self):
+        from core import free_models
+        with mock.patch.object(free_models, "running_freellmapi", return_value=False), \
+             mock.patch.object(free_models, "_freellmapi_launcher", return_value=""), \
+             mock.patch.object(free_models, "_started", [0.0]):
+            self.assertEqual(free_models.start_freellmapi(), "bu bilgisayarda bulunamadı")
+
+    def test_extension_judges_a_minimised_page(self):
+        js = (Path(__file__).resolve().parents[1] / "browser_bridge" / "background.js").read_text("utf-8")
+        self.assertIn("document.visibilityState === 'hidden'", js)
+
+
 if __name__ == "__main__":
     unittest.main()

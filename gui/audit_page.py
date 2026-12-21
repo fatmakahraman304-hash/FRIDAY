@@ -277,6 +277,12 @@ class AuditPage(QWidget):
             from core import audit_mode
             snap = audit_mode.snapshot()
             audit_mode.bind_ui(self._panels_closer())
+            try:                                   # Chrome closed? open it now so every bridge row can run
+                from core import chrome_bridge
+                if chrome_bridge.own_only():
+                    chrome_bridge.ensure()
+            except Exception as e:
+                _swallowed(e)
             try:
                 items = system_audit.plan(self._registry)
                 self._planned.emit(items)
