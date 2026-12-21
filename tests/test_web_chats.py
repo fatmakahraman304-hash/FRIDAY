@@ -84,6 +84,24 @@ class ExtensionPageCode(unittest.TestCase):
     def op(self, page, kind, site, text=""):
         return page.evaluate(f"([k, s, t]) => ({self.fn})(k, s, t)", [kind, site, text])
 
+    def test_a_minimised_window_still_finds_the_editor_and_sends(self):
+        """FRIDAY works in a minimised Chrome window: the page may be laid out at 0×0 while Chrome still calls it
+        'visible'. The audit of 21.12.2026 found no editor on all six sites for this reason."""
+        page = self.browser.new_page(viewport={"width": 120, "height": 90})
+        page.set_content(CHATGPT.replace("width:400px;height:40px", "width:0;height:0")
+                         .replace("width:30px;height:30px", "width:0;height:0"))
+        st = self.op(page, "state", "chatgpt")
+        self.assertTrue(st["editor"], st)
+        self.assertTrue(self.op(page, "type", "chatgpt", "merhaba")["ok"])
+        self.assertTrue(self.op(page, "send", "chatgpt").get("ok"))
+        page.close()
+
+    def test_a_really_hidden_editor_is_not_taken(self):
+        page = self.browser.new_page(viewport={"width": 120, "height": 90})
+        page.set_content(CHATGPT.replace('contenteditable="true"', 'contenteditable="true" hidden'))
+        self.assertFalse(self.op(page, "state", "chatgpt")["editor"])
+        page.close()
+
     def test_chatgpt_question_and_answer_with_code(self):
         page = self.browser.new_page()
         page.set_content(CHATGPT)

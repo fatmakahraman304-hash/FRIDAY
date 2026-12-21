@@ -101,3 +101,30 @@ class PhotoChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConsolePython(unittest.TestCase):
+    """21.12.2026: 29 tests broke only on the laptop — they ran under FRIDAY's pythonw.exe."""
+
+    def test_pythonw_is_swapped_for_its_console_twin(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "python.exe").write_bytes(b"")
+            (Path(d) / "pythonw.exe").write_bytes(b"")
+            self.assertEqual(Path(st.console_python(str(Path(d) / "pythonw.exe"))).name, "python.exe")
+            self.assertEqual(Path(st.console_python(str(Path(d) / "python.exe"))).name, "python.exe")
+
+    def test_without_a_twin_the_same_python_is_kept(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            only = Path(d) / "pythonw.exe"
+            only.write_bytes(b"")
+            self.assertEqual(st.console_python(str(only)), str(only))
+
+    def test_the_run_has_a_valid_stdin(self):
+        import inspect
+        src = inspect.getsource(st.run)
+        self.assertIn("stdin=subprocess.DEVNULL", src)
+        self.assertIn("console_python()", src)

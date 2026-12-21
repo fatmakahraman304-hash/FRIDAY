@@ -135,14 +135,32 @@ class _PaintedClose:
         QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=c.toPoint())
 
 
+ESC_NOTES: list = []          # what the tour had to do about Esc while FRIDAY was speaking
+
+
+def _speaking(w) -> bool:
+    return getattr(w, "_conversation_state", "") == "SPEAKING"
+
+
 def _press_escape(w, before):
+    """Esc as a person presses it. While FRIDAY speaks, Esc first silences her (by design) — the audit's own
+    voice test made her speak during the tour, so every panel looked as if Esc could not close it
+    (21.12.2026, 19 warnings). The tour waits for her to finish; if she is still talking, it presses twice."""
     from PyQt6.QtTest import QTest
     after = snapshot(w)
     new_windows = [t for t in after[2] - before[2]]
     target = new_windows[0] if new_windows else w
+    for _ in range(40):                                  # up to ~8 s for the sentence to end
+        if not _speaking(w):
+            break
+        pump(0.2)
     target.activateWindow()
     target.raise_()
     pump(0.05)
+    if _speaking(w) and target is w:
+        QTest.keyClick(target, Qt.Key.Key_Escape)       # 1st: stop speaking
+        pump(0.15)
+        ESC_NOTES.append("FRIDAY konuşuyordu: ilk Esc susturdu, ikinci Esc kapattı")
     QTest.keyClick(target, Qt.Key.Key_Escape)
 
 

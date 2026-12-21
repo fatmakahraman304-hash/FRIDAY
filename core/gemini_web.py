@@ -411,7 +411,17 @@ class GeminiWeb(BgWindow):
                 st = await self._wait(before, time.monotonic() + TIME_LIMIT)
             except TextOnly as second:
                 raise PageError(f"Gemini iki kez resim yerine yazıyla cevap verdi: {str(second) or str(first)}") from None
-        return await self.fetch_image(st["imgs"][-1])
+        return await self.fetch_image(await self._picture_address(st))
+
+    async def _picture_address(self, st: dict) -> str:
+        """The drawn picture's real address — a lazily loaded picture gets it a moment after it appears."""
+        for _ in range(15):
+            good = [u for u in (st.get("imgs") or []) if re.match(r"^(https?:|blob:|data:image/)", str(u or ""))]
+            if good:
+                return good[-1]
+            await asyncio.sleep(1.0)
+            st = await self.state()
+        raise PageError("Gemini resmi çizdi ama resmin adresi gelmedi (sayfa resmi yüklemedi).")
 
     async def fetch_image(self, src: str) -> tuple[bytes, str]:
         """The picture's bytes. Gemini's pictures live on googleusercontent.com: a fetch

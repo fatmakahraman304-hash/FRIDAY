@@ -238,10 +238,15 @@ function opChat(kind, site, text) {
   };
   const S = SITES[site];
   if (!S) return {ok: false, why: 'bilinmeyen site: ' + site};
-  const hidden = document.visibilityState === 'hidden';
-  const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
-                     return (hidden || (r.width > 4 && r.height > 4)) && cs.visibility !== 'hidden' && cs.display !== 'none'; };
-  const all = sel => { try { return [...document.querySelectorAll(sel)].filter(vis); } catch (e) { return []; } };
+  // FRIDAY works in a MINIMISED window: Chrome may lay its page out at 0×0 and still call it 'visible', so a
+  // size test there would find no editor on any site (the audit of 21.12.2026: all six "yazı kutusu yok").
+  const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200 || window.innerHeight < 200;
+  const shown = e => { const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' &&
+                       !e.closest('[hidden],[aria-hidden="true"]'); };
+  const vis = e => { const r = e.getBoundingClientRect();
+                     return shown(e) && (hidden || (r.width > 4 && r.height > 4)); };
+  const pick = sel => { try { return [...document.querySelectorAll(sel)]; } catch (e) { return []; } };
+  const all = sel => { const v = pick(sel).filter(vis); return v.length ? v : (hidden ? pick(sel).filter(shown) : v); };
   const editor = () => { const eds = all(S.editor); return eds[eds.length - 1] || null; };
   const answers = () => [...document.querySelectorAll(S.answer)].filter(e => (e.innerText || '').trim().length > 0);
   const LIMIT = /(you'?ve|you have) (reached|hit) (the|your|our)[^.]{0,40}limit|usage (cap|limit)|out of (free )?messages|message limit|limit (resets|will reset)|try again (in|after|later|at)|too many (requests|messages)|rate limit|sınırına ulaştın|limitine ulaştın|mesaj sınırı|daha sonra tekrar dene/i;
@@ -323,9 +328,14 @@ function opState() {
           /^\s*(sign in|oturum aç|giriş yap)\s*$/i.test(b.innerText || '') && vis(b)));
   const resp = [...document.querySelectorAll('model-response, .model-response, [data-response]')];
   const last = resp[resp.length - 1];
-  const imgs = last ? [...last.querySelectorAll('img')]
+  // In FRIDAY's minimised window a lazily loaded picture never gets its address: load it now, and hand over
+  // only real addresses (an empty one made "adres yok" — 21.12.2026, Gemini had drawn the picture).
+  const pics = last ? [...last.querySelectorAll('img')] : [];
+  pics.forEach(i => { if (i.loading === 'lazy') i.loading = 'eager'; });
+  const imgs = pics
       .filter(i => (i.naturalWidth || i.width) >= 256 && !/avatar|profile|icon/i.test(i.className + i.alt))
-      .map(i => i.currentSrc || i.src) : [];
+      .map(i => i.currentSrc || i.src || i.getAttribute('data-src') || '')
+      .filter(u => /^(https?:|blob:|data:image\/)/.test(u));
   const acct = [...document.querySelectorAll('a[aria-label*="@"], button[aria-label*="@"], [data-email]')]
       .map(e => e.getAttribute('data-email') || e.getAttribute('aria-label') || '')
       .map(t => (t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0]).find(Boolean) || '';

@@ -386,3 +386,35 @@ class WordsBeforeThePicture(unittest.TestCase):
                 patch.object(gw, "TIME_LIMIT", 0.5):
             with self.assertRaisesRegex(gw.PageError, "iki kez|zamanında"):
                 asyncio.run(drv.draw_one(0, "kedi", None))
+
+
+class PictureAddress(unittest.TestCase):
+    """21.12.2026: Gemini drew the picture but FRIDAY asked for an empty address ("adres yok") — in the
+    minimised window the picture had not loaded yet."""
+
+    def test_waits_for_a_real_address(self):
+        import asyncio
+        from unittest.mock import patch
+        from core import gemini_web as gw
+        drv = gw.GeminiWeb.__new__(gw.GeminiWeb)
+        later = [{"imgs": [""]}, {"imgs": ["blob:https://gemini.google.com/abc"]}]
+
+        async def state():
+            return later.pop(0) if later else {"imgs": []}
+        drv.state = state
+        with patch.object(gw.asyncio, "sleep", side_effect=lambda s: asyncio.sleep(0)):
+            got = asyncio.run(drv._picture_address({"imgs": ["", "about:blank"]}))
+        self.assertEqual(got, "blob:https://gemini.google.com/abc")
+
+    def test_no_address_is_said_honestly(self):
+        import asyncio
+        from unittest.mock import patch
+        from core import gemini_web as gw
+        drv = gw.GeminiWeb.__new__(gw.GeminiWeb)
+
+        async def state():
+            return {"imgs": [""]}
+        drv.state = state
+        with patch.object(gw.asyncio, "sleep", side_effect=lambda s: asyncio.sleep(0)):
+            with self.assertRaisesRegex(gw.PageError, "adresi gelmedi"):
+                asyncio.run(drv._picture_address({"imgs": []}))

@@ -37,7 +37,7 @@ def _copy(dest: Path) -> str:
     if git and (ROOT / ".git").exists():
         r = subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true", "clone",
                             "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
-                           capture_output=True, text=True, timeout=300, **_HIDE)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, **_HIDE)
         if r.returncode == 0 and (dest / "tests").is_dir():
             return "git"
         shutil.rmtree(dest, ignore_errors=True)
@@ -67,6 +67,19 @@ def _reasons(output: str) -> dict:
                                                              ln)), lines[-1] if lines else "")
         out[label] = why[:240]
     return out
+
+
+def console_python(exe: str | None = None) -> str:
+    """The console Python beside the one FRIDAY runs on. FRIDAY runs on pythonw.exe (no console, no stdin):
+    tests started from it could not run console programs (git → "WinError 50 İstek desteklenmiyor") and
+    a test's own `pythonw app.py` printed nothing — 29 tests broke on the user's laptop for that alone.
+    python.exe with CREATE_NO_WINDOW still shows no window."""
+    exe = Path(exe or sys.executable)
+    if exe.name.lower() == "pythonw.exe":
+        twin = exe.with_name("python.exe")
+        if twin.is_file():
+            return str(twin)
+    return str(exe)
 
 
 def parse(output: str) -> dict:
@@ -136,9 +149,9 @@ def run(timeout: float = 1500.0) -> dict:
         except Exception as _no_blender:
             print(f"[Testler] Blender bulunamadı, Blender testleri atlanacak: {_no_blender}")
         try:
-            proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
-                                  cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=timeout, **_HIDE)
+            proc = subprocess.run([console_python(), "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+                                  cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout, **_HIDE)
             output = (proc.stdout or "") + "\n" + (proc.stderr or "")
             timed_out = False
         except subprocess.TimeoutExpired as exc:

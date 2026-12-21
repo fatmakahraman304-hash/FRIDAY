@@ -54,6 +54,28 @@ class InterfaceTour(unittest.TestCase):
         self.assertIs(self.w._hud_cam_stack.currentWidget(), self.w.hud)
         self.assertEqual(self.w.open_things(), [])
 
+    def test_escape_while_friday_speaks(self):
+        """21.12.2026: the audit's voice test made FRIDAY speak during the tour; Esc (rightly) silenced her and
+        19 panels looked as if Esc could not close them. The tour now waits, or presses twice like a person."""
+        w = self.w
+        self.tour.ESC_NOTES.clear()
+        base = self.tour.snapshot(w)
+        w._content_sig.emit("Deneme", "metin")
+        self.tour.pump(0.3)
+        self.assertTrue(w.open_things())
+        stopped = []
+        with patch.object(w, "_do_interrupt", side_effect=lambda: (stopped.append(1),
+                                                                   setattr(w, "_conversation_state", "LISTENING"))):
+            w._conversation_state = "SPEAKING"
+            with patch.object(self.tour, "_speaking", side_effect=lambda win: win._conversation_state == "SPEAKING"), \
+                    patch.object(self.tour, "pump", side_effect=lambda t=0: self.app.processEvents()):
+                self.tour._press_escape(w, base)
+        self.tour.pump(0.3)
+        self.assertEqual(stopped, [1])                  # the first Esc silenced her …
+        self.assertEqual(w.open_things(), [])           # … the second closed the panel
+        self.assertTrue(self.tour.ESC_NOTES)
+        w._conversation_state = ""
+
     def test_home_closes_everything_at_once(self):
         w = self.w
         w._chess_sig.emit(True)

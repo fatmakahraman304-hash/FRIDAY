@@ -24,7 +24,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _STATE = BASE_DIR / "config" / "web_chats.json"
-NEEDED = "1.7.0"                     # the extension version that knows the chat sites
+NEEDED = "1.7.2"                     # the extension version that knows the chat sites
 REST_SECONDS = 5 * 3600              # free plans reset in about five hours
 TIME_LIMIT = 900
 
