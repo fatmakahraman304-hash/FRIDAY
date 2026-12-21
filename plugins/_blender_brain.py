@@ -299,17 +299,111 @@ Interiors are laid out automatically (furniture plan, ceiling plan, electrical a
 furniture yourself: "furniture": {"<room name>": [{"item": "bed|wardrobe|desk|chair|sofa|armchair|coffee|tv|table|counter|
 fridge|wc|basin|bath|shower|washer|shoe|shelf|meeting", "rect": [x0, y0, x1, y1]}, ...]} (only that room changes);
 "furniture": false = no furniture; "services": false = no ceiling/electrical plans.
+Modern architecture (only when the user asks for a modern / contemporary house or shows a modern reference photo;
+read the photo and turn what you see into these fields):
+ "style": {"facade": "modern"}                       smooth white render, slim anthracite aluminium frames
+ "modern": {"glazing": "full",                       floor-to-ceiling glass panels instead of punched windows
+            "overhang": 0.6–1.5, "overhang_sides": ["front","back","left","right"],   slab edges cantilevering past the walls
+            "frames": ["front"], "frame_floors": [1],          white fins closing those slab edges into a picture frame
+            "cladding": [{"material": "wood"|"stone"|"dark"|"white", "floors": [1], "sides": ["front","left"]}],
+            "louvers": [{"sides": ["front"], "floors": [1], "span": [0.6, 1.0], "spacing": 0.12–0.2}],  vertical timber fins
+            "floor": "wood"|"dark"|"none"}                   parquet in the rooms (stone tiles in wet rooms)
+ "terrace": {"rect": [...], "height": 0.2, "material": "stone"|"wood"}   paved platform outside, level with the floor
+ "pool": {"rect": [...], "depth": 1.2–1.8, "infinity": "front"|null, "loungers": 0–6, "deck": 1.2–2.5}  OUTSIDE the walls
+ "landscape": {"tree": "birch"|"round", "trees": [[x, y, height], ...], "hedges": [[x0,y0,x1,y1], ...],
+               "planters": [[x0,y0,x1,y1], ...], "path": true}      all outside the building
+ "render": {"view": "eye"|"aerial"|"interior", "yaw": -60…60, "room": "Salon", "floor": 0,
+            "time": "day"|"morning"|"golden"|"dusk", "interior_lights": true}
+ A typical modern villa: flat roof, glazing full on the ground floor, the upper floor a wood- or stone-clad box with
+ overhang 1.0 and frames on its front, louvers over part of it; pool, trees and paths only if the user asked for them
+ (a reference photo that shows them counts as asking).
 Gable and hip roofs need right-angled outlines on the top floor (a curved or angled top floor gets a flat roof).
 Rooms stay rectangles inside the outer walls of their floor.
 Omit "balconies" entirely when there are none; omit "stairs" only for one floor.
 THE USER DESIGNS. Include ONLY what the user asked for plus what the building structurally needs (outer walls, slabs,
 an entrance, windows, stairs between floors). Never add balconies, pools, gardens, fences, decorations, extra floors or
 a style the user did not ask for. Anything the engine has no field for (pool, garden, fence, fireplace, car, tree,
-pergola, garage, interior furniture …) goes in "extras" as a toolkit script placed exactly where the user said
+pergola, garage …) goes in "extras" (pool, terrace, trees, hedges and planters have their own fields above) as a toolkit script placed exactly where the user said
 (relative to the footprint), touching the ground or the part it sits on.
 Rules: rooms tile the floor without overlapping (corridor + stairs included), real room sizes (bedroom ≥ 9 m², living ≥ 18 m²),
 an apartment floor usually holds 2 flats around a central stair core; balcony positions lie on the facade and away from
 the corners; colours in 0–1 linear. Return ONLY the JSON."""
+
+
+def _check_modern(plan, layout, W, D) -> list[str]:
+    """Pools, terraces, trees and modern-facade fields: on the ground outside the building, sensible sizes."""
+    out = []
+    try:
+        from plugins._arch_layout import Building, inside, inset
+        foot = (layout or Building(plan)).polys[0]
+    except Exception:
+        foot = [(-W / 2, -D / 2), (W / 2, -D / 2), (W / 2, D / 2), (-W / 2, D / 2)]
+        from plugins._arch_layout import inside, inset
+
+    def rect_of(r, what):
+        try:
+            x0, y0, x1, y1 = (float(v) for v in r[:4])
+            return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+        except Exception:
+            out.append(f"{what}: rect [x0,y0,x1,y1] olmalı.")
+            return None
+
+    def hits_building(x0, y0, x1, y1):
+        grown = inset(foot, -0.05)
+        pts = [(x0 + (x1 - x0) * i / 4, y0 + (y1 - y0) * j / 4) for i in range(5) for j in range(5)]
+        return any(inside(grown, q) for q in pts) or any(x0 < x < x1 and y0 < y < y1 for x, y in foot)
+    pool = plan.get("pool")
+    if isinstance(pool, dict):
+        r = rect_of(pool.get("rect") or [], "Havuz")
+        if r:
+            x0, y0, x1, y1 = r
+            if min(x1 - x0, y1 - y0) < 1.5 or max(x1 - x0, y1 - y0) > 60:
+                out.append(f"Havuz ölçüsü gerçekçi değil ({x1 - x0:.1f}×{y1 - y0:.1f} m).")
+            if hits_building(x0, y0, x1, y1):
+                out.append("Havuz binanın içine/altına düşüyor; havuzu binanın dışına yerleştir.")
+            try:
+                if not 0.6 <= float(pool.get("depth", 1.4)) <= 3.0:
+                    out.append("Havuz derinliği 0.6–3.0 m olmalı.")
+            except (TypeError, ValueError):
+                out.append("Havuz derinliği sayı olmalı.")
+            if pool.get("infinity") not in (None, False, "front", "back", "left", "right"):
+                out.append("Havuz 'infinity' kenarı front/back/left/right olmalı.")
+    ter = plan.get("terrace")
+    if isinstance(ter, dict) and ter.get("rect"):
+        r = rect_of(ter["rect"], "Dış teras")
+        if r and hits_building(*r) and not isinstance(pool, dict):
+            out.append("Dış teras binanın içine düşüyor; teras binanın dışında olmalı.")
+    land = plan.get("landscape")
+    if isinstance(land, dict):
+        for t in land.get("trees") or []:
+            try:
+                x, y = float(t[0]), float(t[1])
+            except Exception:
+                out.append("Ağaç konumu [x, y] ya da [x, y, yükseklik] olmalı.")
+                continue
+            if inside(inset(foot, -0.8), (x, y)):
+                out.append(f"Ağaç ({x}, {y}) binanın içine/duvarına düşüyor.")
+        for r in land.get("hedges") or []:
+            got = rect_of(r, "Çit")
+            if got and hits_building(*got):
+                out.append("Çit binanın içinden geçiyor.")
+    m = plan.get("modern")
+    if isinstance(m, dict):
+        try:
+            if not 0.0 <= float(m.get("overhang", 0) or 0) <= 3.0:
+                out.append("Saçak/konsol çıkması (overhang) 0–3 m olmalı.")
+        except (TypeError, ValueError):
+            out.append("overhang sayı olmalı.")
+        for lv in ([m["louvers"]] if isinstance(m.get("louvers"), dict) else (m.get("louvers") or [])):
+            span = lv.get("span") if isinstance(lv, dict) else None
+            if span is not None:
+                try:
+                    a, b = float(span[0]), float(span[1])
+                    if not 0 <= a < b <= 1:
+                        out.append("Jaluzi 'span' [başlangıç, bitiş] 0–1 arası ve artan olmalı.")
+                except Exception:
+                    out.append("Jaluzi 'span' iki sayı olmalı.")
+    return out
 
 
 def check_plan(plan) -> list[str]:
@@ -413,9 +507,12 @@ def check_plan(plan) -> list[str]:
                 out.append(f"Balkon konumu {x} cepheden taşıyor.")
         except (TypeError, ValueError):
             out.append("Balkon konumları sayı olmalı.")
+    out += _check_modern(plan, layout, W, D)
     win = plan.get("windows") or {}
+    full = str((plan.get("modern") or {}).get("glazing", "") if isinstance(plan.get("modern"), dict) else "").lower() \
+        in ("full", "floor", "tam")
     try:
-        if float(win.get("width", 1.4)) > float(win.get("spacing", 3.2)) - 0.5:
+        if float(win.get("width", 2.6 if full else 1.4)) > float(win.get("spacing", 3.0 if full else 3.2)) - (0.3 if full else 0.5):
             out.append("Pencere aralığı pencere genişliğine göre çok dar.")
     except (TypeError, ValueError) as _swallowed_exc:
         _swallowed(_swallowed_exc)

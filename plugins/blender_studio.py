@@ -454,7 +454,7 @@ def building_project(binary, folder, request, plan=None, player=None):
     for _ in range(3):
         # the plan travels as a JSON string the script parses: true/false/null are JSON, not Python
         code = ("import bpy, json\nclear()\nplan = json.loads(" + repr(json.dumps(plan, ensure_ascii=False)) +
-                ")\nbuilding(plan)\noutdoor()\n")
+                ")\nbuilding(plan)\noutdoor(plan=plan)\n")
         try:
             rep = run_script(binary, None, folder, code) or {}
             for w in rep.get("warnings") or []:          # the building stands; say what did not

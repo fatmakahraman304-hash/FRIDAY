@@ -322,7 +322,7 @@ def run_script(job, request):
     _guard()
     load_layout(Path(__file__).with_name("_arch_layout.py"))
     load_layout(Path(__file__).resolve().parent.parent / "core" / "arch_interior.py", "_arch_interior")
-    for name in ("_blender_kit.py", "_blender_arch.py"):   # box(), wood(), place_on(), studio(), building() …
+    for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py"):   # box(), wood(), place_on(), studio(), building() …
         kit = Path(__file__).with_name(name)
         if kit.is_file():
             exec(compile(kit.read_text(encoding="utf8"), str(kit), "exec"), env)
@@ -352,12 +352,16 @@ def geometry_issues(limit=40):
     from mathutils import Vector
     bpy.context.view_layer.update()
     boxes = []
+    terrain = []                                    # tops of the ground FRIDAY laid (lawn, studio floor)
     for o in bpy.context.scene.objects:
-        if o.type not in ("MESH", "CURVE", "FONT") or (o.get("friday_floor") or o.get("aether_floor")) or o.hide_render:
+        if o.type not in ("MESH", "CURVE", "FONT") or o.hide_render:
             continue
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
         lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        if o.get("friday_floor") or o.get("aether_floor"):
+            terrain.append(hi.z)
+            continue
         boxes.append((o.name, lo, hi, bool((o.get("friday_hangs") or o.get("aether_hangs")))))
     if not boxes:
         return ["Sahnede görünen hiçbir nesne yok."]
@@ -365,11 +369,17 @@ def geometry_issues(limit=40):
     span = max(max(b[2][i] for b in boxes) - min(b[1][i] for b in boxes) for i in range(3))
     tol = max(span * 0.004, 0.002)
 
+    def on_terrain(a):
+        """Stands on (or is sunk into) the ground: a pool, a tree, a path on the lawn."""
+        return any(a[1].z <= t + tol for t in terrain)
+
     def near(a, b):
         return all(a[1][i] - tol <= b[2][i] and b[1][i] - tol <= a[2][i] for i in range(3))
     issues = []
     for i, a in enumerate(boxes):
         touching = [b for j, b in enumerate(boxes) if j != i and near(a, b)]
+        if on_terrain(a):
+            continue
         if len(boxes) > 1 and not touching:
             issues.append(f"'{a[0]}' hiçbir parçaya değmiyor (havada / kopuk).")
         elif a[3] and any(abs(b[1].z - a[2].z) <= tol for b in touching):

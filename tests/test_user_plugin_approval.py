@@ -98,7 +98,11 @@ class UserPluginApprovalTests(unittest.TestCase):
         self.assertEqual(approvals.installed_names(self.root), ["demo"])
         with patch("core.plugin_loader.get_plugin_enabled", return_value=True):
             self.assertEqual(registry.get_tool_declarations(), [])
-            self.assertIn("onaylanmam", registry.run("demo", {}))
+            result = registry.run("demo", {})
+            if registry.has("demo"):
+                self.assertIn("onaylanmam", result)
+            else:                                   # no OS sandbox here: never registered at all
+                self.assertIn("not available", result)
         self.assertFalse(self.discover().has("demo"))
 
     def test_remove_leaves_other_files_and_settings_alone(self):

@@ -358,6 +358,10 @@ class Building:
         self.x0, self.x1, self.y0, self.y1 = min(xs), max(xs), min(ys), max(ys)
         self.W, self.D = self.x1 - self.x0, self.y1 - self.y0
         self.win = {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2, "sides": ["front", "back", "left", "right"]}
+        self.modern = p.get("modern") if isinstance(p.get("modern"), dict) else {}
+        if str(self.modern.get("glazing", "")).lower() in ("full", "floor", "tam"):
+            # modern architecture: floor-to-ceiling glass panels (a head of 30 cm under the slab above)
+            self.win.update({"width": 2.6, "height": round(self.wall_h - 0.3, 3), "sill": 0.0, "spacing": 3.0})
         self.win.update(p.get("windows") or {})
         self.ent = {"side": "front", "x": 0.0, "width": 1.6, "height": 2.5, "canopy": True}
         self.ent.update(p.get("entrance") or {})

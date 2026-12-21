@@ -2,6 +2,10 @@
 
 Groups, each check a real attempt rather than a file listing:
 
+    ÖZELLİK KATALOĞU (A–Z)  every feature in the user's A–Z list (core/feature_catalog.py): the voice can
+                     reach it (its tool and action are registered — nothing left disconnected), its code
+                     is there, its packages / programs are installed (with the cmd line when not), and
+                     an offline attempt where one is safe (plans, DXF/IFC, schedules, budgets, OBJ …)
     ARAYÜZ: AÇ / KAPAT  every panel, page, card and window opened and closed
                      every way a person would (gui/ui_tour.py, in the window)
     HER İŞ DENENİYOR every job FRIDAY does, really done once through the same
@@ -46,7 +50,8 @@ G_LIFE = "AÇILIŞTAN KAPANIŞA"
 G_DO = "HER İŞ DENENİYOR"
 G_UI = "ARAYÜZ: AÇ / KAPAT"
 G_GET = "İNDİRİLMESİ GEREKENLER"
-GROUPS = (G_GET, G_DO, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
+G_CAT = "ÖZELLİK KATALOĞU (A–Z)"
+GROUPS = (G_GET, G_DO, G_CAT, G_UI, G_WISH, G_DEV, G_ENV, G_PARTS, G_CODE, G_LIFE)
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -810,8 +815,27 @@ _PART_AREA = {"Ses ve konuşma": "Ses ve konuşma", "Hafıza": "Tek beyin ve cih
               "Uzun işler": "Arka plan görevleri"}
 
 
+_CAT_AREA = {"A": "Ses ve konuşma", "B": "Ses ve konuşma", "C": "Bilgisayar kontrolü", "D": "Bilgisayar kontrolü",
+             "E": "Bilgisayar kontrolü", "F": "Tarayıcı ve Gemini", "G": "Arka plan görevleri",
+             "H": "Tek beyin ve cihazlar", "I": "Günlük araçlar", "J": "Günlük araçlar", "K": "Günlük araçlar",
+             "L": "Uygulamalar (Composio)", "M": "Akıllı ev", "N": "Tek beyin ve cihazlar", "O": "Projeksiyon ve TV",
+             "P": "Hologram ve Holo Masa", "Q": "Hologram ve Holo Masa", "R": "Tarayıcı ve Gemini",
+             "S": "Günlük araçlar", "T": "Blender", "U": "Mimari ve AutoCAD", "V": "Mimari ve AutoCAD",
+             "W": "Photoshop", "X": "Kod ajanı", "Y": "Kod ajanı", "Z": "Sistem sağlığı", "AA": "Günlük araçlar",
+             "AB": "Günlük araçlar"}
+
+
+def catalog_items():
+    from core import feature_catalog
+    return feature_catalog.items()
+
+
 def area_of(row) -> str:
     group, title = row.get("group", ""), row.get("title", "")
+    if group == G_CAT:
+        if "WhatsApp" in title:
+            return "WhatsApp"
+        return _CAT_AREA.get(title.split(" · ", 1)[0], "Sistem sağlığı")
     if group == G_DO:
         return _do_areas().get(title, "Sistem sağlığı")
     if group == G_UI:
@@ -883,6 +907,10 @@ def get_items():
 def plan(registry=None, components=True, devices=True, jobs=True):
     out = [(G_GET, t, f) for t, f in get_items()]          # first: what to download, with the cmd line
     out += [(G_DO, t, f) for t, f in do_items()] if jobs else []
+    try:
+        out += [(G_CAT, t, f) for t, f in catalog_items()]
+    except Exception as exc:
+        out.append((G_CAT, "Özellik kataloğu", lambda exc=exc: _r(FAIL, f"Katalog okunamadı: {exc}")))
     out += [(G_WISH, t, f) for t, f in WISHES]
     if devices:
         try:

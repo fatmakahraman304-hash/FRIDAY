@@ -1,0 +1,541 @@
+"""ÖZELLİK KATALOĞU (A–Z): every feature in the user's list of what FRIDAY does, checked in the system audit.
+
+One row per feature. Each feature names where it lives and what it needs, and the audit checks it for real:
+
+    tool:NAME[/ACTION]  the voice session can reach it — the tool is registered (actions/, plugins/ or main.py's
+                        own tools) and, with /ACTION, that action is in the tool's declaration. A missing tool
+                        or action is a broken link (kopuk): FAIL.
+    code:path.py:name   the function / class exists in that file (read, not imported): FAIL when it is gone.
+    pkg:module[=pip]    the Python package is installed; WARN with the cmd line to install it otherwise.
+    bin:name            a program is on this computer (ffmpeg, blender, git, node); WARN otherwise.
+    run:fn              a real offline attempt defined below (computes, writes into a throw-away folder, reads back).
+    acct:text           needs the user's own account / device — reported, not counted against the feature.
+
+Nothing here sends anything anywhere, opens a window or changes the user's files or settings.
+"""
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+import os
+import shutil
+import tempfile
+from functools import lru_cache
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
+GROUP = "ÖZELLİK KATALOĞU (A–Z)"
+CMD = "cmd› "
+
+# (section letter, section title, [(feature, [checks...]), ...]) — the order of the user's A–Z list
+CATALOG = [
+    ("A", "Yapay zekâ beyni", [
+        ("Doğal dilde konuşma (Türkçe / İngilizce)", ["code:main.py:FridayLive", "code:core/gemini.py:text"]),
+        ("Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama", ["code:core/conversation_context.py:is_continuation"]),
+        ("Görev mi sohbet mi ayırma", ["code:core/intent.py:kind", "run:intent"]),
+        ("30 çekirdek çalışma alanı arasında yönlendirme", ["tool:core_modes/route"]),
+        ("1.000 maddelik yetenek kataloğunda arama", ["tool:thinking_studio/search", "code:core/thinking_studio.py:search_features"]),
+        ("Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri", ["tool:core_modes/draft"]),
+        ("Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)", ["code:core/free_models.py:specs", "code:core/gemini.py:as_json"]),
+        ("Ne yapabildiğini anlatma", ["tool:capabilities", "tool:assistant_help"]),
+    ]),
+    ("B", "Sesli asistan ve konuşma", [
+        ("Gerçek zamanlı sesli konuşma (Gemini Live)", ["code:main.py:FridayLive", "pkg:sounddevice", "pkg:google.genai=google-genai"]),
+        ("'Hey FRIDAY' uyandırma kelimesi", ["code:core/wake_word.py:is_ready"]),
+        ("Bas-konuş kısayolu (Ctrl+Space)", ["code:core/hotkey.py:chord_label"]),
+        ("Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi", ["code:core/audio_devices.py:list_devices",
+                                                                       "code:core/audio_devices.py:measure_input"]),
+        ("Ses seviyesi, gece modu", ["tool:voice_volume/night_on"]),
+        ("Kendi sesini yeniden duymama (yankı)", ["code:core/echo.py:band_energies"]),
+        ("İnternetsiz konuşma tanıma (Whisper)", ["code:core/stt.py:WhisperSTT", "pkg:faster_whisper=faster-whisper"]),
+        ("Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi", ["code:providers/tts_piper.py:PiperTTS",
+                                                                   "code:providers/tts_kokoro.py:KokoroTTS",
+                                                                   "code:providers/tts_elevenlabs.py:ElevenLabsTTS",
+                                                                   "code:providers/tts_system.py:SystemTTS"]),
+        ("Yalnız iki ses: FRIDAY ve JARVIS", ["code:core/debate.py:jarvis_brain"]),
+    ]),
+    ("C", "Bilgisayarın tamamını kontrol", [
+        ("Fare: tıklama, çift / sağ tık, sürükleme, kaydırma", ["tool:computer_control/double_click", "tool:computer_control/scroll"]),
+        ("Klavye: yazma, tuş, kısayol", ["tool:computer_control/hotkey", "tool:computer_control/type"]),
+        ("Pencere öne getirme, kapatma", ["tool:computer_control/focus_window", "tool:computer_control/close_app"]),
+        ("Uygulama açma", ["tool:open_app"]),
+        ("Ses, parlaklık, medya tuşları", ["tool:computer_settings/volume_set", "tool:computer_settings/brightness_set"]),
+        ("Wi-Fi, güç, kapatma / yeniden başlatma", ["tool:pc_extra/wifi", "tool:pc_extra/power", "tool:windows_power/status"]),
+        ("Pencere ve işlem listesi, pano", ["tool:pc_extra/windows", "tool:pc_extra/processes", "tool:pc_extra/clipboard"]),
+        ("Masaüstü düzenleme, duvar kâğıdı", ["tool:desktop_control/organize", "tool:desktop_control/wallpaper"]),
+        ("Son işlemi geri alma", ["tool:undo", "code:core/undo.py:undo_last"]),
+        ("Masaüstü otomasyon paketleri", ["pkg:pyautogui", "pkg:mss", "pkg:pyperclip"]),
+    ]),
+    ("D", "Ekranı görme ve görsel analiz", [
+        ("Ekran görüntüsünü yapay zekâya gösterme", ["tool:screen_process", "code:core/screenview.py:capture"]),
+        ("Kamera görüntüsünü inceleme, kamerayı kapatma", ["tool:close_camera", "pkg:cv2=opencv-python"]),
+        ("Kitap / nesne tarayıp web'de araştırma", ["tool:scan_research", "tool:camera_scan"]),
+        ("Ekrandaki yazıyı okuma (OCR)", ["tool:file_processor/ocr"]),
+    ]),
+    ("E", "Otonom bilgisayar kullanımı", [
+        ("Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et", ["tool:screen_agent/start", "tool:screen_agent/resume",
+                                                               "code:core/screen_agent.py:default_decide"]),
+        ("Kullanıcı fareyi oynatınca kontrolü bırakma", ["code:core/screen_agent.py:mouse_pos"]),
+        ("Önemli adımda onay, parola yazmama", ["code:core/screen_agent.py:hud_confirm", "code:core/confirm.py:request"]),
+        ("Öğrendiği iş tariflerini hatırlama", ["code:core/screen_agent.py:save_recipe"]),
+    ]),
+    ("F", "İnternet ve tarayıcı", [
+        ("Siteye gitme, arama, tıklama, yazma, form doldurma", ["tool:browser_control/go_to", "tool:browser_control/fill_form"]),
+        ("Sekme yönetimi", ["tool:browser_control/new_tab", "tool:browser_control/close_tab"]),
+        ("Web araması, haber, fiyat, karşılaştırma", ["tool:web_search/news", "tool:web_search/price", "tool:web_search/compare"]),
+        ("Çok adımlı web ajanı", ["tool:web_agent/start"]),
+        ("Kullanıcının kendi Chrome'u (eklenti köprüsü)", ["tool:chrome_bridge/status", "code:core/chrome_bridge.py:__file__"]),
+        ("YouTube'da arama ve oynatma", ["tool:youtube_video/play", "pkg:yt_dlp=yt-dlp"]),
+        ("Tarayıcı motoru", ["pkg:playwright"]),
+    ]),
+    ("G", "Derin araştırma ve arka plan ajanları", [
+        ("Planlı, kaynaklı araştırma raporu", ["tool:web_search/research", "code:core/tasks/research.py:ResearchRunner"]),
+        ("Alıntıyı kaynağın gerçek metniyle doğrulama", ["code:core/tasks/research.py:quote_support"]),
+        ("Arka plan görevi: başlat, durum, yönlendir, bitir, iptal", ["tool:background_tasks/start", "tool:background_tasks/steer",
+                                                                     "tool:background_tasks/finish", "tool:background_tasks/cancel"]),
+        ("Yeniden başlatınca kaldığı adımdan devam", ["code:core/tasks/secure_checkpoint.py:checkpoint"]),
+        ("Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç)", ["tool:background_tasks/agents", "run:agents"]),
+    ]),
+    ("H", "Hafıza ve kişisel asistan", [
+        ("Kalıcı hafızaya kaydetme / unutma", ["tool:save_memory", "code:memory/memory_manager.py:forget"]),
+        ("Hafızada arama, geri çağırma", ["tool:recall_memory"]),
+        ("Oturumlar arası özet ve devamlılık", ["code:memory/continuity.py:__file__"]),
+        ("Konuşma geçmişinde arama", ["tool:search_history"]),
+        ("Hafızanın Ayarlar'da görünmesi", ["code:gui/window.py:__file__"]),
+    ]),
+    ("I", "Görev, proje ve planlama", [
+        ("Yapılacaklar listesi", ["tool:todo_list/add", "tool:todo_list/done"]),
+        ("Ajanda: gün, hafta, erteleme", ["tool:background_tasks/agenda_day", "tool:background_tasks/agenda_reschedule"]),
+        ("Kritik yol, bağımlılık sırası, gecikme payı", ["tool:studio_utilities/task_schedule", "run:schedule"]),
+        ("Öncelik matrisi, ağırlıklı seçenek karşılaştırma", ["tool:studio_utilities/priority_matrix",
+                                                             "tool:studio_utilities/weighted_options"]),
+        ("Bütçe özeti, birikim planı, eğilim, veri kalitesi", ["tool:studio_utilities/budget_summary",
+                                                              "tool:studio_utilities/savings_plan", "run:budget"]),
+        ("Kapasite simülasyonu", ["tool:capacity_simulation"]),
+        ("Plan ve bilişsel iş akışı", ["tool:background_tasks/plan", "tool:background_tasks/cognitive_start"]),
+    ]),
+    ("J", "Hatırlatıcılar ve rutinler", [
+        ("Tek seferlik hatırlatma", ["tool:reminder"]),
+        ("Günlük / haftalık / aylık rutin, şimdi çalıştır", ["tool:routines/add", "tool:routines/run_now"]),
+        ("Sessiz saatler", ["tool:routines/quiet_hours", "tool:quiet_mode/on"]),
+        ("Sabah özeti, hava durumu, haber", ["tool:weather_report", "tool:day_report", "code:core/news.py:headlines"]),
+        ("Yokken olanlar raporu", ["tool:while_away/report"]),
+    ]),
+    ("K", "Dosya ve belge yönetimi", [
+        ("Dosya bul, oku, yaz, taşı, adlandır, kopyala", ["tool:file_controller/find", "tool:file_controller/move",
+                                                         "tool:file_controller/rename", "run:files"]),
+        ("Geri dönüşüm kutusuna silme", ["tool:file_controller/delete", "pkg:send2trash"]),
+        ("PDF: metin, özet, Word'e çevirme", ["tool:file_processor/to_word", "pkg:pdfplumber", "pkg:pypdf"]),
+        ("Word okuma ve düzenleme", ["pkg:docx=python-docx"]),
+        ("Excel / CSV analiz, filtre, sıralama", ["tool:file_processor/analyze", "pkg:openpyxl"]),
+        ("PowerPoint okuma", ["pkg:pptx=python-pptx"]),
+        ("Görsel: boyutlandırma, sıkıştırma, dönüştürme", ["tool:file_processor/resize", "pkg:PIL=pillow"]),
+        ("Ses / video kırpma ve dönüştürme", ["bin:ffmpeg"]),
+    ]),
+    ("L", "Mesajlaşma, e-posta, uygulamalar", [
+        ("WhatsApp / Telegram mesajı ve okundu kontrolü", ["tool:send_message", "code:core/whatsapp_receipts.py:wait_for_receipt"]),
+        ("Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)", ["tool:apps/connect", "tool:apps/run",
+                                                                       "code:core/composio.py:execute", "run:composio"]),
+        ("Birden çok hesapta doğru hesabı seçme", ["tool:apps/account", "code:core/composio.py:choose_account"]),
+    ]),
+    ("M", "Akıllı ev", [
+        ("Home Assistant: ışık, priz, klima, perde, sahne", ["tool:smart_home/scene", "tool:smart_home/set"]),
+        ("Zamanlanmış cihaz işlemleri", ["tool:smart_home/timers", "tool:smart_home/cancel_timers"]),
+        ("WiZ ampuller", ["tool:wiz_light/discover"]),
+        ("Tuya / Smart Life", ["pkg:tinytuya"]),
+        ("Ev uyarıları", ["tool:home_alerts/on"]),
+        ("Cihaz hesabı", ["acct:Akıllı ev cihazın henüz yok; Home Assistant adresi ve anahtarı girilince çalışır"]),
+    ]),
+    ("N", "Telefon, tablet, TV, projeksiyon", [
+        ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
+                                                                 "pkg:qrcode"]),
+        ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
+        ("Cihaza içerik / dosya gönderme", ["tool:send_to_device", "tool:file_to_device"]),
+        ("Panoyu cihazdan alma", ["tool:clipboard_bridge"]),
+        ("Uzaktan kontrol paneli", ["code:core/remote_control.py:perform", "pkg:fastapi", "pkg:uvicorn"]),
+    ]),
+    ("O", "Projeksiyon ve Android TV (HY320)", [
+        ("Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları", ["tool:android_device", "code:core/adb_control.py:discover",
+                                                                    "code:core/adb_control.py:press"]),
+        ("Dokunma, kaydırma, yazı, ekran görüntüsü", ["code:core/adb_control.py:tap", "code:core/adb_control.py:swipe",
+                                                      "code:core/adb_control.py:type_text"]),
+        ("Çok adımlı projeksiyon görevleri", ["code:core/projector_agent.py:default_decide"]),
+        ("TV ekranında video / görsel / yazı", ["tool:tv_screen/video", "tool:tv_screen/image", "tool:tv_screen/text"]),
+        ("Alıcı uygulaması sürüm kontrolü", ["code:core/adb_control.py:auto_update_receiver"]),
+    ]),
+    ("P", "Hologram ve 3D masa", [
+        ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
+        ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
+        ("OBJ aç / kaydet", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
+        ("El hareketleri (MediaPipe)", ["code:core/hand_pose.py:pose", "pkg:mediapipe"]),
+        ("AR HUD kartları", ["tool:ar_hud/show"]),
+    ]),
+    ("Q", "Dünya ve harita", [
+        ("2D / 3D harita, rota, katmanlar", ["tool:normal_map/open", "tool:normal_map/route", "code:plugins/_map_route.py:__file__"]),
+    ]),
+    ("R", "Görsel üretme ve düzenleme", [
+        ("Sıfırdan resim, logo, düzenleme, indirme", ["tool:generate_image/new", "tool:generate_image/edit",
+                                                      "tool:generate_image/download", "code:core/image_studio.py:make"]),
+        ("Gemini hesapları arasında geçiş (7 hesap)", ["tool:gemini_accounts/status", "code:core/gemini_web.py:order"]),
+        ("Galeri ve görsel arama", ["tool:gallery/list", "tool:image_search"]),
+        ("Normal map üretme", ["tool:normal_map"]),
+    ]),
+    ("S", "Video ve medya", [
+        ("Yapay zekâyla video / animasyon (Remotion)", ["tool:video_studio/create", "code:core/video_studio.py:render",
+                                                        "bin:node"]),
+        ("Video oynatıcı: oynat, duraklat, sar, sessiz", ["tool:video_player/pause", "tool:video_player/seek_to"]),
+    ]),
+    ("T", "Blender ile 3D", [
+        ("Yeni proje, düzenleme, betik, önizleme, render", ["tool:blender_studio/new", "tool:blender_studio/edit",
+                                                            "tool:blender_studio/render"]),
+        ("Geri al / yinele, canlı Blender", ["tool:blender_studio/undo", "tool:blender_studio/redo",
+                                             "code:plugins/_blender_live.py:__file__"]),
+        ("Blender kılavuzunu öğrenme, öğrendiğini anlatma", ["tool:blender_studio/learn_all", "tool:blender_studio/lessons"]),
+        ("GLB dışa aktarma, animasyon", ["tool:blender_studio/glb", "tool:blender_studio/animation"]),
+        ("Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi", ["code:plugins/_blender_modern.py:overhangs",
+                                                                  "code:plugins/_blender_modern.py:frames",
+                                                                  "code:plugins/_blender_modern.py:cladding",
+                                                                  "code:plugins/_blender_modern.py:louvers", "run:modern"]),
+        ("Havuz, teras, şezlong, ağaç, çit, saksı, yol", ["code:plugins/_blender_modern.py:terrace_and_pool",
+                                                          "code:plugins/_blender_modern.py:landscape"]),
+        ("Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası",
+         ["code:plugins/_blender_modern.py:sky", "code:plugins/_blender_modern.py:eye_camera",
+          "code:plugins/_blender_modern.py:interior_camera", "code:plugins/_blender_modern.py:room_lights"]),
+        ("Blender programı", ["bin:blender"]),
+    ]),
+    ("U", "Mimari proje ve çizimler", [
+        ("Kat planı, mobilya, tavan, elektrik / aydınlatma planı", ["tool:architect/design", "code:core/arch_interior.py:furniture_plan",
+                                                                   "code:core/arch_interior.py:electrical_plan"]),
+        ("Kesit, görünüş, çatı planı, alan tablosu, vaziyet", ["code:core/arch_drawings.py:section",
+                                                               "code:core/arch_drawings.py:elevation",
+                                                               "code:core/arch_drawings.py:roof_plan",
+                                                               "code:core/arch_drawings.py:site_plan"]),
+        ("DXF (2D / 3D), A3 PDF pafta", ["code:core/arch_drawings.py:write_dxf", "code:core/arch_drawings.py:write_pdf",
+                                         "run:drawings"]),
+        ("IFC4 BIM, SketchUp Ruby, OBJ", ["code:core/arch_exchange.py:write_ifc", "code:core/arch_exchange.py:write_sketchup_rb",
+                                          "run:exchange"]),
+        ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
+        ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
+    ]),
+    ("V", "AutoCAD", [
+        ("Aç, 2D plan, 3D katı model, komut, geri al, kaydet", ["tool:autocad_live/open", "tool:autocad_live/plan2d",
+                                                               "tool:autocad_live/model3d", "tool:autocad_live/save"]),
+        ("AutoCAD programı", ["acct:AutoCAD henüz bilgisayarında kurulu değil; kurulunca canlı çalışır (Windows COM)"]),
+    ]),
+    ("W", "Photoshop", [
+        ("Görsel gönder, düzenle, geri al, kaydet, kısayollar", ["tool:photoshop/edit", "tool:photoshop/undo",
+                                                                "tool:photoshop/save", "tool:photoshop/shortcuts"]),
+        ("Photoshop programı", ["acct:Photoshop henüz bilgisayarında kurulu değil; kurulunca canlı çalışır"]),
+    ]),
+    ("X", "Yazılım geliştirme", [
+        ("Kod yazma, açıklama, çalıştırma", ["tool:code_helper/write", "tool:code_helper/run"]),
+        ("Kodlama ajanı: proje geliştir, durum, devam", ["tool:dev_agent", "code:core/coding_router.py:ladder"]),
+        ("GitHub: hazırla, geliştir, test, yayınla, birleştir", ["tool:github_develop/develop", "tool:github_develop/test",
+                                                                 "tool:github_develop/merge", "bin:git"]),
+        ("Web sitesi / oyun tasarlama (Arena)", ["tool:web_studio/create", "tool:web_studio/edit", "run:web"]),
+        ("Kodlama modeli ayarı (NVIDIA vb.)", ["tool:coding_setup/status"]),
+    ]),
+    ("Y", "Yeni yetenek öğrenme ve eklentiler", [
+        ("Yapamadığını öğrenip yeni araç yazma", ["tool:learn_new_skill", "code:core/sandbox/manager.py:__file__"]),
+        ("Eklenti inceleme ve onay", ["tool:plugin_review", "code:core/user_plugin_approval.py:approve"]),
+        ("Uygulamayı kullanmayı öğrenme", ["tool:application_learning/learn"]),
+        ("Paket kurma", ["tool:install_package"]),
+    ]),
+    ("Z", "Sistem izleme, sağlık ve güvenlik", [
+        ("CPU / RAM / GPU / disk / pil", ["tool:system_status", "tool:laptop_battery/status", "pkg:psutil"]),
+        ("Ağ kontrolü, disk temizliği", ["tool:network_check", "tool:disk_cleanup/scan"]),
+        ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
+        ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
+        ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
+        ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
+    ]),
+    ("AA", "Medya ve eğlence", [
+        ("Satranç: oyna, ipucu, öğret", ["tool:chess/hint", "tool:chess/teach", "run:chess"]),
+        ("Tartışma odası (FRIDAY + JARVIS)", ["tool:debate_room/open", "tool:debate_room/summary"]),
+        ("Odak modu, gece vardiyası", ["tool:focus_mode/start", "tool:night_shift/schedule"]),
+    ]),
+    ("AB", "Diğer araçlar", [
+        ("Uçuş arama", ["tool:flight_finder"]),
+        ("Döviz", ["tool:currency"]),
+        ("Oyun güncelleme", ["tool:game_updater/update"]),
+        ("Wake-on-LAN", ["tool:wake_lan/wake"]),
+        ("Protokoller (kayıtlı komut zincirleri)", ["tool:protocol/run"]),
+        ("İş durumu, durum raporu, kontrol merkezi", ["tool:work_status", "tool:status_report", "tool:control_center/open"]),
+        ("Pencere yanıp sönen uygulamalar", ["tool:window_flash"]),
+    ]),
+]
+
+
+# ── tool declarations (what the voice session can call) ──────────────────────
+
+_MAIN_TOOLS = ("save_memory", "recall_memory", "screen_process", "close_camera", "system_status", "undo",
+               "manage_monitor")
+
+
+@lru_cache(maxsize=1)
+def declarations() -> dict:
+    """{tool name: declaration JSON text} for every tool the voice session offers."""
+    from core.action_loader import discover_actions
+    from core.plugin_loader import discover_plugins
+    acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=lambda _m: None)
+    plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=lambda _m: None)
+    out = {d["name"]: json.dumps(d, ensure_ascii=False) for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    for name in _MAIN_TOOLS:                               # main.py's own tools
+        if f'"name": "{name}"' in main:
+            out.setdefault(name, main[main.index(f'"name": "{name}"'):][:3000])
+    return out
+
+
+@lru_cache(maxsize=256)
+def _defines(rel: str, name: str) -> bool:
+    path = ROOT / rel
+    if not path.is_file():
+        return False
+    if name == "__file__":
+        return True
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError):
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+            return True
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return True
+    return False
+
+
+def _has_pkg(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _has_bin(name: str) -> bool:
+    if shutil.which(name):
+        return True
+    if name == "blender":
+        try:
+            from plugins import blender_studio
+            return bool(blender_studio.executable())
+        except Exception:
+            return False
+    return False
+
+
+# ── real offline attempts ─────────────────────────────────────────────────────
+
+def _run_intent():
+    from core import intent
+    a, b = intent.kind("Chrome'u aç"), intent.kind("nasılsın bugün")
+    return (a != b, f"'Chrome'u aç' → {a}, 'nasılsın bugün' → {b}")
+
+
+def _run_agents():
+    names = sorted(p.stem for p in (ROOT / "agents").glob("*.md"))
+    return (len(names) >= 3, f"{len(names)} ajan tanımı: {', '.join(names[:8])}")
+
+
+def _run_schedule():
+    from core import studio_utilities as su
+    tasks = [{"id": "Temel", "minutes": 5}, {"id": "Kaba yapı", "minutes": 20, "depends": ["Temel"]},
+             {"id": "Tesisat", "minutes": 8, "depends": ["Kaba yapı"]}, {"id": "Peyzaj", "minutes": 3, "depends": ["Temel"]}]
+    out = su.run("task_schedule", {"tasks": tasks})
+    text = json.dumps(out, ensure_ascii=False, default=str)
+    return ("33" in text and "Tesisat" in text, f"kritik yol 33 birim: {text[:120]}")
+
+
+def _run_budget():
+    from core import studio_utilities as su
+    out = su.run("budget_summary", {"income": 1000, "expenses": [{"category": "Kira", "amount": 600},
+                                                                  {"category": "Market", "amount": 250}]})
+    return (str(out.get("remaining")) in ("150", "150.0", "150.00"), f"bütçe: kalan {out.get('remaining')}")
+
+
+def _run_files():
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "deneme.txt"
+        p.write_text("FRIDAY", encoding="utf-8")
+        q = p.rename(Path(tmp) / "deneme2.txt")
+        return (q.read_text(encoding="utf-8") == "FRIDAY", "geçici klasörde yaz / adlandır / oku tamam")
+
+
+def _run_composio():
+    from core import composio
+    ok = composio.is_configured()
+    return (None if not ok else True, "Composio anahtarı kayıtlı" if ok else
+            "Composio anahtarı yok: Ayarlar → Bağlantılar → Composio anahtarını gir (ücretsiz plan)")
+
+
+def _run_obj():
+    from core import holo_desk
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "kup.obj"
+        p.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        parsed = holo_desk.parse_obj(p.read_text(encoding="utf-8"))
+        n = len(parsed[0]) if isinstance(parsed, tuple) else len(getattr(parsed, "vertices", []) or parsed or [])
+        return (n >= 3, f"OBJ okundu ({n} köşe)")
+
+
+def _villa():
+    return json.loads((ROOT / "tests" / "data_modern_villa.json").read_text(encoding="utf-8"))
+
+
+def _run_modern():
+    from plugins import _blender_brain as brain
+    from plugins._arch_layout import Building
+    plan = _villa()
+    problems = brain.check_plan(plan)
+    b = Building(plan)
+    full = [o for f in b.levels for w in f.walls for o in w.openings if o.kind == "window" and o.bottom == 0.0]
+    return (not problems and bool(full), f"örnek modern villa planı temiz; {len(full)} boydan boya cam"
+            if not problems else "plan sorunları: " + "; ".join(problems[:3]))
+
+
+def _run_drawings():
+    from core import arch_drawings as ad
+    from plugins import architect
+    with tempfile.TemporaryDirectory() as tmp:
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        sheets = ad.drawing_set(plan)
+        dxf = Path(tmp) / "plan.dxf"
+        ad.write_dxf(sheets, dxf) if _accepts(ad.write_dxf, 2) else ad.write_dxf(sheets[0], dxf)
+        size = dxf.stat().st_size if dxf.exists() else 0
+        return (size > 1000, f"{len(sheets)} pafta çizildi, DXF {size // 1024} KB")
+
+
+def _run_exchange():
+    from core import arch_exchange as ax
+    from plugins import architect
+    with tempfile.TemporaryDirectory() as tmp:
+        plan = json.loads(json.dumps(architect.SAMPLE))
+        ifc, obj = Path(tmp) / "bina.ifc", Path(tmp) / "bina.obj"
+        ax.write_ifc(plan, ifc)
+        ax.write_obj(plan, obj)
+        good = ifc.is_file() and "IFC4" in ifc.read_text(encoding="utf-8", errors="ignore")[:4000] and obj.stat().st_size > 500
+        return (good, f"IFC {ifc.stat().st_size // 1024} KB, OBJ {obj.stat().st_size // 1024} KB")
+
+
+def _run_web():
+    from core import web_studio
+    probs = web_studio.static_problems("<!doctype html><html><head><title>t</title></head><body><h1>Merhaba</h1></body></html>")
+    return (isinstance(probs, (list, tuple)), f"site denetleyicisi çalışıyor ({len(probs)} not)")
+
+
+def _run_chess():
+    from core import chess_engine
+    return (callable(chess_engine.search), "satranç motoru yüklü")
+
+
+def _accepts(fn, n) -> bool:
+    import inspect
+    try:
+        return len(inspect.signature(fn).parameters) >= n
+    except (TypeError, ValueError):
+        return False
+
+
+RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
+        "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess}
+
+
+# ── one feature → one audit row ───────────────────────────────────────────────
+
+def check_feature(checks) -> tuple[str, str, str]:
+    broken, missing, notes, fixes, info = [], [], [], [], []
+    decls = None
+    for spec in checks:
+        kind, _, arg = spec.partition(":")
+        if kind == "tool":
+            decls = decls if decls is not None else declarations()
+            name, _, action = arg.partition("/")
+            text = decls.get(name)
+            if text is None:
+                broken.append(f"'{name}' aracı sese bağlı değil")
+            elif action and action not in text:
+                broken.append(f"'{name}' aracında '{action}' işlemi yok")
+            else:
+                notes.append(arg)
+        elif kind == "code":
+            rel, _, name = arg.rpartition(":")
+            if not _defines(rel, name):
+                broken.append(f"{rel} içinde {name} yok")
+        elif kind == "pkg":
+            module, _, pip = arg.partition("=")
+            if not _has_pkg(module):
+                missing.append(pip or module)
+                fixes.append(f"{CMD}py -m pip install {pip or module}")
+        elif kind == "bin":
+            if not _has_bin(arg):
+                missing.append(arg)
+                fixes.append({"ffmpeg": f"{CMD}winget install --id Gyan.FFmpeg -e",
+                              "git": f"{CMD}winget install --id Git.Git -e",
+                              "node": f"{CMD}winget install --id OpenJS.NodeJS.LTS -e",
+                              "blender": f"{CMD}winget install --id BlenderFoundation.Blender -e"}.get(arg, f"{arg} kur"))
+        elif kind == "run":
+            fn = RUNS.get(arg)
+            try:
+                ok, detail = fn() if fn else (False, f"{arg}: deneme yok")
+            except Exception as exc:
+                ok, detail = False, f"{type(exc).__name__}: {str(exc)[:120]}"
+            if ok is None:
+                info.append(detail)
+            elif ok:
+                notes.append(f"denendi: {detail}")
+            else:
+                broken.append(f"deneme başarısız: {detail}")
+        elif kind == "acct":
+            info.append(arg)
+    if broken:
+        return FAIL, "KOPUK: " + "; ".join(broken), "Bu özellik kodda var ama bağlantısı kopuk; geliştiriciye / kod ajanına bildir."
+    if missing:
+        return WARN, "Eksik: " + ", ".join(missing) + (" · " + "; ".join(info) if info else ""), "\n".join(fixes)
+    if info and not notes:
+        return SKIP, "; ".join(info), ""
+    detail = "bağlı ve hazır" + (f" ({', '.join(n for n in notes if not n.startswith('denendi'))[:120]})"
+                                 if any(not n.startswith("denendi") for n in notes) else "")
+    tried = [n for n in notes if n.startswith("denendi")]
+    if tried:
+        detail += " · " + " · ".join(tried)
+    if info:
+        detail += " · " + "; ".join(info)
+    return OK, detail, ""
+
+
+def items():
+    """[(title, fn)] for the system audit — one per feature, titled 'A · Bölüm · Özellik'."""
+    out = []
+    for letter, section, feats in CATALOG:
+        for feature, checks in feats:
+            out.append((f"{letter} · {section} · {feature}", lambda checks=tuple(checks): check_feature(checks)))
+    return out
+
+
+def count() -> int:
+    return sum(len(f) for _l, _s, f in CATALOG)
+
+
+def markdown() -> str:
+    """The A–Z list as text (docs/FRIDAY_OZELLIKLER.md is written from this)."""
+    lines = ["# FRIDAY — A'dan Z'ye bütün özellikler", "",
+             f"{count()} özellik, {len(CATALOG)} bölüm. Her satır sistem denetiminde ayrı denenir "
+             "(SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).", ""]
+    for letter, section, feats in CATALOG:
+        lines.append(f"## {letter}. {section}")
+        for feature, checks in feats:
+            where = ", ".join(c.split(":", 1)[1] for c in checks if c.startswith("tool:"))
+            lines.append(f"- {feature}" + (f" — `{where}`" if where else ""))
+        lines.append("")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    for title, fn in items():
+        st, det, fix = fn()
+        print(f"[{st}] {title}: {det[:160]}" + (f"\n      → {fix}" if fix and st != OK else ""))

@@ -174,6 +174,21 @@ edilemez. Kaynaklar elle kaydedilir; güven etiketi kullanıcı seçimine dayan�
 Gerçek uygulama kapsamı ve eksikler 471–499 maddelerinin durum alanlarında
 görülebilir. Ayrı kişiselleştirme sayfası geri getirilmemiştir.
 
+## FRIDAY A'dan Z'ye özellik kataloğu ve modern mimari
+
+- **Bütün özellikler tek listede:** [docs/FRIDAY_OZELLIKLER.md](docs/FRIDAY_OZELLIKLER.md) — 28 bölüm (A–Z, AA, AB),
+  146 özellik. Liste `core/feature_catalog.py`'dan üretilir; Sistem Denetimi'nde **ÖZELLİK KATALOĞU (A–Z)** grubu her
+  özelliği ayrı satırda dener: sesin aracı gerçekten çağırabildiğini (araç ve işlem kayıtlı mı, kopuk mu), kodun
+  yerinde olduğunu, gereken paket / programın kurulu olduğunu (değilse cmd satırıyla) ve güvenli olanlarda gerçek bir
+  çevrimdışı denemeyi (kritik yol, bütçe, DXF / IFC / OBJ, modern villa planı, OBJ okuma, satranç …). Bir araç ya da
+  işlem kaybolursa test (`tests/test_feature_catalog.py`) kırılır.
+- **Modern mimari (Blender):** `plugins/_blender_modern.py` — boydan boya cam, konsol saçaklar, beyaz cephe çerçevesi,
+  ahşap / taş / antrasit kaplama, ahşap jaluzi, parke, havuz (taşmalı kenar, mozaik, su, harpuşta), dış teras,
+  şezlong, huş / yuvarlak ağaç, çit, saksı, basamak taşı yol; fiziksel gökyüzü (gün / sabah / altın saat / akşam),
+  akşam odalardan sıcak ışık, göz hizasında iki noktalı perspektif kamera ve iç mekân kamerası. Hepsi planın kendi
+  alanlarıyla gelir (`"style": {"facade": "modern"}`, `"modern"`, `"pool"`, `"terrace"`, `"landscape"`, `"render"`);
+  kullanıcı istemedikçe havuz, ağaç ya da çit eklenmez. Örnek: `tests/data_modern_villa.json`.
+
 ## 📦 Configurable engines
 
 Until now this was a Gemini assistant, and only that. If you had no quota left, no

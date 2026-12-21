@@ -48,7 +48,7 @@ def _kit_env():
             mod.__file__ = str(lay)
             sys.modules[modname] = mod
             exec(compile(lay.read_text(encoding="utf8"), str(lay), "exec"), mod.__dict__)
-    for name in ("_blender_kit.py", "_blender_arch.py"):
+    for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py"):
         f = Path(FRIDAY_DIR) / "plugins" / name
         if f.is_file():
             exec(compile(f.read_text(encoding="utf8"), str(f), "exec"), env)
@@ -94,18 +94,25 @@ def _issues():
     ctx = bpy.context
     ctx.view_layer.update()
     boxes = []
+    terrain = []
     for o in ctx.scene.objects:
-        if o.type not in ("MESH", "CURVE", "FONT") or (o.get("friday_floor") or o.get("aether_floor")) or o.hide_render:
+        if o.type not in ("MESH", "CURVE", "FONT") or o.hide_render:
             continue
         pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
-        boxes.append((o.name, Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))),
-                      Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))))
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        if o.get("friday_floor") or o.get("aether_floor"):
+            terrain.append(hi.z)                        # parts standing on the ground are supported
+            continue
+        boxes.append((o.name, lo, hi))
     if len(boxes) < 2:
         return []
     span = max(max(b[2][i] for b in boxes) - min(b[1][i] for b in boxes) for i in range(3))
     tol = max(span * 0.004, 0.002)
     out = []
     for i, a in enumerate(boxes):
+        if any(a[1].z <= t + tol for t in terrain):
+            continue
         if not any(j != i and all(a[1][k] - tol <= b[2][k] and b[1][k] - tol <= a[2][k] for k in range(3))
                    for j, b in enumerate(boxes)):
             out.append(f"'{a[0]}' hiçbir parçaya değmiyor (havada / kopuk).")

@@ -30,6 +30,7 @@ from plugins/_arch_layout.py, the geometry the drawings and AutoCAD use too; sta
 """
 from __future__ import annotations
 
+import json
 import math
 
 import bmesh
@@ -160,7 +161,21 @@ def window(name, wall, u, width, height, bottom, mats):
     c = wall.point(u, bottom + height / 2)
     rz = math.degrees(math.atan2(wall.normal.y, wall.normal.x)) - 90.0     # local -y … +y = inside … outside
     e = _anchor(name, c, rz)
-    f, d = 0.065, min(0.09, wall.t * 0.6)
+    f, d = (0.045 if mats.get("modern") else 0.065), min(0.09, wall.t * 0.6)
+    if mats.get("modern") and bottom < 0.2:                 # floor-to-ceiling glass: slim frame, panels ~1.3 m
+        parts = [box(f"{name} kasa sol", (f, d, height), (-width / 2 + f / 2, 0, 0), bevel=0.002),
+                 box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.002),
+                 box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.002),
+                 box(f"{name} kasa alt", (width, d, f), (0, 0, -height / 2 + f / 2), bevel=0.002)]
+        panels = max(1, round(width / 1.3))
+        for k in range(1, panels):
+            parts.append(box(f"{name} kayıt {k}", (f * 0.8, d * 0.9, height - 2 * f),
+                             (-width / 2 + width * k / panels, 0, 0), bevel=0.002))
+        for p in parts:
+            assign(_part(e, p), mats["frame"])
+        glass_ = box(f"{name} cam", (width - 2 * f + 0.002, 0.012, height - 2 * f + 0.002), (0, 0, 0), bevel=0)
+        assign(_part(e, glass_), mats["glass"])
+        return e
     parts = [box(f"{name} kasa sol", (f, d, height), (-width / 2 + f / 2, 0, 0), bevel=0.004),
              box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.004),
              box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.004),
@@ -281,9 +296,27 @@ def roof_tiles(name, color=(0.45, 0.13, 0.08)):
 def _materials(style):
     s = style or {}
     facade_kind = s.get("facade", "plaster")
-    fc = tuple(s.get("facade_color") or (0.86, 0.83, 0.77))
+    modern = facade_kind == "modern"
+    fc = tuple(s.get("facade_color") or ((0.9, 0.9, 0.88) if modern else (0.86, 0.83, 0.77)))
     facade = brick("Cephe tuğla", fc if s.get("facade_color") else (0.55, 0.22, 0.14)) if facade_kind == "brick" else \
         stone("Cephe taş", fc) if facade_kind == "stone" else plaster("Cephe sıva", fc)
+    if modern:                       # smooth white render, anthracite aluminium frames, white copings
+        return {
+            "modern": True,
+            "facade": facade,
+            "inner": plaster("İç duvar", (0.93, 0.92, 0.9)),
+            "slab": plaster("Döşeme alnı", fc),
+            "base": stone("Subasman", tuple(s.get("base_color") or (0.62, 0.6, 0.57))),
+            "roof": roof_tiles("Kiremit", tuple(s.get("roof_color") or (0.2, 0.2, 0.21))),
+            "flat_roof": stone("Teras", (0.5, 0.5, 0.49)),
+            "frame": metal("Alüminyum doğrama", tuple(s.get("frame_color") or (0.04, 0.04, 0.045)), 0.45),
+            "glass": glass("Cam", (0.82, 0.88, 0.9), 0.0),
+            "sill": plaster("Harpuşta", fc),
+            "door": wood("Kapı", tuple(s.get("door_color") or (0.36, 0.22, 0.12))),
+            "metal": metal("Metal", (0.05, 0.05, 0.055), 0.4),
+            "rail_glass": glass("Korkuluk camı", (0.85, 0.92, 0.94), 0.02),
+            "stairs": stone("Merdiven", (0.78, 0.76, 0.72)),
+        }
     return {
         "facade": facade,
         "inner": plaster("İç duvar", (0.92, 0.91, 0.88)),
@@ -860,6 +893,10 @@ def building(plan):
             print("FRIDAY_FURNISH_FAILED::" + root_note[:300])
     if b.site:                                             # the parcel, its kerb and the road
         site_works(b, mats)
+    holes = []
+    modern = globals().get("modern_parts")                 # plugins/_blender_modern.py, loaded after this file
+    if modern is not None and (b.modern or any(p.get(k) for k in ("pool", "terrace", "landscape"))):
+        holes = modern(b, p, mats) or []
     for ex in p.get("extras") or []:                       # the user's own additions: pool, garden, fence …
         code = str(ex.get("code") or "")
         if not code.strip():
@@ -880,10 +917,127 @@ def building(plan):
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     root["notes"] = "\n".join(b.notes)
+    root["friday_building"] = True
+    root["friday_bbox"] = [b.x0, b.y0, 0.0, b.x1, b.y1, float(b.ridge_height())]
+    root["friday_holes"] = [list(h) for h in holes]       # the ground opens over the pools
+    root["friday_plan"] = json.dumps(p, ensure_ascii=False)
     return root
 
 
-def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0):
+def _building_root():
+    return next((o for o in bpy.context.scene.objects if o.get("friday_building")), None)
+
+
+def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0, plan=None):
+    """Grass site, sun and sky for buildings, and an architectural camera.
+
+    With a plan (building_project passes it) the plan's "render" block decides the view and the light:
+    a physical sky at the chosen time of day, a level eye-height camera with shifted lens for modern
+    buildings (the classic two-point perspective), an aerial view, or a view inside a room."""
+    root = _building_root()
+    if plan is None and root is not None and root.get("friday_plan"):
+        try:
+            plan = json.loads(root["friday_plan"])
+        except (TypeError, ValueError):
+            plan = None
+    if plan is None or globals().get("sky") is None:
+        return _outdoor_classic(target, samples, yaw, pitch)
+    return _outdoor_plan(plan, root, samples)
+
+
+def _ground(scene, span, holes=()):
+    """A thick lawn slab (so pools can open through it) wide enough to reach the horizon."""
+    half = span * 3
+    site = _prism("Arazi", [(-half, -half), (half, -half), (half, half), (-half, half)], -0.06, -0.001)
+    if holes:
+        _cut(site, [(((x0 + x1) / 2, (y0 + y1) / 2, -0.03), (x1 - x0 - 0.02, y1 - y0 - 0.02, 1.0), 0)
+                    for x0, y0, x1, y1 in holes])
+        for o in list(scene.objects):                       # the parcel lawn over the pool opens too
+            if o.name == "Parsel":
+                _cut(o, [(((x0 + x1) / 2, (y0 + y1) / 2, 0.0), (x1 - x0 - 0.02, y1 - y0 - 0.02, 1.0), 0)
+                         for x0, y0, x1, y1 in holes])
+    site["friday_floor"] = True
+    mat, nt, bsdf = _principled("Çim")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.35
+    noise.inputs["Detail"].default_value = 8.0
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.06, 0.12, 0.03, 1)
+    ramp.color_ramp.elements[1].color = (0.17, 0.26, 0.07, 1)
+    fine = nt.nodes.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value = 180.0
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.6
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(fine.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    _set(bsdf, "Roughness", 0.95)
+    assign(site, mat)                                       # a cut leaves an empty slot: replace, never append
+    return site
+
+
+def _outdoor_plan(plan, root, samples):
+    scene = bpy.context.scene
+    r = dict(plan.get("render") or {})
+    is_modern = bool(plan.get("modern")) or (plan.get("style") or {}).get("facade") == "modern" or \
+        bool(plan.get("pool") or plan.get("landscape"))
+    view = str(r.get("view") or ("eye" if is_modern else "aerial"))
+    time = str(r.get("time") or "day")
+    bbox = list(root["friday_bbox"]) if root is not None and root.get("friday_bbox") else None
+    holes = [tuple(h) for h in (root.get("friday_holes") or [])] if root is not None else []
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]
+    span = max((size(o).length for o in objs), default=10.0)
+    _ground(scene, max(span, 40.0), holes)
+    azimuth = float(r.get("sun", -35.0))
+    sky(time, azimuth)
+    lights = r.get("interior_lights")
+    if lights or (lights is None and (time in ("dusk", "golden") or view == "interior")):
+        L = _layout()
+        try:
+            room_lights(L.Building(plan))
+        except Exception as exc:
+            print(f"[yutulan hata] _blender_arch.py oda ışığı: {type(exc).__name__}: {exc}")
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = samples
+    try:
+        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.max_bounces = 8
+        scene.cycles.caustics_reflective = False
+        scene.cycles.caustics_refractive = False
+        scene.cycles.blur_glossy = 1.0
+    except AttributeError:
+        pass
+    import _cycles
+    scene.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", True)
+    try:
+        scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = "AgX - Medium High Contrast"
+        scene.view_settings.exposure = float(r.get("exposure", 1.0 if view == "interior" else 0.0))
+    except Exception as _exc:
+        print(f"[yutulan hata] _blender_arch.py: {type(_exc).__name__}: {_exc}")
+    if view == "interior":
+        L = _layout()
+        cam = interior_camera(L.Building(plan), r.get("room"), r.get("floor", 0), float(r.get("lens", 16.0)))
+        if cam is not None:
+            return cam
+    if bbox is not None:
+        x0, y0, z0, x1, y1, z1 = bbox
+        for h in holes:                                      # the pool belongs in the picture
+            x0, y0, x1, y1 = min(x0, h[0]), min(y0, h[1]), max(x1, h[2]), max(y1, h[3])
+        lo, hi = Vector((x0, y0, 0.0)), Vector((x1, y1, z1))
+    else:
+        pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box] or [Vector((0, 0, 0))]
+        lo = Vector((min(q.x for q in pts), min(q.y for q in pts), 0.0))
+        hi = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts)))
+    if view == "eye":
+        return eye_camera(lo, hi, yaw=float(r.get("yaw", -30.0)), lens=float(r.get("lens", 24.0)))
+    keep = [o for o in objs if not o.get("friday_plant")]
+    return frame_camera(keep, yaw=float(r.get("yaw", -32.0)), pitch=float(r.get("pitch", 22.0)),
+                        lens=float(r.get("lens", 35.0)), margin=1.06)
+
+
+def _outdoor_classic(target=None, samples=128, yaw=-32.0, pitch=10.0):
     """Grass site, sun and sky for buildings, and an architectural camera (35 mm)."""
     scene = bpy.context.scene
     objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor"))]

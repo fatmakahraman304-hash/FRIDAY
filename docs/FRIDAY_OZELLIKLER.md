@@ -1,0 +1,206 @@
+# FRIDAY — A'dan Z'ye bütün özellikler
+
+146 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+
+## A. Yapay zekâ beyni
+- Doğal dilde konuşma (Türkçe / İngilizce)
+- Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
+- Görev mi sohbet mi ayırma
+- 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
+- 1.000 maddelik yetenek kataloğunda arama — `thinking_studio/search`
+- Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri — `core_modes/draft`
+- Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)
+- Ne yapabildiğini anlatma — `capabilities, assistant_help`
+
+## B. Sesli asistan ve konuşma
+- Gerçek zamanlı sesli konuşma (Gemini Live)
+- 'Hey FRIDAY' uyandırma kelimesi
+- Bas-konuş kısayolu (Ctrl+Space)
+- Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi
+- Ses seviyesi, gece modu — `voice_volume/night_on`
+- Kendi sesini yeniden duymama (yankı)
+- İnternetsiz konuşma tanıma (Whisper)
+- Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
+- Yalnız iki ses: FRIDAY ve JARVIS
+
+## C. Bilgisayarın tamamını kontrol
+- Fare: tıklama, çift / sağ tık, sürükleme, kaydırma — `computer_control/double_click, computer_control/scroll`
+- Klavye: yazma, tuş, kısayol — `computer_control/hotkey, computer_control/type`
+- Pencere öne getirme, kapatma — `computer_control/focus_window, computer_control/close_app`
+- Uygulama açma — `open_app`
+- Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
+- Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
+- Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
+- Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
+- Son işlemi geri alma — `undo`
+- Masaüstü otomasyon paketleri
+
+## D. Ekranı görme ve görsel analiz
+- Ekran görüntüsünü yapay zekâya gösterme — `screen_process`
+- Kamera görüntüsünü inceleme, kamerayı kapatma — `close_camera`
+- Kitap / nesne tarayıp web'de araştırma — `scan_research, camera_scan`
+- Ekrandaki yazıyı okuma (OCR) — `file_processor/ocr`
+
+## E. Otonom bilgisayar kullanımı
+- Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et — `screen_agent/start, screen_agent/resume`
+- Kullanıcı fareyi oynatınca kontrolü bırakma
+- Önemli adımda onay, parola yazmama
+- Öğrendiği iş tariflerini hatırlama
+
+## F. İnternet ve tarayıcı
+- Siteye gitme, arama, tıklama, yazma, form doldurma — `browser_control/go_to, browser_control/fill_form`
+- Sekme yönetimi — `browser_control/new_tab, browser_control/close_tab`
+- Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
+- Çok adımlı web ajanı — `web_agent/start`
+- Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
+- YouTube'da arama ve oynatma — `youtube_video/play`
+- Tarayıcı motoru
+
+## G. Derin araştırma ve arka plan ajanları
+- Planlı, kaynaklı araştırma raporu — `web_search/research`
+- Alıntıyı kaynağın gerçek metniyle doğrulama
+- Arka plan görevi: başlat, durum, yönlendir, bitir, iptal — `background_tasks/start, background_tasks/steer, background_tasks/finish, background_tasks/cancel`
+- Yeniden başlatınca kaldığı adımdan devam
+- Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) — `background_tasks/agents`
+
+## H. Hafıza ve kişisel asistan
+- Kalıcı hafızaya kaydetme / unutma — `save_memory`
+- Hafızada arama, geri çağırma — `recall_memory`
+- Oturumlar arası özet ve devamlılık
+- Konuşma geçmişinde arama — `search_history`
+- Hafızanın Ayarlar'da görünmesi
+
+## I. Görev, proje ve planlama
+- Yapılacaklar listesi — `todo_list/add, todo_list/done`
+- Ajanda: gün, hafta, erteleme — `background_tasks/agenda_day, background_tasks/agenda_reschedule`
+- Kritik yol, bağımlılık sırası, gecikme payı — `studio_utilities/task_schedule`
+- Öncelik matrisi, ağırlıklı seçenek karşılaştırma — `studio_utilities/priority_matrix, studio_utilities/weighted_options`
+- Bütçe özeti, birikim planı, eğilim, veri kalitesi — `studio_utilities/budget_summary, studio_utilities/savings_plan`
+- Kapasite simülasyonu — `capacity_simulation`
+- Plan ve bilişsel iş akışı — `background_tasks/plan, background_tasks/cognitive_start`
+
+## J. Hatırlatıcılar ve rutinler
+- Tek seferlik hatırlatma — `reminder`
+- Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
+- Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
+- Sabah özeti, hava durumu, haber — `weather_report, day_report`
+- Yokken olanlar raporu — `while_away/report`
+
+## K. Dosya ve belge yönetimi
+- Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
+- Geri dönüşüm kutusuna silme — `file_controller/delete`
+- PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
+- Word okuma ve düzenleme
+- Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
+- PowerPoint okuma
+- Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
+- Ses / video kırpma ve dönüştürme
+
+## L. Mesajlaşma, e-posta, uygulamalar
+- WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`
+- Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
+- Birden çok hesapta doğru hesabı seçme — `apps/account`
+
+## M. Akıllı ev
+- Home Assistant: ışık, priz, klima, perde, sahne — `smart_home/scene, smart_home/set`
+- Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
+- WiZ ampuller — `wiz_light/discover`
+- Tuya / Smart Life
+- Ev uyarıları — `home_alerts/on`
+- Cihaz hesabı
+
+## N. Telefon, tablet, TV, projeksiyon
+- FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
+- Ortak beyin ve hafıza senkronu
+- Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
+- Panoyu cihazdan alma — `clipboard_bridge`
+- Uzaktan kontrol paneli
+
+## O. Projeksiyon ve Android TV (HY320)
+- Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları — `android_device`
+- Dokunma, kaydırma, yazı, ekran görüntüsü
+- Çok adımlı projeksiyon görevleri
+- TV ekranında video / görsel / yazı — `tv_screen/video, tv_screen/image, tv_screen/text`
+- Alıcı uygulaması sürüm kontrolü
+
+## P. Hologram ve 3D masa
+- Holo Masa aç / kapat / nesne / sıfırla — `holo_desk/open, holo_desk/object, holo_desk/reset`
+- Kameradaki nesneden 3D model — `holo_desk/scan3d`
+- OBJ aç / kaydet
+- El hareketleri (MediaPipe)
+- AR HUD kartları — `ar_hud/show`
+
+## Q. Dünya ve harita
+- 2D / 3D harita, rota, katmanlar — `normal_map/open, normal_map/route`
+
+## R. Görsel üretme ve düzenleme
+- Sıfırdan resim, logo, düzenleme, indirme — `generate_image/new, generate_image/edit, generate_image/download`
+- Gemini hesapları arasında geçiş (7 hesap) — `gemini_accounts/status`
+- Galeri ve görsel arama — `gallery/list, image_search`
+- Normal map üretme — `normal_map`
+
+## S. Video ve medya
+- Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
+- Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
+
+## T. Blender ile 3D
+- Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
+- Geri al / yinele, canlı Blender — `blender_studio/undo, blender_studio/redo`
+- Blender kılavuzunu öğrenme, öğrendiğini anlatma — `blender_studio/learn_all, blender_studio/lessons`
+- GLB dışa aktarma, animasyon — `blender_studio/glb, blender_studio/animation`
+- Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi
+- Havuz, teras, şezlong, ağaç, çit, saksı, yol
+- Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası
+- Blender programı
+
+## U. Mimari proje ve çizimler
+- Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
+- Kesit, görünüş, çatı planı, alan tablosu, vaziyet
+- DXF (2D / 3D), A3 PDF pafta
+- IFC4 BIM, SketchUp Ruby, OBJ
+- Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
+- Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
+
+## V. AutoCAD
+- Aç, 2D plan, 3D katı model, komut, geri al, kaydet — `autocad_live/open, autocad_live/plan2d, autocad_live/model3d, autocad_live/save`
+- AutoCAD programı
+
+## W. Photoshop
+- Görsel gönder, düzenle, geri al, kaydet, kısayollar — `photoshop/edit, photoshop/undo, photoshop/save, photoshop/shortcuts`
+- Photoshop programı
+
+## X. Yazılım geliştirme
+- Kod yazma, açıklama, çalıştırma — `code_helper/write, code_helper/run`
+- Kodlama ajanı: proje geliştir, durum, devam — `dev_agent`
+- GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
+- Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
+- Kodlama modeli ayarı (NVIDIA vb.) — `coding_setup/status`
+
+## Y. Yeni yetenek öğrenme ve eklentiler
+- Yapamadığını öğrenip yeni araç yazma — `learn_new_skill`
+- Eklenti inceleme ve onay — `plugin_review`
+- Uygulamayı kullanmayı öğrenme — `application_learning/learn`
+- Paket kurma — `install_package`
+
+## Z. Sistem izleme, sağlık ve güvenlik
+- CPU / RAM / GPU / disk / pil — `system_status, laptop_battery/status`
+- Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
+- Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
+- İmzalı güncelleme — `self_update/check`
+- Tam Yetki ve onay sistemi — `full_authority/status`
+- Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
+
+## AA. Medya ve eğlence
+- Satranç: oyna, ipucu, öğret — `chess/hint, chess/teach`
+- Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
+- Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
+
+## AB. Diğer araçlar
+- Uçuş arama — `flight_finder`
+- Döviz — `currency`
+- Oyun güncelleme — `game_updater/update`
+- Wake-on-LAN — `wake_lan/wake`
+- Protokoller (kayıtlı komut zincirleri) — `protocol/run`
+- İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
+- Pencere yanıp sönen uygulamalar — `window_flash`
+
