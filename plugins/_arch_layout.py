@@ -29,6 +29,7 @@ A non-rectilinear top floor gets a flat roof (noted in Building.notes).
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 
@@ -266,6 +267,218 @@ def wing_rects(rects, along):
 
 
 # ── walls and openings ───────────────────────────────────────────────────────
+# ── the whole plan turned by quarter turns or mirrored ───────────────────────
+SIDES = ("front", "right", "back", "left")            # counter-clockwise seen from above, as a quarter turn goes
+_WALLS = {"S": "front", "E": "right", "N": "back", "W": "left"}
+_BACK = {v: k for k, v in _WALLS.items()}
+
+
+def tidy(v):
+    v = round(v, 4)
+    return 0.0 if v == 0 else v
+
+
+def plan_centre(plan):
+    """The middle of the ground floor: what a building turns about."""
+    W, D = float(plan.get("width", 12)), float(plan.get("depth", 9))
+    poly = clean(expand_footprint(plan["footprint"])) if plan.get("footprint") else [(-W / 2, -D / 2), (W / 2, D / 2)]
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+class PlanMap:
+    """Points, directions, rectangles and side names under one exact move (a quarter turn or a mirror)."""
+
+    def __init__(self, kind, centre, q=0):
+        self.cx, self.cy = centre
+        self.mirror = kind != "turn"
+        self.q = 0 if self.mirror else int(q) % 4
+        self.m = {"mirror_x": (-1, 0, 0, 1), "mirror_y": (1, 0, 0, -1)}.get(
+            kind, ((1, 0, 0, 1), (0, -1, 1, 0), (-1, 0, 0, -1), (0, 1, -1, 0))[self.q])
+        self.kind = kind
+
+    def p(self, x, y):
+        a, b, c, d = self.m
+        x, y = float(x) - self.cx, float(y) - self.cy
+        return tidy(a * x + b * y + self.cx), tidy(c * x + d * y + self.cy)
+
+    def rect(self, r):
+        (x0, y0), (x1, y1) = self.p(r[0], r[1]), self.p(r[2], r[3])
+        return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)] + list(r[4:])
+
+    def side(self, s):
+        if s not in SIDES:
+            return s
+        if self.kind == "mirror_x":
+            return {"left": "right", "right": "left"}.get(s, s)
+        if self.kind == "mirror_y":
+            return {"front": "back", "back": "front"}.get(s, s)
+        return SIDES[(SIDES.index(s) + self.q) % 4]
+
+    def along(self, s, v):
+        """A coordinate given along a side (x on front/back, y on left/right) in the new place."""
+        x, y = self.p(v, self.cy) if s in ("front", "back") else self.p(self.cx, v)
+        return x if self.side(s) in ("front", "back") else y
+
+    def outline(self, items):
+        out = []
+        for it in items or []:
+            if isinstance(it, dict) and "arc" in it:
+                a = dict(it["arc"])
+                a["center"] = list(self.p(*a["center"]))
+                lo, hi = float(a["from"]), float(a["to"])
+                if self.kind == "mirror_x":
+                    lo, hi = 180 - hi, 180 - lo
+                elif self.kind == "mirror_y":
+                    lo, hi = -hi, -lo
+                else:
+                    lo, hi = lo + 90 * self.q, hi + 90 * self.q
+                a["from"], a["to"] = tidy(lo), tidy(hi)
+                out.append({**it, "arc": a})
+            else:
+                out.append(list(self.p(it[0], it[1])))
+        return out[::-1] if self.mirror else out
+
+
+    def wall(self, s):
+        return _BACK[self.side(_WALLS[s])] if s in _WALLS else s
+
+
+def move_plan(plan, kind, q=0, remember=True):
+    """The plan turned `q` quarter turns ("turn") or mirrored ("mirror_x" / "mirror_y") about its middle. How it was
+    first drawn is remembered in "turned", so doors keep their hinges and the furniture FRIDAY placed keeps its places."""
+    m = PlanMap(kind, plan_centre(plan), q)
+    new = copy.deepcopy(plan)
+    if remember:
+        t = plan.get("turned") or {}
+        n, mir = int(t.get("q", 0)), bool(t.get("mirror"))
+        # any sequence is "mirrored left-right or not, then turned n times"
+        n, mir = {"turn": (n + m.q, mir), "mirror_x": (-n, not mir), "mirror_y": (2 - n, not mir)}[kind]
+        new["turned"] = {"q": n % 4, "mirror": mir}
+        if not n % 4 and not mir:
+            new.pop("turned")
+    swap = m.q % 2 == 1
+    if new.get("footprint"):
+        new["footprint"] = m.outline(new["footprint"])
+        if swap and ("width" in new or "depth" in new):
+            new["width"], new["depth"] = plan.get("depth", 9), plan.get("width", 12)
+    elif swap:
+        new["width"], new["depth"] = plan.get("depth", 9), plan.get("width", 12)
+    if isinstance(new.get("floor_footprints"), dict):
+        new["floor_footprints"] = {k: m.outline(v) for k, v in new["floor_footprints"].items()}
+
+    def rects(items):
+        return [{**r, "rect": m.rect(r["rect"])} if isinstance(r, dict) and r.get("rect") else r for r in items or []]
+    if isinstance(new.get("rooms"), list):
+        new["rooms"] = rects(new["rooms"])
+    if isinstance(new.get("floor_rooms"), dict):
+        new["floor_rooms"] = {k: rects(v) for k, v in new["floor_rooms"].items()}
+
+    st = new.get("stairs")
+    if isinstance(st, dict) and st.get("rect"):
+        x0, y0, x1, y1 = (float(v) for v in st["rect"][:4])
+        square = abs(abs(y1 - y0) - abs(x1 - x0)) < 1e-3
+        along_y = str(st.get("axis", "y")) != "x" if square else abs(y1 - y0) > abs(x1 - x0)
+        if square and swap:                               # a square stair has no longer side: say which way it runs
+            st["axis"] = "x" if along_y else "y"
+        st["rect"] = m.rect(st["rect"])
+        # which end the stair starts from, and which lane goes up first, follow the building
+        a, b, c, d = m.m
+        run, lane = ((b, d), (a, c)) if along_y else ((a, c), (b, d))
+        if sum(run) < 0:
+            st["reverse"] = not st.get("reverse", False)
+        if sum(lane) < 0:
+            st["swap_lanes"] = not st.get("swap_lanes", False)
+
+    ent = {"side": "front", "x": 0.0, **(new.get("entrance") or {})}
+    new["entrance"] = {**ent, "side": m.side(ent["side"]), "x": m.along(ent["side"], float(ent["x"]))}
+    bal = new.get("balconies")
+    if isinstance(bal, dict) and bal:
+        s = bal.get("side", "front")
+        bal["side"] = m.side(s)
+        if bal.get("positions"):
+            bal["positions"] = [m.along(s, v) for v in bal["positions"]]
+    if isinstance(new.get("windows"), dict) and new["windows"].get("sides"):
+        new["windows"]["sides"] = [m.side(s) for s in new["windows"]["sides"]]
+
+    # a square roof rectangle has no longer side to follow: remember which way its ridge runs
+    roof = new.get("roof")
+    if isinstance(roof, dict) and swap:
+        roof["square_ridge"] = "y" if roof.get("square_ridge", "x") == "x" else "x"
+
+    mod = new.get("modern")
+    if isinstance(mod, dict):
+        for key in ("overhang_sides", "frames"):
+            if isinstance(mod.get(key), list):
+                mod[key] = [m.side(s) for s in mod[key]]
+            elif isinstance(mod.get(key), str):
+                mod[key] = m.side(mod[key])
+        for key in ("cladding", "louvers"):
+            one = isinstance(mod.get(key), dict)
+            for spec in ([mod[key]] if one else mod.get(key) or []):
+                if not isinstance(spec, dict):
+                    continue
+                default = ["front"] if key == "louvers" else None
+                sides = spec.get("sides") or default
+                if sides:
+                    spec["sides"] = [m.side(s) for s in ([sides] if isinstance(sides, str) else sides)]
+                if m.mirror and spec.get("span"):
+                    lo, hi = (float(v) for v in spec["span"][:2])
+                    spec["span"] = [tidy(1 - hi), tidy(1 - lo)]
+    ter = new.get("terrace")
+    if isinstance(ter, dict) and ter.get("rect"):
+        ter["rect"] = m.rect(ter["rect"])
+    pool = new.get("pool")
+    if isinstance(pool, dict) and pool.get("rect"):
+        x0, y0, x1, y1 = (float(v) for v in pool["rect"][:4])
+        beds = pool.get("loungers_side") or ("back" if abs(x1 - x0) >= abs(y1 - y0) else "right")
+        pool["rect"] = m.rect(pool["rect"])
+        if pool.get("loungers"):
+            pool["loungers_side"] = m.side(beds)
+        if pool.get("infinity") in SIDES:
+            pool["infinity"] = m.side(pool["infinity"])
+    land = new.get("landscape")
+    if isinstance(land, dict):
+        if land.get("trees"):
+            land["trees"] = [list(m.p(t[0], t[1])) + list(t[2:]) for t in land["trees"]]
+        for key in ("hedges", "planters"):
+            if land.get(key):
+                land[key] = [m.rect(r) for r in land[key]]
+    fur = new.get("furniture")
+    if isinstance(fur, dict):
+        new["furniture"] = {k: rects(v) if isinstance(v, list) else v for k, v in fur.items()}
+    for ex in new.get("extras") or []:
+        if isinstance(ex, dict) and ex.get("code"):       # its script stays as it was; what it builds is moved
+            a, b, c, d = m.m
+            tx, ty = m.cx - a * m.cx - b * m.cy, m.cy - c * m.cx - d * m.cy
+            now = [[a, b, tx], [c, d, ty]]
+            was = ex.get("placed")
+            ex["placed"] = [[tidy(v) for v in row] for row in (_compose(now, was) if was else now)]
+    return new
+
+
+def as_drawn(plan):
+    """(the plan as it was before it was turned / mirrored, [maps that bring it back]) or (None, [])."""
+    t = plan.get("turned")
+    if not isinstance(t, dict) or not (int(t.get("q", 0)) % 4 or t.get("mirror")):
+        return None, []
+    q, maps = int(t.get("q", 0)) % 4, []
+    was = {k: v for k, v in plan.items() if k not in ("turned", "extras", "site")}
+    if q:
+        was = move_plan(was, "turn", 4 - q, remember=False)
+    if t.get("mirror"):
+        was = move_plan(was, "mirror_x", remember=False)
+        maps.append(PlanMap("mirror_x", plan_centre(was)))
+    if q:
+        maps.append(PlanMap("turn", plan_centre(plan), q))
+    return was, maps
+
+
+def _compose(m, n):
+    """m after n (2 × 3 matrices)."""
+    return [[m[i][0] * n[0][j] + m[i][1] * n[1][j] + (m[i][2] if j == 2 else 0) for j in range(3)] for i in range(2)]
+
+
 @dataclass
 class Opening:
     u: float
@@ -273,6 +486,7 @@ class Opening:
     bottom: float
     height: float
     kind: str               # window | entrance | balcony | door
+    flip: bool = False       # hinged at the other jamb (a mirrored building)
 
 
 @dataclass
@@ -381,14 +595,45 @@ class Building:
         self.roof_rects = max_rectangles(self.eave) if self.roof_type != "flat" else []
         # a rectangle's ridge runs along its longer side; a gable wing stops at the ridge of the wider wing it
         # runs into (an L's arm dies into the main roof instead of poking a gable out of its far slope)
-        self.roof_along = [(x1 - x0) >= (y1 - y0) for x0, y0, x1, y1 in self.roof_rects]
+        square = str(roof.get("square_ridge", "x")) != "y"          # only decides a square, which has no longer side
+        self.roof_along = [square if abs((x1 - x0) - (y1 - y0)) < 1e-3 else (x1 - x0) > (y1 - y0)
+                           for x0, y0, x1, y1 in self.roof_rects]
         if self.roof_type == "gable":
             self.roof_rects, self.roof_along = wing_rects(self.roof_rects, self.roof_along)
         self.levels = [self._floor(k) for k in range(self.floors)]
+        was, self.maps = as_drawn(p)
+        self.first = Building(was) if was else None             # the building before it was turned / mirrored
+        if self.first:
+            self._doors_as_first()
         self.site = self._site(p.get("site"))
         for k in range(1, self.floors):
             if any(not inside(inset(self.polys[k - 1], -0.05), q) for q in self.polys[k]):
                 self.notes.append(f"{k}. kat alttaki katın dışına taşıyor (konsol): taşan kısım döşemeyle taşınmalı.")
+
+    def back(self, x, y):
+        """A point of the building as first drawn, where it stands now."""
+        for m in self.maps:
+            x, y = m.p(x, y)
+        return x, y
+
+    def _doors_as_first(self):
+        """Walls run the way they first did, so every door keeps its hinge and swing."""
+        mirror = any(m.mirror for m in self.maps)
+        for lv, old in zip(self.levels, self.first.levels):
+            lines = [(self.back(*w.a), self.back(*w.b)) for w in old.walls if not w.side]
+            for w in lv.walls:
+                for o in w.openings:
+                    o.flip = mirror
+                if w.side:
+                    continue
+                for a, b in lines:
+                    here = (a, b) if not mirror else (b, a)
+                    if math.dist(here[0], w.b) < 0.02 and math.dist(here[1], w.a) < 0.02:
+                        L = w.length
+                        w.a, w.b = w.b, w.a
+                        for o in w.openings:
+                            o.u = L - o.u
+                        break
 
     # ── the site: parcel, setbacks, coverage ──
     def _site(self, site):
@@ -707,7 +952,7 @@ def stair_flights(rect, rise, spec=None):
     riser = min(max(float(spec.get("riser", 0.175)), 0.15), 0.19)
     n = max(2, math.ceil(rise / riser))
     h = rise / n
-    along_y = (y1 - y0) >= (x1 - x0)
+    along_y = str(spec.get("axis", "y")) != "x" if abs((y1 - y0) - (x1 - x0)) < 1e-3 else (y1 - y0) > (x1 - x0)
     Ln, Wd = ((y1 - y0), (x1 - x0)) if along_y else ((x1 - x0), (y1 - y0))
     a0, a1 = (y0, y1) if along_y else (x0, x1)
     l0, l1 = (x0, x1) if along_y else (y0, y1)
@@ -724,6 +969,11 @@ def stair_flights(rect, rise, spec=None):
         flights.append((a0, 1, l0, mid - 0.02, 0.0, half, going))
         landings.append((a1 - landing, a1, l0, l1, half * h))
         flights.append((a1 - landing, -1, mid + 0.02, l1, half * h, n - half, going))
+    if spec.get("reverse"):                               # starts from the far end (a turned or mirrored building)
+        flights = [(a0 + a1 - s, -d, p, q, z, c, g) for s, d, p, q, z, c, g in flights]
+        landings = [(a0 + a1 - hi, a0 + a1 - lo, p, q, z) for lo, hi, p, q, z in landings]
+    if spec.get("swap_lanes"):                            # goes up on the other side first
+        flights = [(s, d, l0 + l1 - q, l0 + l1 - p, z, c, g) for s, d, p, q, z, c, g in flights]
     return {"along_y": along_y, "flights": flights, "landings": landings, "riser": h, "steps": n}
 
 

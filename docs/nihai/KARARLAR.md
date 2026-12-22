@@ -21,6 +21,16 @@
 - **Para kararında yanlış alarm tercihi.** Ödeme sayfasında ne yapacağı belli olmayan her tıklama/Enter
   "para" sayılıyor; birkaç gereksiz soru, bir sorulmadan ödeme yapılmasından iyidir.
 
+- **Ortak hafıza kendiliğinden şifrelenmez.** "Ortak hafızayı şifrele" denince yeni bir gist'e geçer, eskisi yedek
+  olarak kalır. Sonrasında telefonlar ve projeksiyon yeni QR'ı bir kez okutmalı. Alıcı uygulaması 6.4 burada
+  derlenemedi (Android SDK yok).
+- **Döndürme binanın orta noktası çevresinde yapılır; arsa, yol ve kuzey yerinde kalır.** 90'ın katı olmayan açıda
+  oda ölçüleri bozulmasın diye bina kendi eksenlerinde kalır, arsa ve kuzey ters yönde döner: sonuç aynıdır.
+  "Girişi güneye çevir" en yakın çeyrek dönüşü seçer, sapma varsa söyler.
+- **Bina değişikliğinde "kendi kendine güzelleştirme" kapatıldı.** FRIDAY sonuca bakıp puan verir ama söylenmeyeni
+  değiştirmez. Yeni bina kurarken eskisi gibi düzeltmeye devam eder.
+
 ## Kullanıcıya sorular
 
-- (şimdilik yok)
+- Ortak hafıza şifrelenip bütün cihazlar yeni QR ile bağlandıktan sonra **eski, şifresiz gist silinsin mi?**
+  (Silme kalıcıdır; siz söylemeden silinmez.)

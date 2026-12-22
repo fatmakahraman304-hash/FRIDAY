@@ -538,8 +538,24 @@ def make_plan(request: str, previous: dict | None = None, problems: list[str] | 
 
 
 def edit_plan(plan: dict, instruction: str) -> dict:
-    """Apply the user's instruction to the building — exactly that, nothing else."""
+    """Apply the user's instruction to the building — exactly that, nothing else. Turning, mirroring and facing
+    are arithmetic (_arch_transform); a model is asked only for what is left of the instruction."""
     from core import gemini
+    from plugins import _arch_transform as tr
+    move, rest = tr.parse(instruction, plan)
+    if move is not None:
+        before = set(check_plan(plan))
+        turned = tr.apply(plan, move)
+        broken = [b for b in check_plan(turned) if b not in before]
+        if broken:                                           # e.g. the long side no longer fits the setbacks
+            raise ValueError(f"Bu hareketle ({move.say()}) plan şu sınıra takılıyor, binayı değiştirmedim: "
+                             + "; ".join(broken[:3]))
+        plan = turned
+        plan["notes"] = [n for n in plan.get("notes") or [] if not str(n).startswith("Yerleşim:")] + ["Yerleşim: " + move.say()]
+        print("[Mimari] " + plan["notes"][-1])
+        if not rest:
+            return plan
+        instruction = rest
     ask = (f"{PLAN_DOC}\n\nCurrent building plan:\n{json.dumps(plan, ensure_ascii=False)}\n\n"
            f"The user says: {instruction}\n"
            "Apply exactly this change and keep EVERYTHING else identical (same sizes, rooms, names, extras, style). "
@@ -547,7 +563,10 @@ def edit_plan(plan: dict, instruction: str) -> dict:
            "\"balconies\"; new things the engine has no field for go in \"extras\". If the instruction is a lasting "
            "decision (\"balkon olmasın\", \"çatı düz olsun\"), add it to \"user_rules\". Respect existing user_rules "
            "unless the user now says otherwise. Return the whole updated plan JSON.")
-    return _checked(instruction, gemini.as_json(ask, tier=gemini.SMART), keep=plan)
+    new, back = tr.keep_the_rest(plan, gemini.as_json(ask, tier=gemini.SMART), instruction)
+    if back:
+        print("[Mimari] İstenmeyen değişiklik geri alındı: " + ", ".join(back))
+    return _checked(instruction, new, keep=plan)
 
 
 def fit_site_limits(plan):

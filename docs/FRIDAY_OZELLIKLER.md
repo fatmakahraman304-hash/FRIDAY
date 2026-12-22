@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-165 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+167 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -172,6 +172,8 @@
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
 - DXF (2D / 3D), A3 PDF pafta
 - IFC4 BIM, SketchUp Ruby, OBJ
+- Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
+- Yalnız söyleneni değiştirme (gerisi aynen kalır)
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
 

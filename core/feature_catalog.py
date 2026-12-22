@@ -245,6 +245,8 @@ CATALOG = [
                                          "run:drawings"]),
         ("IFC4 BIM, SketchUp Ruby, OBJ", ["code:core/arch_exchange.py:write_ifc", "code:core/arch_exchange.py:write_sketchup_rb",
                                           "run:exchange"]),
+        ("Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)", ["code:plugins/_arch_transform.py:parse", "run:arch_transform"]),
+        ("Yalnız söyleneni değiştirme (gerisi aynen kalır)", ["code:plugins/_arch_transform.py:keep_the_rest", "run:arch_only_that"]),
         ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
         ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
     ]),
@@ -729,6 +731,65 @@ def _run_memory_vault():
     return not problems, ("; ".join(problems) or "şifreleme, yanlış anahtar, bozuk veri ve kurtarma kodu denendi")
 
 
+def _run_arch_transform():
+    """The sample house turned four times and mirrored twice through the user's own words: no model is asked, every
+    wall, door and piece of furniture is where the arithmetic puts it, and the last turn gives back the first house."""
+    import json
+    from core import arch_interior as ai
+    from plugins import _arch_transform as tr
+    from plugins import _blender_brain as brain
+    from plugins import architect
+    from plugins._arch_layout import Building, PlanMap
+
+    def places(plan, f=lambda x, y: (x, y)):
+        b, out = Building(plan), []
+        for lv in b.levels:
+            for w in lv.walls:
+                for o in w.openings:
+                    out.append((o.kind, *f(*w.point(o.u))))
+            for p in ai.furniture(b, lv.level):
+                out.append((p.kind, *f((p.rect[0] + p.rect[2]) / 2, (p.rect[1] + p.rect[3]) / 2)))
+        return sorted((k, round(x, 1) + 0.0, round(y, 1) + 0.0) for k, x, y in out)
+
+    def same(a, b):
+        return len(a) == len(b) and all(any(k == q[0] and abs(x - q[1]) < 0.11 and abs(y - q[2]) < 0.11 for q in b) for k, x, y in a)
+    first = json.loads(json.dumps(architect.SAMPLE))
+    first.pop("site", None)                                      # the parcel's limits are not what is tried here
+    plan = first
+    for k in range(4):
+        new = brain.edit_plan(plan, "planı 90 derece döndür")
+        if not same(places(plan, PlanMap("turn", tr._centre(plan), 1).p), places(new)):
+            return False, f"{(k + 1) * 90}° dönüşte bir duvar, kapı ya da mobilya yerinden kaydı"
+        plan = new
+    if not same(places(first), places(plan)):
+        return False, "dört çeyrek dönüş ilk eve dönmedi"
+    new = brain.edit_plan(first, "planı aynala")
+    if not same(places(first, PlanMap("mirror_x", tr._centre(first)).p), places(new)):
+        return False, "aynalamada bir parça yerinden kaydı"
+    return True, f"4 dönüş + aynalama: {len(places(first))} kapı, pencere ve eşya hesaplanan yerinde, ölçüler aynı"
+
+
+def _run_arch_only_that():
+    """A stand-in model removes the balcony but also nudges a room and repaints: only the balcony may go."""
+    import copy
+    import json
+    from unittest import mock
+    from plugins import _arch_transform as tr
+    from plugins import _blender_brain as brain
+    from plugins import architect
+    plan = json.loads(json.dumps(architect.SAMPLE))
+    plan["balconies"] = plan.get("balconies") or {"side": "front", "width": 3, "depth": 1.4, "from_floor": 1}
+    answer = copy.deepcopy(plan)
+    answer.pop("balconies")
+    answer["style"] = {"facade": "brick"}
+    answer["windows"] = {**(plan.get("windows") or {}), "width": 0.7}
+    with mock.patch("core.gemini.as_json", return_value=answer):
+        new = brain.edit_plan(plan, "yalnız balkonu kaldır")
+    diff = tr.changed(plan, new)
+    return diff == ["balconies"], ("“balkonu kaldır”: yalnız balkon değişti" if diff == ["balconies"] else
+                                   "istenmeyen değişiklik: " + ", ".join(diff))
+
+
 def _run_web_policy():
     """The shipped page: a strict policy, no inline script, quotes escaped, every script file present."""
     import re
@@ -871,6 +932,7 @@ RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule,
         "setup_link": _run_setup_link,
         "command_delivery": _run_command_delivery,
         "confirm_race": _run_confirm_race,
+        "arch_transform": _run_arch_transform, "arch_only_that": _run_arch_only_that,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

@@ -13,7 +13,7 @@ from pathlib import Path
 PLUGIN = {
     "name": "blender_studio",
     "description": ("Masaüstü Blender'da Türkçe tarifle proje oluştur (new), son projeyi veya verilen "
-                    ".blend dosyasının kopyasını düzenle (edit), sahneyi incele (inspect), görüntü al "
+                    ".blend dosyasının kopyasını düzenle (edit; binada döndür, aynala, girişi yöne çevir de budur), sahneyi incele (inspect), görüntü al "
                     "(render), zaman çizelgesini PNG kare dizisi olarak işle (animation), GLB dışa aktar (glb), Blender'da göster (open), son işlemi bildir (status). Blender araçlarını öğretmek için guide kullan. "
                     "Her şeyi Python ile yapmak için script (FRIDAY bpy betiği yazar, hata çıkarsa kendisi düzeltir ve öğrenir). "
                     "Kullanıcı Blender hakkında bir şey öğretirse teach; FRIDAY'ın bir konuyu kendi kendine öğrenmesi için study "
@@ -850,7 +850,10 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             if action != "edit":                       # "salonu sil" is a change, not a subject to look for
                 output = make_it_match(binary, source, folder, output, request)
             big = brain.is_big(request)
-            rounds = 2 if action == "edit" else 6 if big else MAX_ROUNDS
+            # a building the user changes: FRIDAY looks at the result and reports, but never "improves" what was
+            # not asked for (the critic's rounds rewrite the plan)
+            exact = action == "edit" and (Path(output).parent / "plan.json").is_file()
+            rounds = 0 if exact else 2 if action == "edit" else 6 if big else MAX_ROUNDS
             try:
                 from core import audit_mode
                 if audit_mode.active():                 # the system audit checks the path, not six polish rounds

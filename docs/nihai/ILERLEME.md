@@ -30,10 +30,19 @@ bkz. KARARLAR.md).
 | 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/chrome-eslestirme) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
 | 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kod-ajani-onayi) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
 | 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | bitti | guvenlik/imza-kapisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/imza-kapisi) | iş akışı testi; gerçek GitHub koşusu birleştirmeden sonra görülecek |
-| 2.4 | Ortak hafızayı şifrele (AES-256-GCM) | sırada | guvenlik/hafiza-sifreleme | — | — |
-Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 + 2.1–2.3): **2189 geçti, 86 atlandı, 0 kaldı** (Linux, 2026-12-22).
-Not: bu makinede (8 GB) tam takım 5,5–6,5 GB bellek kullanıyor; iki kez başka testlerle aynı anda çalışınca bellek yetmedi. En ağır testler video_studio ve ui_tour; tam takımı tek başına çalıştırın.
+| 2.4 | Ortak hafızayı şifrele (AES-256-GCM), kurtarma kodu, yedek | bitti | guvenlik/hafiza-sifreleme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/hafiza-sifreleme) | PC, web ve Java aynı biçimi okuyor; sahte GitHub'da kayıpsız geçiş. Gerçek hesapta denenmedi |
+| 2.5 | Web sayfası: sıkı içerik politikası, kaçırma, bağlantı süzgeci | bitti | guvenlik/web-sertlestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/web-sertlestirme) | gerçek Chrome'da kötü adlarla betik çalışması 3–4 → 0 |
+| 2.6–2.7 | Panel oturumlarını tek düğmeyle kapatma; kayıtlarda gizli bilgi temizliği | bitti | guvenlik/panel | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/panel) | kendi sunucusunda 3 bağlı cihaz aynı anda düştü |
+| 3 | Türkçe niyet: soru / buyruk / koşul / olumsuz | bitti | ses/niyet | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...ses/niyet) | hiç bakılmamış sette ilk bakışta %98,2; buyruk sanılan soru 0 |
+| 6 | Mimari: döndür, aynala, yöne çevir hesapla; yalnız söyleneni değiştir | bitti | mimari/dondur-aynala | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...mimari/dondur-aynala) | 25 bina × 5 hareket: duvar, kapı, menteşe, mobilya, tesisat, çatı ≤ 1 cm; gerçek Blender'da 5 bina |
+
+**Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
+öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
+
+Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1–3): **2230 geçti, 86 atlandı, 0 kaldı** (Linux, 2026-12-22).
+Not: bu makinede (8 GB) tam takım tek süreçte 5,5–6,5 GB bellek istiyor ve öldürülebiliyor; 6 parçada sırayla
+çalıştırılıyor.
 
 ## SIRADAKİ TEK ADIM
 
-2.4: `guvenlik/hafiza-sifreleme` — gist'teki kişisel veriyi cihazda AES-256-GCM ile şifrele (PC: cryptography, web: WebCrypto); kayıpsız geçiş + yedek; önce başarısız test.
+9: denetimin gerçekten hata yakaladığını kanıtla (≥ 30 kasıtlı bozma) ve "kısmi" özellikleri gerçek denemeye çevir.

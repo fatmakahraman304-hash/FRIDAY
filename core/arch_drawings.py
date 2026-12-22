@@ -212,9 +212,11 @@ def _door(d, w: WallLine, o: Opening, inward=-1):
     """Leaf and swing: hinged at one jamb, opening into the room."""
     u0, u1 = o.u - o.width / 2, o.u + o.width / 2
     side = inward * w.t / 2
-    hinge = w.point(u0, side)
     dirx, diry = w.dir
     nx, ny = (diry, -dirx)
+    if o.flip:                                                         # a mirrored building: the other jamb
+        u0, u1, dirx, diry = u1, u0, -dirx, -diry
+    hinge = w.point(u0, side)
     nx, ny = nx * inward, ny * inward
     leaf = o.width if o.kind != "entrance" or o.width <= 1.2 else o.width / 2
     tip = (hinge[0] + nx * leaf, hinge[1] + ny * leaf)

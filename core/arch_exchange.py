@@ -112,7 +112,8 @@ def elements(plan: dict) -> dict:
                 "name": (f"Dış duvar {w.side} {i + 1}" if w.side else f"İç duvar {i + 1}"),
                 "external": bool(w.side), "line": w, "thickness": w.t, "z": f.z, "height": b.wall_h,
                 "outline": _ccw(outline) if outline else None, "pieces": _wall_pieces(w, b.wall_h),
-                "openings": [{"kind": o.kind, "u": o.u, "width": o.width, "bottom": o.bottom, "height": o.height}
+                "openings": [{"kind": o.kind, "u": o.u, "width": o.width, "bottom": o.bottom, "height": o.height,
+                              "flip": o.flip}
                              for o in w.openings]})
         for r in f.rooms:
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
@@ -541,7 +542,7 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
                 else:
                     label = {"entrance": "Giriş kapısı", "balcony": "Balkon kapısı"}.get(o["kind"], "Kapı")
                     fill = element("IFCDOOR", label, fill_pl, [solid], "KAPI",
-                                   f",{_f(o['height'])},{_f(o['width'])},.DOOR.,.SINGLE_SWING_LEFT.,$")
+                                   f",{_f(o['height'])},{_f(o['width'])},.DOOR.,.SINGLE_SWING_{'RIGHT' if o.get('flip') else 'LEFT'}.,$")
                 x.add(f"IFCRELFILLSELEMENT('{ifc_guid()}',{hist},$,$,{opening},{fill})")
                 contained.append(fill)
         if st["stairs"]:
