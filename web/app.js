@@ -143,7 +143,13 @@ S.name = "FRIDAY";
   if (location.hash.startsWith('#lan=')) {
     let link = '';
     try { link = parseLanUrl(decodeURIComponent(location.hash.slice(5))); } catch {}
-    if (link) { S.lanRemote = link; save(); setTimeout(() => toast('Yerel projeksiyon kumandası bağlandı'), 600); }
+    // The projector gets commands and, for its own jobs, this phone's Gemini key: a link from someone else must
+    // not replace it silently.
+    if (link && link !== S.lanRemote) setTimeout(() => {
+      if (!confirm('Projeksiyon kumandası ' + new URL(link).hostname + ' adresindeki cihaza bağlansın mı? Yalnız kendi projeksiyonunun karekodunu onayla.')) { toast('Projeksiyon bağlantısı değişmedi'); return; }
+      S.lanRemote = link; save(); toast('Yerel projeksiyon kumandası bağlandı');
+    }, 600);
+    else if (link) setTimeout(() => toast('Yerel projeksiyon kumandası bağlı'), 600);
     else setTimeout(() => toast('Yerel kumanda bağlantısı geçersiz'), 600);
     history.replaceState(null, '', location.pathname + location.search);
   } else if (location.hash.startsWith('#lan-result=')) {
@@ -206,7 +212,8 @@ S.name = "FRIDAY";
   function emit(ev, ...a) { let took = false; for (const f of hooks[ev] || []) { try { if (f(...a) === true) took = true; } catch (e) { console.warn('hook', ev, e); } } return took; }
   let toastT;
   function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 2800); }
-  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');   // also inside attributes: device names, titles and links come from outside
   function openSheet(id) { document.querySelectorAll('.sheet').forEach(s => s.hidden = s.id !== id); $('scrim').hidden = false; }
   function closeSheets() { document.querySelectorAll('.sheet').forEach(s => s.hidden = true); $('scrim').hidden = true; }
   $('scrim').onclick = closeSheets;
@@ -2358,9 +2365,7 @@ S.name = "FRIDAY";
       }
     };
     try {
-      const code = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('jp',P)`;
-      const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
-      await micCtx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      await micCtx.audioWorklet.addModule('mic-worklet.js');       // a file of ours: the page's policy allows no generated scripts
       micNode = new AudioWorkletNode(micCtx, 'jp'); micNode.port.onmessage = e => handle(e.data); src.connect(micNode);
     } catch {
       micNode = micCtx.createScriptProcessor(4096, 1, 1); micNode.onaudioprocess = e => handle(e.inputBuffer.getChannelData(0));
