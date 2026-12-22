@@ -35,7 +35,7 @@ OPTIONAL = {"AppKit", "ApplicationServices", "Quartz", "Xlib", "pyatspi", "paddl
             "speech_recognition", "telegram", "selenium", "undetected_chromedriver", "ollama", "anthropic",
             "openai", "pyaudio", "simpleaudio", "pydub", "pyscreeze", "Foundation", "objc", "gi", "dbus",
             "evdev", "notify2", "plyer", "rumps", "winreg", "msvcrt", "_winapi", "piper"}
-ALIAS = {"PyQt6": "pyqt6", "google": "google-genai", "bs4": "beautifulsoup4", "yt_dlp": "yt-dlp",
+ALIAS = {"pynvml": "nvidia-ml-py", "PyQt6": "pyqt6", "google": "google-genai", "bs4": "beautifulsoup4", "yt_dlp": "yt-dlp",
          "youtube_transcript_api": "youtube-transcript-api", "ddgs": "ddgs", "dateutil": "python-dateutil",
          "multipart": "python-multipart", "cryptography": "cryptography"}
 
