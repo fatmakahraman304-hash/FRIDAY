@@ -28,9 +28,10 @@ bkz. KARARLAR.md).
 | 1.5 | Onay yarışı | bitti | guvenlik/onay-yarisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/onay-yarisi) | yapay gecikmeyle 1.000 deneme: yanlış ret 0, onaysız geçiş 0 |
 
 | 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/chrome-eslestirme) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
-| 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | sırada | guvenlik/kod-ajani-onayi | — | — |
+| 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kod-ajani-onayi) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
+| 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | sırada | guvenlik/imza-kapisi | — | — |
 Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 tamamı): **2165 geçti, 86 atlandı, 0 kaldı** (Linux).
 
 ## SIRADAKİ TEK ADIM
 
-2.2: `guvenlik/kod-ajani-onayi` dalını main'den aç; actions/dev_agent.py onayını klasör+komut+paket+SHA-256 özetine bağlayan başarısız testi yaz.
+2.3: `guvenlik/imza-kapisi` — release-sign.yml'yi aynı commit'in Windows/güvenlik/kilit işlerine bağla; iş akışını okuyan test yaz.

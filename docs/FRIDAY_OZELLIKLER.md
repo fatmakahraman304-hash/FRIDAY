@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-159 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+160 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -182,6 +182,7 @@
 ## X. Yazılım geliştirme
 - Kod yazma, açıklama, çalıştırma — `code_helper/write, code_helper/run`
 - Kodlama ajanı: proje geliştir, durum, devam — `dev_agent`
+- Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/engine`

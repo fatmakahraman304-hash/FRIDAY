@@ -79,7 +79,7 @@ class CodingAgentGate(unittest.TestCase):
         self.dev = dev_agent
         self.tmp = Path(tempfile.mkdtemp())
         (self.tmp / "main.py").write_text("print(1)\n", encoding="utf-8")
-        dev_agent._APPROVED.clear()
+        dev_agent._GRANTS.clear()
 
     def test_nothing_runs_or_installs_without_the_users_yes(self):
         with mock.patch.object(self.dev.subprocess, "run") as run, \
