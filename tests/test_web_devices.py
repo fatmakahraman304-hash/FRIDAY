@@ -59,7 +59,7 @@ class WiringTests(unittest.TestCase):
 
     def test_pages_build_versions_every_script(self):
         yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-        self.assertIn('s#src=\\"([a-z-]+\\.js)\\"#', yml)
+        self.assertIn('s#src=\\"([a-z_-]+\\.js)\\"#', yml)
 
 
 @unittest.skipUnless(NODE, "node not installed")
