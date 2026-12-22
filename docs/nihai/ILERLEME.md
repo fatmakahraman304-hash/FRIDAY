@@ -87,6 +87,12 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
 - Telefonda mekân ölçüsü yazılır; laptop aynı ölçülerden formüllü metraj Excel'i, gerçek ölçülü DXF ve mimari araca verilecek plan tarifini çıkarır.
 - Bulunan hata: telefonda 80'den çok kayıt olunca kullanıcının adı ve tercihleri konuşmadan düşüyordu; laptopta da yeni notlar yakınlarını dışarı itebiliyordu. Düzeltildi.
 
+## Kendini dinleme (dal `konusma/kendini-dinle`)
+
+- FRIDAY son 14 gerçek cevabını sayar: etiketle konuşma, telgraf cümlesi, tekrar eden giriş, fazla "patron", ünlem, her cevabı teklifle bitirme.
+  Alışkanlık varsa sonraki oturuma düzeltmesi söylenir; sistem denetiminde de görünür. Model kullanmaz, bilgisayardan bir şey çıkmaz. Telefonda da aynı.
+- Yeni tarzın gerçek seste tutup tutmadığı ilk sohbetten sonra bu satırdan okunacak.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

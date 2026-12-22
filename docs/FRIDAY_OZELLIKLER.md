@@ -1,9 +1,10 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-177 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+178 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
+- Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)
 - Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle
 - Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
 - Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama

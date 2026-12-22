@@ -576,6 +576,31 @@ def _film_manner(_tmp):
     return True, "mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok; tarif insan gibi konuşmayı istiyor"
 
 
+@trial("manner")
+def _manner(_tmp):
+    """Real replies in the journal → the habit is found, told to the next session, and gone once she talks like a person."""
+    from core import manner
+    from memory import continuity
+    robot = ["Render tamam. Süre: dört dakika. Dosya: hazır.", "Durum: iyi. Pil: yüzde seksen.", "Hallediyorum, patron. Bitti, patron.", "Bağlantı kuruldu. Sistem hazır. Hata yok."] * 3
+    human = ["Render bitti patron, dört dakika sürdü; telefonuna da attım.", "Bugün hava açık, akşama doğru biraz serinler.", "Dünkü villanın kesiti eksikti, onu da ekledim.",
+             "Yarın sabah dokuzda belediyedesin, dosyan masaüstünde.", "Bunu yaparım ama altı saat sürer; yarısı da aynı işi görür.", "Kahve iyi fikir, ben buradayım.",
+             "Saat 14:30 toplantısı duruyor, öncesinde bir saatin boş.", "Güzel iş çıkarmışsın, merdiven şimdi oturmuş."] * 2
+    with patch.object(manner, "spoken", lambda: []):
+        need(manner.audit()[0] == "skip" and manner.note() == "", "konuşma yokken hüküm verdi")
+    for text in robot:
+        continuity.record("Kullanıcı", "durum ne")
+        continuity.record("FRIDAY", text)
+    status, detail, _fix = manner.audit()
+    need(status == "warn" and "etiket" in detail and "patron" in detail, f"robot gibi konuşma fark edilmedi: {status} {detail}")
+    _main, live = _session()
+    need("[LISTEN TO YOURSELF" in str(live._build_config().system_instruction), "bulgu bir sonraki konuşmaya gitmiyor")
+    for text in human:
+        continuity.record("FRIDAY", text)
+    status, detail, _fix = manner.audit()
+    need(status == "ok" and manner.note() == "", f"doğal konuşmayı robot saydı: {detail}")
+    return True, "robot gibi cevaplar bulundu ve oturuma söylendi; doğal konuşmada uyarı yok"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

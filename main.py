@@ -1838,6 +1838,11 @@ class FridayLive:
             mem_str += user_now.block(getattr(self, "_vigil", None))      # the user's moment: hour, hand-ins, what is open
         except Exception as exc:
             print(f"[UserNow] {exc}")
+        try:
+            from core import manner
+            mem_str += manner.note()                  # habits counted in her own last replies, to change now
+        except Exception as exc:
+            print(f"[Manner] {exc}")
         sys_prompt = _load_system_prompt()
 
         now      = datetime.now()

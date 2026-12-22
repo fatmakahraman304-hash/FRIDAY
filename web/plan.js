@@ -97,9 +97,29 @@
     if (todos.length) out.push(`Open on their list (${todos.length}): ${todos.slice(-3).map(x => x.slice(0, 60)).join(', ')}.`);
     return out;
   }
+  // ── FRIDAY listens to herself: core/manner.py, same rules ──
+  const HABITS = { label: 'you spoke in labels with colons or in lists; say it in a sentence', clipped: 'you spoke in clipped fragments; join them the way a person would',
+    patron: "you said 'patron' more than once in a reply; once is enough", loud: 'you used exclamation marks or emoji; leave them out',
+    tic: 'you keep opening replies the same way; open differently', offer: 'you end nearly every reply with an offer or a question; let some simply end' };
+  const wordsOf = t => t.replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  function habits(reply) {
+    const out = new Set(), said = reply.trim().split(/[.!?]+(?:\s+|$)/).filter(s => s.trim()), n = re => (reply.match(re) || []).length;
+    if (n(/(?:^|[.!?\n]\s*)\p{L}[\p{L}\p{N}_ ]{1,22}: \S/gu) >= 2 || n(/^\s*(?:[-•*]|\d+[.)])\s+\S/gm) >= 2) out.add('label');
+    if (said.length >= 3 && said.reduce((t, s) => t + wordsOf(s).length, 0) / said.length <= 3) out.add('clipped');
+    if (wordsOf(reply).filter(w => w === 'patron').length > 1) out.add('patron');
+    if (/!|[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(reply)) out.add('loud');
+    if (/(?:ister misin|istersen[^.?!]*|yapayım mı|edeyim mi|bakayım mı|başka bir (?:şey|isteğin)[^.?!]*)\s*[.?!]?\s*$/i.test(reply.replace(/İ/g, 'i').trim())) out.add('offer');
+    return out;
+  }
+  function review(replies) {
+    const last = replies.filter(r => wordsOf(r).length >= 2).slice(-14); if (last.length < 6) return [];
+    const count = Object.fromEntries(Object.keys(HABITS).map(k => [k, last.filter(r => habits(r).has(k)).length])), opens = last.map(r => wordsOf(r).slice(0, 2).join(' '));
+    count.tic = Math.max(...opens.map(o => opens.filter(x => x === o).length));
+    return Object.keys(HABITS).filter(k => count[k] >= Math.max(k === 'tic' ? 3 : 2, last.length * ({ offer: .6, tic: .35 }[k] || .2)));
+  }
   const RULE = 'Use this silently to shape what you say: the length, the tone, what you offer, what you leave out. Bring up at most one ' +
     'of these, only when it helps right now, in your own words; never read it out as a list, never mention that you were given it.';
-  const api = { parseDay, left, sayDay, dues, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, nowFacts, RULE };
+  const api = { parseDay, left, sayDay, dues, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, habits, review, nowFacts, RULE };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const F = root.FRIDAY; if (!F) return;
@@ -109,6 +129,8 @@
     return '[THE USER RIGHT NOW]\n' + nowFacts(F.memory, new Date(), { reminders: F.pendingRem(), lastSpoke: said }).map(x => '- ' + x).join('\n') + '\n' + RULE;
   });
 
+  F.prompt(() => { const found = review((F.recent || []).filter(t => t.role !== 'user').map(t => String(t.text || '')));
+    return found.length ? '[LISTEN TO YOURSELF — counted in your own last replies]\n' + found.map(k => `- ${HABITS[k]}.`).join('\n') + '\nChange this from the first reply on; do not mention it.' : ''; });
   F.dues = () => { const t = nowLocal(); return dues(F.memory).filter(([, d]) => d >= t).map(([n, d]) => `${n} — ${left(d, t)}`); };
 
   // ── the two tools; the words are the same as on the laptop ──

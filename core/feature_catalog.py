@@ -34,6 +34,8 @@ CMD = "cmd› "
 CATALOG = [
     ("A", "Yapay zekâ beyni", [
         ("Doğal dilde konuşma (Türkçe / İngilizce)", ["code:main.py:FridayLive", "code:core/gemini.py:text"]),
+        ("Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)", ["code:core/manner.py:review", "code:core/manner.py:note", "code:core/manner.py:audit",
+                                                                                                          "code:web/plan.js:__file__"]),
         ("Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle", ["code:web/reactor.js:__file__", "code:gui/reactor.py:ArcReactor"]),
         ("Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde", ["code:core/vigil.py:instruction", "code:core/heads_up.py:instruction",
                                                                          "code:core/home_watch.py:instruction"]),
@@ -443,6 +445,7 @@ TRIED_BY = {
     "Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da)": ["try:deadlines"],
     "Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler": ["try:one_memory"],
     "Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider": ["try:user_now"],
+    "Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)": ["try:manner"],
     "Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle": ["try:same_core"],
     "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
     "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],

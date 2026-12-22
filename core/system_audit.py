@@ -459,6 +459,7 @@ WISHES = (
     ("Web FRIDAY yayında ve güncel", wish_web),
     ("Hepsi anlar, yalnız biri konuşur", wish_one_voice),
     ("iPhone 14 Pro Max ana ekran düzeni", wish_phone),
+    ("Robot gibi değil, asistan gibi konuşma (gerçek cevaplarından ölçülür)", lambda: __import__("core.manner", fromlist=["x"]).audit()),
     ("Bilgisayarı film FRIDAY’ı gibi kontrol", wish_computer),
     ("Aboneliksiz kod yazma", wish_coding),
     ("HY320 projeksiyon kontrolü", wish_projector),
