@@ -13,7 +13,6 @@ or not), never by raw entity ids. Locks and alarms are read freely but only chan
 the user names them explicitly — a fuzzy match never unlocks a door.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import json
 import re
@@ -256,19 +255,13 @@ def _timers_path():
 
 
 def _load_timers() -> list[dict]:
-    try:
-        data = json.loads(_timers_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
+    from core import statefile
+    return [t for t in statefile.read(_timers_path(), []) if isinstance(t, dict)]
 
 
-def _save_timers(items: list[dict]) -> None:
-    try:
-        _timers_path().parent.mkdir(parents=True, exist_ok=True)
-        _timers_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+def _save_timers(items: list[dict]) -> bool:
+    from core import statefile
+    return statefile.write(_timers_path(), items)
 
 
 TIMER_GRACE = 30 * 60
@@ -440,7 +433,8 @@ def _run(p: dict) -> str:
             from datetime import datetime
             items = _load_timers()
             items.append({"at": later, "params": {k: v for k, v in p.items() if k not in ("token", "url")}})
-            _save_timers(items)
+            if not _save_timers(items):
+                return "Zamanlama diske kaydedilemedi (disk dolu olabilir); kurulmadı."
             return f"Scheduled: {action} {target} at {datetime.fromtimestamp(later):%H:%M}."
 
     if action == "setup":

@@ -33,7 +33,6 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import io
-import json
 import os
 import re
 import shutil
@@ -74,19 +73,13 @@ APPS = {"youtube": ["com.google.android.youtube.tv", "com.google.android.youtube
 
 
 def _load() -> dict:
-    try:
-        d = json.loads(_STATE.read_text("utf-8"))
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+    from core import statefile
+    return statefile.read(_STATE, {})
 
 
 def _save(d: dict) -> None:
-    try:
-        _STATE.parent.mkdir(parents=True, exist_ok=True)
-        _STATE.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(_STATE, d)
 
 
 # ── adb itself ───────────────────────────────────────────────────────────────

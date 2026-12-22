@@ -152,19 +152,10 @@ RECENT_MAX = 25
 
 def remember(kind: str, text: str, path: str = "") -> None:
     """Keep a happening with its path, so a later 'that file' / 'the USB' can be resolved."""
-    import json
-    try:
-        items = json.loads(RECENT_PATH.read_text(encoding="utf-8"))
-        if not isinstance(items, list):
-            items = []
-    except Exception:
-        items = []
+    from core import statefile
+    items = statefile.read(RECENT_PATH, [])
     items.append({"at": time.time(), "kind": kind, "text": text, "path": path})
-    try:
-        RECENT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        RECENT_PATH.write_text(json.dumps(items[-RECENT_MAX:], ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    statefile.write(RECENT_PATH, items[-RECENT_MAX:])
 
 
 def recent(kind: str = "", limit: int = 8) -> list[dict]:

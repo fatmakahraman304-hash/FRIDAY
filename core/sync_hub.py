@@ -677,19 +677,14 @@ def on_reminder(fn) -> None:
 
 def _known() -> set:
     if _state["rem_known"] is None:
-        try:
-            _state["rem_known"] = set(json.loads(_REM_FILE.read_text("utf-8")).get("known", []))
-        except Exception:
-            _state["rem_known"] = set()
+        from core import statefile
+        _state["rem_known"] = {str(x) for x in statefile.read(_REM_FILE, {}).get("known") or []}
     return _state["rem_known"]
 
 
 def _save_known() -> None:
-    try:
-        _REM_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _REM_FILE.write_text(json.dumps({"known": sorted(_known())[-500:]}), "utf-8")
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(_REM_FILE, {"known": sorted(_known())[-500:]})
 
 
 def _sync_reminders(files: dict, writes: dict, now: float) -> list:

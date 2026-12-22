@@ -4,7 +4,6 @@ the plugin loader from treating this file as a tool."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
 import threading
 import time
 from pathlib import Path
@@ -34,18 +33,13 @@ def out(text: str) -> None:
 
 
 def load(name: str, default=None):
-    try:
-        return json.loads((DATA / name).read_text(encoding="utf-8"))
-    except Exception:
-        return {} if default is None else default
+    from core import statefile
+    return statefile.read(DATA / name, {} if default is None else default)
 
 
-def save(name: str, value) -> None:
-    with _lock:
-        DATA.mkdir(parents=True, exist_ok=True)
-        tmp = DATA / (name + ".tmp")
-        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(DATA / name)
+def save(name: str, value) -> bool:
+    from core import statefile
+    return statefile.write(DATA / name, value)
 
 
 def log(player, text: str) -> None:

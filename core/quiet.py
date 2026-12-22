@@ -12,7 +12,6 @@ disk, so a restart in the middle of a meeting does not break the silence.
 """
 from __future__ import annotations
 
-import json
 import threading
 import time
 from pathlib import Path
@@ -24,19 +23,13 @@ _lock = threading.Lock()
 
 
 def _read() -> dict:
-    try:
-        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    from core import statefile
+    return statefile.read(STATE_PATH, {})
 
 
 def _write(data: dict) -> None:
-    try:
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        STATE_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    except Exception as exc:
-        print(f"[Quiet] {exc}")
+    from core import statefile
+    statefile.write(STATE_PATH, data)
 
 
 def start(minutes: float | None = None, reason: str = "", now: float | None = None, listen: bool = True) -> dict:

@@ -163,24 +163,13 @@ async (src) => {
 
 # ----------------------------------------------------------- account state
 def _load() -> dict:
-    try:
-        d = json.loads(_STATE.read_text("utf-8"))
-        if isinstance(d, dict):
-            return d
-    except (OSError, ValueError) as e:
-        if _STATE.exists():
-            _swallowed(e)
-    return {}
+    from core import statefile
+    return statefile.read(_STATE, {})
 
 
 def _save(d: dict) -> None:
-    try:
-        _STATE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
-        tmp.replace(_STATE)
-    except OSError as e:
-        _swallowed(e)
+    from core import statefile
+    statefile.write(_STATE, d)
 
 
 def settings() -> dict:

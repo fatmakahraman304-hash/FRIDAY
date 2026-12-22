@@ -491,7 +491,9 @@ def building_project(binary, folder, request, plan=None, player=None):
             plan = brain.fix_extra(plan, name, str(exc))
     else:
         raise ValueError("Eklerden biri Blender'da çalışmadı.")
-    (folder / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf8")
+    from core import statefile
+    if not statefile.write(folder / "plan.json", plan):
+        raise OSError(f"bina planı kaydedilemedi (disk dolu olabilir): {folder}")
     return plan
 
 

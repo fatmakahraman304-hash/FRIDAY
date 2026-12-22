@@ -258,7 +258,9 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
             out = path.with_name(f"{path.stem}-{n}{path.suffix}")
             n += 1
         return out
-    (folder / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    from core import statefile
+    if not statefile.write(folder / "plan.json", plan):
+        raise OSError(f"proje kaydedilemedi (disk dolu olabilir): {folder}")
     fresh(sub["02_Konsept"] / f"{base}_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
                                                              encoding="utf-8")
     ds = ad.drawing_set(plan)
