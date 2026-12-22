@@ -26,7 +26,7 @@ class Compose(unittest.TestCase):
         self.assertFalse(d.on())
         d.turn_over(spoke=True)
         self.assertTrue(d.on())
-        with patch.object(d.time, "monotonic", lambda t=d.time.monotonic() + d.SILENT_END + 1: t):
+        with patch.object(d.time, "monotonic", lambda t=d.time.monotonic() + d.SILENT_END["page"] + 1: t):
             self.assertFalse(d.on())
         self.assertFalse(d.on())
 

@@ -13,7 +13,8 @@ import time
 
 from core.library import fold
 
-SILENT_END = 180.0
+SILENT_END = {"page": 180.0, "notes": 1800.0}
+ENDED = {"toplanti bitti", "toplantiyi bitir", "notu bitir", "not almayi birak", "not almayi bitir"}
 MARKS = (("noktalı virgül", ";"), ("iki nokta üst üste", ":"), ("soru işareti", "?"), ("ünlem işareti", "!"), ("üç nokta", "…"),
          ("yeni paragraf", "\n\n"), ("yeni satır", "\n"), ("alt satıra geç", "\n"), ("parantez aç", " ("), ("parantez kapa", ")"),
          ("tırnak aç", " “"), ("tırnak kapa", "”"), ("virgül", ","))
@@ -21,21 +22,21 @@ STOP = {"dikteyi bitir", "dikteyi durdur", "dikteyi kapat", "dikte bitti", "dikt
 UNDO = {"bunu sil", "son cumleyi sil", "sonuncuyu sil", "son yazdigini sil", "geri al"}
 TERMINALS = ("cmd", "powershell", "pwsh", "windowsterminal", "terminal", "conhost", "putty", "wsl", "bash", "mintty")
 _lock = threading.RLock()
-_s = {"on": False, "armed": False, "last": 0.0, "tail": "", "count": 0, "warned": ""}
+_s = {"on": False, "armed": False, "last": 0.0, "tail": "", "count": 0, "warned": "", "mode": "page"}
 
 
 def on() -> bool:
     with _lock:
-        if _s["on"] and time.monotonic() - _s["last"] > SILENT_END:
+        if _s["on"] and time.monotonic() - _s["last"] > SILENT_END[_s["mode"]]:
             _s["on"] = False
             print("[Dikte] sessizlik; kapandı")
         return _s["on"]
 
 
-def arm() -> None:
-    """Asked for. It begins once the turn it was asked in is over, so the request itself is not written down."""
+def arm(mode: str = "page") -> None:
+    """Asked for: "page" writes where the cursor is, "notes" keeps meeting notes (core/meeting.py). It begins once the turn it was asked in is over, so the request itself is not written down."""
     with _lock:
-        _s.update(armed=True, on=False, last=time.monotonic(), tail="", count=0, warned="")
+        _s.update(mode=mode, armed=True, on=False, last=time.monotonic(), tail="", count=0, warned="")
 
 
 def stop() -> int:
@@ -115,6 +116,14 @@ def hear(text: str) -> str:
             return ""
         _s["last"] = time.monotonic()
         plain = " ".join(re.findall(r"[^\W_]+", fold(text))).removeprefix("friday ").strip()
+        if _s["mode"] == "notes":
+            if plain in ENDED:
+                stop()
+                return "MEETING_OVER"
+            from core import meeting
+            meeting.heard(text)
+            _s["count"] += 1
+            return ""
         if plain in STOP:
             return f"Dikte bitti; {stop()} parça yazdım."
         name, _title, pid = _where()

@@ -2114,7 +2114,7 @@ class FridayLive:
         """Run a tool and record what happened in the Control Centre's live
         activity log — the real outcome, read from the tool's own result."""
         from core import activity
-        if dictation.on() and fc.name != "dictation":        # a dictated sentence is not an order, whatever it sounds like
+        if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
         args = dict(fc.args or {})
@@ -2184,7 +2184,7 @@ class FridayLive:
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
                    ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
-                   ("[PAGE_CHANGED]", "page", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
+                   ("[PAGE_CHANGED]", "page", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
     # not kept — "three hours without a break" told after the break is just wrong.
@@ -3204,7 +3204,14 @@ class FridayLive:
             line = await asyncio.to_thread(dictation.hear, text)
         except Exception as exc:
             line = f"Yazılamadı ({str(exc)[:80]}): {text[:160]}"
-        if line:
+        if line == "MEETING_OVER":                    # said aloud, so no tool call came: the notes are made, then told
+            self.ui.write_log("SYS: Toplantı bitti; notu çıkarıyorum.")
+
+            def notes():
+                from plugins import meeting_notes
+                self.plugin_say("[MEETING_NOTES] " + meeting_notes.run({"action": "stop"}, player=self.ui))
+            threading.Thread(target=notes, daemon=True, name="friday-meeting").start()
+        elif line:
             self.ui.write_log("SYS: Dikte — " + line)
 
     async def _receive_audio(self):

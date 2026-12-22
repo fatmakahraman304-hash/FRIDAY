@@ -16,4 +16,4 @@
 
 ## Sırada
 - MCP istemcisi: binlerce hazır bağlantı açar, ama dışarıdan program çalıştırır; onay ve yalıtım ister.
-- Toplantı notu: konuşmayı yazıya döküp karar ve işleri çıkarma.
+- (Toplantı notu yapıldı: core/meeting.py)

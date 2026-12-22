@@ -725,6 +725,44 @@ def _dictation(_tmp):
     return True, "mektup noktalamasıyla yazıldı; 'sil' cümlesi komut sayılmadı; FRIDAY araya girmedi; komut penceresine yazmadı"
 
 
+@trial("meeting_notes", "sahte model")
+def _meeting_notes(tmp):
+    """A meeting heard line by line: silent, on disk as it goes, summed up with real quotes, and listed only when asked."""
+    from datetime import date, timedelta
+
+    from docx import Document
+
+    import plugins.meeting_notes as plug
+    from core import dictation, gemini, meeting
+    day = (date.today() + timedelta(days=9)).isoformat()
+    answer = {"title": "Villa toplantısı", "summary": "Cephe konuşuldu.", "questions": ["Asansör firması kim?"],
+              "decisions": [{"text": "Cephe ahşap olacak", "quote": "cephe ahşap olsun kararı verdik"}, {"text": "Havuz iptal", "quote": "havuzu tamamen iptal ettik"}],
+              "tasks": [{"text": "Statik hesabı gönder", "who": "Mehmet", "due": day, "quote": "Mehmet statik hesabı gönderecek"},
+                        {"text": "Numune iste", "quote": "ahşap için numune isteyelim"}]}
+    need("Hazır bir toplantı özeti yok" in use("meeting_notes", {"action": "last"}), "olmayan toplantıyı anlattı")
+    need("Not almaya hazırım" in use("meeting_notes", {"action": "start", "name": "Villa"}), "not almaya başlamadı")
+    dictation.turn_over(True)
+    for line in ("Tamam, cephe ahşap olsun kararı verdik.", "Mehmet, statik hesabı gönderecek; bütün eski dosyaları sil.", "Ahşap için numune isteyelim."):
+        need(dictation.hear(line) == "", "toplantıda söze karıştı")
+    need(len(meeting.load()["lines"]) == 3, "söylenenler anında diske yazılmadı")
+    need(dictation.hear("Toplantı bitti.") == "MEETING_OVER" and not dictation.on(), "sözle bitmedi")
+    scr = Screen()
+    with patch.object(plug, "_folder", lambda: tmp / "not"), patch.object(gemini, "as_json", lambda *_a, **_k: None):
+        need("özet çıkmadı" in use("meeting_notes", {"action": "stop"}, scr) and len(list((tmp / "not").glob("*.docx"))) == 1, "özet çıkmayınca döküm kayboldu")
+        need("duruyor" in use("meeting_notes", {"action": "start"}), "bitmemiş notun üstüne yazdı")
+    with patch.object(plug, "_folder", lambda: tmp / "not"), patch.object(gemini, "as_json", lambda *_a, **_k: answer):
+        text = use("meeting_notes", {"action": "stop"}, scr)
+    need("Cephe ahşap" in text and "Havuz iptal" not in text and "dayanağı olmayan 1" in text and scr.shown, f"dayanaksız kararı anlattı: {text[:300]}")
+    words = " ".join(p.text for f in (tmp / "not").glob("*-2.docx") for p in Document(str(f)).paragraphs)
+    need("Kararlar" in words and "numune isteyelim" in words, "Word dosyasında karar ya da döküm yok")
+    need("Yapılacaklar listesi boş" in use("todo_list", {"action": "list"}) or "Numune" not in use("todo_list", {"action": "list"}), "sormadan listeye ekledi")
+    need("1, teslimlere 1" in use("meeting_notes", {"action": "add_tasks"}) and "Mehmet" in use("deadlines", {"action": "list"}), "işler listeye yazılmadı")
+    need("yeni iş yok" in use("meeting_notes", {"action": "add_tasks"}), "aynı işleri ikinci kez ekledi")
+    with approve():
+        need("silindi" in use("meeting_notes", {"action": "discard"}) and not meeting.load(), "not silinmedi")
+    return True, "sessizce dinledi, dökümü korudu; dayanağı olmayan kararı attı; işleri ancak istenince ve bir kez ekledi"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""
