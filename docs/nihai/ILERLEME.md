@@ -31,7 +31,8 @@ bkz. KARARLAR.md).
 | 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kod-ajani-onayi) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
 | 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | bitti | guvenlik/imza-kapisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/imza-kapisi) | iş akışı testi; gerçek GitHub koşusu birleştirmeden sonra görülecek |
 | 2.4 | Ortak hafızayı şifrele (AES-256-GCM) | sırada | guvenlik/hafiza-sifreleme | — | — |
-Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 tamamı): **2165 geçti, 86 atlandı, 0 kaldı** (Linux).
+Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 + 2.1–2.3): **2189 geçti, 86 atlandı, 0 kaldı** (Linux, 2026-12-22).
+Not: bu makinede (8 GB) tam takım 5,5–6,5 GB bellek kullanıyor; iki kez başka testlerle aynı anda çalışınca bellek yetmedi. En ağır testler video_studio ve ui_tour; tam takımı tek başına çalıştırın.
 
 ## SIRADAKİ TEK ADIM
 
