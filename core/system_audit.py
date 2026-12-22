@@ -834,6 +834,7 @@ _WISH_AREA = {
     "Web FRIDAY yayında ve güncel": "Tek beyin ve cihazlar",
     "Hepsi anlar, yalnız biri konuşur": "Tek beyin ve cihazlar",
     "iPhone 14 Pro Max ana ekran düzeni": "Tek beyin ve cihazlar",
+    "Robot gibi değil, asistan gibi konuşma (gerçek cevaplarından ölçülür)": "Ses ve konuşma",
     "Bilgisayarı film FRIDAY’ı gibi kontrol": "Bilgisayar kontrolü",
     "Aboneliksiz kod yazma": "Kod ajanı",
     "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",

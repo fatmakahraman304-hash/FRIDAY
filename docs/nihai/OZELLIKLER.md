@@ -4,12 +4,13 @@
 karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yalnız sizin bilgisayarınızda, sistem denetiminde denenebilir.
 *Bozunca yakalandı:* o özelliğin kaç parçası bilerek bozulunca testler ya da denetim fark etti.
 
-**sahte servisle denendi** 89 · **gerçekten denendi** 81 · **cihaz/hesap/program gerekli** 6 · **laptopta denenecek** 1
+**sahte servisle denendi** 89 · **gerçekten denendi** 82 · **cihaz/hesap/program gerekli** 6 · **laptopta denenecek** 1
 
 | Bölüm | Özellik | Durum | Görülen | Bozunca yakalandı | Laptoptaki deneme |
 |---|---|---|---|---|---|
 | A | Doğal dilde konuşma (Türkçe / İngilizce) | sahte servisle denendi | soru modele ulaştı, cevap ve JSON veri geri geldi; oturum 103 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte model, sahte pencere, ses yok) | 2/2 |  |
-| A | Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle | gerçekten denendi | halkalar, dilimler ve çubuklar aynı; şu an işlemci %50, bellek %9 | 1/2 |  |
+| A | Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da) | gerçekten denendi | robot gibi cevaplar bulundu ve oturuma söylendi; doğal konuşmada uyarı yok | 3/4 |  |
+| A | Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle | gerçekten denendi | halkalar, dilimler ve çubuklar aynı; şu an işlemci %42, bellek %9 | 1/2 |  |
 | A | Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde | gerçekten denendi | mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok; tarif insan gibi konuşmayı istiyor | 3/3 |  |
 | A | Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama | gerçekten denendi | 6 kısa cevap bağlandı, 4 yeni istek ayrı tutuldu | 1/1 |  |
 | A | Görev mi sohbet mi ayırma | gerçekten denendi | bağlı ve hazır · denendi: 'Chrome'u aç' → task, 'nasılsın bugün' → chat | 1/1 |  |
@@ -58,7 +59,7 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | G | Planlı, kaynaklı araştırma raporu | sahte servisle denendi | kaynak numaraları doğrulandı, uydurma kaynak silindi; planladı, iki sayfa okudu, bulguları doğruladı, kaynaklı raporu yazdı; uydurma kaynak numarasını attı (sahte kaynaklar ve model, sahte sayfalar ve model) | 2/2 |  |
 | G | Alıntıyı kaynağın gerçek metniyle doğrulama | gerçekten denendi | gerçek alıntı kabul, uydurma ret | 1/1 |  |
 | G | Arka plan görevi: başlat, durum, yönlendir, bitir, iptal | sahte servisle denendi | başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor (sahte model) | 4/4 |  |
-| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t1222b088c0 şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
+| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t1222200625 şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
 | G | Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) | gerçekten denendi | 6 uzman ajan yüklendi | 1/1 |  |
 | H | Kalıcı hafızaya kaydetme / unutma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 103 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
 | H | Hafızada arama, geri çağırma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 103 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 1/1 |  |
