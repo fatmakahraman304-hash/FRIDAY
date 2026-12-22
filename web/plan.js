@@ -34,6 +34,15 @@
     let share = 0;
     return STAGES.map(([name, part]) => { share += part; return [name, today + Math.min(n - 1, Math.max(1, Math.round(n * share))) * DAY]; });
   }
+  const SAID = 'teslim haberi: ', WARN = [0, 1, 3, 7];
+  /** The one hand-in worth a word today, as in core/deadlines.warning: [key, name, day, days left] or null. */
+  function dueWarning(mem, today) {
+    for (const [name, day] of dues(mem)) {
+      const n = Math.round((day - today) / DAY), mark = n < 0 ? undefined : WARN.find(w => n <= w), key = `${name}|${new Date(day).toISOString().slice(0, 10)}`;
+      const v = val(mem.notes[SAID + key]); if (mark !== undefined && mark < (/^\d+$/.test(v) ? +v : 99)) return [key, name, day, n];
+    }
+    return null;
+  }
   const clean = (s, n) => Array.from(String(s || '').split(/\s+/).filter(Boolean).join(' ').replace(/\s*\|\s*/g, ' / ')).slice(0, n).join('');
   const siteKey = d => `${SITE}${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
   const siteValue = (text, kind, project) => { const k = clean(kind, 12).toLocaleLowerCase('tr'); return `${KINDS.includes(k) ? k : 'iş'} | ${clean(project, 60)} | ${clean(text, TEXT_MAX)}`; };
@@ -119,7 +128,7 @@
   }
   const RULE = 'Use this silently to shape what you say: the length, the tone, what you offer, what you leave out. Bring up at most one ' +
     'of these, only when it helps right now, in your own words; never read it out as a list, never mention that you were given it.';
-  const api = { parseDay, left, sayDay, dues, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, habits, review, nowFacts, RULE };
+  const api = { parseDay, left, sayDay, dues, dueWarning, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, habits, review, nowFacts, RULE };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const F = root.FRIDAY; if (!F) return;
@@ -208,6 +217,18 @@
 
   let shown = '', open = () => {};
   if (F.selftest || F.kind === 'watch') return;
+  // the laptop warns while it is on; so does the device in the user's hand, once between them
+  let lastSaid = 0;
+  F.warnDue = async () => {
+    const h = new Date().getHours();
+    if (document.hidden || !F.owner || F.speaking || h < 8 || h >= 23 || Date.now() - lastSaid < 36e5 || !dueWarning(F.memory, nowLocal())) return false;
+    await F.syncNow(); const hit = dueWarning(F.memory, nowLocal()); if (!hit) return false;      // another device may have said it
+    lastSaid = Date.now(); await put(SAID + hit[0], String(hit[3]));
+    const when = hit[3] === 0 ? 'bugün' : hit[3] === 1 ? 'yarın' : `${hit[3]} gün sonra`;
+    F.toast(`${hit[1]} teslimi ${when}.`); F.tellBrain(`${hit[1]} teslimi ${when} (${sayDay(hit[2])}). Doğal bir cümleyle hatırlat, en fazla bir somut yardım öner.`);
+    return true;
+  };
+  setTimeout(F.warnDue, 20000); setInterval(F.warnDue, 5 * 60000);
   F.css(`
     #s-plan .tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:14px}#s-plan .tabs .btn{padding-inline:6px}
     #s-plan .add.three{grid-template-columns:1fr 1fr 1fr}

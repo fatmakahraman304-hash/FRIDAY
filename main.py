@@ -2424,22 +2424,23 @@ class FridayLive:
         from datetime import datetime
 
         from core import deadlines
-        from memory.config_manager import get_plugin_config, save_plugin_config
-        from memory.memory_manager import load_memory
+        from memory import memory_manager as mm
         now = datetime.now()
         if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600:      # two hand-ins are not two remarks in a row
             return
         if not self.session or not 8 <= now.hour < 23 or self._user_away() or not self._is_idle_for_note():
             return
-        told = dict(get_plugin_config("deadlines").get("told") or {})
-        hit = deadlines.warning(load_memory(), now, told)
+        memory = mm.load_memory()
+        told = deadlines.told(memory)                 # shared: what the phone said is not said again here
+        hit = deadlines.warning(memory, now, told)
         if hit is None:
             return
         key, name, day = hit
         self._deadline_said = time.monotonic()
         today = now.date().isoformat()
-        kept = {k: v for k, v in told.items() if k.rsplit("|", 1)[-1] >= today}       # past days are forgotten
-        save_plugin_config("deadlines", {"told": {**kept, key: (day - now.date()).days}})
+        for old in [k for k in told if k.rsplit("|", 1)[-1] < today]:
+            mm.forget(deadlines.SAID + old, "notes")
+        mm.remember(deadlines.SAID + key, str((day - now.date()).days), "notes")
         self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
         self.plugin_say(deadlines.instruction(name, day, now.date()))
 

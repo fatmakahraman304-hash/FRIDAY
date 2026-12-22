@@ -11,6 +11,7 @@ import re
 from datetime import date, datetime, timedelta
 
 PREFIX = "teslim: "
+SAID = "teslim haberi: "          # "<name>|<day>" → the days left when it was last said, on whichever device
 WARN_DAYS = (7, 3, 1, 0)
 # an architect's hand-in, as shares of the days left; what remains is slack before the day
 STAGES = (("konsept ve kararlar", 0.15), ("plan, kesit, görünüş", 0.35), ("3B model", 0.20), ("render", 0.12), ("pafta ve baskı", 0.10))
@@ -62,6 +63,16 @@ def plan(day: date, today: date) -> list[tuple[str, date]]:
     for name, part in STAGES:
         share += part
         out.append((name, today + timedelta(days=min(n - 1, max(1, int(n * share + 0.5))))))
+    return out
+
+
+def told(memory: dict | None) -> dict[str, int]:
+    """What was already said, by the laptop or by the phone."""
+    out = {}
+    for key, entry in ((memory or {}).get("notes") or {}).items():
+        value = str(entry.get("value", "") if isinstance(entry, dict) else entry)
+        if str(key).startswith(SAID) and value.isdigit():
+            out[str(key)[len(SAID):]] = int(value)
     return out
 
 

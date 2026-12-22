@@ -65,7 +65,7 @@ PROMPT_INDEX_CHARS = 420
 PROMPT_MAX_PER_CATEGORY = 6
 # Kept lists with a tool of their own (site_diary, survey, deadlines): the tool reads them, and near hand-ins reach the
 # session through core/user_now.py. In the prompt a hundred of them would crowd out who the person is.
-TOOL_RECORDS = ("şantiye: ", "ölçü: ", "teslim: ")
+TOOL_RECORDS = ("şantiye: ", "ölçü: ", "teslim: ", "teslim haberi: ")
 
 def _empty_memory() -> dict:
     return {

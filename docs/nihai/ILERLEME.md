@@ -98,6 +98,10 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
 - Denetim birkaç satırı aynı anda çalıştırırken araç listesi yarım yüklenmişken okunabiliyordu; eksik liste saklandığı için sağlam araçlar
   FRIDAY yeniden başlatılana kadar "KOPUK" görünüyordu. Artık her dosya bir kez ve tam yüklenir (core/one_load.py). Üç test hatayı önce gösterdi.
 
+## Telefonda teslim uyarısı (dal `telefon/teslim-uyarisi`)
+
+- Teslim yaklaşınca, FRIDAY sayfası açıkken telefon da haber verir. Söylendiği bilgisi ortak hafızada; telefonun söylediğini laptop yinelemez.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

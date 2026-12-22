@@ -51,6 +51,31 @@ class Days(unittest.TestCase):
         self.assertEqual(said, [7, 3, 1, 0])
 
 
+class OneWarningBetweenTheDevices(unittest.TestCase):
+    def test_what_the_phone_said_the_laptop_does_not_repeat(self):
+        notes = {"teslim: Villa": {"value": "2026-12-30"}}
+        now = datetime(2026, 12, 27, 10)
+        self.assertEqual(dl.warning({"notes": notes}, now, dl.told({"notes": notes}))[0], "Villa|2026-12-30")
+        notes["teslim haberi: Villa|2026-12-30"] = {"value": "3"}
+        self.assertIsNone(dl.warning({"notes": notes}, now, dl.told({"notes": notes})))
+        self.assertIsNotNone(dl.warning({"notes": notes}, now + timedelta(days=2), dl.told({"notes": notes})))
+        self.assertEqual([n for n, _ in dl.entries({"notes": notes})], ["Villa"])
+
+    @unittest.skipUnless(NODE, "node not installed")
+    def test_the_phone_decides_the_same(self):
+        cases = [(n, said) for n in range(-2, 10) for said in (None, "7", "3", "1", "0", "bozuk")]
+        js = ("const p=require(process.argv[1]),t=p.parseDay('2026-12-22');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([n,s])=>{"
+              "const d=new Date(t+n*864e5).toISOString().slice(0,10),notes={['teslim: V']:{value:d}};if(s)notes['teslim haberi: V|'+d]={value:s};return !!p.dueWarning({notes},t)})))")
+        r = subprocess.run([NODE, "-e", js, str(ROOT / "web" / "plan.js"), json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        want = []
+        for n, said in cases:
+            d = (date(2026, 12, 22) + timedelta(days=n)).isoformat()
+            m = {"notes": {"teslim: V": {"value": d}, **({f"teslim haberi: V|{d}": {"value": said}} if said else {})}}
+            want.append(bool(dl.warning(m, datetime(2026, 12, 22, 10), dl.told(m))))
+        self.assertEqual(json.loads(r.stdout), want)
+
+
 class Diary(unittest.TestCase):
     def test_shape_survives_odd_text(self):
         v = sd.value_for("  duvar | kapı\n ölçü ", "SORUN", "A | B")

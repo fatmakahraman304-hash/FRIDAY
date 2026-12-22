@@ -766,13 +766,15 @@ def _user_now(_tmp):
     _main, live = _session()
     need("[THE USER RIGHT NOW]" in str(live._build_config().system_instruction), "konuşma oturumuna gitmiyor")
     said = []
-    with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True), \
-            patch("memory.config_manager.get_plugin_config", lambda _n: dict(kept)), patch("memory.config_manager.save_plugin_config", lambda _n, v: kept.update(v)):
-        kept, live.session = {}, object()
+    with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True):
+        live.session = object()
         if 8 <= datetime.now().hour < 23:
             live._deadline_once()
             live._deadline_once()
-            need(len(said) == 1 and "Cephe paftası" in said[0], f"teslim uyarısı bir kez söylenmedi: {len(said)}")
+            need(len(said) == 1 and "gün kaldı" in said[0], f"teslim uyarısı bir kez söylenmedi: {len(said)}")
+            from core import deadlines
+            from memory.memory_manager import load_memory
+            need(deadlines.told(load_memory()), "söylenen uyarı öbür cihazlara yazılmadı")
     return True, "saat, teslim, liste, hatırlatma ve çalışma süresi oturuma gitti; bilinmeyen yazılmadı"
 
 
