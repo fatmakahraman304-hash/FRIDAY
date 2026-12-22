@@ -2422,6 +2422,8 @@ class FridayLive:
         from memory.config_manager import get_plugin_config, save_plugin_config
         from memory.memory_manager import load_memory
         now = datetime.now()
+        if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600:      # two hand-ins are not two remarks in a row
+            return
         if not self.session or not 8 <= now.hour < 23 or self._user_away() or not self._is_idle_for_note():
             return
         told = dict(get_plugin_config("deadlines").get("told") or {})
@@ -2429,6 +2431,7 @@ class FridayLive:
         if hit is None:
             return
         key, name, day = hit
+        self._deadline_said = time.monotonic()
         today = now.date().isoformat()
         kept = {k: v for k, v in told.items() if k.rsplit("|", 1)[-1] >= today}       # past days are forgotten
         save_plugin_config("deadlines", {"told": {**kept, key: (day - now.date()).days}})

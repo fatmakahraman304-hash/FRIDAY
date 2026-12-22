@@ -598,6 +598,19 @@ def _same_core(_tmp):
     from core.sync_hub import health
     load = health()
     need(0 <= load.get("cpu", -1) <= 100 and 0 < load.get("ram", -1) <= 100, f"laptopun yükü okunamadı: {load}")
+    from PyQt6.QtGui import QColor, QImage, QPainter
+    core = reactor.ArcReactor()
+    core.labels = False
+    for _ in range(80):                                      # draw the laptop's own with a quarter load: lit at half past one, dark at half past seven
+        core.set_load(25, 0)
+        core.step(.05, False, False, False, state="IDLE")
+    img = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(QColor("#02070d"))
+    painter = QPainter(img)
+    core.paint(painter, 150, 150, 120, QColor("#35d4ff"), QColor("#7fe3ff"), QColor("#ffffff"), 0, False)
+    painter.end()
+    d = round(120 * .855 * .7071)
+    need(img.pixelColor(150 + d, 150 - d).lightness() > img.pixelColor(150 - d, 150 + d).lightness() + 40, "laptopun halkası yükü göstermiyor")
     return True, f"halkalar, dilimler ve çubuklar aynı; şu an işlemci %{load['cpu']}, bellek %{load['ram']}"
 
 

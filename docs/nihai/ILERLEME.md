@@ -68,12 +68,23 @@ Açık tek PR **#387**; bütün iş onun içinde. #372–#386 ve #388 kapatıld�
 
 **Gerçek Windows + gerçek Blender 5.3 (GitHub, 2026-12-22): 2382 test çalıştı, 15 atlandı, 0 hata.** Main'in son koşusunda bu iş 4 hatayla kırmızıydı.
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2299 geçti, 87 atlandı** (Linux, 2026-12-22).
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2319 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 
+## Aynı çekirdek, insan gibi konuşma, birbirine bağlı cihazlar (dal `cihaz/ayni-cekirdek`)
+
+- Telefon, tablet, TV, projeksiyon, saat ve panelde ortadaki yuvarlak laptoptaki çekirdeğin aynısı. İki çizim test içinde resim resim karşılaştırılıyor.
+  Mavi halka laptopun gerçek işlemcisi, sarı halka belleği; laptop kapalıysa boş.
+- Konuşma tarifi baştan yazıldı: durum raporu yerine doğal cümle, önce kullanıcı. Uyarı ve dürüst itiraz aynen duruyor; övgü ve uydurma duygu yasak.
+- Her oturum, telefonda da, kullanıcının o anını biliyor: saat, ne kadardır çalıştığı, yaklaşan teslim, sıradaki hatırlatma, açık işler.
+- Yeni: **teslim takvimi** (kalan gün, geriye doğru plan; 7, 3, 1 gün kala ve o gün birer kez uyarı) ve **şantiye defteri** (telefonda not, laptopta Word raporu).
+- Bulunan kopukluklar: laptopta verilen sürekli talimat ("daha kısa konuş") öbür cihazlara hiç gitmiyordu; telefonda kaydedilen yer laptopun haritasında
+  açılmıyordu; öğrenilen araç onaylanırken yerleşik ad koruması çalışmıyordu; TV'de modüller açılınca çekirdeğin üstü kesiliyordu. Hepsi düzeltildi.
+
 ## Yapılmadı / burada denenemedi
 
+- Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.
 - Sizin laptopunuz (Windows denemesi GitHub'ın bilgisayarında yapıldı), mikrofon, Chrome eşleştirmesi, telefon, TV, projeksiyon ve gerçek hesaplar.
 - Alıcı APK 6.4 GitHub'da derlendi (imzasız); hiçbir cihaza kurulmadı.
 - Açılış, GitHub'ın Windows'unda ölçüldü: ilk pencere 1,5–1,7 sn (ilk açılış 4,1 sn). Sizin laptopunuzda ve boşta işlemci / bellek ölçülmedi.

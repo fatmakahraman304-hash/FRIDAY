@@ -21,7 +21,10 @@ class Audit(unittest.TestCase):
                       "HY320", "Holo Masa", "Hugging Face", "Blender", "tasarımcı", "Görev mi"):
             self.assertTrue(any(words in t for t in titles), words)
         items = sa.plan(components=False, jobs=False)       # the real jobs are core/function_tests (own tests)
-        rows = sa.run(components=False, timeout=60, items=items)
+        # the row that runs this whole suite in a copy has its own tests (test_self_tests.py); started from here it would
+        # outlive this test by a quarter of an hour
+        with mock.patch.dict(os.environ, {"FRIDAY_SELF_TEST": "1"}):
+            rows = sa.run(components=False, timeout=60, items=items)
         self.assertEqual(len(rows), len(items))
         for r in rows:
             self.assertIn(r["status"], (sa.OK, sa.WARN, sa.FAIL, sa.SKIP), r)

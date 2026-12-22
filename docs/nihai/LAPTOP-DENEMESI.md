@@ -12,3 +12,7 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
 6. **(1 dk) Tablo.** Bir Excel dosyasını sürükleyip "Alan sütununa göre sırala" deyin; yeni dosya Excel'de açılmalı.
 7. **(3 dk, isteğe bağlı) Ortak hafıza.** "Ortak hafızayı şifrele" deyin, **kurtarma kodunu kâğıda yazın**, telefonda yeni QR'ı okutun.
 8. **(2 dk) Telefon.** Modüller → Şantiye: teraziyi masada dene. Sonra sesle "güney cephe ne zaman güneş alır?" de.
+9. **(2 dk) Sohbet.** İşle ilgisi olmayan bir şey anlatın; robot gibi mi, asistan gibi mi konuştuğuna bakın. Sonra laptopta "daha kısa konuş" deyin;
+   telefonda da kısa konuşmalı.
+10. **(2 dk) Planım.** Telefonda "villa teslimi 30 Aralık" ve "şantiye notu: perde demiri bağlandı" deyin. Laptopta "teslimlerim neler?" ve
+    "şantiye raporunu Word yap" deyin; ikisi de telefonda söylediğinizi bilmeli.
