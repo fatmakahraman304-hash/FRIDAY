@@ -92,6 +92,8 @@ CATALOG = [
         ("Web araması, haber, fiyat, karşılaştırma", ["tool:web_search/news", "tool:web_search/price", "tool:web_search/compare"]),
         ("Çok adımlı web ajanı", ["tool:web_agent/start"]),
         ("Kullanıcının kendi Chrome'u (eklenti köprüsü)", ["tool:chrome_bridge/status", "code:core/chrome_bridge.py:__file__"]),
+        ("Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi",
+         ["code:core/chrome_bridge.py:proof", "run:chrome_pairing"]),
         ("YouTube'da arama ve oynatma", ["tool:youtube_video/play", "pkg:yt_dlp=yt-dlp"]),
         ("Tarayıcı motoru", ["pkg:playwright"]),
     ]),
@@ -601,6 +603,46 @@ def _run_confirm_race():
     return wrong == 0, ("50 gecikmeli onay/ret: yanlış sonuç 0" if not wrong else f"{wrong} cevap yanlış okundu")
 
 
+def _run_chrome_pairing():
+    """A throw-away bridge on a free port: the right secret connects, a wrong one is closed and cannot push
+    the working connection aside. The real bridge and the owner's Chrome are not touched."""
+    import secrets as _secrets
+    import socket
+    from unittest import mock
+    from websockets.sync.client import connect
+    from core import chrome_bridge as cb
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    secret = _secrets.token_hex(32)
+
+    def client(key):
+        ws = connect(f"ws://127.0.0.1:{port}/bridge", origin=cb.ORIGIN, open_timeout=5)
+        ch = json.loads(ws.recv(5))["challenge"]
+        nonce = _secrets.token_hex(16)
+        ws.send(json.dumps({"hello": "friday-bridge", "version": cb.shipped_version(), "nonce": nonce,
+                            "proof": cb.proof(key, "ext", ch, nonce)}))
+        return ws, ch, nonce
+    with mock.patch.object(cb, "pairing_secret", return_value=secret):
+        bridge = cb.Bridge(port=port).start()
+        try:
+            good, ch, nonce = client(secret)
+            welcome_ok = json.loads(good.recv(5)).get("welcome") == cb.proof(secret, "srv", nonce, ch)
+            bad, _c, _n = client(_secrets.token_hex(32))
+            try:
+                bad.recv(3)
+                bad_closed = False
+            except Exception:                         # noqa: BLE001 — closed, as it should be
+                bad_closed = True
+            still = bridge.connected()
+            good.close()
+        finally:
+            bridge.stop()
+    ok = welcome_ok and bad_closed and still
+    return ok, ("doğru sır bağlandı ve FRIDAY kendini kanıtladı; yanlış sır kapatıldı, çalışan bağlantı düşmedi"
+                if ok else f"doğrulama: hoş geldin={welcome_ok}, yanlış sır kapandı={bad_closed}, bağlantı kaldı={still}")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -666,6 +708,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "chrome_pairing": _run_chrome_pairing,
         "blender_guard": _run_blender_guard,
         "action_risk": _run_action_risk,
         "setup_link": _run_setup_link,

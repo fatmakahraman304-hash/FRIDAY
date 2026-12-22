@@ -27,8 +27,10 @@ bkz. KARARLAR.md).
 | 1.4 | Cihazlar arası komut kaybı | bitti | guvenlik/komut-kaybi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/komut-kaybi) | 2 cihaz × 100 komut, kararsız yazma: kayıp 0, çift 0 |
 | 1.5 | Onay yarışı | bitti | guvenlik/onay-yarisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/onay-yarisi) | yapay gecikmeyle 1.000 deneme: yanlış ret 0, onaysız geçiş 0 |
 
-Entegrasyon (`friday/nihai-entegrasyon`, 1.1–1.3): **2151 geçti, 86 atlandı, 0 kaldı** (Linux).
+| 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/chrome-eslestirme) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
+| 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | sırada | guvenlik/kod-ajani-onayi | — | — |
+Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 tamamı): **2165 geçti, 86 atlandı, 0 kaldı** (Linux).
 
 ## SIRADAKİ TEK ADIM
 
-Aşama 1 tamam (entegrasyonda tam test sonucu bekleniyor). Sıradaki: 2.1 Chrome köprüsü — `guvenlik/chrome-eslestirme` dalı; sahte istemci/sunucu testi (önce başarısız).
+2.2: `guvenlik/kod-ajani-onayi` dalını main'den aç; actions/dev_agent.py onayını klasör+komut+paket+SHA-256 özetine bağlayan başarısız testi yaz.

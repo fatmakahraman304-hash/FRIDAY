@@ -110,3 +110,5 @@ memory/home_timers.json
 /memory/workspace/
 /config/known_devices.json
 !/integrations/workspace/dist/
+browser_bridge/pairing.json
+browser_bridge/pairing.tmp
