@@ -2181,7 +2181,7 @@ class FridayLive:
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
                    ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
-                   ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
+                   ("[PAGE_CHANGED]", "page", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
     # not kept — "three hours without a break" told after the break is just wrong.
@@ -2536,6 +2536,8 @@ class FridayLive:
                 await self._watch_home_once()
                 await self._run_home_timers()
                 self._heads_up_once()
+                from core import page_watch
+                page_watch.start(self.plugin_say)            # pages the user asked to watch; does nothing until one is due
                 talking = time.monotonic() - (self._last_user_speech or 0.0) < 5 or self._is_speaking
                 if self._sentinel_notes and not talking:
                     notes, self._sentinel_notes = self._sentinel_notes[-4:], []

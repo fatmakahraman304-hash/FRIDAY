@@ -81,6 +81,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `site_diary` | ✓ İşlem kartı «ŞANTİYE DEFTERİ» |
 | `deadlines` | ✓ İşlem kartı «TESLİM TAKVİMİ» |
 | `my_documents` | ✓ İşlem kartı «BELGELERİNDE ARANIYOR» |
+| `page_watch` | ✓ İşlem kartı «SAYFA TAKİBİ» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |

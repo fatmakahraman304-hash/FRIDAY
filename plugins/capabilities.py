@@ -29,7 +29,7 @@ GROUPS = [
     ("Dosyalar", ["my_documents", "file_controller", "file_processor", "disk_cleanup", "search_history"]),
     ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "file_to_device", "android_device", "tv_screen",
                               "wake_lan", "friday_everywhere"]),
-    ("Bilgi ve araştırma", ["web_search", "weather_report", "currency", "flight_finder", "scan_research"]),
+    ("Bilgi ve araştırma", ["page_watch", "web_search", "weather_report", "currency", "flight_finder", "scan_research"]),
     ("Medya ve görsel", ["youtube_video", "video_player", "generate_image", "web_studio", "video_studio", "gallery", "normal_map"]),
     ("3B ve tasarım", ["site_tools", "site_diary", "survey", "blender_studio", "camera_scan", "capacity_simulation"]),
     ("Plan ve rutin", ["reminder", "routines", "todo_list", "deadlines", "day_report", "background_tasks", "protocol", "proactive"]),
@@ -40,6 +40,7 @@ GROUPS = [
 
 EXAMPLES = {
     "my_documents": ["Yönetmelikte çekme mesafesi kaç?", "Sözleşmede ceza maddesi ne diyor?"],
+    "page_watch": ["Bu ihale sayfası değişince haber ver", "Şu ürünün fiyatı 2000'in altına inince söyle"],
     "open_app": ["Spotify'ı aç", "Chrome'u kapat"],
     "computer_settings": ["Sesi yüzde 30 yap", "Parlaklığı düşür"],
     "file_controller": ["İndirilenler'deki PDF'leri Belgeler'e taşı", "Bunu geri al"],

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-179 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+180 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -64,6 +64,7 @@
 
 ## G. Derin araştırma ve arka plan ajanları
 - Planlı, kaynaklı araştırma raporu — `web_search/research`
+- Sayfa takibi: değişince ya da fiyat düşünce haber verme — `page_watch/add, page_watch/check, page_watch/remove, page_watch/list`
 - Alıntıyı kaynağın gerçek metniyle doğrulama
 - Arka plan görevi: başlat, durum, yönlendir, bitir, iptal — `background_tasks/start, background_tasks/steer, background_tasks/finish, background_tasks/cancel`
 - Yeniden başlatınca kaldığı adımdan devam

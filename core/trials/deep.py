@@ -641,6 +641,36 @@ def _my_documents(tmp):
     return True, "Word, Excel ve metinde yerini söyleyerek buldu; değişeni yeniledi, silineni unuttu, şifre dosyasına bakmadı"
 
 
+@trial("page_watch", "sahte web sayfası")
+def _page_watch(_tmp):
+    """A page that changes: silent the first time and while only the clock moves, told once when something new is written."""
+    from core import away, page_watch as pw
+    from core.tasks import web
+    page = {"html": ""}
+
+    def show(price, extra="", clock="10:00"):
+        page["html"] = (f"<html><title>Belediye</title><body><p>Bugün saat {clock}, ziyaretçi sayısı {clock[-2:]}</p><h2>Çelik saat</h2><p>{price} TL</p>"
+                        f"<p>Açık ihaleler aşağıda listelenir ve her gün yenilenir.</p>{extra}</body></html>")
+    show("2.450,00")
+    with server(lambda *_a: (200, page["html"].encode(), "text/html; charset=utf-8")) as (url, _seen):
+        need("izleyemiyorum" in use("page_watch", {"action": "add", "url": url}), "evdeki ağ adresini okumayı kabul etti")
+        with patch.object(web, "check_url", lambda u: u):
+            need("izleniyor" in use("page_watch", {"action": "add", "url": url, "name": "Belediye"}), "sayfa izlenmedi")
+            need("2.450,00" in use("page_watch", {"action": "add", "url": url, "name": "Saat", "about": "çelik saat", "below": 2000}), "fiyat satırı bulunmadı")
+            show("2.390,00", clock="11:47")
+            need("yeni bir şey yok" in use("page_watch", {"action": "check"}), "saat ve sayaç değişince haber verdi")
+            show("1.890,00", "<p>Yeni ihale: Kültür merkezi projesi, son gün 15 Ocak</p>")
+            said = []
+            with patch.object(pw, "due", lambda *_a: pw.load()):
+                need(pw.start(said.append) and _until(lambda: not pw._running.is_set()), "arka planda bakmadı")
+            need(len(said) == 2 and any("Kültür merkezi" in s for s in said) and any("1.890,00" in s for s in said), f"değişikliği söylemedi: {said}")
+            need("Kültür" in away.phone_note(next(s for s in said if "Kültür" in s), "page")[1], "telefona gidecek söz boş")
+            need("yeni bir şey yok" in use("page_watch", {"action": "check"}) and not pw.due(), "aynı şeyi ikinci kez söyledi")
+    need("Saat" in use("page_watch", {"action": "list"}) and "izlenmiyor" in use("page_watch", {"action": "remove", "name": "belediye"}), "takipten çıkarılmadı")
+    need("Belediye" not in use("page_watch", {"action": "list"}), "çıkarılan sayfa listede")
+    return True, "saat ve sayaç değişince sustu; yeni ihaleyi ve sınırın altına inen fiyatı bir kez söyledi; ev ağını okumadı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

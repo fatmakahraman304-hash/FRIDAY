@@ -104,6 +104,8 @@ CATALOG = [
     ]),
     ("G", "Derin araştırma ve arka plan ajanları", [
         ("Planlı, kaynaklı araştırma raporu", ["tool:web_search/research", "code:core/tasks/research.py:ResearchRunner"]),
+        ("Sayfa takibi: değişince ya da fiyat düşünce haber verme", ["tool:page_watch/add", "tool:page_watch/check", "tool:page_watch/remove", "tool:page_watch/list",
+                                                                     "code:core/page_watch.py:compare", "code:core/page_watch.py:start"]),
         ("Alıntıyı kaynağın gerçek metniyle doğrulama", ["code:core/tasks/research.py:quote_support"]),
         ("Arka plan görevi: başlat, durum, yönlendir, bitir, iptal", ["tool:background_tasks/start", "tool:background_tasks/steer",
                                                                      "tool:background_tasks/finish", "tool:background_tasks/cancel"]),
@@ -450,6 +452,7 @@ TRIED_BY = {
     "Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)": ["try:manner"],
     "Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle": ["try:same_core"],
     "Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla": ["try:my_documents"],
+    "Sayfa takibi: değişince ya da fiyat düşünce haber verme": ["try:page_watch"],
     "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
     "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],
     "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],

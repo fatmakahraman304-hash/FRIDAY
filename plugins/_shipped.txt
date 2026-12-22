@@ -42,6 +42,7 @@ my_documents.py
 network_check.py
 night_shift.py
 normal_map.py
+page_watch.py
 pc_extra.py
 photoshop.py
 plugin_review.py
