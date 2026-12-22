@@ -290,6 +290,9 @@ class GeminiWeb(BgWindow):
         await self.ensure()
         await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
 
+    async def _fresh_window(self) -> None:
+        """Before the second try (only the owner's own Chrome needs it)."""
+
     async def _settle(self, account: int) -> tuple[dict, bool]:
         """(what the page shows, is it this account's page). The last account's page can still be there for a moment."""
         st: dict = {}
@@ -303,7 +306,9 @@ class GeminiWeb(BgWindow):
         return st, False
 
     async def _open(self, account: int) -> dict:
-        for _again in range(2):                              # a page that did not come is asked for once more
+        for again in range(2):                               # a page that did not come is asked for once more
+            if again:
+                await self._fresh_window()
             await self._goto(self.url_for(account))
             st, mine = await self._settle(account)
             if mine or st.get("login") or st.get("captcha"):
@@ -609,6 +614,13 @@ class GeminiBridge(GeminiWeb):
 
     async def _goto(self, url: str) -> None:
         await self.bridge.acall("open", 60, job=self.JOB, url=url)
+
+    async def _fresh_window(self) -> None:
+        """On Windows a window can stay stuck on the page it had: FRIDAY's own window is closed, the next one is new."""
+        try:
+            await self.bridge.acall("close", 10, job=self.JOB)
+        except Exception as e:
+            _swallowed(e)
 
     async def state(self) -> dict:
         try:
