@@ -68,7 +68,7 @@ Açık tek PR **#387**; bütün iş onun içinde. #372–#386 ve #388 kapatıld�
 
 **Gerçek Windows + gerçek Blender 5.3 (GitHub, 2026-12-22): 2402 test, 16 atlandı, 0 hata.** Main'in son koşusunda bu iş 4 hatayla kırmızıydı.
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2319 geçti, 87 atlandı** (Linux, 2026-12-22).
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2325 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 
