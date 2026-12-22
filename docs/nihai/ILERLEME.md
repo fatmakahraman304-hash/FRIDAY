@@ -54,7 +54,9 @@ bkz. KARARLAR.md).
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-@@SONUC@@
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2285 geçti, 87 atlandı, 0 kaldı** (Linux, 2026-12-22, temiz koşu).
+Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
+Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 
 ## Yapılmadı / burada denenemedi
 
