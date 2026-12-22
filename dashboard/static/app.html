@@ -545,7 +545,7 @@
       try {
         const r = await selfFetch('/api/devices');
         if (r.status === 401) return;
-        if (r.ok) devState = await r.json();
+        if (r.ok) { devState = await r.json(); if (devState.self) core.setLoad(devState.self.cpu, devState.self.ram); }
       } catch {}
       renderDevices();
     }

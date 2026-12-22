@@ -507,7 +507,7 @@ S.name = "FRIDAY";
       memory = mergeMemory(J(f['memory.json'], {}), memory);
       recent = J(f['recent.json'], []);
       devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
-      watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
+      feedCore(); watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
       const writes = { ...extra };
       const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
@@ -739,6 +739,13 @@ S.name = "FRIDAY";
   };
   setTimeout(() => Presence.init().then(() => Presence.send()).catch(() => {}), 800);
   setInterval(() => { if (Date.now() - Presence.lastSend > 60000) Presence.send(); }, 15000);
+  // the two arcs of the core are the laptop's real processor and memory, on every screen (empty when it is off)
+  function feedCore() {
+    const pc = Presence.overlay(devices.filter(d => d.id !== S.id)).filter(d => d.kind === 'pc' && online(d) && d.cpu != null)
+      .sort((a, b) => Date.parse(b.seen) - Date.parse(a.seen))[0];
+    core.setLoad(pc ? pc.cpu : 0, pc ? pc.ram : 0);
+  }
+  setInterval(feedCore, 15000);
   function updateOwner() {
     const list = Presence.overlay(devices.filter(d => d.id !== S.id)).concat([myBeat()]);
     const o = voiceOwner(list);

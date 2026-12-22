@@ -186,6 +186,7 @@
         const r = await fetch('/api/devices', { headers: { 'Authorization': 'Bearer ' + token } });
         if (!r.ok) return;
         const d = await r.json();
+        core.setLoad(d.self.cpu, d.self.ram);
         const rows = [{ ...d.self, online: cur !== 'offline' }, ...d.peers, ...d.screens];
         $('brand-dev').textContent = 'AI OS · ' + (d.self.name || '');
         $('dev-n').textContent = rows.filter(x => x.online).length + '/' + rows.length;

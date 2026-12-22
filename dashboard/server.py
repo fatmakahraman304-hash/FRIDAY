@@ -1191,7 +1191,9 @@ class DashboardServer:
 
     def devices(self) -> dict:
         online = set(self._screen_ws.values())
-        return {"self": {**self._self_info(), "online": True, "state": self._state},
+        from core.sync_hub import health            # the two arcs of the core on the phone panel and the TV page
+        load = {k: v for k, v in health().items() if k in ("cpu", "ram")}
+        return {"self": {**self._self_info(), "online": True, "state": self._state, **load},
                 "peers": self._discovery.peers(),
                 "screens": self._screens.listing(online)}
 
