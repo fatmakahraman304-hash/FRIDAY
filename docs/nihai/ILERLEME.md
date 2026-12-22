@@ -29,9 +29,10 @@ bkz. KARARLAR.md).
 
 | 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/chrome-eslestirme) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
 | 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kod-ajani-onayi) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
-| 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | sırada | guvenlik/imza-kapisi | — | — |
+| 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | bitti | guvenlik/imza-kapisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/imza-kapisi) | iş akışı testi; gerçek GitHub koşusu birleştirmeden sonra görülecek |
+| 2.4 | Ortak hafızayı şifrele (AES-256-GCM) | sırada | guvenlik/hafiza-sifreleme | — | — |
 Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1 tamamı): **2165 geçti, 86 atlandı, 0 kaldı** (Linux).
 
 ## SIRADAKİ TEK ADIM
 
-2.3: `guvenlik/imza-kapisi` — release-sign.yml'yi aynı commit'in Windows/güvenlik/kilit işlerine bağla; iş akışını okuyan test yaz.
+2.4: `guvenlik/hafiza-sifreleme` — gist'teki kişisel veriyi cihazda AES-256-GCM ile şifrele (PC: cryptography, web: WebCrypto); kayıpsız geçiş + yedek; önce başarısız test.

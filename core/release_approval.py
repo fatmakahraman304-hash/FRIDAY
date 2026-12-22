@@ -142,6 +142,28 @@ def signing_run(sha: str, tok: str = "") -> dict | None:
     return runs[0] if runs else None
 
 
+GATE_JOBS = ("windows", "security", "lock")      # release-sign.yml: signing needs all three green
+
+
+def checks(run_id, tok: str = "") -> list[dict]:
+    """The signing run's test jobs for this commit: [{"name", "state"}], state = geçti | kaldı | sürüyor.
+    The update screen shows them, so the owner sees the tests passed before approving."""
+    try:
+        jobs = _call("GET", f"/actions/runs/{int(run_id)}/jobs?per_page=100", tok).get("jobs") or []
+    except (ApprovalError, TypeError, ValueError) as e:
+        _swallowed(e)
+        return []
+    out = []
+    for j in jobs:
+        name = str(j.get("name") or "")
+        if not name.split(" / ")[0].strip().lower() in GATE_JOBS:
+            continue
+        concl = j.get("conclusion")
+        state = "geçti" if concl == "success" else "kaldı" if concl in ("failure", "cancelled", "timed_out") else "sürüyor"
+        out.append({"name": name, "state": state})
+    return out
+
+
 def changes(base: str, head: str, tok: str = "") -> list[str]:
     """First lines of the commits that would arrive, oldest first (at most 30)."""
     try:
@@ -175,7 +197,8 @@ def pending(sha: str, current: str = "") -> dict:
     else:
         state = "running"
     return {"state": state, "run_id": run.get("id"), "url": run.get("html_url", ""),
-            "conclusion": concl, "changes": changes(current, sha, token()) if current and state == "waiting" else []}
+            "conclusion": concl, "changes": changes(current, sha, token()) if current and state == "waiting" else [],
+            "checks": checks(run.get("id"), token()) if state in ("waiting", "failed") else []}
 
 
 def approve(run_id: int, comment: str = "FRIDAY GÜNCELLE düğmesinden onaylandı") -> int:

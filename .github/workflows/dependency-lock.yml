@@ -1,5 +1,6 @@
 name: FRIDAY dependency lock validation
 on:
+  workflow_call:        # release-sign.yml runs this on the exact commit it signs
   push:
     branches: [main]
     paths:

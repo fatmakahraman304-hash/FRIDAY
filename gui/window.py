@@ -1753,10 +1753,15 @@ class MainWindow(QMainWindow):
         sha = str(info.get("sha") or "")
         changes = info.get("changes") or []
         listing = "\n".join("• " + c for c in changes[-15:]) or "(değişiklik listesi alınamadı)"
+        tests = info.get("checks") or []
+        mark = {"geçti": "✅", "kaldı": "❌", "sürüyor": "⏳"}
+        tested = ("\n".join(f"{mark.get(t['state'], '•')} {t['name']}: {t['state']}" for t in tests)
+                  or "(test sonucu alınamadı)")
         box = QMessageBox(self)
         box.setWindowTitle("FRIDAY · yeni sürümü onayla")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(f"Yeni sürüm {sha[:8]} imzalanmak için senin onayını bekliyor.\n\n"
+                    f"Bu commit'in testleri:\n{tested}\n\n"
                     f"Gelecek değişiklikler:\n{listing}\n\n"
                     "Onaylarsan GitHub sürümü imzalar, FRIDAY imzayı doğrular ve kurar.")
         yes = box.addButton("Onayla ve güncelle", QMessageBox.ButtonRole.AcceptRole)
