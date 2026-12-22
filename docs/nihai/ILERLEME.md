@@ -63,13 +63,15 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2298 geçti, 87 atlandı** (Linux, 2026-12-22).
+**Gerçek Windows + gerçek Blender 5.3 (GitHub, 2026-12-22): 2382 test çalıştı, 15 atlandı, 0 hata.** Main'in son koşusunda bu iş 4 hatayla kırmızıydı.
+
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2299 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 
 ## Yapılmadı / burada denenemedi
 
-- Gerçek Windows laptop, mikrofon, Chrome eşleştirmesi, telefon, TV, projeksiyon ve gerçek hesaplar.
+- Sizin laptopunuz (Windows denemesi GitHub'ın bilgisayarında yapıldı), mikrofon, Chrome eşleştirmesi, telefon, TV, projeksiyon ve gerçek hesaplar.
 - Alıcı APK 6.4 GitHub'da derlendi (imzasız); hiçbir cihaza kurulmadı.
 - Açılış, GitHub'ın Windows'unda ölçüldü: ilk pencere 1,5–1,7 sn (ilk açılış 4,1 sn). Sizin laptopunuzda ve boşta işlemci / bellek ölçülmedi.
 - Büyük dosyaların bölünmesi (main.py, dev_agent.py): davranış değiştirmeyen ama riskli bir iş; yapılmadı.
