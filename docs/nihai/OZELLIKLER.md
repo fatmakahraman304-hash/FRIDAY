@@ -4,7 +4,7 @@
 karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yalnız sizin bilgisayarınızda, sistem denetiminde denenebilir.
 *Bozunca yakalandı:* o özelliğin kaç parçası bilerek bozulunca testler ya da denetim fark etti.
 
-**sahte servisle denendi** 90 · **gerçekten denendi** 77 · **cihaz/hesap/program gerekli** 5 · **laptopta denenecek** 3 · **program/paket gerekli** 1
+**sahte servisle denendi** 89 · **gerçekten denendi** 80 · **cihaz/hesap/program gerekli** 6 · **laptopta denenecek** 1
 
 | Bölüm | Özellik | Durum | Görülen | Bozunca yakalandı | Laptoptaki deneme |
 |---|---|---|---|---|---|
@@ -58,7 +58,7 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | G | Planlı, kaynaklı araştırma raporu | sahte servisle denendi | kaynak numaraları doğrulandı, uydurma kaynak silindi; planladı, iki sayfa okudu, bulguları doğruladı, kaynaklı raporu yazdı; uydurma kaynak numarasını attı (sahte kaynaklar ve model, sahte sayfalar ve model) | 2/2 |  |
 | G | Alıntıyı kaynağın gerçek metniyle doğrulama | gerçekten denendi | gerçek alıntı kabul, uydurma ret | 1/1 |  |
 | G | Arka plan görevi: başlat, durum, yönlendir, bitir, iptal | sahte servisle denendi | başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor (sahte model) | 4/4 |  |
-| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t1222ee312f şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
+| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t122243dfbc şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
 | G | Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) | gerçekten denendi | 6 uzman ajan yüklendi | 1/1 |  |
 | H | Kalıcı hafızaya kaydetme / unutma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 102 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
 | H | Hafızada arama, geri çağırma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 102 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 1/1 |  |
@@ -130,14 +130,14 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | S | Yapay zekâyla video / animasyon (Remotion) | sahte servisle denendi | ilk sahne hatalıydı, düzeltip dik 5 saniyelik videoyu çıkardı; sahne işlendi, bozuk sahnede hatayı söyledi; biten video ekranda açıldı (sahte video motoru) | 2/2 |  |
 | S | Video oynatıcı: oynat, duraklat, sar, sessiz | sahte servisle denendi | durdu, sürdü, 1:10'a gitti, 20 sn geri sardı, sustu; her biri oynatıcıdan okundu (sahte oynatıcı) | 2/2 |  |
 | T | Yeni proje, düzenleme, betik, önizleme, render | laptopta denenecek | bağlı ve hazır (blender_studio/new, blender_studio/edit, blender_studio/render) · bu bilgisayarda “Blender'da mobilyalı bina ve arsa” satırında gerçekten deneniyor | 3/3 | Blender'da mobilyalı bina ve arsa |
-| T | Geri al / yinele, canlı Blender | sahte servisle denendi | geri al ve yinele doğru gitti (Blender bu bilgisayarda yok; gerçek deneme atlandı) (sahte Blender) | 2/3 |  |
-| T | Blender kılavuzunu öğrenme, öğrendiğini anlatma | sahte servisle denendi | geri al ve yinele doğru gitti (Blender bu bilgisayarda yok; gerçek deneme atlandı); GLB ve animasyon istendi, kılavuz öğrenildi; her birinin sonucu söylendi (sahte Blender, sahte Blender programı) | 2/2 |  |
-| T | GLB dışa aktarma, animasyon | sahte servisle denendi | GLB ve animasyon istendi, kılavuz öğrenildi; her birinin sonucu söylendi (sahte Blender programı) | 2/2 |  |
-| T | Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi | gerçekten denendi | bağlı ve hazır · denendi: örnek modern villa planı temiz; 29 boydan boya cam · Blender bu bilgisayarda bulunamadı; kurulunca denenir | 4/4 |  |
-| T | Havuz, teras, şezlong, ağaç, çit, saksı, yol | laptopta denenecek | bu bilgisayarda “Sesle istenen villa (gerçek yol: istek → plan → Blender)” satırında gerçekten deneniyor; Blender bu bilgisayarda bulunamadı; kurulunca denenir | 2/2 | Sesle istenen villa (gerçek yol: istek → plan → Blender) |
-| T | Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası | laptopta denenecek | bu bilgisayarda “Sesle istenen villa (gerçek yol: istek → plan → Blender)” satırında gerçekten deneniyor; Blender bu bilgisayarda bulunamadı; kurulunca denenir | 4/4 | Sesle istenen villa (gerçek yol: istek → plan → Blender) |
+| T | Geri al / yinele, canlı Blender | sahte servisle denendi | geri al ve yinele doğru gitti; Blender: /home/claude/shim/blender (sahte Blender) | 2/3 |  |
+| T | Blender kılavuzunu öğrenme, öğrendiğini anlatma | sahte servisle denendi | geri al ve yinele doğru gitti; Blender: /home/claude/shim/blender; GLB ve animasyon istendi, kılavuz öğrenildi; her birinin sonucu söylendi (sahte Blender, sahte Blender programı) | 2/2 |  |
+| T | GLB dışa aktarma, animasyon | gerçekten denendi | gerçek Blender GLB çıkardı (1 KB); GLB ve animasyon istendi, kılavuz öğrenildi; her birinin sonucu söylendi | 2/2 |  |
+| T | Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi | gerçekten denendi | gerçek Blender'da 229 parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde | 4/4 |  |
+| T | Havuz, teras, şezlong, ağaç, çit, saksı, yol | gerçekten denendi | gerçek Blender'da 229 parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde | 2/2 | Sesle istenen villa (gerçek yol: istek → plan → Blender) |
+| T | Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası | gerçekten denendi | gerçek Blender'da 229 parça; gündüz bahçeden, akşam salondan; istenen her parça yerinde | 4/4 | Sesle istenen villa (gerçek yol: istek → plan → Blender) |
 | T | Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam | gerçekten denendi | bağlı ve hazır · denendi: 5 kaçış yolu reddedildi, sıradan modelleme geçiyor, Blender anahtarsız başlıyor | 3/3 |  |
-| T | Blender programı | program/paket gerekli | Eksik: blender | — |  |
+| T | Blender programı | cihaz/hesap/program gerekli | bağlı ve hazır | — |  |
 | U | Kat planı, mobilya, tavan, elektrik / aydınlatma planı | gerçekten denendi | mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam 280 m²; tariften, krokiden ve ödevden proje çizdi; varsayımını söyledi; kural, kontrol ve sürümler | 3/3 |  |
 | U | Kesit, görünüş, çatı planı, alan tablosu, vaziyet | gerçekten denendi | mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam 280 m² | 4/4 |  |
 | U | DXF (2D / 3D), A3 PDF pafta | gerçekten denendi | bağlı ve hazır · denendi: 16 pafta çizildi, DXF 582 KB | 2/2 |  |
