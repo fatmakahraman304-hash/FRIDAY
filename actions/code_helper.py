@@ -1,4 +1,5 @@
 from core.swallowed import note as _swallowed
+import os
 import subprocess
 import sys
 import json
@@ -228,7 +229,7 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
             interp + [str(path)] + (args or []),
             capture_output=True, text=True,
             encoding="utf-8", errors="replace",
-            timeout=timeout, cwd=str(path.parent)
+            timeout=timeout, cwd=str(path.parent), env=dict(os.environ, PYTHONIOENCODING="utf-8")
         )
         output = result.stdout.strip()
         error  = result.stderr.strip()

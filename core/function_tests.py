@@ -666,7 +666,7 @@ def t_blender():
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
     try:
         out = subprocess.run([exe, "--background", "--factory-startup", "--python-expr", code],
-                             capture_output=True, text=True, timeout=90, **kw)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, **kw)
     except Exception as exc:
         return _r(FAIL, f"Blender arka planda çalıştırılamadı: {str(exc)[:100]}")
     if "FRIDAY_OBJ" not in (out.stdout or ""):

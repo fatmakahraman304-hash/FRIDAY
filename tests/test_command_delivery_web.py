@@ -13,7 +13,7 @@ NODE = shutil.which("node")
 @unittest.skipUnless(NODE, "node not installed")
 class PostCommand(unittest.TestCase):
     def test_own_file_same_id_on_retry_old_inbox_kept(self):
-        r = subprocess.run([NODE, str(ROOT / "tests" / "js" / "post_command.js")], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([NODE, str(ROOT / "tests" / "js" / "post_command.js")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         out = json.loads(r.stdout)
         self.assertEqual(out["cmd"], "w1-abc")
         self.assertEqual(out["inboxIds"], ["eski", "w1-abc"])     # not duplicated by the retry, old entry kept

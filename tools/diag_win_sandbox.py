@@ -9,7 +9,7 @@ prof = base + [f"{k}={os.environ[k]}" for k in ("USERPROFILE", "LOCALAPPDATA", "
 prof = base + [f"{k}={os.environ[k]}" for k in ("USERPROFILE", "LOCALAPPDATA", "TEMP", "TMP") if os.environ.get(k)]
 import subprocess
 rt = windows.ensure_runtime()
-r = subprocess.run([str(rt / "python.exe"), "-I", "-S", "-B", "-c", "print('runtime ok')"], capture_output=True, text=True)
+r = subprocess.run([str(rt / "python.exe"), "-I", "-S", "-B", "-c", "print('runtime ok')"], capture_output=True, text=True, encoding="utf-8", errors="replace")
 print("plain runtime ->", r.returncode, r.stdout.strip(), r.stderr[-300:])
 variants = {
     "no caps, no job, no policy": dict(_entries=prof, _caps=False, _ui=0, _job=False, _policy=False),

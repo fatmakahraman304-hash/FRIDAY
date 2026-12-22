@@ -63,7 +63,7 @@ class Closed(unittest.TestCase):
         code = ("from core import trials; trials._guard()\nimport socket\n"
                 "for f in (lambda: socket.create_connection(('1.1.1.1', 443), 2), lambda: socket.create_connection(('example.com', 80), 2)):\n"
                 "    try:\n        f(); print('OUT')\n    except OSError as e:\n        print('closed' if 'internet kapalı' in str(e) else e)\n")
-        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, errors="replace", encoding="utf-8",
                              env=dict(os.environ, PYTHONIOENCODING="utf-8", FRIDAY_TRIAL="1")).stdout
         self.assertEqual(re.findall(r"\S+", out), ["closed", "closed"])
 

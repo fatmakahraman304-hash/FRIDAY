@@ -140,7 +140,7 @@ class RealRenderTests(unittest.TestCase):
         out = Path(res["path"])
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height",
                                 "-show_entries", "format=duration", "-of", "compact", str(out)],
-                               capture_output=True, text=True).stdout
+                               capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
         self.assertIn("codec_name=h264", probe)
         self.assertIn("width=1080", probe)
         self.assertIn("duration=2.0", probe)

@@ -363,7 +363,7 @@ def t_whatsapp_app():
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "(Get-AppxPackage -Name '*WhatsApp*' | Select-Object -First 1).Version"],
-                             capture_output=True, text=True, timeout=25, creationflags=0x08000000).stdout.strip()
+                             capture_output=True, text=True, errors="replace", timeout=25, creationflags=0x08000000).stdout.strip()
     except Exception as exc:
         return _r(WARN, f"WhatsApp kurulumu okunamadı: {str(exc)[:80]}")
     if not out:

@@ -211,7 +211,7 @@ class Bridge:
                         fut.set_exception(BridgeError("FRIDAY Köprüsü bağlantısı koptu."))
                 self._waiting.clear()
 
-    _asked_at = 0.0
+    _asked_at = float("-inf")            # never yet (0 would mean "when the computer was switched on")
 
     def _ask_to_pair(self):
         """The extension is there but Chrome is not paired yet: put the question on the HUD (at most every

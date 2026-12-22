@@ -106,7 +106,7 @@ def wish_devices():
 
 def _git(*args):
     try:
-        out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=8, **_HIDE)
+        out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8, **_HIDE)
         return out.stdout.strip() if out.returncode == 0 else ""
     except Exception:
         return ""
@@ -278,7 +278,7 @@ def wish_blender():
     except Exception as exc:
         return _r(FAIL, f"Blender bulunamadı: {exc}", "'Blender'ı kur' de.")
     try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=40, **_HIDE)
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, **_HIDE)
         version = (out.stdout or "").splitlines()[0].strip() if out.stdout else ""
     except Exception as exc:
         return _r(FAIL, f"Blender açılmadı: {exc}")

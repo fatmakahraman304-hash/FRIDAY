@@ -62,7 +62,7 @@ panel.close()
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         result = subprocess.run(
             [sys.executable, "-c", script], cwd=ROOT, env=env,
-            capture_output=True, text=True, timeout=40,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

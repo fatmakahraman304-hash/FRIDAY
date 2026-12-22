@@ -147,10 +147,10 @@ def _com_registered(progid: str) -> bool:
 def running_processes() -> set[str]:
     try:
         if _windows():
-            out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=15,
+            out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace", timeout=15,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
             return {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line}
-        out = subprocess.run(["ps", "-A", "-o", "comm="], capture_output=True, text=True, timeout=15).stdout
+        out = subprocess.run(["ps", "-A", "-o", "comm="], capture_output=True, text=True, errors="replace", timeout=15).stdout
         return {Path(line.strip()).name.lower() for line in out.splitlines() if line.strip()}
     except Exception:
         return set()

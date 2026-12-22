@@ -37,7 +37,7 @@ def _copy(dest: Path) -> str:
     if git and (ROOT / ".git").exists():
         r = subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true", "clone",
                             "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, **_HIDE)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **_HIDE)
         if r.returncode == 0 and (dest / "tests").is_dir():
             return "git"
         shutil.rmtree(dest, ignore_errors=True)

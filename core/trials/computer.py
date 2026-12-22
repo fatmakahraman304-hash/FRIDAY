@@ -235,7 +235,10 @@ def _wifi(_tmp):
         with approve(False):
             text = use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
         need(not any("shutdown" in c for c in ran), f"onaysız kapatma: {text[:100]}")
-    return True, "ağ durumu, liste, bağlanma; kapatma onaysız çalışmadı"
+        with approve():
+            use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
+        need(any("shutdown" in c and "600" in " ".join(c) for c in ran), f"onaylanan kapatma kurulmadı: {ran}")
+    return True, "ağ durumu, liste, bağlanma; kapatma ancak onayla ve 10 dakika sonraya kuruldu"
 
 
 @trial("desktop_tidy")

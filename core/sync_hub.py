@@ -1477,7 +1477,7 @@ def app_version() -> str:
         try:
             import subprocess
             out = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Path(__file__).resolve().parent.parent,
-                                 capture_output=True, text=True, timeout=5,
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
                                  **({"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}))
             _caps_cache["ver"] = out.stdout.strip() if out.returncode == 0 else ""
         except Exception:

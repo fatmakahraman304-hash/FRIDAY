@@ -79,12 +79,12 @@ def _active_app() -> str:
         try:
             import subprocess
             return subprocess.run(["osascript", "-e", 'tell application "System Events" to get name of first process whose frontmost is true'],
-                                  capture_output=True, text=True, timeout=3).stdout.strip()
+                                  capture_output=True, text=True, errors="replace", timeout=3).stdout.strip()
         except Exception:
             return ""
     try:
         import subprocess, psutil
-        pid = subprocess.run(["xdotool", "getactivewindow", "getwindowpid"], capture_output=True, text=True, timeout=3).stdout.strip()
+        pid = subprocess.run(["xdotool", "getactivewindow", "getwindowpid"], capture_output=True, text=True, errors="replace", timeout=3).stdout.strip()
         return psutil.Process(int(pid)).name() if pid else ""
     except Exception:
         return ""

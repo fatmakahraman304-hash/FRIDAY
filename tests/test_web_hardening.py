@@ -51,7 +51,7 @@ class RealBrowser(unittest.TestCase):
             import playwright  # noqa: F401
         except ImportError:
             self.skipTest("playwright yok")
-        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_web_hardening.py")], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_web_hardening.py")], capture_output=True, text=True, errors="replace",
                            encoding="utf-8", timeout=240)
         line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "")
         self.assertTrue(line, r.stderr[-1500:])

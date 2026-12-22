@@ -224,7 +224,7 @@ class NativeDPAPI(unittest.TestCase):
                 self.assertEqual(config.get_gemini_key(), original['gemini_api_key'])
             program = "from pathlib import Path;import sys;from memory.secret_storage import read_settings;d=read_settings(Path(sys.argv[1]));assert d['gemini_api_key']=='native-process-synthetic-secret';assert d['voice_name']=='Charon';print('verified')"
             result = subprocess.run([sys.executable, '-c', program, str(path)],
-                                    capture_output=True, text=True, timeout=20)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), 'verified')
             self.assertNotIn(original['gemini_api_key'].encode(), path.read_bytes())

@@ -18,7 +18,7 @@ class WebFlow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         r = subprocess.run([NODE, str(ROOT / "tests" / "js" / "setup_link_flow.js")], capture_output=True,
-                           text=True, timeout=60)
+                           text=True, encoding="utf-8", errors="replace", timeout=60)
         cls.out = json.loads(r.stdout or "{}")
         cls.err = r.stderr
 

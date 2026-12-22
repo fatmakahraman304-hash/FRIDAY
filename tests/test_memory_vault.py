@@ -19,7 +19,7 @@ TEXT = 'Türkçe ğüşıöç İ — "annem Ayşe" 🙂\n' * 40
 
 
 def js(**a):
-    r = subprocess.run([NODE, str(ROOT / "tests/js/vault_cli.js"), json.dumps(a)], capture_output=True, text=True,
+    r = subprocess.run([NODE, str(ROOT / "tests/js/vault_cli.js"), json.dumps(a)], capture_output=True, text=True, errors="replace",
                        encoding="utf-8", timeout=60)
     return json.loads(r.stdout or json.dumps({"error": r.stderr}))
 
@@ -57,12 +57,12 @@ class Format(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = [ROOT / "android-receiver/app/src/main/java/com/aether/alici/Vault.java",
                    ROOT / "tests/java/android/util/Base64.java", ROOT / "tests/java/com/aether/alici/VaultCli.java"]
-            r = subprocess.run([JAVAC, "-encoding", "UTF-8", "-d", tmp, *map(str, src)], capture_output=True, text=True, timeout=120)
+            r = subprocess.run([JAVAC, "-encoding", "UTF-8", "-d", tmp, *map(str, src)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
 
             def run(op, text):
                 r = subprocess.run([JAVA, "-cp", tmp, "com.aether.alici.VaultCli", op, KEY, "a.json",
-                                    base64.b64encode(text.encode()).decode()], capture_output=True, text=True, timeout=60)
+                                    base64.b64encode(text.encode()).decode()], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 return base64.b64decode(r.stdout).decode()
             self.assertEqual(v.unseal(KEY, "a.json", run("seal", TEXT)), TEXT)

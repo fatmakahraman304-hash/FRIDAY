@@ -38,7 +38,7 @@ def tool_files() -> dict:
     out = {}
     for folder in ("plugins", "actions"):
         for p in sorted((ROOT / folder).glob("*.py")):
-            m = re.search(r"^(PLUGIN|TOOL)\s*=\s*\{.*?\"name\":\s*\"(\w+)\"", p.read_text(encoding="utf-8"), re.S | re.M)
+            m = re.search(r"^(PLUGIN|TOOL)\s*=\s*\{.*?[\"']name[\"']:\s*[\"'](\w+)[\"']", p.read_text(encoding="utf-8"), re.S | re.M)
             if m:
                 text = p.read_text(encoding="utf-8")
                 h = re.search(r"\"handler\":\s*(\w+)", text)
@@ -78,6 +78,15 @@ def {fn}(parameters=None, *a, **k):
         return ""
     return _whole_{fn}(parameters, *a, **k)
 """ + (f"\n\nTOOL['handler'] = {fn}\n" if "\nTOOL = " in text else "")
+
+
+def break_own(text: str, tool: str) -> str | None:
+    """main.py answers this tool itself: there it now answers nothing."""
+    at = "        args = dict(fc.args or {})\n\n        print(f\"[FRIDAY]"
+    if f'name == "{tool}"' not in text or text.count(at) != 1:
+        return None
+    return text.replace(at, at.split("\n", 1)[0] + f"\n        if name == {tool!r}:\n            return types.FunctionResponse("
+                        "id=fc.id, name=name, response={'result': ''})\n" + at.split("\n", 1)[1])
 
 
 def candidates(rel: str, name: str, tool: str, action: str, limit=6) -> list[str]:
@@ -140,11 +149,11 @@ def main(out: str, only: list[str], trials: bool = False):
             seen[spec] = 1
             row = {"feature": feature, "state": "", "by": ""}
             results[spec] = row
-            if rel is None:
-                row["state"] = "main.py aracı"
-                continue
+            own = rel is None
+            if own:
+                rel, name = "main.py", "_execute_tool_inner"
             text = (ROOT / rel).read_text(encoding="utf-8")
-            broken = break_tool(text, name, action) if tool else break_code(text, name)
+            broken = break_own(text, tool) if own else break_tool(text, name, action) if tool else break_code(text, name)
             files = candidates(rel, name, tool, action)
             row["tests"] = files
             if broken is not None and trials:

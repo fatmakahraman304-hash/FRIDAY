@@ -49,7 +49,7 @@ with patch('core.application_learning.report', return_value=''), \
         with tempfile.TemporaryDirectory() as temp:
             env = dict(os.environ, QT_QPA_PLATFORM='offscreen', LOCALAPPDATA=temp, XDG_DATA_HOME=temp)
             result = subprocess.run([sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[1],
-                                    env=env, capture_output=True, text=True, timeout=40)
+                                    env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_apps_tab_is_gone_and_history_opens(self):
@@ -78,7 +78,7 @@ if True:
         with tempfile.TemporaryDirectory() as temp:
             env=dict(os.environ, QT_QPA_PLATFORM='offscreen', LOCALAPPDATA=temp, XDG_DATA_HOME=temp)
             result=subprocess.run([sys.executable,'-c',script], cwd=Path(__file__).resolve().parents[1],
-                                  env=env, capture_output=True, text=True, timeout=40)
+                                  env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 if __name__ == '__main__': unittest.main()

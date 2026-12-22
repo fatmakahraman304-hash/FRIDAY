@@ -2151,7 +2151,7 @@ class FridayLive:
         return resp
 
     _last_user_text = ""
-    _last_user_at = 0.0
+    _last_user_at = float("-inf")        # never yet
     _CONTINUE = ("If the user's request had more steps after this one (e.g. 'then render it', 'then send it to my "
                  "phone'), go on with the next step now, after reporting this one; otherwise just report.")
     _goaway_pending = False
@@ -2721,16 +2721,21 @@ class FridayLive:
                     self._vision_last_time = _now
                     angle     = args.get("angle", "screen").lower()
                     user_text = args.get("text", "What do you see?")
-                    if angle == "camera":
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
-                        self.ui.start_camera_stream()
-                        self._vision_cam_active = True
-                        print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
-                        _stall = "camera"
-                    else:
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
-                        print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
-                        _stall = "screen"
+                    try:
+                        if angle == "camera":
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
+                            self.ui.start_camera_stream()
+                            self._vision_cam_active = True
+                            print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
+                            _stall = "camera"
+                        else:
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
+                            print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
+                            _stall = "screen"
+                    except Exception:
+                        self._vision_busy = False      # no picture came: the next request may try again
+                        self._vision_last_time = float("-inf")
+                        raise
                     self._pending_vision = (img_b, mime_t, user_text, angle)
                     # The image is attached to this same exchange, so there is
                     # nothing to stall for and nothing to announce. Asking for an

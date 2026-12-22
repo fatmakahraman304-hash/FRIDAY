@@ -1,4 +1,5 @@
 """Fake keys go in everywhere FRIDAY keeps text; none may be found in what it wrote (nihai 2.7)."""
+import contextlib
 import io
 import json
 import os
@@ -79,11 +80,14 @@ class Everywhere(Base):
         import sqlite3
         db = self.dir / "c.db"
 
-        def connect():
+        @contextlib.contextmanager
+        def connect():                                      # closed at the end, like the real one (Windows locks open files)
             c = sqlite3.connect(db)
             for t in ("events", "realtime_events"):
                 c.execute(f"CREATE TABLE IF NOT EXISTS {t}(time TEXT, role TEXT, text TEXT)")
-            return c
+            with c:
+                yield c
+            c.close()
         with mock.patch.object(continuity, "connect", connect):
             continuity.record("Kullanıcı", LINE)
             continuity.record_realtime("Kullanıcı", LINE)
@@ -117,7 +121,7 @@ class Children(Base):
         fake = {"GEMINI_API_KEY": GEM, "GITHUB_TOKEN": GH, "MY_SECRET": OWN, "OPENAI_ORG": "x"}
         with mock.patch.dict(os.environ, fake):
             r = subprocess.run([sys.executable, "-c", "import os,json;print(json.dumps(dict(os.environ)))"],
-                               env=redact.clean_env(EXTRA="1"), capture_output=True, text=True)
+                               env=redact.clean_env(EXTRA="1"), capture_output=True, text=True, encoding="utf-8", errors="replace")
             env = json.loads(r.stdout)
             self.assertHidden(r.stdout)
             self.assertEqual(env["EXTRA"], "1")

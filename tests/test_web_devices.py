@@ -16,7 +16,7 @@ NODE = shutil.which("node")
 
 
 def node(script: str) -> str:
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30, cwd=str(ROOT))
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, errors="replace", encoding="utf-8", timeout=30, cwd=str(ROOT))
     if out.returncode:
         raise AssertionError(out.stderr)
     return out.stdout.strip()
@@ -30,7 +30,7 @@ def kit(expr: str):
 class SyntaxTests(unittest.TestCase):
     def test_every_web_script_parses(self):
         for f in sorted(WEB.glob("*.js")):
-            r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True)
+            r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr}")
 
 

@@ -122,7 +122,7 @@ def install_engine(home: Path | None = None, log=lambda t: None, timeout_s: int 
     log("Video motoru kuruluyor (npm ci, birkaç dakika)…")
     try:
         r = subprocess.run([npm, "ci", "--no-audit", "--no-fund", "--loglevel=error"], cwd=e,
-                           capture_output=True, text=True, timeout=timeout_s, **_HIDE)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s, **_HIDE)
     except subprocess.TimeoutExpired:
         return False, "Video motoru kurulumu zaman aşımına uğradı."
     if r.returncode != 0:

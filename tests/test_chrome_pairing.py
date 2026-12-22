@@ -102,7 +102,9 @@ class Server(unittest.TestCase):
                 mock.patch("core.confirm.request", return_value="[CONFIRMATION_PENDING]") as ask:
             anon = FakeExtension(self.port, "")
             self.assertEqual(anon.first(), {"pair": "needed"})
-            time.sleep(0.3)
+            end = time.monotonic() + 5
+            while not ask.called and time.monotonic() < end:
+                time.sleep(0.05)
         self.assertFalse(self.bridge.connected())
         self.assertEqual(ask.call_args.args[0], "chrome-pairing")
 

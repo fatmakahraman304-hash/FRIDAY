@@ -157,7 +157,7 @@ class SystemMonitor:
         self._cpu_streak  = 0
 
     def _can_alert(self, key: str) -> bool:
-        return (time.monotonic() - self._last_alert.get(key, 0)) > _COOLDOWN
+        return (time.monotonic() - self._last_alert.get(key, float("-inf"))) > _COOLDOWN
 
     def _record(self, key: str):
         self._last_alert[key] = time.monotonic()

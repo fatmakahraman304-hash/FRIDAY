@@ -51,7 +51,7 @@ TEXT = (".py", ".js", ".html", ".css", ".json", ".txt", ".md", ".yml", ".yaml", 
 
 class NoOldNames(unittest.TestCase):
     def test_old_names_only_where_they_must_stay(self):
-        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split()
         bad = []
         for rel in files:
             if rel.startswith(SKIP_DIRS) or not rel.endswith(TEXT) and rel != ".gitignore":
@@ -66,7 +66,7 @@ class NoOldNames(unittest.TestCase):
         self.assertEqual(bad, [], "old names left:\n" + "\n".join(bad[:60]))
 
     def test_no_file_is_named_after_an_old_name(self):
-        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split()
         named = [f for f in files if OLD.search(Path(f).name) and not f.startswith("tests/test_aether_")
                  and "com/aether/alici" not in f]
         self.assertEqual(named, [])
