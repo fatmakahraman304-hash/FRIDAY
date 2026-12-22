@@ -104,6 +104,12 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
 
 - Laptop açık ama başında kimse yoksa uyarı telefona bildirim olarak gider; sayfa kapalı olsa da. Bildirim ulaşmazsa söylenmemiş sayılır.
 
+## Güncelleme provası (dal `guncelleme/prova`)
+
+- Laptoptaki sürümün **kendi güncelleyicisi** bu dalın birleşmiş hâliyle çalıştırıldı. İlk denemede güncellemeyi reddetti: requirements.txt'te bir paketin adı
+  değişmişti. Eski ad geri kondu, tests/test_update_from_the_field.py bunu artık bekliyor.
+- Sonra zip ve git yolu baştan sona geçti: kişisel dosyalar yerinde, yeni sürüm eski hafızayla açılıyor. Linux'ta denendi, laptopta değil.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

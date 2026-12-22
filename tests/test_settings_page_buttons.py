@@ -21,6 +21,7 @@ class SettingsButtons(unittest.TestCase):
             self.app.processEvents()
 
     def test_all_buttons_work_without_errors(self):
+        from PyQt6 import sip
         from PyQt6.QtWidgets import QAbstractButton, QDialog, QLabel, QMessageBox, QLineEdit
         from plugins import smart_home   # the same object the page imports
         errors = []
@@ -92,17 +93,33 @@ class SettingsButtons(unittest.TestCase):
             # tests; a QWebEngine page left behind here crashes the process
             # at exit.
             web_rows = ("Çalışma Merkezi", "Dünya Haritası")
-            for button in sp.findChildren(QAbstractButton):
+            # A click may redraw a row, and its buttons are then new objects: look again after every click, until each
+            # button (by its name and which one of that name it is) has been pressed once.
+            pressed = set()
+
+            def next_one():
+                count = {}
+                for b in sp.findChildren(QAbstractButton):
+                    name = (type(b).__name__, b.accessibleName() or b.text())
+                    count[name] = count.get(name, 0) + 1
+                    if (name, count[name]) not in pressed:
+                        pressed.add((name, count[name]))
+                        return b
+                return None
+            while (button := next_one()) is not None:
+                self.assertLess(len(pressed), 1000)
                 if any(s in button.text() for s in skip) or button.accessibleName() in web_rows:
                     continue
+                toggle = type(button).__name__ == "Toggle"
                 button.click()
                 self.pump(5)
-                if type(button).__name__ == "Toggle":
+                if toggle and not sip.isdeleted(button):
                     button.click()          # and back, so the test changes nothing
                     self.pump(5)
                 if not sp.isVisible():
                     w._open_settings_page()
                     self.pump(5)
+        self.assertGreater(len(pressed), 30)
         self.assertEqual(errors, [])
         self.assertTrue(shortcut.called and autostart.called)
 
