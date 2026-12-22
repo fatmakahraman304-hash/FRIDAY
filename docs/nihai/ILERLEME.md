@@ -63,7 +63,7 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2292 geçti, 87 atlandı** (Linux, 2026-12-22).
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2298 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 

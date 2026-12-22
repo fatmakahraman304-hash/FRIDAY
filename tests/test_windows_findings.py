@@ -6,6 +6,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -31,7 +32,8 @@ class AccountSwitch(unittest.TestCase):
         async def nap(_s):
             pass
         with mock.patch.object(web, "state", state), mock.patch.object(web, "_goto", go), mock.patch.object(g.asyncio, "sleep", nap):
-            return asyncio.run(web._open(account))
+            with ThreadPoolExecutor(1) as own:               # a browser test before this one may have left a loop in this thread
+                return own.submit(lambda: asyncio.run(web._open(account))).result()
 
     def test_the_old_page_is_not_taken_for_a_missing_account(self):
         old, new = "https://gemini.test/u/0/app", "https://gemini.test/u/1/app"
