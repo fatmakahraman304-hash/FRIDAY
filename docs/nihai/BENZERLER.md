@@ -1,0 +1,19 @@
+# Benzer asistanlar — ne yapıyorlar, FRIDAY'da ne var
+
+2026-12-23'te kendi sayfalarından okundu. Kimsenin kodu alınmadı; yalnız fikirler karşılaştırıldı. Bütün GitHub taranmadı: en bilinen ve en yakın olanlara bakıldı.
+
+| Proje | Öne çıkan yanı | FRIDAY'da |
+|---|---|---|
+| OpenClaw | Kendiliğinden uyanıp bakma, beceriler, mesajlaşma uygulamaları | Rutinler, bekçi ve ev izleme vardı; **sayfa takibi eklendi** |
+| Hermes Agent | Tekrarlanan işten beceri çıkarma, geçmiş oturumlarda arama | Araç yazma ve geçmişte arama var; düzeltmeden öğrenme PR #389'da |
+| Khoj, AnythingLLM | Kendi belgelerine soru sorma | Yoktu; **eklendi**, dizin yalnız bu bilgisayarda |
+| PersonalJarvis | Başka programlara dikte, izin sınıfları, görev ekibi | **Dikte eklendi**; onay ve arka plan görevleri vardı |
+| Mark-L | Kaynak denetimli araştırma, yerel model, geri alma | Var |
+| adirangel/JARVIS | Çalışırken beceri yazma, satın alma onayı | Var |
+| RustamovAkrom/JARVIS | MCP sunucuları, Telegram'dan uzaktan kullanma | Uzaktan kullanma telefonla var; **MCP yok** |
+| lamja F.R.I.D.A.Y. | Ses tanıma ile kişi ayırma, telefon santrali | Yok. Ses taklit edilebilir, güvenlik yerine geçmez |
+| OpenJarvis | Tamamı bilgisayarda çalışan modeller | Yerel model seçeneği var, asıl beyin Gemini |
+
+## Sırada
+- MCP istemcisi: binlerce hazır bağlantı açar, ama dışarıdan program çalıştırır; onay ve yalıtım ister.
+- Toplantı notu: konuşmayı yazıya döküp karar ve işleri çıkarma.

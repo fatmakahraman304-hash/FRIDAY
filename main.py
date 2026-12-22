@@ -105,7 +105,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import outcome
+from core import dictation, outcome
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -2114,6 +2114,9 @@ class FridayLive:
         """Run a tool and record what happened in the Control Centre's live
         activity log — the real outcome, read from the tool's own result."""
         from core import activity
+        if dictation.on() and fc.name != "dictation":        # a dictated sentence is not an order, whatever it sounds like
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
+                "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
         args = dict(fc.args or {})
         card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
         self._hud_card(fc.name, args, "start", "", card_id)
@@ -3195,6 +3198,15 @@ class FridayLive:
             self._vision_busy = False
         return True
 
+    async def _dictate(self, text: str) -> None:
+        """What was said goes to the program with the cursor (core/dictation.py); a problem is shown, never spoken over the user."""
+        try:
+            line = await asyncio.to_thread(dictation.hear, text)
+        except Exception as exc:
+            line = f"Yazılamadı ({str(exc)[:80]}): {text[:160]}"
+        if line:
+            self.ui.write_log("SYS: Dikte — " + line)
+
     async def _receive_audio(self):
         print("[FRIDAY] 👂 Recv started")
         out_buf, in_buf = [], []
@@ -3240,8 +3252,8 @@ class FridayLive:
                         out_buf.clear()
 
                     if response.data:
-                        if self._interrupted or not self._awake:
-                            pass  # discard while asleep or interrupted
+                        if self._interrupted or not self._awake or dictation.on():
+                            pass  # discard while asleep, interrupted, or only writing down what is said
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
@@ -3261,7 +3273,7 @@ class FridayLive:
                             # out_buf had been flushed and emptied, the repeat
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
-                            if txt and not _is_repeat_chunk(txt, out_buf):
+                            if txt and not dictation.on() and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
@@ -3284,6 +3296,18 @@ class FridayLive:
 
                         if sc.turn_complete:
                             user_text = " ".join(in_buf).strip()
+                            if dictation.on():               # written, not answered and not obeyed — before any command is looked for
+                                in_buf, out_buf = [], []
+                                self._interrupted = False
+                                self._visemes.reset()
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
+                                if user_text:
+                                    await self._dictate(user_text)
+                                if self._goaway_pending:
+                                    self.request_reconnect(keep_context=True, reason="go_away")
+                                continue
+                            dictation.turn_over(spoke=bool(out_buf))
                             if self._awake and is_close_command(user_text):
                                 in_buf, out_buf = [], []
                                 self.interrupt()

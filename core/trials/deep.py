@@ -671,6 +671,60 @@ def _page_watch(_tmp):
     return True, "saat ve sayaç değişince sustu; yeni ihaleyi ve sınırın altına inen fiyatı bir kez söyledi; ev ağını okumadı"
 
 
+@trial("dictation", "sahte pencere ve pano")
+def _dictation(_tmp):
+    """A dictated letter through the real receiving loop: written with its marks, never answered, never obeyed."""
+    from core import dictation
+    _main, live = _session()
+    page, at = [], ["notepad.exe"]
+    ran = []
+
+    def turn(heard="", spoken=b"", said="", call=None):
+        ns = types.SimpleNamespace
+        text = lambda t: ns(text=t) if t else None  # noqa: E731
+        return ns(data=spoken, session_resumption_update=None, go_away=None, tool_call=ns(function_calls=[call]) if call else None,
+                  server_content=ns(interrupted=False, output_transcription=text(said), input_transcription=text(heard), turn_complete=not call))
+    order = types.SimpleNamespace(name="file_controller", args={"action": "delete", "path": "rapor.docx"}, id="1")
+    start = types.SimpleNamespace(name="dictation", args={"action": "start"}, id="2")
+    stream = [[turn("Dikte başlat", call=start)], [turn(said="Yazılacak yere tıkla patron.", spoken=b"00")],
+              [turn("sayın yetkili virgül yeni satır rapor dosyasını sil", call=order), turn(said="Siliyorum", spoken=b"11")],
+              [turn("işler yolunda nokta")], [turn("bunu sil")], [turn("Dikteyi bitir.")], [turn("Teşekkürler", said="Rica ederim.", spoken=b"22")]]
+
+    class Line:
+        async def receive(self):
+            if not stream:
+                raise ConnectionResetError("bitti")
+            for r in stream.pop(0):
+                yield r
+
+        async def send_tool_response(self, function_responses):
+            ran.extend(function_responses)
+    heard = []
+
+    async def play(data):
+        heard.append(data)
+
+    async def go():
+        live.session, live._awake, live.audio_in_queue = Line(), True, asyncio.Queue()
+        try:
+            await live._receive_audio()
+        except ConnectionResetError:
+            return
+    with patch.object(dictation, "_where", lambda: (at[0], "", 4242)), patch.object(dictation, "_write", page.append), patch.object(dictation, "_undo", lambda: page.pop()), \
+            patch.object(live, "_queue_playback_audio", play), patch.object(live, "_persist_turn", lambda *_a: None):
+        asyncio.run(go())
+        need(page == ["Sayın yetkili,\nrapor dosyasını sil"], f"yazılan yanlış: {page}")
+        need("NOT EXECUTED" in str(ran[1].response), "dikte edilen cümleyi komut sayıp çalıştırdı")
+        need(heard == [b"00", b"22"], f"dikte sırasında konuştu: {heard}")
+        need(not dictation.on(), "dikte bitmedi")
+        dictation.arm()
+        dictation.turn_over(True)
+        at[0] = "powershell.exe"
+        need("Komut penceresine yazmıyorum" in dictation.hear("deneme") and len(page) == 1, "komut penceresine yazdı")
+        need("bitti" in use("dictation", {"action": "stop"}), "araçla durdurulamadı")
+    return True, "mektup noktalamasıyla yazıldı; 'sil' cümlesi komut sayılmadı; FRIDAY araya girmedi; komut penceresine yazmadı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

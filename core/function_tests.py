@@ -834,6 +834,7 @@ def tests():
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
         ("Belgelerde arama", "Günlük araçlar", simple("my_documents", {"action": "status"}, "Belgelerde arama")),
         ("Sayfa takibi", "Günlük araçlar", simple("page_watch", {"action": "list"}, "Sayfa takibi")),
+        ("Dikte", "Günlük araçlar", simple("dictation", {"action": "status"}, "Dikte")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",
          simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,

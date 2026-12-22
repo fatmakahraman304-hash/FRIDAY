@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-180 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+181 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -33,6 +33,7 @@
 - Uygulama açma — `open_app`
 - Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
 - Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
+- Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
 - Son işlemi geri alma — `undo`

@@ -22,6 +22,7 @@ currency.py
 day_report.py
 deadlines.py
 debate_room.py
+dictation.py
 disk_cleanup.py
 file_to_device.py
 focus_mode.py
