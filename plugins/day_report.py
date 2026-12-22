@@ -110,7 +110,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 player.show_content("HAFTALIK RAPOR", text)
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
-        return text + "\n(Report it like FRIDAY: two or three sentences, the numbers that matter.)"
+        return text + "\n(Tell it the way a person would tell a colleague: two or three natural sentences, the one or two figures that matter.)"
     try:
         from plugins import screen_time, laptop_battery
         screen = screen_time.report_text(kit.load(screen_time.FILE), "today")

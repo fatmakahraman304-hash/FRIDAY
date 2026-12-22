@@ -199,7 +199,7 @@ def greeting_instruction(away_for: float, hour: int) -> str:
     return ("[WELCOME_BACK] The user has just come back to the computer after about "
             f"{_ago(away_for).replace(' ago', '')} away; it is {part} now. Nothing happened while they were "
             "away. Greet them in your usual style — one short, warm sentence "
-            "('Tekrar hoş geldin, patron.' / 'İyi akşamlar, patron; sistemler yolunda.'), adding at most "
+            "('Tekrar hoş geldin, patron.' / 'İyi akşamlar patron, sen yokken ses seda yoktu.'), adding at most "
             "that all is in order. Do not ask a question, do not list anything, do not call any tool.")
 
 
