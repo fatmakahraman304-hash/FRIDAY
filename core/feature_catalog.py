@@ -55,6 +55,8 @@ CATALOG = [
                                                                    "code:providers/tts_elevenlabs.py:ElevenLabsTTS",
                                                                    "code:providers/tts_system.py:SystemTTS"]),
         ("Yalnız iki ses: FRIDAY ve JARVIS", ["code:core/debate.py:jarvis_brain"]),
+        ("Sözü kesilince hemen kısılıp susma", ["code:main.py:_cut_speaker"]),
+        ("'Yok, öbürü' deyince diğer seçeneği anlama", ["code:core/references.py:guard", "run:other"]),
     ]),
     ("C", "Bilgisayarın tamamını kontrol", [
         ("Fare: tıklama, çift / sağ tık, sürükleme, kaydırma", ["tool:computer_control/double_click", "tool:computer_control/scroll"]),
@@ -66,6 +68,7 @@ CATALOG = [
         ("Pencere ve işlem listesi, pano", ["tool:pc_extra/windows", "tool:pc_extra/processes", "tool:pc_extra/clipboard"]),
         ("Masaüstü düzenleme, duvar kâğıdı", ["tool:desktop_control/organize", "tool:desktop_control/wallpaper"]),
         ("Son işlemi geri alma", ["tool:undo", "code:core/undo.py:undo_last"]),
+        ("Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma", ["tool:undo", "run:undo"]),
         ("Masaüstü otomasyon paketleri", ["pkg:pyautogui", "pkg:mss", "pkg:pyperclip"]),
     ]),
     ("D", "Ekranı görme ve görsel analiz", [
@@ -108,6 +111,9 @@ CATALOG = [
         ("Oturumlar arası özet ve devamlılık", ["code:memory/continuity.py:__file__"]),
         ("Konuşma geçmişinde arama", ["tool:search_history"]),
         ("Hafızanın Ayarlar'da görünmesi", ["code:gui/window.py:__file__"]),
+        ("Proje hafızası: kararlar, nedenleri, ölçüler, teslim", ["tool:project_memory/ask", "tool:project_memory/deadline",
+                                                                  "run:project"]),
+        ("İki kez düzeltilen şeyi kural olarak öğrenme", ["tool:learned_rules/list", "tool:learned_rules/forget", "run:learned"]),
     ]),
     ("I", "Görev, proje ve planlama", [
         ("Yapılacaklar listesi", ["tool:todo_list/add", "tool:todo_list/done"]),
@@ -126,6 +132,7 @@ CATALOG = [
         ("Sessiz saatler", ["tool:routines/quiet_hours", "tool:quiet_mode/on"]),
         ("Sabah özeti, hava durumu, haber", ["tool:weather_report", "tool:day_report", "code:core/news.py:headlines"]),
         ("Yokken olanlar raporu", ["tool:while_away/report"]),
+        ("Teslim yaklaşınca eksikleri kendiliğinden söyleme", ["code:core/initiative.py:due", "run:initiative"]),
     ]),
     ("K", "Dosya ve belge yönetimi", [
         ("Dosya bul, oku, yaz, taşı, adlandır, kopyala", ["tool:file_controller/find", "tool:file_controller/move",
@@ -229,6 +236,9 @@ CATALOG = [
                                           "run:exchange"]),
         ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
         ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
+        ("Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma", ["tool:architect/accept",
+                                                                                              "code:plugins/architect.py:critique"]),
+        ("Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme", ["code:core/verify.py:edit_problems", "run:selfcheck"]),
     ]),
     ("V", "AutoCAD", [
         ("Aç, 2D plan, 3D katı model, komut, geri al, kaydet", ["tool:autocad_live/open", "tool:autocad_live/plan2d",
@@ -263,6 +273,7 @@ CATALOG = [
         ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
+        ("Silme, gönderme ve ödev tesliminde önce tek cümleyle onay", ["code:core/confirm.py:hear", "run:boundary"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
@@ -347,6 +358,62 @@ def _run_intent():
     from core import intent
     a, b = intent.kind("Chrome'u aç"), intent.kind("nasılsın bugün")
     return (a != b, f"'Chrome'u aç' → {a}, 'nasılsın bugün' → {b}")
+
+
+def _run_undo():
+    from core import undo
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "resim.bin"
+        f.write_bytes(b"\xff\x00eski")
+        snap = undo.Snapshot([f])
+        f.write_bytes(b"yeni")
+        snap.restore()
+        ok = f.read_bytes() == b"\xff\x00eski"
+    return ok, "deneme dosyası değiştirildi ve bayt bayt eski hâline döndü" if ok else "dosya eski hâline dönmedi"
+
+
+def _run_other():
+    from core import references as r
+    ok = r.is_other("yok, öbürü") and not r.is_other("öbür gün hatırlat") and r.offered("1. Ali\n2. Ayşe") == ["Ali", "Ayşe"]
+    return ok, "'yok, öbürü' anlaşılıyor, 'öbür gün' karıştırılmıyor"
+
+
+def _run_project():
+    from core import project_memory as pm
+    with tempfile.TemporaryDirectory() as d:
+        pm.decide(Path(d), "merdiveni kuzeye al çünkü güneyde salon ışık alsın")
+        said = pm.answer(Path(d), "Merdiveni neden kuzeye almıştık?")
+    return "salon ışık alsın" in said, "deneme projesinde karar nedeniyle birlikte bulundu"
+
+
+def _run_learned():
+    from core import corrections as c
+    ok = c.is_correction("hayır, daha kısa söyle") and not c.is_correction("yanlış anladın")
+    return ok, f"düzeltme tanıma çalışıyor; öğrenilmiş {len(c.rules())} kural var"
+
+
+def _run_initiative():
+    from datetime import datetime
+    from core import initiative, project_memory as pm
+    with tempfile.TemporaryDirectory() as d:
+        pm.set_deadline(Path(d), "2031-05-10")
+        pm.set_need(Path(d), "maket")
+        notes = initiative.due(datetime(2031, 5, 8, 11), [Path(d)])
+    return bool(notes) and notes[0]["missing"] == ["maket"], "deneme projesinde 2 gün kala eksik bulundu (söylenmedi)"
+
+
+def _run_selfcheck():
+    from core import verify
+    plan = _villa()
+    same = verify.edit_problems("balkonu kaldır", plan, plan)
+    return bool(same), "yapılmamış değişiklik yakalandı: " + "; ".join(same)
+
+
+def _run_boundary():
+    from core import boundaries as b
+    ok = b.hands_in("Ödevi gönder") and b.hands_in("Değişiklikleri kaydet", "https://x.edu/mod/assign/view.php") \
+        and not b.hands_in("Daha fazla yükle") and bool(b.question("todo_list", {"action": "clear"}))
+    return ok, "teslim düğmeleri ve kalıcı silmeler onaya gidiyor (hiçbir şey silinmedi)"
 
 
 def _run_agents():
@@ -473,7 +540,9 @@ def _accepts(fn, n) -> bool:
         return False
 
 
-RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
+RUNS = {"undo": _run_undo, "other": _run_other, "project": _run_project, "learned": _run_learned,
+        "initiative": _run_initiative, "selfcheck": _run_selfcheck, "boundary": _run_boundary,
+        "intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}

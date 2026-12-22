@@ -34,7 +34,8 @@ PLUGIN = {
         "— planlar, kesitler, görünüşler ve 3B birlikte güncellenir; show çizimi ekranda göster (which: plan, kesit, "
         "gorunus, cati, alan, hepsi); blender aynı binayı Blender'da 3B kurar; from_blender son Blender binasının "
         "çizimlerini çıkarır; autocad DXF'i AutoCAD'de açar (kuruluysa DWG'ye de çevirir); check teknik kontrol "
-        "(oda alanları, merdiven, pencere/ışık oranı, koridor); areas alan hesabı; teach kullanıcının kuralını öğren "
+        "(oda alanları, merdiven, baş yüksekliği, gün ışığı, koridor, ıslak hacim havalandırması); accept kullanıcı bir "
+        "kontrol notunu bilerek kabul edince ('koridor dar kalsın, bilerek yaptım') o notu bu projede susturur; areas alan hesabı; teach kullanıcının kuralını öğren "
         "('yatak odaları en az 12 m² olsun', 'benim tarzım…'); rules öğrenilen kurallar; acad AutoCAD komutu/yöntemi "
         "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum; "
         "env bilgisayardaki mimarlık programlarını tarar ve raporlar (AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, "
@@ -47,7 +48,7 @@ PLUGIN = {
         "sürüm olarak kaydedilir; versions sürümler; final son sürümü 08_Final'e kopyalar."),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
-                                                    "areas | teach | rules | acad | list | sample | status | env | "
+                                                    "accept | areas | teach | rules | acad | list | sample | status | env | "
                                                     "open | versions | final | sketch | brief"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, Word, text); empty = the "
@@ -118,7 +119,8 @@ def teach(rule: str) -> str:
 
 
 def brief_with_rules(request: str) -> str:
-    own = rules()
+    from core import corrections
+    own = list(dict.fromkeys(rules() + corrections.rules("architect")))      # taught, or corrected twice
     extra = ("\nThe architect's standing rules (apply them unless this request says otherwise):\n- " + "\n- ".join(own)) \
         if own else ""
     return f"{request}{extra}"
@@ -156,6 +158,8 @@ def check(plan: dict) -> list[str]:
             a = ad.net_area(r, b, f.level)
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
             short = min(abs(x1 - x0), abs(y1 - y0))
+            if WET.search(name) and win_area.get(name, 0.0) <= 0:
+                out.append(f"{label} · {name}: dışarıya penceresi yok — havalandırma bacası (şaft) gerekir.")
             if BEDROOM.search(name) and a < 9:
                 out.append(f"{label} · {name}: {a:.1f} m² — yatak odası için küçük (genelde ≥ 9 m²).")
             if LIVING.search(name) and a < 16:
@@ -184,6 +188,10 @@ def check(plan: dict) -> list[str]:
         for r0, r1, *_rest in st["landings"]:
             if abs(r1 - r0) < width - 1e-6:
                 out.append(f"Merdiven sahanlığı {abs(r1 - r0):.2f} m — kol genişliğinden kısa olmamalı.")
+        if b.floors > 2:                                      # a flight above the flight: what is left to walk under
+            head = b.fh - b.ts - rise
+            if head < 2.10:
+                out.append(f"Merdivende baş yüksekliği {head:.2f} m — genelde ≥ 2.10 m.")
     elif b.floors > 1:
         out.append("Birden çok kat var ama merdiven yok.")
     if b.fh < 2.8:
@@ -192,6 +200,29 @@ def check(plan: dict) -> list[str]:
         if not ok:
             out.append(f"Arsa: {text}.")
     return out
+
+
+def _note_key(note: str) -> str:
+    """The same remark keeps its key when only its numbers move: accepted stays accepted."""
+    return re.sub(r"[\d.,%]+", "#", note)
+
+
+def critique(plan: dict, folder: Path | None = None) -> list[str]:
+    """The critic's remarks the architect has not already answered with 'bilerek yaptım', gravest first."""
+    from core import project_memory as pm
+    accepted = set(pm.load(folder)["accepted"]) if folder is not None else set()
+    weight = ("merdiven", "baş yüksekliği", "gün ışığı", "arsa:", "koridor", "küçük", "dar")
+
+    def rank(note):
+        return next((i for i, w in enumerate(weight) if w in note.lower()), len(weight))
+    return sorted((n for n in check(plan) if _note_key(n) not in accepted), key=rank)
+
+
+def critic_line(notes: list[str]) -> str:
+    if not notes:
+        return ""
+    return ("Mimari eleştiri (dediğini aynen çizdim, karar senin): " + " | ".join(notes[:3])
+            + (f" | +{len(notes) - 3} not daha" if len(notes) > 3 else ""))
 
 
 # ── projects ────────────────────────────────────────────────────────────────
@@ -340,6 +371,12 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
     if plan is None:
         from plugins import _blender_brain as brain
         plan = brain.make_plan(brief_with_rules(request))
+        from core import verify
+        wrong = verify.request_problems(request, plan)           # floors, roof, rooms against the words
+        if wrong:
+            better = brain.make_plan(brief_with_rules(request), previous=plan, problems=wrong)
+            if len(verify.request_problems(request, better)) < len(wrong):
+                plan = better
         if request:
             plan.setdefault("brief", request)
     folder = ROOT / f"{time.strftime('%Y%m%d-%H%M')}-{_slug(plan.get('name') or request)}"
@@ -348,18 +385,49 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
         folder = folder.with_name(f"{folder.name.rsplit('-v', 1)[0]}-v{n}")
         n += 1
     files = draw(plan, folder, _architect_name())
+    if request:
+        from core import verify
+        files["self_check"] = verify.lines(request, plan)[1]
+        _remember(folder, request, plan, "tarif")
     return folder, plan, files
+
+
+def _remember(folder: Path, words: str, plan: dict, kind: str) -> None:
+    """The user's words into the project's memory. The drawing is done either way."""
+    try:
+        from core import project_memory as pm
+        pm.set_name(folder, str(plan.get("name") or folder.name))
+        pm.decide(folder, words, version=_files_of(folder).get("version"), kind=kind)
+    except Exception as exc:
+        print(f"[Mimari] proje hafızasına yazılamadı: {exc}")
+
+
+STATE_FILES = ("plan.json", "dosyalar.json", "cizimler.json")       # which version is the current one
 
 
 def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
     """Only the change asked for, saved as the project's next version; the earlier versions stay as they were."""
     from plugins import _blender_brain as brain
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+    from core import undo, verify
     new = brain.edit_plan(plan, instruction)
+    wrong = verify.edit_problems(instruction, plan, new)
+    if wrong:                                                # look at it, say what is off, try once more
+        again = brain.edit_plan(plan, f"{instruction}\n(A first attempt was wrong: {'; '.join(wrong)}. Fix exactly that.)")
+        if len(verify.edit_problems(instruction, plan, again)) < len(wrong):
+            new = again
     new.setdefault("user_rules", plan.get("user_rules") or [])
     history = list(plan.get("history") or []) + [instruction]
     new["history"] = history[-30:]
-    files = draw(new, folder, _architect_name())
+    snap = undo.Snapshot([folder / f for f in STATE_FILES])
+    try:
+        files = draw(new, folder, _architect_name())
+    except Exception:
+        snap.restore()                                       # the project stays on its last whole version
+        raise
+    snap.commit(f"mimari değişiklik: {instruction}")
+    files["self_check"] = verify.lines(instruction, new, before=plan)[1]
+    _remember(folder, instruction, new, "değişiklik")
     return folder, new, files
 
 
@@ -369,6 +437,7 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     lines = [f"{plan.get('name', 'Proje')} — sürüm {files.get('version', 1)}: {b.floors} kat, {b.W:g} × {b.D:g} m, "
              f"kat yüksekliği {b.fh:g} m, "
              f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'teras'} çatı.",
+             *(line for line in (files.get("self_check"), critic_line(critique(plan, folder))) if line),
              "Çizimler: " + ", ".join(t for t, _p in files["pngs"]) + ".",
              f"AutoCAD (03_AutoCAD): {files['dxf'].name} ve {files['dxf3d'].name}.",
              f"Revit/ArchiCAD (04_Revit): {files['ifc'].name} — IFC4 BIM modeli.",
@@ -769,8 +838,9 @@ def _background(player, title, work):
             _status = text.split("\n", 1)[0]
             if player is not None and hasattr(player, "show_content"):
                 player.show_content(title, text)
-            _say(player, f"[ARCHITECT_DONE] {text[:700]} | Mimara bir-iki Türkçe cümleyle ne çizildiğini ve "
-                         "kontrol notlarını söyle; dosya yollarını okuma.")
+            _say(player, f"[ARCHITECT_DONE] {text[:1200]} | Mimara bir-iki Türkçe cümleyle ne çizildiğini söyle. "
+                         "'İSTEĞİNLE UYUŞMAYAN VAR' yazıyorsa bitti deme, neyin olmadığını söyle. Mimari eleştiriden en "
+                         "önemli bir notu uyarı olarak ekle, kararı ona bırak; dosya yollarını okuma.")
         except Exception as exc:
             _status = f"{title} yapılamadı: {_short_error(exc)}"
             _log(player, f"SYS: {_status}")
@@ -887,8 +957,19 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             from core import arch_drawings as ad
             return ad.area_text(ad.Building(plan))
         if action == "check":
-            notes = check(plan)
+            notes = critique(plan, folder)
             return ("Teknik kontrol:\n- " + "\n- ".join(notes)) if notes else "Teknik kontrolde sorun görülmedi."
+        if action in ("accept", "bilerek"):
+            words = [w[:5] for w in re.findall(r"\w+", request.casefold()) if len(w) > 2]
+            open_notes = critique(plan, folder)
+            hit = [n for n in open_notes if words and any(w in n.casefold() for w in words)]
+            if not hit:
+                return "Hangi notu bilerek kabul ediyorsun? Açık notlar:\n- " + "\n- ".join(open_notes) if open_notes \
+                    else "Açık bir kontrol notu yok."
+            from core import project_memory as pm
+            pm.accept(folder, [_note_key(n) for n in hit])
+            pm.decide(folder, f"Bilerek kabul edildi: {request}", kind="karar")
+            return f"Tamam, bu projede artık söylemem ({len(hit)} not): " + "; ".join(hit)
         if action == "open":
             return open_in(str(p.get("app") or which or ""), folder)
         if action == "final":

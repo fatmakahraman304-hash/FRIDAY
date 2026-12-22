@@ -37,12 +37,14 @@ install_package.py
 job_control.py
 laptop_battery.py
 learn_new_skill.py
+learned_rules.py
 network_check.py
 night_shift.py
 normal_map.py
 pc_extra.py
 photoshop.py
 plugin_review.py
+project_memory.py
 protocol.py
 quiet_mode.py
 scan_research.py

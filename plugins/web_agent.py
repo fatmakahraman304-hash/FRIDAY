@@ -117,7 +117,8 @@ def risky(decision: dict, el: dict | None, obs: dict) -> str:
     action = decision.get("action")
     if action == "click" and el:
         label = " ".join(str(el.get(k) or "") for k in ("text", "name", "href"))
-        if _RISKY.search(label):
+        from core import boundaries
+        if _RISKY.search(label) or boundaries.hands_in(label, obs.get("url", "")):
             return f"'{el.get('text') or el.get('name')}' düğmesine basmak"
         if el.get("type") == "submit" and any(secret_field(e) for e in obs.get("elements", [])):
             return "giriş/ödeme formunu göndermek"

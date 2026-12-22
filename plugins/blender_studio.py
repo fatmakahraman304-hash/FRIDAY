@@ -862,7 +862,10 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         if action in ("new", "edit", "script"):
             pointer = folder / "latest.tmp"
             pointer.write_text(folder.name, encoding="utf8")
+            from core import undo
+            snap = undo.Snapshot([ROOT / "latest.txt"])     # every version is its own folder: undo points back
             pointer.replace(ROOT / "latest.txt")
+            snap.commit(f"Blender projesi: {request}")
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):

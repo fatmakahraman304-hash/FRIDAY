@@ -779,6 +779,8 @@ def tests():
         ("Harita: yer ve rota", "Arayüz ve HUD", t_route),
         ("Yapılacaklar listesi", "Günlük araçlar", t_todo),
         ("Odak modu", "Günlük araçlar", t_focus),
+        ("Proje hafızası", "Günlük araçlar", simple("project_memory", {"action": "list"}, "Proje hafızası")),
+        ("Düzeltmelerden öğrenilen kurallar", "Günlük araçlar", simple("learned_rules", {"action": "list"}, "Öğrenilen kurallar")),
         ("Satranç", "Günlük araçlar", t_chess),
         ("Kesin hesap", "Günlük araçlar", t_studio_math),
         ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),

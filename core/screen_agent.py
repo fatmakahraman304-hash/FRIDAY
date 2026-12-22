@@ -398,7 +398,10 @@ class ScreenAgent:
         if d.get("risky") is True:
             return True
         words = " ".join(str(d.get(k) or "") for k in ("thought", "text", "keys")) + " " + label
-        return d.get("action") in ("click", "double_click", "press") and bool(RISKY_WORDS.search(words))
+        if d.get("action") not in ("click", "double_click", "press"):
+            return False
+        from core import boundaries
+        return bool(RISKY_WORDS.search(words)) or boundaries.hands_in(label, words)      # Moodle, Teams: handing in
 
     def _approve(self, what: str, thought: str, d: dict) -> bool:
         try:

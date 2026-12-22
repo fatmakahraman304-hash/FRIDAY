@@ -11,26 +11,9 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
-from core.undo import push_undo
+from core.undo import Snapshot, push_moves, push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
-
-# Undo keeps a file's previous contents in memory so `write` can be reversed.
-# Above this size it does not — a 200 MB log would sit in RAM for the rest of
-# the session to protect an edit nobody is going to take back.
-_UNDO_CONTENT_LIMIT = 1_000_000
-
-
-def _undo_move(src: Path, dst: Path):
-    """Reverse of a move: put it back where it came from."""
-    def _fn():
-        if not dst.exists():
-            return f"'{dst.name}' is no longer there — nothing moved back."
-        src.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(dst), str(src))
-        return f"'{src.name}' is back in {src.parent.name}/."
-    return _fn
-
 
 def _undo_create(target: Path):
     """Reverse of a create: remove what we made — and only if we still made it.
@@ -48,21 +31,6 @@ def _undo_create(target: Path):
         else:
             target.unlink()
         return f"Removed '{target.name}'."
-    return _fn
-
-
-def _undo_write(target: Path, previous: str | None):
-    """Reverse of a write: restore the old contents, or remove a file that did
-    not exist before the write created it."""
-    def _fn():
-        if previous is None:
-            if target.exists():
-                target.unlink()
-                return f"Removed '{target.name}' — it did not exist before."
-            return f"'{target.name}' is already gone."
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(previous, encoding="utf-8")
-        return f"Restored the previous contents of '{target.name}'."
     return _fn
 
 
@@ -234,16 +202,13 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
-        existed = target.exists()
-        previous = None
-        if existed:
-            try:
-                previous = target.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                previous = None
-        target.write_text(content, encoding="utf-8")
-        push_undo(f"created {target.name}",
-                  _undo_write(target, previous) if existed else _undo_create(target))
+        snap = Snapshot([target])
+        try:
+            target.write_text(content, encoding="utf-8")
+        except Exception:
+            snap.discard()
+            raise
+        snap.commit(f"created {target.name}")
         return f"File created: {target.name}"
     except Exception as e:
         return f"Could not create file: {e}"
@@ -329,8 +294,7 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
         dst.parent.mkdir(parents=True, exist_ok=True)
         origin = src.resolve()
         shutil.move(str(src), str(dst))
-        push_undo(f"moved {origin.name} to {dst.parent.name}/",
-                  _undo_move(origin, dst.resolve()))
+        push_moves(f"moved {origin.name} to {dst.parent.name}/", [(origin, dst.resolve())])
         return f"Moved: {src.name} → {dst.parent.name}/"
 
     except Exception as e:
@@ -397,8 +361,7 @@ def rename_file(path: str, name: str = "", new_name: str = "") -> str:
 
         old_path = target.resolve()
         target.rename(new_path)
-        push_undo(f"renamed {old_path.name} to {new_name}",
-                  _undo_move(old_path, new_path.resolve()))
+        push_moves(f"renamed {old_path.name} to {new_name}", [(old_path, new_path.resolve())])
         return f"Renamed: {target.name} → {new_name}"
 
     except Exception as e:
@@ -434,26 +397,18 @@ def write_file(path: str, name: str = "", content: str = "",
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
 
-        # Snapshot before writing. None means "did not exist", which is a
-        # different undo (delete it) from "existed and had this in it".
-        previous: str | None = None
-        undoable = True
-        if target.exists():
-            try:
-                if target.stat().st_size > _UNDO_CONTENT_LIMIT:
-                    undoable = False       # too large to hold in memory
-                else:
-                    previous = target.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                undoable = False           # binary, locked, unreadable
-
+        snap = Snapshot([target])          # the exact bytes, whatever kind of file it is
         mode = "a" if append else "w"
-        with open(target, mode, encoding="utf-8") as f:
-            f.write(content)
+        try:
+            with open(target, mode, encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            snap.discard()
+            raise
 
         action = "Appended to" if append else "Written to"
-        if undoable:
-            push_undo(f"wrote to {target.name}", _undo_write(target, previous))
+        if not snap.skipped:
+            snap.commit(f"wrote to {target.name}")
             return f"{action}: {target.name}"
         return (f"{action}: {target.name}. "
                 f"(Too large to keep a copy of the old contents, so this one "
@@ -598,26 +553,7 @@ def organize_desktop() -> str:
         # thing the assistant can do to a person's files, and it was completely
         # ungated.
         if journal:
-            def _undo_organize(entries=tuple(journal)):
-                restored = 0
-                for origin, moved_to in entries:
-                    try:
-                        if moved_to.exists():
-                            origin.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.move(str(moved_to), str(origin))
-                            restored += 1
-                    except Exception as e:
-                        print(f"[file] undo organize: {moved_to.name}: {e}")
-                # Clear away the folders we created, but only while they are
-                # empty — anything the user put in since stays.
-                for folder in {m.parent for _o, m in entries}:
-                    try:
-                        if folder.exists() and folder.is_dir() and not any(folder.iterdir()):
-                            folder.rmdir()
-                    except Exception as _swallowed_exc:
-                        _swallowed(_swallowed_exc)
-                return f"{restored} file(s) put back on the desktop."
-            push_undo(f"organized the desktop ({len(journal)} files)", _undo_organize)
+            push_moves(f"organized the desktop ({len(journal)} files)", journal)
 
         result = f"Desktop organized: {len(moved)} files moved."
         if moved:
