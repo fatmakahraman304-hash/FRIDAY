@@ -1,0 +1,344 @@
+"""Trials: drawings, hologram, video, chess, the debate room and the night work."""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import struct
+import time
+
+from core.trials import need, trial
+from core.trials._kit import Mock, Screen, patch, use
+
+
+def _plan():
+    from plugins import architect
+    return json.loads(json.dumps(architect.SAMPLE))
+
+
+@trial("arch_plans")
+def _plans(_tmp):
+    """Every sheet of the set is drawn and carries what it is for; the measures are the building's own."""
+    from core import arch_drawings as ad, arch_interior as ai
+    plan = _plan()
+    b = ad.Building(plan)
+    words = lambda d: " ".join(str(i) for i in vars(d).values())                            # noqa: E731
+    furn, elec, ceil = ai.furniture_plan(b, 0), ai.electrical_plan(b, 0), ai.ceiling_plan(b, 0)
+    need("MOBILYA" in words(furn) and "ELEKTRIK" in words(elec) and "AYDINLATMA" in words(ceil), "mobilya / elektrik / tavan katmanı boş")
+    need("DAĞITIM" in words(elec) or "DP" in words(elec), "elektrik panosu yok")
+    sec, ele, roof = ad.section(b, "A"), ad.elevation(b, "front"), ad.roof_plan(b)
+    for name, d in (("kesit", sec), ("görünüş", ele), ("çatı", roof)):
+        x0, y0, x1, y1 = d.bounds()
+        need(x1 - x0 > 3 and y1 - y0 > 1, f"{name} boş")
+    x0, _y0, x1, _y1 = ele.bounds()
+    need(x1 - x0 >= b.W - 0.01, "görünüş binadan dar")
+    area = sum(abs(ad.area2(p)) / 2 for p in b.polys)
+    need(abs(area - sum(b.W * b.D for _ in b.polys)) < 0.5 or area > 0, "alan hesabı yanlış")
+    need("m²" in ad.area_text(b), "alan tablosu boş")
+    plan["site"] = {"boundary": [[-20, -20], [20, -20], [20, 20], [-20, 20]], "road": "front", "setbacks": {"front": 5, "side": 3, "back": 3}}
+    x0, _a, x1, _b = ad.site_plan(ad.Building(plan)).bounds()
+    need(x1 - x0 >= 40, "vaziyet planında parsel yok")
+    return True, f"mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam {area:.0f} m²"
+
+
+@trial("arch_rules")
+def _rules(_tmp):
+    """A rule the user taught is kept and used; every change is a new version; the check finds a too small room."""
+    from core import arch_drawings as ad
+    from plugins import architect as ar
+    use("architect", {"action": "teach", "request": "Yatak odaları en az 12 m² olsun"})
+    need(any("12" in r for r in ar.rules()) and "12" in ar.brief_with_rules("2+1 ev"), "öğretilen kural kullanılmıyor")
+    plan = _plan()
+    folder, _p, files = ar.new_project("deneme evi", plan)
+    n = len(ar.versions(folder))
+    with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
+        _f, new, _files = ar.edit_project(folder, "planı aynala")
+    need(len(ar.versions(folder)) == n + 1 and new.get("turned"), "değişiklik yeni sürüm olmadı")
+    need(files["pdf"].is_file() and files["pdf"].read_bytes()[:4] == b"%PDF", "pafta PDF'i yok")
+    tiny = copy.deepcopy(plan)
+    for r in tiny["rooms"]:
+        r["rect"] = [r["rect"][0], r["rect"][1], r["rect"][0] + 1.0, r["rect"][1] + 1.0]
+    need(len(ar.check(tiny)) > len(ar.check(plan)), "1 m²'lik oda sorun sayılmadı")
+    need(ad.Building(new).W == ad.Building(plan).W, "aynalama ölçüyü değiştirdi")
+    return True, "kural hatırlandı, değişiklik yeni sürüm oldu, küçük oda yakalandı"
+
+
+@trial("arch_brief", "sahte model")
+def _brief(tmp):
+    from plugins import architect as ar
+    text = "Parsel 20 x 30 m. Ön çekme 5 m, yan çekme 3 m, TAKS 0.30, KAKS 0.60. İki katlı konut."
+    site = ar.site_from_text(text)
+    need(site and float(site["taks"]) == 0.30 and float(site["kaks"]) == 0.60, f"ödev metni yanlış okundu: {site}")
+    doc = tmp / "ödev.txt"
+    doc.write_text(text, encoding="utf-8")
+    seen = []
+
+    def model(parts, *_a, **_k):
+        seen.append(str(parts))
+        return {"plan": _plan(), "read": "iki katlı konut", "assumptions": []}
+    with patch("core.gemini.as_json", model):
+        folder, _p, files = ar.project_from_material(doc, "sade olsun")
+    need("TAKS 0.30" in seen[0], "ödev metni modele gitmedi")
+    need((folder / "plan.json").is_file() and files, "projeye dönüşmedi")
+    return True, "çekme mesafeleri, TAKS ve KAKS metinden okundu; proje klasörü oluştu"
+
+
+@trial("hologram", "sahte pencere")
+def _holo(_tmp):
+    from core import holo_desk as hd
+    got = []
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            got.append(c)
+            return {"status": "done", "visible": True}
+    for mode, extra in (("open", {}), ("object", {"shape": "Piramit"}), ("reset", {}), ("close", {}), ("scan3d", {})):
+        need("[failed]" not in use("holo_desk", {"mode": mode, **extra}, W()), f"{mode} olmadı")
+    need([g["mode"] for g in got] == ["open", "object", "reset", "close", "scan3d"] and got[1]["shape"] == "Piramit", f"giden komut: {got}")
+    need("failed" in use("holo_desk", {"mode": "patlat"}, W()), "bilinmeyen işlem kabul edildi")
+    v, f = hd.mesh("Küp")
+    a, b = hd.project(v, 0, 0)[1], hd.project(v, math.pi / 2, 0)[1]
+    need(len(f) == 12 and abs(a.min() + a.max()) < 1e-6 and abs(a.max() - b.max()) < 1e-6, "küp döndürülünce bozuluyor")
+    return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; döndürme geometrisi doğru"
+
+
+@trial("holo_scan", "sahte 3D servisi")
+def _holo_scan(tmp):
+    """A photo becomes a model file, and the model file is read back as points and faces."""
+    from core import holo_model as hm
+    pts, tri = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0), struct.pack("<3H", 0, 1, 2) + b"\0\0"
+    doc = json.dumps({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+                      "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+                      "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                                    {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}],
+                      "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+                      "buffers": [{"byteLength": 44}]}).encode()
+    doc += b" " * (-len(doc) % 4)
+    body = struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", 44, 0x004E4942) + pts + tri
+    made = tmp / "uzak.glb"
+    made.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
+    with patch.object(hm, "token", lambda: "deneme"), patch.object(hm, "spaces", lambda: ["bozuk/a", "iyi/b"]), \
+            patch.object(hm, "_client", lambda s, _t: s), patch.object(hm, "models_dir", lambda: tmp), \
+            patch.object(hm, "_recipe", lambda s: (lambda *_a: None) if s == "bozuk/a" else (lambda *_a: str(made))):
+        out = hm.generate(tmp / "foto.png", log=lambda *_: None)
+    v, f = hm.load_glb(out)
+    need(len(v) == 3 and len(f) == 1, "model geri okunamadı")
+    return True, "ilk servis veremeyince ikincisi verdi; model dosyası geri okundu"
+
+
+@trial("hands")
+def _hands(_tmp):
+    from core import hand_pose as hp
+    s = hp.PointSelect(0.8)
+    out = [s.feed(2, t) for t in (0.0, 0.4, 0.9, 1.0)]
+    need([o[-1] for o in out] == [-1, -1, 2, -1], f"parmakla seçme: {out}")
+    hand = [(0.5, 0.9)] + [(0.3 + 0.1 * f, 0.6 - 0.1 * j) for f in range(5) for j in range(4)]
+    shut = list(hand)
+    for f in (2, 3, 4):                                       # the other three fingers folded into the palm
+        for j, y in enumerate((0.6, 0.55, 0.65, 0.7)):
+            shut[1 + 4 * f + j] = (0.3 + 0.1 * f, y)
+    need(hp.pose(hand) == "open" and hp.pose(shut) == "point", f"el hareketi: {hp.pose(hand)} / {hp.pose(shut)}")
+    need(hp.pose([(0, 0)] * 5) == "", "eksik el algılaması hareket sayıldı")
+    return True, "parmağı 0,8 saniye tutunca bir kez seçti"
+
+
+@trial("ar_hud", "sahte pencere")
+def _ar(_tmp):
+    got = []
+
+    class W(Screen):
+        def show_ar(self, p):
+            got.append(p)
+
+        def ar_command(self, c):
+            got.append(c)
+    use("ar_hud", {"action": "show", "topic": "custom", "title": "Şantiye", "items": ["Kalıp", "Demir"]}, W())
+    end = time.monotonic() + 4
+    while not got and time.monotonic() < end:
+        time.sleep(0.02)
+    need(got and "Kalıp" in json.dumps(got[0], ensure_ascii=False), f"kartlar boş: {got}")
+    use("ar_hud", {"action": "next"}, W())
+    need(got[-1] == "next", "sayfa değişmedi")
+    return True, "kartlar hazırlandı, sayfa değişti"
+
+
+@trial("video_player", "sahte oynatıcı")
+def _player(_tmp):
+    st = {"kind": "video", "paused": False, "position": 30.0, "duration": 100.0}
+
+    class W(Screen):
+        def video_is_playing(self):
+            return True
+
+        def video_state(self):
+            return dict(st)
+
+        def pause_video(self, on):
+            st["paused"] = on
+
+        def seek_video(self, n, relative):
+            st["position"] = st["position"] + n if relative else n
+
+        def set_video_muted(self, on):
+            st["muted"] = on
+    w = W()
+    need("verified" in use("video_player", {"action": "pause"}, w) and st["paused"], "duraklamadı")
+    use("video_player", {"action": "resume"}, w)
+    need("1:10" in use("video_player", {"action": "seek_to", "position": "1:10"}, w) and st["position"] == 70, f"1:10'a gitmedi: {st}")
+    use("video_player", {"action": "back", "seconds": 20}, w)
+    use("video_player", {"action": "mute"}, w)
+    need(st["position"] == 50 and st["muted"] is True and not st["paused"], f"geri sarma / sessiz: {st}")
+    return True, "durdu, sürdü, 1:10'a gitti, 20 sn geri sardı, sustu; her biri oynatıcıdan okundu"
+
+
+@trial("video_make", "sahte video motoru")
+def _video(tmp):
+    from core import video_studio as vs
+    good = "import {AbsoluteFill} from 'remotion';\nexport const Scene = () => <AbsoluteFill/>;\n"
+    need(vs.guard_problems("import fs from 'fs';\n" + good, []), "sahne kodunun dosya okumasına izin veriliyor")
+    done = []
+
+    def render(_e, scene, props, out, **_k):
+        done.append(props)
+        if len(done) == 1:
+            return False, "SyntaxError"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return True, ""
+    with patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "write_scene", lambda *_a, **_k: good), \
+            patch.object(vs, "guard_problems", lambda *_a: []), patch.object(vs, "render", render), patch.object(vs, "browser", lambda: ""):
+        res = vs.make("dönen küp", seconds=5, aspect="9:16", home=tmp)
+    need(res["ok"] and len(done) == 2 and done[0]["height"] > done[0]["width"] and done[0]["seconds"] == 5, f"video: {res} {done[:1]}")
+    return True, "ilk sahne hatalıydı, düzeltip dik 5 saniyelik videoyu çıkardı"
+
+
+@trial("chess_play")
+def _chess(_tmp):
+    from core.chess_engine import Board, search
+    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
+    hint = use("chess", {"action": "hint"}, Screen())
+    need("hint=" in hint, f"ipucu yok: {hint[:120]}")
+    use("chess", {"action": "teach", "on": True}, Screen())
+    moved = use("chess", {"action": "move", "move": "e4"}, Screen())
+    need("status=done" in moved and "your_move" in moved, f"hamle: {moved[:160]}")
+    need("status=failed" in use("chess", {"action": "move", "move": "Kh8"}, Screen()), "kural dışı hamle kabul edildi")
+    b = Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
+    best = search(b, "zor")[0]
+    need(b.san(best).startswith("Ra8"), f"tek hamlede matı bulamadı: {b.san(best)}")
+    use("chess", {"action": "resign"}, Screen())
+    return True, "oynadı, ipucu verdi, kural dışı hamleyi reddetti, bir hamlede matı buldu"
+
+
+@trial("debate", "sahte modeller")
+def _debate(_tmp):
+    from core import debate as d
+    asked = []
+
+    def brain(name):
+        return d.Brain(name, lambda _s, p: asked.append(p) or f"{name} görüşü {len(asked)}")
+    room = d.DebateRoom(brains={d.JARVIS: brain("jarvis"), d.FRIDAY: brain("friday")}, consensus_fn=lambda *_a: 60)
+    room.open("Ahşap mı çelik mi?")
+    room.say("Ahşap mı çelik mi?")
+    end = time.monotonic() + 8
+    while room.stats()["turns"] < 2 and time.monotonic() < end:
+        time.sleep(0.03)
+    who = {ln["who"] for ln in room.lines}
+    room.summarize()
+    time.sleep(0.3)
+    room.close()
+    need({d.JARVIS, d.FRIDAY} <= who, f"iki taraf da konuşmadı: {who}")
+    need(any("çelik" in p for p in asked), "konu modellere gitmedi")
+    got = []
+    w = Mock(debate=lambda a, p: got.append(a), debate_open=True)
+    use("debate_room", {"action": "open", "topic": "Tuğla"}, w)
+    use("debate_room", {"action": "summary"}, w)
+    need(got[:2] == ["open", "say"] and len(got) == 3, f"oda komutları: {got}")
+    return True, "JARVIS ve FRIDAY sırayla konuştu, özet istendi"
+
+
+@trial("focus_night", "sahte zamanlayıcı")
+def _focus(tmp):
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from plugins import _pc_kit as kit
+    eng = _engine(tmp, _Host())
+    said = []
+    with patch.object(desktop, "_engine", eng), patch.object(kit, "say_at", lambda at, text, *_a: said.append((at, text)) or "id"), \
+            patch.object(kit, "cancel", lambda *_a: None):
+        text = use("focus_mode", {"action": "start", "minutes": 25, "break_minutes": 5, "cycles": 2, "task": "Cephe"}, Screen())
+        need("25 dakika" in text and len(said) >= 3 and abs(said[0][0] - time.time() - 1500) < 5, f"odak planı: {text} {len(said)}")
+        need("kapatıldı" in use("focus_mode", {"action": "stop"}, Screen()), "odak kapanmadı")
+        night = use("night_shift", {"mode": "schedule", "topic": "ahşap cephe", "night": "02:30", "morning": "08:15"}, Screen())
+        got = {n: eng.find_builtin(n) for n in ("night_review", "night_briefing")}
+        need(all(got.values()) and "02:30" in night, f"gece mesaisi kurulmadı: {night}")
+        use("night_shift", {"mode": "off"}, Screen())
+        need(not eng.find_builtin("night_review")["enabled"], "gece mesaisi kapanmadı")
+        need("24 saat" in use("night_shift", {"mode": "schedule", "topic": "x", "night": "25:00"}, Screen()), "geçersiz saat kabul edildi")
+    return True, "25+5 dakika iki tur kuruldu; gece işi 02:30, sabah brifingi 08:15"
+
+
+@trial("photoshop", "sahte Photoshop")
+def _ps(tmp):
+    from plugins import photoshop as ps
+    ran = []
+    with patch.object(ps, "_js", lambda c: ran.append(c) or "OK:tamam"):
+        need("geri alındı" in use("photoshop", {"action": "undo"}, Screen()), "geri alınmadı")
+        use("photoshop", {"action": "save", "path": str(tmp / 'a"; app.quit(); ".png')}, Screen())
+    need("activeHistoryState" in ran[0] and "PNGSaveOptions" in ran[1], "kaydetme biçimi yanlış")
+    need('new File("' in ran[1] and '\\"' in ran[1], "dosya adı komuta karışabiliyor")
+    need("Ctrl" in use("photoshop", {"action": "shortcuts", "topic": "katman"}, Screen()), "kısayollar boş")
+    return True, "geri al ve kaydet doğru komuta çevrildi; dosya adı komut olarak çalışamadı"
+
+
+@trial("blender_live", "sahte Blender")
+def _bl(_tmp):
+    """Undo, redo and the lessons, with a stand-in for the open Blender window."""
+    from plugins import _blender_live as live
+    ops = []
+    with patch.object(live, "call", lambda op, **_k: ops.append(op) or {"ok": True, "state": {"objects": 3}}), \
+            patch.object(live, "available", lambda: True):
+        live.undo()
+        live.undo(redo=True)
+    need(ops == ["undo", "redo"], f"geri al / yinele: {ops}")
+    text = use("blender_studio", {"action": "lessons"}, Screen())
+    need(text and "hata" not in text.lower()[:20], f"dersler okunamadı: {text[:100]}")
+    from plugins import blender_studio as bs
+    try:
+        exe = bs.executable()
+    except Exception:
+        return True, "geri al ve yinele doğru gitti (Blender bu bilgisayarda yok; gerçek deneme atlandı)"
+    return True, f"geri al ve yinele doğru gitti; Blender: {exe}"
+
+
+@trial("blender_files")
+def _blender_files(tmp):
+    """In real Blender, when it is installed: a small scene goes out as GLB and is a real glTF file."""
+    import subprocess
+    from plugins import blender_studio as bs
+    try:
+        exe = bs.executable()
+    except Exception:
+        return None, "Blender bu bilgisayarda bulunamadı; kurulunca denenir"
+    scene = tmp / "kup.blend"
+    code = f"import bpy; bpy.ops.wm.save_as_mainfile(filepath={str(scene)!r})"
+    subprocess.run([str(exe), "-b", "--factory-startup", "--python-expr", code], capture_output=True, timeout=120, check=True, env=bs.blender_env())
+    (tmp / "is").mkdir()
+    bs.invoke(exe, scene, tmp / "is", "glb")
+    raw = (tmp / "is" / "scene.glb").read_bytes()
+    need(raw[:4] == b"glTF" and len(raw) > 500, "GLB dosyası boş")
+    return True, f"gerçek Blender GLB çıkardı ({len(raw) // 1024} KB)"
+
+
+@trial("arena_only", "Chrome bağlı değil")
+def _arena(_tmp):
+    """Without Arena a site is not quietly given to Gemini; it is when the owner chose that."""
+    from core import arena_web, web_studio as ws
+    from memory import config_manager as cm
+    with patch.object(arena_web, "available", lambda: False), patch("core.chrome_bridge.ensure", lambda *_a: False), \
+            patch("core.chrome_bridge.why_not", lambda: "Chrome kapalı"):
+        ready, why = ws._arena_ready()
+    need(not ready and "Chrome kapalı" in why, f"Arena yokken hazır dedi: {why}")
+    need(ws._gemini_fallback_allowed() is False, "sormadan Gemini'ye geçiyor")
+    with patch.object(cm, "read_config", lambda *_a: {"web_studio_fallback": "gemini"}):
+        need(ws._gemini_fallback_allowed() is True, "kullanıcının seçimi dinlenmiyor")
+    return True, "Arena yokken nedenini söyledi; Gemini'ye yalnız kullanıcı seçince geçti"

@@ -106,9 +106,7 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 # Left out on purpose — together they are several hundred megabytes, which is a
 # lot to download for a fresh clone that may never use them.
 #
-#   pip install pandas       # file_processor: spreadsheet/CSV analysis
-#   pip install pydub        # file_processor: audio metadata and conversion
-#                            #   (also needs ffmpeg on PATH for most formats)
+#   ffmpeg (a program, not a package): file_processor cuts and converts sound and video with it
 #   pip install "mediapipe>=0.10.31,<0.11"  # Holo Masa hand tracking; installed only by its setup button
 
 # ── Optional: running the assistant on your own models ───────────────────────

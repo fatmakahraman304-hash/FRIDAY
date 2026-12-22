@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from core import sync_hub
+from core import confirm, sync_hub
 from plugins import (_pc_kit, clipboard_bridge, day_report, disk_cleanup, file_to_device, focus_mode,
                      laptop_battery, network_check, screen_time, system_alerts, wake_lan)
 
@@ -134,9 +134,13 @@ class DiskTests(unittest.TestCase):
             self.assertEqual([p.name for p, _ in found], ["old.tmp"])
             with mock.patch.object(disk_cleanup, "temp_dirs", return_value=[Path(t)]):
                 self.assertIn("1 eski dosya", disk_cleanup.run({"action": "scan"}))
-                self.assertIn("Onaylıyor", disk_cleanup.run({"action": "clean"}))
+                asked = []
+                with mock.patch.object(confirm, "request", lambda k, t, d, run, risk=None: asked.append((d, risk.kind, run)) or "soruldu"):
+                    disk_cleanup.run({"action": "clean", "confirm": True})        # the model's word is not a yes
                 self.assertTrue(old.exists())
-                self.assertIn("1 geçici dosya silindi", disk_cleanup.run({"action": "clean", "confirm": True}))
+                self.assertEqual(asked[0][1], "silme")
+                self.assertIn("1 eski geçici dosya", asked[0][0])
+                self.assertIn("1 geçici dosya silindi", asked[0][2]())
             self.assertFalse(old.exists())
             self.assertTrue(new.exists())
 

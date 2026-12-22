@@ -75,7 +75,14 @@ class AdbTest(unittest.TestCase):
 class PcExtraTest(unittest.TestCase):
     def test_power_needs_confirmation(self):
         from plugins import pc_extra
-        self.assertIn("onay", pc_extra.run({"action": "power", "op": "shutdown"}))
+        from core import confirm
+        asked, ran = [], []
+        with mock.patch.object(confirm, "request", lambda k, t, d, run, risk=None: asked.append(risk.kind) or "soruldu"), \
+                mock.patch.object(pc_extra, "_sh", lambda c, *a: ran.append(c) or (0, "")), \
+                mock.patch.object(pc_extra.subprocess, "Popen", lambda *a, **k: ran.append(a)):
+            for op in ("shutdown", "restart", "sleep"):
+                pc_extra.run({"action": "power", "op": op, "confirm": True})      # the model's word is not a yes
+        self.assertEqual((asked, ran), (["sistem"] * 3, []))
 
     def test_protected_processes_are_not_killed(self):
         from plugins import pc_extra

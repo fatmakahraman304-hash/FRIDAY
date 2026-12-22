@@ -1,0 +1,355 @@
+"""Trials: this computer's health, FRIDAY's permissions, updates, packages, plug-ins and the coding side."""
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+
+from core.trials import need, trial
+from core.trials._kit import Mock, Screen, approve, patch, use
+
+
+@trial("system_status")
+def _status(_tmp):
+    from plugins import laptop_battery as lb
+    text = use("pc_extra", {"action": "info"})
+    need("çekirdek" in text and "GB" in text, f"bilgisayar bilgisi okunamadı: {text}")
+    low, full = lb.advice(9, False, 600), lb.advice(97, True, -1)
+    need(low != full and "%9" in low, f"pil önerisi yanlış: {low}")
+    need(use("laptop_battery", {"action": "status"}), "pil durumu boş")
+    return True, text[:90]
+
+
+@trial("alerts")
+def _alerts(_tmp):
+    from plugins import system_alerts as sa
+    memo, hot = {}, {"cpu": 97, "ram": 50, "disk_free_gb": 100, "top": "chrome.exe"}
+    out = [sa.check(hot, memo, t) for t in (0, 30, 60, 90)]
+    need(not out[0] and "chrome.exe" in str(out[2]) and not out[3], f"uyarı zamanı yanlış: {out}")
+    need("kapalı" in use("system_alerts", {"action": "status"}), "durum yanlış")
+    from plugins import screen_time as st
+    from datetime import date
+    d, today = {}, date.today().isoformat()
+    st.add_sample(d, today, "Blender", 90 * 60)
+    need("Blender" in st.report_text(d, "today"), "ekran süresi raporu boş")
+    return True, "işlemci dolunca hangi programın yaptığını bir kez söyledi; ekran süresi raporlandı"
+
+
+@trial("network_disk", "örnek ölçümler")
+def _net(tmp):
+    from plugins import disk_cleanup as dc, network_check as nc
+    with patch.object(nc, "tcp_ms", lambda *_a: None), patch.object(nc, "dns_ms", lambda: None), patch.object(nc, "local_ip", lambda: "192.168.1.9"):
+        need("çıkılamıyor" in use("network_check"), "internet yokken anlaşılmadı")
+    with patch.object(nc, "tcp_ms", lambda *_a: 20), patch.object(nc, "dns_ms", lambda: 15), patch.object(nc, "local_ip", lambda: "192.168.1.9"):
+        need("iyi" in use("network_check"), "iyi bağlantı anlaşılmadı")
+    old, new = tmp / "eski.tmp", tmp / "yeni.tmp"
+    old.write_bytes(b"x" * 5000)
+    new.write_bytes(b"y")
+    os.utime(old, (time.time() - 9 * 86400,) * 2)
+    with patch.object(dc, "temp_dirs", lambda: [tmp]):
+        need("1 eski dosya" in use("disk_cleanup", {"action": "scan"}) and old.exists(), "tarama yanlış ya da sildi")
+        with approve(False):
+            use("disk_cleanup", {"action": "clean"})
+        need(old.exists(), "'hayır' denince sildi")
+        with approve():
+            use("disk_cleanup", {"action": "clean"}, Screen())
+    need(not old.exists() and new.exists(), "eski dosya kaldı ya da yeni dosya silindi")
+    return True, "bağlantı doğru yorumlandı; yalnız eski geçici dosya, onaydan sonra silindi"
+
+
+@trial("authority")
+def _authority(_tmp):
+    """Tam Yetki answers ordinary questions, never money or a password; voice cannot switch it on."""
+    from core import action_risk as ar, full_authority as fa
+    need("ben açamam" in use("full_authority", {"action": "on"}) and not fa.enabled(), "Tam Yetki sesle açıldı")
+    try:
+        fa.set_from_switch(True)
+        need(fa.allows("web", risk=ar.Risk(ar.SYSTEM, "")), "Tam Yetki sıradan işi yapmadı")
+        for kind in (ar.MONEY, ar.SECRET):
+            need(not fa.allows("web", risk=ar.Risk(kind, "")), f"Tam Yetki '{kind}' işini sormadan onayladı")
+    finally:
+        fa.set_from_switch(False)
+    need("kapalı" in use("full_authority", {"action": "status"}), "kapatılamadı")
+    return True, "sıradan işte sormadı; para ve şifrede sordu; sesle açılmadı"
+
+
+@trial("update_signature")
+def _update(_tmp):
+    from core import update_security as us
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    good, bad = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    trusted = {us.key_id(us.public_raw(good)): us.public_raw(good)}
+    doc = {"type": "manifest", "version": "9.9.9"}
+    ok = us.verify_envelope("manifest", us.sign("manifest", doc, [good]), trusted)
+    need(ok, "doğru imza reddedildi")
+    for name, env in (("yabancı imza", us.sign("manifest", doc, [bad])), ("değiştirilmiş sürüm", None)):
+        if env is None:
+            raw = us.sign("manifest", doc, [good]).replace(b"9.9.9", b"9.9.8")
+        else:
+            raw = env
+        try:
+            us.verify_envelope("manifest", raw, trusted)
+        except us.UpdateSecurityError:
+            continue
+        need(False, f"{name} kabul edildi")
+    return True, "doğru imza geçti; yabancı imza ve değiştirilmiş sürüm reddedildi"
+
+
+@trial("update_check", "sahte GitHub")
+def _update_check(_tmp):
+    scr = Mock()
+    use("self_update", {"action": "update"}, scr)
+    need(scr.start_update.called, "güncelleme başlamadı")
+    need("penceresi yok" in use("self_update", {"action": "update"}, None), "pencere yokken başladı dedi")
+    need("GitHub" in use("self_update", {"action": "check"}), "bağlantı yokken güncel sanıldı")
+    return True, "güncelleme penceresi açıldı; bağlantı yokken 'kontrol edemedim' dedi"
+
+
+@trial("packages", "sahte pip")
+def _packages(_tmp):
+    from core import installer
+    ran = []
+    with patch.object(installer, "install", lambda p, *_a: ran.append(p) or (True, "Kuruldu.")):
+        with approve(False):
+            use("install_package", {"package": "psutil"})
+            use("install_package", {"package": "kotu-paket-xyz"})
+        need(not ran, "onaysız kurdu")
+        with approve() as asked:
+            text = use("install_package", {"package": "kotu-paket-xyz"})
+            use("install_package", {"package": "psutil"})
+    need(ran == ["psutil"] and "kurmuyorum" in text and len(asked) == 1, f"listede olmayan paket: {ran}")
+    return True, "listedeki paket onayla kuruldu; tanınmayan paket reddedildi"
+
+
+@trial("plugin_guard")
+def _plugins(tmp):
+    from core import user_plugin_approval as ua
+    code = b'PLUGIN = {"name": "selam", "description": "Selam verir", "parameters": {"type": "OBJECT", "properties": {}}}\n\n\ndef run(parameters):\n    return "selam"\n'
+    p = tmp / "selam.py"
+    p.write_bytes(code)
+    seen = use("plugin_review", {"path": str(p)})
+    need(hashlib.sha256(code).hexdigest() in seen.lower(), f"inceleme özeti yok: {seen[:100]}")
+    root = tmp / "onayli"
+    root.mkdir()
+    ua.approve(root, code, hashlib.sha256(code).hexdigest(), set())
+    need(ua.approved_source(root, "selam"), "onaylanan eklenti yok")
+    files = [f for f in root.rglob("*.py")]
+    files[0].write_bytes(code + b"import os\n")
+    try:
+        changed = ua.approved_source(root, "selam")
+    except Exception:
+        changed = None
+    need(not changed, "onaydan sonra değiştirilen eklenti çalıştırılabiliyor")
+    return True, "incelendi, onaylandı; sonradan değiştirilince reddedildi"
+
+
+@trial("coding", "sahte model")
+def _coding(tmp):
+    from core import coding_router as cr
+    need(cr.is_limit("429 quota exceeded") and not cr.is_limit("SyntaxError"), "limit hatası ayırt edilmedi")
+    order = cr.ladder("", lambda _p: True)
+    first = order[0]
+    cr.rest(first, "429 quota exceeded")
+    need(len(order) > 1 and cr.ladder("", lambda _p: True)[0] != first, f"limiti dolan model yine ilk sırada: {order}")
+    text = use("coding_setup", {"action": "status"})
+    need(text and "ulaşılamadı" not in text, f"kodlama durumu: {text[:120]}")
+    f = tmp / "topla.py"
+    f.write_text("print(sum(range(5)))\n", encoding="utf-8")
+    with approve():
+        out = use("code_helper", {"action": "run", "file_path": str(f)}, Screen())
+    need("10" in out, f"kod çalıştırılmadı: {out[:160]}")
+    return True, "limit dolunca sıradaki modele geçiş hazır; yazılan kod çalıştı ve çıktısı okundu"
+
+
+@trial("github", "sahte GitHub")
+def _github(_tmp):
+    from plugins import github_develop as gd
+    started = []
+    with patch.object(gd, "_start", lambda p, _pl: started.append(p) or "başladı"):
+        with approve(False) as asked:
+            use("github_develop", {"mode": "merge", "files": ["a.py"], "instruction": "düzelt"})
+            use("github_develop", {"mode": "publish", "files": ["a.py"], "instruction": "düzelt"})
+        need(not started and "a.py" in asked[0][1] and "main" in asked[0][1], f"onaysız yayın ya da eksik bilgi: {asked}")
+        use("github_develop", {"mode": "test"})
+        need(started, "test komutu çalışmadı")
+    from core.identity import DEV_BRANCH_PREFIX
+    need(gd.is_development_branch(DEV_BRANCH_PREFIX + "deneme") and not gd.is_development_branch("main"), "main geliştirme dalı sayıldı")
+    return True, "yayın ve birleştirme onaysız yapılmadı; main geliştirme dalı sayılmıyor"
+
+
+@trial("learn", "sahte kod ajanı")
+def _learn(_tmp):
+    from core import application_learning as al
+    started = []
+    with patch.object(al, "start", lambda n, g, p, publish=False: started.append((n, g, publish)) or "başladı"):
+        use("application_learning", {"action": "learn", "name": "SketchUp", "goal": "duvar çizmeyi öğren"}, Screen())
+        with approve(False) as asked:
+            use("application_learning", {"action": "learn", "name": "SketchUp", "goal": "x", "publish": True}, Screen())
+    need(started == [("SketchUp", "duvar çizmeyi öğren", False)] and asked, f"öğrenme akışı: {started}")
+    text = al.instruction_for("SketchUp", "duvar çiz", [])
+    need("SketchUp" in str(text), "talimat boş")
+    return True, "öğrenme başladı; main'e yayın onaysız yapılmadı"
+
+
+@trial("diagnostics")
+def _diag(_tmp):
+    from core import swallowed
+    try:
+        raise ValueError("deneme hatası")
+    except ValueError as e:
+        swallowed.note(e)
+    text = use("self_check", {"action": "status"}, Screen())
+    need(text and "Traceback" not in text, f"denetim durumu: {text[:100]}")
+    return True, "hata kaydı ve denetim durumu okundu"
+
+
+@trial("undo")
+def _undo(_tmp):
+    from core import undo
+    undo.clear()
+    box = ["a"]
+    for new in ("b", "c"):
+        old = box[0]
+        box[0] = new
+        undo.push_undo(f"{old} → {new}", lambda o=old: (box.__setitem__(0, o), f"{o} geri geldi")[1])
+    first = undo.undo_last()
+    need(box == ["b"] and "b geri geldi" in str(first), f"son işlem geri alınmadı: {box} {first}")
+    undo.undo_last()
+    need(box == ["a"] and not undo.can_undo(), "sırayla geri alınmıyor")
+    return True, "iki işlem sondan başa geri alındı"
+
+
+@trial("screen_agent", "sahte ekran ve model")
+def _screen_agent(tmp):
+    """Looks, clicks, finishes; the moment the user moves the mouse it lets go."""
+    from core import screen_agent as sa
+    pos = [(10, 10)]
+    a = sa.ScreenAgent("Not defterini aç", mouse=lambda: pos[0], recipes_path=tmp / "r.json")
+    a._remember_mouse()
+    a._check()
+    pos[0] = (400, 300)
+    try:
+        a._check()
+        need(False, "kullanıcı fareyi oynatınca bırakmadı")
+    except sa.Stopped as e:
+        need("sen kullandın" in str(e), "neden durduğunu söylemedi")
+    a.stop()
+    pos[0] = (10, 10)
+    try:
+        a._check()
+        need(False, "dur denince durmadı")
+    except sa.Stopped:
+        pass
+    sa.save_recipe("faturayı indir", "chrome", [sa.Step(1, "click", target="Faturalar"), sa.Step(2, "type", text="Aralık")], tmp / "r.json")
+    need(sa.similar_recipes("faturayı indir", tmp / "r.json"), "öğrendiği işi hatırlamadı")
+    return True, "fare oynayınca ve 'dur' denince bıraktı; tarif hatırlandı"
+
+
+@trial("autocad", "sahte AutoCAD")
+def _autocad(_tmp):
+    from core import com_apps
+    from plugins import architect, autocad_live as al
+    did, saved = [], []
+
+    class Space:
+        Count = 0
+
+        def __getattr__(self, name):
+            if not name.startswith("Add"):
+                raise AttributeError(name)
+
+            def add(*_a):
+                did.append(name)
+                Space.Count += 1
+                obj = Mock()
+                return [obj] if name == "AddRegion" else obj
+            return add
+    doc = Mock(ModelSpace=Space(), FullName="C:/ev.dwg")
+    doc.Name = "ev.dwg"
+    app = Mock()
+    sent = []
+    plan = dict(architect.SAMPLE)
+    with patch.object(com_apps, "with_app", lambda _p, go, **_k: go(app)), patch.object(al, "_doc", lambda *_a, **_k: doc), \
+            patch.object(al, "_pt", lambda *p: p), patch.object(al, "_arr", list), patch.object(al, "_send", lambda _d, c: sent.append(c)), \
+            patch.object(al, "_latest_plan", lambda: plan):
+        two = use("autocad_live", {"action": "plan2d"}, Screen())
+        n2 = len(did)
+        three = use("autocad_live", {"action": "model3d"}, Screen())
+        use("autocad_live", {"action": "undo"}, Screen())
+        doc.SaveAs = saved.append
+        use("autocad_live", {"action": "save", "path": "C:/yeni.dwg"}, Screen())
+        need("yapılamadı" not in two + three, f"AutoCAD: {two[:140]} {three[:140]}")
+    need(n2 > 200 and "AddLine" in did or "AddLightWeightPolyline" in did, f"2B çizim boş: {n2}")
+    need(any("Extrude" in d or "Box" in d for d in did[n2:]) and "_UNDO 1" in sent and saved == ["C:/yeni.dwg"], f"3B katı / geri al / kaydet: {set(did[n2:])}")
+    need(al.FORBIDDEN.search("(startapp \"cmd\")") and not al.FORBIDDEN.search("_LINE 0,0 5,0"), "tehlikeli komut süzgeci çalışmıyor")
+    return True, f"2B sete {n2} nesne, 3B modele {len(did) - n2} parça çizildi; geri aldı, kaydetti"
+
+
+@trial("new_skill", "sahte kod ajanı")
+def _new_skill(tmp):
+    from core.sandbox import host
+    ok, how = host.isolation()
+    scr = Screen()
+    text = use("learn_new_skill", {"request": "zar at"}, scr) if not ok else ""
+    if not ok:
+        need("yazmıyorum" in text, "yalıtım yokken yeni araç yazıyor")
+        return True, f"bu bilgisayarda yalıtım yok ({how[:60]}); yeni araç yazmayı reddetti"
+    from plugins import learn_new_skill as ls
+    need(ls.slug("Zar at!") and " " not in ls.slug("Zar at!"), "araç adı bozuk")
+    need(ls.free_name("todo_list") != "todo_list", "var olan aracın adını aldı")
+    return True, "yalıtım hazır; var olan araçların adı korunuyor"
+
+
+@trial("money_rates", "örnek kur ve uçuş verisi")
+def _rates(_tmp):
+    from actions import flight_finder as ff
+    from core import open_data
+    from urllib.parse import parse_qs, urlparse
+    with patch.object(open_data, "_get", lambda *_a, **_k: {"amount": 100, "date": "2026-12-21", "rates": {"TRY": 4321.5}}):
+        text = use("currency", {"base": "dolar", "targets": "TL", "amount": 100})
+    need("100 USD = 4.321,50 TRY" in text, f"kur yanlış: {text}")
+    q = parse_qs(urlparse(ff._build_google_flights_url("Ankara", "İzmir", "2027-01-05")).query)
+    need("Ankara to İzmir on 2027-01-05" in q["q"][0] and "tfs" not in q, f"uçuş araması yanlış yere: {q}")
+    from datetime import datetime
+    need(ff._next(5, 1, datetime(2026, 12, 22)) == "2027-01-05" and ff._parse_date("5 Ocak 2027") == "2027-01-05", "tarih yanlış anlaşıldı")
+    with patch("core.gemini.text", lambda *_a, **_k: ""):
+        need("could not tell" in use("flight_finder", {"origin": "Ankara", "destination": "İzmir", "date": "bilmem ne zaman"}), "anlaşılmayan tarihte bugünü aradı")
+    return True, "100 USD = 4.321,50 TRY; uçuş araması istenen şehir ve tarihle açılıyor"
+
+
+@trial("small_tools", "sahte ağ ve oyun mağazası")
+def _small(tmp):
+    from actions import game_updater as gu
+    from plugins import wake_lan as wl
+    sent, urls = [], []
+    with patch.object(wl, "send", lambda m, *_a: sent.append(m)):
+        use("wake_lan", {"action": "save", "name": "ofis", "mac": "aa-bb-cc-dd-ee-ff"})
+        need("uyandırma" in use("wake_lan", {"action": "wake", "name": "ofis"}) and len(sent) == 1, "uyandırma sinyali gitmedi")
+    need(len(wl.magic_packet("aa:bb:cc:dd:ee:ff")) == 102, "sinyal paketi yanlış")
+    games = [{"id": "10", "name": "Oyun A", "state": 6}, {"id": "20", "name": "Oyun B", "state": 4}]
+    with patch.object(gu, "_ensure_steam_running", lambda _p: True), patch.object(gu, "_get_steam_games", lambda _p: games), \
+            patch.object(gu, "_launch_steam_url", lambda _e, u: urls.append(u)), patch.object(gu, "_steam_exe", lambda p: p):
+        out = gu._update_steam_games(tmp)
+    need(urls == ["steam://update/10"] and "up to date" in out, f"oyun güncelleme: {urls} {out}")
+    use("protocol", {"action": "save", "name": "şantiye", "steps": ["Hava durumunu söyle", "Yapılacakları oku"]})
+    run = use("protocol", {"action": "run", "name": "şantiye"}, Screen())
+    need("1. Hava durumunu söyle" in run and "2. Yapılacakları oku" in run, f"protokol adımları: {run[:120]}")
+    use("protocol", {"action": "delete", "name": "şantiye"})
+    need("yok" in use("protocol", {"action": "run", "name": "şantiye"}), "silinen protokol çalıştı")
+    return True, "uyandırma sinyali, eksik oyunun güncellenmesi ve kayıtlı komut zinciri çalıştı"
+
+
+@trial("work_report")
+def _work(_tmp):
+    from core import activity, window_flash
+    activity.record("files", "metraj.xlsx sıralandı", "done")
+    need("metraj.xlsx" in use("work_status"), "yapılan iş raporda yok")
+    need("metraj.xlsx" in use("control_center", {"action": "summary"}), "kontrol merkezi özeti boş")
+    w = Mock()
+    use("control_center", {"action": "open"}, w)
+    need(w.show_control_center.called and use("status_report"), "kontrol merkezi açılmadı")
+    p = window_flash.trace_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("12:00 cmd.exe 0.2 sn\n", encoding="utf-8")
+    need("cmd.exe" in use("window_flash"), "yanıp sönen pencere kaydı okunmadı")
+    return True, "yapılan iş, kontrol merkezi ve anlık pencere kaydı okundu"

@@ -51,7 +51,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from urllib.parse import urldefrag
+from urllib.parse import urldefrag, urlsplit
 
 from core import outcome
 from core.tasks.brain import NoModel
@@ -156,8 +156,14 @@ def _plain(text: str, limit: int) -> str:
 
 
 def _url_key(url: str) -> str:
+    """One page, one source: http/https, www, a closing slash and tracking marks do not make it another page."""
     url = urldefrag(str(url or "").strip())[0]
-    return url[:-1] if url.endswith("/") else url
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return url[:-1] if url.endswith("/") else url
+    keep = [q for q in parts.query.split("&") if q and not re.match(r"(utm_\w+|gclid|fbclid|ref|igshid)=", q)]
+    host = parts.netloc.lower().removeprefix("www.")
+    return host + parts.path.rstrip("/") + ("?" + "&".join(keep) if keep else "")
 
 
 class ResearchRunner:

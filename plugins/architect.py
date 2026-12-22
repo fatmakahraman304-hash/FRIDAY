@@ -570,7 +570,7 @@ def site_from_text(text: str) -> dict | None:
     TAKS 0,30, KAKS 0,60") — used when the model's plan left the site out."""
     import re
     t = str(text or "")
-    m = re.search(r"arsa\D{0,20}" + _NUM + r"\s*m?\s*[x×*]\s*" + _NUM, t, re.I)
+    m = re.search(r"(?:arsa|parsel)\D{0,20}" + _NUM + r"\s*m?\s*[x×*]\s*" + _NUM, t, re.I)
     if not m:
         return None
     w, d = (float(v.replace(",", ".")) for v in m.groups())

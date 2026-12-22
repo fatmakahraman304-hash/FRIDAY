@@ -1,5 +1,6 @@
 from core.swallowed import note as _swallowed
 #flight_finder.py
+from urllib.parse import urlencode
 import json
 import re
 import subprocess
@@ -30,35 +31,50 @@ _MONTH_MAP: dict[str, int] = {
     "september": 9, "october": 10, "november": 11, "december": 12,
 }
 
-# English fast-path only — Gemini (below) normalizes date expressions in ANY
-# language to YYYY-MM-DD, so no other language needs to be hardcoded here.
-_RELATIVE_MAP_KEYS = {
-    "today",
-    "tomorrow",
-}
+_MONTHS_TR = ("ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık")
+_MONTH_MAP.update({name: n for n, name in enumerate(_MONTHS_TR, 1)})
+
+
+def _next(day: int, month: int, today: datetime) -> str:
+    """The next time that day comes (today counts); "" for a day that does not exist."""
+    for year in (today.year, today.year + 1):
+        try:
+            d = datetime(year, month, day)
+        except ValueError:
+            continue
+        if d.date() >= today.date():
+            return d.strftime("%Y-%m-%d")
+    return ""
 
 
 def _parse_date(raw: str) -> str:
-
+    """YYYY-MM-DD, or "" when it cannot be told — the caller asks then. (It used to answer "today" and search the
+    wrong day without a word.)"""
     raw   = raw.strip()
-    lower = raw.lower()
+    lower = raw.replace("I", "ı").replace("İ", "i").lower()
     today = datetime.now()
 
-    if re.match(r"\d{4}-\d{2}-\d{2}", raw):
-        return raw
-    for fmt in ("%d/%m/%Y", "%m/%d/%Y", "%d.%m.%Y", "%d-%m-%Y"):
+    m = re.match(r"\d{4}-\d{2}-\d{2}", raw)
+    if m:
+        return m.group(0)
+    for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%m/%d/%Y"):
         try:
             return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
-        except ValueError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    relative = {
-        "today": today,
-        "tomorrow": today + timedelta(days=1),
-    }
-    for key, val in relative.items():
-        if key in lower:
-            return val.strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    for words, days in ((("öbür gün", "ertesi gün", "day after tomorrow"), 2), (("yarın", "tomorrow"), 1), (("bugün", "today"), 0)):
+        if any(w in lower for w in words):
+            return (today + timedelta(days=days)).strftime("%Y-%m-%d")
+    for name, month in _MONTH_MAP.items():
+        m = re.search(r"(\d{1,2})\s*" + name, lower) or re.search(name + r"\s*(\d{1,2})\b", lower)
+        if m:
+            year = re.search(r"\b(20\d{2})\b", lower)
+            if year:
+                try:
+                    return datetime(int(year.group(1)), month, int(m.group(1))).strftime("%Y-%m-%d")
+                except ValueError:
+                    return ""
+            return _next(int(m.group(1)), month, today)
 
     try:
         from core import gemini
@@ -68,22 +84,14 @@ def _parse_date(raw: str) -> str:
             f"Return ONLY the date string, nothing else.",
             tier=gemini.FAST,
         )
-        if re.match(r"\d{4}-\d{2}-\d{2}", result):
-            return result
+        m = re.match(r"\d{4}-\d{2}-\d{2}", str(result or "").strip())
+        if m:
+            return m.group(0)
     except Exception as e:
         print(f"[FlightFinder] ⚠️ Gemini date parse failed: {e}")
 
-    for month_name, month_num in _MONTH_MAP.items():
-        if month_name in lower:
-            day_match = re.search(r"\d{1,2}", raw)
-            if day_match:
-                day  = int(day_match.group())
-                year = today.year if month_num >= today.month else today.year + 1
-                return f"{year}-{month_num:02d}-{day:02d}"
+    return ""
 
-    # Last resort: today
-    print(f"[FlightFinder] ⚠️ Could not parse date '{raw}' — using today.")
-    return today.strftime("%Y-%m-%d")
 
 _CABIN_CODE: dict[str, str] = {
     "economy":  "1",
@@ -102,23 +110,11 @@ def _build_google_flights_url(
     cabin:       str        = "economy",
 ) -> str:
     cabin_code = _CABIN_CODE.get(cabin.lower(), "1")
-    base       = "https://www.google.com/travel/flights"
-
-    # Google Flights accepts these query params for pre-filling
-    if return_date:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}+returning+{return_date}"
-    else:
-        trip = f"Flights+from+{origin}+to+{destination}+on+{date}"
-
-    return (
-        f"{base}"
-        f"?q={trip}"
-        f"&tfs=CBwQAhoeEgoyMDI1LTAzLTE1agcIARIDSVNUcgcIARIDTEhS"   
-        f"&curr=USD"
-        f"&cabin={cabin_code}"
-        f"&adults={passengers}"
-    )
-
+    # The sentence carries everything. A fixed "tfs" code used to be sent along; it spelled Istanbul → London,
+    # 15 March 2025, whatever had been asked for.
+    trip = f"Flights from {origin} to {destination} on {date}" + (f" returning {return_date}" if return_date else "")
+    return "https://www.google.com/travel/flights?" + urlencode(
+        {"q": trip, "curr": "TRY", "cabin": cabin_code, "adults": passengers})
 
 
 def _search_flights_browser(
@@ -316,6 +312,8 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
 
     date        = _parse_date(date_raw)
     return_date = _parse_date(return_raw) if return_raw else None
+    if not date or return_raw and not return_date:
+        return f"I could not tell which day '{return_raw if date else date_raw}' is. Ask the user for the day and month."
 
     if player:
         player.write_log(f"✈ Uçuş arıyorum: {origin} → {destination} · {date}")

@@ -307,11 +307,14 @@ def _focus_window(title: str) -> str:
             # Titles are untrusted data, never PowerShell source. Quoting an
             # interpolated title is insufficient: it can contain quotes/$().
             script = '(New-Object -ComObject WScript.Shell).AppActivate($env:FRIDAY_FOCUS_TITLE)'
-            subprocess.run(
+            r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                 env={**os.environ, "FRIDAY_FOCUS_TITLE": title},
                 capture_output=True, timeout=5, **_WIN_HIDE,
             )
+            said = r.stdout.decode("utf-8", "replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
+            if said.strip().lower() == "false":            # AppActivate's own answer: no window has that title
+                return outcome.failed("focus_window", "no open window has that title", title=title)
             time.sleep(0.3)
             return f"Focused window: {title}"
         except Exception as e:
