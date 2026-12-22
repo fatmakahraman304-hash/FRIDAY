@@ -191,7 +191,7 @@
 - Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
-- Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/engine`
+- Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
 - Kodlama modeli ayarı (NVIDIA vb.) — `coding_setup/status`
 
 ## Y. Yeni yetenek öğrenme ve eklentiler

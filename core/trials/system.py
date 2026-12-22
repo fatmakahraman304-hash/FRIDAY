@@ -171,9 +171,11 @@ def _github(_tmp):
         with approve(False) as asked:
             use("github_develop", {"mode": "merge", "files": ["a.py"], "instruction": "düzelt"})
             use("github_develop", {"mode": "publish", "files": ["a.py"], "instruction": "düzelt"})
-        need(not started and "a.py" in asked[0][1] and "main" in asked[0][1], f"onaysız yayın ya da eksik bilgi: {asked}")
-        use("github_develop", {"mode": "test"})
-        need(started, "test komutu çalışmadı")
+        need(not started and [("a.py" in d, "main" in d, m in d) for (_t, d), m in zip(asked, ("merge", "publish"), strict=True)] == [(True,) * 3] * 2,
+             f"onaysız yayın ya da eksik bilgi: {asked}")
+        for mode in ("test", "develop", "prepare"):
+            use("github_develop", {"mode": mode, "instruction": "düzelt"})
+        need([p["mode"] for p in started] == ["test", "develop", "prepare"], f"geliştirme adımları çalışmadı: {started}")
     from core.identity import DEV_BRANCH_PREFIX
     need(gd.is_development_branch(DEV_BRANCH_PREFIX + "deneme") and not gd.is_development_branch("main"), "main geliştirme dalı sayıldı")
     return True, "yayın ve birleştirme onaysız yapılmadı; main geliştirme dalı sayılmıyor"

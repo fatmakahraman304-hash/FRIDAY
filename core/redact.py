@@ -115,6 +115,5 @@ def clean_env(base=None, **extra) -> dict:
         upper = name.upper()
         if upper in _ENV_KEEP or not (_ENV.search(upper) or upper.startswith(_ENV_PREFIX)):
             env[name] = value
-    env["PYTHONIOENCODING"] = "utf-8"          # its print() of Turkish letters is read back as UTF-8
     env.update(extra)
     return env

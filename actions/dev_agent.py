@@ -316,7 +316,7 @@ _APPROVAL_SECONDS = 90
 
 def _child_env(**extra) -> dict:
     from core.redact import clean_env
-    return clean_env(**extra)
+    return clean_env(**{"PYTHONIOENCODING": "utf-8", **extra})     # its print() of Turkish letters is read back as UTF-8
 
 
 _LEASE_SECONDS = 600                     # a run approval also covers the agent's own fixes for this long

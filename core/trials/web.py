@@ -334,6 +334,7 @@ def _chat(tmp):
         n = len(asked)
         use("ai_chat", {"action": "develop", "site": "claude", "prompt": "cephe fikri", "rounds": 2}, scr)
         need(_until(lambda: len(asked) >= n + 2), f"birkaç tur konuşulmadı: {len(asked) - n}")
+        need(_until(lambda: not ac._busy, 10), "geliştirme bitmedi")
     need(asked[0][:2] == ("chatgpt", "Betonarme nedir?") and "merhaba" in next(tmp.rglob("*.py")).read_text(encoding="utf-8"), f"yanlış istek: {asked[0]}")
     wc.rest("chatgpt", 600)
     need(wc.stand_in("chatgpt") not in ("", None, "chatgpt"), "limit dolunca devredilecek site yok")

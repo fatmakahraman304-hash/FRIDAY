@@ -2,8 +2,8 @@
 
 ## Verilen kararlar
 
-- **PR'lar elle açılacak.** Bu ortamdaki GitHub anahtarı geçersiz; dallar gönderilebiliyor ama PR
-  açılamıyor. Her dal için hazır "compare" bağlantısı ILERLEME.md'de.
+- **PR'lar açıldı** (#372–#388), hiçbiri birleştirilmedi. Üst üste açılan dalların ara test koşuları, sıra
+  birleşik dala gelsin diye iptal edildi; sonradan yeniden başlatıldı.
 - **Blender'a işletim sistemi kum havuzu uygulanmadı.** Blender'ın ekran kartı sürücülerine ve kendi
   kurulumuna erişmesi gerekiyor; AppContainer bunu kırar. Bunun yerine: betik izin listesi, dosya yolu
   sınırı ve anahtarsız ortam (docs/security-blender.md).
@@ -22,8 +22,8 @@
   "para" sayılıyor; birkaç gereksiz soru, bir sorulmadan ödeme yapılmasından iyidir.
 
 - **Ortak hafıza kendiliğinden şifrelenmez.** "Ortak hafızayı şifrele" denince yeni bir gist'e geçer, eskisi yedek
-  olarak kalır. Sonrasında telefonlar ve projeksiyon yeni QR'ı bir kez okutmalı. Alıcı uygulaması 6.4 burada
-  derlenemedi (Android SDK yok).
+  olarak kalır. Sonrasında telefonlar ve projeksiyon yeni QR'ı bir kez okutmalı. Alıcı uygulaması 6.4
+  GitHub'da derlendi, cihaza kurulmadı.
 - **Döndürme binanın orta noktası çevresinde yapılır; arsa, yol ve kuzey yerinde kalır.** 90'ın katı olmayan açıda
   oda ölçüleri bozulmasın diye bina kendi eksenlerinde kalır, arsa ve kuzey ters yönde döner: sonuç aynıdır.
   "Girişi güneye çevir" en yakın çeyrek dönüşü seçer, sapma varsa söyler.

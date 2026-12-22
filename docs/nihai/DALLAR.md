@@ -22,6 +22,7 @@ Tek dal yeter: **friday/nihai-entegrasyon** hepsini içerir.
 - ses/niyet
 - denetim/gercek-deneme
 - saglamlik/dosyalar
+- denetim/kalan-bosluklar
 
 ## Zaten main'de — silinebilir
 

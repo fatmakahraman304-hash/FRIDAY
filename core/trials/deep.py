@@ -531,7 +531,9 @@ def _small(_tmp):
         need("github.com/settings/tokens" in use("friday_everywhere", {"action": "setup"}, Screen()) + str(_shown_setup()), "kurulum adımları gösterilmedi")
     opened = []
     need("ekranda başladı" in use("self_check", {"action": "full"}, Mock(show_audit=lambda on: opened.append(on))) and opened == [True], "sistem denetimi açılmadı")
-    need("arama" not in use("chess", {"action": "teach", "on": True}, Screen())[:1] and "status=" in use("chess", {"action": "teach", "on": True}, Screen()), "satranç öğretme açılmadı")
+    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
+    need([f"teaching={v}" in use("chess", {"action": "teach", "on": on}, Screen()).lower() for on, v in ((True, "true"), (False, "false"))] == [True, True],
+         "satranç öğretme açılıp kapanmadı")
     return True, "kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi"
 
 

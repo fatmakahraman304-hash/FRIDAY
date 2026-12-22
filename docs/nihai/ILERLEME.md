@@ -1,8 +1,7 @@
 # FRIDAY nihai çalışma — ilerleme
 
 Kural: main'e dokunulmaz. Her iş ayrı dalda; hepsi `friday/nihai-entegrasyon` dalında birlikte denenir.
-PR'lar GitHub'ın "Create pull request" bağlantısıyla açılır (bu ortamın GitHub anahtarı PR açamıyor;
-bkz. KARARLAR.md).
+PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birleştirilirse hepsi gelir.
 
 ## Başlangıç fotoğrafı (Aşama 0)
 
@@ -21,23 +20,24 @@ bkz. KARARLAR.md).
 
 | Aşama | İş | Durum | Dal | PR | Son test |
 |---|---|---|---|---|---|
-| 1.1 | Blender betik koruması (izin listesi, yol sınırı, sırsız ortam) | bitti | guvenlik/blender-betik-korumasi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/blender-betik-korumasi) | gerçek bpy ile Blender testleri 123 geçti |
-| 1.2 | Ortak para/risk modülü (core/action_risk.py) | bitti | guvenlik/para-risk | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/para-risk) | 60+ etiket × 9 hareket × Tam Yetki açık/kapalı: para onaysız geçiş 0 |
-| 1.3 | Web kurulum bağlantısı onayı | bitti | guvenlik/kurulum-baglantisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kurulum-baglantisi) | node'da sayfanın kendi kodu: iptalde ayar 0, istek 0 |
-| 1.4 | Cihazlar arası komut kaybı | bitti | guvenlik/komut-kaybi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/komut-kaybi) | 2 cihaz × 100 komut, kararsız yazma: kayıp 0, çift 0 |
-| 1.5 | Onay yarışı | bitti | guvenlik/onay-yarisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/onay-yarisi) | yapay gecikmeyle 1.000 deneme: yanlış ret 0, onaysız geçiş 0 |
+| 1.1 | Blender betik koruması (izin listesi, yol sınırı, sırsız ortam) | bitti | guvenlik/blender-betik-korumasi | [#372](https://github.com/fatmakahraman304-hash/JARV-S/pull/372) | gerçek bpy ile Blender testleri 123 geçti |
+| 1.2 | Ortak para/risk modülü (core/action_risk.py) | bitti | guvenlik/para-risk | [#373](https://github.com/fatmakahraman304-hash/JARV-S/pull/373) | 60+ etiket × 9 hareket × Tam Yetki açık/kapalı: para onaysız geçiş 0 |
+| 1.3 | Web kurulum bağlantısı onayı | bitti | guvenlik/kurulum-baglantisi | [#374](https://github.com/fatmakahraman304-hash/JARV-S/pull/374) | node'da sayfanın kendi kodu: iptalde ayar 0, istek 0 |
+| 1.4 | Cihazlar arası komut kaybı | bitti | guvenlik/komut-kaybi | [#375](https://github.com/fatmakahraman304-hash/JARV-S/pull/375) | 2 cihaz × 100 komut, kararsız yazma: kayıp 0, çift 0 |
+| 1.5 | Onay yarışı | bitti | guvenlik/onay-yarisi | [#376](https://github.com/fatmakahraman304-hash/JARV-S/pull/376) | yapay gecikmeyle 1.000 deneme: yanlış ret 0, onaysız geçiş 0 |
 
-| 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/chrome-eslestirme) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
-| 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/kod-ajani-onayi) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
-| 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | bitti | guvenlik/imza-kapisi | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/imza-kapisi) | iş akışı testi; gerçek GitHub koşusu birleştirmeden sonra görülecek |
-| 2.4 | Ortak hafızayı şifrele (AES-256-GCM), kurtarma kodu, yedek | bitti | guvenlik/hafiza-sifreleme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/hafiza-sifreleme) | PC, web ve Java aynı biçimi okuyor; sahte GitHub'da kayıpsız geçiş. Gerçek hesapta denenmedi |
-| 2.5 | Web sayfası: sıkı içerik politikası, kaçırma, bağlantı süzgeci | bitti | guvenlik/web-sertlestirme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/web-sertlestirme) | gerçek Chrome'da kötü adlarla betik çalışması 3–4 → 0 |
-| 2.6–2.7 | Panel oturumlarını tek düğmeyle kapatma; kayıtlarda gizli bilgi temizliği | bitti | guvenlik/panel | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...guvenlik/panel) | kendi sunucusunda 3 bağlı cihaz aynı anda düştü |
-| 3 | Türkçe niyet: soru / buyruk / koşul / olumsuz | bitti | ses/niyet | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...ses/niyet) | hiç bakılmamış sette ilk bakışta %98,2; buyruk sanılan soru 0 |
-| 6 | Mimari: döndür, aynala, yöne çevir hesapla; yalnız söyleneni değiştir | bitti | mimari/dondur-aynala | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...mimari/dondur-aynala) | 25 bina × 5 hareket: duvar, kapı, menteşe, mobilya, tesisat, çatı ≤ 1 cm; gerçek Blender'da 5 bina |
+| 2.1 | Chrome köprüsü eşleştirme + iki yönlü HMAC | bitti | guvenlik/chrome-eslestirme | [#377](https://github.com/fatmakahraman304-hash/JARV-S/pull/377) | sahte istemci/sunucu reddedildi; uzantının kendi kodu node'da |
+| 2.2 | Kod ajanı onayı (komut, paket, dosya özeti) | bitti | guvenlik/kod-ajani-onayi | [#378](https://github.com/fatmakahraman304-hash/JARV-S/pull/378) | farklı komut / yeni paket / değişen dosya ayrı ayrı yeniden soruluyor |
+| 2.3 | İmza kapısı (Windows + güvenlik + kilit yeşil olmadan imza yok) | bitti | guvenlik/imza-kapisi | [#379](https://github.com/fatmakahraman304-hash/JARV-S/pull/379) | iş akışı testi; gerçek GitHub koşusu birleştirmeden sonra görülecek |
+| 2.4 | Ortak hafızayı şifrele (AES-256-GCM), kurtarma kodu, yedek | bitti | guvenlik/hafiza-sifreleme | [#380](https://github.com/fatmakahraman304-hash/JARV-S/pull/380) | PC, web ve Java aynı biçimi okuyor; sahte GitHub'da kayıpsız geçiş. Gerçek hesapta denenmedi |
+| 2.5 | Web sayfası: sıkı içerik politikası, kaçırma, bağlantı süzgeci | bitti | guvenlik/web-sertlestirme | [#381](https://github.com/fatmakahraman304-hash/JARV-S/pull/381) | gerçek Chrome'da kötü adlarla betik çalışması 3–4 → 0 |
+| 2.6–2.7 | Panel oturumlarını tek düğmeyle kapatma; kayıtlarda gizli bilgi temizliği | bitti | guvenlik/panel | [#382](https://github.com/fatmakahraman304-hash/JARV-S/pull/382) | kendi sunucusunda 3 bağlı cihaz aynı anda düştü |
+| 3 | Türkçe niyet: soru / buyruk / koşul / olumsuz | bitti | ses/niyet | [#383](https://github.com/fatmakahraman304-hash/JARV-S/pull/383) | hiç bakılmamış sette ilk bakışta %98,2; buyruk sanılan soru 0 |
+| 6 | Mimari: döndür, aynala, yöne çevir hesapla; yalnız söyleneni değiştir | bitti | mimari/dondur-aynala | [#384](https://github.com/fatmakahraman304-hash/JARV-S/pull/384) | 25 bina × 5 hareket: duvar, kapı, menteşe, mobilya, tesisat, çatı ≤ 1 cm; gerçek Blender'da 5 bina |
 
-| 9 | Denetim: 167 özelliğin her biri gerçekten deneniyor; bozulan yakalanıyor | bitti | denetim/gercek-deneme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...denetim/gercek-deneme) | 112 deneme, internet kapalı kopyada ~30 sn. 267 kasıtlı bozmanın 243'ü yakalandı |
-| 8, 10 | Durum dosyaları kesinti / dolu disk / bozulmaya dayanıklı; dış metin her kanalda "veri" diye işaretli | bitti | saglamlik/dosyalar | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...saglamlik/dosyalar) | yazarken 20 kez öldürülen süreçte dosya hep sağlam; 9 kanalda komut enjeksiyonu testi |
+| 9 | Denetim: 167 özelliğin her biri gerçekten deneniyor; bozulan yakalanıyor | bitti | denetim/gercek-deneme | [#385](https://github.com/fatmakahraman304-hash/JARV-S/pull/385) | 112 deneme, internet kapalı kopyada ~30 sn. 267 kasıtlı bozmanın 243'ü yakalandı |
+| 8, 10 | Durum dosyaları kesinti / dolu disk / bozulmaya dayanıklı; dış metin her kanalda "veri" diye işaretli | bitti | saglamlik/dosyalar | [#386](https://github.com/fatmakahraman304-hash/JARV-S/pull/386) | yazarken 20 kez öldürülen süreçte dosya hep sağlam; 9 kanalda komut enjeksiyonu testi |
+| 11 | Kaçan bozulmalar için 25 yeni deneme; gerçek Windows'ta çıkan hatalar | bitti | denetim/kalan-bosluklar | [#388](https://github.com/fatmakahraman304-hash/JARV-S/pull/388) | 137 deneme; denemeye bağlı 252 parçanın 252'si bozulunca yakalandı |
 
 ### Aşama 9'da denerken bulunan ve düzeltilen hatalar
 
@@ -51,18 +51,25 @@ bkz. KARARLAR.md).
 - Bozulan rutin dosyası bir sonraki kayıtta bütün rutinleri siliyordu.
 - Aynı web sayfası farklı adresle iki ayrı kaynak sayılıyordu.
 
+### PR'lar açılınca gerçek Windows'ta ve yeni denemelerde bulunan hatalar
+
+- Bilgisayar yeni açıldıysa Chrome eşleştirme sorusu ilk 10 dakika **hiç çıkmıyordu**; sistem uyarıları da gecikiyordu.
+- Sistem denetiminden sonra eklentiler belleğe ikinci kez yükleniyordu: "Blender'ı durdur" boştaki kopyaya gidebiliyordu.
+- Ekran görüntüsü bir kez alınamazsa FRIDAY bağlantı yenilenene kadar ekrana bir daha bakmıyordu.
+- Windows'ta program çıktısındaki tek bir bilinmeyen harf bütün cevabı kaybettiriyordu; çalıştırılan kodun Türkçe yazısı bozuluyordu.
+
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2285 geçti, 87 atlandı, 0 kaldı** (Linux, 2026-12-22, temiz koşu).
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2291 geçti, 86 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 
 ## Yapılmadı / burada denenemedi
 
 - Gerçek Windows laptop, mikrofon, Chrome eşleştirmesi, telefon, TV, projeksiyon ve gerçek hesaplar.
-- Alıcı APK 6.4 derlenmedi (Android SDK yok); GitHub iş akışı derler.
-- Açılış süresi, boşta işlemci ve bellek ölçümü (laptop gerekir).
+- Alıcı APK 6.4 GitHub'da derlendi (imzasız); hiçbir cihaza kurulmadı.
+- Açılış, GitHub'ın Windows'unda ölçüldü: ilk pencere 1,5–1,7 sn (ilk açılış 4,1 sn). Sizin laptopunuzda ve boşta işlemci / bellek ölçülmedi.
 - Büyük dosyaların bölünmesi (main.py, dev_agent.py): davranış değiştirmeyen ama riskli bir iş; yapılmadı.
 - Araç tarifleri modele yaklaşık 32 bin jeton tutuyor (92 araç); kısaltılmadı, çünkü doğru aracı seçme başarısı gerçek modelle
   ölçülmeden kısaltmak riskli.
