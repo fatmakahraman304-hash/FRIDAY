@@ -363,6 +363,8 @@ S.name = "FRIDAY";
   }
   function queueRecent(role, text) {
     if (role === 'sys') return;
+    // a key typed or read out in the chat must not be kept in the shared memory (core/redact.py)
+    text = String(text).replace(/gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|sk-[\w-]{20,}|hf_[A-Za-z0-9]{20,}|#s=[\w-]{20,}/g, '‹gizli›');
     const t = { ts: new Date().toISOString(), device: devName(), role, text: text.slice(0, 600),
                 sync_id: S.id + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     recentQueue.push(t); Archive.queue(t); Learn.turn(t);

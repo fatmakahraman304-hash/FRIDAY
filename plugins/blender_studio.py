@@ -248,25 +248,12 @@ def stop_all():
             _swallowed(_swallowed_exc)
 
 
-_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASS|CRED|AUTH|COOKIE|SESSION|PRIVATE|CERT)", re.I)
-_SECRET_PREFIX = ("GH_", "GITHUB", "OPENAI", "ANTHROPIC", "CLAUDE", "GEMINI", "GOOGLE", "AWS_", "AZURE",
-                  "COMPOSIO", "HF_", "HUGGING", "OPENROUTER", "GROQ", "CEREBRAS", "MISTRAL", "DEEPSEEK", "XAI",
-                  "ELEVEN", "TELEGRAM", "TWILIO", "SPOTIFY", "DISCORD", "SLACK", "NOTION", "CLOUDFLARE",
-                  "FREELLM", "MINIMAX", "OLLAMA_API")
-
-
 def blender_env(base=None) -> dict:
     """The environment every Blender FRIDAY starts gets: the user's, minus anything that looks like a
     key, token or password. Blender runs model-written modelling scripts; if one ever got past
     _blender_guard it should find no credentials in its own process (docs/security-blender.md)."""
-    env = dict(os.environ if base is None else base)
-    for name in list(env):
-        upper = name.upper()
-        if upper == "PWD":
-            continue
-        if _SECRET_ENV.search(upper) or upper.startswith(_SECRET_PREFIX):
-            env.pop(name, None)
-    return env
+    from core.redact import clean_env
+    return clean_env(base)
 
 
 def invoke(binary, source, folder, mode, steps=(), query="", **extra):

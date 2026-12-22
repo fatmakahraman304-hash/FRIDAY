@@ -152,7 +152,8 @@ class LogWidget(QTextEdit):
         self._sig.connect(self._enqueue)
 
     def append_log(self, text: str):
-        self._sig.emit(text)
+        from core.redact import clean                # the log is on screen, in screenshots and copied out
+        self._sig.emit(clean(text))
 
     def _enqueue(self, text: str):
         self._queue.append(text)

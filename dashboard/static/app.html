@@ -582,6 +582,18 @@
       document.getElementById('avatar').textContent = (t.name || 'F').trim().charAt(0).toUpperCase();
       fillTvTargets();
     }
+    const cutAll = document.createElement('button');
+    cutAll.type = 'button'; cutAll.className = 'chip'; cutAll.id = 'revoke-all';
+    cutAll.textContent = '🔒 Diğer bütün cihazların bağlantısını kes';
+    cutAll.onclick = async () => {
+      if (!confirm('Bu telefon dışındaki bütün telefon, tablet ve ekranların bağlantısı kesilsin mi? Yeniden bağlanmaları için karekod gerekir.')) return;
+      const r = await selfFetch('/api/revoke-devices', { method: 'POST' });
+      const j = r.ok ? await r.json() : null;
+      sys(j ? `Kesildi: ${j.revoked} kayıtlı cihaz, ${j.screens_ended} ekran.` : 'Kesilemedi.');
+      // this phone's own remembered pairing was cleared too; the open session goes on
+      refreshDevices();
+    };
+    devsEl.after(cutAll);
     devsEl.addEventListener('click', async (e) => {
       const row = e.target.closest('.dev'); if (!row) return;
       const key = row.dataset.key, act = e.target.dataset.act;

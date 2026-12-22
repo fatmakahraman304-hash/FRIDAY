@@ -71,7 +71,8 @@ def connect():
 
 
 def record(role, text):
-    text = str(text).strip()
+    from core.redact import clean
+    text = clean(str(text).strip())
     if not text:
         return
     with _write_lock, connect() as db:
@@ -99,7 +100,8 @@ def record_realtime(role, text):
     """Separate local journal; not included in shared prompt_context or search."""
     if role not in ("Kullanıcı", "FRIDAY"):
         raise ValueError("Geçersiz Realtime geçmiş rolü.")
-    text = str(text or "").strip()
+    from core.redact import clean
+    text = clean(str(text or "").strip())
     if not text:
         return
     with _write_lock, connect() as db:

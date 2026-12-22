@@ -565,9 +565,10 @@ def note_turn(role: str, text: str) -> None:
     """A line of conversation on this computer, for the other devices' context."""
     if not text or not _state["thread"]:
         return
+    from core.redact import clean
     turn = {"ts": _now(), "device": device_name(),
             "role": "user" if role.lower().startswith(("kullan", "user")) else "friday",
-            "text": str(text)[:600], "sync_id": uuid.uuid4().hex}
+            "text": clean(str(text))[:600], "sync_id": uuid.uuid4().hex}
     with _state["lock"]:
         _enqueue_locked("turns", turn)
         _state["arch_queue"].append(turn)

@@ -57,6 +57,8 @@ def signature(tool: str, args: dict | None) -> str:
 def record(tool: str, args: dict | None, ok: bool = True, when: float | None = None) -> None:
     if not ok or tool in SKIP:
         return
+    from core.redact import clean_values
+    args = clean_values(args or {})
     line = json.dumps({"t": when or time.time(), "tool": tool, "sig": signature(tool, args),
                        "args": {k: v for k, v in (args or {}).items() if isinstance(v, (str, int, float, bool))}},
                       ensure_ascii=False)

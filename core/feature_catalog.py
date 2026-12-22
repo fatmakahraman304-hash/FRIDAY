@@ -171,6 +171,10 @@ CATALOG = [
          ["code:core/memory_vault.py:seal", "tool:friday_everywhere/encrypt", "run:memory_vault"]),
         ("Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz",
          ["code:tools/verify_web_hardening.py:__file__", "run:web_policy"]),
+        ("Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil",
+         ["code:dashboard/server.py:DashboardServer", "tool:friday_everywhere/revoke_panel", "run:panel_revoke"]),
+        ("Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz",
+         ["code:core/redact.py:clean", "run:redaction"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -744,6 +748,55 @@ def _run_web_policy():
     return not problems, ("; ".join(problems) or "politika sıkı, satır içi betik yok, dış değerler kaçırılıyor, betikler tam")
 
 
+def _run_panel_revoke():
+    """A panel of its own (no port opened): two phones and a TV with open sockets, one of them presses the
+    button; the others are closed at once and a QR code still on show stops working."""
+    import asyncio
+    import time as _t
+    from dashboard import server as srv
+    if not srv._DEPS_OK:
+        return False, "panel paketleri kurulu değil (fastapi, uvicorn)"
+    closed = []
+
+    class Socket:
+        def __init__(self, name):
+            self.name = name
+
+        async def close(self, code=1000):
+            closed.append(self.name)
+    before = srv.ACTIVE
+    try:
+        panel = srv.DashboardServer()
+    finally:
+        srv.ACTIVE = before
+    panel._tokens = {"ben": _t.time(), "kayip": _t.time()}
+    code = panel._screens.hello("TV")
+    panel._screens.approve(code["code"])
+    tv = Socket("tv")
+    panel._clients = {Socket("ben"): "ben", Socket("kayip"): "kayip", tv: "tvtoken"}
+    panel._screen_ws = {tv: code["screen_id"]}
+    panel._audio_ws = {Socket("mikrofon"): "kayip"}
+    panel.new_key()
+    asyncio.run(panel.revoke_all(keep="ben"))
+    ok = (sorted(closed) == ["kayip", "mikrofon", "tv"] and list(panel._tokens) == ["ben"]
+          and not panel._pending_keys and not panel._screens.listing())
+    return ok, ("diğer telefon, mikrofon ve TV hemen kapandı; eski karekod geçersiz; basan telefon açık kaldı" if ok
+                else f"kapananlar: {', '.join(sorted(closed)) or 'yok'}")
+
+
+def _run_redaction():
+    """Made-up keys through the cleaner every log, report and history uses, and the environment given to
+    programs that run model-written code."""
+    from core import redact
+    fake = ("ghp_" + "Zz9" * 12, "AIza" + "Qw8_" * 9, "sk-" + "proj9" * 6)
+    left = [k[:6] for k in fake if k in redact.clean(f"token {k} kur")]
+    plain = "Villa 12,5 x 9,0 m; anahtar teslim proje"
+    env = redact.clean_env({"PATH": "x", "GEMINI_API_KEY": "s", "GITHUB_TOKEN": "s"})
+    ok = not left and redact.clean(plain) == plain and set(env) == {"PATH"}
+    return ok, ("deneme anahtarları gizlendi, sıradan yazı değişmedi, alt programa anahtar geçmedi" if ok
+                else f"gizlenmeyen: {', '.join(left) or 'yok'} · ortam: {', '.join(sorted(env))}")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -809,7 +862,8 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
-        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy,
+        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy, "panel_revoke": _run_panel_revoke,
+        "redaction": _run_redaction,
         "dev_approval": _run_dev_approval,
         "chrome_pairing": _run_chrome_pairing,
         "blender_guard": _run_blender_guard,

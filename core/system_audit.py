@@ -1020,6 +1020,12 @@ def summary(rows) -> dict:
 
 
 def report(rows) -> str:
+    """The text the owner copies and sends on: never with a key in it."""
+    from core.redact import clean
+    return clean(_report(rows))
+
+
+def _report(rows) -> str:
     s = summary(rows)
     mark = {OK: "✅", WARN: "⚠️", FAIL: "❌", SKIP: "⏭"}
     lines = [f"FRIDAY SİSTEM DENETİMİ — {time.strftime('%d.%m.%Y %H:%M')} · bütünlük %{s['score']} "

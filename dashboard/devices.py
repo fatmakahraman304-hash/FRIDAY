@@ -292,6 +292,14 @@ class ScreenRegistry:
             if screen_id in self._screens:
                 self._screens[screen_id]["seen"] = time.time()
 
+    def clear(self) -> int:
+        """Forget every screen and every code still being shown. Returns how many were paired."""
+        with self._lock:
+            n = sum(1 for sc in self._screens.values() if sc["approved"])
+            self._screens.clear()
+            self._pending.clear()
+            return n
+
     def remove(self, screen_id: str) -> bool:
         with self._lock:
             return self._screens.pop(screen_id, None) is not None

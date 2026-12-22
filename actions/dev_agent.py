@@ -311,14 +311,12 @@ Code for {file_path}:"""
 #      exact package list and command in front of them (core/confirm: the model cannot forge it);
 #   2. the program never inherits FRIDAY's secrets: API keys, tokens and passwords are taken out
 #      of its environment.
-_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|SESSION)", re.I)
 _APPROVAL_SECONDS = 90
 
 
 def _child_env(**extra) -> dict:
-    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
-    env.update(extra)
-    return env
+    from core.redact import clean_env
+    return clean_env(**extra)
 
 
 _LEASE_SECONDS = 600                     # a run approval also covers the agent's own fixes for this long

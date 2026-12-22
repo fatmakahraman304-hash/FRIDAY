@@ -783,6 +783,51 @@ class _Throttle:
             self._fails.pop(who, None)
 
 
+MAX_BODY = 256 * 1024
+_OWN_LIMIT = ("/api/upload", "/api/camera-scan", "/api/coffee-fortune")     # these count their bytes themselves
+
+
+class _BodyLimit:
+    """Refuses a large request body before anything reads it. Most routes take a few hundred bytes of JSON, and
+    some of them answer devices that are not paired yet: without a limit anyone on the Wi-Fi could fill the
+    computer's memory with one request."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] in _OWN_LIMIT:
+            return await self.app(scope, receive, send)
+        seen, started = 0, False
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body") or b"")
+            if seen > self.limit:
+                raise _TooLarge
+            return message
+
+        async def noted(message):
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+        length = dict(scope.get("headers") or []).get(b"content-length", b"0")
+        try:
+            if length.isdigit() and int(length) > self.limit:
+                raise _TooLarge
+            await self.app(scope, counted, noted)
+        except _TooLarge:
+            if not started:
+                await send({"type": "http.response.start", "status": 413,
+                            "headers": [(b"content-type", b"application/json")]})
+                await send({"type": "http.response.body", "body": b'{"error": "Request too large"}'})
+
+
+class _TooLarge(BaseException):
+    """Not an Exception: a route's own `except Exception` around reading JSON must not swallow it."""
+
+
 async def _json_object(req) -> dict:
     """The request body as a dict — {} for an empty, broken or non-object body,
     so a malformed request gets a clean 4xx/"not ok" instead of a 500."""
@@ -832,6 +877,7 @@ class DashboardServer:
         self._discovery                   = Discovery(self._self_info)
         self._screens                     = ScreenRegistry()
         self._screen_ws: dict             = {}   # websocket -> screen id
+        self._audio_ws: dict              = {}   # phone microphone sockets -> token
         self._loop                        = None
         self._state                       = "idle"    # idle | thinking | speaking | sleeping
         self._last_level_at               = 0.0
@@ -1068,6 +1114,41 @@ class DashboardServer:
             self._clients.pop(ws, None)
             self._screen_ws.pop(ws, None)
 
+    async def revoke_all(self, keep: str = "") -> dict:
+        """Every phone, tablet and TV out, NOW: remembered devices, live sessions, paired screens, a QR code
+        or TV code still on show, and the sockets they already have open (an idle phone used to go on
+        receiving what FRIDAY says until the next message reached it). `keep` is the session of whoever
+        pressed the button on a phone; from the computer nothing is kept."""
+        remembered = len(self._device_sessions)
+        live = sum(1 for t in self._tokens if t != keep)
+        self._device_sessions.clear()
+        self._pending_keys.clear()
+        screens = self._screens.clear()
+        for tok in [t for t in self._tokens if t != keep]:
+            self._tokens.pop(tok, None)
+            self._token_keys.pop(tok, None)
+        self._aes_cache = {k: v for k, v in self._aes_cache.items() if k in self._token_keys.values()}
+        gone = [ws for ws, tok in list(self._clients.items()) if tok != keep or ws in self._screen_ws]
+        gone += [ws for ws, tok in list(self._audio_ws.items()) if tok != keep]
+        for ws in gone:
+            self._clients.pop(ws, None)
+            self._screen_ws.pop(ws, None)
+            self._audio_ws.pop(ws, None)
+            try:
+                await asyncio.wait_for(ws.close(code=4001), timeout=2)
+            except Exception as _swallowed_exc:                  # already gone, or not answering
+                _swallowed(_swallowed_exc)
+        while not self._phone_audio_queue.empty():               # sound a revoked phone had already sent
+            self._phone_audio_queue.get_nowait()
+        return {"revoked": remembered, "sessions_ended": live, "screens_ended": screens, "closed": len(gone)}
+
+    def revoke_all_from_here(self, timeout: float = 10.0) -> dict:
+        """revoke_all from any thread of this computer; nothing is kept."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            raise RuntimeError("panel çalışmıyor")
+        return asyncio.run_coroutine_threadsafe(self.revoke_all(), loop).result(timeout)
+
     # ── thread-safe hooks for the rest of the app ────────────────────────
 
     def notify(self, msg: dict, history: bool = False) -> None:
@@ -1127,6 +1208,8 @@ class DashboardServer:
                                allow_headers=["*"])
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+
+        app.add_middleware(_BodyLimit)
 
         def _auth(req: Request) -> bool:
             return self._valid(req.headers.get("authorization", "")
@@ -1280,25 +1363,8 @@ class DashboardServer:
             """Invalidate all persistent device tokens (admin action)."""
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            # ALSO drop the live tokens, which this did not do.
-            #
-            # It cleared the remembered devices and left every session those
-            # devices had already opened working until the app restarted — so
-            # "revoke all devices" revoked nothing anybody was currently using,
-            # which is the one case somebody presses it for.
-            #
-            # The caller's own token is kept, or pressing the button would log
-            # out the person who pressed it.
-            mine  = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            count = len(self._device_sessions)
-            live  = len(self._tokens) - (1 if mine in self._tokens else 0)
-            self._device_sessions.clear()
-            keep = self._tokens.get(mine)
-            self._tokens.clear()
-            self._token_keys = {k: v for k, v in self._token_keys.items() if k == mine}
-            if keep is not None:
-                self._tokens[mine] = keep
-            return JSONResponse({"ok": True, "revoked": count, "sessions_ended": live})
+            mine = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            return JSONResponse({"ok": True, **await self.revoke_all(keep=mine)})
 
         @app.post("/api/command")
         async def command(req: Request):
@@ -1618,6 +1684,7 @@ class DashboardServer:
                 await self._record_realtime_phone(websocket, tok)
                 return
             await websocket.accept()
+            self._audio_ws[websocket] = tok
             _spawn(self.broadcast(
                 {"type": "sys", "text": "Phone microphone live."}
             ))
@@ -1639,6 +1706,7 @@ class DashboardServer:
             except WebSocketDisconnect as _swallowed_exc:
                 _swallowed(_swallowed_exc)
             finally:
+                self._audio_ws.pop(websocket, None)
                 _spawn(self.broadcast(
                     {"type": "sys", "text": "Phone microphone stopped."}
                 ))
@@ -1755,9 +1823,10 @@ class DashboardServer:
             tok = token.strip()
             if not self._valid(tok):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            safe = re.sub(r'[/\\]', '', filename)
+            # the same cleaning as on upload: on Windows "C:name" or "name:stream" would leave this folder
+            safe = _safe_filename(filename)
             path = self._uploads_dir / safe
-            if not path.exists() or not path.is_file():
+            if path.resolve().parent != self._uploads_dir.resolve() or not path.is_file():
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return FileResponse(str(path), filename=safe)
 
@@ -1888,7 +1957,7 @@ class DashboardServer:
                   "ayarı silin ya da true yapın.")
 
         cfg = uvicorn.Config(
-            self.app, host="0.0.0.0",
+            self.app, host="0.0.0.0", ws_max_size=1024 * 1024,
             port=SECURE_PORT if use_ssl else PORT, log_level="warning",
             **({"ssl_keyfile": str(ssl_key), "ssl_certfile": str(ssl_cert)}
                if use_ssl else {}),
