@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-182 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+191 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -25,6 +25,8 @@
 - İnternetsiz konuşma tanıma (Whisper)
 - Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
 - Yalnız iki ses: FRIDAY ve JARVIS
+- Sözü kesilince hemen kısılıp susma
+- 'Yok, öbürü' deyince diğer seçeneği anlama
 
 ## C. Bilgisayarın tamamını kontrol
 - Fare: tıklama, çift / sağ tık, sürükleme, kaydırma — `computer_control/double_click, computer_control/scroll`
@@ -38,6 +40,7 @@
 - Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
 - Son işlemi geri alma — `undo`
+- Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma — `undo`
 - Masaüstü otomasyon paketleri
 
 ## D. Ekranı görme ve görsel analiz
@@ -78,6 +81,8 @@
 - Oturumlar arası özet ve devamlılık
 - Konuşma geçmişinde arama — `search_history`
 - Hafızanın Ayarlar'da görünmesi
+- Proje hafızası: kararlar, nedenleri, ölçüler, teslim — `project_memory/ask, project_memory/deadline`
+- İki kez düzeltilen şeyi kural olarak öğrenme — `learned_rules/list, learned_rules/forget`
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
@@ -97,6 +102,7 @@
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Sabah özeti, hava durumu, haber — `weather_report, day_report`
 - Yokken olanlar raporu — `while_away/report`
+- Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
 ## K. Dosya ve belge yönetimi
 - Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
@@ -191,6 +197,8 @@
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
+- Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma — `architect/accept`
+- Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme
 
 ## V. AutoCAD
 - Aç, 2D plan, 3D katı model, komut, geri al, kaydet — `autocad_live/open, autocad_live/plan2d, autocad_live/model3d, autocad_live/save`
@@ -224,6 +232,7 @@
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
+- Silme, gönderme ve ödev tesliminde önce tek cümleyle onay
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
 ## AA. Medya ve eğlence

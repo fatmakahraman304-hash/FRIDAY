@@ -112,7 +112,7 @@ _OUTBOUND = _rx(r"\bgonder", r"\bsend\b", r"\bpaylas", r"\bshare\b", r"\bpost\b"
                 r"\byanitla", r"\breply\b", r"\bsubmit\b", r"\bkaydol", r"\buye ol", r"\bsign ?up\b", r"\bcreate account",
                 r"\bhesap olustur", r"\byorum (yap|gonder)", r"\bmesaj\w* gonder", r"\bdavet et", r"\binvite\b",
                 r"\bforward\b", r"\bilet\b")
-_SYSTEM = _rx(r"\byukle\b", r"\binstall", r"\bkur\b", r"\bkurulum\w* baslat", r"\bizin ver", r"\ballow\b",
+_SYSTEM = _rx(r"(?<!daha fazla )(?<!daha fazlasini )\byukle\b", r"\binstall", r"\bkur\b", r"\bkurulum\w* baslat", r"\bizin ver", r"\ballow\b",
               r"\bkabul (et|ediyorum)", r"\baccept\b", r"\bagree\b", r"\bonayla\b", r"\bconfirm\b", r"\boturumu? kapat",
               r"\bsign ?out", r"\blog ?out", r"\bcikis yap", r"\byeniden baslat", r"\brestart", r"\bkapat ve",
               r"\bshut ?down", r"\bauthori[sz]e\b", r"\bgrant\b", r"\bbagla\b", r"\bconnect\b",

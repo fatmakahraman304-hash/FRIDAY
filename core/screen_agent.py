@@ -396,7 +396,9 @@ class ScreenAgent:
     def _risk(self, d: dict, label: str):
         """core/action_risk.py decides for every move: the control's words, the window's title and the
         text in the window (an amount, a basket), plus the model's own flag — which can only raise it."""
-        from core import action_risk
+        from core import action_risk, boundaries
+        if d.get("action") in ("click", "double_click", "press") and boundaries.hands_in(label, f"{self.view_title} {d.get('thought') or ''}"):
+            return action_risk.Risk(action_risk.OUTBOUND, "ödev / dosya teslimi")          # Moodle, Teams: handing in
         return action_risk.classify(
             label, action=str(d.get("action") or ""), key=str(d.get("keys") or d.get("text") or "")
             if d.get("action") == "press" else "", title=self.view_title, context=self.view_context,

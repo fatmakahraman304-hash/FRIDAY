@@ -27,6 +27,13 @@ THE DESIGN HERE
     costs no latency at all; in fact it is cheaper than the old gate, which
     burned two tool round trips (reject, then re-call) on every shutdown.
 
+SAYING YES OUT LOUD
+    `hear()` lets the user answer with their voice or keyboard — their own words as
+    transcribed, never the model's. Only for the everyday questions in VOICE_KEYS, only when
+    the WHOLE sentence is a plain yes, and only when it was said after the question was put.
+    Money, installs, power, releases and raw mouse/keyboard input still need the button.
+    A plain no is taken for every question.
+
 WHAT BELONGS HERE AND WHAT DOES NOT
     Only genuinely irreversible things. Anything that can be reversed should be
     done at once and pushed onto core/undo.py instead — undo is faster than a
@@ -38,6 +45,7 @@ from core.swallowed import note as _swallowed
 
 from core import outcome
 
+import re
 import threading
 import time
 import uuid
@@ -97,6 +105,7 @@ class _Pending:
     run:     Callable[[], str]
     at:      float
     decision: Optional[Decision] = None
+    spoken:  bool = True          # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)
 
 
 _pending: Optional[_Pending] = None
@@ -110,10 +119,40 @@ _hide_cb: Optional[Callable[[], None]] = None
 _log_cb:  Optional[Callable[[str], None]] = None
 
 
-def bind(show, hide, log=None) -> None:
+_done_cb: Optional[Callable[[str, str, str], None]] = None     # (key, title, result) after a yes was carried out
+
+
+def bind(show, hide, log=None, done=None) -> None:
     """Wire this module to the HUD. Called once from main.py at startup."""
-    global _show_cb, _hide_cb, _log_cb
-    _show_cb, _hide_cb, _log_cb = show, hide, log
+    global _show_cb, _hide_cb, _log_cb, _done_cb
+    _show_cb, _hide_cb, _log_cb, _done_cb = show, hide, log, done
+
+
+def _by_voice(p: "_Pending") -> bool:
+    from core import full_authority
+    return p.spoken and p.key.startswith(VOICE_KEYS) and not full_authority.money(f"{p.title} {p.detail}")
+
+
+def hear(text: str, said_at: float | None = None) -> str:
+    """The user's own words while a question waits: 'yes', 'no', or '' when they were neither.
+
+    `said_at` (time.monotonic) is when they began to speak; words from before the question are no answer to it."""
+    with _lock:
+        p = _pending
+    if p is None or time.monotonic() - p.at > TIMEOUT_SECONDS or (said_at is not None and said_at < p.at):
+        return ""
+    from core.intent import _norm
+    words = " ".join(re.sub(r"[.,!?…]+", " ", _norm(text)).split())
+    answer = "no" if _NO.match(words) else "yes" if _YES.match(words) and _by_voice(p) else ""
+    if answer:
+        if _hide_cb:
+            try:
+                _hide_cb()
+            except Exception as exc:
+                _swallowed(exc)
+        _log(f"SYS: {'Onayladın' if answer == 'yes' else 'Reddettin'} (söyleyerek) — {p.title}")
+        resolve(answer == "yes", p.token)
+    return answer
 
 
 def _log(msg: str) -> None:
@@ -123,6 +162,13 @@ def _log(msg: str) -> None:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
+
+VOICE_KEYS = ("send_message", "delete-file", "web_agent", "screen_agent", "boundary:")
+_YES = re.compile(r"^(evet|onayliyorum|onayla|tamam onayliyorum)( (gonder|sil|yap|kaldir|yukle|teslim et|onayliyorum|"
+                  r"gonderebilirsin|silebilirsin|yapabilirsin))?( (friday|lutfen))?$|"
+                  r"^(gonder|sil) (gitsin|onayliyorum)$|^yes( do it| send it| delete it)?$")
+_NO = re.compile(r"^(hayir|yok|iptal|vazgec|vazgectim|dur|no|cancel)( (gonderme|silme|yapma|yukleme|teslim etme|kalsin|"
+                 r"istemiyorum|iptal|iptal et|vazgectim))?( friday)?$|^(gonderme|silme|yapma|iptal et|onaylamiyorum)$")
 
 AUTO = "[TAM_YETKI]"
 AUDIT = "[DENETIM]"
@@ -198,7 +244,8 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         global _last
         _last = Decision(token, key, title, detail)
         _pending = _Pending(token=token, key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(), decision=_last)
+                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok)
+        voice = _by_voice(_pending)
 
     try:
         _show_cb(title, detail, token)
@@ -213,6 +260,8 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
         f"Say ONE short sentence in the user's own language telling them you need "
         f"them to confirm it on the HUD before you do it. Do not claim it is done."
+        + (" They may also answer out loud with a plain 'evet' or 'hayır'; ask it as a yes/no question that names "
+           "what will be deleted or sent and to whom." if voice else "")
     )
 
 
@@ -246,7 +295,13 @@ def resolve(accepted: bool, token: str) -> None:
             result = outcome.result_text(p.key, p.run())
             _log(f"SYS: Confirmed — {p.title}. {result}")
         except Exception as e:
+            result = f"failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
+        if _done_cb and p.key.startswith(("boundary:", "delete-file")):      # the others report by themselves
+            try:
+                _done_cb(p.key, p.title, result)
+            except Exception as exc:
+                _swallowed(exc)
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()

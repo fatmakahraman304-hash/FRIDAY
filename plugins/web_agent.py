@@ -118,6 +118,9 @@ def risk_of(decision: dict, el: dict | None, obs: dict):
                                 context=str(obs.get("text") or ""), field=el,
                                 typed=str(decision.get("text") or "") if action == "type" else "",
                                 model_risky=decision.get("risky"), model_reason=str(decision.get("why") or ""))
+    from core import boundaries
+    if not risk and action == "click" and boundaries.hands_in(label, str(obs.get("url") or "")):
+        return action_risk.Risk(action_risk.OUTBOUND, "ödev / dosya teslimi")
     secret_form = any(secret_field(e) for e in obs.get("elements", []) or [])
     if not risk and secret_form and (el.get("type") == "submit" or
                                      (action == "press" and str(decision.get("key", "")).lower() == "enter"
