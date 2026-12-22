@@ -124,6 +124,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         parts = self.path.strip("/").split("/")
         if len(parts) == 3 and parts[0] == "u" and parts[2] == "app":
             n = int(parts[1])
+            print("TANI sunucu", self.path, self.modes, flush=True)
             if n not in self.modes:
                 self.send_response(302)
                 self.send_header("Location", "/u/0/app")
