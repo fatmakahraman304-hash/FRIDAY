@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-175 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+176 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -78,6 +78,7 @@
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
 - Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
+- Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
 - Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider
 - Ajanda: gün, hafta, erteleme — `background_tasks/agenda_day, background_tasks/agenda_reschedule`
 - Kritik yol, bağımlılık sırası, gecikme payı — `studio_utilities/task_schedule`

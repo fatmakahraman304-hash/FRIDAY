@@ -776,6 +776,9 @@ class FridayLive:
             notify=lambda msg: self.ui.write_log(f"SYS: {msg}"),
         )
         self.ui.get_plugins = self._plugin_registry.list_for_ui
+        # a tool FRIDAY learned can never be approved under the name of one she was shipped with
+        self.ui.reserved_tool_names = lambda: set(_core_names) | {p["name"] for p in self._plugin_registry.list_for_ui()
+                                                                 if not p.get("external")}
         try:                                           # SİSTEM DENETİMİ tries every job with these same tools
             from core import function_tests
             function_tests.use_registries(self._action_registry, self._plugin_registry)

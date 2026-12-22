@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 PLUGIN = {
     'name': 'normal_map',
-    'description': 'Control the native Turkish 2D Dünya Haritası within FRIDAY. Use action=open to open the world overview, action=close to return to CORE, or pass place to show a city, country, street or landmark (include known location context). Driving route / yol tarifi / rota oluştur: action=route with origin and destination (ask for the origin when missing; never use an approximate IP location as a precise start; no live traffic or turn-by-turn).',
+    'description': 'Control the native Turkish 2D Dünya Haritası within FRIDAY. Use action=open to open the world overview, action=close to return to CORE, or pass place to show a city, country, street or landmark (include known location context), or a place the user saved on the phone by its name (araba, şantiye). Driving route / yol tarifi / rota oluştur: action=route with origin and destination (ask for the origin when missing; never use an approximate IP location as a precise start; no live traffic or turn-by-turn).',
     'parameters': {'type': 'OBJECT', 'properties': {
         'action': {'type': 'STRING', 'enum': ['open', 'close', 'route'], 'description': 'open / close the world map, or route between origin and destination.'},
         'origin': {'type': 'STRING', 'description': 'route: start place'},
@@ -68,6 +68,28 @@ def search(place):
         return [dict(item) for item in results]
 
 
+def saved_place(name):
+    """A place the user saved by name on the phone ("arabayı buraya park ettim" → notes "konum: araba"), as a search result."""
+    from memory.memory_manager import load_memory
+    fold = lambda t: ' '.join(str(t).translate(str.maketrans('Iİ', 'ıi')).casefold().replace('benim ', '').split())  # noqa: E731
+    asked = fold(name)
+    for key, entry in ((load_memory() or {}).get('notes') or {}).items():
+        if not str(key).startswith('konum: '):
+            continue
+        known = fold(str(key)[7:])
+        extra = len(asked) - len(known)                  # "arabam", "şantiyeye": the name with an ending
+        if not known or not (asked == known or (asked.startswith(known) and ' ' not in asked[len(known):] and extra <= (3 if len(known) > 3 else 2))):
+            continue
+        match = re.match(r'\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)', str(entry.get('value', '') if isinstance(entry, dict) else entry))
+        if match and abs(float(match[1])) <= 90 and abs(float(match[2])) <= 180:
+            return [{'name': str(key)[7:], 'lat': float(match[1]), 'lon': float(match[2]), 'zoom': 17}]
+    return []
+
+
+def find(place):
+    return saved_place(place) or search(place)
+
+
 def run(parameters, player=None, session_memory=None):
     action = parameters.get('action')
     if action == 'route' or (parameters.get('origin') and parameters.get('destination')):
@@ -86,7 +108,7 @@ def run(parameters, player=None, session_memory=None):
         return 'Normal harita için FRIDAY arayüzü açık olmalı.'
     def work():
         try:
-            results = search(place)
+            results = find(place)
             if results:
                 player.show_map_places(results)
             else:

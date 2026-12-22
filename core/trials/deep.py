@@ -36,10 +36,8 @@ def _until(cond, seconds=8.0) -> bool:
     return bool(cond())
 
 
-# ── the conversation itself ──────────────────────────────────────────────────
-@trial("live_session", "sahte pencere, ses yok")
-def _live(_tmp):
-    """The real live session object: its settings for Gemini, and its own tools run the way a spoken request runs them."""
+def _session():
+    """(main, a real session object with a stand-in window)."""
     if "sounddevice" not in sys.modules:
         try:
             import sounddevice                                                           # noqa: F401
@@ -51,10 +49,19 @@ def _live(_tmp):
     import main
     with patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
         live = main.FridayLive(Mock(muted=False))
+    return main, live
+
+
+# ── the conversation itself ──────────────────────────────────────────────────
+@trial("live_session", "sahte pencere, ses yok")
+def _live(_tmp):
+    """The real live session object: its settings for Gemini, and its own tools run the way a spoken request runs them."""
+    main, live = _session()
     cfg = live._build_config()
     names = [f.name for t in cfg.tools for f in (t.function_declarations or [])]
     need(len(names) > 80 and {"save_memory", "recall_memory", "undo", "system_status"} <= set(names), f"oturumun araçları eksik: {len(names)}")
     need("FRIDAY" in str(cfg.system_instruction), "oturum FRIDAY olduğunu bilmiyor")
+    need({"deadlines", "open_app", "save_memory"} <= live.ui.reserved_tool_names(), "öğrenilen araç yerleşik bir aracın adını alabilir")
 
     def say(name, **args):
         fc = types.SimpleNamespace(name=name, args=args, id="1")
@@ -650,6 +657,37 @@ def _site_diary(tmp):
     return True, "not yazıldı, geri alındı, projeye göre ayrıldı; Word dosyası açılıp okundu"
 
 
+@trial("one_memory", "sahte harita penceresi")
+def _one_memory(_tmp):
+    """Said on one device, known on the other: a standing instruction, a place the phone saved, a hand-in in the day's report."""
+    from datetime import date, timedelta
+
+    from core import sync_hub
+    from memory import memory_manager as mm
+    from plugins import day_report
+    mm.update_memory({"instructions": {"kisa": {"value": "Keep answers under two sentences"}}})
+    shared = sync_hub._local_memory_categories()
+    need("kisa" in shared.get("instructions", {}), "kullanıcının sürekli talimatı öbür cihazlara gitmiyor")
+    cloud = sync_hub.merge_memory(shared, {"instructions": {"hitap": {"value": "Call me by my first name", "updated": "2099-01-01T00:00:00Z"}}})
+    with patch.object(sync_hub, "_local_memory_categories", lambda: shared):
+        sync_hub._merge_local_memory(cloud)
+    need("first name" in mm.format_memory_for_prompt(mm.load_memory()), "telefonda söylenen talimat laptopta uygulanmıyor")
+    page = (Path(__file__).resolve().parents[2] / "web" / "app.js").read_text(encoding="utf-8")
+    need("ordersText() +" in page and "'instructions'" in page, "telefon talimatları okumuyor")
+    mm.remember("konum: araba", "35.185000,33.382000 | Sal 14:05 | ±8 m", "notes")
+    scr = Screen()
+    scr.places = []
+    scr.show_map_places = scr.places.append
+    from plugins import normal_map
+    with patch.object(normal_map, "search", side_effect=OSError("internete çıktı")):
+        use("normal_map", {"place": "arabam"}, scr)
+        need(_until(lambda: scr.places), "telefonda kaydedilen yer laptopun haritasında açılmadı")
+    need(scr.places[0][0]["lat"] == 35.185 and not normal_map.saved_place("Arabistan"), f"yanlış yer: {scr.places}")
+    use("deadlines", {"action": "add", "name": "Villa", "date": (date.today() + timedelta(days=5)).isoformat()})
+    need("Villa, 5 gün kaldı" in day_report.run({}), "gün raporu teslimi bilmiyor")
+    return True, "talimat iki yöne gitti, telefonun kaydettiği yer haritada açıldı, teslim gün raporunda"
+
+
 @trial("user_now")
 def _user_now(_tmp):
     from datetime import date, datetime, timedelta
@@ -664,9 +702,7 @@ def _user_now(_tmp):
                                    reminders=[{"due": (now.timestamp() + 3600) * 1000, "text": "Belediye"}, {"due": (now.timestamp() + 60) * 1000, "text": "iptal", "cancelled": True}]))
     need(all(w in rows for w in ("gece geç saat", "3 saat", "3 gün", "03:10 Belediye", "render")) and "iptal" not in rows, f"ölçülen bilgiler yanlış: {rows}")
     need(len(user_now.facts({}, datetime(2026, 12, 22, 10, 0))) == 1, "bilmediği şeyi söylüyor")
-    import main
-    with patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
-        live = main.FridayLive(Mock(muted=False))
+    _main, live = _session()
     need("[THE USER RIGHT NOW]" in str(live._build_config().system_instruction), "konuşma oturumuna gitmiyor")
     said = []
     with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True), \

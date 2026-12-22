@@ -480,7 +480,8 @@ def remove_devices(names_or_ids, stale_only: bool = False) -> tuple[list[str], s
 
 # ── memory merge ──────────────────────────────────────────────────────────────
 
-_CATS = ("identity", "preferences", "projects", "relationships", "wishes", "notes")
+# "instructions" too: how the user wants FRIDAY to behave, said once, holds on every device
+_CATS = ("identity", "instructions", "preferences", "projects", "relationships", "wishes", "notes")
 
 
 def _empty_memory() -> dict:

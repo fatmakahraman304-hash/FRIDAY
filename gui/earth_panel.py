@@ -161,7 +161,7 @@ class EarthPanel(QWidget):
 
         def work():
             try:
-                from plugins.normal_map import search
+                from plugins.normal_map import find as search
                 places, error = search(query), ""
             except Exception:
                 places, error = [], "Yer arama servisine ulaşılamadı; mevcut görünüm korundu."

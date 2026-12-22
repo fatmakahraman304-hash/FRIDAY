@@ -33,6 +33,23 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(sync_hub.merge_memory(a2, b)["notes"]["x"]["value"], "geri")
 
 
+class EveryCategoryTravels(unittest.TestCase):
+    """How the user wants FRIDAY to behave, said on the laptop, was never sent to the phone."""
+
+    def test_standing_instructions_are_shared(self):
+        from memory import memory_manager as mm
+        store = {"instructions": {"hitap": {"value": "Call me Murat", "updated": "2026-12-01T00:00:00Z"}}, "notes": {}}
+        with mock.patch.object(mm, "load_memory", return_value=store):
+            self.assertIn("hitap", sync_hub._local_memory_categories()["instructions"])
+
+    def test_every_kept_category_is_on_both_lists(self):
+        from memory import memory_manager as mm
+        kept = {k for k, v in mm._empty_memory().items() if isinstance(v, dict) and k != "_deleted"}
+        self.assertLessEqual(kept, set(sync_hub._CATS))
+        page = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"'(\w+)'", re.search(r"const CATS = \[(.*?)\]", page)[1])), set(sync_hub._CATS))
+
+
 class VoiceOwnerTest(unittest.TestCase):
     """One voice: phone first, then the computer, then the rest; a device the
     user just turned to wins for a while."""

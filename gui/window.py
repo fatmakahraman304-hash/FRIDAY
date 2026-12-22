@@ -2859,7 +2859,7 @@ class MainWindow(QMainWindow):
         self._map_place_label.setText("Yer aranıyor…")
 
         def work():
-            from plugins.normal_map import search
+            from plugins.normal_map import find as search
             try:
                 results = search(place)
                 self._map_search_sig.emit(results, "" if results else "Yer bulunamadı. Şehir veya ülkeyi de yazın.")

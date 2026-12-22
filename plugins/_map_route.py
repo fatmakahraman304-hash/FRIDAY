@@ -4,7 +4,7 @@ import math
 import os
 import threading
 from urllib.request import Request, urlopen
-from plugins.normal_map import search
+from plugins.normal_map import find
 
 PLUGIN = {'name':'map_route', 'description':'Draw a driving route between two explicit places on the normal map INSIDE FRIDAY. Ask for origin when missing; never use approximate IP location as a precise start. Not live traffic or turn-by-turn navigation. Use for rota oluştur/yol tarifi.', 'parameters':{'type':'OBJECT','properties':{'origin':{'type':'STRING'},'destination':{'type':'STRING'}},'required':['origin','destination']}}
 
@@ -39,7 +39,7 @@ def start(parameters, player=None):
         return 'Rota için FRIDAY arayüzü açık olmalı.'
     def work():
         try:
-            start,end=search(origin),search(destination)
+            start,end=find(origin),find(destination)
             if not start or not end:
                 player.write_log('ROTA: Başlangıç veya varış bulunamadı. Adresi netleştirin.')
                 return
