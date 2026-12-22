@@ -256,6 +256,9 @@ def blender_env(base=None) -> dict:
     return clean_env(base)
 
 
+_CPU = " (ekran kartı sürücüsü çizemedi, işlemciyle çizdim; sürücüyü güncellemek hızlandırır)"
+
+
 def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     from core.jobs import Cancelled
     if _stop.is_set():
@@ -282,6 +285,10 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     result = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
     if result.returncode:
         lines = (result.stdout + "\n" + result.stderr).splitlines()
+        if mode in ("render", "animation") and not extra.get("cpu") and not any("Error:" in s for s in lines):
+            # Blender itself died while drawing: the graphics driver. The processor draws the same picture, slower.
+            print(f"[Blender] Ekran kartıyla çizerken kapandı (kod {result.returncode}); işlemciyle yeniden çiziyorum.")
+            return dict(invoke(binary, source, folder, mode, steps, query, cpu=True, **extra), cpu=True)
         detail = next((s for s in reversed(lines) if "Error:" in s), "Blender işlemi tamamlanamadı")
         raise ValueError(detail[:400])
     report = json.loads((folder / "report.json").read_text(encoding="utf8"))
@@ -815,12 +822,13 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         names = ", ".join(name for name, _ in report["objects"][:20])
         return f'{report["count"]} nesne. Kamera: {report["camera"] or "yok"}. Nesneler: {names}'
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=ROOT))
+    slow = ""
     try:
         if action == "animation":
-            invoke(binary, source, folder, "animation")
-            return f"Animasyon kareleri hazır. {folder / 'frames'}"
+            done = invoke(binary, source, folder, "animation")
+            return f"Animasyon kareleri hazır{_CPU if done.get('cpu') else ''}. {folder / 'frames'}"
         if action in ("glb", "render"):
-            invoke(binary, source, folder, action)
+            slow = _CPU if invoke(binary, source, folder, action).get("cpu") else ""
             output = folder / ("render.png" if action == "render" else "scene.glb")
         elif action == "script":
             script_project(binary, source, folder, request)
@@ -888,7 +896,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                 return f"Blender projesi kaydedildi: {output}. Gösterim tamamlanamadı: {exc}"
         if action == "render" and player is not None and hasattr(player, "show_image"):
             player.show_image(str(output), "Blender render")
-        return f'{"Görüntü" if action == "render" else "GLB" if action == "glb" else "Blender projesi"} hazır. {output}'
+        return f'{"Görüntü" if action == "render" else "GLB" if action == "glb" else "Blender projesi"} hazır{slow}. {output}'
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise

@@ -57,11 +57,13 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 - Sistem denetiminden sonra eklentiler belleğe ikinci kez yükleniyordu: "Blender'ı durdur" boştaki kopyaya gidebiliyordu.
 - Ekran görüntüsü bir kez alınamazsa FRIDAY bağlantı yenilenene kadar ekrana bir daha bakmıyordu.
 - Windows'ta program çıktısındaki tek bir bilinmeyen harf bütün cevabı kaybettiriyordu; çalıştırılan kodun Türkçe yazısı bozuluyordu.
+- Ekran kartı sürücüsü çizerken çökerse render hiç yapılmıyordu; artık işlemciyle yeniden çiziliyor ve bu söyleniyor.
+- Gemini hesabı değişirken Chrome'un hâlâ eski sayfayı göstermesi "ikinci hesap oturum açmamış" sanılıyordu.
 
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2291 geçti, 86 atlandı** (Linux, 2026-12-22).
+Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2292 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
 Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla çalıştırılıyor.
 

@@ -554,6 +554,11 @@ def main():
     if request["mode"] == "glb":
         bpy.ops.export_scene.gltf(filepath=str(job / "scene.glb"), export_format="GLB")
     elif request["mode"] in ("render", "animation"):
+        if request.get("cpu"):                                  # the graphics card could not draw it (blender_studio.invoke)
+            if scene.render.engine != "CYCLES":
+                scene.cycles.samples = 64
+            scene.render.engine = "CYCLES"
+            scene.cycles.device = "CPU"
         if scene.render.engine == "CYCLES" and scene.cycles.denoiser != "OPTIX":
             import _cycles
             if not getattr(_cycles, "with_openimagedenoise", True):

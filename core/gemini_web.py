@@ -293,9 +293,12 @@ class GeminiWeb(BgWindow):
     async def _open(self, account: int) -> dict:
         await self._goto(self.url_for(account))
         st: dict = {}
-        for _ in range(30):
+        for i in range(30):
             st = await self.state()
-            if st.get("editor") or st.get("login") or st.get("captcha"):
+            at = re.search(r"/u/(\d+)/", st.get("url", ""))
+            # the last account's page can still be there for a moment: give Chrome time to leave it
+            old = (int(at.group(1)) if at else 0) != int(account) and i < 12
+            if st.get("login") or st.get("captcha") or (st.get("editor") and not old):
                 break
             await asyncio.sleep(0.5)
         url = st.get("url", "")
