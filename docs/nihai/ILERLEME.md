@@ -93,6 +93,11 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
   Alışkanlık varsa sonraki oturuma düzeltmesi söylenir; sistem denetiminde de görünür. Model kullanmaz, bilgisayardan bir şey çıkmaz. Telefonda da aynı.
 - Yeni tarzın gerçek seste tutup tutmadığı ilk sohbetten sonra bu satırdan okunacak.
 
+## Yarım yüklenen araçlar (dal `denetim/yarim-yukleme`)
+
+- Denetim birkaç satırı aynı anda çalıştırırken araç listesi yarım yüklenmişken okunabiliyordu; eksik liste saklandığı için sağlam araçlar
+  FRIDAY yeniden başlatılana kadar "KOPUK" görünüyordu. Artık her dosya bir kez ve tam yüklenir (core/one_load.py). Üç test hatayı önce gösterdi.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

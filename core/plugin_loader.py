@@ -9,14 +9,11 @@ toggling a plugin does not require restarting the app or re-importing anything.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-from core import outcome
+from core import one_load, outcome
 
-import importlib.util
 import hashlib
-import types
 import inspect
 import re
-import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -310,25 +307,6 @@ def _load_error(path: Path, plugins_dir: Path, exc: Exception) -> str:
     return f"Failed to load: {exc}"
 
 
-def _stamp(path: Path) -> tuple:
-    st = path.stat()
-    return st.st_mtime_ns, st.st_size
-
-
-def _running_copy(module_name: str, path: Path):
-    """The module already in use for this very file, unless the file changed since. The audit and a rebuilt session
-    discover the plugins again; a second copy would have its own locks and job state, and 'dur' would miss the job."""
-    module = sys.modules.get(module_name)
-    where = getattr(module, "__file__", None)
-    if module is None or not where or Path(where).resolve() != path.resolve():
-        return None
-    now = _stamp(path)
-    if getattr(module, "_friday_stamp", now) != now:
-        return None
-    module._friday_stamp = now
-    return module
-
-
 def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
                       logger: Callable[[str], None] = print,
                       notify: Callable[[str], None] | None = None,
@@ -370,20 +348,7 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
             continue                       # could not be moved: still never imported
         try:
             module_name = f"plugins.{path.stem}"
-            module = _running_copy(module_name, path)
-            if module is None:
-                spec = importlib.util.spec_from_file_location(module_name, path)
-                if spec is None or spec.loader is None:
-                    raise ImportError("could not build import spec")
-                module = importlib.util.module_from_spec(spec)
-                sys.modules[module_name] = module
-                stamp = _stamp(path)
-                try:
-                    spec.loader.exec_module(module)
-                except Exception:
-                    sys.modules.pop(module_name, None)
-                    raise
-                module._friday_stamp = stamp
+            module = one_load.load(module_name, path)      # the running copy: its locks and job state are the real ones
 
             rec = _validate(module, path.name)
 
