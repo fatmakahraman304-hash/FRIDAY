@@ -760,6 +760,8 @@ def _meeting_notes(tmp):
     need("yeni iş yok" in use("meeting_notes", {"action": "add_tasks"}), "aynı işleri ikinci kez ekledi")
     with approve():
         need("silindi" in use("meeting_notes", {"action": "discard"}) and not meeting.load(), "not silinmedi")
+    use("deadlines", {"action": "done", "name": "Statik hesabı"})                     # the next trial starts with an empty list
+    use("todo_list", {"action": "clear"})
     return True, "sessizce dinledi, dökümü korudu; dayanağı olmayan kararı attı; işleri ancak istenince ve bir kez ekledi"
 
 
