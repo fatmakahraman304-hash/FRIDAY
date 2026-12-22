@@ -24,6 +24,10 @@ Tek dal yeter: **friday/nihai-entegrasyon** hepsini içerir.
 - saglamlik/dosyalar
 - denetim/kalan-bosluklar
 
+## Geçici — birleştirilmeyecek
+
+- deneme/windows-hizli (Windows hatasını aramak için açıldı; silinebilir)
+
 ## Zaten main'de — silinebilir
 
 - blender-gercek-yol-ve-windows (2026-12-21)

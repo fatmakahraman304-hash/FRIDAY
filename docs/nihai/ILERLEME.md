@@ -58,7 +58,7 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 - Ekran görüntüsü bir kez alınamazsa FRIDAY bağlantı yenilenene kadar ekrana bir daha bakmıyordu.
 - Windows'ta program çıktısındaki tek bir bilinmeyen harf bütün cevabı kaybettiriyordu; çalıştırılan kodun Türkçe yazısı bozuluyordu.
 - Ekran kartı sürücüsü çizerken çökerse render hiç yapılmıyordu; artık işlemciyle yeniden çiziliyor ve bu söyleniyor.
-- Gemini hesabı değişirken Chrome'un hâlâ eski sayfayı göstermesi "ikinci hesap oturum açmamış" sanılıyordu.
+- Gemini hesabı değişirken Chrome penceresi eski sayfada takılabiliyordu ve "ikinci hesap oturum açmamış" deniyordu; artık yeni pencere açılıyor.
 
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
