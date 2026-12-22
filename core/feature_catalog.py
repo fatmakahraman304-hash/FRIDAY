@@ -262,6 +262,8 @@ CATALOG = [
         ("Ağ kontrolü, disk temizliği", ["tool:network_check", "tool:disk_cleanup/scan"]),
         ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
+        ("Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)",
+         ["code:core/release_approval.py:checks", "run:release_gate"]),
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
@@ -410,6 +412,21 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_release_gate():
+    """release-sign.yml as shipped: the signing job needs Windows, security and lock — the same commit."""
+    import yaml
+    wf = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release-sign.yml"
+    if not wf.is_file():
+        return True, "iş akışı dosyası bu kurulumda yok (yalnız depoda) — testlerde denetlenir"
+    jobs = (yaml.safe_load(wf.read_text(encoding="utf-8")) or {}).get("jobs") or {}
+    needs = set((jobs.get("sign") or {}).get("needs") or [])
+    missing = {"windows", "security", "lock"} - needs
+    review = (jobs.get("sign") or {}).get("environment") == "friday-release"
+    ok = not missing and review
+    return ok, ("imza, aynı commit'in Windows, güvenlik ve kilit testlerini ve senin onayını bekliyor" if ok
+                else f"imza şunları beklemiyor: {', '.join(sorted(missing)) or 'onay ortamı'}")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +492,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "release_gate": _run_release_gate,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

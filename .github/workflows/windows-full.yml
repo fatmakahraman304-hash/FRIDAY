@@ -5,6 +5,7 @@ name: FRIDAY gerçek Windows testi (bütün testler + gerçek Blender)
 # ones included, among them the user's own sentence "Blender'da havuzlu iki katlı modern villa yap" going the
 # whole way from request to plan to scene. The renders are attached to the run.
 on:
+  workflow_call:        # release-sign.yml runs this on the exact commit it signs
   push:
     branches: [main]
   schedule:

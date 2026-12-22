@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-153 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+154 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -194,6 +194,7 @@
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
 - İmzalı güncelleme — `self_update/check`
+- Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
@@ -210,4 +211,3 @@
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
 - İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
 - Pencere yanıp sönen uygulamalar — `window_flash`
-

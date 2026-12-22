@@ -51,8 +51,17 @@ jobs:
             build/release/friday-source.zip
             build/release/friday-sbom.json
 
+  # The same commit must pass on real Windows, in the security suite and against the dependency lock before
+  # anything is signed. These call the very workflows that guard main; a red one stops the release here.
+  windows:
+    uses: ./.github/workflows/windows-full.yml
+  security:
+    uses: ./.github/workflows/stability-security.yml
+  lock:
+    uses: ./.github/workflows/dependency-lock.yml
+
   sign:
-    needs: build
+    needs: [build, windows, security, lock]
     # The owner switches this on (repository variable FRIDAY_RELEASE_SIGNING=on) after the
     # bootstrap in docs/publisher-key-management.md. Until then nothing is signed.
     if: github.ref == 'refs/heads/main' && vars.FRIDAY_RELEASE_SIGNING == 'on'
@@ -107,5 +116,5 @@ jobs:
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "zaten yayınlanmış"; exit 0; }
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "${{ needs.build.outputs.sha }}" \
-            --title "FRIDAY ${{ needs.build.outputs.version }}" --notes "İmzalı kaynak sürümü (manifest v2)." \
+            --title "FRIDAY ${{ needs.build.outputs.version }}" --notes "İmzalı kaynak sürümü (manifest v2). Bu commit'te gerçek Windows, güvenlik ve bağımlılık kilidi testleri yeşil." \
             out/friday-source.zip out/friday-release.signed.json out/friday-keyring.json out/friday-sbom.json
