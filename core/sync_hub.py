@@ -205,11 +205,13 @@ def _req(method: str, path: str, token: str, body: dict | None = None,
         return 0, {"message": str(exc)}, ""
 
 
-def create_gist(token: str) -> tuple[str, str]:
-    """A new secret gist for this user. Returns (gist_id, error)."""
+def create_gist(token: str, key: str = "") -> tuple[str, str]:
+    """A new secret gist for this user, sealed from the first byte when `key` is given. (gist_id, error)."""
+    from core import memory_vault
+    start = memory_vault.seal_files(key, {"memory.json": json.dumps(_empty_memory(), ensure_ascii=False),
+                                          "recent.json": "[]"})
     body = {"description": "FRIDAY — ortak hafıza (gizli, silme)", "public": False,
-            "files": {"memory.json": {"content": json.dumps(_empty_memory(), ensure_ascii=False)},
-                      "recent.json": {"content": "[]"},
+            "files": {**{n: {"content": t} for n, t in start.items()},
                       "README.md": {"content": "FRIDAY'ın cihazlar arası ortak hafızası. Silme."}}}
     st, js, _ = _req("POST", "/gists", token, body)
     if st == 201 and js and js.get("id"):
@@ -221,8 +223,8 @@ def create_gist(token: str) -> tuple[str, str]:
     return "", (js or {}).get("message", f"GitHub yanıtı {st}") if isinstance(js, dict) else f"GitHub yanıtı {st}"
 
 
-def read_gist(token: str, gist_id: str, etag: str = ""):
-    """(files {name: text} | None when unchanged, etag, error)."""
+def _read_raw(token: str, gist_id: str, etag: str = ""):
+    """(files exactly as stored | None when unchanged, etag, error)."""
     st, js, tag = _req("GET", f"/gists/{gist_id}", token, etag=etag)
     if st == 304:
         return None, etag, ""
@@ -249,11 +251,176 @@ def read_gist(token: str, gist_id: str, etag: str = ""):
     return files, tag, ""
 
 
+def _read_open(token: str, gist_id: str, etag: str, key: str):
+    from core import memory_vault
+    files, tag, err = _read_raw(token, gist_id, etag)
+    if err or files is None:
+        return files, tag, err
+    if "moved.json" in files:
+        return {}, "", ("Ortak hafıza şifreli yeni yerine taşındı; taşıyan bilgisayardan kurulum bağlantısını al.")
+    try:
+        return memory_vault.open_files(key, files), tag, ""
+    except memory_vault.VaultError as exc:
+        return {}, "", str(exc)                    # a failed read: the caller writes nothing
+
+
+def read_gist(token: str, gist_id: str, etag: str = ""):
+    """(files {name: text} | None when unchanged, etag, error). Sealed files come back readable; if one of
+    them does not open, the whole read is an error."""
+    return _read_open(token, gist_id, etag, memory_key())
+
+
 def write_files(token: str, gist_id: str, files: dict) -> bool:
-    """Write files into the gist; a value of None deletes that file."""
+    """Write files into the gist (sealed when the memory is encrypted); None deletes that file."""
+    return _write_sealed(token, gist_id, files, memory_key())
+
+
+def _write_sealed(token: str, gist_id: str, files: dict, key: str) -> bool:
+    from core import memory_vault
+    try:
+        ready = memory_vault.seal_files(key, files)
+    except Exception as exc:                       # never fall back to readable text
+        _log(f"[Sync] Ortak hafıza şifrelenemedi, yazılmadı: {exc}")
+        return False
     st, _js, _ = _req("PATCH", f"/gists/{gist_id}", token,
-                      {"files": {k: (None if v is None else {"content": v}) for k, v in files.items()}})
+                      {"files": {k: (None if v is None else {"content": v}) for k, v in ready.items()}})
     return st == 200
+
+
+def memory_key() -> str:
+    """The key of the shared memory, '' while it is not encrypted (core/memory_vault.py)."""
+    return str(settings().get("memory_secret") or "")
+
+
+_cycle_lock = threading.RLock()                    # a sync cycle and the move to encryption never overlap
+
+
+def encrypt_memory(progress=None) -> tuple[bool, str]:
+    """Move the shared memory into a NEW, encrypted gist without losing anything.
+
+    A new gist, not the old one in place, for two reasons: GitHub keeps every old version of a gist, so
+    readable text would stay in its history; and a device still running an older FRIDAY would not understand
+    sealed files and could write over them. Steps: read all → save a copy on this computer → write the sealed
+    copy → read it back and compare → only then switch this computer and mark the old gist as moved. The old
+    gist is not deleted: that is the owner's decision."""
+    from core import memory_vault
+    say = progress or (lambda _m: None)
+    with _cycle_lock:
+        s = settings()
+        token, old = s.get("github_token", ""), s.get("gist_id", "")
+        if not (token and old):
+            return False, "Ortak hafıza kurulu değil."
+        if s.get("memory_secret"):
+            return False, "Ortak hafıza zaten şifreli."
+        files, _t, err = _read_open(token, old, "", "")
+        if err or not files:
+            return False, f"Ortak hafıza okunamadı, hiçbir şey değişmedi: {err or 'boş yanıt'}"
+        try:
+            old_arch = str(json.loads(files.get("archive.json") or "{}").get("gist") or "")
+        except (ValueError, AttributeError):
+            return False, "Arşiv kaydı bozuk; hiçbir şey değiştirmedim."
+        arch: dict = {}
+        if old_arch:
+            arch, _t, err = _read_open(token, old_arch, "", "")
+            if err:
+                return False, f"Konuşma arşivi okunamadı, hiçbir şey değişmedi: {err}"
+        try:
+            backup = _backup_memory(files, arch)
+        except OSError as exc:
+            return False, f"Yedek alınamadı, hiçbir şey değişmedi: {exc}"
+        say(f"Yedek alındı: {backup}")
+
+        key = memory_vault.new_key()
+        made: list[str] = []
+
+        def copy(title: str, content: dict) -> str:
+            body = {n: t for n, t in content.items() if n not in memory_vault.PLAIN_OK and t}
+            st, js, _ = _req("POST", "/gists", token, {
+                "description": title, "public": False,
+                "files": {"README.md": {"content": "FRIDAY'ın şifreli ortak hafızası. Silme."}}})
+            gid = (js or {}).get("id") if st == 201 and isinstance(js, dict) else ""
+            if not gid:
+                raise OSError(f"yeni gist açılamadı (GitHub {st})")
+            made.append(gid)
+            names = sorted(body)
+            for i in range(0, len(names), 20):
+                if not _write_sealed(token, gid, {n: body[n] for n in names[i:i + 20]}, key):
+                    raise OSError("şifreli kopya yazılamadı")
+            back, _tag, why = _read_open(token, gid, "", key)
+            if why or {n: t for n, t in back.items() if n not in memory_vault.PLAIN_OK} != body:
+                raise OSError(f"şifreli kopya doğrulanamadı {why}")
+            return gid
+
+        try:
+            main_files = dict(files)
+            if old_arch:
+                main_files["archive.json"] = json.dumps({"gist": copy("FRIDAY — konuşma arşivi (şifreli, silme)", arch)})
+            new = copy("FRIDAY — ortak hafıza (şifreli, silme)", main_files)
+            # what other devices wrote while this was copying
+            late, _t, err = _read_open(token, old, "", "")
+            if err:
+                raise OSError(err)
+            changed = {n: t for n, t in late.items()
+                       if t and t != files.get(n) and n not in memory_vault.PLAIN_OK and n != "archive.json"}
+            if changed and not _write_sealed(token, new, changed, key):
+                raise OSError("son değişiklikler kopyalanamadı")
+            save_settings(gist_id=new, memory_secret=key, old_gist_id=old, old_archive_id=old_arch)
+            now_s = settings()
+            if now_s.get("gist_id") != new or now_s.get("memory_secret") != key:
+                save_settings(gist_id=old, memory_secret="")
+                raise OSError("ayar bu bilgisayara kaydedilemedi")
+        except Exception as exc:                                   # noqa: BLE001 — anything: stay on the old one
+            for gid in made:                                       # only the half copies made a moment ago
+                _req("DELETE", f"/gists/{gid}", token)
+            return False, f"Şifreleme tamamlanmadı, eski hafıza aynen duruyor: {exc}"
+        _state["etag"], _state["arch_id"] = "", ""
+        marked = _write_sealed(token, old, {"moved.json": json.dumps({"moved": True, "ts": _now()})}, "")
+    return True, ("Ortak hafıza artık bu cihazlarda şifreleniyor. Telefon, tablet ve projeksiyon için yeni karekodu "
+                  f"bir kez okut. Yedek: {backup}. Eski, okunabilir kopya GitHub'da duruyor; bütün cihazlar "
+                  "bağlanınca silebilirsin."
+                  + ("" if marked else " (Eski kopyaya 'taşındı' notu yazılamadı; okutulmayan cihazlar eskisini kullanır.)"))
+
+
+def restore_memory(text: str) -> tuple[bool, str]:
+    """Connect this computer to the encrypted memory again from the recovery text (code + gist id).
+    Nothing is saved unless that memory really opens with the code."""
+    from core import memory_vault
+    ids = re.findall(r"(?<![0-9A-Za-z])[0-9a-f]{20,40}(?![0-9A-Za-z])", str(text or ""))
+    codes = re.findall(r"(?:[A-Za-z2-7]{4}[- ]){13}[A-Za-z2-7]{4}", str(text or ""))
+    if not ids or not codes:
+        return False, "Panoda kurtarma kodu ve ortak hafıza kimliği birlikte bulunamadı."
+    token = settings().get("github_token", "")
+    if not token:
+        return False, "Önce GitHub anahtarı gerekli."
+    try:
+        key = memory_vault.from_recovery(codes[0])
+    except memory_vault.VaultError as exc:
+        return False, str(exc)
+    files, _tag, err = _read_open(token, ids[0], "", key)
+    if err or "memory.json" not in (files or {}):
+        return False, f"Bu kodla ortak hafıza açılamadı, hiçbir şey değişmedi: {err or 'hafıza dosyası yok'}"
+    with _cycle_lock:
+        save_settings(gist_id=ids[0], memory_secret=key)
+        _state["etag"], _state["arch_id"] = "", ""
+    return True, "Ortak hafıza geri geldi; bu bilgisayar yeniden bağlı."
+
+
+def _backup_folder() -> Path:
+    from core.identity import artifact_home
+    return artifact_home(Path.home()) / "yedek"
+
+
+def _backup_memory(files: dict, archive: dict) -> Path:
+    folder = _backup_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"ortak-hafiza-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    text = json.dumps({"hafiza": files, "arsiv": archive}, ensure_ascii=False, indent=1)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    if json.loads(tmp.read_text(encoding="utf-8")) != {"hafiza": files, "arsiv": archive}:
+        raise OSError("yedek doğrulanamadı")
+    tmp.replace(path)
+    return path
 
 
 def remove_devices(names_or_ids, stale_only: bool = False) -> tuple[list[str], str]:
@@ -902,16 +1069,22 @@ def _archive_id(token: str, files: dict | None = None, create: bool = True) -> s
     return aid
 
 
-def _archive_files(token: str, aid: str) -> dict[str, list]:
+def _archive_files(token: str, aid: str) -> dict[str, list] | None:
+    """{month file: lines}; None when the archive could not be read — the caller must then not write, or
+    a month of conversations would be replaced by the few lines waiting here."""
     got, _, err = read_gist(token, aid)
+    if err or got is None:
+        return None
     out = {}
     for name, text in (got or {}).items():
         if name.startswith("history-") and name.endswith(".json"):
             try:
                 v = json.loads(text or "[]")
-                out[name] = v if isinstance(v, list) else []
-            except Exception:
-                out[name] = []
+            except ValueError:
+                return None
+            if not isinstance(v, list):
+                return None
+            out[name] = v
     return out
 
 
@@ -925,6 +1098,8 @@ def _archive_flush(token: str, files: dict, now: float) -> None:
     if not aid:
         return
     months = _archive_files(token, aid)
+    if months is None:
+        return                                     # try again next time; the lines stay queued
     writes: dict[str, list] = {}
     for t in batch:
         name = f"history-{t['ts'][:7]}.json"
@@ -948,6 +1123,8 @@ def search_archive(query: str, days: float = 0) -> str:
     if not aid:
         return "Konuşma arşivi henüz oluşmadı."
     months = _archive_files(token, aid)
+    if months is None:
+        return "Konuşma arşivine şu an ulaşılamadı."
     since = time.time() - days * 86400 if days and days > 0 else 0
     rows = [t for name in sorted(months) for t in months[name] if isinstance(t, dict) and _ts(str(t.get("ts", ""))) >= since]
     with _state["lock"]:
@@ -1623,6 +1800,11 @@ def _loop() -> None:
 
 
 def _cycle() -> None:
+    with _cycle_lock:
+        _cycle_locked()
+
+
+def _cycle_locked() -> None:
     s = settings()
     token, gid = s.get("github_token", ""), s.get("gist_id", "")
     if not token or not gid:
@@ -2190,6 +2372,8 @@ def setup_link(gemini_key: str) -> str:
     s = settings()
     payload = {"g": gemini_key or "", "t": s.get("github_token", ""), "i": s.get("gist_id", ""),
                "n": _assistant_name(), "u": github_login(), "v": 2}
+    if s.get("memory_secret"):
+        payload["m"] = s["memory_secret"]          # the only way the key travels (after '#': never sent to a server)
     blob = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
     return f"{WEB_URL}#s={blob}"
 

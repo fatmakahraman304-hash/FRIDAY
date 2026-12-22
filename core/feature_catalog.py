@@ -167,6 +167,8 @@ CATALOG = [
          ["code:core/sync_hub.py:github_login", "run:setup_link"]),
         ("Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla",
          ["code:core/sync_hub.py:cmd_file", "run:command_delivery"]),
+        ("Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu",
+         ["code:core/memory_vault.py:seal", "tool:friday_everywhere/encrypt", "run:memory_vault"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -695,6 +697,32 @@ def _run_release_gate():
                 else f"imza şunları beklemiyor: {', '.join(sorted(missing)) or 'onay ortamı'}")
 
 
+def _run_memory_vault():
+    """Sealed on this device and opened again; a wrong key, another file name or one changed letter does not
+    open; and a failed read is an error, so nothing would be written over the memory. No network."""
+    from unittest import mock
+    from core import memory_vault as v, sync_hub
+    key, other = v.new_key(), v.new_key()
+    text = "denetim: ğüşıöç İ"
+    sealed = v.seal(key, "memory.json", text)
+    problems = [] if v.unseal(key, "memory.json", sealed) == text else ["kendi verisini açamadı"]
+    flipped = sealed[:-6] + ("A" if sealed[-6] != "A" else "B") + sealed[-5:]
+    for label, args in (("yanlış anahtar", (other, "memory.json", sealed)), ("başka dosya adı", (key, "recent.json", sealed)),
+                        ("değiştirilmiş veri", (key, "memory.json", flipped))):
+        try:
+            v.unseal(*args)
+            problems.append(f"{label} açıldı")
+        except v.VaultError:
+            continue
+    with mock.patch.object(sync_hub, "_read_raw", return_value=({"memory.json": sealed}, "e", "")):
+        files, _tag, err = sync_hub._read_open("t", "g", "", other)
+    if files or not err:
+        problems.append("yanlış anahtarla okuma hata sayılmadı")
+    if v.from_recovery(v.recovery_code(key)) != key:
+        problems.append("kurtarma kodu çalışmadı")
+    return not problems, ("; ".join(problems) or "şifreleme, yanlış anahtar, bozuk veri ve kurtarma kodu denendi")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -760,7 +788,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
-        "release_gate": _run_release_gate,
+        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault,
         "dev_approval": _run_dev_approval,
         "chrome_pairing": _run_chrome_pairing,
         "blender_guard": _run_blender_guard,

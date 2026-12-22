@@ -110,7 +110,7 @@ S.name = "FRIDAY";
     return true;
   }
   function setupLink() {
-    const j = JSON.stringify({ g: S.key || '', t: S.tok || '', i: S.gist || '', n: S.name || '', u: S.ghLogin || '', v: 2 });
+    const j = JSON.stringify({ g: S.key || '', t: S.tok || '', i: S.gist || '', n: S.name || '', u: S.ghLogin || '', v: 2, ...(S.memKey ? { m: S.memKey } : {}) });
     const b = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     return location.origin + location.pathname + '#s=' + b;
   }
@@ -286,6 +286,7 @@ S.name = "FRIDAY";
     if (!reply.ok) throw new Error('Gist dosyası alınamadı (' + reply.status + ')');
     return reply.text();
   }
+  const Vault = window.FridayVault;              // web/vault.js: AES-256-GCM on this device
   const Cloud = {
     ok() { return !!(S.tok && S.gist); },
     async req(method, path, body) {
@@ -313,19 +314,22 @@ S.name = "FRIDAY";
       for (const [name, f] of Object.entries(g.files || {})) {
         out[name] = await gistContent(f);
       }
+      const clear = await Vault.openFiles(S.memKey || '', out);    // throws (and so nothing is written) if a file does not open
       this.etag = tag;
-      this.cache = out;
-      return out;
+      this.cache = clear;
+      return clear;
     },
     async write(files) {
       const body = { files: {} };
-      for (const [k, v] of Object.entries(files)) body.files[k] = v === null ? null : { content: typeof v === 'string' ? v : JSON.stringify(v) };   // null deletes the file
+      for (const [k, v] of Object.entries(await Vault.sealFiles(S.memKey || '', files))) body.files[k] = v === null ? null : { content: v };   // null deletes the file
       this.etag = ''; this.cache = null;
       return this.req('PATCH', '/gists/' + S.gist, body);
     },
     async create() {
-      const g = await this.req('POST', '/gists', { description: 'FRIDAY — ortak hafıza (gizli, silme)', public: false,
-        files: { 'memory.json': { content: '{}' }, 'recent.json': { content: '[]' }, 'README.md': { content: 'FRIDAY ortak hafıza. Silme.' } } });
+      const key = Vault.newKey(), first = await Vault.sealFiles(key, { 'memory.json': '{}', 'recent.json': '[]' });
+      const g = await this.req('POST', '/gists', { description: 'FRIDAY — ortak hafıza (şifreli, silme)', public: false,
+        files: { 'memory.json': { content: first['memory.json'] }, 'recent.json': { content: first['recent.json'] }, 'README.md': { content: 'FRIDAY ortak hafıza. Silme.' } } });
+      S.memKey = key;                            // saved together with the gist id by the caller
       return g.id;
     },
   };
@@ -383,7 +387,7 @@ S.name = "FRIDAY";
         if (!/^history-\d{4}-\d{2}\.json$/.test(n)) continue;
         out[n] = await gistContent(f);
       }
-      return out;
+      return Vault.openFiles(S.memKey || '', out);
     },
     async flush() {
       if (this.busy || !this.pending.length || !Cloud.ok() || !navigator.onLine) return;
@@ -392,11 +396,11 @@ S.name = "FRIDAY";
         const id = await this.id(), files = await this.files(id), batch = this.pending.slice(), writes = {};
         for (const t of batch) {
           const name = `history-${t.ts.slice(0, 7)}.json`;
-          const list = writes[name] || J(files[name], []);
+          const list = writes[name] || (files[name] ? JSON.parse(files[name]) : []);   // a broken month throws: never replaced
           if (!list.some(x => x.ts === t.ts && x.device === t.device && x.text === t.text)) list.push(t);
           writes[name] = list;
         }
-        const body = { files: {} }; for (const [k, v] of Object.entries(writes)) body.files[k] = { content: JSON.stringify(v) };
+        const body = { files: {} }; for (const [k, v] of Object.entries(await Vault.sealFiles(S.memKey || '', writes))) body.files[k] = { content: v };
         await Cloud.req('PATCH', '/gists/' + id, body);
         this.pending = this.pending.slice(batch.length); this.save(); this.last = Date.now();
       } catch (e) { console.warn('archive', e); } finally { this.busy = false; }
@@ -427,16 +431,24 @@ S.name = "FRIDAY";
   window.addEventListener('pagehide', () => { Archive.save(); sayGoodbye(); });
   // Closing, reloading or updating this page: hand the voice over at once (keepalive lets
   // the request finish after the page is gone).
-  let goodbyeAt = 0;
+  let goodbyeAt = 0, sealedBye = '';
+  async function prepareGoodbye() {
+    if (!S.memKey) return;
+    try { sealedBye = await Vault.seal(S.memKey, 'device-' + S.id + '.json', JSON.stringify({ ...myBeat(), active: false, claim: '' })); } catch {}
+  }
+  setInterval(prepareGoodbye, 30000); setTimeout(prepareGoodbye, 3000);
   function sayGoodbye() {
     if (!Cloud.ok() || Date.now() - goodbyeAt < 5000) return;
     goodbyeAt = Date.now();
     const beat = { ...myBeat(), active: false, claim: '' };
+    // Encrypting takes a moment a closing page may not have: use the goodbye sealed at the last heartbeat.
+    const text = S.memKey ? sealedBye : JSON.stringify(beat);
+    if (!text) { try { Presence.send(true, true); } catch {} return; }
     try { Presence.send(true, true); } catch {}
     try {
       fetch(GH + '/gists/' + S.gist, { method: 'PATCH', keepalive: true,
         headers: { 'Authorization': 'Bearer ' + S.tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: { ['device-' + S.id + '.json']: { content: JSON.stringify(beat) } } }) }).catch(() => {});
+        body: JSON.stringify({ files: { ['device-' + S.id + '.json']: { content: text } } }) }).catch(() => {});
     } catch {}
     lastBeat = 0;                                // back again: announce at once
   }
@@ -2538,7 +2550,8 @@ S.name = "FRIDAY";
     catch { prompt('Bu bağlantıyı kopyala:', setupLink()); }
   };
   $('f-save').onclick = async () => {
-    S.key = $('f-key').value.trim(); S.tok = $('f-tok').value.trim(); S.gist = $('f-gist').value.trim();
+    S.key = $('f-key').value.trim(); S.tok = $('f-tok').value.trim();
+    { const g = $('f-gist').value.trim(); if (g !== (S.gist || '')) S.memKey = ''; S.gist = g; }   // a key belongs to one gist
     S.devName = $('f-dev').value.trim(); S.city = $('f-city').value.trim(); S.kind = $('f-kind').value; S.voice = $('f-voice').value; save(); applyKind();
     if (S.tok && !S.gist) {
       $('f-status').textContent = 'Ortak hafıza açılıyor…';
@@ -2661,7 +2674,7 @@ S.name = "FRIDAY";
     st.textContent = 'Laptop kapalı. ' + manual;
   };
   $('f-alici-link').onclick = () => {
-    const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName() });
+    const j = JSON.stringify({ g: '', t: S.tok || '', i: S.gist || '', n: S.name || '', d: devName(), ...(S.memKey ? { m: S.memKey } : {}) });
     const code = btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     if (!S.tok || !S.gist) { $('f-status').textContent = 'Önce ortak hafıza (GitHub anahtarı) kurulu olmalı.'; return; }
     const link = 'aetheralici://setup?s=' + code;

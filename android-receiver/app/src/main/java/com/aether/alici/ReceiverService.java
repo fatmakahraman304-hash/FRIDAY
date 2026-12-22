@@ -144,7 +144,7 @@ public class ReceiverService extends Service {
         SharedPreferences p = prefs(this);
         String token = ReceiverTokenStore.getToken(this);
         String gistId = p.getString("gist", "");
-        Gist gist = new Gist(token, gistId);
+        Gist gist = null;                      // made below, once the memory key could be read
         String me = deviceId(this);
         long lastBeat = 0;
         long delayMs = 15000;   // commands mostly come over the HTTPS relay now; spare GitHub's allowance
@@ -159,10 +159,16 @@ public class ReceiverService extends Service {
                 SystemClock.sleep(5000);
                 continue;
             }
-            if (!currentToken.equals(token) || !currentGist.equals(gistId)) {
+            if (gist == null || !currentToken.equals(token) || !currentGist.equals(gistId)) {
+                try {
+                    gist = new Gist(currentToken, currentGist, ReceiverTokenStore.getMemoryKey(this));
+                } catch (Exception e) {
+                    status = "ortak hafıza anahtarı okunamadı; kurulum bağlantısını yeniden aç";
+                    SystemClock.sleep(15000);
+                    continue;
+                }
                 token = currentToken;
                 gistId = currentGist;
-                gist = new Gist(token, gistId);
             }
             try {
                 phase = "okuma";

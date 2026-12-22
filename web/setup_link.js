@@ -25,6 +25,7 @@
       const str = v => (typeof v === 'string' ? v : '');
       return { key: str(j.g), token: str(j.t), gist: str(j.i).replace(/[^0-9a-f]/gi, '').slice(0, 64),
                name: str(j.n).slice(0, 40), device: str(j.d).slice(0, 40),
+               memKey: /^[0-9a-f]{64}$/.test(str(j.m)) ? j.m : '',
                login: str(j.u).replace(/[^A-Za-z0-9-]/g, '').slice(0, 39), version: +j.v || 1 };
     } catch (e) { return null; }
   }
@@ -52,7 +53,7 @@
     const out = Object.assign({}, S || {});
     if (link.key) out.key = link.key;
     if (link.token) out.tok = link.token;
-    if (link.gist) out.gist = link.gist;
+    if (link.gist) { out.gist = link.gist; out.memKey = link.memKey || ''; }   // the key belongs to that gist
     if (link.login) out.ghLogin = link.login;
     if (link.device && !out.devName) out.devName = link.device;
     return out;

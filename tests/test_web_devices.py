@@ -132,6 +132,7 @@ class GistReadTests(unittest.TestCase):
             const src = fs.readFileSync('web/app.js', 'utf8');
             const impl = src.slice(src.indexOf('  async function gistContent'), src.indexOf('  const J ='));
             const S = {tok:'test', gist:'example'}, GH = 'https://api.github.com';
+            const window = {FridayVault: require('./web/vault.js')};
             const cloud = eval(impl + '\\nCloud');
             cloud.etag = 'old'; cloud.cache = {'memory.json': 'previous'};
             global.fetch = async url => String(url).startsWith(GH)

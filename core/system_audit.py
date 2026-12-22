@@ -90,6 +90,9 @@ def wish_devices():
     files, _tag, err = sync_hub.read_gist(token, gist)
     if err:
         return _r(FAIL, f"Ortak hafızaya ulaşılamadı: {err}", "GitHub anahtarının süresi dolmuş olabilir; yenisini gir.")
+    if not sync_hub.memory_key():
+        return _r(WARN, "Tek beyin çalışıyor ama ortak hafıza şifresiz: gizli gist'in adresini bilen okuyabilir",
+                  "'Ortak hafızayı şifrele' de; önce yedek alınır, sonra yeni karekodu telefonda bir kez okut.")
     beats = [json.loads(t) for n, t in (files or {}).items() if n.startswith("device-")]
     try:
         recent = json.loads((files or {}).get("recent.json") or "[]")

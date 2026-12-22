@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
     private void applySetup(JSONObject j) {
         try {
             // Store the bearer token encrypted and commit the pairing details together.
-            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"));
+            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"), j.optString("m"));
         } catch (Exception e) {
             status.setText("GitHub anahtarı güvenli saklanamadı; eşleştirme yapılmadı.");
             return;
