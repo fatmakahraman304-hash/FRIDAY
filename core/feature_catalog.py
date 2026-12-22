@@ -169,6 +169,8 @@ CATALOG = [
          ["code:core/sync_hub.py:cmd_file", "run:command_delivery"]),
         ("Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu",
          ["code:core/memory_vault.py:seal", "tool:friday_everywhere/encrypt", "run:memory_vault"]),
+        ("Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz",
+         ["code:tools/verify_web_hardening.py:__file__", "run:web_policy"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -723,6 +725,25 @@ def _run_memory_vault():
     return not problems, ("; ".join(problems) or "şifreleme, yanlış anahtar, bozuk veri ve kurtarma kodu denendi")
 
 
+def _run_web_policy():
+    """The shipped page: a strict policy, no inline script, quotes escaped, every script file present."""
+    import re
+    web = Path(__file__).resolve().parent.parent / "web"
+    page = (web / "index.html").read_text(encoding="utf-8")
+    app = (web / "app.js").read_text(encoding="utf-8")
+    problems = []
+    if "script-src 'self';" not in page or "default-src 'none'" not in page:
+        problems.append("güvenlik politikası yok ya da gevşek")
+    if re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page):
+        problems.append("sayfada satır içi betik var")
+    if "&quot;" not in app[app.index("const esc = "):][:300]:
+        problems.append("tırnaklar kaçırılmıyor")
+    missing = [n for n in re.findall(r'<script src="([^"]+)"', page) if n != "reactor.js" and not (web / n).is_file()]
+    if missing:
+        problems.append("eksik betik: " + ", ".join(missing))
+    return not problems, ("; ".join(problems) or "politika sıkı, satır içi betik yok, dış değerler kaçırılıyor, betikler tam")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -788,7 +809,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
-        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault,
+        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy,
         "dev_approval": _run_dev_approval,
         "chrome_pairing": _run_chrome_pairing,
         "blender_guard": _run_blender_guard,

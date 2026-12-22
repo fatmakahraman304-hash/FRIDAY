@@ -91,7 +91,7 @@ with sync_playwright() as p:
             out["worklet"] = page.evaluate("""async () => { const s = await navigator.mediaDevices.getUserMedia({audio:true});
               const c = new AudioContext(); await c.audioWorklet.addModule('mic-worklet.js'); const n = new AudioWorkletNode(c, 'jp');
               const got = new Promise(r => { n.port.onmessage = e => r(e.data.length); setTimeout(() => r(0), 4000); });
-              c.createMediaStreamSource(s).connect(n); await c.resume(); return await got; }""")
+              c.createMediaStreamSource(s).connect(n); await c.resume(); return await got; }""") if (Path(ROOT) / "mic-worklet.js").exists() else 0
             out["camera"] = page.evaluate("navigator.mediaDevices.getUserMedia({video:true}).then(s => s.getVideoTracks().length)")
             before = len(out["blocked"])
             out["inline_blocked"] = page.evaluate(f"""() => {{ const s = document.createElement('script'); s.textContent = "window.__inl=1";
