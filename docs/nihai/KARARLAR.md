@@ -31,7 +31,7 @@
   değiştirmez. Yeni bina kurarken eskisi gibi düzeltmeye devam eder.
 
 - **Denemeler kullanıcının verisine dokunmaz.** Ayrı süreçte, FRIDAY'ın geçici kopyasında, internet kapalıyken çalışır.
-- **pynvml yerine nvidia-ml-py.** Aynı kod; eski paket emekli edildi. pandas ve pydub artık gerekmiyor.
+- **pynvml adı kaldı.** nvidia-ml-py yapılmıştı; geri alındı, çünkü paket adı değişince laptoptaki sürüm güncellemeyi reddediyor. pandas ve pydub artık gerekmiyor.
 
 ## Kullanıcıya sorular
 
