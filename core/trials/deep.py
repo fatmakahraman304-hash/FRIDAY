@@ -670,6 +670,29 @@ def _site_diary(tmp):
     return True, "not yazıldı, geri alındı, projeye göre ayrıldı; Word dosyası açılıp okundu"
 
 
+@trial("survey")
+def _survey(tmp):
+    from openpyxl import load_workbook
+
+    import plugins.survey as plug
+    need("tavan yüksekliği kaç metre" in use("survey", {"action": "add", "room": "Salon", "width": 4.2, "length": 3.6}), "eksik ölçüyü uydurdu")
+    need("15,12 m²" in use("survey", {"action": "add", "room": "Salon", "project": "Eski ev", "width": "4,20", "length": 3.6, "height": 2.8, "openings": 3.5}), "ölçü yazılmadı")
+    use("survey", {"action": "add", "room": "Mutfak", "width": 3, "length": 2.5, "height": 2.8, "note": "bacalı"})
+    use("survey", {"action": "add", "room": "salon", "length": 3.7})
+    scr = Screen()
+    text = use("survey", {"action": "list"}, scr)
+    need("4,2 × 3,7 m" in text and "duvar 40,74 m²" in text and "Toplam 2 mekân: 23,04 m²" in text and text.count("alon") == 1 and scr.shown, f"liste yanlış: {text}")
+    need("Mutfak 3 × 2,5 m, tavan 2,8 m (bacalı)" in use("survey", {"action": "brief"}), "plan tarifi ölçüleri taşımıyor")
+    with patch.object(plug, "_folder", lambda: tmp / "rolove"):
+        need("2 mekân" in use("survey", {"action": "excel"}) and "2 mekân" in use("survey", {"action": "dxf"}), "dosyalar yazılmadı")
+    sheet = load_workbook(next((tmp / "rolove").glob("*.xlsx"))).active
+    need([c.value for c in sheet[3]][:5] == ["Salon", 4.2, 3.7, 2.8, "=B3*C3"] and sheet["E4"].value == "=SUM(E2:E3)", "Excel'de ölçü ya da formül yanlış")
+    dxf = next((tmp / "rolove").glob("*.dxf")).read_text(encoding="ascii")
+    need(dxf.count("POLYLINE") == 2 and dxf.count("VERTEX") == 8 and "\n8.200\n" in dxf and dxf.endswith("EOF\n"), "DXF'te mekânlar gerçek ölçüde değil")
+    need("silindi" in use("survey", {"action": "remove", "room": "mutfak"}) and "Mutfak" not in use("survey", {"action": "list"}), "silinen ölçü duruyor")
+    return True, "ölçü yazıldı ve düzeltildi; metraj Excel'i, DXF ve plan tarifi aynı ölçüleri taşıdı; dosyalar açılıp okundu"
+
+
 @trial("one_memory", "sahte harita penceresi")
 def _one_memory(_tmp):
     """Said on one device, known on the other: a standing instruction, a place the phone saved, a hand-in in the day's report."""

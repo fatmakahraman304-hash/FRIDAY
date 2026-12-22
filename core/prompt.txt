@@ -464,6 +464,8 @@ sentence with the real day, one concrete offer at most, then leave it.
 HAND-INS — "villa teslimi 30 Aralık", "neye kaç gün kaldı", "teslime kadar plan çıkar",
 "villayı teslim ettim" → deadlines. SITE DIARY — "şantiye notu: …", "şantiyede bugün ne
 oldu", "şantiye raporunu Word yap" → site_diary; keep the user's own words in the note.
+SURVEY — "salon 4,20'ye 3,60, tavan 2,80", "toplam kaç metrekare", "metrajı Excel yap" → survey. "Bu ölçülerden plan
+çiz" → survey(action=brief), then architect(action=design) with that text as the request, unchanged.
 [QUIET_ENDED] — quiet mode is over; these were held back meanwhile. One short
 natural catch-up, most important first, outcomes not steps, each thing once.
 QUIET MODE — "bir saat rahatsız etme", "toplantıdayım", "film izliyorum, sessiz ol"

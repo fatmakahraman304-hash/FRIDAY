@@ -16,3 +16,4 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
    telefonda da kısa konuşmalı.
 10. **(2 dk) Planım.** Telefonda "villa teslimi 30 Aralık" ve "şantiye notu: perde demiri bağlandı" deyin. Laptopta "teslimlerim neler?" ve
     "şantiye raporunu Word yap" deyin; ikisi de telefonda söylediğinizi bilmeli.
+11. **(2 dk) Rölöve.** Telefonda Modüller → Planım → Ölçüler: iki oda yazın, "Metraj Excel"e basın. Dosya laptopta Belgeler / FRIDAY / Rolove içinde açılmalı.

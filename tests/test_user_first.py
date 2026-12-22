@@ -61,6 +61,31 @@ class Diary(unittest.TestCase):
         self.assertEqual(len(sd.entries(MEMORY, since="2026-12-22")), 1)
 
 
+class RecordsDoNotCrowdOutThePerson(unittest.TestCase):
+    """A hundred site notes and rooms must not push who the user is out of the conversation."""
+
+    MANY = {"identity": {"name": {"value": "Murat", "updated": "2026-01-01T00:00:00Z"}}, "relationships": {"kardes": {"value": "Elif", "updated": "2026-01-02T00:00:00Z"}},
+            "notes": {f"{p}{i:03}": {"value": "iş | Villa | uzun bir şantiye notu", "updated": "2026-12-22T00:00:00Z"} for p in ("şantiye: ", "ölçü: Ev / ", "teslim: ") for i in range(60)}}
+
+    def test_on_the_laptop(self):
+        from memory import memory_manager as mm
+        text = mm.format_memory_for_prompt(self.MANY)
+        self.assertIn("Elif", text)
+        self.assertNotIn("şantiye notu", text)
+        self.assertNotIn("Teslim: 0", text)
+
+    @unittest.skipUnless(NODE, "node not installed")
+    def test_on_the_phone(self):
+        page = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        part = page[page.index("  const CATS = "):page.index("  function mergeMemory(")] + page[page.index("  // lists with a tool of their own"):page.index("  // how the user wants FRIDAY to behave")]
+        js = "let memory=JSON.parse(process.argv[1]);" + part + "console.log(memoryText())"
+        r = subprocess.run([NODE, "-e", js, json.dumps(self.MANY)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Murat", r.stdout)
+        self.assertIn("Elif", r.stdout)
+        self.assertNotIn("şantiye notu", r.stdout)
+
+
 @unittest.skipUnless(NODE, "node not installed")
 class PhoneSaysTheSame(unittest.TestCase):
     def test_same_answers(self):

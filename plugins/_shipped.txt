@@ -58,6 +58,7 @@ site_tools.py
 smart_home.py
 status_report.py
 studio_utilities.py
+survey.py
 system_alerts.py
 thinking_studio.py
 todo_list.py

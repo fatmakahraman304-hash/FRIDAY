@@ -82,6 +82,11 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
 - Bulunan kopukluklar: laptopta verilen sürekli talimat ("daha kısa konuş") öbür cihazlara hiç gitmiyordu; telefonda kaydedilen yer laptopun haritasında
   açılmıyordu; öğrenilen araç onaylanırken yerleşik ad koruması çalışmıyordu; TV'de modüller açılınca çekirdeğin üstü kesiliyordu. Hepsi düzeltildi.
 
+## Rölöve (dal `cihaz/rolove`)
+
+- Telefonda mekân ölçüsü yazılır; laptop aynı ölçülerden formüllü metraj Excel'i, gerçek ölçülü DXF ve mimari araca verilecek plan tarifini çıkarır.
+- Bulunan hata: telefonda 80'den çok kayıt olunca kullanıcının adı ve tercihleri konuşmadan düşüyordu; laptopta da yeni notlar yakınlarını dışarı itebiliyordu. Düzeltildi.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

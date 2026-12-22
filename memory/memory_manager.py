@@ -63,6 +63,9 @@ PROMPT_INDEX_CHARS = 420
 # Most entries any one category may contribute to the core block, so a person
 # with forty stored preferences still gets their sister into the prompt.
 PROMPT_MAX_PER_CATEGORY = 6
+# Kept lists with a tool of their own (site_diary, survey, deadlines): the tool reads them, and near hand-ins reach the
+# session through core/user_now.py. In the prompt a hundred of them would crowd out who the person is.
+TOOL_RECORDS = ("şantiye: ", "ölçü: ", "teslim: ")
 
 def _empty_memory() -> dict:
     return {
@@ -419,7 +422,7 @@ def format_memory_for_prompt(memory: dict | None) -> str:
     for cat in _CATEGORY_LABELS:
         for key, entry in (memory.get(cat, {}) or {}).items():
             val = _entry_value(entry)
-            if not val:
+            if not val or str(key).startswith(TOOL_RECORDS):
                 continue
             updated = (entry.get("updated", "") if isinstance(entry, dict) else "") or "0000-00-00"
             rest.append((updated, cat, key, val))

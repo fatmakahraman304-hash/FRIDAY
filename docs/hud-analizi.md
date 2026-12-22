@@ -77,6 +77,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `blender_studio` | ✓ İşlem kartı «BLENDER» |
 | `camera_scan` | ✓ İşlem kartı «KAMERA TARAMASI» |
 | `capabilities` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
+| `survey` | ✓ İşlem kartı «RÖLÖVE» |
 | `site_diary` | ✓ İşlem kartı «ŞANTİYE DEFTERİ» |
 | `deadlines` | ✓ İşlem kartı «TESLİM TAKVİMİ» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |

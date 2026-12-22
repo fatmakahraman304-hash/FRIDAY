@@ -830,6 +830,7 @@ def tests():
         ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
         ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
         ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
+        ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",

@@ -800,10 +800,13 @@ S.name = "FRIDAY";
     return out;
   }
   const nowIso = () => new Date().toISOString().slice(0, 19) + 'Z';
+  // lists with a tool of their own stay out (same as TOOL_RECORDS in memory/memory_manager.py); of the rest the newest
+  // 80, in category order, so that a long list of notes never pushes out who the user is
+  const RECORDS = /^(şantiye|ölçü|teslim): /;
   function memoryText() {
-    const lines = [];
-    for (const c of CATS) if (c !== 'instructions') for (const [k, v] of Object.entries(memory[c] || {})) lines.push(`- ${c}/${k}: ${entry(v).value}`);
-    return lines.slice(-80).join('\n') || '(henüz yok)';
+    const all = CATS.filter(c => c !== 'instructions').flatMap(c => Object.entries(memory[c] || {}).filter(([k]) => !RECORDS.test(k)).map(([k, v]) => ({ c, k, e: entry(v) })));
+    const keep = new Set([...all].sort((a, b) => (b.c === 'identity') - (a.c === 'identity') || (a.e.updated < b.e.updated ? 1 : -1)).slice(0, 80));
+    return all.filter(x => keep.has(x)).map(x => `- ${x.c}/${x.k}: ${x.e.value}`).join('\n') || '(henüz yok)';
   }
 
   // how the user wants FRIDAY to behave ("bana efendim deme", "daha kısa konuş"): said on any device, kept on all
