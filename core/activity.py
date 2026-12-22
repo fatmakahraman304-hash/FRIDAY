@@ -71,6 +71,7 @@ _TOOL_NODE = {
     "code_helper": "code", "dev_agent": "code", "github_develop": "code",
     "normal_map": "maps",
     "background_tasks": "tasks", "night_shift": "tasks", "workspace_mode": "tasks",
+    "my_documents": "files",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
@@ -90,6 +91,7 @@ _TOOL_TEXT = {
     "normal_map": "Harita",
     "background_tasks": "Arka plan görevi",
     "night_shift": "Gece vardiyası", "workspace_mode": "Çalışma modu",
+    "my_documents": "Belgelerde arama",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
     "send_message": "Mesaj", "control_center": "Kontrol Merkezi", "apps": "Uygulama",

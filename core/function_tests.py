@@ -832,6 +832,7 @@ def tests():
         ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
         ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
+        ("Belgelerde arama", "Günlük araçlar", simple("my_documents", {"action": "status"}, "Belgelerde arama")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",
          simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,

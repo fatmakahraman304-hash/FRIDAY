@@ -65,6 +65,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "survey": ("RÖLÖVE", "▱", ("room", "action")),
     "site_diary": ("ŞANTİYE DEFTERİ", "✎", ("text", "action")),
     "deadlines": ("TESLİM TAKVİMİ", "◷", ("name", "action")),
+    "my_documents": ("BELGELERİNDE ARANIYOR", "▤", ("question", "action",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
     "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),

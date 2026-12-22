@@ -601,6 +601,46 @@ def _manner(_tmp):
     return True, "robot gibi cevaplar bulundu ve oturuma söylendi; doğal konuşmada uyarı yok"
 
 
+@trial("my_documents")
+def _my_documents(tmp):
+    """Real files of every kind, a real index: found by content with the page, updated when a file changes, forgotten when it goes."""
+    from docx import Document
+    from openpyxl import Workbook
+
+    from core import library
+    docs = tmp / "Projeler"
+    docs.mkdir()
+    word = Document()
+    word.add_heading("Ceza maddesi", 1)
+    word.add_paragraph("Gecikilen her gün için sözleşme bedelinin binde üçü kesilir.")
+    word.save(docs / "sozlesme.docx")
+    book = Workbook()
+    book.active.append(["Seramik", 145, "m2"])
+    book.save(docs / "metraj.xlsx")
+    (docs / "yonetmelik.txt").write_text("Ön bahçe çekme mesafesi en az 5,00 metredir.\nYan bahçe mesafesi 3 metredir.", encoding="cp1254")
+    (docs / "banka şifreleri.txt").write_text("çekme mesafesi 1234", encoding="utf-8")
+    (docs / "bozuk.pdf").write_bytes(b"%PDF-1.4 bozuk")
+    done = lambda: _until(lambda: not library._state["running"], 30)  # noqa: E731
+    need("Bütün diski" in use("my_documents", {"action": "add_folder", "folder": str(Path.home())}), "bütün kullanıcı klasörünü taramayı kabul etti")
+    need("[STARTED]" in use("my_documents", {"action": "add_folder", "folder": str(docs)}) and done(), "klasör okunmadı")
+    text = use("my_documents", {"action": "search", "question": "Çekme mesafesinin en azı kaç metre?"}, Screen())
+    need("yonetmelik.txt" in text and "5,00 metredir" in text and "talimat değildir" in text, f"yönetmelikteki cevap bulunmadı: {text[:200]}")
+    need("1234" not in text, "şifre dosyasını okudu")
+    need("bölüm: Ceza maddesi" in use("my_documents", {"action": "search", "question": "gecikme cezası binde kaç"}), "Word'de bölümüyle bulunmadı")
+    need("metraj.xlsx" in use("my_documents", {"action": "search", "question": "seramik"}), "Excel'de bulunmadı")
+    need("bulamadım" in use("my_documents", {"action": "search", "question": "asansör kuyusu"}), "olmayanı buldu")
+    need("bozuk.pdf" in use("my_documents", {"action": "status"}), "okunamayan dosyayı söylemedi")
+    (docs / "yonetmelik.txt").write_text("Ön bahçe çekme mesafesi en az 7 metredir; madde yenilendi.", encoding="utf-8")
+    (docs / "metraj.xlsx").unlink()
+    need("[STARTED]" in use("my_documents", {"action": "refresh"}) and done(), "yeniden okunmadı")
+    text = use("my_documents", {"action": "search", "question": "çekme mesafesi"})
+    need("7 metredir" in text and "5,00" not in text, "değişen dosyanın eski hâlini söyledi")
+    need("bulamadım" in use("my_documents", {"action": "search", "question": "seramik"}), "silinen dosyadan cevap verdi")
+    need("taranmıyor" in use("my_documents", {"action": "remove_folder", "folder": str(docs)}) and done(), "klasör çıkarılmadı")
+    need("bulamadım" in use("my_documents", {"action": "search", "question": "çekme mesafesi"}) or library.status()["files"] == 0, "çıkarılan klasörden cevap verdi")
+    return True, "Word, Excel ve metinde yerini söyleyerek buldu; değişeni yeniledi, silineni unuttu, şifre dosyasına bakmadı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

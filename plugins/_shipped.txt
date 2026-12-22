@@ -38,6 +38,7 @@ install_package.py
 job_control.py
 laptop_battery.py
 learn_new_skill.py
+my_documents.py
 network_check.py
 night_shift.py
 normal_map.py

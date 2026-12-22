@@ -26,7 +26,7 @@ GROUPS = [
     ("Bilgisayarı yönetme", ["open_app", "apps", "computer_control", "computer_settings", "desktop", "control_center",
                              "focus_mode", "workspace_mode", "night_shift", "screen_time", "laptop_battery",
                              "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control"]),
-    ("Dosyalar", ["file_controller", "file_processor", "disk_cleanup", "search_history"]),
+    ("Dosyalar", ["my_documents", "file_controller", "file_processor", "disk_cleanup", "search_history"]),
     ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "file_to_device", "android_device", "tv_screen",
                               "wake_lan", "friday_everywhere"]),
     ("Bilgi ve araştırma", ["web_search", "weather_report", "currency", "flight_finder", "scan_research"]),
@@ -39,6 +39,7 @@ GROUPS = [
 ]
 
 EXAMPLES = {
+    "my_documents": ["Yönetmelikte çekme mesafesi kaç?", "Sözleşmede ceza maddesi ne diyor?"],
     "open_app": ["Spotify'ı aç", "Chrome'u kapat"],
     "computer_settings": ["Sesi yüzde 30 yap", "Parlaklığı düşür"],
     "file_controller": ["İndirilenler'deki PDF'leri Belgeler'e taşı", "Bunu geri al"],
