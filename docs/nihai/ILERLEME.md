@@ -36,13 +36,35 @@ bkz. KARARLAR.md).
 | 3 | Türkçe niyet: soru / buyruk / koşul / olumsuz | bitti | ses/niyet | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...ses/niyet) | hiç bakılmamış sette ilk bakışta %98,2; buyruk sanılan soru 0 |
 | 6 | Mimari: döndür, aynala, yöne çevir hesapla; yalnız söyleneni değiştir | bitti | mimari/dondur-aynala | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...mimari/dondur-aynala) | 25 bina × 5 hareket: duvar, kapı, menteşe, mobilya, tesisat, çatı ≤ 1 cm; gerçek Blender'da 5 bina |
 
+| 9 | Denetim: 167 özelliğin her biri gerçekten deneniyor; bozulan yakalanıyor | bitti | denetim/gercek-deneme | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...denetim/gercek-deneme) | 112 deneme, internet kapalı kopyada ~30 sn. 267 kasıtlı bozmanın 243'ü yakalandı |
+| 8, 10 | Durum dosyaları kesinti / dolu disk / bozulmaya dayanıklı; dış metin her kanalda "veri" diye işaretli | bitti | saglamlik/dosyalar | [aç](https://github.com/fatmakahraman304-hash/JARV-S/compare/main...saglamlik/dosyalar) | yazarken 20 kez öldürülen süreçte dosya hep sağlam; 9 kanalda komut enjeksiyonu testi |
+
+### Aşama 9'da denerken bulunan ve düzeltilen hatalar
+
+- CSV dosyaları **hiç açılmıyordu**; sıralanan Excel aslında bozuk bir dosyaydı. Artık ek paket gerekmeden okunuyor (`core/table.py`).
+- ffmpeg başarısız olsa da "kaydedildi" deniyordu; ses kırpma kurulu olmayan bir pakete bağlıydı.
+- Uçuş araması ne istenirse istensin içinde **15 Mart 2025 İstanbul–Londra** kodu taşıyordu; anlaşılmayan tarihte sessizce bugünü arıyordu.
+- Olmayan pencere için "öne geldi" deniyordu.
+- Kapatma, program sonlandırma ve geçici dosya silmede modelin "kullanıcı onayladı" demesi yetiyordu; artık onay ekranda.
+- Akıllı evde komut gönderilip bırakılıyordu; artık cihaz geri okunuyor, tepki vermeyen söyleniyor.
+- Şezlonglar havuza ters bakıyordu ve sırtlıkları yan yatıyordu.
+- Bozulan rutin dosyası bir sonraki kayıtta bütün rutinleri siliyordu.
+- Aynı web sayfası farklı adresle iki ayrı kaynak sayılıyordu.
+
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-Entegrasyon (`friday/nihai-entegrasyon`, Aşama 1–3): **2230 geçti, 86 atlandı, 0 kaldı** (Linux, 2026-12-22).
-Not: bu makinede (8 GB) tam takım tek süreçte 5,5–6,5 GB bellek istiyor ve öldürülebiliyor; 6 parçada sırayla
-çalıştırılıyor.
+@@SONUC@@
+
+## Yapılmadı / burada denenemedi
+
+- Gerçek Windows laptop, mikrofon, Chrome eşleştirmesi, telefon, TV, projeksiyon ve gerçek hesaplar.
+- Alıcı APK 6.4 derlenmedi (Android SDK yok); GitHub iş akışı derler.
+- Açılış süresi, boşta işlemci ve bellek ölçümü (laptop gerekir).
+- Büyük dosyaların bölünmesi (main.py, dev_agent.py): davranış değiştirmeyen ama riskli bir iş; yapılmadı.
+- Araç tarifleri modele yaklaşık 32 bin jeton tutuyor (92 araç); kısaltılmadı, çünkü doğru aracı seçme başarısı gerçek modelle
+  ölçülmeden kısaltmak riskli.
 
 ## SIRADAKİ TEK ADIM
 
-9: denetimin gerçekten hata yakaladığını kanıtla (≥ 30 kasıtlı bozma) ve "kısmi" özellikleri gerçek denemeye çevir.
+Kullanıcı eve gelince: `friday/nihai-entegrasyon` main'e birleştirilir, laptopta `docs/nihai/LAPTOP-DENEMESI.md` yapılır.

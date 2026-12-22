@@ -286,7 +286,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if a == "processes":
             return processes(op, str(p.get("name") or ""))
         if a == "clipboard":
-            return clipboard(op, str(p.get("text") or ""))
+            got = clipboard(op, str(p.get("text") or ""))
+            if op == "write":
+                return got
+            from core import outcome
+            return outcome.untrusted("clipboard", got)
         if a == "wifi":
             return wifi(op, str(p.get("ssid") or ""), str(p.get("password") or ""))
         if a == "power":

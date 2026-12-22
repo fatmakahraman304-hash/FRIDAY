@@ -286,6 +286,9 @@ def _ps(tmp):
         use("photoshop", {"action": "save", "path": str(tmp / 'a"; app.quit(); ".png')}, Screen())
     need("activeHistoryState" in ran[0] and "PNGSaveOptions" in ran[1], "kaydetme biçimi yanlış")
     need('new File("' in ran[1] and '\\"' in ran[1], "dosya adı komuta karışabiliyor")
+    with patch.object(ps, "doc_info", lambda: {"name": "a.psd"}), patch("core.gemini.as_json", lambda *_a, **_k: {"mode": "script"}), \
+            patch.object(ps, "script_edit", lambda r, _i: "OK:parlaklık arttı"), patch.object(ps, "preview", lambda: None):
+        need("parlaklık arttı" in use("photoshop", {"action": "edit", "request": "daha parlak yap"}, Screen()), "düzenleme yapılmadı")
     need("Ctrl" in use("photoshop", {"action": "shortcuts", "topic": "katman"}, Screen()), "kısayollar boş")
     return True, "geri al ve kaydet doğru komuta çevrildi; dosya adı komut olarak çalışamadı"
 
@@ -297,8 +300,11 @@ def _bl(_tmp):
     ops = []
     with patch.object(live, "call", lambda op, **_k: ops.append(op) or {"ok": True, "state": {"objects": 3}}), \
             patch.object(live, "available", lambda: True):
-        live.undo()
-        live.undo(redo=True)
+        use("blender_studio", {"action": "undo"}, Screen())
+        use("blender_studio", {"action": "redo"}, Screen())
+        end = time.monotonic() + 3
+        while len(ops) < 2 and time.monotonic() < end:
+            time.sleep(0.02)
     need(ops == ["undo", "redo"], f"geri al / yinele: {ops}")
     text = use("blender_studio", {"action": "lessons"}, Screen())
     need(text and "hata" not in text.lower()[:20], f"dersler okunamadı: {text[:100]}")

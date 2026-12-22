@@ -99,7 +99,7 @@ class Files(unittest.TestCase):
                 sf.write(self.p, {"k": k, "n": n, "pad": "y" * 5000})
 
         def read():
-            for _ in range(200):
+            while any(t.is_alive() for t in ts[:2]):
                 got = sf.read(self.p, {})
                 if got:
                     seen.append(len(got["pad"]))

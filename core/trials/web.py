@@ -156,6 +156,9 @@ def _youtube(_tmp):
 @trial("research_run", "sahte kaynaklar ve model")
 def _research(_tmp):
     from core.tasks import research as r
+    from actions import web_search as ws
+    with patch.object(ws, "_ddg_search", lambda q, max_results=6: [{"title": q, "snippet": "s", "url": "https://kaynak.test/a", "date": ""}]):
+        need("https://kaynak.test/a" in use("web_search", {"query": "ahşap cephe", "mode": "research"}), "araştırma kaynaksız döndü")
     body = r.fix_citations("Kat yüksekliği 2,60 metre [1]. Uydurma [9].", {1})
     need("[1]" in body and "[9]" not in body, f"olmayan kaynak numarası kaldı: {body}")
     need(r.parse_json('```json\n{"a": 1}\n```') == {"a": 1}, "modelin planı okunamadı")
@@ -205,6 +208,7 @@ def _accounts(_tmp):
     need(g.settings().get("enabled") is not False, "Gemini web açılmadı")
     order = g.order(time.time())
     text = use("gemini_accounts", {"action": "status"})
+    need("hesap" in text, f"hesap durumu boş: {text}")
     if order:
         g.rest(order[0], 600)
         need(g.order(time.time())[:1] != order[:1] or len(order) == 1, "dinlenen hesap yine ilk sırada")
@@ -323,6 +327,8 @@ def _chat(tmp):
         need(_until(lambda: scr.shown), f"cevap gösterilmedi: {scr.logs[-2:]}")
         use("ai_chat", {"action": "code", "site": "claude", "prompt": "merhaba yazan kod"}, scr)
         need(_until(lambda: list(tmp.rglob("*.py"))), "kod dosyaya kaydedilmedi")
+        use("ai_chat", {"action": "continue", "site": "chatgpt", "prompt": "Örnek ver"}, scr)
+        need(_until(lambda: any(a == ("chatgpt", "Örnek ver", False) for a in asked)), f"aynı sohbette devam etmedi: {asked}")
         n = len(asked)
         use("ai_chat", {"action": "develop", "site": "claude", "prompt": "cephe fikri", "rounds": 2}, scr)
         need(_until(lambda: len(asked) >= n + 2), f"birkaç tur konuşulmadı: {len(asked) - n}")
@@ -347,6 +353,13 @@ def _studio(_tmp):
     text = use("web_studio", {"action": "show", "site": "deneme"}, scr)
     need("ekranda" in text, f"site gösterilmedi: {text[:100]}")
     need("yok" in use("web_studio", {"action": "undo", "site": "deneme"}, scr), "geri alınacak sürüm yokken aldı dedi")
+    from plugins import web_studio as plug
+    jobs = []
+    with patch.object(plug, "_run", lambda kind, *_a, **k: jobs.append((kind, k.get("prompt")))):
+        use("web_studio", {"action": "create", "prompt": "kafe sitesi"}, scr)
+        use("web_studio", {"action": "edit", "site": "deneme", "prompt": "başlık yeşil olsun"}, scr)
+        need(_until(lambda: len(jobs) == 2), f"iş başlamadı: {jobs}")
+    need(set(jobs) == {("create", "kafe sitesi"), ("edit", "başlık yeşil olsun")}, f"yanlış iş: {jobs}")
     return True, "siteler listelendi ve gösterildi; sürüm yokken geri almadı"
 
 

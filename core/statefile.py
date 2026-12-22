@@ -55,8 +55,8 @@ def read(path, default):
         with _lock(path):
             try:
                 return _parse(path, kind)                    # another thread has just written it whole
-            except (OSError, ValueError, RecursionError):
-                pass
+            except (OSError, ValueError, RecursionError) as again:
+                _note(path, f"bozuk ({type(again).__name__})")
             try:
                 os.replace(path, path.with_name(path.name + ".bozuk"))
             except OSError:
@@ -84,14 +84,7 @@ def write(path, value, indent=1) -> bool:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
-            try:
-                old = path.read_bytes()
-                json.loads(old)
-                if old.decode("utf-8") != text:
-                    bak = path.with_name(path.name + ".bak")
-                    _swap_bytes(bak, old)
-            except (OSError, ValueError):
-                pass                                         # no earlier version, or a damaged one: no copy of it is kept
+            _keep_good_copy(path, text)
             _replace(tmp, path)
             tmp = None
             return True
@@ -104,6 +97,19 @@ def write(path, value, indent=1) -> bool:
                     tmp.unlink(missing_ok=True)
                 except OSError:
                     _note(path, "geçici dosya kaldırılamadı")
+
+
+def _keep_good_copy(path: Path, new: str) -> None:
+    """What is there now becomes <name>.bak — unless there is nothing, it is damaged, or it is the same."""
+    if not path.exists():
+        return
+    try:
+        old = path.read_bytes()
+        json.loads(old)
+        if old.decode("utf-8") != new:
+            _swap_bytes(path.with_name(path.name + ".bak"), old)
+    except (OSError, ValueError) as e:
+        _note(path, f"yedeği alınamadı ({type(e).__name__})")
 
 
 def _swap_bytes(path: Path, data: bytes) -> None:

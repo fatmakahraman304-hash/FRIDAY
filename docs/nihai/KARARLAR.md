@@ -30,7 +30,13 @@
 - **Bina değişikliğinde "kendi kendine güzelleştirme" kapatıldı.** FRIDAY sonuca bakıp puan verir ama söylenmeyeni
   değiştirmez. Yeni bina kurarken eskisi gibi düzeltmeye devam eder.
 
+- **Denemeler kullanıcının verisine dokunmaz.** Ayrı süreçte, FRIDAY'ın geçici kopyasında, internet kapalıyken çalışır.
+- **pynvml yerine nvidia-ml-py.** Aynı kod; eski paket emekli edildi. pandas ve pydub artık gerekmiyor.
+
 ## Kullanıcıya sorular
+
+- **383 eski dal silinsin mi?** Bugünkü main ile ortak geçmişleri yok, birleştirilemezler (DALLAR.md). Silmek geri alınamaz;
+  siz söylemeden silinmez.
 
 - Ortak hafıza şifrelenip bütün cihazlar yeni QR ile bağlandıktan sonra **eski, şifresiz gist silinsin mi?**
   (Silme kalıcıdır; siz söylemeden silinmez.)

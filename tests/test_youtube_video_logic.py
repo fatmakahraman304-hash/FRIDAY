@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from actions import youtube_video as yt
+from core import outcome
 
 URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
@@ -31,7 +32,7 @@ class YouTubeVideo(unittest.TestCase):
              patch.object(yt, "_get_transcript", return_value="words " * 50), \
              patch.object(yt, "_summarize_with_gemini", return_value="SUMMARY"):
             got = yt.youtube_video({"action": "summarize", "url": URL}, speak=spoken.append)
-        self.assertEqual(got, "SUMMARY")
+        self.assertEqual(outcome.unwrap(got), "SUMMARY")
         self.assertNotIn("SUMMARY", spoken)
 
     def test_summarize_without_link_asks(self):

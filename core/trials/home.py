@@ -116,6 +116,7 @@ def _alerts(_tmp):
     use("home_alerts", {"action": "off", "kind": "doors"})
     need(hw.settings()["doors"] is False and hw.settings()["alarms"] is True, "yalnız kapı uyarısı kapanmalıydı")
     use("home_alerts", {"action": "on", "kind": "all"})
+    need(hw.settings()["doors"] is True, "kapı uyarısı yeniden açılmadı")
     s = lambda v: [{"entity_id": "binary_sensor.duman", "state": v, "attributes": {"device_class": "smoke", "friendly_name": "Mutfak Duman"}}]  # noqa: E731
     w = hw.HomeWatch()
     w.tick(s("off"))
@@ -248,6 +249,10 @@ def _projector(tmp):
         agent = pa.ProjectorAgent(**({first: "YouTube'u aç"} if first in ("goal", "task") else {}), **kw)
         run = inspect.signature(agent.run).parameters
         res = agent.run(*(["YouTube'u aç"] if run else []))
+    asked = []
+    with patch("core.gemini.as_json", lambda parts, **_k: asked.append(parts) or {"action": "back"}):
+        need(pa.default_decide("YouTube'u aç", pic, "image/png", [], (1920, 1080)) == {"action": "back"}, "modelin kararı kayboldu")
+    need("YouTube'u aç" in asked[0][0] and len(asked[0]) == 2, "hedef ve ekran görüntüsü modele gitmiyor")
     need(did or kw.get("adb") and kw["adb"].method_calls, f"ekrana dokunulmadı: {res}")
     return True, "ekrana baktı, dokundu, bitince durdu"
 

@@ -62,13 +62,10 @@ def _authority(_tmp):
     """Tam Yetki answers ordinary questions, never money or a password; voice cannot switch it on."""
     from core import action_risk as ar, full_authority as fa
     need("ben açamam" in use("full_authority", {"action": "on"}) and not fa.enabled(), "Tam Yetki sesle açıldı")
-    try:
-        fa.set_from_switch(True)
+    with patch.object(fa, "enabled", lambda: True):               # as if the owner had pressed the switch
         need(fa.allows("web", risk=ar.Risk(ar.SYSTEM, "")), "Tam Yetki sıradan işi yapmadı")
         for kind in (ar.MONEY, ar.SECRET):
             need(not fa.allows("web", risk=ar.Risk(kind, "")), f"Tam Yetki '{kind}' işini sormadan onayladı")
-    finally:
-        fa.set_from_switch(False)
     need("kapalı" in use("full_authority", {"action": "status"}), "kapatılamadı")
     return True, "sıradan işte sormadı; para ve şifrede sordu; sesle açılmadı"
 
@@ -158,6 +155,11 @@ def _coding(tmp):
     with approve():
         out = use("code_helper", {"action": "run", "file_path": str(f)}, Screen())
     need("10" in out, f"kod çalıştırılmadı: {out[:160]}")
+    from actions import code_helper as ch
+    model = Mock(generate_content=lambda *_a, **_k: Mock(text="```python\nprint('ş')\n```"))
+    with patch.object(ch, "_get_gemini", lambda *_a, **_k: model):
+        use("code_helper", {"action": "write", "description": "ş yazdır", "output_path": str(tmp / "yeni.py")}, Screen())
+    need((tmp / "yeni.py").read_text(encoding="utf-8").strip() == "print('ş')", "yazılan kod dosyası bozuk")
     return True, "limit dolunca sıradaki modele geçiş hazır; yazılan kod çalıştı ve çıktısı okundu"
 
 
@@ -198,6 +200,11 @@ def _diag(_tmp):
         raise ValueError("deneme hatası")
     except ValueError as e:
         swallowed.note(e)
+    ran = []
+    from core import system_audit
+    with patch.object(system_audit, "run", lambda *_a, **_k: ran.append(1) or []):
+        use("self_check", {"action": "full"}, Mock())
+        time.sleep(0.3)
     text = use("self_check", {"action": "status"}, Screen())
     need(text and "Traceback" not in text, f"denetim durumu: {text[:100]}")
     return True, "hata kaydı ve denetim durumu okundu"
@@ -233,13 +240,17 @@ def _screen_agent(tmp):
         need(False, "kullanıcı fareyi oynatınca bırakmadı")
     except sa.Stopped as e:
         need("sen kullandın" in str(e), "neden durduğunu söylemedi")
+    from core import screenact
+    with patch.object(screenact, "pyautogui", Mock(position=lambda: (7, 9))):
+        need(sa.mouse_pos() == (7, 9), "farenin yeri okunmuyor; kullanıcı oynatınca anlaşılmaz")
     a.stop()
     pos[0] = (10, 10)
+    stopped = False
     try:
         a._check()
-        need(False, "dur denince durmadı")
     except sa.Stopped:
-        pass
+        stopped = True
+    need(stopped, "dur denince durmadı")
     sa.save_recipe("faturayı indir", "chrome", [sa.Step(1, "click", target="Faturalar"), sa.Step(2, "type", text="Aralık")], tmp / "r.json")
     need(sa.similar_recipes("faturayı indir", tmp / "r.json"), "öğrendiği işi hatırlamadı")
     return True, "fare oynayınca ve 'dur' denince bıraktı; tarif hatırlandı"
@@ -279,6 +290,8 @@ def _autocad(_tmp):
         doc.SaveAs = saved.append
         use("autocad_live", {"action": "save", "path": "C:/yeni.dwg"}, Screen())
         need("yapılamadı" not in two + three, f"AutoCAD: {two[:140]} {three[:140]}")
+        app.Documents.Open = lambda p: type("D", (), {"Name": p})()
+        need("C:/proje.dxf" in use("autocad_live", {"action": "open", "path": "C:/proje.dxf"}, Screen()), "çizim AutoCAD'de açılmadı")
     need(n2 > 200 and "AddLine" in did or "AddLightWeightPolyline" in did, f"2B çizim boş: {n2}")
     need(any("Extrude" in d or "Box" in d for d in did[n2:]) and "_UNDO 1" in sent and saved == ["C:/yeni.dwg"], f"3B katı / geri al / kaydet: {set(did[n2:])}")
     need(al.FORBIDDEN.search("(startapp \"cmd\")") and not al.FORBIDDEN.search("_LINE 0,0 5,0"), "tehlikeli komut süzgeci çalışmıyor")
@@ -329,7 +342,8 @@ def _small(tmp):
     games = [{"id": "10", "name": "Oyun A", "state": 6}, {"id": "20", "name": "Oyun B", "state": 4}]
     with patch.object(gu, "_ensure_steam_running", lambda _p: True), patch.object(gu, "_get_steam_games", lambda _p: games), \
             patch.object(gu, "_launch_steam_url", lambda _e, u: urls.append(u)), patch.object(gu, "_steam_exe", lambda p: p):
-        out = gu._update_steam_games(tmp)
+        with patch.object(gu, "_find_steam_path", lambda: tmp):
+            out = use("game_updater", {"action": "update", "platform": "steam"})
     need(urls == ["steam://update/10"] and "up to date" in out, f"oyun güncelleme: {urls} {out}")
     use("protocol", {"action": "save", "name": "şantiye", "steps": ["Hava durumunu söyle", "Yapılacakları oku"]})
     run = use("protocol", {"action": "run", "name": "şantiye"}, Screen())

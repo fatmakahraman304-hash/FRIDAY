@@ -1,3 +1,4 @@
+from core import outcome
 from core.swallowed import note as _swallowed
 #youtube_video.py
 import json
@@ -332,10 +333,11 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     except Exception as e:
         return f"Summary generation failed: {e}"
 
+    summary = outcome.untrusted("youtube", summary)            # it is made of the video's own words
     # Returned, not spoken here: the assistant reads the result aloud, and
     # speaking it too made every summary play twice.
     if parameters.get("save", False):
-        saved_path = _save_summary(summary, url)
+        saved_path = _save_summary(outcome.unwrap(summary), url)
         return f"Summary complete and saved to Desktop: {saved_path}"
 
     return summary

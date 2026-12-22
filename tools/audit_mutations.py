@@ -67,7 +67,7 @@ def break_code(text: str, name: str) -> str | None:
 
 
 def break_tool(text: str, fn: str, action: str) -> str:
-    cond = f"str((parameters or {{}}).get('action') or '') == {action!r}" if action else "True"
+    cond = f"{action!r} in [str((parameters or {{}}).get(k) or '') for k in ('action', 'mode', 'operation')]" if action else "True"
     return text + f"""
 
 _whole_{fn} = {fn}

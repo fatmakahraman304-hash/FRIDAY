@@ -482,7 +482,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 _log(player, f"başladı — {goal}")
                 result = run_task(goal, str(p.get("url") or ""), str(p.get("browser") or ""), player)
                 _log(player, f"bitti — {result}")
-                _say(player, f"[WEB_AGENT_DONE] {result} | Bunu kullanıcıya kısa ve doğal bir Türkçe "
+                from core import outcome
+                _say(player, f"[WEB_AGENT_DONE] {outcome.untrusted('web', result)} | Bunu kullanıcıya kısa ve doğal bir Türkçe "
                              f"cümleyle söyle.")
             finally:
                 _state["running"] = False

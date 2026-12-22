@@ -93,10 +93,10 @@ def _level(_tmp):
     use("voice_volume", {"action": "set", "level": 100})
     use("voice_volume", {"action": "softer"})
     need(voice_level.settings()["level"] == 80, "ses kısılmadı")
-    use("voice_volume", {"action": "night_on"})
-    need(voice_level.settings()["night"] is True, "gece modu açılmadı")
     use("voice_volume", {"action": "night_off"})
     need(voice_level.settings()["night"] is False, "gece modu kapanmadı")
+    use("voice_volume", {"action": "night_on"})
+    need(voice_level.settings()["night"] is True, "gece modu açılmadı")
     use("voice_volume", {"action": "set", "level": 100})
     return True, "%100 → %80, gece modu açıldı ve kapandı"
 
