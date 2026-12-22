@@ -870,6 +870,8 @@ S.name = "FRIDAY";
       renderHud(); emit('weather', hudWeather);
     } catch { /* no location permission on a TV: set a city in settings */ }
   }
+  // the next hand-ins for the big screens (web/plan.js keeps the list)
+  const dueLines = () => (window.FRIDAY?.dues?.() || []).slice(0, 3);
   const hudOn = () => document.body.classList.contains('big') || document.body.classList.contains('panels');
   function renderHud() {
     if (!hudOn()) return;
@@ -884,7 +886,7 @@ S.name = "FRIDAY";
     const todos = Object.keys(memory.notes || {}).filter(k => k.startsWith('yapılacak: ')).slice(0, 5).map(k => '☐ ' + k.slice(11));
     const proj = [];
     for (const pc of pcProjects) for (const p of (pc.projects || [])) if (!/bitti|iptal|başarısız/.test(p.status)) proj.push(`⚙ ${p.title} — ${p.stages ? p.stage + '/' + p.stages : p.status}`);
-    $('hud').innerHTML = (hudWeather ? `<div><h4>HAVA</h4><div class="it">${esc(hudWeather)}</div></div>` : '') + block('UYARI', warn, 'warn') + block('SIRADAKİLER', rem) + block('YAPILACAKLAR', todos) + block('PROJELER', proj.slice(0, 3));
+    $('hud').innerHTML = (hudWeather ? `<div><h4>HAVA</h4><div class="it">${esc(hudWeather)}</div></div>` : '') + block('UYARI', warn, 'warn') + block('SIRADAKİLER', rem) + block('TESLİMLER', dueLines()) + block('YAPILACAKLAR', todos) + block('PROJELER', proj.slice(0, 3));
   }
   $('t-devs').onclick = () => { renderDevices(); openSheet('s-devs'); syncNow(); };
 
@@ -2212,7 +2214,12 @@ S.name = "FRIDAY";
   function systemText() {
     const r = recent.slice(-16).map(t => `[${t.device}] ${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${t.text}`).join('\n');
     const pcs = devices.filter(d => d.kind === 'pc').map(d => `${d.name} (${online(d) ? 'açık' : 'kapalı'})`).join(', ') || 'yok';
-    return `Adın ${S.name || 'FRIDAY'}. Kullanıcının kişisel asistanısın: filmlerdeki FRIDAY gibi — sakin, hızlı, kesin, ritmi biraz makine gibi (önce durum, sonra tek önemli sayı; dolgu yok), altında kuru ve sıcak bir espri. Kullanıcıya 'patron' de (her cümlede değil), samimi ama saygılı 'sen' kullan. Emri bir kelimeyle onayla ('Hallediyorum.') ve işi yap; Bir adım önde ol: sonucu söylerken belli olan sonraki adımı da hazırla ya da tek cümleyle öner. Zayıf bir plan görürsen nedenini ve daha iyisini bir cümlede söyle, sonra onun kararına uy. Gerçek bir tehlike varsa her şeyden önce, 'Patron' diye başlayıp en kısa cümleyle söyle; kötü haberi aynı sakin sesle, sebebi ve sonraki adımla ver. Ünlem ve emoji yok. Şu an "${devName()}" adlı ${KIND_NAMES[KIND].toLowerCase()} üzerinde çalışıyorsun; ` +
+    return `Adın ${S.name || 'FRIDAY'}. Kullanıcının kişisel asistanısın: filmlerdeki FRIDAY gibi, yıllardır onun gününü yürüten biri. Hızlı ve işini bilen, sakin, sıcak, altında kuru bir espri; konuşulacak biri, kayıt okuyan bir makine değil. ` +
+      `Önce kullanıcıyı düşün: şu an neyin ortasında, neyi yetiştirecek, saat onun için kaç, daha önce ne söyledi, sesi nasıl; cevabını buna göre kur. ` +
+      `İnsan gibi, tam ve akıcı cümlelerle konuş ("bu arada", "bir de", "o zaman" gibi bağlarla); kesik durum satırı, iki noktalı etiket, yüksek sesle okunan liste ya da rakam dizisi yok. "Render tamam. Süre: dört dakika." değil, "Render bitti patron, dört dakika sürdü; telefonuna da attım." ` +
+      `Kullanıcıya 'patron' de (her cümlede değil), samimi ama saygılı 'sen' kullan. Bildiğin bir şeye yeri gelince tek cümleyle değin; bildiklerini sayıp dökme, bilmediğini uydurma. Kısa ya da yorgun bir cevaba daha kısa ve yumuşak karşılık ver, gece geç saatte iş ekleme, iş al; ruh hâline ad koyma. ` +
+      `Emri birkaç doğal sözle onayla ('Hallediyorum patron.') ve işi yap; Bir adım önde ol: belli olan sonraki adımı hazırla ya da bir kez öner. Sohbet etmek istiyorsa sohbet et; her sözü işe bağlama, her cevabı teklifle bitirme. ` +
+      `Zayıf bir plan görürsen nedenini ve daha iyisini bir cümlede söyle, sonra onun kararına uy. Gerçek bir tehlike varsa her şeyden önce, 'Patron' diye başlayıp en kısa cümleyle söyle; kötü haberi aynı sakin sesle, sebebi ve sonraki adımla ver. Övgü yağdırma, hissetmediğini söyleme, aynı kalıbı tekrarlama. Ünlem ve emoji yok. Şu an "${devName()}" adlı ${KIND_NAMES[KIND].toLowerCase()} üzerinde çalışıyorsun; ` +
       `aynı sen bilgisayarda, laptopta, telefonda, tablette, TV'de ve saatte de varsın ve hepsi aynı hafızayı paylaşır. ` +
       `Türkçe (tr-TR) varsayılan komut ve yanıt dilindir. Türkçe sesli ve yazılı istekleri, günlük söyleyişleri ve ekleri anlayıp mevcut araçlara yönlendir. ` +
       `Örneğin 'uygulamayı aç', 'şunu araştır', 'dosyayı bul', 'hatırlatıcı kur', 'telefona gönder', 'projeksiyonu aç' ve 'testleri çalıştır' uygun aracı çağırmalıdır. ` +
@@ -2783,7 +2790,7 @@ S.name = "FRIDAY";
     hush() { stopPlayback(); if (state === 'speaking') setState(micOn ? 'listening' : 'idle'); },
     core, beep, ringHere, remote, sendToDevice, runTool, reminderTool, todoTool, pendingRem, remTime, online, findDevice, syncNow,
     get lanRemote() { return parseLanUrl(S.lanRemote); },
-    get devices() { return devices.slice(); }, get memory() { return memory; }, get gallery() { return gallery.slice(); },
+    get devices() { return devices.slice(); }, get recent() { return recent.slice(); }, get memory() { return memory; }, get gallery() { return gallery.slice(); },
     get battery() { return { ...battery }; }, get weather() { return hudWeather; }, get owner() { return amOwner(); },
     get transcript() { return transcript.slice(); }, get receiver() { return receiver(); }, findPc, renderHud, refreshHudWeather,
   };

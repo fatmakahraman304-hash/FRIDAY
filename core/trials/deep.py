@@ -564,8 +564,119 @@ def _film_manner(_tmp):
              heads_up.instruction({"due": (time.time() + 900) * 1000, "text": "Toplantı"}), home_watch.instruction([("alarm", "Su kaçağı")])]
     need(all(ln and "patron" in ln.lower() and "efendim" not in ln.lower() for ln in lines), f"hitap filmdeki gibi değil: {lines}")
     prompt = (Path(__file__).resolve().parents[1] / "prompt.txt").read_text(encoding="utf-8")
-    need(all(w in prompt for w in ("ANTICIPATE", "CANDOUR", "DANGER FIRST")), "konuşma tarifi eksik")
-    return True, "mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok"
+    need(all(w in prompt for w in ("THE USER COMES FIRST", "SPEAK LIKE A PERSON", "ANTICIPATE", "CANDOUR", "DANGER FIRST")), "konuşma tarifi eksik")
+    need("machine-like" not in prompt and "hoş geldiniz" not in prompt, "eski robot üslubu duruyor")
+    return True, "mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok; tarif insan gibi konuşmayı istiyor"
+
+
+@trial("same_core")
+def _same_core(_tmp):
+    """The phone's core is the laptop's: same parts, same places, fed by the same load."""
+    import re
+    root = Path(__file__).resolve().parents[2]
+    js, page = ((root / "web" / n).read_text(encoding="utf-8") for n in ("reactor.js", "app.js"))
+    py = (root / "gui" / "reactor.py").read_text(encoding="utf-8")
+    from gui import reactor
+    counts = re.search(r"TICKS=(\d+),SEGMENTS=(\d+),BARS=(\d+),SPARKS=(\d+)", js)
+    need(counts and [int(x) for x in counts.groups()] == [reactor.N_TICKS, reactor.N_SEGMENTS, reactor.N_BARS, reactor.N_SPARKS], "parça sayıları laptoptakinden farklı")
+    num = r"-?\.?\d[\d.]*"
+
+    def rings(text, start, end):
+        part = text[text.index(start):]
+        return [float(x) for x in re.findall(num, part[:part.index(end)])]
+    need(rings(py, "in ((.93", "):") == rings(js, "of [[.93", "]])"), "kesik halkalar laptoptakinden farklı")
+    need(rings(py, "((.855", "))") == rings(js, "[[.855", "]])"), "yük halkaları laptoptakinden farklı")
+    need((root / "web" / "reactor.js").read_bytes() == (root / "dashboard" / "static" / "reactor.js").read_bytes(), "panel başka çekirdek gösteriyor")
+    need("core.setLoad(pc ? pc.cpu : 0" in page, "halkalar laptopun yüküne bağlı değil")
+    from core.sync_hub import health
+    load = health()
+    need(0 <= load.get("cpu", -1) <= 100 and 0 < load.get("ram", -1) <= 100, f"laptopun yükü okunamadı: {load}")
+    return True, f"halkalar, dilimler ve çubuklar aynı; şu an işlemci %{load['cpu']}, bellek %{load['ram']}"
+
+
+@trial("deadlines")
+def _deadlines(_tmp):
+    from datetime import date, datetime, timedelta
+
+    from core import deadlines as dl
+    from memory.memory_manager import load_memory
+    today = date.today()
+    need("Hangi gün" in use("deadlines", {"action": "add", "name": "Villa"}), "tarihsiz teslimi yazdı")
+    need("geçmiş" in use("deadlines", {"action": "add", "name": "Villa", "date": "2020-01-05"}), "geçmiş tarihi kabul etti")
+    need("20 gün kaldı" in use("deadlines", {"action": "add", "name": "Villa projesi", "date": (today + timedelta(days=20)).isoformat()}), "teslim yazılmadı")
+    use("deadlines", {"action": "add", "name": "Ruhsat dosyası", "date": (today + timedelta(days=1)).isoformat()})
+    use("deadlines", {"action": "add", "name": "villa projesi", "date": (today + timedelta(days=10)).isoformat()})
+    scr = Screen()
+    text = use("deadlines", {"action": "list"}, scr)
+    need(text.splitlines()[0].startswith("Ruhsat") and "yarın" in text and "10 gün kaldı" in text and text.count("illa") == 1 and scr.shown, f"liste yanlış: {text}")
+    steps = dl.plan(today + timedelta(days=10), today)
+    need([s[0] for s in steps] == [s[0] for s in dl.STAGES] and all(a[1] <= b[1] for a, b in zip(steps, steps[1:], strict=False)) and steps[-1][1] < today + timedelta(days=10), "plan teslimden önce bitmiyor")
+    need("pafta ve baskı biter" in use("deadlines", {"action": "plan", "name": "villa"}), "plan söylenmedi")
+    now, told = datetime.combine(today, datetime.min.time()).replace(hour=10), {}
+    first = dl.warning(load_memory(), now, told)
+    need(first and first[1] == "Ruhsat dosyası" and "yarın" in dl.instruction(first[1], first[2], today), "yaklaşan teslimi haber vermedi")
+    told[first[0]] = 1
+    need(dl.warning(load_memory(), now, told) is None, "aynı uyarıyı ikinci kez verdi")
+    later = dl.warning(load_memory(), now + timedelta(days=7), told)
+    need(later and later[1] == "Villa projesi", "üç gün kala uyarmadı")
+    need("listeden çıktı" in use("deadlines", {"action": "done", "name": "ruhsat"}) and "Ruhsat" not in use("deadlines", {"action": "list"}), "biten teslim listede kaldı")
+    return True, "yazdı, tarihi düzeltti, sıraladı, geriye plan çıkardı, bir kez uyardı, bitince sildi"
+
+
+@trial("site_diary")
+def _site_diary(tmp):
+    from docx import Document
+
+    import plugins.site_diary as plug
+    from core import site_diary as sd
+    from memory import memory_manager as mm
+    need("yazıldı" in use("site_diary", {"action": "add", "text": "Bodrum perde demiri bağlandı", "project": "Villa"}), "not yazılmadı")
+    use("site_diary", {"action": "add", "text": "Pencere | kapı ölçüsü tutmuyor", "kind": "sorun", "project": "Villa"})
+    use("site_diary", {"action": "add", "text": "Yanlış not"})
+    need("Yanlış not" in use("site_diary", {"action": "undo"}), "son not geri alınmadı")
+    mm.remember("şantiye: 2020-03-02 09:15:00", "karar | Villa | Eski karar", "notes")
+    scr = Screen()
+    text = use("site_diary", {"action": "list"}, scr)
+    need("perde demiri" in text and "sorun · Villa: Pencere / kapı" in text and "Yanlış" not in text and "Eski karar" not in text and scr.shown, f"defter yanlış: {text}")
+    need("notu yok" in use("site_diary", {"action": "list", "project": "Okul"}), "başka projenin notlarını gösterdi")
+    with patch.object(plug, "_folder", lambda: tmp / "rapor"):
+        said = [use("site_diary", {"action": "report", "project": "Villa"}) for _ in range(2)]
+    need(all("rapor" in s and "2 kayıt" in s for s in said) and len(list((tmp / "rapor").glob("*.docx"))) == 2, f"rapor yazılmadı ya da eskisinin üstüne yazdı: {said}")
+    first = sd.write_report(sd.entries(mm.load_memory(), "Villa"), tmp / "rapor", "Villa")
+    doc = Document(str(first))
+    cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
+    need(len(doc.tables) == 2 and "Bodrum perde demiri bağlandı" in cells and "Eski karar" in cells, "Word dosyasında notlar eksik")
+    need(any(p.text == "Sorunlar" for p in doc.paragraphs) and any("Pencere / kapı" in p.text for p in doc.paragraphs), "sorunlar ayrıca toplanmadı")
+    return True, "not yazıldı, geri alındı, projeye göre ayrıldı; Word dosyası açılıp okundu"
+
+
+@trial("user_now")
+def _user_now(_tmp):
+    from datetime import date, datetime, timedelta
+
+    from core import user_now
+    use("deadlines", {"action": "add", "name": "Cephe paftası", "date": (date.today() + timedelta(days=3)).isoformat()})
+    use("todo_list", {"action": "add", "item": "Statikçiyi ara"})
+    text = user_now.block()
+    need("[THE USER RIGHT NOW]" in text and "Cephe paftası" in text and "3 gün kaldı" in text and "Statikçiyi ara" in text, f"kullanıcının durumu eksik: {text}")
+    now = datetime(2026, 12, 22, 2, 10)
+    rows = " ".join(user_now.facts({}, now, worked_min=190, last_spoke=now.timestamp() - 3 * 86400, jobs=["render"],
+                                   reminders=[{"due": (now.timestamp() + 3600) * 1000, "text": "Belediye"}, {"due": (now.timestamp() + 60) * 1000, "text": "iptal", "cancelled": True}]))
+    need(all(w in rows for w in ("gece geç saat", "3 saat", "3 gün", "03:10 Belediye", "render")) and "iptal" not in rows, f"ölçülen bilgiler yanlış: {rows}")
+    need(len(user_now.facts({}, datetime(2026, 12, 22, 10, 0))) == 1, "bilmediği şeyi söylüyor")
+    import main
+    with patch.object(main.FridayLive, "_resume_interrupted_work", lambda *_a: None):
+        live = main.FridayLive(Mock(muted=False))
+    need("[THE USER RIGHT NOW]" in str(live._build_config().system_instruction), "konuşma oturumuna gitmiyor")
+    said = []
+    with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True), \
+            patch("memory.config_manager.get_plugin_config", lambda _n: dict(kept)), patch("memory.config_manager.save_plugin_config", lambda _n, v: kept.update(v)):
+        kept, live.session = {}, object()
+        if 8 <= datetime.now().hour < 23:
+            live._deadline_once()
+            live._deadline_once()
+            need(len(said) == 1 and "Cephe paftası" in said[0], f"teslim uyarısı bir kez söylenmedi: {len(said)}")
+    return True, "saat, teslim, liste, hatırlatma ve çalışma süresi oturuma gitti; bilinmeyen yazılmadı"
 
 
 # ── making things: drawings, video, sites, Blender ───────────────────────────

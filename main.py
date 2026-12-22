@@ -1830,6 +1830,11 @@ class FridayLive:
             mem_str += sync_hub.recent_context()      # what was said on the phone, TV …
         except Exception as exc:
             print(f"[Sync] recent context: {exc}")
+        try:
+            from core import user_now
+            mem_str += user_now.block(getattr(self, "_vigil", None))      # the user's moment: hour, hand-ins, what is open
+        except Exception as exc:
+            print(f"[UserNow] {exc}")
         sys_prompt = _load_system_prompt()
 
         now      = datetime.now()
@@ -2167,7 +2172,7 @@ class FridayLive:
             return False
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
-                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""),
+                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
                    ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
@@ -2401,6 +2406,31 @@ class FridayLive:
                 self.plugin_say(heads_up.instruction(r))
         except Exception as exc:
             print(f"[HeadsUp] {exc}")
+        try:
+            self._deadline_once()
+        except Exception as exc:
+            print(f"[Deadlines] {exc}")
+
+    def _deadline_once(self) -> None:
+        """A hand-in seven, three, one day away or today (core/deadlines.py): one sentence each time, while the user is here."""
+        from datetime import datetime
+
+        from core import deadlines
+        from memory.config_manager import get_plugin_config, save_plugin_config
+        from memory.memory_manager import load_memory
+        now = datetime.now()
+        if not self.session or not 8 <= now.hour < 23 or self._user_away() or not self._is_idle_for_note():
+            return
+        told = dict(get_plugin_config("deadlines").get("told") or {})
+        hit = deadlines.warning(load_memory(), now, told)
+        if hit is None:
+            return
+        key, name, day = hit
+        today = now.date().isoformat()
+        kept = {k: v for k, v in told.items() if k.rsplit("|", 1)[-1] >= today}       # past days are forgotten
+        save_plugin_config("deadlines", {"told": {**kept, key: (day - now.date()).days}})
+        self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
+        self.plugin_say(deadlines.instruction(name, day, now.date()))
 
     async def _watch_home_once(self) -> None:
         """Home Assistant sensors (core/home_watch.py): doors/windows said as they change; smoke, gas,
@@ -3597,8 +3627,9 @@ class FridayLive:
             )
 
         p1 = (
-            f"Greet the user in your usual style: calm, quick, a status report with a dry edge "
-            f"(e.g. the feel of 'Günaydın, patron. Sistemler çevrimiçi.'), mention it is {time_str}"
+            f"Greet the user in your usual manner, as the assistant who knows their day: warm, unhurried, "
+            f"natural sentences (the feel of 'Günaydın patron, erkencisin.'), no status report. Mention it is {time_str}, "
+            f"and if [THE USER RIGHT NOW] holds one thing that matters today, bring that one thing up"
             f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
             f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
         )

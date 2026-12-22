@@ -1,4 +1,4 @@
-"""FRIDAY speaks like the films: 'patron', a close colleague's 'sen', status-first reports, dry wit — overridable by the user."""
+"""FRIDAY speaks like the assistant of the films: a person who knows the user's day, 'patron', 'sen', dry wit — overridable by the user."""
 import re
 import unittest
 from pathlib import Path
@@ -10,15 +10,18 @@ class Persona(unittest.TestCase):
     def test_prompt_carries_the_film_manner(self):
         p = (ROOT / "core" / "prompt.txt").read_text(encoding="utf-8")
         self.assertIn("[ADDRESS AND MANNER — FRIDAY]", p)
-        for must in ('"patron"', '"sen"', "operations AI", "state first", "Never in every sentence", "STANDING INSTRUCTIONS FROM THE USER",
+        for must in ('"patron"', '"sen"', "THE USER COMES FIRST", "SPEAK LIKE A PERSON", "NOTICE.", "caring is not agreeing", "You are an AI", "Never in every sentence", "STANDING INSTRUCTIONS FROM THE USER",
                      "Never during a failure", "No exclamation marks, no emoji"):
             self.assertIn(must, p)
+        # what the user called talking like a robot
+        for gone in ("machine-like", "operations AI", "status first", "operator reporting", "heads-up display", "hoş geldiniz", "Sistemler hazır"):
+            self.assertNotIn(gone, p)
         self.assertLess(p.index("[ADDRESS AND MANNER"), p.index("[ACKNOWLEDGE BEFORE A SILENCE]"))
 
     def test_greeting_follows_it(self):
         m = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn("in your usual style: calm, quick, a status report with a dry edge", m)
-        self.assertIn("Günaydın, patron", m)
+        self.assertIn("as the assistant who knows their day", m)
+        self.assertIn("Günaydın patron", m)
         self.assertNotIn("efendim", (ROOT / "core" / "prompt.txt").read_text(encoding="utf-8"))
         self.assertNotIn('f" Address the user as {name}."', m)
 
@@ -62,6 +65,8 @@ class SpokenLines(unittest.TestCase):
             self.assertIn(word, web)
         self.assertIn("ANTICIPATE", desk)
         self.assertIn("Bir adım önde ol", web)
+        self.assertIn("Önce kullanıcıyı düşün", web)
+        self.assertNotIn("makine gibi (", web)
 
 
 if __name__ == "__main__":

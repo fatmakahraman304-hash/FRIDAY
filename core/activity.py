@@ -71,7 +71,7 @@ _TOOL_NODE = {
     "code_helper": "code", "dev_agent": "code", "github_develop": "code",
     "normal_map": "maps",
     "background_tasks": "tasks", "night_shift": "tasks", "workspace_mode": "tasks",
-    "site_tools": "tasks", "capacity_simulation": "tasks", "control_center": "tasks",
+    "site_tools": "tasks", "site_diary": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
 # Readable verbs for the feed, by tool. Anything missing falls back to the name.
@@ -90,7 +90,7 @@ _TOOL_TEXT = {
     "normal_map": "Harita",
     "background_tasks": "Arka plan görevi",
     "night_shift": "Gece vardiyası", "workspace_mode": "Çalışma modu",
-    "site_tools": "Şantiye hesabı",
+    "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
     "send_message": "Mesaj", "control_center": "Kontrol Merkezi", "apps": "Uygulama",
 }

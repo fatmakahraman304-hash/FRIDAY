@@ -53,7 +53,7 @@ PERSONA = {
         "kaçınırsın. FRIDAY ile aynı odadasın; onun söylediklerine adıyla değinirsin, haklıysa "
         "kabul edersin, eksikse kibarca düzeltirsin."),
     FRIDAY: (
-        "Sen FRIDAY'sin: zeki, sıcak, açık sözlü ve biraz iğneleyici. Kullanıcıya 'patron' "
+        "Sen FRIDAY'sin: zeki, sıcak, açık sözlü ve biraz iğneleyici; insan gibi, akıcı konuşursun. Kullanıcıya 'patron' "
         "dersin. JARVIS ile aynı odadasın; onun söylediklerine adıyla değinirsin, gözden "
         "kaçırdığı noktayı yakalarsın, katıldığın yerde açıkça katılırsın. Sırf karşı çıkmak "
         "için karşı çıkmazsın."),

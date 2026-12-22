@@ -228,7 +228,7 @@ body .dev .dev-x:hover,body .dev .dev-x:focus-visible{color:var(--red);border-co
 @media (prefers-reduced-motion: reduce){.fhud-card,.fhud-card.out{animation:none}.fhud-card.s-running .fhud-disc::before{animation:none}}
 
 /* tools: a line icon over its name */
-body .tools .chip svg{width:22px;height:22px;color:var(--pri);display:block}
+body .tools .chip svg{flex:none;width:22px;height:22px;color:var(--pri);display:block}
 body .tools .chip:has(>svg){display:inline-flex;align-items:center;justify-content:center;gap:8px}
 @media(max-width:720px){body.k-phone .tools{-webkit-mask-image:none!important}
  body .tools .chip:has(>svg){flex-direction:column;gap:7px;padding:13px 6px;font-size:12px}}
@@ -247,4 +247,11 @@ body #side-log:empty::before{content:"Henüz konuşma yok.";color:var(--dim);fon
  body:has(.stark-modules[open]) .stark-read,body:has(#reply:not([hidden])) #wave{display:none}
  body.k-phone .stark-modules .tools{max-height:none;overflow:visible}}
 body.big .stark-status{font-size:max(11px,.85vw)}body.big .ib svg{width:1.5vw;height:1.5vw}body.big .mic svg{width:2vw;height:2vw}
-body.big .stark-nav button{gap:.35vw}body.big .stark-nav button svg{width:1.5vw;height:1.5vw}
+body.big .stark-nav button{gap:.35vw}
+/* a big screen with the modules open: the core gives way instead of being cut at the top */
+body.big:has(.stark-modules[open]) .stark-reticle{width:min(24vw,24vh);height:min(24vw,24vh)}
+body.big.k-projector:has(.stark-modules[open]) .stark-reticle{width:16vh;height:16vh}
+body.panels:has(.stark-modules[open]) .stark-reticle{width:32vh;height:32vh}
+/* six modules beside the side panels: the icon over the word, so long names fit */
+body:is(.big,.panels) .stark-modules .tools .chip:has(>svg){flex-direction:column;gap:5px;padding:9px 4px;white-space:nowrap;font-size:max(11.5px,.72vw)}
+body.big .stark-nav button svg{width:1.5vw;height:1.5vw}
