@@ -4,19 +4,20 @@
 karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yalnız sizin bilgisayarınızda, sistem denetiminde denenebilir.
 *Bozunca yakalandı:* o özelliğin kaç parçası bilerek bozulunca testler ya da denetim fark etti.
 
-**sahte servisle denendi** 88 · **gerçekten denendi** 73 · **cihaz/hesap/program gerekli** 5 · **laptopta denenecek** 1
+**sahte servisle denendi** 88 · **gerçekten denendi** 76 · **cihaz/hesap/program gerekli** 6 · **laptopta denenecek** 1
 
 | Bölüm | Özellik | Durum | Görülen | Bozunca yakalandı | Laptoptaki deneme |
 |---|---|---|---|---|---|
-| A | Doğal dilde konuşma (Türkçe / İngilizce) | sahte servisle denendi | soru modele ulaştı, cevap ve JSON veri geri geldi; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte model, sahte pencere, ses yok) | 2/2 |  |
+| A | Doğal dilde konuşma (Türkçe / İngilizce) | sahte servisle denendi | soru modele ulaştı, cevap ve JSON veri geri geldi; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte model, sahte pencere, ses yok) | 2/2 |  |
+| A | Filmdeki FRIDAY üslubu: 'patron', kısa durum, bir adım önde | gerçekten denendi | mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok | 3/3 |  |
 | A | Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama | gerçekten denendi | 6 kısa cevap bağlandı, 4 yeni istek ayrı tutuldu | 1/1 |  |
 | A | Görev mi sohbet mi ayırma | gerçekten denendi | bağlı ve hazır · denendi: 'Chrome'u aç' → task, 'nasılsın bugün' → chat | 1/1 |  |
 | A | 30 çekirdek çalışma alanı arasında yönlendirme | gerçekten denendi | kod isteği ile çizim isteği farklı alanlara gitti | 1/1 |  |
 | A | 1.000 maddelik yetenek kataloğunda arama | gerçekten denendi | katalogda konuya göre bulundu; anlamsız sözde sonuç yok | 2/2 |  |
 | A | Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri | gerçekten denendi | kod isteği ile çizim isteği farklı alanlara gitti; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi | 1/1 |  |
 | A | Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar) | sahte servisle denendi | soru modele ulaştı, cevap ve JSON veri geri geldi (sahte model) | 2/2 |  |
-| A | Ne yapabildiğini anlatma | gerçekten denendi | Şu an 96 yeteneğim var:; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi | 2/2 |  |
-| B | Gerçek zamanlı sesli konuşma (Gemini Live) | sahte servisle denendi | 92 araç Gemini Live biçimine çevrildi; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte Gemini Live, sahte pencere, ses yok) | 1/1 | Ses oturumu bağlı |
+| A | Ne yapabildiğini anlatma | gerçekten denendi | Şu an 97 yeteneğim var:; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi | 2/2 |  |
+| B | Gerçek zamanlı sesli konuşma (Gemini Live) | sahte servisle denendi | 93 araç Gemini Live biçimine çevrildi; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte Gemini Live, sahte pencere, ses yok) | 1/1 | Ses oturumu bağlı |
 | B | 'Hey FRIDAY' uyandırma kelimesi | sahte servisle denendi | 'Hey FRIDAY' bir kez uyandırdı, başka söz uyandırmadı (sahte konuşma tanıyıcı) | 1/1 |  |
 | B | Bas-konuş kısayolu (Ctrl+Space) | sahte servisle denendi | basınca dinledi, bırakınca sustu, kapanınca açık kalmadı (sahte tuş) | 1/1 |  |
 | B | Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi | sahte servisle denendi | aygıtlar listelendi; çıkarılan kulaklıkta sistem aygıtına döndü; ses gelince ölçtü; gelmeyince mikrofon kapalı olabilir dedi (sahte mikrofon, sahte ses aygıtları) | 2/2 |  |
@@ -33,10 +34,10 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | C | Wi-Fi, güç, kapatma / yeniden başlatma | sahte servisle denendi | ağ durumu, liste, bağlanma; kapatma ancak onayla ve 10 dakika sonraya kuruldu; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adıml (sahte Windows komutu, sahte pencere) | 3/3 |  |
 | C | Pencere ve işlem listesi, pano | sahte servisle denendi | pencere listesi, öne getirme, pano ve işlem listesi; sistem işlemi korundu (sahte pencereler) | 3/3 |  |
 | C | Masaüstü düzenleme, duvar kâğıdı | gerçekten denendi | Desktop organized (by_type): 4 files moved. Hiçbir dosya kaybolmadı; duvar kâğıdı değişti. | 2/2 |  |
-| C | Son işlemi geri alma | gerçekten denendi | iki işlem sondan başa geri alındı; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
+| C | Son işlemi geri alma | gerçekten denendi | iki işlem sondan başa geri alındı; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
 | C | Masaüstü otomasyon paketleri | sahte servisle denendi | tek/çift/sağ tık, sürükle, kaydır; pencere dışı ve 'hayır' engellendi (sahte fare) | — |  |
-| D | Ekran görüntüsünü yapay zekâya gösterme | sahte servisle denendi | ekran görüntüsü doğru boyut ve renkte; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte ekran, sahte pencere, ses yok) | 2/2 |  |
-| D | Kamera görüntüsünü inceleme, kamerayı kapatma | sahte servisle denendi | oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte pencere, ses yok) | 1/1 | Kamerayla tarama |
+| D | Ekran görüntüsünü yapay zekâya gösterme | sahte servisle denendi | ekran görüntüsü doğru boyut ve renkte; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte ekran, sahte pencere, ses yok) | 2/2 |  |
+| D | Kamera görüntüsünü inceleme, kamerayı kapatma | sahte servisle denendi | oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı (sahte pencere, ses yok) | 1/1 | Kamerayla tarama |
 | D | Kitap / nesne tarayıp web'de araştırma | sahte servisle denendi | kitap tarama penceresi doğru konuyla istendi; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi (sahte pencere) | 2/2 | Taranan nesneyi araştırma |
 | D | Ekrandaki yazıyı okuma (OCR) | sahte servisle denendi | resim modele ulaştı, okunan Türkçe yazı aynen döndü (sahte model) | 1/1 |  |
 | D | Gönderilen fotoğraf her modele ulaşıyor (REST, Live, sağlayıcı) | gerçekten denendi | bağlı ve hazır (file_processor/describe) · denendi: fotoğraf REST, Live ve sağlayıcı yoluna ulaşıyor | 2/2 |  |
@@ -56,10 +57,10 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | G | Planlı, kaynaklı araştırma raporu | sahte servisle denendi | kaynak numaraları doğrulandı, uydurma kaynak silindi; planladı, iki sayfa okudu, bulguları doğruladı, kaynaklı raporu yazdı; uydurma kaynak numarasını attı (sahte kaynaklar ve model, sahte sayfalar ve model) | 2/2 |  |
 | G | Alıntıyı kaynağın gerçek metniyle doğrulama | gerçekten denendi | gerçek alıntı kabul, uydurma ret | 1/1 |  |
 | G | Arka plan görevi: başlat, durum, yönlendir, bitir, iptal | sahte servisle denendi | başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor (sahte model) | 4/4 |  |
-| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t122203ee1c şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
+| G | Yeniden başlatınca kaldığı adımdan devam | gerçekten denendi | görev t1222523ed1 şifreli kaydedildi ve doğrulandı; başlatıldı, yönlendirildi, iptal edildi; yeniden açılınca duruyor | 1/1 |  |
 | G | Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) | gerçekten denendi | 6 uzman ajan yüklendi | 1/1 |  |
-| H | Kalıcı hafızaya kaydetme / unutma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
-| H | Hafızada arama, geri çağırma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 1/1 |  |
+| H | Kalıcı hafızaya kaydetme / unutma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 2/2 |  |
+| H | Hafızada arama, geri çağırma | gerçekten denendi | kaydetti, buldu, listeledi, unuttu; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı | 1/1 |  |
 | H | Oturumlar arası özet ve devamlılık | gerçekten denendi | son konuşma ve yarım kalan iş yeni oturuma taşınıyor | 0/1 |  |
 | H | Konuşma geçmişinde arama | sahte servisle denendi | geçmişteki cümle bulundu (sahte ortak hafıza) | 1/1 |  |
 | H | Hafızanın Ayarlar'da görünmesi | sahte servisle denendi | hafıza Ayarlar listesine geliyor (ekransız pencere) | 0/1 |  |
@@ -140,6 +141,9 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | U | Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur) | gerçekten denendi | bağlı ve hazır · denendi: 4 dönüş + aynalama: 63 kapı, pencere ve eşya hesaplanan yerinde, ölçüler aynı | 1/1 |  |
 | U | Yalnız söyleneni değiştirme (gerisi aynen kalır) | gerçekten denendi | bağlı ve hazır · denendi: “balkonu kaldır”: yalnız balkon değişti | 1/1 |  |
 | U | Krokiden ve ödev metninden tasarım | sahte servisle denendi | çekme mesafeleri, TAKS ve KAKS metinden okundu; proje klasörü oluştu; tariften, krokiden ve ödevden proje çizdi; varsayımını söyledi; kural, kontrol ve sürümler okundu (sahte model) | 2/2 |  |
+| U | Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) | gerçekten denendi | merdiven, imar, metraj, eğim, ölçek ve güneş elle hesaplanan değerlerle aynı | 5/6 |  |
+| U | Güneş analizi: cephelerin güneş saati, gölge boyu | gerçekten denendi | merdiven, imar, metraj, eğim, ölçek ve güneş elle hesaplanan değerlerle aynı | 2/2 |  |
+| U | Telefonda su terazisi | cihaz/hesap/program gerekli | Telefonun eğim algılayıcısı gerekir; telefonda Modüller → Şantiye | 0/1 |  |
 | U | Kurallar, sürümler, kontrol | gerçekten denendi | kural hatırlandı, değişiklik yeni sürüm oldu, küçük oda yakalandı; tariften, krokiden ve ödevden proje çizdi; varsayımını söyledi; kural, kontrol ve sürümler okundu | 3/3 |  |
 | V | Aç, 2D plan, 3D katı model, komut, geri al, kaydet | sahte servisle denendi | 2B sete 2801 nesne, 3B modele 98 parça çizildi; geri aldı, kaydetti (sahte AutoCAD) | 4/4 |  |
 | V | AutoCAD programı | cihaz/hesap/program gerekli | AutoCAD henüz bilgisayarında kurulu değil; kurulunca canlı çalışır (Windows COM) | — |  |
@@ -156,7 +160,7 @@ karşısındaki cihaz, hesap ya da model taklitti. **Laptopta denenecek:** yaln�
 | Y | Eklenti inceleme ve onay | gerçekten denendi | incelendi, onaylandı; sonradan değiştirilince reddedildi | 2/2 |  |
 | Y | Uygulamayı kullanmayı öğrenme | sahte servisle denendi | öğrenme başladı; main'e yayın onaysız yapılmadı (sahte kod ajanı) | 1/1 |  |
 | Y | Paket kurma | sahte servisle denendi | listedeki paket onayla kuruldu; tanınmayan paket reddedildi (sahte pip) | 1/1 |  |
-| Z | CPU / RAM / GPU / disk / pil | gerçekten denendi | Linux 6.18.44-fc-v4990, işlemci x86_64 (2 çekirdek, şu an %0), bellek 1.7/7.8 GB, disk 18/; oturum 99 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı g | 2/2 |  |
+| Z | CPU / RAM / GPU / disk / pil | gerçekten denendi | Linux 6.18.44-fc-v4990, işlemci x86_64 (2 çekirdek, şu an %0), bellek 0.7/7.8 GB, disk 19/; oturum 100 araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı  | 2/2 |  |
 | Z | Ağ kontrolü, disk temizliği | sahte servisle denendi | bağlantı doğru yorumlandı; yalnız eski geçici dosya, onaydan sonra silindi (örnek ölçümler) | 2/2 |  |
 | Z | Hata kaydı ve sistem denetimi | gerçekten denendi | hata kaydı ve denetim durumu okundu; kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi | 2/2 |  |
 | Z | İmzalı güncelleme | gerçekten denendi | doğru imza geçti; yabancı imza ve değiştirilmiş sürüm reddedildi; güncelleme penceresi açıldı; bağlantı yokken 'kontrol edemedim' dedi; doğru sürüm geçti; eski, yabancı,  | 2/2 |  |

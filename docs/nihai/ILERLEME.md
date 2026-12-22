@@ -1,7 +1,7 @@
 # FRIDAY nihai çalışma — ilerleme
 
 Kural: main'e dokunulmaz. Her iş ayrı dalda; hepsi `friday/nihai-entegrasyon` dalında birlikte denenir.
-PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birleştirilirse hepsi gelir.
+Açık tek PR **#387**; bütün iş onun içinde. #372–#386 ve #388 kapatıldı, dalları duruyor.
 
 ## Başlangıç fotoğrafı (Aşama 0)
 
@@ -38,6 +38,7 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 | 9 | Denetim: 167 özelliğin her biri gerçekten deneniyor; bozulan yakalanıyor | bitti | denetim/gercek-deneme | [#385](https://github.com/fatmakahraman304-hash/JARV-S/pull/385) | 112 deneme, internet kapalı kopyada ~30 sn. 267 kasıtlı bozmanın 243'ü yakalandı |
 | 8, 10 | Durum dosyaları kesinti / dolu disk / bozulmaya dayanıklı; dış metin her kanalda "veri" diye işaretli | bitti | saglamlik/dosyalar | [#386](https://github.com/fatmakahraman304-hash/JARV-S/pull/386) | yazarken 20 kez öldürülen süreçte dosya hep sağlam; 9 kanalda komut enjeksiyonu testi |
 | 11 | Kaçan bozulmalar için 25 yeni deneme; gerçek Windows'ta çıkan hatalar | bitti | denetim/kalan-bosluklar | [#388](https://github.com/fatmakahraman304-hash/JARV-S/pull/388) | 137 deneme; denemeye bağlı 252 parçanın 252'si bozulunca yakalandı |
+| 12 | Temizlik, filmdeki FRIDAY üslubu, telefon / tablet / TV / projeksiyon arayüzü, şantiye hesapları | bitti | temizlik/cop | #387 içinde | yeni 10 parça bilerek bozuldu, 10'u yakalandı |
 
 ### Aşama 9'da denerken bulunan ve düzeltilen hatalar
 
@@ -59,6 +60,8 @@ PR'lar açık: #372–#387 (tablodaki sırayla) ve #388. Yalnız **#387** birle�
 - Windows'ta program çıktısındaki tek bir bilinmeyen harf bütün cevabı kaybettiriyordu; çalıştırılan kodun Türkçe yazısı bozuluyordu.
 - Ekran kartı sürücüsü çizerken çökerse render hiç yapılmıyordu; artık işlemciyle yeniden çiziliyor ve bu söyleniyor.
 - Gemini hesabı değişirken Chrome penceresi eski sayfada takılabiliyordu ve "ikinci hesap oturum açmamış" deniyordu; artık yeni pencere açılıyor.
+- Her mimari proje çizildiğinde yaklaşık 1 GB bellek alınıp geri verilmiyordu; paftalar artık tek tek yazılıyor (3.179 MB → 327 MB).
+- Mola, toplantı ve su kaçağı uyarılarında modele "Efendim, çalışıyorsunuz" örneği veriliyordu; artık "patron" ve "sen".
 
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).

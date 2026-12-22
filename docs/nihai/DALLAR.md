@@ -23,10 +23,7 @@ Tek dal yeter: **friday/nihai-entegrasyon** hepsini içerir.
 - denetim/gercek-deneme
 - saglamlik/dosyalar
 - denetim/kalan-bosluklar
-
-## Geçici — birleştirilmeyecek
-
-- deneme/windows-hizli (Windows hatasını aramak için açıldı; silinebilir)
+- temizlik/cop
 
 ## Zaten main'de — silinebilir
 

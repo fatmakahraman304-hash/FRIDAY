@@ -1121,7 +1121,9 @@ A3 = (4961, 3508)            # A3 landscape at 300 dpi
 def write_pdf(drawings, path: Path, info: dict) -> Path:
     """One A3 sheet per drawing at 1/100 (1/200 when it would not fit), with the title block."""
     from PIL import Image
-    pages = []
+    path = Path(path)
+    part = path.with_name(path.name + ".part")               # the finished file appears whole
+    part.unlink(missing_ok=True)
     for k, d in enumerate(drawings, 1):
         x0, y0, x1, y1 = d.bounds()
         scale = 100
@@ -1135,6 +1137,8 @@ def write_pdf(drawings, path: Path, info: dict) -> Path:
         page = Image.new("RGB", A3, (255, 255, 255))
         img.thumbnail(A3)
         page.paste(img, ((A3[0] - img.width) // 2, (A3[1] - img.height) // 2))
-        pages.append(page)
-    pages[0].save(path, "PDF", resolution=300, save_all=True, append_images=pages[1:])
-    return Path(path)
+        page.save(part, "PDF", resolution=300, append=k > 1)     # one sheet in memory at a time: each is 52 MB
+        img.close()
+        page.close()
+    part.replace(path)
+    return path

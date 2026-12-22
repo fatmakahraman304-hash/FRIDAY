@@ -11,3 +11,4 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
 5. **(2 dk) Onay.** "Bilgisayarı 10 dakika sonra kapat" deyin. Ekranda soru çıkmalı; **Hayır** deyin.
 6. **(1 dk) Tablo.** Bir Excel dosyasını sürükleyip "Alan sütununa göre sırala" deyin; yeni dosya Excel'de açılmalı.
 7. **(3 dk, isteğe bağlı) Ortak hafıza.** "Ortak hafızayı şifrele" deyin, **kurtarma kodunu kâğıda yazın**, telefonda yeni QR'ı okutun.
+8. **(2 dk) Telefon.** Modüller → Şantiye: teraziyi masada dene. Sonra sesle "güney cephe ne zaman güneş alır?" de.
