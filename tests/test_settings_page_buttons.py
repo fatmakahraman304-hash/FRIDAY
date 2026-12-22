@@ -33,10 +33,6 @@ class SettingsButtons(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, \
              patch.object(config_manager, "CONFIG_DIR", Path(home) / "config"), \
              patch.object(config_manager, "CONFIG_FILE", Path(home) / "config" / "api_keys.json"), \
-             patch.object(memory_manager, "MEMORY_PATH", Path(home) / "long_term.json"), \
-             patch.object(memory_manager, "BACKUP_PATH", Path(home) / "long_term.json.bak"), \
-             patch.object(memory_manager, "ARCHIVE_PATH", Path(home) / "long_term_archive.json"), \
-             patch.object(memory_manager, "_LEGACY_MEMORY_PATH", Path(home) / "none.json"), \
              patch("gui.window.MainWindow._create_desktop_shortcut") as shortcut, \
              patch("gui.window.MainWindow._toggle_autostart") as autostart, \
              patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
@@ -54,6 +50,10 @@ class SettingsButtons(unittest.TestCase):
              patch.object(QMessageBox, "information", staticmethod(lambda *a, **k: 0)), \
              patch.object(QMessageBox, "warning", staticmethod(lambda *a, **k: 0)):
             # the memory page has a "forget" button on every line, and this test presses every button: a memory of its own
+            for name in ("MEMORY_PATH", "BACKUP_PATH", "ARCHIVE_PATH", "_LEGACY_MEMORY_PATH"):
+                own = patch.object(memory_manager, name, Path(home) / f"{name}.json")
+                own.start()
+                self.addCleanup(own.stop)
             memory_manager.remember("deneme kaydı", "unutulacak", "notes")
             from gui.window import MainWindow
             w = MainWindow("")
