@@ -27,66 +27,248 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", t.replace("ı", "i")).strip()
 
 
-# Turkish verbs take the question particle mı/mi/mu/mü (after normalisation: mi/mu)
-_Q_PARTICLE = r"\b(mi|mu|misin|musun|miyim|miyiz|midir|mudur|mi ki|miydi|muydu|misiniz|musunuz)\b"
+# ── how Turkish says it ──────────────────────────────────────────────────────
+# Speech arrives without question marks and with the words in any order ("gönderdin mi mesajı", "kapat ışıkları"),
+# so the sentence is read by its endings, not by its last word:
+#   the question particle or a question word  → asked, not ordered (unless it is a polite "açar mısın")
+#   a conditional ("silsem", "olsa")          → supposed, not ordered (unless an order follows: "ararsa söyle")
+#   a bare verb stem, -sene, -iver, -alım, "… lazım/istiyorum" → an order
+#   a finished verb ("kapattım", "geldi", "gidiyorum") → told, not ordered
+_Q_PARTICLE = r"\b(mi|mu|misin|musun|miyim|miyiz|muyuz|midir|mudur|miydi|muydu|miydin|muydun|misiniz|musunuz|miymis)\b"
+_PARTICLE = re.compile(_Q_PARTICLE)
+_ASK = re.compile(r"\b(ne|nedir|neler|neyi|neye|neyin|nasil|neden|nicin|niye|kac|kacta|kacinci|hangi|hangisi|hangisini|kim|kimdir|"
+                  r"kimin|kimi|nere\w*|nerde\w*)\b")
+
+# imperative stems. The second group is also an ordinary noun or adjective ("aç", "yaz", "at"), so it counts
+# only where an order stands: first, last, before a softener, or after "ve / sonra / da".
+_STEMS = ("caldir calistirt yap kapat sil ekle cikar degistir getir goster gonder kaydet indir yukle baslat durdur olustur ciz tasi buyut "
+          "kucult boya cevir uygula ogret gelistir duzelt duzenle duzenleyip hazirla oku guncelle incele arastir listele "
+          "yazdir kilitle aktar yansit calistir kopyala yapistir sadelestir genislet daralt uzat kisalt yukselt "
+          "alcalt dondur aynala kapla koy birak bitir devam uyandir hatirlat sustur dinle konus soyle gonderme yolla ilet "
+          "paylas ertele temizle bosalt sikistir ayir birlestir bol kaydir sar yavaslat hizlandir ayarla dusur yukari "
+          "kaldir indirme siparis tasarla unut unutma vazgec vazgectim yenile dene tekrarla kontrol test iptal render "
+          "koyulastir ac kapa yaptir calma kes sus gizle sondur yak kis kapatma kapama silme acma yapma degistirme "
+          "izle seyret kur bagla baglan ozetle hesapla olc isimlendir adlandir kapayip acip getirt cagir calistirma dur bekle "
+          "basla gec don gir cik gel git otur kos cal sec isaretle doldur topla cizdir yazdirma tamamla onayla reddet").split()
+_NOUNISH = set("ac yaz at ara bak bul al ver sor kos gec don cal kur dur kes kis sar yak bol sec devam test kontrol render "
+               "siparis iptal gel git gir cik otur sus yap dene koy dinle bekle birak yukari ayir kapa izle cikar".split())
+# common Turkish verb stems: as a sentence's last word they are an order, and they tell "kaldırsam" (a verb) from "Hasan"
+_VERBS = set("""ac acikla aciklat adlandir ag ak aktar al alcalt algila alistir an anlas anlat ara arala arastir art artir as asil at
+ata atla avla ayarla ayik ayikla ayir azal azalt bagisla bagla bak bakin baglan bas basla baslat batir bayil bekle bekletme belirle belirt bez
+beze bil bildir bile bin birak biriktir birles birlestir bit bitir bol bos bosal bosalt boya boz bozul bul bulas bulustur bur buyu buyult buyut cag cagir
+cak cal caldir calis calistir carp cek cekil cevir cevirt cevrele ciftle cik cikar cikart ciz cizdir cogalt cok cokert cop coz cozdur dagit dal
+daralt daya de degis degistir dek del denetle dene denkle derle devret devir dik dikle dil dile dinle diz dizdir dik dog dogra dogrula
+dogrult dok doku dokun doldur dolas dolastir don dondur donustur dose dov duplike dur durdur durula dus dusun dusur duy duyur duzelt duzenle duzle eg
+egil ek ekle ekletme eksilt ele elle emret en engelle eri erit ertele es esitle esle eslestir esnet et etiketle evir evet ez filtrele fircala
+firlat formatla gec gecir geciktir gel genislet genisle ger gerdir getir getirt gez gezdir gir giris git giy gizle gom gonder gor gorun goster goturt gotur gozat
+gul guncelle guzellestir hafiflet harca hatirla hatirlat havalandir haz hazirla hazirlat hedefle hesapla hizala hizlandir hisset ic icer iliskilendir ilerle ilerlet ilet incele inceltt incelt
+in indir inan ip iptal ise iste isaretle isit islat isle isimlendir it itele izle kac kaldir kal kalinlastir kap kapa kapat kapla kar karala karart karis
+karistir karsila karsilastir kas kat katla kay kaydet kaydir kaynat kaz kazan kenarla kes kesistir kestir kilitle kir kirala kirp kirpt kis kisalt kisitla kiyasla koklat kontrol
+kopar kopyala kopyalat kork koru kos koy koyulastir koyult kucult kullan kur kurcala kurtar kurtul kus lekele listele mahvet mirildan mola mutlu nakset ne negatif numaralandir
+nitele nokta odakla ode odul oku okut okutt ol olc olcekle olcul oldur olustur on onar onayla oner optimize ortala ort ot otele otur oturt oy oyna oynat ozetle ozellestir oz
+parla parlat patlat pakle paketle paylas pis pisir planla poz programla puanla raporla resimle renklendir reddet rotala sabitle sac sag sagla sakla salla san sar sat savur say saydir
+sayfala sec seg sekillendir sendele ser serbest sergile sev seyret sez sifirla sifrele sik sikistir sil sildir simule sinirla sirala siva siyir sok sokul sol son sondur sonlandir sor sorgula
+soy soyle sozles sul sula sun sunum sur surdur sus sustur suz tak takip takla tamamla tamir tan tani tanimla tanit tara tart tasarla tasi tasit tat taz tazele tekrarla temizle
+temizlet teslim test tikla titret topla toparla toplat tut tutustur tuz tuzla ucur uc ugra ulas ulastir unut uret us uygula uyandir uyar uyarla uydur uyu uyut uz uzaklastir uzat uzlas
+var vazgec ver vur yak yakala yakinlastir yaklas yaklastir yap yapistir yaptir yar yarat yardim yarat yas yasla yat yatir yavasla yavaslat yay yayinla yaz yazdir ye yedekle yedir yeg yenile
+yerlestir yetis yetistir yik yika yikat yil yirt yogunlastir yoket yokla yolla yont yor yorumla yudum yukle yuksel yukselt yumusat yurut yuru yut yuvarla yuvarlat yuz zenginlestir ziple ziyaret zorla""".split())
+_ALL_STEMS = set(_STEMS) | _NOUNISH
+_VOICE = ("", "ma", "me", "abil", "ebil", "yabil", "yebil", "il", "ul", "in", "un", "n", "lar", "ler", "ayim", "tir", "dir")
+
+
+def _conditional(word: str) -> bool:
+    """kaldırsam, eklesek, yapmasan, olsa, biterse — a verb with -sa/-rsa, not a name ending in -san."""
+    m = re.match(r"^(\w+?)(?:y?s[ae](?:m|k|n|niz|lar|ler|ydi\w*)?)$", word)
+    if not m or _COND_NOT.match(word):
+        return False
+    root = m.group(1)
+    if re.search(r"([aeiu]r|m[ae]z|iyor|uyor|mis|mus|acak|ecek|di|du|ti|tu)$", root) and len(root) > 3:
+        return True                                      # biterse, olmazsa, geliyorsa
+    if root in ("ol", "var", "yok", "ne"):
+        return root != "ne"
+    for v in _VOICE:
+        if root.endswith(v):
+            base = root[:len(root) - len(v)] if v else root
+            if base in _VERBS or (base.endswith("d") and base[:-1] + "t" in _VERBS):
+                return True
+    return False
+
+_SOFT = r"(?:sana|sene|sanaya|iver(?:sene)?|iver|uver(?:sene)?|iverin|in|un|yin|yun|iniz|unuz|yiniz|yunuz)"
+_ORDER_FORM = re.compile(r"^\w{2,}?(?:(?<=[a-z]{2})(?:sana|sene)|[iu]ver(?:sene|sen|in)?|(?:y?[ae]lim))$")
+_NEED = re.compile(r"\b(\w+m[ae]n(i|iz|izi)?|\w+m[ae]n[iu]) (lazim|gerek|gerekiyor|istiyorum|rica ediyorum|isterim)\b"
+                   r"|\b(istiyorum|isterim|lazim|olsun|olmasin|kalsin|dursun|gitsin|yapilsin|acilsin|kapansin|baslasin)\b")
+_SOFTENER = {"bakalim", "artik", "biraz", "hemen", "simdi", "lutfen", "ya", "hadi", "bi", "bir", "o", "zaman", "da", "de", "sunu",
+             "bunu", "onu", "su", "bana", "beni", "tamam", "gitsin", "daha", "once", "sonra", "bari", "yine", "friday", "jarvis"}
+_LINK = {"ve", "sonra", "da", "de", "hadi", "evet", "tamam", "peki", "olur", "hayir", "yok", "lutfen", "bana", "sen", "simdi", "once",
+         "friday", "jarvis", "artik", "bi", "bir"}
+_TELL = re.compile(r"\b(masal|fikra|hikaye|saka|bilmece|siir)\w*\b")
+_EXPLAIN = re.compile(r"\b(anlat|anlatsana|acikla|aciklasana|acikliyor|aciklar|anlatir|tarif et|ogretsene)\b")
+_LOOKFIRST = re.compile(r"\b(bak|baksana|arastir|bul|ara|kontrol et|ogren|sor|soyle|goster)\b( \w+){1,}")
+
+_POLITE = re.compile(r"\b\w+(ar|er|ir|ur|abilir|ebilir|iver|uver|r) (misin|musun|misiniz|musunuz)\b|\blutfen\b|"
+                     r"\brica (etsem|ediyorum|edecegim)\b|^(can|could|would|will) you\b|\bplease\b")
+_COND_NOT = re.compile(r"^(kasa|masa|kisa|yoksa|mesela|hisse|kose|ise|herkese|firsat\w*|insan\w*|usak|arsa\w*|nese\w*|eksen|lisans\w*|"
+                       r"\w+(sana|sene)|\w+iversen|esas\w*|asansor\w*|piyasa\w*|pansiyon|hassas|klasor\w*|kesin|nasilsa|neyse|kimse\w*|"
+                       r"aksam|yuksek\\w*|yasak|aksak|kesek|topsa|adrese?|ayse|hatice\\w*|musa|elbise\w*|adrese|sese|derse|mese|tasa\w*|yasa\w*|kurse|merkese|noktasa|salsa|hepse|sirasa|bolmesa)$")
+_WOULD = re.compile(r"\b(acaba|mumkun|ileride|ilerde|bir gun|bu(ndan)? sonra bir gun|obur gun|ne olurdu|becerebilir)\b"
+                    r"|\b(miydin|muydun|miydi)\b|\b\w+(ken|kesilirse|giderse) (de )?(\w+ )*\w+ (misin|musun|mu|mi)\b"
+                    r"|\b(sen|siz)\b.*\b(da|de)\b \w+(abil|ebil)\w* (misin|musun|misiniz|musunuz)\b"
+                    r"|\byap(ar|abilir) mi\b|\bif i (asked|said|wanted)\b|\bwould you be able\b|\bcould you ever\b|\bis it possible\b"
+                    r"|\b(istesem|desem|dersem)\b.*\b(yapar|yapabilir|kurar|acar|eder)\b")
 _STATUS = re.compile(
-    r"(\b(yukledin|kurdun|yaptin|bitirdin|actin|kaydettin|gonderdin|indirdin|ogrendin|bitti|tamamlandi|hazir|calisiyor|"
-    r"oldu|yuklendi|kuruldu|indi|basladi|durdu|acildi|kapandi|var|devam ediyor|guncelledin|kontrol ettin|test ettin|duzelttin|calistirdin|baslattin|tamamladin|sildin|tasidin)\w*\s+" + _Q_PARTICLE + r")"
-    r"|\b(yuklu|kurulu|acik|kapali|bagli|hazir|aktif|calisir durumda|guncel)\s+" + _Q_PARTICLE +
-    r"|\b(nereye|nerede|ne zaman|neden|nicin|nasil)\b[^?]*\b\w+(din|dun|dın|dün|tin|tun)\b\s*\??$"
-    r"|\b(ne durumda|ne asamada|nerede kaldi|ne zaman biter|ne kadar kaldi|durum ne|durumu ne)\b"
+    r"\b\w{2,}(di|du|ti|tu|dim|din|dun|tin|tun|dik|duk|tik|tuk|diniz|dunuz|mis|mus|yor|iyor|uyor) " + _Q_PARTICLE +
+    r"|\b(hazir|acik|kapali|yuklu|kurulu|bagli|aktif|guncel|dolu|bos|tamam|var|yok|calisir|kilitli|sarjda\w*|bitmek uzere|calisir durumda) " + _Q_PARTICLE +
+    r"|\b(hala|halen) .*" + _Q_PARTICLE +
+    r"|\b(nereye|nerede|nerde|ne zaman|neyi|hangi|hangisini|kaci?|neler|ne)\b[^?]*\b\w+(din|dun|tin|tun|dik|duk|tik|tuk|mistik|mustuk|miştik)\b"
+    r"|\b(ne durumda|ne asamada|kacinci asama\w*|ne kadar kaldi|ne kadar surer|ne zaman (biter|cikar|hazir|bitecek|cikacak|gelir)|"
+    r"durum ne|durumu ne|ne oldu|ne yapiyor?sun|neler yapiyor?sun|nasil gidiyor|nerde kaldi\w*|nerede kaldi\w*|kac (dakika|saat|gun|adim) kaldi)\b"
+    r"|\b(pil|pilin|sarj|sarjin)\b.*\bkac\b|\bkac\b.*\b\w*(im|um|imiz|umuz|n) var\b|\b(simdi|su an|su anda)\b.*\b\w+yor\b"
+    r"|\bhangi (\w+ )?(bagli|acik|calisiyor|caliyor|yuklu|asama\w*|adim\w*)\b|\bkacinci \w+(yiz|yim|sin|siniz|da|de)\b"
+    r"|\b(ne|neler) (degisti|eklendi|silindi|geldi|bitti|kaldi)\b|\bkac \w+ kaldi\b|\bdegil mi\b"
     r"|\b(is it done|did you|have you|is it (ready|installed|finished|running)|what'?s the status|how far)\b")
-_HOW = re.compile(r"\b(nasil (yapilir|yaparim|yapabilirim|yapiyorsun|olur|calisir|kullanilir|acilir|kurulur)|"
-                  r"ne(ler)? yapabil\w*|neler yapars\w*|"
-                  r"ne ise yarar|nedir|ne demek|nasil bir sey|how (do|can|does|to)|what is|what does)\b")
-_HYPO = re.compile(r"\b(ileride|ilerde|bir gun|istesem|desem|dersem|yapsam|olsa|olursa|olsaydi|acaba|"
-                   r"yapabilir mi|yapar mi|becerebilir mi|mumkun mu|if i (asked|said|wanted)|"
-                   r"would you be able|could you ever|is it possible)\b")
-_FEEDBACK = re.compile(r"\b(begenmedim|begendim|olmamis|olmus|guzel olmus|kotu olmus|yanlis olmus|harika olmus|"
-                       r"super olmus|tam istedigim|istedigim gibi degil|boyle olmaz|bu olmadi|"
-                       r"yanlis anladin|beni yanlis anladin|yanlis duydun|oyle demedim|"
-                       r"bunu demedim|ben oyle demedim|beni anlamiyorsun|beni yanlis anliyorsun|"
-                       r"anlamadin|yanlis anliyorsun|"
-                       r"i don'?t like|you misunderstood|that's not what i said|looks (good|bad))\b")
-_CHAT = re.compile(r"^(selam|merhaba|naber|nasilsin|gunaydin|iyi aksamlar|iyi geceler|tesekkur(ler)?|sagol|"
-                   r"eyvallah|tamam|peki|anladim|harika|super|evet|hayir|hi|hello|thanks|thank you|ok|okay)\b")
-_COMMAND_END = re.compile(r"\b(yap|kur|ac|kapat|sil|ekle|cikar|degistir|getir|goster|gonder|kaydet|indir|yukle|baslat|"
-                          r"durdur|dur|iptal et|iptal|vazgec|olustur|ciz|render al|tasi|buyut|kucult|boya|cevir|uygula|ogren|ogret|"
-                          r"yapin|kurun|acin|silin|ekleyin|gelistir|duzelt|hazirla|bul|ara|yaz|oku|cal|"r"kontrol et|test et|guncelle|incele|duzenle|arastir|listele|acikla|ozetle|yeniden baslat|"
-                          r"make|build|create|install|open|close|delete|remove|add|change|show|send|save|render|start|stop|"
-                          r"fix|move|paint|draw)\b[^?]*[.!]?$")
+_HOW_EN = re.compile(r"\bhow (do|can|does|to)\b|\bwhat (is|does|are)\b|\bwhy\b")
+_ABILITY = re.compile(r"\b(ne|neler) (yapabil|biliyor|bilir)\w*\b")
+_FEEDBACK = re.compile(
+    r"\b(begenmedim|begendim|begenmedi\w*|sevmedim|sevdim|bayildim|olmamis|olmus|yakismamis|yakismis|"
+    r"tam istedigim|istedigim gibi|boyle olmaz|bu olmadi|simdi oldu|iste (bu|boyle)|eline saglik|aferin|bravo|"
+    r"harika|super|mukemmel|berbat|cirkin|rezalet|sacmala\w*|fena degil|idare eder|ne bicim|yavassin|hizlisin|"
+    r"(yine|gene|hala) (yanlis|ayni hata\w*|bozuk)|yanlis (anladin|anliyorsun|duydun|yaptin|cizdin|olmus)|"
+    r"anlamadin|anlamiyorsun|(oyle|bunu|boyle) (ben )?(demedim|istemedim)|daha iyiydi|daha guzeldi|"
+    r"hosuma git\w*|hic (guzel|iyi|gercekci|hos)|kotu ol\w+|iyi is|yanlis bu|cok (kotu|sacma|kalabalik)|sevmedi\w*|"
+    r"i don'?t like|you misunderstood|that's not what i said|looks (good|bad))\b|\bbu \w+ degil \w+$")
+_CHAT = re.compile(r"^(selam|merhaba|naber|ne haber|nasilsin|gunaydin|iyi (aksamlar|geceler|gunler)|tesekkur\w*|sag ?ol\w*|"
+                   r"eyvallah|tamam|peki|anladim|evet|hayir|olur|hos ?ca ?kal|gorusuruz|kolay gelsin|allah \w+|aynen|bence( de)?|"
+                   r"neyse|hmm*|hm|sey|ee+|of|uf|ya|hadi ya|hi|hello|thanks|thank you|ok|okay)\b")
+_CHAT_Q = re.compile(r"^(nasilsin|naber|ne haber|iyi misin)\b")
+_TOLD = re.compile(r"\b\w{2,}(yorum|yoruz|yorlar|yor|dim|dum|tim|tum|dik|duk|tik|tuk|diler|dular|tiler|tular|di|du|ti|tu|"
+                   r"misti\w*|mustu\w*|mistim|mustum|mis|mus|misler|muslar|acagim|ecegim|acagiz|ecegiz|acak|ecek|"
+                   r"meyecegim|mayacagim|irim|erim|arim|urum|iriz|eriz|ariz|uruz)\b")
+_TOLD_NOT = {"simdi", "kendi", "hadi", "pardi", "yedi", "kedi", "cadi", "hindi", "adi", "tadi", "yardim", "adim", "bidi", "gidi", "vazgectim",
+             "altti", "gunduz", "ustu", "ortu", "kutu", "kotu", "odti", "sinirti", "dortu", "gumus", "yumus", "yemis", "gecmis", "gelecek", "icecek",
+             "yiyecek", "dilim", "bolum", "resmi", "ismi", "cami", "yatirim", "tasarim", "cizim", "urum", "verim", "durum", "yarim"}
+_ABOUT = re.compile(r"\b\w*(gunum|yogunum|yorgunum|hastayim|mutluyum|uzgunum|acim)$|^hos bulduk|\b\w+(deyim|dayim|teyim|tayim|deyiz|dayiz)\b|^(ben|biz|hava|bugun hava|canim|karnim|basim)\b|^(sen|siz)\b.*\b(iyisin|guzelsin|harikasin|\w+sin|\w+sun)\b")
+_EN_ORDER = re.compile(r"\b(make|build|create|install|open|close|delete|remove|add|change|show|send|save|render|start|stop|"
+                       r"fix|move|paint|draw|turn|set|play)\b")
 
 
-# a polite request is a command: "yapar mısın?", "kurabilir misin?", "lütfen …", "can you …"
-_POLITE = re.compile(r"\b\w+(ar|er|ir|ur|abilir|ebilir|iver|ıver) (misin|musun|misiniz|musunuz)\b|\blutfen\b|\brica (etsem|ediyorum)\b|"
-                     r"^(can|could|would|will) you\b|\bplease\b")
+def _stem(word: str) -> str:
+    """'yapsana', 'yapiver', 'yapin' → 'yap' when that is an order, else ''."""
+    if word in _ALL_STEMS:
+        return word
+    for cut in ("ivermeni", "iversene", "uversene", "iversen", "uversen", "iverin", "sanaya", "sana", "sene", "iver", "uver", "yiver",
+                "iniz", "unuz", "yin", "yun", "in", "un"):
+        if word.endswith(cut) and len(word) > len(cut) + 1:
+            root = word[:-len(cut)]
+            for r in (root, root[:-1] if root.endswith("y") else root,
+                      root[:-1] + "t" if root.endswith("d") else root):         # gidiver → git
+                if r in _ALL_STEMS and not (cut in ("in", "un") and r in _NOUNISH):
+                    return r
+    return ""
+
+
+def _order(words: list[str]) -> bool:
+    """Is there an imperative in these words?"""
+    if len(words) > 1 and words[-1] in _VERBS - {"var", "bit", "son", "on", "ne", "ol", "en", "es", "sol", "cok", "say", "an", "bos", "evet",
+                                                "bas", "kar", "dil", "tuz", "yas", "yil", "gul", "oy", "sac", "yar", "ot", "mola", "us", "ek", "kac", "kal", "de"}:
+        return True                                      # Turkish ends an order with the bare verb
+    if len(words) >= 4 and words[-1] == "de" and _conditional(words[1]):
+        return True                                      # "Ali ararsa meşgul de"
+    for i, w in enumerate(words):
+        if _ORDER_FORM.match(w) and w not in ("bakalim", "olalim", "halim", "salim", "zalim", "talim", "selim", "kalim", "bizsene"):
+            return True
+        root = _stem(w)
+        if not root:
+            if (w in ("et", "edin") and i) or (w == "ol" and i and words[i - 1] not in ("sag", "var", "eksik")):
+                return True
+            continue
+        if root not in _NOUNISH or w != root:
+            return True
+        before, after = words[:i], words[i + 1:]
+        if len(words) > 2 and words[-1] in ("de", "diye") and root == "yaz":
+            return True                                  # "anneme yaz geliyorum de"
+        if not after or not before or after[0] in _SOFTENER or before[-1] in _LINK:
+            return True
+        if len(after) <= 3 and not _TOLD.search(" ".join(after)) and any(b.endswith(("i", "u", "a", "e")) for b in before[-1:]):
+            return True                                  # "bana şunu aç televizyonda"
+    return False
+
+
+def _told(t: str) -> bool:
+    return any(m.group(0) not in _TOLD_NOT for m in _TOLD.finditer(t))
 
 
 def kind(text: str) -> str:
     t = _norm(text)
+    mark = t.endswith("?")
+    parts = [p.strip() for p in re.split(r"[.,;:!?]+", t) if p.strip()]
+    t = " ".join(re.findall(r"[\w']+", t))
     if not t:
         return "chat"
-    question = t.endswith("?") or re.search(_Q_PARTICLE + r"\s*\??$", t) is not None
-    if _STATUS.search(t) and (question or "durum" in t or "status" in t):
-        return "status"
-    strong = re.search(r"\b(istesem|desem|dersem|yapsam|soylesem|olsaydi|ileride|ilerde|if i (asked|said|wanted))\b", t)
-    if strong:
-        return "hypothetical"
-    if _POLITE.search(t) and not _STATUS.search(t):
-        return "task"
-    if _HYPO.search(t) and not re.search(r"\b(simdi|hemen|now)\b", t):
-        return "hypothetical"
-    if _HOW.search(t) and (question or t.startswith(("nasil", "how", "what"))):
-        return "how"
-    if _FEEDBACK.search(t) and not _COMMAND_END.search(t):
-        return "feedback"
-    if _COMMAND_END.search(t) and not question:
-        return "task"
-    if _CHAT.search(t) and len(t.split()) <= 4:
+    words = t.replace("'", " ").split()
+    words = [w for w in words if len(w) > 1 or w in ("o",)]
+    while words and words[0] in ("friday", "jarvis", "ya", "yani", "sey", "ee", "bi", "hey") and len(words) > 1:
+        words = words[1:]
+    t2 = " ".join(words)
+    if not t2:
         return "chat"
-    if question:
-        return "status" if _STATUS.search(t) else "how" if _HOW.search(t) else "chat"
-    return "task"
+    order = _order(words) or bool(_NEED.search(t2)) or bool(_EN_ORDER.search(t2) and not mark)
+    particle = bool(_PARTICLE.search(t2))
+    asks = particle or bool(_ASK.search(t2)) or mark or bool(_HOW_EN.search(t2))
+    if _CHAT_Q.search(t2) or re.search(r"^(hos ?ca ?kal|bence( de)?|sag ?ol|kolay gelsin)$", t2) or re.search(r"^allah \w+ (olsun|versin|korusun)$", t2):
+        return "chat"
+    conditional = [w for w in words if _conditional(w)]
+    explain = bool(_EXPLAIN.search(t2)) and not _TELL.search(t2)
+    strong = _WOULD.search(t2)
+
+    # supposed
+    if strong and not (_POLITE.search(t2) and re.search(r"\b(simdi|hemen|lutfen)\b", t2)):
+        if not (order and not asks):
+            return "hypothetical"
+    if conditional and "rica etsem" not in t2:
+        wish = re.search(r"\b(iyi olur|guzel olur|sevinirim)\b", t2)
+        if wish and not asks:
+            return "task"
+        if not order or (asks and not _order(words[-1:])):
+            return "hypothetical" if not _ABILITY.search(t2) else "how"
+    # politely ordered
+    if _POLITE.search(t2) and not _STATUS.search(t2):
+        return "how" if explain else "task"
+    if explain and not particle:
+        return "how"
+    # asked
+    if asks:
+        look = _LOOKFIRST.match(t2) or _LOOKFIRST.search(" ".join(words[:3]) + " x x")
+        if order and look and not mark:
+            return "task"                                # "bir bak bakalım mail gelmiş mi"
+        if _FEEDBACK.search(t2) and not particle and not _ASK.search(re.sub(r"\bne bicim\b", "", t2)):
+            return "feedback"
+        if _STATUS.search(t2) or (mark and "durum" in t2):
+            return "status"
+        if order and not particle and not mark and _order(words[-2:]) and len(words) > 3 \
+                and not re.search(r"\b(kac|kaca|kacta) \w+", t2):
+            return "task"                                # "ne varsa sil", "neden olmuyor bi düzelt"
+        return "how"
+    # judged, with or without a correction: the last clause decides ("yanlış anladın, müziği kapat")
+    if _FEEDBACK.search(t2):
+        rest = _FEEDBACK.sub(" ", t2).split()
+        return "task" if order and _order(rest) else "feedback"
+    if _CHAT.search(t2) and not (order and len(words) > 1):
+        return "chat"
+    if order:
+        # someone else did it, or it is being told: "Ahmet ışığı kapatmış yine", "arkadaşım araba al-mış"
+        last = parts[-1].split() if parts else words
+        if _told(" ".join(last)) and not _order(last) and not _NEED.search(t2):
+            return "chat"
+        return "task"
+    if _told(t2) or _ABOUT.search(t2) or len(words) <= 2:
+        return "chat"
+    return "task"                                        # "iki katlı, havuzlu bir villa": what is wanted, unsaid verb
+
+
+def is_statement(text: str) -> bool:
+    """The user told something about the world ("o dosyayı ben silmiştim"), nothing to do about it."""
+    t = " ".join(re.findall(r"[\w']+", _norm(text)))
+    return kind(text) == "chat" and len(t.split()) >= 3 and _told(t)
 
 
 ACTS = {"task", "feedback"}
@@ -142,7 +324,15 @@ def guard(name: str, args: dict, said: str) -> str:
     # never changes anything either
     if k == "chat" and _is_question(said) and not _POLITE.search(_norm(said)):
         return not_a_command(said)
+    # told, not asked for: nothing is deleted, sent, bought or switched off because of it
+    if _CANNOT_UNDO.search(f"{name} {' '.join(str(v) for k_, v in (args or {}).items() if k_ in ('action', 'mode', 'op', 'command'))}") \
+            and is_statement(said):
+        return not_a_command(said)
     return ""
+
+
+_CANNOT_UNDO = re.compile(r"(delete|remove|uninstall|erase|format|clear|send|post|publish|share|buy|order|pay|shutdown|restart|"
+                          r"sleep|lock|cancel|install|message|email|call|sil|gonder|kapat)", re.I)
 
 
 def _is_question(text: str) -> bool:

@@ -435,6 +435,10 @@ INTENT_CASES = {
     "Blender yüklü mü?": "status", "Blenderı yükledin mi?": "status", "proje bitti mi?": "status",
     "merdiveni nereye koydun?": "status", "ileride ev istesem yapabilir misin?": "hypothetical",
     "bu ne işe yarar?": "how", "ne yapabiliyorsun?": "how", "nasılsın": "chat", "teşekkürler friday": "chat",
+    # as speech gives them: no question mark, any word order, half sentences, corrections
+    "gönderdin mi mesajı": "status", "kapat ışıkları": "task", "bu nasıl yapılır": "how", "silsem geri gelir mi": "hypothetical",
+    "yok onu değil soldakini sil": "task", "o dosyayı ben silmiştim": "chat", "Ali ararsa meşgul de": "task",
+    "yine yanlış yaptın": "feedback", "saat kaç": "how", "yarın Ankara'ya gidiyorum": "chat",
 }
 
 
