@@ -2431,7 +2431,7 @@ class FridayLive:
         if not 8 <= now.hour < 23:
             return
         from core import away
-        gone = away.should_push("deadline", away.input_idle_seconds())      # nobody at the desk: the phone, even with its page closed
+        gone = self._user_away() and away.should_push("deadline", away.input_idle_seconds())      # nobody at the desk: the phone, even with its page closed
         if not gone and (not self.session or self._user_away() or not self._is_idle_for_note()):
             return
         memory = mm.load_memory()

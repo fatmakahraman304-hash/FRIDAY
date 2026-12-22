@@ -753,7 +753,7 @@ def _one_memory(_tmp):
 def _user_now(_tmp):
     from datetime import date, datetime, timedelta
 
-    from core import user_now
+    from core import away, user_now
     use("deadlines", {"action": "add", "name": "Cephe paftası", "date": (date.today() + timedelta(days=3)).isoformat()})
     use("todo_list", {"action": "add", "item": "Statikçiyi ara"})
     text = user_now.block()
@@ -766,7 +766,8 @@ def _user_now(_tmp):
     _main, live = _session()
     need("[THE USER RIGHT NOW]" in str(live._build_config().system_instruction), "konuşma oturumuna gitmiyor")
     said = []
-    with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True):
+    with patch.object(live, "plugin_say", said.append), patch.object(live, "_user_away", lambda: False), patch.object(live, "_is_idle_for_note", lambda: True), \
+            patch.object(away, "input_idle_seconds", lambda: 9999.0):          # only talking, hands off the mouse: still here
         live.session = object()
         if 8 <= datetime.now().hour < 23:
             live._deadline_once()
@@ -775,12 +776,11 @@ def _user_now(_tmp):
             from core import deadlines
             from memory.memory_manager import load_memory
             need(deadlines.told(load_memory()), "söylenen uyarı öbür cihazlara yazılmadı")
-            from core import away
             from memory import memory_manager as mm
             for key in list(deadlines.told(load_memory())):
                 mm.forget(deadlines.SAID + key, "notes")
             sent = []
-            with patch.object(away, "should_push", lambda *_a: True), patch.object(away, "push_to_phones", lambda t, b: sent.append(b) or len(sent) - 1):
+            with patch.object(live, "_user_away", lambda: True), patch.object(away, "push_to_phones", lambda t, b: sent.append(b) or len(sent) - 1):
                 live._deadline_said = float("-inf")
                 live._deadline_once()
                 need(not deadlines.told(load_memory()), "telefona ulaşmayan uyarıyı söylenmiş saydı")
