@@ -66,7 +66,7 @@ Açık tek PR **#387**; bütün iş onun içinde. #372–#386 ve #388 kapatıld�
 **Birleştirme sırası.** 1.1–2.3 birbirinden bağımsız. 2.4'ten sonrakiler üst üste açıldı: her dal kendinden
 öncekilerin hepsini içerir. En kolayı: yalnız `friday/nihai-entegrasyon` dalını birleştirmek (hepsi orada).
 
-**Gerçek Windows + gerçek Blender 5.3 (GitHub, 2026-12-22): 2382 test çalıştı, 15 atlandı, 0 hata.** Main'in son koşusunda bu iş 4 hatayla kırmızıydı.
+**Gerçek Windows + gerçek Blender 5.3 (GitHub, 2026-12-22): 2402 test, 16 atlandı, 0 hata.** Main'in son koşusunda bu iş 4 hatayla kırmızıydı.
 
 Entegrasyon (`friday/nihai-entegrasyon`, bütün dallar): **2319 geçti, 87 atlandı** (Linux, 2026-12-22).
 Atlananlar Windows'a özgü ya da Blender isteyen testler; Blender testleri ayrıca gerçek Blender ile çalıştırıldı.
