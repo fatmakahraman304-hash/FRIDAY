@@ -24,7 +24,7 @@ class AccountSwitch(unittest.TestCase):
 
         async def state():
             last[0] = next(seen, last[0])
-            return {"editor": True, "url": last[0]}
+            return {"editor": True, "url": last[0]} if last[0] else {}
 
         async def go(_url):
             pass
@@ -41,6 +41,12 @@ class AccountSwitch(unittest.TestCase):
 
     def test_going_back_to_the_first_account_waits_too(self):
         self.assertEqual(self.opened(0, ["https://gemini.test/u/1/app", "https://gemini.test/app"])["url"], "https://gemini.test/app")
+
+    def test_a_page_that_did_not_come_is_asked_for_again(self):
+        new = "https://gemini.test/u/1/app"
+        self.assertEqual(self.opened(1, [""] * 30 + [new])["url"], new)
+        with self.assertRaisesRegex(g.Unavailable, "sayfası açılmadı"):
+            self.opened(1, [""])
 
     def test_an_account_that_is_not_signed_in_is_still_said(self):
         with self.assertRaises(g.Unavailable):

@@ -82,7 +82,8 @@ class Files(unittest.TestCase):
         code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom core import statefile\nn = 0\n"
                 "while True:\n    n += 1\n    statefile.write(sys.argv[2], {'n': n, 'dolgu': 'x' * 200000})\n")
         for i in range(20):
-            proc = subprocess.Popen([sys.executable, "-c", code, str(ROOT), str(self.p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # the interpreter itself: in a venv on Windows sys.executable is a launcher, and killing it leaves the writer for a moment
+            proc = subprocess.Popen([getattr(sys, "_base_executable", None) or sys.executable, "-c", code, str(ROOT), str(self.p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             end = time.monotonic() + 10
             while not self.p.exists() and time.monotonic() < end:
                 time.sleep(0.01)

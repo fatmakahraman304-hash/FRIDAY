@@ -290,18 +290,27 @@ class GeminiWeb(BgWindow):
         await self.ensure()
         await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
 
-    async def _open(self, account: int) -> dict:
-        await self._goto(self.url_for(account))
+    async def _settle(self, account: int) -> tuple[dict, bool]:
+        """(what the page shows, is it this account's page). The last account's page can still be there for a moment."""
         st: dict = {}
         for i in range(30):
             st = await self.state()
             at = re.search(r"/u/(\d+)/", st.get("url", ""))
-            # the last account's page can still be there for a moment: give Chrome time to leave it
-            old = (int(at.group(1)) if at else 0) != int(account) and i < 12
-            if st.get("login") or st.get("captcha") or (st.get("editor") and not old):
-                break
+            mine = bool(st.get("url")) and (int(at.group(1)) if at else 0) == int(account)
+            if st.get("login") or st.get("captcha") or (st.get("editor") and (mine or i >= 12)):
+                return st, mine
             await asyncio.sleep(0.5)
+        return st, False
+
+    async def _open(self, account: int) -> dict:
+        for _again in range(2):                              # a page that did not come is asked for once more
+            await self._goto(self.url_for(account))
+            st, mine = await self._settle(account)
+            if mine or st.get("login") or st.get("captcha"):
+                break
         url = st.get("url", "")
+        if not url:
+            raise Unavailable(f"hesap {account + 1} sayfası açılmadı")
         # Google sends an account number it does not know back to /u/0 (or sign-in).
         if account and f"/u/{account}/" not in url and "accounts.google" not in url:
             raise Unavailable(f"hesap {account + 1} bu Chrome'da oturum açmamış")
