@@ -243,6 +243,8 @@ CATALOG = [
     ("X", "Yazılım geliştirme", [
         ("Kod yazma, açıklama, çalıştırma", ["tool:code_helper/write", "tool:code_helper/run"]),
         ("Kodlama ajanı: proje geliştir, durum, devam", ["tool:dev_agent", "code:core/coding_router.py:ladder"]),
+        ("Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)",
+         ["code:actions/dev_agent.py:_tree_digest", "run:dev_approval"]),
         ("GitHub: hazırla, geliştir, test, yayınla, birleştir", ["tool:github_develop/develop", "tool:github_develop/test",
                                                                  "tool:github_develop/merge", "bin:git"]),
         ("Web sitesi / oyun tasarlama (Arena)", ["tool:web_studio/create", "tool:web_studio/edit", "run:web"]),
@@ -410,6 +412,39 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_dev_approval():
+    """A throw-away project: one yes covers the same command on the same files only; another command, a new
+    package or a file changed afterwards is asked again. Nothing is run or installed."""
+    import contextlib
+    import io
+    from unittest import mock
+    from actions import dev_agent
+    asked = []
+
+    def request(key, title, detail, run, **kw):
+        asked.append(detail)
+        run()
+        return "[TAM_YETKI] denetim"
+    saved = list(dev_agent._GRANTS)
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+            mock.patch("core.confirm.request", side_effect=request):
+        d = Path(tmp)
+        (d / "main.py").write_text("print(1)\n", encoding="utf-8")
+        try:
+            dev_agent._GRANTS.clear()
+            dev_agent._approve(d, [], "python main.py")
+            dev_agent._approve(d, [], "python main.py")                  # same → not asked
+            dev_agent._approve(d, [], "python main.py --baska")          # other command → asked
+            dev_agent._approve(d, ["paket-x"], "")                       # new package → asked
+            (d / "main.py").write_text("print(2)\n", encoding="utf-8")
+            dev_agent._approve(d, [], "python main.py")                  # changed file → asked
+        finally:
+            dev_agent._GRANTS[:] = saved
+    ok = len(asked) == 4
+    return ok, ("aynı komut tekrar sorulmadı; farklı komut, yeni paket ve değişen dosya yeniden soruldu"
+                if ok else f"{len(asked)} soru soruldu (4 olmalıydı)")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +510,7 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "dev_approval": _run_dev_approval,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 

@@ -85,7 +85,7 @@ class AgentAndDevTests(unittest.TestCase):
 
     def test_dev_agent_runs_without_waiting(self):
         from actions import dev_agent
-        with On(), mock.patch.object(dev_agent, "_APPROVED", {}):
+        with On(), mock.patch.object(dev_agent, "_GRANTS", []):
             confirm.bind(lambda *a: None, lambda: None)
             try:
                 self.assertTrue(dev_agent._approve(Path("/tmp/fa-proj"), ["requests"], "python main.py"))
