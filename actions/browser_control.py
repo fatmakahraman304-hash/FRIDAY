@@ -124,26 +124,6 @@ def _normalize_url(url: str) -> str:
     return url
 
 
-def _user_agent() -> str:
-    if _OS == "Windows":
-        return (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
-    if _OS == "Darwin":
-        return (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
-    return (
-        "Mozilla/5.0 (X11; Linux x86_64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    )
-
-
 def _real_profile_dir(browser: str) -> str:
     home  = Path.home()
     local = os.environ.get("LOCALAPPDATA", "")
@@ -1194,10 +1174,6 @@ class _BrowserSession:
         except Exception:
             return outcome.unverified("browser_control", "navigation result unknown; inspect page", operation="reload")
 
-    async def close_browser(self) -> str:
-        await self._async_close()
-        return outcome.done("browser_control", browser=self.browser_name, closed=True)
-
 class _SessionRegistry:
     """Manages all active browser sessions."""
 
@@ -1600,7 +1576,7 @@ def _request_browser_input(params, response, player, session_memory):
     risk = _input_risk(request, before)
     detail = (f"Sayfa: {before[1]}\nİşlem: {json.dumps(request, ensure_ascii=False)}\n"
               f"Risk: {risk.label}{(' — ' + risk.reason) if risk.reason else ''}. "
-              "Yalnızca ekrandaki hedef uygunsa onaylayın.")
+              "Yalnızca ekrandaki hedef uygunsa onayla.")
 
     def execute():
         try:

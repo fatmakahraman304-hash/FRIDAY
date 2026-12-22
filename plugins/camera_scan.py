@@ -19,7 +19,7 @@ def run(parameters, player=None, session_memory=None):
 
     def capture():
         request()  # thread-safe UI signal; no widget is created on this worker
-        return "status=unverified action=camera_scan — çekim istendi; sonucu ekrandan kontrol edin."
+        return "status=unverified action=camera_scan — çekim istendi; sonucu ekrandan kontrol et."
 
     return confirm.request("camera_scan", "Kameradan tek kare al",
                            "Masaüstü kamerasından bir görüntü alınacak ve mevcut kamera analizine aktarılacak.", capture)

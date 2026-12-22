@@ -49,14 +49,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "model":
             model = str((parameters or {}).get("name") or "").strip()
             if not model:
-                return "NVIDIA model kimliğini belirtin."
+                return "NVIDIA model kimliğini belirt."
             models = nvidia_account.available_models(refresh=True, verified_only=True)
             if model not in models:
-                return ("Model, NVIDIA hesabınızda doğrulanamadı. "
-                        "MOTOR VE SAĞLAYICILAR içinden YENİLE'yi kullanın.")
+                return ("Model, NVIDIA hesabında doğrulanamadı. "
+                        "MOTOR VE SAĞLAYICILAR içinden YENİLE'yi kullan.")
             from memory.config_manager import save_plugin_config
             save_plugin_config("coding", {"nvidia_models": [model]})
             return f"Kodlamada önce {model}, ardından diğer NVIDIA modelleri ve Gemini denenir."
         return status()
     except Exception:
-        return "Kodlama durumuna ulaşılamadı. NVIDIA ayarlarını ve interneti kontrol edin."
+        return "Kodlama durumuna ulaşılamadı. NVIDIA ayarlarını ve interneti kontrol et."

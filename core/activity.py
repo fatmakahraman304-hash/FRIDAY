@@ -71,7 +71,7 @@ _TOOL_NODE = {
     "code_helper": "code", "dev_agent": "code", "github_develop": "code",
     "normal_map": "maps",
     "background_tasks": "tasks", "night_shift": "tasks", "workspace_mode": "tasks",
-    "capacity_simulation": "tasks", "control_center": "tasks",
+    "site_tools": "tasks", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
 # Readable verbs for the feed, by tool. Anything missing falls back to the name.
@@ -90,6 +90,7 @@ _TOOL_TEXT = {
     "normal_map": "Harita",
     "background_tasks": "Arka plan görevi",
     "night_shift": "Gece vardiyası", "workspace_mode": "Çalışma modu",
+    "site_tools": "Şantiye hesabı",
     "capacity_simulation": "Kapasite simülasyonu",
     "send_message": "Mesaj", "control_center": "Kontrol Merkezi", "apps": "Uygulama",
 }
@@ -267,11 +268,6 @@ def recent(limit: int = 60) -> list[Event]:
 def counts() -> dict[str, int]:
     with _lock:
         return dict(_counts)
-
-
-def last_hit() -> dict[str, float]:
-    with _lock:
-        return dict(_last_hit)
 
 
 @dataclass(frozen=True)

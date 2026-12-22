@@ -752,7 +752,7 @@ def _request_desktop_input(params, response, player, session_memory):
     risk = _input_risk(request, before)
     detail = (f"Pencere: {before[2]}\nUygulama: {before[1]}\n"
               f"İşlem: {json.dumps(request, ensure_ascii=False)}\n"
-              f"Risk: {risk.label}{(' — ' + risk.reason) if risk.reason else ''}. Yalnızca bu hedef için onaylayın.")
+              f"Risk: {risk.label}{(' — ' + risk.reason) if risk.reason else ''}. Yalnızca bu hedef için onayla.")
 
     def execute():
         try:

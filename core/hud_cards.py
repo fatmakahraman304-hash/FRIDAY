@@ -62,6 +62,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "application_learning": ("UYGULAMA ÖĞRENİLİYOR", "◈", ("name",)),
     "camera_scan": ("KAMERA TARAMASI", "◉", ()),
     "scan_research": ("NESNE ARAŞTIRMASI", "⌕", ("subject",)),
+    "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
     "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),
     "gallery": ("GALERİ", "▤", ("query", "action")),
@@ -294,7 +295,7 @@ _LOG_RULES: tuple[tuple[str, dict], ...] = (
     (r"Yeni (FRIDAY )?sürüm", {"id": "update", "kind": "info", "title": "GÜNCELLEME", "icon": "⟳", "value": "YENİ SÜRÜM", "detail": "Ayarlar → Genel → GÜNCELLE", "state": "ok"}),
     (r"Phone connected|Telefon bağlandı", {"id": "phone", "kind": "info", "title": "TELEFON", "icon": "▯", "value": "BAĞLANDI", "detail": "uzaktan kumanda hazır", "state": "ok"}),
     (r"Günaydın — sabah brifingi", {"id": "brief", "kind": "info", "title": "SABAH BRİFİNGİ", "icon": "☀", "value": "GÜNAYDIN", "detail": "haberler, takvim, hava", "state": "ok"}),
-    (r"Siz yokken", {"id": "away", "kind": "info", "title": "SİZ YOKKEN", "icon": "⌂", "value": "ÖZET", "detail": "", "state": "ok"}),
+    (r"Sen yokken", {"id": "away", "kind": "info", "title": "SEN YOKKEN", "icon": "⌂", "value": "ÖZET", "detail": "", "state": "ok"}),
     (r"Background task started — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "running"}),
     (r"Background task finished — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "ok"}),
     (r"Background task failed — ", {"kind": "action", "title": "ARKA PLAN GÖREVİ", "icon": "⧗", "state": "fail"}),
@@ -317,7 +318,7 @@ def log_cards(line: str) -> list[dict]:
                 card["id"] = "task:" + title[:60]
                 card["detail"] = title[:80]
             elif card.get("id") == "away":
-                card["detail"] = text.split("Siz yokken", 1)[1].strip(" :—-")[:80]
+                card["detail"] = text.split("Sen yokken", 1)[1].strip(" :—-")[:80]
             return [card]
     return []
 

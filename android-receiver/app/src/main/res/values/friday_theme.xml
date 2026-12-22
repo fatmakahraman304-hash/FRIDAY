@@ -1,5 +1,5 @@
 <resources><style name="Theme.Friday" parent="android:style/Theme.Material.NoActionBar">
-<item name="android:fontFamily">sans</item><item name="android:colorAccent">#a77bff</item>
-<item name="android:windowBackground">#07061a</item><item name="android:statusBarColor">#07061a</item>
-<item name="android:navigationBarColor">#07061a</item><item name="android:windowLightStatusBar">false</item>
+<item name="android:fontFamily">sans</item><item name="android:colorAccent">#35d4ff</item>
+<item name="android:windowBackground">#02070d</item><item name="android:statusBarColor">#02070d</item>
+<item name="android:navigationBarColor">#02070d</item><item name="android:windowLightStatusBar">false</item>
 </style></resources>

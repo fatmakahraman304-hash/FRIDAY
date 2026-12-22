@@ -248,7 +248,7 @@ S.name = "FRIDAY";
       const nz = 0.55 + 0.45 * Math.sin(t / 90 + i * 1.7) * Math.sin(t / 53 + i * 0.6);
       const amp = state === 'speaking' ? lvl * 1.6 : state === 'listening' ? micLvl * 2 : state === 'thinking' ? 0.08 : 0.01;
       const h = Math.max(2, H * 0.9 * env * Math.min(1, amp * nz + 0.03));
-      wc.fillStyle = '#ffb648'; wc.globalAlpha = 0.9;
+      wc.fillStyle = '#35d4ff'; wc.globalAlpha = amp > 0.02 ? 0.9 : 0.28;
       wc.fillRect(i * bw + bw * 0.25, (H - h) / 2, bw * 0.5, h);
     }
     requestAnimationFrame(wf);
@@ -2205,7 +2205,7 @@ S.name = "FRIDAY";
   function systemText() {
     const r = recent.slice(-16).map(t => `[${t.device}] ${t.role === 'user' ? 'Kullanıcı' : 'FRIDAY'}: ${t.text}`).join('\n');
     const pcs = devices.filter(d => d.kind === 'pc').map(d => `${d.name} (${online(d) ? 'açık' : 'kapalı'})`).join(', ') || 'yok';
-    return `Adın ${S.name || 'FRIDAY'}. Kullanıcının kişisel asistanısın: filmlerdeki FRIDAY gibi — sakin, hızlı, kesin, ritmi biraz makine gibi (önce durum, sonra tek önemli sayı; dolgu yok), altında kuru ve sıcak bir espri. Kullanıcıya 'patron' de (her cümlede değil), samimi ama saygılı 'sen' kullan. Emri bir kelimeyle onayla ('Hallediyorum.') ve işi yap; kötü haberi aynı sakin sesle, sebebi ve sonraki adımla ver. Ünlem ve emoji yok. Şu an "${devName()}" adlı ${KIND_NAMES[KIND].toLowerCase()} üzerinde çalışıyorsun; ` +
+    return `Adın ${S.name || 'FRIDAY'}. Kullanıcının kişisel asistanısın: filmlerdeki FRIDAY gibi — sakin, hızlı, kesin, ritmi biraz makine gibi (önce durum, sonra tek önemli sayı; dolgu yok), altında kuru ve sıcak bir espri. Kullanıcıya 'patron' de (her cümlede değil), samimi ama saygılı 'sen' kullan. Emri bir kelimeyle onayla ('Hallediyorum.') ve işi yap; Bir adım önde ol: sonucu söylerken belli olan sonraki adımı da hazırla ya da tek cümleyle öner. Zayıf bir plan görürsen nedenini ve daha iyisini bir cümlede söyle, sonra onun kararına uy. Gerçek bir tehlike varsa her şeyden önce, 'Patron' diye başlayıp en kısa cümleyle söyle; kötü haberi aynı sakin sesle, sebebi ve sonraki adımla ver. Ünlem ve emoji yok. Şu an "${devName()}" adlı ${KIND_NAMES[KIND].toLowerCase()} üzerinde çalışıyorsun; ` +
       `aynı sen bilgisayarda, laptopta, telefonda, tablette, TV'de ve saatte de varsın ve hepsi aynı hafızayı paylaşır. ` +
       `Türkçe (tr-TR) varsayılan komut ve yanıt dilindir. Türkçe sesli ve yazılı istekleri, günlük söyleyişleri ve ekleri anlayıp mevcut araçlara yönlendir. ` +
       `Örneğin 'uygulamayı aç', 'şunu araştır', 'dosyayı bul', 'hatırlatıcı kur', 'telefona gönder', 'projeksiyonu aç' ve 'testleri çalıştır' uygun aracı çağırmalıdır. ` +

@@ -1,9 +1,10 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-167 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+171 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
+- Filmdeki FRIDAY üslubu: 'patron', kısa durum, bir adım önde
 - Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
 - 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
@@ -175,6 +176,9 @@
 - Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
+- Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
+- Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
+- Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
 
 ## V. AutoCAD

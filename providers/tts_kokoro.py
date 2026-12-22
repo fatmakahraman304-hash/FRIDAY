@@ -103,7 +103,7 @@ PROVIDER = {
     "id": "kokoro",
     "kind": "tts",
     "label": "Kokoro-FastAPI (yerel)",
-    "hint": "Yerel ses sunucusu; ayrıca kurup başlatın. Türkçe desteğini seçili seste doğrulayın.",
+    "hint": "Yerel ses sunucusu; ayrıca kurup başlat. Türkçe desteğini seçili seste doğrula.",
     "requires": ("httpx",),
     "catalog": (
         {"id": "local", "label": "Kokoro-FastAPI (yerel)", "local": True,

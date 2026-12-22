@@ -119,7 +119,7 @@ def local_analysis(snapshot):
             and values["battery_plugged_in"] is False):
         notices.append("Pil %20 veya altında ve şarja bağlı görünmüyor.")
     if values["incomplete"]:
-        notices.append("Bazı kaynaklar ölçülemedi; aşağıdaki hatalara bakın.")
+        notices.append("Bazı kaynaklar ölçülemedi; aşağıdaki hatalara bak.")
     return notices or ["Bu anlık ölçümde belirlenen eşik aşılmadı; bu, donanımın sağlıklı olduğunu kanıtlamaz."]
 
 _CIM_SCRIPT = r'''

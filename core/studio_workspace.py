@@ -113,7 +113,7 @@ class Workspace:
             if record_id and old is None:
                 raise ValueError("Düzenlenecek kayıt bulunamadı.")
             if old and expected_updated is not None and old["updated"] != expected_updated:
-                raise ValueError("Kayıt başka bir pencerede değişti; yeniden açın.")
+                raise ValueError("Kayıt başka bir pencerede değişti; yeniden aç.")
             if old and (old["kind"] == "task") != (kind == "task"):
                 raise ValueError("Görev türü diğer kayıt türlerine dönüştürülemez; yeni kayıt oluşturun.")
             if kind != "task" and (due or priority not in (None, "Normal")):
@@ -141,7 +141,7 @@ class Workspace:
             db.execute("BEGIN IMMEDIATE")
             current = self._get(db, record_id)
             if current is None or current["updated"] != expected_updated:
-                raise ValueError("Kayıt değişti veya silindi; yeniden açın.")
+                raise ValueError("Kayıt değişti veya silindi; yeniden aç.")
             version = db.execute("SELECT data FROM versions WHERE seq=? AND record_id=?",
                                  (seq, record_id)).fetchone()
             if version is None:
@@ -175,7 +175,7 @@ class Workspace:
             if row is None:
                 return False
             if expected_updated is not None and row["updated"] != expected_updated:
-                raise ValueError("Kayıt değişti; silmeden önce yeniden açın.")
+                raise ValueError("Kayıt değişti; silmeden önce yeniden aç.")
             db.execute("DELETE FROM versions WHERE record_id=?", (record_id,))
             removed = db.execute("DELETE FROM records WHERE id=?", (record_id,)).rowcount
             removed += db.execute("DELETE FROM tasks WHERE id=?", (record_id,)).rowcount

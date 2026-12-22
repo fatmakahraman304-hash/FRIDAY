@@ -240,12 +240,6 @@ def t_image():
 
 
 # ── kod ajanı ve yeni yetenek ─────────────────────────────────────────────────
-def _git_changes() -> set:
-    try:
-        out = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
-        return {line[3:].strip() for line in out.stdout.splitlines() if line.strip()}
-    except Exception:
-        return set()
 
 
 def _wait_job(seconds: float):
@@ -329,6 +323,7 @@ def t_learn_skill():
         return _r(WARN, f"Bu bilgisayarda araç yalıtımı yok ({how}); öğrenilen araçlar güvenlik için kapalı",
                   "Windows 10/11'de AppContainer gerekir; Linux'ta 'sudo apt install bubblewrap'.")
     with LONG:
+        _sweep_audit_leftovers()
         name = ls.free_name("denetim_toplama_araci")
         try:
             src, problems, agent = learned.generate("iki sayıyı toplayan bir araç (a ve b parametreleri)", name)

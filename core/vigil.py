@@ -113,7 +113,7 @@ def instruction(note: dict) -> str:
         example = "'Saat gecenin ikisi, patron. Yarın da bir gün; istersen kaldığın yeri not edeyim.'"
     else:
         fact = f"The user has been working for {_span(note['minutes'])} without a real break."
-        example = "'Efendim, üç saattir aralıksız çalışıyorsunuz. Kısa bir mola fena olmazdı.'"
+        example = "'Patron, üç saattir aralıksız çalışıyorsun. Kısa bir mola fena olmazdı.'"
     return ("[CARE_NOTE] " + fact + " Say so once, the way FRIDAY would — one warm, dry sentence "
             f"with the real figure, e.g. {example} No lecture, no health advice, no repeating it. "
             "If they say they will keep going, accept it at once ('Peki, patron.'). Do not call any tool. "

@@ -405,7 +405,7 @@ def _ambiguous(hits: list[dict], target: str) -> bool:
 
 
 def _choose_device(hits: list[dict]) -> str:
-    return "Birden fazla cihaz eşleşti; hangisini istiyorsunuz? " + ", ".join(
+    return "Birden fazla cihaz eşleşti; hangisini istiyorsun? " + ", ".join(
         f"{name_of(e)} ({e.get('entity_id', '')})" for e in hits[:10])
 
 

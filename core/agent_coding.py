@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from core import claude_coding, codex_coding, friday_agent
+from core import claude_coding, friday_agent
 from core.identity import BACKUP_DIRS, HIDDEN_PREFIXES
 
 AGENT_TIMEOUT = 45 * 60          # one agent round, seconds (a whole site or app takes a while)
@@ -244,49 +244,6 @@ def _claude_fail(code, lines, err) -> str:
 
 
 # ── Codex ────────────────────────────────────────────────────────────────────
-
-def _codex_event(line: str, log) -> None:
-    try:
-        ev = json.loads(line)
-    except ValueError:
-        return
-    item = ev.get("item") or ev.get("msg") or {}
-    kind = item.get("type") or item.get("item_type") or ev.get("type", "")
-    if "command" in kind or kind == "exec_command_begin":
-        cmd = item.get("command") or item.get("cmd") or ""
-        if isinstance(cmd, list):
-            cmd = " ".join(cmd)
-        if cmd:
-            log(f"  Çalıştırıyor: {str(cmd)[:140]}")
-    elif "file_change" in kind or "patch" in kind:
-        changes = item.get("changes") or []
-        paths = [c.get("path", "") for c in changes if isinstance(c, dict)] if isinstance(changes, list) \
-            else list(changes) if isinstance(changes, dict) else []
-        if paths:
-            log("  Düzenliyor: " + ", ".join(Path(p).name for p in paths[:4]))
-
-
-def _run_codex(folder: Path, prompt: str, log) -> str:
-    import tempfile
-    with tempfile.TemporaryDirectory(prefix="friday-codex-agent-") as tmp:
-        reply = Path(tmp) / "reply.txt"
-        cmd = [*codex_coding._command(), "--ask-for-approval", "never", "exec",
-               "--sandbox", "workspace-write", "--skip-git-repo-check", "--json",
-               "--cd", str(folder), "--output-last-message", str(reply), "-"]
-        code, lines, err = _stream(cmd, folder, prompt, lambda ln: _codex_event(ln, log), AGENT_TIMEOUT)
-        if reply.is_file() and reply.read_text(encoding="utf-8", errors="replace").strip():
-            return reply.read_text(encoding="utf-8", errors="replace").strip()
-    diag = (err + "\n".join(lines[-5:])).casefold()
-    if any(w in diag for w in ("not logged in", "401", "authentication required", "refresh token")):
-        raise RuntimeError("Codex oturumu doğrulanamadı. PowerShell'de codex login çalıştır.")
-    if any(w in diag for w in ("usage limit", "rate limit", "429")):
-        raise RuntimeError("Codex kullanım sınırına ulaşıldı.")
-    if "unexpected argument" in diag or "unrecognized" in diag:
-        raise RuntimeError("Codex CLI sürümü eski; güncelle.")
-    if "(timeout)" in err:
-        raise RuntimeError("Kodlama ajanı süre sınırını aştı.")
-    raise RuntimeError(f"Codex bitirmeden durdu (kod {code}).")
-
 
 def run(provider: str, folder: Path, instruction: str, guide: str = "", extra: str = "",
         log=print) -> str:

@@ -543,6 +543,31 @@ def _shown_setup() -> list:
     return scr.shown
 
 
+@trial("site_sums")
+def _site_sums(_tmp):
+    """The architect's sums as they are asked for, against values worked out by hand; the page shows them too."""
+    scr = Screen()
+    for args, word in (({"action": "stairs", "height": 3.0}, "18 rıht × 16,67 cm"), ({"action": "zoning", "plot": 600, "taks": 0.3, "kaks": 0.75}, "450 m²"),
+                       ({"action": "takeoff", "material": "beton", "area": 100, "thickness_cm": 15}, "15,75 m³"), ({"action": "slope", "rise": 0.6, "run": 7.5}, "%8"),
+                       ({"action": "scale", "scale": 50, "drawing_cm": 8.4}, "4,2 m"), ({"action": "sun", "city": "Lefkoşa", "day": "2026-06-21", "height": 7}, "78,2°")):
+        text = use("site_tools", args, scr)
+        need(word in text, f"{args['action']}: {text[:160]}")
+    need(len(scr.shown) == 6 and "güney" in scr.shown[-1][1] and "gölgesi" in scr.shown[-1][1], "sonuç ekrana gelmedi")
+    need("Kat yüksekliği" in use("site_tools", {"action": "stairs"}), "eksik ölçüyü sormadı")
+    return True, "merdiven, imar, metraj, eğim, ölçek ve güneş elle hesaplanan değerlerle aynı"
+
+
+@trial("film_manner")
+def _film_manner(_tmp):
+    from core import heads_up, home_watch, vigil
+    lines = [vigil.instruction({"kind": "stretch", "minutes": 180, "clock": "15:00"}), vigil.instruction({"kind": "late", "minutes": 180, "clock": "02:00"}),
+             heads_up.instruction({"due": (time.time() + 900) * 1000, "text": "Toplantı"}), home_watch.instruction([("alarm", "Su kaçağı")])]
+    need(all(ln and "patron" in ln.lower() and "efendim" not in ln.lower() for ln in lines), f"hitap filmdeki gibi değil: {lines}")
+    prompt = (Path(__file__).resolve().parents[1] / "prompt.txt").read_text(encoding="utf-8")
+    need(all(w in prompt for w in ("ANTICIPATE", "CANDOUR", "DANGER FIRST")), "konuşma tarifi eksik")
+    return True, "mola, toplantı ve alarm sözleri 'patron' ile; 'efendim' yok"
+
+
 # ── making things: drawings, video, sites, Blender ───────────────────────────
 @trial("architect_tool", "sahte model")
 def _architect_tool(tmp):

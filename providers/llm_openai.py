@@ -171,7 +171,7 @@ CATALOG = (
      "note": "bu bilgisayarda · ücretsiz", "local": True,
      "values": {"base_url": PRESETS["Jan"], **_LOCAL}},
     {"id": "gemini",     "label": "Google Gemini",
-     "note": "bulut · kayıtlı Gemini anahtarını kullanmak için boş bırakın", "local": False,
+     "note": "bulut · kayıtlı Gemini anahtarını kullanmak için boş bırak", "local": False,
      "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD,
                 "model": "gemini-3.5-flash"}},
     {"id": "minimax",    "label": "MiniMax",
@@ -220,7 +220,7 @@ CATALOG = (
      "local": False,          # the models behind it are hosted ones: no small-model tool budget
      "values": {"base_url": PRESETS["FreeLLMAPI"], **_CLOUD, "model": "auto"}},
     {"id": "custom",     "label": "Diğer sağlayıcı",
-     "note": "API adresini kendiniz girin", "local": None,
+     "note": "API adresini kendin gir", "local": None,
      "values": {}},
 )
 
@@ -428,7 +428,7 @@ class OpenAICompatLLM:
     def __init__(self, cfg: dict):
         from core.retired_providers import is_retired_provider
         if is_retired_provider(settings=cfg):
-            raise ValueError("Bu sağlayıcı kaldırıldı; kullanılabilir bir model seçin.")
+            raise ValueError("Bu sağlayıcı kaldırıldı; kullanılabilir bir model seç.")
         import httpx  # inside the factory path — never at module scope
 
         self._httpx = httpx
@@ -522,8 +522,8 @@ class OpenAICompatLLM:
         if self._aether and not self._aether_allow_paid and not _aether_is_free_model(self.model):
             raise ValueError(
                 "Aether API: ücretli veya fiyatı doğrulanmamış model engellendi. "
-                "Ücretsiz bir '-free' modeli seçin ya da "
-                "'Ücretli modellere izin ver' seçeneğini bilinçli olarak açın.")
+                "Ücretsiz bir '-free' modeli seç ya da "
+                "'Ücretli modellere izin ver' seçeneğini bilinçli olarak aç.")
         body: dict[str, Any] = {"model": self.model, "messages": messages,
                                 "stream": stream}
         if tools and self.caps["tools"]:
@@ -800,7 +800,7 @@ class OpenAICompatLLM:
             return False, "Model seçilmedi."
         is_nvidia = self.base.rstrip("/") == PRESETS["NVIDIA"]
         if is_nvidia and not self.key:
-            return False, "NVIDIA API anahtarı girilmedi. Anahtarı ekleyip yeniden deneyin."
+            return False, "NVIDIA API anahtarı girilmedi. Anahtarı ekleyip yeniden dene."
         t0 = time.monotonic()
         original_model = self.model
         try:
@@ -828,7 +828,7 @@ class OpenAICompatLLM:
                             self.caps["vision"] = False
                             return True, (
                                 f"{original_model} yanıt vermedi. {model} modeli çalışıyor; "
-                                "KAYDET VE UYGULA ile bu modeli kaydedin.")
+                                "KAYDET VE UYGULA ile bu modeli kaydet.")
                         except Exception as alt_error:
                             last = alt_error
                             if not self._try_another_nvidia_model(alt_error):
@@ -887,24 +887,24 @@ def _nvidia_probe_message(error: Exception) -> str:
     if status == 402:
         return "NVIDIA HTTP 402: Ücretsiz kullanım hakkı veya kredi yetersiz."
     if status == 429:
-        return "NVIDIA HTTP 429: İstek sınırına ulaşıldı. Sonra yeniden deneyin."
+        return "NVIDIA HTTP 429: İstek sınırına ulaşıldı. Sonra yeniden dene."
     if status == 400:
-        return "NVIDIA HTTP 400: Model isteği kabul edilmedi. Başka bir model seçin."
+        return "NVIDIA HTTP 400: Model isteği kabul edilmedi. Başka bir model seç."
     if status == 404:
-        return "NVIDIA HTTP 404: Seçili model bulunamadı. YENİLE ile modeli değiştirin."
+        return "NVIDIA HTTP 404: Seçili model bulunamadı. YENİLE ile modeli değiştir."
     if status in (500, 502, 503, 504):
-        return f"NVIDIA HTTP {status}: Model sunucusu geçici olarak yanıt veremiyor. Başka model deneyin."
+        return f"NVIDIA HTTP {status}: Model sunucusu geçici olarak yanıt veremiyor. Başka model dene."
     if ("timeout" in lower or "timed out" in lower
             or "zaman aşımı" in lower):
         return ("NVIDIA modeli zamanında yanıt vermedi. "
-                "Model yoğun olabilir; başka model veya daha sonra TEST ET deneyin.")
+                "Model yoğun olabilir; başka model veya daha sonra TEST ET dene.")
     if any(x in lower for x in ("connect", "dns", "network", "ssl", "certificate",
                                 "proxy", "unreachable", "name resolution")):
         return ("NVIDIA API bağlantısı kurulamadı. İnternet, VPN, güvenlik duvarı "
-                "ve ağ proxy ayarlarını kontrol edin.")
+                "ve ağ proxy ayarlarını kontrol et.")
     if status:
-        return f"NVIDIA HTTP {status}: API isteği başarısız oldu. Başka model deneyin."
-    return "NVIDIA modeli doğrulanamadı. İnternet bağlantısını ve model seçimini kontrol edin."
+        return f"NVIDIA HTTP {status}: API isteği başarısız oldu. Başka model dene."
+    return "NVIDIA modeli doğrulanamadı. İnternet bağlantısını ve model seçimini kontrol et."
 
 
 def _openai_reasoning_model(base: str, model: str) -> bool:
@@ -957,13 +957,13 @@ PROVIDER = {
         # field typeable so an unlisted model can still be entered. Declared as
         # plain text it rendered as a box LIST had nothing to populate.
         Field("model", "Model", kind="choice", choices=(),
-              hint="Sunucudan otomatik alınır; boşsa YENİLE düğmesine basın"),
+              hint="Sunucudan otomatik alınır; boşsa YENİLE düğmesine bas"),
         Field("api_key", "API anahtarı", kind="secret", required=False,
               hint="Yerel sunucular genellikle API anahtarı istemez"),
         Field("aether_auto_models", "En uygun ücretsiz modeli otomatik seç", kind="bool",
               default="1", required=False,
               hint="Açık: sohbet GPT OSS 120B, hızlı Qwen A3B, araştırma Qwen 27B, kodlama MiniMax M3. "
-                   "Manuel model seçmek için kapatın."),
+                   "Manuel model seçmek için kapat."),
         Field("aether_allow_paid", "Ücretli modellere izin ver", kind="bool",
               default="", required=False,
               hint="Varsayılan HAYIR: yalnızca -free modeller. EVET: kredi harcayabilir."),

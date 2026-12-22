@@ -52,6 +52,7 @@ search_history.py
 self_check.py
 self_update.py
 send_to_device.py
+site_tools.py
 smart_home.py
 status_report.py
 studio_utilities.py

@@ -142,10 +142,10 @@ def status_text() -> str:
     key = api_key()
     if not key:
         return ("NVIDIA API anahtarı henüz FRIDAY'a eklenmedi. "
-                "Motor ve Sağlayıcılar → Kodlama → NVIDIA alanından ekleyin.")
+                "Motor ve Sağlayıcılar → Kodlama → NVIDIA alanından ekle.")
     listing, reason = _get_models(key, refresh=True)
     if reason == "unauthorized":
-        return "NVIDIA anahtarı reddedildi. Yerel ayarlardaki anahtarı kontrol edin."
+        return "NVIDIA anahtarı reddedildi. Yerel ayarlardaki anahtarı kontrol et."
     if reason == "quota":
         return "NVIDIA deneme kotası/erişim hakkı yetersiz. Gemini yedek olarak kullanılacak."
     if reason == "limit":

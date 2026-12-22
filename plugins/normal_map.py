@@ -81,7 +81,7 @@ def run(parameters, player=None, session_memory=None):
         return 'Dünya Haritası açılıyor.' if action == 'open' else 'Harita kapatılıyor.'
     place = str(parameters.get('place', '')).strip()
     if not place or len(place)>500:
-        return 'Haritada açılacak yerin adını söyleyin.'
+        return 'Haritada açılacak yerin adını söyle.'
     if player is None or not callable(getattr(player, 'show_map_places', None)):
         return 'Normal harita için FRIDAY arayüzü açık olmalı.'
     def work():
@@ -90,8 +90,8 @@ def run(parameters, player=None, session_memory=None):
             if results:
                 player.show_map_places(results)
             else:
-                player.write_log('HARİTA: Yer bulunamadı. Şehir veya ülkeyi de belirtin.')
+                player.write_log('HARİTA: Yer bulunamadı. Şehir veya ülkeyi de belirt.')
         except Exception:
-            player.write_log('HARİTA: Yer arama servisine ulaşılamadı. Mevcut harita korundu; tekrar deneyin.')
+            player.write_log('HARİTA: Yer arama servisine ulaşılamadı. Mevcut harita korundu; tekrar dene.')
     threading.Thread(target=work, daemon=True, name='friday-map-search').start()
     return 'Yer normal haritada aranıyor; birden fazla eşleşme varsa seçim gösterilecek.'

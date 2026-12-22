@@ -60,7 +60,7 @@ class GeminiTTS:
     def _payload(self, text: str, voice: str = "") -> dict:
         chosen = (voice or self.voice_id).strip()
         if self.model not in MODELS or chosen not in VOICES:
-            raise ValueError("Desteklenen Gemini TTS modelini ve sesini seçin.")
+            raise ValueError("Desteklenen Gemini TTS modelini ve sesini seç.")
         if not text or len(text) > MAX_TEXT:
             raise ValueError("Gemini TTS metin sınırı 1–4000 karakter.")
         return {
@@ -133,7 +133,7 @@ class GeminiTTS:
             pcm = self._parse(raw)
             return True, f"Gemini TTS: {len(pcm) / 48000:.2f} saniye ses alındı; hoparlör test edilmedi."
         except Exception as exc:
-            return False, f"Gemini TTS testi başarısız ({type(exc).__name__}). API anahtarı, kota ve model erişimini kontrol edin."
+            return False, f"Gemini TTS testi başarısız ({type(exc).__name__}). API anahtarı, kota ve model erişimini kontrol et."
 
 
 PROVIDER = {
@@ -144,7 +144,7 @@ PROVIDER = {
     "requires": ("httpx",),
     "catalog": (
         {"id": "gemini_tts", "label": "Gemini 3.8 TTS", "local": False,
-         "note": "Google bulut · kendi API anahtarınız", "values": {}},
+         "note": "Google bulut · kendi API anahtarın", "values": {}},
     ),
     "needs": (
         Field("api_key", "Gemini API anahtarı", kind="secret"),

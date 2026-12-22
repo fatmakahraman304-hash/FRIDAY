@@ -105,12 +105,12 @@ def leaving_note(names: list[str], left_on: list[str], rain: dict | None = None)
     parts = []
     if left_on:
         shown = ", ".join(left_on[:5]) + (f" (+{len(left_on) - 5})" if len(left_on) > 5 else "")
-        parts.append(f"açık kalan ışıklar — {shown}. Kapatmamı isterseniz söyleyin.")
+        parts.append(f"açık kalan ışıklar — {shown}. Kapatmamı istersen söyle.")
     if rain:
-        parts.append(f"Saat {rain['at']} civarı yağmur ihtimali %{rain['prob']}; şemsiye almak isteyebilirsiniz.")
+        parts.append(f"Saat {rain['at']} civarı yağmur ihtimali %{rain['prob']}; şemsiye almak isteyebilirsin.")
     if not parts:
         return None
-    return ("FRIDAY — evden çıktınız", f"{', '.join(names)}: " + " ".join(parts))
+    return ("FRIDAY — evden çıktın", f"{', '.join(names)}: " + " ".join(parts))
 
 
 def instruction(notes: list[tuple[str, str]]) -> str:
@@ -122,7 +122,7 @@ def instruction(notes: list[tuple[str, str]]) -> str:
                 "waiting, or the house's state). Do not call any tool.")
     if alarm:
         return ("[HOME_ALARM] " + text + " Tell the user at once, calmly and clearly, in one or two sentences "
-                "(e.g. 'Efendim, mutfakta su kaçağı algılandı.'), and offer the obvious step (turning a valve "
+                "(e.g. 'Patron, mutfakta su kaçağı algılandı.'), and offer the obvious step (turning a valve "
                 "or device off through smart_home, if there is one).")
     return ("[ENVIRONMENT] " + text + " Mention it the way FRIDAY would — one short sentence "
             "('Ön kapı açıldı, patron.'). Do not call any tool.")

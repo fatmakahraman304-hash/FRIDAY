@@ -1035,7 +1035,7 @@ class MainWindow(QMainWindow):
         if sound_on and not self._muted:
             self._video_auto_muted = True
             self._set_muted(True, "Videonun sesi açık olduğu için mikrofon sessize alındı. "
-                                  "Konuşmak için videoyu durdurun veya F4'e basın. Yazılı komut kullanabilirsiniz.")
+                                  "Konuşmak için videoyu durdur veya F4'e bas. Yazılı komut kullanabilirsin.")
         elif not sound_on and self._video_auto_muted:
             self._video_auto_muted = False
             self._set_muted(False, "Videonun sesi artık kapalı.")
@@ -1843,13 +1843,13 @@ class MainWindow(QMainWindow):
                 self._update_btn.setToolTip("Güncelleme kuruldu. Yeniden başlatmayı tekrar dene.")
             self._log.append_log(
                 f"SYS: Otomatik yeniden başlatma başarısız: {exc}. "
-                "FRIDAY'ı kapatıp tekrar açın."
+                "FRIDAY'ı kapatıp tekrar aç."
             )
             from PyQt6.QtWidgets import QMessageBox
             QMessageBox.warning(
                 self, "FRIDAY Yeniden Başlatma",
                 "Güncelleme uygulandı ancak otomatik yeniden başlatılamadı. "
-                "Lütfen FRIDAY'ı kapatıp tekrar açın.\n\n" + str(exc)
+                "Lütfen FRIDAY'ı kapatıp tekrar aç.\n\n" + str(exc)
             )
         finally:
             self._restart_in_progress = False
@@ -2314,7 +2314,7 @@ class MainWindow(QMainWindow):
             row.hide()
             r_lay.addWidget(row)
             self._routine_rows.append(row)
-        self._routines_empty = QLabel("Henüz rutin yok. Sesli olarak oluşturabilirsiniz: "
+        self._routines_empty = QLabel("Henüz rutin yok. Sesli olarak oluşturabilirsin: "
                                       "\"Her hafta içi 08.30’da hava durumunu söyle\".")
         self._routines_empty.setFont(px_font(10))
         self._routines_empty.setWordWrap(True)
@@ -2438,7 +2438,7 @@ class MainWindow(QMainWindow):
                      f" · {int(r.get('runs') or 0)} kez çalıştı")
         if r.get("last_run"):
             lines.append(f"Son çalışma: {stamp(r['last_run'])} — {r.get('last_result') or ''}")
-        lines += ["", "Sesli komutlarla değiştirebilirsiniz: "
+        lines += ["", "Sesli komutlarla değiştirebilirsin: "
                       "\"Sabah özetini 08.30’a al\", \"hatırlatıcıyı kapat\", "
                       "\"her cuma 17.00’de hatırlat\"."]
         self._show_content("RUTİN", "\n".join(lines)[:4000])
@@ -2680,7 +2680,7 @@ class MainWindow(QMainWindow):
             index = 0
             if len(places) > 1:
                 labels = [f"{i+1}. {p['name']}" for i,p in enumerate(places)]
-                label, ok = QInputDialog.getItem(self, title, 'Yeri seçin', labels, 0, False)
+                label, ok = QInputDialog.getItem(self, title, 'Yeri seç', labels, 0, False)
                 if not ok:
                     return
                 index = labels.index(label)
@@ -2690,7 +2690,7 @@ class MainWindow(QMainWindow):
             try:
                 self._route_result_sig.emit(route(*selected))
             except Exception:
-                self._route_result_sig.emit({'error':'Rota alınamadı. Bağlantıyı ve adresleri kontrol edin.'})
+                self._route_result_sig.emit({'error':'Rota alınamadı. Bağlantıyı ve adresleri kontrol et.'})
         threading.Thread(target=work, daemon=True).start()
 
     def _show_route(self, result):
@@ -2864,7 +2864,7 @@ class MainWindow(QMainWindow):
                 results = search(place)
                 self._map_search_sig.emit(results, "" if results else "Yer bulunamadı. Şehir veya ülkeyi de yazın.")
             except Exception:
-                self._map_search_sig.emit([], "Yer arama servisine ulaşılamadı. Tekrar deneyin.")
+                self._map_search_sig.emit([], "Yer arama servisine ulaşılamadı. Tekrar dene.")
 
         threading.Thread(target=work, daemon=True, name="friday-map-search").start()
 
@@ -2890,15 +2890,6 @@ class MainWindow(QMainWindow):
         self._map_place_label.setText(self._location_panel.city.text() + ' · Yaklaşık konum')
         self._large_city_map.load_tiles()
         self._large_city_map.update()
-
-    def _toggle_drawer(self, checked: bool):
-        if checked:
-            self._close_controls()
-            self._position_quick_drawer()
-            self._quick_drawer.show()
-            self._quick_drawer.raise_()
-        else:
-            self._quick_drawer.hide()
 
     def _toggle_controls(self, checked: bool):
         if checked:
@@ -3576,7 +3567,7 @@ class MainWindow(QMainWindow):
             h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
             field = QLineEdit()
             field.setFont(hud_font(9))
-            field.setPlaceholderText("Yanıtınız")
+            field.setPlaceholderText("Yanıtın")
             field.setStyleSheet(f"""
                 QLineEdit {{
                     background: {C.PANEL2}; color: {C.WHITE};
@@ -3716,7 +3707,7 @@ class MainWindow(QMainWindow):
             return
         size = _fmt_size(p.stat().st_size)
         from core.chat_text import short_name
-        self._file_hint.setText(f"{icon}  {short_name(p.name)}  ·  {size}  ·  {self._assistant_name}’a bu dosyayla ne yapılacağını söyleyin")
+        self._file_hint.setText(f"{icon}  {short_name(p.name)}  ·  {size}  ·  {self._assistant_name}’a bu dosyayla ne yapılacağını söyle")
         self._log.append_log(f"FILE: {short_name(p.name)} ({size}) yüklendi")
         if self.on_text_command:
             msg = (
@@ -3983,10 +3974,10 @@ class MainWindow(QMainWindow):
         self._hud_btn.setStyleSheet(btn_css("choice"))
         self._hud_btn.setToolTip(
             "FRIDAY’ın konuşmasına ve durumuna göre hareket eden "
-            "bir yüz. Reaktöre geçmek için tıklayın."
+            "bir yüz. Reaktöre geçmek için tıkla."
             if face else
-            "Duruma ve sesinize göre hareket eden 3B reaktör. "
-            "Hareketli yüze geçmek için tıklayın.")
+            "Duruma ve sesine göre hareket eden 3B reaktör. "
+            "Hareketli yüze geçmek için tıkla.")
 
     def _toggle_hud_style(self):
         """Swap the centrepiece. Both objects stay in memory, so the change is
@@ -4090,7 +4081,7 @@ class MainWindow(QMainWindow):
                     raise RuntimeError("Ses oturumu henüz hazır değil.")
                 status = self.on_wake_toggle(enable)
                 if status != ("enabled" if enable else "disabled"):
-                    raise RuntimeError("Uyandırma ayarı uygulanamadı. Ses modelini kontrol edip tekrar deneyin.")
+                    raise RuntimeError("Uyandırma ayarı uygulanamadı. Ses modelini kontrol edip tekrar dene.")
                 self._wake_dl_sig.emit(True, "Hey FRIDAY açık." if enable else "Hey FRIDAY kapalı.")
             except Exception as exc:
                 self._wake_dl_sig.emit(False, str(exc))
@@ -4538,6 +4529,3 @@ class MainWindow(QMainWindow):
         self._apply_state("LISTENING")
         self._assistant_name = _read_full_config().get("assistant_name", "FRIDAY") or "FRIDAY"
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
-
-
-

@@ -215,11 +215,3 @@ def classify_text(*texts: str) -> Risk:
     """A risk for a question that comes only as words (core/confirm.request callers that pass no Risk)."""
     kind, why = _words_kind(" ".join(str(t or "") for t in texts))
     return Risk(kind, why) if kind != SAFE else SAFE_RISK
-
-
-def most_serious(*risks: Risk) -> Risk:
-    out = SAFE_RISK
-    for r in risks:
-        if r and KINDS.index(r.kind) < KINDS.index(out.kind):
-            out = r
-    return out

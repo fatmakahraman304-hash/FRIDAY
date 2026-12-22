@@ -30,7 +30,7 @@ def install_tracking(log=print):
     if find_spec("mediapipe") is None:
         from core.installer import _pip
         if not _pip("mediapipe>=0.10.31,<0.11", log=log,extra_packages=("opencv-contrib-python>=4.8,<5",)):
-            raise RuntimeError("MediaPipe kurulamadı. Kamerayı açmadan FRIDAY’ı yeniden başlatıp kurulumu tekrar deneyin; Python paket uyumluluğunu kontrol edin.")
+            raise RuntimeError("MediaPipe kurulamadı. Kamerayı açmadan FRIDAY’ı yeniden başlatıp kurulumu tekrar dene; Python paket uyumluluğunu kontrol et.")
     path = model_path()
     if valid_model(path):
         return path

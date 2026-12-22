@@ -413,9 +413,9 @@ def wish_learn():
     if find_spec("plugins.learn_new_skill") is None or find_spec("actions.dev_agent") is None:
         return _r(FAIL, "Yapamadığı işi kod ajanına verip öğrenme parçası eksik")
     src = (ROOT / "plugins/learn_new_skill.py").read_text(encoding="utf-8")
-    if "Az önce dediğiniz şeyi yapamıyordum ama" not in src:
+    if "Az önce dediğin şeyi yapamıyordum ama" not in src:
         return _r(FAIL, "Yeni yetenekten sonra söylenecek cümle eksik")
-    return _r(OK, "Yapamadığı işi kod ajanına yazdırır, yükler ve “Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum” der")
+    return _r(OK, "Yapamadığı işi kod ajanına yazdırır, yükler ve “Az önce dediğin şeyi yapamıyordum ama şimdi yapabiliyorum” der")
 
 
 def wish_smart_home():
@@ -934,10 +934,6 @@ def area_scores(rows) -> dict:
         out[area] = {"score": _points(part), "total": len(part),
                      **{s: sum(r["status"] == s for r in part) for s in (OK, WARN, FAIL, SKIP)}}
     return out
-
-
-def area_line(rows) -> str:
-    return " · ".join(f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in area_scores(rows).items())
 
 
 # ── runner ────────────────────────────────────────────────────────────────────

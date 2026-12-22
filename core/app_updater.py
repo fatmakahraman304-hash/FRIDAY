@@ -151,7 +151,7 @@ def _get_req(req, url, limit, progress):
     for attempt in range(3):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise RuntimeError("Güncelleme indirme süresi doldu. Yeniden deneyin.")
+            raise RuntimeError("Güncelleme indirme süresi doldu. Yeniden dene.")
         try:
             with urlopen(req, timeout=min(15, remaining)) as response:
                 data = bytearray()
@@ -177,7 +177,7 @@ def _get_req(req, url, limit, progress):
                                 size = f'{len(data) / 1024:.0f} KiB'
                             progress(f'İndiriliyor · {size}')
                             next_report = now + 2
-                raise RuntimeError("Güncelleme indirme süresi doldu. Yeniden deneyin.")
+                raise RuntimeError("Güncelleme indirme süresi doldu. Yeniden dene.")
         except HTTPError as exc:
             # Retry temporary server failures, leaving authentication and quota
             # errors visible to the user without repeated requests.
@@ -192,7 +192,7 @@ def _get_req(req, url, limit, progress):
                     host = urlsplit(url).hostname
                     raise RuntimeError(
                         f"GitHub bağlantısı kurulamadı ({host}). "
-                        "DNS veya proxy ayarlarını kontrol edip yeniden deneyin."
+                        "DNS veya proxy ayarlarını kontrol edip yeniden dene."
                     ) from exc
                 raise
         time.sleep(attempt + 1)
@@ -511,7 +511,7 @@ def rollback_zip(root=ROOT, progress=print):
     with _update_guard(root):
         marker = _target(root, ".aether-update.lock")
         if (root / ".git").exists() or marker.exists():
-            raise _RecoveryRequired("ZIP geri dönüşü için kurulumu ve bekleyen kurtarmayı kontrol edin.")
+            raise _RecoveryRequired("ZIP geri dönüşü için kurulumu ve bekleyen kurtarmayı kontrol et.")
         state_path = _target(root, ".aether-update.json")
         state = json.loads(state_path.read_bytes())
         if not state.get("backup"):
@@ -722,7 +722,7 @@ def _update_locked(root, progress, *, prepared_manifest=None):
             return _recover_transaction(root, lock, raw, progress)
         if raw != checking:
             raise RuntimeError('Başka bir güncelleme veya yarım kalan kurulum var. '
-                               'Güncelleme kilidi ve yedekler korunuyor. docs/guncelleme-tr.md dosyasına bakın.') from None
+                               'Güncelleme kilidi ve yedekler korunuyor. docs/guncelleme-tr.md dosyasına bak.') from None
         progress('Kesilen kontrolün ardından yeniden deneniyor…')
     release_marker = True
     try:
@@ -775,7 +775,7 @@ def _update_locked(root, progress, *, prepared_manifest=None):
         if prepared_manifest is not None and prepared_manifest.strip() != new_req.replace('\r\n', '\n').strip():
             raise RuntimeError('Hazırlanan paket ile güncel sürümün bağımlılıkları farklı.')
         if prepared_manifest is None and _needs_dependency_install(old_req, new_req):
-            raise RuntimeError('Bu sürüm yeni bağımlılıklar gerektiriyor. FRIDAY’ı kapatıp yeni sürümün setup.py kurulumunu çalıştırın. Mevcut sürüm korunuyor.')
+            raise RuntimeError('Bu sürüm yeni bağımlılıklar gerektiriyor. FRIDAY’ı kapatıp yeni sürümün setup.py kurulumunu çalıştır. Mevcut sürüm korunuyor.')
         if is_git:
             _replace_bytes(lock, b'AETHER/1 applying')
         progress('Yedek alınıyor…')
@@ -923,9 +923,9 @@ if __name__ == "__main__":
             raw = marker.read_bytes() if marker.exists() else b""
             if raw.startswith((_GIT_MARKER, _ZIP_MARKER, _ROLLBACK_MARKER)):
                 _recover_transaction(ROOT, marker, raw, print)
-                print("Kurtarma doğrulandı. FRIDAY'ı açabilirsiniz.")
+                print("Kurtarma doğrulandı. FRIDAY'ı açabilirsin.")
             elif marker.exists():
-                sys.exit("Bu kilit otomatik ZIP kurtarmasına uygun değil. Güncelleme kılavuzuna bakın.")
+                sys.exit("Bu kilit otomatik ZIP kurtarmasına uygun değil. Güncelleme kılavuzuna bak.")
             else:
                 print("Bekleyen ZIP kurtarması yok. Bekleyen Git kurtarması yok.")
     except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:

@@ -22,10 +22,6 @@ CONFIG_FILE = CONFIG_DIR / "api_keys.json"
 def ensure_config_dir() -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
-def config_exists() -> bool:
-    return CONFIG_FILE.exists()
-
-
 # ── Reading and writing the file ─────────────────────────────────────────────
 # Many threads use this file at once: the interface, the conversation loop,
 # plugins polling a server, background tasks. Every setter read the file,
@@ -278,16 +274,6 @@ def get_user_name() -> str:
     return load_api_keys().get("user_name", "")
 
 
-@_locked
-def save_assistant_config(assistant_name: str, user_name: str) -> None:
-    """Persist assistant name and user name to config."""
-    ensure_config_dir()
-    data = _read_for_write()
-    data["assistant_name"] = normalized_assistant_name(assistant_name)
-    data["user_name"] = user_name.strip()
-    _write_config(data)
-
-
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Only two voices exist: FRIDAY's own (Aoede) and JARVIS's own (Charon). The
 # user asked for every other voice — and their own recorded voice — to go.
@@ -371,10 +357,6 @@ def get_ui_scale() -> float:
     return min(v, 3.0) if v >= 0.5 else 0.0
 
 
-def save_ui_scale(scale: float) -> None:
-    _save_flag("ui_scale", float(scale or 0))
-
-
 # ── Live-session tuning ──────────────────────────────────────────────────────
 # Everything here is optional and has a working default, so an untouched
 # config behaves exactly like a configured one. Each value is also a way out:
@@ -388,10 +370,6 @@ def get_thinking_enabled() -> bool:
     to the planning tools, which run on a separate non-Live model.
     """
     return bool(load_api_keys().get("thinking_enabled", False))
-
-
-def save_thinking_enabled(enabled: bool) -> None:
-    _save_flag("thinking_enabled", enabled)
 
 
 def get_turn_tuning() -> dict:
@@ -428,17 +406,6 @@ def get_turn_tuning() -> dict:
     }
 
 
-@_locked
-def save_turn_tuning(values: dict) -> None:
-    ensure_config_dir()
-    data = _read_for_write()
-    cur = data.get("turn_tuning")
-    cur = dict(cur) if isinstance(cur, dict) else {}
-    cur.update(values or {})
-    data["turn_tuning"] = cur
-    _write_config(data)
-
-
 def get_proactive_audio_enabled() -> bool:
     """Whether the model gets to decide an utterance was not aimed at it and
     stay quiet.
@@ -452,10 +419,6 @@ def get_proactive_audio_enabled() -> bool:
     return bool(load_api_keys().get("proactive_audio", True))
 
 
-def save_proactive_audio_enabled(enabled: bool) -> None:
-    _save_flag("proactive_audio", enabled)
-
-
 MEDIA_RESOLUTIONS = ("default", "low", "medium", "high")
 
 
@@ -466,11 +429,6 @@ def get_media_resolution() -> str:
     text, which is most of what screen captures are for."""
     v = str(load_api_keys().get("media_resolution", "medium")).strip().lower()
     return v if v in MEDIA_RESOLUTIONS else "medium"
-
-
-def save_media_resolution(value: str) -> None:
-    v = str(value or "").strip().lower()
-    _save_flag("media_resolution", v if v in MEDIA_RESOLUTIONS else "medium")
 
 
 @_locked
@@ -961,10 +919,6 @@ def get_coding_provider() -> str:
     return ""
 
 
-def save_coding_provider(provider_id: str) -> None:
-    _patch_providers(coding=(provider_id or "").strip())
-
-
 def get_sidecar_first() -> bool:
     """Whether the side-call provider is tried BEFORE Gemini rather than after.
 
@@ -975,10 +929,6 @@ def get_sidecar_first() -> bool:
     never a default they inherit.
     """
     return bool(get_providers().get("sidecar_first", False))
-
-
-def save_sidecar_first(enabled: bool) -> None:
-    _patch_providers(sidecar_first=bool(enabled))
 
 
 @_locked
@@ -1077,5 +1027,3 @@ def forget_voice_clone() -> list[str]:
     data["providers"] = block
     _write_config(data)
     return paths
-
-

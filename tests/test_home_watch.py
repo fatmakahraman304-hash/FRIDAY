@@ -83,7 +83,7 @@ class PresenceTest(unittest.TestCase):
                   {"entity_id": "light.mutfak", "state": "off", "attributes": {"friendly_name": "Mutfak"}}]
         self.assertEqual(hw.lights_left_on(states), ["Salon"])
         title, body = hw.leaving_note(["Deniz"], ["Salon"])
-        self.assertIn("evden çıktınız", title)
+        self.assertIn("evden çıktın", title)
         self.assertIn("Salon", body)
         self.assertIsNone(hw.leaving_note(["Deniz"], []))
 

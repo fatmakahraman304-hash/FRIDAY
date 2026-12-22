@@ -577,11 +577,6 @@ class GeminiWeb(BgWindow):
             found.append(a)
         return found
 
-    async def login_needed(self) -> bool:
-        st = await self.state()
-        return bool(st.get("login") or st.get("captcha"))
-
-
 class GeminiBridge(GeminiWeb):
     """The same driver, working in the OWNER'S OWN Chrome through the FRIDAY Köprüsü
     extension (core/chrome_bridge.py): their sign-ins, their accounts, a minimised

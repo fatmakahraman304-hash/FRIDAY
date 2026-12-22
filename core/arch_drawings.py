@@ -261,10 +261,6 @@ def _balcony_rects(b: Building, level):
     return out
 
 
-def _outward(w: WallLine):
-    return w.outward
-
-
 def _out_sign(w: WallLine):
     d = w.dir
     n = (d[1], -d[0])
@@ -928,18 +924,7 @@ def write_dxf(drawings, path: Path) -> Path:
     return path
 
 
-def write_dxf_single(d: Drawing, path: Path) -> Path:
-    path = Path(path)
-    body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES") + _dxf_entities(d) + _g(0, "ENDSEC") + _g(0, "EOF")
-    path.write_bytes(body.encode("cp1254", errors="replace"))
-    return path
-
-
 # ── 3D DXF: walls with their openings, slabs, roof (3DFACE) ──────────────────
-def _box_faces(x0, y0, z0, x1, y1, z1):
-    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-    idx = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    return [[v[i] for i in f] for f in idx]
 
 
 def _wall_boxes(w: WallLine, z0, h):

@@ -31,7 +31,7 @@ GROUPS = [
                               "wake_lan", "friday_everywhere"]),
     ("Bilgi ve araştırma", ["web_search", "weather_report", "currency", "flight_finder", "scan_research"]),
     ("Medya ve görsel", ["youtube_video", "video_player", "generate_image", "web_studio", "video_studio", "gallery", "normal_map"]),
-    ("3B ve tasarım", ["blender_studio", "camera_scan", "capacity_simulation"]),
+    ("3B ve tasarım", ["site_tools", "blender_studio", "camera_scan", "capacity_simulation"]),
     ("Plan ve rutin", ["reminder", "routines", "todo_list", "day_report", "background_tasks", "protocol", "proactive"]),
     ("Kod ve geliştirme", ["dev_agent", "code_helper", "github_develop", "coding_setup", "application_learning"]),
     ("Oyun", ["web_studio", "chess", "game_updater"]),

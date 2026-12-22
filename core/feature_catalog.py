@@ -34,6 +34,8 @@ CMD = "cmd› "
 CATALOG = [
     ("A", "Yapay zekâ beyni", [
         ("Doğal dilde konuşma (Türkçe / İngilizce)", ["code:main.py:FridayLive", "code:core/gemini.py:text"]),
+        ("Filmdeki FRIDAY üslubu: 'patron', kısa durum, bir adım önde", ["code:core/vigil.py:instruction", "code:core/heads_up.py:instruction",
+                                                                         "code:core/home_watch.py:instruction"]),
         ("Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama", ["code:core/conversation_context.py:is_continuation"]),
         ("Görev mi sohbet mi ayırma", ["code:core/intent.py:kind", "run:intent"]),
         ("30 çekirdek çalışma alanı arasında yönlendirme", ["tool:core_modes/route"]),
@@ -248,6 +250,10 @@ CATALOG = [
         ("Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)", ["code:plugins/_arch_transform.py:parse", "run:arch_transform"]),
         ("Yalnız söyleneni değiştirme (gerisi aynen kalır)", ["code:plugins/_arch_transform.py:keep_the_rest", "run:arch_only_that"]),
         ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
+        ("Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)", ["tool:site_tools/stairs", "tool:site_tools/zoning", "tool:site_tools/takeoff",
+                                                                                   "tool:site_tools/slope", "tool:site_tools/scale", "code:web/site.js:__file__"]),
+        ("Güneş analizi: cephelerin güneş saati, gölge boyu", ["tool:site_tools/sun", "code:plugins/site_tools.py:sun_at"]),
+        ("Telefonda su terazisi", ["code:web/site.js:__file__", "acct:Telefonun eğim algılayıcısı gerekir; telefonda Modüller → Şantiye"]),
         ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
     ]),
     ("V", "AutoCAD", [
@@ -422,6 +428,9 @@ TRIED_BY = {
     "Kat planı, mobilya, tavan, elektrik / aydınlatma planı": ["try:arch_plans", "try:architect_tool"],
     "Kesit, görünüş, çatı planı, alan tablosu, vaziyet": ["try:arch_plans"],
     "Krokiden ve ödev metninden tasarım": ["try:arch_brief", "try:architect_tool"],
+    "Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)": ["try:site_sums"],
+    "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
+    "Filmdeki FRIDAY üslubu: 'patron', kısa durum, bir adım önde": ["try:film_manner"],
     "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],
     "Aç, 2D plan, 3D katı model, komut, geri al, kaydet": ["try:autocad"],
     "Görsel gönder, düzenle, geri al, kaydet, kısayollar": ["try:photoshop"],

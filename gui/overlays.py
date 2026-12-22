@@ -390,7 +390,7 @@ class CustomizeOverlay(HudFramed, QWidget):
         lay.addWidget(_lbl("ADINIZ  (boşsa varsayılan hitap kullanılır)", 8,
                             color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         self._user_input = QLineEdit(user_name)
-        self._user_input.setPlaceholderText("Size nasıl hitap edilsin? (isteğe bağlı)")
+        self._user_input.setPlaceholderText("Sana nasıl hitap edilsin? (isteğe bağlı)")
         self._user_input.setFont(hud_font(10))
         self._user_input.setFixedHeight(32)
         self._user_input.setStyleSheet(_fs)
@@ -674,7 +674,7 @@ class PluginManagerOverlay(HudFramed, QWidget):
                 return
             manager.install(selected)
             manager.approve(name, digest, self._reserved_plugins)
-            QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlatın.")
+            QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlat.")
         except Exception as exc:
             QMessageBox.warning(self, "Eklenti eklenemedi", f"Dosya onaylanmadı ({type(exc).__name__}: {str(exc)[:160]}).")
 
@@ -704,7 +704,7 @@ class PluginManagerOverlay(HudFramed, QWidget):
                     info = learned.report(name)
                     if ask(self, info):
                         manager.approve(name, info["sha256"], self._reserved_plugins)
-                        QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlatın.")
+                        QMessageBox.information(self, "Onay kaydedildi", "FRIDAY'i yeniden başlat.")
                     return
             verb = "kaldırmak" if delete_source else "onayını geri çekmek"
             dialog = QMessageBox(self)
@@ -714,7 +714,7 @@ class PluginManagerOverlay(HudFramed, QWidget):
             details = ("Yalnızca FRIDAY kullanıcı klasöründeki Python dosyası silinir; ayarlar korunur."
                        if delete_source else "Python dosyası ve ayarları korunur.")
             dialog.setText(
-                f"{name} eklentisini {verb} istiyor musunuz?\n\n{details}\n"
+                f"{name} eklentisini {verb} istiyor musun?\n\n{details}\n"
                 "Çalışan eklenti süreci hemen durdurulur ve yeni çağrılar engellenir."
             )
             dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
@@ -722,7 +722,7 @@ class PluginManagerOverlay(HudFramed, QWidget):
             if dialog.exec() != int(QMessageBox.StandardButton.Yes):
                 return
             (manager.uninstall if delete_source else manager.revoke)(name)
-            QMessageBox.information(self, "İşlem tamamlandı", "FRIDAY'i yeniden başlatın.")
+            QMessageBox.information(self, "İşlem tamamlandı", "FRIDAY'i yeniden başlat.")
             self.close()
         except Exception as exc:
             QMessageBox.warning(
@@ -1119,7 +1119,7 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
         self._level_seen.connect(self._on_level)
         self._test_result.connect(self._on_result)
 
-        self._in_box  = _row("MİKROFON — FRIDAY’ın sizi dinlediği cihaz",
+        self._in_box  = _row("MİKROFON — FRIDAY’ın seni dinlediği cihaz",
                              "input", get_input_device())
         lay.addSpacing(4)
         self._out_box = _row("HOPARLÖR — FRIDAY’ın ses verdiği cihaz",
@@ -1179,7 +1179,7 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
             self._out_box.currentIndexChanged.connect(
                 lambda _i: self._volume_follows_device())
 
-        note = QLabel("Uygulandığında bağlantı yenilenir; sohbetiniz korunur.")
+        note = QLabel("Uygulandığında bağlantı yenilenir; sohbetin korunur.")
         note.setWordWrap(True)
         note.setFont(hud_font(7))
         note.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
@@ -1686,7 +1686,7 @@ class PluginSettingsOverlay(HudFramed, QWidget):
         if not self._sections:
             root.addWidget(self._lbl(
                 "Yapılandırılabilir bir eklenti kurulu değil.\nAyar gerektiren bir eklentiyi "
-                "eklenti klasörüne yerleştirdiğinizde "
+                "eklenti klasörüne yerleştirdiğinde "
                 "burada görünecektir.", 9, color=C.TEXT_DIM))
         else:
             scroll = QScrollArea()
@@ -1983,8 +1983,8 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         if _blocked:
             warn = _lbl(
                 "⚠  Windows bu Python uygulamasına gelen bağlantıları engelliyor. "
-                "Bu nedenle telefonunuz bu sayfaya erişemiyor. FRIDAY’ı yeniden başlatıp "
-                "Windows izin penceresini onaylayın veya şu engelleme kurallarını kaldırın: "
+                "Bu nedenle telefonun bu sayfaya erişemiyor. FRIDAY’ı yeniden başlatıp "
+                "Windows izin penceresini onayla veya şu engelleme kurallarını kaldır: "
                 + ", ".join(sorted({n for n, _ in _blocked}))
                 + " (Windows Defender Güvenlik Duvarı → Gelen Kuralları).",
                 8, color="#f4b942")
@@ -1994,7 +1994,7 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         sep2.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
         lay.addWidget(sep2)
 
-        lay.addWidget(_lbl("Ya da bilgileri elle girin:", 7, color=C.TEXT_DIM,
+        lay.addWidget(_lbl("Ya da bilgileri elle gir:", 7, color=C.TEXT_DIM,
                            align=Qt.AlignmentFlag.AlignLeft))
 
         self._url_lbl = QLabel(self._manual_url)

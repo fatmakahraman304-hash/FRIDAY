@@ -132,7 +132,7 @@ class SystemEvents(unittest.TestCase):
         bg = one("SYS: Background task started — Rakip analizi: rapor")
         self.assertEqual((bg["id"], bg["detail"], bg["state"]), ("task:Rakip analizi", "Rakip analizi", "running"))
         self.assertEqual(one("ERR: Background task failed — Rakip analizi: zaman aşımı")["state"], "fail")
-        self.assertEqual(one("SYS: Siz yokken 2 mesaj geldi")["detail"], "2 mesaj geldi")
+        self.assertEqual(one("SYS: Sen yokken 2 mesaj geldi")["detail"], "2 mesaj geldi")
         for quiet in ("SYS: FRIDAY: merhaba", "Kullanıcı: selam", "", None, "SYS: Hafıza kaydı başarısız: x"):
             self.assertEqual(hc.log_cards(quiet), [])
 

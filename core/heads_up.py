@@ -1,5 +1,5 @@
 """
-A heads-up before what is coming — "Efendim, toplantınıza on beş dakika var."
+A heads-up before what is coming — "Patron, toplantına on beş dakika var."
 
 Reminders fire at their time. For an appointment that is too late: you need the
 quarter of an hour before it. For reminders that read like an appointment (a
@@ -47,7 +47,7 @@ def instruction(r: dict, now: float | None = None) -> str:
     now = time.time() if now is None else now
     mins = max(1, round((float(r["due"]) / 1000.0 - now) / 60))
     return (f"[HEADS_UP] In {mins} minutes: {r.get('text', '')}. Give the user a heads-up the way FRIDAY "
-            f"would — one sentence ('Efendim, toplantınıza {mins} dakika var.'), offering the obvious help at "
+            f"would — one sentence ('Patron, toplantına {mins} dakika var.'), offering the obvious help at "
             "most once (opening the meeting link, the route). Do not call any tool unless they ask.")
 
 

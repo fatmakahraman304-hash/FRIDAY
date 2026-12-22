@@ -858,14 +858,6 @@ def _deliver_out(files: dict, writes: dict) -> list:
     return delivered
 
 
-def _ack_queue(name: str, batch: list) -> None:
-    """Remove exact objects from a successful snapshot; caller holds the lock."""
-    if not batch:
-        return
-    ids = {id(item) for item in batch}
-    _state[name] = [item for item in _state[name] if id(item) not in ids]
-
-
 # ── this computer's projects, readable on every device ──────────────────────
 def projects_summary(limit: int = 8) -> list[dict]:
     """Short status of the projects FRIDAY builds on this computer
@@ -2380,5 +2372,3 @@ def _assistant_name() -> str:
         return get_assistant_name() or "FRIDAY"
     except Exception:
         return "FRIDAY"
-
-

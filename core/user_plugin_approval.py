@@ -149,7 +149,7 @@ def approved_source(root: Path, name: str) -> bytes:
             or data.get("name") != name or data.get("sha256") != digest):
         raise ValueError("Eklenti değişti; yeniden onay gerekli.")
     if data.get("sandbox") != SANDBOX_VERSION:
-        raise ValueError("Eski onay (yalıtımsız dönemden): izinleri görüp yeniden onaylayın.")
+        raise ValueError("Eski onay (yalıtımsız dönemden): izinleri görüp yeniden onayla.")
     if data.get("permissions") != requested_permissions(raw):
         raise ValueError("İzinler değişti; yeniden onay gerekli.")
     why = quarantined(root, name)

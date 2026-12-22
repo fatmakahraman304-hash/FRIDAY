@@ -1,4 +1,4 @@
-/* FRIDAY · Gece Moru shell. Rearranges the live controls of every FRIDAY page
+/* FRIDAY's shell. Rearranges the live controls of every FRIDAY page
  * into a holographic heads-up display: corner brackets, a telemetry column,
  * the holographic core in the centre and a command deck at the bottom.
  * It only moves existing elements, so every id app.js relies on keeps working. */
@@ -7,6 +7,7 @@
  if(!app)return;
  const body=document.body;
  body.classList.add('friday-stark');
+ const icon=(path)=>`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
  const el=(tag,cls,html)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(html!=null)n.innerHTML=html;return n;};
 
  // viewport frame: four brackets and a scan line, purely decorative
@@ -44,9 +45,9 @@
   const tools=document.querySelector('.tools');
   if(tools){const drawer=el('details','stark-modules','<summary><span>MODÜLLER</span><em>＋</em></summary>');tools.before(drawer);drawer.append(tools);}
   const nav=el('nav','stark-nav');nav.setAttribute('aria-label','FRIDAY bölümleri');
-  nav.innerHTML='<button type="button" data-stark-device="chat" aria-current="page"><i>01</i>KONUŞ</button>'+
-   '<button type="button" data-stark-device="devices"><i>02</i>CİHAZLAR</button>'+
-   '<button type="button" data-stark-device="diagnostics"><i>03</i>DENETİM</button>';
+  nav.innerHTML='<button type="button" data-stark-device="chat" aria-current="page">'+icon('M4 4h16v11H10l-6 5Z')+'KONUŞ</button>'+
+   '<button type="button" data-stark-device="devices">'+icon('M3 5h13v9H3ZM1 18h13M18 9h4v11h-6v-2')+'CİHAZLAR</button>'+
+   '<button type="button" data-stark-device="diagnostics">'+icon('M2 12h5l3-7 4 14 3-7h5')+'DENETİM</button>';
   (document.querySelector('.bottom')||app).append(nav);
   nav.querySelectorAll('button').forEach(button=>button.onclick=()=>{
    nav.querySelectorAll('button').forEach(b=>b.removeAttribute('aria-current'));button.setAttribute('aria-current','page');
@@ -58,10 +59,17 @@
  }
 
  // line icons for the header and microphone
- const icon=(path)=>`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
  for(const [ids,path] of [[['mic','mic-btn'],'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM6 10v2a6 6 0 0 0 12 0v-2M12 18v4M8 22h8'],[['b-menu','menu-btn'],'M3 6h18M3 12h12M3 18h18'],[['b-chat'],'M4 4h16v11H10l-6 5Z'],[['b-set'],'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8']]){
   for(const id of ids){const b=document.getElementById(id);if(b)b.innerHTML=icon(path);}
  }
+
+ // the tools: the same drawn icons everywhere instead of each phone's own emoji
+ const TOOLS={'t-cam':'M3 7h4l2-3h6l2 3h4v12H3ZM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z','t-screen':'M3 4h18v12H3ZM8 20h8M12 16v4','t-devs':'M3 5h13v9H3ZM1 18h13M18 9h4v11h-6v-2',
+  't-image':'M3 4h18v16H3ZM3 16l5-5 4 4 4-5 5 6','t-pc':'M5 5h14v10H5ZM2 19h20','t-agenda':'M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4','t-remote':'M8 2h8v20H8ZM12 6v3M10.5 7.5h3M11 14h2M11 17h2',
+  't-site':'M3 20 20 3v17ZM8 20v-3M12 20v-3M16 20v-3',
+  't-chess':'M8 21h8M9 21l1-8h4l1 8M8 13h8M12 13V6M10 8h4M12 3v3','t-fal':'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM16 10h4v5h-4M8 3v3M12 3v3','t-update':'M12 20V6M6 11l6-6 6 6M5 21h14'};
+ for(const [id,path] of Object.entries(TOOLS)){const b=document.getElementById(id);if(!b)continue;
+  const name=b.textContent.replace(/^[^\p{L}]+/u,'').trim();b.innerHTML=icon(path)+`<span>${name}</span>`;}
 
  // live readouts
  const $=id=>document.getElementById(id);
@@ -69,7 +77,7 @@
  function tick(){const d=new Date();
   if($('stark-clock'))$('stark-clock').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   if($('stark-date'))$('stark-date').textContent=d.toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
-  if($('stark-net')){const c=navigator.connection;$('stark-net').textContent=navigator.onLine?('ÇEVRİMİÇİ'+(c&&c.effectiveType?' · '+c.effectiveType.toUpperCase():'')):'ÇEVRİMDIŞI';}
+  if($('stark-net')){const c=navigator.connection;$('stark-net').textContent=navigator.onLine?(c&&c.effectiveType?c.effectiveType.toUpperCase():'VAR'):'YOK';}
   const s=$('stark-status-text');if(s){const on=navigator.onLine;s.textContent=on?'TÜM SİSTEMLER ÇEVRİMİÇİ':'BAĞLANTI YOK · YEREL MOD';body.classList.toggle('stark-offline',!on);}
  }
  tick();setInterval(tick,1000);

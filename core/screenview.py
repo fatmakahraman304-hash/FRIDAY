@@ -83,7 +83,6 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import hashlib
-import io
 import json
 import os
 import platform
@@ -520,65 +519,6 @@ class View:
             if el.eid == eid:
                 return el
         return None
-
-    def contains_text(self, text: str) -> bool:
-        """Is this string anywhere on the desktop: a control, or a window title?
-
-        This is the primitive a postcondition is checked with, which is why it
-        looks at names AND values AND window titles AND ignores role entirely:
-        "the page shows the channel name" is true whether that name is a
-        heading, a link, or the title of a window that is not even in front.
-
-        Including every window rather than only the front one is what makes it
-        usable after a tool did something. The tool opened a page in a browser,
-        the front window is still whatever the user was looking at, and the
-        proof is sitting in another window's title bar.
-        """
-        want = fold(text)
-        if not want:
-            return False
-        if want in fold(self.title):
-            return True
-        for _process, window_title in self.windows:
-            if want in fold(window_title):
-                return True
-        for el in self.elements:
-            if want in fold(el.name) or want in fold(el.value):
-                return True
-        return False
-
-    def window_titled(self, text: str) -> bool:
-        """Is there a window anywhere whose title contains this?"""
-        want = fold(text)
-        if not want:
-            return False
-        if want in fold(self.title):
-            return True
-        return any(want in fold(t) for _p, t in self.windows)
-
-    def app_running(self, name: str) -> bool:
-        """Is an application answering to this name open anywhere?
-
-        Matched against process names AND window titles, and the second half is
-        not a convenience. A Store application on Windows does not own its own
-        window: Settings and Calculator both run under ApplicationFrameHost,
-        so "is Settings open" is false by every process name on screen and
-        obviously true to anyone looking at it. The window is titled "Settings",
-        which is the only place the answer is written down.
-
-        The same shape of problem exists wherever one host process runs many
-        things, so this is the general rule rather than a note about Windows.
-        """
-        want = fold(str(name).rsplit(".", 1)[0])
-        if not want:
-            return False
-        for process, title in self.windows:
-            have = fold(str(process).rsplit(".", 1)[0])
-            if have and (want in have or have in want):
-                return True
-            if want and want in fold(title):
-                return True
-        return False
 
     @property
     def dialog(self) -> Optional[Element]:
@@ -1602,18 +1542,6 @@ def capabilities() -> dict:
     }
 
 
-def scale_factor() -> float:
-    """Physical pixels to logical ones, measured on this machine.
-
-    Everything in a View is already logical, so nothing needs this to CLICK.
-    It exists for the one job that runs the conversion backwards: drawing a
-    View's rectangles onto a screenshot, which is in physical pixels. Exposing
-    the measurement rather than letting the caller re-derive it keeps a single
-    answer to a question that has exactly one right answer per machine.
-    """
-    return _physical_to_logical()
-
-
 _NO_MONITOR = {"left": 0, "top": 0, "width": 0, "height": 0}
 
 
@@ -1848,71 +1776,6 @@ def window_pid_at(x: int, y: int) -> int:
             disp.close()
     except Exception:
         return 0
-
-
-def own_window_rects() -> list[tuple[int, int, int, int]]:
-    """Where the assistant's own windows are, in mouse coordinates.
-
-    A picture sent to a model has these painted over. The assistant's interface
-    shows the goal, the plan and a running log of what it believes it did, and
-    a model asked "was this done" that can read the assistant claiming it was
-    is being asked a leading question.
-    """
-    me = os.getpid()
-    try:
-        if _OS == "windows":
-            import ctypes
-            from ctypes import wintypes
-            user32 = ctypes.WinDLL("user32")
-            scale = _physical_to_logical()
-            found: list[tuple[int, int, int, int]] = []
-            callback = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND,
-                                          wintypes.LPARAM)
-
-            def visit(hwnd, _param):
-                try:
-                    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
-                        return True
-                    pid = wintypes.DWORD(0)
-                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                    if int(pid.value) != me:
-                        return True
-                    rect = wintypes.RECT()
-                    if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                        w, h = rect.right - rect.left, rect.bottom - rect.top
-                        if w > 0 and h > 0:
-                            found.append((int(rect.left * scale), int(rect.top * scale),
-                                          int(w * scale), int(h * scale)))
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-                return True
-
-            user32.EnumWindows(callback(visit), 0)
-            return found
-        if _OS == "mac":
-            return [rect for pid, rect in _quartz_windows(False) if pid == me]
-        disp = _x11_display()
-        if disp is None:
-            return []
-        try:
-            from Xlib import X
-            root = disp.screen().root
-            clients = root.get_full_property(
-                disp.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
-            found = []
-            for wid in (clients.value if clients is not None else []):
-                window = disp.create_resource_object("window", int(wid))
-                if _x11_pid(disp, window) != me:
-                    continue
-                geometry = window.get_geometry()
-                origin = window.translate_coords(root, 0, 0)
-                found.append((-int(origin.x), -int(origin.y),
-                              int(geometry.width), int(geometry.height)))
-            return found
-        finally:
-            disp.close()
-    except Exception:
-        return []
 
 
 def _foreground_rect(handle: Any, pid: int, scale: float) -> tuple[int, int, int, int]:

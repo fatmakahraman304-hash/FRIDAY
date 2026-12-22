@@ -31,11 +31,11 @@ def ensure_safe_startup(root):
                 raise RuntimeError(
                     'Otomatik güncelleme kurtarması doğrulanamadı. Yerel dosya ve yedekleri koruyun; '
                     'kilidi silmeyin. FRIDAY kapalıyken `python -m core.app_updater --recover` '
-                    'ile inceleyin. Ayrıntılar: docs/guncelleme-tr.md') from error
+                    'ile incele. Ayrıntılar: docs/guncelleme-tr.md') from error
             return True
         raise RuntimeError(
             "Güncelleme işleminin tamamlandığı doğrulanamadı. Kilidi silmeyin; "
-            "kurulum ve yedekleri koruyup docs/guncelleme-tr.md kılavuzunu izleyin.")
+            "kurulum ve yedekleri koruyup docs/guncelleme-tr.md kılavuzunu izle.")
 
 
 def preflight(root):

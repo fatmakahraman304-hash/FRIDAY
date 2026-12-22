@@ -61,7 +61,7 @@ class WorkspaceDialog(QDialog):
             form.addRow(label, field)
             field.setAccessibleName(label)
         root.addLayout(form, 3)
-        self.status = QLabel("Sadece sizin kaydettiğiniz içerikler saklanır.")
+        self.status = QLabel("Sadece senin kaydettiğin içerikler saklanır.")
         self.status.setWordWrap(True)
         root.addWidget(self.status)
         for controls in (
@@ -123,7 +123,7 @@ class WorkspaceDialog(QDialog):
         if self._baseline is None or self.form_state() == self._baseline:
             return True
         return QMessageBox.question(self, "Kaydedilmemiş değişiklikler",
-            "Kaydedilmemiş değişiklikler var. Kaydetmeden devam etmek istiyor musunuz?",
+            "Kaydedilmemiş değişiklikler var. Kaydetmeden devam etmek istiyor musun?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
@@ -370,7 +370,7 @@ class WorkspaceDialog(QDialog):
 
     def use_selected(self):
         if not self.record_id or not self.send_command:
-            self.status.setText("Önce kayıt seçin; FRIDAY bağlantısı hazır olmalı.")
+            self.status.setText("Önce kayıt seç; FRIDAY bağlantısı hazır olmalı.")
             return
         try:
             row = self.store.get(self.record_id)
@@ -379,7 +379,7 @@ class WorkspaceDialog(QDialog):
             if QMessageBox.question(self, "Seçili proje bağlamını kullan",
                 "Kaydedilmiş hâl gönderilecek; kaydedilmemiş değişiklikler dahil değildir. "
                 "Bu kayıt etkin yapay zekâ sağlayıcısına gönderilebilir ve sohbet geçmişine eklenebilir. "
-                "Sadece bu kaydı göndermek istiyor musunuz?") != QMessageBox.StandardButton.Yes:
+                "Sadece bu kaydı göndermek istiyor musun?") != QMessageBox.StandardButton.Yes:
                 return
             import json
             payload = json.dumps({k: row[k] for k in ("title", "project", "stage", "confidence", "due", "priority", "body")},

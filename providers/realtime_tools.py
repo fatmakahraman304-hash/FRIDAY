@@ -165,7 +165,7 @@ def tool_output(response, *, guide_enabled, volume_enabled, seen, brightness_ena
     result = confirm.request(
         key=key, title=f"{label} %{target} yap",
         detail=f"Realtime {label.lower()} %{target} yapmak istiyor. "
-               "Yalnızca ekrandaki onayınızdan sonra uygulanır.",
+               "Yalnızca ekrandaki onayından sonra uygulanır.",
         run=after_human_approval)
     pending = result.startswith("[CONFIRMATION_PENDING]")
     return {"type": "conversation.item.create", "item": {

@@ -77,6 +77,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `blender_studio` | ✓ İşlem kartı «BLENDER» |
 | `camera_scan` | ✓ İşlem kartı «KAMERA TARAMASI» |
 | `capabilities` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
+| `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |
 | `chess` | — Kendi tam ekranını açar; açılışta hologram açılış efekti oynar. |

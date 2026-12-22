@@ -34,7 +34,7 @@ def start(parameters, player=None):
     origin=str(parameters.get('origin','')).strip()
     destination=str(parameters.get('destination','')).strip()
     if not origin or not destination or max(len(origin),len(destination))>500:
-        return 'Başlangıç ve varış yerini şehir/ülke bilgisiyle söyleyin.'
+        return 'Başlangıç ve varış yerini şehir/ülke bilgisiyle söyle.'
     if not callable(getattr(player,'show_route_choices',None)):
         return 'Rota için FRIDAY arayüzü açık olmalı.'
     def work():
@@ -45,6 +45,6 @@ def start(parameters, player=None):
                 return
             player.show_route_choices({'start':start,'end':end})
         except Exception:
-            player.write_log('ROTA: Yer araması başarısız; bağlantıyı kontrol edin.')
+            player.write_log('ROTA: Yer araması başarısız; bağlantıyı kontrol et.')
     threading.Thread(target=work,daemon=True).start()
     return 'Başlangıç ve varış aranıyor; rota normal haritada gösterilecek. Süre canlı trafik içermez.'

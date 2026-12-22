@@ -94,8 +94,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
     # Which provider fills each slot, and what the slot is FOR — in the words
     # somebody configuring it would use, not the words the code uses.
     _SLOTS = (
-        ("stt", "①", "DİNLEME",  "söylediklerinizi metne dönüştürür"),
-        ("llm", "②", "DÜŞÜNME", "isteğinizi anlar, karar verir ve araçları kullanır"),
+        ("stt", "①", "DİNLEME",  "söylediklerini metne dönüştürür"),
+        ("llm", "②", "DÜŞÜNME", "isteğini anlar, karar verir ve araçları kullanır"),
         ("tts", "③", "KONUŞMA", "yanıtları sesli okur"),
     )
 
@@ -170,7 +170,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         outer.addWidget(title)
 
-        sub = QLabel( "Konuşmayı yöneten sistemi seçin. "
+        sub = QLabel( "Konuşmayı yöneten sistemi seç. "
                      "Gemini varsayılandır; ek bir ayar gerektirmez.")
         sub.setWordWrap(True)
         sub.setFont(hud_font(8))
@@ -186,13 +186,13 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         cards = QHBoxLayout(); cards.setSpacing(10)
         self._card_gemini = self._mode_card(
             "☁  GEMINI LIVE",
-            "Tek bir bağlantıyla sesiniz, asistanın sesi, konuşma metni ve "
+            "Tek bir bağlantıyla sesin, asistanın sesi, konuşma metni ve "
             "araçlar birlikte çalışır. En hızlı seçenektir; ilk söz yaklaşık "
             "yarım saniyede gelir.",
             "gemini")
         self._card_local = self._mode_card(
             "🖥  KENDİ KURULUMUM",
-            "Dinleme, düşünme ve konuşma modellerini siz seçersiniz. "
+            "Dinleme, düşünme ve konuşma modellerini sen seçersin. "
             "Her şey bu bilgisayarda çalışabilir. Daha yavaş: 1,5–4 saniye.",
             "pipeline")
         cards.addWidget(self._card_gemini)
@@ -412,7 +412,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             box.setCurrentIndex(0)
         elif keep:
             box.setCurrentText(keep)
-        self._say(pid, f"{len(items)} model bu sunucuda bulundu; yukarıdan seçin.", C.TEXT_DIM)
+        self._say(pid, f"{len(items)} model bu sunucuda bulundu; yukarıdan seç.", C.TEXT_DIM)
 
     def _set_mode(self, value: str) -> None:
         if value == self._mode:
@@ -636,12 +636,12 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         else:
             w, lay = self._box([])
             lay.addWidget(self._label(
-                "Ayarlanacak bir şey yok. Sesiniz Gemini’ye gönderilir ve tek "
+                "Ayarlanacak bir şey yok. Sesin Gemini’ye gönderilir ve tek "
                 "bağlantı üzerinden sesli yanıt, konuşma metni ve araç "
                 "çağrıları geri döner.", 8, C.TEXT_DIM))
             lay.addWidget(self._label(
-                "Kendi bilgisayarınızda veya başka bir sağlayıcıda çalıştırmak için "
-                "yukarıdan KENDİ KURULUMUM’u seçin.", 7, C.TEXT_DIM))
+                "Kendi bilgisayarında veya başka bir sağlayıcıda çalıştırmak için "
+                "yukarıdan KENDİ KURULUMUM’u seç.", 7, C.TEXT_DIM))
             self._body_lay.addWidget(w)
 
         self._body_lay.addWidget(self._sidecar_box_widget())
@@ -655,7 +655,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         w, lay = self._box([self._label("OPENAI REALTIME — DENEYSEL", 9, C.PRI, bold=True)])
         lay.addWidget(self._label(
             "Komutlar OpenAI bulutuna gönderilir ve ücret oluşabilir. Mikrofon kapalı "
-            "başlar; isterseniz yerel konuşma algılama veya bas-konuş kullanılır. "
+            "başlar; istersen yerel konuşma algılama veya bas-konuş kullanılır. "
             "Yalnızca kılavuz ve isteğe bağlı onaylı sınırlı bilgisayar kontrolleri desteklenir. Telefon soruları ve sesli yanıt ayrı izinlere bağlıdır. "
             "Bağlantı için websockets>=15 gerekir.", 7, C.TEXT_DIM))
         fields = (
@@ -796,7 +796,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 f = replace(f, hint="Cloudflare 32 karakterli hesap kimliği veya resmi API adresi")
             if f.key == "api_key" and entry.get("local") is False:
                 f = replace(f, required=True,
-                            hint=f"{entry['label']} API anahtarınızı buraya yapıştırın")
+                            hint=f"{entry['label']} API anahtarını buraya yapıştır")
             if f.key == "backend":
                 carried[f.key] = (self._line(
                     str(entry.get("values", {}).get("backend")
@@ -817,7 +817,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
 
         if eid == "cloudflare":
             lay.addWidget(self._label(
-                "API adresi alanına Cloudflare hesap kimliğinizi (Account ID) girin. "
+                "API adresi alanına Cloudflare hesap kimliğini (Account ID) gir. "
                 "Workers Free planında kalın; ücretli planı etkinleştirmeyin.",
                 7, C.TEXT_DIM))
         if pid == "openai_compat@aether":
@@ -825,8 +825,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 "Aether API akıllı ücretsiz model seçimi: Sohbet GPT OSS 120B, "
                 "hızlı istek Qwen 35B A3B, araştırma Qwen 27B, kodlama MiniMax M3. "
                 "Otomatik seçim açıkken MODEL kutusundaki manuel seçim yerine "
-                "göreve uygun model kullanılır. Manuel model için otomatiği kapatın. "
-                "Ücretli modellere izin kapalıdır; fiyatları Friday panelinden kontrol edin.",
+                "göreve uygun model kullanılır. Manuel model için otomatiği kapat. "
+                "Ücretli modellere izin kapalıdır; fiyatları Friday panelinden kontrol et.",
                 7, C.TEXT_DIM))
 
         for _key, (w, f) in shown.items():
@@ -957,8 +957,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         self._first_combo.currentIndexChanged.connect(self._free_mode_changed)
         lay.addWidget(self._first_combo)
         lay.addWidget(self._label(
-            "Çoklu beyin: sağlayıcıları sırayla seçip anahtarlarını girin, ardından "
-            "bu modu seçip uygulayın. Ücretsiz hesap kullanın; ücretli planlar "
+            "Çoklu beyin: sağlayıcıları sırayla seçip anahtarlarını gir, ardından "
+            "bu modu seçip uygulayın. Ücretsiz hesap kullan; ücretli planlar "
             "sağlayıcı tarafından faturalandırılabilir. Ses motoru değişmez.",
             7, C.TEXT_DIM))
 
@@ -968,7 +968,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         if sid:
             if self._mode == "pipeline" and sid == self._pipe.get("llm"):
                 lay.addWidget(self._label(
-                    "② DÜŞÜNME için seçtiğiniz modeli kullanır.", 7, C.TEXT_DIM))
+                    "② DÜŞÜNME için seçtiğin modeli kullanır.", 7, C.TEXT_DIM))
             else:
                 self._fields_into(lay, "llm", sid)
         else:
@@ -988,9 +988,9 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         head = self._label("🛠  KODLAMA", 9, C.PRI, bold=True)
         w, lay = self._box([head])
         lay.addWidget(self._label(
-            "Otomatik kodlama: NVIDIA Build → Gemini. NVIDIA API anahtarınızı "
+            "Otomatik kodlama: NVIDIA Build → Gemini. NVIDIA API anahtarını "
             "girmek için NVIDIA'yı seçip API anahtarı alanını doldurun; "
-            "KAYDET VE UYGULA'ya basın. NVIDIA ilk tercihtir.",
+            "KAYDET VE UYGULA'ya bas. NVIDIA ilk tercihtir.",
             7, C.TEXT_DIM))
 
         sid = self._coding
@@ -1026,7 +1026,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 "ARKA PLAN İSTEKLERİ bölümündeki ayarları kullanır.", 7, C.TEXT_DIM))
         elif self._mode == "pipeline" and sid == self._pipe.get("llm"):
             lay.addWidget(self._label(
-                "② DÜŞÜNME için seçtiğiniz modeli kullanır.", 7, C.TEXT_DIM))
+                "② DÜŞÜNME için seçtiğin modeli kullanır.", 7, C.TEXT_DIM))
         else:
             self._fields_into(lay, "llm", sid)
         return w
@@ -1189,7 +1189,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                     working_model = str(inst.model)
                 except Exception:
                     # Gizli anahtar ve sunucunun ham hatası ekrana aktarılmaz.
-                    ok, msg = False, "NVIDIA bağlantı testi tamamlanamadı. Yeniden deneyin."
+                    ok, msg = False, "NVIDIA bağlantı testi tamamlanamadı. Yeniden dene."
                 try:
                     self._nvidia_probe_ready.emit(
                         pid, ok, msg, str(values.get("model") or ""), working_model)
@@ -1258,7 +1258,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             self._say(pid, f"✓  {len(items)} seçenek: "
                            f"{', '.join(str(v) for v, _ in items[:8])}", C.GREEN)
             return
-        self._say(pid, f"✓  {len(items)} seçenek bulundu; yukarıdan seçin.", C.GREEN)
+        self._say(pid, f"✓  {len(items)} seçenek bulundu; yukarıdan seç.", C.GREEN)
 
     def _install(self, pid: str) -> None:
         """Fetch a provider's optional dependency, off the Qt thread — pip takes
@@ -1280,7 +1280,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
                 good = r.returncode == 0
                 tail = r.stdout.decode("utf-8", "replace").strip().splitlines()
-                msg = ("✓  Kuruldu; paneli kapatıp yeniden açın"
+                msg = ("✓  Kuruldu; paneli kapatıp yeniden aç"
                        if good else (tail[-1][:150] if tail else "Paket kurulumu başarısız"))
             except Exception as e:
                 good, msg = False, f"{type(e).__name__}: {str(e)[:120]}"
@@ -1307,8 +1307,8 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 return
             answer = QMessageBox.question(
                 self, "OpenAI Realtime",
-                "Yazılı komutlar ve (açtıysanız) mikrofon komutları OpenAI bulutuna "
-                "gönderilecektir. API ücretleri oluşabilir. Ses dökümü açıksa OpenAI transkripsiyonu ayrıca kullanılır ve metin yerel geçmişe kaydedilir. Telefon soruları açıksa her yazılı soru veya ses kaydı bilgisayarda ayrı onay ister. Kontrol izinleri açıksa her işlem ayrı ekran onayı ister. Bu deneysel modu açmak istiyor musunuz?",
+                "Yazılı komutlar ve (açtıysan) mikrofon komutları OpenAI bulutuna "
+                "gönderilecektir. API ücretleri oluşabilir. Ses dökümü açıksa OpenAI transkripsiyonu ayrıca kullanılır ve metin yerel geçmişe kaydedilir. Telefon soruları açıksa her yazılı soru veya ses kaydı bilgisayarda ayrı onay ister. Kontrol izinleri açıksa her işlem ayrı ekran onayı ister. Bu deneysel modu açmak istiyor musun?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:

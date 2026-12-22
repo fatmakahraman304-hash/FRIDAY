@@ -23,8 +23,8 @@
 
   J.css(`
     body.k-projector { background: #000; }
-    body.k-projector { --text: #fff; --med: #eee3d8; --dim: #c3b5a8; --line: rgba(255,160,70,.32); --line2: rgba(255,170,80,.6); --card: rgba(18,12,8,.9); }
-    body.k-projector .brand b { text-shadow: 0 0 18px rgba(255,150,40,.8); }
+    body.k-projector { --text: #fff; --med: #d8f1fb; --dim: #a9c6d4; --line: rgba(110,220,255,.38); --line2: rgba(110,220,255,.7); --card: rgba(4,14,21,.92); }
+    body.k-projector .brand b { text-shadow: 0 0 18px rgba(53,212,255,.7); }
     #pattern { position: fixed; inset: 0; z-index: 33; background: #000; cursor: none; }
     #pattern svg { width: 100%; height: 100%; display: block; }
     body.present .top, body.present .bottom, body.present .left, body.present .side, body.present #wave, body.present #st-sub { display: none !important; }
@@ -32,10 +32,10 @@
     body.present .main { grid-column: 1 / -1 !important; grid-row: 1 / -1 !important; }
     body.present .core { width: min(62vh, 50vw) !important; }
     body.present .reply { font-size: 2.6vw !important; max-width: 80vw !important; max-height: 30vh; background: none; border: 0; text-align: center; }
-    #rm-pad { margin: 12px auto 0; height: 150px; max-width: 320px; border-radius: 16px; border: 1px dashed var(--line2); background: rgba(255,138,28,.06);
+    #rm-pad { margin: 12px auto 0; height: 150px; max-width: 320px; border-radius: 16px; border: 1px dashed var(--line2); background: rgba(53,212,255,.05);
               display: grid; place-items: center; text-align: center; padding: 0 18px; color: var(--dim); font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; }
     #rm-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--med); margin-top: 4px; }
-    #rm-sleep .btn.on { background: var(--pri); color: #1a0d03; }
+    #rm-sleep .btn.on { background: var(--pri); color: #02141d; }
   `);
 
   // ── the remote, on every device ──────────────────────────────────────────

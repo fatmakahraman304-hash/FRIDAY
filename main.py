@@ -79,7 +79,7 @@ except OSError as exc:
     if _platform.system() == "Linux" and "PortAudio library not found" in str(exc):
         raise SystemExit(
             "FRIDAY ses kütüphanesi PortAudio bulunamadı. Linux paket yöneticisinden "
-            "PortAudio’yu kurup yeniden başlatın. Debian/Ubuntu paketi: libportaudio2."
+            "PortAudio’yu kurup yeniden başlat. Debian/Ubuntu paketi: libportaudio2."
         ) from exc
     raise
 import numpy as np
@@ -939,7 +939,7 @@ class FridayLive:
         if self._is_speaking or (self.audio_in_queue and not self.audio_in_queue.empty()):
             self.interrupt()
         self.sleep(reason="uyu komutu")
-        self.ui.write_log("SYS: Parmak şıklatınca uyanacağım. Mikrofon kapalıysa önce açın.")
+        self.ui.write_log("SYS: Parmak şıklatınca uyanacağım. Mikrofon kapalıysa önce aç.")
 
     def _wake_from_snap(self, detector: SnapDetector) -> None:
         if detector is self._snap_detector and not self.ui.muted:
@@ -1487,7 +1487,7 @@ class FridayLive:
 
         send = getattr(engine, "send_approved_recall", None)
         if not allowed() or not callable(send) or not loop or not loop.is_running():
-            self.ui.write_log("SYS: Önce Realtime bağlantısını açın.")
+            self.ui.write_log("SYS: Önce Realtime bağlantısını aç.")
             return
         try:
             if len(query) > MAX_QUERY:
@@ -2224,7 +2224,7 @@ class FridayLive:
             return False
         self._push_if_gone(instruction, kind)
         self.ui.write_log("SYS: Sessiz mod — bir bilgi sonraya saklandı." if hushed else
-                          "SYS: Siz yokken gelen bir bilgi saklandı; döndüğünüzde söyleyeceğim.")
+                          "SYS: Sen yokken gelen bir bilgi saklandı; döndüğünde söyleyeceğim.")
         return True
 
     def _push_if_gone(self, text: str, kind: str) -> None:
@@ -2311,7 +2311,7 @@ class FridayLive:
                     continue
                 items = away.take()
                 if items:
-                    self.ui.write_log(f"SYS: Siz yokken {len(items)} gelişme oldu — özetliyorum.")
+                    self.ui.write_log(f"SYS: Sen yokken {len(items)} gelişme oldu — özetliyorum.")
                     text = away.welcome_instruction(items, gone)
                 elif away.should_welcome(gone, woke_by_command):
                     self.ui.write_log("SYS: Tekrar hoş geldin, patron.")
@@ -2514,7 +2514,7 @@ class FridayLive:
                     now - (self._last_user_speech or 0.0))
                 if note and self.session and self._is_idle_for_note():
                     watch.mark(note, now, datetime.now())
-                    self.ui.write_log(f"SYS: Bakım notu — {note['minutes']} dakikadır aralıksız çalışıyorsunuz.")
+                    self.ui.write_log(f"SYS: Bakım notu — {note['minutes']} dakikadır aralıksız çalışıyorsun.")
                     self.plugin_say(vigil.instruction(note))
             except Exception as exc:
                 print(f"[Vigil] {exc}")

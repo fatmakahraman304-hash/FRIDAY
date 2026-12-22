@@ -156,7 +156,7 @@ def build(provider_id: str, cfg: dict):
     """
     from core.retired_providers import is_retired_provider
     if is_retired_provider(provider_id, cfg):
-        raise LookupError("Bu sağlayıcı kaldırıldı; kullanılabilir bir model seçin.")
+        raise LookupError("Bu sağlayıcı kaldırıldı; kullanılabilir bir model seç.")
     if provider_id == "openai_compat@cloudflare":
         cfg = dict(cfg, catalog="cloudflare")
     key = _fingerprint(provider_id, cfg)

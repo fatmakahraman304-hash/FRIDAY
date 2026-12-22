@@ -1,4 +1,4 @@
-/* FRIDAY · GECE MORU core: a liquid orb of violet and pink light, drawn on a 2D
+/* FRIDAY's core: a liquid orb of cyan light inside slow instrument rings, drawn on a 2D
  * canvas — the same as the desktop's gui/orb.py. The outline flows slowly at rest
  * and swells with the voice; listening sends ripples outward, thinking sets sparks
  * orbiting it, asleep it dims. It gathers from points of light when it starts.
@@ -13,7 +13,7 @@
   let t=0,flow=0,last=performance.now(),drawn=0,amp=0,think=0,listen=0,energy=.62,born=reduced.matches?1:0;
   let ripples=[],nextRipple=0;
   function colour(name,fallback){return getComputedStyle(document.documentElement).getPropertyValue(name).trim()||fallback;}
-  function rgb(hex){const m=/^#?([0-9a-f]{6})$/i.exec(hex);if(!m)return[167,123,255];const n=parseInt(m[1],16);return[n>>16&255,n>>8&255,n&255];}
+  function rgb(hex){const m=/^#?([0-9a-f]{6})$/i.exec(hex);if(!m)return[53,212,255];const n=parseInt(m[1],16);return[n>>16&255,n>>8&255,n&255];}
   function rgba(c,a){return `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a)).toFixed(3)})`;}
   function mix(a,b,k){return a.map((x,i)=>Math.round(x+(b[i]-x)*k));}
   function frame(now){
@@ -60,6 +60,16 @@
    const halo=ctx.createRadialGradient(x,y,R*.1,x,y,R*1.3);
    halo.addColorStop(0,rgba(main,.45*(.55+.45*energy)));halo.addColorStop(.4,rgba(mix(main,acc,.4),.16));halo.addColorStop(1,rgba(acc,0));
    ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);
+   // instrument rings: a fine scale and three broken arcs; they turn faster while FRIDAY works
+   if(!opts.small){const a=(asleep?.25:.55+.45*energy)*Math.min(1,g);
+    const arc=(rad,from,len,lw,c,al)=>{ctx.lineWidth=lw*dpr;ctx.strokeStyle=rgba(c,al*a);ctx.beginPath();ctx.arc(x,y,rad,from,from+len);ctx.stroke();};
+    ctx.lineCap='butt';
+    ctx.lineWidth=1*dpr;for(const [step,len,al] of [[3,.025,.28],[30,.06,.7]]){ctx.strokeStyle=rgba(main,al*a);ctx.beginPath();
+     for(let d=0;d<360;d+=step){const th=d*Math.PI/180+flow*.12,c=Math.cos(th),sn=Math.sin(th);ctx.moveTo(x+c*R*1.10,y+sn*R*1.10);ctx.lineTo(x+c*R*(1.10+len),y+sn*R*(1.10+len));}ctx.stroke();}
+    arc(R*1.03,0,Math.PI*2,.8,main,.16);
+    arc(R*1.03,-flow*.8,1.15,2.2,main,.75);arc(R*1.03,-flow*.8+Math.PI,.62,2.2,main,.45);
+    arc(R*.94,flow*1.3,.85,1.4,white,.35);arc(R*.94,flow*1.3+2.6,.35,1.4,main,.6);
+    arc(R*1.21,flow*.35+1,.42+.5*amp,3,acc,.55+.3*think);}
    // ripples
    ctx.lineCap='round';
    for(const r of ripples){ctx.lineWidth=(1.4+1.6*(1-r))*dpr;ctx.strokeStyle=rgba(mix(main,acc,r),Math.pow(1-r,1.6)*(.35+.35*listen));

@@ -4,7 +4,6 @@ Speech-to-Text engines for FRIDAY.
 Whisper  – offline transcription via faster-whisper (VAD-buffered)
 Vosk     – offline streaming transcription (lighter)
 """
-import json
 import numpy as np
 
 
@@ -68,26 +67,3 @@ class WhisperSTT:
         except Exception as e:
             print(f"[STT] Transcription error: {e}")
             raise
-
-
-class VoskSTT:
-    """Streaming transcription using Vosk."""
-
-    def __init__(self, model_path: str | None = None, language: str = "en-us"):
-        from vosk import Model, KaldiRecognizer
-        print("[STT] Loading Vosk model…")
-        if model_path:
-            model = Model(model_path)
-        else:
-            lang  = language.strip().lower() if language and language.strip().lower() != "auto" else "en-us"
-            model = Model(lang=lang)
-        self._rec = KaldiRecognizer(model, 16000)
-        print("[STT] Vosk ready.")
-
-    def process_chunk(self, audio_bytes: bytes) -> tuple[str, bool]:
-        """Feed raw int16 LE PCM bytes. Returns (text, is_final)."""
-        if self._rec.AcceptWaveform(audio_bytes):
-            result = json.loads(self._rec.Result())
-            return result.get("text", ""), True
-        partial = json.loads(self._rec.PartialResult())
-        return partial.get("partial", ""), False

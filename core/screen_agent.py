@@ -402,9 +402,6 @@ class ScreenAgent:
             if d.get("action") == "press" else "", title=self.view_title, context=self.view_context,
             model_risky=d.get("risky"), model_reason=f"{d.get('risk_reason') or ''} {d.get('thought') or ''}")
 
-    def _is_risky(self, d: dict, label: str) -> bool:
-        return bool(self._risk(d, label))
-
     def _approve(self, what: str, thought: str, d: dict, risk=None) -> bool:
         from core import action_risk
         risk = risk if risk is not None else self._risk(d, what)
@@ -526,6 +523,11 @@ class ScreenAgent:
             if not ok:
                 return Result("failed", f"Bu bilgisayarda fare/klavye kontrolü yok: {why}")
             self.hands = screenact
+        try:
+            from core import screenview
+            screenview.forget_slow_windows()               # one slow afternoon does not downgrade an app for good
+        except Exception as e:
+            _swallowed(e)
         self.on_event("start", {"goal": self.goal, "resumed": bool(self.history), "fluid": self.fluid})
         restore = self._start_fluid()
         try:

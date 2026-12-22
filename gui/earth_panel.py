@@ -142,7 +142,7 @@ class EarthPanel(QWidget):
         if ok and self._pending is not None:
             self.go_to(**self._pending)
         elif not ok:
-            self.status.setText("Dünya ekranı yüklenemedi. Normal haritayı kullanabilirsiniz.")
+            self.status.setText("Dünya ekranı yüklenemedi. Normal haritayı kullanabilirsin.")
 
     def go_to(self, lat, lon, zoom=12):
         point = destination(lat, lon, zoom)
@@ -195,7 +195,7 @@ class EarthPanel(QWidget):
             else:
                 self.status.setText("Yer seçimi iptal edildi.")
         else:
-            self.status.setText(error or "Yer bulunamadı; şehir veya ülkeyi de belirtin.")
+            self.status.setText(error or "Yer bulunamadı; şehir veya ülkeyi de belirt.")
 
     @staticmethod
     def _valid_place(place) -> bool:

@@ -664,7 +664,7 @@ def _build_project(
     try:
         plan = _plan_project(description, language)
     except RateLimitError:
-        msg = "Kullanım sınırına ulaşıldı. Biraz sonra yeniden deneyin."
+        msg = "Kullanım sınırına ulaşıldı. Biraz sonra yeniden dene."
         if speak: speak(msg)
         return msg
     except ValueError as e:
@@ -794,7 +794,7 @@ def _build_project(
                 log(f"Fixed {fixed}")
             time.sleep(1)
         except RateLimitError:
-            msg = "Düzeltme sırasında kullanım sınırına ulaşıldı. Proje kaydedildi, VS Code'da kontrol edin."
+            msg = "Düzeltme sırasında kullanım sınırına ulaşıldı. Proje kaydedildi, VS Code'da kontrol et."
             if speak: speak(msg)
             return msg
         except Exception as e:
@@ -1083,13 +1083,13 @@ def _refusal(folder: Path) -> str:
     """Why this folder must not be handed to a model to rewrite, or ''."""
     home = Path.home().resolve()
     if folder == home or folder.parent == folder:
-        return "Bu bir kullanıcı dizini veya diskin tamamı. Lütfen içinden bir proje klasörü seçin."
+        return "Bu bir kullanıcı dizini veya diskin tamamı. Lütfen içinden bir proje klasörü seç."
     low = str(folder).lower().replace("\\", "/")
     for bad in ("/windows", "/program files", "/programdata", "/usr/", "/system/"):
         if bad in low + "/":
             return "Bu bir sistem klasörü. Güvenlik için modelin değiştirmesine izin verilmiyor."
     if folder in {(home / n).resolve() for n in ("Desktop", "Documents", "Downloads")}:
-        return "Bu kişisel klasörün tamamı. İçinden proje klasörü seçin."
+        return "Bu kişisel klasörün tamamı. İçinden proje klasörü seç."
     return ""
 
 
@@ -1926,7 +1926,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
     with _state_lock:
         if _JOB:
             _JOB["verification"] = verification
-    msg += " Geri almak için 'geri al' diyebilirsiniz."
+    msg += " Geri almak için 'geri al' diyebilirsin."
     _log(player, msg)
     return msg
 
@@ -2180,7 +2180,7 @@ def _improve_with_agent(folder: Path, instruction: str, guide: str, stack, basel
     else:
         msg += (" FRIDAY dosya kontrollerinde yeni hata bulmadı; "
                 "projenin otomatik test komutu algılanmadı.")
-    msg += " Değişiklikleri geri almak için 'geri al' komutunu kullanın."
+    msg += " Değişiklikleri geri almak için 'geri al' komutunu kullan."
     _log(player, msg)
     return msg
 
@@ -2235,7 +2235,7 @@ def _start_improve(folder_raw: str, instruction: str, speak=None, player=None) -
     global _job_name
     folder = _resolve_folder(folder_raw)
     if folder is None:
-        return ("Bunun için bir proje klasörü gerekiyor. Yükleme alanına bir klasör bırakın: "
+        return ("Bunun için bir proje klasörü gerekiyor. Yükleme alanına bir klasör bırak: "
                 "box, or tell me its path.")
     why = _refusal(folder)
     if why:
@@ -2596,7 +2596,7 @@ def dev_agent(
     timeout      = int(p.get("timeout", 30))
 
     if not description:
-        return "Oluşturmamı istediğiniz projeyi açıklayın."
+        return "Oluşturmamı istediğin projeyi açıkla."
 
     return _start_build(description, language, project_name, timeout,
                         speak=speak, player=player)
