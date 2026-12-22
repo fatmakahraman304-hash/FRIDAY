@@ -69,7 +69,7 @@ public class CallScreen extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(Color.rgb(7, 6, 26));
+        root.setBackgroundColor(Color.rgb(2, 7, 13));
         int pad = dp(28);
         root.setPadding(pad, dp(110), pad, dp(60));
 
@@ -79,7 +79,7 @@ public class CallScreen extends Activity {
 
         TextView who = new TextView(this);
         who.setText("FRIDAY arıyor");
-        who.setTextColor(Color.rgb(205, 180, 255));
+        who.setTextColor(Color.rgb(127, 227, 255));
         who.setTextSize(30); who.setTypeface(Typeface.DEFAULT_BOLD);
         who.setGravity(Gravity.CENTER);
         who.setPadding(0, dp(28), 0, dp(10));
@@ -87,7 +87,7 @@ public class CallScreen extends Activity {
 
         TextView why = new TextView(this);
         why.setText(reason);
-        why.setTextColor(Color.rgb(241, 235, 255));
+        why.setTextColor(Color.rgb(230, 247, 255));
         why.setTextSize(18);
         why.setGravity(Gravity.CENTER);
         root.addView(why);

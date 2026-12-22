@@ -99,7 +99,7 @@
       scr.innerHTML = `<h3>AJANDA</h3>${rem.join('') + todo.join('') || '<div class="li"><small>Boş</small></div>'}`;
     } else if (i === 2) {
       const L = J.devices.filter(d => d.kind !== 'receiver' && d.id !== S.id).slice(0, 4)
-        .map(d => `<div class="li">${J.online(d) ? '🟢' : '⚫'} ${J.esc(d.name)} <small>${d.battery != null ? '%' + d.battery : ''}</small></div>`);
+        .map(d => `<div class="li">${J.online(d) ? '🟢' : '⚫'} ${J.esc(d.name)} <small>${d.battery != null ? '%' + J.esc(d.battery) : ''}</small></div>`);
       scr.innerHTML = `<h3>CİHAZLAR</h3>${L.join('') || '<div class="li"><small>Görünen yok</small></div>'}`;
     } else if (i === 3) {
       scr.innerHTML = `<h3>EYLEMLER</h3><div class="acts">${ACTS.map(([ic, l], j) => `<button type="button" data-j="${j}"><span>${ic}</span>${l}</button>`).join('')}</div>`;

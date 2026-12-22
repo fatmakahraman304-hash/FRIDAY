@@ -15,6 +15,7 @@ Nothing here sends anything anywhere, opens a window or changes the user's files
 """
 from __future__ import annotations
 
+from core.swallowed import note as _swallowed
 import ast
 import importlib.util
 import json
@@ -33,6 +34,11 @@ CMD = "cmd› "
 CATALOG = [
     ("A", "Yapay zekâ beyni", [
         ("Doğal dilde konuşma (Türkçe / İngilizce)", ["code:main.py:FridayLive", "code:core/gemini.py:text"]),
+        ("Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)", ["code:core/manner.py:review", "code:core/manner.py:note", "code:core/manner.py:audit",
+                                                                                                          "code:web/plan.js:__file__"]),
+        ("Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle", ["code:web/reactor.js:__file__", "code:gui/reactor.py:ArcReactor"]),
+        ("Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde", ["code:core/vigil.py:instruction", "code:core/heads_up.py:instruction",
+                                                                         "code:core/home_watch.py:instruction"]),
         ("Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama", ["code:core/conversation_context.py:is_continuation"]),
         ("Görev mi sohbet mi ayırma", ["code:core/intent.py:kind", "run:intent"]),
         ("30 çekirdek çalışma alanı arasında yönlendirme", ["tool:core_modes/route"]),
@@ -91,6 +97,8 @@ CATALOG = [
         ("Web araması, haber, fiyat, karşılaştırma", ["tool:web_search/news", "tool:web_search/price", "tool:web_search/compare"]),
         ("Çok adımlı web ajanı", ["tool:web_agent/start"]),
         ("Kullanıcının kendi Chrome'u (eklenti köprüsü)", ["tool:chrome_bridge/status", "code:core/chrome_bridge.py:__file__"]),
+        ("Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi",
+         ["code:core/chrome_bridge.py:proof", "run:chrome_pairing"]),
         ("YouTube'da arama ve oynatma", ["tool:youtube_video/play", "pkg:yt_dlp=yt-dlp"]),
         ("Tarayıcı motoru", ["pkg:playwright"]),
     ]),
@@ -111,6 +119,10 @@ CATALOG = [
     ]),
     ("I", "Görev, proje ve planlama", [
         ("Yapılacaklar listesi", ["tool:todo_list/add", "tool:todo_list/done"]),
+        ("Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da)", ["tool:deadlines/add", "tool:deadlines/plan", "tool:deadlines/done",
+                                                                                              "code:core/deadlines.py:warning", "code:web/plan.js:__file__"]),
+        ("Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler", ["code:core/sync_hub.py:merge_memory", "code:plugins/normal_map.py:saved_place"]),
+        ("Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider", ["code:core/user_now.py:block", "code:web/plan.js:__file__"]),
         ("Ajanda: gün, hafta, erteleme", ["tool:background_tasks/agenda_day", "tool:background_tasks/agenda_reschedule"]),
         ("Kritik yol, bağımlılık sırası, gecikme payı", ["tool:studio_utilities/task_schedule", "run:schedule"]),
         ("Öncelik matrisi, ağırlıklı seçenek karşılaştırma", ["tool:studio_utilities/priority_matrix",
@@ -160,6 +172,18 @@ CATALOG = [
         ("Cihaz hesabı", ["acct:Akıllı ev cihazın henüz yok; Home Assistant adresi ve anahtarı girilince çalışır"]),
     ]),
     ("N", "Telefon, tablet, TV, projeksiyon", [
+        ("Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)",
+         ["code:core/sync_hub.py:github_login", "run:setup_link"]),
+        ("Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla",
+         ["code:core/sync_hub.py:cmd_file", "run:command_delivery"]),
+        ("Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu",
+         ["code:core/memory_vault.py:seal", "tool:friday_everywhere/encrypt", "run:memory_vault"]),
+        ("Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz",
+         ["code:tools/verify_web_hardening.py:__file__", "run:web_policy"]),
+        ("Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil",
+         ["code:dashboard/server.py:DashboardServer", "tool:friday_everywhere/revoke_panel", "run:panel_revoke"]),
+        ("Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz",
+         ["code:core/redact.py:clean", "run:redaction"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
@@ -214,6 +238,9 @@ CATALOG = [
         ("Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası",
          ["code:plugins/_blender_modern.py:sky", "code:plugins/_blender_modern.py:eye_camera",
           "code:plugins/_blender_modern.py:interior_camera", "code:plugins/_blender_modern.py:room_lights"]),
+        ("Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam",
+         ["code:plugins/_blender_guard.py:compile_safe", "code:plugins/_blender_guard.py:safe_path",
+          "code:plugins/blender_studio.py:blender_env", "run:blender_guard"]),
         ("Blender programı", ["bin:blender"]),
     ]),
     ("U", "Mimari proje ve çizimler", [
@@ -227,7 +254,17 @@ CATALOG = [
                                          "run:drawings"]),
         ("IFC4 BIM, SketchUp Ruby, OBJ", ["code:core/arch_exchange.py:write_ifc", "code:core/arch_exchange.py:write_sketchup_rb",
                                           "run:exchange"]),
+        ("Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)", ["code:plugins/_arch_transform.py:parse", "run:arch_transform"]),
+        ("Yalnız söyleneni değiştirme (gerisi aynen kalır)", ["code:plugins/_arch_transform.py:keep_the_rest", "run:arch_only_that"]),
         ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
+        ("Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)", ["tool:site_tools/stairs", "tool:site_tools/zoning", "tool:site_tools/takeoff",
+                                                                                   "tool:site_tools/slope", "tool:site_tools/scale", "code:web/site.js:__file__"]),
+        ("Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi", ["tool:survey/add", "tool:survey/list", "tool:survey/excel", "tool:survey/dxf", "tool:survey/brief",
+                                                                                "tool:survey/remove", "code:core/survey.py:write_xlsx", "code:core/survey.py:write_dxf", "code:web/plan.js:__file__"]),
+        ("Şantiye defteri: telefonda not, laptopta Word raporu", ["tool:site_diary/add", "tool:site_diary/list", "tool:site_diary/report", "tool:site_diary/undo",
+                                                                   "code:core/site_diary.py:write_report", "code:web/plan.js:__file__"]),
+        ("Güneş analizi: cephelerin güneş saati, gölge boyu", ["tool:site_tools/sun", "code:plugins/site_tools.py:sun_at"]),
+        ("Telefonda su terazisi", ["code:web/site.js:__file__", "acct:Telefonun eğim algılayıcısı gerekir; telefonda Modüller → Şantiye"]),
         ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
     ]),
     ("V", "AutoCAD", [
@@ -243,10 +280,12 @@ CATALOG = [
     ("X", "Yazılım geliştirme", [
         ("Kod yazma, açıklama, çalıştırma", ["tool:code_helper/write", "tool:code_helper/run"]),
         ("Kodlama ajanı: proje geliştir, durum, devam", ["tool:dev_agent", "code:core/coding_router.py:ladder"]),
+        ("Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)",
+         ["code:actions/dev_agent.py:_tree_digest", "run:dev_approval"]),
         ("GitHub: hazırla, geliştir, test, yayınla, birleştir", ["tool:github_develop/develop", "tool:github_develop/test",
                                                                  "tool:github_develop/merge", "bin:git"]),
         ("Web sitesi / oyun tasarlama (Arena)", ["tool:web_studio/create", "tool:web_studio/edit", "run:web"]),
-        ("Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince", ["tool:web_studio/engine",
+        ("Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince", ["tool:web_studio/create",
                                                                             "code:core/web_studio.py:_arena_ready",
                                                                             "code:core/web_studio.py:_gemini_fallback_allowed"]),
         ("Kodlama modeli ayarı (NVIDIA vb.)", ["tool:coding_setup/status"]),
@@ -262,7 +301,13 @@ CATALOG = [
         ("Ağ kontrolü, disk temizliği", ["tool:network_check", "tool:disk_cleanup/scan"]),
         ("Hata kaydı ve sistem denetimi", ["tool:self_check/full", "tool:native_diagnostics"]),
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
+        ("Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)",
+         ["code:core/release_approval.py:checks", "run:release_gate"]),
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
+        ("Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)",
+         ["code:core/action_risk.py:classify", "run:action_risk"]),
+        ("Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)",
+         ["code:core/confirm.py:ask_and_wait", "run:confirm_race"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
@@ -280,6 +325,168 @@ CATALOG = [
         ("Pencere yanıp sönen uygulamalar", ["tool:window_flash"]),
     ]),
 ]
+
+
+# Which trial really uses the feature. "try:" = core/trials (a copy of FRIDAY, no internet, stand-ins for devices and
+# accounts); "live:" = the audit's own row that tries it on this computer (core/function_tests_real.py).
+TRIED_BY = {
+    "Doğal dilde konuşma (Türkçe / İngilizce)": ["try:brain_text", "try:live_session"],
+    "Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama": ["try:context"],
+    "30 çekirdek çalışma alanı arasında yönlendirme": ["try:core_modes"],
+    "1.000 maddelik yetenek kataloğunda arama": ["try:skill_catalog"],
+    "Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri": ["try:core_modes", "try:quick_answers"],
+    "Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)": ["try:brain_text"],
+    "Ne yapabildiğini anlatma": ["try:capabilities", "try:quick_answers"],
+    "Gerçek zamanlı sesli konuşma (Gemini Live)": ["try:voice_session", "live:Ses oturumu bağlı", "try:live_session"],
+    "'Hey FRIDAY' uyandırma kelimesi": ["try:wake"],
+    "Bas-konuş kısayolu (Ctrl+Space)": ["try:push_to_talk"],
+    "Ses seviyesi, gece modu": ["try:voice_level"],
+    "Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi": ["try:audio_devices", "try:microphone"],
+    "Kendi sesini yeniden duymama (yankı)": ["try:echo"],
+    "İnternetsiz konuşma tanıma (Whisper)": ["try:whisper"],
+    "Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi": ["try:tts_engines", "try:kokoro"],
+    "Yalnız iki ses: FRIDAY ve JARVIS": ["try:debate", "try:jarvis_brain"],
+    "Fare: tıklama, çift / sağ tık, sürükleme, kaydırma": ["try:mouse"],
+    "Klavye: yazma, tuş, kısayol": ["try:keyboard"],
+    "Pencere öne getirme, kapatma": ["try:focus_close"],
+    "Uygulama açma": ["try:open_app"],
+    "Ses, parlaklık, medya tuşları": ["try:sound_light"],
+    "Wi-Fi, güç, kapatma / yeniden başlatma": ["try:wifi_power", "try:quick_answers"],
+    "Pencere ve işlem listesi, pano": ["try:windows_list"],
+    "Masaüstü düzenleme, duvar kâğıdı": ["try:desktop_tidy"],
+    "Son işlemi geri alma": ["try:undo", "try:live_session"],
+    "Masaüstü otomasyon paketleri": ["try:mouse"],
+    "Ekran görüntüsünü yapay zekâya gösterme": ["try:screen_capture", "try:live_session"],
+    "Kitap / nesne tarayıp web'de araştırma": ["try:scan_research", "live:Taranan nesneyi araştırma", "try:quick_answers"],
+    "Kamera görüntüsünü inceleme, kamerayı kapatma": ["live:Kamerayla tarama", "try:live_session"],
+    "Ekrandaki yazıyı okuma (OCR)": ["try:ocr"],
+    "Gerçekten siyah fotoğrafı ölçerek söyleme": ["try:photo_dark"],
+    "Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et": ["try:screen_agent", "try:agents_start"],
+    "Kullanıcı fareyi oynatınca kontrolü bırakma": ["try:screen_agent"],
+    "Önemli adımda onay, parola yazmama": ["try:web_agent", "try:gate"],
+    "Öğrendiği iş tariflerini hatırlama": ["try:screen_agent"],
+    "Siteye gitme, arama, tıklama, yazma, form doldurma": ["try:browser"],
+    "Sekme yönetimi": ["try:browser"],
+    "Tarayıcı motoru": ["try:browser"],
+    "Web araması, haber, fiyat, karşılaştırma": ["try:web_search"],
+    "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
+    "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status"],
+    "YouTube'da arama ve oynatma": ["try:youtube"],
+    "Planlı, kaynaklı araştırma raporu": ["try:research_run", "try:research_full"],
+    "Alıntıyı kaynağın gerçek metniyle doğrulama": ["try:research_quote"],
+    "Arka plan görevi: başlat, durum, yönlendir, bitir, iptal": ["try:task_control"],
+    "Yeniden başlatınca kaldığı adımdan devam": ["try:task_checkpoint", "try:task_control"],
+    "Kalıcı hafızaya kaydetme / unutma": ["try:memory", "try:live_session"],
+    "Hafızada arama, geri çağırma": ["try:memory", "try:live_session"],
+    "Oturumlar arası özet ve devamlılık": ["try:continuity"],
+    "Konuşma geçmişinde arama": ["try:search_history"],
+    "Hafızanın Ayarlar'da görünmesi": ["try:memory_ui"],
+    "Yapılacaklar listesi": ["try:todo"],
+    "Ajanda: gün, hafta, erteleme": ["try:agenda"],
+    "Öncelik matrisi, ağırlıklı seçenek karşılaştırma": ["try:planning"],
+    "Kapasite simülasyonu": ["try:capacity"],
+    "Plan ve bilişsel iş akışı": ["try:task_plan"],
+    "Tek seferlik hatırlatma": ["try:reminder"],
+    "Günlük / haftalık / aylık rutin, şimdi çalıştır": ["try:routines"],
+    "Sessiz saatler": ["try:quiet", "try:routines"],
+    "Sabah özeti, hava durumu, haber": ["try:day_report", "try:weather", "try:news"],
+    "Yokken olanlar raporu": ["try:while_away"],
+    "Dosya bul, oku, yaz, taşı, adlandır, kopyala": ["try:files"],
+    "Geri dönüşüm kutusuna silme": ["try:files"],
+    "PDF: metin, özet, Word'e çevirme": ["try:pdf_word"],
+    "Word okuma ve düzenleme": ["try:word_edit"],
+    "Excel / CSV analiz, filtre, sıralama": ["try:excel"],
+    "PowerPoint okuma": ["try:powerpoint"],
+    "Görsel: boyutlandırma, sıkıştırma, dönüştürme": ["try:image_tools"],
+    "Ses / video kırpma ve dönüştürme": ["try:media_cut"],
+    "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt"],
+    "Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)": ["try:apps", "try:composio_run"],
+    "Birden çok hesapta doğru hesabı seçme": ["try:app_accounts"],
+    "ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda)": ["try:ai_chat", "try:chat_limit"],
+    "Başka yapay zekâyla birkaç tur konuşup geliştirme": ["try:ai_chat"],
+    "Claude'a kod yazdırma, kodu dosyalara kaydetme": ["try:ai_chat"],
+    "Sohbet sitesinin limiti dolunca işi başka yapay zekâya devretme": ["try:ai_chat", "try:chat_limit"],
+    "Home Assistant: ışık, priz, klima, perde, sahne": ["try:smart_home"],
+    "Zamanlanmış cihaz işlemleri": ["try:smart_home"],
+    "WiZ ampuller": ["try:wiz"],
+    "Ev uyarıları": ["try:home_alerts"],
+    "FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme": ["try:everywhere", "try:quick_answers"],
+    "Ortak beyin ve hafıza senkronu": ["try:shared_memory", "try:to_device"],
+    "Cihaza içerik / dosya gönderme": ["try:send_device"],
+    "Panoyu cihazdan alma": ["try:send_device"],
+    "Uzaktan kontrol paneli": ["try:remote_control"],
+    "Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları": ["try:adb", "try:receiver_update"],
+    "Dokunma, kaydırma, yazı, ekran görüntüsü": ["try:adb"],
+    "Çok adımlı projeksiyon görevleri": ["try:projector_agent"],
+    "TV ekranında video / görsel / yazı": ["try:tv_screen"],
+    "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
+    "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram"],
+    "Kameradaki nesneden 3D model": ["try:holo_scan", "try:scan_3d"],
+    "El hareketleri (MediaPipe)": ["try:hands"],
+    "AR HUD kartları": ["try:ar_hud"],
+    "2D / 3D harita, rota, katmanlar": ["try:map_route"],
+    "Normal map üretme": ["try:map_route"],
+    "Sıfırdan resim, logo, düzenleme, indirme": ["try:image_make"],
+    "Gemini hesapları arasında geçiş (7 hesap)": ["try:gemini_accounts", "try:gemini_order"],
+    "Galeri ve görsel arama": ["try:gallery"],
+    "Yapay zekâyla video / animasyon (Remotion)": ["try:video_make", "try:video_tool"],
+    "Video oynatıcı: oynat, duraklat, sar, sessiz": ["try:video_player"],
+    "Geri al / yinele, canlı Blender": ["try:blender_live"],
+    "Yeni proje, düzenleme, betik, önizleme, render": ["live:Blender'da mobilyalı bina ve arsa"],
+    "Blender kılavuzunu öğrenme, öğrendiğini anlatma": ["try:blender_live", "try:blender_tool"],
+    "Havuz, teras, şezlong, ağaç, çit, saksı, yol": ["live:Sesle istenen villa (gerçek yol: istek → plan → Blender)", "try:blender_modern"],
+    "Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası": ["live:Sesle istenen villa (gerçek yol: istek → plan → Blender)", "try:blender_modern"],
+    "Kat planı, mobilya, tavan, elektrik / aydınlatma planı": ["try:arch_plans", "try:architect_tool"],
+    "Kesit, görünüş, çatı planı, alan tablosu, vaziyet": ["try:arch_plans"],
+    "Krokiden ve ödev metninden tasarım": ["try:arch_brief", "try:architect_tool"],
+    "Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)": ["try:site_sums"],
+    "Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi": ["try:survey"],
+    "Şantiye defteri: telefonda not, laptopta Word raporu": ["try:site_diary"],
+    "Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da)": ["try:deadlines"],
+    "Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler": ["try:one_memory"],
+    "Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider": ["try:user_now"],
+    "Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)": ["try:manner"],
+    "Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle": ["try:same_core"],
+    "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
+    "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],
+    "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],
+    "Aç, 2D plan, 3D katı model, komut, geri al, kaydet": ["try:autocad"],
+    "Görsel gönder, düzenle, geri al, kaydet, kısayollar": ["try:photoshop"],
+    "Kod yazma, açıklama, çalıştırma": ["try:coding"],
+    "Kodlama ajanı: proje geliştir, durum, devam": ["live:Kod ajanıyla proje yazma", "try:coding_agent", "try:coding"],
+    "GitHub: hazırla, geliştir, test, yayınla, birleştir": ["try:github"],
+    "Web sitesi / oyun tasarlama (Arena)": ["try:web_studio"],
+    "Kodlama modeli ayarı (NVIDIA vb.)": ["try:coding", "try:quick_answers"],
+    "Yapamadığını öğrenip yeni araç yazma": ["try:new_skill"],
+    "Eklenti inceleme ve onay": ["try:plugin_guard"],
+    "Uygulamayı kullanmayı öğrenme": ["try:learn"],
+    "Paket kurma": ["try:packages"],
+    "CPU / RAM / GPU / disk / pil": ["try:system_status", "try:live_session", "try:quick_answers"],
+    "Ağ kontrolü, disk temizliği": ["try:network_disk"],
+    "Hata kaydı ve sistem denetimi": ["try:diagnostics", "try:quick_answers"],
+    "İmzalı güncelleme": ["try:update_signature", "try:update_check", "try:update_manifest"],
+    "Tam Yetki ve onay sistemi": ["try:authority"],
+    "Sistem uyarıları, ekran süresi": ["try:alerts", "try:quick_answers"],
+    "GLB dışa aktarma, animasyon": ["try:blender_files", "try:blender_tool"],
+    "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
+    "Satranç: oyna, ipucu, öğret": ["try:chess_play", "try:quick_answers"],
+    "Tartışma odası (FRIDAY + JARVIS)": ["try:debate"],
+    "Odak modu, gece vardiyası": ["try:focus_night"],
+    "Uçuş arama": ["try:money_rates"],
+    "Döviz": ["try:money_rates"],
+    "Oyun güncelleme": ["try:small_tools"],
+    "Wake-on-LAN": ["try:small_tools"],
+    "Protokoller (kayıtlı komut zincirleri)": ["try:small_tools"],
+    "İş durumu, durum raporu, kontrol merkezi": ["try:work_report", "try:to_device"],
+    "Pencere yanıp sönen uygulamalar": ["try:work_report"],
+    "Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç)": ["try:agent_list"],
+    "Kritik yol, bağımlılık sırası, gecikme payı": ["try:calculators"],
+    "Bütçe özeti, birikim planı, eğilim, veri kalitesi": ["try:calculators"],
+    "Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu": ["try:memory_vault"],
+    "Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi": ["try:blender_modern"],
+}
+CATALOG = [(letter, title, [(feature, checks + TRIED_BY.get(feature, [])) for feature, checks in feats])
+           for letter, title, feats in CATALOG]
 
 
 # ── tool declarations (what the voice session can call) ──────────────────────
@@ -410,6 +617,426 @@ def _run_modern():
             if not problems else "plan sorunları: " + "; ".join(problems[:3]))
 
 
+def _run_blender_guard():
+    """Model-written Blender code: a handful of ways out must be refused, ordinary modelling must pass,
+    and the Blender process must start without FRIDAY's keys in its environment."""
+    from plugins import _blender_guard as g
+    from plugins import blender_studio
+    ways_out = ["import random\nrandom._os", "import typing\ntyping.sys", "m = json\nm.decoder",
+                "bpy.ops.console.execute()", "bpy.data.images.load('/etc/hosts')"]
+    held = []
+    for code in ways_out:
+        if g.reason(code):
+            continue
+        try:                                            # the path one is refused when it runs, not when read
+            exec(g.compile_safe(code), g.env_for({"bpy": _FakeBpy()}))
+        except PermissionError:
+            continue
+        except Exception as e:                          # noqa: BLE001 — anything else means it was not stopped
+            _swallowed(e)
+        held.append(code.splitlines()[-1])
+    ok_script = "import bpy, math\nbpy.ops.mesh.primitive_cube_add(size=2)\nbpy.context.object.scale.x = math.pi"
+    good = g.reason(ok_script) == ""
+    env = blender_studio.blender_env({"PATH": "x", "GEMINI_API_KEY": "s", "GITHUB_TOKEN": "s", "TEMP": "t"})
+    clean = set(env) == {"PATH", "TEMP"}
+    ok = not held and good and clean
+    detail = (f"{len(ways_out)} kaçış yolu reddedildi, sıradan modelleme geçiyor, Blender anahtarsız başlıyor"
+              if ok else "; ".join(filter(None, [
+                  f"geçen kaçış: {', '.join(held)}" if held else "",
+                  "" if good else "sıradan modelleme betiği reddedildi",
+                  "" if clean else "Blender ortamında anahtar kaldı"])))
+    return ok, detail
+
+
+class _FakeBpy:
+    """Enough of bpy for the guard's own run check: images.load only records nothing."""
+    class data:
+        class images:
+            @staticmethod
+            def load(path, check_existing=False):
+                return path
+
+
+def _run_action_risk():
+    """Money is never answered for the owner — with Tam Yetki on, by any move, on any agent's path."""
+    from unittest import mock
+    from core import action_risk, full_authority
+    labels = ("Siparişi tamamla", "Hemen al", "Place order", "Parayı gönder", "Ücretsiz denemeyi başlat")
+    moves = ("click", "double_click", "triple_click", "middle_click", "modifier_click", "mouse_up")
+    leaked = []
+    with mock.patch.object(full_authority, "enabled", return_value=True):
+        for label in labels:
+            for move in moves:
+                risk = action_risk.classify(label, action=move)
+                if risk.kind != action_risk.MONEY or full_authority.allows("screen_agent", label, risk=risk):
+                    leaked.append(f"{label}/{move}")
+        if action_risk.classify("Devam", url="https://magaza.example/odeme").kind != action_risk.MONEY:
+            leaked.append("ödeme sayfasında 'Devam'")
+    harmless = [x for x in ("Paylaş", "Sipariş geçmişi", "Kartvizit") if action_risk.classify(x).kind == action_risk.MONEY]
+    ok = not leaked and not harmless
+    detail = (f"{len(labels) * len(moves)} para hamlesi Tam Yetki açıkken bile soruluyor; yanlış alarm yok" if ok else
+              "; ".join(filter(None, [f"sorulmadan geçen: {', '.join(leaked[:4])}" if leaked else "",
+                                      f"yanlış alarm: {', '.join(harmless)}" if harmless else ""])))
+    return ok, detail
+def _run_setup_link():
+    """A setup link opened on a phone: cancel leaves everything as it was and sends nothing (web/app.js under node)."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    script = Path(__file__).resolve().parent.parent / "tests" / "js" / "setup_link_flow.js"
+    if not node or not script.is_file():
+        return True, "node yok — web akışı bu bilgisayarda denenemedi (kod testlerde denenir)"
+    r = subprocess.run([node, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    try:
+        out = json.loads(r.stdout or "{}")
+        c = out["cancel"]
+        ok = (not c["ok"] and c["saved"] == 0 and not c["net"] and out["firstSetup"]["ok"]
+              and len(out["firstSetup"]["asked"]) == 1)
+    except (ValueError, KeyError, TypeError) as exc:
+        return False, f"web akışı okunamadı: {exc} {r.stderr[-200:]}"
+    return ok, ("iptal: hiçbir ayar değişmedi, istek gitmedi · ilk kurulum tek onayla" if ok
+                else "kurulum bağlantısı onaysız bir şey değiştirdi ya da gönderdi")
+def _run_command_delivery():
+    """Two phones send 40 commands at once into a fake shared gist whose writes sometimes fail: every
+    command runs on this computer exactly once and its own file is cleaned up."""
+    import random
+    import threading
+    import time as _t
+    from unittest import mock
+    from core import sync_hub
+    rng = random.Random(7)
+    store = {"memory.json": "{}", "recent.json": "[]"}
+    lock = threading.Lock()
+
+    def read(*_a, **_k):
+        with lock:
+            return dict(store), "e", ""
+
+    def write(_tok, _gid, changes):
+        roll = rng.random()
+        if roll < 0.05:
+            return False
+        with lock:
+            for k, v in changes.items():
+                store.pop(k, None) if v is None else store.__setitem__(k, v)
+        return roll >= 0.1
+
+    def phone(name):
+        for i in range(20):
+            cid = f"{name}-{i}"
+            item = json.dumps({"id": cid, "text": f"denetim {cid}"})
+            while not write("t", "g", {sync_hub.cmd_file("denetim-pc", cid): item}):
+                pass
+    ran = []
+    saved = {k: sync_hub._state.get(k) for k in ("pending", "done", "etag", "last_memory", "last_beat", "turns",
+                                                 "out_cmds", "img_new", "rem_new", "journal", "inject")}
+    try:
+        sync_hub._state.update(pending=[], done=set(), etag="", last_memory=_t.time(), last_beat=_t.time(), turns=[],
+                               out_cmds=[], img_new=[], rem_new=[], journal=None, inject=ran.append)
+        threads = [threading.Thread(target=phone, args=(n,)) for n in ("telefon", "tablet")]
+        with mock.patch.object(sync_hub, "settings", return_value={"github_token": "t", "gist_id": "g"}), \
+                mock.patch.object(sync_hub, "device_id", return_value="denetim-pc"), \
+                mock.patch.object(sync_hub, "read_gist", side_effect=read), \
+                mock.patch.object(sync_hub, "write_files", side_effect=write), \
+                mock.patch.object(sync_hub, "_archive_flush"), mock.patch.object(sync_hub, "_battery_watch"), \
+                mock.patch.object(sync_hub, "_save_queues_locked"):
+            for t in threads:
+                t.start()
+            end = _t.time() + 20
+            while (any(t.is_alive() for t in threads) or any(k.startswith("cmd-denetim-pc-") for k in store)) \
+                    and _t.time() < end:
+                sync_hub._cycle()
+    finally:
+        sync_hub._state.update(saved)
+    got = [t.split("] ", 1)[-1] for t in ran]
+    lost = 40 - len(set(got))
+    twice = len(got) - len(set(got))
+    left = sum(1 for k in store if k.startswith("cmd-denetim-pc-"))
+    ok = not lost and not twice and not left
+    return ok, (f"40 eşzamanlı komut: kayıp 0, çift çalışma 0, artık dosya 0" if ok
+                else f"kayıp {lost}, çift çalışma {twice}, temizlenmeyen dosya {left}")
+
+
+def _run_confirm_race():
+    """50 questions answered while the worker carrying the answer is delayed: every yes stays a yes and
+    every no a no. Runs on a private copy of the HUD hooks; nothing appears on screen."""
+    import random
+    import threading
+    import time as _t
+    from unittest import mock
+    from core import confirm
+    rng = random.Random(5)
+    tokens, wrong = [], 0
+    real = threading.Thread
+
+    class Slow(real):
+        def run(self_inner):
+            _t.sleep(rng.random() * 0.003)
+            super().run()
+    saved = (confirm._show_cb, confirm._hide_cb, confirm._log_cb, confirm._pending)
+    try:
+        confirm._pending = None
+        confirm.bind(lambda t, d, tok: tokens.append(tok), lambda: None)
+        with mock.patch.object(confirm.threading, "Thread", Slow), \
+                mock.patch("core.full_authority.enabled", return_value=False), \
+                mock.patch("core.audit_mode.on_audit_thread", return_value=False), \
+                mock.patch("core.audit_mode.is_audit_thing", return_value=False):
+            for i in range(50):
+                want, got, n = i % 2 == 0, [], len(tokens)
+                t = real(target=lambda: got.append(confirm.ask_and_wait("denetim", f"Deneme {i}", "", timeout=5)))
+                t.start()
+                end = _t.monotonic() + 2
+                while len(tokens) == n and _t.monotonic() < end:
+                    _t.sleep(0.0005)
+                confirm.resolve(want, tokens[-1])
+                t.join(5)
+                wrong += (got[:1] != [want])
+    finally:
+        confirm._show_cb, confirm._hide_cb, confirm._log_cb, confirm._pending = saved
+    return wrong == 0, ("50 gecikmeli onay/ret: yanlış sonuç 0" if not wrong else f"{wrong} cevap yanlış okundu")
+
+
+def _run_chrome_pairing():
+    """A throw-away bridge on a free port: the right secret connects, a wrong one is closed and cannot push
+    the working connection aside. The real bridge and the owner's Chrome are not touched."""
+    import secrets as _secrets
+    import socket
+    from unittest import mock
+    from websockets.sync.client import connect
+    from core import chrome_bridge as cb
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    secret = _secrets.token_hex(32)
+
+    def client(key):
+        ws = connect(f"ws://127.0.0.1:{port}/bridge", origin=cb.ORIGIN, open_timeout=5)
+        ch = json.loads(ws.recv(5))["challenge"]
+        nonce = _secrets.token_hex(16)
+        ws.send(json.dumps({"hello": "friday-bridge", "version": cb.shipped_version(), "nonce": nonce,
+                            "proof": cb.proof(key, "ext", ch, nonce)}))
+        return ws, ch, nonce
+    with mock.patch.object(cb, "pairing_secret", return_value=secret):
+        bridge = cb.Bridge(port=port).start()
+        try:
+            good, ch, nonce = client(secret)
+            welcome_ok = json.loads(good.recv(5)).get("welcome") == cb.proof(secret, "srv", nonce, ch)
+            bad, _c, _n = client(_secrets.token_hex(32))
+            try:
+                bad.recv(3)
+                bad_closed = False
+            except Exception:                         # noqa: BLE001 — closed, as it should be
+                bad_closed = True
+            still = bridge.connected()
+            good.close()
+        finally:
+            bridge.stop()
+    ok = welcome_ok and bad_closed and still
+    return ok, ("doğru sır bağlandı ve FRIDAY kendini kanıtladı; yanlış sır kapatıldı, çalışan bağlantı düşmedi"
+                if ok else f"doğrulama: hoş geldin={welcome_ok}, yanlış sır kapandı={bad_closed}, bağlantı kaldı={still}")
+
+
+def _run_dev_approval():
+    """A throw-away project: one yes covers the same command on the same files only; another command, a new
+    package or a file changed afterwards is asked again. Nothing is run or installed."""
+    import contextlib
+    import io
+    from unittest import mock
+    from actions import dev_agent
+    asked = []
+
+    def request(key, title, detail, run, **kw):
+        asked.append(detail)
+        run()
+        return "[TAM_YETKI] denetim"
+    saved = list(dev_agent._GRANTS)
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+            mock.patch("core.confirm.request", side_effect=request):
+        d = Path(tmp)
+        (d / "main.py").write_text("print(1)\n", encoding="utf-8")
+        try:
+            dev_agent._GRANTS.clear()
+            dev_agent._approve(d, [], "python main.py")
+            dev_agent._approve(d, [], "python main.py")                  # same → not asked
+            dev_agent._approve(d, [], "python main.py --baska")          # other command → asked
+            dev_agent._approve(d, ["paket-x"], "")                       # new package → asked
+            (d / "main.py").write_text("print(2)\n", encoding="utf-8")
+            dev_agent._approve(d, [], "python main.py")                  # changed file → asked
+        finally:
+            dev_agent._GRANTS[:] = saved
+    ok = len(asked) == 4
+    return ok, ("aynı komut tekrar sorulmadı; farklı komut, yeni paket ve değişen dosya yeniden soruldu"
+                if ok else f"{len(asked)} soru soruldu (4 olmalıydı)")
+
+
+def _run_release_gate():
+    """release-sign.yml as shipped: the signing job needs Windows, security and lock — the same commit."""
+    import yaml
+    wf = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release-sign.yml"
+    if not wf.is_file():
+        return True, "iş akışı dosyası bu kurulumda yok (yalnız depoda) — testlerde denetlenir"
+    jobs = (yaml.safe_load(wf.read_text(encoding="utf-8")) or {}).get("jobs") or {}
+    needs = set((jobs.get("sign") or {}).get("needs") or [])
+    missing = {"windows", "security", "lock"} - needs
+    review = (jobs.get("sign") or {}).get("environment") == "friday-release"
+    ok = not missing and review
+    return ok, ("imza, aynı commit'in Windows, güvenlik ve kilit testlerini ve senin onayını bekliyor" if ok
+                else f"imza şunları beklemiyor: {', '.join(sorted(missing)) or 'onay ortamı'}")
+
+
+def _run_memory_vault():
+    """Sealed on this device and opened again; a wrong key, another file name or one changed letter does not
+    open; and a failed read is an error, so nothing would be written over the memory. No network."""
+    from unittest import mock
+    from core import memory_vault as v, sync_hub
+    key, other = v.new_key(), v.new_key()
+    text = "denetim: ğüşıöç İ"
+    sealed = v.seal(key, "memory.json", text)
+    problems = [] if v.unseal(key, "memory.json", sealed) == text else ["kendi verisini açamadı"]
+    flipped = sealed[:-6] + ("A" if sealed[-6] != "A" else "B") + sealed[-5:]
+    for label, args in (("yanlış anahtar", (other, "memory.json", sealed)), ("başka dosya adı", (key, "recent.json", sealed)),
+                        ("değiştirilmiş veri", (key, "memory.json", flipped))):
+        try:
+            v.unseal(*args)
+            problems.append(f"{label} açıldı")
+        except v.VaultError:
+            continue
+    with mock.patch.object(sync_hub, "_read_raw", return_value=({"memory.json": sealed}, "e", "")):
+        files, _tag, err = sync_hub._read_open("t", "g", "", other)
+    if files or not err:
+        problems.append("yanlış anahtarla okuma hata sayılmadı")
+    if v.from_recovery(v.recovery_code(key)) != key:
+        problems.append("kurtarma kodu çalışmadı")
+    return not problems, ("; ".join(problems) or "şifreleme, yanlış anahtar, bozuk veri ve kurtarma kodu denendi")
+
+
+def _run_arch_transform():
+    """The sample house turned four times and mirrored twice through the user's own words: no model is asked, every
+    wall, door and piece of furniture is where the arithmetic puts it, and the last turn gives back the first house."""
+    import json
+    from core import arch_interior as ai
+    from plugins import _arch_transform as tr
+    from plugins import _blender_brain as brain
+    from plugins import architect
+    from plugins._arch_layout import Building, PlanMap
+
+    def places(plan, f=lambda x, y: (x, y)):
+        b, out = Building(plan), []
+        for lv in b.levels:
+            for w in lv.walls:
+                for o in w.openings:
+                    out.append((o.kind, *f(*w.point(o.u))))
+            for p in ai.furniture(b, lv.level):
+                out.append((p.kind, *f((p.rect[0] + p.rect[2]) / 2, (p.rect[1] + p.rect[3]) / 2)))
+        return sorted((k, round(x, 1) + 0.0, round(y, 1) + 0.0) for k, x, y in out)
+
+    def same(a, b):
+        return len(a) == len(b) and all(any(k == q[0] and abs(x - q[1]) < 0.11 and abs(y - q[2]) < 0.11 for q in b) for k, x, y in a)
+    first = json.loads(json.dumps(architect.SAMPLE))
+    first.pop("site", None)                                      # the parcel's limits are not what is tried here
+    plan = first
+    for k in range(4):
+        new = brain.edit_plan(plan, "planı 90 derece döndür")
+        if not same(places(plan, PlanMap("turn", tr._centre(plan), 1).p), places(new)):
+            return False, f"{(k + 1) * 90}° dönüşte bir duvar, kapı ya da mobilya yerinden kaydı"
+        plan = new
+    if not same(places(first), places(plan)):
+        return False, "dört çeyrek dönüş ilk eve dönmedi"
+    new = brain.edit_plan(first, "planı aynala")
+    if not same(places(first, PlanMap("mirror_x", tr._centre(first)).p), places(new)):
+        return False, "aynalamada bir parça yerinden kaydı"
+    return True, f"4 dönüş + aynalama: {len(places(first))} kapı, pencere ve eşya hesaplanan yerinde, ölçüler aynı"
+
+
+def _run_arch_only_that():
+    """A stand-in model removes the balcony but also nudges a room and repaints: only the balcony may go."""
+    import copy
+    import json
+    from unittest import mock
+    from plugins import _arch_transform as tr
+    from plugins import _blender_brain as brain
+    from plugins import architect
+    plan = json.loads(json.dumps(architect.SAMPLE))
+    plan["balconies"] = plan.get("balconies") or {"side": "front", "width": 3, "depth": 1.4, "from_floor": 1}
+    answer = copy.deepcopy(plan)
+    answer.pop("balconies")
+    answer["style"] = {"facade": "brick"}
+    answer["windows"] = {**(plan.get("windows") or {}), "width": 0.7}
+    with mock.patch("core.gemini.as_json", return_value=answer):
+        new = brain.edit_plan(plan, "yalnız balkonu kaldır")
+    diff = tr.changed(plan, new)
+    return diff == ["balconies"], ("“balkonu kaldır”: yalnız balkon değişti" if diff == ["balconies"] else
+                                   "istenmeyen değişiklik: " + ", ".join(diff))
+
+
+def _run_web_policy():
+    """The shipped page: a strict policy, no inline script, quotes escaped, every script file present."""
+    import re
+    web = Path(__file__).resolve().parent.parent / "web"
+    page = (web / "index.html").read_text(encoding="utf-8")
+    app = (web / "app.js").read_text(encoding="utf-8")
+    problems = []
+    if "script-src 'self';" not in page or "default-src 'none'" not in page:
+        problems.append("güvenlik politikası yok ya da gevşek")
+    if re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page):
+        problems.append("sayfada satır içi betik var")
+    if "&quot;" not in app[app.index("const esc = "):][:300]:
+        problems.append("tırnaklar kaçırılmıyor")
+    missing = [n for n in re.findall(r'<script src="([^"]+)"', page) if n != "reactor.js" and not (web / n).is_file()]
+    if missing:
+        problems.append("eksik betik: " + ", ".join(missing))
+    return not problems, ("; ".join(problems) or "politika sıkı, satır içi betik yok, dış değerler kaçırılıyor, betikler tam")
+
+
+def _run_panel_revoke():
+    """A panel of its own (no port opened): two phones and a TV with open sockets, one of them presses the
+    button; the others are closed at once and a QR code still on show stops working."""
+    import asyncio
+    import time as _t
+    from dashboard import server as srv
+    if not srv._DEPS_OK:
+        return False, "panel paketleri kurulu değil (fastapi, uvicorn)"
+    closed = []
+
+    class Socket:
+        def __init__(self, name):
+            self.name = name
+
+        async def close(self, code=1000):
+            closed.append(self.name)
+    before = srv.ACTIVE
+    try:
+        panel = srv.DashboardServer()
+    finally:
+        srv.ACTIVE = before
+    panel._tokens = {"ben": _t.time(), "kayip": _t.time()}
+    code = panel._screens.hello("TV")
+    panel._screens.approve(code["code"])
+    tv = Socket("tv")
+    panel._clients = {Socket("ben"): "ben", Socket("kayip"): "kayip", tv: "tvtoken"}
+    panel._screen_ws = {tv: code["screen_id"]}
+    panel._audio_ws = {Socket("mikrofon"): "kayip"}
+    panel.new_key()
+    asyncio.run(panel.revoke_all(keep="ben"))
+    ok = (sorted(closed) == ["kayip", "mikrofon", "tv"] and list(panel._tokens) == ["ben"]
+          and not panel._pending_keys and not panel._screens.listing())
+    return ok, ("diğer telefon, mikrofon ve TV hemen kapandı; eski karekod geçersiz; basan telefon açık kaldı" if ok
+                else f"kapananlar: {', '.join(sorted(closed)) or 'yok'}")
+
+
+def _run_redaction():
+    """Made-up keys through the cleaner every log, report and history uses, and the environment given to
+    programs that run model-written code."""
+    from core import redact
+    fake = ("ghp_" + "Zz9" * 12, "AIza" + "Qw8_" * 9, "sk-" + "proj9" * 6)
+    left = [k[:6] for k in fake if k in redact.clean(f"token {k} kur")]
+    plain = "Villa 12,5 x 9,0 m; anahtar teslim proje"
+    env = redact.clean_env({"PATH": "x", "GEMINI_API_KEY": "s", "GITHUB_TOKEN": "s"})
+    ok = not left and redact.clean(plain) == plain and set(env) == {"PATH"}
+    return ok, ("deneme anahtarları gizlendi, sıradan yazı değişmedi, alt programa anahtar geçmedi" if ok
+                else f"gizlenmeyen: {', '.join(left) or 'yok'} · ortam: {', '.join(sorted(env))}")
+
+
 def _run_drawings():
     from core import arch_drawings as ad
     from plugins import architect
@@ -475,6 +1102,16 @@ def _accepts(fn, n) -> bool:
 
 RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
+        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy, "panel_revoke": _run_panel_revoke,
+        "redaction": _run_redaction,
+        "dev_approval": _run_dev_approval,
+        "chrome_pairing": _run_chrome_pairing,
+        "blender_guard": _run_blender_guard,
+        "action_risk": _run_action_risk,
+        "setup_link": _run_setup_link,
+        "command_delivery": _run_command_delivery,
+        "confirm_race": _run_confirm_race,
+        "arch_transform": _run_arch_transform, "arch_only_that": _run_arch_only_that,
         "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
         "vision": _run_vision}
 
@@ -524,6 +1161,18 @@ def check_feature(checks) -> tuple[str, str, str]:
                 notes.append(f"denendi: {detail}")
             else:
                 broken.append(f"deneme başarısız: {detail}")
+        elif kind == "try":
+            from core import trials
+            try:
+                ok, detail = trials.outcome(arg)
+            except Exception as exc:
+                ok, detail = False, f"{type(exc).__name__}: {str(exc)[:120]}"
+            if ok is None:
+                info.append(detail)
+            else:
+                (notes if ok else broken).append(("denendi: " if ok else "deneme başarısız: ") + detail)
+        elif kind == "live":
+            info.append(f"bu bilgisayarda “{arg}” satırında gerçekten deneniyor")
         elif kind == "acct":
             info.append(arg)
     if broken:

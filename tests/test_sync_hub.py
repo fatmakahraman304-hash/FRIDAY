@@ -33,6 +33,23 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(sync_hub.merge_memory(a2, b)["notes"]["x"]["value"], "geri")
 
 
+class EveryCategoryTravels(unittest.TestCase):
+    """How the user wants FRIDAY to behave, said on the laptop, was never sent to the phone."""
+
+    def test_standing_instructions_are_shared(self):
+        from memory import memory_manager as mm
+        store = {"instructions": {"hitap": {"value": "Call me Murat", "updated": "2026-12-01T00:00:00Z"}}, "notes": {}}
+        with mock.patch.object(mm, "load_memory", return_value=store):
+            self.assertIn("hitap", sync_hub._local_memory_categories()["instructions"])
+
+    def test_every_kept_category_is_on_both_lists(self):
+        from memory import memory_manager as mm
+        kept = {k for k, v in mm._empty_memory().items() if isinstance(v, dict) and k != "_deleted"}
+        self.assertLessEqual(kept, set(sync_hub._CATS))
+        page = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"'(\w+)'", re.search(r"const CATS = \[(.*?)\]", page)[1])), set(sync_hub._CATS))
+
+
 class VoiceOwnerTest(unittest.TestCase):
     """One voice: phone first, then the computer, then the rest; a device the
     user just turned to wins for a while."""
@@ -64,12 +81,14 @@ class VoiceOwnerTest(unittest.TestCase):
 class SetupLinkTest(unittest.TestCase):
     def test_link_carries_settings(self):
         with mock.patch.object(sync_hub, "settings", return_value={"github_token": "ghp_x", "gist_id": "abc"}), \
-             mock.patch.object(sync_hub, "_assistant_name", return_value="FRIDAY"):
+             mock.patch.object(sync_hub, "_assistant_name", return_value="FRIDAY"), \
+             mock.patch.object(sync_hub, "_req", return_value=(200, {"login": "patron"}, "")), \
+             mock.patch.object(sync_hub, "save_settings"):
             link = sync_hub.setup_link("AIzaKEY")
         self.assertTrue(link.startswith(sync_hub.WEB_URL + "#s="))
         blob = link.split("#s=", 1)[1]
         data = json.loads(base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)))
-        self.assertEqual(data, {"g": "AIzaKEY", "t": "ghp_x", "i": "abc", "n": "FRIDAY"})
+        self.assertEqual(data, {"g": "AIzaKEY", "t": "ghp_x", "i": "abc", "n": "FRIDAY", "u": "patron", "v": 2})
 
 
 class CommandTest(unittest.TestCase):
@@ -112,7 +131,10 @@ class CycleTest(unittest.TestCase):
              mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, f: writes.append(f) or True):
             sync_hub._cycle()
             self.assertEqual(got, ["[Telefon cihazından komut] ekranda ne var"])
-            self.assertEqual(writes[-1]["inbox-pc1.json"], "[]")
+            # the old inbox is never rewritten (a command added meanwhile would be lost); the
+            # phone learns the command arrived from the outbox state instead
+            self.assertNotIn("inbox-pc1.json", writes[-1])
+            self.assertEqual(json.loads(writes[-1]["outbox-pc1.json"])[-1]["state"], "calisiyor")
             sync_hub.note_reply("Ekranda bir kod düzenleyici açık.")
             sync_hub._cycle()
         out = json.loads(writes[-1]["outbox-pc1.json"])

@@ -6,9 +6,7 @@ geçtiğinde ilk tercih tekrar denenebilir. Teknik sağlayıcı kimlikleri korun
 """
 
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-import json
 import threading
 import time
 from pathlib import Path
@@ -40,19 +38,13 @@ def name(provider: str) -> str:
 
 
 def _load() -> dict:
-    try:
-        data = json.loads(_COOL_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    from core import statefile
+    return statefile.read(_COOL_FILE, {})
 
 
 def _save(data: dict) -> None:
-    try:
-        _COOL_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _COOL_FILE.write_text(json.dumps(data), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(_COOL_FILE, data)
 
 
 def resting(provider: str, now: float | None = None) -> float:

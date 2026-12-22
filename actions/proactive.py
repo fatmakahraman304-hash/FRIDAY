@@ -29,7 +29,7 @@ class ProactiveEngine:
     ):
         self.min_silence_secs = min_silence_secs
         self.check_cooldown   = check_cooldown
-        self._last_triggered  = 0.0
+        self._last_triggered  = float("-inf")
         self._rotation        = 0          # cycles through context focus areas
 
     # ── Trigger gate ───────────────────────────────────────────────────────────

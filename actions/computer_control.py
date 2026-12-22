@@ -307,11 +307,14 @@ def _focus_window(title: str) -> str:
             # Titles are untrusted data, never PowerShell source. Quoting an
             # interpolated title is insufficient: it can contain quotes/$().
             script = '(New-Object -ComObject WScript.Shell).AppActivate($env:FRIDAY_FOCUS_TITLE)'
-            subprocess.run(
+            r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                 env={**os.environ, "FRIDAY_FOCUS_TITLE": title},
                 capture_output=True, timeout=5, **_WIN_HIDE,
             )
+            said = r.stdout.decode("utf-8", "replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
+            if said.strip().lower() == "false":            # AppActivate's own answer: no window has that title
+                return outcome.failed("focus_window", "no open window has that title", title=title)
             time.sleep(0.3)
             return f"Focused window: {title}"
         except Exception as e:
@@ -746,9 +749,10 @@ def _request_desktop_input(params, response, player, session_memory):
     left, top, width, height = before[3]
     if any(not (left <= float(x) < left + width and top <= float(y) < top + height) for x, y in points):
         return outcome.failed("computer_control", "input target lies outside the reviewed window")
+    risk = _input_risk(request, before)
     detail = (f"Pencere: {before[2]}\nUygulama: {before[1]}\n"
               f"İşlem: {json.dumps(request, ensure_ascii=False)}\n"
-              "Bu genel giriş mesaj, ödeme veya silme işlemi yapabilir. Yalnızca bu hedef için onaylayın.")
+              f"Risk: {risk.label}{(' — ' + risk.reason) if risk.reason else ''}. Yalnızca bu hedef için onayla.")
 
     def execute():
         try:
@@ -762,7 +766,29 @@ def _request_desktop_input(params, response, player, session_memory):
         except Exception as exc:
             return outcome.failed("computer_control", str(exc))
 
-    return confirm.request("desktop_input", "Bilgisayar etkileşimini onayla", detail, execute)
+    return confirm.request("desktop_input", "Bilgisayar etkileşimini onayla", detail, execute, risk=risk)
+
+
+def _input_risk(request: dict, snapshot):
+    """core/action_risk.py on a generic desktop input: the target's words, the window title, and the
+    labels of the window's controls (an amount or a basket there makes it a payment window)."""
+    from core import action_risk
+    title = str(snapshot[2]) if len(snapshot) > 2 else ""
+    label = " ".join(str(request.get(k) or "") for k in ("description", "text", "target", "label", "name"))
+    action = str(request.get("action") or "click").lower().strip()
+    action = {"left_click": "click", "screen_click": "click", "hotkey": "press", "type_text": "type"}.get(action, action)
+    key = str(request.get("key") or request.get("keys") or "")
+    return action_risk.classify(label, action=action, key=key, title=title,
+                                context=_window_text(), typed=str(request.get("text") or ""))
+
+
+def _window_text() -> str:
+    try:
+        from core import screenview
+        view = screenview.look()
+        return " ".join(str(getattr(e, "label", "") or "") for e in getattr(view, "elements", []))[:6000]
+    except Exception:                                   # noqa: BLE001 — no tree: the title and label still count
+        return ""
 
 
 def computer_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:

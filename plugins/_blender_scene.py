@@ -318,8 +318,9 @@ def run_script(job, request):
     code = (job / "script.py").read_text(encoding="utf8")
     out = job / "out"
     out.mkdir(exist_ok=True)
-    env = {"__name__": "friday_kit", "OUT": out, "bpy": bpy}
-    _guard()
+    guard = _guard()
+    guard.allow(job)                                           # the job's own folder (it lies in FRIDAY's)
+    env = guard.env_for({"__name__": "friday_kit", "OUT": guard.OutDir(out), "bpy": bpy})
     load_layout(Path(__file__).with_name("_arch_layout.py"))
     load_layout(Path(__file__).resolve().parent.parent / "core" / "arch_interior.py", "_arch_interior")
     for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py"):   # box(), wood(), place_on(), studio(), building() …
@@ -329,10 +330,10 @@ def run_script(job, request):
     env["__name__"] = "__main__"
     try:
         try:
-            _guard().check(code)                               # model output is read before it runs
+            compiled = guard.compile_safe(code)                # model output is read before it runs
         except Exception as exc:                               # → the same report as any failure,
             raise RuntimeError(f"FRIDAY_UNSAFE_SCRIPT: {exc}. Betiği yalnız bpy/bmesh/mathutils ile yaz.") from None
-        exec(compile(code, "friday_script.py", "exec"), env)
+        exec(compiled, env)
         bpy.context.view_layer.update()
     except Exception:
         tb = traceback.format_exc()
@@ -553,6 +554,11 @@ def main():
     if request["mode"] == "glb":
         bpy.ops.export_scene.gltf(filepath=str(job / "scene.glb"), export_format="GLB")
     elif request["mode"] in ("render", "animation"):
+        if request.get("cpu"):                                  # the graphics card could not draw it (blender_studio.invoke)
+            if scene.render.engine != "CYCLES":
+                scene.cycles.samples = 64
+            scene.render.engine = "CYCLES"
+            scene.cycles.device = "CPU"
         if scene.render.engine == "CYCLES" and scene.cycles.denoiser != "OPTIX":
             import _cycles
             if not getattr(_cycles, "with_openimagedenoise", True):

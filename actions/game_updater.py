@@ -175,11 +175,11 @@ def _is_steam_running() -> bool:
     try:
         if is_windows():
             out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq steam.exe"],
-                                 capture_output=True, text=True, **_CNW).stdout
+                                 capture_output=True, text=True, errors="replace", **_CNW).stdout
             return "steam.exe" in out.lower()
         proc = "steam_osx" if is_mac() else "steam"
         return bool(subprocess.run(["pgrep", "-x", proc],
-                                   capture_output=True, text=True).stdout.strip())
+                                   capture_output=True, text=True, errors="replace").stdout.strip())
     except Exception:
         return False
 
@@ -749,12 +749,12 @@ def _is_epic_running() -> bool:
         if is_windows():
             out = subprocess.run(
                 ["tasklist", "/FI", "IMAGENAME eq EpicGamesLauncher.exe"],
-                capture_output=True, text=True, **_CNW
+                capture_output=True, text=True, errors="replace", **_CNW
             ).stdout
             return "epicgameslauncher.exe" in out.lower()
         proc = "EpicGamesLauncher" if is_mac() else "heroic"
         return bool(subprocess.run(["pgrep", "-x", proc],
-                                   capture_output=True, text=True).stdout.strip())
+                                   capture_output=True, text=True, errors="replace").stdout.strip())
     except Exception:
         return False
 
@@ -825,7 +825,7 @@ def _schedule_windows(hour: int, minute: int) -> str:
         cmd    = ["schtasks", "/Create", "/TN", task_name,
                   "/TR", f'"{sys.executable}" "{script_path}" --scheduled',
                   "/SC", "DAILY", "/ST", f"{hour:02d}:{minute:02d}", "/F", *extra]
-        result = subprocess.run(cmd, capture_output=True, text=True, **_CNW)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", **_CNW)
         if result.returncode == 0:
             return f"Daily game update scheduled at {hour:02d}:{minute:02d}."
     return f"Scheduling failed: {result.stderr.strip()}"
@@ -858,7 +858,7 @@ def _schedule_mac(hour: int, minute: int) -> str:
         plist_path.write_text(plist_content, encoding="utf-8")
         subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True)
         result = subprocess.run(["launchctl", "load", str(plist_path)],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, errors="replace")
         if result.returncode == 0:
             return f"Daily game update scheduled at {hour:02d}:{minute:02d} via launchd."
         return f"Scheduling failed: {result.stderr.strip()}"
@@ -871,13 +871,13 @@ def _schedule_linux(hour: int, minute: int) -> str:
     marker      = "# " + TASK
     cron_entry  = f"{minute} {hour} * * * {sys.executable} {script_path} --scheduled  {marker}"
     try:
-        existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+        existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True, errors="replace")
         lines    = [l for l in existing.stdout.splitlines()
                     if not any(t in l for t in TASKS) and str(script_path) not in l]
         lines.append(cron_entry)
         proc = subprocess.run(["crontab", "-"],
                               input="\n".join(lines) + "\n",
-                              text=True, capture_output=True)
+                              text=True, errors="replace", capture_output=True)
         if proc.returncode == 0:
             return f"Daily game update scheduled at {hour:02d}:{minute:02d} via cron."
         return f"Scheduling failed: {proc.stderr.strip()}"
@@ -888,7 +888,7 @@ def _schedule_linux(hour: int, minute: int) -> str:
 def _cancel_scheduled_update() -> str:
     if is_windows():
         codes = [subprocess.run(["schtasks", "/Delete", "/TN", t, "/F"],
-                                capture_output=True, text=True, **_CNW).returncode for t in TASKS]
+                                capture_output=True, text=True, errors="replace", **_CNW).returncode for t in TASKS]
         return ("Scheduled update cancelled."
                 if 0 in codes else "No scheduled update found.")
     if is_mac():
@@ -902,11 +902,11 @@ def _cancel_scheduled_update() -> str:
         return "Scheduled update cancelled." if found else "No scheduled update found."
 
     try:
-        existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+        existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True, errors="replace")
         lines    = [l for l in existing.stdout.splitlines()
                     if not any(t in l for t in TASKS)]
         subprocess.run(["crontab", "-"],
-                       input="\n".join(lines) + "\n", text=True)
+                       input="\n".join(lines) + "\n", text=True, errors="replace")
         return "Scheduled update cancelled."
     except Exception as e:
         return f"Cancel failed: {e}"
@@ -916,7 +916,7 @@ def _get_schedule_status() -> str:
     if is_windows():
         for t in TASKS:
             result = subprocess.run(["schtasks", "/Query", "/TN", t, "/FO", "LIST"],
-                                    capture_output=True, text=True, **_CNW)
+                                    capture_output=True, text=True, errors="replace", **_CNW)
             if result.returncode == 0:
                 break
         if result.returncode != 0:
@@ -931,7 +931,7 @@ def _get_schedule_status() -> str:
         return "Game update is scheduled via launchd." if scheduled else "No scheduled game update found."
 
     try:
-        result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+        result = subprocess.run(["crontab", "-l"], capture_output=True, text=True, errors="replace")
         if any(t in result.stdout for t in TASKS):
             for line in result.stdout.splitlines():
                 if any(t in line for t in TASKS):

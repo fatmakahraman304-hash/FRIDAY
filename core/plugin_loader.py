@@ -9,14 +9,11 @@ toggling a plugin does not require restarting the app or re-importing anything.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-from core import outcome
+from core import one_load, outcome
 
-import importlib.util
 import hashlib
-import types
 import inspect
 import re
-import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -351,16 +348,7 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
             continue                       # could not be moved: still never imported
         try:
             module_name = f"plugins.{path.stem}"
-            spec = importlib.util.spec_from_file_location(module_name, path)
-            if spec is None or spec.loader is None:
-                raise ImportError("could not build import spec")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[module_name] = module
-            try:
-                spec.loader.exec_module(module)
-            except Exception:
-                sys.modules.pop(module_name, None)
-                raise
+            module = one_load.load(module_name, path)      # the running copy: its locks and job state are the real ones
 
             rec = _validate(module, path.name)
 

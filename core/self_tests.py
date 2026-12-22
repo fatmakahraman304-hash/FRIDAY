@@ -37,7 +37,7 @@ def _copy(dest: Path) -> str:
     if git and (ROOT / ".git").exists():
         r = subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true", "clone",
                             "--quiet", "--local", "--no-hardlinks", str(ROOT), str(dest)],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, **_HIDE)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **_HIDE)
         if r.returncode == 0 and (dest / "tests").is_dir():
             return "git"
         shutil.rmtree(dest, ignore_errors=True)
@@ -161,8 +161,9 @@ def run(timeout: float = 1500.0) -> dict:
         res.update(how=how, timed_out=timed_out, total_seconds=round(time.monotonic() - started, 1),
                    tail="\n".join(output.strip().splitlines()[-40:]))
         try:                                     # the whole run, for the coding agent and for the user
+            from core.redact import clean
             log_path().parent.mkdir(parents=True, exist_ok=True)
-            log_path().write_text(output, encoding="utf-8")
+            log_path().write_text(clean(output), encoding="utf-8")
             res["log"] = str(log_path())
         except OSError as exc:
             print(f"[Testler] Günlük yazılamadı: {exc}")

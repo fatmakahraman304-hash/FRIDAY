@@ -13,7 +13,7 @@ from pathlib import Path
 PLUGIN = {
     "name": "blender_studio",
     "description": ("Masaüstü Blender'da Türkçe tarifle proje oluştur (new), son projeyi veya verilen "
-                    ".blend dosyasının kopyasını düzenle (edit), sahneyi incele (inspect), görüntü al "
+                    ".blend dosyasının kopyasını düzenle (edit; binada döndür, aynala, girişi yöne çevir de budur), sahneyi incele (inspect), görüntü al "
                     "(render), zaman çizelgesini PNG kare dizisi olarak işle (animation), GLB dışa aktar (glb), Blender'da göster (open), son işlemi bildir (status). Blender araçlarını öğretmek için guide kullan. "
                     "Her şeyi Python ile yapmak için script (FRIDAY bpy betiği yazar, hata çıkarsa kendisi düzeltir ve öğrenir). "
                     "Kullanıcı Blender hakkında bir şey öğretirse teach; FRIDAY'ın bir konuyu kendi kendine öğrenmesi için study "
@@ -248,6 +248,17 @@ def stop_all():
             _swallowed(_swallowed_exc)
 
 
+def blender_env(base=None) -> dict:
+    """The environment every Blender FRIDAY starts gets: the user's, minus anything that looks like a
+    key, token or password. Blender runs model-written modelling scripts; if one ever got past
+    _blender_guard it should find no credentials in its own process (docs/security-blender.md)."""
+    from core.redact import clean_env
+    return clean_env(base)
+
+
+_CPU = " (ekran kartı sürücüsü çizemedi, işlemciyle çizdim; sürücüyü güncellemek hızlandırır)"
+
+
 def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     from core.jobs import Cancelled
     if _stop.is_set():
@@ -258,7 +269,8 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     if source:
         cmd.append(str(source))
     cmd += ["--python-exit-code", "2", "--python", str(WORKER), "--", str(folder)]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf8", errors="replace")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf8", errors="replace",
+                            env=blender_env())
     _procs.add(proc)
     try:
         out, err = proc.communicate(timeout=1800)
@@ -273,6 +285,10 @@ def invoke(binary, source, folder, mode, steps=(), query="", **extra):
     result = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
     if result.returncode:
         lines = (result.stdout + "\n" + result.stderr).splitlines()
+        if mode in ("render", "animation") and not extra.get("cpu") and not any("Error:" in s for s in lines):
+            # Blender itself died while drawing: the graphics driver. The processor draws the same picture, slower.
+            print(f"[Blender] Ekran kartıyla çizerken kapandı (kod {result.returncode}); işlemciyle yeniden çiziyorum.")
+            return dict(invoke(binary, source, folder, mode, steps, query, cpu=True, **extra), cpu=True)
         detail = next((s for s in reversed(lines) if "Error:" in s), "Blender işlemi tamamlanamadı")
         raise ValueError(detail[:400])
     report = json.loads((folder / "report.json").read_text(encoding="utf8"))
@@ -482,7 +498,9 @@ def building_project(binary, folder, request, plan=None, player=None):
             plan = brain.fix_extra(plan, name, str(exc))
     else:
         raise ValueError("Eklerden biri Blender'da çalışmadı.")
-    (folder / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf8")
+    from core import statefile
+    if not statefile.write(folder / "plan.json", plan):
+        raise OSError(f"bina planı kaydedilemedi (disk dolu olabilir): {folder}")
     return plan
 
 
@@ -795,7 +813,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         return gemini.text(prompt, tier=gemini.SMART) or "Blender açıklaması alınamadı."
     source = None if action == "new" or (action == "script" and not project) else project_path(project)
     if action == "open":
-        subprocess.Popen([binary, "--disable-autoexec", str(source)])
+        subprocess.Popen([binary, "--disable-autoexec", str(source)], env=blender_env())
         return f"Blender'a açma isteği gönderildi. {source}"
     ROOT.mkdir(parents=True, exist_ok=True)
     if action == "inspect":
@@ -804,12 +822,13 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         names = ", ".join(name for name, _ in report["objects"][:20])
         return f'{report["count"]} nesne. Kamera: {report["camera"] or "yok"}. Nesneler: {names}'
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=ROOT))
+    slow = ""
     try:
         if action == "animation":
-            invoke(binary, source, folder, "animation")
-            return f"Animasyon kareleri hazır. {folder / 'frames'}"
+            done = invoke(binary, source, folder, "animation")
+            return f"Animasyon kareleri hazır{_CPU if done.get('cpu') else ''}. {folder / 'frames'}"
         if action in ("glb", "render"):
-            invoke(binary, source, folder, action)
+            slow = _CPU if invoke(binary, source, folder, action).get("cpu") else ""
             output = folder / ("render.png" if action == "render" else "scene.glb")
         elif action == "script":
             script_project(binary, source, folder, request)
@@ -841,7 +860,10 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             if action != "edit":                       # "salonu sil" is a change, not a subject to look for
                 output = make_it_match(binary, source, folder, output, request)
             big = brain.is_big(request)
-            rounds = 2 if action == "edit" else 6 if big else MAX_ROUNDS
+            # a building the user changes: FRIDAY looks at the result and reports, but never "improves" what was
+            # not asked for (the critic's rounds rewrite the plan)
+            exact = action == "edit" and (Path(output).parent / "plan.json").is_file()
+            rounds = 0 if exact else 2 if action == "edit" else 6 if big else MAX_ROUNDS
             try:
                 from core import audit_mode
                 if audit_mode.active():                 # the system audit checks the path, not six polish rounds
@@ -866,7 +888,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):
-                    subprocess.Popen([binary, "--disable-autoexec", str(output)])
+                    subprocess.Popen([binary, "--disable-autoexec", str(output)], env=blender_env())
                 if result in ("render", "both"):
                     preview = process("render", "", output, binary=binary, player=player)
                     return f"Blender projesi hazır. {output}  {preview}"
@@ -874,7 +896,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                 return f"Blender projesi kaydedildi: {output}. Gösterim tamamlanamadı: {exc}"
         if action == "render" and player is not None and hasattr(player, "show_image"):
             player.show_image(str(output), "Blender render")
-        return f'{"Görüntü" if action == "render" else "GLB" if action == "glb" else "Blender projesi"} hazır. {output}'
+        return f'{"Görüntü" if action == "render" else "GLB" if action == "glb" else "Blender projesi"} hazır{slow}. {output}'
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise

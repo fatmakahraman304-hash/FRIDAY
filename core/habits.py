@@ -12,7 +12,6 @@ from core.swallowed import note as _swallowed
 
 import json
 import math
-import os
 import threading
 import time
 from collections import defaultdict
@@ -57,6 +56,8 @@ def signature(tool: str, args: dict | None) -> str:
 def record(tool: str, args: dict | None, ok: bool = True, when: float | None = None) -> None:
     if not ok or tool in SKIP:
         return
+    from core.redact import clean_values
+    args = clean_values(args or {})
     line = json.dumps({"t": when or time.time(), "tool": tool, "sig": signature(tool, args),
                        "args": {k: v for k, v in (args or {}).items() if isinstance(v, (str, int, float, bool))}},
                       ensure_ascii=False)
@@ -82,19 +83,13 @@ def _events(now: float) -> list[dict]:
 
 
 def _offered() -> set:
-    try:
-        return set(json.loads(OFFERED.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return set()
+    from core import statefile
+    return {str(x) for x in statefile.read(OFFERED, [])}
 
 
 def mark_offered(sig: str) -> None:
-    done = _offered() | {sig}
-    try:
-        OFFERED.parent.mkdir(parents=True, exist_ok=True)
-        OFFERED.write_text(json.dumps(sorted(done), ensure_ascii=False), encoding="utf-8")
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(OFFERED, sorted(_offered() | {sig}))
 
 
 def _circular_mean(minutes: list[float]) -> float:

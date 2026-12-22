@@ -21,6 +21,7 @@ class SettingsButtons(unittest.TestCase):
             self.app.processEvents()
 
     def test_all_buttons_work_without_errors(self):
+        from PyQt6 import sip
         from PyQt6.QtWidgets import QAbstractButton, QDialog, QLabel, QMessageBox, QLineEdit
         from plugins import smart_home   # the same object the page imports
         errors = []
@@ -28,7 +29,7 @@ class SettingsButtons(unittest.TestCase):
         sys.excepthook = lambda t, v, tb: errors.append("".join(traceback.format_exception(t, v, tb)))
         self.addCleanup(setattr, sys, "excepthook", hook)
         from pathlib import Path
-        from memory import config_manager
+        from memory import config_manager, memory_manager
         with tempfile.TemporaryDirectory() as home, \
              patch.object(config_manager, "CONFIG_DIR", Path(home) / "config"), \
              patch.object(config_manager, "CONFIG_FILE", Path(home) / "config" / "api_keys.json"), \
@@ -48,6 +49,12 @@ class SettingsButtons(unittest.TestCase):
              patch.object(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.No)), \
              patch.object(QMessageBox, "information", staticmethod(lambda *a, **k: 0)), \
              patch.object(QMessageBox, "warning", staticmethod(lambda *a, **k: 0)):
+            # the memory page has a "forget" button on every line, and this test presses every button: a memory of its own
+            for name in ("MEMORY_PATH", "BACKUP_PATH", "ARCHIVE_PATH", "_LEGACY_MEMORY_PATH"):
+                own = patch.object(memory_manager, name, Path(home) / f"{name}.json")
+                own.start()
+                self.addCleanup(own.stop)
+            memory_manager.remember("deneme kaydı", "unutulacak", "notes")
             from gui.window import MainWindow
             w = MainWindow("")
 
@@ -92,17 +99,33 @@ class SettingsButtons(unittest.TestCase):
             # tests; a QWebEngine page left behind here crashes the process
             # at exit.
             web_rows = ("Çalışma Merkezi", "Dünya Haritası")
-            for button in sp.findChildren(QAbstractButton):
+            # A click may redraw a row, and its buttons are then new objects: look again after every click, until each
+            # button (by its name and which one of that name it is) has been pressed once.
+            pressed = set()
+
+            def next_one():
+                count = {}
+                for b in sp.findChildren(QAbstractButton):
+                    name = (type(b).__name__, b.accessibleName() or b.text())
+                    count[name] = count.get(name, 0) + 1
+                    if (name, count[name]) not in pressed:
+                        pressed.add((name, count[name]))
+                        return b
+                return None
+            while (button := next_one()) is not None:
+                self.assertLess(len(pressed), 1000)
                 if any(s in button.text() for s in skip) or button.accessibleName() in web_rows:
                     continue
+                toggle = type(button).__name__ == "Toggle"
                 button.click()
                 self.pump(5)
-                if type(button).__name__ == "Toggle":
+                if toggle and not sip.isdeleted(button):
                     button.click()          # and back, so the test changes nothing
                     self.pump(5)
                 if not sp.isVisible():
                     w._open_settings_page()
                     self.pump(5)
+        self.assertGreater(len(pressed), 30)
         self.assertEqual(errors, [])
         self.assertTrue(shortcut.called and autostart.called)
 

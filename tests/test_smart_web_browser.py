@@ -18,5 +18,5 @@ class SmartWeb(unittest.TestCase):
             import playwright  # noqa: F401
         except ImportError:
             self.skipTest("playwright yok")
-        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_smart_web.py")], capture_output=True, text=True, timeout=170)
+        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_smart_web.py")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=170)
         self.assertIn("PASS", r.stdout, r.stdout[-1500:] + r.stderr[-1500:])

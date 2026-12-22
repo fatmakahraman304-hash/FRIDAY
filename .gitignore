@@ -110,3 +110,12 @@ memory/home_timers.json
 /memory/workspace/
 /config/known_devices.json
 !/integrations/workspace/dist/
+browser_bridge/pairing.json
+browser_bridge/pairing.tmp
+# state files: the last good copy, a damaged one set aside, a write in progress (core/statefile.py)
+/config/*.json.bak
+/config/*.json.bozuk
+/config/.*.tmp
+/memory/*.json.bak
+/memory/*.json.bozuk
+/memory/.*.tmp

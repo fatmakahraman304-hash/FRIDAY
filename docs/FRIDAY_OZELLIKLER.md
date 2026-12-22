@@ -1,9 +1,12 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-153 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+178 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
+- Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)
+- Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle
+- Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
 - Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
 - 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
@@ -55,6 +58,7 @@
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
 - Çok adımlı web ajanı — `web_agent/start`
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
+- Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
 - Tarayıcı motoru
 
@@ -74,6 +78,9 @@
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
+- Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
+- Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
+- Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider
 - Ajanda: gün, hafta, erteleme — `background_tasks/agenda_day, background_tasks/agenda_reschedule`
 - Kritik yol, bağımlılık sırası, gecikme payı — `studio_utilities/task_schedule`
 - Öncelik matrisi, ağırlıklı seçenek karşılaştırma — `studio_utilities/priority_matrix, studio_utilities/weighted_options`
@@ -116,6 +123,12 @@
 - Cihaz hesabı
 
 ## N. Telefon, tablet, TV, projeksiyon
+- Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)
+- Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla
+- Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu — `friday_everywhere/encrypt`
+- Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz
+- Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil — `friday_everywhere/revoke_panel`
+- Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
@@ -157,6 +170,7 @@
 - Modern villa: konsol, çerçeve, ahşap kaplama, jaluzi
 - Havuz, teras, şezlong, ağaç, çit, saksı, yol
 - Gerçekçi ışık: fiziksel gökyüzü, gün / akşam, iç mekân kamerası
+- Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam
 - Blender programı
 
 ## U. Mimari proje ve çizimler
@@ -164,7 +178,14 @@
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
 - DXF (2D / 3D), A3 PDF pafta
 - IFC4 BIM, SketchUp Ruby, OBJ
+- Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
+- Yalnız söyleneni değiştirme (gerisi aynen kalır)
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
+- Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
+- Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
+- Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
+- Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
+- Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
 
 ## V. AutoCAD
@@ -178,9 +199,10 @@
 ## X. Yazılım geliştirme
 - Kod yazma, açıklama, çalıştırma — `code_helper/write, code_helper/run`
 - Kodlama ajanı: proje geliştir, durum, devam — `dev_agent`
+- Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
-- Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/engine`
+- Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
 - Kodlama modeli ayarı (NVIDIA vb.) — `coding_setup/status`
 
 ## Y. Yeni yetenek öğrenme ve eklentiler
@@ -194,7 +216,10 @@
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
 - İmzalı güncelleme — `self_update/check`
+- Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Tam Yetki ve onay sistemi — `full_authority/status`
+- Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
+- Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
 ## AA. Medya ve eğlence
@@ -210,4 +235,3 @@
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
 - İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
 - Pencere yanıp sönen uygulamalar — `window_flash`
-

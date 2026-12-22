@@ -80,7 +80,7 @@ class UpdaterTests(unittest.TestCase):
         def git(*args):
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             return subprocess.check_output(
-                ['git', '-C', str(self.root), *args], text=True, creationflags=flags
+                ['git', '-C', str(self.root), *args], text=True, encoding="utf-8", errors="replace", creationflags=flags
             ).strip()
         git('init', '-b', 'main')
         git('config', 'user.email', 'tests@example.invalid')
@@ -110,7 +110,7 @@ class UpdaterTests(unittest.TestCase):
         import sys
         from core.startup_guard import ensure_safe_startup
         def git(*args):
-            return subprocess.check_output(['git', '-C', str(self.root), *args], text=True).strip()
+            return subprocess.check_output(['git', '-C', str(self.root), *args], text=True, encoding="utf-8", errors="replace").strip()
         git('init', '-b', 'main')
         git('config', 'user.name', 'Recovery test')
         git('config', 'user.email', 'test@example.invalid')
@@ -291,7 +291,7 @@ u.update(Path(sys.argv[1]))
         py_compile.compile(str(module), doraise=True)
         u._replace_bytes(module, b"result=2")
         out = subprocess.check_output([sys.executable, "-c", "from answer import result; print(result)"],
-                                      cwd=self.root, text=True)
+                                      cwd=self.root, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(out.strip(), "2")
 
     def test_locked_destination_does_not_block_rollback_of_earlier_files(self):
@@ -366,7 +366,7 @@ u.update(Path(sys.argv[1]))
         child = subprocess.Popen([sys.executable, '-c',
             "from core.app_updater import _update_guard; from pathlib import Path; import sys; "
             "g=_update_guard(Path(sys.argv[1])); g.__enter__(); print('ready', flush=True); sys.stdin.read()",
-            str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         try:
             self.assertEqual(child.stdout.readline().strip(), 'ready')
             with self.assertRaisesRegex(RuntimeError, 'kilidi'):
@@ -409,7 +409,7 @@ class GitLocalChangesTests(unittest.TestCase):
         self.sp = subprocess
 
         def git(*args):
-            return subprocess.check_output(['git', '-C', str(self.root), *args], text=True).strip()
+            return subprocess.check_output(['git', '-C', str(self.root), *args], text=True, encoding="utf-8", errors="replace").strip()
         self.git = git
         git('init', '-q', '-b', 'main')
         git('config', 'user.email', 'tests@example.invalid')

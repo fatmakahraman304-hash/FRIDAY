@@ -25,7 +25,7 @@
     #hist { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
     #hist::-webkit-scrollbar { display: none; }
     #hist button { flex: 0 0 auto; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; border-radius: 99px;
-                   border: 1px solid var(--line); background: rgba(40,26,14,.55); color: var(--med); font-size: 12.5px; font-family: inherit; }
+                   border: 1px solid var(--line); background: rgba(6,22,32,.62); color: var(--med); font-size: 12.5px; font-family: inherit; }
     body.k-phone .tools { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scroll-snap-type: x proximity; scrollbar-width: none;
                           padding-bottom: 2px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
     body.k-phone .tools::-webkit-scrollbar { display: none; }

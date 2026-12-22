@@ -90,6 +90,9 @@ def wish_devices():
     files, _tag, err = sync_hub.read_gist(token, gist)
     if err:
         return _r(FAIL, f"Ortak hafızaya ulaşılamadı: {err}", "GitHub anahtarının süresi dolmuş olabilir; yenisini gir.")
+    if not sync_hub.memory_key():
+        return _r(WARN, "Tek beyin çalışıyor ama ortak hafıza şifresiz: gizli gist'in adresini bilen okuyabilir",
+                  "'Ortak hafızayı şifrele' de; önce yedek alınır, sonra yeni karekodu telefonda bir kez okut.")
     beats = [json.loads(t) for n, t in (files or {}).items() if n.startswith("device-")]
     try:
         recent = json.loads((files or {}).get("recent.json") or "[]")
@@ -103,7 +106,7 @@ def wish_devices():
 
 def _git(*args):
     try:
-        out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=8, **_HIDE)
+        out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8, **_HIDE)
         return out.stdout.strip() if out.returncode == 0 else ""
     except Exception:
         return ""
@@ -275,7 +278,7 @@ def wish_blender():
     except Exception as exc:
         return _r(FAIL, f"Blender bulunamadı: {exc}", "'Blender'ı kur' de.")
     try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=40, **_HIDE)
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, **_HIDE)
         version = (out.stdout or "").splitlines()[0].strip() if out.stdout else ""
     except Exception as exc:
         return _r(FAIL, f"Blender açılmadı: {exc}")
@@ -410,9 +413,9 @@ def wish_learn():
     if find_spec("plugins.learn_new_skill") is None or find_spec("actions.dev_agent") is None:
         return _r(FAIL, "Yapamadığı işi kod ajanına verip öğrenme parçası eksik")
     src = (ROOT / "plugins/learn_new_skill.py").read_text(encoding="utf-8")
-    if "Az önce dediğiniz şeyi yapamıyordum ama" not in src:
+    if "Az önce dediğin şeyi yapamıyordum ama" not in src:
         return _r(FAIL, "Yeni yetenekten sonra söylenecek cümle eksik")
-    return _r(OK, "Yapamadığı işi kod ajanına yazdırır, yükler ve “Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum” der")
+    return _r(OK, "Yapamadığı işi kod ajanına yazdırır, yükler ve “Az önce dediğin şeyi yapamıyordum ama şimdi yapabiliyorum” der")
 
 
 def wish_smart_home():
@@ -432,6 +435,10 @@ INTENT_CASES = {
     "Blender yüklü mü?": "status", "Blenderı yükledin mi?": "status", "proje bitti mi?": "status",
     "merdiveni nereye koydun?": "status", "ileride ev istesem yapabilir misin?": "hypothetical",
     "bu ne işe yarar?": "how", "ne yapabiliyorsun?": "how", "nasılsın": "chat", "teşekkürler friday": "chat",
+    # as speech gives them: no question mark, any word order, half sentences, corrections
+    "gönderdin mi mesajı": "status", "kapat ışıkları": "task", "bu nasıl yapılır": "how", "silsem geri gelir mi": "hypothetical",
+    "yok onu değil soldakini sil": "task", "o dosyayı ben silmiştim": "chat", "Ali ararsa meşgul de": "task",
+    "yine yanlış yaptın": "feedback", "saat kaç": "how", "yarın Ankara'ya gidiyorum": "chat",
 }
 
 
@@ -452,6 +459,7 @@ WISHES = (
     ("Web FRIDAY yayında ve güncel", wish_web),
     ("Hepsi anlar, yalnız biri konuşur", wish_one_voice),
     ("iPhone 14 Pro Max ana ekran düzeni", wish_phone),
+    ("Robot gibi değil, asistan gibi konuşma (gerçek cevaplarından ölçülür)", lambda: __import__("core.manner", fromlist=["x"]).audit()),
     ("Bilgisayarı film FRIDAY’ı gibi kontrol", wish_computer),
     ("Aboneliksiz kod yazma", wish_coding),
     ("HY320 projeksiyon kontrolü", wish_projector),
@@ -826,6 +834,7 @@ _WISH_AREA = {
     "Web FRIDAY yayında ve güncel": "Tek beyin ve cihazlar",
     "Hepsi anlar, yalnız biri konuşur": "Tek beyin ve cihazlar",
     "iPhone 14 Pro Max ana ekran düzeni": "Tek beyin ve cihazlar",
+    "Robot gibi değil, asistan gibi konuşma (gerçek cevaplarından ölçülür)": "Ses ve konuşma",
     "Bilgisayarı film FRIDAY’ı gibi kontrol": "Bilgisayar kontrolü",
     "Aboneliksiz kod yazma": "Kod ajanı",
     "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",
@@ -929,10 +938,6 @@ def area_scores(rows) -> dict:
     return out
 
 
-def area_line(rows) -> str:
-    return " · ".join(f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in area_scores(rows).items())
-
-
 # ── runner ────────────────────────────────────────────────────────────────────
 def get_items():
     from core import downloads
@@ -1017,6 +1022,12 @@ def summary(rows) -> dict:
 
 
 def report(rows) -> str:
+    """The text the owner copies and sends on: never with a key in it."""
+    from core.redact import clean
+    return clean(_report(rows))
+
+
+def _report(rows) -> str:
     s = summary(rows)
     mark = {OK: "✅", WARN: "⚠️", FAIL: "❌", SKIP: "⏭"}
     lines = [f"FRIDAY SİSTEM DENETİMİ — {time.strftime('%d.%m.%Y %H:%M')} · bütünlük %{s['score']} "

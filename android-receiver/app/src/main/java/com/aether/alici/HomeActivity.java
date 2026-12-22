@@ -54,10 +54,10 @@ import java.util.Set;
  * screen again, so nobody can get stuck here.
  */
 public class HomeActivity extends Activity {
-    private static final int CYAN = Color.rgb(167, 123, 255);
-    private static final int TEXT = Color.rgb(241, 235, 255);
-    private static final int MUTED = Color.rgb(143, 134, 186);
-    private static final int CARD = Color.rgb(22, 16, 58);
+    private static final int CYAN = Color.rgb(53, 212, 255);
+    private static final int TEXT = Color.rgb(230, 247, 255);
+    private static final int MUTED = Color.rgb(127, 166, 189);
+    private static final int CARD = Color.rgb(6, 26, 38);
 
     /** Shown first, in this order, when installed. */
     private static final String[] FAVOURITES = {
@@ -299,7 +299,7 @@ public class HomeActivity extends Activity {
         card.setClickable(true);
         int accent = accent(a);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
-                blend(accent, Color.rgb(13, 10, 38), 0.55f), blend(accent, Color.rgb(7, 6, 26), 0.82f)});
+                blend(accent, Color.rgb(4, 16, 26), 0.55f), blend(accent, Color.rgb(2, 7, 13), 0.82f)});
         bg.setCornerRadius(r);
         card.setBackground(bg);
         card.setClipToOutline(true);
@@ -374,7 +374,7 @@ public class HomeActivity extends Activity {
         String k = a.component.flattenToShortString();
         Integer hit = tint.get(k);
         if (hit != null) return hit;
-        int c = Color.rgb(60, 40, 120);
+        int c = Color.rgb(12, 62, 86);
         Drawable d = a.banner != null ? a.banner : a.icon;
         if (d != null) {
             try {
@@ -462,7 +462,7 @@ public class HomeActivity extends Activity {
         private final Paint fill = new Paint(), glow = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint();
         Backdrop(Context c) { super(c); line.setColor(Color.argb(14, 51, 214, 255)); line.setStrokeWidth(1); }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            fill.setShader(new LinearGradient(0, 0, 0, h, Color.rgb(7, 6, 26), Color.rgb(26, 20, 66), Shader.TileMode.CLAMP));
+            fill.setShader(new LinearGradient(0, 0, 0, h, Color.rgb(2, 7, 13), Color.rgb(8, 36, 52), Shader.TileMode.CLAMP));
             glow.setShader(new RadialGradient(w * 0.78f, h * 0.05f, Math.max(w, h) * 0.6f,
                     Color.argb(70, 51, 214, 255), Color.argb(0, 51, 214, 255), Shader.TileMode.CLAMP));
         }

@@ -74,7 +74,7 @@ class LocalStateTests(unittest.TestCase):
                  "config/certs/aether.key", "config/whatsapp_web/session",
                  "memory/tasks/job.json", "memory/routines.json", "reports/result.md"]
         ignored = subprocess.check_output(
-            ["git", "check-ignore", "--no-index", "--", *paths], cwd=root, text=True
+            ["git", "check-ignore", "--no-index", "--", *paths], cwd=root, text=True, encoding="utf-8", errors="replace"
         )
         self.assertEqual(set(paths), set(ignored.splitlines()))
 

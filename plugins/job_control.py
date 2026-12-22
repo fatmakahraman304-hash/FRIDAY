@@ -82,7 +82,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if any("iptal isteği gönderildi" in item for item in stopped):
             return ("İptal işlemi başlatıldı: " + "; ".join(stopped)
                     + ". Kod Ajanı mevcut model/komut yanıtından sonra duracak; "
-                      "son durumu Kod Ajanı panelinde görebilirsiniz.")
+                      "son durumu Kod Ajanı panelinde görebilirsin.")
         return "Durdurdum: " + "; ".join(stopped)
     except Exception as exc:
         return f"İşi durduramadım: {exc}"

@@ -118,8 +118,9 @@ class LivePublicSearchTests(unittest.TestCase):
         self.assertGreaterEqual(ddg.call_count, 5)
 
     @patch.object(web, "_gemini_search", side_effect=RuntimeError("offline"))
+    @patch.object(web, "_wiki_search", return_value=[])                  # the last resort answers too on a computer with internet
     @patch.object(web, "_ddg_search", return_value=[])
-    def test_no_cached_answer_when_all_searches_fail(self, ddg, gemini):
+    def test_no_cached_answer_when_all_searches_fail(self, ddg, wiki, gemini):
         self.assertIn("No verified current", web._search("breaking news"))
         self.assertIn("No verified current", web._research("breaking news"))
         self.assertIn("No verified current", web._price("phone"))

@@ -58,6 +58,8 @@ def write(text: str) -> None:
     """One or more lines into the logbook, each with its time."""
     if not text or _file is None:
         return
+    from core.redact import clean
+    text = clean(text)
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     with _lock:
         try:

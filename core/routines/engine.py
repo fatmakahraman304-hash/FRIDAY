@@ -112,18 +112,19 @@ class RoutineEngine:
 
     # ── storage ──────────────────────────────────────────────────────────────
     def _load(self) -> dict:
-        from core.tasks.store import read_json
-        doc = read_json(self.path, None)
-        if not isinstance(doc, dict):
-            doc = {}
+        """A damaged file does not mean "no routines": the last good copy is used, or the next save would have wiped
+        every routine the user has."""
+        from core import statefile
+        doc = statefile.read(self.path, {})
         doc.setdefault("version", 1)
         doc.setdefault("quiet_hours", "")
         doc.setdefault("routines", [])
         return doc
 
     def _save(self) -> None:
-        from core.tasks.store import write_json
-        write_json(self.path, self._doc)
+        from core import statefile
+        if not statefile.write(self.path, self._doc):
+            self._log("[Routines] rutinler diske yazılamadı (disk dolu ya da klasör salt okunur olabilir)")
 
     @property
     def seeded(self) -> bool:

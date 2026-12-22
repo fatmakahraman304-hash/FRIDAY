@@ -35,7 +35,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 EPS = 1e-4
 
@@ -60,7 +60,6 @@ def _boxes_mesh(name, boxes):
 
 
 def _rot(deg):
-    from mathutils import Matrix
     return Matrix.Rotation(math.radians(deg), 3, "Z")
 
 
@@ -194,7 +193,7 @@ def window(name, wall, u, width, height, bottom, mats):
     return e
 
 
-def door(name, wall, u, width, height, mats, outside_step=False):
+def door(name, wall, u, width, height, mats, outside_step=False, flip=False):
     c = wall.point(u, height / 2)
     rz = math.degrees(math.atan2(wall.normal.y, wall.normal.x)) - 90.0
     e = _anchor(name, c, rz)
@@ -208,7 +207,7 @@ def door(name, wall, u, width, height, mats, outside_step=False):
     if width - 2 * f > 1.2:                                  # double door: a centre line
         line = box(f"{name} orta", (0.012, 0.05, height - f), (0, 0, -f / 2), bevel=0)
         assign(_part(e, line), mats["frame"])
-    handle = cylinder(f"{name} kol", 0.012, 0.14, (width / 2 - f - 0.09, 0.045, 0.0), rot=(90, 0, 0), bevel=0.001)
+    handle = cylinder(f"{name} kol", 0.012, 0.14, ((-1 if flip else 1) * (width / 2 - f - 0.09), 0.045, 0.0), rot=(90, 0, 0), bevel=0.001)
     assign(_part(e, handle), mats["metal"])
     if outside_step:
         step = box(f"{name} basamak", (width + 0.6, 0.45, 0.16), (0, wall.t / 2 + 0.225, -height / 2 - 0.08), bevel=0.01)
@@ -365,7 +364,10 @@ def _stairs(name, rect, z_base, rise, mat, spec=None, mats=None):
     rails = []
     rail_h = 0.9
     for k, (start, d, lane0, lane1, zf, count, going) in enumerate(st["flights"]):
-        lane = lane1 - 0.06 if (d > 0 and len(st["flights"]) == 1) else (lane1 - 0.06 if d > 0 else lane0 + 0.06)
+        # the open side: towards the other flight, or one side of a single run
+        high = not (spec or {}).get("swap_lanes") if len(st["flights"]) == 1 else \
+            lane0 + lane1 < sum(st["flights"][1 - k][2:4])
+        lane = lane1 - 0.06 if high else lane0 + 0.06
         a_s, a_e = start + d * 0.5 * going, start + d * (count - 0.5) * going
         z_s, z_e = z_base + zf + h + rail_h, z_base + zf + count * h + rail_h
         run = abs(a_e - a_s)
@@ -608,11 +610,11 @@ def furnish(b, plan):
     for f in b.levels:
         pieces = ai.furniture(b, f.level)
         for k, p in enumerate(pieces):
-            origin, rz, L, D = _frame(p.rect, p.side)
+            origin, rz, L, D = _frame(p.rect, p.side or p.front)
             parts_u = []
             for part, at in p.parts:
                 x0, y0, x1, y1 = p.rect
-                u = {"S": at - x0, "N": x1 - at, "W": y1 - at, "E": at - y0}.get(p.side or "S", at - x0)
+                u = {"S": at - x0, "N": x1 - at, "W": y1 - at, "E": at - y0}.get(p.side or p.front, at - x0)
                 parts_u.append((part, u))
             for key, boxes in _piece_boxes(p.kind, L, D, parts_u).items():
                 world = []
@@ -854,11 +856,12 @@ def building(plan):
             w.openings = [(o.u, o.width, o.bottom, o.height, o.kind) for o in wl.openings]
             w.build(mats["facade"] if facade else mats["inner"])
             for idx, (u, width, bottom, height, kind) in enumerate(w.openings):
+                flip = getattr(wl.openings[idx], "flip", False)
                 tag = f"{tagbase}-{idx + 1}"
                 if kind == "window":
                     window(f"Pencere {tag}", w, u, width, height, bottom, mats)
                 elif kind == "entrance":
-                    door("Giriş kapısı", w, u, width, height, mats, outside_step=True)
+                    door("Giriş kapısı", w, u, width, height, mats, outside_step=True, flip=flip)
                     if ent.get("canopy", True):
                         c = w.point(u, height + 0.12)
                         cnp = box("Giriş saçağı", (width + 1.0, 1.2, 0.12),
@@ -866,10 +869,10 @@ def building(plan):
                                   bevel=0.01, rot=(0, 0, w.rz))
                         assign(cnp, mats["sill"])
                 elif kind == "balcony":
-                    door(f"Balkon kapısı {tag}", w, u, width, height, mats)
+                    door(f"Balkon kapısı {tag}", w, u, width, height, mats, flip=flip)
                     _balcony(tag, w, u, level, b, bal, mats)
                 else:
-                    door(f"İç kapı {tag}", w, u, width, height, mats)
+                    door(f"İç kapı {tag}", w, u, width, height, mats, flip=flip)
         if fl.stairs_up:
             _stairs(f"Merdiven {level}", stairs, z0, fh, mats["stairs"], p.get("stairs") or {}, mats)
     roof_name = f"{name} çatısı"
@@ -906,11 +909,14 @@ def building(plan):
                 import _blender_guard                          # put in sys.modules by the Blender side
             except ImportError:
                 from plugins import _blender_guard             # outside Blender (tests)
-            _blender_guard.check(code, filename=f"ek: {ex.get('name', 'ek')}")
+            compiled = _blender_guard.compile_safe(code, filename=f"ek: {ex.get('name', 'ek')}")
         except Exception as exc:
             raise RuntimeError(f"FRIDAY_EXTRA_FAILED::{ex.get('name', 'ek')}::güvenlik: {exc}") from None
         try:
-            exec(compile(code, f"ek: {ex.get('name', 'ek')}", "exec"), globals())
+            before = set(bpy.data.objects)
+            exec(compiled, _blender_guard.env_for(globals()))
+            if ex.get("placed"):                               # the building was turned: what this extra built goes with it
+                _move_new(set(bpy.data.objects) - before, ex["placed"])
         except Exception as exc:
             raise RuntimeError(f"FRIDAY_EXTRA_FAILED::{ex.get('name', 'ek')}::{type(exc).__name__}: {exc}") from exc
     bpy.context.view_layer.update()
@@ -922,6 +928,16 @@ def building(plan):
     root["friday_holes"] = [list(h) for h in holes]       # the ground opens over the pools
     root["friday_plan"] = json.dumps(p, ensure_ascii=False)
     return root
+
+
+def _move_new(objects, m):
+    """Top-level objects of `objects` under a 2 × 3 plan matrix (a quarter turn or a mirror about the building)."""
+    move = Matrix(((m[0][0], m[0][1], 0, m[0][2]), (m[1][0], m[1][1], 0, m[1][2]), (0, 0, 1, 0), (0, 0, 0, 1)))
+    bpy.context.view_layer.update()
+    for o in objects:
+        if o.parent is None or o.parent not in objects:
+            o.matrix_world = move @ o.matrix_world
+    bpy.context.view_layer.update()                            # a mirrored object keeps its faces outward by itself
 
 
 def _building_root():

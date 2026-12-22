@@ -50,6 +50,44 @@ from typing import Callable, Optional
 TIMEOUT_SECONDS = 90.0
 
 
+WAITING, APPROVED, REJECTED, EXPIRED = "bekliyor", "onaylandı", "reddedildi", "süresi_doldu"
+
+
+class Decision:
+    """One question on the HUD and its answer. The answer is set here BEFORE the question is taken off the
+    screen, so an agent waiting for it never sees "no question, no answer" and mistakes a yes for a cancel
+    (2026-12-22 review). The first answer stands."""
+
+    def __init__(self, token: str, key: str, title: str, detail: str):
+        self.token, self.key, self.title, self.detail = token, key, title, detail
+        self.state = WAITING
+        self.at = time.monotonic()
+        self._event = threading.Event()
+        self._mu = threading.Lock()
+
+    def settle(self, state: str) -> bool:
+        with self._mu:
+            if self.state != WAITING:
+                return False
+            self.state = state
+        self._event.set()
+        return True
+
+    def wait(self, timeout: float | None = None, stop: threading.Event | None = None) -> bool:
+        """True only for an explicit yes. Times out into EXPIRED; `stop` (an agent told to stop) into REJECTED."""
+        end = None if timeout is None else time.monotonic() + timeout
+        while True:
+            left = None if end is None else max(0.0, end - time.monotonic())
+            if self._event.wait(0.2 if left is None else min(0.2, left)):
+                return self.state == APPROVED
+            if stop is not None and stop.is_set():
+                self.settle(REJECTED)
+                return self.state == APPROVED
+            if end is not None and time.monotonic() >= end:
+                self.settle(EXPIRED)
+                return self.state == APPROVED
+
+
 @dataclass
 class _Pending:
     token:   str
@@ -58,9 +96,11 @@ class _Pending:
     detail:  str
     run:     Callable[[], str]
     at:      float
+    decision: Optional[Decision] = None
 
 
 _pending: Optional[_Pending] = None
+_last: Optional[Decision] = None
 _lock = threading.Lock()
 
 # Set once at startup by main.py. Signature: (title, detail) -> None for show,
@@ -94,7 +134,7 @@ def started(answer: str) -> bool:
     return str(answer or "").startswith((PENDING, AUTO))
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
+def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
@@ -103,7 +143,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
 
     With Tam Yetki on (core/full_authority.py) the owner has already said yes:
     the action runs at once, here, and its result is returned — except money,
-    which is still asked."""
+    which is still asked.
+
+    `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move
+    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`."""
     global _pending
 
     try:
@@ -114,7 +157,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         on_audit = False
     if on_audit:
         # The system audit asks nobody: its own test things are a yes, everything else a no.
-        yes, why = audit_mode.decide(key, title, detail)
+        yes, why = audit_mode.decide(key, title, detail, risk=risk)
         audit_mode._note(f"{title}: {'evet' if yes else 'hayır'} ({why})")
         if not yes:
             _log(f"SYS: Denetim — yapılmadı: {title} ({why})")
@@ -128,7 +171,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
 
     try:
         from core import full_authority
-        auto = full_authority.allows(key, title, detail)
+        auto = full_authority.allows(key, title, detail, risk=risk)
     except Exception as e:
         _swallowed(e)
         auto = False
@@ -152,8 +195,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         if _pending and time.monotonic() - _pending.at <= TIMEOUT_SECONDS:
             return "On the HUD another request already awaits the user's decision. Nothing else was started."
         token = uuid.uuid4().hex
+        global _last
+        _last = Decision(token, key, title, detail)
         _pending = _Pending(token=token, key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic())
+                            run=run, at=time.monotonic(), decision=_last)
 
     try:
         _show_cb(title, detail, token)
@@ -182,9 +227,13 @@ def resolve(accepted: bool, token: str) -> None:
     with _lock:
         if _pending is None or _pending.token != token:
             return
-        p, _pending = _pending, None
+        p = _pending
+        expired = time.monotonic() - p.at > TIMEOUT_SECONDS
+        if p.decision is not None:                     # the answer first, then the question goes away
+            p.decision.settle(EXPIRED if expired else APPROVED if accepted else REJECTED)
+        _pending = None
 
-    if time.monotonic() - p.at > TIMEOUT_SECONDS:
+    if expired:
         _log(f"SYS: Confirmation expired — {p.title}")
         return
 
@@ -201,6 +250,40 @@ def resolve(accepted: bool, token: str) -> None:
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
+
+
+def last_decision() -> Optional[Decision]:
+    """The most recent question put on the HUD (for agents and tests)."""
+    return _last
+
+
+def ask_and_wait(key: str, title: str, detail: str, *, timeout: float | None = None, stop=None, risk=None) -> bool:
+    """Put the question up and block this worker until the owner answers: True only for CONFIRM.
+    Cancel, expiry, a stop request, another question already waiting or no interface → False.
+    With Tam Yetki (where allowed) or in the system audit the answer comes at once."""
+    global _pending
+    ran = threading.Event()
+    kw = {"risk": risk} if risk is not None else {}
+    out = request(key, title, detail, lambda: (ran.set(), "onaylandı")[1], **kw)
+    if out.startswith(AUTO):
+        return ran.is_set()
+    if not out.startswith(PENDING):
+        return False
+    with _lock:
+        decision = _pending.decision if _pending is not None and _pending.title == title else _last
+    if decision is None:
+        return False
+    ok = decision.wait(TIMEOUT_SECONDS + 1 if timeout is None else timeout, stop=stop)
+    if decision.state in (EXPIRED, REJECTED):          # nobody pressed anything: take the banner down
+        with _lock:
+            if _pending is not None and _pending.decision is decision:
+                _pending = None
+        if _hide_cb is not None:
+            try:
+                _hide_cb()
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+    return ok
 
 
 def pending_title() -> str:

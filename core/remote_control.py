@@ -41,7 +41,7 @@ ACTIONS = tuple(_KEYS) + ("lock", "screenshot")
 
 def _run(cmd: list[str]) -> bool:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8)
         if r.returncode != 0:
             _log(f"[Remote] {' '.join(cmd)} failed: {(r.stderr or r.stdout).strip()[:200]}")
         return r.returncode == 0

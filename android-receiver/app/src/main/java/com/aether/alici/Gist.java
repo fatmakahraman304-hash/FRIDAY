@@ -17,11 +17,12 @@ import java.util.Map;
 
 /** The shared gist every FRIDAY device uses (desktop: core/sync_hub.py). */
 final class Gist {
-    private final String token, id;
+    private final String token, id, memoryKey;
     private String etag = "";
     private Map<String, String> cache;
 
-    Gist(String token, String id) { this.token = token; this.id = id; }
+    /** memoryKey: "" while the shared memory is not encrypted (Vault.java). */
+    Gist(String token, String id, String memoryKey) { this.token = token; this.id = id; this.memoryKey = memoryKey; }
 
     private HttpURLConnection open(String method, String path) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com" + path).openConnection();
@@ -106,7 +107,7 @@ final class Gist {
             String name = it.next();
             JSONObject f = files.getJSONObject(name);
             if (f.optBoolean("truncated")) {
-                if (!name.startsWith("inbox-") && !name.startsWith("device-")) continue;   // not needed here
+                if (!name.startsWith("inbox-") && !name.startsWith("device-") && !name.startsWith("cmd-")) continue;   // not needed here
                 URL raw = new URL(f.getString("raw_url"));
                 if (!"https".equals(raw.getProtocol()) || !"gist.githubusercontent.com".equalsIgnoreCase(raw.getAuthority()))
                     throw new java.io.IOException("Beklenmeyen Gist dosya adresi.");
@@ -125,14 +126,28 @@ final class Gist {
                 out.put(name, f.optString("content", ""));
             }
         }
+        if (out.containsKey("moved.json"))
+            throw new Exception("ortak hafıza şifreli yeni yerine taşındı; kurulum bağlantısını yeniden aç");
+        Map<String, String> clear = new HashMap<>();
+        for (Map.Entry<String, String> e : out.entrySet()) {
+            String name = e.getKey(), text = e.getValue();
+            // One file that does not open fails the whole read: nothing is written after it.
+            if (Vault.isSealed(text)) {
+                // Files this receiver never uses are not worth the work (or a failure).
+                if (name.startsWith("inbox-") || name.startsWith("device-") || name.startsWith("cmd-"))
+                    clear.put(name, Vault.unseal(memoryKey, name, text));
+            } else if (memoryKey.isEmpty() || Vault.plainOk(name)) clear.put(name, text);
+        }
         etag = nextTag == null ? "" : nextTag;
-        cache = out;
-        return out;
+        cache = clear;
+        return clear;
     }
 
     void write(Map<String, String> files) throws Exception {
         JSONObject body = new JSONObject(), fs = new JSONObject();
-        for (Map.Entry<String, String> e : files.entrySet()) fs.put(e.getKey(), new JSONObject().put("content", e.getValue()));
+        for (Map.Entry<String, String> e : files.entrySet())       // a null value deletes that one file
+            fs.put(e.getKey(), e.getValue() == null ? JSONObject.NULL : new JSONObject().put("content",
+                    memoryKey.isEmpty() ? e.getValue() : Vault.seal(memoryKey, e.getKey(), e.getValue())));
         body.put("files", fs);
         HttpURLConnection c = open("PATCH", "/gists/" + id);
         c.setDoOutput(true);
@@ -159,6 +174,8 @@ final class Gist {
             // /gists/{id}; reject malformed deep-link data before persisting either.
             if (!token.matches("[A-Za-z0-9_]{20,200}") || !gist.matches("(?i)[0-9a-f]{32}"))
                 return null;
+            String mk = j.optString("m", "").trim();
+            if (!mk.isEmpty() && !Vault.valid(mk)) return null;
             j.put("t", token);
             j.put("i", gist);
             return j;

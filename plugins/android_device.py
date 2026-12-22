@@ -111,7 +111,8 @@ def _look(device, question, player):
     if player:
         try:
             if text and hasattr(player, "request_say"):
-                player.request_say(f"[PROJECTOR SCREEN] {text} | Tell the user this in one or two Turkish sentences.")
+                from core import outcome
+                player.request_say(f"[PROJECTOR SCREEN] {outcome.untrusted('projector', text)} | Tell the user this in one or two Turkish sentences.")
             else:
                 player.write_log(f"FRIDAY: {text or 'Ekran görüntüsü ekranda.'}")
         except Exception as _swallowed_exc:

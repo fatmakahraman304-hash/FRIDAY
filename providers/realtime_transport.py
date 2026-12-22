@@ -29,7 +29,7 @@ class RealtimeError(RuntimeError):
 
 def session_event(voice: str = "marin") -> dict:
     if voice not in {"marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"}:
-        raise ValueError("Desteklenen Realtime sesi seçin.")
+        raise ValueError("Desteklenen Realtime sesi seç.")
     return {"type": "session.update", "session": {
         "type": "realtime", "output_modalities": ["audio"],
         "audio": {
@@ -126,7 +126,7 @@ async def open_realtime(api_key: str, model: str = MODELS[0]):
             or any(not 33 <= ord(c) <= 126 for c in api_key)):
         raise ValueError("Geçerli OpenAI API anahtarı gerekli.")
     if model not in MODELS:
-        raise ValueError("Desteklenen Realtime modelini seçin.")
+        raise ValueError("Desteklenen Realtime modelini seç.")
     from websockets.asyncio.client import connect
 
     class DirectConnect(connect):

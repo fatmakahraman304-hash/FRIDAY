@@ -156,7 +156,6 @@ OPTIONAL = (
     ("Bilgisayarda konuşmayı anlama (Whisper)", "faster_whisper", f'-r "{ROOT / "requirements-transcription.txt"}"',
      "internetsiz konuşma tanıma"),
     ("Bilgisayarda FRIDAY sesi (Piper)", "piper", "piper-tts", "internetsiz ses"),
-    ("Tablo analizi (pandas)", "pandas", "pandas", "Excel/CSV analizi"),
 )
 
 

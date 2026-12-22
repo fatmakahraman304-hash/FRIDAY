@@ -122,7 +122,7 @@ def install_engine(home: Path | None = None, log=lambda t: None, timeout_s: int 
     log("Video motoru kuruluyor (npm ci, birkaç dakika)…")
     try:
         r = subprocess.run([npm, "ci", "--no-audit", "--no-fund", "--loglevel=error"], cwd=e,
-                           capture_output=True, text=True, timeout=timeout_s, **_HIDE)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s, **_HIDE)
     except subprocess.TimeoutExpired:
         return False, "Video motoru kurulumu zaman aşımına uğradı."
     if r.returncode != 0:
@@ -216,7 +216,8 @@ def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lamb
     cmd.append(f"--concurrency={max(1, min(4, (os.cpu_count() or 2) // 2))}")
     err = ""
     try:
-        proc = subprocess.Popen(cmd, cwd=engine, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        from core.redact import clean_env                  # the scene's code was written by a model
+        proc = subprocess.Popen(cmd, cwd=engine, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=clean_env(),
                                 text=True, encoding="utf-8", errors="replace", **_HIDE)
     except OSError as e:
         return False, f"node başlatılamadı: {e}"

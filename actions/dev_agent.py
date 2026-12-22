@@ -294,6 +294,7 @@ Code for {file_path}:"""
         full_path = project_dir / file_path
         full_path.parent.mkdir(parents=True, exist_ok=True)
         full_path.write_text(code, encoding="utf-8")
+        _agent_wrote(project_dir)
 
         print(f"[DevAgent] ✅ Written: {file_path} ({len(code)} chars)")
         return code
@@ -310,34 +311,98 @@ Code for {file_path}:"""
 #      exact package list and command in front of them (core/confirm: the model cannot forge it);
 #   2. the program never inherits FRIDAY's secrets: API keys, tokens and passwords are taken out
 #      of its environment.
-_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|SESSION)", re.I)
-_APPROVED: dict[str, set] = {}          # project folder → packages the user agreed to
 _APPROVAL_SECONDS = 90
 
 
 def _child_env(**extra) -> dict:
-    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
-    env.update(extra)
-    return env
+    from core.redact import clean_env
+    return clean_env(**{"PYTHONIOENCODING": "utf-8", **extra})     # its print() of Turkish letters is read back as UTF-8
+
+
+_LEASE_SECONDS = 600                     # a run approval also covers the agent's own fixes for this long
+_SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "env", ".mypy_cache", ".pytest_cache",
+              "dist", "build", ".friday_backup", ".idea", ".vscode"}
+
+
+class _Grant:
+    """One yes on the HUD: this folder, this exact command, these packages, these file contents.
+    Re-runs of the same command after the AGENT's own fixes are covered for _LEASE_SECONDS (the HUD says
+    so); a different command, a new package, or a file changed by anyone else → asked again."""
+
+    def __init__(self, folder: str, command: str, packages: set, digest: str):
+        self.folder, self.command, self.packages, self.digest = folder, command, set(packages), digest
+        self.until = time.monotonic() + _LEASE_SECONDS
+
+
+_GRANTS: list = []
+_grants_lock = __import__("threading").Lock()
+
+
+def _norm_command(command: str) -> str:
+    return " ".join(str(command or "").split())
+
+
+def _tree_digest(project_dir: Path) -> str:
+    """SHA-256 over every file that could run (names and contents; caches, venvs and backups skipped)."""
+    import hashlib
+    h = hashlib.sha256()
+    root = Path(project_dir)
+    try:
+        paths = sorted(p for p in root.rglob("*") if p.is_file()
+                       and not any(part in _SKIP_DIRS for part in p.relative_to(root).parts))
+    except OSError:
+        paths = []
+    for p in paths[:5000]:
+        try:
+            if p.stat().st_size > 20 * 1024 * 1024:
+                h.update(f"{p.relative_to(root).as_posix()}:{p.stat().st_size}".encode())
+                continue
+            h.update(p.relative_to(root).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+        except OSError:
+            h.update(b"?")
+    return h.hexdigest()
+
+
+def _agent_wrote(project_dir: Path) -> None:
+    """The agent itself just changed files in this folder: a live grant follows the new contents."""
+    key = str(Path(project_dir).resolve())
+    with _grants_lock:
+        live = [g for g in _GRANTS if g.folder == key and time.monotonic() < g.until]
+    if live:
+        digest = _tree_digest(project_dir)
+        with _grants_lock:
+            for g in live:
+                g.digest = digest
 
 
 def _approve(project_dir: Path, packages: list[str], command: str) -> bool:
-    """Block this worker until the user confirms on the HUD (or 90 s pass). True only after a press."""
+    """Block this worker until the user confirms on the HUD (or 90 s pass). True only after a press — or
+    when an earlier yes covered exactly this folder, command, packages and file contents."""
     key = str(project_dir.resolve())
     wanted = {re.split(r"[>=<!\[; ]", p)[0].strip().lower() for p in packages if p.strip()}
-    if key in _APPROVED and wanted <= _APPROVED[key]:
-        return True
+    cmd = _norm_command(command)
+    digest = _tree_digest(project_dir)
+    with _grants_lock:
+        for g in _GRANTS:
+            if g.folder == key and g.command == cmd and wanted <= g.packages and g.digest == digest:
+                return True
     from core import confirm
     import threading
     pressed = threading.Event()
 
     def go():
-        _APPROVED.setdefault(key, set()).update(wanted)
+        with _grants_lock:
+            _GRANTS.append(_Grant(key, cmd, wanted, digest))
+            del _GRANTS[:-50]
         pressed.set()
         return "Onaylandı."
     detail = (f"Klasör: {project_dir}\n"
               + (f"Kurulacak paketler: {', '.join(sorted(wanted))}\n" if wanted else "")
-              + (f"Çalıştırılacak komut: {command}" if command else ""))
+              + (f"Çalıştırılacak komut: {command}\n" if command else "")
+              + f"Dosyaların özeti (SHA-256): {digest[:16]}…\n"
+              + f"Onaylarsan: yalnız bu komut ve bu paketler; ajan kendi düzelttiği dosyalarla en çok "
+                f"{_LEASE_SECONDS // 60} dakika yeniden çalıştırabilir. Başka komut, yeni paket ya da "
+                "başkasının değiştirdiği dosya yeniden sorulur.")
     said = confirm.request("dev-agent-run", "Model yazdığı kodu çalıştırsın mı?", detail, go)
     if said.startswith(confirm.AUTO):
         return pressed.is_set()                               # Tam Yetki: already approved
@@ -357,7 +422,7 @@ def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
         pkg_name = re.split(r"[>=<!]", dep)[0].strip()
         result = subprocess.run(
             [sys.executable, "-m", "pip", "show", pkg_name],
-            capture_output=True, text=True
+            capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
         if result.returncode != 0:
             to_install.append(dep)
@@ -554,6 +619,7 @@ Fixed code for {fix_path}:"""
             full_path = project_dir / fix_path
             full_path.parent.mkdir(parents=True, exist_ok=True)
             full_path.write_text(fixed, encoding="utf-8")
+            _agent_wrote(project_dir)
 
             updated_codes[fix_path] = fixed
             print(f"[DevAgent] 🔧 Fixed: {fix_path}")
@@ -598,7 +664,7 @@ def _build_project(
     try:
         plan = _plan_project(description, language)
     except RateLimitError:
-        msg = "Kullanım sınırına ulaşıldı. Biraz sonra yeniden deneyin."
+        msg = "Kullanım sınırına ulaşıldı. Biraz sonra yeniden dene."
         if speak: speak(msg)
         return msg
     except ValueError as e:
@@ -728,7 +794,7 @@ def _build_project(
                 log(f"Fixed {fixed}")
             time.sleep(1)
         except RateLimitError:
-            msg = "Düzeltme sırasında kullanım sınırına ulaşıldı. Proje kaydedildi, VS Code'da kontrol edin."
+            msg = "Düzeltme sırasında kullanım sınırına ulaşıldı. Proje kaydedildi, VS Code'da kontrol et."
             if speak: speak(msg)
             return msg
         except Exception as e:
@@ -1017,13 +1083,13 @@ def _refusal(folder: Path) -> str:
     """Why this folder must not be handed to a model to rewrite, or ''."""
     home = Path.home().resolve()
     if folder == home or folder.parent == folder:
-        return "Bu bir kullanıcı dizini veya diskin tamamı. Lütfen içinden bir proje klasörü seçin."
+        return "Bu bir kullanıcı dizini veya diskin tamamı. Lütfen içinden bir proje klasörü seç."
     low = str(folder).lower().replace("\\", "/")
     for bad in ("/windows", "/program files", "/programdata", "/usr/", "/system/"):
         if bad in low + "/":
             return "Bu bir sistem klasörü. Güvenlik için modelin değiştirmesine izin verilmiyor."
     if folder in {(home / n).resolve() for n in ("Desktop", "Documents", "Downloads")}:
-        return "Bu kişisel klasörün tamamı. İçinden proje klasörü seçin."
+        return "Bu kişisel klasörün tamamı. İçinden proje klasörü seç."
     return ""
 
 
@@ -1582,6 +1648,7 @@ def _test_and_fix(folder: Path, written: dict[str, str], changes: list,
                 _log(player, f"Kept the previous {rel}: {why}.")
                 continue
             (folder / rel).write_text(new, encoding="utf-8", newline="")
+            _agent_wrote(folder)
             written[rel] = new
             _update(file=rel, file_state="done")
     return problems
@@ -1734,6 +1801,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
             created.append(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(new, encoding="utf-8", newline="")
+        _agent_wrote(folder)
         written[rel] = new
         _update(file=rel, file_state="done")
 
@@ -1764,6 +1832,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
             _log(player, f"Kept the previous {rel} — {why}.")
         else:
             (folder / rel).write_text(new, encoding="utf-8", newline="")
+            _agent_wrote(folder)
             written[rel] = new
         _update(file=rel, file_state="done")
     if not mismatched:
@@ -1789,6 +1858,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
                 _log(player, f"Kept the previous {rel} — {why}.")
             else:
                 (folder / rel).write_text(new, encoding="utf-8", newline="")
+                _agent_wrote(folder)
                 written[rel] = new
             _update(file=rel, file_state="done")
     # Test the result the way the app will use it, and fix what fails.
@@ -1856,7 +1926,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
     with _state_lock:
         if _JOB:
             _JOB["verification"] = verification
-    msg += " Geri almak için 'geri al' diyebilirsiniz."
+    msg += " Geri almak için 'geri al' diyebilirsin."
     _log(player, msg)
     return msg
 
@@ -2110,7 +2180,7 @@ def _improve_with_agent(folder: Path, instruction: str, guide: str, stack, basel
     else:
         msg += (" FRIDAY dosya kontrollerinde yeni hata bulmadı; "
                 "projenin otomatik test komutu algılanmadı.")
-    msg += " Değişiklikleri geri almak için 'geri al' komutunu kullanın."
+    msg += " Değişiklikleri geri almak için 'geri al' komutunu kullan."
     _log(player, msg)
     return msg
 
@@ -2165,7 +2235,7 @@ def _start_improve(folder_raw: str, instruction: str, speak=None, player=None) -
     global _job_name
     folder = _resolve_folder(folder_raw)
     if folder is None:
-        return ("Bunun için bir proje klasörü gerekiyor. Yükleme alanına bir klasör bırakın: "
+        return ("Bunun için bir proje klasörü gerekiyor. Yükleme alanına bir klasör bırak: "
                 "box, or tell me its path.")
     why = _refusal(folder)
     if why:
@@ -2526,7 +2596,7 @@ def dev_agent(
     timeout      = int(p.get("timeout", 30))
 
     if not description:
-        return "Oluşturmamı istediğiniz projeyi açıklayın."
+        return "Oluşturmamı istediğin projeyi açıkla."
 
     return _start_build(description, language, project_name, timeout,
                         speak=speak, player=player)

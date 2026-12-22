@@ -33,19 +33,21 @@ def focus_today(log: list, today: date | None = None) -> tuple[int, float]:
     return n, max(0.0, minutes)
 
 
-def build(screen: str, focus: tuple[int, float], battery: str, todos: str, upcoming: list[str]) -> tuple[str, str]:
+def build(screen: str, focus: tuple[int, float], battery: str, todos: str, upcoming: list[str], due: list[str] = ()) -> tuple[str, str]:
     """(spoken, full text)."""
     n, m = focus
     focus_line = f"{n} odak turu, toplam {kit.fmt_minutes(m)}." if n else "Bugün odak modu kullanılmadı."
     lines = ["EKRAN SÜRESİ", screen, "", "ODAK", focus_line]
     if battery:
         lines += ["", "PİL", battery]
+    if due:
+        lines += ["", "TESLİMLER", *due]
     lines += ["", "YAPILACAKLAR", todos or "Görev listesi okunamadı."]
     if upcoming:
         lines += ["", "SIRADAKİ HATIRLATICILAR", *upcoming]
     open_todos = [t for t in (todos or "").splitlines() if t.strip() and t.lstrip()[:1].isdigit()]
     spoken = f"{screen} {focus_line}" + (f" Listende {len(open_todos)} iş var." if open_todos else "") + \
-             (f" Sıradaki: {upcoming[0]}." if upcoming else "")
+             (f" Sıradaki: {upcoming[0]}." if upcoming else "") + (f" En yakın teslim: {due[0]}." if due else "")
     return spoken, "\n".join(lines)
 
 
@@ -108,7 +110,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 player.show_content("HAFTALIK RAPOR", text)
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
-        return text + "\n(Report it like FRIDAY: two or three sentences, the numbers that matter.)"
+        return text + "\n(Tell it the way a person would tell a colleague: two or three natural sentences, the one or two figures that matter.)"
     try:
         from plugins import screen_time, laptop_battery
         screen = screen_time.report_text(kit.load(screen_time.FILE), "today")
@@ -126,7 +128,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         except Exception:
             todos = "Görev listesi okunamadı."
         upcoming, issues = upcoming_reminders()
-        spoken, full = build(screen, focus, battery, todos, upcoming)
+        due = []
+        try:
+            from core import deadlines
+            from memory.memory_manager import load_memory
+            due = [f"{n}, {deadlines.left(d, date.today())}" for n, d in deadlines.entries(load_memory()) if d >= date.today()][:4]
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+        spoken, full = build(screen, focus, battery, todos, upcoming, due)
         if todos.startswith("Yapılacaklar listesine ulaşamadım") or todos == "Görev listesi okunamadı.":
             spoken += " Görev listesine ulaşılamadı."
         if issues:

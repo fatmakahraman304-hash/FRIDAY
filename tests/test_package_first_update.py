@@ -23,7 +23,7 @@ class PackageFirstUpdate(unittest.TestCase):
         repo.mkdir()
 
         def git(*args):
-            return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+            return subprocess.check_output(["git", *args], cwd=repo, text=True, encoding="utf-8", errors="replace").strip()
 
         git("init", "-q")
         git("config", "user.email", "tests@example.invalid")

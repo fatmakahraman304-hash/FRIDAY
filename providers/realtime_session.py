@@ -98,11 +98,11 @@ class RealtimeSession:
     async def turn(self, *, text=None, pcm=None, recall_payload=None, phone_pcm=None):
         """Yield FRIDAY audio, one full output transcript, then turn-end."""
         if not self._ready or self._closed:
-            raise rt.RealtimeError("Önce yeni bir Realtime oturumu açın.")
+            raise rt.RealtimeError("Önce yeni bir Realtime oturumu aç.")
         if self._busy:
             raise rt.RealtimeError("Önceki Realtime yanıtı hâlâ çalışıyor.")
         if self._turns >= MAX_TURNS:
-            raise rt.RealtimeError("Oturum tur sınırı doldu; yeni oturum açın.")
+            raise rt.RealtimeError("Oturum tur sınırı doldu; yeni oturum aç.")
         if sum(value is not None for value in (text, pcm, recall_payload, phone_pcm)) != 1:
             raise ValueError("Tek bir konuşma girdisi gerekli.")
         read_only = recall_payload is not None or phone_pcm is not None

@@ -58,6 +58,6 @@ def schedule_restart(project_root: Path, current_pid: int,
     if helper_proc.poll() is not None:
         raise RuntimeError(
             "Yeniden başlatma aracı hemen sonlandı. "
-            "Friday/logs/restart.log dosyasını kontrol edin."
+            "Friday/logs/restart.log dosyasını kontrol et."
         )
     return "helper"

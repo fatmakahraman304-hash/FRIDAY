@@ -13,10 +13,10 @@ or not), never by raw entity ids. Locks and alarms are read freely but only chan
 the user names them explicitly — a fuzzy match never unlocks a door.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import json
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -48,6 +48,7 @@ PLUGIN = {
 }
 
 NS = "home_assistant"
+CHECK_S = 3.0                # how long the device gets to report that it did what was asked
 TIMEOUT = 8
 SENSITIVE = ("lock", "alarm_control_panel")
 CONTROLLABLE = ("light", "switch", "fan", "climate", "cover", "media_player", "scene", "script",
@@ -254,19 +255,13 @@ def _timers_path():
 
 
 def _load_timers() -> list[dict]:
-    try:
-        data = json.loads(_timers_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
+    from core import statefile
+    return [t for t in statefile.read(_timers_path(), []) if isinstance(t, dict)]
 
 
-def _save_timers(items: list[dict]) -> None:
-    try:
-        _timers_path().parent.mkdir(parents=True, exist_ok=True)
-        _timers_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+def _save_timers(items: list[dict]) -> bool:
+    from core import statefile
+    return statefile.write(_timers_path(), items)
 
 
 TIMER_GRACE = 30 * 60
@@ -348,6 +343,56 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         return f"Smart home error: {exc}"
 
 
+def _goal(entity: dict, service: str, extra: dict):
+    """What Home Assistant should report once the device has done it: (attribute or "state", value), or None."""
+    if "brightness_pct" in extra:
+        return ("brightness", round(extra["brightness_pct"] * 255 / 100)) if extra["brightness_pct"] else ("state", "off")
+    if "temperature" in extra:
+        return "temperature", extra["temperature"]
+    if "position" in extra:
+        return "current_position", extra["position"]
+    if service == "toggle":
+        now = entity.get("state")
+        return ("state", "off" if now == "on" else "on") if now in ("on", "off") else None
+    if domain_of(entity) in ("climate", "media_player", "vacuum"):       # many states mean "on" for these
+        return ("state", "off") if service == "turn_off" else None
+    return {"turn_on": ("state", "on"), "turn_off": ("state", "off"), "open_cover": ("state", "open"),
+            "close_cover": ("state", "closed"), "lock": ("state", "locked"), "unlock": ("state", "unlocked")}.get(service)
+
+
+def _reached(entity: dict, goal) -> bool:
+    what, value = goal
+    if what == "state":
+        return entity.get("state") == value
+    try:
+        return abs(float((entity.get("attributes") or {}).get(what)) - float(value)) <= (3 if what != "temperature" else 0.05)
+    except (TypeError, ValueError):
+        return False
+
+
+def _seen(wanted: dict, sent: int) -> str:
+    """Read the devices back (a few looks within CHECK_S): done is said only for what was seen."""
+    if not wanted:
+        return "Cihazın son durumu doğrulanmadı."
+    left, end = dict(wanted), time.monotonic() + CHECK_S
+    while True:
+        try:
+            for e in _states():
+                goal = left.get(e.get("entity_id"))
+                if goal is not None and _reached(e, goal):
+                    left.pop(e["entity_id"])
+        except (OSError, ValueError) as exc:
+            return f"Cihazın son durumu okunamadı ({type(exc).__name__}); doğrulanmadı."
+        if not left or time.monotonic() >= end:
+            break
+        time.sleep(0.4)
+    if not left and len(wanted) == sent:
+        return "Yapıldığı cihazdan okunarak doğrulandı."
+    if not left:
+        return "Okunabilenler doğrulandı; diğerlerinin son durumu doğrulanmadı."
+    return f"{len(wanted) - len(left)} cihaz doğrulandı; şunlar istenen duruma geçmedi, doğrulanmadı: " + ", ".join(left)
+
+
 def _is_explicit_group(target: str) -> bool:
     words = norm(target).split()
     return (any(w in ALL_WORDS for w in words)
@@ -360,7 +405,7 @@ def _ambiguous(hits: list[dict], target: str) -> bool:
 
 
 def _choose_device(hits: list[dict]) -> str:
-    return "Birden fazla cihaz eşleşti; hangisini istiyorsunuz? " + ", ".join(
+    return "Birden fazla cihaz eşleşti; hangisini istiyorsun? " + ", ".join(
         f"{name_of(e)} ({e.get('entity_id', '')})" for e in hits[:10])
 
 
@@ -388,7 +433,8 @@ def _run(p: dict) -> str:
             from datetime import datetime
             items = _load_timers()
             items.append({"at": later, "params": {k: v for k, v in p.items() if k not in ("token", "url")}})
-            _save_timers(items)
+            if not _save_timers(items):
+                return "Zamanlama diske kaydedilemedi (disk dolu olabilir); kurulmadı."
             return f"Scheduled: {action} {target} at {datetime.fromtimestamp(later):%H:%M}."
 
     if action == "setup":
@@ -396,6 +442,8 @@ def _run(p: dict) -> str:
         token = str(p.get("token") or "").strip()
         if not token:
             raise LookupError
+        if not token.isascii() or any(c.isspace() for c in token):
+            return "That does not look like a Home Assistant token (it has letters or spaces a token never has). Copy it again."
         if not url:
             url = discover() or ""
             if not url:
@@ -449,7 +497,7 @@ def _run(p: dict) -> str:
         return f"No device called '{target}' in Home Assistant. Say 'evdeki cihazları listele' to hear the names."
     if _ambiguous(hits, target):
         return _choose_device(hits)
-    done = []
+    done, wanted = [], {}
     for e in hits[:25]:
         dom = domain_of(e)
         if dom in SENSITIVE:
@@ -460,9 +508,12 @@ def _run(p: dict) -> str:
                 continue
         domain, service, extra = _service_for(action, dom, p)
         _call(domain, service, {"entity_id": e["entity_id"], **extra})
+        goal = _goal(e, service, extra)
+        if goal is not None:
+            wanted[e["entity_id"]] = goal
         done.append(f"{name_of(e)} → {service.replace('_', ' ')}"
                     + (f" {extra.get('brightness_pct', extra.get('temperature', extra.get('position', '')))}"
                        if extra else ""))
     if not done:
         return "Nothing changed: locks and alarms are only changed when you name them exactly."
-    return "Komut gönderildi: " + "; ".join(done) + ". Cihazın son durumu doğrulanmadı."
+    return "Komut gönderildi: " + "; ".join(done) + ". " + _seen(wanted, len(done))

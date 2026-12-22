@@ -522,9 +522,9 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
                    "sıfır olabilir veya yanlış mikrofon seçilmiş olabilir.")
     elif peak < _QUIET_PEAK:
         verdict = ("Ses çok düşük. Ses tanıma zorlanabilir; sistem ses ayarlarından "
-                   "mikrofon giriş düzeyini yükseltin.")
+                   "mikrofon giriş düzeyini yükselt.")
     else:
-        verdict = "Mikrofon çalışıyor. Sesiniz net biçimde alınıyor."
+        verdict = "Mikrofon çalışıyor. Sesin net biçimde alınıyor."
 
     return {"ok": peak >= _QUIET_PEAK, "peak": peak,
             "level": min(1.0, peak / 12000.0), "verdict": verdict}
@@ -552,7 +552,7 @@ def play_tone(name: str, seconds: float = 0.6) -> dict:
         sd.wait()
     except Exception as e:
         return {"ok": False, "verdict": f"Hoparlörden ses çalınamadı: {e}"}
-    return {"ok": True, "verdict": "Test sesi çalındı. Duyabildiniz mi?"}
+    return {"ok": True, "verdict": "Test sesi çalındı. Duydun mu?"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

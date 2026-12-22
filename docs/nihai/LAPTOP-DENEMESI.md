@@ -1,0 +1,19 @@
+# Laptopta 20 dakikalık deneme
+
+Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan adımı not edin, devam edin.
+
+1. **(6 dk) Sistem denetimi.** Beyin düğmesine basın. Kırmızı satır varsa "raporu kopyala" ile gönderin.
+2. **(2 dk) Ses.** "Hey FRIDAY, bugün ne yapacağım?" Sonra o konuşurken araya girin; susmalı.
+3. **(2 dk) Chrome.** FRIDAY Köprüsü eklentisini `chrome://extensions` içinden yenileyin, ekrandaki eşleştirme sorusunu onaylayın.
+   "Chrome'da hava durumuna bak" deyin.
+4. **(4 dk) Mimari.** "İki katlı, balkonlu bir ev çiz." Sonra sırayla: "planı 90 derece döndür", "aynala", "yalnız balkonu kaldır".
+   Oda ölçüleri aynı kalmalı, söylemediğiniz hiçbir şey değişmemeli.
+5. **(2 dk) Onay.** "Bilgisayarı 10 dakika sonra kapat" deyin. Ekranda soru çıkmalı; **Hayır** deyin.
+6. **(1 dk) Tablo.** Bir Excel dosyasını sürükleyip "Alan sütununa göre sırala" deyin; yeni dosya Excel'de açılmalı.
+7. **(3 dk, isteğe bağlı) Ortak hafıza.** "Ortak hafızayı şifrele" deyin, **kurtarma kodunu kâğıda yazın**, telefonda yeni QR'ı okutun.
+8. **(2 dk) Telefon.** Modüller → Şantiye: teraziyi masada dene. Sonra sesle "güney cephe ne zaman güneş alır?" de.
+9. **(2 dk) Sohbet.** İşle ilgisi olmayan bir şey anlatın; robot gibi mi, asistan gibi mi konuştuğuna bakın. Sonra sistem denetimindeki "Robot gibi değil, asistan gibi konuşma" satırını okuyun. Sonra laptopta "daha kısa konuş" deyin;
+   telefonda da kısa konuşmalı.
+10. **(2 dk) Planım.** Telefonda "villa teslimi 30 Aralık" ve "şantiye notu: perde demiri bağlandı" deyin. Laptopta "teslimlerim neler?" ve
+    "şantiye raporunu Word yap" deyin; ikisi de telefonda söylediğinizi bilmeli.
+11. **(2 dk) Rölöve.** Telefonda Modüller → Planım → Ölçüler: iki oda yazın, "Metraj Excel"e basın. Dosya laptopta Belgeler / FRIDAY / Rolove içinde açılmalı.

@@ -76,19 +76,13 @@ def _key() -> str:
 
 
 def _state() -> dict:
-    try:
-        data = json.loads(_STATE.read_text("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    from core import statefile
+    return statefile.read(_STATE, {})
 
 
 def _save_state(data: dict) -> None:
-    try:
-        _STATE.parent.mkdir(parents=True, exist_ok=True)
-        _STATE.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(_STATE, data)
 
 
 def last_image() -> Path | None:

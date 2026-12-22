@@ -24,6 +24,6 @@ class OneVoiceInBrowser(unittest.TestCase):
             import playwright  # noqa: F401
         except ImportError:
             self.skipTest("playwright yok")
-        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_one_voice.py")], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, str(ROOT / "tools/verify_one_voice.py")], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=150)
         self.assertIn("PASS", r.stdout, r.stdout[-1500:] + r.stderr[-1500:])

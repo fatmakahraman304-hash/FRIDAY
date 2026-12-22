@@ -1,4 +1,5 @@
 from core.swallowed import note as _swallowed
+import os
 import subprocess
 import sys
 import json
@@ -109,11 +110,6 @@ def _take_screenshot() -> Path | None:
     except Exception as e:
         print(f"[Code] ⚠️ Screenshot failed: {e}")
         return None
-
-
-def _image_to_base64(path: Path) -> str:
-    import base64
-    return base64.b64encode(path.read_bytes()).decode("utf-8")
 
 
 _VALID_INTENTS = {"write", "edit", "explain", "run", "build", "screen_debug", "optimize"}
@@ -228,7 +224,7 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
             interp + [str(path)] + (args or []),
             capture_output=True, text=True,
             encoding="utf-8", errors="replace",
-            timeout=timeout, cwd=str(path.parent)
+            timeout=timeout, cwd=str(path.parent), env=dict(os.environ, PYTHONIOENCODING="utf-8")
         )
         output = result.stdout.strip()
         error  = result.stderr.strip()

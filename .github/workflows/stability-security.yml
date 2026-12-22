@@ -1,5 +1,6 @@
 name: FRIDAY startup recovery and release security
 on:
+  workflow_call:        # release-sign.yml runs this on the exact commit it signs
   push:
     branches: [main]
     paths: ["core/startup_guard.py", "core/app_updater.py", "core/release_signatures.py", "tools/release_package.py", "tools/android_signing.py", "tests/test_startup_guard.py", "tests/test_app_updater.py", "tests/test_release_signatures.py", "tests/test_android_signing.py", ".github/workflows/stability-security.yml"]

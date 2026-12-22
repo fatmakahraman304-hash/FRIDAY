@@ -227,12 +227,12 @@ class Workspace:
         """Replace only after a complete UTF-8 write, preserving file mode."""
         encoded_size = len(content.encode("utf-8"))
         if encoded_size > MAX_WRITE_BYTES:
-            raise ValueError("Dosya çok büyük; daha küçük değişiklikler yapın.")
+            raise ValueError("Dosya çok büyük; daha küçük değişiklikler yap.")
         if path.is_file():
             current_size = path.stat().st_size
             if current_size > 2000 and encoded_size < current_size * .25:
                 raise ValueError("Mevcut dosyanın büyük bölümü kaybolacak. "
-                                 "Küçük edit_file değişiklikleri kullanın.")
+                                 "Küçük edit_file değişiklikleri kullan.")
             if path.suffix.lower() in {".json", ".toml", ".yaml", ".yml"}:
                 from core.code_checks import dropped_data
                 old_text = path.read_text(encoding="utf-8", errors="replace")
@@ -400,9 +400,9 @@ class Workspace:
         text = p.read_text(encoding="utf-8", errors="replace")
         n = text.count(old) if old else 0
         if n == 0:
-            return "Eski metin bulunamadı. Dosyayı yeniden okuyup tam metni kullanın."
+            return "Eski metin bulunamadı. Dosyayı yeniden okuyup tam metni kullan."
         if n > 1 and not replace_all:
-            return f"`old` metni {n} kez geçiyor; daha uzun bağlam belirtin veya replace_all kullanın."
+            return f"`old` metni {n} kez geçiyor; daha uzun bağlam belirt veya replace_all kullan."
         self._remember_original(p)
         updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
         self._atomic_write(p, updated)

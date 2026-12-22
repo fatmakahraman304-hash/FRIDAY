@@ -71,7 +71,8 @@ def connect():
 
 
 def record(role, text):
-    text = str(text).strip()
+    from core.redact import clean
+    text = clean(str(text).strip())
     if not text:
         return
     with _write_lock, connect() as db:
@@ -99,7 +100,8 @@ def record_realtime(role, text):
     """Separate local journal; not included in shared prompt_context or search."""
     if role not in ("Kullanıcı", "FRIDAY"):
         raise ValueError("Geçersiz Realtime geçmiş rolü.")
-    text = str(text or "").strip()
+    from core.redact import clean
+    text = clean(str(text or "").strip())
     if not text:
         return
     with _write_lock, connect() as db:
@@ -288,17 +290,6 @@ def project(pid):
         row = db.execute(f"SELECT {_PROJECT_FIELDS} FROM projects WHERE id=?", (pid,)).fetchone()
     return _project_row(row) if row else None
 
-
-
-def project_with_marker(marker, after_id=0):
-    """Newest matching job, independently of the display's history limit."""
-    if not marker:
-        return None
-    with connect() as db:
-        row = db.execute(
-            f"SELECT {_PROJECT_FIELDS} FROM projects WHERE id>? AND instr(instruction,?)>0 "
-            "ORDER BY id DESC LIMIT 1", (after_id, marker)).fetchone()
-    return _project_row(row) if row else None
 
 
 def set_application(name, status, detail):

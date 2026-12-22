@@ -69,6 +69,7 @@ class Piece:
     height: float = 0.75
     room: str = ""
     parts: list = field(default_factory=list)   # extra symbols (pillows, burners …) as (kind, data)
+    front: str = "S"           # which way a free-standing piece is turned
 
 
 HEIGHT = {"bed": 0.5, "nightstand": 0.5, "wardrobe": 2.2, "desk": 0.75, "chair": 0.9, "sofa": 0.85, "armchair": 0.85,
@@ -110,6 +111,8 @@ class RoomFit:
             tol = w.t / 2 + 0.12
             for o in w.openings:
                 a, e = w.point(o.u - o.width / 2), w.point(o.u + o.width / 2)
+                if o.flip:
+                    a, e = e, a
                 c = w.point(o.u)
                 if horizontal:
                     side = "S" if abs(c[1] - y0) <= tol else "N" if abs(c[1] - y1) <= tol else None
@@ -489,7 +492,19 @@ def wall_side(given, rect, box, reach=0.35) -> str:
     return side if abs(gaps[side]) <= reach else ""
 
 
+def _moved_piece(p: Piece, m) -> Piece:
+    r = tuple(m.rect(p.rect))
+    along = "front" if (p.side or p.front) in ("S", "N") else "left"
+    return Piece(p.kind, p.name, r, m.wall(p.side), p.height, p.room, [(k, m.along(along, at)) for k, at in p.parts],
+                 m.wall(p.front))
+
+
 def furniture(b, level) -> list[Piece]:
+    if b.first is not None:                               # a turned / mirrored building: its furniture came along
+        out = furniture(b.first, level)
+        for m in b.maps:
+            out = [_moved_piece(p, m) for p in out]
+        return out
     own = b.plan.get("furniture")
     if own is False:
         return []
@@ -532,6 +547,20 @@ CEILING = {
 
 
 def services(b, level, pieces=None) -> dict:
+    if b.first is not None:                               # wired as it was, in its new place
+        out = services(b.first, level)
+        for m in b.maps:
+            for it in out["lights"]:
+                it["at"] = tuple(m.rect(it["at"])) if len(it["at"]) == 4 else m.p(*it["at"])
+            for it in out["switches"]:
+                it["at"], it["door"] = m.p(*it["at"]), m.p(*it["door"])
+            for it in out["outlets"]:
+                it["at"] = m.p(*it["at"])
+            for it in out["ceilings"]:
+                it["box"] = tuple(m.rect(it["box"]))
+            if out["panel"]:
+                out["panel"].update(at=m.p(*out["panel"]["at"]), side=m.wall(out["panel"]["side"]))
+        return out
     pieces = furniture(b, level) if pieces is None else pieces
     f = b.levels[level]
     lights, switches, outlets, ceilings = [], [], [], []

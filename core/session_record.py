@@ -103,7 +103,8 @@ def phase(name: str) -> None:
 def event(node: str, text: str, status: str = "ok", kind: str = "event") -> None:
     """One thing FRIDAY did. status: ok | warn | fail | info."""
     try:
-        text = " ".join(str(text or "").split())[:240]
+        from core.redact import clean
+        text = clean(" ".join(str(text or "").split()))[:240]
         if not text:
             return
         with _lock:

@@ -31,6 +31,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             days = float(p.get("days") or 0)
         except (TypeError, ValueError):
             days = 0
-        return sync_hub.search_archive(str(p.get("query") or ""), days)
+        from core import outcome
+        return outcome.untrusted("history", sync_hub.search_archive(str(p.get("query") or ""), days))
     except Exception as exc:
         return f"Arşivde arayamadım: {exc}"

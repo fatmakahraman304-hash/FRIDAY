@@ -167,7 +167,7 @@ def t_reminder():
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW}
     try:
         rm._schedule_windows(when, name, script, "FRIDAY denetim hatırlatması")
-        found = subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True, text=True, **kw)
+        found = subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True, text=True, errors="replace", **kw)
         if found.returncode != 0:
             return _r(FAIL, "Hatırlatıcı Görev Zamanlayıcı'ya eklenemedi",
                       "Görev Zamanlayıcı hizmeti kapalı olabilir; 'son hataları göster' de.")
@@ -240,12 +240,6 @@ def t_image():
 
 
 # ── kod ajanı ve yeni yetenek ─────────────────────────────────────────────────
-def _git_changes() -> set:
-    try:
-        out = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, timeout=20)
-        return {line[3:].strip() for line in out.stdout.splitlines() if line.strip()}
-    except Exception:
-        return set()
 
 
 def _wait_job(seconds: float):
@@ -284,7 +278,7 @@ def t_dev_build():
             # 'unverified' = the agent had no test of its own; the audit runs the program itself below
             ran = ""
             for f in (folders[0].rglob("*.py") if folders else []):
-                out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, timeout=30)
+                out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                 if "42" in out.stdout:
                     ran = f.name
                     break
@@ -306,7 +300,7 @@ def _sweep_audit_leftovers():
     from plugins import learn_new_skill as ls
     tracked = set()
     try:
-        out = subprocess.run(["git", "ls-files", "plugins", "tests"], cwd=str(ROOT), capture_output=True, text=True,
+        out = subprocess.run(["git", "ls-files", "plugins", "tests"], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace",
                              timeout=20).stdout
         tracked = {line.strip() for line in out.splitlines()}
     except Exception:
@@ -329,6 +323,7 @@ def t_learn_skill():
         return _r(WARN, f"Bu bilgisayarda araç yalıtımı yok ({how}); öğrenilen araçlar güvenlik için kapalı",
                   "Windows 10/11'de AppContainer gerekir; Linux'ta 'sudo apt install bubblewrap'.")
     with LONG:
+        _sweep_audit_leftovers()
         name = ls.free_name("denetim_toplama_araci")
         try:
             src, problems, agent = learned.generate("iki sayıyı toplayan bir araç (a ve b parametreleri)", name)

@@ -4,7 +4,7 @@ import math
 import os
 import threading
 from urllib.request import Request, urlopen
-from plugins.normal_map import search
+from plugins.normal_map import find
 
 PLUGIN = {'name':'map_route', 'description':'Draw a driving route between two explicit places on the normal map INSIDE FRIDAY. Ask for origin when missing; never use approximate IP location as a precise start. Not live traffic or turn-by-turn navigation. Use for rota oluştur/yol tarifi.', 'parameters':{'type':'OBJECT','properties':{'origin':{'type':'STRING'},'destination':{'type':'STRING'}},'required':['origin','destination']}}
 
@@ -34,17 +34,17 @@ def start(parameters, player=None):
     origin=str(parameters.get('origin','')).strip()
     destination=str(parameters.get('destination','')).strip()
     if not origin or not destination or max(len(origin),len(destination))>500:
-        return 'Başlangıç ve varış yerini şehir/ülke bilgisiyle söyleyin.'
+        return 'Başlangıç ve varış yerini şehir/ülke bilgisiyle söyle.'
     if not callable(getattr(player,'show_route_choices',None)):
         return 'Rota için FRIDAY arayüzü açık olmalı.'
     def work():
         try:
-            start,end=search(origin),search(destination)
+            start,end=find(origin),find(destination)
             if not start or not end:
                 player.write_log('ROTA: Başlangıç veya varış bulunamadı. Adresi netleştirin.')
                 return
             player.show_route_choices({'start':start,'end':end})
         except Exception:
-            player.write_log('ROTA: Yer araması başarısız; bağlantıyı kontrol edin.')
+            player.write_log('ROTA: Yer araması başarısız; bağlantıyı kontrol et.')
     threading.Thread(target=work,daemon=True).start()
     return 'Başlangıç ve varış aranıyor; rota normal haritada gösterilecek. Süre canlı trafik içermez.'

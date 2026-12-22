@@ -16,7 +16,7 @@ NODE = shutil.which("node")
 
 
 def node(script: str) -> str:
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30, cwd=str(ROOT))
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, errors="replace", encoding="utf-8", timeout=30, cwd=str(ROOT))
     if out.returncode:
         raise AssertionError(out.stderr)
     return out.stdout.strip()
@@ -30,7 +30,7 @@ def kit(expr: str):
 class SyntaxTests(unittest.TestCase):
     def test_every_web_script_parses(self):
         for f in sorted(WEB.glob("*.js")):
-            r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True)
+            r = subprocess.run([NODE, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr}")
 
 
@@ -59,7 +59,7 @@ class WiringTests(unittest.TestCase):
 
     def test_pages_build_versions_every_script(self):
         yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-        self.assertIn('s#src=\\"([a-z-]+\\.js)\\"#', yml)
+        self.assertIn('s#src=\\"([a-z_-]+\\.js)\\"#', yml)
 
 
 @unittest.skipUnless(NODE, "node not installed")
@@ -132,6 +132,7 @@ class GistReadTests(unittest.TestCase):
             const src = fs.readFileSync('web/app.js', 'utf8');
             const impl = src.slice(src.indexOf('  async function gistContent'), src.indexOf('  const J ='));
             const S = {tok:'test', gist:'example'}, GH = 'https://api.github.com';
+            const window = {FridayVault: require('./web/vault.js')};
             const cloud = eval(impl + '\\nCloud');
             cloud.etag = 'old'; cloud.cache = {'memory.json': 'previous'};
             global.fetch = async url => String(url).startsWith(GH)

@@ -126,12 +126,14 @@ _YES_ALWAYS = {"camera_scan", "task_checkpoint_recover", "monitor_fixture"}
 _YES_ON_OWN_WINDOWS = {"screen_agent", "web_agent", "browser_input", "desktop_input"}
 
 
-def decide(key: str, title: str, detail: str) -> tuple[bool, str]:
+def decide(key: str, title: str, detail: str, risk=None) -> tuple[bool, str]:
     """(yes?, why) for a question the audit itself raised."""
-    from core import full_authority
+    from core import action_risk
     text = f"{title}\n{detail}"
-    if full_authority.money(text):
+    if (risk is not None and risk.kind == action_risk.MONEY) or action_risk.money_text(text):
         return False, "para işi — denetim asla onaylamaz"
+    if risk is not None and risk.kind == action_risk.SECRET:
+        return False, "gizli bilgi — denetim asla yazmaz"
     key = str(key or "")
     if key in _YES_ALWAYS:
         return True, "denetimin kendi deneme işi"
@@ -147,6 +149,8 @@ def decide(key: str, title: str, detail: str) -> tuple[bool, str]:
         who = (m.group(1).strip().casefold() if m else "")
         return (True, "senin kendi sohbetin") if me and who == me else (False, "başkasına mesaj — asla gönderilmez")
     if key in _YES_ON_OWN_WINDOWS:
+        if risk is not None and risk.kind in (action_risk.DELETE, action_risk.OUTBOUND):
+            return False, "geri alınamaz adım — denetimde yapılmaz"
         if re.search(r"kapat|yeniden başlat|uyku|oturumu kapat|sil|satın|öde|gönder|yayınla|shutdown|restart|delete",
                      text, re.I):
             return False, "geri alınamaz adım — denetimde yapılmaz"

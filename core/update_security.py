@@ -278,7 +278,7 @@ def local_version(root) -> int:
     if (root / ".git").exists():
         try:
             out = subprocess.run(["git", "-C", str(root), "rev-list", "--count", "HEAD"], capture_output=True,
-                                 text=True, timeout=30, stdin=subprocess.DEVNULL)
+                                 text=True, encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
             return int(out.stdout.strip()) if out.returncode == 0 else 0
         except (OSError, ValueError, subprocess.SubprocessError):
             return 0

@@ -694,7 +694,8 @@ def file_controller(
             return rename_file(path, name=name, new_name=params.get("new_name", ""))
 
         elif action == "read":
-            return read_file(path, name=name)
+            from core import outcome
+            return outcome.untrusted("file", read_file(path, name=name))       # whoever wrote the file is not the user speaking
 
         elif action == "write":
             return write_file(

@@ -109,15 +109,15 @@ class CommandFailure(RuntimeError):
         if self.missing_identity:
             hint = "Git commit kimliğinde ad veya e-posta eksik."
         elif "authentication failed" in detail or "could not read username" in detail:
-            hint = "Terminalde gh auth status ile GitHub oturumunu kontrol edin."
+            hint = "Terminalde gh auth status ile GitHub oturumunu kontrol et."
         elif "could not resolve host" in detail:
-            hint = "GitHub adresi çözümlenemedi. İnternet bağlantısını kontrol edin."
+            hint = "GitHub adresi çözümlenemedi. İnternet bağlantısını kontrol et."
         elif "index.lock" in detail:
             hint = "Git dizini başka bir işlem tarafından kilitlenmiş."
         elif "non-fast-forward" in detail or "fetch first" in detail:
-            hint = "Uzak dal ilerlemiş. GitHub’daki dalı kontrol edin."
+            hint = "Uzak dal ilerlemiş. GitHub’daki dalı kontrol et."
         else:
-            hint = "Git ve GitHub CLI durumunu kontrol edin."
+            hint = "Git ve GitHub CLI durumunu kontrol et."
         super().__init__(f"{operation} başarısız (kod {result.returncode}). {hint}")
 
 
@@ -141,7 +141,7 @@ def command(args, cwd=None, timeout=180, *, test_name=None):
     if args[0] == "gh" or args[:len(_GH_GIT)] == _GH_GIT:
         executable = find_github_cli()
         if not executable:
-            raise RuntimeError("GitHub CLI (gh) bulunamadı. GitHub CLI’ı yükleyip tekrar deneyin.")
+            raise RuntimeError("GitHub CLI (gh) bulunamadı. GitHub CLI’ı yükleyip tekrar dene.")
         if args[0] == "gh":
             args = [executable, *args[1:]]
         else:
@@ -234,25 +234,25 @@ def _merge_checked(branch, head):
     checks = info.get("statusCheckRollup") or []
     if info["state"] != "MERGED":
         if not checks or any(c.get("conclusion", c.get("state")) != "SUCCESS" for c in checks):
-            return "PR açıldı. GitHub kontrolleri başarılı olunca birleştirme komutunu verin. " + info["url"]
+            return "PR açıldı. GitHub kontrolleri başarılı olunca birleştirme komutunu ver. " + info["url"]
         command(["gh", "pr", "merge", info["url"], "--repo", REPO, "--merge",
                  "--match-head-commit", head], timeout=90)
         state = json.loads(command(["gh", "pr", "view", info["url"], "--repo", REPO, "--json", "state"]))
         if state.get("state") != "MERGED":
             return "Birleştirme henüz doğrulanamadı. " + info["url"]
-    return "Main’e birleştirildi. GÜNCELLE düğmesini kullanabilirsiniz. " + info["url"]
+    return "Main’e birleştirildi. GÜNCELLE düğmesini kullanabilirsin. " + info["url"]
 
 
 def workflow(mode, instruction, files):
     if mode=='prepare':
         if WORK.exists():
-            raise ValueError('Geliştirme klasörü zaten var. İncele veya geliştir komutunu kullanın.')
+            raise ValueError('Geliştirme klasörü zaten var. İncele veya geliştir komutunu kullan.')
         WORK.parent.mkdir(parents=True,exist_ok=True)
         command(['git','clone','https://github.com/'+REPO+'.git',str(WORK)],cwd=WORK.parent)
         command(['git','switch','-c',DEV_BRANCH_PREFIX+str(int(time.time()))])
         return 'Ayrı geliştirme alanı hazır: '+str(WORK)
     if not (WORK/'.git').exists():
-        raise ValueError('Önce geliştirme alanını hazırla komutunu verin.')
+        raise ValueError('Önce geliştirme alanını hazırla komutunu ver.')
     if mode=='inspect':
         return command(['git','status','--short'])+'\n'+command(['git','log','-5','--oneline'])
     if mode == "sync":
@@ -261,10 +261,10 @@ def workflow(mode, instruction, files):
         if not is_development_branch(branch) or command(["git", "status", "--porcelain"]):
             raise ValueError("Eşitlemek için temiz bir FRIDAY geliştirme dalı gerekli.")
         if dev_agent._job_lock.locked():
-            raise ValueError("Kod geliştirme işi tamamlanınca tekrar deneyin.")
+            raise ValueError("Kod geliştirme işi tamamlanınca tekrar dene.")
         command(["git", "fetch", "https://github.com/" + REPO + ".git", "refs/heads/main"])
         command(["git", "merge", "--ff-only", "FETCH_HEAD"])
-        return "Geliştirme alanı güncel. Testleri çalıştırabilirsiniz."
+        return "Geliştirme alanı güncel. Testleri çalıştırabilirsin."
     if mode=='test':
         return tests()
     if mode=='merge':
@@ -401,7 +401,7 @@ def run(parameters, player=None, session_memory=None):
         if files:
             detail += "\nDosyalar:\n" + "\n".join(files)
         if mode == "self_release":
-            detail += "\nKod üretimi, test, yayın, birleştirme ve uygulama güncellemesini onaylıyorsunuz."
+            detail += "\nKod üretimi, test, yayın, birleştirme ve uygulama güncellemesini onaylıyorsun."
         return confirm.request("github_develop", "GitHub yayını ve birleştirme", detail,
                                lambda: _start(request, player))
     return _start(parameters, player)
@@ -423,7 +423,7 @@ def _start(parameters, player):
                 from actions import dev_agent
 
                 if dev_agent._job_lock.locked():
-                    raise ValueError("Kod geliştirme işi tamamlanınca tekrar deneyin.")
+                    raise ValueError("Kod geliştirme işi tamamlanınca tekrar dene.")
                 if WORK.resolve() == Path(__file__).resolve().parents[1]:
                     raise ValueError("FRIDAY’ı normal kurulumdan aç; bu klasör geliştirme kopyası.")
                 if not (WORK / ".git").exists():
@@ -457,7 +457,7 @@ def _start(parameters, player):
 
     if mode=='develop':
         if _LOCK.locked(): return 'GitHub işlemi bitene kadar kod düzenleme beklemeli.'
-        if not (WORK/'.git').exists(): return 'Önce geliştirme alanını hazırlayın.'
+        if not (WORK/'.git').exists(): return 'Önce geliştirme alanını hazırla.'
         from actions.dev_agent import dev_agent
         return dev_agent({'mode':'improve','folder':str(WORK),'description':instruction},player=player)
     if not player: return 'Geliştirme ilerlemesi için FRIDAY arayüzü gerekli.'
@@ -487,5 +487,5 @@ def _start(parameters, player):
         threading.Thread(target=work,daemon=True,name='friday-github').start()
     except RuntimeError:
         _LOCK.release()
-        return 'Geliştirme işi başlatılamadı. Tekrar deneyebilirsiniz.'
+        return 'Geliştirme işi başlatılamadı. Tekrar deneyebilirsin.'
     return 'GitHub geliştirme işlemi arka planda başladı; sonucu ekranda göstereceğim.'

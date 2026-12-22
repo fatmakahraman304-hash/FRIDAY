@@ -30,7 +30,8 @@ PLUGIN = {
         "mobilya yerleşim, tavan ve elektrik-aydınlatma planları (priz, anahtar, armatür, linye, pano, devreler), "
         "A-A/B-B kesitleri, ön/arka/sol/sağ görünüşler, çatı planı, alan tablosu; AutoCAD DXF (2B set + 3B model), "
         "A3 PDF pafta seti ve ekranda resim. action=design yeni proje ('3+1 iki katlı villa çiz', 'kesit ve görünüşleri "
-        "çıkar'); edit son projede YALNIZCA söylenen değişiklik ('balkonu kaldır', 'salonu 1 m büyüt', 'çatıyı kırma yap') "
+        "çıkar'); edit son projede YALNIZCA söylenen değişiklik ('balkonu kaldır', 'salonu 1 m büyüt', 'çatıyı kırma yap', 'planı 90 derece döndür', "
+        "'aynala', 'girişi güneye çevir') "
         "— planlar, kesitler, görünüşler ve 3B birlikte güncellenir; show çizimi ekranda göster (which: plan, kesit, "
         "gorunus, cati, alan, hepsi); blender aynı binayı Blender'da 3B kurar; from_blender son Blender binasının "
         "çizimlerini çıkarır; autocad DXF'i AutoCAD'de açar (kuruluysa DWG'ye de çevirir); check teknik kontrol "
@@ -257,7 +258,9 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
             out = path.with_name(f"{path.stem}-{n}{path.suffix}")
             n += 1
         return out
-    (folder / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    from core import statefile
+    if not statefile.write(folder / "plan.json", plan):
+        raise OSError(f"proje kaydedilemedi (disk dolu olabilir): {folder}")
     fresh(sub["02_Konsept"] / f"{base}_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
                                                              encoding="utf-8")
     ds = ad.drawing_set(plan)
@@ -569,7 +572,7 @@ def site_from_text(text: str) -> dict | None:
     TAKS 0,30, KAKS 0,60") — used when the model's plan left the site out."""
     import re
     t = str(text or "")
-    m = re.search(r"arsa\D{0,20}" + _NUM + r"\s*m?\s*[x×*]\s*" + _NUM, t, re.I)
+    m = re.search(r"(?:arsa|parsel)\D{0,20}" + _NUM + r"\s*m?\s*[x×*]\s*" + _NUM, t, re.I)
     if not m:
         return None
     w, d = (float(v.replace(",", ".")) for v in m.groups())

@@ -1299,15 +1299,6 @@ def _pcm_of(audio: Any) -> bytes:
     return b""
 
 
-def _text_of(content: Any) -> str:
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        return "\n".join(p.get("text", "") for p in content
-                         if isinstance(p, dict) and p.get("type") == "text").strip()
-    return ""
-
-
 def _stringify(value: Any) -> str:
     """A tool's result, as the string a chat API expects."""
     if isinstance(value, str):

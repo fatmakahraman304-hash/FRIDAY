@@ -31,7 +31,7 @@ class ReleasePackage(unittest.TestCase):
         self.archive = self.base / 'candidate.zip'
 
     def git(self, *args):
-        return subprocess.check_output(['git', *args], cwd=self.root, text=True, stderr=subprocess.PIPE)
+        return subprocess.check_output(['git', *args], cwd=self.root, text=True, encoding="utf-8", errors="replace", stderr=subprocess.PIPE)
 
     def commit(self):
         self.git('add', '.')

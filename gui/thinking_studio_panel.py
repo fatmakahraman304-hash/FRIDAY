@@ -131,7 +131,7 @@ class ThinkingStudioDialog(QDialog):
             self.show_usage()
             return
         if not ids or len(ids) > 4 or any(n not in studio.MODES for n in ids):
-            self.status.setText("Özellik açıklaması için kayıt seçin.")
+            self.status.setText("Özellik açıklaması için kayıt seç.")
             return
         self.show_detail()
         self.status.setText("Bu yöntemler FRIDAY sohbetinde otomatik kullanılır; etkinleştirme gerekmez.")
@@ -161,7 +161,7 @@ class ThinkingStudioDialog(QDialog):
         from gui.studio_workspace import WorkspaceDialog
         ids = [item.data(Qt.ItemDataRole.UserRole) for item in self.rows.selectedItems()]
         if len(ids) != 1 or ids[0] not in FIELDS:
-            self.status.setText("Şablon için desteklenen bir günlük, tarif, fatura veya kayıt modu seçin.")
+            self.status.setText("Şablon için desteklenen bir günlük, tarif, fatura veya kayıt modu seç.")
             return
         WorkspaceDialog(self, "note", self.send_command, template=draft(ids[0])).exec()
 

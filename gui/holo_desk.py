@@ -327,7 +327,7 @@ class HoloDesk(QWidget):
                 self.notes.setPlainText(data["notes"])
         except (OSError,ValueError,AttributeError):
             self.notes.setReadOnly(True)
-            self.status.setText("Not dosyası okunamadı; üzerine yazılmayacak. Dosyayı yedekleyip kontrol edin.")
+            self.status.setText("Not dosyası okunamadı; üzerine yazılmayacak. Dosyayı yedekleyip kontrol et.")
         body=panel("Widget",300,310)
         self.telemetry=QLabel();self.telemetry.setFont(px_font(15));body.addWidget(self.telemetry)
         body.addWidget(QLabel("Canlı sistem değerleri\nHolo Masa içindeki işlemler yereldir."))

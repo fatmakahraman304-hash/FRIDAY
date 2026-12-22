@@ -79,7 +79,7 @@ except OSError as exc:
     if _platform.system() == "Linux" and "PortAudio library not found" in str(exc):
         raise SystemExit(
             "FRIDAY ses kütüphanesi PortAudio bulunamadı. Linux paket yöneticisinden "
-            "PortAudio’yu kurup yeniden başlatın. Debian/Ubuntu paketi: libportaudio2."
+            "PortAudio’yu kurup yeniden başlat. Debian/Ubuntu paketi: libportaudio2."
         ) from exc
     raise
 import numpy as np
@@ -776,6 +776,9 @@ class FridayLive:
             notify=lambda msg: self.ui.write_log(f"SYS: {msg}"),
         )
         self.ui.get_plugins = self._plugin_registry.list_for_ui
+        # a tool FRIDAY learned can never be approved under the name of one she was shipped with
+        self.ui.reserved_tool_names = lambda: set(_core_names) | {p["name"] for p in self._plugin_registry.list_for_ui()
+                                                                 if not p.get("external")}
         try:                                           # SİSTEM DENETİMİ tries every job with these same tools
             from core import function_tests
             function_tests.use_registries(self._action_registry, self._plugin_registry)
@@ -939,7 +942,7 @@ class FridayLive:
         if self._is_speaking or (self.audio_in_queue and not self.audio_in_queue.empty()):
             self.interrupt()
         self.sleep(reason="uyu komutu")
-        self.ui.write_log("SYS: Parmak şıklatınca uyanacağım. Mikrofon kapalıysa önce açın.")
+        self.ui.write_log("SYS: Parmak şıklatınca uyanacağım. Mikrofon kapalıysa önce aç.")
 
     def _wake_from_snap(self, detector: SnapDetector) -> None:
         if detector is self._snap_detector and not self.ui.muted:
@@ -1487,7 +1490,7 @@ class FridayLive:
 
         send = getattr(engine, "send_approved_recall", None)
         if not allowed() or not callable(send) or not loop or not loop.is_running():
-            self.ui.write_log("SYS: Önce Realtime bağlantısını açın.")
+            self.ui.write_log("SYS: Önce Realtime bağlantısını aç.")
             return
         try:
             if len(query) > MAX_QUERY:
@@ -1830,6 +1833,16 @@ class FridayLive:
             mem_str += sync_hub.recent_context()      # what was said on the phone, TV …
         except Exception as exc:
             print(f"[Sync] recent context: {exc}")
+        try:
+            from core import user_now
+            mem_str += user_now.block(getattr(self, "_vigil", None))      # the user's moment: hour, hand-ins, what is open
+        except Exception as exc:
+            print(f"[UserNow] {exc}")
+        try:
+            from core import manner
+            mem_str += manner.note()                  # habits counted in her own last replies, to change now
+        except Exception as exc:
+            print(f"[Manner] {exc}")
         sys_prompt = _load_system_prompt()
 
         now      = datetime.now()
@@ -2151,7 +2164,7 @@ class FridayLive:
         return resp
 
     _last_user_text = ""
-    _last_user_at = 0.0
+    _last_user_at = float("-inf")        # never yet
     _CONTINUE = ("If the user's request had more steps after this one (e.g. 'then render it', 'then send it to my "
                  "phone'), go on with the next step now, after reporting this one; otherwise just report.")
     _goaway_pending = False
@@ -2167,7 +2180,7 @@ class FridayLive:
             return False
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
-                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""),
+                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
                    ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
@@ -2224,7 +2237,7 @@ class FridayLive:
             return False
         self._push_if_gone(instruction, kind)
         self.ui.write_log("SYS: Sessiz mod — bir bilgi sonraya saklandı." if hushed else
-                          "SYS: Siz yokken gelen bir bilgi saklandı; döndüğünüzde söyleyeceğim.")
+                          "SYS: Sen yokken gelen bir bilgi saklandı; döndüğünde söyleyeceğim.")
         return True
 
     def _push_if_gone(self, text: str, kind: str) -> None:
@@ -2311,7 +2324,7 @@ class FridayLive:
                     continue
                 items = away.take()
                 if items:
-                    self.ui.write_log(f"SYS: Siz yokken {len(items)} gelişme oldu — özetliyorum.")
+                    self.ui.write_log(f"SYS: Sen yokken {len(items)} gelişme oldu — özetliyorum.")
                     text = away.welcome_instruction(items, gone)
                 elif away.should_welcome(gone, woke_by_command):
                     self.ui.write_log("SYS: Tekrar hoş geldin, patron.")
@@ -2401,6 +2414,42 @@ class FridayLive:
                 self.plugin_say(heads_up.instruction(r))
         except Exception as exc:
             print(f"[HeadsUp] {exc}")
+        try:
+            self._deadline_once()
+        except Exception as exc:
+            print(f"[Deadlines] {exc}")
+
+    def _deadline_once(self) -> None:
+        """A hand-in seven, three, one day away or today (core/deadlines.py): one sentence each time, while the user is here."""
+        from datetime import datetime
+
+        from core import deadlines
+        from memory import memory_manager as mm
+        now = datetime.now()
+        if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600:      # two hand-ins are not two remarks in a row
+            return
+        if not 8 <= now.hour < 23:
+            return
+        from core import away
+        gone = self._user_away() and away.should_push("deadline", away.input_idle_seconds())      # nobody at the desk: the phone, even with its page closed
+        if not gone and (not self.session or self._user_away() or not self._is_idle_for_note()):
+            return
+        memory = mm.load_memory()
+        told = deadlines.told(memory)                 # shared: what the phone said is not said again here
+        hit = deadlines.warning(memory, now, told)
+        if hit is None:
+            return
+        key, name, day = hit
+        if gone and not away.push_to_phones("FRIDAY — teslim", f"{name}: {deadlines.say_day(day)}, {deadlines.left(day, now.date())}."):
+            return                                    # no phone took it: said when the user is back
+        self._deadline_said = time.monotonic()
+        today = now.date().isoformat()
+        for old in [k for k in told if k.rsplit("|", 1)[-1] < today]:
+            mm.forget(deadlines.SAID + old, "notes")
+        mm.remember(deadlines.SAID + key, str((day - now.date()).days), "notes")
+        self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
+        if not gone:
+            self.plugin_say(deadlines.instruction(name, day, now.date()))
 
     async def _watch_home_once(self) -> None:
         """Home Assistant sensors (core/home_watch.py): doors/windows said as they change; smoke, gas,
@@ -2514,7 +2563,7 @@ class FridayLive:
                     now - (self._last_user_speech or 0.0))
                 if note and self.session and self._is_idle_for_note():
                     watch.mark(note, now, datetime.now())
-                    self.ui.write_log(f"SYS: Bakım notu — {note['minutes']} dakikadır aralıksız çalışıyorsunuz.")
+                    self.ui.write_log(f"SYS: Bakım notu — {note['minutes']} dakikadır aralıksız çalışıyorsun.")
                     self.plugin_say(vigil.instruction(note))
             except Exception as exc:
                 print(f"[Vigil] {exc}")
@@ -2721,16 +2770,21 @@ class FridayLive:
                     self._vision_last_time = _now
                     angle     = args.get("angle", "screen").lower()
                     user_text = args.get("text", "What do you see?")
-                    if angle == "camera":
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
-                        self.ui.start_camera_stream()
-                        self._vision_cam_active = True
-                        print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
-                        _stall = "camera"
-                    else:
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
-                        print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
-                        _stall = "screen"
+                    try:
+                        if angle == "camera":
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
+                            self.ui.start_camera_stream()
+                            self._vision_cam_active = True
+                            print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
+                            _stall = "camera"
+                        else:
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
+                            print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
+                            _stall = "screen"
+                    except Exception:
+                        self._vision_busy = False      # no picture came: the next request may try again
+                        self._vision_last_time = float("-inf")
+                        raise
                     self._pending_vision = (img_b, mime_t, user_text, angle)
                     # The image is attached to this same exchange, so there is
                     # nothing to stall for and nothing to announce. Asking for an
@@ -3592,8 +3646,9 @@ class FridayLive:
             )
 
         p1 = (
-            f"Greet the user in your usual style: calm, quick, a status report with a dry edge "
-            f"(e.g. the feel of 'Günaydın, patron. Sistemler çevrimiçi.'), mention it is {time_str}"
+            f"Greet the user in your usual manner, as the assistant who knows their day: warm, unhurried, "
+            f"natural sentences (the feel of 'Günaydın patron, erkencisin.'), no status report. Mention it is {time_str}, "
+            f"and if [THE USER RIGHT NOW] holds one thing that matters today, bring that one thing up"
             f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
             f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
         )

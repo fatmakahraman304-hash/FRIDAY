@@ -55,12 +55,12 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(24), dp(28), dp(24), dp(28));
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(26, 20, 66), Color.rgb(7, 6, 26)}));
+                new int[]{Color.rgb(8, 36, 52), Color.rgb(2, 7, 13)}));
 
         TextView title = new TextView(this);
         try { title.setText("FRIDAY ALICI · v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName); }
         catch (Exception ignored) { title.setText("FRIDAY ALICI"); }
-        title.setTextColor(Color.rgb(205, 180, 255));
+        title.setTextColor(Color.rgb(127, 227, 255));
         title.setLetterSpacing(.12f);
         title.setPadding(0, 0, 0, dp(12));
         title.setTextSize(getResources().getConfiguration().smallestScreenWidthDp >= 600 ? 36 : 28);
@@ -71,13 +71,13 @@ public class MainActivity extends Activity {
         status.setTextSize(16);
         status.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable statusCard = new GradientDrawable();
-        statusCard.setColor(Color.rgb(22, 16, 58));
+        statusCard.setColor(Color.rgb(6, 26, 38));
         statusCard.setCornerRadius(dp(18));
-        statusCard.setStroke(dp(1), Color.rgb(91, 63, 196));
+        statusCard.setStroke(dp(1), Color.rgb(24, 98, 128));
         status.setBackground(statusCard);
         TextView subtitle = new TextView(this);
         subtitle.setText("CİHAZ BAĞLANTISI  /  GÜVENLİ KUMANDA");
-        subtitle.setTextColor(Color.rgb(143, 134, 186));
+        subtitle.setTextColor(Color.rgb(127, 166, 189));
         subtitle.setTextSize(12);
         subtitle.setPadding(0, 0, 0, dp(20));
         root.addView(subtitle);
@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         bt.setText(text);
         bt.setAllCaps(false);
         bt.setTextSize(getResources().getConfiguration().smallestScreenWidthDp >= 600 ? 20 : 16);
-        bt.setTextColor(Color.rgb(241, 235, 255));
+        bt.setTextColor(Color.rgb(230, 247, 255));
         bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         bt.setMinHeight(dp(56));
         bt.setPadding(dp(18), dp(12), dp(18), dp(12));
@@ -297,8 +297,8 @@ public class MainActivity extends Activity {
     private GradientDrawable buttonSurface(boolean focused) {
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(14));
-        shape.setColor(focused ? Color.rgb(22, 63, 85) : Color.rgb(15, 31, 52));
-        shape.setStroke(dp(focused ? 2 : 1), focused ? Color.rgb(205, 180, 255) : Color.rgb(91, 63, 196));
+        shape.setColor(focused ? Color.rgb(14, 66, 90) : Color.rgb(7, 28, 41));
+        shape.setStroke(dp(focused ? 2 : 1), focused ? Color.rgb(127, 227, 255) : Color.rgb(24, 98, 128));
         return shape;
     }
 
@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
                 if (latest > mine && updateButton != null) {
                     ui.post(() -> {
                         updateButton.setText("⬆ Yeni FRIDAY Alıcı hazır — güncellemek için bas");
-                        updateButton.setTextColor(Color.rgb(255, 95, 210));
+                        updateButton.setTextColor(Color.rgb(255, 179, 65));
                     });
                 }
             } catch (Exception ignored) { }
@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
     private void applySetup(JSONObject j) {
         try {
             // Store the bearer token encrypted and commit the pairing details together.
-            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"));
+            ReceiverTokenStore.save(this, j.optString("t"), j.optString("i"), j.optString("d"), j.optString("m"));
         } catch (Exception e) {
             status.setText("GitHub anahtarı güvenli saklanamadı; eşleştirme yapılmadı.");
             return;

@@ -96,9 +96,10 @@
     throw err;
   }
   const short = (t, n = 700) => (t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t);
+  const web = u => /^https?:\/\//i.test(String(u || '')) ? esc(u) : '#';      // never javascript: or data: behind a link
   const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4}\s*(.+)$/gm, '<b>$1</b>');
   const sourcesHtml = s => s.length ? `<div class="smart-src"><label>KAYNAKLAR</label>${s.slice(0, 10)
-    .map(x => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join('')}</div>` : '';
+    .map(x => `<a href="${web(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join('')}</div>` : '';
 
   // Long work answers at once and reports back when done, so the voice never hangs.
   function later(work, startedNote) {
@@ -140,7 +141,7 @@
     show(x.title, `<img class="smart-big" src="${esc(x.full)}" alt="${esc(x.title)}" referrerpolicy="no-referrer">
       <p class="smart-cap">${esc(x.credit || '')}</p>
       <div class="row"><button class="btn" type="button" id="smart-back">← Hepsi</button>
-      <a class="btn" href="${esc(x.page)}" target="_blank" rel="noopener">Kaynağı aç</a>
+      <a class="btn" href="${web(x.page)}" target="_blank" rel="noopener">Kaynağı aç</a>
       <button class="btn" type="button" id="smart-tv">📺 Büyük ekranda göster</button></div>`);
     F.$('smart-back').onclick = () => renderImages(q);
     F.$('smart-tv').onclick = async () => {

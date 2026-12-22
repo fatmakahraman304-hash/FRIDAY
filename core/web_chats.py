@@ -16,7 +16,6 @@ Every step's page code lives in the extension (opChat in browser_bridge/backgrou
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
 import re
 import threading
 import time
@@ -24,7 +23,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _STATE = BASE_DIR / "config" / "web_chats.json"
-NEEDED = "1.7.3"                     # the extension version that knows the chat sites
+NEEDED = "1.8.0"                     # the extension version that knows the chat sites
 REST_SECONDS = 5 * 3600              # free plans reset in about five hours
 TIME_LIMIT = 900
 
@@ -75,21 +74,13 @@ _slock = threading.Lock()
 
 
 def _load() -> dict:
-    try:
-        data = json.loads(_STATE.read_text("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    from core import statefile
+    return statefile.read(_STATE, {})
 
 
 def _save(data: dict) -> None:
-    try:
-        _STATE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
-        tmp.replace(_STATE)
-    except OSError as e:
-        _swallowed(e)
+    from core import statefile
+    statefile.write(_STATE, data)
 
 
 def _site_state(data: dict, site: str) -> dict:

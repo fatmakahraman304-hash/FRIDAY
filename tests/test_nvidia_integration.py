@@ -175,7 +175,7 @@ class NvidiaRoutingTests(unittest.TestCase):
         from pathlib import Path
         panel = (Path(__file__).resolve().parents[1] / "gui/providers_panel.py").read_text(
             encoding="utf-8")
-        self.assertIn("NVIDIA API anahtarınızı", panel)
+        self.assertIn("NVIDIA API anahtarını", panel)
         self.assertIn('endswith("@nvidia")', panel)
         self.assertIn("working_model", panel)
         self.assertIn("box.setCurrentIndex(index)", panel)
@@ -189,12 +189,12 @@ class NvidiaRoutingTests(unittest.TestCase):
         self.assertNotIn("REFRESH", fields["model"].hint)
         self.assertEqual(fields["vision"].label, "Görselleri anlayabilir")
         self.assertEqual(fields["base_url"].label, "API adresi")
-        self.assertIn("kendiniz girin", next(entry for entry in CATALOG
+        self.assertIn("kendin gir", next(entry for entry in CATALOG
                                              if entry["id"] == "custom")["note"])
 
         panel = (Path(__file__).resolve().parents[1] / "gui/providers_panel.py").read_text(
             encoding="utf-8")
-        self.assertIn("API anahtarınızı buraya yapıştırın", panel)
+        self.assertIn("API anahtarını buraya yapıştır", panel)
         self.assertIn("Önce Gemini — seçilen model yedek", panel)
         self.assertIn("Önce seçilen model — Gemini yedek", panel)
         self.assertIn("kodlama ajanının NVIDIA → Gemini sırasından ayrıdır", panel)

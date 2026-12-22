@@ -55,17 +55,6 @@ def hud_font(size: float, weight=None, italic: bool = False) -> QFont:
     return f
 
 
-def mono_font(size: float, weight=None) -> QFont:
-    """A monospace at a point size, for keys, codes and columns of figures."""
-    f = QFont()
-    f.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
-    f.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
-    f.setFamilies(MONO_FAMILIES)
-    f.setPointSizeF(float(size))
-    _apply_weight(f, weight)
-    return f
-
-
 def px_font(px: float, weight=QFont.Weight.Normal, mono: bool = False,
             spacing: float = 0.0) -> QFont:
     """A face at a pixel size, for painted widgets that lay text out by pixel."""
@@ -154,4 +143,3 @@ def scroll_css() -> str:
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; border: none; }}
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
         QScrollBar:horizontal {{ height: 0; }}"""
-

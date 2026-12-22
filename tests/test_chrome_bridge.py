@@ -54,6 +54,10 @@ class LiveTests(unittest.TestCase):
         cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.home = f"http://127.0.0.1:{cls.srv.server_port}"
+        cls.secret = "ab" * 32                              # the pairing the owner would have confirmed
+        cls.pair = mock.patch.object(chrome_bridge, "_saved_secret", return_value=cls.secret)
+        cls.pair.start()
+        chrome_bridge.pairing_secret()                      # writes browser_bridge/pairing.json (git-ignored)
         cls.bridge = chrome_bridge.Bridge().start()
         cls.pw = sync_playwright().start()
         cls.profile = tempfile.TemporaryDirectory()
@@ -82,6 +86,8 @@ class LiveTests(unittest.TestCase):
             cls.bridge.stop()
             cls.srv.shutdown()
             cls.profile.cleanup()
+            cls.pair.stop()
+            chrome_bridge.PAIRING_FILE.unlink(missing_ok=True)
 
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()

@@ -16,11 +16,10 @@ PLUGIN = {
     "description": (
         "Disk temizliği: 'diskte ne kadar yer var', 'gereksiz dosyaları temizle', 'geçici dosyaları sil'. "
         "action: scan (ne kadar yer açılabilir, boş alan) | clean (2 günden eski geçici dosyaları siler). "
-        "clean için önce scan sonucunu söyle ve kullanıcı açıkça onaylarsa confirm=true ile çağır."
+        "clean için onay ekranda sorulur."
     ),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "scan | clean"},
-        "confirm": {"type": "BOOLEAN"},
     }, "required": ["action"]},
 }
 
@@ -70,8 +69,19 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         size = sum(s for _, s in files)
         if act != "clean":
             return f"{free_text()} Geçici dosyalarda {len(files)} eski dosya, {kit.human_size(size)} temizlenebilir. Silmemi ister misin?"
-        if not p.get("confirm"):
-            return f"{kit.human_size(size)} geçici dosya silinecek. Onaylıyor musun?"
+        if not files:
+            return f"{free_text()} Silinecek eski geçici dosya yok."
+        from core import action_risk, confirm
+        detail = f"{len(files)} eski geçici dosya, {kit.human_size(size)}. Kalıcı olarak silinir."
+        return confirm.request("disk-cleanup", "Geçici dosyalar silinsin mi?", detail, lambda: _clean(files, player),
+                               risk=action_risk.Risk(action_risk.DELETE, detail))
+    except Exception as exc:
+        return f"Disk temizliği yapılamadı: {exc}"
+
+
+def _clean(files, player) -> str:
+    """Delete exactly the files that were counted and shown."""
+    try:
         freed = n = 0
         for f, s in files:
             try:

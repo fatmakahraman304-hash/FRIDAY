@@ -95,7 +95,7 @@
     </aside>
   </section>
 
-  <button id="tv-update" type="button" style="position:fixed;left:2vw;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#b8d6e6;border:1px solid rgba(38,217,255,.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
+  <button id="tv-update" type="button" style="position:fixed;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#b8d6e6;border:1px solid rgba(38,217,255,.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
   <div id="stage" hidden></div>
   <div id="stage-title" hidden></div>
 
@@ -186,6 +186,7 @@
         const r = await fetch('/api/devices', { headers: { 'Authorization': 'Bearer ' + token } });
         if (!r.ok) return;
         const d = await r.json();
+        core.setLoad(d.self.cpu, d.self.ram);
         const rows = [{ ...d.self, online: cur !== 'offline' }, ...d.peers, ...d.screens];
         $('brand-dev').textContent = 'AI OS · ' + (d.self.name || '');
         $('dev-n').textContent = rows.filter(x => x.online).length + '/' + rows.length;

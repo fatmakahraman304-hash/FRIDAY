@@ -539,7 +539,6 @@ def lounger(name, x, y, rz, mats_frame, mats_pad):
     assign(frame, mats_frame)
     pad = box(f"{name} minder", (1.3, 0.64, 0.07), (*at(-0.25, 0), 0.345), bevel=0.025, rot=(0, 0, rz))
     back = box(f"{name} sırtlık", (0.6, 0.64, 0.07), (*at(0.72, 0), 0.5), bevel=0.025)
-    back.rotation_mode = "ZXY"
     back.rotation_euler = (0.0, -0.6, rot)                    # tilted up towards the head end
     for o in (pad, back):
         assign(o, mats_pad)
@@ -621,12 +620,12 @@ def terrace_and_pool(b, p, mats):
             for i in range(n):
                 if along_x:
                     lx = x0 + w * (i + 0.5) / n
-                    ly = y1 + 0.35 + 1.05 if pool.get("loungers_side", "back") == "back" else y0 - 1.4
-                    made += lounger(f"Şezlong {i + 1}", lx, ly, 90, fr, pad)
+                    far = pool.get("loungers_side", "back") == "back"      # the head end is away from the water
+                    made += lounger(f"Şezlong {i + 1}", lx, y1 + 1.4 if far else y0 - 1.4, 90 if far else -90, fr, pad)
                 else:
                     ly = y0 + d * (i + 0.5) / n
-                    lx = x1 + 1.4 if pool.get("loungers_side", "right") == "right" else x0 - 1.4
-                    made += lounger(f"Şezlong {i + 1}", lx, ly, 0, fr, pad)
+                    far = pool.get("loungers_side", "right") == "right"
+                    made += lounger(f"Şezlong {i + 1}", x1 + 1.4 if far else x0 - 1.4, ly, 0 if far else 180, fr, pad)
     assign(platform, tmat)
     made.append(platform)
     for o in made:

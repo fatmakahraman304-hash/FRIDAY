@@ -10,7 +10,7 @@ from plugins import self_update
 
 
 def git(root, *a):
-    return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout.strip()
 
 
 class Check(unittest.TestCase):

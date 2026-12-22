@@ -33,7 +33,8 @@ def record(tool: str, ok: str, text: str, when: float | None = None) -> None:
     if not tool or tool in SKIP:
         return
     when = time.time() if when is None else when
-    line = json.dumps({"t": round(when), "tool": tool, "ok": ok, "text": str(text)[:120]}, ensure_ascii=False)
+    from core.redact import clean
+    line = json.dumps({"t": round(when), "tool": tool, "ok": ok, "text": clean(str(text))[:120]}, ensure_ascii=False)
     try:
         with _lock:
             DIR.mkdir(parents=True, exist_ok=True)

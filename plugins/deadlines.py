@@ -1,0 +1,83 @@
+"""Teslim tarihleri: 'villa projesinin teslimi 30 Aralık', 'teslimlerim ne zaman', 'villa için plan çıkar', 'villayı teslim ettim'.
+
+The dates live in the shared memory (core/deadlines.py), so the phone, the tablet and the laptop show the same list.
+"""
+from __future__ import annotations
+
+PLUGIN = {
+    "name": "deadlines",
+    "description": (
+        "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'teslimlerim', 'neye kaç gün kaldı' → list; "
+        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done. "
+        "action: add | list | plan | done. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
+        "Saatli tek bir hatırlatma için bunu değil reminder aracını kullan."
+    ),
+    "parameters": {"type": "OBJECT", "properties": {
+        "action": {"type": "STRING", "description": "add | list | plan | done"},
+        "name": {"type": "STRING", "description": "Neyin teslimi: 'villa projesi', 'ruhsat dosyası'"},
+        "date": {"type": "STRING", "description": "add: teslim günü, YYYY-MM-DD"},
+    }, "required": ["action"]},
+}
+
+
+def _fold(text: str) -> str:
+    return str(text or "").translate(str.maketrans("Iİ", "ıi")).casefold().strip()
+
+
+def _pick(items, name):
+    """The entries a spoken name means: the exact one, else those containing it, else (no name) all of them."""
+    q = _fold(name)
+    hits = [e for e in items if q and q in _fold(e[0])]
+    return [e for e in hits if _fold(e[0]) == q] or hits if q else list(items)
+
+
+def _show(player, title: str, text: str) -> None:
+    if player and hasattr(player, "show_content"):
+        player.show_content(title, text)
+
+
+def run(parameters: dict, player=None, session_memory=None) -> str:
+    try:
+        from datetime import date
+
+        from core import deadlines as dl
+        from memory import memory_manager as mm
+        p = parameters or {}
+        action, name = str(p.get("action") or "list").strip().lower(), " ".join(str(p.get("name") or "").split())[:80]
+        today, items = date.today(), dl.entries(mm.load_memory())
+        if action == "add":
+            day = dl.parse_day(p.get("date"))
+            if not name:
+                return "Neyin teslimi olduğunu söyle, yazayım."
+            if day is None:
+                return "Hangi gün teslim? Günü ve ayı söylemen yeterli."
+            if day < today:
+                return f"{dl.say_day(day)} geçmiş bir gün; doğru tarihi söyle."
+            old = next((e[0] for e in items if _fold(e[0]) == _fold(name)), name)     # the same project keeps its one entry
+            mm.remember(dl.PREFIX + old, day.isoformat(), "notes")
+            return f"Yazıldı: {old} teslimi {dl.say_day(day)}, {dl.left(day, today)}."
+        if action not in ("list", "plan", "done"):
+            return "add, list, plan ya da done."
+        if not items:
+            return "Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim."
+        if action == "list":
+            text = "\n".join(f"{n}: {dl.say_day(d)} — {dl.left(d, today)}" for n, d in items)
+            _show(player, "TESLİMLER", text)
+            return text
+        hits = _pick(items, name)
+        if not hits:
+            return "Bu adla bir teslim bulamadım. Kayıtlı olanlar: " + ", ".join(n for n, _ in items) + "."
+        if len(hits) > 1:
+            return "Hangisi? " + ", ".join(n for n, _ in hits) + "."
+        hit, day = hits[0]
+        if action == "done":
+            mm.forget(dl.PREFIX + hit, "notes")
+            return f"{hit} teslim edildi olarak listeden çıktı."
+        steps = dl.plan(day, today)
+        if not steps:
+            return f"{hit}: {dl.left(day, today)}. Araya aşama koyacak gün yok; önce olmazsa olmaz paftaları bitirmek gerekir."
+        text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim"
+        _show(player, f"{hit.upper()} — ÇALIŞMA PLANI", text)
+        return f"{hit} için plan ({dl.left(day, today)}):\n{text}"
+    except Exception as exc:
+        return f"Teslim listesine ulaşamadım: {exc}"

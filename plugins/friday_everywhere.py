@@ -22,14 +22,16 @@ PLUGIN = {
         "the shared memory and shows the one-tap setup link and QR code; action='link' shows "
         "the link/QR again; action='status' tells whether syncing works; action='update_all' "
         "updates FRIDAY on every device at once (phones, tablets, TVs, watches reload, other "
-        "computers press GÜNCELLE, then this one). Trigger phrases: "
+        "computers press GÜNCELLE, then this one); action='encrypt' encrypts the shared memory on the device "
+        "('ortak hafızayı şifrele'); action='recovery' shows the recovery code on screen "
+        "('kurtarma kodunu göster'); action='revoke_panel' cuts every phone, tablet and TV off this computer's phone panel at once ('telefonumu kaybettim', 'panelden herkesi çıkar'); action='restore' reconnects with the code the user copied to the clipboard — never ask for or repeat the code itself. Trigger phrases: "
         "'FRIDAY'ı telefona/tablete/televizyona kur', 'her cihazda çalışsın', 'kurulum linki', "
         "'bütün cihazları güncelle'; remove_devices for 'şu cihazı kaldır', 'eski cihazları temizle'."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices"},
+            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices | encrypt | recovery | restore | revoke_panel"},
             "devices": {"type": "ARRAY", "items": {"type": "STRING"},
                         "description": "For remove_devices: device names, kinds or ids. Empty = every device that is not connected now."},
             "github_token": {"type": "STRING",
@@ -115,6 +117,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return ("Ortak hafıza kurulu olmadığı için sadece bu bilgisayarı güncelliyorum. "
                     "Telefon ve TV'de ⬆ Güncelle'ye basabilirsin.")
 
+        if action in ("revoke_panel", "revoke"):
+            from dashboard import server as panel
+            if panel.ACTIVE is None:
+                return "Telefon paneli açık değil; iptal edilecek bağlantı yok."
+            got = panel.ACTIVE.revoke_all_from_here()
+            return (f"Telefon panelindeki bütün bağlantıları kestim: {got['revoked']} kayıtlı cihaz, "
+                    f"{got['screens_ended']} ekran. Yeniden bağlanmak için karekodu tekrar okutmaları gerekir.")
+
         if action in ("remove_devices", "remove", "remove_device"):
             names = (parameters or {}).get("devices") or []
             if isinstance(names, str):
@@ -127,7 +137,49 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not s.get("gist_id"):
                 _show(player, "FRIDAY her cihazda — kurulum", _HOWTO)
                 return "Henüz kurulmadı. GitHub anahtarını ekrana yazdığım adımlarla alıp bana ver."
-            return f"Ortak hafıza durumu: {sync_hub.status()}."
+            return (f"Ortak hafıza durumu: {sync_hub.status()}; "
+                    + ("cihazda şifreleniyor." if sync_hub.memory_key() else
+                       "şifresiz — 'ortak hafızayı şifrele' dersen şifrelerim."))
+
+        if action == "encrypt":
+            if not sync_hub.settings().get("gist_id"):
+                return "Ortak hafıza henüz kurulmadı."
+            if sync_hub.memory_key():
+                return "Ortak hafıza zaten şifreli."
+            from core import confirm
+
+            def go():
+                def work():
+                    ok, message = sync_hub.encrypt_memory()
+                    _show(player, "Ortak hafıza şifreleme", message)
+                    if player and hasattr(player, "write_log"):
+                        player.write_log(f"SYS: {message}")
+                    if ok:
+                        run({"action": "link"}, player)
+                threading.Thread(target=work, name="friday-encrypt", daemon=False).start()
+                return "Şifreleme başladı; bitince yeni karekodu göstereceğim."
+            return confirm.request("memory-encrypt", "Ortak hafızayı şifrele",
+                                   "GitHub hesabında yeni, şifreli bir ortak hafıza açılacak ve her şey oraya kopyalanacak. "
+                                   "Önce bu bilgisayara yedek alınır. Eskisi silinmez. Telefon, tablet ve projeksiyonda yeni "
+                                   "karekodu bir kez okutman gerekir.", go)
+
+        if action == "restore":
+            import pyperclip
+            from core import confirm
+            text = pyperclip.paste()               # read here, never passed through the model
+            return confirm.request("memory-restore", "Ortak hafızayı kurtarma koduyla geri getir",
+                                   "Panodaki kurtarma kodu denenecek. Açılırsa bu bilgisayar o hafızaya bağlanır; "
+                                   "açılmazsa hiçbir şey değişmez.", lambda: sync_hub.restore_memory(text)[1])
+
+        if action == "recovery":
+            key = sync_hub.memory_key()
+            if not key:
+                return "Ortak hafıza şifreli değil; kurtarma koduna gerek yok."
+            from core import memory_vault
+            _show(player, "Ortak hafıza — kurtarma kodu (kimseyle paylaşma)",
+                  "Bütün cihazların bozulursa hafızanı yalnız bu kod açar. Kâğıda yaz, güvenli bir yere koy.\n\n"
+                  f"{memory_vault.recovery_code(key)}\n\nOrtak hafıza kimliği: {sync_hub.settings().get('gist_id', '')}")
+            return "Kurtarma kodunu ekranda gösterdim. Kâğıda yazıp sakla."
 
         if action == "setup":
             s = sync_hub.settings()
@@ -139,12 +191,18 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             gist_id = s.get("gist_id", "")
             if gist_id:
                 files, _tag, err = sync_hub.read_gist(token, gist_id)
+                if err and "not found" not in str(err).lower():
+                    # offline, rate limit or a wrong key: never replace a working memory with an empty one
+                    return f"Ortak hafızaya şu an ulaşamadım, hiçbir şeyi değiştirmedim: {err}"
                 if err:
                     gist_id = ""
             if not gist_id:
-                gist_id, err = sync_hub.create_gist(token)
+                from core import memory_vault
+                new_key = memory_vault.new_key()
+                gist_id, err = sync_hub.create_gist(token, new_key)
                 if not gist_id:
                     return f"Kurulamadı: {err}"
+                sync_hub.save_settings(memory_secret=new_key)
             sync_hub.save_settings(github_token=token, gist_id=gist_id)
             sync_hub.start(sync_hub._state.get("inject"))
             action = "link"

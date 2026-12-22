@@ -330,7 +330,7 @@ class OnlyShippedCodeRunsInFriday(unittest.TestCase):
     def test_shipped_lists_match_the_repository(self):
         for folder in ("plugins", "actions"):
             tracked = subprocess.run(["git", "ls-files", f"{folder}/*.py"], cwd=ROOT, capture_output=True,
-                                     text=True).stdout.split()
+                                     text=True, encoding="utf-8", errors="replace").stdout.split()
             expected = {Path(f).name for f in tracked if not Path(f).name.startswith("_")}
             if not expected:
                 self.skipTest("no git checkout")

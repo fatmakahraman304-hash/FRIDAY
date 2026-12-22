@@ -23,15 +23,15 @@
     .ring{position:relative;width:300px;aspect-ratio:1}
     .ring canvas{width:100%;height:100%;display:block}
     .score{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
-    .score b{display:block;font:700 46px/1 var(--mono);color:var(--hot);text-shadow:0 0 22px var(--glow)}
-    .score small{font:600 9px/1.6 var(--mono);letter-spacing:.3em;color:var(--dim)}
+    .score b{display:block;font:700 46px/1 var(--mono);color:#02141d}
+    .score small{font:600 9px/1.6 var(--mono);letter-spacing:.12em;color:#02303f}
     .sum h1{font-size:13px;letter-spacing:.34em;color:var(--pri);margin-bottom:10px}
     .sum p.lead{font-size:24px;line-height:1.35;color:var(--hot);margin-bottom:16px;font-weight:600}
     .counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
     .counts div{border:1px solid var(--line);background:var(--panel);padding:10px 12px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
     .counts b{display:block;font:700 22px/1 var(--mono)}.counts small{font:600 9px/1.8 var(--mono);letter-spacing:.2em;color:var(--dim)}
     .c-ok b{color:var(--green)}.c-warn b{color:var(--amber)}.c-fail b{color:var(--red)}.c-skip b{color:var(--dim)}
-    .bar{height:4px;background:rgba(167,123,255,.1);position:relative;overflow:hidden}
+    .bar{height:4px;background:rgba(53,212,255,.1);position:relative;overflow:hidden}
     .bar i{position:absolute;inset:0 auto 0 0;width:0;background:var(--pri);box-shadow:0 0 10px var(--glow);transition:width .2s}
     #now{font:500 11px/1.6 var(--mono);color:var(--dim);margin-top:8px;min-height:1.6em;letter-spacing:.04em}
     .groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -39,7 +39,7 @@
     .grp.wide{grid-column:1/-1}
     .grp h2{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.3em;color:var(--pri);padding:12px 16px;border-bottom:1px solid var(--line)}
     .grp h2 span{font:600 10px/1 var(--mono);letter-spacing:.1em;color:var(--dim)}
-    .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 16px;border-bottom:1px solid rgba(167,123,255,.07);font-size:13px}
+    .row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 16px;border-bottom:1px solid rgba(53,212,255,.07);font-size:13px}
     .row:last-child{border-bottom:0}
     .row .led{width:9px;height:9px;margin-top:4px;border-radius:50%;background:var(--dim)}
     .row.ok .led{background:var(--green);box-shadow:0 0 7px var(--green)}
@@ -57,7 +57,7 @@
   <div class="stark-frame" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><b class="scan"></b></div>
   <div class="wrapx">
     <header class="dh">
-      <div class="wm"><b>FRIDAY</b><small>SİSTEM DENETİMİ · GECE MORU</small></div>
+      <div class="wm"><b>FRIDAY</b><small>SİSTEM DENETİMİ</small></div>
       <div></div>
       <div class="acts">
         <button class="btn pri" id="run" type="button">▶ YENİDEN DENETLE</button>
@@ -93,7 +93,7 @@
   const core = window.FridayReactor ? FridayReactor($('core')) : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'app', 'dev-common', 'smart', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
+  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'setup_link', 'vault', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
   const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
   const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
@@ -141,11 +141,11 @@
       const miss = []; for (const i of m.icons || []) { const r = await get(i.src); if (!r.ok) miss.push(i.src); }
       return miss.length ? fail('Simge eksik: ' + miss.join(', ')) : ok(`${(m.icons || []).length} simge, ${(m.shortcuts || []).length} kısayol, tema ${m.theme_color}`);
     });
-    add('KOD BÜTÜNLÜĞÜ', 'Gece Moru teması', async () => {
+    add('KOD BÜTÜNLÜĞÜ', 'Arayüz teması', async () => {
       const css = await (await get('friday-theme.css?t=' + Date.now())).text();
       const need = ['--pri', '--amber', '.stark-nav', '.stark-reticle', '#dash'];
       const miss = need.filter(x => !css.includes(x));
-      return miss.length ? fail('Eksik kurallar: ' + miss.join(', ')) : ok('Gece Moru tema kuralları tam');
+      return miss.length ? fail('Eksik kurallar: ' + miss.join(', ')) : ok('Tema kuralları tam');
     });
     if (web) add('KOD BÜTÜNLÜĞÜ', 'Çevrimdışı önbellek (service worker)', async () => {
       const src = await (await get('sw.js')).text();
@@ -164,7 +164,7 @@
         if (miss.length) return fail('Yüklenmeyen modüller: ' + miss.join(', '));
         return ctx.app.errors.length ? fail(ctx.app.errors.join(' | ')) : ok(`${need.length} modül ${ctx.app.ms} ms içinde hazır`);
       });
-      add('ANA ARAYÜZ', 'Kimlik ve Gece Moru kabuğu', async ctx => {
+      add('ANA ARAYÜZ', 'Kimlik ve arayüz kabuğu', async ctx => {
         const d = need(ctx).doc;
         if (d.title !== 'FRIDAY' || d.getElementById('brand-name')?.textContent !== 'FRIDAY') return fail('Başlık FRIDAY değil');
         if (!d.body.classList.contains('friday-stark')) return fail('HUD kabuğu (stark.js) çalışmadı');
@@ -313,7 +313,7 @@
           if (r.status === 429) quota = true;
           tried.push(`${model} ${r.status}`);
         }
-        return quota ? warn('Kota doldu (429) — biraz sonra yeniden deneyin · ' + tried.join(', ')) : fail('Hiçbir metin modeli cevap vermedi: ' + tried.join(', '));
+        return quota ? warn('Kota doldu (429) — biraz sonra yeniden dene · ' + tried.join(', ')) : fail('Hiçbir metin modeli cevap vermedi: ' + tried.join(', '));
       });
       add('KİŞİSEL KURULUM', 'Ortak hafıza (gist)', async () => {
         const p = profile(); if (!p.tok) return warn('GitHub anahtarı girilmemiş — cihazlar hafızayı paylaşamaz');
@@ -356,7 +356,7 @@
     // 7 · the desktop FRIDAY's own component checks
     add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {
       if (!DASH) return skip('Bilgisayardaki FRIDAY panelinden açıldığında 12 bileşeni ayrıca dener (/assets/denetim.html)');
-      const tok = sessionStorage.getItem('friday_token'); if (!tok) return warn('Panelde oturum açın, sonra denetimi yeniden çalıştırın');
+      const tok = sessionStorage.getItem('friday_token'); if (!tok) return warn('Panelde oturum aç, sonra denetimi yeniden çalıştır');
       const r = await timed(fetch('/api/selftest', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }), 300000, 'Masaüstü denetimi');
       if (r.status === 401) return warn('Oturum süresi doldu — yeniden giriş yapın');
       const j = await r.json(); ctx.desk = j.results || [];

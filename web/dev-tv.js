@@ -22,15 +22,15 @@
   J.css(`
     body.big .app { padding: calc(2.2vw + var(--os, 0vh)) calc(2.6vw + var(--os, 0vh)); }
     body.big :focus { outline: none; }
-    body.big :focus-visible, body.big .tvfocus { outline: .32vw solid var(--hot) !important; outline-offset: .25vw; box-shadow: 0 0 2.2vw rgba(255,180,80,.75) !important;
+    body.big :focus-visible, body.big .tvfocus { outline: .32vw solid var(--hot) !important; outline-offset: .25vw; box-shadow: 0 0 2.2vw rgba(53,212,255,.7) !important;
                                                   transform: scale(1.06); transition: transform .12s, box-shadow .12s; position: relative; z-index: 2; }
     .qbar { display: flex; gap: .7vw; justify-content: center; flex-wrap: wrap; margin-top: .3vw; }
     .qbar .chip { border-color: var(--line2); }
     #ambient { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; place-items: center; cursor: none; }
     #ambient .box { text-align: center; transition: transform 3s ease-in-out; }
-    #ambient .tm { font-size: 13vw; font-weight: 200; font-variant-numeric: tabular-nums; color: #d9cfc6; letter-spacing: -.3vw; line-height: 1; }
-    #ambient .dt { font-size: 1.8vw; letter-spacing: .5vw; color: #8a7f76; text-transform: uppercase; margin-top: 1vw; }
-    #ambient .nx { font-size: 1.6vw; color: #c98a3d; margin-top: 2.2vw; } #ambient .wx { font-size: 1.5vw; color: #8a7f76; margin-top: .8vw; }
+    #ambient .tm { font-size: 13vw; font-weight: 200; font-variant-numeric: tabular-nums; color: #d5edf7; letter-spacing: -.3vw; line-height: 1; }
+    #ambient .dt { font-size: 1.8vw; letter-spacing: .5vw; color: #7f9cab; text-transform: uppercase; margin-top: 1vw; }
+    #ambient .nx { font-size: 1.6vw; color: #e0a24a; margin-top: 2.2vw; } #ambient .wx { font-size: 1.5vw; color: #7f9cab; margin-top: .8vw; }
     #tvplayer { position: fixed; inset: 0; z-index: 32; background: #000; }
     #tvplayer iframe { width: 100%; height: 100%; border: 0; }
     #tvplayer button { position: absolute; top: 2vw; right: 2vw; z-index: 2; }

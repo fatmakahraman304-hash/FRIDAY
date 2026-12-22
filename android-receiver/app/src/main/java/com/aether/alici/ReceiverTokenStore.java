@@ -26,6 +26,7 @@ final class ReceiverTokenStore {
     private static final String ALIAS = "friday_alici_github_token_v1";
     private static final String ENCRYPTED_KEY = "tok.enc";
     private static final String LEGACY_KEY = "tok";
+    private static final String MEMORY_KEY = "mk_enc";
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
 
@@ -59,7 +60,16 @@ final class ReceiverTokenStore {
         }
     }
 
-    static void save(Context context, String token, String gistId, String name) throws Exception {
+    /** The shared memory's key, "" when it is not encrypted. Throws when it is there but cannot be read:
+     *  going on without it would write readable text. */
+    static String getMemoryKey(Context context) throws Exception {
+        synchronized (LOCK) {
+            String encrypted = ReceiverService.prefs(context).getString(MEMORY_KEY, "");
+            return encrypted.isEmpty() ? "" : decrypt(encrypted);
+        }
+    }
+
+    static void save(Context context, String token, String gistId, String name, String memoryKey) throws Exception {
         synchronized (LOCK) {
             String value = token == null ? "" : token.trim();
             String gist = gistId == null ? "" : gistId.trim();
@@ -69,6 +79,8 @@ final class ReceiverTokenStore {
                     .putString(ENCRYPTED_KEY, encrypted)
                     .remove(LEGACY_KEY)
                     .putString("gist", gist);
+            if (memoryKey == null || memoryKey.isEmpty()) edit.remove(MEMORY_KEY);
+            else edit.putString(MEMORY_KEY, encrypt(memoryKey));
             if (name != null && !name.trim().isEmpty()) edit.putString("name", name.trim());
             if (!edit.commit()) throw new IllegalStateException("Şifreli bağlantı kaydedilemedi.");
         }
@@ -77,7 +89,7 @@ final class ReceiverTokenStore {
     static void clear(Context context) {
         synchronized (LOCK) {
             ReceiverService.prefs(context).edit()
-                    .remove(LEGACY_KEY).remove(ENCRYPTED_KEY).commit();
+                    .remove(LEGACY_KEY).remove(ENCRYPTED_KEY).remove(MEMORY_KEY).commit();
         }
     }
 

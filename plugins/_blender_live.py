@@ -30,11 +30,16 @@ def token() -> str:
     return t
 
 
+def _clean_env():
+    from plugins.blender_studio import blender_env
+    return blender_env()
+
+
 def startup_dir(binary: str) -> Path:
     """Blender's own user scripts/startup folder (asked from Blender, so every OS and version is right)."""
     r = subprocess.run([binary, "-b", "--factory-startup", "--python-expr",
                         "import bpy;print('FRIDAY_STARTUP=' + bpy.utils.user_resource('SCRIPTS', path='startup', create=True))"],
-                       capture_output=True, encoding="utf8", errors="replace", timeout=180)
+                       capture_output=True, encoding="utf8", errors="replace", timeout=180, env=_clean_env())
     for line in (r.stdout or "").splitlines():
         if line.startswith("FRIDAY_STARTUP="):
             return Path(line.split("=", 1)[1].strip())
@@ -53,7 +58,9 @@ def install(binary: str) -> Path:
             old.unlink()                            # two copies would both try to listen on the port
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
-    code = ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
+    from plugins.blender_studio import ROOT as WORK
+    code = (ADDON.read_text(encoding="utf8").replace("__FRIDAY_DIR__", str(ROOT).replace("\\", "\\\\"))
+            .replace("__FRIDAY_WORK__", str(WORK).replace("\\", "\\\\")))
     if not target.is_file() or target.read_text(encoding="utf8") != code:
         target.write_text(code, encoding="utf8")
     return target

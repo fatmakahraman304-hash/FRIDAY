@@ -212,9 +212,11 @@ def _door(d, w: WallLine, o: Opening, inward=-1):
     """Leaf and swing: hinged at one jamb, opening into the room."""
     u0, u1 = o.u - o.width / 2, o.u + o.width / 2
     side = inward * w.t / 2
-    hinge = w.point(u0, side)
     dirx, diry = w.dir
     nx, ny = (diry, -dirx)
+    if o.flip:                                                         # a mirrored building: the other jamb
+        u0, u1, dirx, diry = u1, u0, -dirx, -diry
+    hinge = w.point(u0, side)
     nx, ny = nx * inward, ny * inward
     leaf = o.width if o.kind != "entrance" or o.width <= 1.2 else o.width / 2
     tip = (hinge[0] + nx * leaf, hinge[1] + ny * leaf)
@@ -257,10 +259,6 @@ def _balcony_rects(b: Building, level):
             n = wall.outward
             out.append([p0, p1, (p1[0] + n[0] * depth, p1[1] + n[1] * depth), (p0[0] + n[0] * depth, p0[1] + n[1] * depth)])
     return out
-
-
-def _outward(w: WallLine):
-    return w.outward
 
 
 def _out_sign(w: WallLine):
@@ -926,18 +924,7 @@ def write_dxf(drawings, path: Path) -> Path:
     return path
 
 
-def write_dxf_single(d: Drawing, path: Path) -> Path:
-    path = Path(path)
-    body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES") + _dxf_entities(d) + _g(0, "ENDSEC") + _g(0, "EOF")
-    path.write_bytes(body.encode("cp1254", errors="replace"))
-    return path
-
-
 # ── 3D DXF: walls with their openings, slabs, roof (3DFACE) ──────────────────
-def _box_faces(x0, y0, z0, x1, y1, z1):
-    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-    idx = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    return [[v[i] for i in f] for f in idx]
 
 
 def _wall_boxes(w: WallLine, z0, h):
@@ -1134,7 +1121,9 @@ A3 = (4961, 3508)            # A3 landscape at 300 dpi
 def write_pdf(drawings, path: Path, info: dict) -> Path:
     """One A3 sheet per drawing at 1/100 (1/200 when it would not fit), with the title block."""
     from PIL import Image
-    pages = []
+    path = Path(path)
+    part = path.with_name(path.name + ".part")               # the finished file appears whole
+    part.unlink(missing_ok=True)
     for k, d in enumerate(drawings, 1):
         x0, y0, x1, y1 = d.bounds()
         scale = 100
@@ -1148,6 +1137,8 @@ def write_pdf(drawings, path: Path, info: dict) -> Path:
         page = Image.new("RGB", A3, (255, 255, 255))
         img.thumbnail(A3)
         page.paste(img, ((A3[0] - img.width) // 2, (A3[1] - img.height) // 2))
-        pages.append(page)
-    pages[0].save(path, "PDF", resolution=300, save_all=True, append_images=pages[1:])
-    return Path(path)
+        page.save(part, "PDF", resolution=300, append=k > 1)     # one sheet in memory at a time: each is 52 MB
+        img.close()
+        page.close()
+    part.replace(path)
+    return path

@@ -124,26 +124,6 @@ def _normalize_url(url: str) -> str:
     return url
 
 
-def _user_agent() -> str:
-    if _OS == "Windows":
-        return (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
-    if _OS == "Darwin":
-        return (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
-    return (
-        "Mozilla/5.0 (X11; Linux x86_64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    )
-
-
 def _real_profile_dir(browser: str) -> str:
     home  = Path.home()
     local = os.environ.get("LOCALAPPDATA", "")
@@ -1194,10 +1174,6 @@ class _BrowserSession:
         except Exception:
             return outcome.unverified("browser_control", "navigation result unknown; inspect page", operation="reload")
 
-    async def close_browser(self) -> str:
-        await self._async_close()
-        return outcome.done("browser_control", browser=self.browser_name, closed=True)
-
 class _SessionRegistry:
     """Manages all active browser sessions."""
 
@@ -1580,7 +1556,11 @@ async def _page_snapshot(session):
     fields = await page.locator("input,textarea,select").evaluate_all(
         "els => els.map(el => [el.type, el.value, el.checked, el.selectedIndex])")
     state = json.dumps([content, fields, page.viewport_size], ensure_ascii=False)
-    return page, page.url, hashlib.sha256(state.encode("utf-8")).hexdigest()
+    try:                                    # what the page says (amount, basket) — for core/action_risk
+        text = (await page.inner_text("body"))[:20000]
+    except Exception:                       # noqa: BLE001 — a page without a body still has an address
+        text = ""
+    return page, page.url, hashlib.sha256(state.encode("utf-8")).hexdigest(), text
 
 
 def _request_browser_input(params, response, player, session_memory):
@@ -1593,8 +1573,10 @@ def _request_browser_input(params, response, player, session_memory):
         if outcome.is_problem(result):
             return result
     before = session.run(_page_snapshot(session))
+    risk = _input_risk(request, before)
     detail = (f"Sayfa: {before[1]}\nİşlem: {json.dumps(request, ensure_ascii=False)}\n"
-              "Bu genel giriş ödeme, mesaj veya hesap işlemi yapabilir. Yalnızca ekrandaki hedef uygunsa onaylayın.")
+              f"Risk: {risk.label}{(' — ' + risk.reason) if risk.reason else ''}. "
+              "Yalnızca ekrandaki hedef uygunsa onayla.")
 
     def execute():
         try:
@@ -1604,7 +1586,21 @@ def _request_browser_input(params, response, player, session_memory):
         except Exception as exc:
             return outcome.failed("browser_control", str(exc))
 
-    return confirm.request("browser_input", "Tarayıcı etkileşimini onayla", detail, execute)
+    return confirm.request("browser_input", "Tarayıcı etkileşimini onayla", detail, execute, risk=risk)
+
+
+def _input_risk(request: dict, snapshot):
+    """core/action_risk.py on a generic browser input: the target's words (selector, text, description),
+    the page address, and the page's own text (an amount or a basket makes it a payment page)."""
+    from core import action_risk
+    page_text = str(snapshot[3]) if isinstance(snapshot, tuple) and len(snapshot) > 3 else ""
+    label = " ".join(str(request.get(k) or "") for k in ("selector", "text", "description", "label", "name"))
+    action = str(request.get("action") or "click").lower()
+    action = {"smart_click": "click", "smart_type": "type", "fill_form": "type"}.get(action, action)
+    url = str(snapshot[1]) if isinstance(snapshot, tuple) and len(snapshot) > 1 else ""
+    return action_risk.classify(label, action=action, key=str(request.get("key") or ""), url=url,
+                                context=page_text, field={"name": request.get("selector"), "text": request.get("description")},
+                                typed=str(request.get("text") or ""))
 
 
 def browser_control(parameters: dict = None, response=None, player=None, session_memory=None) -> str:

@@ -22,8 +22,8 @@ PLUGIN = {
         "windows (op: list | focus | minimize | maximize | close; name: pencere başlığından bir parça) | "
         "processes (op: top | kill; name) | clipboard (op: read | write; text) | "
         "wifi (op: list | connect | status; ssid, password) | "
-        "power (op: shutdown | restart | sleep | cancel; minutes; confirm: kullanıcı açıkça onayladıysa true) | "
-        "info. Kapatma/yeniden başlatma ve program kapatma için önce kullanıcıdan onay al."
+        "power (op: shutdown | restart | sleep | cancel; minutes) | "
+        "info. Kapatma, uyku, yeniden başlatma ve program sonlandırma onayı ekranda sorulur; çağırman yeterli."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -31,7 +31,7 @@ PLUGIN = {
             "action": {"type": "STRING", "description": "windows | processes | clipboard | wifi | power | info"},
             "op": {"type": "STRING"}, "name": {"type": "STRING"}, "text": {"type": "STRING"},
             "ssid": {"type": "STRING"}, "password": {"type": "STRING"},
-            "minutes": {"type": "NUMBER"}, "confirm": {"type": "BOOLEAN"},
+            "minutes": {"type": "NUMBER"},
         },
         "required": ["action"],
     },
@@ -136,16 +136,22 @@ def processes(op: str, name: str) -> str:
             return "Hangi program?"
         if n in _PROTECTED or n + ".exe" in _PROTECTED:
             return f"{name} sistemin ya da FRIDAY'ın bir parçası; kapatmıyorum."
-        killed = 0
-        for p in psutil.process_iter(["name"]):
-            pn = str(p.info.get("name") or "").casefold()
-            if n in pn and pn not in _PROTECTED:
+        found = [p for p in psutil.process_iter(["name"])
+                 if n in str(p.info.get("name") or "").casefold() and str(p.info.get("name") or "").casefold() not in _PROTECTED]
+        if not found:
+            return f"'{name}' adında çalışan program yok."
+
+        def end():
+            killed = 0
+            for p in found:                                # the very processes shown, not whatever has the name later
                 try:
                     p.terminate()
                     killed += 1
-                except Exception:
+                except psutil.Error:
                     continue
-        return f"{killed} işlem kapatıldı ({name})." if killed else f"'{name}' adında çalışan program yok."
+            return f"{killed} işlem kapatıldı ({name})."
+        shown = ", ".join(sorted({str(p.info["name"]) for p in found})[:8])
+        return _ask("Program sonlandırılsın mı?", f"{len(found)} işlem: {shown}. Kaydedilmemiş işler kaybolur.", end)
     return "Bilinmeyen işlem."
 
 
@@ -215,7 +221,13 @@ def wifi(op: str, ssid: str, password: str) -> str:
 
 # ── power ────────────────────────────────────────────────────────────────────
 
-def power(op: str, minutes, confirm: bool) -> str:
+def _ask(title: str, detail: str, do) -> str:
+    """The yes is a press on the screen (or Tam Yetki), never the model's word that the user agreed."""
+    from core import action_risk, confirm
+    return confirm.request("pc-extra", title, detail, do, risk=action_risk.Risk(action_risk.SYSTEM, detail))
+
+
+def power(op: str, minutes) -> str:
     op = str(op or "").lower()
     if op == "cancel":
         if WIN:
@@ -223,9 +235,15 @@ def power(op: str, minutes, confirm: bool) -> str:
         else:
             _sh(["shutdown", "-c"])
         return "Zamanlı kapatma iptal edildi."
-    if not confirm:
-        return "Bunu yapmadan önce kullanıcıdan açık onay al, sonra confirm=true ile tekrar çağır."
+    names = {"sleep": "uykuya geçsin", "shutdown": "kapansın", "restart": "yeniden başlasın"}
+    if op not in names:
+        return "Bilinmeyen güç işlemi."
     secs = max(0, int(float(minutes or 0) * 60))
+    when = f"{secs // 60} dakika sonra" if secs >= 60 else "hemen"
+    return _ask(f"Bilgisayar {names[op]} mi?", f"Bilgisayar {when} {names[op]}. Kaydedilmemiş işler kaybolabilir.", lambda: _power_now(op, secs))
+
+
+def _power_now(op: str, secs: int) -> str:
     if op == "sleep":
         if WIN:
             subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], **_NOWIN)
@@ -268,11 +286,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if a == "processes":
             return processes(op, str(p.get("name") or ""))
         if a == "clipboard":
-            return clipboard(op, str(p.get("text") or ""))
+            got = clipboard(op, str(p.get("text") or ""))
+            if op == "write":
+                return got
+            from core import outcome
+            return outcome.untrusted("clipboard", got)
         if a == "wifi":
             return wifi(op, str(p.get("ssid") or ""), str(p.get("password") or ""))
         if a == "power":
-            return power(op, p.get("minutes"), bool(p.get("confirm")))
+            return power(op, p.get("minutes"))
         return info()
     except Exception as exc:
         return f"Olmadı: {exc}"

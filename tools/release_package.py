@@ -72,7 +72,7 @@ def secret_kinds(data):
 
 def build(root: Path, output: Path, ref='HEAD'):
     commit = subprocess.check_output(['git', 'rev-parse', '--verify', '--end-of-options',
-                                      ref + '^{commit}'], cwd=root, text=True).strip()
+                                      ref + '^{commit}'], cwd=root, text=True, encoding="utf-8", errors="replace").strip()
     tree = subprocess.check_output(['git', 'ls-tree', '-rz', commit], cwd=root)
     for entry in tree.split(b'\0'):
         if entry and entry.split(b' ', 1)[0] not in (b'100644', b'100755'):

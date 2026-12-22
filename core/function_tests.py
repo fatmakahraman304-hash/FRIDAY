@@ -666,7 +666,7 @@ def t_blender():
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
     try:
         out = subprocess.run([exe, "--background", "--factory-startup", "--python-expr", code],
-                             capture_output=True, text=True, timeout=90, **kw)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, **kw)
     except Exception as exc:
         return _r(FAIL, f"Blender arka planda çalıştırılamadı: {str(exc)[:100]}")
     if "FRIDAY_OBJ" not in (out.stdout or ""):
@@ -820,7 +820,7 @@ def tests():
         ("Her cihazda FRIDAY durumu", "Tek beyin ve cihazlar",
          simple("friday_everywhere", {"action": "status"}, "Cihaz ağı durumu")),
         ("Ortak galeri", "Tek beyin ve cihazlar", simple("gallery", {"action": "list"}, "Galeri listesi")),
-        ("Siz yokken olanlar", "Tek beyin ve cihazlar", simple("while_away", {"action": "report"}, "Siz-yokken raporu")),
+        ("Sen yokken olanlar", "Tek beyin ve cihazlar", simple("while_away", {"action": "report"}, "Sen-yokken raporu")),
         ("Son yapılan işler", "Arka plan görevleri", simple("work_status", {}, "İş durumu")),
         ("Holo Masa durumu", "Hologram ve Holo Masa", simple("holo_desk", {"mode": "status"}, "Holo Masa durumu")),
         ("Blender bilgi bankası", "Blender", simple("blender_studio", {"action": "knowledge"}, "Blender bilgi bankası")),
@@ -829,6 +829,10 @@ def tests():
         ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
         ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
         ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
+        ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
+        ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
+        ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
+        ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",
          simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,
                                         "alternatives": [{"name": "A", "daily_capacity": 120},

@@ -32,7 +32,7 @@ PLUGIN = {
         "your tools can do, or a tool answered that the feature does not exist — instead of "
         "saying you can't. FRIDAY's coding model writes a small sandboxed tool for it; the user "
         "sees it in FRIDAY's window and approves it with a click; then FRIDAY tells the user 'Az "
-        "önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum' and does it. Learned tools have "
+        "önce dediğin şeyi yapamıyordum ama şimdi yapabiliyorum' and does it. Learned tools have "
         "no file system, network or computer control of their own — only what the user grants. "
         "Before calling, say one short sentence that you can't do it yet and are teaching yourself. "
         "Pass the same skill name again to update a learned tool. Do NOT use it when an existing "
@@ -113,7 +113,7 @@ def finish(name: str, request: str, src: str, problems: list, agent: str, player
             _say(player, f"[LEARN_SKILL_FAILED] Onay kaydedilemedi ({str(exc)[:120]}).")
             return
         announce = (f"[LEARNED_SKILL] '{name}' adlı yeni aracın onaylandı ve hazır. Kullanıcıya tam olarak şunu söyle: "
-                    f"'Az önce dediğiniz şeyi yapamıyordum ama şimdi yapabiliyorum.' Sonra '{request}' isteğini "
+                    f"'Az önce dediğin şeyi yapamıyordum ama şimdi yapabiliyorum.' Sonra '{request}' isteğini "
                     f"{name} aracıyla hemen yap.")
         reload = getattr(player, "reload_plugins", None)
         if callable(getattr(player, "write_log", None)):

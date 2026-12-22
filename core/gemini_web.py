@@ -163,24 +163,13 @@ async (src) => {
 
 # ----------------------------------------------------------- account state
 def _load() -> dict:
-    try:
-        d = json.loads(_STATE.read_text("utf-8"))
-        if isinstance(d, dict):
-            return d
-    except (OSError, ValueError) as e:
-        if _STATE.exists():
-            _swallowed(e)
-    return {}
+    from core import statefile
+    return statefile.read(_STATE, {})
 
 
 def _save(d: dict) -> None:
-    try:
-        _STATE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
-        tmp.replace(_STATE)
-    except OSError as e:
-        _swallowed(e)
+    from core import statefile
+    statefile.write(_STATE, d)
 
 
 def settings() -> dict:
@@ -301,15 +290,32 @@ class GeminiWeb(BgWindow):
         await self.ensure()
         await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
 
-    async def _open(self, account: int) -> dict:
-        await self._goto(self.url_for(account))
+    async def _fresh_window(self) -> None:
+        """Before the second try (only the owner's own Chrome needs it)."""
+
+    async def _settle(self, account: int) -> tuple[dict, bool]:
+        """(what the page shows, is it this account's page). The last account's page can still be there for a moment."""
         st: dict = {}
-        for _ in range(30):
+        for i in range(30):
             st = await self.state()
-            if st.get("editor") or st.get("login") or st.get("captcha"):
-                break
+            at = re.search(r"/u/(\d+)/", st.get("url", ""))
+            mine = bool(st.get("url")) and (int(at.group(1)) if at else 0) == int(account)
+            if st.get("login") or st.get("captcha") or (st.get("editor") and (mine or i >= 12)):
+                return st, mine
             await asyncio.sleep(0.5)
+        return st, False
+
+    async def _open(self, account: int) -> dict:
+        for again in range(2):                               # a page that did not come is asked for once more
+            if again:
+                await self._fresh_window()
+            await self._goto(self.url_for(account))
+            st, mine = await self._settle(account)
+            if mine or st.get("login") or st.get("captcha"):
+                break
         url = st.get("url", "")
+        if not url:
+            raise Unavailable(f"hesap {account + 1} sayfası açılmadı")
         # Google sends an account number it does not know back to /u/0 (or sign-in).
         if account and f"/u/{account}/" not in url and "accounts.google" not in url:
             raise Unavailable(f"hesap {account + 1} bu Chrome'da oturum açmamış")
@@ -571,11 +577,6 @@ class GeminiWeb(BgWindow):
             found.append(a)
         return found
 
-    async def login_needed(self) -> bool:
-        st = await self.state()
-        return bool(st.get("login") or st.get("captcha"))
-
-
 class GeminiBridge(GeminiWeb):
     """The same driver, working in the OWNER'S OWN Chrome through the FRIDAY Köprüsü
     extension (core/chrome_bridge.py): their sign-ins, their accounts, a minimised
@@ -608,6 +609,13 @@ class GeminiBridge(GeminiWeb):
 
     async def _goto(self, url: str) -> None:
         await self.bridge.acall("open", 60, job=self.JOB, url=url)
+
+    async def _fresh_window(self) -> None:
+        """On Windows a window can stay stuck on the page it had: FRIDAY's own window is closed, the next one is new."""
+        try:
+            await self.bridge.acall("close", 10, job=self.JOB)
+        except Exception as e:
+            _swallowed(e)
 
     async def state(self) -> dict:
         try:

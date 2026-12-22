@@ -20,6 +20,7 @@ control_center.py
 core_modes.py
 currency.py
 day_report.py
+deadlines.py
 debate_room.py
 disk_cleanup.py
 file_to_device.py
@@ -52,9 +53,12 @@ search_history.py
 self_check.py
 self_update.py
 send_to_device.py
+site_diary.py
+site_tools.py
 smart_home.py
 status_report.py
 studio_utilities.py
+survey.py
 system_alerts.py
 thinking_studio.py
 todo_list.py

@@ -68,7 +68,7 @@ yüklenmedi veya kullanıcı hesabına secret yazılmadı.
 hatası ve `core/gui/memory/actions/plugins/providers/dashboard` ad alanlarında
 bulunamayan mutlak iç modül hedefi yok. Dinamik/opsiyonel import, thread ve
 uzun süreli bellek sızıntısı garantisi değildir. 31 proje için kaynak HEAD,
-README/lisans ve bakım durumu [ön inceleme kaydındadır](upstream-review-2026-11-26.md).
+README/lisans ve bakım durumu ön incelemede kaydedildi.
 Bütün projelerin bütün kodu incelendi veya 31 entegrasyon yapıldı sayılmaz.
 
 Yerel ilk hedefli koşu: **79 test geçti**; gerçek Ed25519/tahrifat, APK imza
@@ -253,7 +253,7 @@ SQLite günlük dosyalarının korunması #209 (32e513b) ile ana daldadır.
 Windows paket kabulünde CRLF/LF farkı bulundu. Yeni karşılaştırma Windows satır
 sonlarını tanır. Bağımlılık satırı değiştiğinde dosyalara dokunmadan durur.
 [Windows paket kabulü](https://github.com/fatmakahraman304-hash/JARV-S/actions/runs/45873297505)
-ve [eski kurulumu taşıma komutları](dependency-audit-2026-11-26.md) kaydedildi.
+ve eski kurulumu taşıma komutları kaydedildi.
 İmzalı yayın yapılandırılmış profilde gerçek yayıncı imzası gereklidir.
 
 GÜNCELLE panelinde ZIP aktarımı sırasında bilinen içerik boyutuyla yüzde,

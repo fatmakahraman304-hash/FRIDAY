@@ -76,7 +76,7 @@ def windows_power(parameters: dict, player=None) -> str:
                 return outcome.failed("windows_power", "No matching unresolved operation")
             from core import confirm
             expected = record["status"]
-            detail = (f"İşlem {ident}. Windows ayarını kontrol edin. Onay yalnızca belirsiz işlem "
+            detail = (f"İşlem {ident}. Windows ayarını kontrol et. Onay yalnızca belirsiz işlem "
                       "kaydını incelenmiş olarak işaretler; ayarı değiştirmez veya geri almaz.")
             def acknowledge():
                 executive.acknowledge(ident, expected)

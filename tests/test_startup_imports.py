@@ -17,7 +17,7 @@ class StartupImports(unittest.TestCase):
                                APPDATA=str(root / "AppData"), XDG_DATA_HOME=str(root / "Data"))
         result = subprocess.run([sys.executable, "-c", script], cwd=root,
                                 env=environment,
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_import_main_does_not_execute_google_sdk(self):

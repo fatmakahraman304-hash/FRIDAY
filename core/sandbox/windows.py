@@ -94,7 +94,7 @@ def ensure_runtime() -> Path:
         shutil.rmtree(dest, ignore_errors=True)
     os.replace(tmp, dest)
     r = subprocess.run(["icacls", str(dest), "/grant", f"*{ALL_APP_PACKAGES}:(OI)(CI)(RX)", "/T", "/Q"],
-                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                       capture_output=True, text=True, errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise OSError("sandbox runtime permissions: " + (r.stderr or r.stdout)[:200])
     done.write_text("1")

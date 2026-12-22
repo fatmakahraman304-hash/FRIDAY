@@ -17,9 +17,7 @@ it AND nobody has touched the computer for AWAY_AFTER seconds. When the system
 cannot report input idleness, silence alone counts, over a longer window.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-import json
 import sys
 import threading
 import time
@@ -81,24 +79,14 @@ def is_back(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
 # ── the digest ────────────────────────────────────────────────────────────────
 
 def _load() -> list[dict]:
-    try:
-        items = json.loads(DIGEST_PATH.read_text(encoding="utf-8"))
-        if not isinstance(items, list):
-            return []
-    except Exception:
-        return []
+    from core import statefile
     cutoff = time.time() - KEEP_FOR
-    return [i for i in items if isinstance(i, dict) and i.get("text") and float(i.get("at", 0)) >= cutoff]
+    return [i for i in statefile.read(DIGEST_PATH, []) if isinstance(i, dict) and i.get("text") and float(i.get("at", 0)) >= cutoff]
 
 
 def _save(items: list[dict]) -> None:
-    try:
-        DIGEST_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = DIGEST_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(DIGEST_PATH)
-    except Exception as exc:
-        print(f"[Away] could not save the digest: {exc}")
+    from core import statefile
+    statefile.write(DIGEST_PATH, items)
 
 
 def add(text: str, kind: str = "note", key: str = "") -> None:
@@ -133,20 +121,14 @@ _LAST_PATH = BASE_DIR / "memory" / "away_digest_last.json"
 
 
 def _remember_last(items: list[dict]) -> None:
-    try:
-        _LAST_PATH.write_text(json.dumps({"told_at": time.time(), "items": items},
-                                         ensure_ascii=False, indent=1), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(_LAST_PATH, {"told_at": time.time(), "items": items})
 
 
 def last_told() -> dict:
     """The digest told most recently, for 'what did I miss again?'."""
-    try:
-        data = json.loads(_LAST_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    from core import statefile
+    return statefile.read(_LAST_PATH, {})
 
 
 def _ago(seconds: float) -> str:
@@ -217,7 +199,7 @@ def greeting_instruction(away_for: float, hour: int) -> str:
     return ("[WELCOME_BACK] The user has just come back to the computer after about "
             f"{_ago(away_for).replace(' ago', '')} away; it is {part} now. Nothing happened while they were "
             "away. Greet them in your usual style — one short, warm sentence "
-            "('Tekrar hoş geldin, patron.' / 'İyi akşamlar, patron; sistemler yolunda.'), adding at most "
+            "('Tekrar hoş geldin, patron.' / 'İyi akşamlar patron, sen yokken ses seda yoktu.'), adding at most "
             "that all is in order. Do not ask a question, do not list anything, do not call any tool.")
 
 
@@ -262,7 +244,7 @@ def phone_note(instruction: str, kind: str) -> tuple[str, str] | None:
 def should_push(kind: str, input_idle: float | None, now: float | None = None) -> bool:
     """Truly away from the desk (input idle), a kind worth it, not too soon after the last one."""
     now = time.monotonic() if now is None else now
-    if kind not in ("result", "system", "heads_up") or not push_enabled():
+    if kind not in ("result", "system", "heads_up", "deadline") or not push_enabled():
         return False
     if input_idle is None or input_idle < AWAY_AFTER:
         return False
@@ -297,18 +279,13 @@ MORNING_AWAY = 3 * 3600
 
 
 def mark_briefed(today: str) -> None:
-    try:
-        BRIEFED_PATH.parent.mkdir(parents=True, exist_ok=True)
-        BRIEFED_PATH.write_text(json.dumps({"date": today}), encoding="utf-8")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    statefile.write(BRIEFED_PATH, {"date": today})
 
 
 def last_briefed() -> str:
-    try:
-        return str(json.loads(BRIEFED_PATH.read_text(encoding="utf-8")).get("date") or "")
-    except Exception:
-        return ""
+    from core import statefile
+    return str(statefile.read(BRIEFED_PATH, {}).get("date") or "")
 
 
 def morning_due(today: str, hour: int, away_for: float, woke_by_command: bool,

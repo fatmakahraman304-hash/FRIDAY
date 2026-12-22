@@ -7,6 +7,7 @@ limiti dolan site açılana kadar beklenir ve iş başka bir yapay zekâya devre
 İş arka planda yürür; cevap FRIDAY'in panelinde görünür ve kısaca söylenir. Kod cevapları bir klasöre kaydedilir.
 """
 from __future__ import annotations
+from core import outcome
 from core.swallowed import note as _swallowed
 
 import re
@@ -158,7 +159,7 @@ def _work(action, site, prompt, new, rounds, player):
         _show(player, title, body + extra)
         short = " ".join(body.split())[:400]
         _say(player, f"{name} cevap verdi" + (f" ({done} tur konuştuk)" if action == "develop" else "")
-             + f". Özet için cevabın başı: {short}" + (f" Kod şu klasörde: {extra.splitlines()[2]}" if extra else ""))
+             + f". Özet için cevabın başı: {outcome.untrusted('other-ai', short)}" + (f" Kod şu klasörde: {extra.splitlines()[2]}" if extra else ""))
     except Exception as e:
         _log(player, f"💬 {name}: {e}")
         _say(player, f"{name} ile yazışma yarıda kaldı: {e}")
