@@ -775,6 +775,17 @@ def _user_now(_tmp):
             from core import deadlines
             from memory.memory_manager import load_memory
             need(deadlines.told(load_memory()), "söylenen uyarı öbür cihazlara yazılmadı")
+            from core import away
+            from memory import memory_manager as mm
+            for key in list(deadlines.told(load_memory())):
+                mm.forget(deadlines.SAID + key, "notes")
+            sent = []
+            with patch.object(away, "should_push", lambda *_a: True), patch.object(away, "push_to_phones", lambda t, b: sent.append(b) or len(sent) - 1):
+                live._deadline_said = float("-inf")
+                live._deadline_once()
+                need(not deadlines.told(load_memory()), "telefona ulaşmayan uyarıyı söylenmiş saydı")
+                live._deadline_once()
+            need(len(sent) == 2 and "gün kaldı" in sent[1] and deadlines.told(load_memory()) and len(said) == 1, f"masada kimse yokken telefona bildirilmedi: {sent}")
     return True, "saat, teslim, liste, hatırlatma ve çalışma süresi oturuma gitti; bilinmeyen yazılmadı"
 
 

@@ -50,6 +50,24 @@ class Manner(unittest.TestCase):
             if "Süre:" not in q:                                  # quoted there as what NOT to say
                 self.assertEqual(manner.habits(q) - {"offer"}, set(), q)
 
+    def test_no_example_anywhere_teaches_the_robot_way(self):
+        """Every sentence quoted to the model as something to say."""
+        import ast
+        seen, bad = 0, []
+        for f in [ROOT / "main.py", *(ROOT / "core").glob("*.py"), *(ROOT / "plugins").glob("*.py")]:
+            if f.name == "manner.py":
+                continue
+            for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if not (isinstance(n, ast.Constant) and isinstance(n.value, str)):
+                    continue
+                for q in re.findall(r"'([^'\n]{12,220}[.?!])'", n.value):
+                    if "patron" in q:
+                        seen += 1
+                        if manner.habits(q) - {"offer"}:
+                            bad.append((f.name, q))
+        self.assertGreater(seen, 5)
+        self.assertEqual(bad, [])
+
     @unittest.skipUnless(NODE, "node not installed")
     def test_the_phone_counts_the_same(self):
         many = [[*CASES], ["Harika oldu!"] * 7, [f"Tabii patron, {w} bitti." for w in "abcdefg"], list(CASES)[8:10] * 6]

@@ -102,6 +102,8 @@ Bu makinede (8 GB) tam takım tek süreçte öldürülüyor; 8 parçada sırayla
 
 - Teslim yaklaşınca, FRIDAY sayfası açıkken telefon da haber verir. Söylendiği bilgisi ortak hafızada; telefonun söylediğini laptop yinelemez.
 
+- Laptop açık ama başında kimse yoksa uyarı telefona bildirim olarak gider; sayfa kapalı olsa da. Bildirim ulaşmazsa söylenmemiş sayılır.
+
 ## Yapılmadı / burada denenemedi
 
 - Yeni konuşma tarzı gerçek sesli oturumda duyulmadı; yalnız modele giden tarif denetlendi.

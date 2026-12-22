@@ -2428,7 +2428,11 @@ class FridayLive:
         now = datetime.now()
         if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600:      # two hand-ins are not two remarks in a row
             return
-        if not self.session or not 8 <= now.hour < 23 or self._user_away() or not self._is_idle_for_note():
+        if not 8 <= now.hour < 23:
+            return
+        from core import away
+        gone = away.should_push("deadline", away.input_idle_seconds())      # nobody at the desk: the phone, even with its page closed
+        if not gone and (not self.session or self._user_away() or not self._is_idle_for_note()):
             return
         memory = mm.load_memory()
         told = deadlines.told(memory)                 # shared: what the phone said is not said again here
@@ -2436,13 +2440,16 @@ class FridayLive:
         if hit is None:
             return
         key, name, day = hit
+        if gone and not away.push_to_phones("FRIDAY — teslim", f"{name}: {deadlines.say_day(day)}, {deadlines.left(day, now.date())}."):
+            return                                    # no phone took it: said when the user is back
         self._deadline_said = time.monotonic()
         today = now.date().isoformat()
         for old in [k for k in told if k.rsplit("|", 1)[-1] < today]:
             mm.forget(deadlines.SAID + old, "notes")
         mm.remember(deadlines.SAID + key, str((day - now.date()).days), "notes")
         self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
-        self.plugin_say(deadlines.instruction(name, day, now.date()))
+        if not gone:
+            self.plugin_say(deadlines.instruction(name, day, now.date()))
 
     async def _watch_home_once(self) -> None:
         """Home Assistant sensors (core/home_watch.py): doors/windows said as they change; smoke, gas,
