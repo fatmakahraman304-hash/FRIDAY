@@ -153,7 +153,7 @@ CATALOG = [
         ("Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün", ["tool:special_days/add", "tool:special_days/list", "tool:special_days/remove", "code:core/yearly.py:warning", "code:core/yearly.py:next_day"]),
         ("Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda)", ["tool:expenses/add", "tool:expenses/summary", "tool:expenses/list", "tool:expenses/remove", "tool:expenses/limit", "tool:expenses/excel", "code:core/expenses.py:kurus", "code:core/expenses.py:over", "code:core/expenses.py:write_xlsx"]),
         ("Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma", ["tool:flashcards/make", "tool:flashcards/add", "tool:flashcards/review", "tool:flashcards/mark", "tool:flashcards/list", "tool:flashcards/remove", "code:core/flashcards.py:answered", "code:core/flashcards.py:grade", "code:core/flashcards.py:board"]),
-        ("Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı", ["tool:habits/add", "tool:habits/done", "tool:habits/undo", "tool:habits/list", "tool:habits/remove", "code:core/habits.py:run_of"]),
+        ("Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı", ["tool:habits/add", "tool:habits/done", "tool:habits/undo", "tool:habits/list", "tool:habits/remove", "code:core/habit_log.py:run_of"]),
         ("Tek seferlik hatırlatma", ["tool:reminder"]),
         ("Günlük / haftalık / aylık rutin, şimdi çalıştır", ["tool:routines/add", "tool:routines/run_now"]),
         ("Sessiz saatler", ["tool:routines/quiet_hours", "tool:quiet_mode/on"]),

@@ -20,7 +20,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         from datetime import date
 
-        from core import habits as hb
+        from core import habit_log as hb
         from core.deadlines import parse_day
         p = parameters or {}
         action = str(p.get("action") or "list").strip().lower()

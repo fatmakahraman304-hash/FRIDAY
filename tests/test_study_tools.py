@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from core import flashcards as fc, habits as hb, open_data, sources as so
+from core import flashcards as fc, habit_log as hb, open_data, sources as so
 from core.trials import _kit
 
 

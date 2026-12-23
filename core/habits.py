@@ -1,78 +1,141 @@
-"""Something the user wants to do every day, or so many times a week: what was done, the run of it, no scolding. Kept on this computer."""
+"""Habits: what the user has FRIDAY do again and again, at about the same time.
+
+Every successful tool call the user asked for is noted (tool, its short
+arguments, the time) in a small file that survives restarts. `suggestions()`
+looks at the last three weeks: the same command on at least four different days
+within the same 90-minute window of the day is a habit, and FRIDAY may offer —
+once — to make it a routine ("Her akşam 21:00 civarı Spotify'ı açtırıyorsun;
+rutin yapayım mı?"). Nothing is ever set up without the user's yes.
+"""
 from __future__ import annotations
+from core.swallowed import note as _swallowed
 
+import json
+import math
 import threading
-from datetime import date, timedelta
+import time
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
 
-from core.library import fold
+WINDOW_DAYS = 21
+MIN_DAYS = 4
+SPREAD_MIN = 45            # minutes either side of the usual time
+KEEP_LINES = 5000
 
-MOST = 30
-_lock = threading.RLock()
+# tools that are not habits: looking things up about FRIDAY itself, memory, control of FRIDAY's own jobs
+SKIP = {"save_memory", "recall_memory", "undo", "routines", "job_control", "work_status", "self_check",
+        "self_update", "status_report", "background_tasks", "screen_process", "close_camera"}
+_lock = threading.Lock()
 
 
-def _path():
-    from core.identity import data_home
-    return data_home() / "habits.json"
+from core.identity import data_home
 
 
-def _day(text) -> date | None:
+def _dir() -> Path:
+    return data_home()
+
+
+LOG = _dir() / "habits.jsonl"
+OFFERED = _dir() / "habits_offered.json"
+
+
+def signature(tool: str, args: dict | None) -> str:
+    """The command in a stable short form: 'open_app: spotify'. Long free text is left out —
+    'search for X' with a new X every time is not the same command."""
+    vals = []
+    for k in sorted((args or {}).keys()):
+        v = (args or {}).get(k)
+        if isinstance(v, (str, int, float, bool)) and str(v).strip():
+            sv = " ".join(str(v).lower().split())
+            if len(sv) <= 40:
+                vals.append(sv)
+    return f"{tool}: {', '.join(vals[:4])}" if vals else tool
+
+
+def record(tool: str, args: dict | None, ok: bool = True, when: float | None = None) -> None:
+    if not ok or tool in SKIP:
+        return
+    from core.redact import clean_values
+    args = clean_values(args or {})
+    line = json.dumps({"t": when or time.time(), "tool": tool, "sig": signature(tool, args),
+                       "args": {k: v for k, v in (args or {}).items() if isinstance(v, (str, int, float, bool))}},
+                      ensure_ascii=False)
+    with _lock:
+        try:
+            LOG.parent.mkdir(parents=True, exist_ok=True)
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+            if LOG.stat().st_size > 2_000_000:          # keep the newest lines
+                lines = LOG.read_text(encoding="utf-8").splitlines()[-KEEP_LINES:]
+                LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def _events(now: float) -> list[dict]:
     try:
-        return date.fromisoformat(str(text))
-    except ValueError:
-        return None
+        rows = [json.loads(l) for l in LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError):
+        return []
+    since = now - WINDOW_DAYS * 86400
+    return [r for r in rows if r.get("t", 0) >= since]
 
 
-def load() -> list[dict]:
+def _offered() -> set:
     from core import statefile
-    return [{**h, "days": sorted({d for d in h.get("days") or [] if _day(d)}), "week": min(7, max(1, int(h.get("week") or 7)))}
-            for h in statefile.read(_path(), []) if isinstance(h, dict) and h.get("name")]
+    return {str(x) for x in statefile.read(OFFERED, [])}
 
 
-def save(items: list[dict]) -> None:
+def mark_offered(sig: str) -> None:
     from core import statefile
-    if not statefile.write(_path(), items):
-        raise OSError("alışkanlıklar yazılamadı")
+    statefile.write(OFFERED, sorted(_offered() | {sig}))
 
 
-def named(items: list[dict], name: str) -> dict | None:
-    q = fold(name).strip()
-    exact = [h for h in items if fold(h["name"]) == q]
-    near = [h for h in items if q and (q in fold(h["name"]) or fold(h["name"]) in q)]
-    return exact[0] if exact else near[0] if len(near) == 1 else None
+def _circular_mean(minutes: list[float]) -> float:
+    ang = [m / 1440 * 2 * math.pi for m in minutes]
+    x, y = sum(math.cos(a) for a in ang), sum(math.sin(a) for a in ang)
+    return (math.atan2(y, x) / (2 * math.pi) * 1440) % 1440
 
 
-def monday(day: date) -> date:
-    return day - timedelta(days=day.weekday())
+def _diff(a: float, b: float) -> float:
+    d = abs(a - b) % 1440
+    return min(d, 1440 - d)
 
 
-def run_of(h: dict, today: date) -> int:
-    """Days in a row (every day) or weeks in a row that reached the number (so many a week). Today, or this week, not done yet does not break it."""
-    have = {_day(d) for d in h["days"]}
-    if h["week"] == 7:
-        at = today if today in have else today - timedelta(days=1)
-        n = 0
-        while at in have:
-            n, at = n + 1, at - timedelta(days=1)
-        return n
-    at, n = monday(today), 0
-    if week_of(h, today) < h["week"]:
-        at -= timedelta(days=7)
-    while sum(at <= d < at + timedelta(days=7) for d in have) >= h["week"]:
-        n, at = n + 1, at - timedelta(days=7)
-    return n
+def suggestions(now: float | None = None) -> list[dict]:
+    """Habits not offered yet, strongest first:
+    {"sig", "tool", "args", "time": "HH:MM", "days": n, "weekdays_only": bool, "of_days": span}"""
+    now = now or time.time()
+    by_sig = defaultdict(list)
+    for r in _events(now):
+        by_sig[r["sig"]].append(r)
+    offered, out = _offered(), []
+    for sig, rows in by_sig.items():
+        if sig in offered:
+            continue
+        mins = [datetime.fromtimestamp(r["t"]).hour * 60 + datetime.fromtimestamp(r["t"]).minute for r in rows]
+        centre = _circular_mean(mins)
+        near = [r for r, m in zip(rows, mins) if _diff(m, centre) <= SPREAD_MIN]
+        days = {datetime.fromtimestamp(r["t"]).date() for r in near}
+        if len(days) < MIN_DAYS:
+            continue
+        centre = _circular_mean([datetime.fromtimestamp(r["t"]).hour * 60 + datetime.fromtimestamp(r["t"]).minute
+                                 for r in near])
+        hh, mm = int(centre // 60) % 24, int(round(centre % 60 / 5) * 5) % 60
+        weekdays_only = all(d.weekday() < 5 for d in days) and len(days) >= 5
+        out.append({"sig": sig, "tool": rows[-1]["tool"], "args": rows[-1].get("args", {}),
+                    "time": f"{hh:02d}:{mm:02d}", "days": len(days), "weekdays_only": weekdays_only,
+                    "of_days": WINDOW_DAYS})
+    out.sort(key=lambda h: -h["days"])
+    return out
 
 
-def week_of(h: dict, today: date) -> int:
-    return sum(monday(today) <= _day(d) <= today for d in h["days"])
-
-
-def line(h: dict, today: date) -> str:
-    unit, run, done = "gün" if h["week"] == 7 else "hafta", run_of(h, today), today.isoformat() in h["days"]
-    aim = "her gün" if h["week"] == 7 else f"haftada {h['week']}"
-    return f"{h['name']} ({aim}): bugün {'yapıldı' if done else 'henüz yok'}, bu hafta {week_of(h, today)}/{h['week']}" + (f", üst üste {run} {unit}" if run > 1 else "")
-
-
-def chart(h: dict, today: date, weeks: int = 6) -> str:
-    start = monday(today) - timedelta(days=7 * (weeks - 1))
-    rows = ["".join("■" if (start + timedelta(days=7 * w + d)).isoformat() in h["days"] else "·" if start + timedelta(days=7 * w + d) <= today else " " for d in range(7)) for w in range(weeks)]
-    return "\n".join(rows)
+def offer_text(h: dict) -> str:
+    when = "hafta içi her gün" if h["weekdays_only"] else "her gün"
+    return (f"[HABIT_SUGGESTION] Over the last {h['of_days']} days the user had you run {h['tool']} with "
+            f"{json.dumps(h['args'], ensure_ascii=False)} on {h['days']} different days, each time around {h['time']} "
+            f"({when}). In ONE short sentence, in their language, describe what they keep asking for and offer to do it "
+            f"automatically {when} at {h['time']}. Only if they say yes: routines(action=add, kind=prompt, "
+            f"time={h['time']}{', days=[1,2,3,4,5]' if h['weekdays_only'] else ''}, name=<a short name>, "
+            f"text=<the instruction in their words, e.g. 'Spotify'ı aç'>). If they say no, drop it.")

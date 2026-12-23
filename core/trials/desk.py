@@ -184,7 +184,7 @@ def _habits(tmp):
     """A run is counted, today not done yet does not break it, a missed day does; so many a week counts by weeks."""
     from datetime import date, timedelta
 
-    from core import habits as hb
+    from core import habit_log as hb
     today = date.today()
     with patch.object(hb, "_path", lambda: tmp / "h.json"):
         use("habits", {"action": "add", "name": "Eskiz"})
