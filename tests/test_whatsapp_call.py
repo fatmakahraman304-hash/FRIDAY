@@ -306,6 +306,38 @@ class Desk(unittest.TestCase):
             self.assertIn("answer", line.did)
             self.assertEqual(len(v.systems), 1, d.ui.logs)
 
+    def test_a_window_the_owner_opened_himself_is_left_alone(self):
+        line = FakeLine("ringing", name="Aile", group=True, own=True)
+        d, _ = self.desk(line, HELLO, clock=lambda: self.now)
+        d.groups, self.now = True, 1
+        since = d.tick(0.0)
+        line.more["own"] = False                                                    # the click is over, the window still open
+        self.now = 100
+        d.tick(since)
+        self.assertNotIn("answer", line.did)
+        line.phase = ""
+        d.tick(since)
+        line.phase = "ringing"                                                      # a real call afterwards
+        since = d.tick(0.0)
+        self.now = 200
+        d.tick(since)
+        self.assertTrue(self.wait(lambda: "answer" in line.did))
+
+    def test_never_left_in_a_call_whose_window_is_not_recognised(self):
+        line = FakeLine("ringing", name="Aile", group=True)
+
+        def press(what, title=""):
+            line.did.append(what)
+            line.phase, line.mic = "", 1
+            return {"ok": True}
+        line.press = press
+        now = [0.0]
+        d, v = self.desk(line, HELLO, clock=lambda: now.__setitem__(0, now[0] + 1) or now[0])
+        d.answer()
+        self.over(d)
+        self.assertIn("leave", line.did)
+        self.assertEqual(v.systems, [])
+
     def test_in_a_group_she_is_heard_only_when_addressed(self):
         line = FakeLine("ringing", name="Aile", group=True)
         now = [0.0]

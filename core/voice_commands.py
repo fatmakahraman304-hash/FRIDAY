@@ -76,6 +76,19 @@ _CALLS = [(re.compile(r"(?:friday )?(?:lutfen )?(?:" + rx + r")(?: lutfen| artik
     (r"(?:whats? ?ap+ )?aramayi (?:kapat|bitir|sonlandir)", "hangup"))]
 
 
+_OTHER = re.compile(r"(?:friday )?(?:lutfen )?(telegram|instagram|messenger)(?: ?(?:i|u|in|un))? (?:"
+                    r"(?P<on>takip et|takibe al|takibini ac|takip etmeye basla)|(?P<off>takip etme|takibi birak|takip etmeyi birak|takibini kapat)|"
+                    r"(?P<learn>sayfasini (?:ogren|tani|kaydet)))(?: lutfen| artik| simdi)?")
+
+
+def other_message_command(text: str) -> tuple[str, str]:
+    """("telegram", "watch_on") for an unmistakable order about another messaging app, else ("", "")."""
+    m = _OTHER.fullmatch(normalize_command(text))
+    if not m:
+        return "", ""
+    return m[1], "watch_on" if m["on"] else "watch_off" if m["off"] else "learn"
+
+
 def whatsapp_call_command(text: str) -> str:
     """The whatsapp_call tool's action for an unmistakable order, else ''. answer / take / hangup mean something
     only while a WhatsApp call rings or runs: the caller checks that."""

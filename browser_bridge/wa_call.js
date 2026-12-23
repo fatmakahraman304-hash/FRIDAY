@@ -48,7 +48,7 @@
     const {answer, decline} = ringer(), hang = find('hangup');
     if (answer && decline) {
       const t = lines(around(answer, decline)), all = t.join(' ');
-      return {phase: 'ringing', name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup|in this call|bu aramada|\bjoined\b|katıldı|(^|[\s•])from\s/i.test(all)};
+      return {phase: 'ringing', own: !!(navigator.userActivation && navigator.userActivation.isActive), name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup|in this call|bu aramada|\bjoined\b|katıldı|(^|[\s•])from\s/i.test(all)};
     }
     if (hang) {
       const t = lines(around(hang)), all = t.join(' ');

@@ -30,14 +30,20 @@ class WhatsAppError(RuntimeError):
     """A sentence for the user, in Turkish."""
 
 
-def _older(have: str) -> bool:
+def _older(have: str, needed: str = NEEDED) -> bool:
     try:
-        return tuple(map(int, have.split("."))) < tuple(map(int, NEEDED.split(".")))
+        return tuple(map(int, have.split("."))) < tuple(map(int, needed.split(".")))
     except ValueError:
         return True
 
 
 class WhatsApp:
+    """The steps every messaging page shares; core/telegram_web.py changes only the words and the extension's op names."""
+    app, op, needed = "WhatsApp", "wa", NEEDED
+    lock = LOCK
+    groups_loud = True                           # are groups announced? (not where a list is full of channels)
+    login_help = ("telefonunda WhatsApp › Bağlı cihazlar › Cihaz bağla ile karekodu okut, sonra yeniden söyle.")
+
     def __init__(self, bridge=None, sleep=time.sleep):
         self._bridge, self.sleep = bridge, sleep
 
@@ -48,44 +54,43 @@ class WhatsApp:
             if not chrome_bridge.available():
                 raise WhatsAppError(chrome_bridge.why_not())
             bridge = chrome_bridge.Bridge.get()
-            if _older(bridge.version):
-                raise WhatsAppError(f"Chrome'daki FRIDAY Köprüsü eski ({bridge.version or '?'}, gereken {NEEDED}); "
+            if _older(bridge.version, self.needed):
+                raise WhatsAppError(f"Chrome'daki FRIDAY Köprüsü eski ({bridge.version or '?'}, gereken {self.needed}); "
                                     "chrome://extensions sayfasında ⟳'ye bas.")
         return bridge.call(op, timeout, **kw)
 
     def step(self, kind, **kw) -> dict:
-        return self._call("wa", kind=kind, **kw) or {}
+        return self._call(self.op, kind=kind, **kw) or {}
 
     def ready(self, wait: float = 45, open_chrome: bool = True) -> None:
         """WhatsApp Web open and signed in, or a WhatsAppError that says what the owner has to do."""
         if self._bridge is None and open_chrome:
             from core import chrome_bridge
             chrome_bridge.ensure()
-        with LOCK:
-            self._call("wa_open", 60)
+        with self.lock:
+            self._call(self.op + "_open", 60)
             st: dict = {}
             for _ in range(max(1, int(wait))):
                 st = self.step("state")
                 if st.get("elsewhere"):
-                    raise WhatsAppError("WhatsApp Web başka bir pencerede açık; oradaki sekmeyi kapat ya da 'Burada kullan'a bas.")
+                    raise WhatsAppError(f"{self.app} Web başka bir pencerede açık; oradaki sekmeyi kapat ya da 'Burada kullan'a bas.")
                 if st.get("ready"):
                     return
                 if st.get("login"):
-                    self._call("wa_show")
-                    raise WhatsAppError("WhatsApp Web giriş istiyor. Pencereyi öne getirdim: telefonunda WhatsApp › Bağlı "
-                                        "cihazlar › Cihaz bağla ile karekodu okut, sonra yeniden söyle.")
+                    self._call(self.op + "_show")
+                    raise WhatsAppError(f"{self.app} Web giriş istiyor. Pencereyi öne getirdim: " + self.login_help)
                 self.sleep(1)
-            raise WhatsAppError("WhatsApp Web açıldı ama sohbet listesi gelmedi.")
+            raise WhatsAppError(f"{self.app} Web açıldı ama sohbet listesi gelmedi.")
 
     def chats(self) -> list:
-        with LOCK:
+        with self.lock:
             got = self.step("chats")
         if not got.get("ready"):
-            raise WhatsAppError("WhatsApp Web'in sohbet listesi görünmüyor.")
+            raise WhatsAppError(f"{self.app} Web'in sohbet listesi görünmüyor.")
         return got.get("chats") or []
 
     def contacts(self) -> list:
-        with LOCK:
+        with self.lock:
             got = self._call("wa_contacts", 60) or {}
         if not got.get("ok"):
             raise WhatsAppError(got.get("why") or "WhatsApp rehberi okunamadı.")
@@ -101,10 +106,10 @@ class WhatsApp:
 
     def open_chat(self, title: str, phone: str = "") -> str:
         """Open exactly this person's chat; returns the title WhatsApp shows for it."""
-        with LOCK:
+        with self.lock:
             got = self.step("open", title=title)
             if got.get("many") and not phone:
-                raise WhatsAppError(f"WhatsApp'ta '{title}' adıyla {got['many']} sohbet var; yanlış kişiye yazmamak için açmadım.")
+                raise WhatsAppError(f"{self.app}'ta '{title}' adıyla {got['many']} sohbet var; yanlış kişiye yazmamak için açmadım.")
             if not got.get("ok"):                             # not among the rows on screen: search for it
                 if not got.get("many") and self.step("search", text=title).get("ok"):
                     for _ in range(8):
@@ -115,11 +120,11 @@ class WhatsApp:
                     ok = bool(got.get("ok")) and self._opened(title, phone)
                     self.step("search", text="")
                     if got.get("many") and not phone:
-                        raise WhatsAppError(f"WhatsApp'ta '{title}' adıyla {got['many']} sohbet var; hangisi olduğunu bilemedim.")
+                        raise WhatsAppError(f"{self.app}'ta '{title}' adıyla {got['many']} sohbet var; hangisi olduğunu bilemedim.")
                     if ok:
                         return self.step("state")["open"]
                 if not phone:
-                    raise WhatsAppError(f"WhatsApp'ta '{title}' adlı bir sohbet bulamadım.")
+                    raise WhatsAppError(f"{self.app}'ta '{title}' adlı bir sohbet bulamadım.")
                 self._call("wa_phone", 60, phone=phone)
                 if not self._opened(title, phone, tries=60):
                     raise WhatsAppError(f"{title} için sohbet açılamadı; numarası WhatsApp'ta olmayabilir.")
@@ -129,13 +134,13 @@ class WhatsApp:
             return self.step("state")["open"]
 
     def read(self) -> dict:
-        with LOCK:
+        with self.lock:
             return self.step("read")
 
     def send(self, title: str, text: str, last: str) -> tuple[str, str]:
         """(outcome, id of the new message or the reason). `last`: id of the newest message when the text was written."""
         text = " ".join(text.split())
-        with LOCK:
+        with self.lock:
             typed = self.step("type", title=title, text=text)
             if not typed.get("ok"):
                 return ("draft" if typed.get("draft") else "failed"), typed.get("why") or "yazılamadı"

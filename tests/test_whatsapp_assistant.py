@@ -423,7 +423,7 @@ class Book(unittest.TestCase):
         from tests._main_import import load_main
         main, ran = load_main(), []
         live = SimpleNamespace(ui=Ui(), _plugin_registry=SimpleNamespace(run=lambda n, p, player=None: ran.append((n, p)) or "tamam"))
-        live._whatsapp_call_order = lambda text: False
+        live._whatsapp_call_order = live._other_message_order = lambda text: False
         with patch.object(plug, "_called_at", float("-inf")):
             self.assertTrue(main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et."))
             self.assertFalse(main.FridayLive._whatsapp_order(live, "WhatsApp'ı aç"))

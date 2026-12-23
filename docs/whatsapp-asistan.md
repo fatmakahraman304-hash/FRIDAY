@@ -24,7 +24,7 @@ içindeki `opWa` güncellenir. Kişisel hesapta otomasyon WhatsApp kurallarına 
 
 # WhatsApp aramaları
 
-Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.11.2) düğmelerine basar ve sesi taşır:
+Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.12.0) düğmelerine basar ve sesi taşır:
 karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal ses kablosu gerekmez.
 
 | Söyle | Ne olur |
@@ -43,3 +43,12 @@ Sınırlar (kodda): ilk cümlede yapay zekâ asistanı olduğunu söyler; kamera
 senin adın geçince (ve ona cevap verilirken) sesi duyulur; para, söz ve özel bilgide
 sana sorar; en çok 15 dakika; 45 saniye sessizlikte sorar, sonra kapatır. Konuşmanın yazısı ekranda gösterilir, diske yazılmaz.
 Aramanın sesi konuşma için Gemini'ye gider.
+
+# Diğer mesaj uygulamaları
+
+Telegram, WhatsApp yazışmasıyla aynı motoru kullanır (`core/telegram_web.py`, sayfa kodu `opTg`). "Telegram'ı takip et",
+"Telegram'da Ahmet'le sen ilgilen", "Telegram'da yazışmayı bırak". Kişi başına bir onay ayrıca sorulur. Haber verirken grup ve
+kanallar söylenmez. Telegram aramaları henüz yok.
+
+Instagram ve Messenger (facebook.com/messages): sayfaları henüz bilinmiyor. "Instagram sayfasını öğren" açık sayfanın iskeletini
+masaüstüne kaydeder; isimler ve mesajlar `x` ile gizlenir. Discord yok: kişisel hesabın otomasyonu yasak.

@@ -41,6 +41,9 @@ class FakeLine:
         self.did.append(cmd)
         return [{"armed": True}]
 
+    def leave(self):
+        self.did.append("leave")
+
     def mute(self, on):
         self.did.append(f"mute {on}")
 

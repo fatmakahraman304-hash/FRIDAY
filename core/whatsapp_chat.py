@@ -40,7 +40,7 @@ RISKY = re.compile(r"https?://\S+|www\.\S+|\b[A-Z]{2}\d{2}(?:\s?\w{4}){3,}|(?:\+
 
 DATES = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{1,2}[:.]\d{2}\b")
 
-PROMPT = """You are {assistant}, the personal AI assistant of {owner}. On WhatsApp you are writing with {person} on {owner}'s behalf.
+PROMPT = """You are {assistant}, the personal AI assistant of {owner}. On {app} you are writing with {person} on {owner}'s behalf.
 Write like a warm, capable human assistant would: short, natural messages in the language {person} writes in (Turkish by
 default, the polite plural unless they are informal), one thought at a time, no lists, no headings, no stock phrases. React to what they
 actually said LAST, keep the conversation going naturally. Match the tone {owner} uses with {person} in the older messages.
@@ -106,7 +106,7 @@ def think(job: dict, messages: list, first: bool) -> dict | None:
             lines.append(f"--- {assistant} took over ---")
     talk = "\n".join(lines) or "(henüz mesaj yok)"
     data = gemini.as_json(PROMPT.format(
-        assistant=assistant, owner=owner, person="the group " + job["name"] if job.get("group") else job["name"],
+        app=job.get("app") or "WhatsApp", assistant=assistant, owner=owner, person="the group " + job["name"] if job.get("group") else job["name"],
         group=GROUP.format(owner=owner) if job.get("group") else "", goal=job["goal"], notes=" | ".join(job["notes"]) or "-",
         first=("{0} has just asked you to write now: reply must NOT be empty.\n".format(owner) if job.get("must") else "") + (f"This is your FIRST message here: greet them and say you are {assistant}, {owner}'s AI assistant, then get "
                "to the point." if first else "You have already introduced yourself; do not do it again."),
@@ -117,11 +117,12 @@ def think(job: dict, messages: list, first: bool) -> dict | None:
 class Assistant:
     """The jobs and the watcher. One instance (get()); tests make their own."""
 
-    def __init__(self, driver=None, think=think, file: Path | None = None, clock=time.time):
+    def __init__(self, driver=None, think=think, file: Path | None = None, clock=time.time, tag: str = "whatsapp", tool: str = "whatsapp"):
         if driver is None:
             from core.whatsapp_web import WhatsApp
             driver = WhatsApp()
         self.driver, self.think, self.file, self.clock = driver, think, file or FILE, clock
+        self.app, self.tag, self.tool = getattr(driver, "app", "WhatsApp"), tag, tool
         self.ui = None
         self._mu = threading.RLock()
         self._thread: threading.Thread | None = None
@@ -141,14 +142,17 @@ class Assistant:
     def log(self, text):
         if self.ui:
             try:
-                self.ui.write_log(f"[whatsapp] {text}")
+                self.ui.write_log(f"[{self.tag}] {text}")
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
+
+    def _where(self) -> str:
+        return f" platform={self.tag}" if self.tool != "whatsapp" else ""
 
     def say(self, text):
         if self.ui and hasattr(self.ui, "request_say"):
             try:
-                self.ui.request_say("[WHATSAPP] " + text)
+                self.ui.request_say(f"[{self.tag.upper()}] " + text)
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
 
@@ -192,7 +196,7 @@ class Assistant:
                 self.save()
                 self.start()
                 return old
-            job = {"name": name, "phone": phone, "goal": goal, "notes": [], "handled": [], "sent": [], "introduced": False,
+            job = {"name": name, "app": self.app, "phone": phone, "goal": goal, "notes": [], "handled": [], "sent": [], "introduced": False,
                    "state": ACTIVE, "why": "", "nudge": True, "summary": "", "question": "", "started": self.clock(),
                    "last": self.clock(), "times": [], "count": 0, "tries": 0}
             self.jobs.append(job)
@@ -234,7 +238,7 @@ class Assistant:
         with self._mu:
             self._wake.set()
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="whatsapp-assistant", daemon=True)
+                self._thread = threading.Thread(target=self._run, name=f"{self.tag}-assistant", daemon=True)
                 self._thread.start()
 
     def _run(self) -> None:
@@ -255,14 +259,14 @@ class Assistant:
         now = time.monotonic()
         if not self._down_since:
             self._down_since = now
-            self.log(f"WhatsApp'a ulaşamıyorum: {why[:160]}")
+            self.log(f"{self.app}'a ulaşamıyorum: {why[:160]}")
             try:                                  # the tab may only have been closed: open it again, not Chrome itself
                 self.driver.ready(wait=20, open_chrome=False)
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
         elif now - self._down_since > 90 and not self._down_told:
             self._down_told = True
-            self.say(f"Tell the user in one sentence that WhatsApp cannot be followed right now: {why[:160]}")
+            self.say(f"Tell the user in one sentence that {self.app} cannot be followed right now: {why[:160]}")
 
     def tick(self) -> None:
         rows = self.driver.chats()
@@ -271,7 +275,7 @@ class Assistant:
         for job in [j for j in self.jobs if j["state"] == ACTIVE]:
             if self.clock() - job["last"] > SILENCE:
                 self.stop(job, "iki gündür yazışma yok")
-                self.say(f"Tell the user the WhatsApp job with {job['name']} was closed after two silent days. {job['summary']}")
+                self.say(f"Tell the user the {self.app} job with {job['name']} was closed after two silent days. {job['summary']}")
                 continue
             try:
                 self._serve(job, rows)
@@ -281,7 +285,9 @@ class Assistant:
     def _announce(self, rows: list) -> None:
         from core import whatsapp_contacts as book
         now = {r["title"]: (r["unread"], r["preview"]) for r in rows if r["unread"]}
-        groups = {r["title"] for r in rows if r.get("group") or book.is_group(r["title"])}
+        groups = {r["title"] for r in rows if r.get("group") or (self.tag == "whatsapp" and book.is_group(r["title"]))}
+        if not getattr(self.driver, "groups_loud", True):
+            now = {t: v for t, v in now.items() if t not in groups}
         told, self._told = self._told, now
         if told is None:
             return                                # what was waiting before is old news
@@ -294,9 +300,9 @@ class Assistant:
         for t in new:
             self.log(f"{t} yazdı: {now[t][1][:120]}")
         what = outcome.untrusted("whatsapp", "\n".join(f"{t}{' (group)' if t in groups else ''}: {now[t][1]}" for t in new[:5]))
-        self.say("New WhatsApp message(s). Tell the user who wrote, in one short sentence, and ask whether you should take care "
+        self.say(f"New {self.app} message(s). Tell the user who wrote, in one short sentence, and ask whether you should take care "
                  "of it. Read the text out only if they ask. Do not answer it yourself; if the user says to deal with that "
-                 "person, call whatsapp action=take_over. " + what)
+                 f"person, call {self.tool} action=take_over{self._where()}. " + what)
 
     def _serve(self, job: dict, rows: list) -> None:
         row = next((r for r in rows if fold(r["title"]) == fold(job["name"])), None)
@@ -426,18 +432,18 @@ class Assistant:
                 self.log(f"{job['name']} ← {reply} (gönderildiği henüz görülmedi)")
             else:
                 self.stop(job, "son mesajın gidip gitmediği görülemedi", PAUSED)
-                self.say(f"Tell the user the last WhatsApp message to {job['name']} could not be confirmed as sent; ask them "
+                self.say(f"Tell the user the last {self.app} message to {job['name']} could not be confirmed as sent; ask them "
                          "to look at the chat. You did not send it again.")
                 return
         job.update(last=now, tries=0, summary=str(got.get("summary") or job["summary"])[:600])
         self._pending.pop(job["name"], None)
         if status == "ask_owner":
             job["question"] = note or "Karşı taraf senin kararını bekliyor."
-            self.say(f"The WhatsApp chat with {job['name']} needs the user's decision. Ask them, and pass their answer on with "
-                     "whatsapp action=tell. " + outcome.untrusted("whatsapp", job["question"]))
+            self.say(f"The {self.app} chat with {job['name']} needs the user's decision. Ask them, and pass their answer on with "
+                     f"{self.tool} action=tell{self._where()}. " + outcome.untrusted("whatsapp", job["question"]))
         elif status == "done" and not job.get("done_told"):       # said once, not after every "teşekkürler"
             job["done_told"] = True
-            self.say(f"The WhatsApp conversation with {job['name']} reached its goal. Tell the user the result briefly; you keep "
+            self.say(f"The {self.app} conversation with {job['name']} reached its goal. Tell the user the result briefly; you keep "
                      "answering if they write again. " + outcome.untrusted("whatsapp", note or job["summary"]))
         self.save()
 
@@ -456,12 +462,12 @@ class Assistant:
         self.log(f"{job['name']}: {why[:160]}")
         if job["tries"] >= 4:
             self.stop(job, why[:200], PAUSED)
-            self.say(f"Tell the user the WhatsApp chat with {job['name']} is paused because it did not work: {why[:200]}")
+            self.say(f"Tell the user the {self.app} chat with {job['name']} is paused because it did not work: {why[:200]}")
         else:
             self.save()
 
     def status(self) -> str:
-        lines = ["WhatsApp takibi " + ("açık." if self.watching else "kapalı.")]
+        lines = [f"{self.app} takibi " + ("açık." if self.watching else "kapalı.")]
         for j in self.jobs:
             if j["state"] == ENDED:
                 continue
@@ -470,23 +476,32 @@ class Assistant:
         return "\n".join(lines)
 
 
-_one: Assistant | None = None
+PLATFORMS = ("whatsapp", "telegram")
+_all: dict[str, Assistant] = {}
 _guard = threading.Lock()
 
 
-def get(ui=None) -> Assistant:
-    global _one
+def _file(platform: str) -> Path:
+    return FILE if platform == "whatsapp" else FILE.with_name(f"{platform}_chats.json")
+
+
+def get(ui=None, platform: str = "whatsapp") -> Assistant:
     with _guard:
-        if _one is None:
-            _one = Assistant()
+        if platform not in _all:
+            if platform == "telegram":
+                from core.telegram_web import Telegram
+                _all[platform] = Assistant(Telegram(), file=_file(platform), tag=platform, tool="message_assistant")
+            else:
+                _all[platform] = Assistant()
         if ui is not None:
-            _one.ui = ui
-        return _one
+            _all[platform].ui = ui
+        return _all[platform]
 
 
 def resume(ui) -> None:
     """At start-up: go on with what the owner had left on (nothing is opened when nothing was)."""
-    if FILE.exists():
-        me = get(ui)
-        if me.wanted():
-            me.start()
+    for platform in PLATFORMS:
+        if _file(platform).exists():
+            me = get(ui, platform)
+            if me.wanted():
+                me.start()

@@ -123,3 +123,4 @@ browser_bridge/pairing.tmp
 /config/whatsapp_contacts.json*
 /config/whatsapp_chats.json*
 /config/whatsapp_calls.json*
+/config/telegram_chats.json*

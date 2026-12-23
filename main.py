@@ -84,7 +84,7 @@ except OSError as exc:
     raise
 import numpy as np
 from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command, whatsapp_call_command, whatsapp_command
+from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
 # The first window and local tools do not need Gemini's SDK. Deferred type
 # annotations keep these proxies cold until a real Live/config/tool response
 # first uses them; model IDs, payloads and provider routing stay unchanged.
@@ -2186,7 +2186,7 @@ class FridayLive:
         takipte" without calling the tool. Skipped when the model did call it for these words."""
         action = whatsapp_command(text)
         if not action:
-            return self._whatsapp_call_order(text)
+            return self._other_message_order(text) or self._whatsapp_call_order(text)
         from plugins import whatsapp
         if whatsapp.called_lately():
             return True
@@ -2198,6 +2198,19 @@ class FridayLive:
             if not result.startswith("status=started"):
                 self.ui.write_log(f"SYS: {result[:200]}")
         threading.Thread(target=go, daemon=True, name="whatsapp-order").start()
+        return True
+
+    def _other_message_order(self, text: str) -> bool:
+        platform, action = other_message_command(text)
+        if not action:
+            return False
+        from plugins import message_assistant as tool
+        if not tool.called_lately():
+            def go():
+                result = self._plugin_registry.run("message_assistant", {"platform": platform, "action": action}, player=self.ui)
+                if not result.startswith("status=started"):
+                    self.ui.write_log(f"SYS: {result[:400]}")
+            threading.Thread(target=go, daemon=True, name="message-order").start()
         return True
 
     def _whatsapp_call_order(self, text: str) -> bool:

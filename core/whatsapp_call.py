@@ -28,7 +28,7 @@ from core.whatsapp_chat import AI_WORDS
 from core.whatsapp_web import WhatsApp, WhatsAppError
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_calls.json"
-NEEDED = "1.11.2"
+NEEDED = "1.12.0"
 POLL = 1.5
 OWNER_FIRST = 10                 # seconds the owner has to answer an incoming call himself
 RING_LIMIT = 50                  # an outgoing call nobody answers
@@ -61,6 +61,10 @@ TOOLS = [{"function_declarations": [
     {"name": "ask_owner", "description": "Ask the owner something he has to decide. His answer arrives later as [OWNER].",
      "parameters": {"type": "OBJECT", "properties": {"question": {"type": "STRING"}}, "required": ["question"]}},
 ]}]
+
+
+class NoWindow(WhatsAppError):
+    """WhatsApp was told to open the call and no call window was ever recognised."""
 
 
 class CallLine(WhatsApp):
@@ -113,6 +117,9 @@ class CallLine(WhatsApp):
     def press(self, what: str, title: str = "") -> dict:
         got = self.order("press", what=what, data=title)
         return next((r for r in got if r.get("ok")), None) or (got[0] if got else {"ok": False, "why": "arama penceresi yok"})
+
+    def leave(self) -> None:
+        self._call("wa_leave", 20)
 
     def mute(self, on: bool) -> None:
         self._call("wa_mute", 10, on=on)
@@ -357,6 +364,7 @@ class CallDesk:
         self.talk: Talk | None = None
         self.ringing: dict = {}
         self._told = ""
+        self._his = False
         self._down = False
         data = statefile.read(self.file, {})
         self.on = bool(data.get("on"))
@@ -428,7 +436,7 @@ class CallDesk:
         """One look at the call window; returns when the present ringing began (0: nothing rings)."""
         st = self.line.look()
         if st.get("phase") != "ringing":
-            self.ringing, self._told = {}, ""
+            self.ringing, self._told, self._his = {}, "", False
             return 0.0
         now, name = self.clock(), st.get("name") or "Bilinmeyen biri"
         self.ringing = st
@@ -436,11 +444,13 @@ class CallDesk:
             self.last_group = (name, now)
         since = since or now
         kind = "grup araması" if st.get("group") else "görüntülü arama" if st.get("video") else ""
-        mine = not kind or self.groups
+        if st.get("own") and self._told != name:
+            self._his = True                                   # he has just clicked: he opened this "Join" window himself
+        mine = (not kind or self.groups) and not self._his
         if self._told != name:
             self._told = name
             self.log(f"{name} arıyor" + (f" ({kind})" if kind else "") + (f"; {OWNER_FIRST} saniye açmazsan ben açacağım" if mine else
-                     "; bunlara da bakmam için yeniden 'WhatsApp aramalarına sen bak' de"))
+                     "; bunu sen açtın, karışmıyorum" if self._his else "; bunlara da bakmam için yeniden 'WhatsApp aramalarına sen bak' de"))
         if mine and now - since >= OWNER_FIRST:
             self.answer()
             return 0.0
@@ -485,7 +495,7 @@ class CallDesk:
         return name
 
     def _whole_call(self, name, goal, incoming, group=False, join=False) -> None:
-        problem = ""
+        problem, unseen = "", False
         talk = None
         try:
             self.line.order("arm")
@@ -516,13 +526,15 @@ class CallDesk:
             self.log(f"{name}: hat açık, konuşuyorum")
             talk.run()
         except Exception as e:                                 # noqa: BLE001 — told below, and the line is always closed
-            problem = str(e) or type(e).__name__
+            problem, unseen = str(e) or type(e).__name__, isinstance(e, NoWindow)
         finally:
             handed = bool(talk and talk.handed)
             if not handed:
                 try:
                     if self.line.look().get("phase") in ("dialing", "talking", "open"):
                         self.line.press("hangup")
+                    elif unseen and (self.line.look().get("page") or {}).get("mic"):
+                        self.line.leave()                      # WhatsApp took the microphone but no call window is recognised: do not stay in there
                     elif join and self.line.look().get("phase") == "ringing":
                         self.line.press("decline")             # "Ignore": closes the window, the others notice nothing
                 except Exception as e:                         # noqa: BLE001
@@ -595,8 +607,9 @@ class CallDesk:
                 raise WhatsAppError("arama açılmadan kapandı" if incoming else "karşı taraf açmadı ya da meşgul")
             if passed > (20 if incoming else RING_LIMIT):
                 labels = ", ".join(st.get("labels") or []) or "yok"
-                raise WhatsAppError(f"hattın açıldığını göremedim; arama penceresi açık kaldıysa kapat (gördüğüm düğmeler: {labels})"
-                                    if incoming else "karşı taraf açmadı")
+                if incoming and not seen:
+                    raise NoWindow(f"hattın açıldığını göremedim, aramada kalmamak için sayfayı yeniledim (gördüğüm düğmeler: {labels})")
+                raise WhatsAppError("hat açılmadı" if incoming else "karşı taraf açmadı")
 
     def _report(self, name, talk, problem) -> None:
         if talk is None:

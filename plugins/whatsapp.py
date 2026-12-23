@@ -57,7 +57,7 @@ def _background(player, title, work):
         if player:
             try:
                 player.write_log(f"[whatsapp] {text.splitlines()[0]}")
-                player.request_say("[WHATSAPP] Tell the user the result briefly: " + text[:600])
+                player.request_say("[MESSAGES] Tell the user the result briefly: " + text[:600])
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
     threading.Thread(target=go, daemon=True, name="whatsapp-work").start()
@@ -90,9 +90,9 @@ def group_words(person: dict) -> str:
     return " Rehberinde bulamadım; bu bir grupsa herkes görür." if person.get("unknown") else ""
 
 
-def _take_over(me, player, name, goal):
+def _take_over(me, player, name, goal, who=None):
     from core import action_risk, confirm
-    person, problem = _who(name)
+    person, problem = (who or _who)(name)
     if problem:
         return problem
     running = next((j for j in me.jobs if j["state"] != "bitti" and action_risk.fold(j["name"]) == action_risk.fold(person["name"])), None)
@@ -102,40 +102,28 @@ def _take_over(me, player, name, goal):
     def go():
         me.driver.ready()
         me.take_over(person["name"], person["phone"], goal)
-        return outcome.started("whatsapp", person=person["name"], note="the conversation has begun; results will be told")
+        return outcome.started(me.tool, person=person["name"], note="the conversation has begun; results will be told")
 
     if running is not None or me.may_write(person["name"]):          # he already said yes to this person
-        _background(player, "WhatsApp yazışması",
+        _background(player, f"{me.app} yazışması",
                     lambda: (go(), f"{person['name']} ile yazışmaya devam ediyorum.")[1])
-        return outcome.started("whatsapp", person=person["name"], note="already approved; going on, no question needed")
+        return outcome.started(me.tool, person=person["name"], note="already approved; going on, no question needed")
     detail = (f"{'Grup' if person.get('group') else 'Kişi'}: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nAmaç: {goal}\n"
               "FRIDAY kendini yapay zekâ asistanın olarak tanıtır ve sen 'bırak' diyene kadar gelen mesajlara cevap verir.\n"
               "Bir daha onay sorulmaz." + group_words(person))
-    return confirm.request("whatsapp_take_over", "Bu kişiyle FRIDAY yazışsın mı?", detail, go,
-                           risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına yazışma"))
+    return confirm.request(f"{me.tag}_take_over", f"{me.app}: bu kişiyle FRIDAY yazışsın mı?", detail, go,
+                           risk=action_risk.Risk(action_risk.OUTBOUND, f"{me.app}'ta senin adına yazışma"))
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
     global _called_at
     _called_at = time.monotonic()
     try:
-        from core import action_risk, whatsapp_chat, whatsapp_contacts as book
+        from core import whatsapp_chat, whatsapp_contacts as book
         p = parameters or {}
         action = str(p.get("action") or "status").strip().lower()
         name = " ".join(str(p.get("name") or "").split())
         me = whatsapp_chat.get(player)
-        if action == "status":
-            return me.status()
-        if action == "watch_off":
-            me.watch(False)
-            return "WhatsApp takibini kapattım."
-        if action == "watch_on":
-            def on():
-                me.driver.ready()
-                me.watch(True)
-                return "WhatsApp takibi açıldı; biri yazınca söylerim."
-            _background(player, "WhatsApp takibi", on)
-            return outcome.started("whatsapp", what="watching for new messages")
         if action == "sync_contacts":
             def sync():
                 me.driver.ready()
@@ -154,37 +142,54 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if player and hasattr(player, "show_content") and book.load()["people"]:
                 player.show_content("WHATSAPP REHBERİ", book.summary() + "\n\n" + book.listing())
             return book.summary()
-        if action not in ("find", "take_over", "tell", "stop", "forget"):
-            return "take_over, tell, stop, status, watch_on, watch_off, sync_contacts, import_contacts, contacts ya da find."
-        if action == "stop" and not name:
-            live = [j for j in me.jobs if j["state"] != whatsapp_chat.ENDED]
-            for j in live:
-                me.stop(j)
-            return f"{len(live)} WhatsApp yazışmasını bıraktım." if live else "Süren bir WhatsApp yazışması yok."
-        if not name:
-            return "Kim?"
-        if action == "find":
+        if action == "find" and name:
             found = book.find(name)
             return "\n".join(f"{x['name'] or '(adsız)'}: {'+' + x['phone'] if x['phone'] else 'numarası görünmüyor'}"
                              for x in found[:10]) or f"Rehberde '{name}' yok."
-        if action == "take_over":
-            return _take_over(me, player, name, str(p.get("goal") or "").strip())
-        if action == "forget":
-            person = (_who(name)[0] or {"name": name})["name"]
-            for j in [j for j in me.jobs if action_risk.fold(j["name"]) == action_risk.fold(person)]:
-                me.stop(j)
-            me.forget(person)
-            return f"{person} ile yazışmıyorum; bir daha istersen önce onayını soracağım."
-        job = me.job(name)
-        if job is None:
-            return f"{name} ile süren bir yazışmam yok."
-        if action == "stop":
-            me.stop(job)
-            return f"{job['name']} ile yazışmayı bıraktım. {job['summary']}".strip()
-        words = str(p.get("message") or "").strip()
-        if not words:
-            return "Ne söyleyeyim?"
-        me.tell(job, words)
-        return outcome.started("whatsapp", person=job["name"], what="passing the user's words on")
+        return conversation(me, player, action, name, str(p.get("goal") or "").strip(), str(p.get("message") or "").strip(), _who)
     except Exception as e:                        # noqa: BLE001 — a plugin never raises
         return f"WhatsApp işinde hata: {e}"
+
+
+def conversation(me, player, action, name, goal, message, who) -> str:
+    """What every messaging platform can do: watch, take over, tell, stop, forget, status."""
+    from core import action_risk, whatsapp_chat
+    if action == "status":
+        return me.status()
+    if action == "watch_off":
+        me.watch(False)
+        return f"{me.app} takibini kapattım."
+    if action == "watch_on":
+        def on():
+            me.driver.ready()
+            me.watch(True)
+            return f"{me.app} takibi açıldı; biri yazınca söylerim."
+        _background(player, f"{me.app} takibi", on)
+        return outcome.started(me.tool, what="watching for new messages")
+    if action not in ("take_over", "tell", "stop", "forget"):
+        return "take_over, tell, stop, forget, status, watch_on ya da watch_off."
+    if action == "stop" and not name:
+        live = [j for j in me.jobs if j["state"] != whatsapp_chat.ENDED]
+        for j in live:
+            me.stop(j)
+        return f"{len(live)} {me.app} yazışmasını bıraktım." if live else f"Süren bir {me.app} yazışması yok."
+    if not name:
+        return "Kim?"
+    if action == "take_over":
+        return _take_over(me, player, name, goal, who)
+    if action == "forget":
+        person = (who(name)[0] or {"name": name})["name"]
+        for j in [j for j in me.jobs if action_risk.fold(j["name"]) == action_risk.fold(person)]:
+            me.stop(j)
+        me.forget(person)
+        return f"{person} ile yazışmıyorum; bir daha istersen önce onayını soracağım."
+    job = me.job(name)
+    if job is None:
+        return f"{name} ile süren bir yazışmam yok."
+    if action == "stop":
+        me.stop(job)
+        return f"{job['name']} ile yazışmayı bıraktım. {job['summary']}".strip()
+    if not message:
+        return "Ne söyleyeyim?"
+    me.tell(job, message)
+    return outcome.started(me.tool, person=job["name"], what="passing the user's words on")
