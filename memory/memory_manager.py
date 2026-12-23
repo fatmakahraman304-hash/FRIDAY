@@ -29,7 +29,9 @@ def get_base_dir() -> Path:
 
 BASE_DIR         = get_base_dir()
 from memory.continuity import data_dir, memory_words, recall_terms, related_word
+from memory import fact_history
 from memory.process_lock import FileRLock
+from memory.recall_words import same_meaning
 MEMORY_PATH      = data_dir() / "long_term.json"
 BACKUP_PATH      = MEMORY_PATH.with_suffix(".json.bak")        # the last good file, kept before every write
 ARCHIVE_PATH     = MEMORY_PATH.with_name("long_term_archive.json")   # what a full memory let go of — still searchable
@@ -246,6 +248,7 @@ def _write_memory(memory: dict) -> None:
     """Replace the complete file while the caller holds the memory lock."""
     _validate_memory(memory)
     MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    past = None
     with _staged_json(MEMORY_PATH, memory) as temporary:
         if MEMORY_PATH.exists():
             try:
@@ -254,6 +257,7 @@ def _write_memory(memory: dict) -> None:
             except (OSError, ValueError):
                 previous = None  # retain the last good backup
             if isinstance(previous, dict):
+                past = _past_after(previous, memory)
                 for path, timestamp in memory.get("_deleted", {}).items():
                     category, _, key = path.partition("/")
                     entries = previous.get(category, {})
@@ -265,6 +269,22 @@ def _write_memory(memory: dict) -> None:
                     tomb[path] = max(tomb.get(path, ""), timestamp)
                 _atomic_json(BACKUP_PATH, previous)
         os.replace(temporary, MEMORY_PATH)
+    if past is not None:                     # after the memory itself: a full disk may cost the past, never the present
+        try:
+            _atomic_json(_history_path(), past)
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+
+def _history_path() -> Path:
+    """What used to be true, always beside the memory in use (memory/fact_history.py)."""
+    return MEMORY_PATH.with_name("long_term_history.json")
+
+
+def _past_after(previous: dict, memory: dict) -> dict | None:
+    """The history file as it should be after this write, or None when nothing in it changes."""
+    past = fact_history.load(_history_path())
+    return past if fact_history.follow(past, previous, memory, skip=TOOL_RECORDS) else None
 
 
 def _archive(entries: dict) -> None:
@@ -317,11 +337,30 @@ def _recursive_update(target: dict, updates: dict) -> bool:
     return changed
 
 
+# Words a model adds or leaves out from one day to the next: "current_city" and "city" are one fact.
+_KEY_FILLER = {"current", "currently", "my", "user", "users", "the", "latest", "guncel", "simdiki", "kullanici", "kullanicinin"}
+
+
+def _known_key(memory: dict, category: str, key: str) -> str:
+    """The key this fact is already kept under, else the key as given. Two names for one fact would
+    leave "city: Izmir" standing beside "current_city: Ankara", and both would be believed."""
+    items = memory.get(category)
+    if not isinstance(items, dict) or key in items or str(key).startswith(TOOL_RECORDS):
+        return key
+    words = memory_words(_pretty(str(key))) - _KEY_FILLER
+    if not words:
+        return key
+    same = [k for k in items if not str(k).startswith(TOOL_RECORDS) and memory_words(_pretty(str(k))) - _KEY_FILLER == words]
+    return same[0] if len(same) == 1 else key
+
+
 def update_memory(memory_update: dict) -> dict:
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
     with _lock:
         memory = load_memory()
+        memory_update = {c: {_known_key(memory, c, k): v for k, v in items.items()} if isinstance(items, dict) and "value" not in items
+                         else items for c, items in memory_update.items()}
         if _recursive_update(memory, memory_update):
             tomb = memory.get("_deleted", {})
             for category, items in memory_update.items():
@@ -522,6 +561,10 @@ def _score(query_words: set[str], cat: str, key: str, value: str) -> tuple[int, 
             weight += 6
         elif term in category:
             weight += 2
+        elif same_meaning(term) & keys:              # "kardeşimin" ↔ sister_name (memory/recall_words.py)
+            weight += 5
+        elif same_meaning(term) & values:
+            weight += 3
         elif any(related_word(term, word) for word in words):
             weight += 1
         else:
@@ -550,6 +593,7 @@ def search_memory(query: str, limit: int = 8) -> str:
                     coverage, weight = _score(words, cat, key, val)
                     if coverage:
                         rows.append((coverage, weight - 1, cat, key, val + " (arşivden)"))
+    past = fact_history.load(_history_path())
     for cat, items in memory.items():
         if cat.startswith("_") or not isinstance(items, dict):
             continue                     # skip 'sessions', which is a list
@@ -558,6 +602,11 @@ def search_memory(query: str, limit: int = 8) -> str:
             if not val:
                 continue
             coverage, weight = _score(words, cat, key, val)
+            before = past.get(f"{cat}/{key}") or []
+            if before and not coverage:                      # asked by what it used to be
+                coverage, weight = _score(words, cat, key, " ".join(e["value"] for e in before))
+                weight -= 1
+            val += fact_history.told(before)
             if coverage or not (query or "").strip():
                 rows.append((coverage, weight, cat, key, val))
 
@@ -585,6 +634,7 @@ def all_entries_for_ui() -> list[dict]:
     """Flat list for the memory panel: what FRIDAY knows, and when it learned it.
     Sorted newest first so the panel opens on what changed most recently."""
     memory = load_memory()
+    past = fact_history.load(_history_path())
     rows = []
     for cat, items in memory.items():
         if cat.startswith("_") or not isinstance(items, dict):
@@ -598,13 +648,16 @@ def all_entries_for_ui() -> list[dict]:
                 "key":      key,
                 "value":    val,
                 "updated":  (entry.get("updated", "") if isinstance(entry, dict) else ""),
+                "before":   fact_history.told(past.get(f"{cat}/{key}") or []).strip(),
             })
     rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
     return rows
 
+MEMORY_CATEGORIES = ("identity", "instructions", "preferences", "projects", "relationships", "wishes", "notes")
+
+
 def remember(key: str, value: str, category: str = "notes") -> str:
-    valid = {"identity", "instructions", "preferences", "projects", "relationships", "wishes", "notes"}
-    if category not in valid:
+    if category not in MEMORY_CATEGORIES:
         category = "notes"
     update_memory({category: {key: {"value": value}}})
     return f"Remembered: {category}/{key} = {value}"
@@ -615,6 +668,8 @@ def forget(key: str, category: str = "notes") -> str:
         memory = load_memory()
         cat    = memory.get(category, {})
         archived = _load_archive().get(category, {})
+        if not (isinstance(archived, dict) and key in archived):
+            key = _known_key(memory, category, key)
         if key in cat or (isinstance(archived, dict) and key in archived):
             entry = cat.pop(key, None)
             deleted = memory.setdefault("_deleted", {})
@@ -625,12 +680,14 @@ def forget(key: str, category: str = "notes") -> str:
                     timestamps.append(str(version.get("updated", "")))
             deleted[path] = max(timestamps)
             memory[category] = cat
+            past = fact_history.load(_history_path()).get(path, [])     # what it used to be goes with it
             save_memory(memory)
             # Security audit M-7: "forget" now forgets everywhere this machine keeps it — the
             # archive copy is removed, not only hidden, and conversation lines that quote the
             # forgotten value are erased from the local journal.
             values = [v.get("value") for v in (entry, archived.get(key) if isinstance(archived, dict) else None)
                       if isinstance(v, dict)]
+            values += [e["value"] for e in past]
             if isinstance(archived, dict) and key in archived:
                 whole = _load_archive()
                 whole.get(category, {}).pop(key, None)

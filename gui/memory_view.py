@@ -240,7 +240,8 @@ class MemoryView(QWidget):
         line.setSpacing(10)
         txt = self._label(
             f"<b>{html.escape(_human(r['key']))}</b> "
-            f"<span style='color:{C.TEXT_MED}'>— {html.escape(str(r['value']))}</span>", 12, rich=True)
+            f"<span style='color:{C.TEXT_MED}'>— {html.escape(str(r['value']))}</span>"
+            + (f" <span style='color:{C.TEXT_DIM}'>{html.escape(str(r['before']))}</span>" if r.get("before") else ""), 12, rich=True)
         line.addWidget(txt, 1)
         line.addWidget(self._label(str(r.get("updated") or "—")[:10], 10, C.TEXT_DIM))
         rm = QPushButton("SİL")              # not ✕: that reads as "close"
