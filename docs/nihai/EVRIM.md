@@ -167,6 +167,16 @@ Kilit tek FRIDAY süreci içindir; ana hafıza ayrıca süreçler arası kilit k
 
 Takılan aracın kendisi durdurulamaz (Python iş parçacığı öldürmez); yalnız başkalarını engellemez. Mac/Linux'a özel komutlarda süre sınırı hâlâ yok.
 
+## Döngü 10 (2026-12-23, dal `friday/evrim-10`) — denetim neyi görüyorsa araç da onu alsın
+
+**Bulunan açık:** Yapay zekânın gönderdiği bilgiler araçtan hemen önce düzeltiliyordu, güvenlik denetimleri ise ham hâline bakıyordu.
+`"clear"` yerine `["clear"]` gelince "silinsin mi?" sorusu hiç sorulmuyor, araç yine de siliyordu (yapılacaklar listesi, protokol, rutin).
+Artık düzeltme en başta yapılır; bütün denetimler aracın alacağı sözlerin aynısını görür.
+
+**Bozuk bilgiyle zorlama:** Bütün araçlar dış dünyaya kapalı ortamda 34.800 kez bozuk bilgiyle çağrıldı.
+Python hatasıyla düşen farklı durum: önce 223, tek kapıdaki düzeltmeden sonra 2, onlar da giderildi. "belki" gibi bir söz artık "evet" sayılmaz.
+Araçların dışarıya bağlanan kısımları bu denemede kapalıydı; oralardaki hatalar bu ölçümün dışındadır.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
