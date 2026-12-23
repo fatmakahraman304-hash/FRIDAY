@@ -18,6 +18,7 @@ import string
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _DEPS_OK = False
 try:
@@ -838,6 +839,24 @@ async def _json_object(req) -> dict:
     return body if isinstance(body, dict) else {}
 
 
+_SEND_WAIT = 5.0                                  # seconds for one message to one phone
+_LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
+
+
+def _own_page(req) -> bool:
+    """Did our own page, opened on this computer, send this? Coming from 127.0.0.1 proves only that it came from this computer:
+    any website open in the browser here can send a request too. A browser names the site in Origin (and in Host, when a site has
+    pointed its own name at 127.0.0.1); both must be ours. A program without a browser sends no Origin."""
+    try:
+        host = urlsplit("//" + req.headers.get("host", ""))
+        if host.hostname not in _LOCAL_NAMES:
+            return False
+        origin = req.headers.get("origin")
+        return origin is None or (urlsplit(origin).scheme in ("http", "https") and urlsplit(origin).netloc == host.netloc)
+    except ValueError:
+        return False
+
+
 class DashboardServer:
 
     def __init__(self):
@@ -1097,22 +1116,25 @@ class DashboardServer:
             self._history.append(msg)
             if len(self._history) > 300:
                 self._history = self._history[-300:]
-        dead: set[WebSocket] = set()
-        for ws, token in list(self._clients.items()):
+
+        async def one(ws, token):
+            """True when this one is gone. A phone that fell asleep mid-message must not keep the others waiting."""
             try:
                 screen = self._screen_ws.get(ws)
                 if not screen and not self._valid(token):
-                    dead.add(ws)
-                    await ws.close(code=4001)
-                    continue
+                    await asyncio.wait_for(ws.close(code=4001), _SEND_WAIT)
+                    return True
                 if screen and msg.get("type") == "screen" and msg.get("target") not in ("all", screen):
-                    continue
-                await ws.send_json(msg)
+                    return False
+                await asyncio.wait_for(ws.send_json(msg), _SEND_WAIT)
+                return False
             except Exception:
-                dead.add(ws)
-        for ws in dead:
-            self._clients.pop(ws, None)
-            self._screen_ws.pop(ws, None)
+                return True
+        clients = list(self._clients.items())
+        for (ws, _token), gone in zip(clients, await asyncio.gather(*(one(*c) for c in clients))):
+            if gone:
+                self._clients.pop(ws, None)
+                self._screen_ws.pop(ws, None)
 
     async def revoke_all(self, keep: str = "") -> dict:
         """Every phone, tablet and TV out, NOW: remembered devices, live sessions, paired screens, a QR code
@@ -1200,7 +1222,7 @@ class DashboardServer:
     # ── FastAPI app ───────────────────────────────────────────────────────
 
     def _build_app(self) -> "FastAPI":
-        app = FastAPI(docs_url=None, redoc_url=None)
+        app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
         # The phone page of one computer talks to the other FRIDAY computers'
         # dashboards directly. Auth is a bearer token in a header (no cookies),
         # so allowing any origin exposes nothing a token does not already gate.
@@ -1593,6 +1615,8 @@ class DashboardServer:
                                     status_code=429)
             body = await _json_object(req)
             if body.get("local") and who in ("127.0.0.1", "::1"):
+                if not _own_page(req):
+                    return JSONResponse({"error": "Bu istek FRIDAY'ın kendi sayfasından gelmedi"}, status_code=403)
                 got = self._screens.add_local()
                 return JSONResponse({"state": "paired", **got})
             self._hello_throttle.record_failure(who)   # counts hellos: stops code farming
@@ -1865,9 +1889,9 @@ class DashboardServer:
                     if not self._valid(tok):
                         await websocket.close(code=4001)
                         break
-                    if data.get("type") == "command":
+                    if isinstance(data, dict) and data.get("type") == "command":
                         enc = data.get("enc", "")
-                        t   = self._decrypt(tok, enc) if enc else (data.get("text") or "").strip()
+                        t   = self._decrypt(tok, enc) if enc else str(data.get("text") or "").strip()
                         if self._realtime_active():
                             await websocket.send_json({"type": "realtime_command_status", **self._route_realtime_phone(tok, t)})
                             continue
@@ -1878,6 +1902,8 @@ class DashboardServer:
                                 self._wake_callback()
             except WebSocketDisconnect as _swallowed_exc:
                 _swallowed(_swallowed_exc)
+            except (ValueError, KeyError):           # not JSON, or not text: whoever sends that is not our page
+                await websocket.close(code=1003)
             finally:
                 self._clients.pop(websocket, None)
                 self._screen_ws.pop(websocket, None)
@@ -1907,7 +1933,7 @@ class DashboardServer:
         """
         from fastapi.responses import RedirectResponse
 
-        bounce = FastAPI(docs_url=None, redoc_url=None)
+        bounce = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
         @bounce.get("/{path:path}")
         async def _to_https(path: str, request: Request):
