@@ -95,6 +95,9 @@ def write_xlsx(rows: list[dict], folder: Path) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
+
+    from core.office_text import printable
+    rows = printable(rows)
     book = Workbook()
     sheet = book.active
     sheet.title = "Metraj"

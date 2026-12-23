@@ -56,6 +56,9 @@ def as_text(rows: list[dict]) -> str:
 def write_report(rows: list[dict], folder: Path, project: str = "") -> Path:
     """A Word file: a table per day, problems and decisions gathered at the end."""
     from docx import Document
+
+    from core.office_text import printable
+    rows, project = printable(rows), printable(project)
     doc = Document()
     title = "Şantiye defteri" + (f" — {project}" if project else "")
     doc.core_properties.title, doc.core_properties.author = title, ""

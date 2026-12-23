@@ -28,6 +28,7 @@ doc_compare.py
 expenses.py
 file_tidy.py
 file_to_device.py
+flashcards.py
 focus_mode.py
 folder_backup.py
 friday_everywhere.py
@@ -36,6 +37,7 @@ gallery.py
 gemini_accounts.py
 generate_image.py
 github_develop.py
+habits.py
 holo_desk.py
 home_alerts.py
 ifc_model.py
@@ -71,6 +73,7 @@ show_me.py
 site_diary.py
 site_tools.py
 smart_home.py
+sources.py
 special_days.py
 status_report.py
 studio_utilities.py

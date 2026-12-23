@@ -270,9 +270,11 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
             return "Could not extract text to convert."
         try:
             from docx import Document
+
+            from core.office_text import printable
             doc  = Document()
             doc.add_heading(path.stem, 0)
-            for para in text.split("\n\n"):
+            for para in printable(text).split("\n\n"):
                 if para.strip():
                     doc.add_paragraph(para.strip())
             out = _output_path(path, "converted", ".docx")

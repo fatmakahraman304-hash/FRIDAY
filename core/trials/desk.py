@@ -128,3 +128,72 @@ def _file_tidy(tmp):
             undo.undo_last()
         need(sorted(p.name for p in box.glob("*.jpg")) == ["benzer.jpg", "plan.jpg"], "eski adlar dönmedi")
     return True, "birebir aynı 2 kopyayı buldu, onayla attı, benzeri bıraktı; adları gösterdi, değiştirdi, geri aldı"
+
+
+@trial("flashcards", "sahte model")
+def _flashcards(tmp):
+    """Cards from a document go on the quiz board; right ones wait longer each time, wrong ones come back the same day, close ones are not called wrong."""
+    import time
+    from datetime import date, timedelta
+
+    from core import flashcards as fc, gemini
+    from core.trials._kit import Screen
+    (tmp / "ders.txt").write_text("Isı köprüsü, ısının yalıtımsız yerden kaçtığı noktadır.", encoding="utf-8")
+    asked, screen = [], Screen()
+    cards = [{"q": f"Soru {i}?", "a": a} for i, a in enumerate(("Isı köprüsü", "Yoğuşma", "Buhar kesici", "Işıma"))]
+    with patch.object(fc, "_path", lambda: tmp / "k.json"), patch("plugins.file_to_device.roots", lambda: [tmp]), patch.object(gemini, "as_json", lambda t, **_k: asked.append(t) or cards):
+        use("flashcards", {"action": "make", "deck": "Yapı fiziği", "document": "ders.txt"}, player=screen)
+        end = time.monotonic() + 10
+        while not screen.said and time.monotonic() < end:
+            time.sleep(.03)
+        need(screen.said and "4 yeni kart" in screen.said[0] and "yalıtımsız" in asked[0], f"belgeden kart yapmadı: {screen.said}")
+        use("flashcards", {"action": "review"}, player=screen)
+        _name, (topic, questions, grade), _k = next(o for o in screen.other if o[0] == "show_quiz")
+        need(len(questions) == 4 and all(q["answer"] in q["options"] and len(set(q["options"])) == 4 for q in questions), "şıklar yanlış")
+        need([grade(questions[0], questions[0]["answer"]), grade(questions[1], next(o for o in questions[1]["options"] if o != questions[1]["answer"]))] == [True, False], "şıkkı yanlış değerlendirdi")
+        by = {c["id"]: c for c in fc.load()["Yapı fiziği"]}
+        need(by[questions[0]["id"]]["due"] == (date.today() + timedelta(days=1)).isoformat() and by[questions[1]["id"]]["due"] == date.today().isoformat(), "tekrar günleri yanlış")
+        need("bugün 3" in use("flashcards", {"action": "list"}), "bugünün kartlarını yanlış saydı")
+        need(fc.close("ısı köprüsü nedir bu", "Isı köprüsü") is None and fc.close("12 cm", "15 cm") is False, "yakın cevabı yanlış saydı ya da farklı rakamı kabul etti")
+    return True, "belgeden 4 kart; bilinen yarına, bilinmeyen bugüne kaldı; yakın cevaba yanlış demedi"
+
+
+@trial("sources", "sahte künye servisi")
+def _sources(tmp):
+    """A DOI becomes an APA line with the publisher's own data; what the record lacks is said; the Word page has the italics; nothing is invented."""
+    from docx import Document
+
+    from core import open_data, sources as so
+    record = {"message": {"type": "journal-article", "title": ["Occupant-centric design"], "author": [{"given": "William", "family": "O'Brien"}, {"given": "Ayşe Işıl", "family": "Çelik"}],
+                          "container-title": ["Building and Environment"], "issued": {"date-parts": [[2020, 7]]}, "volume": "178", "page": "106-119", "DOI": "10.1016/j.x.2020.1"}}
+    with patch.object(so, "_path", lambda: tmp / "s.json"), patch.object(open_data, "_get", lambda _u, **_k: record), patch("actions.file_controller._get_documents", lambda: tmp):
+        said = use("sources", {"action": "add", "work": "Tez", "doi": "https://doi.org/10.1016/j.x.2020.1"})
+        need("O'Brien, W. ve Çelik, A. I. (2020). Occupant-centric design. Building and Environment, 178, 106–119. https://doi.org/10.1016/j.x.2020.1" in said and "(O'Brien ve Çelik, 2020)" in said, f"künye yanlış: {said}")
+        need("zaten var" in use("sources", {"action": "add", "work": "tez", "doi": "10.1016/j.x.2020.1"}), "aynı kaynağı iki kez yazdı")
+        said = use("sources", {"action": "add", "work": "Tez", "title": "Atmospheres", "authors": ["Peter Zumthor"]})
+        need("Zumthor, P. (t.y.)" in said and "yıl, yayınevi" in said, f"eksik bilgiyi söylemedi: {said}")
+        need("tutmuyor" in use("sources", {"action": "add", "work": "Tez", "isbn": "9783764374953"}), "yanlış ISBN'i kabul etti")
+        use("sources", {"action": "word", "work": "Tez"})
+        doc = Document(str(next((tmp / "FRIDAY" / "Kaynakça").glob("*.docx"))))
+        need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres."], "eğik yazılar yanlış")
+    return True, "DOI'den APA 7 künyesi ve metin içi gösterim; eksik yılı uydurmadı, bozuk ISBN'i kabul etmedi"
+
+
+@trial("habits")
+def _habits(tmp):
+    """A run is counted, today not done yet does not break it, a missed day does; so many a week counts by weeks."""
+    from datetime import date, timedelta
+
+    from core import habits as hb
+    today = date.today()
+    with patch.object(hb, "_path", lambda: tmp / "h.json"):
+        use("habits", {"action": "add", "name": "Eskiz"})
+        for back in (1, 2, 3, 5):
+            use("habits", {"action": "done", "name": "eskiz", "date": (today - timedelta(days=back)).isoformat()})
+        said = use("habits", {"action": "list"})
+        need("üst üste 3 gün" in said and "henüz yok" in said, f"üst üste gün yanlış: {said}")
+        need("üst üste 4 gün" in use("habits", {"action": "done", "name": "Eskiz"}) and "Zaten" in use("habits", {"action": "done", "name": "Eskiz"}), "bugünü iki kez yazdı ya da saymadı")
+        need("yazılamaz" in use("habits", {"action": "done", "name": "Eskiz", "date": (today + timedelta(days=1)).isoformat()}), "yarını yazdı")
+        h = {"name": "Spor", "week": 2, "days": [(hb.monday(today) - timedelta(days=d)).isoformat() for d in (7, 6, 14, 13)]}
+        need(hb.run_of(h, today) == 2, "haftalık diziyi yanlış saydı")
+    return True, "üst üste günleri ve haftaları doğru saydı; bugünün boş olması diziyi bozmadı"

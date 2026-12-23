@@ -94,6 +94,9 @@ ayrılan cihaz · çalan hatırlatma.
 | `presentation` | ✓ İşlem kartı «SUNUM» |
 | `folder_backup` | ✓ İşlem kartı «KLASÖR YEDEĞİ» |
 | `file_tidy` | ✓ İşlem kartı «DOSYA DÜZENİ» |
+| `flashcards` | ✓ İşlem kartı «TEKRAR KARTLARI» |
+| `sources` | ✓ İşlem kartı «KAYNAKÇA» |
+| `habits` | ✓ İşlem kartı «ALIŞKANLIK» |
 | `show_me` | ✓ İşlem kartı «İZLEYEREK ÖĞREN» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |

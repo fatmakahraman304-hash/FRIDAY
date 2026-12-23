@@ -12,7 +12,7 @@ from unittest.mock import patch
 from core import dictation, hold
 from core.trials import _kit
 
-TOOLS = ["file_tidy", "folder_backup", "presentation", "pdf_tools", "my_documents", "page_watch", "mcp_servers", "ifc_model", "doc_compare", "timers", "special_days", "expenses", "site_tools", "survey", "deadlines", "todo_list",
+TOOLS = ["habits", "sources", "flashcards", "file_tidy", "folder_backup", "presentation", "pdf_tools", "my_documents", "page_watch", "mcp_servers", "ifc_model", "doc_compare", "timers", "special_days", "expenses", "site_tools", "survey", "deadlines", "todo_list",
          "site_diary", "project_memory", "capacity_simulation", "studio_utilities", "thinking_studio", "chess", "search_history", "care_notes", "quiet_mode",
          "learned_rules", "core_modes", "screen_time", "day_report", "work_status"]
 JUNK = ["", None, " ", "x" * 5000, "🏠\u202e\x00", "'; DROP TABLE", 0, -1, 1e308, "nan", "inf", "-0", True, [], ["a"], {"a": 1}, "2026-02-30", "../../etc/passwd",
@@ -28,6 +28,7 @@ def actions(props: dict) -> list:
 
 
 class Junk(unittest.TestCase):
+    maxDiff = None
     ROUNDS = 12
 
     def test_every_tool_answers_in_words(self):
@@ -41,7 +42,7 @@ class Junk(unittest.TestCase):
             (box / "a.txt").write_text("Bir cümle.", encoding="utf-8")
             (box / "b.docx").write_bytes(b"PK\x03\x04")
             from core import expenses, timers
-            with _kit.approve(False), patch("core.tasks.web.fetch_document", side_effect=RuntimeError("ağ yok")), patch("plugins.file_to_device.roots", lambda: [box]), \
+            with _kit.approve(False), patch("core.open_data._get", side_effect=OSError("ağ yok")), patch("core.tasks.web.fetch_document", side_effect=RuntimeError("ağ yok")), patch("plugins.file_to_device.roots", lambda: [box]), \
                     patch("actions.file_controller._get_documents", lambda: box), patch.object(expenses, "_path", lambda: box / "g.json"), \
                     patch.object(timers, "_path", lambda: box / "t.json"), patch("memory.memory_manager.MEMORY_PATH", box / "m.json"), \
                     patch("memory.memory_manager.BACKUP_PATH", box / "m.json.bak"), patch("memory.memory_manager.ARCHIVE_PATH", box / "arsiv.json"), \

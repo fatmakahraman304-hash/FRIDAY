@@ -33,7 +33,9 @@ def run(parameters, player=None, session_memory=None):
             if len(raw) > 90000:
                 raise ValueError("Girdi çok uzun.")
             raw = json.loads(raw)
-        result = utilities.run(parameters.get("operation"), raw)
+        if not isinstance(parameters.get("operation"), str):
+            raise ValueError("Hangi hesap? Adı yazı olmalı.")
+        result = utilities.run(parameters["operation"], raw)
         return "status=done\n" + json.dumps(result, ensure_ascii=False, allow_nan=False)
     except (ValueError, TypeError, ArithmeticError, KeyError) as exc:
         return "status=failed\n" + str(exc)[:240]

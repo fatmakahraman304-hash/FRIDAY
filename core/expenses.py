@@ -125,7 +125,9 @@ def write_xlsx(items: list[dict], folder: Path, title: str) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
+    from core.office_text import printable
     from core.survey import _free
+    items = printable(items)
     book = Workbook()
     s = book.active
     s.title = "Giderler"

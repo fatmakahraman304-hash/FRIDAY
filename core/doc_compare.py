@@ -174,11 +174,13 @@ def write_docx(d: dict, folder: Path) -> Path:
     from docx import Document
     from docx.shared import RGBColor
 
+    from core.office_text import printable
     from core.survey import _free
+    d = printable(d)
     doc = Document()
     doc.core_properties.title, doc.core_properties.author = "Karşılaştırma", ""
     doc.add_heading("Karşılaştırma", 0)
-    doc.add_paragraph(report(d).split("\n")[0])
+    doc.add_paragraph(printable(report(d).split("\n")[0]))
 
     def write(par, sign, text):
         run = par.add_run(text + " ")

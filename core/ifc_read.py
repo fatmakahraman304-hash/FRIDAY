@@ -359,6 +359,7 @@ def write_xlsx(m: dict, folder: Path) -> Path:
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
 
+    from core.office_text import printable
     from core.survey import _free
     book = Workbook()
     book.remove(book.active)
@@ -367,7 +368,7 @@ def write_xlsx(m: dict, folder: Path) -> Path:
         s = book.create_sheet(title)
         s.append(head)
         for n, row in enumerate(rows, 2):
-            s.append(list(row))
+            s.append(printable(list(row)))
             for cell in s[n]:
                 if isinstance(cell.value, str):
                     cell.data_type = "s"                           # a name that begins with "=" is text, not a formula

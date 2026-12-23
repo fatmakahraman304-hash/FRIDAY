@@ -112,6 +112,8 @@ def write_docx(data: dict, folder: Path) -> Path:
     from docx import Document
 
     from core.deadlines import parse_day, say_day
+    from core.office_text import printable
+    data = printable(data)
     s, doc = data.get("result") or {}, Document()
     title = s.get("title") or data.get("name") or "Toplantı"
     start = datetime.fromtimestamp(float(data["start"]))
