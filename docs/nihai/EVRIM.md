@@ -24,8 +24,7 @@ Sorulan durumlar:
 
 Sorulmayan: "maili oku ve Ali'ye ilet", "son maili oku, sonra dosyayı sil" gibi senin istediğin işler.
 
-**Sınırı:** Bu bir garanti değil. Kelimelere bakar; çok dolaylı yazılmış bir saldırı ya da senin isteğinle aynı türden bir iş geçebilir. Onay
-kapısına hiç gelmeyen işleri (örneğin bir sayfa açmak) kapsamaz. Ekran ve web ajanında yalnız "FRIDAY'a emir veren metin" kuralı çalışır.
+**Sınırı:** Bu bir garanti değil. Kelimelere bakar; çok dolaylı yazılmış bir saldırı ya da senin isteğinle aynı türden bir iş geçebilir. Ekran ve web ajanında yalnız "FRIDAY'a emir veren metin" kuralı çalışır.
 
 ### P1 — Hafıza
 
@@ -45,6 +44,19 @@ kapısına hiç gelmeyen işleri (örneğin bir sayfa açmak) kapsamaz. Ekran ve
 
 Her pazartesi ve kilit dosyası değişince bilinen açıklar taranır (`dependency-cve.yml`; pazartesi taraması main'e girince başlar). Bugün tek kayıt var:
 Pillow CVE-2026-137940, ImageMath bölümünde. Düzeltilmiş sürümü henüz yok; FRIDAY o bölümü kullanmıyor.
+
+## Döngü 2 (2026-12-23, dal `friday/evrim-2`)
+
+| Bulunan | Önce | Şimdi |
+|---|---|---|
+| Okunan sayfadaki adrese senin bilgini ekleyip açtırmak | sorulmadan açılıyordu | ne gideceği yazılarak, Tam Yetki'de de soruluyor |
+| Donduran metin: özel hazırlanmış 40.000 harflik sayfa | döngü 1'in kendi kodunda 7–23 sn, eski modüllerde 8.000 harfte 0,5–6+ sn | döngü 1 kodunda en çok 15 ms; eski modüllerde kapatıldı (`tests/test_hostile_text.py`) |
+| Telefonda okunan sayfa kalıcı talimat yazabiliyor ya da laptopa komut yollatabiliyordu | engelsiz | talimat yazılmıyor, komut telefonda soruluyor |
+| Telefondan gelen komut laptopta "senin sözün" sayılmıyordu (döngü 1'in yan etkisi) | evde kimse yokken iş onay bekleyip kalabilirdi | senin sözün sayılıyor |
+| Telefonda Türkçe soruyla hafıza araması | İngilizce notu bulamıyordu | laptoptakiyle aynı sözlük: 30 sorunun en az 29'u, 24 yeni sorunun en az 21'i ilk üçte |
+
+**Sınırı:** Adres kontrolü, yalnız sitesi okunan metinden gelen adreslere bakar; anlamca yeniden yazılmış bir bilgi geçebilir. Google araması gibi
+bilinen sitelerde sormaz. Telefon tarafı gerçek telefonda denenmedi; kararları node ile, sayfanın açılışı başsız tarayıcıyla denendi.
 
 ## Araştırma
 
@@ -69,6 +81,5 @@ Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Oku
 
 1. **Araç seçme (P1).** Araç tarifleri modele yaklaşık 32 bin jeton. Konuya göre daraltmak hızlandırır, ama yanlış daraltma bir yeteneği görünmez
    yapar. Önce gerçek modelle doğru aracı seçme ölçülmeli; bunun için bir Gemini anahtarı gerekir.
-2. **Onaya gelmeyen dışa çıkışlar (P0).** Okunan metinden sonra açılan adreste kişisel bilgi taşınması.
-3. **Cümle sonu algılama (P2).** Smart Turn, laptopta mikrofonla.
-4. **Büyük dosyalar.** main.py yaklaşık 5.000 satır; davranış değiştirmeden bölünmeli.
+2. **Cümle sonu algılama (P2).** Smart Turn, laptopta mikrofonla.
+3. **Büyük dosyalar.** main.py yaklaşık 5.000 satır; davranış değiştirmeden bölünmeli.
