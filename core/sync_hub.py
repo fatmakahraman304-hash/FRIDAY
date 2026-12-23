@@ -2327,6 +2327,8 @@ def _run_command(cid: str, text: str, sender: str) -> None:
             _set_reply_locked(cid, "Bu bilgisayarda sesli oturum açık değil.")
         return
     try:
+        from core import provenance
+        provenance.user_said(text)              # said on the phone is said by the owner (the phone asks when a page wanted it)
         inject(f"[{sender} cihazından komut] {text}")
     except Exception as exc:
         with _state["lock"]:

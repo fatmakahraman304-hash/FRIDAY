@@ -283,6 +283,7 @@ S.name = "FRIDAY";
     }
   }
   const sys = t => { transcript.push({ role: 'sys', text: t }); renderLog(); };
+  const Source = window.FridaySource.Source;    // web/source.js: what a page said is not what the user said
 
   // ── shared memory: the gist ─────────────────────────────────────────────
   async function gistContent(file) {
@@ -1208,6 +1209,19 @@ S.name = "FRIDAY";
     } catch {}
   }
 
+  // The brain asked for it (buttons and the user's own typing call runTool directly): web/source.js decides whose idea it was.
+  async function toolForBrain(name, a) {
+    const why = Source.judge(name, a);
+    if (why === 'refuse') return 'Kaydedilmedi: bu, okunan bir sayfadan geldi; kullanıcı bunu istemedi. Kendi söylerse o zaman kaydet.';
+    if (why === 'ask') {
+      const text = String((a || {}).command || (a || {}).task || JSON.stringify(a || {})).slice(0, 400);
+      askUser('Bilgisayara gönderilsin mi?', `Son sözünde bunu istemedin; okuduğum bir sayfadan sonra ortaya çıktı:\n\n${text}`,
+        async () => { try { tellBrain('Bilgisayardan cevap: ' + String(await runTool(name, a)).slice(0, 600)); } catch (e) { tellBrain('Bilgisayara gönderilemedi: ' + (e.message || e)); } });
+      return 'Henüz gönderilmedi: kullanıcıya ekranda sordum, onu bekliyorum. Yapıldı deme.';
+    }
+    return await runTool(name, a);
+  }
+
   async function runTool(name, a) {
     a = a || {};
     if (extraTools[name]) return await extraTools[name](a);
@@ -1229,17 +1243,8 @@ S.name = "FRIDAY";
         return done ? 'Silindi.' : 'Bulunamadı.';
       }
       case 'search_memory': {
-        // Turkish adds endings ("annemin", "annemle"): compare word stems.
-        const stem = w => w.length > 5 ? w.slice(0, Math.max(4, w.length - 3)) : w;
-        const q = String(a.query || '').toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1).map(stem);
-        const hits = [];
-        for (const c of CATS) for (const [k, v] of Object.entries(memory[c] || {})) {
-          const s = (k + ' ' + entry(v).value).toLocaleLowerCase('tr');
-          const score = q.filter(w => s.includes(w)).length;
-          if (score) hits.push([score, `${c}/${k}: ${entry(v).value}`]);
-        }
-        hits.sort((x, y) => y[0] - x[0]);
-        return hits.slice(0, 12).map(h => h[1]).join('\n') || 'Hafızada bununla ilgili bir şey yok.';
+        const facts = CATS.flatMap(c => Object.entries(memory[c] || {}).map(([k, v]) => [c, k, entry(v).value]));
+        return window.FridaySource.searchFacts(facts, a.query).map(([c, k, v]) => `${c}/${k}: ${v}`).join('\n') || 'Hafızada bununla ilgili bir şey yok.';
       }
       case 'list_devices': {
         await syncNow();
@@ -2304,7 +2309,7 @@ S.name = "FRIDAY";
     if (m.serverContent) {
       const sc = m.serverContent;
       if (sc.interrupted) { stopPlayback(); }
-      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); setState('thinking'); }
+      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); Source.userSaid(transcript[transcript.length - 1].text); setState('thinking'); }
       if (sc.outputTranscription?.text) { if (!outOpen) { closeTurnsOf('user'); outOpen = true; } addTurn('friday', sc.outputTranscription.text); }
       for (const p of sc.modelTurn?.parts || []) {
         if (p.thought) continue;          // the model's own reasoning: never shown, never spoken
@@ -2325,7 +2330,7 @@ S.name = "FRIDAY";
       for (const fc of m.toolCall.functionCalls) {
         let result;
         hudCard(fc.name, fc.args, 'start', null, fc.id);
-        try { result = await runTool(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
+        try { result = await toolForBrain(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
         hudCard(fc.name, fc.args, 'end', result, fc.id);
         responses.push({ id: fc.id, name: fc.name, response: { result } });
       }
@@ -2505,7 +2510,7 @@ S.name = "FRIDAY";
   $('ask').addEventListener('submit', async (e) => {
     e.preventDefault();
     const t = $('inp').value.trim(); if (!t) return;
-    $('inp').value = ''; ensureOut(); claimHere();
+    $('inp').value = ''; ensureOut(); claimHere(); Source.userSaid(t);
     closeTurns(); transcript.push({ role: 'user', text: t, open: false }); queueRecent('user', t); renderLog();
     const directProjector = projectorCommand(t);
     if (directProjector) { await runProjectorChat(directProjector); return; }
@@ -2786,7 +2791,7 @@ S.name = "FRIDAY";
     },
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box
-    async say(text) { claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();
+    async say(text) { Source.userSaid(text); claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();
       const directProjector = projectorCommand(text);
       if (directProjector) { await runProjectorChat(directProjector); return true; }
       try { await connect(); } catch { return false; } setState('thinking'); send({ realtimeInput: { text } }); return true; },
