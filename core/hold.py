@@ -114,7 +114,13 @@ def engage(why: str = "") -> list[str]:
     def servers():
         from core import mcp_client
         mcp_client.close_all()
-    for part in (jobs, tasks, web, code, question, servers):
+    def watching():
+        from core import demonstration
+        if demonstration.on():
+            demonstration.stop()
+            demonstration.clear()
+            stopped.append("izleme (kaydedilmedi)")
+    for part in (watching, jobs, tasks, web, code, question, servers):
         try:
             part()
         except Exception as exc:

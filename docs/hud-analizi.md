@@ -90,6 +90,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `timers` | ✓ İşlem kartı «SAYAÇ» |
 | `special_days` | ✓ İşlem kartı «ÖNEMLİ GÜN» |
 | `expenses` | ✓ İşlem kartı «GİDER» |
+| `show_me` | ✓ İşlem kartı «İZLEYEREK ÖĞREN» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |

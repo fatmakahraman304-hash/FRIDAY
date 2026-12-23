@@ -97,6 +97,8 @@ CATALOG = [
                                                                "code:core/screen_agent.py:default_decide"]),
         ("Kullanıcı fareyi oynatınca kontrolü bırakma", ["code:core/screen_agent.py:mouse_pos"]),
         ("Önemli adımda onay, parola yazmama", ["code:core/screen_agent.py:hud_confirm", "code:core/confirm.py:request"]),
+        ("Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar", ["tool:show_me/start", "tool:show_me/stop", "tool:show_me/list", "tool:show_me/show", "tool:show_me/forget", "tool:show_me/run",
+                                                                                          "code:core/demonstration.py:_click", "code:core/demonstration.py:_clean", "code:core/screen_agent.py:save_shown"]),
         ("Öğrendiği iş tariflerini hatırlama", ["code:core/screen_agent.py:save_recipe"]),
     ]),
     ("F", "İnternet ve tarayıcı", [
@@ -475,6 +477,7 @@ TRIED_BY = {
     "Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün": ["try:special_days"],
     "Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda)": ["try:expenses"],
     "Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla": ["try:scanned_pdf"],
+    "Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar": ["try:show_me"],
     "Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi": ["try:ifc_model"],
     "Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi": ["try:survey"],
     "Şantiye defteri: telefonda not, laptopta Word raporu": ["try:site_diary"],

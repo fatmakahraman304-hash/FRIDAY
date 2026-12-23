@@ -180,7 +180,7 @@ def similar_recipes(goal: str, path: Path = RECIPES, limit: int = 2) -> list:
         score = len(want & have) / max(1, len(want | have))
         if score >= 0.34:
             scored.append((score, r))
-    return [r for _, r in sorted(scored, key=lambda x: -x[0])[:limit]]
+    return [r for _, r in sorted(scored, key=lambda x: (not x[1].get("shown"), -x[0]))[:limit]]      # what the user showed comes first
 
 
 def save_recipe(goal: str, app: str, steps: list, path: Path = RECIPES) -> None:
@@ -188,13 +188,30 @@ def save_recipe(goal: str, app: str, steps: list, path: Path = RECIPES) -> None:
               for s in steps if s.ok and s.changed and s.action != "wait"][:20]
     if not useful:
         return
-    rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != goal.casefold()]
-    rows.append({"goal": goal[:200], "app": app[:60], "steps": useful, "at": int(time.time())})
+    rows = load_recipes(path)
+    if any(r.get("shown") and r.get("goal", "").casefold() == goal.casefold() for r in rows):
+        return                                                     # the user's own way is not replaced by FRIDAY's
+    _write_recipe({"goal": goal[:200], "app": app[:60], "steps": useful, "at": int(time.time())}, path)
+
+
+def save_shown(goal: str, app: str, steps: list, path: Path | None = None) -> None:
+    """A job the user showed (core/demonstration.py); showing it again replaces it."""
+    _write_recipe({"goal": goal[:200], "app": app[:60], "steps": steps, "at": int(time.time()), "shown": True}, path or RECIPES)
+
+
+def forget_recipe(goal: str, path: Path | None = None) -> None:
+    _write_recipe({"goal": goal}, path or RECIPES, keep=False)
+
+
+def _write_recipe(row: dict, path: Path, keep: bool = True) -> None:
+    rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != row["goal"].casefold()] + ([row] if keep else [])
+    while len(rows) > MAX_RECIPES:                                 # the oldest of FRIDAY's own goes first
+        rows.remove(next((r for r in rows if not r.get("shown")), rows[0]))
     try:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rows[-MAX_RECIPES:], ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(path)
     except OSError as _swallowed_exc:
         _swallowed(_swallowed_exc)
@@ -206,7 +223,11 @@ def recipe_hint(recipes: list) -> str:
     lines = []
     for r in recipes:
         steps = " → ".join(f"{s['action']}" + (f" '{s['target']}'" if s.get("target") else "")
-                           + (f" «{s['text']}»" if s.get("text") else "") for s in r.get("steps", [])[:12])
+                           + (f" «{s['text']}»" if s.get("text") else "") for s in r.get("steps", [])[:60 if r.get("shown") else 12])
+        if r.get("shown"):
+            lines.append(f"- KULLANICI SANA GÖSTERDİ, bu sırayı izle: \"{r.get('goal')}\" ({r.get('app') or '?'}): {steps}. "
+                         "“[kullanıcı kendisi yazar]” geçen yerde dur, ona bırak.")
+            continue
         lines.append(f"- \"{r.get('goal')}\" ({r.get('app') or '?'}): {steps}")
     return "BENZER BİR İŞİ DAHA ÖNCE BÖYLE BAŞARDIN (ekran farklıysa uyarla):\n" + "\n".join(lines)
 

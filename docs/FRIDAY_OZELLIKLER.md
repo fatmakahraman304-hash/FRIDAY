@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-199 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+200 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -56,6 +56,7 @@
 - Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et — `screen_agent/start, screen_agent/resume`
 - Kullanıcı fareyi oynatınca kontrolü bırakma
 - Önemli adımda onay, parola yazmama
+- Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar — `show_me/start, show_me/stop, show_me/list, show_me/show, show_me/forget, show_me/run`
 - Öğrendiği iş tariflerini hatırlama
 
 ## F. İnternet ve tarayıcı

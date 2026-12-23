@@ -1081,6 +1081,80 @@ def _scanned_pdf(tmp):
     return True, f"taranmış sayfayı Windows okudu ({pdf_ocr.language()})" if real else "bu bilgisayarda yazı tanıma yok; bağlantı sahte okuyucuyla denendi"
 
 
+@trial("show_me", "sahte ekran")
+def _show_me(tmp):
+    """The user does a job, FRIDAY notes the controls and not the password; asked for it later, the agent gets the shown way first."""
+    import os
+    import time
+    import types
+
+    from core import demonstration as demo, screen_agent as sa
+    from plugins import screen_agent as plug
+
+    class Eyes:
+        """A window whose user clicks Kullanıcı, types, clicks Parola, types, clicks Giriş."""
+        script = [("k", "ayse"), ("p", "cokgizli"), ("g", "")]
+        fields = {"k": ("edit", "Kullanıcı", False), "p": ("edit", "Parola", True), "g": ("button", "Giriş", False)}
+
+        def __init__(self):
+            self.t0, self.cursor, self.values = time.monotonic(), "g", {"k": "", "p": ""}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            pass
+
+        def _where(self):
+            n, part = divmod(time.monotonic() - self.t0 - .3, .5)
+            return int(n), part
+
+        def down(self, code):
+            n, part = self._where()
+            if not 0 <= n < 3:
+                return False
+            if part > .1:
+                self.cursor = self.script[n][0]
+            if part > .35:
+                self.values[self.cursor] = self.script[n][1]
+            return code == 1 and part < .1
+
+        def pointer(self):
+            return self._where()[0] * 50, 10
+
+        def _of(self, k):
+            kind, name, secret = self.fields[k]
+            return {"kind": kind, "name": name, "secret": secret, "value": "" if secret else self.values.get(k, ""), "id": k, "again": lambda: self._of(k)}
+
+        def at(self, _x, _y):
+            return self._of(self.script[self._where()[0]][0])
+
+        def focused(self):
+            return self._of(self.cursor)
+
+        def window(self):
+            return "portal.exe", "Portal", False
+    goals = []
+    with patch.object(sa, "RECIPES", tmp / "tarif.json"), patch.object(demo, "Eyes", Eyes), \
+            patch.object(plug, "_start", lambda _p, goal, *_a, **_k: goals.append((goal, sa.recipe_hint(sa.similar_recipes(goal, sa.RECIPES)))) or "başladı"):
+        need("yok" in use("show_me", {"action": "list"}), "gösterilmemiş işi saydı")
+        fake_os = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith("__")})
+        fake_os.name = "nt"
+        with patch.dict("sys.modules", {"os": fake_os}):
+            need("İzliyorum" in use("show_me", {"action": "start", "name": "portala gir"}, Screen()), "izlemeye başlamadı")
+        time.sleep(2.1)
+        scr = Screen()
+        need("5 adım" in use("show_me", {"action": "stop"}, scr) and scr.shown, f"gösterileni kaydetmedi: {scr.shown}")
+        text = use("show_me", {"action": "show", "name": "portala gir"})
+        need("“Kullanıcı”: yaz → ayse" in text and "“Giriş”: tıkla" in text, f"adımlar yanlış: {text}")
+        need("cokgizli" not in (tmp / "tarif.json").read_text(encoding="utf-8") and "[kullanıcı kendisi yazar]" in text, "parolayı kaydetti")
+        need("portala gir: 5 adım" in use("show_me", {"action": "list"}), "listede yok")
+        use("show_me", {"action": "run", "name": "portala gir"}, Screen())
+        need(goals and "KULLANICI SANA GÖSTERDİ" in goals[0][1] and "ayse" in goals[0][1], "gösterilen yol işi yapana ulaşmadı")
+        need("Unuttum" in use("show_me", {"action": "forget", "name": "portala gir"}) and "yok" in use("show_me", {"action": "list"}), "unutmadı")
+    return True, "tıklanan yerleri ve yazılanı öğrendi, parolayı kaydetmedi; işi yapana önce gösterileni verdi"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""
