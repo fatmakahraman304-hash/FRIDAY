@@ -280,6 +280,28 @@ class Book(unittest.TestCase):
         self.assertIn("randevu", asked.call_args.args[2])
         self.assertEqual(me.jobs, [])                                             # nothing before the yes
 
+    def test_an_order_is_not_left_to_the_model(self):
+        from core.voice_commands import whatsapp_command as cmd
+        for said, action in {"WhatsApp'ı takip et.": "watch_on", "whatsapi takip et": "watch_on", "WhatsApp takibini kapat": "watch_off",
+                             "WhatsApp'ı takip etmeyi bırak": "watch_off", "WhatsApp rehberimi al": "sync_contacts",
+                             "WhatsApp'ı aç": "", "WhatsApp'ı kapat": "", "WhatsApp'ı takip ediyor musun": ""}.items():
+            self.assertEqual(cmd(said), action, said)
+
+    def test_main_runs_the_order_once(self):
+        import time
+        from types import SimpleNamespace
+        from tests._main_import import load_main
+        main, ran = load_main(), []
+        live = SimpleNamespace(ui=Ui(), _plugin_registry=SimpleNamespace(run=lambda n, p, player=None: ran.append((n, p)) or "tamam"))
+        with patch.object(plug, "_called_at", float("-inf")):
+            self.assertTrue(main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et."))
+            self.assertFalse(main.FridayLive._whatsapp_order(live, "WhatsApp'ı aç"))
+            time.sleep(0.2)
+        with patch.object(plug, "_called_at", time.monotonic()):               # the model did it itself
+            main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et.")
+            time.sleep(0.1)
+        self.assertEqual(ran, [("whatsapp", {"action": "watch_on"})])
+
     def test_private_files_stay_out_of_git(self):
         ignore = (ROOT / ".gitignore").read_text("utf-8")
         for name in ("whatsapp_contacts.json", "whatsapp_chats.json"):

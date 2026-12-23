@@ -156,7 +156,9 @@ class Assistant:
             self.save()
 
     def watch(self, on: bool) -> None:
-        self.watching, self._told = on, None
+        if not (on and self.watching and self._thread and self._thread.is_alive()):
+            self._told = None                     # asked again while it runs: nothing new is forgotten
+        self.watching = on
         self.save()
         if on:
             self.start()

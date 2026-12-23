@@ -51,3 +51,24 @@ _CLOSE_COMMANDS = {
 def is_close_command(text: str) -> bool:
     """Yalnızca FRIDAY'ı kapatma niyeti açık olan tam komutları kabul et."""
     return normalize_command(text) in _CLOSE_COMMANDS
+
+
+# WhatsApp takibi ve rehberi: modelin "zaten takipte" deyip aracı çağırmadığı görüldü (23.12.2026); bu kesin
+# ifadeler modele bırakılmaz.
+_WA = r"(?:friday )?(?:lutfen )?(?:whats? ?ap+|vats? ?ap+|wats? ?ap+|wp)(?:i|yi|u)?(?: (?:i|yi|u))?(?: (?:mesajlarim[ia]|mesajlari|takibini|takibi))?"
+_WA_END = r"(?: lutfen| artik| simdi)?"
+_WHATSAPP = [(re.compile(rf"{_WA} (?:{verbs}){_WA_END}"), action) for verbs, action in (
+    ("takip et|takip eder misin|takip etmeye basla|takibe al|izle|dinle|ac|baslat", "watch_on"),
+    ("takip etme|takip etmeyi birak|takibi birak|izleme|dinleme|birak|kapat|durdur", "watch_off"),
+    ("rehberim?i? ?(?:al|kaydet|oku|cek|esitle|analiz et)", "sync_contacts"))]
+
+
+def whatsapp_command(text: str) -> str:
+    """The whatsapp tool's action for an unmistakable order, else ''. Opening the app itself is not one."""
+    said = normalize_command(text)
+    for rx, action in _WHATSAPP:
+        if rx.fullmatch(said):
+            if re.search(r" (ac|baslat|birak|kapat|durdur)\b", said) and "taki" not in said:
+                return ""                             # "WhatsApp'ı aç / kapat": the application
+            return action
+    return ""

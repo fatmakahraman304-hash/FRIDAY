@@ -7,6 +7,7 @@ arka planda kullanır (core/whatsapp_web.py); rehber yalnız bu bilgisayarda dur
 from __future__ import annotations
 
 import threading
+import time
 
 from core import outcome
 from core.swallowed import note as _swallowed
@@ -14,7 +15,8 @@ from core.swallowed import note as _swallowed
 PLUGIN = {
     "name": "whatsapp",
     "description": (
-        "FRIDAY as the user's assistant on WhatsApp. action='take_over': FRIDAY herself CARRIES ON a whole conversation with "
+        "FRIDAY as the user's assistant on WhatsApp. Whether something is being followed is known ONLY from this tool, never "
+        "from what was said before: call it every time the user asks. action='take_over': FRIDAY herself CARRIES ON a whole conversation with "
         "one person, answering every reply ('onunla sen ilgilen', 'Ahmet'le iletişime geç', 'Ayşe'ye yaz randevu alsın'); "
         "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
         "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
@@ -35,6 +37,14 @@ PLUGIN = {
         "required": ["action"],
     },
 }
+
+
+_called_at = float("-inf")
+
+
+def called_lately(seconds: float = 25.0) -> bool:
+    """Did the model already use this tool for what was just said?"""
+    return time.monotonic() - _called_at < seconds
 
 
 def _background(player, title, work):
@@ -89,6 +99,8 @@ def _take_over(me, player, name, goal):
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
+    global _called_at
+    _called_at = time.monotonic()
     try:
         from core import whatsapp_chat, whatsapp_contacts as book
         p = parameters or {}

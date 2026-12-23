@@ -84,7 +84,7 @@ except OSError as exc:
     raise
 import numpy as np
 from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command
+from core.voice_commands import is_close_command, whatsapp_command
 # The first window and local tools do not need Gemini's SDK. Deferred type
 # annotations keep these proxies cold until a real Live/config/tool response
 # first uses them; model IDs, payloads and provider routing stay unchanged.
@@ -1567,6 +1567,8 @@ class FridayLive:
         if is_close_command(text):
             self.ui.close_assistant()
             return
+        if self._whatsapp_order(text):
+            return
         from core import thinking_studio
         selected = thinking_studio.control_command(text)
         if selected is not None:
@@ -2167,6 +2169,25 @@ class FridayLive:
         except Exception as exc:
             print(f"[Habits] {exc}")
         return resp
+
+    def _whatsapp_order(self, text: str) -> bool:
+        """"WhatsApp'ı takip et" is carried out here, whatever the model made of it: it once answered "zaten
+        takipte" without calling the tool. Skipped when the model did call it for these words."""
+        action = whatsapp_command(text)
+        if not action:
+            return False
+        from plugins import whatsapp
+        if whatsapp.called_lately():
+            return True
+        self.ui.write_log({"watch_on": "SYS: WhatsApp takibi açılıyor…", "watch_off": "SYS: WhatsApp takibi kapatılıyor…",
+                           "sync_contacts": "SYS: WhatsApp rehberi okunuyor…"}[action])
+
+        def go():
+            result = self._plugin_registry.run("whatsapp", {"action": action}, player=self.ui)
+            if not result.startswith("status=started"):
+                self.ui.write_log(f"SYS: {result[:200]}")
+        threading.Thread(target=go, daemon=True, name="whatsapp-order").start()
+        return True
 
     _last_user_text = ""
     _last_user_at = float("-inf")        # never yet
@@ -3292,6 +3313,8 @@ class FridayLive:
                                 self.interrupt()
                                 self.ui.close_assistant()
                                 return
+                            if self._awake:
+                                self._whatsapp_order(user_text)
                             if self._awake and is_sleep_command(user_text):
                                 in_buf, out_buf = [], []
                                 self._sleep_until_snap()
