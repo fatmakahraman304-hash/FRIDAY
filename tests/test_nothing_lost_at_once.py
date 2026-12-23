@@ -113,6 +113,8 @@ class NothingLostAtOnce(unittest.TestCase):
         screen_time.run({"action": "start"})
         screen_time.run({"action": "stop"})
         screen_time.run({"action": "start"})
+        threading.Event().wait(0.2)                              # the first one has woken up and seen that it is replaced
+        counters.clear()
         threading.Event().wait(0.4)
         screen_time.run({"action": "stop"})
         threading.Event().wait(0.2)

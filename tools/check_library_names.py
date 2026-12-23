@@ -56,6 +56,8 @@ def gone(source: str, ours: set[str]) -> list[tuple[int, str]]:
                     out.append((node.lineno, f"{node.module}.{a.name}"))
                 elif isinstance(got := getattr(module, a.name, None), (ModuleType, type)):
                     names[a.asname or a.name] = got
+    asked = {n.args[1].value for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "hasattr"
+             and len(n.args) == 2 and isinstance(n.args[1], ast.Constant)}         # "use it if it is there" is an honest use
     rebound = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} \
         | {a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)}
     for node in ast.walk(tree):
@@ -71,7 +73,8 @@ def gone(source: str, ours: set[str]) -> list[tuple[int, str]]:
                 break
             path += "." + part
             if not has(owner, part):
-                out.append((node.lineno, path))
+                if part not in asked:
+                    out.append((node.lineno, path))
                 break
             owner = getattr(owner, part, None)
     return sorted(set(out))

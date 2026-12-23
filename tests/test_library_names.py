@@ -22,7 +22,7 @@ class LibraryNames(unittest.TestCase):
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         code = ("import numpy as np\nfrom numpy import nothing_here\nfrom numpy import array\nimport os\nos.nothing\n"
-                "np.linalg.norm\nnp.linalg.nothing\nnp.ndarray.nothing\nnp.pi.nothing\nimport not_installed_lib\nnot_installed_lib.x\n")
+                "np.linalg.norm\nnp.linalg.nothing\nnp.ndarray.nothing\nnp.pi.nothing\nif hasattr(np, \"maybe\"):\n    np.maybe\nimport not_installed_lib\nnot_installed_lib.x\n")
         self.assertEqual(tool.gone(code, {"core"}), [(2, "numpy.nothing_here"), (7, "np.linalg.nothing"), (8, "np.ndarray.nothing")])
 
 

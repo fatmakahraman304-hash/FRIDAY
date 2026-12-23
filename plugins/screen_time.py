@@ -118,6 +118,8 @@ def _loop(mine) -> None:
         time.sleep(STEP)
         if _state.get("run") is not mine:
             return                                          # the newer one owns the file now
+        if not _state["on"]:
+            break                                           # turned off while it waited: that step is not counted
         try:
             if _idle_seconds() > IDLE_LIMIT:
                 continue
