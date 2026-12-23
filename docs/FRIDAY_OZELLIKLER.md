@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-201 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+202 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -119,6 +119,7 @@
 - Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla
 - Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
+- Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu — `presentation`
 - PowerPoint okuma
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
 - Ses / video kırpma ve dönüştürme

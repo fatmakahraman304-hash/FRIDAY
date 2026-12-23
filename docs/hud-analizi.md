@@ -91,6 +91,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `special_days` | ✓ İşlem kartı «ÖNEMLİ GÜN» |
 | `expenses` | ✓ İşlem kartı «GİDER» |
 | `pdf_tools` | ✓ İşlem kartı «PDF» |
+| `presentation` | ✓ İşlem kartı «SUNUM» |
 | `show_me` | ✓ İşlem kartı «İZLEYEREK ÖĞREN» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |

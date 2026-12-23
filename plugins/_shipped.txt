@@ -54,6 +54,7 @@ pc_extra.py
 pdf_tools.py
 photoshop.py
 plugin_review.py
+presentation.py
 project_memory.py
 protocol.py
 quiet_mode.py
