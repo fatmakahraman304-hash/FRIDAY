@@ -6,7 +6,7 @@ let src = fs.readFileSync(path.join(__dirname, '..', '..', 'browser_bridge', 'ba
 src = src.replace("'ws://127.0.0.1:47115/bridge'", `'ws://127.0.0.1:${port}/bridge'`);
 const carried = [];
 const chrome = {
-  runtime: { getManifest: () => ({ version: '1.8.0' }), getURL: p => 'ext://' + p, reload() {},
+  runtime: { getManifest: () => ({ version: '1.9.0' }), getURL: p => 'ext://' + p, reload() {},
              onStartup: { addListener() {} }, onInstalled: { addListener() {} } },
   alarms: { create() {}, onAlarm: { addListener() {} } },
   storage: { local: { get: async () => ({}), set: async () => {} } },

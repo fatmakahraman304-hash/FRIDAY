@@ -382,8 +382,30 @@ def t_whatsapp_self():
     return _r(OK, f"Denetim WhatsApp'ta yalnız kendi sohbetine ({me}) yazar; başkasına asla göndermez, onay da sormaz")
 
 
+def t_whatsapp_web():
+    """WhatsApp Web in the owner's Chrome is signed in and its chat list can be read. Opens no chat, writes nothing."""
+    from core import chrome_bridge, whatsapp_web
+    if not chrome_bridge.available():
+        return _r(SKIP, "Chrome'daki FRIDAY Köprüsü bağlı değil; WhatsApp yazışması denenemedi")
+    wa, reused = whatsapp_web.WhatsApp(), True
+    try:
+        reused = bool((wa._call("wa_open", 60) or {}).get("reused"))
+        wa.ready()
+        n = len(wa.chats())
+    except Exception as exc:
+        return _r(WARN, f"WhatsApp Web kullanılamıyor: {str(exc)[:200]}", "Chrome'da web.whatsapp.com'u açıp karekodu telefonunla okut.")
+    finally:
+        if not reused:
+            try:
+                chrome_bridge.Bridge.get().call("close", 10, job="whatsapp")
+            except Exception as exc:
+                _swallowed(exc)
+    return _r(OK if n else WARN, f"WhatsApp Web açık, {n} sohbet görünüyor (hiçbiri açılmadı)" if n else "sohbet listesi okunamadı")
+
+
 def tests():
     return [
+        ("WhatsApp Web: yazışma ve rehber için oturum", "WhatsApp", t_whatsapp_web),
         ("WhatsApp Masaüstü kurulu", "WhatsApp", t_whatsapp_app),
         ("WhatsApp: kendi sohbetin", "WhatsApp", t_whatsapp_self),
         ("Kendi Chrome'unda sayfa aç, oku, kapat (köprü)", "Tarayıcı ve Gemini", t_own_chrome),

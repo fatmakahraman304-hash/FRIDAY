@@ -1,0 +1,290 @@
+"""FRIDAY as the owner's assistant on WhatsApp: the page code in a real Chromium on an imitation of WhatsApp Web, the
+driver, whole conversations, and what must never happen (a wrong chat, a second copy, a hidden AI, an invented number)."""
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core import whatsapp_chat as wc
+from core import whatsapp_contacts as book
+from core import whatsapp_web as ww
+from plugins import whatsapp as plug
+
+ROOT = Path(__file__).resolve().parent.parent
+
+PAGE = """<html><body>
+<div id="side"><div contenteditable="true" role="textbox" id="find" style="width:200px;height:20px"></div>
+<div id="pane-side"></div></div><div id="main"></div>
+<script>
+const chats = {'Ahmet Usta': [['in','Merhaba, yarın müsait misiniz?']], 'Ayşe': [['out','selam']], 'Grup': [['in','a','Ali'],['in','b','Veli']]};
+const unread = {'Ahmet Usta': 1}; let open = '', n = 0; const ids = {};
+const id = (c, i) => { ids[c] = ids[c] || []; while (ids[c].length <= i) ids[c].push('ID' + (n++)); return ids[c][i]; };
+function side() {
+  const q = document.getElementById('find').innerText.trim().toLowerCase();
+  document.getElementById('pane-side').innerHTML = Object.keys(chats).filter(c => (q ? c.toLowerCase().includes(q) : !window.hide || c !== window.hide))
+    .map(c => `<div role="row" data-c="${c}"><span dir="auto" title="${c}">${c}</span>
+      <span title="x"><span dir="ltr">${chats[c].at(-1)[1]}</span></span>${unread[c] ? `<span aria-label="${unread[c]} okunmamış mesaj">${unread[c]}</span>` : ''}</div>`).join('');
+  document.querySelectorAll('[data-c]').forEach(r => r.addEventListener('mousedown', () => { open = r.dataset.c; delete unread[open]; main(); side(); }));
+}
+function main(keep) {
+  const box = document.querySelector('footer [contenteditable]'), was = keep && box ? box.innerText : '';
+  document.getElementById('main').innerHTML = `<header><span dir="auto" title="${open}">${open}</span></header>` +
+    chats[open].map((m, i) => `<div data-id="${id(open, i)}"><div class="message-${m[0]}"><div class="copyable-text" data-pre-plain-text="[12:0${i % 10}, 23.12.2026] ${m[2] || (m[0] === 'in' ? open : 'Murat')}: ">
+      <span class="selectable-text copyable-text"><span>${m[1]}</span></span></div></div></div>`).join('') +
+    `<footer><div contenteditable="true" style="width:300px;height:20px">${was}</div><button aria-label="Gönder"><span data-icon="send"></span></button></footer>`;
+  document.querySelector('footer button').onclick = () => { const b = document.querySelector('footer [contenteditable]');
+    const c = open; chats[c].push(['out', b.innerText.trim()]); main(); side(); };
+}
+function arrive(c, t) { chats[c].push(['in', t]); if (open === c) main(true); else unread[c] = (unread[c] || 0) + 1; side(); }
+document.getElementById('find').addEventListener('input', side); side();
+</script></body></html>"""
+
+
+def op_source(name):
+    js = (ROOT / "browser_bridge" / "background.js").read_text("utf-8")
+    m = re.search(rf"^(?:async )?function {name}\(.*?^}}", js, re.S | re.M)
+    return m.group(0)
+
+
+class PageBridge:
+    """The extension's page code on a page, without the extension around it."""
+    version = "1.9.0"
+
+    def __init__(self, page):
+        self.page, self.fn, self.ops = page, op_source("opWa"), []
+
+    def call(self, op, timeout=20, **kw):
+        self.ops.append((op, kw.get("kind")))
+        if op != "wa":
+            return {}
+        a = {k: kw.get(k, "") for k in ("title", "text", "last")}
+        return self.page.evaluate(f"([k, a]) => ({self.fn})(k, a)", [kw["kind"], a])
+
+
+class Ui:
+    def __init__(self):
+        self.said, self.logs = [], []
+
+    def request_say(self, t):
+        self.said.append(t)
+
+    def write_log(self, t):
+        self.logs.append(t)
+
+
+class InChromium(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+            cls.pw = sync_playwright().start()
+        except Exception as e:
+            raise unittest.SkipTest(f"playwright yok: {e}")
+        for kw in ({}, {"executable_path": "/usr/bin/google-chrome"}):
+            try:
+                cls.browser = cls.pw.chromium.launch(**kw)
+                return
+            except Exception:
+                continue
+        cls.pw.stop()
+        raise unittest.SkipTest("Chromium yok")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        self.page = self.browser.new_page()
+        self.page.set_content(PAGE)
+        self.wa = ww.WhatsApp(PageBridge(self.page), sleep=lambda s: self.page.wait_for_timeout(min(s, 0.02) * 1000))
+        self.now = 1000.0
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.page.close)
+        p = patch.object(book, "FILE", Path(self.tmp.name) / "c.json")
+        p.start()
+        self.addCleanup(p.stop)
+        p = patch.object(wc, "_names", lambda: ("FRIDAY", "Murat"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def assistant(self, think):
+        a = wc.Assistant(self.wa, think, Path(self.tmp.name) / "j.json", clock=lambda: self.now)
+        a.ui, a.start = Ui(), lambda: None
+        return a
+
+    def ticks(self, a, n=4):
+        for _ in range(n):
+            a.tick()
+            self.now += wc.SETTLE + 1
+
+    def chat(self, name):
+        return self.page.evaluate("c => chats[c]", name)
+
+    def test_list_search_and_read(self):
+        rows = self.wa.chats()
+        self.assertEqual([(r["title"], r["unread"]) for r in rows], [("Ahmet Usta", 1), ("Ayşe", 0), ("Grup", 0)])
+        self.assertEqual(rows[0]["preview"], "Merhaba, yarın müsait misiniz?")
+        self.page.evaluate("() => { window.hide = 'Ayşe'; side(); }")
+        self.assertEqual(self.wa.open_chat("Ayşe"), "Ayşe")                      # found through the search box
+        self.assertEqual(self.page.evaluate("() => document.getElementById('find').innerText.trim()"), "")
+        self.assertTrue(self.wa.read()["messages"][0]["out"])
+        with self.assertRaises(ww.WhatsAppError):
+            self.wa.open_chat("Kimse Yok")
+
+    def test_send_guards(self):
+        self.wa.open_chat("Ahmet Usta")
+        last = self.wa.read()["messages"][-1]["id"]
+        self.page.evaluate("arrive('Ahmet Usta', 'bir de fiyat?')")
+        self.assertEqual(self.wa.send("Ahmet Usta", "Tamamdır", last)[0], "changed")
+        self.assertEqual(self.wa.read()["draft"], "")                             # own text taken back out
+        self.page.evaluate("document.querySelector('footer [contenteditable]').innerText = 'ben yazıyorum'")
+        last = self.wa.read()["messages"][-1]["id"]
+        self.assertEqual(self.wa.send("Ahmet Usta", "Tamamdır", last)[0], "draft")
+        self.assertEqual(self.wa.read()["draft"], "ben yazıyorum")
+        self.assertEqual(self.wa.send("Ayşe", "yanlış kişi", last)[0], "failed")
+        self.assertEqual(len(self.chat("Ahmet Usta")), 2)
+
+    def test_a_whole_conversation(self):
+        answers = iter([{"reply": "Merhaba, ben FRIDAY, Murat Bey'in yapay zekâ asistanıyım. Yarın kaçta uygunsunuz? 😊"},
+                        {"reply": "Harika, 15:00 olarak not ettim.", "status": "done", "owner_note": "24.12.2026 15:00 randevu"},
+                        {"reply": "Rica ederim, görüşmek üzere."}])
+        seen = []
+
+        def think(job, messages, first):
+            seen.append((first, [m["text"] for m in messages]))
+            return next(answers)
+        a = self.assistant(think)
+        a.take_over("Ahmet Usta", "", "randevu al")
+        self.ticks(a)
+        self.assertEqual([m[0] for m in self.chat("Ahmet Usta")], ["in", "out"])
+        self.page.evaluate("arrive('Ahmet Usta', 'olur')")
+        a.tick()                                                                  # still writing: FRIDAY waits
+        self.page.evaluate("arrive('Ahmet Usta', '3 gibi')")
+        self.ticks(a)
+        self.page.evaluate("arrive('Ahmet Usta', 'teşekkürler')")                 # after "done" she still answers
+        self.ticks(a)
+        self.assertEqual([m[0] for m in self.chat("Ahmet Usta")], ["in", "out", "in", "in", "out", "in", "out"])
+        self.assertEqual([f for f, _ in seen], [True, False, False])
+        self.assertTrue(any("reached its goal" in s for s in a.ui.said))
+        again = wc.Assistant(self.wa, think, a.file, clock=lambda: self.now)      # a restart repeats nothing
+        self.ticks(again)
+        self.assertEqual(len(self.chat("Ahmet Usta")), 7)
+
+    def test_never_hides_that_it_is_an_ai(self):
+        a = self.assistant(lambda *_: {"reply": "Selam, yarın uygun musun?"})
+        a.take_over("Ayşe", "", "yarını sor")
+        self.ticks(a)
+        self.assertIn("yapay zekâ asistanıyım", self.chat("Ayşe")[-1][1])
+        self.assertIn("FRIDAY", self.chat("Ayşe")[-1][1])
+
+    def test_an_invented_number_or_link_is_not_sent(self):
+        a = self.assistant(lambda *_: {"reply": "Ben FRIDAY, yapay zekâ asistanı. IBAN: TR12 0001 0002 0003 0004 0005 06"})
+        a.take_over("Ahmet Usta", "", "bilgi ver")
+        self.ticks(a)
+        self.assertNotIn("TR12", self.chat("Ahmet Usta")[-1][1])
+        self.assertTrue(any("decision" in s for s in a.ui.said))
+        ok = wc.Assistant._not_given
+        job = {"goal": "numaram 0533 123 45 67", "notes": []}
+        self.assertEqual(ok("24.12.2026 15:00'te, numarası 05331234567", job, []), "")
+        self.assertTrue(ok("https://kotu.example/x", job, []))
+
+    def test_owner_writes_himself_and_groups(self):
+        a = self.assistant(lambda *_: {"reply": "Ben FRIDAY, yapay zekâ asistanı. Buyurun."})
+        job = a.take_over("Ahmet Usta", "", "x")
+        self.ticks(a)
+        self.page.evaluate("() => { chats['Ahmet Usta'].push(['out','ben yazıyorum artık']); main(); side(); }")
+        self.page.evaluate("arrive('Ahmet Usta', 'peki')")
+        self.ticks(a)
+        self.assertEqual(job["state"], wc.PAUSED)
+        self.assertEqual(len(self.chat("Ahmet Usta")), 4)
+        g = a.take_over("Grup", "", "x")
+        self.ticks(a)
+        self.assertEqual((g["state"], len(self.chat("Grup"))), (wc.PAUSED, 2))
+
+    def test_a_bot_on_the_other_side_cannot_loop(self):
+        a = self.assistant(lambda *_: {"reply": f"Ben FRIDAY, yapay zekâ asistanı {self.now}"})
+        job = a.take_over("Ayşe", "", "x")
+        for _ in range(30):
+            self.page.evaluate("arrive('Ayşe', 'otomatik cevap')")
+            self.ticks(a, 2)
+        self.assertEqual(job["state"], wc.PAUSED)
+        self.assertLessEqual(job["count"], wc.BURST)
+
+    def test_tells_who_wrote_once(self):
+        a = self.assistant(lambda *_: None)
+        a.watch(True)
+        a.tick()
+        self.assertEqual(a.ui.said, [])                                           # old unread is old news
+        self.page.evaluate("arrive('Ayşe', 'nerdesin')")
+        a.tick()
+        a.tick()
+        self.assertEqual(len(a.ui.said), 1)
+        self.assertIn("Ayşe", a.ui.said[0])
+        self.assertEqual(self.page.evaluate("unread['Ayşe']"), 1)                 # not opened: still unread
+
+    def test_no_model_sends_nothing_and_says_so(self):
+        a = self.assistant(lambda *_: None)
+        job = a.take_over("Ayşe", "", "x")
+        self.ticks(a, 6)
+        self.assertEqual((job["state"], len(self.chat("Ayşe"))), (wc.PAUSED, 1))
+        self.assertTrue(a.ui.said)
+
+    def test_the_address_book_in_the_browser(self):
+        self.page.route("http://localhost/wa", lambda r: r.fulfill(body="<p>x</p>", content_type="text/html"))
+        self.page.goto("http://localhost/wa")
+        fn = op_source("opWaContacts")
+        self.assertFalse(self.page.evaluate(f"() => ({fn})()")["ok"])
+        self.page.evaluate("""() => new Promise(res => { const r = indexedDB.open('model-storage', 1);
+          r.onupgradeneeded = () => r.result.createObjectStore('contact', {keyPath: 'id'});
+          r.onsuccess = () => { const t = r.result.transaction('contact', 'readwrite'); const s = t.objectStore('contact');
+            s.put({id: '905331234567@c.us', name: 'Ahmet Usta', isAddressBookContact: 1});
+            s.put({id: '77@lid', phoneNumber: '905330000000@c.us', pushname: 'Can'});
+            s.put({id: '12@g.us', name: 'Şantiye'}); s.put({id: 'status@broadcast'}); t.oncomplete = () => { r.result.close(); res(); }; }; })""")
+        got = self.page.evaluate(f"() => ({fn})()")
+        people, groups = book.from_whatsapp(got["contacts"])
+        self.assertEqual({(p["name"], p["phone"]) for p in people}, {("Ahmet Usta", "+905331234567"), ("Can", "+905330000000")})
+        self.assertEqual(groups, ["Şantiye"])
+
+
+class Book(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        p = patch.object(book, "FILE", self.dir / "c.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_vcf_csv_merge_and_find(self):
+        (self.dir / "a.vcf").write_text("BEGIN:VCARD\nFN:Ahmet Usta\nTEL;CELL:0533 123 45 67\nEND:VCARD\nBEGIN:VCARD\n"
+                                        "FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Ay=C5=9Fe Kaya\nitem1.TEL:+49 170 1234567\nEND:VCARD\n", "utf-8")
+        (self.dir / "b.csv").write_text("First Name,Last Name,Phone 1 - Value\nAhmet,Usta,+90 533 123 45 67\nAhmet,Demir,05320000000\n", "utf-8")
+        self.assertEqual(book.import_file(self.dir / "a.vcf")["total"], 2)
+        self.assertEqual(book.import_file(self.dir / "b.csv")["total"], 3)       # the same number is the same person
+        self.assertEqual(book.find("ayse kaya")[0]["phone"], "491701234567")
+        self.assertEqual(len(book.find("Ahmet")), 2)
+        self.assertEqual(book.find("0533 123 4567")[0]["name"], "Ahmet Usta")
+        self.assertIn("Toplam 3 kişi", book.summary())
+
+    def test_the_tool_asks_which_one_and_asks_the_owner(self):
+        book._store([{"name": "Ahmet Usta", "phone": "05331234567", "saved": True}, {"name": "Ahmet Demir", "phone": "05320000000", "saved": True}])
+        me = wc.Assistant(object(), file=self.dir / "j.json")
+        with patch.object(wc, "get", lambda ui=None: me), patch("core.confirm.request", return_value="[CONFIRMATION_PENDING]") as asked:
+            self.assertIn("status=ask", plug.run({"action": "take_over", "name": "Ahmet", "goal": "randevu"}))
+            asked.assert_not_called()
+            plug.run({"action": "take_over", "name": "Ahmet Usta", "goal": "randevu"})
+        self.assertIn("Ahmet Usta (+905331234567)", asked.call_args.args[2])
+        self.assertIn("randevu", asked.call_args.args[2])
+        self.assertEqual(me.jobs, [])                                             # nothing before the yes
+
+    def test_private_files_stay_out_of_git(self):
+        ignore = (ROOT / ".gitignore").read_text("utf-8")
+        for name in ("whatsapp_contacts.json", "whatsapp_chats.json"):
+            self.assertIn(f"/config/{name}*", ignore)
+
+
+if __name__ == "__main__":
+    unittest.main()

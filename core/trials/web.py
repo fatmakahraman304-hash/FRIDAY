@@ -385,3 +385,64 @@ def _whatsapp(_tmp):
     need(asked and "Ali Usta" in asked[0][1] and "10'da" in asked[0][1], f"onayda kişi ve mesaj görünmüyor: {asked}")
     need(not sent, "'hayır' denince mesaj gönderildi")
     return True, "kişi ve mesaj onayda gösterildi; 'hayır' denince gönderilmedi"
+
+
+@trial("whatsapp_chat", "sahte WhatsApp ile")
+def _whatsapp_chat(tmp):
+    """Somebody writes → it is told; handed over → every answer is answered; the AI says that it is one."""
+    from pathlib import Path
+    from core import whatsapp_chat as wc
+    talk, now = [{"id": "1", "out": False, "text": "Merhaba", "media": ""}], [1000.0]
+
+    class Phone:
+        def chats(self):
+            return [{"title": "Deneme Kişi", "unread": 0 if talk[-1]["out"] else 1, "preview": talk[-1]["text"], "group": False}]
+
+        def open_chat(self, title, phone=""):
+            return title
+
+        def read(self):
+            return {"title": "Deneme Kişi", "draft": "", "group": False, "messages": list(talk)}
+
+        def send(self, title, text, last):
+            talk.append({"id": str(len(talk) + 1), "out": True, "text": text, "media": ""})
+            return "sent", talk[-1]["id"]
+
+    scr = Screen()
+    me = wc.Assistant(Phone(), lambda *_: {"reply": "Yarın 15:00 olur mu?"}, Path(tmp) / "wp.json", clock=lambda: now[0])
+    me.ui, me.start = scr, lambda: None
+    me._told = {}
+    me.watching = True
+    me.tick()
+    me.watching = False
+    job = me.take_over("Deneme Kişi", "", "randevu")
+
+    def ticks():
+        for _ in range(3):
+            me.tick()
+            now[0] += wc.SETTLE + 1
+    ticks()
+    need(talk[-1]["out"] and "yapay zekâ" in talk[-1]["text"], f"kendini tanıtmadı: {talk[-1]}")
+    talk.append({"id": "x", "out": False, "text": "olur", "media": ""})
+    ticks()
+    need([m["out"] for m in talk] == [False, True, False, True], f"yanlış sıra: {talk}")
+    me.stop(job)
+    talk.append({"id": "y", "out": False, "text": "alo", "media": ""})
+    ticks()
+    need(len(talk) == 5, "'bırak' denince de yazdı")
+    return True, "her mesaja bir kez cevap verdi, yapay zekâ olduğunu söyledi, 'bırak' denince sustu"
+
+
+@trial("whatsapp_book")
+def _whatsapp_book(tmp):
+    """The address book: read, one entry per number, found by name and by number."""
+    from pathlib import Path
+    from core import whatsapp_contacts as book
+    with patch.object(book, "FILE", Path(tmp) / "rehber.json"):
+        vcf = Path(tmp) / "rehber.vcf"
+        vcf.write_text("BEGIN:VCARD\nFN:Deneme Kişi\nTEL:0533 000 00 01\nEND:VCARD\n", "utf-8")
+        book.import_file(vcf)
+        got = book.import_file(vcf)
+        need(got["total"] == 1 and got["added"] == 0, f"aynı kişi iki kez: {got}")
+        need(book.find("deneme kisi") == book.find("+90 533 000 00 01") != [], "kişi bulunamadı")
+    return True, "kişi bir kez kaydedildi, adıyla ve numarasıyla bulundu"
