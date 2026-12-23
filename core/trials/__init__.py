@@ -35,7 +35,8 @@ CODE = ("actions", "agents", "browser_bridge", "core", "dashboard", "gui", "plug
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")
-RUN = "run:"                                                 # a catalog check that needs a process of its own (feature_catalog.ISOLATED)
+RUN = "run-"                                                 # a catalog check that needs a process of its own (feature_catalog.ISOLATED);
+                                                             # the name also names a folder, so no ":" (Windows)
 _TRIALS: dict = {}
 _lock = threading.Lock()
 _cache: tuple[float, dict] = (0.0, {})

@@ -144,7 +144,8 @@ class Apart(unittest.TestCase):
             os.environ.pop("FRIDAY_TRIAL", None)
             os.environ.pop("FRIDAY_SELF_TEST", None)
             self.assertEqual(fc._run_apart("confirm_race"), (True, "ayrı"))
-        asked.assert_called_once_with("run:confirm_race")
+        asked.assert_called_once_with(trials.RUN + "confirm_race")
+        self.assertFalse([n for n in trials._apart() if set(n) & set('<>:"/\\|?*')])         # each one gets a folder of its name
 
 
 class OwnTests(unittest.TestCase):
