@@ -415,8 +415,10 @@ def make_speaker():
             return
         _speaking.set()
         try:
-            sd.play(np.frombuffer(pcm, dtype=np.int16), 24000)
-            sd.wait()
+            sound = np.frombuffer(pcm, dtype=np.int16)
+            sd.play(sound, 24000)
+            from core.audio_devices import wait_played
+            wait_played(len(sound) / 24000)
         finally:
             _speaking.clear()
     return speak

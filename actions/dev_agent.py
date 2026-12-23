@@ -421,11 +421,14 @@ def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
     to_install = []
     for dep in dependencies:
         pkg_name = re.split(r"[>=<!]", dep)[0].strip()
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "show", pkg_name],
-            capture_output=True, text=True, encoding="utf-8", errors="replace"
-        )
-        if result.returncode != 0:
+        try:
+            known = subprocess.run(
+                [sys.executable, "-m", "pip", "show", pkg_name],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60
+            ).returncode == 0
+        except subprocess.TimeoutExpired:
+            known = False                                    # not known to be there: installing it again harms nothing
+        if not known:
             to_install.append(dep)
         else:
             print(f"[DevAgent] ✓ Already installed: {pkg_name}")
