@@ -138,6 +138,23 @@ Arka planda kendi başına çalışan işler tek tek tarandı. Duymayanlar ve d�
 **Hâlâ elindekini bitirenler:** resim, video, web sitesi, sunum, mimari çizim ve yeni araç yazma işleri başladıysa biter. Bunlar yalnız bu bilgisayarda
 dosya üretir ve bir şey göndermez; yeni iş başlatmazlar. Senin kendi elinle bastığın düğmeler "acil dur"dan etkilenmez.
 
+## Döngü 8 (2026-12-23, dal `friday/evrim-8`) — aynı anda gelen kayıtlar
+
+Telefon, ses ve arka plan işi aynı kayda aynı anda yazabilir. Kayıt tutan araçlar iş parçacıklarıyla bilerek zorlandı (günlük kullanımdan çok daha sert):
+
+| Kayıt | Önce kalan | Şimdi |
+|---|---|---|
+| Toplantı notu satırı | 40'ta 2 | 40'ta 40 |
+| WhatsApp rehberi | 40'ta 2 | 40'ta 40 |
+| Son olaylar, resim geçmişi | 20'de 1 | 20'de 20 |
+| Öğrenilen ekran tarifi, uyandırılacak bilgisayar, tanınan cihaz | kayıp | hepsi |
+| Akıllı evde gecikmeli komut | aynı komut birden çok kez çalışabiliyordu | bir kez |
+| Özet çıkarılırken söylenen son cümle | nottan siliniyordu | duruyor |
+| Ekran süresi: 30 sn içinde kapat-aç | iki sayaç birlikte sayıyordu | tek sayaç |
+
+Yol: `core/statefile.changing(path)` okuma, değiştirme ve yazmayı tek adım yapar. Zaten sağlam çıkanlar: gider, alışkanlık, zamanlayıcı, kaynak, yapılacaklar.
+Kilit tek FRIDAY süreci içindir; ana hafıza ayrıca süreçler arası kilit kullanır.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
