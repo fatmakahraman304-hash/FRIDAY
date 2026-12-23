@@ -24,7 +24,7 @@ içindeki `opWa` güncellenir. Kişisel hesapta otomasyon WhatsApp kurallarına 
 
 # WhatsApp aramaları
 
-Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.11.1) düğmelerine basar ve sesi taşır:
+Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.11.2) düğmelerine basar ve sesi taşır:
 karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal ses kablosu gerekmez.
 
 | Söyle | Ne olur |

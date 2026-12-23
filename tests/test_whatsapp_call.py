@@ -186,6 +186,19 @@ class InChromium(unittest.TestCase):
         self.assertTrue(self.ask("confirm")["ok"])
         self.assertEqual(self.page.evaluate("window.lobby"), 1)
 
+    def test_the_window_before_a_group_call(self):
+        """23.12.2026: "Join" opens a window with the camera, the microphone, "Ignore" and a second "Join"."""
+        self.page.evaluate("""() => { document.getElementById('call').innerHTML = `<div><div><span dir="auto"><img alt="🦋"><img alt="🧿"></span><span>Video call • From Mom</span></div>
+          <div><div><div>You</div><div>4 in this call</div></div><div><button aria-label="Turn on camera"></button><button aria-label="Turn off microphone"></button><button>Ignore</button><button id="j2"><span data-icon="videocam"></span>Join</button></div></div></div>`;
+          document.getElementById('j2').onclick = () => connectCall('audio'); }""")
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["name"], st["group"], st["video"]), ("ringing", "🦋🧿", True, True))
+        self.ask("arm")
+        self.assertTrue(self.ask("press", what="answer")["ok"])
+        self.page.wait_for_timeout(800)
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["page"]["mic"]), ("talking", 1))
+
     def test_dial_only_rings_the_chat_that_was_meant(self):
         self.ask("arm")
         self.assertFalse(self.ask("press", what="dial", data="Ayşe")["ok"])
@@ -273,6 +286,25 @@ class Desk(unittest.TestCase):
         self.over(d)
         self.assertTrue(any("süren bir arama göremedim" in x for x in d.ui.logs))
         self.assertEqual(v.systems, [])
+
+    def test_the_second_join(self):
+        for already_open in (False, True):
+            line = FakeLine("ringing" if already_open else "", name="Aile")
+            press = line.press
+
+            def two_steps(what, title="", press=press, line=line):
+                if what == "join":
+                    line.did.append("join")
+                    line.phase = "ringing"
+                    return {"ok": not already_open}
+                return press(what, title)
+            line.press = two_steps
+            now = [0.0]
+            d, v = self.desk(line, HELLO + BYE, clock=lambda: now.__setitem__(0, now[0] + 0.2) or now[0])
+            d.join("Aile", "dinle")
+            self.over(d)
+            self.assertIn("answer", line.did)
+            self.assertEqual(len(v.systems), 1, d.ui.logs)
 
     def test_in_a_group_she_is_heard_only_when_addressed(self):
         line = FakeLine("ringing", name="Aile", group=True)

@@ -28,7 +28,7 @@ from core.whatsapp_chat import AI_WORDS
 from core.whatsapp_web import WhatsApp, WhatsAppError
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_calls.json"
-NEEDED = "1.11.1"
+NEEDED = "1.11.2"
 POLL = 1.5
 OWNER_FIRST = 10                 # seconds the owner has to answer an incoming call himself
 RING_LIMIT = 50                  # an outgoing call nobody answers
@@ -496,6 +496,10 @@ class CallDesk:
                     got = self.line.press("join", name)
                     if got.get("ok"):
                         break
+                    st = self.line.look()                      # its window may be open already, waiting for "Join"
+                    if st.get("phase") == "ringing" and fold(st.get("name")) == fold(name):
+                        got = self.line.press("answer")
+                        break
                     self.sleep(0.5)
                 if not got.get("ok"):
                     seen = ", ".join(self.line.look().get("labels") or [])
@@ -519,6 +523,8 @@ class CallDesk:
                 try:
                     if self.line.look().get("phase") in ("dialing", "talking", "open"):
                         self.line.press("hangup")
+                    elif join and self.line.look().get("phase") == "ringing":
+                        self.line.press("decline")             # "Ignore": closes the window, the others notice nothing
                 except Exception as e:                         # noqa: BLE001
                     _swallowed(e)
                 self._release()
@@ -565,11 +571,14 @@ class CallDesk:
 
     def _connect(self, incoming: bool) -> None:
         """Wait until somebody is really on the line."""
-        began, seen, plain = self.clock(), False, None         # plain: open, and no word about ringing, since when
+        began, seen, asked, plain = self.clock(), False, 0.0, None         # plain: open, and no word about ringing, since when
         while True:
             self.sleep(min(self.poll, 1.0))
             st = self.line.look()
             page, phase, passed = st.get("page") or {}, st.get("phase"), self.clock() - began
+            if incoming and not seen and phase == "ringing" and passed - asked >= 1.5:
+                asked = passed                                 # a group call shows a window first: camera, microphone, "Join" once more
+                self.line.press("answer")
             if not seen and passed < 8 and not phase:
                 self.line.order("confirm")                     # a menu "voice call / video call", or a group's "join"
             if phase in ("dialing", "talking", "open"):
@@ -585,7 +594,9 @@ class CallDesk:
             elif seen:
                 raise WhatsAppError("arama açılmadan kapandı" if incoming else "karşı taraf açmadı ya da meşgul")
             if passed > (20 if incoming else RING_LIMIT):
-                raise WhatsAppError("hat açılmadı" if incoming else "karşı taraf açmadı")
+                labels = ", ".join(st.get("labels") or []) or "yok"
+                raise WhatsAppError(f"hattın açıldığını göremedim; arama penceresi açık kaldıysa kapat (gördüğüm düğmeler: {labels})"
+                                    if incoming else "karşı taraf açmadı")
 
     def _report(self, name, talk, problem) -> None:
         if talk is None:

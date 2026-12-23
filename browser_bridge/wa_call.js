@@ -16,7 +16,7 @@
   const JOIN = /^(join|open)( (the )?((group )?(voice |video )?)call)?$|^((sesli |görüntülü |grup )*aramaya )?katıl$/i;       // group calls; only beside "decline" or in the call window
   const ICON = {answer: /call-?accept|accept-?call|answer/i, decline: /call-?(decline|reject)/i, hangup: /call-?end|end-?call|hang-?up/i,
                 dial: /^(?!.*video).*(voice-?call|audio-?call|ic-call|^call$)/i};
-  const NOT_NAME = /call|arama|arıyor|aranıyor|çalıyor|ringing|calling|whatsapp|görüntülü|sesli|encrypted|şifreli|^\d{1,2}:\d{2}(:\d{2})?$|mute|^from |^kimden|participant|katılımcı|mikrofon|sessiz|minimi|küçült/i;
+  const NOT_NAME = /^(you|sen|siz)$|call|arama|arıyor|aranıyor|çalıyor|ringing|calling|whatsapp|görüntülü|sesli|encrypted|şifreli|^\d{1,2}:\d{2}(:\d{2})?$|mute|^from |^kimden|participant|katılımcı|mikrofon|sessiz|minimi|küçült/i;
   const shown = e => { const c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && !e.closest('[hidden]'); };
   const buttons = (root = document) => [...root.querySelectorAll('button, [role="button"], [role="menuitem"]')].filter(shown);
   const find = (what, root) => { const all = buttons(root);
@@ -48,7 +48,7 @@
     const {answer, decline} = ringer(), hang = find('hangup');
     if (answer && decline) {
       const t = lines(around(answer, decline)), all = t.join(' ');
-      return {phase: 'ringing', name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup/i.test(all)};
+      return {phase: 'ringing', name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup|in this call|bu aramada|\bjoined\b|katıldı|(^|[\s•])from\s/i.test(all)};
     }
     if (hang) {
       const t = lines(around(hang)), all = t.join(' ');
