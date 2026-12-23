@@ -52,6 +52,9 @@ class NothingWaitsForever(unittest.TestCase):
 
     def test_too_many_stuck_tools_is_said_not_hidden(self):
         let_go, ran = threading.Event(), []
+        until = time.monotonic() + 10
+        while toolwait.unfinished() and time.monotonic() < until:      # those of the test before are still on their way out
+            time.sleep(0.02)
 
         async def main():
             asyncio.create_task(toolwait.run("video", lambda: let_go.wait(30), wait=0.1))

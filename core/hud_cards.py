@@ -95,6 +95,8 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "workspace_mode": ("ÇALIŞMA DÜZENİ", "▦", ("mode",)),
     "ai_chat": ("YAPAY ZEKÂ SOHBETİ", "💬", ("site", "action")),
     "whatsapp": ("WHATSAPP", "💬", ("name", "action")),
+    "message_assistant": ("MESAJ ASİSTANI", "💬", ("platform", "name", "action")),
+    "whatsapp_call": ("WHATSAPP ARAMASI", "📞", ("name", "action")),
 }
 
 # Every tool has a decision: a card (above, or a special case in card_for) or

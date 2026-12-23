@@ -63,6 +63,39 @@ _WHATSAPP = [(re.compile(rf"{_WA} (?:{verbs}){_WA_END}"), action) for verbs, act
     ("rehberim?i? ?(?:al|kaydet|oku|cek|esitle|analiz et)", "sync_contacts"))]
 
 
+_CALLS = [(re.compile(r"(?:friday )?(?:lutfen )?(?:" + rx + r")(?: lutfen| artik| simdi)?"), action) for rx, action in (
+    (r"whats? ?ap+ ?(?:tan |dan )?(?:aramalar\w*|gelen aramalar\w*) (?:sen )?(?:bak|cevap ver|cevapla|ac|yanitla)", "calls_on"),
+    (r"whats? ?ap+ ?(?:tan |dan )?(?:aramalar\w*|gelen aramalar\w*) (?:sen )?(?:bakma|cevap verme|cevaplama|acma)", "calls_off"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|ya) sen (?:ac|cevapla|cevap ver|bak|al)|sen ac aramayi", "answer"),
+    (r"arama(?:yi)? bana (?:ver|aktar|bagla)|aramayi ben(?: devr)? ?aliyorum|bana bagla", "take"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) (?:dinlemeyi birak|dinlemeyecegim|dinleme)|dinlemeyi birak", "listen_off"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) kulaklik(?:la|tan) (?:ben de |bende )?dinle(?:yeyim|yecegim)?", "listen_headset"),
+    (r"(?:whats? ?ap+ )?(?:ben de |bende )?arama(?:yi|lari|larini) (?:ben de |bende )?dinle(?:yeyim|yecegim|mek istiyorum)?|"
+     r"(?:ben de |bende )?aramaya gireyim|(?:ben de |bende |beni de )aramaya al|aramaya beni de al", "listen"),
+    (r"(?:whats? ?ap+ )?(?:aramaya|grup aramasina) (?:sen )?(?:de )?(?:gir|katil|dahil ol)", "join"),
+    (r"(?:whats? ?ap+ )?aramayi (?:kapat|bitir|sonlandir)", "hangup"))]
+
+
+_OTHER = re.compile(r"(?:friday )?(?:lutfen )?(telegram|instagram|messenger)(?: ?(?:i|u|in|un))? (?:"
+                    r"(?P<on>takip et|takibe al|takibini ac|takip etmeye basla)|(?P<off>takip etme|takibi birak|takip etmeyi birak|takibini kapat)|"
+                    r"(?P<learn>sayfasini (?:ogren|tani|kaydet)))(?: lutfen| artik| simdi)?")
+
+
+def other_message_command(text: str) -> tuple[str, str]:
+    """("telegram", "watch_on") for an unmistakable order about another messaging app, else ("", "")."""
+    m = _OTHER.fullmatch(normalize_command(text))
+    if not m:
+        return "", ""
+    return m[1], "watch_on" if m["on"] else "watch_off" if m["off"] else "learn"
+
+
+def whatsapp_call_command(text: str) -> str:
+    """The whatsapp_call tool's action for an unmistakable order, else ''. answer / take / hangup mean something
+    only while a WhatsApp call rings or runs: the caller checks that."""
+    said = normalize_command(text)
+    return next((action for rx, action in _CALLS if rx.fullmatch(said)), "")
+
+
 def whatsapp_command(text: str) -> str:
     """The whatsapp tool's action for an unmistakable order, else ''. Opening the app itself is not one."""
     said = normalize_command(text)

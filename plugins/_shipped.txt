@@ -49,6 +49,7 @@ learn_new_skill.py
 learned_rules.py
 mcp_servers.py
 meeting_notes.py
+message_assistant.py
 my_documents.py
 network_check.py
 night_shift.py
@@ -90,6 +91,7 @@ wake_lan.py
 web_agent.py
 web_studio.py
 whatsapp.py
+whatsapp_call.py
 while_away.py
 window_flash.py
 wiz_light.py

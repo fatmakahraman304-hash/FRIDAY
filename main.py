@@ -84,7 +84,7 @@ except OSError as exc:
     raise
 import numpy as np
 from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command, whatsapp_command
+from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
 # The first window and local tools do not need Gemini's SDK. Deferred type
 # annotations keep these proxies cold until a real Live/config/tool response
 # first uses them; model IDs, payloads and provider routing stay unchanged.
@@ -122,6 +122,15 @@ from memory.config_manager     import (
 )
 from core                     import gemini as _gemini
 
+
+
+def _call_in_the_room() -> bool:
+    """Safe inside the audio callback, for the same reasons as _debate_speaking."""
+    check = getattr(sys.modules.get("core.whatsapp_call"), "room_is_loud", None)
+    try:
+        return bool(check and check())
+    except Exception:
+        return False
 
 
 def _debate_speaking() -> bool:
@@ -804,6 +813,8 @@ class FridayLive:
         try:                                           # WhatsApp conversations the owner had left running
             from core import whatsapp_chat
             whatsapp_chat.resume(self.ui)
+            from core import whatsapp_call
+            whatsapp_call.resume(self.ui)
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         threading.Thread(target=self._start_freellmapi, name="freellmapi-start", daemon=True).start()
@@ -2234,7 +2245,7 @@ class FridayLive:
         takipte" without calling the tool. Skipped when the model did call it for these words."""
         action = whatsapp_command(text)
         if not action:
-            return False
+            return self._other_message_order(text) or self._whatsapp_call_order(text)
         from plugins import whatsapp
         if whatsapp.called_lately(action):
             return True
@@ -2246,6 +2257,38 @@ class FridayLive:
             if not result.startswith("status=started"):
                 self.ui.write_log(f"SYS: {result[:200]}")
         threading.Thread(target=go, daemon=True, name="whatsapp-order").start()
+        return True
+
+    def _other_message_order(self, text: str) -> bool:
+        platform, action = other_message_command(text)
+        if not action:
+            return False
+        from plugins import message_assistant as tool
+        if not tool.called_lately(action):
+            def go():
+                result = self._plugin_registry.run("message_assistant", {"platform": platform, "action": action}, player=self.ui)
+                if not result.startswith("status=started"):
+                    self.ui.write_log(f"SYS: {result[:400]}")
+            threading.Thread(target=go, daemon=True, name="message-order").start()
+        return True
+
+    def _whatsapp_call_order(self, text: str) -> bool:
+        action = whatsapp_call_command(text)
+        if not action:
+            return False
+        from core import whatsapp_call
+        from plugins import whatsapp_call as tool
+        desk = whatsapp_call.get(self.ui)
+        if action == "join" and desk.ringing:
+            action = "answer"
+        if (action == "answer" and not desk.ringing) or (action in ("take", "hangup") and desk.talk is None):
+            return False                              # no WhatsApp call: the words mean something else
+        if not tool.called_lately(action):
+            def go():
+                result = self._plugin_registry.run("whatsapp_call", {"action": action}, player=self.ui)
+                if not result.startswith(("status=started", "[CONFIRMATION_PENDING]")):
+                    self.ui.write_log(f"SYS: {result[:200]}")
+            threading.Thread(target=go, daemon=True, name="whatsapp-call-order").start()
         return True
 
     _last_user_text = ""
@@ -3242,6 +3285,7 @@ class FridayLive:
 
             if (self.ui.muted or self._phone_active or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
+                    or _call_in_the_room()          # the owner listens to a WhatsApp call, or talks on it
                     or _debate_speaking()):         # the debate room talking out loud
                 speech_blocks.clear()
                 return

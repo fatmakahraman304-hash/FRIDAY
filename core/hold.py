@@ -57,7 +57,8 @@ def refuse(name: str, args: dict | None = None) -> str:
     if not on():
         return ""
     from core import audit_mode, intent
-    if name in OPEN_WHILE_HELD or intent.is_read_only(name, args) or audit_mode.on_audit_thread():
+    ends = name == "whatsapp_call" and str((args or {}).get("action") or "").strip().lower() in ("hangup", "decline", "calls_off", "take")
+    if ends or name in OPEN_WHILE_HELD or intent.is_read_only(name, args) or audit_mode.on_audit_thread():
         return ""
     return ("NOT EXECUTED: the user said 'acil dur'; everything that changes something is held. Do not look for another way. Tell them in one "
             "sentence that it is held and that it opens when they say 'çalışmaya devam et'.")
@@ -124,9 +125,18 @@ def engage(why: str = "") -> list[str]:
     def whatsapp():
         import sys
         chat = sys.modules.get("core.whatsapp_chat")            # never used in this session: nothing to stop
-        live = [j for j in chat._one.jobs if j["state"] == chat.ACTIVE] if chat and chat._one else []
-        if live:                                                # they look at on() themselves before every message
-            stopped.append("WhatsApp yazışması (" + ", ".join(j["name"] for j in live[:3]) + ")")
+        for me in list(chat._all.values()) if chat else ():
+            live = [j for j in me.jobs if j["state"] == chat.ACTIVE]
+            if live:                                            # they look at on() themselves before every message
+                stopped.append(f"{me.app} yazışması (" + ", ".join(j["name"] for j in live[:3]) + ")")
+
+    def call():
+        import sys
+        desk = getattr(sys.modules.get("core.whatsapp_call"), "_one", None)
+        talk = desk.talk if desk else None
+        if talk is not None and not talk.handed:                 # one the owner has taken over is his own
+            talk.end("'acil dur' dedin")
+            stopped.append(f"WhatsApp araması ({talk.person})")
 
     def projector():
         import sys
@@ -148,7 +158,7 @@ def engage(why: str = "") -> list[str]:
         talk = sys.modules.get("plugins.ai_chat")
         if talk and talk._busy:                                  # web_chats.ask looks at on() before every message
             stopped.append("başka yapay zekâyla yazışma (gelen cevaptan sonra)")
-    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp, projector, debate, chats):
+    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp, call, projector, debate, chats):
         try:
             part()
         except Exception as exc:

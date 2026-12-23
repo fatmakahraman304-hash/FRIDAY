@@ -264,6 +264,12 @@ Taklitsiz, gerçek dosyalarla 12 deneme yapıldı; 12'sinde de hata çıktı (ma
 | "Şunu İngilizceye çevir" (PDF, metin) | PDF'te "bilinmeyen işlem"; metinde istek kaybolabiliyordu | istek modele gider |
 | Yüklenen kodu çalıştırma | sorulmadan çalışıyordu | sorulur; onaydan sonra değişen dosya çalışmaz |
 
+## Son birleştirme (2026-12-23, dal `friday/hepsi`)
+
+WhatsApp aramaları ve Telegram (#422, #423) bu turlarla birleştirildi. Birleşirken kapatılanlar: "acil dur" canlı aramayı da kapatır, çalarken ve
+aranırken de durdurur, Telegram yazışmasını da sayar; onaylı bir kişiyi arama ve aramada söz iletme yalnız senin sözünle olur, okunan bir mesajdan
+çıkarsa sorulur; "durumu ne?" sorusu ardından gelen komutu yutmaz.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
