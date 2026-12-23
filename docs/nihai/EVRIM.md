@@ -123,6 +123,21 @@ listesiydi. Asıl sorunlar iki iş yan yana gelince ortaya çıktı:
 
 **Denenmedi:** gerçek WhatsApp hesabı. Kişisel hesapta otomasyon WhatsApp kurallarına aykırı sayılabilir (docs/whatsapp-asistan.md).
 
+## Döngü 7 (2026-12-23, dal `friday/evrim-7`) — "acil dur" herkese ulaşıyor mu?
+
+Arka planda kendi başına çalışan işler tek tek tarandı. Duymayanlar ve düzeltmeleri:
+
+| İş | Önce | Şimdi |
+|---|---|---|
+| Projeksiyon ajanı | tuşlara basmayı sürdürüyordu | sonraki basıştan önce duruyor |
+| Başka yapay zekâyla yazışma (ChatGPT, Claude…) | turlar bitene kadar yazıyordu | yeni mesaj yazmıyor |
+| Tartışma odası | konuşmayı sürdürüyordu | susuyor |
+| Yarıda kalan kodlama işi | FRIDAY kapanıp açılınca "acil dur" açıkken de başlıyordu | başlamıyor, nedenini günlüğe yazıyor |
+| Projeksiyon alıcısının kendiliğinden güncellenmesi | sürüyordu | bekliyor |
+
+**Hâlâ elindekini bitirenler:** resim, video, web sitesi, sunum, mimari çizim ve yeni araç yazma işleri başladıysa biter. Bunlar yalnız bu bilgisayarda
+dosya üretir ve bir şey göndermez; yeni iş başlatmazlar. Senin kendi elinle bastığın düğmeler "acil dur"dan etkilenmez.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
