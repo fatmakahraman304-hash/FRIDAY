@@ -120,7 +120,8 @@ def check_plugins(registry=None):
         count = sum(1 for f in (ROOT / "plugins").glob("*.py") if not f.name.startswith("_"))
         return OK, f"{count} eklenti dosyası bulundu. Yükleme durumu masaüstü oturumunda denetlenir.", ""
     records = registry()
-    invalid = [r for r in records if not r["valid"]]
+    # a user plugin nobody has approved yet is kept out on purpose: that is the gate working
+    invalid = [r for r in records if not r["valid"] and "onayı yok" not in str(r.get("error") or "")]
     clash = [r for r in invalid if "çakışıyor" in str(r.get("error") or "")]
     if clash and len(clash) == len(invalid):
         names = ", ".join(r["file"] for r in clash[:5])

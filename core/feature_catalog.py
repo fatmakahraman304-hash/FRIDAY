@@ -54,7 +54,7 @@ CATALOG = [
         ("Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi", ["code:core/audio_devices.py:list_devices",
                                                                        "code:core/audio_devices.py:measure_input"]),
         ("Ses seviyesi, gece modu", ["tool:voice_volume/night_on"]),
-        ("Kendi sesini yeniden duymama (yankı)", ["code:core/echo.py:band_energies"]),
+        ("Kendi sesini yeniden duymama (yankı)", ["code:core/echo.py:EchoGuard"]),
         ("İnternetsiz konuşma tanıma (Whisper)", ["code:core/stt.py:WhisperSTT", "pkg:faster_whisper=faster-whisper"]),
         ("Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi", ["code:providers/tts_piper.py:PiperTTS",
                                                                    "code:providers/tts_kokoro.py:KokoroTTS",
@@ -718,6 +718,19 @@ def _run_agents():
     return (len(names) >= 3, f"{len(names)} ajan tanımı: {', '.join(names[:8])}")
 
 
+# These swap parts of the running program for stand-ins while they look. In the owner's FRIDAY, whose other threads go on
+# working, that mixed the two: the audit counted somebody else's question, and a real question could have met the stand-in
+# that always says yes. In the audit they run where the trials run, in a process and a copy of their own.
+ISOLATED = ("chrome_pairing", "command_delivery", "memory_vault", "confirm_race", "dev_approval", "action_risk", "arch_only_that")
+
+
+def _run_apart(name: str) -> tuple[bool, str]:
+    from core import trials
+    if os.environ.get("FRIDAY_TRIAL") or os.environ.get("FRIDAY_SELF_TEST"):
+        return RUNS[name]()
+    return trials.outcome(trials.RUN + name)
+
+
 def _run_schedule():
     from core import studio_utilities as su
     tasks = [{"id": "Temel", "minutes": 5}, {"id": "Kaba yapı", "minutes": 20, "depends": ["Temel"]},
@@ -1311,7 +1324,7 @@ def check_feature(checks) -> tuple[str, str, str]:
         elif kind == "run":
             fn = RUNS.get(arg)
             try:
-                ok, detail = fn() if fn else (False, f"{arg}: deneme yok")
+                ok, detail = (False, f"{arg}: deneme yok") if fn is None else _run_apart(arg) if arg in ISOLATED else fn()
             except Exception as exc:
                 ok, detail = False, f"{type(exc).__name__}: {str(exc)[:120]}"
             if ok is None:

@@ -146,7 +146,6 @@ def _press_escape(w, before):
     """Esc as a person presses it. While FRIDAY speaks, Esc first silences her (by design) — the audit's own
     voice test made her speak during the tour, so every panel looked as if Esc could not close it
     (21.12.2026, 19 warnings). The tour waits for her to finish; if she is still talking, it presses twice."""
-    from PyQt6.QtTest import QTest
     after = snapshot(w)
     new_windows = [t for t in after[2] - before[2]]
     target = new_windows[0] if new_windows else w
@@ -154,14 +153,37 @@ def _press_escape(w, before):
         if not _speaking(w):
             break
         pump(0.2)
-    target.activateWindow()
-    target.raise_()
-    pump(0.05)
     if _speaking(w) and target is w:
-        QTest.keyClick(target, Qt.Key.Key_Escape)       # 1st: stop speaking
+        _type(target, "Escape")                         # 1st: stop speaking
         pump(0.15)
         ESC_NOTES.append("FRIDAY konuşuyordu: ilk Esc susturdu, ikinci Esc kapattı")
-    QTest.keyClick(target, Qt.Key.Key_Escape)
+    _type(target, "Escape")
+
+
+def _in_front(widget) -> bool:
+    """Bring a window to the front and say whether it really got there: Windows refuses while the owner types elsewhere."""
+    for _ in range(4):
+        if QApplication.activeWindow() is widget:
+            return True
+        widget.activateWindow()
+        widget.raise_()
+        pump(0.05)
+    return QApplication.activeWindow() is widget
+
+
+def _type(widget, sequence: str) -> None:
+    """A shortcut as a person types it. Qt delivers shortcuts only to the window in front; with the owner busy in another
+    program every shortcut looked cut off (23.12.2026: 3 errors and 11 warnings for keys that worked). Then the
+    shortcut that is bound to these keys is set off itself: one that is not there, or switched off, still fails."""
+    from PyQt6.QtGui import QKeySequence, QShortcut
+    from PyQt6.QtTest import QTest
+    keys = QKeySequence(sequence)
+    if not _in_front(widget):
+        bound = [s for s in widget.findChildren(QShortcut) if s.key() == keys and s.isEnabled()]
+        if len(bound) == 1:
+            bound[0].activated.emit()
+            return
+    QTest.keyClick(widget, keys[0].key(), keys[0].keyboardModifiers())
 
 
 def reset(w, base) -> None:
@@ -261,13 +283,8 @@ def _debate_window(w):
 
 
 def _keys(w, sequence: str):
-    from PyQt6.QtGui import QKeySequence
-    from PyQt6.QtTest import QTest
-    w.activateWindow()
-    w.raise_()
     pump(0.1)
-    combo = QKeySequence(sequence)[0]
-    QTest.keyClick(w, combo.key(), combo.keyboardModifiers())
+    _type(w, sequence)
 
 
 # ── the tour ─────────────────────────────────────────────────────────────────

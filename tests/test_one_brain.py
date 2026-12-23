@@ -90,7 +90,7 @@ class OneBrain(unittest.TestCase):
         st, _detail, fix = system_audit.device_check(mute, live=False)()
         self.assertEqual(st, "fail"); self.assertIn("hoparlör", fix)
         st, detail, _ = system_audit.device_check(away, live=False)()
-        self.assertEqual(st, "warn"); self.assertIn("saat önce", detail)
+        self.assertEqual(st, "skip"); self.assertIn("saat önce", detail)         # switched off: nothing measured
 
     def test_audit_device_list_without_shared_brain(self):
         with mock.patch.object(sync_hub, "settings", return_value={}):

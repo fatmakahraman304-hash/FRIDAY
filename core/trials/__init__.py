@@ -35,6 +35,7 @@ CODE = ("actions", "agents", "browser_bridge", "core", "dashboard", "gui", "plug
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")
+RUN = "run:"                                                 # a catalog check that needs a process of its own (feature_catalog.ISOLATED)
 _TRIALS: dict = {}
 _lock = threading.Lock()
 _cache: tuple[float, dict] = (0.0, {})
@@ -54,6 +55,11 @@ def load() -> dict:
     for m in MODULES:
         importlib.import_module(f"core.trials.{m}")
     return _TRIALS
+
+
+def _apart() -> dict:
+    from core import feature_catalog as fc
+    return {RUN + name: ((lambda _tmp, fn=fc.RUNS[name]: fn()), "") for name in fc.ISOLATED}
 
 
 # ── the audit's side ─────────────────────────────────────────────────────────
@@ -187,7 +193,7 @@ def main(argv) -> int:
     _guard()
     from core.trials._kit import registry
     registry()                                               # first: the trials then meet the very modules the tools run in
-    todo = {n: v for n, v in load().items() if not names or n in names}
+    todo = {n: v for n, v in {**load(), **_apart()}.items() if not names or n in names}
     with open(out, "a", encoding="utf-8") if out else sys.stdout as f:
         for name, (fn, fake) in todo.items():
             t0 = time.monotonic()

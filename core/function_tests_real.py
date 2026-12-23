@@ -150,7 +150,7 @@ def t_tv():
         return _r(SKIP, "TV/telefon bağlantı sunucusu bu oturumda açık değil")
     first = call("tv_screen", {"action": "text", "value": "FRIDAY denetimi"})
     low = first.casefold()
-    if any(w in low for w in ("bağlı değil", "bağlı ekran yok", "eşlenmiş", "no screen", "açık değil")):
+    if any(w in low for w in ("bağlı değil", "bağlı ekran yok", "bağlı bir tv ekranı yok", "eşlenmiş", "no screen", "açık değil")):
         return _r(SKIP, f"TV eşlenmemiş ya da kapalı; gösterme denenmedi ({first[:80]})", "'TV'yi eşle' de.")
     second = call("tv_screen", {"action": "clear"})
     return judge(first, "TV'de yazı gösterme") if activity_fail(first) else judge(second, "TV'de göster ve temizle")
@@ -311,6 +311,12 @@ def _sweep_audit_leftovers():
     for f in list((ROOT / "plugins").glob("denetim_toplama_araci*.py")):
         if f"plugins/{f.name}" not in tracked:
             ls._discard(f.stem)
+    try:                                         # learned tools live in the user's own store now
+        from core.sandbox import manager
+        for f in list(manager.root().glob("denetim_toplama_araci*.py")):
+            manager.uninstall(f.stem)
+    except Exception as exc:
+        _swallowed(exc)
 
 
 def t_learn_skill():
@@ -634,7 +640,7 @@ def t_arch_from_brief():
             parts, _label = architect.material_parts(p)
             plan, n = _arch_read(parts, "Ödevdeki binayı çiz.")
         except Exception as exc:
-            return _r(FAIL, f"Ödev okunup çizilemedi: {str(exc)[:160]}", "Yapay zekâ kotasını kontrol et; tekrar dene.")
+            return _r(FAIL, f"Ödev okunup çizilemedi: {str(exc)[:200]}", "Yapay zekâ kotasını kontrol et; tekrar dene.")
     floors = int(plan.get("floors") or 0)
     rooms = len(plan.get("rooms") or []) + sum(len(v) for v in (plan.get("floor_rooms") or {}).values())
     if floors != 2 or rooms < 5 or not plan.get("site"):
@@ -726,7 +732,7 @@ def t_chat_sites():
     ok, why = web_chats.available()
     if not ok:
         return _r(WARN, f"Sohbet siteleri denenemedi: {why}", "Chrome'u aç; FRIDAY Köprüsü uzantısı açık olsun.")
-    ready, login, limit, broken = [], [], [], []
+    ready, login, limit, down, broken = [], [], [], [], []
     for site, info in web_chats.SITES.items():
         chat = web_chats.WebChat(site)
         try:
@@ -743,6 +749,8 @@ def t_chat_sites():
                 login.append(info["name"])
             elif st.get("editor"):
                 ready.append(info["name"])
+            elif web_chats.OUT_OF_ORDER.search(str(st.get("title") or "")):
+                down.append(info["name"])
             else:                                        # what the page shows instead, for the next fix
                 seen = ", ".join((st.get("buttons") or [])[:6]) or "düğme yok"
                 broken.append(f"{info['name']} (yazı kutusu bulunamadı · sayfa: {str(st.get('title') or '')[:40]} "
@@ -773,10 +781,12 @@ def t_chat_sites():
         parts.append(f"giriş istiyor: {', '.join(login)}")
     if limit:
         parts.append(f"limiti dolu: {', '.join(limit)}")
+    if down:
+        parts.append(f"sitenin kendisi hata veriyor: {', '.join(down)}")
     if broken:
         return _r(FAIL, "Sayfası tanınmayan: " + "; ".join(broken) + " · " + " · ".join(parts),
                   "Site görünümünü değiştirmiş olabilir: kod ajanına 'sohbet sitesi seçicilerini güncelle' de.")
-    if login or limit:
+    if login or limit or down:
         return _r(WARN, " · ".join(parts), "Giriş isteyenler için 'ChatGPT'yi aç giriş yapayım' de, bir kez giriş yap.")
     return _r(OK, "Hepsi senin Chrome'unda hazır · " + parts[0])
 

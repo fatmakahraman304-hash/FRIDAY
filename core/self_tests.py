@@ -15,11 +15,13 @@ They never run in the user's own folder:
 from __future__ import annotations
 
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -110,55 +112,147 @@ def log_path() -> Path:
     return Path.home() / "FRIDAY" / "denetim" / "testler-son.log"
 
 
+ONE_JOB = 600.0                              # seconds one process may take: a stuck test must not use up everybody's time
+BATCH = 6                                    # test files per process: few starts, and a stuck one holds up little
+MOST_WORKERS = 4
+
+
+def _workers() -> int:
+    """Side by side on a big computer, one after the other on a small one (Blender and Chrome want room too)."""
+    return max(1, min(MOST_WORKERS, (os.cpu_count() or 1) // 3))
+
+
+def _place(work: Path, name: str, source: Path | None) -> tuple[Path, dict, str]:
+    """One worker's own FRIDAY, home and temp folder, so that two test files running at once never meet."""
+    spot = work / name
+    repo, home, temp = spot / "friday", spot / "ev", spot / "gecici"     # the temp folder is not inside FRIDAY's copy,
+    spot.mkdir()                                                        # as on the user's computer
+    how = "kopya"
+    if source is None:
+        how = _copy(repo)
+    else:
+        shutil.copytree(source, repo, symlinks=True)
+    for sub in ("AppData/Roaming", "AppData/Local", ".config"):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    temp.mkdir()
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
+               HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
+               LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),
+               TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), **{GUARD: "1"})
+    # git behaves the same on every computer inside the tests: an identity for the test repositories,
+    # no CRLF conversion, long Windows paths, no "dubious ownership" refusal in the throw-away folders
+    env.update(GIT_AUTHOR_NAME="FRIDAY test", GIT_AUTHOR_EMAIL="test@example.invalid",
+               GIT_COMMITTER_NAME="FRIDAY test", GIT_COMMITTER_EMAIL="test@example.invalid",
+               GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="5",
+               GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="false",
+               GIT_CONFIG_KEY_1="core.longpaths", GIT_CONFIG_VALUE_1="true",
+               GIT_CONFIG_KEY_2="safe.directory", GIT_CONFIG_VALUE_2="*",
+               GIT_CONFIG_KEY_3="init.defaultBranch", GIT_CONFIG_VALUE_3="main",
+               GIT_CONFIG_KEY_4="core.eol", GIT_CONFIG_VALUE_4="lf")
+    return repo, env, how
+
+
+def _blender(env: dict) -> None:
+    for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    try:                                        # the Blender tests look for `blender` on PATH; on Windows the
+        from plugins import blender_studio      # installer does not put it there, so they were all skipped
+        exe = Path(blender_studio.executable())
+        env["FRIDAY_BLENDER_EXE"] = str(exe)
+        env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
+    except Exception as _no_blender:
+        print(f"[Testler] Blender bulunamadı, Blender testleri atlanacak: {_no_blender}")
+
+
+def _unittest(repo: Path, env: dict, modules: list[str], seconds: float) -> tuple[str, bool]:
+    """(output, finished) of these test files in one process."""
+    try:
+        proc = subprocess.run([console_python(), "-m", "unittest", *modules],
+                              cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=max(1.0, seconds), **_HIDE)
+    except subprocess.TimeoutExpired:
+        return "", False
+    output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    if not re.search(r"^Ran \d+ tests?", output, re.M):       # the process died: say so in unittest's own words
+        output += (f"\n{'=' * 70}\nERROR: {modules[0]} ({modules[0]})\n{'-' * 70}\n"
+                   f"ProcessError: çıkış kodu {proc.returncode}: {' '.join(output.split())[-160:]}\n\n{'-' * 70}\nRan 0 tests in 0.000s\n")
+    return output, True
+
+
+def _add(total: dict, part: dict) -> None:
+    for key in ("ran", "seconds", "skipped"):
+        total[key] += part[key]
+    total["broken"] += part["broken"]
+    total["reasons"].update(part["reasons"])
+    causes = dict(total["causes"])
+    for why, labels in part["causes"]:
+        causes.setdefault(why, []).extend(labels)
+    total["causes"] = sorted(causes.items(), key=lambda kv: -len(kv[1]))
+
+
 def run(timeout: float = 1500.0) -> dict:
-    """Every test of FRIDAY, once, in a clean copy. Never raises."""
+    """Every test of FRIDAY, once, in clean copies, several files at a time. Never raises.
+
+    What ran is counted even when the time is up. A file that breaks is tried once more on its own: beside a
+    busy computer and three other processes a test may only have been too slow."""
     if os.environ.get(GUARD):
         return {"skipped_run": True}
     started = time.monotonic()
     work = Path(tempfile.mkdtemp(prefix="friday-testler-"))
     try:
-        repo = work / "friday"
-        how = _copy(repo)
-        home = work / "ev"
-        temp = work / "gecici"                 # the tests' own temp folder: FRIDAY's copy is not inside it,
-        for sub in ("AppData/Roaming", "AppData/Local", ".config"):          # as on the user's computer
-            (home / sub).mkdir(parents=True, exist_ok=True)
-        temp.mkdir()
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
-                   HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
-                   LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),
-                   TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), **{GUARD: "1"})
-        # git behaves the same on every computer inside the tests: an identity for the test repositories,
-        # no CRLF conversion, long Windows paths, no "dubious ownership" refusal in the throw-away folders
-        env.update(GIT_AUTHOR_NAME="FRIDAY test", GIT_AUTHOR_EMAIL="test@example.invalid",
-                   GIT_COMMITTER_NAME="FRIDAY test", GIT_COMMITTER_EMAIL="test@example.invalid",
-                   GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="5",
-                   GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="false",
-                   GIT_CONFIG_KEY_1="core.longpaths", GIT_CONFIG_VALUE_1="true",
-                   GIT_CONFIG_KEY_2="safe.directory", GIT_CONFIG_VALUE_2="*",
-                   GIT_CONFIG_KEY_3="init.defaultBranch", GIT_CONFIG_VALUE_3="main",
-                   GIT_CONFIG_KEY_4="core.eol", GIT_CONFIG_VALUE_4="lf")
-        for key in ("FRIDAY_BLENDER_EXE", "AETHER_BLENDER_EXE"):   # keep Blender if the user pointed at it
-            if os.environ.get(key):
-                env[key] = os.environ[key]
-        try:                                    # the Blender tests look for `blender` on PATH; on Windows the
-            from plugins import blender_studio    # installer does not put it there, so they were all skipped
-            exe = Path(blender_studio.executable())
-            env["FRIDAY_BLENDER_EXE"] = str(exe)
-            env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
-        except Exception as _no_blender:
-            print(f"[Testler] Blender bulunamadı, Blender testleri atlanacak: {_no_blender}")
-        try:
-            proc = subprocess.run([console_python(), "-m", "unittest", "discover", "-s", "tests", "-t", "."],
-                                  cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=timeout, **_HIDE)
-            output = (proc.stdout or "") + "\n" + (proc.stderr or "")
-            timed_out = False
-        except subprocess.TimeoutExpired as exc:
-            output = str(exc.stdout or "") + "\n" + str(exc.stderr or "")
-            timed_out = True
-        res = parse(output)
-        res.update(how=how, timed_out=timed_out, total_seconds=round(time.monotonic() - started, 1),
+        first, env, how = _place(work, "1", None)
+        _blender(env)
+        modules = [f"tests.{p.stem}" for p in sorted((first / "tests").glob("test_*.py"))]
+        jobs = [modules[i:i + BATCH] for i in range(0, len(modules), BATCH)]
+        waiting: queue.SimpleQueue = queue.SimpleQueue()
+        for job in jobs:
+            waiting.put(job)
+        workers = min(_workers(), max(1, len(jobs)))
+        places = [(first, env)]
+        for n in range(2, workers + 1):
+            repo, own, _how = _place(work, str(n), first)
+            _blender(own)
+            places.append((repo, own))
+        total = {"ran": 0, "seconds": 0.0, "skipped": 0, "broken": [], "reasons": {}, "causes": []}
+        lock, outputs, unfinished, again = threading.Lock(), [], [], []
+
+        def left() -> float:
+            return timeout - (time.monotonic() - started)
+
+        def work_through(repo, own):
+            while True:
+                try:
+                    job = waiting.get_nowait()
+                except queue.Empty:
+                    return
+                output, done = _unittest(repo, own, job, min(ONE_JOB, left())) if left() > 5 else ("", False)
+                part = parse(output)
+                with lock:
+                    outputs.append(output)
+                    if not done:
+                        unfinished.extend(job)
+                    elif part["broken"]:
+                        again.append(job)
+                    else:
+                        _add(total, part)
+        threads = [threading.Thread(target=work_through, args=place, daemon=True) for place in places]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        for job in again:                        # alone, one file at a time
+            for module in job:
+                output, done = _unittest(first, env, [module], min(ONE_JOB, left())) if left() > 5 else ("", False)
+                outputs.append(output)
+                if done:
+                    _add(total, parse(output))
+                else:
+                    unfinished.append(module)
+        output = "\n".join(outputs)
+        res = dict(total, how=how, timed_out=bool(unfinished), unfinished=sorted(unfinished), files=len(modules),
+                   ok=bool(total["ran"]) and not total["broken"] and not unfinished,
+                   total_seconds=round(time.monotonic() - started, 1), workers=workers,
                    tail="\n".join(output.strip().splitlines()[-40:]))
         try:                                     # the whole run, for the coding agent and for the user
             from core.redact import clean
@@ -181,8 +275,10 @@ def audit_row():
         return "skip", "Testlerin içindeyken testler yeniden başlatılmaz", ""
     if res.get("error"):
         return "fail", f"Testler başlatılamadı: {res['error']}", "Git kurulu mu? İNDİRİLMESİ GEREKENLER → Git."
-    if res.get("timed_out"):
-        return "warn", f"Testler {res.get('total_seconds', 0):.0f} sn içinde bitmedi ({res['ran']} test sayıldı)", \
+    if res.get("timed_out") and not res["broken"]:
+        late = res.get("unfinished") or []
+        return "warn", (f"{res['ran']} test geçti; {len(late)} test dosyası {res.get('total_seconds', 0):.0f} sn içinde bitmedi"
+                        + (f" ({', '.join(m.removeprefix('tests.test_') for m in late[:4])}{'…' if len(late) > 4 else ''})" if late else "")), \
             "Bilgisayar yoğunken uzun sürebilir; denetimi yeniden çalıştır."
     if not res["ran"]:
         return "fail", "Hiç test çalışmadı: " + res.get("tail", "")[-200:], "tests klasörü eksik olabilir; FRIDAY'ı güncelle."

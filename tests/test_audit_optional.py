@@ -82,7 +82,7 @@ class ErrorLog(unittest.TestCase):
 
 
 class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
-    def test_projector_off_is_a_warning_not_a_failure(self):
+    def test_projector_off_is_not_measured_rather_than_broken(self):
         from unittest import mock
         from core import system_audit as SA, adb_control
         with mock.patch.object(adb_control, "adb_path", return_value="adb"), \
@@ -92,7 +92,7 @@ class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
             r = SA.wish_projector()
         text = str(r)
         self.assertIn("kapalı görünüyor", text)
-        self.assertEqual(r[0], SA.WARN)
+        self.assertEqual(r[0], SA.SKIP)
 
     def test_dns_blips_are_not_friday_errors(self):
         from unittest import mock

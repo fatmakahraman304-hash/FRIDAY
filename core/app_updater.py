@@ -957,6 +957,8 @@ def _freshness(sha: str) -> str:
                     "güncellemeler bekletiliyor (dondurma) olabilir")
         return ""
     except (us.UpdateSecurityError, RuntimeError, OSError) as exc:
+        if getattr(exc, "code", None) == 404:          # no signed release exists for it (yet): it cannot be installed either
+            return "UYARI: en yeni sürümün imzalı yayını yok; GitHub'da yayın onayını bekliyor (imzasız sürüm kurulmaz)"
         return f"UYARI: en yeni yayının imzası doğrulanamadı ({str(exc)[:120]})"
 
 

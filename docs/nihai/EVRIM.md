@@ -270,6 +270,32 @@ WhatsApp aramaları ve Telegram (#422, #423) bu turlarla birleştirildi. Birleş
 aranırken de durdurur, Telegram yazışmasını da sayar; onaylı bir kişiyi arama ve aramada söz iletme yalnız senin sözünle olur, okunan bir mesajdan
 çıkarsa sorulur; "durumu ne?" sorusu ardından gelen komutu yutmaz.
 
+## Döngü 16 — Üstüne konuşunca susmak ve denetimin doğru okuması (24.12.2026)
+
+Kaynak: sahibinin bilgisayarında ilk ortak deneme ("ben konuşurken susmadı") ve sistem denetimi (11 hata, 26 uyarı).
+
+**Susmaması.** Eski yankı ayırıcı, mikrofon bloğunu son 1,5 saniyede çalınan her şeyle tını olarak karşılaştırıyordu. Konuşma
+bir saniyede bütün tınılardan geçtiği için insanın sesi de hep "FRIDAY'e benziyor" çıkıyordu; benzetim odasında yankıdan dört
+kat yüksek konuşan biri bile fark edilmedi. `core/echo.py` yeniden yazıldı: çalınan ve duyulan ses aynı saate oturtulur,
+gecikme ölçülür, o anda beklenen yankının üstünde kalan ses kişiye sayılır. Ses gerçek düzeyiyle (gece %55, kısılmış hali)
+verilir. Karar öncesi biriken ses de gönderilir; cümlenin başı kaybolmaz.
+Ölçüm (yapay Türkçe ses, benzetim odası): kendi yankısında 0 yanlış durma; yankı kadar yüksek sese 0,3–0,7 sn'de susma.
+Sınır: yankıdan belirgin kısık konuşan biri yankılı odada geç ya da hiç duyulmayabilir. Gerçek odada henüz denenmedi.
+
+**Yanlış kırmızılar.** FRIDAY penceresi önde değilken Windows kısayolları ona iletmez; tur 3 hata + 11 uyarı yazıyordu. Beş
+katalog denemesi çalışan programın parçalarını geçici değiştiriyordu; aynı anda çalışan diğer işler araya karışıyordu (üç
+hata) ve gerçek bir onay sorusu "hep evet" diyen sahte onaya denk gelebilirdi. Artık ayrı süreçte çalışırlar. Kapalı cihaz
+uyarı değil "denenmedi"dir. Onay bekleyen yayın, onay bekleyen eklenti ve isteğe bağlı yardımcı hata sayılmaz.
+
+**Yanlış yeşiller.** "NOT EXECUTED" cevabı "çalışıyor" sayılıyordu (Kesin hesap); TV yokken "TV'de gösterme çalışıyor"
+deniyordu.
+
+**Gerçek arızalar.** WhatsApp ve Telegram mesajı Chrome köprüsü bağlıyken sayfadan gider ve sohbette görülerek doğrulanır.
+Microsoft Store'dan kurulan FreeLLMAPI uygulama kimliğiyle açılır. Kesin hesap nesne olarak gelen JSON'u kabul eder. Ödev
+okuma, modelin cevabı sarma biçimine takılmaz. Kendi testleri birkaç süreçte yürür, süre dolsa da biten testler sayılır.
+Tıklama efekti bütün uygulamaya kurulu Python süzgeciydi ve PyQt'yi izsiz çökertebiliyordu (test dosyasında 15/15); artık
+yalnız pencereyi izler (0/15).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

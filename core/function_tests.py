@@ -23,6 +23,7 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -81,10 +82,13 @@ def judge(result: str, what: str, need: str | tuple = "", fix: str = ""):
     """ok/warn/fail from the tool's own outcome line, plus an optional must-contain."""
     from core import activity
     text = str(result or "").strip()
-    state = activity.status_of(text)
-    short = " ".join(text.split())[:160]
+    state = activity.status_of(re.sub(r"^\[TAM_YETKI\].*?Sonuç: ", "", text, flags=re.S))
+    why = re.search(r'\breason="([^"]+)', text)           # what went wrong, before the fields that would push it out of the line
+    short = " ".join((why.group(1) if why and state != "ok" else text).split())[:160]
     if not text:
         return _r(FAIL, f"{what}: boş yanıt döndü", fix)
+    if "NOT EXECUTED" in text[:400]:                      # refused before it ran: nothing was tried, whatever words follow
+        return _r(FAIL, f"{what} çalıştırılmadı: {short}", fix)
     low = text.casefold()
     if any(x in low for x in NEEDS_DESKTOP):
         return _r(SKIP, f"{what}: bu oturumda denenemez (masaüstü penceresi, Windows ya da kurulu program gerekir): {short}")
@@ -418,8 +422,11 @@ def t_vision_rungs():
     key = gemini.api_key()
     if key:
         checks.append(("Gemini Live", lambda: gemini._live_call(contents, None, 45000, key)))
+    from core import free_models
     for rung in gemini._provider_rungs(gemini.SMART):
         pid = rung[len(gemini.PROVIDER_PREFIX):]
+        if "freellmapi" in pid and not free_models.running_freellmapi():
+            continue                                        # closed: its own line (FreeLLMAPI) says so
         checks.append((f"sağlayıcı {pid}", lambda pid=pid: gemini.call(contents, tier=gemini.SMART, provider=pid,
                                                                         provider_only=True, timeout_ms=60000)))
     if not checks:
@@ -535,6 +542,9 @@ def t_self_update():
     first = str(res or "").strip().splitlines()[0] if str(res or "").strip() else ""
     if "yeni bir friday sürümü var" in first.casefold():
         return _r(WARN, f"Güncelleme kontrolü çalışıyor: {first[:120]} (kurulmadı)", "GÜNCELLE'ye bas.")
+    if "yayın onayını bekliyor" in str(res):
+        return _r(WARN, f"Güncelleme kontrolü çalışıyor: {first[:80]} · en yeni sürüm GitHub'da senin yayın onayını bekliyor",
+                  "GitHub → Actions → 'FRIDAY signed source release' → Review deployments → friday-release → Approve.")
     return judge(res, "Güncelleme kontrolü (kurulmadı)")
 
 
@@ -573,6 +583,15 @@ def t_chess():
     if not move:
         return _r(FAIL, "Satranç motoru hamle bulamadı")
     return _r(OK, f"Satranç motoru düşünüp hamle buluyor ({move if isinstance(move, str) else 'hamle hazır'})")
+
+
+def t_talk_over():
+    """What the running session has learned about its own voice in this room (measured while she spoke, nothing is played)."""
+    from core import echo
+    if echo.ACTIVE is None:
+        return _r(SKIP, "Ses oturumu açık değil; ölçüm yok")
+    ready, said = echo.ACTIVE.describe()
+    return _r(OK if ready else SKIP, said, "" if ready else "FRIDAY'le biraz konuşup denetimi yeniden çalıştır.")
 
 
 def t_studio_math():
@@ -648,7 +667,9 @@ def t_projector():
         return _r(SKIP, "Projeksiyon/TV tanıtılmadı; komut denenmedi", "'projeksiyonu bul' de.")
     name = next(iter(devices))
     ok, out = adb_control.shell("getprop ro.product.model", name=name, timeout=8)
-    return _r(OK if ok else WARN, f"{name}: {'komut aldı (' + out.strip()[:40] + ')' if ok else 'şu an ulaşılamadı (kapalı olabilir)'}")
+    if not ok:                                  # off is not broken; whether it is reachable while on is judged in İSTEKLERİN
+        return _r(SKIP, f"{name}: kapalı ya da ulaşılamıyor; komut denenmedi", "Projeksiyonu açıp denetimi yeniden çalıştır.")
+    return _r(OK, f"{name}: komut aldı ({out.strip()[:40]})")
 
 
 def t_smart_home():
@@ -793,6 +814,7 @@ def tests():
         ("Düzeltmelerden öğrenilen kurallar", "Günlük araçlar", simple("learned_rules", {"action": "list"}, "Öğrenilen kurallar")),
         ("Satranç", "Günlük araçlar", t_chess),
         ("Kesin hesap", "Günlük araçlar", t_studio_math),
+        ("Üstüne konuşunca susma", "Ses ve konuşma", t_talk_over),
         ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),
         ("Ekran süresi", "Günlük araçlar", simple("screen_time", {"action": "report"}, "Ekran süresi raporu")),
         ("Gün sonu raporu", "Günlük araçlar", simple("day_report", {}, "Gün raporu")),

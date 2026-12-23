@@ -144,8 +144,10 @@ def check_receiver():
         have, latest = adb_control.receiver_versions(name)
     except Exception as exc:
         return _r(WARN, f"{name}: Alıcı sürümü okunamadı ({str(exc)[:80]})")
+    if not have and not adb_control.shell("echo 1", name=name, timeout=8)[0]:
+        return _r(SKIP, f"{name}: kapalı ya da ulaşılamıyor; Alıcı sürümü okunamadı", "Projeksiyonu açıp denetimi yeniden çalıştır.")
     if not have:
-        return _r(WARN, f"{name}: FRIDAY Alıcı kurulu değil ya da projeksiyona ulaşılamadı", "FRIDAY'e 'Alıcıyı projeksiyona kur' de.")
+        return _r(WARN, f"{name}: FRIDAY Alıcı kurulu değil", "FRIDAY'e 'Alıcıyı projeksiyona kur' de.")
     if latest and have < latest:
         return _r(WARN, f"{name}: FRIDAY Alıcı eski (kurulu {have}, yayında {latest})", "FRIDAY'e 'Alıcıyı projeksiyona kur' de.")
     return _r(OK, f"{name}: FRIDAY Alıcı güncel (sürüm {have})")
