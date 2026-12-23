@@ -18,6 +18,10 @@
 | ankitjha67/JARVIS | 300'den çok araç, belge sürümü karşılaştırma, günlük özet | **Belge karşılaştırma eklendi**; özet var |
 | isair/jarvis | Odadaki konuşmaya katılma, dikte, yerel çalışma | Dikte var. Odayı sürekli yazıya dökme bilerek yok: başkalarının sözü kaydedilir |
 | mins-bot | Ekranı izleyip kendiliğinden iş yapma, pano geçmişi | Kendiliğinden ekranda iş yapma bilerek yok; pano geçmişi Windows'ta hazır (Win+V) |
+| BenzoXdev/MyJarvis | Kişi başına not, ajanda, sesli makro | Var (hafıza, ajanda, protokoller) |
+| PanPenek/JarvisAi | Geri sayım, ekranda yazı bulma, tamamen yerel model | **Geri sayım ve kronometre eklendi**; ekran okuma var |
+| Finvo, TaxHacker, OwnPilot | Konuşarak gider yazma, fiş okuma | **Gider defteri eklendi**; fişten okunan tutar önce söylenir |
+| homeclaw | Kişiler ve önemli günler | **Doğum günü / yıldönümü hatırlatma eklendi** |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.
@@ -25,5 +29,5 @@
 
 ## Birleştirme
 
-- En kolayı: yalnız `benzerler/belge-farki`. #394 (içinde #389–#393), #395, #396 ve #397 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
+- En kolayı: yalnız `benzerler/sayac-gider-gunler`. #389–#398 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
 - #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.

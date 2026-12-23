@@ -25,6 +25,7 @@ debate_room.py
 dictation.py
 disk_cleanup.py
 doc_compare.py
+expenses.py
 file_to_device.py
 focus_mode.py
 friday_everywhere.py
@@ -65,11 +66,13 @@ send_to_device.py
 site_diary.py
 site_tools.py
 smart_home.py
+special_days.py
 status_report.py
 studio_utilities.py
 survey.py
 system_alerts.py
 thinking_studio.py
+timers.py
 todo_list.py
 tv_screen.py
 video_studio.py

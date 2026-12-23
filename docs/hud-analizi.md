@@ -87,6 +87,9 @@ ayrılan cihaz · çalan hatırlatma.
 | `mcp_servers` | ✓ İşlem kartı «MCP BAĞLANTISI» |
 | `ifc_model` | ✓ İşlem kartı «IFC MODELİ» |
 | `doc_compare` | ✓ İşlem kartı «BELGE FARKI» |
+| `timers` | ✓ İşlem kartı «SAYAÇ» |
+| `special_days` | ✓ İşlem kartı «ÖNEMLİ GÜN» |
+| `expenses` | ✓ İşlem kartı «GİDER» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |

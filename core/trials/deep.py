@@ -964,6 +964,98 @@ def _doc_compare(tmp):
     return True, "120 → 90 günü, gelen ve kalkan maddeyi buldu; diziliş farkını fark saymadı; Word'de işaretledi"
 
 
+@trial("timers")
+def _timers(tmp):
+    """A countdown really runs out and is told once; one that ended while FRIDAY was closed is told as late; the stopwatch counts."""
+    import time
+
+    from core import timers
+    told, rang = [], []
+    with patch.object(timers, "_path", lambda: tmp / "timers.json"), patch.object(timers, "ring", lambda: rang.append(1)), patch.object(timers, "_say", lambda *a: told.append(a)):
+        need("Kaç dakika" in use("timers", {"action": "start"}), "süresiz sayaç kurdu")
+        use("timers", {"action": "start", "minutes": 4, "name": "çay"})
+        use("timers", {"action": "start", "seconds": 1, "name": "yumurta"})
+        need("çay: 3 dakika 5" in use("timers", {"action": "list"}) or "çay: 4 dakika" in use("timers", {"action": "list"}), "kalan süreyi yanlış söyledi")
+        end = time.monotonic() + 5
+        while not told and time.monotonic() < end:
+            for t in timers.take_due():
+                timers._tell(t)
+            time.sleep(.05)
+        need(len(told) == 1 and "yumurta" in told[0][0] and "just run out" in told[0][0], f"süre dolunca haber vermedi: {told}")
+        for t in timers.take_due(time.time() + 3600):
+            timers._tell({**t, "end": time.time() - 3600})
+        need("ran out 1 saat ago" in told[-1][0], "kapalıyken dolanı şimdi dolmuş gibi söyledi")
+        end = time.monotonic() + 2
+        while not rang and time.monotonic() < end:
+            time.sleep(.02)
+        need(rang == [1], "zil çalmadı ya da eskisi için de çaldı")
+        use("timers", {"action": "start", "minutes": 5, "name": "fırın"})
+        need("fırın" in use("timers", {"action": "cancel", "name": "fırın"}) and "yok" in use("timers", {"action": "list"}), "iptal etmedi")
+        use("timers", {"action": "watch_start"})
+        need("oldu" in use("timers", {"action": "watch"}), "kronometre çalışmıyor")
+        use("timers", {"action": "watch_stop"})
+    return True, "süre dolunca bir kez haber verdi; kapalıyken dolanı geç diye söyledi"
+
+
+@trial("special_days")
+def _special_days(tmp):
+    """A birthday is told a week before, a day before and on the day, once each; the year turns; 29 February has a day every year."""
+    from datetime import date, datetime
+
+    from core import yearly
+    from memory import memory_manager as mm
+    name = "Deneme doğum günü"
+    try:
+        need("Kimin" in use("special_days", {"action": "add", "date": "03-14"}) and "Hangi gün" in use("special_days", {"action": "add", "name": name, "date": "31 Şubat"}), "eksik bilgiyle yazdı")
+        use("special_days", {"action": "add", "name": name, "date": "1960-03-14"})
+        need("14 Mart" in use("special_days", {"action": "list", "name": name}), "yazdığını söylemedi")
+        memory, said, days = mm.load_memory(), {}, []
+        memory = {"notes": {k: v for k, v in memory["notes"].items() if k == yearly.PREFIX + name}}
+        for d in range(1, 16):
+            for _ in range(2):
+                hit = yearly.warning(memory, datetime(2027, 3, d, 10), said)
+                if hit:
+                    said[hit[0]] = (hit[2] - date(2027, 3, d)).days
+                    days.append((d, hit[3]))
+        need(days == [(7, 67), (13, 67), (14, 67)], f"yanlış günlerde söyledi: {days}")
+        need(yearly.next_day((None, 2, 29), date(2027, 1, 1)) == date(2027, 2, 28) and yearly.next_day((None, 3, 14), date(2027, 3, 15)).year == 2028, "yıl dönmedi")
+        need("çıktı" in use("special_days", {"action": "remove", "name": name}), "silmedi")
+    finally:
+        mm.forget(yearly.PREFIX + name, "notes")
+    return True, "bir hafta, bir gün önce ve o gün birer kez söyledi; ertesi yıla geçti"
+
+
+@trial("expenses")
+def _expenses(tmp):
+    """Sums as they are said here, by month, category and project; the limit speaks; the Excel adds up; currencies stay apart; nothing in the shared memory."""
+    from datetime import date
+
+    from openpyxl import load_workbook
+
+    from core import expenses as ex
+    from memory import memory_manager as mm
+    before = json.dumps(mm.load_memory(), sort_keys=True, ensure_ascii=False)
+    with patch.object(ex, "_path", lambda: tmp / "gider.json"), patch("actions.file_controller._get_documents", lambda: tmp):
+        need("Ne kadar" in use("expenses", {"action": "add", "what": "market"}), "tutarsız gider yazdı")
+        use("expenses", {"action": "limit", "category": "Yemek", "amount": "1.000"})
+        use("expenses", {"action": "add", "amount": "1.250,50", "what": "çelik", "category": "Malzeme", "project": "Villa"})
+        use("expenses", {"action": "add", "amount": "850", "what": "öğle", "category": "Yemek"})
+        said = use("expenses", {"action": "add", "amount": "200", "what": "akşam", "category": "yemek"})
+        need("Yemek sınırı 50 TL aşıldı" in said and "2.300,50 TL" in said, f"sınırı ya da toplamı yanlış: {said}")
+        use("expenses", {"action": "add", "amount": "40", "currency": "USD", "what": "eklenti", "category": "Ofis"})
+        text = use("expenses", {"action": "summary"})
+        need("2.300,50 TL + 40 USD" in text and "Yemek: 1.050 TL" in text and "Villa: 1.250,50 TL" in text, f"özet yanlış: {text}")
+        need("1.250,50 TL" in use("expenses", {"action": "summary", "project": "villa"}), "projeye göre toplamadı")
+        need("eklenti" in use("expenses", {"action": "remove"}) and "eklenti" not in use("expenses", {"action": "list"}), "sonuncuyu silmedi")
+        need("akşam: 200 TL (Yemek)" in use("expenses", {"action": "list"}), "liste boş ya da eksik")
+        use("expenses", {"action": "excel"})
+        book = load_workbook(next((tmp / "FRIDAY" / "Giderler").glob("*.xlsx")))
+        need([c.value for c in book["Giderler"][2]][1:5] == ["çelik", "Malzeme", "Villa", 1250.5] and "SUMIFS" in book["Özet"]["C2"].value, "Excel yanlış")
+        need(ex.load()["items"][0]["day"] == date.today().isoformat(), "günü yazmadı")
+    need(json.dumps(mm.load_memory(), sort_keys=True, ensure_ascii=False) == before, "giderleri ortak hafızaya yazdı")
+    return True, "tutarları kuruşuyla topladı, sınırı söyledi, para birimlerini karıştırmadı; yalnız bu bilgisayarda tuttu"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

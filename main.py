@@ -2246,7 +2246,7 @@ class FridayLive:
             return False
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
-                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
+                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"), ("[YEARLY_NOTE]", "deadline", "yearly"),
                    ("[PAGE_CHANGED]", "page", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
@@ -2484,6 +2484,10 @@ class FridayLive:
             self._deadline_once()
         except Exception as exc:
             print(f"[Deadlines] {exc}")
+        try:
+            self._yearly_once()
+        except Exception as exc:
+            print(f"[Yearly] {exc}")
 
     def _deadline_once(self) -> None:
         """A hand-in seven, three, one day away or today (core/deadlines.py): one sentence each time, while the user is here."""
@@ -2516,6 +2520,41 @@ class FridayLive:
         self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
         if not gone:
             self.plugin_say(deadlines.instruction(name, day, now.date()))
+
+    def _yearly_once(self) -> None:
+        """A birthday or another day of every year, a week before, the day before and on the day (core/yearly.py)."""
+        from datetime import datetime
+
+        from core import yearly
+        from memory import memory_manager as mm
+        now = datetime.now()
+        if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600 or not 8 <= now.hour < 23:      # not right after a hand-in was spoken of
+            return
+        if not self.session or self._user_away() or not self._is_idle_for_note():
+            return
+        memory = mm.load_memory()
+        told = yearly.told(memory)
+        hit = yearly.warning(memory, now, told)
+        if hit is None:
+            return
+        key, name, day, nth = hit
+        self._deadline_said, today = time.monotonic(), now.date()
+        for old in [k for k in told if k.rsplit("|", 1)[-1] < today.isoformat()]:
+            mm.forget(yearly.SAID + old, "notes")
+        mm.remember(yearly.SAID + key, str((day - today).days), "notes")
+        self.ui.write_log(f"SYS: Önemli gün — {name}: {yearly.left(day, today)}")
+        self.plugin_say(yearly.instruction(name, day, nth, today))
+
+    def _timer_done(self, instruction: str, name: str) -> None:
+        """A countdown ran out (core/timers.py). It was asked for: said at once, whether or not anybody is at the keyboard, and sent to the phone when not."""
+        self.ui.write_log(f"SYS: Süre doldu — {name}")
+        if self._user_away():
+            from core import away
+            threading.Thread(target=away.push_to_phones, args=("FRIDAY — süre doldu", name), daemon=True, name="friday-timer-push").start()
+        if self.session and getattr(self, "_loop", None):
+            self._say_queue.append((time.monotonic(), instruction))
+        else:
+            self._outbox.append(instruction)
 
     async def _watch_home_once(self) -> None:
         """Home Assistant sensors (core/home_watch.py): doors/windows said as they change; smoke, gas,
@@ -2594,6 +2633,8 @@ class FridayLive:
             self._sentinel = await asyncio.to_thread(sentinel.Sentinel)
             self._sentinel_notes = []
         from core import heartbeat
+        from core import timers
+        timers.bind(self._timer_done)
         await asyncio.sleep(15)
         while True:
             heartbeat.beat("sentinel")
