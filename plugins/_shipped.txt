@@ -34,6 +34,7 @@ generate_image.py
 github_develop.py
 holo_desk.py
 home_alerts.py
+ifc_model.py
 image_search.py
 install_package.py
 job_control.py

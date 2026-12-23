@@ -13,6 +13,7 @@
 | RustamovAkrom/JARVIS | MCP sunucuları, Telegram'dan uzaktan kullanma | Uzaktan kullanma telefonla var; **MCP eklendi** |
 | lamja F.R.I.D.A.Y. | Ses tanıma ile kişi ayırma, telefon santrali | Yok. Ses taklit edilebilir, güvenlik yerine geçmez |
 | OpenJarvis | Tamamı bilgisayarda çalışan modeller | Yerel model seçeneği var, asıl beyin Gemini |
+| Bonsai, MCP4IFC, ifcMCP | IFC modelini konuşarak okuma | Yalnız yazıyordu; **gelen modeli okuma ve karşılaştırma eklendi** |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.
@@ -20,5 +21,5 @@
 
 ## Birleştirme
 
-- En kolayı: yalnız `friday/hepsi-birlikte`. PR #389–#393'ün hepsi içinde, çakışmaları çözülmüş.
+- En kolayı: yalnız `benzerler/ifc-okuma`. #394 (içinde #389–#393) ve #395 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
 - #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.

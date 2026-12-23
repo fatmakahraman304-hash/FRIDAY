@@ -872,6 +872,40 @@ def _mcp_servers(tmp):
     return True, "onaysız çalışmadı, anahtarı vermedi, yeni ve eski protokolle konuştu, değişen aracı kullanmadı"
 
 
+@trial("ifc_model")
+def _ifc_model(tmp):
+    """A model FRIDAY wrote is read back as somebody else's: the counts, the areas, the Excel, the moved storey; the file itself is not touched."""
+    import copy
+    import os
+
+    from openpyxl import load_workbook
+
+    from core.arch_exchange import write_ifc
+    from plugins import architect as ar, file_to_device
+    inbox = tmp / "gelen"
+    inbox.mkdir()
+    with patch.object(file_to_device, "roots", lambda: [inbox]), patch("actions.file_controller._get_documents", lambda: tmp):
+        need("IFC dosyası yok" in use("ifc_model", {"action": "report"}), "olmayan modeli anlattı")
+        old = write_ifc(ar.SAMPLE, inbox / "villa v1.ifc", "Deneme")
+        plan = copy.deepcopy(ar.SAMPLE)
+        plan["floor_height"] = float(plan.get("floor_height", 3)) + .4
+        new = write_ifc(plan, inbox / "villa v2.ifc", "Deneme")
+        os.utime(old, (1_700_000_000, 1_700_000_000))
+        before, scr = new.read_bytes(), Screen()
+        text = use("ifc_model", {"action": "report"}, scr)
+        raw = before.decode("utf-8")
+        need(f"{raw.count('=IFCDOOR(')} kapı" in text and f"{raw.count('=IFCSPACE(')} mahal" in text and "villa v2.ifc" in text, f"sayılar dosyayı tutmuyor: {text[:400]}")
+        need(scr.shown and " m²" in scr.shown[0][1] and "UNTRUSTED" in text, "mahal alanları ekranda yok ya da dış veri işaretsiz")
+        said = use("ifc_model", {"action": "compare"}, Screen())
+        need("villa v1.ifc → villa v2.ifc" in said and "kotu" in said, f"kat yüksekliği değişikliğini görmedi: {said[:400]}")
+        need("0 fark" in use("ifc_model", {"action": "compare", "file": "villa v2", "other": str(new)}), "aynı dosyada fark buldu")
+        use("ifc_model", {"action": "excel"})
+        sheets = list((tmp / "FRIDAY" / "IFC").glob("*.xlsx"))
+        need(len(sheets) == 1 and load_workbook(sheets[0])["Kapılar"].max_row == raw.count("=IFCDOOR(") + 1, "Excel listesi eksik")
+        need(new.read_bytes() == before, "gelen dosyayı değiştirdi")
+    return True, "gelen modelin katını, mahalini, kapısını saydı; iki sürüm arasındaki farkı ve Excel listesini çıkardı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

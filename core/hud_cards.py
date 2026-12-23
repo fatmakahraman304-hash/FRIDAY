@@ -71,6 +71,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "dictation": ("DİKTE", "✎", ("action",)),
     "meeting_notes": ("TOPLANTI NOTU", "✎", ("name", "action",)),
     "mcp_servers": ("MCP BAĞLANTISI", "⇄", ("server", "tool",)),
+    "ifc_model": ("IFC MODELİ", "▤", ("file", "other",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
     "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),
