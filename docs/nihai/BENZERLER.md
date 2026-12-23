@@ -24,6 +24,7 @@
 | homeclaw | Kişiler ve önemli günler | **Doğum günü / yıldönümü hatırlatma eklendi** |
 | angeloasante/Jarvis (adı FRIDAY) | PDF birleştirme, bölme, döndürme | **PDF araçları eklendi**; yükleme sınırına göre küçültme de var. Parola koyma yok: parola konuşmaya girerdi |
 | Likhithsai2580/JARVIS | Konudan sunum üretme | Yalnız okuyordu; **sunum hazırlama eklendi** (kendi maddelerin, klasördeki resimler ya da bir belge) |
+| (benzerlerden değil, senin işinden çıktı) | Proje klasörünün kaybolması, karışan fotoğraf adları | **Günlük klasör yedeği, aynı dosyaları bulma ve toplu ad değiştirme eklendi** |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.

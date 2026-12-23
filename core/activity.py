@@ -83,6 +83,8 @@ _TOOL_NODE = {
     "expenses": "tasks",
     "pdf_tools": "files",
     "presentation": "files",
+    "folder_backup": "files",
+    "file_tidy": "files",
     "show_me": "computer",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
@@ -115,6 +117,8 @@ _TOOL_TEXT = {
     "expenses": "Gider defteri",
     "pdf_tools": "PDF araçları",
     "presentation": "Sunum hazırlama",
+    "folder_backup": "Klasör yedeği",
+    "file_tidy": "Dosya düzeni",
     "show_me": "Göstererek öğretme",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",

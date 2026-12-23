@@ -78,6 +78,8 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "expenses": ("GİDER", "₺", ("what", "amount",)),
     "pdf_tools": ("PDF", "▤", ("file", "action",)),
     "presentation": ("SUNUM", "▭", ("title",)),
+    "folder_backup": ("KLASÖR YEDEĞİ", "⛁", ("folder", "action",)),
+    "file_tidy": ("DOSYA DÜZENİ", "▦", ("folder", "action",)),
     "show_me": ("İZLEYEREK ÖĞREN", "◉", ("name",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),

@@ -26,8 +26,10 @@ dictation.py
 disk_cleanup.py
 doc_compare.py
 expenses.py
+file_tidy.py
 file_to_device.py
 focus_mode.py
+folder_backup.py
 friday_everywhere.py
 full_authority.py
 gallery.py

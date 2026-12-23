@@ -844,6 +844,7 @@ def tests():
         ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
         ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),
         ("Gider defteri", "Günlük araçlar", simple("expenses", {"action": "summary"}, "Gider defteri")),
+        ("Klasör yedeği", "Günlük araçlar", simple("folder_backup", {"action": "list"}, "Klasör yedeği")),
         ("Göstererek öğretme", "Günlük araçlar", simple("show_me", {"action": "list"}, "Göstererek öğretme")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",

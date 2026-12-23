@@ -69,3 +69,62 @@ def _presentation(tmp):
                 time.sleep(.05)
         need(screen.said and "Sunum hazır: 2 slayt" in screen.said[0] and "UYDURMA" in asked[0], f"bitince haber vermedi: {screen.said}")
     return True, "4 slaytlık dosyayı yazıp geri okudu; maddeler ve not aynen, resim ezilmedi, bozuk resmi söyledi"
+
+
+@trial("folder_backup")
+def _folder_backup(tmp):
+    """A folder is kept, changed, damaged and brought back as it was — beside the present one, which stays as it is; nothing is kept twice."""
+    import time
+
+    from core import folder_backup as fb
+    work = tmp / "Villa"
+    (work / "çizim").mkdir(parents=True)
+    (work / "çizim" / "plan.dxf").write_text("ilk hâli", encoding="utf-8")
+    (work / "not.txt").write_text("a" * 5000)
+    with patch.object(fb, "home", lambda: tmp / "Y"), patch.object(fb, "_path", lambda: tmp / "y.json"), patch("plugins.my_documents._folder", lambda _t: work), patch("actions.file_controller._SAFE_ROOTS", [tmp]):
+        said = use("folder_backup", {"action": "now", "folder": "Villa"})
+        need("2 dosya" in said and "aynı diskte" in said, f"yedek almadı ya da aynı diskte olduğunu söylemedi: {said}")
+        need("değişmemiş" in use("folder_backup", {"action": "now", "folder": "Villa"}) and len(fb.backups(work)) == 1, "değişmeyeni ikinci kez yazdı")
+        (work / "çizim" / "plan.dxf").write_text("bozulmuş", encoding="utf-8")
+        (work / "not.txt").unlink()
+        use("folder_backup", {"action": "restore", "folder": "Villa"})
+        back = next(tmp.glob("Villa (yedek *"))
+        need((back / "çizim" / "plan.dxf").read_text(encoding="utf-8") == "ilk hâli" and (back / "not.txt").is_file(), "eski hâli geri gelmedi")
+        need((work / "çizim" / "plan.dxf").read_text(encoding="utf-8") == "bozulmuş", "şimdiki klasörün üstüne yazdı")
+        need("1 dosya" in use("folder_backup", {"action": "restore", "folder": "Villa", "file": "plan"}), "tek dosyayı çıkarmadı")
+        use("folder_backup", {"action": "daily", "folder": "Villa"})
+        need("her gün" in use("folder_backup", {"action": "list"}) and len(fb.due()) == 1, "günlük yedek kurulmadı")
+        fb.round_()
+        need(not fb.due() and len(fb.due(time.time() + 86400)) == 1, "günde birden çok yedekliyor ya da ertesi gün atlıyor")
+    return True, "yedeği geri okuyup doğruladı, bozulan dosyayı eski hâliyle yanına koydu, değişmeyeni yeniden yazmadı"
+
+
+@trial("file_tidy")
+def _file_tidy(tmp):
+    """Copies are found by what is in them, one of each stays, nothing goes without a yes; a row of names is shown, changed and changed back."""
+    import os
+
+    from core import undo
+    box, sent = tmp / "Foto", []
+    (box / "alt").mkdir(parents=True)
+    for name, body in (("plan.jpg", b"A" * 3000), ("plan (1).jpg", b"A" * 3000), ("alt/plan kopya.jpg", b"A" * 3000), ("benzer.jpg", b"A" * 2999 + b"B")):
+        (box / name).write_bytes(body)
+
+    def trash(path):
+        sent.append(os.path.basename(path))
+        os.unlink(path)
+    with patch("plugins.my_documents._folder", lambda _t: box), patch("actions.file_controller._SAFE_ROOTS", [tmp]), patch("send2trash.send2trash", trash):
+        need("2 fazla kopya" in use("file_tidy", {"action": "find", "folder": "x"}) and not sent, "kopyaları bulmadı ya da sormadan attı")
+        with approve(False):
+            use("file_tidy", {"action": "clean", "folder": "x"})
+        need(not sent, "'hayır' denince de attı")
+        with approve() as asked:
+            use("file_tidy", {"action": "clean", "folder": "x"})
+        need(sorted(sent) == ["plan (1).jpg", "plan kopya.jpg"] and (box / "plan.jpg").exists() and (box / "benzer.jpg").exists() and asked, f"yanlış dosyayı attı: {sent}")
+        need("henüz değiştirmedim" in use("file_tidy", {"action": "preview", "folder": "x", "pattern": "Villa {n}"}) and (box / "plan.jpg").exists(), "önizlemede değiştirdi")
+        with patch.object(undo, "_on_audit", lambda: False), patch.object(undo, "_store", lambda: tmp / "u"):
+            use("file_tidy", {"action": "rename", "folder": "x", "pattern": "Villa {n}"})
+            need(sorted(p.name for p in box.glob("*.jpg")) == ["Villa 01.jpg", "Villa 02.jpg"], "adları değiştirmedi")
+            undo.undo_last()
+        need(sorted(p.name for p in box.glob("*.jpg")) == ["benzer.jpg", "plan.jpg"], "eski adlar dönmedi")
+    return True, "birebir aynı 2 kopyayı buldu, onayla attı, benzeri bıraktı; adları gösterdi, değiştirdi, geri aldı"

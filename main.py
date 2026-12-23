@@ -2645,6 +2645,8 @@ class FridayLive:
                 self._heads_up_once()
                 from core import page_watch
                 page_watch.start(self.plugin_say)            # pages the user asked to watch; does nothing until one is due
+                from core import folder_backup
+                folder_backup.start(self.plugin_say)         # folders kept every day; speaks only when one could not be
                 talking = time.monotonic() - (self._last_user_speech or 0.0) < 5 or self._is_speaking
                 if self._sentinel_notes and not talking:
                     notes, self._sentinel_notes = self._sentinel_notes[-4:], []
