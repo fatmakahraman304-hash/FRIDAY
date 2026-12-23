@@ -169,9 +169,23 @@ def main(out: str, only: list[str], trials: bool = False):
         copy(repo)
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1",
                    FRIDAY_SELF_TEST="1")
+        whole: dict[tuple, str] = {}                         # what already fails unbroken notices nothing
         for feature, spec, rel, name, tool, action in jobs:
             if spec in results or spec in seen:
                 continue
+            if trials:
+                tried, ran = (tuple(x) for x in names[spec])
+                if (tried, ran) not in whole:
+                    clean_env = {k: v for k, v in env.items() if k != "FRIDAY_SELF_TEST"}
+                    bad, by = by_trials(repo, list(tried), clean_env) if tried else (False, "")
+                    if not bad and ran:
+                        bad, by = by_checks(repo, list(ran), clean_env)
+                    whole[(tried, ran)] = by or "?" if bad else ""
+                if whole[(tried, ran)]:
+                    seen[spec] = 1
+                    results[spec] = {"feature": feature, "state": "deneme sağlam değil", "by": whole[(tried, ran)]}
+                    print(f"{'SAĞLAM DEĞİL':12} {spec:60} {whole[(tried, ran)][:90]}", flush=True)
+                    continue
             seen[spec] = 1
             row = {"feature": feature, "state": "", "by": ""}
             results[spec] = row

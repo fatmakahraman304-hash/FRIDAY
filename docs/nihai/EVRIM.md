@@ -88,6 +88,28 @@ Kod ajanının değiştirdiği dosyalar, Blender tasarım geçmişi, mimari proj
 **Sınırı:** Elektrik kesintisi gerçekten denenmedi; yazmanın ortasında hata verdirilerek denendi. Word, Excel, resim gibi yeni üretilen dosyalar bu
 yoldan geçmez (üstüne yazdıkları eski bir dosya olmadığı sürece kayıp olmaz).
 
+## Döngü 5 (2026-12-23, dal `friday/evrim-5`) — güncelleme provası
+
+Laptoptaki sürümün (main, `c7af5ca`) **kendi güncelleyicisi**, bütün bu dalların birleşmiş hâliyle Linux'ta çalıştırıldı.
+
+- Güncelleme geçti; eski sürümün yazdığı hafıza birebir aynı okundu; konular, konuşma, ayarlar, kişisel dosya yerinde. Yerel kod düzenlemesi korundu.
+- Yeni sürüm eski veriyle açıldı. Yedek dala dönülünce eski sürüm de yeni hafızayla açıldı: geri dönüş yolu açık.
+- **Bulunan:** güncelleme dosya yazmaya başlarken kesilirse, hiçbir şey değişmemiş olsa bile FRIDAY açılmıyor, yeniden denemiyor, `--recover` da
+  reddediyordu. Düzeltildi. Yeni güncelleyici 60 kez rastgele anda öldürüldü: 60'ı da toparlandı (3'ünde dosyalar yarım yazılmıştı).
+- **Bu düzeltme ancak bu sürüm kurulduktan sonra korur.** Kurulum sırasında laptop prizde olsun.
+- Hafızada `city` ile `current_city` önceden yan yanaysa üçüncü bir ad eklenmiyor, en son yazılan düzeltiliyor.
+
+| Yük | main | bu dal |
+|---|---|---|
+| Sesli oturumun araç sayısı | 103 | 124 |
+| Araç tarifleri | 113.836 karakter | 134.645 karakter |
+| Yönerge | 68.012 karakter | 76.837 karakter |
+| Bellek (pencere açık, ses yok) | 165 MB | 164 MB |
+
+Açılış süresi bu makinede yavaşlamadı. Tarifler ise yaklaşık %18 büyüdü (çoğu #389–#406'daki yeni araçlar); araç daraltma işi bu yüzden öncelikli.
+
+**Denenmedi:** imzalı sürümün doğrulanması (gerçek anahtar gerekir) ve Windows'ta gerçek kesinti.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

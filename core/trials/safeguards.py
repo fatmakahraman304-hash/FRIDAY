@@ -203,3 +203,57 @@ def _whole_files(tmp):
     need("deneme konusu" not in bm.list_monitors(), "takip bırakılmadı")
     mm.forget("deneme_bilgisi", "notes")
     return True, "disk doluyken eski metin aynen kaldı ve olmadığını söyledi; konu takibi hafızaya dokunmadı"
+
+
+@trial("cut_update", "deneme deposu")
+def _cut_update(tmp):
+    """The power goes while an update writes its files: at the next start the old version is whole again, a file of the user's is not touched."""
+    import os
+    import shutil
+    import subprocess
+
+    from core import app_updater as u, startup_guard
+    if not shutil.which("git"):
+        return None, "git yok; bu kurulum ZIP ile güncellenir"
+    root = tmp / "kurulum"
+    root.mkdir()
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t.test", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t.test")
+
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+        need(r.returncode == 0, f"git {a[0]}: {r.stderr.strip()[-160:]}")
+        return r.stdout.strip()
+
+    def commit():
+        git("add", "-A")
+        git("commit", "-qm", "x")
+        return git("rev-parse", "HEAD")
+    git("init", "-q", "-b", "main")
+    git("config", "core.autocrlf", "false")
+    (root / "main.py").write_bytes(b"eski\n" * 40)
+    before = commit()
+    (root / "main.py").write_bytes(b"yeni\n" * 40)
+    (root / "ek.py").write_bytes(b"ek\n" * 40)
+    after = commit()
+    git("reset", "-q", "--hard", before)
+    git("branch", "aether-backup/1", before)
+    lock = root / ".aether-update.lock"
+
+    def cut(main=b"yeni\n" * 9):
+        lock.write_bytes(u._GIT_MARKER + json.dumps({"branch": "main", "before": before, "after": after, "backup": "aether-backup/1"}).encode())
+        (root / "main.py").write_bytes(main)
+        (root / "ek.py").write_bytes(b"ek\n" * 5)
+        (root / ".git" / "index.lock").write_bytes(b"")
+    cut(b"benim satirim\n")
+    try:
+        startup_guard.ensure_safe_startup(root)
+        stopped = False
+    except RuntimeError:
+        stopped = True
+    need(stopped and (root / "main.py").read_bytes() == b"benim satirim\n", "düzenlenmiş dosyanın üstüne yazdı")
+    (root / ".git" / "index.lock").unlink()
+    git("reset", "-q", "--hard", before)
+    cut()
+    need(startup_guard.ensure_safe_startup(root) is True, "yarım güncelleme toparlanmadı")
+    need((root / "main.py").read_bytes() == b"eski\n" * 40 and not (root / "ek.py").exists() and not lock.exists(), "önceki sürüm eksiksiz dönmedi")
+    return True, "yarım yazılmış dosyalar önceki sürüme döndü, FRIDAY açılabiliyor; düzenlenmiş dosyada durdu"
