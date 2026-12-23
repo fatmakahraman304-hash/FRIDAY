@@ -127,7 +127,28 @@ def engage(why: str = "") -> list[str]:
         live = [j for j in chat._one.jobs if j["state"] == chat.ACTIVE] if chat and chat._one else []
         if live:                                                # they look at on() themselves before every message
             stopped.append("WhatsApp yazışması (" + ", ".join(j["name"] for j in live[:3]) + ")")
-    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp):
+
+    def projector():
+        import sys
+        dev = sys.modules.get("plugins.android_device")
+        agent, thread = (dev._agent["agent"], dev._agent["thread"]) if dev else (None, None)
+        if agent is not None and thread is not None and thread.is_alive():
+            agent.stop()
+            stopped.append("projeksiyondaki iş")
+
+    def debate():
+        import sys
+        for room in list(getattr(sys.modules.get("core.debate"), "_rooms", ())):
+            if room.busy:
+                room.stop()
+                stopped.append("tartışma")
+
+    def chats():
+        import sys
+        talk = sys.modules.get("plugins.ai_chat")
+        if talk and talk._busy:                                  # web_chats.ask looks at on() before every message
+            stopped.append("başka yapay zekâyla yazışma (gelen cevaptan sonra)")
+    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp, projector, debate, chats):
         try:
             part()
         except Exception as exc:

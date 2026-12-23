@@ -1456,6 +1456,10 @@ class FridayLive:
                 return
             from actions import dev_agent
             p = recent[0]
+            if hold.on():                   # "acil dur" outlives a restart: nothing starts by itself
+                self.ui.write_log(f"SYS: '{p['title']}' yarıda kalmıştı; 'acil dur' açık olduğu için başlatmadım. "
+                                  "'Çalışmaya devam et' deyip projeyi sürdürmemi isteyebilirsin.")
+                return
             result = dev_agent._start_resume(str(p["id"]), player=self.ui)
             if str(result).startswith("[STARTED]"):
                 self.ui.write_log(
@@ -4628,7 +4632,7 @@ class FridayLive:
                 while True:
                     try:
                         from core import adb_control
-                        note = adb_control.auto_update_receiver()
+                        note = "" if hold.on() else adb_control.auto_update_receiver()
                         if note:
                             self.ui.write_log("SYS: " + note)
                     except Exception as exc:

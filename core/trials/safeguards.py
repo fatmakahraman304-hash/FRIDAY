@@ -283,6 +283,27 @@ def _whatsapp_orders(tmp):
     return True, "rehber alındı, kişi bulundu, yazışma ancak onayla başladı; görülmeyen mesaja 'gönderildi' denmedi"
 
 
+@trial("held_everywhere", "sahte projeksiyon ve sohbet ile")
+def _held_everywhere(_tmp):
+    """'Acil dur' for what works on by itself: the projector agent, a talk with another AI."""
+    from types import SimpleNamespace
+
+    from core import hold, projector_agent as pa, web_chats
+    held, pressed = [False], []
+
+    def decide(*_a):
+        held[0] = bool(pressed)                       # said while the model thinks about the second press
+        return {"action": "keys", "keys": ["back"], "thought": ""}
+    agent = pa.ProjectorAgent("YouTube'u aç", look=lambda: (b"x", "image/png"), decide=decide, adb=SimpleNamespace(), settle=lambda: None)
+    agent._do = lambda n, action, d, _t: pressed.append(action) or SimpleNamespace(n=n, action=action, detail="", ok=True, note="")
+    with patch.object(hold, "on", lambda: held[0]):
+        got = agent.run()
+        need(got.status == "stopped" and pressed == ["keys"], f"projeksiyonda basmayı sürdürdü: {got.status}, {pressed}")
+        with patch.object(web_chats, "available", lambda: (True, "")):
+            need("acil dur" in web_chats.ask("chatgpt", "deneme").get("note", ""), "başka yapay zekâya yazmayı sürdürdü")
+    return True, "projeksiyon ajanı sonraki basıştan önce durdu; başka yapay zekâya yeni mesaj yazılmadı"
+
+
 @trial("whole_files", "sahte dolu disk")
 def _whole_files(tmp):
     """The disk is full in the middle of writing: the user's file keeps its old text; watching a topic keeps what is remembered."""

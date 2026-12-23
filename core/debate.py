@@ -27,6 +27,7 @@ import json
 import queue
 import re
 import threading
+import weakref
 import urllib.error
 import urllib.request
 
@@ -193,8 +194,12 @@ def order_for(text: str) -> tuple[str, str]:
 
 
 # ── the room ────────────────────────────────────────────────────────────────
+_rooms: weakref.WeakSet = weakref.WeakSet()          # so that "acil dur" (core/hold.py) can quieten them
+
+
 class DebateRoom:
     def __init__(self, on_event=None, brains: dict | None = None, consensus_fn=None):
+        _rooms.add(self)
         self.on_event = on_event or (lambda kind, data: None)
         self._brains = brains
         self._consensus_fn = consensus_fn

@@ -494,7 +494,7 @@ TRIED_BY = {
     "Kesit, görünüş, çatı planı, alan tablosu, vaziyet": ["try:arch_plans"],
     "Krokiden ve ödev metninden tasarım": ["try:arch_brief", "try:architect_tool"],
     "Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)": ["try:site_sums"],
-    "Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz": ["try:hold"],
+    "Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz": ["try:hold", "try:held_everywhere"],
     "Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi": ["try:doc_compare"],
     "Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar": ["try:timers"],
     "Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün": ["try:special_days"],
