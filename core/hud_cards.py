@@ -76,6 +76,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "timers": ("SAYAÇ", "⏱", ("name", "minutes",)),
     "special_days": ("ÖNEMLİ GÜN", "✦", ("name", "date",)),
     "expenses": ("GİDER", "₺", ("what", "amount",)),
+    "pdf_tools": ("PDF", "▤", ("file", "action",)),
     "show_me": ("İZLEYEREK ÖĞREN", "◉", ("name",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),

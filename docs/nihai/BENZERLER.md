@@ -22,6 +22,7 @@
 | PanPenek/JarvisAi | Geri sayım, ekranda yazı bulma, tamamen yerel model | **Geri sayım ve kronometre eklendi**; ekran okuma var |
 | Finvo, TaxHacker, OwnPilot | Konuşarak gider yazma, fiş okuma | **Gider defteri eklendi**; fişten okunan tutar önce söylenir |
 | homeclaw | Kişiler ve önemli günler | **Doğum günü / yıldönümü hatırlatma eklendi** |
+| angeloasante/Jarvis (adı FRIDAY) | PDF birleştirme, bölme, döndürme | **PDF araçları eklendi**; yükleme sınırına göre küçültme de var. Parola koyma yok: parola konuşmaya girerdi |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.
@@ -29,5 +30,5 @@
 
 ## Birleştirme
 
-- En kolayı: yalnız `benzerler/goster-ogren`. #389–#400 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
+- En kolayı: yalnız en son açılan `benzerler/…` PR'ı. #389'dan sonrakilerin hepsi bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
 - #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.
