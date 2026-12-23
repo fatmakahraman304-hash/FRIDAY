@@ -69,6 +69,7 @@ import time
 import json
 import sys
 import traceback
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -153,6 +154,7 @@ from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core.action_loader        import discover_actions
+from core import echo as core_echo
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
 from core.wake_word            import (
@@ -674,8 +676,7 @@ class FridayLive:
         self._quiet_slept         = False   # asleep for a meeting/call: wake when the quiet ends
         self._voice_gain          = 1.0     # FRIDAY's own voice level (core/voice_level.py)
         self._gain_checked        = float("-inf")
-        from collections import deque as _deque
-        self._say_queue           = _deque()  # (queued at, text): volunteered sentences waiting for calm
+        self._say_queue           = deque()  # (queued at, text): volunteered sentences waiting for calm
         self._last_said_at        = float("-inf")   # quiet mode was on: tell what it held back once it ends
         self._update_checked      = None    # when GitHub was last asked for a newer FRIDAY
         self._update_offered      = ""      # the version already offered (asked once, not every half hour)
@@ -713,7 +714,7 @@ class FridayLive:
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
         self._out_level            = 0.0     # level of the audio being played right now
-        self._echo                 = EchoGuard()
+        self._echo                 = core_echo.ACTIVE = EchoGuard()
         # `stream.write()` returns when the buffer accepts the audio, not when the
         # speaker has finished with it, so sound is still in the room after the
         # speaking flag drops. Streaming the microphone during that gap is how an
@@ -2092,6 +2093,11 @@ class FridayLive:
             out["realtime_input_config"] = types.RealtimeInputConfig(
                 automatic_activity_detection=detect)
 
+        # Turkish first: without a hint short Turkish sentences were written down in Spanish or
+        # English, and the words FRIDAY's own rules look for were not in them.
+        if "language_codes" in getattr(types.AudioTranscriptionConfig, "model_fields", {}):
+            out["input_audio_transcription"] = types.AudioTranscriptionConfig(language_codes=["tr-TR", "en-US"])
+
         # Screenshots and camera frames are tokenised at this resolution and then
         # stay in the session's context. 'medium' keeps on-screen text legible
         # for a fraction of a full-resolution frame.
@@ -3235,7 +3241,9 @@ class FridayLive:
         loop = asyncio.get_event_loop()
         mic_queue = self.out_queue
 
-        speech_blocks: list[bytes] = []
+        # What the microphone just heard while FRIDAY spoke: once it proves to be a person,
+        # the beginning of the sentence is still here to be sent.
+        speech_blocks: deque[bytes] = deque(maxlen=12)      # ~0.8 s
         interruption_pending = False
 
         def cut_in(blocks):
@@ -3292,20 +3300,19 @@ class FridayLive:
             if interruption_pending:
                 return
             if friday_speaking:
-                if self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
-                    speech_blocks.append(indata.tobytes())
-                    if len(speech_blocks) >= 2 and self._echo.reliable:
-                        # Probably being interrupted: go quiet NOW, stop once it is certain.
-                        self._duck_until = time.monotonic() + 0.4
-                    if len(speech_blocks) >= self._echo.required_blocks:
-                        blocks = tuple(speech_blocks)
-                        speech_blocks.clear()
-                        interruption_pending = True
-                        loop.call_soon_threadsafe(cut_in, blocks)
-                else:
+                speech_blocks.append(indata.tobytes())
+                heard = self._echo.cutting_in(
+                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)))
+                if heard:
+                    # Probably being interrupted: go quiet NOW, stop once it is certain.
+                    # Her softer voice also leaves the person's standing out more clearly.
+                    self._duck_until = time.monotonic() + 0.6
+                if heard == "yes":
+                    blocks = tuple(speech_blocks)
                     speech_blocks.clear()
+                    interruption_pending = True
+                    loop.call_soon_threadsafe(cut_in, blocks)
                 return
-            speech_blocks.clear()
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -3314,15 +3321,18 @@ class FridayLive:
             # stays OPEN — the guard only drops blocks that are our own voice, so
             # replying the instant it stops still works.
             if self._tail_active():
-                try:
-                    if not self._echo.is_user_speech(
-                            indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
-                        return
-                    self._tail_until = 0.0      # a real voice ends the tail early
-                except Exception:
+                speech_blocks.append(indata.tobytes())
+                if not self._echo.cutting_in(
+                        self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata))):
                     return
-            elif self._echo._hist:
+                self._tail_until = 0.0          # a real voice ends the tail early
+                speech_blocks.pop()             # this block is sent below, after the ones before it
+                for block in tuple(speech_blocks)[-3:]:
+                    loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue,
+                                              {"data": block, "mime_type": "audio/pcm"})
+            elif self._echo.playing:
                 self._echo.reset()
+            speech_blocks.clear()
 
             loop.call_soon_threadsafe(
                 self._queue_mic_audio, mic_queue,
@@ -3821,20 +3831,15 @@ class FridayLive:
                     if frames:
                         frames = self._visemes.frames(frames, hop)
                         self.ui.push_visemes(frames, hop, at, epoch=epoch)
-                        # Barge-in needs to know what we are playing, not just
-                        # how loud: the guard subtracts this from the microphone.
                         self._out_level = max(f[0] for f in frames)
                         if self._dashboard:
                             self._dashboard.level(self._out_level)
-                        self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE,
-                                               self._out_level)
                     else:
                         lvl = _pcm_level(pcm)
                         self.ui.set_audio_level(lvl)
                         self._out_level = lvl
                         if self._dashboard:
                             self._dashboard.level(lvl)
-                        self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
 
@@ -3853,6 +3858,9 @@ class FridayLive:
                         out_bytes = voice_level.apply(out_bytes, gain)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
+                # Barge-in needs to know what really goes to the speaker, at the level it
+                # goes: whatever else the microphone hears is somebody talking.
+                self._echo.note_output(np.frombuffer(out_bytes, dtype=np.int16), RECEIVE_SAMPLE_RATE)
                 try:
                     await asyncio.to_thread(stream.write, out_bytes)
                 except (RuntimeError, asyncio.CancelledError):
@@ -5015,6 +5023,8 @@ class FridayLive:
                     or "realtime_input" in err_str.lower()
                     or "media_resolution" in err_str.lower()
                     or "thinking" in err_str.lower()
+                    or "transcription" in err_str.lower()
+                    or "language" in err_str.lower()
                 ):
                     self._tuned_live = False
                     print("[FRIDAY] Live tuning rejected — reconnecting without it.")

@@ -101,25 +101,65 @@ def _level(_tmp):
     return True, "%100 → %80, gece modu açıldı ve kapandı"
 
 
+def _speech(seed: int, pitch: float, seconds: float, rate: int):
+    """Something that moves like talking: syllables with their own formants, a gliding pitch, short gaps. The same seed gives
+    the same words at any sample rate."""
+    import numpy as np
+    rng, out, done = np.random.default_rng(seed), [], 0.0
+    while done < seconds:
+        length, gap = rng.uniform(0.09, 0.22), rng.uniform(0.02, 0.09) if rng.random() < 0.8 else rng.uniform(0.15, 0.3)
+        formants, f0, glide = (rng.uniform(280, 850), rng.uniform(900, 2400), rng.uniform(2500, 3600)), pitch * rng.uniform(0.85, 1.2), rng.uniform(-0.15, 0.15)
+        t = np.arange(int(length * rate)) / rate
+        phase = 2 * np.pi * f0 * (t + glide * t * t / (2 * length))
+        x = sum(np.sin(k * phase) * sum(a * np.exp(-((k * f0 - f) / (90 + 0.06 * f)) ** 2) for a, f in zip((1, 0.6, 0.3), formants))
+                for k in range(1, int(6000 / f0)))
+        out += [x * np.hanning(len(t)) ** 0.4, np.zeros(int(gap * rate))]
+        done += length + gap
+    x = np.concatenate(out)[:int(seconds * rate)]
+    return x / np.abs(x).max()
+
+
+def talk_over(person_at: float = 0.0, loud: float = 1.0, delay: float = 0.3, seconds: float = 14.0, echo: float = 0.12,
+              quieter_until: float = 0.0, guard=None, start: float = 100.0):
+    """FRIDAY speaks for `seconds` out of a speaker into a room; from `person_at` on somebody else talks too, `loud` times as
+    loud as the echo. Returns the moments the guard would have stopped her."""
+    import numpy as np
+    from core.echo import EchoGuard
+    guard, rng = guard or EchoGuard(), np.random.default_rng(4)
+    ours, back = _speech(1, 210, seconds, 24000), _speech(1, 210, seconds, 16000)
+    room = rng.normal(size=4000) * np.exp(-np.arange(4000) / 600) * 0.12
+    room[0] = 1.0
+    back = np.convolve(back, room)[:len(back)] * echo
+    level = float(np.sqrt((back ** 2).mean()))
+    if quieter_until:
+        back[:int(quieter_until * 16000)] = 0.0                  # headphones, until they are pulled out
+    mic = np.concatenate([np.zeros(int(delay * 16000)), back])
+    if person_at:
+        other = _speech(9, 120, 3.0, 16000)
+        at = int(person_at * 16000)
+        other = other[:len(mic) - at]
+        mic[at:at + len(other)] += other * level / float(np.sqrt((other ** 2).mean())) * loud
+    mic += rng.normal(size=len(mic)) * 0.001
+    out16, mic16 = (ours * 0.5 * 32767).astype(np.int16), (np.clip(mic, -1, 1) * 32767).astype(np.int16)
+    events = [(max(0.0, i / 24000 - 0.2), 0, i) for i in range(0, len(out16), 2400)]         # the device is fed ahead
+    events += [((i + 1024) / 16000 + rng.random() * 0.03, 1, i) for i in range(0, len(mic16) - 1024, 1024)]
+    stops = []
+    for t, kind, i in sorted(events):
+        if kind == 0:
+            guard.note_output(out16[i:i + 2400], 24000, start + t)
+        elif guard.cutting_in(guard.is_user_speech(mic16[i:i + 1024], 16000, 1.0, start + t)) == "yes":
+            stops.append(round(t, 2))
+    return stops
+
+
 @trial("echo", "üretilmiş ses")
 def _echo(_tmp):
-    """FRIDAY's own sentence coming back from the speaker is ignored; another voice on top of it is heard."""
-    from core.echo import EchoGuard, band_energies
-    need(band_energies(_tone((3000.0,)), 16000).argmax() != band_energies(_tone((300.0,)), 16000).argmax(), "ses bantları ayrılmıyor")
-    g, own, other, t = EchoGuard(), 0, 0, 100.0
-    for i in range(60):
-        out = _tone((300.0, 1300.0), start=i * 0.064, rate=24000)
-        g.note_output(out, 24000, 0.5, when=t)
-        mic = _tone((300.0, 1300.0), start=i * 0.064)
-        own += g.is_user_speech(mic, 16000, 0.3, when=t + 0.02)
-        t += 0.064
-    for i in range(12):
-        g.note_output(_tone((300.0, 1300.0), rate=24000), 24000, 0.5, when=t)
-        other += g.is_user_speech(_tone((500.0, 2200.0, 4300.0)), 16000, 0.4, when=t + 0.02)
-        t += 0.064
-    need(own == 0, f"kendi sesini {own} kez kullanıcı sandı")
-    need(other >= 10, f"araya giren sesi duymadı ({other}/12)")
-    return True, "kendi sesi 60/60 yok sayıldı, araya giren ses duyuldu"
+    """FRIDAY's own sentence coming back from the speaker is ignored; another voice on top of it stops her."""
+    alone = talk_over()
+    need(not alone, f"kendi sesini kullanıcı sandı ({alone[:3]}. saniyede)")
+    stops = talk_over(person_at=8.0, loud=1.5)
+    need(stops and 8.0 < stops[0] < 9.2, f"üstüne konuşulunca susmadı ({stops[:3] or 'hiç'})")
+    return True, f"14 saniye kendi yankısında susmadı; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu"
 
 
 @trial("whisper", "sahte ses modeli")
