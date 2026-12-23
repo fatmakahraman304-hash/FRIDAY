@@ -192,6 +192,24 @@ Araçlar ve cihaz eşitlemesi, bozuk cevap veren sahte bir internetle denendi.
 Yarım cevap GitHub'da seyrektir; kaybın gerçekte yaşanıp yaşanmadığı bilinmiyor.
 Sahte internete çıkabilen araç sayısı 8'di; anahtar ya da hesap isteyen araçlar bu ölçüme girmedi.
 
+## Döngü 12 (2026-12-23, dal `friday/evrim-12`) — bu bilgisayardaki yabancılar
+
+Friday'in açtığı bütün yerel sunucular incelendi (telefon paneli, web önizleme, Chrome köprüsü, Friday'in Chrome'u, Blender bağlantısı).
+
+**Bulunan açık:** Bu bilgisayarın tarayıcısında açık olan herhangi bir site, telefon paneline "ben bu bilgisayarın ekranıyım" deyip kodsuz izleme izni
+alabiliyordu; bu izin son konuşmaları ve Friday'in dediklerini gösterir, komut verdirmez. Artık isteğin Friday'in kendi sayfasından geldiği
+(Origin ve Host) denetlenir. HTTPS'te sitenin buna ulaşması için tarayıcıda bizim sertifikanın daha önce kabul edilmiş olması gerekirdi.
+
+| Yer | Önce | Şimdi |
+|---|---|---|
+| Web önizleme sunucusu | `Belgeler/FRIDAY` klasörünün tamamı (toplantı notları dâhil); modelin yazdığı sayfa okuyabilirdi | yalnız açılan site ya da oyun, dosya listesi yok, başka adla gelinmez |
+| Telefon paneli adres listesi `/openapi.json` | herkese açık | kapalı |
+| Uykuya dalan telefon | öteki telefonları bekletiyordu | 5 saniyede bırakılır, ötekiler hemen alır |
+| Uydurma cihaz adları (ağdan) | sınırsız birikiyordu | en çok 30 |
+
+Sağlam çıkanlar: Chrome köprüsü (eşleştirme sırrı ve Origin), Blender bağlantısı (anahtar). `/api/info` oturumsuz olarak bilgisayar adını, sürümü ve
+Friday'in durumunu verir; cihaz bulma buna dayanır.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
