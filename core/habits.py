@@ -30,6 +30,7 @@ _lock = threading.Lock()
 
 
 from core.identity import data_home
+from core.statefile import put_text
 
 
 def _dir() -> Path:
@@ -68,16 +69,24 @@ def record(tool: str, args: dict | None, ok: bool = True, when: float | None = N
                 f.write(line + "\n")
             if LOG.stat().st_size > 2_000_000:          # keep the newest lines
                 lines = LOG.read_text(encoding="utf-8").splitlines()[-KEEP_LINES:]
-                LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                put_text(LOG, "\n".join(lines) + "\n")
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
 
 def _events(now: float) -> list[dict]:
     try:
-        rows = [json.loads(l) for l in LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
-    except (OSError, ValueError):
+        lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
         return []
+    rows = []
+    for line in lines:                                  # a line cut off by a power cut costs itself, not all the others
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
     since = now - WINDOW_DAYS * 86400
     return [r for r in rows if r.get("t", 0) >= since]
 

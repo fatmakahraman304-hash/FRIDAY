@@ -37,6 +37,12 @@ def load(name: str, default=None):
     return statefile.read(DATA / name, {} if default is None else default)
 
 
+def changing(name: str):
+    """Hold around load → change → save, so two tools using the same file do not lose each other's entry."""
+    from core import statefile
+    return statefile.changing(DATA / name)
+
+
 def save(name: str, value) -> bool:
     from core import statefile
     return statefile.write(DATA / name, value)

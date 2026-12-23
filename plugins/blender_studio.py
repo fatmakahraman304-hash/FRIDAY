@@ -44,6 +44,7 @@ PLUGIN_SETTINGS = {
 }
 
 from core.identity import artifact_home
+from core.statefile import put_text
 ROOT = artifact_home(Path.home()) / "Blender"
 WORKER = Path(__file__).with_name("_blender_scene.py")
 _lock = threading.Lock()
@@ -385,8 +386,7 @@ def build_project(binary, source, folder, request):
 
 def _save_design(folder, history, request):
     try:
-        (Path(folder) / "design.json").write_text(json.dumps([*history, request][-20:], ensure_ascii=False),
-                                                  encoding="utf8")
+        put_text(Path(folder) / "design.json", json.dumps([*history, request][-20:], ensure_ascii=False))
     except OSError as _swallowed_exc:
         _swallowed(_swallowed_exc)
 
@@ -884,7 +884,10 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         if action in ("new", "edit", "script"):
             pointer = folder / "latest.tmp"
             pointer.write_text(folder.name, encoding="utf8")
+            from core import undo
+            snap = undo.Snapshot([ROOT / "latest.txt"])     # every version is its own folder: undo points back
             pointer.replace(ROOT / "latest.txt")
+            snap.commit(f"Blender projesi: {request}")
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):

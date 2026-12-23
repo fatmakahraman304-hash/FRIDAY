@@ -149,9 +149,9 @@ class ExtensionSide(unittest.TestCase):
             result["hello"] = hello
             nonce = hello.get("nonce", "")
             welcome = cb.proof(server_secret, "srv", nonce, challenge) if welcome_ok else "00" * 32
-            await conn.send(json.dumps({"welcome": welcome}))
-            await conn.send(json.dumps({"id": 7, "op": "ping"}))
-            try:
+            try:                                     # hanging up on a fake FRIDAY, before or after the ping, is no answer either
+                await conn.send(json.dumps({"welcome": welcome}))
+                await conn.send(json.dumps({"id": 7, "op": "ping"}))
                 result["reply"] = json.loads(await asyncio.wait_for(conn.recv(), 1.5))
             except Exception as e:
                 result["reply"] = None
@@ -175,6 +175,7 @@ class ExtensionSide(unittest.TestCase):
 
     def test_extension_ignores_a_fake_friday(self):
         r = self._run(SECRET, "ef" * 32)                       # the server does not know the secret
+        self.assertIn("hello", r, r.get("err"))                # it did meet the fake one
         self.assertIsNone(r["reply"])
         self.assertEqual(r["carried"], [])
 

@@ -28,6 +28,7 @@ from core.swallowed import note as _swallowed
 
 from core import one_load, outcome
 
+import math
 import inspect
 import re
 import traceback
@@ -151,6 +152,11 @@ class ActionRegistry:
         rec = self._actions.get(name)
         return rec.scheduling if rec else None
 
+    def cleaned(self, name: str, parameters: dict) -> dict:
+        """The arguments as the tool will get them. Whatever judges a call must look at these, not at what the model sent."""
+        rec = self._actions.get(name)
+        return coerce_parameters(parameters, rec.parameters) if rec else dict(parameters or {})
+
     def names(self) -> set[str]:
         return set(self._actions.keys())
 
@@ -159,6 +165,11 @@ class ActionRegistry:
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
+        from core import hold
+        parameters = coerce_parameters(parameters, rec.parameters)     # what is judged and what runs are the same words
+        held = hold.refuse(name, parameters)
+        if held:
+            return held
         try:
             return outcome.result_text(name, _call_handler(rec.handler, parameters, ctx or {},
                                                            schema=rec.parameters))
@@ -187,6 +198,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
         if value is None:
             continue
         want = str((props.get(key) or {}).get("type", "")).upper()
+        if want in ("NUMBER", "INTEGER") and isinstance(value, str) and not value.strip():
+            continue                                               # left empty: the tool's own default
         try:
             if want == "STRING" and not isinstance(value, str):
                 if isinstance(value, bool):
@@ -214,9 +227,18 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                 value = int(value)
             elif want == "NUMBER" and isinstance(value, str):
                 try:
-                    value = float(value.strip().replace(",", "."))
+                    t = value.strip()
+                    value = float(t.replace(".", "").replace(",", ".") if re.fullmatch(r"-?\d{1,3}(\.\d{3})+,\d+", t) else t.replace(",", "."))      # 1.250,50
                 except ValueError as _swallowed_exc:
                     _swallowed(_swallowed_exc)
+            elif want == "ARRAY" and isinstance(value, (list, tuple)):
+                value = [v for v in value if v is not None]
+                if str(((props.get(key) or {}).get("items") or {}).get("type", "")).upper() == "STRING":
+                    value = [str(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v for v in value]
+            elif want == "BOOLEAN" and isinstance(value, (int, float)) and not isinstance(value, bool) and value in (0, 1):
+                value = bool(value)
+            elif want == "BOOLEAN" and isinstance(value, str) and not value.strip():
+                continue                                           # left empty: the tool's own default
             elif want == "BOOLEAN" and isinstance(value, str):
                 low = value.strip().lower()
                 if low in ("true", "1", "yes", "evet", "on"):
@@ -227,6 +249,31 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
             _swallowed(_swallowed_exc)
         out[key] = value
     return out
+
+
+def not_numbers(parameters: dict, schema: dict | None) -> str:
+    """'' or what to send back when a field holds something else than it was declared to: "iki saat" for a number, an object for a text,
+    "belki" for a yes/no. Said once here, so that no tool stumbles over it with a Python error, and none quietly works with a guess."""
+    props = (schema or {}).get("properties") or {}
+    numbers, others = [], []
+    for key, value in (parameters or {}).items():
+        spec = props.get(key) or {}
+        want, shown = str(spec.get("type", "")).upper(), f"{key} = {str(value)[:40]!r}"
+        if want in ("NUMBER", "INTEGER"):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                numbers.append(shown)
+        elif want == "STRING" and not isinstance(value, str):
+            others.append(f"{shown} is not a text")
+        elif want == "BOOLEAN" and not isinstance(value, bool):
+            others.append(f"{shown} is not true or false")
+        elif want == "ARRAY":
+            inside = str((spec.get("items") or {}).get("type", "")).upper()
+            if not isinstance(value, (list, tuple, str)) or (inside == "STRING" and not isinstance(value, str)
+                                                             and not all(isinstance(v, str) for v in value)):
+                others.append(f"{shown} is not a list of {'texts' if inside == 'STRING' else 'values'}")
+    wrong = ([f"{', '.join(numbers)} is not a number. Send digits in the unit the field asks for"] if numbers else []) + others
+    return (f"NOT EXECUTED: {'; '.join(wrong)}, or ask the user in one sentence; do not guess." if numbers and not others else
+            f"NOT EXECUTED: {'; '.join(wrong)}. Send each field in the form it asks for; do not guess." if wrong else "")
 
 
 def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None = None) -> str:
@@ -241,7 +288,8 @@ def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None
             kwargs[key] = ctx.get(key)
     # Every path into a handler goes through here, so this is where a model's
     # null or mistyped argument is fixed — see coerce_parameters.
-    return fn(parameters=coerce_parameters(parameters, schema), **kwargs)
+    clean = coerce_parameters(parameters, schema)
+    return not_numbers(clean, schema) or fn(parameters=clean, **kwargs)
 
 
 def _validate(module, filename: str) -> ActionRecord:

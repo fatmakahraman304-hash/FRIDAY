@@ -78,12 +78,19 @@ def _compress_silence(
     return np.concatenate(out) if out else arr
 
 
+def _wait(seconds: float) -> None:
+    from core.audio_devices import wait_played
+    if not wait_played(seconds):
+        raise RuntimeError("the speaker never finished; it may have been unplugged")
+
+
 def _play_np(samples, sample_rate: int) -> None:
     """Play float32 mono (or stereo) audio via sounddevice.
     Accepts numpy arrays or PyTorch tensors.
     """
-    sd.play(_to_numpy(samples), sample_rate)
-    sd.wait()
+    samples = _to_numpy(samples)
+    sd.play(samples, sample_rate)
+    _wait(len(samples) / sample_rate)
 
 
 def _play_audio_bytes(audio_bytes: bytes) -> None:
@@ -96,7 +103,7 @@ def _play_audio_bytes(audio_bytes: bytes) -> None:
     )
     samples = np.array(decoded.samples, dtype=np.float32)
     sd.play(samples, decoded.sample_rate)
-    sd.wait()
+    _wait(len(samples) / decoded.sample_rate)
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +350,12 @@ class KokoroTTSEngine:
             arr = audio_q.get()
             if arr is None:
                 break
-            _play_np(arr, 24000)
+            try:
+                _play_np(arr, 24000)
+            except Exception:
+                while audio_q.get() is not None:      # let the synthesiser finish, or its thread waits for ever
+                    pass
+                raise
 
         synth_thread.join()
 

@@ -29,6 +29,7 @@ import ipaddress
 import re
 import socket
 import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -117,6 +118,18 @@ def _text_from_pdf(data: bytes) -> str:
             _swallowed(_swallowed_exc)
 
 
+_WHOLE = 60                                         # seconds for the whole body; _TIMEOUT is only for one silence
+
+
+def _cut(resp, late: list) -> None:
+    late.append(True)
+    raw = getattr(resp, "raw", None)
+    try:
+        (getattr(raw, "shutdown", None) or resp.close)()      # shutdown wakes the thread that is reading
+    except Exception as exc:
+        _swallowed(exc)
+
+
 def fetch_document(url: str) -> dict:
     """{"url": final address, "title", "text"}. Raises Refused or FetchError."""
     import requests
@@ -148,7 +161,10 @@ def fetch_document(url: str) -> dict:
 
     ctype = (resp.headers.get("Content-Type") or "").lower()
     limit = _MAX_PDF_BYTES if "pdf" in ctype or current.lower().endswith(".pdf") else _MAX_BYTES
-    chunks, size = [], 0
+    chunks, size, late = [], 0, []
+    watch = threading.Timer(_WHOLE, _cut, (resp, late))       # a site that sends a letter a second never times out by itself
+    watch.daemon = True
+    watch.start()
     try:
         for chunk in resp.iter_content(65536):
             size += len(chunk)
@@ -156,9 +172,14 @@ def fetch_document(url: str) -> dict:
                 break
             chunks.append(chunk)
     except Exception as e:
+        if late:
+            raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds") from None
         raise FetchError(f"the download broke off ({type(e).__name__})") from None
     finally:
+        watch.cancel()
         resp.close()
+    if late:
+        raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds")
     data = b"".join(chunks)
 
     try:

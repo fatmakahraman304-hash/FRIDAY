@@ -165,6 +165,9 @@ def device_name() -> str:
 
 # ── GitHub gist ───────────────────────────────────────────────────────────────
 
+PARTIAL = "GitHub'dan eksik yanıt geldi. Eşitleme ertelendi."
+
+
 def _req(method: str, path: str, token: str, body: dict | None = None,
          etag: str = "", timeout: float = 15.0):
     """(status, json|None, etag). Never raises."""
@@ -186,8 +189,11 @@ def _req(method: str, path: str, token: str, body: dict | None = None,
         except Exception:
             ctx = None
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-            raw = r.read().decode("utf-8") or "null"
-            return r.status, json.loads(raw), r.headers.get("ETag", "")
+            raw = r.read().decode("utf-8", errors="replace") or "null"
+            try:
+                return r.status, json.loads(raw), r.headers.get("ETag", "")
+            except ValueError:                     # a proxy's page, or an answer cut in half
+                return 0, {"message": PARTIAL}, ""
     except urllib.error.HTTPError as e:
         if e.code == 304:
             return 304, None, etag
@@ -223,6 +229,14 @@ def create_gist(token: str, key: str = "") -> tuple[str, str]:
     return "", (js or {}).get("message", f"GitHub yanıtı {st}") if isinstance(js, dict) else f"GitHub yanıtı {st}"
 
 
+def _whole(js: dict) -> bool:
+    """Is this the gist as it is, with every file in it? An answer without its files is not an empty memory: taken for one,
+    the next write would put this computer's notes in place of everybody's. The same rule as filesOf in web/vault.js."""
+    files = js.get("files")
+    return (isinstance(files, dict) and bool(files) and not js.get("truncated")
+            and all(isinstance(f, dict) and (f.get("truncated") or isinstance(f.get("content"), str)) for f in files.values()))
+
+
 def _read_raw(token: str, gist_id: str, etag: str = ""):
     """(files exactly as stored | None when unchanged, etag, error)."""
     st, js, tag = _req("GET", f"/gists/{gist_id}", token, etag=etag)
@@ -230,8 +244,10 @@ def _read_raw(token: str, gist_id: str, etag: str = ""):
         return None, etag, ""
     if st != 200 or not isinstance(js, dict):
         return {}, "", (js or {}).get("message", f"GitHub {st}") if isinstance(js, dict) else f"GitHub {st}"
+    if not _whole(js):
+        return {}, "", PARTIAL
     files = {}
-    for name, f in (js.get("files") or {}).items():
+    for name, f in js["files"].items():
         if f.get("truncated"):
             try:
                 url = f["raw_url"]
@@ -247,7 +263,7 @@ def _read_raw(token: str, gist_id: str, etag: str = ""):
                 # empty memory or inbox and cause the next PATCH to erase it.
                 return {}, "", "Gist dosyası eksik alındı. Eşitleme ertelendi."
         else:
-            files[name] = f.get("content") or ""
+            files[name] = f["content"]
     return files, tag, ""
 
 
@@ -612,7 +628,7 @@ def merge_reminders(a, b, now_ms: float | None = None) -> list[dict]:
     now_ms = time.time() * 1000 if now_ms is None else now_ms
     by: dict[str, dict] = {}
     for r in list(a or []) + list(b or []):
-        if not isinstance(r, dict) or not r.get("id"):
+        if not isinstance(r, dict) or not isinstance(r.get("id"), (str, int)) or not r["id"]:
             continue
         try:
             due = float(r.get("due") or 0)
@@ -1012,7 +1028,7 @@ GALLERY_MAX = 40
 def merge_gallery(a, b) -> list[dict]:
     by = {}
     for g in list(a or []) + list(b or []):
-        if isinstance(g, dict) and g.get("id") and str(g.get("url", "")).startswith("https://"):
+        if isinstance(g, dict) and isinstance(g.get("id"), (str, int)) and g["id"] and str(g.get("url", "")).startswith("https://"):
             by[g["id"]] = {**by.get(g["id"], {}), **g}
     return sorted(by.values(), key=lambda g: str(g.get("ts", "")))[-GALLERY_MAX:]
 
@@ -1831,7 +1847,7 @@ def _cycle_locked() -> None:
         if name.startswith("device-") and name != f"device-{me}.json":
             try:
                 d = json.loads(text)
-                if isinstance(d, dict) and d.get("id"):
+                if isinstance(d, dict) and isinstance(d.get("id"), str) and d["id"]:
                     others.append(d)
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
@@ -1845,6 +1861,8 @@ def _cycle_locked() -> None:
         upd = json.loads(files.get("update.json") or "{}")
     except Exception:
         upd = {}
+    if not isinstance(upd, dict):
+        upd = {}                                     # one damaged file must not stop all the others
     ts = str(upd.get("ts") or "")
     if ts:
         seen = _state.get("update_seen")
@@ -2327,6 +2345,8 @@ def _run_command(cid: str, text: str, sender: str) -> None:
             _set_reply_locked(cid, "Bu bilgisayarda sesli oturum açık değil.")
         return
     try:
+        from core import provenance
+        provenance.user_said(text)              # said on the phone is said by the owner (the phone asks when a page wanted it)
         inject(f"[{sender} cihazından komut] {text}")
     except Exception as exc:
         with _state["lock"]:

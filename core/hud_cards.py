@@ -52,6 +52,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "wake_lan": ("CİHAZ UYANDIRILIYOR", "⏻", ("name",)),
     "blender_studio": ("BLENDER", "◈", ("request", "action")),
     "architect": ("MİMARİ STÜDYO", "⌂", ("request", "action")),
+    "project_memory": ("PROJE HAFIZASI", "⌂", ("question", "text", "items", "day", "project", "action")),
     "autocad_live": ("AUTOCAD", "⌗", ("request", "action")),
     "photoshop": ("PHOTOSHOP", "◩", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
@@ -65,6 +66,25 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "survey": ("RÖLÖVE", "▱", ("room", "action")),
     "site_diary": ("ŞANTİYE DEFTERİ", "✎", ("text", "action")),
     "deadlines": ("TESLİM TAKVİMİ", "◷", ("name", "action")),
+    "my_documents": ("BELGELERİNDE ARANIYOR", "▤", ("question", "action",)),
+    "page_watch": ("SAYFA TAKİBİ", "◎", ("name", "action",)),
+    "dictation": ("DİKTE", "✎", ("action",)),
+    "meeting_notes": ("TOPLANTI NOTU", "✎", ("name", "action",)),
+    "mcp_servers": ("MCP BAĞLANTISI", "⇄", ("server", "tool",)),
+    "ifc_model": ("IFC MODELİ", "▤", ("file", "other",)),
+    "doc_compare": ("BELGE FARKI", "≠", ("old", "new",)),
+    "timers": ("SAYAÇ", "⏱", ("name", "minutes",)),
+    "special_days": ("ÖNEMLİ GÜN", "✦", ("name", "date",)),
+    "expenses": ("GİDER", "₺", ("what", "amount",)),
+    "pdf_tools": ("PDF", "▤", ("file", "action",)),
+    "presentation": ("SUNUM", "▭", ("title",)),
+    "folder_backup": ("KLASÖR YEDEĞİ", "⛁", ("folder", "action",)),
+    "file_tidy": ("DOSYA DÜZENİ", "▦", ("folder", "action",)),
+    "flashcards": ("TEKRAR KARTLARI", "❖", ("deck", "action",)),
+    "sources": ("KAYNAKÇA", "❡", ("work", "title",)),
+    "habits": ("ALIŞKANLIK", "✓", ("name", "action",)),
+    "pc_security": ("GÜVENLİK", "⛨", ("action",)),
+    "show_me": ("İZLEYEREK ÖĞREN", "◉", ("name",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
     "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),
@@ -74,6 +94,9 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "protocol": ("PROTOKOL", "▶", ("name", "action")),
     "workspace_mode": ("ÇALIŞMA DÜZENİ", "▦", ("mode",)),
     "ai_chat": ("YAPAY ZEKÂ SOHBETİ", "💬", ("site", "action")),
+    "whatsapp": ("WHATSAPP", "💬", ("name", "action")),
+    "message_assistant": ("MESAJ ASİSTANI", "💬", ("platform", "name", "action")),
+    "whatsapp_call": ("WHATSAPP ARAMASI", "📞", ("name", "action")),
 }
 
 # Every tool has a decision: a card (above, or a special case in card_for) or
@@ -85,7 +108,7 @@ NO_CARD = {
     **dict.fromkeys(("assistant_help", "capabilities", "core_modes", "thinking_studio", "studio_utilities",
                      "search_history", "while_away", "work_status", "status_report", "day_report",
                      "screen_time", "plugin_review", "native_diagnostics"), "answer is text in the content panel"),
-    **dict.fromkeys(("awareness", "home_alerts", "care_notes", "system_alerts", "routines"),
+    **dict.fromkeys(("awareness", "home_alerts", "care_notes", "learned_rules", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
     **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
                     "opens its own screen; the page reveal plays"),
@@ -117,7 +140,7 @@ _LEVEL_ACTIONS = {
     "volume_set": "SES", "volume_up": "SES", "volume_down": "SES", "mute": "SES", "unmute": "SES",
     "brightness_set": "PARLAKLIK", "brightness_up": "PARLAKLIK", "brightness_down": "PARLAKLIK",
 }
-_TEMP = re.compile(r"(-?\d+)\s*°C")
+_TEMP = re.compile(r"(?<!\d)(-?\d{1,4})\s{0,3}°C")
 
 
 def _detail(args: dict, keys: tuple[str, ...]) -> str:
@@ -162,6 +185,8 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
             return {"id": cid, "kind": "action", "title": "HAVA DURUMU", "icon": "☁",
                     "detail": _detail(args, ("city",)), "state": "running"}
         first = str(result or "").splitlines()[0] if result else ""
+        if args.get("air") and "hava kalitesi" in first:
+            return {"id": cid, "kind": "action", "title": "HAVA KALİTESİ", "icon": "☁", "detail": first.split(" (")[0][:60], "state": "ok"}
         temp = _TEMP.search(first)
         if temp and not _failed(result):
             place, _, rest = first.partition(":")

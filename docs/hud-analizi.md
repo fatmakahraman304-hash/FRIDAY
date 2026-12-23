@@ -80,6 +80,25 @@ ayrılan cihaz · çalan hatırlatma.
 | `survey` | ✓ İşlem kartı «RÖLÖVE» |
 | `site_diary` | ✓ İşlem kartı «ŞANTİYE DEFTERİ» |
 | `deadlines` | ✓ İşlem kartı «TESLİM TAKVİMİ» |
+| `my_documents` | ✓ İşlem kartı «BELGELERİNDE ARANIYOR» |
+| `page_watch` | ✓ İşlem kartı «SAYFA TAKİBİ» |
+| `dictation` | ✓ İşlem kartı «DİKTE» |
+| `meeting_notes` | ✓ İşlem kartı «TOPLANTI NOTU» |
+| `mcp_servers` | ✓ İşlem kartı «MCP BAĞLANTISI» |
+| `ifc_model` | ✓ İşlem kartı «IFC MODELİ» |
+| `doc_compare` | ✓ İşlem kartı «BELGE FARKI» |
+| `timers` | ✓ İşlem kartı «SAYAÇ» |
+| `special_days` | ✓ İşlem kartı «ÖNEMLİ GÜN» |
+| `expenses` | ✓ İşlem kartı «GİDER» |
+| `pdf_tools` | ✓ İşlem kartı «PDF» |
+| `presentation` | ✓ İşlem kartı «SUNUM» |
+| `folder_backup` | ✓ İşlem kartı «KLASÖR YEDEĞİ» |
+| `file_tidy` | ✓ İşlem kartı «DOSYA DÜZENİ» |
+| `flashcards` | ✓ İşlem kartı «TEKRAR KARTLARI» |
+| `sources` | ✓ İşlem kartı «KAYNAKÇA» |
+| `habits` | ✓ İşlem kartı «ALIŞKANLIK» |
+| `pc_security` | ✓ İşlem kartı «GÜVENLİK» |
+| `show_me` | ✓ İşlem kartı «İZLEYEREK ÖĞREN» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |

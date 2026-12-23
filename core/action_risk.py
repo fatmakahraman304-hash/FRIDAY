@@ -112,7 +112,7 @@ _OUTBOUND = _rx(r"\bgonder", r"\bsend\b", r"\bpaylas", r"\bshare\b", r"\bpost\b"
                 r"\byanitla", r"\breply\b", r"\bsubmit\b", r"\bkaydol", r"\buye ol", r"\bsign ?up\b", r"\bcreate account",
                 r"\bhesap olustur", r"\byorum (yap|gonder)", r"\bmesaj\w* gonder", r"\bdavet et", r"\binvite\b",
                 r"\bforward\b", r"\bilet\b")
-_SYSTEM = _rx(r"\byukle\b", r"\binstall", r"\bkur\b", r"\bkurulum\w* baslat", r"\bizin ver", r"\ballow\b",
+_SYSTEM = _rx(r"(?<!daha fazla )(?<!daha fazlasini )\byukle\b", r"\binstall", r"\bkur\b", r"\bkurulum\w* baslat", r"\bizin ver", r"\ballow\b",
               r"\bkabul (et|ediyorum)", r"\baccept\b", r"\bagree\b", r"\bonayla\b", r"\bconfirm\b", r"\boturumu? kapat",
               r"\bsign ?out", r"\blog ?out", r"\bcikis yap", r"\byeniden baslat", r"\brestart", r"\bkapat ve",
               r"\bshut ?down", r"\bauthori[sz]e\b", r"\bgrant\b", r"\bbagla\b", r"\bconnect\b",
@@ -132,7 +132,7 @@ _PAY_PLACE = _rx(r"checkout", r"\bodeme", r"payment", r"\bsepet", r"\bcart\b", r
                  r"\border\b", r"billing", r"\bfatura", r"/pay\b", r"\bpay\b", r"purchase", r"satin al", r"subscribe",
                  r"abonelik", r"booking", r"rezervasyon", r"\bbagis", r"donate", r"wallet", r"cuzdan", r"\bbakiye",
                  r"paypal", r"stripe", r"iyzico", r"papara", r"3d ?secure")
-_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]*\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|\btoplam\b|\btotal\b|"
+_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]{0,20}\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|\btoplam\b|\btotal\b|"
                      r"\btutar\b|\bamount due\b|\bodenecek\b|\bara toplam\b|\bsubtotal\b)")
 _GENERIC = _rx(r"^$", r"^(devam|devam et|continue|next|ileri|tamam|ok|evet|yes|onayla|confirm|gonder|submit|bitir|"
                r"finish|done|kaydet|save|uygula|apply|go|git|>|→|›)$")
@@ -214,4 +214,23 @@ def classify(label: str = "", *, action: str = "click", key: str = "", url: str 
 def classify_text(*texts: str) -> Risk:
     """A risk for a question that comes only as words (core/confirm.request callers that pass no Risk)."""
     kind, why = _words_kind(" ".join(str(t or "") for t in texts))
+    return Risk(kind, why) if kind != SAFE else SAFE_RISK
+
+
+_MONEY_TOOL = _rx(r"\bpay", r"\brefund", r"\bcharg", r"\btransfer", r"\bwithdraw", r"\bdeposit", r"\binvoice", r"\border", r"\btrade", r"\btrading",
+                  r"\bbuy", r"\bsell", r"\bpurchas", r"\bsubscri", r"\bdonat", r"\bbook(ing)?\b", r"\breserv", r"\bwallet", r"\bbank", r"\bmoney",
+                  r"\bprice plan", r"\bbilling", r"\bodeme", r"\bsiparis", r"\biade", r"\bbanka", r"\bpara\b", r"\bcuzdan", r"\brezervasyon", r"\bbagis")
+_SECRET_TOOL = _rx(r"\btoken", r"\bcredential", r"\bsecret", r"\bapi ?key", r"\bprivate key", r"\banahtar")
+
+
+def tool_risk(name: str, description: str = "", arguments: str = "") -> Risk:
+    """The risk of calling somebody else's tool. Nothing on a screen tells what it does, only its own words, so a noun is
+    enough ("createPayment"): too careful costs one question, too easy costs money."""
+    label = re.sub(r"[_\-./]+", " ", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name or "")))
+    said, sent = fold(f"{label} {description}"), fold(arguments)
+    for kind, more, own in ((MONEY, _MONEY_TOOL, _MONEY), (SECRET, _SECRET_TOOL, _SECRET)):
+        m = more.search(said) or own.search(said) or own.search(sent)
+        if m:
+            return Risk(kind, m.group(0).strip())
+    kind, why = _words_kind(f"{label} {arguments}")
     return Risk(kind, why) if kind != SAFE else SAFE_RISK

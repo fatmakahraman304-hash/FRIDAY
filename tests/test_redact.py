@@ -137,5 +137,12 @@ class Children(Base):
         self.assertIn("env=clean_env()", src[i:i + 200])
 
 
+class GitSettingsInTheEnvironment(unittest.TestCase):
+    def test_git_still_runs(self):
+        from core.redact import clean_env
+        got = clean_env({"PATH": "x", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c", "GIT_TERMINAL_PROMPT": "0"})
+        self.assertEqual(got, {"PATH": "x", "GIT_TERMINAL_PROMPT": "0"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -113,6 +113,8 @@ def clean_env(base=None, **extra) -> dict:
     env = {}
     for name, value in dict(os.environ if base is None else base).items():
         upper = name.upper()
+        if upper.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            continue                     # three that belong together: without the KEY (it reads as a secret) every git command fails
         if upper in _ENV_KEEP or not (_ENV.search(upper) or upper.startswith(_ENV_PREFIX)):
             env[name] = value
     env.update(extra)

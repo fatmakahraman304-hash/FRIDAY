@@ -385,6 +385,8 @@ class RoutineEngine:
             return
         late = now - nxt
         if r["quiet"] and self.in_quiet(dt):
+            if r["trigger"]["rule"].get("type") == "once" and r["kind"] == "say":
+                return                                   # it has no next time: said when the quiet hours end, never dropped
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
         if late > self.grace(r):
@@ -432,8 +434,11 @@ class RoutineEngine:
         try:
             # Called directly rather than through _host: a failure here is the
             # routine's result, and run_now has to be able to say so.
+            from core import hold
             if kind == "say":
                 self.host.say(r["text"])
+            elif hold.on():
+                raise RuntimeError("acil dur: tutuluyor")
             elif kind == "prompt":
                 self.host.prompt(self.prompt_text(r, asked=manual))
             elif kind == "task":

@@ -84,7 +84,7 @@ except OSError as exc:
     raise
 import numpy as np
 from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command
+from core.voice_commands import is_close_command, other_message_command, whatsapp_call_command, whatsapp_command
 # The first window and local tools do not need Gemini's SDK. Deferred type
 # annotations keep these proxies cold until a real Live/config/tool response
 # first uses them; model IDs, payloads and provider routing stay unchanged.
@@ -94,6 +94,7 @@ genai = LazyModule("google.genai")
 types = LazyModule("google.genai.types")
 from ui import FridayUI
 from memory.memory_manager import (
+    MEMORY_CATEGORIES,
     load_memory, update_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
     search_memory, set_trim_notifier,
@@ -105,7 +106,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import outcome
+from core import dictation, hold, outcome, provenance
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -121,6 +122,15 @@ from memory.config_manager     import (
 )
 from core                     import gemini as _gemini
 
+
+
+def _call_in_the_room() -> bool:
+    """Safe inside the audio callback, for the same reasons as _debate_speaking."""
+    check = getattr(sys.modules.get("core.whatsapp_call"), "room_is_loud", None)
+    try:
+        return bool(check and check())
+    except Exception:
+        return False
 
 
 def _debate_speaking() -> bool:
@@ -575,7 +585,8 @@ TOOL_DECLARATIONS = [
         "description": (
             "Reverse the last change YOU made to this computer — a file you "
             "moved, renamed, created or wrote, or a setting you changed such as "
-            "volume, brightness, dark mode or WiFi. "
+            "volume, brightness, dark mode or WiFi, an edit to an architecture or "
+            "Blender project. It works after a restart too. "
             "Call this whenever the user says undo, revert, take it back, put it "
             "back, cancel that, or tells you that you did the wrong thing, in ANY "
             "language. "
@@ -590,11 +601,21 @@ TOOL_DECLARATIONS = [
                     "type": "STRING",
                     "description": "undo (default) — reverse the last change | list — show what can be undone",
                 },
+                "count": {
+                    "type": "INTEGER",
+                    "description": "how many of the last changes to reverse ('son üç işi geri al' → 3); default 1",
+                },
             },
             "required": [],
         },
     },
 ]
+
+def _cut_speaker(stream) -> None:
+    """Throw away what the sound device still holds and open it again for the next sentence."""
+    stream.abort()
+    stream.start()
+
 
 class _ReconnectSignal(Exception):
     """Raised inside the session TaskGroup to force a clean, voluntary reconnect
@@ -789,6 +810,13 @@ class FridayLive:
             threading.Thread(target=chrome_bridge.Bridge.get, name="chrome-bridge-start", daemon=True).start()
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        try:                                           # WhatsApp conversations the owner had left running
+            from core import whatsapp_chat
+            whatsapp_chat.resume(self.ui)
+            from core import whatsapp_call
+            whatsapp_call.resume(self.ui)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         threading.Thread(target=self._start_freellmapi, name="freellmapi-start", daemon=True).start()
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
@@ -836,6 +864,12 @@ class FridayLive:
             ))
         except Exception as e:
             print(f"[Routines] unavailable, using the fixed schedules: {e}")
+        try:
+            from actions.reminder import repair_waiting
+            if fixed := repair_waiting():
+                self.ui.write_log(f"SYS: Bekleyen {fixed} hatırlatıcı onarıldı; Friday kapalıyken de görünecek.")
+        except Exception as e:
+            print(f"[Reminder] waiting ones not checked: {e}")
 
         # ── Wake word ────────────────────────────────────────────────────────
         # _awake gates the mic (see _listen_audio) and the background speakers.
@@ -1214,6 +1248,7 @@ class FridayLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
+        provenance.saw(instruction)                   # a finished job may carry a page's words
         if self._hold_for_later(instruction):
             return                                    # nobody would hear it: told when they are back
         loop = getattr(self, "_loop", None)
@@ -1438,6 +1473,10 @@ class FridayLive:
                 return
             from actions import dev_agent
             p = recent[0]
+            if hold.on():                   # "acil dur" outlives a restart: nothing starts by itself
+                self.ui.write_log(f"SYS: '{p['title']}' yarıda kalmıştı; 'acil dur' açık olduğu için başlatmadım. "
+                                  "'Çalışmaya devam et' deyip projeyi sürdürmemi isteyebilirsin.")
+                return
             result = dev_agent._start_resume(str(p["id"]), player=self.ui)
             if str(result).startswith("[STARTED]"):
                 self.ui.write_log(
@@ -1527,6 +1566,8 @@ class FridayLive:
         realtime_selected = self._engine_mode() == "realtime"
         realtime_active = getattr(self, "_session_realtime", False)
         raw = str(text).strip()
+        if not raw.startswith(("[", "/")) and self._hear_hold(raw):
+            return
         command, _, query = raw.partition(" ")
         if command.casefold() == "/realtime-hatirla":
             self._request_realtime_recall(query)
@@ -1561,6 +1602,8 @@ class FridayLive:
             _activity.record("chat", f"Yazdın: {str(text)[:80]}", "info")
         if is_close_command(text):
             self.ui.close_assistant()
+            return
+        if self._whatsapp_order(text):
             return
         from core import thinking_studio
         selected = thinking_studio.control_command(text)
@@ -1627,6 +1670,13 @@ class FridayLive:
         if not self._awake:
             self.wake(reason="yazılı komut")
         self._last_user_text, self._last_user_at = text, time.monotonic()
+        provenance.user_said(text)
+        if not str(text).startswith("["):
+            if confirm_gate.hear(text):               # the answer to the question on screen
+                return
+            self._hear_correction(text)
+            from core import references
+            text += references.context(text)
         from core.blender_commands import scene_command
         scene = scene_command(text)
         if scene is not None:
@@ -1818,6 +1868,11 @@ class FridayLive:
             mem_str += tool_lessons.prompt_block()
         except Exception as exc:
             print(f"[Lessons] {exc}")
+        try:                                           # corrected twice → done right by itself; the project at hand
+            from core import corrections, project_memory
+            mem_str += corrections.prompt_block() + project_memory.prompt_block()
+        except Exception as exc:
+            print(f"[Memory] rules / project: {exc}")
         try:                                           # the user's named routines: saying one runs it
             from core.routines import desktop as _rd
             _eng = _rd.engine()
@@ -2114,6 +2169,14 @@ class FridayLive:
         """Run a tool and record what happened in the Control Centre's live
         activity log — the real outcome, read from the tool's own result."""
         from core import activity
+        if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
+                "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
+        if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
+            await asyncio.to_thread(self._hear_hold, self._last_user_text)
+        held = hold.refuse(fc.name, dict(fc.args or {}))
+        if held:
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": held})
         args = dict(fc.args or {})
         card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
         self._hud_card(fc.name, args, "start", "", card_id)
@@ -2128,9 +2191,23 @@ class FridayLive:
             result = (getattr(resp, "response", None) or {}).get("result", "")
         except Exception:
             result = ""
+        provenance.saw(result)                 # a page or mail it brought back is not the user speaking
         activity.record_tool(fc.name, args, result=result)
         self._hud_card(fc.name, args, "end", result, card_id)
         self._bring_to_front(fc.name, args, result)
+        if not str(result).startswith("NOT EXECUTED"):
+            try:                               # look at the result before "bitti"; remember what "öbürü" may mean
+                from core import intent, references, verify
+                references.note(fc.name, args, result)
+                if not intent.is_read_only(fc.name, args):
+                    self._last_tool = (fc.name, time.monotonic())
+                seen = await asyncio.to_thread(verify.after, fc.name, args, result)
+                if seen:
+                    result = resp.response["result"] = f"{result}\n{seen}"
+                    if "FAILED" in seen:
+                        self.ui.write_log(f"SYS: Kendi kontrolüm — {fc.name}: istenen sonuç oluşmadı.")
+            except Exception as exc:
+                print(f"[SelfCheck] {exc}")
         try:                                   # learning from its own mistakes, with every tool
             from core import tool_lessons
             ok_now = activity.status_of(result) == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
@@ -2163,8 +2240,80 @@ class FridayLive:
             print(f"[Habits] {exc}")
         return resp
 
+    def _whatsapp_order(self, text: str) -> bool:
+        """"WhatsApp'ı takip et" is carried out here, whatever the model made of it: it once answered "zaten
+        takipte" without calling the tool. Skipped when the model did call it for these words."""
+        action = whatsapp_command(text)
+        if not action:
+            return self._other_message_order(text) or self._whatsapp_call_order(text)
+        from plugins import whatsapp
+        if whatsapp.called_lately(action):
+            return True
+        self.ui.write_log({"watch_on": "SYS: WhatsApp takibi açılıyor…", "watch_off": "SYS: WhatsApp takibi kapatılıyor…",
+                           "sync_contacts": "SYS: WhatsApp rehberi okunuyor…"}[action])
+
+        def go():
+            result = self._plugin_registry.run("whatsapp", {"action": action}, player=self.ui)
+            if not result.startswith("status=started"):
+                self.ui.write_log(f"SYS: {result[:200]}")
+        threading.Thread(target=go, daemon=True, name="whatsapp-order").start()
+        return True
+
+    def _other_message_order(self, text: str) -> bool:
+        platform, action = other_message_command(text)
+        if not action:
+            return False
+        from plugins import message_assistant as tool
+        if not tool.called_lately(action):
+            def go():
+                result = self._plugin_registry.run("message_assistant", {"platform": platform, "action": action}, player=self.ui)
+                if not result.startswith("status=started"):
+                    self.ui.write_log(f"SYS: {result[:400]}")
+            threading.Thread(target=go, daemon=True, name="message-order").start()
+        return True
+
+    def _whatsapp_call_order(self, text: str) -> bool:
+        action = whatsapp_call_command(text)
+        if not action:
+            return False
+        from core import whatsapp_call
+        from plugins import whatsapp_call as tool
+        desk = whatsapp_call.get(self.ui)
+        if action == "join" and desk.ringing:
+            action = "answer"
+        if (action == "answer" and not desk.ringing) or (action in ("take", "hangup") and desk.talk is None):
+            return False                              # no WhatsApp call: the words mean something else
+        if not tool.called_lately(action):
+            def go():
+                result = self._plugin_registry.run("whatsapp_call", {"action": action}, player=self.ui)
+                if not result.startswith(("status=started", "[CONFIRMATION_PENDING]")):
+                    self.ui.write_log(f"SYS: {result[:200]}")
+            threading.Thread(target=go, daemon=True, name="whatsapp-call-order").start()
+        return True
+
     _last_user_text = ""
     _last_user_at = float("-inf")        # never yet
+    _last_tool = ("", 0.0)          # the last tool that changed something, and when: what a correction is about
+    _in_started = 0.0               # when the sentence being heard began
+    _duck_until = 0.0               # someone may be cutting in: FRIDAY speaks softly until this is clear
+
+    def _hear_correction(self, text: str) -> None:
+        """The user corrected something: the second time it becomes a rule (core/corrections.py)."""
+        from core import corrections
+        if getattr(self, "_session_realtime", False) or not corrections.is_correction(text):
+            return
+        name, at = self._last_tool
+        tool = name if time.monotonic() - at < corrections.ABOUT else ""
+
+        def work():
+            try:
+                rule = corrections.heard(text, tool)
+                if rule:
+                    self.ui.write_log(f"SYS: Öğrendim (iki kez düzelttin): {rule['rule']}")
+                    self.plugin_say(corrections.instruction(rule))
+            except Exception as exc:
+                print(f"[Corrections] {exc}")
+        threading.Thread(target=work, daemon=True, name="corrections").start()
     _CONTINUE = ("If the user's request had more steps after this one (e.g. 'then render it', 'then send it to my "
                  "phone'), go on with the next step now, after reporting this one; otherwise just report.")
     _goaway_pending = False
@@ -2180,8 +2329,8 @@ class FridayLive:
             return False
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
-                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"),
-                   ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
+                   ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"), ("[YEARLY_NOTE]", "deadline", "yearly"),
+                   ("[PAGE_CHANGED]", "page", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
     # not kept — "three hours without a break" told after the break is just wrong.
@@ -2418,6 +2567,10 @@ class FridayLive:
             self._deadline_once()
         except Exception as exc:
             print(f"[Deadlines] {exc}")
+        try:
+            self._yearly_once()
+        except Exception as exc:
+            print(f"[Yearly] {exc}")
 
     def _deadline_once(self) -> None:
         """A hand-in seven, three, one day away or today (core/deadlines.py): one sentence each time, while the user is here."""
@@ -2450,6 +2603,41 @@ class FridayLive:
         self.ui.write_log(f"SYS: Teslim — {name}: {deadlines.left(day, now.date())}")
         if not gone:
             self.plugin_say(deadlines.instruction(name, day, now.date()))
+
+    def _yearly_once(self) -> None:
+        """A birthday or another day of every year, a week before, the day before and on the day (core/yearly.py)."""
+        from datetime import datetime
+
+        from core import yearly
+        from memory import memory_manager as mm
+        now = datetime.now()
+        if time.monotonic() - getattr(self, "_deadline_said", float("-inf")) < 3600 or not 8 <= now.hour < 23:      # not right after a hand-in was spoken of
+            return
+        if not self.session or self._user_away() or not self._is_idle_for_note():
+            return
+        memory = mm.load_memory()
+        told = yearly.told(memory)
+        hit = yearly.warning(memory, now, told)
+        if hit is None:
+            return
+        key, name, day, nth = hit
+        self._deadline_said, today = time.monotonic(), now.date()
+        for old in [k for k in told if k.rsplit("|", 1)[-1] < today.isoformat()]:
+            mm.forget(yearly.SAID + old, "notes")
+        mm.remember(yearly.SAID + key, str((day - today).days), "notes")
+        self.ui.write_log(f"SYS: Önemli gün — {name}: {yearly.left(day, today)}")
+        self.plugin_say(yearly.instruction(name, day, nth, today))
+
+    def _timer_done(self, instruction: str, name: str) -> None:
+        """A countdown ran out (core/timers.py). It was asked for: said at once, whether or not anybody is at the keyboard, and sent to the phone when not."""
+        self.ui.write_log(f"SYS: Süre doldu — {name}")
+        if self._user_away():
+            from core import away
+            threading.Thread(target=away.push_to_phones, args=("FRIDAY — süre doldu", name), daemon=True, name="friday-timer-push").start()
+        if self.session and getattr(self, "_loop", None):
+            self._say_queue.append((time.monotonic(), instruction))
+        else:
+            self._outbox.append(instruction)
 
     async def _watch_home_once(self) -> None:
         """Home Assistant sensors (core/home_watch.py): doors/windows said as they change; smoke, gas,
@@ -2528,6 +2716,8 @@ class FridayLive:
             self._sentinel = await asyncio.to_thread(sentinel.Sentinel)
             self._sentinel_notes = []
         from core import heartbeat
+        from core import timers
+        timers.bind(self._timer_done)
         await asyncio.sleep(15)
         while True:
             heartbeat.beat("sentinel")
@@ -2536,6 +2726,10 @@ class FridayLive:
                 await self._watch_home_once()
                 await self._run_home_timers()
                 self._heads_up_once()
+                from core import page_watch
+                page_watch.start(self.plugin_say)            # pages the user asked to watch; does nothing until one is due
+                from core import folder_backup
+                folder_backup.start(self.plugin_say)         # folders kept every day; speaks only when one could not be
                 talking = time.monotonic() - (self._last_user_speech or 0.0) < 5 or self._is_speaking
                 if self._sentinel_notes and not talking:
                     notes, self._sentinel_notes = self._sentinel_notes[-4:], []
@@ -2646,6 +2840,25 @@ class FridayLive:
                 self.plugin_say(habits.offer_text(h))
             await asyncio.sleep(7200)
 
+    async def _watch_initiative(self) -> None:
+        """A hand-in is close and something is missing: said once, at a quiet moment (core/initiative.py)."""
+        from core import initiative
+        await asyncio.sleep(300)
+        while True:
+            try:
+                notes = await asyncio.to_thread(initiative.due) if initiative.enabled() else []
+                if notes:
+                    while not self._is_idle():
+                        await asyncio.sleep(30)
+                    notes = await asyncio.to_thread(initiative.due)       # it may have been finished meanwhile
+                if notes:
+                    await asyncio.to_thread(initiative.mark, notes[0])
+                    self.ui.write_log(f"SYS: Teslim yaklaşıyor — {notes[0]['title']} ({notes[0]['left']} gün)")
+                    self.plugin_say(initiative.instruction(notes[0]))
+            except Exception as exc:
+                print(f"[Initiative] {exc}")
+            await asyncio.sleep(1200)
+
     async def _flush_outbox(self) -> None:
         """Send what waited while the connection was down, in the order it came."""
         await asyncio.sleep(1.5)                    # let the session settle (greeting, wake state)
@@ -2676,12 +2889,21 @@ class FridayLive:
         self.plugin_say(f"[TOOL_LATE_RESULT] The '{name}' tool you started earlier has just finished. Tell the user "
                         f"its outcome briefly, in their language. Do not call it again. {self._CONTINUE} Result: {text}")
 
+    def _cleaned_args(self, name: str, args) -> dict:
+        args = dict(args or {})
+        for registry in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None)):
+            if registry is not None and registry.has(name):
+                return registry.cleaned(name, args)
+        from core.action_loader import coerce_parameters
+        return coerce_parameters(args, next((d.get("parameters") for d in TOOL_DECLARATIONS if d.get("name") == name), None))
+
     def _intent_guard(self, name: str, args: dict) -> str:
         """'' to run the tool, else why not: the user's words were a question, not an order."""
         if time.monotonic() - self._last_user_at > 90:
             return ""                       # a tool the model chose on its own (briefing, follow-up …)
-        from core import intent
-        return intent.guard(name, args, self._last_user_text)
+        from core import intent, references
+        return (intent.guard(name, args, self._last_user_text)
+                or references.guard(name, args, self._last_user_text))
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
@@ -2689,7 +2911,8 @@ class FridayLive:
             return types.FunctionResponse(
                 id=fc.id, name=name, response={"result": "Use the explicit application close command."}
             )
-        args = dict(fc.args or {})
+        # Put right first: every check below must see the very words the tool will get. ["clear"] was asked about nowhere and ran as "clear".
+        args = self._cleaned_args(name, fc.args)
 
         print(f"[FRIDAY] 🔧 {name}  {args}")
         _t_tool = time.monotonic()
@@ -2732,6 +2955,14 @@ class FridayLive:
                     self.ui.set_state("LISTENING")
                 return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
             elif key and value:
+                if category not in MEMORY_CATEGORIES:
+                    category = "notes"
+                refused = provenance.memory_refusal(category)
+                if refused:
+                    self.ui.write_log(f"SYS: Hafızaya yazmadım — {category}/{key}: okunan metinden geldi, sen istemedin.")
+                    if not self.ui.muted:
+                        self.ui.set_state("LISTENING")
+                    return types.FunctionResponse(id=fc.id, name=name, response={"result": f"NOT EXECUTED: {refused}."})
                 update_memory({category: {key: {"value": value}}})
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
@@ -2744,6 +2975,29 @@ class FridayLive:
         loop   = asyncio.get_event_loop()
         result = "Done."
 
+        # Deleting for good is asked first, in one sentence (core/boundaries.py).
+        from core import boundaries
+        asked, gate = boundaries.question(name, args), f"boundary:{name}"
+        if not asked:                          # an address from a page or mail, with something of the user's added to it
+            leaving = await asyncio.to_thread(provenance.leak, name, args)
+            if leaving:
+                asked, gate = ("Bu adres açılsın mı?", f"{leaving}\n{str(args.get('url') or args)[:300]}"), f"boundary:leak:{name}"
+        if asked:
+            result = await loop.run_in_executor(None, lambda: confirm_gate.request(
+                gate, asked[0], asked[1], lambda: self._run_tool_for_plugin(name, args)))
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
+
+        settings_before = None
+        if name in undo_stack.SETTINGS_TOOLS and self._plugin_registry.has(name):
+            from core import intent
+            if not intent.is_read_only(name, args):
+                try:
+                    settings_before = await asyncio.to_thread(undo_stack.settings_state)
+                except Exception as exc:
+                    print(f"[Undo] settings not read: {exc}")
+
         try:
             if name == "recall_memory":
                 result = await asyncio.to_thread(search_memory, args.get("query", ""), limit=8)
@@ -2755,7 +3009,11 @@ class FridayLive:
                               + "\n".join(f"{i+1}. {t}" for i, t in enumerate(items))
                               ) if items else "I have not changed anything I can undo yet."
                 else:
-                    result = await loop.run_in_executor(None, undo_stack.undo_last)
+                    try:
+                        count = max(1, int(args.get("count") or 1))
+                    except (TypeError, ValueError):
+                        count = 1
+                    result = await loop.run_in_executor(None, undo_stack.undo_many, count)
 
             elif name == "screen_process":
                 import time as _t_mod
@@ -2881,6 +3139,8 @@ class FridayLive:
                     r = await self._run_blocking(
                         name, lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None))
                     result = outcome.result_text(name, r)
+                    if settings_before is not None:
+                        await asyncio.to_thread(undo_stack.settings_commit, name, settings_before)
                 else:
                     result = f"Unknown tool: {name}"
 
@@ -3025,6 +3285,7 @@ class FridayLive:
 
             if (self.ui.muted or self._phone_active or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
+                    or _call_in_the_room()          # the owner listens to a WhatsApp call, or talks on it
                     or _debate_speaking()):         # the debate room talking out loud
                 speech_blocks.clear()
                 return
@@ -3033,6 +3294,9 @@ class FridayLive:
             if friday_speaking:
                 if self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
                     speech_blocks.append(indata.tobytes())
+                    if len(speech_blocks) >= 2 and self._echo.reliable:
+                        # Probably being interrupted: go quiet NOW, stop once it is certain.
+                        self._duck_until = time.monotonic() + 0.4
                     if len(speech_blocks) >= self._echo.required_blocks:
                         blocks = tuple(speech_blocks)
                         speech_blocks.clear()
@@ -3193,6 +3457,31 @@ class FridayLive:
             self._vision_busy = False
         return True
 
+    def _hear_hold(self, text: str) -> str:
+        """"Acil dur" and its end (core/hold.py), said or written. The answer is on the screen; nothing has to be spoken for it to be true."""
+        was = hold.on()
+        got = hold.hear(text)
+        if got and hold.on() != was:
+            self.ui.write_log("SYS: ACİL DUR — süren işler durduruldu, yenisi başlamaz. Açmak için: 'çalışmaya devam et'." if got == "held"
+                              else "SYS: Acil dur kalktı; çalışmaya devam ediyorum.")
+        return got
+
+    async def _dictate(self, text: str) -> None:
+        """What was said goes to the program with the cursor (core/dictation.py); a problem is shown, never spoken over the user."""
+        try:
+            line = await asyncio.to_thread(dictation.hear, text)
+        except Exception as exc:
+            line = f"Yazılamadı ({str(exc)[:80]}): {text[:160]}"
+        if line == "MEETING_OVER":                    # said aloud, so no tool call came: the notes are made, then told
+            self.ui.write_log("SYS: Toplantı bitti; notu çıkarıyorum.")
+
+            def notes():
+                from plugins import meeting_notes
+                self.plugin_say("[MEETING_NOTES] " + meeting_notes.run({"action": "stop"}, player=self.ui))
+            threading.Thread(target=notes, daemon=True, name="friday-meeting").start()
+        elif line:
+            self.ui.write_log("SYS: Dikte — " + line)
+
     async def _receive_audio(self):
         print("[FRIDAY] 👂 Recv started")
         out_buf, in_buf = [], []
@@ -3238,8 +3527,8 @@ class FridayLive:
                         out_buf.clear()
 
                     if response.data:
-                        if self._interrupted or not self._awake:
-                            pass  # discard while asleep or interrupted
+                        if self._interrupted or not self._awake or dictation.on():
+                            pass  # discard while asleep, interrupted, or only writing down what is said
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
@@ -3259,7 +3548,7 @@ class FridayLive:
                             # out_buf had been flushed and emptied, the repeat
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
-                            if txt and not _is_repeat_chunk(txt, out_buf):
+                            if txt and not dictation.on() and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
@@ -3274,19 +3563,38 @@ class FridayLive:
                                 # Live API kimi zaman tüm cümleyi tekrar gönderir.
                                 # Düz metin parçalarını körü körüne biriktirmek
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
+                                if not in_buf:
+                                    self._in_started = time.monotonic()
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
                                 self._last_user_text = combined_text(in_buf)
                                 self._last_user_at = self._last_user_speech
+                                provenance.user_said(self._last_user_text)
 
                         if sc.turn_complete:
                             user_text = " ".join(in_buf).strip()
+                            if dictation.on():               # written, not answered and not obeyed — before any command is looked for
+                                in_buf, out_buf = [], []
+                                self._interrupted = False
+                                self._visemes.reset()
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
+                                if user_text:
+                                    await self._dictate(user_text)
+                                if self._goaway_pending:
+                                    self.request_reconnect(keep_context=True, reason="go_away")
+                                continue
+                            dictation.turn_over(spoke=bool(out_buf))
+                            if self._awake:
+                                await asyncio.to_thread(self._hear_hold, user_text)
                             if self._awake and is_close_command(user_text):
                                 in_buf, out_buf = [], []
                                 self.interrupt()
                                 self.ui.close_assistant()
                                 return
+                            if self._awake:
+                                self._whatsapp_order(user_text)
                             if self._awake and is_sleep_command(user_text):
                                 in_buf, out_buf = [], []
                                 self._sleep_until_snap()
@@ -3318,6 +3626,8 @@ class FridayLive:
                                         self._studio_refresh_pending = True
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
+                                if self._awake and not confirm_gate.hear(full_in, self._in_started):
+                                    self._hear_correction(full_in)
                                 if not getattr(self, "_session_realtime", False):
                                     from core import activity as _activity
                                     _activity.record("voice", f"FRIDAY'la konuştun: {full_in[:80]}", "info")
@@ -3431,7 +3741,17 @@ class FridayLive:
             _swallowed(_swallowed_exc)
 
         try:
+            heard_epoch = getattr(self, "_playback_epoch", 0)
             while True:
+                if heard_epoch != getattr(self, "_playback_epoch", 0):
+                    # Interrupted: what was already handed to the device (up to half a
+                    # second on Windows) must not play on over the user.
+                    heard_epoch = self._playback_epoch
+                    self._duck_until = 0.0
+                    try:
+                        await asyncio.to_thread(_cut_speaker, stream)
+                    except Exception as _swallowed_exc:
+                        _swallowed(_swallowed_exc)      # a dead device is reopened by the write below
                 try:
                     chunk = await asyncio.wait_for(
                         self.audio_in_queue.get(),
@@ -3527,9 +3847,10 @@ class FridayLive:
                         from core import voice_level
                         self._voice_gain = voice_level.gain()
                         self._gain_checked = time.monotonic()
-                    if abs(self._voice_gain - 1.0) >= 0.01:
+                    gain = self._voice_gain * (0.2 if time.monotonic() < self._duck_until else 1.0)
+                    if abs(gain - 1.0) >= 0.01:
                         from core import voice_level
-                        out_bytes = voice_level.apply(out_bytes, self._voice_gain)
+                        out_bytes = voice_level.apply(out_bytes, gain)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
                 try:
@@ -4265,6 +4586,8 @@ class FridayLive:
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
             log  = self.ui.write_log,
+            done = lambda _key, title, result: self.plugin_say(
+                f"[CONFIRMED_DONE] The user approved '{title}'. Result: {str(result)[:300]}"),
         )
         set_trim_notifier(self.ui.write_log)
         # The user's own recorded voice (old voice-clone feature) is removed
@@ -4391,7 +4714,7 @@ class FridayLive:
                 while True:
                     try:
                         from core import adb_control
-                        note = adb_control.auto_update_receiver()
+                        note = "" if hold.on() else adb_control.auto_update_receiver()
                         if note:
                             self.ui.write_log("SYS: " + note)
                     except Exception as exc:
@@ -4574,6 +4897,7 @@ class FridayLive:
                         tg.create_task(self._flush_outbox())
                     tg.create_task(self._guarded(self._watch_updates))
                     tg.create_task(self._guarded(self._watch_habits))
+                    tg.create_task(self._guarded(self._watch_initiative))
                     tg.create_task(self._guarded(self._watch_away))
                     tg.create_task(self._guarded(self._drain_say))
                     tg.create_task(self._guarded(self._watch_vigil))

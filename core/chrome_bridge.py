@@ -121,9 +121,11 @@ class Bridge:
         self._waiting: dict = {}
         self._ids = itertools.count(1)
         self.version = ""
+        self.old_seen = ("", 0.0)                # an older extension that knocked: (its version, when)
         self.error = ""
         self._ready = threading.Event()
         self._server = None
+        self.listeners: dict = {}                # event name -> function(data), called on the bridge's loop: be quick
 
     # ── server ──
     def start(self) -> "Bridge":
@@ -174,6 +176,7 @@ class Bridge:
                     want = shipped_version()
                     if want and version != want:
                         # an older extension reloads its own files from disk and comes back as `want`
+                        self.old_seen = (version, time.monotonic())
                         await conn.send(json.dumps({"want": want}))
                         continue
                     secret = pairing_secret()
@@ -199,6 +202,14 @@ class Bridge:
                             _swallowed(e)
                     continue
                 if msg.get("hello"):
+                    continue
+                if msg.get("event"):
+                    heard = self.listeners.get(str(msg["event"]))
+                    if heard is not None:
+                        try:
+                            heard(msg.get("data"))
+                        except Exception as e:           # noqa: BLE001 — a listener's trouble is not the bridge's
+                            _swallowed(e)
                     continue
                 fut = self._waiting.pop(msg.get("id"), None)
                 if fut is not None and not fut.done():
@@ -353,6 +364,10 @@ def why_not() -> str:
     if b is None:
         return "FRIDAY Köprüsü henüz başlamadı."
     if not b.connected():
+        version, when = b.old_seen
+        if version and time.monotonic() - when < 120:
+            return (f"Chrome'daki FRIDAY Köprüsü eski sürümde kalmış ({version}, gereken {shipped_version()}). "
+                    "chrome://extensions sayfasında FRIDAY Köprüsü'nün ⟳ düğmesine bas, sonra yeniden söyle.")
         return ("Chrome'daki FRIDAY Köprüsü uzantısı bağlı değil. Chrome açık mı? Değilse aç; açıksa "
                 "chrome://extensions sayfasında FRIDAY Köprüsü'nün açık olduğuna bak.")
     if outdated(b.version):

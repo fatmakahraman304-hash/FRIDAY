@@ -67,8 +67,12 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if act == "save":
             if not name:
                 return "Bu bilgisayara ne ad vereyim?"
-            saved[name] = norm_mac(str(p.get("mac") or ""))
-            kit.save(FILE, cfg)
+            mac = norm_mac(str(p.get("mac") or ""))
+            with kit.changing(FILE):
+                cfg = kit.load(FILE)
+                saved = cfg.setdefault("wol", {})
+                saved[name] = mac
+                kit.save(FILE, cfg)
             return f"Kaydettim: '{name}' ({saved[name]}). Artık '{name} bilgisayarını uyandır' diyebilirsin."
         if act == "list":
             return "Kayıtlı bilgisayarlar: " + ", ".join(f"{k} ({v})" for k, v in saved.items()) if saved else "Kayıtlı bilgisayar yok."
@@ -76,7 +80,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             hit = find(saved, name)
             if not hit:
                 return "Öyle kayıtlı bir bilgisayar yok."
-            saved.pop(hit[0]); kit.save(FILE, cfg)
+            with kit.changing(FILE):
+                cfg = kit.load(FILE)
+                cfg.get("wol", {}).pop(hit[0], None)
+                kit.save(FILE, cfg)
             return f"'{hit[0]}' silindi."
         hit = find(saved, name)
         if not hit:

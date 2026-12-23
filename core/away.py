@@ -235,6 +235,8 @@ def phone_note(instruction: str, kind: str) -> tuple[str, str] | None:
     if kind == "heads_up":
         m = re.search(r"In (\d+) minutes: (.*?)\. Give", text, re.S)
         return ("FRIDAY — yaklaşan", f"{m.group(2)} — {m.group(1)} dakika sonra." if m else text[:200])
+    if kind == "page":
+        return "FRIDAY — sayfa değişti", re.sub(r"^\[[A-Z_]+\]\s*", "", text).split(" | The page", 1)[0][:300]
     if kind == "system":
         body = re.sub(r"^\[[A-Z_]+\]\s*", "", text)
         return "FRIDAY — sistem uyarısı", body[:300]
@@ -244,7 +246,7 @@ def phone_note(instruction: str, kind: str) -> tuple[str, str] | None:
 def should_push(kind: str, input_idle: float | None, now: float | None = None) -> bool:
     """Truly away from the desk (input idle), a kind worth it, not too soon after the last one."""
     now = time.monotonic() if now is None else now
-    if kind not in ("result", "system", "heads_up", "deadline") or not push_enabled():
+    if kind not in ("result", "system", "heads_up", "deadline", "page") or not push_enabled():
         return False
     if input_idle is None or input_idle < AWAY_AFTER:
         return False

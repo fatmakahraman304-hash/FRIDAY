@@ -65,6 +65,30 @@
     }
     return out;
   }
-  const api = { newKey, valid, isSealed, seal, unseal, openFiles, sealFiles };
+  // The files of a gist as GitHub answered. An answer without them is not an empty memory: taken for one, the next write would
+  // put this device's notes in place of everybody's. The same rule as _whole in core/sync_hub.py.
+  function filesOf(gist) {
+    const files = gist && gist.files;
+    if (!files || typeof files !== 'object' || Array.isArray(files) || !Object.keys(files).length || gist.truncated ||
+        !Object.values(files).every(f => f && typeof f === 'object' && (f.truncated || typeof f.content === 'string')))
+      throw new Error('GitHub\'dan eksik yanıt geldi; eşitleme ertelendi');
+    return files;
+  }
+  // Reads shared files and remembers the damaged ones, so that they are left as they are and not written over.
+  function reader(files) {
+    const broken = new Set();
+    return {
+      broken,
+      get(name, empty) {
+        if (files[name] === undefined) return empty;
+        let v; try { v = JSON.parse(files[name]); } catch {}
+        if (v && typeof v === 'object' && Array.isArray(v) === Array.isArray(empty)) return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : v;
+        broken.add(name);
+        return empty;
+      },
+      keep(writes) { for (const n of broken) if (typeof writes[n] === 'string') delete writes[n]; return writes; },
+    };
+  }
+  const api = { filesOf, reader, newKey, valid, isSealed, seal, unseal, openFiles, sealFiles };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.FridayVault = api;
 })(typeof self !== 'undefined' ? self : globalThis);

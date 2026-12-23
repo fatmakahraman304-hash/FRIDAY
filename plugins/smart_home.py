@@ -306,12 +306,17 @@ def when_from(p: dict, now: float | None = None) -> float | None:
 def run_due_timers(now: float | None = None) -> list[str]:
     """Run every delayed command whose time has come; what each did."""
     import time as _t
+    from core import hold
+    if hold.on():
+        return []                        # they stay on the list; one that is long past when the hold ends is skipped, as after a night off
     now = _t.time() if now is None else now
-    items = _load_timers()
-    due = [t for t in items if float(t.get("at", 0)) <= now]
-    if not due:
-        return []
-    _save_timers([t for t in items if float(t.get("at", 0)) > now])
+    from core import statefile
+    with statefile.changing(_timers_path()):     # one that is being added meanwhile is neither lost nor run twice
+        items = _load_timers()
+        due = [t for t in items if float(t.get("at", 0)) <= now]
+        if not due:
+            return []
+        _save_timers([t for t in items if float(t.get("at", 0)) > now])
     out = []
     for t in due:
         if now - float(t.get("at", 0)) > TIMER_GRACE:
@@ -421,8 +426,10 @@ def _run(p: dict) -> str:
         return "\n".join(f"- {datetime.fromtimestamp(float(t['at'])):%H:%M}: {t['params'].get('action')} "
                          f"{t['params'].get('target', '')}" for t in sorted(items, key=lambda t: t["at"]))
     if action == "cancel_timers":
-        n = len(_load_timers())
-        _save_timers([])
+        from core import statefile
+        with statefile.changing(_timers_path()):
+            n = len(_load_timers())
+            _save_timers([])
         return f"Cancelled {n} delayed smart-home command(s)."
     if action in ("on", "off", "toggle", "set", "scene"):
         later = when_from(p)
@@ -431,9 +438,12 @@ def _run(p: dict) -> str:
             if not (_cfg_ok.get("url") and _cfg_ok.get("token")):
                 raise LookupError
             from datetime import datetime
-            items = _load_timers()
-            items.append({"at": later, "params": {k: v for k, v in p.items() if k not in ("token", "url")}})
-            if not _save_timers(items):
+            from core import statefile
+            with statefile.changing(_timers_path()):
+                items = _load_timers()
+                items.append({"at": later, "params": {k: v for k, v in p.items() if k not in ("token", "url")}})
+                kept = _save_timers(items)
+            if not kept:
                 return "Zamanlama diske kaydedilemedi (disk dolu olabilir); kurulmadı."
             return f"Scheduled: {action} {target} at {datetime.fromtimestamp(later):%H:%M}."
 

@@ -1,0 +1,196 @@
+/* FRIDAY — whose idea was it, and Turkish questions over English notes, on every device.
+ *
+ * The phone's side of core/provenance.py: what a page said is not what the user said. A page read here may not write a
+ * lasting instruction (it would reach every device) and may not send the computer a job the user did not ask for.
+ * And memory/recall_words.py: "kız kardeşimin adı ne" finds sister_name. The rows are the same (tests/test_web_source.py).
+ */
+(() => {
+  'use strict';
+  const fold = s => String(s || '').replace(/[Iı]/g, 'i').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const wordsOf = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+  // ── whose idea ──
+  const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t)?(?![\\w])';
+  const ORDER = new RegExp('(?:^|\\W)(?:at|yolla|gonder|ilet|haber ver|teslim et|cevapla|yanitla|yaz|yukle|sil|temizle|bosalt|kaldir|kur|indir|guncelle|ac|' +
+    'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir)' + END +
+    '|bilgisayar|laptop|(?:^|\\W)(?:send|delete|install|open|close|run|start|change|set|fix|build|make|show|find)(?!\\w)');
+  const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
+  const ACK = /^(?:evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)(?: (?:evet|tamam|olur|patron|friday|ederim|lutfen|you))*$/;
+  let said = '', saidAt = 0, readAt = 0;
+  const KEEP = 30 * 60000;
+
+  const Source = {
+    userSaid(text, now = Date.now()) {
+      const w = String(text || '').trim();
+      if (!w || w[0] === '[' || ACK.test(wordsOf(w).join(' '))) return;     // "evet" is no new wish
+      said = w; saidAt = now;
+    },
+    read(now = Date.now()) { readAt = now; },                              // a page, a search answer, a picture's writing
+    tainted(now = Date.now()) { return readAt > 0 && now - readAt < KEEP && readAt >= saidAt; },
+    /* '' = go on · 'refuse' = do not keep it · 'ask' = the user decides on the screen */
+    judge(name, args, now = Date.now()) {
+      if (!Source.tainted(now)) return '';
+      const w = fold(said);
+      if (name === 'remember') return (args || {}).category !== 'instructions' && REMEMBER.test(w) ? '' : 'refuse';
+      if (name === 'computer_command' || name === 'background_task') return ORDER.test(w) ? '' : 'ask';
+      return '';
+    },
+    reset() { said = ''; saidAt = readAt = 0; },
+  };
+
+  // ── Turkish questions, English notes (rows: memory/recall_words.py) ──
+  const ROWS = `
+kardes sister brother sibling
+abla sister
+abi agabey brother
+anne mother mom
+baba father dad
+ebeveyn parent
+es karim kocam wife husband spouse partner
+sevgili nisanli girlfriend boyfriend partner fiance fiancee
+cocuk cocug child children kid son daughter
+ogul oglu son
+kiz daughter girl
+dede grandfather
+nine anneanne babaanne grandmother
+amca dayi enist uncle
+teyze hala yenge aunt
+kuzen yegen cousin nephew niece
+aile family
+akraba relative family
+arkadas dost friend
+komsu neighbour neighbor
+hoca ogretmen profesor danisman teacher professor instructor tutor advisor
+patron mudur boss manager
+musteri client customer
+meslektas colleague coworker
+ad isim ism name called
+soyad surname lastname
+dogum birth birthday
+yas age
+sehir memleket city town hometown
+ulke country
+yasa otur live lives home city address
+ev konut home house address apartment
+adres address
+daire apartment flat
+kat floor floors storey storeys
+oda room rooms
+meslek meslegi job profession occupation work
+is calis job work works occupation
+okul school university
+universite universitesi university college
+ders lesson class course
+sinav exam test
+odev homework assignment
+sinif class grade
+tez thesis dissertation
+dil language languages
+sev favorite favourite likes loves preferred
+tercih preference prefers preferred
+nefret hate hates dislikes
+yemek yemeg ye food dish meal eats
+tatli dessert sweet
+meyve fruit
+icecek icecegi ic drink drinks
+kahve coffee
+cay tea
+su water
+renk reng color colour
+muzik muzig sarki dinle music song songs listens
+film sinema movie film cinema
+dizi series show
+kitap kitab oku book books reads reading studies
+yazar author writer
+oyun game games
+spor sport sports exercise gym
+antrenman workout training gym
+yuz swim swims swimming
+kos run runs running
+hobi hobby hobbies
+seyahat gezi tatil yolculug git travel trip vacation visit holiday
+ucak ucag ucus plane flight
+araba otomobil arac car vehicle
+bisiklet bicycle bike
+telefon phone mobile
+bilgisayar laptop computer pc
+kamera fotograf makine camera photo
+saat o'clock time hour watch
+uyan kalk wake wakes gets up
+uyu uyku yat sleep sleeps bed bedtime
+sabah morning
+aksam gece evening night
+gun day
+hafta week weekly
+ay month
+yil sene year
+toplanti gorusme meeting
+randevu appointment
+kedi cat
+kopek kopeg dog
+hayvan pet animal
+proje project projects
+yarisma competition contest
+muze museum
+bina yapi building
+bahce garden courtyard yard
+avlu courtyard
+havuz pool
+teslim deadline due submission
+butce budget
+fiyat price cost
+harclig allowance
+al satinal buy buying
+iste istek istiyor want wants wish wishes
+hediye gift present
+beden numara size
+ayakkabi shoe shoes
+giysi kiyafet clothes clothing
+alerji alerjik allergy allergic
+ilac medicine medication
+doktor doctor
+tasarim design designs
+cizim ciz drawing draws
+hava weather
+deniz sea
+kuzey north
+guney south
+dogu east
+bati west
+`;
+  const ENDINGS = /^(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|[iu]?n|s?[iu])?(?:y?l[ae]|n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?d[ae]n?|n?t[ae]n?|d[ae]?ki|c[ae]|l[iu]|l[iu]k|ci|cu)?(?:y?d[iu]\w*|y?m[iu]s\w*|d[iu]r|y?[iu]m|s[iu]n)?$/;
+  const VERB = /^(?:[iu]?yor\w*|[ae]?r\w{0,4}|[ae]cag\w*|[ae]cak\w*|d[iu]\w{0,4}|t[iu]\w{0,4}|m[iu]s\w*|m[ae]\w{0,8}|y?[ae]n\w{0,4}|d[iu]g\w*|t[iu]g\w*|[iu][lnst]\w{0,8}|l[ae]\w{0,8})$/;
+  const index = new Map();
+  for (const row of ROWS.trim().split('\n')) { const ws = row.trim().split(/\s+/);
+    for (const w of ws) { if (!index.has(w)) index.set(w, new Set()); ws.forEach(x => index.get(w).add(x)); } }
+  const stems = [...index.keys()].sort((a, b) => b.length - a.length);
+  function sameMeaning(word) {
+    if (index.has(word)) return new Set([...index.get(word)].filter(x => x !== word));
+    for (const s of stems) if (s.length >= 2 && word.length > s.length && word.startsWith(s)) {
+      const rest = word.slice(s.length);
+      if (ENDINGS.test(rest) || (s.length >= 3 && VERB.test(rest))) return new Set(index.get(s));
+    }
+    return new Set();
+  }
+  const STOP = new Set(['bir', 'ile', 'icin', 'olan', 'bana', 'benim', 'hani', 'ne', 'diye', 'musun', 'misin', 'miydi', 'neydi', 'the', 'and', 'for', 'was', 'about', 'what']);
+  /* rows: [[category, key, value]] → best first */
+  function searchFacts(rows, query, limit = 12) {
+    const q = [...new Set(wordsOf(query).filter(w => w.length > 1 && !STOP.has(w)))].map(w => ({ w, same: sameMeaning(w), stem: w.length > 5 ? w.slice(0, Math.max(4, w.length - 3)) : w }));
+    const hits = [];
+    for (const [c, k, v] of rows) {
+      const kw = new Set(wordsOf(k)), vw = new Set(wordsOf(v)), all = [...kw, ...vw];
+      let cover = 0, weight = 0;
+      for (const { w, same, stem } of q) {
+        if (kw.has(w)) weight += 10; else if (vw.has(w)) weight += 6;
+        else if ([...same].some(x => kw.has(x))) weight += 5; else if ([...same].some(x => vw.has(x))) weight += 3;
+        else if (stem.length > 2 && all.some(x => x.startsWith(stem))) weight += 2; else continue;
+        cover++;
+      }
+      if (cover) hits.push([cover, weight, c, k, v]);
+    }
+    return hits.sort((a, b) => b[0] - a[0] || b[1] - a[1]).slice(0, limit).map(h => h.slice(2));
+  }
+  const out = { Source, searchFacts, sameMeaning, ROWS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = out;
+  if (typeof window !== 'undefined') window.FridaySource = out;
+})();

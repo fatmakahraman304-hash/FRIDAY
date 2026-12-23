@@ -124,7 +124,7 @@ MANIFEST = (
     "core/routines/rules.py",
     "agents/general.md", "agents/researcher.md",
     "memory/__init__.py", "memory/config_manager.py", "memory/memory_manager.py",
-    "memory/process_lock.py", "memory/secret_storage.py", "memory/continuity.py",
+    "memory/process_lock.py", "memory/recall_words.py", "memory/fact_history.py", "memory/secret_storage.py", "memory/continuity.py",
     "actions/background_monitor.py", "actions/file_processor.py",
     "actions/system_monitor.py", "actions/web_search.py",
     # The optional Telegram plugin is absent from this source tree. Existing

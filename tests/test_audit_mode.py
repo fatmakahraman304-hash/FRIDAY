@@ -130,7 +130,7 @@ class Fixes(unittest.TestCase):
         d.mkdir(parents=True)
         (d / "index.html").write_text("<p>köprü</p>", "utf-8")
         with mock.patch.object(web_studio, "GAMES_ROOT", d.parent / "Oyunlar"):
-            base = web_studio.serve(d.parent.parent)
+            base = web_studio.url_for(d).split("/a/")[0]
             with urllib.request.urlopen(f"{base}/a/b/index.html", timeout=5) as r:
                 self.assertIn("charset=utf-8", r.headers.get("Content-Type", ""))
                 self.assertIn("köprü", r.read().decode("utf-8"))

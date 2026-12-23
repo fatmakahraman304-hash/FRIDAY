@@ -61,6 +61,8 @@ CATALOG = [
                                                                    "code:providers/tts_elevenlabs.py:ElevenLabsTTS",
                                                                    "code:providers/tts_system.py:SystemTTS"]),
         ("Yalnız iki ses: FRIDAY ve JARVIS", ["code:core/debate.py:jarvis_brain"]),
+        ("Sözü kesilince hemen kısılıp susma", ["code:main.py:_cut_speaker"]),
+        ("'Yok, öbürü' deyince diğer seçeneği anlama", ["code:core/references.py:guard", "run:other"]),
     ]),
     ("C", "Bilgisayarın tamamını kontrol", [
         ("Fare: tıklama, çift / sağ tık, sürükleme, kaydırma", ["tool:computer_control/double_click", "tool:computer_control/scroll"]),
@@ -69,9 +71,15 @@ CATALOG = [
         ("Uygulama açma", ["tool:open_app"]),
         ("Ses, parlaklık, medya tuşları", ["tool:computer_settings/volume_set", "tool:computer_settings/brightness_set"]),
         ("Wi-Fi, güç, kapatma / yeniden başlatma", ["tool:pc_extra/wifi", "tool:pc_extra/power", "tool:windows_power/status"]),
+        ("Dikte: söylediğini imlecin olduğu programa yazma", ["tool:dictation/start", "tool:dictation/stop", "code:core/dictation.py:hear", "code:core/dictation.py:compose"]),
+        ("Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle", ["tool:meeting_notes/start", "tool:meeting_notes/stop", "tool:meeting_notes/last", "tool:meeting_notes/add_tasks",
+                                                                         "tool:meeting_notes/discard", "code:core/meeting.py:summarise", "code:core/meeting.py:write_docx"]),
+        ("MCP bağlantıları: başka programların araçları, ekranda onayla", ["tool:mcp_servers/add", "tool:mcp_servers/list", "tool:mcp_servers/call", "tool:mcp_servers/trust", "tool:mcp_servers/remove",
+                                                                          "code:core/mcp_client.py:approve", "code:core/mcp_client.py:call", "code:core/action_risk.py:tool_risk"]),
         ("Pencere ve işlem listesi, pano", ["tool:pc_extra/windows", "tool:pc_extra/processes", "tool:pc_extra/clipboard"]),
         ("Masaüstü düzenleme, duvar kâğıdı", ["tool:desktop_control/organize", "tool:desktop_control/wallpaper"]),
         ("Son işlemi geri alma", ["tool:undo", "code:core/undo.py:undo_last"]),
+        ("Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma", ["tool:undo", "run:undo"]),
         ("Masaüstü otomasyon paketleri", ["pkg:pyautogui", "pkg:mss", "pkg:pyperclip"]),
     ]),
     ("D", "Ekranı görme ve görsel analiz", [
@@ -89,6 +97,8 @@ CATALOG = [
                                                                "code:core/screen_agent.py:default_decide"]),
         ("Kullanıcı fareyi oynatınca kontrolü bırakma", ["code:core/screen_agent.py:mouse_pos"]),
         ("Önemli adımda onay, parola yazmama", ["code:core/screen_agent.py:hud_confirm", "code:core/confirm.py:request"]),
+        ("Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar", ["tool:show_me/start", "tool:show_me/stop", "tool:show_me/list", "tool:show_me/show", "tool:show_me/forget", "tool:show_me/run",
+                                                                                          "code:core/demonstration.py:_click", "code:core/demonstration.py:_clean", "code:core/screen_agent.py:save_shown"]),
         ("Öğrendiği iş tariflerini hatırlama", ["code:core/screen_agent.py:save_recipe"]),
     ]),
     ("F", "İnternet ve tarayıcı", [
@@ -100,10 +110,14 @@ CATALOG = [
         ("Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi",
          ["code:core/chrome_bridge.py:proof", "run:chrome_pairing"]),
         ("YouTube'da arama ve oynatma", ["tool:youtube_video/play", "pkg:yt_dlp=yt-dlp"]),
+        ("YouTube videosunu altyazısından özetleme", ["tool:youtube_video/summarize", "pkg:youtube_transcript_api=youtube-transcript-api"]),
         ("Tarayıcı motoru", ["pkg:playwright"]),
     ]),
     ("G", "Derin araştırma ve arka plan ajanları", [
         ("Planlı, kaynaklı araştırma raporu", ["tool:web_search/research", "code:core/tasks/research.py:ResearchRunner"]),
+        ("Sayfa takibi: değişince ya da fiyat düşünce haber verme", ["tool:page_watch/add", "tool:page_watch/check", "tool:page_watch/remove", "tool:page_watch/list",
+                                                                     "code:core/page_watch.py:compare", "code:core/page_watch.py:start"]),
+        ("Kaynakça: DOI, ISBN ya da sayfadan APA 7 künye, metin içi gösterim, Word (bilgi uydurmaz)", ["tool:sources/add", "tool:sources/find", "tool:sources/list", "tool:sources/word", "tool:sources/remove", "code:core/sources.py:entry", "code:core/sources.py:by_doi", "code:core/sources.py:by_isbn", "pkg:docx=python-docx"]),
         ("Alıntıyı kaynağın gerçek metniyle doğrulama", ["code:core/tasks/research.py:quote_support"]),
         ("Arka plan görevi: başlat, durum, yönlendir, bitir, iptal", ["tool:background_tasks/start", "tool:background_tasks/steer",
                                                                      "tool:background_tasks/finish", "tool:background_tasks/cancel"]),
@@ -113,9 +127,14 @@ CATALOG = [
     ("H", "Hafıza ve kişisel asistan", [
         ("Kalıcı hafızaya kaydetme / unutma", ["tool:save_memory", "code:memory/memory_manager.py:forget"]),
         ("Hafızada arama, geri çağırma", ["tool:recall_memory"]),
+        ("Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme",
+         ["code:memory/recall_words.py:same_meaning", "code:memory/fact_history.py:follow"]),
         ("Oturumlar arası özet ve devamlılık", ["code:memory/continuity.py:__file__"]),
         ("Konuşma geçmişinde arama", ["tool:search_history"]),
         ("Hafızanın Ayarlar'da görünmesi", ["code:gui/window.py:__file__"]),
+        ("Proje hafızası: kararlar, nedenleri, ölçüler, teslim", ["tool:project_memory/ask", "tool:project_memory/deadline",
+                                                                  "run:project"]),
+        ("İki kez düzeltilen şeyi kural olarak öğrenme", ["tool:learned_rules/list", "tool:learned_rules/forget", "run:learned"]),
     ]),
     ("I", "Görev, proje ve planlama", [
         ("Yapılacaklar listesi", ["tool:todo_list/add", "tool:todo_list/done"]),
@@ -133,11 +152,18 @@ CATALOG = [
         ("Plan ve bilişsel iş akışı", ["tool:background_tasks/plan", "tool:background_tasks/cognitive_start"]),
     ]),
     ("J", "Hatırlatıcılar ve rutinler", [
+        ("Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar", ["tool:timers/start", "tool:timers/list", "tool:timers/cancel", "tool:timers/watch_start", "code:core/timers.py:take_due", "code:core/timers.py:_tell"]),
+        ("Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün", ["tool:special_days/add", "tool:special_days/list", "tool:special_days/remove", "code:core/yearly.py:warning", "code:core/yearly.py:next_day"]),
+        ("Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda)", ["tool:expenses/add", "tool:expenses/summary", "tool:expenses/list", "tool:expenses/remove", "tool:expenses/limit", "tool:expenses/excel", "code:core/expenses.py:kurus", "code:core/expenses.py:over", "code:core/expenses.py:write_xlsx"]),
+        ("Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma", ["tool:flashcards/make", "tool:flashcards/add", "tool:flashcards/review", "tool:flashcards/mark", "tool:flashcards/list", "tool:flashcards/remove", "code:core/flashcards.py:answered", "code:core/flashcards.py:grade", "code:core/flashcards.py:board"]),
+        ("Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı", ["tool:habits/add", "tool:habits/done", "tool:habits/undo", "tool:habits/list", "tool:habits/remove", "code:core/habit_log.py:run_of"]),
         ("Tek seferlik hatırlatma", ["tool:reminder"]),
         ("Günlük / haftalık / aylık rutin, şimdi çalıştır", ["tool:routines/add", "tool:routines/run_now"]),
         ("Sessiz saatler", ["tool:routines/quiet_hours", "tool:quiet_mode/on"]),
+        ("Hava kalitesi, çöl tozu ve UV", ["tool:weather_report", "code:core/open_data.py:air", "code:core/open_data.py:air_text"]),
         ("Sabah özeti, hava durumu, haber", ["tool:weather_report", "tool:day_report", "code:core/news.py:headlines"]),
         ("Yokken olanlar raporu", ["tool:while_away/report"]),
+        ("Teslim yaklaşınca eksikleri kendiliğinden söyleme", ["code:core/initiative.py:due", "run:initiative"]),
     ]),
     ("K", "Dosya ve belge yönetimi", [
         ("Dosya bul, oku, yaz, taşı, adlandır, kopyala", ["tool:file_controller/find", "tool:file_controller/move",
@@ -145,13 +171,31 @@ CATALOG = [
         ("Geri dönüşüm kutusuna silme", ["tool:file_controller/delete", "pkg:send2trash"]),
         ("PDF: metin, özet, Word'e çevirme", ["tool:file_processor/to_word", "pkg:pdfplumber", "pkg:pypdf"]),
         ("Word okuma ve düzenleme", ["pkg:docx=python-docx"]),
+        ("Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi", ["tool:doc_compare/compare", "tool:doc_compare/word", "code:core/doc_compare.py:compare", "code:core/doc_compare.py:figures",
+                                                                                                    "code:core/doc_compare.py:write_docx"]),
+        ("PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez)", ["tool:pdf_tools/merge", "tool:pdf_tools/extract", "tool:pdf_tools/drop", "tool:pdf_tools/rotate", "tool:pdf_tools/compress", "code:core/pdf_tools.py:merge", "code:core/pdf_tools.py:compress", "pkg:pypdf"]),
+        ("Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla", ["code:core/pdf_ocr.py:read", "code:core/library.py:read", "code:core/library.py:_has_picture"]),
+        ("Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla", ["tool:my_documents/search", "tool:my_documents/add_folder", "tool:my_documents/remove_folder", "tool:my_documents/status",
+                                                                         "tool:my_documents/refresh", "code:core/library.py:refresh", "code:core/library.py:search"]),
+        ("Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz", ["tool:folder_backup/now", "tool:folder_backup/daily", "tool:folder_backup/daily_off", "tool:folder_backup/list", "tool:folder_backup/restore", "code:core/folder_backup.py:make", "code:core/folder_backup.py:restore", "code:core/folder_backup.py:start"]),
+        ("Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır)", ["tool:file_tidy/find", "tool:file_tidy/clean", "tool:file_tidy/preview", "tool:file_tidy/rename", "code:core/file_tidy.py:duplicates", "code:core/file_tidy.py:bin_copies", "code:core/file_tidy.py:rename"]),
         ("Excel / CSV analiz, filtre, sıralama", ["tool:file_processor/analyze", "pkg:openpyxl"]),
+        ("Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu", ["tool:presentation", "code:core/slides.py:plan", "code:core/slides.py:build", "code:core/slides.py:draft", "pkg:pptx=python-pptx"]),
         ("PowerPoint okuma", ["pkg:pptx=python-pptx"]),
         ("Görsel: boyutlandırma, sıkıştırma, dönüştürme", ["tool:file_processor/resize", "pkg:PIL=pillow"]),
         ("Ses / video kırpma ve dönüştürme", ["bin:ffmpeg"]),
     ]),
     ("L", "Mesajlaşma, e-posta, uygulamalar", [
         ("WhatsApp / Telegram mesajı ve okundu kontrolü", ["tool:send_message", "code:core/whatsapp_receipts.py:wait_for_receipt"]),
+        ("WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma", ["tool:whatsapp/take_over", "tool:whatsapp/tell",
+                                                                                   "code:core/whatsapp_chat.py:Assistant"]),
+        ("WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet", ["tool:whatsapp_call/call", "tool:whatsapp_call/answer",
+                                                                              "code:core/whatsapp_call.py:CallDesk", "code:browser_bridge/wa_call.js:__file__"]),
+        ("Telegram'da asistan gibi yazışma ve kim yazdı haber verme", ["tool:message_assistant/take_over", "tool:message_assistant/watch_on",
+                                                                  "code:core/telegram_web.py:Telegram"]),
+        ("WhatsApp'ta kim yazdı haber verme", ["tool:whatsapp/watch_on", "code:core/whatsapp_web.py:WhatsApp"]),
+        ("WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda)", ["tool:whatsapp/sync_contacts", "tool:whatsapp/find",
+                                                                        "code:core/whatsapp_contacts.py:sync"]),
         ("Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)", ["tool:apps/connect", "tool:apps/run",
                                                                        "code:core/composio.py:execute", "run:composio"]),
         ("Birden çok hesapta doğru hesabı seçme", ["tool:apps/account", "code:core/composio.py:choose_account"]),
@@ -259,6 +303,8 @@ CATALOG = [
         ("Krokiden ve ödev metninden tasarım", ["tool:architect/sketch", "tool:architect/brief"]),
         ("Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)", ["tool:site_tools/stairs", "tool:site_tools/zoning", "tool:site_tools/takeoff",
                                                                                    "tool:site_tools/slope", "tool:site_tools/scale", "code:web/site.js:__file__"]),
+        ("Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi", ["tool:ifc_model/report", "tool:ifc_model/excel", "tool:ifc_model/compare", "code:core/ifc_read.py:read",
+                                                                                   "code:core/ifc_read.py:compare", "code:core/ifc_read.py:write_xlsx"]),
         ("Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi", ["tool:survey/add", "tool:survey/list", "tool:survey/excel", "tool:survey/dxf", "tool:survey/brief",
                                                                                 "tool:survey/remove", "code:core/survey.py:write_xlsx", "code:core/survey.py:write_dxf", "code:web/plan.js:__file__"]),
         ("Şantiye defteri: telefonda not, laptopta Word raporu", ["tool:site_diary/add", "tool:site_diary/list", "tool:site_diary/report", "tool:site_diary/undo",
@@ -266,6 +312,9 @@ CATALOG = [
         ("Güneş analizi: cephelerin güneş saati, gölge boyu", ["tool:site_tools/sun", "code:plugins/site_tools.py:sun_at"]),
         ("Telefonda su terazisi", ["code:web/site.js:__file__", "acct:Telefonun eğim algılayıcısı gerekir; telefonda Modüller → Şantiye"]),
         ("Kurallar, sürümler, kontrol", ["tool:architect/rules", "tool:architect/versions", "tool:architect/check"]),
+        ("Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma", ["tool:architect/accept",
+                                                                                              "code:plugins/architect.py:critique"]),
+        ("Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme", ["code:core/verify.py:edit_problems", "run:selfcheck"]),
     ]),
     ("V", "AutoCAD", [
         ("Aç, 2D plan, 3D katı model, komut, geri al, kaydet", ["tool:autocad_live/open", "tool:autocad_live/plan2d",
@@ -303,11 +352,18 @@ CATALOG = [
         ("İmzalı güncelleme", ["tool:self_update/check", "code:core/update_security.py:verify_manifest"]),
         ("Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)",
          ["code:core/release_approval.py:checks", "run:release_gate"]),
+        ("Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)", ["code:core/app_updater.py:_undo_half_merge", "code:core/startup_guard.py:ensure_safe_startup"]),
         ("Tam Yetki ve onay sistemi", ["tool:full_authority/status", "code:core/full_authority.py:allows"]),
+        ("Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma",
+         ["code:core/provenance.py:doubt", "code:core/provenance.py:memory_refusal", "code:core/provenance.py:leak"]),
+        ("Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)", ["code:core/statefile.py:put_text", "code:actions/background_monitor.py:_change"]),
         ("Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)",
          ["code:core/action_risk.py:classify", "run:action_risk"]),
+        ("Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez)", ["tool:pc_security/status", "tool:pc_security/password_check", "tool:pc_security/password_new", "code:core/pc_security.py:judge", "code:core/pc_security.py:leaked", "code:core/pc_security.py:listening"]),
+        ("Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz", ["tool:job_control/hold", "code:core/hold.py:engage", "code:core/hold.py:refuse", "code:core/hold.py:hear", "code:core/confirm.py:reject"]),
         ("Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)",
          ["code:core/confirm.py:ask_and_wait", "run:confirm_race"]),
+        ("Silme, gönderme ve ödev tesliminde önce tek cümleyle onay", ["code:core/confirm.py:hear", "run:boundary"]),
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
@@ -372,6 +428,7 @@ TRIED_BY = {
     "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
     "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status"],
     "YouTube'da arama ve oynatma": ["try:youtube"],
+    "YouTube videosunu altyazısından özetleme": ["try:youtube_words"],
     "Planlı, kaynaklı araştırma raporu": ["try:research_run", "try:research_full"],
     "Alıntıyı kaynağın gerçek metniyle doğrulama": ["try:research_quote"],
     "Arka plan görevi: başlat, durum, yönlendir, bitir, iptal": ["try:task_control"],
@@ -400,6 +457,11 @@ TRIED_BY = {
     "Görsel: boyutlandırma, sıkıştırma, dönüştürme": ["try:image_tools"],
     "Ses / video kırpma ve dönüştürme": ["try:media_cut"],
     "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt"],
+    "WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma": ["try:whatsapp_chat", "try:whatsapp_held", "try:whatsapp_orders"],
+    "WhatsApp'ta kim yazdı haber verme": ["try:whatsapp_chat", "try:whatsapp_orders"],
+    "WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda)": ["try:whatsapp_book", "try:whatsapp_orders"],
+    "WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet": ["try:whatsapp_call"],
+    "Telegram'da asistan gibi yazışma ve kim yazdı haber verme": ["try:whatsapp_chat"],
     "Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…)": ["try:apps", "try:composio_run"],
     "Birden çok hesapta doğru hesabı seçme": ["try:app_accounts"],
     "ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda)": ["try:ai_chat", "try:chat_limit"],
@@ -440,6 +502,23 @@ TRIED_BY = {
     "Kesit, görünüş, çatı planı, alan tablosu, vaziyet": ["try:arch_plans"],
     "Krokiden ve ödev metninden tasarım": ["try:arch_brief", "try:architect_tool"],
     "Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da)": ["try:site_sums"],
+    "Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz": ["try:hold", "try:held_everywhere"],
+    "Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi": ["try:doc_compare"],
+    "Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar": ["try:timers"],
+    "Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün": ["try:special_days"],
+    "Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda)": ["try:expenses"],
+    "Hava kalitesi, çöl tozu ve UV": ["try:air_quality"],
+    "Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez)": ["try:pc_security"],
+    "Kaynakça: DOI, ISBN ya da sayfadan APA 7 künye, metin içi gösterim, Word (bilgi uydurmaz)": ["try:sources"],
+    "Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı": ["try:habits"],
+    "Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma": ["try:flashcards"],
+    "Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır)": ["try:file_tidy"],
+    "Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz": ["try:folder_backup"],
+    "Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu": ["try:presentation"],
+    "PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez)": ["try:pdf_tools"],
+    "Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla": ["try:scanned_pdf"],
+    "Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar": ["try:show_me"],
+    "Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi": ["try:ifc_model"],
     "Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi": ["try:survey"],
     "Şantiye defteri: telefonda not, laptopta Word raporu": ["try:site_diary"],
     "Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da)": ["try:deadlines"],
@@ -447,6 +526,13 @@ TRIED_BY = {
     "Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider": ["try:user_now"],
     "Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)": ["try:manner"],
     "Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle": ["try:same_core"],
+    "Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla": ["try:my_documents"],
+    "Sayfa takibi: değişince ya da fiyat düşünce haber verme": ["try:page_watch"],
+    "Dikte: söylediğini imlecin olduğu programa yazma": ["try:dictation"],
+    "Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle": ["try:meeting_notes"],
+    "MCP bağlantıları: başka programların araçları, ekranda onayla": ["try:mcp_servers"],
+    "Sözü kesilince hemen kısılıp susma": ["try:barge_in"],
+    "Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma": ["try:arch_critic"],
     "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
     "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],
     "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],
@@ -465,7 +551,22 @@ TRIED_BY = {
     "Ağ kontrolü, disk temizliği": ["try:network_disk"],
     "Hata kaydı ve sistem denetimi": ["try:diagnostics", "try:quick_answers"],
     "İmzalı güncelleme": ["try:update_signature", "try:update_check", "try:update_manifest"],
+    "'Yok, öbürü' deyince diğer seçeneği anlama": ["try:other_one"],
+    "Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma": ["try:live_session"],
+    "Gönderilen fotoğraf her modele ulaşıyor (REST, Live, sağlayıcı)": ["try:photo_told"],
+    "Proje hafızası: kararlar, nedenleri, ölçüler, teslim": ["try:project_tool"],
+    "İki kez düzeltilen şeyi kural olarak öğrenme": ["try:learned_tool"],
+    "Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)": ["try:setup_name"],
+    "Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil": ["try:panel_cut"],
+    "DXF (2D / 3D), A3 PDF pafta": ["try:sheets_out"],
+    "IFC4 BIM, SketchUp Ruby, OBJ": ["try:sheets_out"],
+    "Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)": ["try:sign_tests"],
+    "Silme, gönderme ve ödev tesliminde önce tek cümleyle onay": ["try:spoken_yes"],
+    "Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)": ["try:whole_files"],
+    "Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)": ["try:cut_update"],
     "Tam Yetki ve onay sistemi": ["try:authority"],
+    "Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma": ["try:whose_idea"],
+    "Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme": ["try:memory_past"],
     "Sistem uyarıları, ekran süresi": ["try:alerts", "try:quick_answers"],
     "GLB dışa aktarma, animasyon": ["try:blender_files", "try:blender_tool"],
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
@@ -554,6 +655,62 @@ def _run_intent():
     from core import intent
     a, b = intent.kind("Chrome'u aç"), intent.kind("nasılsın bugün")
     return (a != b, f"'Chrome'u aç' → {a}, 'nasılsın bugün' → {b}")
+
+
+def _run_undo():
+    from core import undo
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "resim.bin"
+        f.write_bytes(b"\xff\x00eski")
+        snap = undo.Snapshot([f])
+        f.write_bytes(b"yeni")
+        snap.restore()
+        ok = f.read_bytes() == b"\xff\x00eski"
+    return ok, "deneme dosyası değiştirildi ve bayt bayt eski hâline döndü" if ok else "dosya eski hâline dönmedi"
+
+
+def _run_other():
+    from core import references as r
+    ok = r.is_other("yok, öbürü") and not r.is_other("öbür gün hatırlat") and r.offered("1. Ali\n2. Ayşe") == ["Ali", "Ayşe"]
+    return ok, "'yok, öbürü' anlaşılıyor, 'öbür gün' karıştırılmıyor"
+
+
+def _run_project():
+    from core import project_memory as pm
+    with tempfile.TemporaryDirectory() as d:
+        pm.decide(Path(d), "merdiveni kuzeye al çünkü güneyde salon ışık alsın")
+        said = pm.answer(Path(d), "Merdiveni neden kuzeye almıştık?")
+    return "salon ışık alsın" in said, "deneme projesinde karar nedeniyle birlikte bulundu"
+
+
+def _run_learned():
+    from core import corrections as c
+    ok = c.is_correction("hayır, daha kısa söyle") and not c.is_correction("yanlış anladın")
+    return ok, f"düzeltme tanıma çalışıyor; öğrenilmiş {len(c.rules())} kural var"
+
+
+def _run_initiative():
+    from datetime import datetime
+    from core import initiative, project_memory as pm
+    with tempfile.TemporaryDirectory() as d:
+        pm.set_deadline(Path(d), "2031-05-10")
+        pm.set_need(Path(d), "maket")
+        notes = initiative.due(datetime(2031, 5, 8, 11), [Path(d)])
+    return bool(notes) and notes[0]["missing"] == ["maket"], "deneme projesinde 2 gün kala eksik bulundu (söylenmedi)"
+
+
+def _run_selfcheck():
+    from core import verify
+    plan = _villa()
+    same = verify.edit_problems("balkonu kaldır", plan, plan)
+    return bool(same), "yapılmamış değişiklik yakalandı: " + "; ".join(same)
+
+
+def _run_boundary():
+    from core import boundaries as b
+    ok = b.hands_in("Ödevi gönder") and b.hands_in("Değişiklikleri kaydet", "https://x.edu/mod/assign/view.php") \
+        and not b.hands_in("Daha fazla yükle") and bool(b.question("todo_list", {"action": "clear"}))
+    return ok, "teslim düğmeleri ve kalıcı silmeler onaya gidiyor (hiçbir şey silinmedi)"
 
 
 def _run_agents():
@@ -1100,7 +1257,9 @@ def _accepts(fn, n) -> bool:
         return False
 
 
-RUNS = {"intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
+RUNS = {"undo": _run_undo, "other": _run_other, "project": _run_project, "learned": _run_learned,
+        "initiative": _run_initiative, "selfcheck": _run_selfcheck, "boundary": _run_boundary,
+        "intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
         "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy, "panel_revoke": _run_panel_revoke,
         "redaction": _run_redaction,

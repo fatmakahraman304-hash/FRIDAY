@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-178 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+219 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -25,6 +25,8 @@
 - İnternetsiz konuşma tanıma (Whisper)
 - Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
 - Yalnız iki ses: FRIDAY ve JARVIS
+- Sözü kesilince hemen kısılıp susma
+- 'Yok, öbürü' deyince diğer seçeneği anlama
 
 ## C. Bilgisayarın tamamını kontrol
 - Fare: tıklama, çift / sağ tık, sürükleme, kaydırma — `computer_control/double_click, computer_control/scroll`
@@ -33,9 +35,13 @@
 - Uygulama açma — `open_app`
 - Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
 - Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
+- Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
+- Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
+- MCP bağlantıları: başka programların araçları, ekranda onayla — `mcp_servers/add, mcp_servers/list, mcp_servers/call, mcp_servers/trust, mcp_servers/remove`
 - Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
 - Son işlemi geri alma — `undo`
+- Kayıt noktaları: birkaç işi birden ve yeniden açıldıktan sonra da geri alma — `undo`
 - Masaüstü otomasyon paketleri
 
 ## D. Ekranı görme ve görsel analiz
@@ -50,6 +56,7 @@
 - Ekran ajanı: bak, tıkla, yaz, kontrol et, devam et — `screen_agent/start, screen_agent/resume`
 - Kullanıcı fareyi oynatınca kontrolü bırakma
 - Önemli adımda onay, parola yazmama
+- Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar — `show_me/start, show_me/stop, show_me/list, show_me/show, show_me/forget, show_me/run`
 - Öğrendiği iş tariflerini hatırlama
 
 ## F. İnternet ve tarayıcı
@@ -60,10 +67,13 @@
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
+- YouTube videosunu altyazısından özetleme — `youtube_video/summarize`
 - Tarayıcı motoru
 
 ## G. Derin araştırma ve arka plan ajanları
 - Planlı, kaynaklı araştırma raporu — `web_search/research`
+- Sayfa takibi: değişince ya da fiyat düşünce haber verme — `page_watch/add, page_watch/check, page_watch/remove, page_watch/list`
+- Kaynakça: DOI, ISBN ya da sayfadan APA 7 künye, metin içi gösterim, Word (bilgi uydurmaz) — `sources/add, sources/find, sources/list, sources/word, sources/remove`
 - Alıntıyı kaynağın gerçek metniyle doğrulama
 - Arka plan görevi: başlat, durum, yönlendir, bitir, iptal — `background_tasks/start, background_tasks/steer, background_tasks/finish, background_tasks/cancel`
 - Yeniden başlatınca kaldığı adımdan devam
@@ -72,9 +82,12 @@
 ## H. Hafıza ve kişisel asistan
 - Kalıcı hafızaya kaydetme / unutma — `save_memory`
 - Hafızada arama, geri çağırma — `recall_memory`
+- Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme
 - Oturumlar arası özet ve devamlılık
 - Konuşma geçmişinde arama — `search_history`
 - Hafızanın Ayarlar'da görünmesi
+- Proje hafızası: kararlar, nedenleri, ölçüler, teslim — `project_memory/ask, project_memory/deadline`
+- İki kez düzeltilen şeyi kural olarak öğrenme — `learned_rules/list, learned_rules/forget`
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
@@ -89,24 +102,43 @@
 - Plan ve bilişsel iş akışı — `background_tasks/plan, background_tasks/cognitive_start`
 
 ## J. Hatırlatıcılar ve rutinler
+- Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
+- Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün — `special_days/add, special_days/list, special_days/remove`
+- Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda) — `expenses/add, expenses/summary, expenses/list, expenses/remove, expenses/limit, expenses/excel`
+- Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
+- Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı — `habits/add, habits/done, habits/undo, habits/list, habits/remove`
 - Tek seferlik hatırlatma — `reminder`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
+- Hava kalitesi, çöl tozu ve UV — `weather_report`
 - Sabah özeti, hava durumu, haber — `weather_report, day_report`
 - Yokken olanlar raporu — `while_away/report`
+- Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
 ## K. Dosya ve belge yönetimi
 - Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
 - Word okuma ve düzenleme
+- Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
+- PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez) — `pdf_tools/merge, pdf_tools/extract, pdf_tools/drop, pdf_tools/rotate, pdf_tools/compress`
+- Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla
+- Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
+- Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
+- Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
+- Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu — `presentation`
 - PowerPoint okuma
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
 - Ses / video kırpma ve dönüştürme
 
 ## L. Mesajlaşma, e-posta, uygulamalar
 - WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`
+- WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma — `whatsapp/take_over, whatsapp/tell`
+- WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet — `whatsapp_call/call, whatsapp_call/answer`
+- Telegram'da asistan gibi yazışma ve kim yazdı haber verme — `message_assistant/take_over, message_assistant/watch_on`
+- WhatsApp'ta kim yazdı haber verme — `whatsapp/watch_on`
+- WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda) — `whatsapp/sync_contacts, whatsapp/find`
 - Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
 - Birden çok hesapta doğru hesabı seçme — `apps/account`
 - ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda) — `ai_chat/ask, ai_chat/continue`
@@ -182,11 +214,14 @@
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
+- Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
 - Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
+- Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma — `architect/accept`
+- Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme
 
 ## V. AutoCAD
 - Aç, 2D plan, 3D katı model, komut, geri al, kaydet — `autocad_live/open, autocad_live/plan2d, autocad_live/model3d, autocad_live/save`
@@ -217,9 +252,15 @@
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
+- Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)
 - Tam Yetki ve onay sistemi — `full_authority/status`
+- Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
+- Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
+- Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
+- Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
+- Silme, gönderme ve ödev tesliminde önce tek cümleyle onay
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
 ## AA. Medya ve eğlence

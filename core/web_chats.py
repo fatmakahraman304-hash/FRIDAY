@@ -286,6 +286,9 @@ def ask(site: str, prompt: str, *, new: bool = False, say=lambda t: None, stage=
     if site not in SITES:
         return {"ok": False, "note": f"'{site}' diye bir sohbet sitesini tanımıyorum. Bildiklerim: "
                                      + ", ".join(i["name"] for i in SITES.values())}
+    from core import hold
+    if hold.on():                                     # every message to another AI goes through here
+        return {"ok": False, "note": "'acil dur' açık; yeni mesaj yazmadım.", "site": site}
     ok, why = available()
     if not ok:
         return {"ok": False, "note": why, "site": site}

@@ -10,7 +10,7 @@ def ensure_safe_startup(root):
     # A pristine or read-only installation needs no new files at startup.
     if not marker.exists() and not (root / ".aether-update.guard").exists():
         return
-    from core.app_updater import _update_guard, _recover_transaction, _GIT_MARKER
+    from core.app_updater import _update_guard, _recover_transaction, _APPLYING, _GIT_MARKER
     with _update_guard(root):
         if not marker.exists():
             return
@@ -18,7 +18,7 @@ def ensure_safe_startup(root):
             raw = handle.read(64)
         if raw == b"AETHER/1 checking":
             return  # No application files were written during this phase.
-        if raw.startswith((_GIT_MARKER, b"AETHER/2 zip\n", b"AETHER/2 rollback\n")):
+        if (raw == _APPLYING and (root / ".git").exists()) or raw.startswith((_GIT_MARKER, b"AETHER/2 zip\n", b"AETHER/2 rollback\n")):
             # Reuse the offline, hash-checked transaction recovery. It validates
             # all files/backups before restoring and refuses unexpected edits.
             try:

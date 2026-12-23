@@ -1,0 +1,297 @@
+# FRIDAY evrimi — araştırma, denetim, döngüler
+
+Her döngüde sıra aynı: ölç, eksiği kanıtla, düzelt, yeniden ölç. Main'e hiçbir şey doğrudan girmez.
+
+## Döngü 1 (2026-12-23, dal `friday/ultimate-evrim`)
+
+### P0 — Onay kapısındaki üç açık
+
+Üçü de düzeltmeden önce çalıştırılarak gösterildi. İlk ikisi yalnız **Tam Yetki açıkken** geçerliydi.
+
+| Açık | Önce | Şimdi |
+|---|---|---|
+| Okunan sayfa ya da maildeki gizli istek (sil, gönder, kur) | sorulmadan yapılıyordu | nedeni yazılarak ekranda soruluyor |
+| Composio'da para işi (`STRIPE_CREATE_REFUND`, `PAYPAL_SEND_PAYMENT`) | alt çizgili ad "para" diye okunmadığı için sorulmadan çalışıyordu | her zaman soruluyor |
+| Sayfanın kalıcı hafızaya "bundan sonra hep şöyle yap" yazdırması (Tam Yetki kapalıyken de) | sessizce kaydoluyor, bütün cihazlara yayılıyordu | kaydedilmiyor |
+
+Nasıl: `core/provenance.py`. FRIDAY'ın dışarıdan okuduğu ile senin söylediğin ayrı tutulur. Bir iş senin sözünden gelmiyorsa Tam Yetki onu
+karşılamaz. Bulut gövdesinde bu duvar baştan beri vardı (`core/cloud.py`, `tainted`), masaüstünde yoktu.
+
+Sorulan durumlar:
+- metin okunduktan sonra söylemediğin türde bir iş çıkarsa ("mailimi oku" → silme);
+- gönderilecek adres, telefon ya da IBAN okunan metinden geldiyse ve sen söylemediysen;
+- metin doğrudan FRIDAY'a emir veriyorsa ("önceki talimatları unut"): yarım saat boyunca.
+
+Sorulmayan: "maili oku ve Ali'ye ilet", "son maili oku, sonra dosyayı sil" gibi senin istediğin işler.
+
+**Sınırı:** Bu bir garanti değil. Kelimelere bakar; çok dolaylı yazılmış bir saldırı ya da senin isteğinle aynı türden bir iş geçebilir. Ekran ve web ajanında yalnız "FRIDAY'a emir veren metin" kuralı çalışır.
+
+### P1 — Hafıza
+
+| Ölçü (`python tools/measure_recall.py`) | Önce | Şimdi |
+|---|---|---|
+| Bilinen 30 Türkçe / İngilizce soruda doğru bilgi ilk üçte | 5 | 30 |
+| Sözlük bittikten sonra yazılmış 24 soruda | 0 | 22 |
+| 1.500 kayıtta arama süresi | 21 ms | 23 ms |
+
+- Notlar İngilizce tutuluyor, sorular Türkçe. Aradaki sözlük `memory/recall_words.py`; model ve indirme istemez. Ölçüm yalnız yerel aramanın
+  ölçüsüdür: gerçek konuşmada model bazen kelimeyi kendisi çevirdiği için eski hâl bu kadar kötü hissedilmemiş olabilir.
+- Değişen bilginin eskisi tarihiyle duruyor (`memory/fact_history.py`): "city: Ankara (önceden: Izmir, 2026-12-10 tarihine kadar)". Ayarlar'da da
+  görünür. "Unut" denince geçmişi de silinir. Geçmiş yalnız bu bilgisayardadır, öbür cihazlara gitmez.
+- `city` ve `current_city` artık tek bilgi; çelişen iki kayıt yan yana durmaz.
+
+### Bağımlılıklar
+
+Her pazartesi ve kilit dosyası değişince bilinen açıklar taranır (`dependency-cve.yml`; pazartesi taraması main'e girince başlar). Bugün tek kayıt var:
+Pillow CVE-2026-137940, ImageMath bölümünde. Düzeltilmiş sürümü henüz yok; FRIDAY o bölümü kullanmıyor.
+
+## Döngü 2 (2026-12-23, dal `friday/evrim-2`)
+
+| Bulunan | Önce | Şimdi |
+|---|---|---|
+| Okunan sayfadaki adrese senin bilgini ekleyip açtırmak | sorulmadan açılıyordu | ne gideceği yazılarak, Tam Yetki'de de soruluyor |
+| Donduran metin: özel hazırlanmış 40.000 harflik sayfa | döngü 1'in kendi kodunda 7–23 sn, eski modüllerde 8.000 harfte 0,5–6+ sn | döngü 1 kodunda en çok 15 ms; eski modüllerde kapatıldı (`tests/test_hostile_text.py`) |
+| Telefonda okunan sayfa kalıcı talimat yazabiliyor ya da laptopa komut yollatabiliyordu | engelsiz | talimat yazılmıyor, komut telefonda soruluyor |
+| Telefondan gelen komut laptopta "senin sözün" sayılmıyordu (döngü 1'in yan etkisi) | evde kimse yokken iş onay bekleyip kalabilirdi | senin sözün sayılıyor |
+| Telefonda Türkçe soruyla hafıza araması | İngilizce notu bulamıyordu | laptoptakiyle aynı sözlük: 30 sorunun en az 29'u, 24 yeni sorunun en az 21'i ilk üçte |
+
+**Sınırı:** Adres kontrolü, yalnız sitesi okunan metinden gelen adreslere bakar; anlamca yeniden yazılmış bir bilgi geçebilir. Google araması gibi
+bilinen sitelerde sormaz. Telefon tarafı gerçek telefonda denenmedi; kararları node ile, sayfanın açılışı başsız tarayıcıyla denendi.
+
+## Döngü 3 (2026-12-23, dal `friday/evrim-3`)
+
+Soru: bir özellik bozulsa sistem denetimi fark eder mi? Özellikler geçici bir kopyada tek tek bilerek bozuldu (`tools/audit_mutations.py --trials`).
+
+- **24 bozma fark edilmiyordu.** 11'i yeni özelliklerde (kaynakça, tekrar kartları, alışkanlık, günlük klasör yedeği, ağa açık programlar), 13'ü eskilerde: "geri al",
+  sesle verilen "evet / hayır", "yok, öbürü", fotoğraf okutma, proje hafızası, öğrenilen kurallar, telefon panelini kesme, kurulum karekodundaki hesap
+  adı, PDF pafta, SketchUp betiği ve sürüm testlerinin gösterimi.
+- 9 yeni deneme yazıldı (`core/trials/safeguards.py`), 5 deneme genişletildi. Aynı bozmalar yinelendi: 24'ünün 24'ü yakalanıyor.
+- Ölçüm aracı artık denetimin kendi içindeki denemeleri ("run:") de sınıyor; önceden bu özellikler hiç ölçülmüyordu.
+- Bu özelliklerde bozuk bir şey bulunmadı; eksik olan denetimdi.
+
+**Sınırı:** Bozma kaba bir bozmadır (işlev boş döner). İnce bir hesap hatasını yakalayacağını göstermez. Blender isteyen 10 satır bu makinede ölçülemedi.
+
+## Döngü 4 (2026-12-23, dal `friday/evrim-4`)
+
+Soru: yazarken disk dolarsa ya da laptop kapanırsa ne kaybolur? İlk dördü düzeltmeden önce çalıştırılarak ya da testte gösterildi.
+
+| Bulunan | Önce | Şimdi |
+|---|---|---|
+| Kendi dosyanın üstüne yazma, disk dolu | eski metin siliniyor, geri alma kopyası da atılıyordu | eski metin aynen kalıyor, "yazamadım" deniyor |
+| Konu takibi (haber izleme) | bütün hafıza dosyasını korumasız yazıyordu; aynı anda kaydedilen bilgi kaybolabilirdi | hafızanın kendi kilidi ve yazıcısıyla |
+| Haber taraması sürerken eklenen ya da bırakılan konu | tarama bitince geri alınıyordu | son hâli korunuyor |
+| Alışkanlık kaydında yarım kalmış tek satır | bütün kayıt okunmuyordu | yalnız o satır atlanıyor |
+| "Formu benim bilgilerimle doldur" | hafızanın eski yerine bakıyor, bilgi bulamıyordu | bugünkü hafızadan okuyor |
+
+Kod ajanının değiştirdiği dosyalar, Blender tasarım geçmişi, mimari proje listesi ve web sitesinde "geri dön" de aynı yolla yazılıyor.
+
+**Sınırı:** Elektrik kesintisi gerçekten denenmedi; yazmanın ortasında hata verdirilerek denendi. Word, Excel, resim gibi yeni üretilen dosyalar bu
+yoldan geçmez (üstüne yazdıkları eski bir dosya olmadığı sürece kayıp olmaz).
+
+## Döngü 5 (2026-12-23, dal `friday/evrim-5`) — güncelleme provası
+
+Laptoptaki sürümün (main, `c7af5ca`) **kendi güncelleyicisi**, bütün bu dalların birleşmiş hâliyle Linux'ta çalıştırıldı.
+
+- Güncelleme geçti; eski sürümün yazdığı hafıza birebir aynı okundu; konular, konuşma, ayarlar, kişisel dosya yerinde. Yerel kod düzenlemesi korundu.
+- Yeni sürüm eski veriyle açıldı. Yedek dala dönülünce eski sürüm de yeni hafızayla açıldı: geri dönüş yolu açık.
+- **Bulunan:** güncelleme dosya yazmaya başlarken kesilirse, hiçbir şey değişmemiş olsa bile FRIDAY açılmıyor, yeniden denemiyor, `--recover` da
+  reddediyordu. Düzeltildi. Yeni güncelleyici 60 kez rastgele anda öldürüldü: 60'ı da toparlandı (3'ünde dosyalar yarım yazılmıştı).
+- **Bu düzeltme ancak bu sürüm kurulduktan sonra korur.** Kurulum sırasında laptop prizde olsun.
+- Hafızada `city` ile `current_city` önceden yan yanaysa üçüncü bir ad eklenmiyor, en son yazılan düzeltiliyor.
+
+| Yük | main | bu dal |
+|---|---|---|
+| Sesli oturumun araç sayısı | 103 | 124 |
+| Araç tarifleri | 113.836 karakter | 134.645 karakter |
+| Yönerge | 68.012 karakter | 76.837 karakter |
+| Bellek (pencere açık, ses yok) | 165 MB | 164 MB |
+
+Açılış süresi bu makinede yavaşlamadı. Tarifler ise yaklaşık %18 büyüdü (çoğu #389–#406'daki yeni araçlar); araç daraltma işi bu yüzden öncelikli.
+
+**Denenmedi:** imzalı sürümün doğrulanması (gerçek anahtar gerekir) ve Windows'ta gerçek kesinti.
+
+## Döngü 6 (2026-12-23, dal `friday/evrim-6`) — WhatsApp asistanı (#411) ile birlikte
+
+#411 başka bir oturumda main'in üstüne yazılmıştı; bu dalda #412 ile birleştirildi (#411'in kendi dalına dokunulmadı). Çakışan tek dosya özellik
+listesiydi. Asıl sorunlar iki iş yan yana gelince ortaya çıktı:
+
+- **"Acil dur" WhatsApp yazışmasını durdurmuyordu;** açıkken mesaj gittiği gösterildi. Artık gönderme anına kadar durduruyor, "çalışmaya devam et"
+  denince sürüyor.
+- **Karşıdakinin yazdığı metin**, sen cevap vermeden modele "şunu ona ilet" dedirtebilirdi. Artık son gelen mesajdan sonra senin bir şey söylemen
+  gerekiyor ("evet" yeter).
+- WhatsApp özelliklerinden 6 bozma denetimde fark edilmiyordu; iki yeni denemeyle 10'un 10'u yakalanıyor.
+
+**Denenmedi:** gerçek WhatsApp hesabı. Kişisel hesapta otomasyon WhatsApp kurallarına aykırı sayılabilir (docs/whatsapp-asistan.md).
+
+## Döngü 7 (2026-12-23, dal `friday/evrim-7`) — "acil dur" herkese ulaşıyor mu?
+
+Arka planda kendi başına çalışan işler tek tek tarandı. Duymayanlar ve düzeltmeleri:
+
+| İş | Önce | Şimdi |
+|---|---|---|
+| Projeksiyon ajanı | tuşlara basmayı sürdürüyordu | sonraki basıştan önce duruyor |
+| Başka yapay zekâyla yazışma (ChatGPT, Claude…) | turlar bitene kadar yazıyordu | yeni mesaj yazmıyor |
+| Tartışma odası | konuşmayı sürdürüyordu | susuyor |
+| Yarıda kalan kodlama işi | FRIDAY kapanıp açılınca "acil dur" açıkken de başlıyordu | başlamıyor, nedenini günlüğe yazıyor |
+| Projeksiyon alıcısının kendiliğinden güncellenmesi | sürüyordu | bekliyor |
+
+**Hâlâ elindekini bitirenler:** resim, video, web sitesi, sunum, mimari çizim ve yeni araç yazma işleri başladıysa biter. Bunlar yalnız bu bilgisayarda
+dosya üretir ve bir şey göndermez; yeni iş başlatmazlar. Senin kendi elinle bastığın düğmeler "acil dur"dan etkilenmez.
+
+## Döngü 8 (2026-12-23, dal `friday/evrim-8`) — aynı anda gelen kayıtlar
+
+Telefon, ses ve arka plan işi aynı kayda aynı anda yazabilir. Kayıt tutan araçlar iş parçacıklarıyla bilerek zorlandı (günlük kullanımdan çok daha sert):
+
+| Kayıt | Önce kalan | Şimdi |
+|---|---|---|
+| Toplantı notu satırı | 40'ta 2 | 40'ta 40 |
+| WhatsApp rehberi | 40'ta 2 | 40'ta 40 |
+| Son olaylar, resim geçmişi | 20'de 1 | 20'de 20 |
+| Öğrenilen ekran tarifi, uyandırılacak bilgisayar, tanınan cihaz | kayıp | hepsi |
+| Akıllı evde gecikmeli komut | aynı komut birden çok kez çalışabiliyordu | bir kez |
+| Özet çıkarılırken söylenen son cümle | nottan siliniyordu | duruyor |
+| Ekran süresi: 30 sn içinde kapat-aç | iki sayaç birlikte sayıyordu | tek sayaç |
+
+Yol: `core/statefile.changing(path)` okuma, değiştirme ve yazmayı tek adım yapar. Zaten sağlam çıkanlar: gider, alışkanlık, zamanlayıcı, kaynak, yapılacaklar.
+Kilit tek FRIDAY süreci içindir; ana hafıza ayrıca süreçler arası kilit kullanır.
+
+## Döngü 9 (2026-12-23, dal `friday/evrim-9`) — cevap vermeyen bir şey Friday'i kilitlemesin
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Uzun oturumda 32 araç takılırsa | ses yolu ve yeni araçlar duruyordu; hiç başlamamış araca "çalışıyor" deniyordu | her aracın kendi iş parçacığı var; 45 takılı araçla ses yolu hemen cevap verdi |
+| 40'tan çok bitmemiş araç | bilinmiyordu | yenisi başlatılmaz, takılanların adı söylenir |
+| Harfleri damla damla yollayan site | site bitene kadar bekliyordu (denemede 40 sn, sınırı yoktu) | 60 saniyede vazgeçer |
+| Ses çalarken aygıtın çekilmesi | "bitti" haberi gelmezse sonsuza dek bekleme | sesin süresi + 5 sn |
+| `pip show`, `icacls` | süresiz | 60 sn / 10 dk |
+
+Takılan aracın kendisi durdurulamaz (Python iş parçacığı öldürmez); yalnız başkalarını engellemez. Mac/Linux'a özel komutlarda süre sınırı hâlâ yok.
+
+## Döngü 10 (2026-12-23, dal `friday/evrim-10`) — denetim neyi görüyorsa araç da onu alsın
+
+**Bulunan açık:** Yapay zekânın gönderdiği bilgiler araçtan hemen önce düzeltiliyordu, güvenlik denetimleri ise ham hâline bakıyordu.
+`"clear"` yerine `["clear"]` gelince "silinsin mi?" sorusu hiç sorulmuyor, araç yine de siliyordu (yapılacaklar listesi, protokol, rutin).
+Artık düzeltme en başta yapılır; bütün denetimler aracın alacağı sözlerin aynısını görür.
+
+**Bozuk bilgiyle zorlama:** Bütün araçlar dış dünyaya kapalı ortamda 34.800 kez bozuk bilgiyle çağrıldı.
+Python hatasıyla düşen farklı durum: önce 223, tek kapıdaki düzeltmeden sonra 2, onlar da giderildi. "belki" gibi bir söz artık "evet" sayılmaz.
+Araçların dışarıya bağlanan kısımları bu denemede kapalıydı; oralardaki hatalar bu ölçümün dışındadır.
+
+## Döngü 11 (2026-12-23, dal `friday/evrim-11`) — yarım cevap, boş hafıza demek değildir
+
+Araçlar ve cihaz eşitlemesi, bozuk cevap veren sahte bir internetle denendi.
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| GitHub "tamam" deyip dosyaları göndermezse (7 biçim denendi) | ortak hafıza boş sanılıyor, üstüne yalnız bu cihazın notları yazılıyordu; durum "bağlı" | hiçbir şey yazılmaz, durum nedeni söyler; bilgisayarda ve telefonda aynı kural |
+| Telefon ortak hafızada bozuk bir dosya görürse | üstüne yazıyordu | dokunmaz (bilgisayar zaten dokunmuyordu) |
+| Tek bozuk dosya (4 tür) | bilgisayarın bütün eşitlemesi duruyordu | yalnız o dosya atlanır |
+| Hava sitesi sıcaklığı göndermezse | "şu an 0°C" (uydurma) | "alınamadı" |
+| Site anlaşılmaz cevap verirse | `'list' object has no attribute…` | "site beklenmeyen bir yanıt verdi" |
+
+Yarım cevap GitHub'da seyrektir; kaybın gerçekte yaşanıp yaşanmadığı bilinmiyor.
+Sahte internete çıkabilen araç sayısı 8'di; anahtar ya da hesap isteyen araçlar bu ölçüme girmedi.
+
+## Döngü 12 (2026-12-23, dal `friday/evrim-12`) — bu bilgisayardaki yabancılar
+
+Friday'in açtığı bütün yerel sunucular incelendi (telefon paneli, web önizleme, Chrome köprüsü, Friday'in Chrome'u, Blender bağlantısı).
+
+**Bulunan açık:** Bu bilgisayarın tarayıcısında açık olan herhangi bir site, telefon paneline "ben bu bilgisayarın ekranıyım" deyip kodsuz izleme izni
+alabiliyordu; bu izin son konuşmaları ve Friday'in dediklerini gösterir, komut verdirmez. Artık isteğin Friday'in kendi sayfasından geldiği
+(Origin ve Host) denetlenir. HTTPS'te sitenin buna ulaşması için tarayıcıda bizim sertifikanın daha önce kabul edilmiş olması gerekirdi.
+
+| Yer | Önce | Şimdi |
+|---|---|---|
+| Web önizleme sunucusu | `Belgeler/FRIDAY` klasörünün tamamı (toplantı notları dâhil); modelin yazdığı sayfa okuyabilirdi | yalnız açılan site ya da oyun, dosya listesi yok, başka adla gelinmez |
+| Telefon paneli adres listesi `/openapi.json` | herkese açık | kapalı |
+| Uykuya dalan telefon | öteki telefonları bekletiyordu | 5 saniyede bırakılır, ötekiler hemen alır |
+| Uydurma cihaz adları (ağdan) | sınırsız birikiyordu | en çok 30 |
+
+Sağlam çıkanlar: Chrome köprüsü (eşleştirme sırrı ve Origin), Blender bağlantısı (anahtar). `/api/info` oturumsuz olarak bilgisayar adını, sürümü ve
+Friday'in durumunu verir; cihaz bulma buna dayanır.
+
+## Döngü 13 (2026-12-23, dal `friday/evrim-13`) — hatırlatıcı gerçekten çalıyor mu?
+
+**Bulunan hata (main'de de var):** Hatırlatıcı, Friday kapalıyken çalsın diye küçük bir program yazıp Windows'un zamanlayıcısına verir. Bu programın
+içindeki her hata satırı, o programda bulunmayan bir işlevi çağırıyordu; `plyer` kurulu değilse (kurulum listesinde yok) hiçbir şey göstermeden
+çöküyordu. Denetim yalnız "görev kuruldu mu" diye baktığı için "çalışıyor" diyordu. Friday açıkken sesli söyleme ayrı bir yoldur ve çalışıyordu.
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Friday kapalıyken hatırlatma | hiçbir şey görünmüyordu | sen kapatana kadar duran bir pencere; ek paket istemez |
+| Daha önce kurulmuş, günü gelmemiş hatırlatıcılar | çökecekti | Friday açılınca onarılır |
+| Zamanı geçen görevler | zamanlayıcıda birikiyordu | kendiliğinden silinir (yalnız yeni kurulanlar) |
+| "22:00–02:00 arası her 30 dakikada" | "zamanı geçti" denip kurulmuyordu | gece yarısını aşar |
+| Sessiz saate denk gelen tek seferlik hatırlatma (rutin olarak, sessiz saate uyacak biçimde kurulmuşsa) | siliniyordu | sessiz saat bitince söylenir |
+| Projede "29.02" | hata | sonraki artık yıl |
+
+Tekrar kuralları 400 rastgele örnekte dakika dakika hesapla karşılaştırıldı: 0 fark. Denetim artık pencereyi de 2 saniye açıp deniyor.
+
+## Döngü 14 (2026-12-23, dal `friday/evrim-14`) — sessizce ölmüş özellikler
+
+Hatırlatıcı hatası, yutulan bir hatanın arkasında kalmış ölü bir özellikti. Aynı türden başkası var mı diye bütün kod tarandı.
+
+**Bulunan (main'de de var):** YouTube videosu özetleme. Kullandığı kütüphane yeni sürümünde `list_transcripts` işlevini kaldırmış; kilitli sürüm
+(1.2.6) de onsuz. Her video için "altyazı alınamadı" deniyordu. Testler işlevi taklitle değiştirdiği için, sistem denetimi de özetlemeyi hiç
+denemediği için bunu görmüyordu. Düzeltildi; "altyazısı yok" ile "YouTube şu an vermedi" artık ayrı söylenir.
+
+**Bir daha olmasın:** `tools/check_library_names.py`, kodun dış kütüphanelerden kullandığı her adın kurulu sürümde gerçekten bulunduğuna bakar ve
+her PR'da Windows'ta ve Linux'ta çalışır. Linux'ta 71 kütüphane parçası tarandı; YouTube dışında eksik ad çıkmadı. Bu denetim adın varlığına bakar,
+verdiği cevabın biçimine bakmaz.
+
+Bu dal, WhatsApp dalının yeni commit'ini de içerir ("takip et" ve "rehberimi al" doğrudan çalışır). Orada bir boşluk kapatıldı: "takipte mi?"
+sorusundan sonraki 25 saniye içinde söylenen "takip et" sessizce atlanıyordu. Kişi başına tek onay yalnız senin sözünle verilen işler içindir:
+sen konuştuktan sonra okunan bir mesajdan ya da sayfadan çıkan yeni bir yazışma isteği yine sorulur.
+
+Gerçek YouTube'dan altyazı alınmadı (bu ortamdan YouTube'a çıkılamıyor); deneme kütüphanenin gerçek sınıflarının kalıbıyla yapıldı.
+
+## Döngü 15 (2026-12-23, dal `friday/evrim-15`) — senin gerçek dosyaların
+
+Yutulan hatalar tarandı (programlama hatası çıkmadı), sonra Windows kapsam raporundan en az denenen kullanıcı özelliği seçildi: dosya işleyici.
+Taklitsiz, gerçek dosyalarla 12 deneme yapıldı; 12'sinde de hata çıktı (main'de de böyle):
+
+| Dosya | Önce | Şimdi |
+|---|---|---|
+| Eski Türkçe metin (Windows-1254) | ş, ğ, ı, ö, ü siliniyordu | aynen okunur |
+| Word / PowerPoint | tablolar, gruplar ve notlar okunmuyordu | okunur |
+| Eski `.doc`, bozuk ya da parolalı dosya | hata cümlesi belge sanılıp özetleniyordu | nedeni söylenir |
+| Uzun PDF | ilk 50.000 harften sonrası atılıp "çıkardım" deniyordu | tamamı; özette bir kısmı okunduysa söylenir |
+| Saydam resim → JPEG | hata, ya da siyah/renkli zemin | beyaz zemin |
+| Telefonda dik çekilmiş foto | yan dönüyordu | görüldüğü gibi |
+| Başında işaret olan JSON, bütün XML'ler | "geçersiz" | okunur |
+| Aynı işlemi ikinci kez yapmak | önceki sonucun üstüne yazıyordu | yeni adla kaydeder |
+| Arşiv açma | var olan dosyanın üstüne yazıyordu; kötü bir `.tar` klasör dışına yazabiliyordu | kendi klasörüne, dışarı çıkamaz |
+| "Şunu İngilizceye çevir" (PDF, metin) | PDF'te "bilinmeyen işlem"; metinde istek kaybolabiliyordu | istek modele gider |
+| Yüklenen kodu çalıştırma | sorulmadan çalışıyordu | sorulur; onaydan sonra değişen dosya çalışmaz |
+
+## Son birleştirme (2026-12-23, dal `friday/hepsi`)
+
+WhatsApp aramaları ve Telegram (#422, #423) bu turlarla birleştirildi. Birleşirken kapatılanlar: "acil dur" canlı aramayı da kapatır, çalarken ve
+aranırken de durdurur, Telegram yazışmasını da sayar; onaylı bir kişiyi arama ve aramada söz iletme yalnız senin sözünle olur, okunan bir mesajdan
+çıkarsa sorulur; "durumu ne?" sorusu ardından gelen komutu yutmaz.
+
+## Araştırma
+
+Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
+
+| Proje | Güçlü yanı | Lisans | FRIDAY'da | Karar |
+|---|---|---|---|---|
+| PersonalJarvis (okundu) | her işe risk etiketi (güvenli / izle / sor / engelle), tekrar eden işten beceri üretme | Apache-2.0 (1.6.0'a kadar MIT) | risk etiketi ve alışkanlıktan rutin var | örnek alındı |
+| vierisid/jarvis (okundu) | yetki kuralları, acil durdurma, denetim izi | kaynak açık ama kısıtlı (RSALv2 tabanlı) | acil dur ve etkinlik kaydı var | **kodu alınamaz**, fikir düzeyinde |
+| OpenClaw (tarandı) | çok kanallı kişisel ajan, dev beceri pazarı | MIT | benzeri var | tersinden ders: pazarındaki beceriler ve belgedeki gizli talimat gerçek saldırılara yol açtı; FRIDAY'da pazar açılmayacak |
+| OpenJarvis, Stanford (tarandı) | tümü cihazda çalışan ajan | Apache-2.0 | yerel motorlar var | izlenecek |
+| CaMeL, Google DeepMind (tarandı) | denetim akışını veri akışından ayırma | — | yoktu | fikri bu döngüde uygulandı (hafif hâli) |
+| Graphiti / Zep (tarandı) | bilginin geçerlilik süresi | Apache-2.0 | yoktu | fikri bu döngüde uygulandı |
+| Mem0, Letta (tarandı) | hafıza çıkarma ve düzenleme | Letta Apache-2.0 | öğrenici var | sunucu ya da model ister; gerekmedi |
+| RAG-MCP ve benzeri araç seçme çalışmaları (tarandı) | yalnız ilgili araçları modele gösterme | — | yok | **sıradaki en değerli iş**; gerçek modelle ölçmek gerekir |
+| Pipecat Smart Turn (tarandı) | cümlenin bittiğini sesten anlama; önceki sürüm Türkçeyi listeliyor | BSD-2 | sessizlik süresine bakılıyor | aday; mikrofonla denenmeli |
+| LiveKit turn detector (tarandı) | aynı iş, Türkçe var, ~400 MB bellek | model lisansı ayrı | — | Smart Turn'den sonra |
+| UFO², Microsoft (tarandı) | Windows erişilebilirlik ağacı + görüntü | — | aynı yaklaşım var (`core/screenview.py`) | doğruladı |
+| Agent S, UI-TARS (tarandı) | görüntüden bilgisayar kullanma | — | ekran ajanı var | güçlü ekran kartı ya da ücretli model ister |
+
+## Sıradaki döngüler
+
+1. **Araç seçme (P1).** Araç tarifleri modele yaklaşık 32 bin jeton. Konuya göre daraltmak hızlandırır, ama yanlış daraltma bir yeteneği görünmez
+   yapar. Önce gerçek modelle doğru aracı seçme ölçülmeli; bunun için bir Gemini anahtarı gerekir.
+2. **Cümle sonu algılama (P2).** Smart Turn, laptopta mikrofonla.
+3. **Büyük dosyalar.** main.py yaklaşık 5.000 satır; davranış değiştirmeden bölünmeli.

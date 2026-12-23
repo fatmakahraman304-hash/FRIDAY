@@ -69,9 +69,10 @@ function connect() {
     // its files by itself after FRIDAY updates them: do it now, once.
     if (msg && msg.want && msg.want !== chrome.runtime.getManifest().version) {
       // at most once in 10 minutes, so a folder that never changes cannot loop
-      const {lastReload = 0} = await chrome.storage.local.get('lastReload');
-      if (Date.now() - lastReload > 600000) {
-        await chrome.storage.local.set({lastReload: Date.now()});
+      // for the same version; a newer one is fetched at once
+      const {lastReload = 0, lastWant = ''} = await chrome.storage.local.get(['lastReload', 'lastWant']);
+      if (Date.now() - lastReload > 600000 || lastWant !== msg.want) {
+        await chrome.storage.local.set({lastReload: Date.now(), lastWant: String(msg.want)});
         try { ws.close(); } catch (e) {}
         chrome.runtime.reload();
       }
@@ -97,6 +98,30 @@ chrome.runtime.onStartup.addListener(() => connect());
 chrome.runtime.onInstalled.addListener(() => connect());
 connect();
 
+// WhatsApp calls (wa_call.js in the WhatsApp page): commands go to it, its answers and the call's sound come back.
+const callPorts = new Set();
+let callN = 0; const callWait = new Map();
+chrome.runtime.onConnect.addListener(p => {
+  const from = hostOf((p.sender && (p.sender.origin || p.sender.url)) || '');
+  if (p.name !== 'wa-call' || from !== 'web.whatsapp.com') { p.disconnect(); return; }
+  callPorts.add(p);
+  p.onDisconnect.addListener(() => callPorts.delete(p));
+  p.onMessage.addListener(m => {
+    if (m.audio) { if (ws && trusted) { try { ws.send(JSON.stringify({event: 'wa_call_audio', data: m.audio})); } catch (e) {} } return; }
+    const f = callWait.get(m.n + '|' + p.sender.documentId); if (f) f(m.r);
+  });
+});
+async function callAll(m) {                       // every WhatsApp page and call window; the answers side by side
+  const ports = [...callPorts];
+  if (!ports.length) throw new Error('arama köprüsü yok');
+  return Promise.all(ports.map(p => new Promise(res => {
+    const n = ++callN, k = n + '|' + p.sender.documentId;
+    const done = r => { callWait.delete(k); res(r); };
+    callWait.set(k, done); setTimeout(() => done({error: 'cevap yok'}), 5000);
+    try { p.postMessage({...m, n}); } catch (e) { done({error: 'kapandı'}); }
+  })));
+}
+
 function allowedUrl(u) {
   return typeof u === 'string' && /^https?:\/\//.test(u);
 }
@@ -110,6 +135,30 @@ async function attachTab(job) {
   if (!ATTACH_HOSTS.test(hostOf(t.url || ''))) throw new Error('bu sayfada dosya işlemi yapılmaz');
   return t;
 }
+
+// WhatsApp: the owner's own open tab when there is one (WhatsApp Web works in only ONE tab at a time), else a
+// minimised window of FRIDAY's. Nothing else is ever touched, and the owner's tab is never closed.
+const WA_HOSTS = /^(web\.whatsapp\.com|127\.0\.0\.1|localhost)$/;
+async function waTab() {
+  const own = windows.whatsapp;
+  const tabs = await chrome.tabs.query({url: 'https://web.whatsapp.com/*'});
+  let t = tabs.find(x => x.windowId === own) || tabs[0];
+  if (!t && own !== undefined) { try { t = await tabOf('whatsapp'); } catch (e) { delete windows.whatsapp; } }
+  if (!t) throw new Error('WhatsApp sekmesi yok');
+  if (!WA_HOSTS.test(hostOf(t.url || t.pendingUrl || ''))) throw new Error('bu sekme WhatsApp değil');
+  return t;
+}
+
+// The same for Telegram Web. FRIDAY's own window opens …/k/; an open …/a/ tab of the owner's is used as it is.
+async function tgTab() {
+  const tabs = await chrome.tabs.query({url: 'https://web.telegram.org/*'});
+  const t = tabs.find(x => x.windowId === windows.telegram) || tabs[0];
+  if (!t) throw new Error('Telegram sekmesi yok');
+  return t;
+}
+// Pages whose skeleton (no words of anybody's) may be read, for teaching FRIDAY a new platform.
+const LEARN = {instagram: 'https://www.instagram.com/*', messenger: 'https://www.facebook.com/messages/*', whatsapp: 'https://web.whatsapp.com/*',
+               telegram: 'https://web.telegram.org/*'};
 
 async function tabOf(job) {
   if (job === 'active') {                 // the tab the owner is looking at, in their own window
@@ -210,6 +259,78 @@ async function handle(msg) {
       return inPage((await tabOf(job)).id, opChat, ['send', String(msg.site || ''), '']);
     case 'chat_answer':
       return inPage((await tabOf(job)).id, opChat, ['answer', String(msg.site || ''), '']);
+    case 'wa_open': {                   // reuse the owner's WhatsApp tab, or open one out of sight
+      try {
+        const t = await waTab();
+        if (t.discarded) { await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000); }
+        return {reused: true};
+      } catch (e) { /* none yet */ }
+      const w = await chrome.windows.create({url: 'https://web.whatsapp.com/', focused: false, state: 'minimized'});
+      windows.whatsapp = w.id;
+      await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
+      try { await chrome.tabs.update(w.tabs[0].id, {autoDiscardable: false}); } catch (e) {}
+      return {reused: false};
+    }
+    case 'wa_leave':                    // last resort: a call that will not close its window ends with the page
+      await chrome.tabs.reload((await waTab()).id); return true;
+    case 'tg_open': {
+      try {
+        const t = await tgTab();
+        if (t.discarded) { await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000); }
+        return {reused: true};
+      } catch (e) { /* none yet */ }
+      const w = await chrome.windows.create({url: 'https://web.telegram.org/k/', focused: false, state: 'minimized'});
+      windows.telegram = w.id;
+      await waitLoaded(w.tabs[0].id, msg.timeout || 45000);
+      try { await chrome.tabs.update(w.tabs[0].id, {autoDiscardable: false}); } catch (e) {}
+      return {reused: false};
+    }
+    case 'tg_show': {
+      const t = await tgTab();
+      await chrome.windows.update(t.windowId, {state: 'normal', focused: true});
+      await chrome.tabs.update(t.id, {active: true});
+      return true;
+    }
+    case 'tg':
+      return inPage((await tgTab()).id, opTg, [String(msg.kind || ''), {
+        title: String(msg.title || ''), text: String(msg.text || ''), last: String(msg.last || '')}]);
+    case 'skeleton': {
+      const where = Object.hasOwn(LEARN, String(msg.site)) ? LEARN[msg.site] : '';
+      if (!where) throw new Error('bu site tanınmıyor');
+      const [t] = await chrome.tabs.query({url: where});
+      if (!t) throw new Error('sayfa açık değil');
+      return inPage(t.id, opSkeleton, []);
+    }
+    case 'wa_show': {
+      const t = await waTab();
+      await chrome.windows.update(t.windowId, {state: 'normal', focused: true});
+      await chrome.tabs.update(t.id, {active: true});
+      return true;
+    }
+    case 'wa_phone': {                  // a contact with no chat yet: WhatsApp's own link, digits only
+      const phone = String(msg.phone || '');
+      if (!/^\d{8,15}$/.test(phone)) throw new Error('numara geçersiz');
+      const t = await waTab();
+      await chrome.tabs.update(t.id, {url: 'https://web.whatsapp.com/send?phone=' + phone});
+      await waitLoaded(t.id, 45000);
+      return true;
+    }
+    case 'wa_call':
+      return callAll({cmd: String(msg.cmd || 'state'), what: String(msg.what || ''), data: String(msg.data || '')});
+    case 'wa_call_ready': {              // pages opened before this extension version have no call code yet
+      const t = await waTab();
+      if ([...callPorts].some(p => p.sender.tab && p.sender.tab.id === t.id)) return {ready: true};
+      await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000);
+      return {ready: false, reloaded: true};
+    }
+    case 'wa_mute': {
+      const t = await waTab(); await chrome.tabs.update(t.id, {muted: !!msg.on}); return true;
+    }
+    case 'wa_contacts':
+      return inPage((await waTab()).id, opWaContacts, []);
+    case 'wa':
+      return inPage((await waTab()).id, opWa, [String(msg.kind || ''), {
+        title: String(msg.title || ''), text: String(msg.text || ''), last: String(msg.last || '')}]);
     case 'page_text':
       return inPage((await tabOf(job)).id, opPageText, []);
     case 'click':
@@ -378,6 +499,301 @@ function opChat(kind, site, text) {
     return {text: (last.innerText || '').slice(0, 200000), codes, count: ans.length, url: location.href};
   }
   return {ok: false, why: 'bilinmeyen işlem'};
+}
+
+// WhatsApp Web: every selector lives here; FRIDAY only names the step. `send` re-checks, in the same instant it
+// presses the button, that the open chat, the text in the box and the last message are the ones FRIDAY decided on.
+function opWa(kind, a) {
+  const clean = s => (s || '').replace(/[\u200b\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  const words = el => { const c = el.cloneNode(true);                       // emoji are pictures with an alt text
+    c.querySelectorAll('img[alt]').forEach(i => i.replaceWith(i.getAttribute('alt')));
+    c.querySelectorAll('br').forEach(b => b.replaceWith(' ')); return clean(c.textContent); };
+  const side = document.querySelector('#pane-side');
+  const main = document.querySelector('#main');
+  const header = main && main.querySelector('header');
+  const titleOf = () => { if (!header) return '';
+    const t = header.querySelector('[data-testid="conversation-info-header-chat-title"], span[dir="auto"][title], span[dir="auto"]');
+    return t ? clean(t.getAttribute('title') || words(t)) : ''; };
+  const composer = () => main && main.querySelector('footer [contenteditable="true"]');
+  const boxText = () => { const c = composer(); return c ? words(c) : ''; };
+  const search = () => document.querySelector('#side [contenteditable="true"], #side input[type="text"], #side input[role="textbox"]');
+  const rows = () => {
+    const found = [...document.querySelectorAll('#pane-side [role="row"], #pane-side [role="listitem"]')];
+    return found.filter(r => !found.some(o => o !== r && r.contains(o))).map(r => {
+      const t = r.querySelector('span[dir="auto"][title], span[title]');
+      if (!t) return null;
+      const badge = [...r.querySelectorAll('[aria-label]')].find(e =>
+          /unread|okunmamış/i.test(e.getAttribute('aria-label')));
+      const n = badge ? parseInt((words(badge).match(/\d+/) || badge.getAttribute('aria-label').match(/\d+/) || ['1'])[0], 10) : 0;
+      const others = [...r.querySelectorAll('span[title], span[dir="ltr"], span[dir="auto"]')]
+          .filter(e => e !== t && !t.contains(e) && !e.contains(t) && !(badge && (badge.contains(e) || e.contains(badge))));
+      return {row: r, el: t, title: clean(t.getAttribute('title') || words(t)), unread: n,
+              preview: others.length ? words(others[0]).slice(0, 200) : '',
+              group: !!r.querySelector('[data-icon^="default-group"]')};
+    }).filter(Boolean);
+  };
+  const messages = () => {
+    if (!main) return [];
+    // a sticker or a picture may come without WhatsApp's own in/out class: then the row itself is taken
+    const known = [...main.querySelectorAll('.message-in, .message-out')];
+    const bare = [...main.querySelectorAll('[data-id]')].filter(r => !r.querySelector('.message-in, .message-out, [data-id]') &&
+        !r.closest('.message-in, .message-out') && r.querySelector('img[src^="blob:"], img[src^="data:"], video, [data-pre-plain-text]'));
+    const inOrder = (x, y) => x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    const authorOf = m => { const p = m.querySelector('[data-pre-plain-text]');
+      return p ? clean((p.getAttribute('data-pre-plain-text').match(/^\[[^\]]*\]\s*(.*?):\s*$/) || [])[1]) : ''; };
+    const mine = new Set([...main.querySelectorAll('.message-out')].map(authorOf).filter(Boolean));
+    const chat = titleOf(), area = main.getBoundingClientRect();
+    // Whose message is it? The first sign that says so: WhatsApp's class, the id, the writer's name, the ticks (only
+    // one's own messages have them), and last the side of the page it stands on.
+    const isOut = (m, id) => {
+      if (m.classList.contains('message-out')) return true;
+      if (m.classList.contains('message-in')) return false;
+      if (/^(true|false)_/.test(id)) return id.startsWith('true_');
+      const who = authorOf(m);
+      if (who && mine.has(who)) return true;
+      if (who && same(who, chat)) return false;
+      if (m.querySelector('[data-icon^="msg-"], [data-icon*="check"], [data-icon^="tail-out"]') || [...m.querySelectorAll('[aria-label]')]
+          .some(e => /^(read|delivered|sent|pending|okundu|teslim edildi|iletildi|gönderildi|bekliyor)$/i.test(clean(e.getAttribute('aria-label'))))) return true;
+      if (m.querySelector('[data-icon^="tail-in"]')) return false;
+      const b = (m.querySelector('[data-pre-plain-text], img[src^="blob:"], video') || m).getBoundingClientRect();
+      return area.width > 200 && b.width > 0 && b.left + b.width / 2 > area.left + area.width * 0.6;
+    };
+    return [...known, ...bare].sort(inOrder).map(m => {
+      const holder = m.closest('[data-id]') || m.querySelector('[data-id]');
+      const pre = m.querySelector('[data-pre-plain-text]');
+      const meta = pre ? (pre.getAttribute('data-pre-plain-text').match(/^\[([^\]]*)\]\s*(.*?):\s*$/) || []) : [];
+      const spans = [...m.querySelectorAll('span.selectable-text')].filter(e => !e.parentElement.closest('span.selectable-text')
+          && !e.closest('[aria-label*="Quoted" i], [aria-label*="Alıntı" i], .quoted-mention'));
+      let text = spans.length ? words(spans[spans.length - 1]) : '';
+      let media = '';
+      if (m.querySelector('img[alt*="sticker" i], img[alt*="çıkartma" i], [aria-label*="sticker" i], [aria-label*="çıkartma" i]')) media = 'çıkartma';
+      else if (m.querySelector('[data-icon*="audio"], [data-icon*="ptt"], audio')) media = 'sesli mesaj';
+      else if (m.querySelector('video, [data-icon*="video"]')) media = 'video';
+      else if (m.querySelector('[data-icon*="document"]')) media = 'belge';
+      else if (m.querySelector('img[src^="blob:"]')) media = 'fotoğraf';
+      const icon = m.querySelector('[data-icon^="msg-"]');
+      const id = (holder || m).getAttribute('data-id') || '';
+      return {id, out: isOut(m, id),
+              text: text.slice(0, 4000), media: media || (text ? '' : 'medya'), time: meta[1] || '', author: clean(meta[2]),
+              tick: icon ? icon.getAttribute('data-icon').replace('msg-', '') : ''};
+    }).filter(m => m.id).slice(-40);
+  };
+  const press = el => ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(n =>
+      el.dispatchEvent(new (n.startsWith('pointer') ? PointerEvent : MouseEvent)(n, {bubbles: true, cancelable: true, view: window, button: 0})));
+  const put = (box, text) => {
+    box.focus();
+    if (box.tagName === 'INPUT') {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, text);
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      return;
+    }
+    const sel = window.getSelection(), range = document.createRange();
+    range.selectNodeContents(box); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand(text ? 'insertText' : 'delete', false, text);
+  };
+  const same = (x, y) => clean(x).toLocaleLowerCase('tr') === clean(y).toLocaleLowerCase('tr');
+
+  if (kind === 'state') {
+    const elsewhere = [...document.querySelectorAll('[role="dialog"] button, [data-animate-modal-body] button')]
+        .some(b => /^(use here|burada kullan)$/i.test(words(b)));
+    return {ready: !!side, elsewhere, open: titleOf(),
+            login: !side && !!document.querySelector('canvas, [data-ref], [data-testid="link-device-qrcode"]')};
+  }
+  if (kind === 'chats') return {ready: !!side, open: titleOf(), chats: rows().map(({row, el, ...r}) => r)};
+  if (kind === 'open') {
+    if (same(titleOf(), a.title)) return {ok: true, already: true};
+    const hit = rows().filter(r => same(r.title, a.title));
+    if (hit.length > 1) return {ok: false, many: hit.length, why: 'aynı adla ' + hit.length + ' sohbet var'};
+    if (!hit.length) return {ok: false, why: 'listede yok'};
+    press(hit[0].el);
+    return {ok: true};
+  }
+  if (kind === 'search') {
+    const box = search();
+    if (!box) return {ok: false, why: 'arama kutusu yok'};
+    put(box, a.text);
+    return {ok: true};
+  }
+  if (kind === 'read') {
+    const list = messages();
+    // in a chat with one person nobody but that person and the owner writes; the title is never a writer in a group
+    const own = new Set(list.filter(m => m.out).map(m => m.author));
+    const people = new Set(list.filter(m => !m.out && m.author && !own.has(m.author) && !same(m.author, titleOf())).map(m => m.author));
+    const sub = header ? [...header.querySelectorAll('span[title]')].map(e => e.getAttribute('title')).slice(1).join(' ') : '';
+    return {title: titleOf(), draft: boxText(), composer: !!composer(), messages: list,
+            group: list.some(m => /@g\.us/.test(m.id)) ? 'kimlik' : people.size > 1 ? people.size + ' ayrı yazan'
+                   : (sub.match(/,/g) || []).length >= 2 ? 'katılımcı listesi' : ''};
+  }
+  if (kind === 'type') {
+    const box = composer();
+    if (!box) return {ok: false, why: 'yazı kutusu yok'};
+    if (!same(titleOf(), a.title)) return {ok: false, why: 'başka sohbet açık'};
+    if (boxText()) return {ok: false, draft: true, why: 'kutuda yarım yazı var'};
+    put(box, a.text);
+    return {ok: true};
+  }
+  if (kind === 'clear') {                       // only FRIDAY's own text is ever removed
+    const now = boxText();
+    if (now && clean(a.text).startsWith(now)) put(composer(), '');
+    return {ok: true};
+  }
+  if (kind === 'send') {
+    if (!same(titleOf(), a.title)) return {ok: false, why: 'başka sohbet açık'};
+    if (boxText() !== clean(a.text)) return {ok: false, why: 'kutudaki yazı beklenen değil'};
+    const list = messages();
+    if ((list.length ? list[list.length - 1].id : '') !== a.last) return {ok: false, changed: true, why: 'yeni mesaj geldi'};
+    const icon = main.querySelector('footer [data-icon="send"], footer [data-icon*="send-filled"]');
+    const b = (icon && icon.closest('button, [role="button"]')) ||
+        [...main.querySelectorAll('footer button')].find(x => /^(send|gönder)$/i.test(x.getAttribute('aria-label') || ''));
+    if (!b) return {ok: false, why: 'gönder düğmesi yok'};
+    b.click();
+    return {ok: true};
+  }
+  return {ok: false, why: 'bilinmeyen adım'};
+}
+
+// The address book WhatsApp Web itself keeps in this browser (names and numbers only, never messages).
+async function opWaContacts() {
+  const list = indexedDB.databases ? await indexedDB.databases() : [];
+  if (!list.some(d => d.name === 'model-storage')) return {ok: false, why: 'WhatsApp rehberi bu tarayıcıda yok', contacts: []};
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('model-storage');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  try {
+    if (![...db.objectStoreNames].includes('contact')) return {ok: false, why: 'rehber tablosu yok', contacts: []};
+    const all = await new Promise((res, rej) => { const r = db.transaction('contact', 'readonly').objectStore('contact').getAll();
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const str = v => typeof v === 'string' ? v : (v && (v._serialized || v.user)) || '';
+    return {ok: true, contacts: all.slice(0, 20000).map(c => ({id: str(c.id), phone: str(c.phoneNumber),
+      name: str(c.name), push: str(c.pushname) || str(c.verifiedName), saved: !!c.isAddressBookContact || !!c.name}))};
+  } finally { db.close(); }
+}
+
+// Telegram Web, both versions (…/k/ and …/a/), written from their public source code. The same steps and the same checks as opWa.
+function opTg(kind, a) {
+  const clean = s => (s || '').replace(/[\u200b\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  const words = (el, drop) => { if (!el) return ''; const c = el.cloneNode(true);
+    if (drop) c.querySelectorAll(drop).forEach(e => e.remove());
+    c.querySelectorAll('img[alt]').forEach(i => i.replaceWith(i.getAttribute('alt')));
+    c.querySelectorAll('br').forEach(b => b.replaceWith(' ')); return clean(c.textContent); };
+  const same = (x, y) => clean(x).toLocaleLowerCase('tr') === clean(y).toLocaleLowerCase('tr');
+  const K = !!document.querySelector('#column-left, #auth-pages') || /^\/k/.test(location.pathname);
+  const q = s => document.querySelector(s);
+  const chat = K ? (q('.chats-container .chat.active') || q('#column-center .chat')) : q('#MiddleColumn');
+  const S = K ? {
+    list: '#column-left', rows: '#column-left .chatlist-chat', name: '.peer-title', badge: '.dialog-subtitle-badge-unread.unread, .dialog-subtitle-badge-unread',
+    preview: '.dialog-subtitle', title: '.topbar .peer-title, .chat-info .peer-title', box: '.chat-input .input-message-input[contenteditable="true"]',
+    button: '.chat-input .btn-send', msg: '.bubble[data-mid]:not(.service):not(.is-date):not(.is-sponsored)', text: '.message',
+    drop: '.time, .reactions, reactions-element, .reply, .bubble-name, .web, .webpage', who: '.bubble-name .peer-title, .colored-name .peer-title, .name .peer-title',
+    search: '#column-left .input-search input, #column-left input.input-search-input'
+  } : {
+    list: '#LeftColumn', rows: '#LeftColumn .Chat.chat-item-clickable, #LeftColumn .ListItem.chat-item-clickable', name: '.fullName', badge: '[data-testid="chat-unread"]',
+    preview: '.subtitle .last-message, .subtitle', title: '.MiddleHeader .ChatInfo .fullName', box: '#editable-message-text[contenteditable="true"]',
+    button: '.main-button', msg: '.message-list-item[data-message-id]', text: '.text-content',
+    drop: '.MessageMeta, .Reactions, .message-subheader, .EmbeddedMessage, .WebPage', who: '.sender-title', search: '#telegram-search-input'
+  };
+  const own = e => K ? e.classList.contains('is-out') : e.classList.contains('own');
+  const titleOf = () => { const t = chat && chat.querySelector(S.title); return t ? words(t) : ''; };
+  const composer = () => { const b = chat && [...chat.querySelectorAll(S.box)].filter(e => !e.closest('.fake-wrapper, .clone')); return b && b.length ? b[0] : null; };
+  const boxText = () => { const c = composer(); return c ? words(c) : ''; };
+  const ident = r => K ? (r.dataset.peerId || '') : ((r.querySelector('a[href^="#"]') || r).getAttribute('href') || '').replace('#', '');
+  const isGroup = r => /^-/.test(ident(r)) || r.classList.contains('group');
+  const rows = () => { const seen = new Set();
+    return [...document.querySelectorAll(S.rows)].filter(r => getComputedStyle(r).display !== 'none').map(r => {
+      const t = r.querySelector(S.name), id = ident(r);
+      if (!t || (id && seen.has(id))) return null;
+      seen.add(id);
+      const b = r.querySelector(S.badge), n = b ? parseInt(words(b), 10) || (words(b) || b.classList.contains('unread') ? 1 : 0) : 0;
+      return {row: r, title: words(t), unread: n, preview: words(r.querySelector(S.preview), S.badge + ', .dialog-subtitle-badge').slice(0, 200), group: isGroup(r)};
+    }).filter(Boolean); };
+  const messages = () => !chat ? [] : [...chat.querySelectorAll(S.msg)].map(m => {
+    const t = m.querySelector(S.text), out = own(m);
+    const cls = m.className + ' ' + [...m.querySelectorAll('[class]')].slice(0, 60).map(e => typeof e.className === 'string' ? e.className : '').join(' ');
+    const media = /sticker/i.test(cls) ? 'çıkartma' : /voice|\baudio/i.test(cls) ? 'sesli mesaj' : /\bvideo|round/i.test(cls) ? 'video' :
+                  /\bphoto|media-photo/i.test(cls) ? 'fotoğraf' : /document|\bFile\b/.test(cls) ? 'belge' : '';
+    const text = words(t, S.drop).slice(0, 4000);
+    const who = m.querySelector(S.who);
+    return {id: String(K ? m.dataset.mid : m.dataset.messageId), out, text, media: text ? '' : media || 'medya', time: '',
+            author: out ? '' : words(who) || titleOf(), tick: ''};
+  }).slice(-40);
+  const press = el => ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(n =>
+      el.dispatchEvent(new (n.startsWith('pointer') ? PointerEvent : MouseEvent)(n, {bubbles: true, cancelable: true, view: window, button: 0, detail: 1})));
+  const put = (box, text) => {
+    box.focus();
+    if (box.tagName === 'INPUT') {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, text);
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      return;
+    }
+    const sel = window.getSelection(), range = document.createRange();
+    range.selectNodeContents(box); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand(text ? 'insertText' : 'delete', false, text);
+  };
+  const auth = q('#auth-pages, #auth-qr-form, #auth-phone-number-form, #auth-code-form, #auth-password-form');
+  const ready = !!q(S.list) && !(auth && getComputedStyle(auth).display !== 'none' && !rows().length);
+  if (kind === 'state') return {ready, elsewhere: false, login: !!auth && !ready, open: titleOf()};
+  if (kind === 'chats') return {ready, open: titleOf(), chats: rows().map(({row, ...r}) => r)};
+  if (kind === 'open') {
+    if (same(titleOf(), a.title)) return {ok: true, already: true};
+    const hit = rows().filter(r => same(r.title, a.title));
+    if (hit.length > 1) return {ok: false, many: hit.length, why: 'aynı adla ' + hit.length + ' sohbet var'};
+    if (!hit.length) return {ok: false, why: 'listede yok'};
+    press(K ? hit[0].row : hit[0].row.querySelector('.ListItem-button') || hit[0].row);
+    return {ok: true};
+  }
+  if (kind === 'search') { const box = q(S.search); if (!box) return {ok: false, why: 'arama kutusu yok'}; put(box, a.text); return {ok: true}; }
+  if (kind === 'read') {
+    const row = rows().find(r => same(r.title, titleOf())), list = messages();
+    const first = chat && chat.querySelector(S.msg);
+    const group = (row && row.group) || (K && first && /^-/.test(first.dataset.peerId || '')) || !!(chat && chat.querySelector('.MiddleHeader .group-status'));
+    return {title: titleOf(), draft: boxText(), composer: !!composer(), messages: list, group: group ? 'Telegram grubu' : ''};
+  }
+  if (kind === 'type') {
+    const box = composer();
+    if (!box) return {ok: false, why: 'bu sohbete yazılamıyor'};
+    if (!same(titleOf(), a.title)) return {ok: false, why: 'başka sohbet açık'};
+    if (boxText()) return {ok: false, draft: true, why: 'kutuda yarım yazı var'};
+    put(box, a.text);
+    return {ok: true};
+  }
+  if (kind === 'clear') { const now = boxText(); if (now && clean(a.text).startsWith(now)) put(composer(), ''); return {ok: true}; }
+  if (kind === 'send') {
+    if (!same(titleOf(), a.title)) return {ok: false, why: 'başka sohbet açık'};
+    if (boxText() !== clean(a.text)) return {ok: false, why: 'kutudaki yazı beklenen değil'};
+    const list = messages();
+    if ((list.length ? list[list.length - 1].id : '') !== a.last) return {ok: false, changed: true, why: 'yeni mesaj geldi'};
+    const b = [...chat.querySelectorAll(S.button)].find(x => x.classList.contains('send'));       // the same button records voice: never then
+    if (!b) return {ok: false, why: 'gönder düğmesi hazır değil'};
+    if (/paid|has-paid/.test(b.className) || b.querySelector('.btn-send-stars-badge:not(.hide)')) return {ok: false, why: 'bu kişiye mesaj ücretli'};
+    b.click();
+    return {ok: true};
+  }
+  return {ok: false, why: 'bilinmeyen adım'};
+}
+
+// The skeleton of a page FRIDAY does not know yet: tags, roles, classes and labels, with every letter of the people's own words
+// (names, messages) turned into "x". For the owner to send to whoever teaches FRIDAY that page.
+function opSkeleton() {
+  const mask = s => (s || '').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[^\s\d\p{P}]/gu, 'x').replace(/\d/g, '0');
+  const KNOWN = /^(message|messages|mesaj|mesajlar|search|ara|send|gönder|like|beğen|unread( message)?|okunmamış( mesaj)?|you sent|gönderdin|chats?|sohbetler|voice clip|sesli mesaj|call|video call|arama|görüntülü arama|join|katıl|accept|decline|kabul et|reddet|active now|şimdi aktif|today|bugün|seen|görüldü|sent|gönderildi|primary|general|requests|birincil|genel|istekler)$/i;
+  const show = s => { const t = (s || '').replace(/\s+/g, ' ').trim(); return KNOWN.test(t) ? t : 'x:' + mask(t); };
+  const out = []; let n = 0;
+  const walk = (e, d) => {
+    if (n > 6000 || /^(SCRIPT|STYLE|PATH|LINK|META|NOSCRIPT)$/i.test(e.tagName)) return;
+    const at = [...e.attributes].filter(x => /^(role|aria-|data-|contenteditable|type|tabindex|dir|placeholder|title|alt|href|name)/.test(x.name)).map(x => {
+      if (/^(aria-label|title|alt|placeholder|aria-placeholder|aria-roledescription|aria-description)$/.test(x.name)) return `${x.name}="${show(x.value)}"`;
+      if (x.name === 'href') return `href="${x.value.split('?')[0].replace(/^https?:\/\/[^/]+/, '').split('/').map(p => /^(direct|messages|t|e2ee|inbox|p|call|)$/.test(p) ? p : 'X').join('/')}"`;
+      return /^(role|contenteditable|type|tabindex|dir|aria-(hidden|selected|current|expanded|checked|live|haspopup))$/.test(x.name) ? `${x.name}="${x.value.slice(0, 30)}"` : x.name;
+    }).join(' ');
+    const own = [...e.childNodes].filter(c => c.nodeType === 3).map(c => c.nodeValue).join(' ').trim();
+    const r = e.getBoundingClientRect(), w = getComputedStyle(e).fontWeight;
+    if (at || own || e.children.length !== 1) { n++; out.push('  '.repeat(Math.min(d, 40)) + e.tagName.toLowerCase() + (at ? ' ' + at : '') + (own ? ` «${show(own)}» w${w}` : '') +
+      ` @${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}`); d++; }
+    if (/^svg$/i.test(e.tagName)) return;
+    for (const c of e.children) walk(c, d);
+  };
+  walk(document.body, 0);
+  return {host: location.hostname, path: location.pathname.split('/').map(p => /^(direct|messages|t|e2ee|inbox|)$/.test(p) ? p : 'X').join('/'),
+          size: innerWidth + 'x' + innerHeight, lines: out.length, text: out.join('\n').slice(0, 900000)};
 }
 
 function opState() {

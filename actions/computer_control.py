@@ -45,7 +45,6 @@ def _base_dir() -> Path:
 
 _BASE         = _base_dir()
 _CONFIG_PATH  = _BASE / "config" / "api_keys.json"
-_MEMORY_PATH  = _BASE / "memory" / "long_term.json"
 
 def _load_config() -> dict:
     try:
@@ -169,10 +168,8 @@ def _random_data(data_type: str) -> str:
 def _user_profile() -> dict:
     """Read identity fields from long-term memory."""
     try:
-        if _MEMORY_PATH.exists():
-            data     = json.loads(_MEMORY_PATH.read_text(encoding="utf-8"))
-            identity = data.get("identity", {})
-            return {k: v.get("value", "") for k, v in identity.items()}
+        from memory.memory_manager import _entry_value, load_memory       # not a path of its own: the memory moved, this did not
+        return {k: _entry_value(v) for k, v in (load_memory().get("identity") or {}).items()}
     except Exception as _swallowed_exc:
         _swallowed(_swallowed_exc)
     return {}

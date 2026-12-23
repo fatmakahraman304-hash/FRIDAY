@@ -180,7 +180,7 @@ def similar_recipes(goal: str, path: Path = RECIPES, limit: int = 2) -> list:
         score = len(want & have) / max(1, len(want | have))
         if score >= 0.34:
             scored.append((score, r))
-    return [r for _, r in sorted(scored, key=lambda x: -x[0])[:limit]]
+    return [r for _, r in sorted(scored, key=lambda x: (not x[1].get("shown"), -x[0]))[:limit]]      # what the user showed comes first
 
 
 def save_recipe(goal: str, app: str, steps: list, path: Path = RECIPES) -> None:
@@ -188,16 +188,35 @@ def save_recipe(goal: str, app: str, steps: list, path: Path = RECIPES) -> None:
               for s in steps if s.ok and s.changed and s.action != "wait"][:20]
     if not useful:
         return
-    rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != goal.casefold()]
-    rows.append({"goal": goal[:200], "app": app[:60], "steps": useful, "at": int(time.time())})
-    try:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rows[-MAX_RECIPES:], ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(path)
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    rows = load_recipes(path)
+    if any(r.get("shown") and r.get("goal", "").casefold() == goal.casefold() for r in rows):
+        return                                                     # the user's own way is not replaced by FRIDAY's
+    _write_recipe({"goal": goal[:200], "app": app[:60], "steps": useful, "at": int(time.time())}, path)
+
+
+def save_shown(goal: str, app: str, steps: list, path: Path | None = None) -> None:
+    """A job the user showed (core/demonstration.py); showing it again replaces it."""
+    _write_recipe({"goal": goal[:200], "app": app[:60], "steps": steps, "at": int(time.time()), "shown": True}, path or RECIPES)
+
+
+def forget_recipe(goal: str, path: Path | None = None) -> None:
+    _write_recipe({"goal": goal}, path or RECIPES, keep=False)
+
+
+def _write_recipe(row: dict, path: Path, keep: bool = True) -> None:
+    from core import statefile
+    path = Path(path)
+    with statefile.changing(path):                                     # two jobs may finish together: neither recipe is lost
+        rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != row["goal"].casefold()] + ([row] if keep else [])
+        while len(rows) > MAX_RECIPES:                                 # the oldest of FRIDAY's own goes first
+            rows.remove(next((r for r in rows if not r.get("shown")), rows[0]))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def recipe_hint(recipes: list) -> str:
@@ -206,7 +225,11 @@ def recipe_hint(recipes: list) -> str:
     lines = []
     for r in recipes:
         steps = " → ".join(f"{s['action']}" + (f" '{s['target']}'" if s.get("target") else "")
-                           + (f" «{s['text']}»" if s.get("text") else "") for s in r.get("steps", [])[:12])
+                           + (f" «{s['text']}»" if s.get("text") else "") for s in r.get("steps", [])[:60 if r.get("shown") else 12])
+        if r.get("shown"):
+            lines.append(f"- KULLANICI SANA GÖSTERDİ, bu sırayı izle: \"{r.get('goal')}\" ({r.get('app') or '?'}): {steps}. "
+                         "“[kullanıcı kendisi yazar]” geçen yerde dur, ona bırak.")
+            continue
         lines.append(f"- \"{r.get('goal')}\" ({r.get('app') or '?'}): {steps}")
     return "BENZER BİR İŞİ DAHA ÖNCE BÖYLE BAŞARDIN (ekran farklıysa uyarla):\n" + "\n".join(lines)
 
@@ -360,7 +383,8 @@ class ScreenAgent:
         self.cancel.set()
 
     def _check(self):
-        if self.cancel.is_set():
+        from core import hold
+        if self.cancel.is_set() or hold.on():
             raise Stopped("Durduruldu.")
         now = self.mouse()
         if self._last_mouse and now and (abs(now[0] - self._last_mouse[0]) + abs(now[1] - self._last_mouse[1])
@@ -396,7 +420,9 @@ class ScreenAgent:
     def _risk(self, d: dict, label: str):
         """core/action_risk.py decides for every move: the control's words, the window's title and the
         text in the window (an amount, a basket), plus the model's own flag — which can only raise it."""
-        from core import action_risk
+        from core import action_risk, boundaries
+        if d.get("action") in ("click", "double_click", "press") and boundaries.hands_in(label, f"{self.view_title} {d.get('thought') or ''}"):
+            return action_risk.Risk(action_risk.OUTBOUND, "ödev / dosya teslimi")          # Moodle, Teams: handing in
         return action_risk.classify(
             label, action=str(d.get("action") or ""), key=str(d.get("keys") or d.get("text") or "")
             if d.get("action") == "press" else "", title=self.view_title, context=self.view_context,
@@ -629,6 +655,8 @@ class ScreenAgent:
         self.view_title = str(getattr(view, "title", "") or "")
         try:
             self.view_context = " ".join(str(getattr(e, "label", "") or "") for e in getattr(view, "elements", []))[:6000]
+            from core import provenance
+            provenance.look(self.view_context, "ekran")     # text on the screen that gives orders costs the standing yes
         except TypeError:
             self.view_context = ""
         if action == "wait":

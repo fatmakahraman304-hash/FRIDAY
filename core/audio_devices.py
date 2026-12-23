@@ -530,6 +530,28 @@ def measure_input(name: str, seconds: float = 3.0, on_level=None) -> dict:
             "level": min(1.0, peak / 12000.0), "verdict": verdict}
 
 
+def wait_played(seconds: float, grace: float = 5.0) -> bool:
+    """Wait for `sd.play()`, but not for ever: a headset pulled out mid-sentence may never say that it is done.
+
+    True when the sound ended by itself or was cut; False when it had to be given up."""
+    import time
+
+    import sounddevice as sd
+    until = time.monotonic() + max(0.0, seconds) + grace
+    while time.monotonic() < until:
+        try:
+            if not sd.get_stream().active:
+                return True
+        except Exception:                        # closed meanwhile: someone else stopped it
+            return True
+        time.sleep(0.02)
+    try:
+        sd.stop()
+    except Exception as exc:
+        print(f"[Audio] {exc}")
+    return False
+
+
 def play_tone(name: str, seconds: float = 0.6) -> dict:
     """Play a short tone through one output so the user can confirm they hear it.
 
@@ -549,7 +571,8 @@ def play_tone(name: str, seconds: float = 0.6) -> dict:
         # room noise. Quiet enough not to startle somebody wearing headphones.
         tone = (np.sin(2 * np.pi * 660 * t) * 6000).astype(np.int16)
         sd.play(tone, samplerate=rate, device=idx)
-        sd.wait()
+        if not wait_played(seconds):
+            return {"ok": False, "verdict": "Hoparlör sesi bitirmedi; aygıt çıkarılmış ya da yanıt vermiyor olabilir."}
     except Exception as e:
         return {"ok": False, "verdict": f"Hoparlörden ses çalınamadı: {e}"}
     return {"ok": True, "verdict": "Test sesi çalındı. Duydun mu?"}

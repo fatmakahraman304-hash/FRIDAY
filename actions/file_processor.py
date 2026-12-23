@@ -16,6 +16,7 @@ Supported types:
   pptx    → summarize, extract_text, to_pdf
 """
 
+from core.swallowed import note as _swallowed
 import os
 import re
 import json
@@ -80,9 +81,125 @@ def _file_size_str(path: Path) -> str:
     return f"{size/1024**3:.1f} GB"
 
 def _output_path(src: Path, suffix: str, new_ext: str = None) -> Path:
-    ext  = new_ext or src.suffix
-    name = f"{src.stem}_{suffix}{ext}"
-    return src.parent / name
+    """Where a result goes: beside the file, never over an earlier result — the user may have worked on that one."""
+    return _free_path(src.parent / f"{src.stem}_{suffix}{new_ext or src.suffix}")
+
+
+class Unreadable(ValueError):
+    """The file cannot be read; the sentence is for the user. It must never be taken for the file's own text."""
+
+
+ASK_CHARS = 200_000                              # what a model is given of one document
+
+
+def _text_of(path: Path, file_type: str) -> str:
+    """Everything written in a document. A text saved by an older Turkish program (Windows-1254) keeps its letters."""
+    if path.suffix.lower() in (".doc", ".ppt"):
+        raise Unreadable(f"'{path.name}' eski {path.suffix} biçiminde; Office'te açıp {path.suffix}x olarak kaydet, sonra yeniden dene.")
+    try:
+        if file_type == "pdf":
+            return _pdf_text(path)
+        if file_type == "docx":
+            return _docx_text(path)
+        if file_type == "pptx":
+            return _pptx_text(path)
+    except ImportError as exc:
+        raise Unreadable(f"gerekli paket kurulu değil: {exc.name}") from exc
+    except Unreadable:
+        raise
+    except Exception as exc:
+        raise Unreadable(f"'{path.name}' açılamadı; bozuk, yarım inmiş ya da parolalı olabilir ({type(exc).__name__}).") from exc
+    from core.table import decode
+    return decode(path.read_bytes())
+
+
+def _pdf_text(path: Path) -> str:
+    import pypdf
+    book = pypdf.PdfReader(path)
+    if book.is_encrypted and not book.decrypt(""):
+        raise Unreadable(f"'{path.name}' parolalı; parolasız bir kopyasını ver.")
+    try:
+        import pdfplumber
+        with pdfplumber.open(path) as pdf:
+            text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+    except ImportError:
+        text = "\n".join(page.extract_text() or "" for page in book.pages)
+    if not text.strip():                                           # a scan: read with Windows' own recognition, where there is one
+        try:
+            from core.library import read
+            text = "\n".join(t for _place, t in read(path)).strip()
+        except Exception as exc:
+            _swallowed(exc)
+    return text
+
+
+def _rows(table) -> str:
+    """A table as lines; a merged cell is told once."""
+    lines = []
+    for row in table.rows:
+        cells = [" ".join(c.text.split()) for c in row.cells]
+        lines.append(" | ".join(c for i, c in enumerate(cells) if not i or c != cells[i - 1]))
+    return "\n".join(lines)
+
+
+def _docx_text(path: Path) -> str:
+    from docx import Document
+    from docx.table import Table
+    return "\n".join(_rows(part) if isinstance(part, Table) else part.text for part in Document(str(path)).iter_inner_content())
+
+
+def _pptx_text(path: Path) -> str:
+    from pptx import Presentation
+
+    def of(shapes):
+        for shape in shapes:
+            if hasattr(shape, "shapes"):                           # a group
+                yield from of(shape.shapes)
+            elif getattr(shape, "has_table", False):
+                yield _rows(shape.table)
+            elif getattr(shape, "has_text_frame", False) and shape.text_frame.text.strip():
+                yield shape.text_frame.text.strip()
+    out = []
+    for i, slide in enumerate(Presentation(str(path)).slides, 1):
+        notes = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+        out.append("\n".join([f"\n--- Slide {i} ---", *of(slide.shapes),
+                              *([f"(Notes: {notes.text.strip()})"] if notes is not None and notes.text.strip() else [])]))
+    return "\n".join(out)
+
+
+_TASKS = {
+    "summarize": "Summarize this document concisely", "analyze": "Analyze this document thoroughly",
+    "reformat": "Reformat this text with clean structure, proper headings and paragraphs",
+    "fix": "Fix grammar, spelling and style issues in this text", "to_bullet": "Convert this text into a clear bullet-point summary",
+    "translate_hint": "What language is this document in and what does it say? Summarize it",
+}
+
+
+def _ask_about(path: Path, text: str, action: str, params: dict) -> str:
+    """Give a document to the model with what the user wants, and say so when only a part of it was read."""
+    if not text.strip():
+        return "File appears to be empty."
+    wish = str(params.get("instruction") or "").strip()
+    task = _TASKS.get(action) or (wish if action in ("", "custom") and wish else f"Task: {action.replace('_', ' ')}")
+    if wish and wish != task:
+        task += f". What the user asked for, in their own words: {wish}"
+    try:
+        result = _gemini_client().generate_content(f"{task}:\n\n{text[:ASK_CHARS]}").text.strip()
+    except Exception as e:
+        return f"AI processing failed: {e}"
+    part = f"\n\n(Only the first {ASK_CHARS * 100 // len(text)}% of this long document was read; say so.)" if len(text) > ASK_CHARS else ""
+    if len(result) > 600 and params.get("save", True):
+        out = _output_path(path, action if re.fullmatch(r"\w{1,20}", action or "") else "result", ".txt")
+        out.write_text(result, encoding="utf-8")
+        return f"{result[:400]}...\n\nFull result saved: {out.name}{part}"
+    return result + part
+
+
+def _picture(path: Path):
+    """The picture as it is seen: a phone writes "turned" beside the pixels, and that note is lost when the picture is saved anew."""
+    from PIL import Image, ImageOps
+    return ImageOps.exif_transpose(Image.open(path))
+
 
 def _how_dark(img) -> float | None:
     """Share of pixels that are (nearly) black, measured on a small copy — so FRIDAY can say a photo is black
@@ -146,7 +263,9 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
         height = int(params.get("height", 0))
         scale  = float(params.get("scale", 0))
         try:
-            img = Image.open(path)
+            img = _picture(path)
+            if img.mode == "P":
+                img = img.convert("RGBA")
             w, h = img.size
             if scale:
                 new_size = (int(w * scale), int(h * scale))
@@ -158,7 +277,10 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
                 new_size = (int(w * height / h), height)
             else:
                 return "Please specify width, height, or scale."
-            out = _output_path(path, f"resized_{new_size[0]}x{new_size[1]}")
+            new_size = (max(1, new_size[0]), max(1, new_size[1]))
+            if new_size[0] * new_size[1] > 200_000_000:
+                return f"{new_size[0]}x{new_size[1]} is too large a picture to make."
+            out = _output_path(path, f"resized_{new_size[0]}x{new_size[1]}", ".png" if img.mode == "RGBA" and path.suffix.lower() == ".gif" else None)
             img.resize(new_size, Image.LANCZOS).save(out)
             return f"Resized from {w}x{h} to {new_size[0]}x{new_size[1]}. Saved: {out.name}"
         except Exception as e:
@@ -170,7 +292,7 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
                    "webp": "WEBP", "bmp": "BMP", "tiff": "TIFF"}
         pil_fmt = fmt_map.get(fmt, fmt.upper())
         try:
-            img = Image.open(path).convert("RGB") if fmt == "jpg" else Image.open(path)
+            img = gemini.to_rgb(Image.open(path)) if fmt in ("jpg", "jpeg", "bmp", "pdf") else _picture(path)      # these hold no transparency
             out = _output_path(path, "converted", f".{fmt}")
             img.save(out, pil_fmt)
             return f"Converted to {fmt.upper()}. Saved: {out.name}"
@@ -180,7 +302,7 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     if action == "compress":
         quality = int(params.get("quality", 70))
         try:
-            img = Image.open(path).convert("RGB")
+            img = gemini.to_rgb(Image.open(path))
             out = _output_path(path, f"compressed_q{quality}", ".jpg")
             img.save(out, "JPEG", quality=quality, optimize=True)
             before = _file_size_str(path)
@@ -200,53 +322,7 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     return _process_image(path, "describe", {"instruction": f"{action}: {params}"})
 
 def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
-    action = action or "summarize"
-
-    def _extract_pdf_text(max_chars=50000) -> str:
-        text = ""
-        try:
-            import pdfplumber
-            with pdfplumber.open(path) as pdf:
-                for page in pdf.pages:
-                    text += (page.extract_text() or "") + "\n"
-        except ImportError:
-            try:
-                import pypdf
-                with open(path, "rb") as f:
-                    reader = pypdf.PdfReader(f)
-                    for page in reader.pages:
-                        text += page.extract_text() + "\n"
-            except ImportError:
-                return ""
-        return text[:max_chars]
-
-    if action in ("summarize", "extract_text", "translate_hint", "analyze", "reformat"):
-        text = _extract_pdf_text()
-        if not text.strip():
-            return "Could not extract text from PDF (may be scanned/image-based)."
-
-        if action == "extract_text":
-            out = _output_path(path, "text", ".txt")
-            out.write_text(text, encoding="utf-8")
-            return f"Text extracted ({len(text)} chars). Saved: {out.name}"
-
-        prompt_map = {
-            "summarize":      f"Summarize this PDF document concisely:\n\n{text}",
-            "analyze":        f"Analyze this document thoroughly:\n\n{text}",
-            "translate_hint": f"What language is this document in and what does it say? Summarize:\n\n{text}",
-            "reformat":       f"Reformat this text cleanly with proper structure:\n\n{text}",
-        }
-        try:
-            model    = _gemini_client()
-            response = model.generate_content(prompt_map.get(action, f"Analyze:\n\n{text}"))
-            result   = response.text.strip()
-            if len(result) > 600 and params.get("save", True):
-                out = _output_path(path, action, ".txt")
-                out.write_text(result, encoding="utf-8")
-                return f"{result[:400]}...\n\nFull result saved: {out.name}"
-            return result
-        except Exception as e:
-            return f"AI analysis failed: {e}"
+    action = action or ("custom" if params.get("instruction") else "summarize")
 
     if action == "info":
         try:
@@ -257,15 +333,23 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
         except Exception:
             return f"PDF size: {_file_size_str(path)}"
 
+    text = _text_of(path, "pdf")
+    if not text.strip():
+        return "Could not extract text from PDF (may be scanned/image-based)."
+
+    if action == "extract_text":
+        out = _output_path(path, "text", ".txt")
+        out.write_text(text, encoding="utf-8")
+        return f"Text extracted ({len(text)} chars). Saved: {out.name}"
+
     if action == "to_word":
-        text = _extract_pdf_text()
-        if not text:
-            return "Could not extract text to convert."
         try:
             from docx import Document
+
+            from core.office_text import printable
             doc  = Document()
             doc.add_heading(path.stem, 0)
-            for para in text.split("\n\n"):
+            for para in printable(text).split("\n\n"):
                 if para.strip():
                     doc.add_paragraph(para.strip())
             out = _output_path(path, "converted", ".docx")
@@ -274,26 +358,12 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
         except ImportError:
             return "python-docx not installed. Run: pip install python-docx"
 
-    return f"Unknown PDF action: '{action}'. Try: summarize, extract_text, info, to_word"
+    return _ask_about(path, text, action, params)
 
 def _process_text_doc(path: Path, file_type: str, action: str,
                        params: dict, speak=None) -> str:
-    action = action or "summarize"
-
-    def _read_content() -> str:
-        if file_type == "docx":
-            try:
-                from docx import Document
-                doc  = Document(path)
-                return "\n".join(p.text for p in doc.paragraphs)
-            except ImportError:
-                return "python-docx not installed."
-            except Exception as e:
-                return f"Read failed: {e}"
-        else:
-            return path.read_text(encoding="utf-8", errors="ignore")
-
-    content = _read_content()
+    action  = action or ("custom" if params.get("instruction") else "summarize")
+    content = _text_of(path, file_type)
     if not content.strip():
         return "File appears to be empty."
 
@@ -304,39 +374,11 @@ def _process_text_doc(path: Path, file_type: str, action: str,
         return f"Word count: {words} words, {chars} characters, {lines} lines."
 
     if action == "extract_text":
-        if file_type != "txt":
-            out = _output_path(path, "extracted", ".txt")
-            out.write_text(content, encoding="utf-8")
-            return f"Text extracted. Saved: {out.name}"
-        return content[:2000]
+        out = _output_path(path, "extracted", ".txt")
+        out.write_text(content, encoding="utf-8")
+        return f"Text extracted. Saved: {out.name}"
 
-    instruction = params.get("instruction", "")
-    prompt_map  = {
-        "summarize":  f"Summarize this document concisely:\n\n{content[:40000]}",
-        "analyze":    f"Analyze this document:\n\n{content[:40000]}",
-        "reformat":   f"Reformat this text with clean structure, proper headings and paragraphs:\n\n{content[:40000]}",
-        "fix":        f"Fix grammar, spelling and style issues in this text:\n\n{content[:40000]}",
-        "translate_hint": f"What language is this and what does it say? Summarize:\n\n{content[:10000]}",
-        "to_bullet":  f"Convert this text into a clear bullet-point summary:\n\n{content[:40000]}",
-        "custom":     f"{instruction}\n\n{content[:40000]}",
-    }
-
-    if action not in prompt_map:
-
-        action  = "custom"
-        instruction = action
-
-    try:
-        model    = _gemini_client()
-        response = model.generate_content(prompt_map[action])
-        result   = response.text.strip()
-        if len(result) > 600 and params.get("save", True):
-            out = _output_path(path, action, ".txt")
-            out.write_text(result, encoding="utf-8")
-            return f"{result[:400]}...\n\nFull result saved: {out.name}"
-        return result
-    except Exception as e:
-        return f"AI processing failed: {e}"
+    return _ask_about(path, content, action, params)
 
 
 def _process_data(path: Path, file_type: str, action: str,
@@ -394,8 +436,8 @@ def _process_data(path: Path, file_type: str, action: str,
 def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "analyze"
     try:
-        content = path.read_text(encoding="utf-8")
-        data    = json.loads(content)
+        from core.table import decode
+        data = json.loads(decode(path.read_bytes()))
     except Exception as e:
         return f"Invalid JSON: {e}"
 
@@ -429,24 +471,32 @@ def _process_json(path: Path, action: str, params: dict, speak=None) -> str:
 
     return _process_json(path, "analyze", {"instruction": action})
 
+def _process_xml(path: Path, action: str, params: dict, speak=None) -> str:
+    from xml.etree import ElementTree
+    text = _text_of(path, "xml")
+    if action in ("validate", "format"):
+        try:
+            tree = ElementTree.ElementTree(ElementTree.fromstring(path.read_bytes()))
+        except ElementTree.ParseError as e:
+            return f"Invalid XML: {e}"
+        if action == "validate":
+            return f"Valid XML. Root: {tree.getroot().tag}, size: {_file_size_str(path)}"
+        ElementTree.indent(tree)
+        out = _output_path(path, "formatted", ".xml")
+        tree.write(out, encoding="utf-8", xml_declaration=True)
+        return f"Formatted XML saved: {out.name}"
+    return _ask_about(path, text, action or "analyze", params)
+
+
 def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
     action  = action or "explain"
-    content = path.read_text(encoding="utf-8", errors="ignore")
+    content = _text_of(path, "code")
     ext     = path.suffix.lstrip(".")
 
     if action == "run":
         if ext == "py":
-            try:
-                result = subprocess.run(
-                    ["python", str(path)],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
-                )
-                out = result.stdout or result.stderr
-                return f"Output:\n{out[:2000]}" if out else "No output."
-            except subprocess.TimeoutExpired:
-                return "Execution timed out (30s)."
-            except Exception as e:
-                return f"Run failed: {e}"
+            from actions.code_helper import run_asked
+            return run_asked(path, [], 30)
         return f"Direct execution not supported for .{ext} files."
 
     if action == "info":
@@ -645,6 +695,41 @@ def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
 
     return f"Unknown video action: '{action}'. Try: info, trim, extract_audio, extract_frame, compress, transcribe, convert"
 
+def _unpack(path: Path, params: dict) -> str:
+    """Into a folder of its own: nothing that is already there is written over, and nothing lands outside it."""
+    import tarfile
+    import zipfile
+    name = path.stem.removesuffix(".tar")
+    wanted = Path(params["destination"]) if params.get("destination") else path.parent / name
+    dest = wanted
+    if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+        dest = _free_path(wanted / name if params.get("destination") and wanted.is_dir() else wanted)
+    try:
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                size, names = sum(i.file_size for i in z.infolist()), len(z.infolist())
+        elif tarfile.is_tarfile(path):
+            with tarfile.open(path) as t:
+                members = t.getmembers()
+                size, names = sum(m.size for m in members), len(members)
+        else:
+            return f"Extract failed: this kind of archive ({path.suffix}) cannot be opened here."
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if size > shutil.disk_usage(dest.parent).free * 0.9 or size > 50 * 1024 ** 3 or names > 200_000:
+            return f"Extract failed: it would unpack to {size / 1024 ** 3:.1f} GB in {names} files; not enough room, or not a normal archive."
+        dest.mkdir(exist_ok=True)
+        if zipfile.is_zipfile(path):
+            shutil.unpack_archive(path, dest, "zip")
+        else:
+            with tarfile.open(path) as t:
+                t.extractall(dest, filter="data")                  # refuses names and links that lead out of the folder
+        return f"Extracted to: {dest}"
+    except Exception as e:
+        if dest.is_dir() and not any(dest.iterdir()):
+            dest.rmdir()
+        return f"Extract failed: {e}"
+
+
 def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "list"
 
@@ -667,49 +752,18 @@ def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
             return f"List failed: {e}"
 
     if action == "extract":
-        dest = Path(params.get("destination", str(path.parent / path.stem)))
-        dest.mkdir(parents=True, exist_ok=True)
-        try:
-            shutil.unpack_archive(path, dest)
-            return f"Extracted to: {dest}"
-        except Exception as e:
-            return f"Extract failed: {e}"
+        return _unpack(path, params)
 
     return f"Unknown archive action: '{action}'. Try: list, extract"
 
 def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
-    action = action or "summarize"
-
-    def _read_pptx_text() -> str:
-        try:
-            from pptx import Presentation
-            prs  = Presentation(path)
-            text = []
-            for i, slide in enumerate(prs.slides, 1):
-                slide_text = f"\n--- Slide {i} ---\n"
-                for shape in slide.shapes:
-                    if hasattr(shape, "text") and shape.text.strip():
-                        slide_text += shape.text.strip() + "\n"
-                text.append(slide_text)
-            return "\n".join(text)
-        except ImportError:
-            return "python-pptx not installed."
-
-    if action in ("summarize", "extract_text", "analyze"):
-        text = _read_pptx_text()
-        if action == "extract_text":
-            out = _output_path(path, "text", ".txt")
-            out.write_text(text, encoding="utf-8")
-            return f"Text extracted. Saved: {out.name}"
-        try:
-            model    = _gemini_client()
-            prompt   = f"{'Summarize' if action == 'summarize' else 'Analyze'} this presentation:\n{text[:30000]}"
-            response = model.generate_content(prompt)
-            return response.text.strip()
-        except Exception as e:
-            return f"AI processing failed: {e}"
-
-    return f"Unknown PPTX action: '{action}'. Try: summarize, extract_text, analyze"
+    action = action or ("custom" if params.get("instruction") else "summarize")
+    text = _text_of(path, "pptx")
+    if action == "extract_text":
+        out = _output_path(path, "text", ".txt")
+        out.write_text(text, encoding="utf-8")
+        return f"Text extracted. Saved: {out.name}"
+    return _ask_about(path, text, action, params)
 
 from core import outcome
 
@@ -764,7 +818,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         "csv":     lambda p, a, pm, s: _process_data(p, "csv",   a, pm, s),
         "excel":   lambda p, a, pm, s: _process_data(p, "excel", a, pm, s),
         "json":    _process_json,
-        "xml":     lambda p, a, pm, s: _process_json(p, a, pm, s),  
+        "xml":     _process_xml,
         "code":    _process_code,
         "audio":   _process_audio,
         "video":   _process_video,
@@ -777,7 +831,12 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         return f"Unsupported file type: {file_type}"
 
     try:
-        result = handler(path, action, params, speak)
+        try:
+            result = handler(path, action, params, speak)
+        except Unreadable as exc:
+            return f"failed: {exc}"
+        if action == "run" and str(result).startswith("[CONFIRMATION_PENDING]"):
+            return result                        # our own question, on its way to the user
         # A document's contents are not the user speaking. A PDF, a spreadsheet
         # or a text file can carry anything its author put there, including a
         # sentence addressed to whatever reads it — so what comes out of one

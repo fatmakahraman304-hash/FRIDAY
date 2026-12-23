@@ -134,6 +134,11 @@ class ProjectorAgent:
     def stop(self):
         self.cancel.set()
 
+    def _may_go_on(self):
+        from core import hold
+        if self.cancel.is_set() or hold.on():
+            raise Stopped("Durduruldu.")
+
     def _adb(self):
         if self.adb is None:
             from core import adb_control
@@ -148,8 +153,7 @@ class ProjectorAgent:
         bad = 0
         try:
             for n in range(1, self.max_steps + 1):
-                if self.cancel.is_set():
-                    raise Stopped("Durduruldu.")
+                self._may_go_on()
                 shot = self.look()
                 image, mime = shot[0], shot[1]
                 if len(shot) > 2 and isinstance(shot[2], dict):
@@ -172,6 +176,7 @@ class ProjectorAgent:
                     return self._end("failed", str(d.get("summary") or thought or "Yapılamadı."))
                 if action == "ask_user":
                     return self._end("asked", str(d.get("summary") or thought or "Kararın gerekiyor."))
+                self._may_go_on()                       # the model took seconds; "dur" may have been said meanwhile
                 step = self._do(n, action, d, thought)
                 self.history.append(step)
                 if len(self.history) >= 3 and not any(s.ok for s in self.history[-3:]):

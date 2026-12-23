@@ -1,12 +1,18 @@
 {
   "manifest_version": 3,
   "name": "FRIDAY Köprüsü",
-  "version": "1.8.0",
+  "version": "1.12.0",
   "description": "FRIDAY'in senin Chrome'unu ve açık oturumlarını kullanmasını sağlar (yalnız bu bilgisayardaki FRIDAY'e bağlanır).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA50gl/WnccpvNM2NBap5epGkM+BVWRF4aO+jjZuH988cGP7wBXn9D+XqkcV7fOICnlbBJY/Gir4AOPNvCAVTMsL5eoeuSRtiRS8O0w3E6kCLvK18ejMcIUDTzNqgX5yMCS5PlWeeISS84dCy0QzS04bDrjoBcR+JCbDZb/J6MDYPJ+Esk8MYqJWZn/RvzhRShaxy+H1HntbVB4NlEpMCID9hHUD1qLdbFUojB5WgiwyT6oe7l4w08tHF6GX40hFxSFjtvDp1xOgUtTJVC0EUQ2N6x5BRLNR1ysuINz9b+81devocwSx7RTNPYewNKIp6mLU/8BsuA3Bb44fXtlMEzKQIDAQAB",
   "minimum_chrome_version": "116",
   "background": {"service_worker": "background.js"},
   "permissions": ["tabs", "scripting", "alarms", "storage"],
+  "content_scripts": [
+    {"matches": ["https://web.whatsapp.com/*"], "js": ["wa_call_page.js"], "world": "MAIN", "run_at": "document_start",
+     "all_frames": true, "match_origin_as_fallback": true},
+    {"matches": ["https://web.whatsapp.com/*"], "js": ["wa_call.js"], "run_at": "document_start",
+     "all_frames": true, "match_origin_as_fallback": true}
+  ],
   "host_permissions": ["<all_urls>"],
   "action": {"default_title": "FRIDAY Köprüsü"}
 }

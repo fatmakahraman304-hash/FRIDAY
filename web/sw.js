@@ -4,7 +4,7 @@ const BUILD = new URL(self.location.href).searchParams.get('v') || 'development'
 const PREFIX = 'friday-web:' + self.registration.scope + ':';
 const OLD_PREFIX = 'aether-web:' + self.registration.scope + ':';   // caches of the build before the rename
 const CACHE = PREFIX + BUILD;
-const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'setup_link', 'vault', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone',
+const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'setup_link', 'vault', 'source', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone',
                  'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
 const suffix = BUILD === 'development' ? '' : '?v=' + BUILD;
 const SHELL = ['./', 'index.html', 'denetim.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',

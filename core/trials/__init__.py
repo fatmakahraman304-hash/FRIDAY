@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep")
+MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards")
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs

@@ -38,6 +38,7 @@ def _log(msg: str) -> None:
 BASE_DIR = Path(__file__).resolve().parent.parent
 DISCOVERY_PORT = 8002          # UDP, beside the dashboard's 8000/8001
 ANNOUNCE_EVERY = 4.0           # seconds between announcements
+MOST_PEERS = 30
 PEER_TIMEOUT = 15.0            # a computer not heard for this long is offline
 from core.identity import LEGACY_DISCOVERY_MAGIC
 _MAGIC = LEGACY_DISCOVERY_MAGIC
@@ -165,6 +166,8 @@ class Discovery:
         if not peer or peer.get("id") == device_id():
             return
         with self._lock:
+            if peer["id"] not in self._peers and len(self._peers) >= MOST_PEERS:       # someone is making names up
+                self._peers.pop(min(self._peers, key=lambda k: self._peers[k]["seen"]))
             self._peers[peer["id"]] = {**peer, "seen": time.time()}
 
     def peers(self) -> list[dict]:
@@ -233,6 +236,8 @@ class ScreenRegistry:
         with self._lock:
             now = time.time()
             self._pending = {c: v for c, v in self._pending.items() if now - v["ts"] < self.CODE_TTL}
+            waiting = {v["screen_id"] for v in self._pending.values()}       # one whose code ran out unused is forgotten
+            self._screens = {s: v for s, v in self._screens.items() if v["approved"] or s in waiting}
             code = "".join(secrets.choice("0123456789") for _ in range(6))
             while code in self._pending:
                 code = "".join(secrets.choice("0123456789") for _ in range(6))

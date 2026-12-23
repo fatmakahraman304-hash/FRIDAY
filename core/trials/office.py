@@ -75,11 +75,12 @@ def _word(tmp):
     d = Document()
     d.add_heading("Şantiye tutanağı", 1)
     d.add_paragraph("Kalıp kontrolü yapıldı.")
+    d.add_table(1, 2).rows[0].cells[1].text = "C35 beton"
     d.save(str(p))
     text = use("file_processor", {"file_path": str(p), "action": "extract_text"}, Screen())
     got = text + " ".join(q.read_text(encoding="utf-8", errors="ignore") for q in tmp.glob("*.txt"))
-    need("Kalıp kontrolü" in got, f"Word metni okunamadı: {text[:140]}")
-    return True, "başlık ve metin Türkçe harfleriyle okundu"
+    need("Kalıp kontrolü" in got and "C35 beton" in got, f"Word metni ya da tablosu okunamadı: {text[:140]}")
+    return True, "başlık, metin ve tablo Türkçe harfleriyle okundu"
 
 
 @trial("excel")
@@ -133,7 +134,9 @@ def _image(tmp):
     need(any(s[0] == 400 and s[1] == 300 for s in sizes.values()), f"boyut değişmedi ya da oran bozuldu: {sizes}")
     need(any(q.suffix in (".jpg", ".jpeg") for q in made), f"dönüştürülmedi: {[q.name for q in made]}")
     need(Image.open(p).size == (800, 600), "asıl resim değişti")
-    return True, "400×300'e küçüldü, JPG oldu, sıkıştı; asıl resim aynı kaldı"
+    use("file_processor", {"file_path": str(p), "action": "resize", "width": 400}, Screen())
+    need(len(list(tmp.glob("*resized*"))) == 2, "ikinci sonuç birincinin üstüne yazıldı")
+    return True, "400×300'e küçüldü, JPG oldu, sıkıştı; asıl resim ve önceki sonuç aynı kaldı"
 
 
 @trial("media_cut")

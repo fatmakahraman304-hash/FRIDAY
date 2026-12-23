@@ -8,6 +8,9 @@ const J = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { re
   try {
     if (a.op === 'seal') return console.log(JSON.stringify({ r: await Vault.seal(a.key, a.name, a.text) }));
     if (a.op === 'open') return console.log(JSON.stringify({ r: await Vault.unseal(a.key, a.name, a.text) }));
+    if (a.op === 'files') { try { Vault.filesOf(a.gist); return console.log('{"r":"ok"}'); } catch (e) { return console.log(JSON.stringify({ r: e.message })); } }
+    if (a.op === 'shared') { const s = Vault.reader(a.files), got = Object.fromEntries(Object.entries(a.ask).map(([n, e]) => [n, s.get(n, e)]));
+      return console.log(JSON.stringify({ got, keep: Object.keys(s.keep(a.writes)) })); }
     // op 'cloud': the page's Cloud object against a fake GitHub
     const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
     const src = app.slice(app.indexOf('  async function gistContent('), app.indexOf("  const J = (s, d)"));

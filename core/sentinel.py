@@ -153,9 +153,10 @@ RECENT_MAX = 25
 def remember(kind: str, text: str, path: str = "") -> None:
     """Keep a happening with its path, so a later 'that file' / 'the USB' can be resolved."""
     from core import statefile
-    items = statefile.read(RECENT_PATH, [])
-    items.append({"at": time.time(), "kind": kind, "text": text, "path": path})
-    statefile.write(RECENT_PATH, items[-RECENT_MAX:])
+    with statefile.changing(RECENT_PATH):
+        items = statefile.read(RECENT_PATH, [])
+        items.append({"at": time.time(), "kind": kind, "text": text, "path": path})
+        statefile.write(RECENT_PATH, items[-RECENT_MAX:])
 
 
 def recent(kind: str = "", limit: int = 8) -> list[dict]:

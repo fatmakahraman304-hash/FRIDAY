@@ -15,6 +15,8 @@ What it never covers, and why
         those to the owner in every mode);
       * approving a signed FRIDAY release (core/release_approval.py; always a
         click in the window that lists the changes);
+      * an act that seems to come from something FRIDAY read rather than from the
+        owner's own words (core/provenance.py): it is asked, with the reason;
       * switching Tam Yetki on — only the switch does that, never a tool, a
         voice command or a page. Switching it OFF is allowed from anywhere.
     Deleting goes to the Recycle Bin, never past it (the agent turns
@@ -119,9 +121,15 @@ def allows(key: str, *texts: str, risk=None) -> bool:
     blocks a harmless step nor lets a payment through. Without it the words decide."""
     if _suspended[0] > 0 or not enabled():
         return False
-    if str(key) in ("release-approval", "full-authority"):
+    if str(key) in ("release-approval", "full-authority") or str(key).startswith("boundary:leak:"):
         return False
     from core import action_risk
     if risk is None:
         risk = action_risk.classify_text(*texts)
-    return bool(risk.auto_ok)
+        structural = None
+    else:
+        structural = risk
+    if not risk.auto_ok:
+        return False
+    from core import provenance                      # the standing yes covers the owner's wishes, not a page's
+    return not provenance.doubt(str(key), *texts, risk=structural)

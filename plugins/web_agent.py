@@ -23,6 +23,8 @@ import re
 import threading
 import time
 
+from core import hold
+
 PLUGIN = {
     "name": "web_agent",
     "description": (
@@ -118,6 +120,9 @@ def risk_of(decision: dict, el: dict | None, obs: dict):
                                 context=str(obs.get("text") or ""), field=el,
                                 typed=str(decision.get("text") or "") if action == "type" else "",
                                 model_risky=decision.get("risky"), model_reason=str(decision.get("why") or ""))
+    from core import boundaries
+    if not risk and action == "click" and boundaries.hands_in(label, str(obs.get("url") or "")):
+        return action_risk.Risk(action_risk.OUTBOUND, "ödev / dosya teslimi")
     secret_form = any(secret_field(e) for e in obs.get("elements", []) or [])
     if not risk and secret_form and (el.get("type") == "submit" or
                                      (action == "press" and str(decision.get("key", "")).lower() == "enter"
@@ -336,10 +341,10 @@ def _url(raw) -> str:
     return url
 
 
-def ask_user(title: str, detail: str, risk=None) -> bool:
+def ask_user(title: str, detail: str, risk=None, key: str = "web_agent") -> bool:
     """Block this worker until the user presses CONFIRM (True) or not (False)."""
     from core import confirm
-    return confirm.ask_and_wait("web_agent", title, detail, timeout=CONFIRM_WAIT_S, stop=_stop, risk=risk)
+    return confirm.ask_and_wait(key, title, detail, timeout=CONFIRM_WAIT_S, stop=_stop, risk=risk)
 
 
 def _log(player, text: str) -> None:
@@ -378,7 +383,7 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
             history.append(f"{url} adresini açtım")
         fails, seen = 0, []
         for step in range(1, MAX_STEPS + 1):
-            if _stop.is_set():
+            if _stop.is_set() or hold.on():
                 result = "Web görevini durdurdum."
                 break
             _state.update(step=step)
@@ -398,6 +403,11 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                 break
             stop_all = False
             start_url = obs.get("url")
+            try:                                          # a page that gives FRIDAY orders costs it the standing yes
+                from core import provenance
+                provenance.look(obs.get("text"), str(start_url or "web sayfası")[:80])
+            except Exception as e:
+                print(f"[WebAgent] {e}")
             for mv in plan:
                 action = str(mv.get("action") or "").lower()
                 note = str(mv.get("note") or action)[:160]
@@ -421,6 +431,16 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                     stop_all = True
                     break
                 why = risky(mv, el, obs)
+                leaving = ""
+                if action == "goto":
+                    from core import provenance
+                    leaving = provenance.leak("web_agent", {"url": str(mv.get("url") or "")})
+                if leaving:                               # asked in every mode: nothing on the page says "send"
+                    _log(player, f"onay bekliyor — {leaving}")
+                    if not ask_user("Bu adres açılsın mı?", f"{leaving}\n{str(mv.get('url'))[:300]}", key="boundary:leak:web_agent"):
+                        result = f"{leaving} Onaylamadın; orada durdum."
+                        stop_all = True
+                        break
                 if why:
                     _log(player, f"onay bekliyor — {why}")
                     risk = risk_of(mv, el, obs)

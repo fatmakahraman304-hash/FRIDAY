@@ -141,7 +141,7 @@ class CloseButtonChoice(unittest.TestCase):
     def test_destructive_buttons_are_never_pressed_and_words_win(self):
         from PyQt6.QtWidgets import QApplication, QPushButton
         from gui import ui_tour
-        QApplication.instance() or QApplication([])
+        self.app = QApplication.instance() or QApplication([])      # kept: without a reference it is gone at once
         row = QPushButton("✕")
         row.setToolTip("Bunu unut")
         flagged = QPushButton("✕")

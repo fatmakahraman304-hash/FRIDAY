@@ -119,3 +119,8 @@ browser_bridge/pairing.tmp
 /memory/*.json.bak
 /memory/*.json.bozuk
 /memory/.*.tmp
+# WhatsApp: the owner's contacts and who FRIDAY is writing to — private, never in the repository
+/config/whatsapp_contacts.json*
+/config/whatsapp_chats.json*
+/config/whatsapp_calls.json*
+/config/telegram_chats.json*

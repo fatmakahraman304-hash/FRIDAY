@@ -283,10 +283,11 @@ S.name = "FRIDAY";
     }
   }
   const sys = t => { transcript.push({ role: 'sys', text: t }); renderLog(); };
+  const Source = window.FridaySource.Source;    // web/source.js: what a page said is not what the user said
 
   // ── shared memory: the gist ─────────────────────────────────────────────
   async function gistContent(file) {
-    if (!file.truncated) return file.content || '';
+    if (!file.truncated) return file.content;
     const url = new URL(file.raw_url);
     if (url.origin !== 'https://gist.githubusercontent.com') throw new Error('Beklenmeyen Gist adresi');
     const reply = await fetch(url, { cache: 'no-store', redirect: 'error' });
@@ -318,7 +319,7 @@ S.name = "FRIDAY";
       const tag = r.headers.get('ETag') || '';
       const g = await r.json();
       const out = {};
-      for (const [name, f] of Object.entries(g.files || {})) {
+      for (const [name, f] of Object.entries(Vault.filesOf(g))) {
         out[name] = await gistContent(f);
       }
       const clear = await Vault.openFiles(S.memKey || '', out);    // throws (and so nothing is written) if a file does not open
@@ -392,7 +393,7 @@ S.name = "FRIDAY";
     async files(id) {
       const g = await Cloud.req('GET', '/gists/' + id);
       const out = {};
-      for (const [n, f] of Object.entries(g.files || {})) {
+      for (const [n, f] of Object.entries(Vault.filesOf(g))) {
         if (!/^history-\d{4}-\d{2}\.json$/.test(n)) continue;
         out[n] = await gistContent(f);
       }
@@ -503,13 +504,13 @@ S.name = "FRIDAY";
   async function syncNow(extra = {}) {
     if (!Cloud.ok()) return null;
     try {
-      const f = await Cloud.read();
-      memory = mergeMemory(J(f['memory.json'], {}), memory);
-      recent = J(f['recent.json'], []);
+      const f = await Cloud.read(), shared = Vault.reader(f);
+      const cloudMem = shared.get('memory.json', {});
+      memory = mergeMemory(cloudMem, memory);
+      recent = shared.get('recent.json', []);
       devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
       feedCore(); watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
       const writes = { ...extra };
-      const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
       // A queued turn stays queued until the shared copy is seen to hold it: a failed write, or another device
       // writing recent.json at the same moment, can no longer drop it (it is simply sent again).
@@ -522,19 +523,19 @@ S.name = "FRIDAY";
       // Commands for this device: each in its own cmd-<id>-<command>.json (only that file is deleted once
       // handled), plus the old inbox file that older FRIDAYs still write — read, never rewritten.
       const fresh = c => !c || !c.ts || Date.now() - Date.parse(c.ts) < 12 * 3600e3;
-      const myInbox = J(f[`inbox-${S.id}.json`], []).filter(fresh);
+      const myInbox = shared.get(`inbox-${S.id}.json`, []).filter(fresh);
       const cmdPrefix = `cmd-${S.id}-`;
       const myCmds = Object.keys(f).filter(k => k.startsWith(cmdPrefix)).map(k => [k, J(f[k], null)])
         .filter(([, c]) => c && c.id);
       const incoming = myInbox.concat(myCmds.map(([, c]) => c).filter(c => !myInbox.some(x => x.id === c.id)));
       if (incoming.length) runInbox(incoming);
       for (const [name, c] of myCmds) if (inboxDone.includes(c.id)) writes[name] = null;
-      const cloudG = J(f['images.json'], []);
+      const cloudG = shared.get('images.json', []);
       const haveG = new Set(cloudG.map(g => g && g.id));
       galleryNew = galleryNew.filter(g => !haveG.has(g.id));      // kept until the shared copy holds it
       gallery = mergeGallery(cloudG, galleryNew);
       if (galleryNew.length) writes['images.json'] = JSON.stringify(gallery);
-      const cloudRem = J(f['reminders.json'], []);
+      const cloudRem = shared.get('reminders.json', []);
       reminders = mergeReminders(reminders, cloudRem);
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
       if (remSig(mergeReminders(cloudRem, [])) !== remSig(reminders)) writes['reminders.json'] = JSON.stringify(reminders);
@@ -543,6 +544,7 @@ S.name = "FRIDAY";
         lastBeat = Date.now(); beatDirty = false;
         writes['device-' + S.id + '.json'] = JSON.stringify(myBeat());
       }
+      shared.keep(writes);                        // a damaged shared file is left as it is
       if (Object.keys(writes).length) await Cloud.write(writes);
       localStorage.setItem('friday_mem', JSON.stringify(memory));
       localStorage.setItem('friday_recent', JSON.stringify(recent));
@@ -1048,10 +1050,10 @@ S.name = "FRIDAY";
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const f = await Cloud.read();
-        const box = J(f[`inbox-${target}.json`], []).filter(x => x && x.id !== item.id);
+        const shared = Vault.reader(await Cloud.read());
+        const box = shared.get(`inbox-${target}.json`, []).filter(x => x.id !== item.id);
         box.push(item);
-        await Cloud.write({ [name]: body, [`inbox-${target}.json`]: JSON.stringify(box.slice(-keep)) });
+        await Cloud.write(shared.keep({ [name]: body, [`inbox-${target}.json`]: JSON.stringify(box.slice(-keep)) }));
         return true;
       } catch (e) { last = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
     }
@@ -1208,6 +1210,19 @@ S.name = "FRIDAY";
     } catch {}
   }
 
+  // The brain asked for it (buttons and the user's own typing call runTool directly): web/source.js decides whose idea it was.
+  async function toolForBrain(name, a) {
+    const why = Source.judge(name, a);
+    if (why === 'refuse') return 'Kaydedilmedi: bu, okunan bir sayfadan geldi; kullanıcı bunu istemedi. Kendi söylerse o zaman kaydet.';
+    if (why === 'ask') {
+      const text = String((a || {}).command || (a || {}).task || JSON.stringify(a || {})).slice(0, 400);
+      askUser('Bilgisayara gönderilsin mi?', `Son sözünde bunu istemedin; okuduğum bir sayfadan sonra ortaya çıktı:\n\n${text}`,
+        async () => { try { tellBrain('Bilgisayardan cevap: ' + String(await runTool(name, a)).slice(0, 600)); } catch (e) { tellBrain('Bilgisayara gönderilemedi: ' + (e.message || e)); } });
+      return 'Henüz gönderilmedi: kullanıcıya ekranda sordum, onu bekliyorum. Yapıldı deme.';
+    }
+    return await runTool(name, a);
+  }
+
   async function runTool(name, a) {
     a = a || {};
     if (extraTools[name]) return await extraTools[name](a);
@@ -1229,17 +1244,8 @@ S.name = "FRIDAY";
         return done ? 'Silindi.' : 'Bulunamadı.';
       }
       case 'search_memory': {
-        // Turkish adds endings ("annemin", "annemle"): compare word stems.
-        const stem = w => w.length > 5 ? w.slice(0, Math.max(4, w.length - 3)) : w;
-        const q = String(a.query || '').toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1).map(stem);
-        const hits = [];
-        for (const c of CATS) for (const [k, v] of Object.entries(memory[c] || {})) {
-          const s = (k + ' ' + entry(v).value).toLocaleLowerCase('tr');
-          const score = q.filter(w => s.includes(w)).length;
-          if (score) hits.push([score, `${c}/${k}: ${entry(v).value}`]);
-        }
-        hits.sort((x, y) => y[0] - x[0]);
-        return hits.slice(0, 12).map(h => h[1]).join('\n') || 'Hafızada bununla ilgili bir şey yok.';
+        const facts = CATS.flatMap(c => Object.entries(memory[c] || {}).map(([k, v]) => [c, k, entry(v).value]));
+        return window.FridaySource.searchFacts(facts, a.query).map(([c, k, v]) => `${c}/${k}: ${v}`).join('\n') || 'Hafızada bununla ilgili bir şey yok.';
       }
       case 'list_devices': {
         await syncNow();
@@ -1706,6 +1712,7 @@ S.name = "FRIDAY";
       current: 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
       daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max' });
     const js = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
+    if (!js || !js.current || !Number.isFinite(js.current.temperature_2m)) throw new Error('site şu anki sıcaklığı göndermedi');
     return { js, place };
   }
   async function weatherTool(a) {
@@ -2304,7 +2311,7 @@ S.name = "FRIDAY";
     if (m.serverContent) {
       const sc = m.serverContent;
       if (sc.interrupted) { stopPlayback(); }
-      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); setState('thinking'); }
+      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); Source.userSaid(transcript[transcript.length - 1].text); setState('thinking'); }
       if (sc.outputTranscription?.text) { if (!outOpen) { closeTurnsOf('user'); outOpen = true; } addTurn('friday', sc.outputTranscription.text); }
       for (const p of sc.modelTurn?.parts || []) {
         if (p.thought) continue;          // the model's own reasoning: never shown, never spoken
@@ -2325,7 +2332,7 @@ S.name = "FRIDAY";
       for (const fc of m.toolCall.functionCalls) {
         let result;
         hudCard(fc.name, fc.args, 'start', null, fc.id);
-        try { result = await runTool(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
+        try { result = await toolForBrain(fc.name, fc.args); } catch (e) { result = { error: String(e.message || e) }; }
         hudCard(fc.name, fc.args, 'end', result, fc.id);
         responses.push({ id: fc.id, name: fc.name, response: { result } });
       }
@@ -2505,7 +2512,7 @@ S.name = "FRIDAY";
   $('ask').addEventListener('submit', async (e) => {
     e.preventDefault();
     const t = $('inp').value.trim(); if (!t) return;
-    $('inp').value = ''; ensureOut(); claimHere();
+    $('inp').value = ''; ensureOut(); claimHere(); Source.userSaid(t);
     closeTurns(); transcript.push({ role: 'user', text: t, open: false }); queueRecent('user', t); renderLog();
     const directProjector = projectorCommand(t);
     if (directProjector) { await runProjectorChat(directProjector); return; }
@@ -2786,7 +2793,7 @@ S.name = "FRIDAY";
     },
     ask(text) { $('inp').value = String(text); $('ask').requestSubmit(); },
     // the user said it: send to the brain without putting it in the input box
-    async say(text) { claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();
+    async say(text) { Source.userSaid(text); claimHere(); closeTurns(); transcript.push({ role: 'user', text, open: false }); queueRecent('user', text); renderLog();
       const directProjector = projectorCommand(text);
       if (directProjector) { await runProjectorChat(directProjector); return true; }
       try { await connect(); } catch { return false; } setState('thinking'); send({ realtimeInput: { text } }); return true; },

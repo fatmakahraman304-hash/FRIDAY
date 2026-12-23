@@ -1,10 +1,16 @@
 """Reminder registration must preserve separate tasks and valid OS commands."""
+import ctypes
+import json
+import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import uuid4
 from xml.etree import ElementTree
 
 from actions import reminder
@@ -52,6 +58,58 @@ class ReminderReliability(unittest.TestCase):
             # This models a Linux path even when the test suite runs on Windows.
             reminder._schedule_linux(datetime(2030, 1, 1), "job", PurePosixPath("/some dir/task.py"))
         self.assertEqual(calls, ["'/some dir/python' '/some dir/task.py'\n"])
+
+    def ring(self, os_name, shown=1):
+        """Write the program that rings and run it alone, as the system would. (what it said, did it end well, is it still there)"""
+        said, text = [], "Ali'nin \"çayı\" 🍵 \\ {hazır}"
+        with tempfile.TemporaryDirectory() as folder, patch.object(reminder, "_scripts_dir", return_value=Path(folder)):
+            path = reminder._write_notify_script("job", text, os_name, datetime(2030, 1, 2, 9, 5))
+            self.assertTrue(path.read_text(encoding="utf-8").isascii())
+            windll = SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda _o, body, title, _k: said.append((body, title)) or shown))
+            with patch.object(ctypes, "windll", windll, create=True), patch.object(sys, "argv", ["job"]), \
+                    patch.dict(sys.modules, {"winsound": SimpleNamespace(Beep=lambda *a: None)}), \
+                    patch.object(subprocess, "run", lambda args, **k: said.append(tuple(args)) or SimpleNamespace(returncode=1 - shown)), \
+                    self.assertRaises(SystemExit) as end:
+                runpy.run_path(str(path))
+            return said, text, end.exception.code, path.exists()
+
+    def test_the_program_that_rings_works_alone(self):
+        for os_name in ("windows", "mac", "linux"):
+            with self.subTest(os_name):
+                said, text, code, left = self.ring(os_name)
+                self.assertEqual((len(said), code, left), (1, 0, False))
+                self.assertIn(text, said[0])
+                self.assertIn("FRIDAY hatırlatıyor — 02.01 09:05", said[0])
+
+    def test_one_that_could_not_be_shown_is_not_thrown_away(self):
+        for os_name in ("windows", "linux"):
+            self.assertEqual(self.ring(os_name, shown=0)[2:], (1, True))
+
+    def test_waiting_reminders_of_the_broken_version_are_put_right(self):
+        old = "message = {}\ntry:\n    import plyer\nexcept Exception as e:\n    _swallowed(e)\n"
+        with tempfile.TemporaryDirectory() as folder, patch.object(reminder, "_scripts_dir", return_value=Path(folder)), \
+                patch.object(reminder, "_get_os", return_value="windows"):
+            ahead, gone = Path(folder) / "FRIDAYReminder_20300102_090500_ab12cd34.py", Path(folder) / "FRIDAYReminder_20200102_090500_ab12cd34.py"
+            for path in (ahead, gone):
+                path.write_text(old.format(json.dumps("çayı kapat")), encoding="utf-8")
+            self.assertEqual(reminder.repair_waiting(datetime(2026, 12, 23)), 1)
+            self.assertIn(ascii("çayı kapat"), ahead.read_text(encoding="utf-8"))
+            self.assertNotIn("_swallowed", ahead.read_text(encoding="utf-8"))
+            self.assertIn("_swallowed", gone.read_text(encoding="utf-8"))
+            self.assertEqual(reminder.repair_waiting(datetime(2026, 12, 23)), 0)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_windows_takes_the_task_and_opens_the_window(self):
+        name = f"FRIDAYTest_{uuid4().hex[:8]}"
+        with tempfile.TemporaryDirectory() as folder, patch.object(reminder, "_scripts_dir", return_value=Path(folder)):
+            path = reminder._write_notify_script(name, "çay", "windows", datetime.now())
+            try:
+                self.assertEqual(reminder._schedule_windows(datetime.now() + timedelta(days=1), name, path, "çay"), name)
+                self.assertEqual(subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True).returncode, 0)
+            finally:
+                subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True)
+            ran = subprocess.run([sys.executable, str(path), "--deneme"], capture_output=True, text=True, errors="replace", timeout=60)
+            self.assertEqual((ran.returncode, path.exists()), (0, False), ran.stderr)
 
 
 if __name__ == "__main__":

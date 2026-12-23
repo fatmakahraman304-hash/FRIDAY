@@ -497,6 +497,10 @@ def t_youtube():
         return _r(FAIL, "YouTube'da video bulunamadı", "YouTube sayfa yapısı değişmiş olabilir; 'pip install -U yt-dlp'.")
     info = yt._scrape_video_info(yt._extract_video_id(url) or "")
     title = (info or {}).get("title", "")
+    try:
+        yt._get_transcript(yt._extract_video_id(url) or "")          # no captions is fine; not being able to ask is not
+    except ConnectionError as exc:
+        return _r(WARN, f"YouTube'da video bulundu ama altyazı alınamadı, özetleme çalışmayabilir ({exc})")
     return _r(OK if title else WARN, f"YouTube'da video bulundu{': ' + title[:60] if title else ' ama bilgisi okunamadı'}"
               " (oynatılmadı)")
 
@@ -766,6 +770,12 @@ def tests():
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
         ("Yapay zekâ sohbetleri (ChatGPT, Claude…) hesap durumu", "Tarayıcı ve Gemini",
          simple("ai_chat", {"action": "status"}, "Yapay zekâ sohbetleri durumu", need="ChatGPT")),
+        ("WhatsApp yazışmalarının durumu", "WhatsApp",
+         simple("whatsapp", {"action": "status"}, "WhatsApp yazışmalarının durumu", need="WhatsApp")),
+        ("Telegram yazışmalarının durumu", "WhatsApp",
+         simple("message_assistant", {"platform": "telegram", "action": "status"}, "Telegram yazışmalarının durumu", need="Telegram")),
+        ("WhatsApp aramalarının durumu", "WhatsApp",
+         simple("whatsapp_call", {"action": "status"}, "WhatsApp aramalarının durumu", need="WhatsApp")),
         ("Gönderilen fotoğrafı gerçekten görüyor", "Bilgisayar kontrolü", t_vision),
         ("Her model fotoğrafı görüyor (yedekler dahil)", "Bilgisayar kontrolü", t_vision_rungs),
         ("Disk taraması", "Günlük araçlar", t_disk),
@@ -779,6 +789,8 @@ def tests():
         ("Harita: yer ve rota", "Arayüz ve HUD", t_route),
         ("Yapılacaklar listesi", "Günlük araçlar", t_todo),
         ("Odak modu", "Günlük araçlar", t_focus),
+        ("Proje hafızası", "Günlük araçlar", simple("project_memory", {"action": "list"}, "Proje hafızası")),
+        ("Düzeltmelerden öğrenilen kurallar", "Günlük araçlar", simple("learned_rules", {"action": "list"}, "Öğrenilen kurallar")),
         ("Satranç", "Günlük araçlar", t_chess),
         ("Kesin hesap", "Günlük araçlar", t_studio_math),
         ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),
@@ -832,6 +844,25 @@ def tests():
         ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
         ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
+        ("Belgelerde arama", "Günlük araçlar", simple("my_documents", {"action": "status"}, "Belgelerde arama")),
+        ("Sayfa takibi", "Günlük araçlar", simple("page_watch", {"action": "list"}, "Sayfa takibi")),
+        ("Dikte", "Günlük araçlar", simple("dictation", {"action": "status"}, "Dikte")),
+        ("Toplantı notu", "Günlük araçlar", simple("meeting_notes", {"action": "last"}, "Toplantı notu")),
+        ("MCP bağlantıları", "Günlük araçlar", simple("mcp_servers", {"action": "list"}, "MCP bağlantıları")),
+        ("Gelen IFC modeli", "Günlük araçlar", simple("ifc_model", {"action": "report"}, "Gelen IFC modeli")),
+        ("Belge karşılaştırma", "Günlük araçlar", simple("doc_compare", {"action": "compare"}, "Belge karşılaştırma")),
+        ("PDF araçları", "Günlük araçlar", simple("pdf_tools", {"action": "merge"}, "PDF araçları", "Hangi dosyaları")),
+        ("Dosya düzeni", "Günlük araçlar", simple("file_tidy", {"action": "find"}, "Dosya düzeni", "Hangi klasör")),
+        ("Sunum hazırlama", "Günlük araçlar", simple("presentation", {"title": ""}, "Sunum hazırlama", "ne hakkında")),
+        ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
+        ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),
+        ("Gider defteri", "Günlük araçlar", simple("expenses", {"action": "summary"}, "Gider defteri")),
+        ("Bilgisayar güvenliği", "Günlük araçlar", simple("pc_security", {"action": "status"}, "Bilgisayar güvenliği")),
+        ("Alışkanlık takibi", "Günlük araçlar", simple("habits", {"action": "list"}, "Alışkanlık takibi")),
+        ("Kaynakça", "Günlük araçlar", simple("sources", {"action": "list"}, "Kaynakça")),
+        ("Tekrar kartları", "Günlük araçlar", simple("flashcards", {"action": "list"}, "Tekrar kartları")),
+        ("Klasör yedeği", "Günlük araçlar", simple("folder_backup", {"action": "list"}, "Klasör yedeği")),
+        ("Göstererek öğretme", "Günlük araçlar", simple("show_me", {"action": "list"}, "Göstererek öğretme")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",
          simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,

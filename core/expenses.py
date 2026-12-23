@@ -1,0 +1,156 @@
+"""
+The user's own ledger of what was spent: by day, category and project. Kept only on this computer, in kuruş, never in the shared memory.
+
+Every total is added up here, from what was entered; currencies are never mixed or converted.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import uuid
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+
+CURRENCIES = {"TRY": "TL", "USD": "USD", "EUR": "EUR", "GBP": "GBP"}
+MOST = 10_000_000_00
+_lock = threading.RLock()
+
+
+def _path() -> Path:
+    from core.identity import data_home
+    return data_home() / "giderler.json"
+
+
+def load() -> dict:
+    from core import statefile
+    data = statefile.read(_path(), {})
+    data = data if isinstance(data, dict) else {}
+    return {"items": [i for i in data.get("items") or [] if isinstance(i, dict) and isinstance(i.get("kurus"), int)], "limits": dict(data.get("limits") or {})}
+
+
+def _save(data: dict) -> None:
+    from core import statefile
+    if not statefile.write(_path(), data):
+        raise OSError("gider defteri yazılamadı")
+
+
+def kurus(value) -> int | None:
+    """1.250,50 · 1250.5 · 1250 → 125050 · 125050 · 125000. None when it is not a sum above zero."""
+    t = re.sub(r"[^\d.,-]", "", str(value if value is not None else ""))
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d{1,2})?", t):
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3},\d{3}", t):
+        return None                                                # 12,500: twelve and a half, or twelve thousand five hundred? asked, not guessed
+    elif re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d{1,2})?", t):
+        t = t.replace(",", "")
+    t = t.replace(",", ".")
+    if not re.fullmatch(r"\d+(\.\d+)?", t):
+        return None
+    whole, _, part = t.partition(".")
+    n = int(whole) * 100 + int((part + "00")[:2]) + (1 if len(part) > 2 and part[2] >= "5" else 0)
+    return n if 0 < n <= MOST else None
+
+
+def tl(n: int, currency: str = "TRY") -> str:
+    whole = f"{n // 100:,}".replace(",", ".")
+    return f"{whole}{f',{n % 100:02d}' if n % 100 else ''} {CURRENCIES.get(currency, currency)}"
+
+
+def add(amount: int, what: str, category: str = "", project: str = "", day: date | None = None, currency: str = "TRY") -> dict:
+    item = {"id": uuid.uuid4().hex[:8], "day": (day or date.today()).isoformat(), "kurus": amount, "currency": currency, "what": what[:120],
+            "category": category[:40] or "Diğer", "project": project[:60]}
+    with _lock:
+        data = load()
+        data["items"].append(item)
+        _save(data)
+    return item
+
+
+def remove(item_id: str) -> None:
+    with _lock:
+        data = load()
+        data["items"] = [i for i in data["items"] if i.get("id") != item_id]
+        _save(data)
+
+
+def set_limit(amount: int | None, category: str = "") -> None:
+    with _lock:
+        data = load()
+        if amount is None:
+            data["limits"].pop(category, None)
+        else:
+            data["limits"][category] = amount
+        _save(data)
+
+
+def fold(text: str) -> str:
+    from core.library import fold as f
+    return f(text)
+
+
+def pick(items: list[dict], month: str = "", category: str = "", project: str = "", words: str = "") -> list[dict]:
+    """month: YYYY-MM or YYYY"""
+    return sorted((i for i in items if i["day"].startswith(month) and (not category or fold(category) == fold(i["category"])) and
+                   (not project or fold(project) in fold(i["project"])) and (not words or fold(words) in fold(i["what"]))), key=lambda i: i["day"])
+
+
+def totals(items: list[dict], by: str = "") -> dict:
+    """{currency: kuruş}, or with `by` {(value, currency): kuruş}"""
+    out: dict = defaultdict(int)
+    for i in items:
+        out[(i[by] or "—", i["currency"]) if by else i["currency"]] += i["kurus"]
+    return dict(out)
+
+
+def sums(items: list[dict]) -> str:
+    return " + ".join(tl(n, c) for c, n in sorted(totals(items).items(), key=lambda t: t[0] != "TRY")) or "0 TL"
+
+
+def over(data: dict, month: str, category: str) -> list[str]:
+    """What the month's limits say after an entry in this category (TL only)."""
+    out = []
+    for name in ("", category):
+        limit = next((v for k, v in data["limits"].items() if fold(k) == fold(name)), None)
+        if limit:
+            spent = totals(pick(data["items"], month, category=name)).get("TRY", 0)
+            if spent > limit:
+                out.append(f"{name or 'Aylık'} sınırı {tl(spent - limit)} aşıldı")
+            elif spent * 10 >= limit * 8:
+                out.append(f"{name or 'Aylık'} sınırına {tl(limit - spent)} kaldı")
+    return out
+
+
+def write_xlsx(items: list[dict], folder: Path, title: str) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    from core.office_text import printable
+    from core.survey import _free
+    items = printable(items)
+    book = Workbook()
+    s = book.active
+    s.title = "Giderler"
+    s.append(["Gün", "Ne", "Kategori", "Proje", "Tutar", "Para"])
+    for i in items:
+        s.append([date.fromisoformat(i["day"]), i["what"], i["category"], i["project"], i["kurus"] / 100, CURRENCIES.get(i["currency"], i["currency"])])
+        for c in (2, 3, 4):
+            s.cell(s.max_row, c).data_type = "s"                   # a name that begins with "=" is text, not a formula
+        s.cell(s.max_row, 1).number_format, s.cell(s.max_row, 5).number_format = "dd.mm.yyyy", "#,##0.00"
+    last = s.max_row
+    t = book.create_sheet("Özet")
+    t.append(["Kategori", "Para", "Toplam"])
+    for name, cur in sorted(totals(items, "category")):
+        t.append([name, CURRENCIES.get(cur, cur), None])
+        n = t.max_row
+        t.cell(n, 1).data_type = "s"
+        t.cell(n, 3).value = f"=SUMIFS(Giderler!E2:E{last},Giderler!C2:C{last},A{n},Giderler!F2:F{last},B{n})"
+        t.cell(n, 3).number_format = "#,##0.00"
+    for sheet, widths in ((s, (12, 34, 18, 22, 14, 8)), (t, (22, 8, 16))):
+        sheet.freeze_panes = "A2"
+        for cell, w in zip(sheet[1], widths, strict=True):
+            cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="D6F3FF")
+            sheet.column_dimensions[cell.column_letter].width = w
+    path = _free(folder, re.sub(r"[^\w-]+", "-", f"Giderler-{title}").strip("-"), ".xlsx")
+    book.save(path)
+    return path

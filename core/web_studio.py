@@ -31,6 +31,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from core.statefile import put_text
+
 ROOT = Path.home() / "Documents" / "FRIDAY" / "Web Tasarımları"
 MODEL_TIMEOUT_MS = 240_000
 
@@ -104,8 +106,8 @@ def undo(d: Path) -> bool:
     v = versions(d)
     if len(v) < 2:
         return False
-    v[-1].unlink()
-    (d / "index.html").write_text(v[-2].read_text("utf-8"), "utf-8")
+    put_text(d / "index.html", v[-2].read_text("utf-8"))
+    v[-1].unlink()                                     # only once the older page is really back
     return True
 
 
@@ -312,12 +314,26 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def send_head(self):
+        """Only the sites and games that were opened, only to this computer's own address. The folder above them also holds
+        meeting notes and the like, and a page a model wrote runs in here: it must not be able to read them."""
+        name = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        path = Path(self.translate_path(self.path)).resolve()
+        if name not in ("127.0.0.1", "localhost") or not any(path == d or d in path.parents for d in list(_shown)):
+            self.send_error(404)
+            return None
+        return super().send_head()
+
+    def list_directory(self, path):
+        self.send_error(404)
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
 
 _srv = {"server": None, "root": None}
+_shown: set[Path] = set()                          # the folders url_for() was asked for
 _srv_lock = threading.Lock()
 
 
@@ -343,6 +359,7 @@ def url_for(d: Path, root: Path | None = None) -> str:
     (Documents/FRIDAY), so opening a game never closes a site's preview."""
     from urllib.parse import quote
     d = Path(d)
+    _shown.add(d.resolve())
     return f"{serve(d.parent.parent)}/{quote(d.parent.name)}/{quote(d.name)}/index.html?v={int(time.time())}"
 
 

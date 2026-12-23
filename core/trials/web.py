@@ -153,6 +153,25 @@ def _youtube(_tmp):
     return True, "video açıldı; bulunamayınca arama sayfası açıldı ve öyle söylendi"
 
 
+@trial("youtube_words", "sahte YouTube ve model")
+def _youtube_words(_tmp):
+    from unittest.mock import create_autospec
+
+    from youtube_transcript_api import FetchedTranscriptSnippet, Transcript, TranscriptList, YouTubeTranscriptApi
+
+    from actions import youtube_video as yt
+    words, found, api = (create_autospec(k, instance=True) for k in (Transcript, TranscriptList, YouTubeTranscriptApi))     # the installed library's own shape
+    words.fetch.return_value = [FetchedTranscriptSnippet(t, i, 1.0) for i, t in enumerate(("barok müzik", "1600'lerde başladı"))]
+    found.find_manually_created_transcript.return_value = words
+    api.list.return_value = found
+    asked = []
+    with patch.object(yt, "YouTubeTranscriptApi", lambda: api), \
+            patch.object(yt, "_summarize_with_gemini", lambda text, _url: asked.append(text) or "Barok müzik üzerine."):
+        text = use("youtube_video", {"action": "summarize", "url": "https://youtu.be/abcdefghijk"}, Screen())
+    need(asked == ["barok müzik 1600'lerde başladı"] and "Barok müzik üzerine." in text, f"altyazı okunamadı: {text[:160]}")
+    return True, "altyazı okundu ve özetlendi"
+
+
 @trial("research_run", "sahte kaynaklar ve model")
 def _research(_tmp):
     from core.tasks import research as r
@@ -385,3 +404,85 @@ def _whatsapp(_tmp):
     need(asked and "Ali Usta" in asked[0][1] and "10'da" in asked[0][1], f"onayda kişi ve mesaj görünmüyor: {asked}")
     need(not sent, "'hayır' denince mesaj gönderildi")
     return True, "kişi ve mesaj onayda gösterildi; 'hayır' denince gönderilmedi"
+
+
+@trial("whatsapp_chat", "sahte WhatsApp ile")
+def _whatsapp_chat(tmp):
+    """Somebody writes → it is told; handed over → every answer is answered; the AI says that it is one."""
+    from pathlib import Path
+    from core import whatsapp_chat as wc
+    talk, now = [{"id": "1", "out": False, "text": "Merhaba", "media": ""}], [1000.0]
+
+    class Phone:
+        def chats(self):
+            return [{"title": "Deneme Kişi", "unread": 0 if talk[-1]["out"] else 1, "preview": talk[-1]["text"], "group": False}]
+
+        def open_chat(self, title, phone=""):
+            return title
+
+        def read(self):
+            return {"title": "Deneme Kişi", "draft": "", "group": False, "messages": list(talk)}
+
+        def send(self, title, text, last):
+            talk.append({"id": str(len(talk) + 1), "out": True, "text": text, "media": ""})
+            return "sent", talk[-1]["id"]
+
+    scr = Screen()
+    me = wc.Assistant(Phone(), lambda *_: {"reply": "Yarın 15:00 olur mu?"}, Path(tmp) / "wp.json", clock=lambda: now[0])
+    me.ui, me.start = scr, lambda: None
+    me._told = {}
+    me.watching = True
+    me.tick()
+    me.watching = False
+    job = me.take_over("Deneme Kişi", "", "randevu")
+
+    def ticks():
+        for _ in range(3):
+            me.tick()
+            now[0] += wc.SETTLE + 1
+    ticks()
+    need(talk[-1]["out"] and "yapay zekâ" in talk[-1]["text"], f"kendini tanıtmadı: {talk[-1]}")
+    talk.append({"id": "x", "out": False, "text": "olur", "media": ""})
+    ticks()
+    need([m["out"] for m in talk] == [False, True, False, True], f"yanlış sıra: {talk}")
+    me.stop(job)
+    talk.append({"id": "y", "out": False, "text": "alo", "media": ""})
+    ticks()
+    need(len(talk) == 5, "'bırak' denince de yazdı")
+    return True, "her mesaja bir kez cevap verdi, yapay zekâ olduğunu söyledi, 'bırak' denince sustu"
+
+
+@trial("whatsapp_book")
+def _whatsapp_book(tmp):
+    """The address book: read, one entry per number, found by name and by number."""
+    from pathlib import Path
+    from core import whatsapp_contacts as book
+    with patch.object(book, "FILE", Path(tmp) / "rehber.json"):
+        vcf = Path(tmp) / "rehber.vcf"
+        vcf.write_text("BEGIN:VCARD\nFN:Deneme Kişi\nTEL:0533 000 00 01\nEND:VCARD\n", "utf-8")
+        book.import_file(vcf)
+        got = book.import_file(vcf)
+        need(got["total"] == 1 and got["added"] == 0, f"aynı kişi iki kez: {got}")
+        need(book.find("deneme kisi") == book.find("+90 533 000 00 01") != [], "kişi bulunamadı")
+    return True, "kişi bir kez kaydedildi, adıyla ve numarasıyla bulundu"
+
+
+@trial("whatsapp_call", "sahte arama ve ses ile")
+def _whatsapp_call(tmp):
+    """A call rings → answered when the owner does not → the AI says what it is → note kept → hung up, line given back."""
+    from pathlib import Path
+    from core import whatsapp_call as wc
+    from core.trials._call import FakeLine, voice
+    line, scr = FakeLine("ringing", name="Deneme Kişi"), Screen()
+    desk = wc.CallDesk(line, voice([("out", "Merhaba, ben FRIDAY, yapay zekâ asistanıyım."), ("audio", b"\0" * 480), ("turn", None),
+                                    ("in", "Yarın üçte gelsin"), ("tool", ("1", "leave_note", {"text": "yarın 15:00"})),
+                                    ("tool", ("2", "end_call", {})), ("turn", None)]),
+                       Path(tmp) / "arama.json", sleep=lambda s: time.sleep(0.01), poll=0.01)
+    desk.ui = scr
+    with patch("core.gemini.text", return_value="Yarın 15:00."):
+        desk.answer()
+        need(_until(lambda: line.done("disarm") and not desk._busy.locked()), f"arama kapanmadı: {line.did}")
+        need(_until(lambda: any("bitti" in str(x) for x in scr.logs) if hasattr(scr, "logs") else True), "sonuç söylenmedi")
+    need(line.did.index("arm") < line.did.index("answer"), "ses hattı aramadan önce hazır değildi")
+    need("hangup" in line.did and "audio" in line.did, f"konuşmadı ya da kapatmadı: {line.did}")
+    return True, "aramayı açtı, kendini tanıttı, notu aldı, kapatıp hattı bıraktı"

@@ -4,6 +4,8 @@
                              <name>.bozuk and the last good copy (<name>.bak) is used
     write(path, value)    -> True when it is on the disk. The new text is complete before it takes the old one's place,
                              so at any moment the file is either the old or the new one, never a piece of one.
+    with changing(path):     reading, changing and writing as one step. The phone, the voice and a background job can all
+                             add to the same list at the same moment; without this the last one writes over the others
 
 Nothing here raises: a state file is never worth stopping FRIDAY for. What went wrong is noted once per file.
 """
@@ -11,12 +13,15 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 _locks: dict[str, threading.Lock] = {}
+_changes: dict[str, threading.RLock] = {}
 _guard = threading.Lock()
 _told: set[str] = set()
 
@@ -24,6 +29,15 @@ _told: set[str] = set()
 def _lock(path: Path) -> threading.Lock:
     with _guard:
         return _locks.setdefault(str(path), threading.Lock())
+
+
+@contextmanager
+def changing(path):
+    """Hold this around read → change → write. Safe to nest; nothing slow (network, model) belongs inside."""
+    with _guard:
+        lock = _changes.setdefault(os.path.abspath(path), threading.RLock())
+    with lock:
+        yield
 
 
 def _note(path: Path, what: str) -> None:
@@ -97,6 +111,44 @@ def write(path, value, indent=1) -> bool:
                     tmp.unlink(missing_ok=True)
                 except OSError:
                     _note(path, "geçici dosya kaldırılamadı")
+
+
+def put_text(path, text: str, encoding: str = "utf-8", newline: str | None = None) -> None:
+    """Replace a file somebody may care about — the user's own, a project's — whole or not at all. Unlike write() it
+    raises, so the caller says it did not happen; the old file is then as it was. (Opening a file to write empties it
+    first: with a full disk that was the end of the old text.)"""
+    path = Path(os.path.realpath(path))                      # through a link to the file itself, the link stays
+    try:
+        fd, name = tempfile.mkstemp(prefix=f".{path.name[:40]}-", suffix=".tmp", dir=path.parent)
+    except PermissionError:                                  # a folder where nothing may be added, a file that may be changed
+        if not path.exists():
+            raise
+        data = text.replace("\n", os.linesep if newline is None else newline or "\n").encode(encoding)
+        old = path.read_bytes()
+        try:
+            path.write_bytes(data)
+        except OSError:
+            path.write_bytes(old)
+            raise
+        return
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, newline=newline) as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            if not os.access(path, os.W_OK):
+                raise PermissionError(13, "salt okunur dosya", str(path))
+            shutil.copymode(path, tmp)
+        elif os.name != "nt":
+            mask = os.umask(0)
+            os.umask(mask)
+            tmp.chmod(0o666 & ~mask)                         # as an ordinary new file, not mkstemp's owner-only one
+        with _lock(path):
+            _replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _keep_good_copy(path: Path, new: str) -> None:

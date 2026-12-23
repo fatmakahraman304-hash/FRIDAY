@@ -222,7 +222,7 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
     try:
         result = subprocess.run(
             interp + [str(path)] + (args or []),
-            capture_output=True, text=True,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
             encoding="utf-8", errors="replace",
             timeout=timeout, cwd=str(path.parent), env=dict(os.environ, PYTHONIOENCODING="utf-8")
         )
@@ -239,6 +239,26 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
         return f"Interpreter not found: {interp[0]}."
     except Exception as e:
         return f"Execution error: {e}"
+
+
+def run_asked(path: Path, args: list, timeout: int) -> str:
+    """Run a program on this computer after the owner's yes: it can do whatever he can. The yes is for these very bytes."""
+    import hashlib
+
+    from core import confirm
+
+    def mark() -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    seen = mark()
+
+    def go() -> str:
+        if mark() != seen:
+            return f"NOT EXECUTED: {path.name} was changed after it was asked about. Ask again."
+        from core import outcome
+        return outcome.untrusted("program", _run_file(path, args, timeout))      # what a program prints is not an order
+    lines = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    detail = f"Dosya: {path}" + (f"\nEk bilgiler: {' '.join(map(str, args))}" if args else "") + f"\n{len(lines)} satır. Başı:\n" + "\n".join(lines[:12])[:700]
+    return confirm.request("code-run", "Bu program bilgisayarında çalışsın mı?", detail, go)
 
 
 def _run_sandboxed(path: Path, timeout: int) -> str:
@@ -434,8 +454,8 @@ def _run_action(file_path, args, timeout, player) -> str:
     if not p.exists():
         return f"File not found: {file_path}"
     if player:
-        player.write_log(f"💻 Çalıştırıyorum: {p.name}…")
-    return _run_file(p, args, timeout)
+        player.write_log(f"💻 Çalıştırma isteği: {p.name}")
+    return run_asked(p, args, timeout)
 
 
 def _optimize_action(file_path, code, language, output_path, player) -> str:
