@@ -210,6 +210,23 @@ alabiliyordu; bu izin son konuşmaları ve Friday'in dediklerini gösterir, komu
 Sağlam çıkanlar: Chrome köprüsü (eşleştirme sırrı ve Origin), Blender bağlantısı (anahtar). `/api/info` oturumsuz olarak bilgisayar adını, sürümü ve
 Friday'in durumunu verir; cihaz bulma buna dayanır.
 
+## Döngü 13 (2026-12-23, dal `friday/evrim-13`) — hatırlatıcı gerçekten çalıyor mu?
+
+**Bulunan hata (main'de de var):** Hatırlatıcı, Friday kapalıyken çalsın diye küçük bir program yazıp Windows'un zamanlayıcısına verir. Bu programın
+içindeki her hata satırı, o programda bulunmayan bir işlevi çağırıyordu; `plyer` kurulu değilse (kurulum listesinde yok) hiçbir şey göstermeden
+çöküyordu. Denetim yalnız "görev kuruldu mu" diye baktığı için "çalışıyor" diyordu. Friday açıkken sesli söyleme ayrı bir yoldur ve çalışıyordu.
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Friday kapalıyken hatırlatma | hiçbir şey görünmüyordu | sen kapatana kadar duran bir pencere; ek paket istemez |
+| Daha önce kurulmuş, günü gelmemiş hatırlatıcılar | çökecekti | Friday açılınca onarılır |
+| Zamanı geçen görevler | zamanlayıcıda birikiyordu | kendiliğinden silinir (yalnız yeni kurulanlar) |
+| "22:00–02:00 arası her 30 dakikada" | "zamanı geçti" denip kurulmuyordu | gece yarısını aşar |
+| Sessiz saate denk gelen tek seferlik hatırlatma (rutin olarak, sessiz saate uyacak biçimde kurulmuşsa) | siliniyordu | sessiz saat bitince söylenir |
+| Projede "29.02" | hata | sonraki artık yıl |
+
+Tekrar kuralları 400 rastgele örnekte dakika dakika hesapla karşılaştırıldı: 0 fark. Denetim artık pencereyi de 2 saniye açıp deniyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
