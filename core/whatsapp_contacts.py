@@ -149,6 +149,18 @@ def is_group(name: str) -> bool:
     return fold(name) in {fold(g) for g in load()["groups"]}
 
 
+def find_groups(name: str) -> list:
+    """Group names: the exact one, else those holding all the words said ("aile grubu" finds "Aile")."""
+    want, groups = fold(name), load()["groups"]
+    exact = [g for g in groups if fold(g) == want]
+    if exact:
+        return exact
+    words = [w for w in want.split() if w not in ("grup", "grubu", "grubuna", "grubunda", "group")]
+    if not words or words == want.split():             # no word "grup": people are meant first
+        return []
+    return [g for g in groups if all(any(t.startswith(w) for t in fold(g).split()) for w in words)]
+
+
 def find(name: str) -> list:
     """Exact name or number first; otherwise everyone whose name holds all the words said."""
     want, people = fold(name), load()["people"]

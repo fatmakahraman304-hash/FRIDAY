@@ -10,9 +10,10 @@
     hangup: /^(end|leave|hang ?up|cancel)( the)? call$|^hang ?up$|^aramayı (bitir|sonlandır|kapat|iptal et)$|^aramadan (ayrıl|çık)$|^(çağrıyı|görüşmeyi) (bitir|sonlandır|kapat)$/i,
     dial: /^((start )?(a )?voice call|(sesli )?ara|sesli arama( başlat)?|sesli arama yap|call|start call|aramayı başlat)$/i,
   };
+  const JOIN = /^(join|open)( (voice |video )?call)?$|^(aramaya )?katıl$/i;       // group calls; only beside "decline" or in the call window
   const ICON = {answer: /call-?accept|accept-?call|answer/i, decline: /call-?(decline|reject)/i, hangup: /call-?end|end-?call|hang-?up/i,
                 dial: /^(?!.*video).*(voice-?call|audio-?call|ic-call|^call$)/i};
-  const NOT_NAME = /call|arama|arıyor|aranıyor|çalıyor|ringing|calling|whatsapp|görüntülü|sesli|encrypted|şifreli|^\d{1,2}:\d{2}(:\d{2})?$|mute|mikrofon|sessiz|minimi|küçült/i;
+  const NOT_NAME = /call|arama|arıyor|aranıyor|çalıyor|ringing|calling|whatsapp|görüntülü|sesli|encrypted|şifreli|^\d{1,2}:\d{2}(:\d{2})?$|mute|^from |^kimden|participant|katılımcı|mikrofon|sessiz|minimi|küçült/i;
   const shown = e => { const c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && !e.closest('[hidden]'); };
   const buttons = (root = document) => [...root.querySelectorAll('button, [role="button"], [role="menuitem"]')].filter(shown);
   const find = (what, root) => { const all = buttons(root);
@@ -32,8 +33,16 @@
       if (!kids.length || !kids.some(k => clean(k.textContent) && /^(DIV|P|H\d|SPAN|LI|SECTION|HEADER)$/.test(k.tagName))) { const t = clean(n.textContent); if (t) out.push(t); }
       else kids.forEach(walk); };
     walk(c); return out; };
+  function ringer() {                                // "decline" and the button that takes the call, in the same box
+    const decline = find('decline');
+    for (let box = decline && decline.parentElement, i = 0; box && i < 14; box = box.parentElement, i++) {
+      const yes = find('answer', box) || buttons(box).find(b => JOIN.test(label(b)));
+      if (yes) return {answer: yes, decline};
+    }
+    return {answer: null, decline};
+  }
   function state() {
-    const answer = find('answer'), decline = find('decline'), hang = find('hangup');
+    const {answer, decline} = ringer(), hang = find('hangup');
     if (answer && decline) {
       const t = lines(around(answer, decline)), all = t.join(' ');
       return {phase: 'ringing', name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup/i.test(all)};
@@ -53,7 +62,7 @@
       if (!title || now.toLocaleLowerCase('tr') !== clean(title).toLocaleLowerCase('tr')) return {ok: false, why: 'başka sohbet açık', labels: []};
     }
     const root = what === 'dial' ? document.querySelector('#main header') : document;
-    let b = root && find(what, root);
+    let b = what === 'answer' ? ringer().answer : root && find(what, root);
     if (what === 'dial' && !b) b = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="application"]')].map(r => find('dial', r)).find(Boolean);
     if (!b) return {ok: false, why: 'düğme yok', labels: (root ? buttons(root) : []).map(x => label(x) || icon(x)).filter(Boolean).slice(0, 12)};
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(n => b.dispatchEvent(
@@ -62,7 +71,7 @@
     return {ok: true};
   }
   function confirmDial() {                           // a small menu or question after the call button
-    const b = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="application"]')].map(r => find('dial', r)).find(Boolean);
+    const b = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="application"]')].map(r => find('dial', r) || buttons(r).find(x => JOIN.test(label(x)))).find(Boolean);
     if (b) b.click();
     return {ok: !!b};
   }

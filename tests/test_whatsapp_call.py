@@ -139,6 +139,18 @@ class InChromium(unittest.TestCase):
         self.assertNotEqual(self.page.evaluate("window.real"), "ok")                # the real device was asked, and there is none here
         self.assertEqual(self.page.evaluate("window.__sound.length"), 0)
 
+    def test_a_group_call_is_joined_without_the_camera(self):
+        self.page.evaluate("ring('🦋🧿', 'Group video call', 'audio')")
+        self.page.evaluate("""() => { document.querySelector('[aria-label=Decline]').setAttribute('aria-label', 'Ignore'); document.querySelector('#acc').setAttribute('aria-label', 'Join');
+          document.body.insertAdjacentHTML('afterbegin', '<button aria-label="Open" onclick="window.wrong = 1">x</button>'); }""")
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["name"], st["group"]), ("ringing", "🦋🧿", True))
+        self.ask("arm")
+        self.assertEqual(self.page.evaluate("navigator.mediaDevices.getUserMedia({video: true}).then(() => 'camera', e => e.name)"), "NotFoundError")
+        self.assertEqual(self.page.evaluate("navigator.mediaDevices.getUserMedia({video: true, audio: true}).then(s => s.getVideoTracks().length)"), 0)
+        self.assertTrue(self.ask("press", what="answer")["ok"])
+        self.assertEqual(self.page.evaluate("[constraintsSeen, window.wrong]"), [1, None])
+
     def test_dial_only_rings_the_chat_that_was_meant(self):
         self.ask("arm")
         self.assertFalse(self.ask("press", what="dial", data="Ayşe")["ok"])
@@ -195,18 +207,40 @@ class Desk(unittest.TestCase):
         self.assertIn("Merhaba, ben FRIDAY, Murat adına konuşan yapay zekâ asistanıyım", v.systems[0])
         self.assertIn("Özet.", d.ui.shown[0][1])
 
-    def test_groups_and_video_are_only_told(self):
-        for more in ({"group": True}, {"video": True}):
-            line = FakeLine("ringing", name="Aile", **more)
-            d, _ = self.desk(line, HELLO, clock=lambda: self.now)
-            self.now = 0
+    def test_groups_need_their_own_yes(self):
+        for yes in (False, True):
+            line = FakeLine("ringing", name="Aile", group=True, video=True)
+            d, v = self.desk(line, HELLO + BYE, clock=lambda: self.now)
+            d.groups = yes
+            self.now = 1
             since = d.tick(0.0)
             self.now = 100
             d.tick(since)
-            self.assertNotIn("answer", line.did)
             self.assertTrue(any("Aile arıyor" in x for x in d.ui.logs))
-            with self.assertRaises(wc.WhatsAppError):
-                d.answer()
+            if yes:
+                self.over(d)
+                self.assertIn("GROUP call", v.systems[0])
+            self.assertEqual("answer" in line.did, yes)
+
+    def test_in_a_group_she_is_heard_only_when_addressed(self):
+        line = FakeLine("ringing", name="Aile", group=True)
+        now = [0.0]
+
+        def later():
+            now[0] += wc.FOLLOW_UP + 1
+        script = [("audio", b"1"), *HELLO, later,
+                  ("in", "Ali yemek hazır mı"), ("out", "Bilmiyorum."), ("audio", b"2"), ("turn", None),            # among themselves
+                  ("out", "Buyurun Ali Bey."), ("audio", b"3"), ("in", "Friday, Murat nerede?"), ("audio", b"4"), ("turn", None),
+                  ("in", "Peki ne zaman gelir"), ("out", "Sorayım."), ("audio", b"5"), ("turn", None)] + BYE
+        d, _ = self.desk(line, script, clock=lambda: now[0])
+        heard = []
+        order = line.order
+        line.order = lambda cmd, **k: (heard.append(base64.b64decode(k["data"])) if cmd == "audio" else None, order(cmd, **k))[1]
+        d.answer()
+        self.over(d)
+        self.assertEqual(heard, [b"1", b"3", b"4", b"5"])
+        self.assertNotIn("Bilmiyorum", d.ui.shown[0][1])
+        self.assertIn("Buyurun Ali Bey", d.ui.shown[0][1])
 
     def test_calling_somebody_with_a_question_for_the_owner(self):
         line = FakeLine()
@@ -279,6 +313,7 @@ class Desk(unittest.TestCase):
                 patch.object(plug, "_background"), patch("plugins.whatsapp._who", lambda n: ({"name": n, "phone": ""}, "")):
             plug.run({"action": "call", "name": "Ahmet Usta", "goal": "randevu"})
             self.assertEqual(asked.call_count, 1)
+            self.assertNotIn("grup", asked.call_args.args[2].lower())
             d.approved = ["ahmet usta"]
             self.assertIn("status=started", plug.run({"action": "call", "name": "Ahmet Usta", "goal": "randevu"}))
             self.assertEqual(asked.call_count, 1)

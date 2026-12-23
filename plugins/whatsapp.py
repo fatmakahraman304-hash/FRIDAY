@@ -17,7 +17,7 @@ PLUGIN = {
     "description": (
         "FRIDAY as the user's assistant on WhatsApp. Whether something is being followed is known ONLY from this tool, never "
         "from what was said before: call it every time the user asks. action='take_over': FRIDAY herself CARRIES ON a whole conversation with "
-        "one person, answering every reply ('onunla sen ilgilen', 'Ahmet'le iletişime geç', 'Ayşe'ye yaz randevu alsın'); "
+        "one person or in one GROUP (there she speaks up only when it concerns her or the user), answering every reply ('onunla sen ilgilen', 'Ahmet'le iletişime geç', 'Ayşe'ye yaz randevu alsın'); "
         "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
         "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
         "how the conversations go. The user's yes is asked ONCE per person: while a conversation runs FRIDAY answers by "
@@ -30,7 +30,7 @@ PLUGIN = {
         "properties": {
             "action": {"type": "STRING", "description": "take_over | tell | stop | forget | status | watch_on | watch_off | "
                                                         "sync_contacts | import_contacts | contacts | find"},
-            "name": {"type": "STRING", "description": "the person, as saved in WhatsApp, or a phone number"},
+            "name": {"type": "STRING", "description": "the person or group, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "take_over: what to achieve and what is allowed, in the user's words"},
             "message": {"type": "STRING", "description": "tell: what the user decided or wants said"},
             "path": {"type": "STRING", "description": "import_contacts: the file"},
@@ -66,8 +66,11 @@ def _background(player, title, work):
 def _who(name: str):
     """(person, '') or (None, what to ask)."""
     from core import whatsapp_contacts as book
-    if book.is_group(name):
-        return None, outcome.failed("whatsapp", "that is a group; FRIDAY does not write in groups on her own", name=name)
+    groups = book.find_groups(name)
+    if len(groups) > 1:
+        return None, outcome.ask("whatsapp", "Which of these groups is meant?", options=", ".join(groups[:6]))
+    if groups:
+        return {"name": groups[0], "phone": "", "group": True}, ""
     found = book.find(name)
     if len(found) > 1:
         options = ", ".join(f"{p['name']} (+{p['phone']})" if p["phone"] else p["name"] for p in found[:6])
@@ -78,7 +81,13 @@ def _who(name: str):
     number = book.digits(name)
     if len(number) >= 10:
         return {"name": "+" + number, "phone": number}, ""
-    return {"name": name, "phone": ""}, ""        # not in the saved list: only an exact chat title will open
+    return {"name": name, "phone": "", "unknown": True}, ""        # not in the saved list: only an exact chat title will open
+
+
+def group_words(person: dict) -> str:
+    if person.get("group"):
+        return " Yazdıklarını ve söylediklerini gruptaki herkes görür, duyar; yalnız gerektiğinde karışır."
+    return " Rehberinde bulamadım; bu bir grupsa herkes görür." if person.get("unknown") else ""
 
 
 def _take_over(me, player, name, goal):
@@ -99,9 +108,9 @@ def _take_over(me, player, name, goal):
         _background(player, "WhatsApp yazışması",
                     lambda: (go(), f"{person['name']} ile yazışmaya devam ediyorum.")[1])
         return outcome.started("whatsapp", person=person["name"], note="already approved; going on, no question needed")
-    detail = (f"Kişi: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nAmaç: {goal}\n"
+    detail = (f"{'Grup' if person.get('group') else 'Kişi'}: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nAmaç: {goal}\n"
               "FRIDAY kendini yapay zekâ asistanın olarak tanıtır ve sen 'bırak' diyene kadar gelen mesajlara cevap verir.\n"
-              "Bu kişi için bir daha onay sorulmaz.")
+              "Bir daha onay sorulmaz." + group_words(person))
     return confirm.request("whatsapp_take_over", "Bu kişiyle FRIDAY yazışsın mı?", detail, go,
                            risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına yazışma"))
 

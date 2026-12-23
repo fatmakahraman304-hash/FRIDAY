@@ -22,6 +22,9 @@ class FakeLine:
         self.did.append(f"open {name}")
         return name
 
+    def read(self):
+        return {"group": ""}
+
     def look(self):
         if self.phase == "dialing" and self.after_dial:
             self.phase = self.after_dial.pop(0)

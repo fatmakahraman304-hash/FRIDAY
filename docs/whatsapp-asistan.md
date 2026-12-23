@@ -4,7 +4,7 @@ FRIDAY, WhatsApp Web'i senin Chrome'unda arka planda kullanır (FRIDAY Köprüs�
 
 | Söyle | Ne olur |
 |---|---|
-| "WhatsApp'ı takip et" | Biri yazınca kim olduğunu söyler. Sohbeti açmaz, mesaj okundu görünmez. Gruplar söylenmez. |
+| "WhatsApp'ı takip et" | Biri yazınca kim olduğunu söyler. Sohbeti açmaz, mesaj okundu görünmez. Bir grubu en çok 10 dakikada bir söyler. |
 | "WhatsApp rehberimi al" | Ad ve numaraları okur, sayar, listeler. Olmazsa: "rehberi şu dosyadan al" (.vcf / Google Kişiler .csv). |
 | "Tamam, Ahmet'le sen ilgilen" | O kişi için yalnız ilk seferinde onay ister, sonra Ahmet ne yazarsa cevap verir. |
 | "Ahmet'e 5'in uygun olduğunu söyle" | Süren yazışmaya kararını iletir. |
@@ -12,7 +12,8 @@ FRIDAY, WhatsApp Web'i senin Chrome'unda arka planda kullanır (FRIDAY Köprüs�
 | "Ahmet için verdiğim izni geri al" | Durur; bir dahaki sefere yeniden onay ister. |
 
 Sınırlar (kodda): ilk mesajda yapay zekâ asistanı olduğunu söyler; bilmediğini, para ve söz verme işlerini sana sorar;
-senin vermediğin bağlantı ya da uzun numarayı göndermez; sohbete sen yazarsan çekilir; gruplara yazmaz; 3 dakikada 15
+senin vermediğin bağlantı ya da uzun numarayı göndermez; birebir sohbete sen yazarsan çekilir; grupta yalnız ona ya da
+sana seslenilince yazar; 3 dakikada 15
 cevabı geçerse durur; iki gün sessizlikte işi kapatır.
 
 Gizlilik: rehber ve yazışma durumu yalnız `config/` içinde bu bilgisayarda durur, git'e girmez. Cevap yazılırken o
@@ -23,7 +24,7 @@ içindeki `opWa` güncellenir. Kişisel hesapta otomasyon WhatsApp kurallarına 
 
 # WhatsApp aramaları
 
-Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.10.0) düğmelerine basar ve sesi taşır:
+Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.10.1) düğmelerine basar ve sesi taşır:
 karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal ses kablosu gerekmez.
 
 | Söyle | Ne olur |
@@ -35,6 +36,7 @@ karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal s
 | "Aramayı bana ver" | Senin mikrofonun ve hoparlörün aynı aramaya geçer. |
 | "Aramayı kapat" / "WhatsApp aramalarına bakma" | Bitirir / cevap vermeyi kapatır. |
 
-Sınırlar (kodda): ilk cümlede yapay zekâ asistanı olduğunu söyler; grup ve görüntülü aramayı açmaz; para, söz ve özel bilgide
+Sınırlar (kodda): ilk cümlede yapay zekâ asistanı olduğunu söyler; kamerayı hiç açmaz; grup aramasında yalnız adı ya da
+senin adın geçince (ve ona cevap verilirken) sesi duyulur; para, söz ve özel bilgide
 sana sorar; en çok 15 dakika; 45 saniye sessizlikte sorar, sonra kapatır. Konuşmanın yazısı ekranda gösterilir, diske yazılmaz.
 Aramanın sesi konuşma için Gemini'ye gider.

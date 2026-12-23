@@ -16,7 +16,7 @@ PLUGIN = {
     "description": (
         "FRIDAY SPEAKS on WhatsApp voice calls herself as the user's assistant. 'call' = ring a person and talk with them about goal "
         "('Ahmet'i ara, yarın 3'e randevu al'); 'answer' = pick up the call ringing now; 'calls_on' / 'calls_off' = from now on answer "
-        "incoming one-to-one voice calls when the user does not; 'tell' = the user's words for the running call; 'take' = the "
+        "incoming calls (one-to-one and group; the camera stays off) when the user does not; 'tell' = the user's words for the running call; 'take' = the "
         "user takes the call over with his own microphone; 'hangup'; 'decline'; 'status'. What is on or running is known only "
         "from this tool. For writing on WhatsApp use whatsapp, not this."
     ),
@@ -24,7 +24,7 @@ PLUGIN = {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING", "description": "call | answer | calls_on | calls_off | tell | take | hangup | decline | status"},
-            "name": {"type": "STRING", "description": "call: the person, as saved in WhatsApp, or a phone number"},
+            "name": {"type": "STRING", "description": "call: the person or group, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "call: what to say or arrange, with every limit; calls_on: what to tell callers"},
             "message": {"type": "STRING", "description": "tell: what the user decided"},
         },
@@ -56,7 +56,7 @@ def _background(desk, title, work):
 
 def _call(desk, name, goal):
     from core import action_risk, confirm
-    from plugins.whatsapp import _who
+    from plugins.whatsapp import _who, group_words
     person, problem = _who(name)
     if problem:
         return problem
@@ -64,7 +64,7 @@ def _call(desk, name, goal):
     def go():
         def ring():
             desk.line.prepare()
-            desk.dial(person["name"], person["phone"], goal)
+            desk.dial(person["name"], person["phone"], goal, bool(person.get("group")))
             return f"{person['name']} aranıyor"
         _background(desk, "Arama", ring)
         return outcome.started("whatsapp_call", person=person["name"], note="ringing; the result will be told after the call")
@@ -73,8 +73,8 @@ def _call(desk, name, goal):
         return go()
     return confirm.request(
         "whatsapp_call", "FRIDAY bu kişiyi arasın mı?",
-        f"Kişi: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nKonu: {goal}\nFRIDAY kendini yapay zekâ "
-        "asistanın olarak tanıtır ve onunla konuşur. Bu kişi için bir daha onay sorulmaz.", go,
+        f"{'Grup' if person.get('group') else 'Kişi'}: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nKonu: {goal}\nFRIDAY kendini yapay zekâ "
+        "asistanın olarak tanıtır ve konuşur. Bir daha onay sorulmaz." + group_words(person), go,
         risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına arama"))
 
 
@@ -96,16 +96,17 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             def on():
                 def begin():
                     desk.line.prepare()
+                    desk.groups = True
                     desk.set_on(True, goal)
                     return "WhatsApp aramalarına bakıyorum; sen açmazsan ben açarım."
                 _background(desk, "Aramalara bakma", begin)
                 return outcome.started("whatsapp_call", what="watching for incoming calls")
-            if desk.on:
+            if desk.on and desk.groups:
                 return on()
             return confirm.request(
                 "whatsapp_calls_on", "WhatsApp aramalarına FRIDAY cevap versin mi?",
-                f"Sana gelen birebir sesli aramaları, sen {whatsapp_call.OWNER_FIRST} saniye içinde açmazsan FRIDAY açar, yapay zekâ "
-                "asistanın olduğunu söyler ve konuşur. Grup ve görüntülü aramaları açmaz. 'Aramalara bakma' diyene kadar sürer.", on,
+                f"Sana gelen aramaları (birebir ve grup), sen {whatsapp_call.OWNER_FIRST} saniye içinde açmazsan FRIDAY açar, yapay zekâ "
+                "asistanın olduğunu söyler ve konuşur. Grupta yalnız ona seslenilince konuşur. Kameran hiç açılmaz. 'Aramalara bakma' diyene kadar sürer.", on,
                 risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp aramalarına senin adına cevap"))
         if action == "answer":
             def pick():

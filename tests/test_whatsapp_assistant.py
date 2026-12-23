@@ -287,7 +287,32 @@ class InChromium(unittest.TestCase):
         self.assertEqual(len(self.chat("Ahmet Usta")), 4)
         g = a.take_over("Grup", "", "x")
         self.ticks(a)
-        self.assertEqual((g["state"], len(self.chat("Grup"))), (wc.PAUSED, 2))
+        self.assertEqual((g["state"], g["group"]), (wc.ACTIVE, True))
+        n = len(self.chat("Grup"))
+        self.page.evaluate("() => { chats['Grup'].push(['out','ben de buradayım']); main(); side(); }")
+        self.ticks(a)
+        self.assertEqual(g["state"], wc.ACTIVE)                                   # in a group the owner writes as he likes
+        self.assertEqual(len(self.chat("Grup")), n + 1)
+
+    def test_a_group_job_knows_who_said_what(self):
+        seen = []
+        with patch("core.gemini.as_json", side_effect=lambda p, **k: seen.append(p) or {"reply": ""}):
+            wc.think({"name": "Aile", "group": True, "sent": [], "notes": [], "goal": "x"},
+                     [{"id": "1", "out": False, "author": "Ali", "text": "selam", "media": ""}], False)
+        self.assertIn("Ali: selam", seen[0])
+        self.assertIn("THIS IS A GROUP", seen[0])
+
+    def test_groups_are_announced_now_and_then(self):
+        book._store([{"name": "Ali", "phone": "05330000001"}], ["Grup"])
+        a = self.assistant(lambda *_: None)
+        a.watch(True)
+        a.tick()
+        for _ in range(3):
+            self.page.evaluate("arrive('Grup', 'x')")
+            a.tick()
+        self.assertEqual(len(a.ui.said), 1)
+        self.assertIn("(group)", a.ui.said[0])
+        self.assertEqual(plug._who("grup")[0]["group"], True)
 
     def test_a_bot_on_the_other_side_cannot_loop(self):
         words = iter("".join(chr(97 + (i * k) % 26) for k in range(1, 30)) for i in range(1, 99))
@@ -375,7 +400,13 @@ class Book(unittest.TestCase):
             self.assertFalse(me.may_write("Ahmet Usta"))
 
     def test_the_owner_is_named_from_his_own_messages(self):
-        with patch("memory.config_manager.get_user_name", return_value=""):
+        file = self.dir / "chats.json"
+        with patch("memory.config_manager.get_user_name", return_value=""), patch.object(wc, "FILE", file):
+            me = wc.Assistant(object(), file=file)
+            me.owner = "Murat"
+            me.save()
+            self.assertEqual(wc._names()[1], "Murat")                             # remembered for calls
+            file.unlink()
             self.assertEqual(wc._names([{"out": True, "author": "Murat", "text": ""}])[1], "Murat")
             self.assertNotIn("patron", wc._names([])[1])
 

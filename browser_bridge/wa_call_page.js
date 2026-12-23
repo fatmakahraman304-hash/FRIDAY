@@ -43,14 +43,15 @@
 
   // ── FRIDAY's mouth: the "microphone" WhatsApp gets while armed ──
   md.getUserMedia = async function (want) {
-    if (!armed || !want || !want.audio) return realMic(want);
+    if (!armed || !want) return realMic(want);
+    if (!want.audio) throw new DOMException('Requested device not found', 'NotFoundError');   // FRIDAY never opens the camera
     micAsked++;
     return new MediaStream(voice.stream.getAudioTracks().map(t => t.clone()));
   };
   md.enumerateDevices = async function () {
     const all = await realList();
     return armed && !all.some(d => d.kind === 'audioinput')
-      ? [...all, {deviceId: 'default', groupId: 'friday', kind: 'audioinput', label: 'FRIDAY', toJSON() { return {}; }}] : all;
+      ? [...all.filter(d => d.kind !== 'videoinput'), {deviceId: 'default', groupId: 'friday', kind: 'audioinput', label: 'FRIDAY', toJSON() { return {}; }}] : armed ? all.filter(d => d.kind !== 'videoinput') : all;
   };
   if (realQuery) navigator.permissions.query = async function (q) {
     const r = await realQuery(q);
