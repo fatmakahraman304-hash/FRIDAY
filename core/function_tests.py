@@ -497,6 +497,10 @@ def t_youtube():
         return _r(FAIL, "YouTube'da video bulunamadı", "YouTube sayfa yapısı değişmiş olabilir; 'pip install -U yt-dlp'.")
     info = yt._scrape_video_info(yt._extract_video_id(url) or "")
     title = (info or {}).get("title", "")
+    try:
+        yt._get_transcript(yt._extract_video_id(url) or "")          # no captions is fine; not being able to ask is not
+    except ConnectionError as exc:
+        return _r(WARN, f"YouTube'da video bulundu ama altyazı alınamadı, özetleme çalışmayabilir ({exc})")
     return _r(OK if title else WARN, f"YouTube'da video bulundu{': ' + title[:60] if title else ' ama bilgisi okunamadı'}"
               " (oynatılmadı)")
 

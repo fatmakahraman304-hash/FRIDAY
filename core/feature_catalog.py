@@ -110,6 +110,7 @@ CATALOG = [
         ("Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi",
          ["code:core/chrome_bridge.py:proof", "run:chrome_pairing"]),
         ("YouTube'da arama ve oynatma", ["tool:youtube_video/play", "pkg:yt_dlp=yt-dlp"]),
+        ("YouTube videosunu altyazısından özetleme", ["tool:youtube_video/summarize", "pkg:youtube_transcript_api=youtube-transcript-api"]),
         ("Tarayıcı motoru", ["pkg:playwright"]),
     ]),
     ("G", "Derin araştırma ve arka plan ajanları", [
@@ -423,6 +424,7 @@ TRIED_BY = {
     "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
     "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status"],
     "YouTube'da arama ve oynatma": ["try:youtube"],
+    "YouTube videosunu altyazısından özetleme": ["try:youtube_words"],
     "Planlı, kaynaklı araştırma raporu": ["try:research_run", "try:research_full"],
     "Alıntıyı kaynağın gerçek metniyle doğrulama": ["try:research_quote"],
     "Arka plan görevi: başlat, durum, yönlendir, bitir, iptal": ["try:task_control"],

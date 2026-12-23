@@ -1,7 +1,7 @@
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 from actions import youtube_video as yt
 from core import outcome
@@ -48,6 +48,47 @@ class YouTubeVideo(unittest.TestCase):
             got = yt.youtube_video({"action": "play", "query": "lo-fi müzik"})
         self.assertIn("search", got)
         self.assertIn("search_query=lo-fi+m%C3%BCzik", opened[0])
+
+    def transcript(self, manual=None, generated=None, rest=(), error=None):
+        """_get_transcript against the installed library's own classes: a call it does not have fails here."""
+        import youtube_transcript_api as lib
+
+        def words(text):
+            t = create_autospec(lib.Transcript, instance=True)
+            t.fetch.return_value = [lib.FetchedTranscriptSnippet(part, 0.0, 1.0) for part in text.split("|")]
+            return t
+
+        def find(text):
+            return {"return_value": words(text)} if text else {"side_effect": lib.NoTranscriptFound("x", ["tr"], None)}
+        found = create_autospec(lib.TranscriptList, instance=True)
+        found.find_manually_created_transcript.configure_mock(**find(manual))
+        found.find_generated_transcript.configure_mock(**find(generated))
+        found.__iter__.side_effect = lambda: iter([words(t) for t in rest])
+        api = create_autospec(lib.YouTubeTranscriptApi, instance=True)
+        api.list.configure_mock(**({"side_effect": error} if error else {"return_value": found}))
+        with patch.object(yt, "YouTubeTranscriptApi", lambda: api):
+            return yt._get_transcript("dQw4w9WgXcQ")
+
+    def test_the_words_of_a_video(self):
+        self.assertEqual(self.transcript(manual="elle|yazılmış", generated="x"), "elle yazılmış")
+        self.assertEqual(self.transcript(generated="kendiliğinden"), "kendiliğinden")
+        self.assertEqual(self.transcript(rest=("başka dilde",)), "başka dilde")
+        self.assertIsNone(self.transcript())
+
+    def test_a_library_from_before_the_change_still_works(self):
+        import types as kinds
+        words = kinds.SimpleNamespace(fetch=lambda: [{"text": "eski"}, {"text": "biçim"}])
+        found = kinds.SimpleNamespace(find_manually_created_transcript=lambda _l: words, find_generated_transcript=lambda _l: words)
+        with patch.object(yt, "YouTubeTranscriptApi", kinds.SimpleNamespace(list_transcripts=lambda _v: found)):
+            self.assertEqual(yt._get_transcript("dQw4w9WgXcQ"), "eski biçim")
+
+    def test_no_captions_and_no_answer_are_two_things(self):
+        import youtube_transcript_api as lib
+        self.assertIsNone(self.transcript(error=lib.TranscriptsDisabled("x")))
+        for error in (lib.RequestBlocked("x"), OSError("ağ yok")):
+            self.assertRaises(ConnectionError, self.transcript, error=error)
+        with patch.object(yt, "_get_transcript", side_effect=ConnectionError("vermedi")):
+            self.assertIn("failed: vermedi", yt.youtube_video({"action": "summarize", "url": URL}))
 
 
 if __name__ == "__main__":

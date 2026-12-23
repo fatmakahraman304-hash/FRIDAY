@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-216 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+217 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -67,6 +67,7 @@
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
+- YouTube videosunu altyazısından özetleme — `youtube_video/summarize`
 - Tarayıcı motoru
 
 ## G. Derin araştırma ve arka plan ajanları

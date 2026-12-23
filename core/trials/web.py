@@ -153,6 +153,25 @@ def _youtube(_tmp):
     return True, "video açıldı; bulunamayınca arama sayfası açıldı ve öyle söylendi"
 
 
+@trial("youtube_words", "sahte YouTube ve model")
+def _youtube_words(_tmp):
+    from unittest.mock import create_autospec
+
+    from youtube_transcript_api import FetchedTranscriptSnippet, Transcript, TranscriptList, YouTubeTranscriptApi
+
+    from actions import youtube_video as yt
+    words, found, api = (create_autospec(k, instance=True) for k in (Transcript, TranscriptList, YouTubeTranscriptApi))     # the installed library's own shape
+    words.fetch.return_value = [FetchedTranscriptSnippet(t, i, 1.0) for i, t in enumerate(("barok müzik", "1600'lerde başladı"))]
+    found.find_manually_created_transcript.return_value = words
+    api.list.return_value = found
+    asked = []
+    with patch.object(yt, "YouTubeTranscriptApi", lambda: api), \
+            patch.object(yt, "_summarize_with_gemini", lambda text, _url: asked.append(text) or "Barok müzik üzerine."):
+        text = use("youtube_video", {"action": "summarize", "url": "https://youtu.be/abcdefghijk"}, Screen())
+    need(asked == ["barok müzik 1600'lerde başladı"] and "Barok müzik üzerine." in text, f"altyazı okunamadı: {text[:160]}")
+    return True, "altyazı okundu ve özetlendi"
+
+
 @trial("research_run", "sahte kaynaklar ve model")
 def _research(_tmp):
     from core.tasks import research as r

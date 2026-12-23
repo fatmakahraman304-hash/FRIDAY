@@ -127,36 +127,28 @@ def _ask_for_url(prompt_text: str = "YouTube video URL:", parameters: dict | Non
 
 
 def _get_transcript(video_id: str) -> str | None:
+    """The spoken words of a video, None when it has no captions. ConnectionError when YouTube would not give them now."""
     if not _TRANSCRIPT_OK:
         return None
+    from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled, VideoUnavailable
+    wanted = ["en", "tr", "de", "fr", "es", "it", "pt", "ru", "ja", "ko", "ar", "zh"]
     try:
-        transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
-        transcript      = None
-
-        lang_priority = ["en", "tr", "de", "fr", "es", "it", "pt", "ru", "ja", "ko", "ar", "zh"]
-
-        try:
-            transcript = transcript_list.find_manually_created_transcript(lang_priority)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-        if transcript is None:
+        ask = getattr(YouTubeTranscriptApi, "list_transcripts", None) or YouTubeTranscriptApi().list      # before 1.0, and since
+        found = ask(video_id)
+        for look in (found.find_manually_created_transcript, found.find_generated_transcript):
             try:
-                transcript = transcript_list.find_generated_transcript(lang_priority)
-            except Exception:
-                for t in transcript_list:
-                    transcript = t
-                    break
-
-        if transcript is None:
-            return None
-
-        fetched = transcript.fetch()
-        return " ".join(entry["text"] for entry in fetched)
-
-    except Exception as e:
-        print(f"[YouTube] ⚠️ Transcript fetch failed: {e}")
+                words = look(wanted)
+                break
+            except NoTranscriptFound:
+                continue
+        else:
+            words = next(iter(found), None)
+        return " ".join(line["text"] if isinstance(line, dict) else line.text for line in words.fetch()) if words else None
+    except (NoTranscriptFound, TranscriptsDisabled, VideoUnavailable):
         return None
+    except Exception as exc:
+        print(f"[YouTube] transcript: {type(exc).__name__}: {str(exc)[:300]}")
+        raise ConnectionError(f"YouTube altyazıyı şu an vermedi ({type(exc).__name__})") from exc
 
 
 def _summarize_with_gemini(transcript: str, video_url: str) -> str:
@@ -321,9 +313,12 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     if speak:
         speak("Fetching the transcript now. One moment.")
 
-    transcript = _get_transcript(video_id)
+    try:
+        transcript = _get_transcript(video_id)
+    except ConnectionError as exc:
+        return f"failed: {exc}. The video may well have captions; try again later."
     if not transcript:
-        return "I couldn't retrieve a transcript for that video."
+        return "That video has no captions, so there are no words to summarise."
 
     if speak:
         speak("Transcript retrieved. Generating summary now.")
