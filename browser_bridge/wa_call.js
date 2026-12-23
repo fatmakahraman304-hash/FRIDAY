@@ -44,11 +44,15 @@
     }
     return {answer: null, decline};
   }
+  // Did the owner himself just press a "Join"? Only real clicks count; FRIDAY's own are not "trusted".
+  let joinedByHand = 0;
+  document.addEventListener('click', e => { const b = e.isTrusted && e.target.closest && e.target.closest('button, [role="button"]');
+    if (b && joins(b.parentElement || b).includes(b)) joinedByHand = Date.now(); }, true);
   function state() {
     const {answer, decline} = ringer(), hang = find('hangup');
     if (answer && decline) {
       const t = lines(around(answer, decline)), all = t.join(' ');
-      return {phase: 'ringing', own: !!(navigator.userActivation && navigator.userActivation.isActive), name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup|in this call|bu aramada|\bjoined\b|katıldı|(^|[\s•])from\s/i.test(all)};
+      return {phase: 'ringing', own: Date.now() - joinedByHand < 8000, name: t.find(x => !NOT_NAME.test(x)) || '', video: /video|görüntülü/i.test(all), group: /group|grup|in this call|bu aramada|\bjoined\b|katıldı|(^|[\s•])from\s/i.test(all)};
     }
     if (hang) {
       const t = lines(around(hang)), all = t.join(' ');

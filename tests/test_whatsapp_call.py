@@ -180,6 +180,19 @@ class InChromium(unittest.TestCase):
         self.assertEqual(self.ask("press", what="join", data="🦋🧿🥀🙏🏻")["ok"], True)
         self.assertEqual(self.page.evaluate("window.row"), 1)
 
+    def test_only_the_owners_own_click_on_join_makes_it_his(self):
+        self.page.evaluate("""() => { document.querySelector('#main header').insertAdjacentHTML('beforeend', '<button id="jn">Join</button><button id="other">Search</button>');
+          document.getElementById('jn').onclick = () => ring('Aile', 'Video call • From Mom', 'audio'); }""")
+        self.page.click("#other")
+        self.page.evaluate("ring('Ahmet Usta', 'Sesli arama', 'audio')")
+        self.assertFalse(self.ask("state")["own"])                                  # he clicked something else; the call is a real one
+        self.page.evaluate("document.getElementById('call').innerHTML = ''")
+        self.page.evaluate("document.getElementById('jn').click()")
+        self.assertFalse(self.ask("state")["own"])                                  # a click made by code
+        self.page.evaluate("document.getElementById('call').innerHTML = ''")
+        self.page.click("#jn")
+        self.assertTrue(self.ask("state")["own"])
+
     def test_a_join_window_before_the_call(self):
         self.page.evaluate("""() => { document.getElementById('call').innerHTML = '<div><span>Aile</span><button id="lob">Join call</button></div>';
           document.getElementById('lob').onclick = () => window.lobby = 1; }""")
