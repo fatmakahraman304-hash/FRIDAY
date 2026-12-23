@@ -21,7 +21,7 @@ def run(parameters, player=None, session_memory=None):
         if action == "list":
             return "\n".join(f"{n}. {m.name}" for n,m in core.MODES.items())
         if action == "guide":
-            return core.turn_hint((int(p.get("number")),)) or "Geçersiz çekirdek mod."
+            return core.turn_hint((int(p.get("number") or 0),)) or "Geçersiz çekirdek mod."
         if action == "route":
             return core.explain(core.decide(p.get("query", "")))
         if action == "draft":

@@ -129,6 +129,12 @@ class PluginRegistry:
         rec = self._plugins.get(name)
         return rec.scheduling if rec else None
 
+    def cleaned(self, name: str, parameters: dict) -> dict:
+        """The arguments as the plugin will get them. Whatever judges a call must look at these, not at what the model sent."""
+        from core.action_loader import coerce_parameters
+        rec = self._plugins.get(name)
+        return coerce_parameters(parameters, rec.parameters) if rec else dict(parameters or {})
+
     # -- called by main.py from _execute_tool's else branch --
     def run(self, name: str, parameters: dict, player=None, session_memory=None) -> str:
         rec = self._plugins.get(name)
@@ -139,12 +145,12 @@ class PluginRegistry:
         if not self._approved_now(rec):
             return "Kullanıcı eklentisi onaylanmamış, değişmiş veya yeniden başlatma bekliyor."
         from core import hold
-        held = hold.refuse(name, parameters)
+        from core.action_loader import coerce_parameters, not_numbers
+        clean = coerce_parameters(parameters, rec.parameters)          # what is judged and what runs are the same words
+        held = hold.refuse(name, clean)
         if held:
             return held
         try:
-            from core.action_loader import coerce_parameters, not_numbers
-            clean = coerce_parameters(parameters, rec.parameters)
             wrong = not_numbers(clean, rec.parameters)
             if wrong:
                 return wrong

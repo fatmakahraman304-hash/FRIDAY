@@ -2819,6 +2819,14 @@ class FridayLive:
         self.plugin_say(f"[TOOL_LATE_RESULT] The '{name}' tool you started earlier has just finished. Tell the user "
                         f"its outcome briefly, in their language. Do not call it again. {self._CONTINUE} Result: {text}")
 
+    def _cleaned_args(self, name: str, args) -> dict:
+        args = dict(args or {})
+        for registry in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None)):
+            if registry is not None and registry.has(name):
+                return registry.cleaned(name, args)
+        from core.action_loader import coerce_parameters
+        return coerce_parameters(args, next((d.get("parameters") for d in TOOL_DECLARATIONS if d.get("name") == name), None))
+
     def _intent_guard(self, name: str, args: dict) -> str:
         """'' to run the tool, else why not: the user's words were a question, not an order."""
         if time.monotonic() - self._last_user_at > 90:
@@ -2833,7 +2841,8 @@ class FridayLive:
             return types.FunctionResponse(
                 id=fc.id, name=name, response={"result": "Use the explicit application close command."}
             )
-        args = dict(fc.args or {})
+        # Put right first: every check below must see the very words the tool will get. ["clear"] was asked about nowhere and ran as "clear".
+        args = self._cleaned_args(name, fc.args)
 
         print(f"[FRIDAY] 🔧 {name}  {args}")
         _t_tool = time.monotonic()

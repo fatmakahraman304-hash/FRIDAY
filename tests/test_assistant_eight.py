@@ -406,7 +406,8 @@ class Session(Home):
         live = main.FridayLive.__new__(main.FridayLive)
         live.ui = mock.Mock(muted=True, current_file=None)
         live._action_registry = mock.Mock(**{"has.return_value": False, "scheduling.return_value": None})
-        live._plugin_registry = mock.Mock(**{"has.return_value": True, "scheduling.return_value": None, "run.side_effect": run})
+        live._plugin_registry = mock.Mock(**{"has.return_value": True, "scheduling.return_value": None, "run.side_effect": run,
+                                                "cleaned.side_effect": lambda name, args: dict(args or {})})
         live._last_user_text, live._last_user_at = "", 0.0
         live._hud_card = live._bring_to_front = lambda *a: None
         return live

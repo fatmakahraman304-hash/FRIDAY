@@ -139,6 +139,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return outcome.failed("chess", "şu an ipucu yok", **_state(game))
             best, _, _ = search(b, "zor")
             return outcome.done("chess", hint=_spoken(b.san(best)), **_state(game))
+        if action == "move" and not str(p.get("move") or "").strip():
+            return outcome.failed("chess", "no move was given; ask the user which piece goes where")
         if action == "move":
             _show(player)
             advice = None
