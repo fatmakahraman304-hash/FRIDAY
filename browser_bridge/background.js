@@ -69,9 +69,10 @@ function connect() {
     // its files by itself after FRIDAY updates them: do it now, once.
     if (msg && msg.want && msg.want !== chrome.runtime.getManifest().version) {
       // at most once in 10 minutes, so a folder that never changes cannot loop
-      const {lastReload = 0} = await chrome.storage.local.get('lastReload');
-      if (Date.now() - lastReload > 600000) {
-        await chrome.storage.local.set({lastReload: Date.now()});
+      // for the same version; a newer one is fetched at once
+      const {lastReload = 0, lastWant = ''} = await chrome.storage.local.get(['lastReload', 'lastWant']);
+      if (Date.now() - lastReload > 600000 || lastWant !== msg.want) {
+        await chrome.storage.local.set({lastReload: Date.now(), lastWant: String(msg.want)});
         try { ws.close(); } catch (e) {}
         chrome.runtime.reload();
       }
