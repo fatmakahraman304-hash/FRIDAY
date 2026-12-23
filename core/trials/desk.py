@@ -197,3 +197,39 @@ def _habits(tmp):
         h = {"name": "Spor", "week": 2, "days": [(hb.monday(today) - timedelta(days=d)).isoformat() for d in (7, 6, 14, 13)]}
         need(hb.run_of(h, today) == 2, "haftalık diziyi yanlış saydı")
     return True, "üst üste günleri ve haftaları doğru saydı; bugünün boş olması diziyi bozmadı"
+
+
+@trial("pc_security", "sahte Windows cevabı ve sahte sızıntı listesi")
+def _pc_security(tmp):
+    """What is off is said, what could not be read is not called fine; a password is looked up by five signs of its hash and never shown."""
+    import hashlib
+
+    from core import pc_security as ps
+    fine = {"defender": {"on": True, "age": 1}, "firewall": [{"name": "Public", "on": True}], "uac": 1, "rdp": 1, "startup": {"name": "OneDrive", "command": r"C:\Program Files\OneDrive.exe"}}
+    need(ps.judge(fine)[0] == [] and len(ps.judge(fine)[1]) == 3, f"sağlam bilgisayara sorun dedi: {ps.judge(fine)}")
+    need(len(ps.judge({"defender": {"on": False}, "firewall": [{"name": "Public", "on": False}], "uac": 0, "rdp": 0})[0]) == 4, "kapalı korumaları söylemedi")
+    need(len(ps.judge({})[0]) == 2, "okunamayanı iyi saydı")
+    need(ps.startup({"startup": [{"name": "A", "command": "a.exe"}, {"name": "Z", "command": r"C:\Users\x\AppData\Local\Temp\z.exe"}]})[0] == ("Z", True), "Temp'ten başlayanı fark etmedi")
+    word, asked, board = "Kediler-1453", [], {"text": "Kediler-1453"}
+    mark = hashlib.sha1(word.encode(), usedforsecurity=False).hexdigest().upper()
+    with patch.object(ps, "_range", lambda five: asked.append(five) or f"{mark[5:]}:1234\r\nABC:0"), patch.object(ps, "clipboard_read", lambda: board["text"]), \
+            patch.object(ps, "clipboard_write_secret", lambda t: board.update(text=t)), patch.object(ps, "forget_later", lambda *_a: None):
+        said = use("pc_security", {"action": "password_check"})
+        need("1.234 kez" in said and word not in said and asked == [mark[:5]], "sızmış parolayı bulmadı ya da parolayı dışarı verdi")
+        said = use("pc_security", {"action": "password_new"})
+        need(len(board["text"]) == 20 and board["text"] not in said, "parola üretmedi ya da söyledi")
+    need("Hiçbir ayarı değiştirmedim" in use("pc_security", {"action": "status"}), "durumu söylemedi")
+    return True, "kapalı korumaları buldu, okunamayana iyi demedi; paroladan yalnız 5 işaret çıktı, parola hiç söylenmedi"
+
+
+@trial("air_quality", "sahte hava servisi")
+def _air_quality(_tmp):
+    """The figure, its word, desert dust when there is some, and the worst hour ahead; no figure where there is none."""
+    from core import open_data
+    js = {"current": {"time": "2026-12-23T10:00", "european_aqi": 34, "pm2_5": 11.4, "pm10": 60, "dust": 88, "uv_index": 2.4},
+          "hourly": {"time": ["2026-12-23T09:00", "2026-12-23T15:00", "2026-12-23T18:00"], "european_aqi": [120, 71, None]}}
+    with patch.object(open_data, "geocode", lambda _c: {"lat": 35.2, "lon": 33.4, "name": "Lefkoşa, Kıbrıs"}), patch.object(open_data, "_get", lambda _u, **_k: js):
+        said = use("weather_report", {"city": "Lefkoşa", "air": True})
+    need("makul" in said and "çöl tozu 88" in said and "15:00" in said and "kötü (71)" in said and "120" not in said, f"yanlış okudu: {said}")
+    need("verisi yok" in open_data.air_text({}, "X"), "veri yokken rakam verdi")
+    return True, "endeksi, çöl tozunu ve en kötü saati söyledi; veri yoksa uydurmadı"

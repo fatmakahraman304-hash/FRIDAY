@@ -1,7 +1,7 @@
 """
 core/open_data.py — live facts from free, keyless public services.
 
-Weather: Open-Meteo (forecast + place search), no key, no account.
+Weather and air quality: Open-Meteo (forecast, air quality, place search), no key, no account.
 Exchange rates: Frankfurter (European Central Bank reference rates), no key.
 
 The web app calls the same services from the phone (web/app.js weatherTool,
@@ -80,6 +80,48 @@ def weather(city: str = "", lat: float | None = None, lon: float | None = None, 
         return weather_text(_get(f"https://api.open-meteo.com/v1/forecast?{q}"), place, days)
     except Exception as exc:
         return f"Hava durumu alınamadı: {exc}"
+
+
+AIR_WORDS = ((20, "iyi"), (40, "makul"), (60, "orta"), (80, "kötü"), (100, "çok kötü"), (float("inf"), "aşırı kötü"))      # the European index
+
+
+def air_text(js: dict, place: str) -> str:
+    cur, hourly = js.get("current") or {}, js.get("hourly") or {}
+    now = cur.get("european_aqi")
+    if not isinstance(now, (int, float)):
+        return f"{place} için hava kalitesi verisi yok."
+
+    def word(v):
+        return next(w for top, w in AIR_WORDS if v <= top)
+    parts = [f"{place}: hava kalitesi {word(now)} (Avrupa ölçeğinde {round(now)}, düşük olan iyi)"]
+    parts += [f"{label} {round(cur[key])} µg/m³" for key, label in (("pm2_5", "ince toz (PM2.5)"), ("pm10", "PM10"), ("dust", "çöl tozu")) if isinstance(cur.get(key), (int, float)) and (key != "dust" or cur[key] >= 20)]
+    text = ", ".join(parts) + "."
+    if isinstance(cur.get("uv_index"), (int, float)):
+        uv = cur["uv_index"]
+        text += f" UV şu an {round(uv)} ({'düşük' if uv < 3 else 'orta' if uv < 6 else 'yüksek' if uv < 8 else 'çok yüksek'})."
+    start = str(cur.get("time") or "")
+    ahead = [(t, v) for t, v in zip(hourly.get("time") or [], hourly.get("european_aqi") or []) if t > start and isinstance(v, (int, float))][:24]
+    if ahead:
+        t, worst = max(ahead, key=lambda x: x[1])
+        if word(worst) != word(now) and worst > now:
+            text += f" Önümüzdeki 24 saatte en kötüsü {t[11:16]} sularında: {word(worst)} ({round(worst)})."
+    return text + " Bu bir model tahmini, istasyon ölçümü değil."
+
+
+def air(city: str = "", lat: float | None = None, lon: float | None = None) -> str:
+    try:
+        place = city or "Bulunduğun yer"
+        if lat is None or lon is None:
+            if not city:
+                return "Hangi şehir?"
+            g = geocode(city)
+            if not g:
+                return f"'{city}' diye bir yer bulamadım."
+            lat, lon, place = g["lat"], g["lon"], g["name"]
+        q = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2, "current": "european_aqi,pm2_5,pm10,dust,uv_index", "hourly": "european_aqi"})
+        return air_text(_get(f"https://air-quality-api.open-meteo.com/v1/air-quality?{q}"), place)
+    except Exception as exc:
+        return f"Hava kalitesi alınamadı: {type(exc).__name__}"
 
 
 def rain_soon(lat: float, lon: float, hours: int = 6, threshold: int = 50) -> dict | None:

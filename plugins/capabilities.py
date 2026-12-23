@@ -25,7 +25,7 @@ PLUGIN = {
 GROUPS = [
     ("Bilgisayarı yönetme", ["mcp_servers", "dictation", "open_app", "apps", "computer_control", "computer_settings", "desktop", "control_center",
                              "focus_mode", "workspace_mode", "night_shift", "screen_time", "laptop_battery",
-                             "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control", "show_me"]),
+                             "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control", "show_me", "pc_security"]),
     ("Dosyalar", ["my_documents", "file_controller", "file_processor", "doc_compare", "disk_cleanup", "search_history", "pdf_tools", "folder_backup", "file_tidy"]),
     ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "file_to_device", "android_device", "tv_screen",
                               "wake_lan", "friday_everywhere"]),
@@ -49,6 +49,7 @@ EXAMPLES = {
     "timers": ["On dakika say", "Kaç dakika kaldı?"],
     "special_days": ["Annemin doğum günü 14 Mart", "Yaklaşan önemli günler"],
     "expenses": ["Markete 850 lira verdim", "Bu ay ne harcadım?"],
+    "pc_security": ["Bilgisayarım güvende mi?", "Açılışta neler çalışıyor?", "Güçlü bir parola üret"],
     "habits": ["Her gün eskiz yapmayı takip et", "Bugün eskiz yaptım", "Kaç gündür üst üste?"],
     "sources": ["Bu DOI'yi teze ekle", 'Kaynakçayı Word yap'],
     "flashcards": ["Şu PDF'ten soru kartı hazırla", 'Kartlarımı sor', 'Bugün kaç kart var?'],

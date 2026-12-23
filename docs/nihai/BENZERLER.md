@@ -27,6 +27,8 @@
 | (benzerlerden değil, senin işinden çıktı) | Proje klasörünün kaybolması, karışan fotoğraf adları | **Günlük klasör yedeği, aynı dosyaları bulma ve toplu ad değiştirme eklendi** |
 | CraftBot (Luolinglo, Habit Tracker) | Bilgi kartları, alışkanlık çizelgesi | **Tekrar kartları ve alışkanlık takibi eklendi** |
 | (benzerlerden değil, senin işinden çıktı) | Ödev ve tez kaynakçası | **Kaynakça eklendi** (APA 7; DOI, ISBN, sayfa) |
+| ankitjha67/JARVIS | Gizlilik bekçisi, sızmış parola sorgusu, hava kalitesi | **Bilgisayar güvenliği ve hava kalitesi eklendi**; parola modele hiç gitmez |
+| Open Ultron | Anında komutlar, yalnız senin sesine cevap | Ses tanıma bilerek yok: taklit edilebilir |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.

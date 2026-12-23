@@ -47,7 +47,8 @@ class Junk(unittest.TestCase):
                     patch.object(timers, "_path", lambda: box / "t.json"), patch("memory.memory_manager.MEMORY_PATH", box / "m.json"), \
                     patch("memory.memory_manager.BACKUP_PATH", box / "m.json.bak"), patch("memory.memory_manager.ARCHIVE_PATH", box / "arsiv.json"), \
                     patch("core.library.path", lambda: box / "d.db"), patch("core.library.start_refresh", lambda *_a, **_k: False), \
-                    patch("core.page_watch._path", lambda: box / "p.json"), patch("core.mcp_client._path", lambda: box / "mcp.json"), \
+                    patch("core.page_watch._path", lambda: box / "p.json"), patch("core.flashcards._path", lambda: box / "fk.json"), patch("core.sources._path", lambda: box / "s.json"), \
+                    patch("core.habit_log._path", lambda: box / "h.json"), patch("core.folder_backup._path", lambda: box / "fb.json"), patch("core.mcp_client._path", lambda: box / "mcp.json"), \
                     patch("core.gemini.client", side_effect=RuntimeError("model yok"), create=True):
                 for name in TOOLS:
                     props = importlib.import_module("plugins." + name).PLUGIN["parameters"]["properties"]

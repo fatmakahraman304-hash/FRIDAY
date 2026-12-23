@@ -55,6 +55,7 @@ night_shift.py
 normal_map.py
 page_watch.py
 pc_extra.py
+pc_security.py
 pdf_tools.py
 photoshop.py
 plugin_review.py

@@ -22,6 +22,10 @@ def weather_action(
     # Real numbers to say aloud (Open-Meteo, free, no key); the browser only
     # when the service cannot be reached.
     from core import open_data
+    if parameters.get("air") is True or str(parameters.get("air")).lower() == "true":
+        msg = open_data.air(city=city)
+        _log(msg.splitlines()[0], player)
+        return msg
     msg = open_data.weather(city=city, days=days)
     if msg.startswith("Hava durumu alınamadı"):
         try:
@@ -49,7 +53,8 @@ def _log(message: str, player=None) -> None:
 TOOL = {
     "name": "weather_report",
     "description": "Hava durumu: şu anki sıcaklık ve gökyüzü, önümüzdeki günlerin en düşük/en yüksek "
-                   "sıcaklığı ve yağış ihtimali (gerçek veri). time: today | tomorrow | week.",
+                   "sıcaklığı ve yağış ihtimali (gerçek veri). time: today | tomorrow | week. "
+                   "'Hava kalitesi nasıl', 'toz var mı', 'UV kaç' → air=true.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -57,7 +62,8 @@ TOOL = {
                 "type": "STRING",
                 "description": "City name"
             },
-            "time": {"type": "STRING", "description": "today | tomorrow | week"}
+            "time": {"type": "STRING", "description": "today | tomorrow | week"},
+            "air": {"type": "BOOLEAN", "description": "Hava durumu yerine hava kalitesi, çöl tozu ve UV"}
         },
         "required": [
             "city"

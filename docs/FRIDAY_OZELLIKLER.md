@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-207 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+209 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -108,6 +108,7 @@
 - Tek seferlik hatırlatma — `reminder`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
+- Hava kalitesi, çöl tozu ve UV — `weather_report`
 - Sabah özeti, hava durumu, haber — `weather_report, day_report`
 - Yokken olanlar raporu — `while_away/report`
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
@@ -246,6 +247,7 @@
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
+- Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
 - Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Silme, gönderme ve ödev tesliminde önce tek cümleyle onay

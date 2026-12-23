@@ -83,6 +83,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "flashcards": ("TEKRAR KARTLARI", "❖", ("deck", "action",)),
     "sources": ("KAYNAKÇA", "❡", ("work", "title",)),
     "habits": ("ALIŞKANLIK", "✓", ("name", "action",)),
+    "pc_security": ("GÜVENLİK", "⛨", ("action",)),
     "show_me": ("İZLEYEREK ÖĞREN", "◉", ("name",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
@@ -181,6 +182,8 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
             return {"id": cid, "kind": "action", "title": "HAVA DURUMU", "icon": "☁",
                     "detail": _detail(args, ("city",)), "state": "running"}
         first = str(result or "").splitlines()[0] if result else ""
+        if args.get("air") and "hava kalitesi" in first:
+            return {"id": cid, "kind": "action", "title": "HAVA KALİTESİ", "icon": "☁", "detail": first.split(" (")[0][:60], "state": "ok"}
         temp = _TEMP.search(first)
         if temp and not _failed(result):
             place, _, rest = first.partition(":")

@@ -97,6 +97,7 @@ ayrılan cihaz · çalan hatırlatma.
 | `flashcards` | ✓ İşlem kartı «TEKRAR KARTLARI» |
 | `sources` | ✓ İşlem kartı «KAYNAKÇA» |
 | `habits` | ✓ İşlem kartı «ALIŞKANLIK» |
+| `pc_security` | ✓ İşlem kartı «GÜVENLİK» |
 | `show_me` | ✓ İşlem kartı «İZLEYEREK ÖĞREN» |
 | `site_tools` | ✓ İşlem kartı «ŞANTİYE HESABI» |
 | `capacity_simulation` | ✓ İşlem kartı «KAPASİTE SİMÜLASYONU» |

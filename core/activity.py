@@ -88,6 +88,7 @@ _TOOL_NODE = {
     "flashcards": "tasks",
     "sources": "files",
     "habits": "tasks",
+    "pc_security": "computer",
     "show_me": "computer",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
@@ -125,6 +126,7 @@ _TOOL_TEXT = {
     "flashcards": "Tekrar kartları",
     "sources": "Kaynakça",
     "habits": "Alışkanlık takibi",
+    "pc_security": "Bilgisayar güvenliği",
     "show_me": "Göstererek öğretme",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
