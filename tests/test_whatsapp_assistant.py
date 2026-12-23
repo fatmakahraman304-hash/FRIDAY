@@ -50,7 +50,7 @@ def op_source(name):
 
 class PageBridge:
     """The extension's page code on a page, without the extension around it."""
-    version = "1.9.1"
+    version = "1.9.2"
 
     def __init__(self, page):
         self.page, self.fn, self.ops = page, op_source("opWa"), []
@@ -234,6 +234,25 @@ class InChromium(unittest.TestCase):
           '<div data-id="STK"><img alt="Sticker" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>')""")
         last = self.wa.read()["messages"][-1]
         self.assertEqual((last["id"], last["out"], last["media"]), ("STK", False, "çıkartma"))
+
+    def test_one_person_without_the_classes_is_not_a_group(self):
+        """23.12.2026, third chat: the owner's own messages were read as a second person and Aso became a group."""
+        ticks = '<span data-icon="msg-dblcheck"></span>'
+        def rows(*r):
+            return "".join(f'<div data-id="R{i}" style="display:flex;justify-content:flex-{side}"><div><div class="copyable-text" data-pre-plain-text='
+                           f'"[18:4{i}, 23.12.2026] {who}: "><span class="selectable-text">{text}</span></div>{extra}</div></div>'
+                           for i, (who, text, side, extra) in enumerate(r))
+        self.wa.open_chat("Ahmet Usta")
+        put = "h => { document.querySelectorAll('#main [data-id]').forEach(e => e.remove()); document.querySelector('footer').insertAdjacentHTML('beforebegin', h); }"
+        self.page.evaluate(put, rows(("Murat", "param nerede", "end", ticks), ("Ahmet Usta", "bilmem", "start", ""),
+                                     ("Murat", "biliyorsun", "end", ""), ("Ahmet Usta", "yok", "start", "")))
+        got = self.wa.read()
+        self.assertEqual([m["out"] for m in got["messages"]], [True, False, True, False])
+        self.assertFalse(got["group"])
+        self.page.evaluate(put, rows(("Usta push adı", "selam", "start", ""), ("Murat", "selam", "end", "")))
+        self.assertFalse(self.wa.read()["group"])                                 # her profile name differs from the saved one
+        self.page.evaluate(put, rows(("Ali", "a", "start", ""), ("Veli", "b", "start", ""), ("Murat", "c", "end", ticks)))
+        self.assertIn("2", self.wa.read()["group"])
 
     def test_a_paused_chat_goes_on_after_the_owner_wrote(self):
         a = self.assistant(lambda *_: {"reply": f"Ben FRIDAY, yapay zekâ asistanı {self.now}"})
