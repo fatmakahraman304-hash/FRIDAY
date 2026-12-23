@@ -17,3 +17,8 @@
 ## Sırada
 - MCP istemcisi: binlerce hazır bağlantı açar, ama dışarıdan program çalıştırır; onay ve yalıtım ister.
 - (Toplantı notu yapıldı: core/meeting.py)
+
+## Birleştirme
+
+- En kolayı: yalnız `friday/hepsi-birlikte`. PR #389–#393'ün hepsi içinde, çakışmaları çözülmüş.
+- #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.
