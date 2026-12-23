@@ -129,7 +129,7 @@ class Backup(Base):
 class Tidy(Base):
     def test_copies_are_equal_in_every_byte(self):
         big = os.urandom(200_000)
-        self.put("a.bin", big), self.put("b.bin", big), self.put("c.bin", big[:-1] + b"\x00" + b""), self.put("k1", b"x" * 10), self.put("k2", b"x" * 10)
+        self.put("a.bin", big), self.put("b.bin", big), self.put("c.bin", big[:-1] + bytes([big[-1] ^ 1])), self.put("k1", b"x" * 10), self.put("k2", b"x" * 10)
         groups, looked = ft.duplicates(self.work)
         self.assertEqual([[p.name for p in g] for g in groups], [["a.bin", "b.bin"]])
         self.assertEqual(looked, 3)
