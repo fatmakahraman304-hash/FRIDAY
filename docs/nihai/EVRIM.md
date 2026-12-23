@@ -239,6 +239,9 @@ denemediği için bunu görmüyordu. Düzeltildi; "altyazısı yok" ile "YouTube
 her PR'da Windows'ta ve Linux'ta çalışır. Linux'ta 71 kütüphane parçası tarandı; YouTube dışında eksik ad çıkmadı. Bu denetim adın varlığına bakar,
 verdiği cevabın biçimine bakmaz.
 
+Bu dal, WhatsApp dalının yeni commit'ini de içerir ("takip et" ve "rehberimi al" doğrudan çalışır). Orada bir boşluk kapatıldı: "takipte mi?"
+sorusundan sonraki 25 saniye içinde söylenen "takip et" sessizce atlanıyordu.
+
 Gerçek YouTube'dan altyazı alınmadı (bu ortamdan YouTube'a çıkılamıyor); deneme kütüphanenin gerçek sınıflarının kalıbıyla yapıldı.
 
 ## Araştırma

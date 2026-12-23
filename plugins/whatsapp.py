@@ -40,11 +40,12 @@ PLUGIN = {
 
 
 _called_at = float("-inf")
+_called_for = ""                                     # which action; '' when not known
 
 
-def called_lately(seconds: float = 25.0) -> bool:
-    """Did the model already use this tool for what was just said?"""
-    return time.monotonic() - _called_at < seconds
+def called_lately(action: str = "", seconds: float = 25.0) -> bool:
+    """Did the model already do this for what was just said? Having asked for the status is not having done it."""
+    return time.monotonic() - _called_at < seconds and _called_for in ("", action)
 
 
 def _background(player, title, work):
@@ -99,8 +100,8 @@ def _take_over(me, player, name, goal):
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
-    global _called_at
-    _called_at = time.monotonic()
+    global _called_at, _called_for
+    _called_at, _called_for = time.monotonic(), str((parameters or {}).get("action") or "").strip().lower()
     try:
         from core import whatsapp_chat, whatsapp_contacts as book
         p = parameters or {}

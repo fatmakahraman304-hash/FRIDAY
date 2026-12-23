@@ -298,10 +298,23 @@ class Book(unittest.TestCase):
             self.assertTrue(main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et."))
             self.assertFalse(main.FridayLive._whatsapp_order(live, "WhatsApp'ı aç"))
             time.sleep(0.2)
-        with patch.object(plug, "_called_at", time.monotonic()):               # the model did it itself
+        with patch.object(plug, "_called_at", time.monotonic()), patch.object(plug, "_called_for", "watch_on"):      # the model did it itself
             main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et.")
             time.sleep(0.1)
         self.assertEqual(ran, [("whatsapp", {"action": "watch_on"})])
+
+    def test_asking_whether_it_follows_does_not_swallow_the_order(self):
+        import time
+        from types import SimpleNamespace
+        from tests._main_import import load_main
+        main = load_main()
+        for before, times in (("status", 1), ("watch_off", 1), ("watch_on", 0)):
+            ran = []
+            live = SimpleNamespace(ui=Ui(), _plugin_registry=SimpleNamespace(run=lambda n, p, player=None, ran=ran: ran.append(p) or "tamam"))
+            with self.subTest(before), patch.object(plug, "_called_at", time.monotonic()), patch.object(plug, "_called_for", before):
+                self.assertTrue(main.FridayLive._whatsapp_order(live, "WhatsApp'ı takip et."))
+                time.sleep(0.1)
+                self.assertEqual(len(ran), times)
 
     def test_private_files_stay_out_of_git(self):
         ignore = (ROOT / ".gitignore").read_text("utf-8")

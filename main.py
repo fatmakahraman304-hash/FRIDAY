@@ -2236,7 +2236,7 @@ class FridayLive:
         if not action:
             return False
         from plugins import whatsapp
-        if whatsapp.called_lately():
+        if whatsapp.called_lately(action):
             return True
         self.ui.write_log({"watch_on": "SYS: WhatsApp takibi açılıyor…", "watch_off": "SYS: WhatsApp takibi kapatılıyor…",
                            "sync_contacts": "SYS: WhatsApp rehberi okunuyor…"}[action])
