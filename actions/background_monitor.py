@@ -42,16 +42,19 @@ def _load() -> dict:
     data = load_memory().get("monitors", {})
     return data if isinstance(data, dict) else {}
 
-def _save(monitors: dict) -> None:
-    from memory.memory_manager import load_memory, MEMORY_PATH, _lock
-    memory = load_memory()
-    memory["monitors"] = monitors
-    with _lock:
-        MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        MEMORY_PATH.write_text(
-            json.dumps(memory, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+def _change(fn):
+    """Change the topics in one step: read, change and replace under the memory's own lock, through the memory's own
+    writer. This used to write the whole memory file from here, unguarded — a fact saved in between was gone, and a
+    computer that went off in the middle left half a memory."""
+    from memory import memory_manager as mm
+    with mm._lock:
+        memory = mm.load_memory()
+        monitors = memory.get("monitors")
+        monitors = monitors if isinstance(monitors, dict) else {}
+        answer = fn(monitors)
+        memory["monitors"] = monitors
+        mm.save_memory(memory)
+    return answer
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────
@@ -66,13 +69,12 @@ def add_monitor(topic: str) -> str:
     slug = _slug(topic)
     if slug in monitors:
         return f"Already monitoring: {monitors[slug]['topic']}"
-    monitors[slug] = {
+    _change(lambda now: now.setdefault(slug, {
         "topic":      topic,
         "added":      datetime.now().strftime("%Y-%m-%d"),
         "last_check": "",
         "last_hash":  "",
-    }
-    _save(monitors)
+    }))
     print(f"[Monitor] ➕ Added: {topic}")
     return f"Now monitoring: {topic}"
 
@@ -83,14 +85,14 @@ def remove_monitor(topic: str) -> str:
     # exact slug match first
     slug = _slug(topic)
     if slug in monitors:
-        label = monitors.pop(slug)["topic"]
-        _save(monitors)
+        label = monitors[slug]["topic"]
+        _change(lambda now: now.pop(slug, None))
         return f"Stopped monitoring: {label}"
     # partial match fallback
     for key, val in list(monitors.items()):
         if topic in val.get("topic", "").lower():
-            label = monitors.pop(key)["topic"]
-            _save(monitors)
+            label = val["topic"]
+            _change(lambda now: now.pop(key, None))
             return f"Stopped monitoring: {label}"
     return f"Not found in monitored topics: {topic}"
 
@@ -153,7 +155,11 @@ def check_all() -> list[str]:
         except Exception as e:
             print(f"[Monitor] ⚠️ Check failed for '{topic}': {e}")
 
-    if changed:
-        _save(monitors)
+    if changed:                          # the news took a while: only what was learned is put in, on the topics as they are now
+        def learned(now: dict) -> None:
+            for slug, data in monitors.items():
+                if slug in now:
+                    now[slug].update(last_check=data.get("last_check", ""), last_hash=data.get("last_hash", ""))
+        _change(learned)
 
     return alerts

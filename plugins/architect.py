@@ -70,6 +70,7 @@ PLUGIN_SETTINGS = {
 }
 
 from core.identity import artifact_home
+from core.statefile import put_text
 
 ROOT = artifact_home(Path.home()) / "Mimari"
 _busy = threading.Lock()
@@ -321,8 +322,8 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     manifest = {"version": version, "base": base,
                 "pngs": [{"title": t, "file": str(p_.relative_to(folder))} for t, p_ in files["pngs"]],
                 **{k: str(files[k].relative_to(folder)) for k in ("dxf", "dxf3d", "pdf", "ifc", "obj", "rb")}}
-    (folder / "dosyalar.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    (folder / "cizimler.json").write_text(json.dumps(manifest["pngs"], ensure_ascii=False), encoding="utf-8")
+    put_text(folder / "dosyalar.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+    put_text(folder / "cizimler.json", json.dumps(manifest["pngs"], ensure_ascii=False))
     return files
 
 

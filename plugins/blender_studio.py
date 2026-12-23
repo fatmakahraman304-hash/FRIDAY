@@ -44,6 +44,7 @@ PLUGIN_SETTINGS = {
 }
 
 from core.identity import artifact_home
+from core.statefile import put_text
 ROOT = artifact_home(Path.home()) / "Blender"
 WORKER = Path(__file__).with_name("_blender_scene.py")
 _lock = threading.Lock()
@@ -385,8 +386,7 @@ def build_project(binary, source, folder, request):
 
 def _save_design(folder, history, request):
     try:
-        (Path(folder) / "design.json").write_text(json.dumps([*history, request][-20:], ensure_ascii=False),
-                                                  encoding="utf8")
+        put_text(Path(folder) / "design.json", json.dumps([*history, request][-20:], ensure_ascii=False))
     except OSError as _swallowed_exc:
         _swallowed(_swallowed_exc)
 

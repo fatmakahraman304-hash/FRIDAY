@@ -31,6 +31,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from core.statefile import put_text
+
 ROOT = Path.home() / "Documents" / "FRIDAY" / "Web Tasarımları"
 MODEL_TIMEOUT_MS = 240_000
 
@@ -104,8 +106,8 @@ def undo(d: Path) -> bool:
     v = versions(d)
     if len(v) < 2:
         return False
-    v[-1].unlink()
-    (d / "index.html").write_text(v[-2].read_text("utf-8"), "utf-8")
+    put_text(d / "index.html", v[-2].read_text("utf-8"))
+    v[-1].unlink()                                     # only once the older page is really back
     return True
 
 

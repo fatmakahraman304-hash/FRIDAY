@@ -11,6 +11,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
+from core.statefile import put_text
 from core.undo import Snapshot, push_moves, push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
@@ -204,7 +205,7 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
         target.parent.mkdir(parents=True, exist_ok=True)
         snap = Snapshot([target])
         try:
-            target.write_text(content, encoding="utf-8")
+            put_text(target, content)           # whole or not at all: a full disk must not cost the old text
         except Exception:
             snap.discard()
             raise
@@ -400,8 +401,16 @@ def write_file(path: str, name: str = "", content: str = "",
         snap = Snapshot([target])          # the exact bytes, whatever kind of file it is
         mode = "a" if append else "w"
         try:
-            with open(target, mode, encoding="utf-8") as f:
-                f.write(content)
+            if append and target.exists():
+                size = target.stat().st_size
+                try:
+                    with open(target, mode, encoding="utf-8") as f:
+                        f.write(content)
+                except Exception:
+                    os.truncate(target, size)   # half a sentence at the end is not what was asked
+                    raise
+            else:
+                put_text(target, content)
         except Exception:
             snap.discard()
             raise

@@ -20,6 +20,7 @@ def get_base_dir():
 BASE_DIR         = get_base_dir()
 API_CONFIG_PATH  = BASE_DIR / "config" / "api_keys.json"
 from core.identity import projects_home
+from core.statefile import put_text
 from core import identity as _identity
 PROJECTS_DIR     = projects_home()
 MAX_FIX_ATTEMPTS = 5
@@ -1647,7 +1648,7 @@ def _test_and_fix(folder: Path, written: dict[str, str], changes: list,
             if why:
                 _log(player, f"Kept the previous {rel}: {why}.")
                 continue
-            (folder / rel).write_text(new, encoding="utf-8", newline="")
+            put_text(folder / rel, new, newline="")
             _agent_wrote(folder)
             written[rel] = new
             _update(file=rel, file_state="done")
@@ -1800,7 +1801,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
         else:
             created.append(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(new, encoding="utf-8", newline="")
+        put_text(target, new, newline="")
         _agent_wrote(folder)
         written[rel] = new
         _update(file=rel, file_state="done")
@@ -1831,7 +1832,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
         if why:
             _log(player, f"Kept the previous {rel} — {why}.")
         else:
-            (folder / rel).write_text(new, encoding="utf-8", newline="")
+            put_text(folder / rel, new, newline="")
             _agent_wrote(folder)
             written[rel] = new
         _update(file=rel, file_state="done")
@@ -1857,7 +1858,7 @@ def _improve_folder(folder: Path, instruction: str, player=None, *, open_editor=
             if why:
                 _log(player, f"Kept the previous {rel} — {why}.")
             else:
-                (folder / rel).write_text(new, encoding="utf-8", newline="")
+                put_text(folder / rel, new, newline="")
                 _agent_wrote(folder)
                 written[rel] = new
             _update(file=rel, file_state="done")
