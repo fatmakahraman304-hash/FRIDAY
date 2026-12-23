@@ -766,6 +766,8 @@ def tests():
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),
         ("Yapay zekâ sohbetleri (ChatGPT, Claude…) hesap durumu", "Tarayıcı ve Gemini",
          simple("ai_chat", {"action": "status"}, "Yapay zekâ sohbetleri durumu", need="ChatGPT")),
+        ("WhatsApp yazışmalarının durumu", "WhatsApp",
+         simple("whatsapp", {"action": "status"}, "WhatsApp yazışmalarının durumu", need="WhatsApp")),
         ("Gönderilen fotoğrafı gerçekten görüyor", "Bilgisayar kontrolü", t_vision),
         ("Her model fotoğrafı görüyor (yedekler dahil)", "Bilgisayar kontrolü", t_vision_rungs),
         ("Disk taraması", "Günlük araçlar", t_disk),

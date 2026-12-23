@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-178 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+181 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -107,6 +107,9 @@
 
 ## L. Mesajlaşma, e-posta, uygulamalar
 - WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`
+- WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma — `whatsapp/take_over, whatsapp/tell`
+- WhatsApp'ta kim yazdı haber verme — `whatsapp/watch_on`
+- WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda) — `whatsapp/sync_contacts, whatsapp/find`
 - Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
 - Birden çok hesapta doğru hesabı seçme — `apps/account`
 - ChatGPT, Claude, Copilot, Grok, Le Chat, Perplexity ile yazışma (kendi Chrome'unda) — `ai_chat/ask, ai_chat/continue`

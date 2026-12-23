@@ -1,0 +1,155 @@
+"""WhatsApp asistanı — kim yazdı söyler, rehberi bilir, söylediğin kişiyle asistanın olarak yazışır.
+
+"WhatsApp'ı takip et", "rehberimi al", "Ahmet'in numarası ne", "tamam, onunla sen ilgilen", "Ayşe'ye yaz, randevuyu
+perşembeye alsın", "Ahmet'e 5'in uygun olduğunu söyle", "Ahmet'le yazışmayı bırak". WhatsApp Web'i senin Chrome'unda
+arka planda kullanır (core/whatsapp_web.py); rehber yalnız bu bilgisayarda durur (core/whatsapp_contacts.py).
+"""
+from __future__ import annotations
+
+import threading
+
+from core import outcome
+from core.swallowed import note as _swallowed
+
+PLUGIN = {
+    "name": "whatsapp",
+    "description": (
+        "FRIDAY as the user's assistant on WhatsApp. action='take_over': FRIDAY herself CARRIES ON a whole conversation with "
+        "one person, answering every reply ('onunla sen ilgilen', 'Ahmet'le iletişime geç', 'Ayşe'ye yaz randevu alsın'); "
+        "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
+        "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
+        "how the conversations go. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
+        "address book (names, numbers); 'import_contacts' reads a .vcf/.csv from path; 'contacts' shows the list and its "
+        "analysis; 'find' looks one person up. For ONE fixed message with the user's exact words use send_message instead."
+    ),
+    "parameters": {
+        "type": "OBJECT",
+        "properties": {
+            "action": {"type": "STRING", "description": "take_over | tell | stop | status | watch_on | watch_off | "
+                                                        "sync_contacts | import_contacts | contacts | find"},
+            "name": {"type": "STRING", "description": "the person, as saved in WhatsApp, or a phone number"},
+            "goal": {"type": "STRING", "description": "take_over: what to achieve and what is allowed, in the user's words"},
+            "message": {"type": "STRING", "description": "tell: what the user decided or wants said"},
+            "path": {"type": "STRING", "description": "import_contacts: the file"},
+        },
+        "required": ["action"],
+    },
+}
+
+
+def _background(player, title, work):
+    def go():
+        try:
+            text = work()
+        except Exception as e:                    # noqa: BLE001 — the reason goes to the owner
+            text = f"{title} olmadı: {e}"
+        if player:
+            try:
+                player.write_log(f"[whatsapp] {text.splitlines()[0]}")
+                player.request_say("[WHATSAPP] Tell the user the result briefly: " + text[:600])
+            except Exception as e:                # noqa: BLE001
+                _swallowed(e)
+    threading.Thread(target=go, daemon=True, name="whatsapp-work").start()
+
+
+def _who(name: str):
+    """(person, '') or (None, what to ask)."""
+    from core import whatsapp_contacts as book
+    if book.is_group(name):
+        return None, outcome.failed("whatsapp", "that is a group; FRIDAY does not write in groups on her own", name=name)
+    found = book.find(name)
+    if len(found) > 1:
+        options = ", ".join(f"{p['name']} (+{p['phone']})" if p["phone"] else p["name"] for p in found[:6])
+        return None, outcome.ask("whatsapp", "Which of these people is meant?", options=options)
+    if found:
+        p = found[0]
+        return {"name": p["name"] or "+" + p["phone"], "phone": p["phone"]}, ""
+    number = book.digits(name)
+    if len(number) >= 10:
+        return {"name": "+" + number, "phone": number}, ""
+    return {"name": name, "phone": ""}, ""        # not in the saved list: only an exact chat title will open
+
+
+def _take_over(me, player, name, goal):
+    from core import action_risk, confirm
+    person, problem = _who(name)
+    if problem:
+        return problem
+    goal = goal or "Kibarca karşıla, ne istediğini öğren, sorularını not al ve bana özetle."
+
+    def go():
+        me.driver.ready()
+        me.take_over(person["name"], person["phone"], goal)
+        return outcome.started("whatsapp", person=person["name"], note="the conversation has begun; results will be told")
+
+    detail = (f"Kişi: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nAmaç: {goal}\n"
+              "FRIDAY kendini yapay zekâ asistanın olarak tanıtır ve sen 'bırak' diyene kadar gelen mesajlara cevap verir.")
+    return confirm.request("whatsapp_take_over", "Bu kişiyle FRIDAY yazışsın mı?", detail, go,
+                           risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına yazışma"))
+
+
+def run(parameters: dict, player=None, session_memory=None) -> str:
+    try:
+        from core import whatsapp_chat, whatsapp_contacts as book
+        p = parameters or {}
+        action = str(p.get("action") or "status").strip().lower()
+        name = " ".join(str(p.get("name") or "").split())
+        me = whatsapp_chat.get(player)
+        if action == "status":
+            return me.status()
+        if action == "watch_off":
+            me.watch(False)
+            return "WhatsApp takibini kapattım."
+        if action == "watch_on":
+            def on():
+                me.driver.ready()
+                me.watch(True)
+                return "WhatsApp takibi açıldı; biri yazınca söylerim."
+            _background(player, "WhatsApp takibi", on)
+            return outcome.started("whatsapp", what="watching for new messages")
+        if action == "sync_contacts":
+            def sync():
+                me.driver.ready()
+                got = book.sync(me.driver)
+                if player and hasattr(player, "show_content"):
+                    player.show_content("WHATSAPP REHBERİ", book.summary() + "\n\n" + book.listing())
+                return f"Rehber kaydedildi: {got['total']} kişi, {got['added']} yeni.\n{book.summary()}"
+            _background(player, "Rehberi alma", sync)
+            return outcome.started("whatsapp", what="reading the address book")
+        if action == "import_contacts":
+            if not p.get("path"):
+                return "Hangi dosya? Telefon rehberinden dışa aktarılan .vcf ya da Google Kişiler .csv."
+            got = book.import_file(p["path"])
+            return f"Rehber kaydedildi: {got['total']} kişi, {got['added']} yeni."
+        if action == "contacts":
+            if player and hasattr(player, "show_content") and book.load()["people"]:
+                player.show_content("WHATSAPP REHBERİ", book.summary() + "\n\n" + book.listing())
+            return book.summary()
+        if action not in ("find", "take_over", "tell", "stop"):
+            return "take_over, tell, stop, status, watch_on, watch_off, sync_contacts, import_contacts, contacts ya da find."
+        if action == "stop" and not name:
+            live = [j for j in me.jobs if j["state"] != whatsapp_chat.ENDED]
+            for j in live:
+                me.stop(j)
+            return f"{len(live)} WhatsApp yazışmasını bıraktım." if live else "Süren bir WhatsApp yazışması yok."
+        if not name:
+            return "Kim?"
+        if action == "find":
+            found = book.find(name)
+            return "\n".join(f"{x['name'] or '(adsız)'}: {'+' + x['phone'] if x['phone'] else 'numarası görünmüyor'}"
+                             for x in found[:10]) or f"Rehberde '{name}' yok."
+        if action == "take_over":
+            return _take_over(me, player, name, str(p.get("goal") or "").strip())
+        job = me.job(name)
+        if job is None:
+            return f"{name} ile süren bir yazışmam yok."
+        if action == "stop":
+            me.stop(job)
+            return f"{job['name']} ile yazışmayı bıraktım. {job['summary']}".strip()
+        words = str(p.get("message") or "").strip()
+        if not words:
+            return "Ne söyleyeyim?"
+        me.tell(job, words)
+        return outcome.started("whatsapp", person=job["name"], what="passing the user's words on")
+    except Exception as e:                        # noqa: BLE001 — a plugin never raises
+        return f"WhatsApp işinde hata: {e}"
