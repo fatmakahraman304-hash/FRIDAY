@@ -240,7 +240,8 @@ her PR'da Windows'ta ve Linux'ta çalışır. Linux'ta 71 kütüphane parçası 
 verdiği cevabın biçimine bakmaz.
 
 Bu dal, WhatsApp dalının yeni commit'ini de içerir ("takip et" ve "rehberimi al" doğrudan çalışır). Orada bir boşluk kapatıldı: "takipte mi?"
-sorusundan sonraki 25 saniye içinde söylenen "takip et" sessizce atlanıyordu.
+sorusundan sonraki 25 saniye içinde söylenen "takip et" sessizce atlanıyordu. Kişi başına tek onay yalnız senin sözünle verilen işler içindir:
+sen konuştuktan sonra okunan bir mesajdan ya da sayfadan çıkan yeni bir yazışma isteği yine sorulur.
 
 Gerçek YouTube'dan altyazı alınmadı (bu ortamdan YouTube'a çıkılamıyor); deneme kütüphanenin gerçek sınıflarının kalıbıyla yapıldı.
 

@@ -83,7 +83,7 @@ def _who(name: str):
 
 
 def _take_over(me, player, name, goal):
-    from core import action_risk, confirm
+    from core import action_risk, confirm, provenance
     person, problem = _who(name)
     if problem:
         return problem
@@ -96,7 +96,9 @@ def _take_over(me, player, name, goal):
         me.take_over(person["name"], person["phone"], goal)
         return outcome.started("whatsapp", person=person["name"], note="the conversation has begun; results will be told")
 
-    if running is not None or me.may_write(person["name"]):          # he already said yes to this person
+    # He already said yes to this person. That yes is for his own orders: a wish that turns up right after a message or a page
+    # was read, before he said anything, may have come from in there, and is asked about.
+    if (running is not None or me.may_write(person["name"])) and provenance.answered_since_read():
         _background(player, "WhatsApp yazışması",
                     lambda: (go(), f"{person['name']} ile yazışmaya devam ediyorum.")[1])
         return outcome.started("whatsapp", person=person["name"], note="already approved; going on, no question needed")

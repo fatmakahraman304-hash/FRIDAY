@@ -39,6 +39,8 @@ class SpokenLines(unittest.TestCase):
     FINE = re.compile(r"^(yalnız|deniz|beniz|temiz|domuz|birinize|ikiniz)", re.I)
     # not FRIDAY speaking to the owner: JARVIS's own manner, words matched in other people's text, sites' own limits
     ELSEWHERE = {"core/debate.py", "core/intent.py", "core/gemini_web.py", "core/whatsapp_receipts.py"}
+    # how to write to somebody else on the owner's behalf: politeness towards a stranger is right there
+    TO_OTHERS = "You are {assistant}, the personal AI assistant of {owner}. On WhatsApp"
 
     def test_no_formal_address(self):
         import ast
@@ -52,7 +54,7 @@ class SpokenLines(unittest.TestCase):
             docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef))
                     and n.body and isinstance(n.body[0], ast.Expr)}
             for n in ast.walk(tree):
-                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and re.search("[çğışöü]|[Ee]fendim", n.value):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and not n.value.startswith(self.TO_OTHERS) and re.search("[çğışöü]|[Ee]fendim", n.value):
                     bad += [f"{rel}:{n.lineno} {w}" for w in self.FORMAL.findall(n.value)
                             if not self.FINE.match(w) and '"efendim", "beyefendi"' not in n.value and w not in ("size",)]
         self.assertEqual(bad, [])
