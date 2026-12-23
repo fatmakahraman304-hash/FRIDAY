@@ -96,6 +96,12 @@ class OneFactOneKey(Case):
         mm.remember("current_city", "Ankara", "identity")
         self.assertEqual({k: v["value"] for k, v in mm.load_memory()["identity"].items()}, {"city": "Ankara"})
 
+    def test_two_old_names_do_not_get_a_third(self):
+        old = {"identity": {"city": {"value": "Izmir", "updated": "2026-01-01T00:00:00Z"}, "current_city": {"value": "Ankara", "updated": "2026-05-01T00:00:00Z"}}}
+        mm.save_memory({**mm.load_memory(), **old})
+        mm.remember("my_city", "Bolu", "identity")
+        self.assertEqual({k: v["value"] for k, v in mm.load_memory()["identity"].items()}, {"city": "Izmir", "current_city": "Bolu"})
+
     def test_different_facts_stay_apart(self):
         for key in ("sister_name", "sister_birthday", "new_address", "address", "work_address"):
             mm.remember(key, key, "notes")

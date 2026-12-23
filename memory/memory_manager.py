@@ -351,7 +351,8 @@ def _known_key(memory: dict, category: str, key: str) -> str:
     if not words:
         return key
     same = [k for k in items if not str(k).startswith(TOOL_RECORDS) and memory_words(_pretty(str(k))) - _KEY_FILLER == words]
-    return same[0] if len(same) == 1 else key
+    # two names already stand side by side from before: the one last confirmed is corrected, never a third added
+    return max(same, key=lambda k: str(items[k].get("updated") or "") if isinstance(items[k], dict) else "") if same else key
 
 
 def update_memory(memory_update: dict) -> dict:
