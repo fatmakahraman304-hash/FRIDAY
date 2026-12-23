@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 from core import whatsapp_chat as wc
@@ -284,6 +285,71 @@ class Book(unittest.TestCase):
         ignore = (ROOT / ".gitignore").read_text("utf-8")
         for name in ("whatsapp_contacts.json", "whatsapp_chats.json"):
             self.assertIn(f"/config/{name}*", ignore)
+
+
+class EmergencyStop(unittest.TestCase):
+    """#397 and #411 were written apart: 'acil dur' did not reach a WhatsApp conversation (2026-12-23)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from core import hold, whatsapp_chat as wc
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.hold, self.wc, self.held, self.now = hold, wc, False, [1000.0]
+        self.talk = [{"id": "1", "out": False, "text": "Merhaba", "media": ""}]
+        test = self
+
+        class Phone:
+            def chats(self):
+                return [{"title": "Deneme", "unread": 1, "preview": test.talk[-1]["text"], "group": False}]
+
+            def open_chat(self, title, phone=""):
+                return title
+
+            def read(self):
+                return {"title": "Deneme", "draft": "", "group": False, "messages": list(test.talk)}
+
+            def send(self, title, text, last):
+                test.talk.append({"id": str(len(test.talk) + 1), "out": True, "text": text, "media": ""})
+                return "sent", test.talk[-1]["id"]
+        p = mock.patch.object(hold, "on", lambda: self.held)
+        p.start()
+        self.addCleanup(p.stop)
+        self.me = wc.Assistant(Phone(), lambda *_a: {"reply": "Tamam, not aldım."}, Path(tmp.name) / "w.json", clock=lambda: self.now[0])
+        self.me.start = lambda: None
+        self.me.take_over("Deneme", "", "randevu")
+
+    def ticks(self, n=4):
+        for _ in range(n):
+            self.me.tick()
+            self.now[0] += 10
+
+    def written(self):
+        return sum(m["out"] for m in self.talk)
+
+    def test_nothing_is_written_while_held_and_it_goes_on_after(self):
+        self.held = True
+        self.ticks()
+        self.assertEqual(self.written(), 0)
+        self.held = False
+        self.ticks()
+        self.assertEqual(self.written(), 1)
+
+    def test_said_while_the_answer_was_being_thought_of(self):
+        def think(*_a):
+            self.held = True
+            return {"reply": "gitmemeli"}
+        self.me.think = think
+        self.ticks()
+        self.assertEqual(self.written(), 0)
+        self.assertEqual(self.me.jobs[0]["handled"], [])           # still waiting, not counted as answered
+
+    def test_the_user_hears_what_was_stopped(self):
+        with mock.patch.object(self.wc, "_one", self.me), mock.patch.object(self.hold, "_set"), mock.patch("core.jobs.cancel", return_value=[]), \
+                mock.patch("core.tasks.desktop.engine", return_value=None), mock.patch("actions.dev_agent.request_code_agent_cancel", return_value=False), \
+                mock.patch("core.mcp_client.close_all"), mock.patch("plugins.web_agent._stop"):
+            self.assertIn("WhatsApp yazışması (Deneme)", self.hold.engage("acil dur"))
 
 
 if __name__ == "__main__":

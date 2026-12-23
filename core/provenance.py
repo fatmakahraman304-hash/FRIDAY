@@ -44,6 +44,7 @@ _said: deque = deque(maxlen=40)          # (at, words) — the owner
 _reads: deque = deque(maxlen=60)         # (at, source, the addresses in it) — everyone else; the text itself is not kept
 _links: deque = deque(maxlen=120)        # (at, sites, whole addresses) seen in outside text and on pages
 _private: deque = deque(maxlen=20)       # (at, words) of mails, files, the clipboard — not of public pages
+_heard = [float("-inf")]                 # when the owner last said anything at all, a plain "evet" included
 _alarm = [float("-inf"), ""]             # when text that speaks to the assistant was last read, and where
 
 _BLOCK = re.compile(r"<<<UNTRUSTED source=([^>]*)>>>\n?(.*?)\n?<<<END UNTRUSTED>>>", re.S)
@@ -133,6 +134,8 @@ def user_said(text: str, now: float | None = None) -> None:
     """The owner's own words, typed or spoken. Internal notes ("[…]") are not. A sentence that is still
     being heard arrives again and again, longer each time: it replaces itself."""
     words = str(text or "").strip()
+    if words and not words.startswith("["):
+        _heard[0] = max(_heard[0], time.monotonic() if now is None else now)
     if not words or words.startswith("[") or _ACK.match(" ".join(re.sub(r"[.,!?…]+", " ", ar.fold(words)).split())):
         return
     now = time.monotonic() if now is None else now
@@ -192,6 +195,14 @@ def read_since_user_spoke(now: float | None = None) -> bool:
     now = time.monotonic() if now is None else now
     said, reads, _alarm_now = _recent(now)
     return bool(reads) and reads[-1][0] >= (said[-1][0] if said else float("-inf"))
+
+
+def answered_since_read(now: float | None = None) -> bool:
+    """Has the owner said anything — "evet" is enough — since the last outside text came in? For passing on an answer the
+    owner was just asked for; without it the other side would be answering itself."""
+    now = time.monotonic() if now is None else now
+    reads = _recent(now)[1]
+    return not reads or _heard[0] > reads[-1][0]
 
 
 def _asked_for(kind: str, words: str) -> bool:
@@ -292,3 +303,4 @@ def forget_all() -> None:
         _links.clear()
         _private.clear()
         _alarm[0], _alarm[1] = float("-inf"), ""
+        _heard[0] = float("-inf")

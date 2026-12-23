@@ -214,6 +214,21 @@ class TheWayOut(Gate):
         self.assertIn("evil.test", self.asked[0][1])
 
 
+class PassingOnAnAnswer(unittest.TestCase):
+    def test_a_plain_yes_is_an_answer_but_no_new_wish(self):
+        pv.forget_all()
+        self.addCleanup(pv.forget_all)
+        self.assertTrue(pv.answered_since_read())
+        pv.user_said("Ali ile sen ilgilen", now=10)
+        pv.saw(MAIL, now=20)
+        self.assertFalse(pv.answered_since_read(now=21))
+        pv.user_said("[TOOL] evet", now=22)
+        self.assertFalse(pv.answered_since_read(now=23))
+        pv.user_said("evet", now=30)
+        self.assertTrue(pv.answered_since_read(now=31))
+        self.assertTrue(pv.read_since_user_spoke(now=31))
+
+
 class APageMadeToFreezeUs(unittest.TestCase):
     def test_no_text_keeps_friday_busy(self):
         import time

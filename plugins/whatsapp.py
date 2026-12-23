@@ -149,6 +149,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         words = str(p.get("message") or "").strip()
         if not words:
             return "Ne söyleyeyim?"
+        from core import provenance
+        if not provenance.answered_since_read():      # the other person's own words may not decide what they are told
+            return (f"NOT EXECUTED: the user has not answered since the last message came in. Ask them what to tell {job['name']}, "
+                    "and call this again with THEIR words.")
         me.tell(job, words)
         return outcome.started("whatsapp", person=job["name"], what="passing the user's words on")
     except Exception as e:                        # noqa: BLE001 — a plugin never raises

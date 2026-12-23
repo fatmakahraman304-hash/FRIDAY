@@ -120,7 +120,14 @@ def engage(why: str = "") -> list[str]:
             demonstration.stop()
             demonstration.clear()
             stopped.append("izleme (kaydedilmedi)")
-    for part in (watching, jobs, tasks, web, code, question, servers):
+
+    def whatsapp():
+        import sys
+        chat = sys.modules.get("core.whatsapp_chat")            # never used in this session: nothing to stop
+        live = [j for j in chat._one.jobs if j["state"] == chat.ACTIVE] if chat and chat._one else []
+        if live:                                                # they look at on() themselves before every message
+            stopped.append("WhatsApp yazışması (" + ", ".join(j["name"] for j in live[:3]) + ")")
+    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp):
         try:
             part()
         except Exception as exc:

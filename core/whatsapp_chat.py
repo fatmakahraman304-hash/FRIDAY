@@ -11,6 +11,7 @@ The rules, in code and not only in the prompt:
     owner's own notes, and an answer holding a link or a long number (IBAN, card, code, phone) that the owner did not
     give is not sent — the owner is asked;
   • a message is marked as answered BEFORE the answer goes out, so a crash can lose an answer but never repeat one;
+  • "acil dur" stops it too, up to the moment a message would be sent; "çalışmaya devam et" lets it go on;
   • the owner writing in the chat, or a burst of answers (another bot on the other side), stops FRIDAY there.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from core import outcome, statefile
+from core import hold, outcome, statefile
 from core.action_risk import fold
 from core.swallowed import note as _swallowed
 
@@ -200,6 +201,9 @@ class Assistant:
             self.say(f"Tell the user in one sentence that WhatsApp cannot be followed right now: {why[:160]}")
 
     def tick(self) -> None:
+        if hold.on():                             # "acil dur": nothing is read aloud, opened or written
+            self._pending.clear()
+            return
         rows = self.driver.chats()
         if self.watching:
             self._announce(rows)
@@ -291,7 +295,7 @@ class Assistant:
         if got is None:
             self._failed(job, "hiçbir yapay zekâ modeli cevap üretmedi")
             return
-        if job["state"] != ACTIVE:
+        if job["state"] != ACTIVE or hold.on():
             return                                # told to stop while thinking
         reply = " ".join(str(got.get("reply") or "").split())[:1500]
         status, note = str(got.get("status") or "continue"), str(got.get("owner_note") or "").strip()[:400]
