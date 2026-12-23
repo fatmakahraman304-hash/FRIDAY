@@ -112,6 +112,31 @@ def by_trials(repo: Path, names: list[str], env: dict) -> tuple[bool, str]:
     return bool(bad) or r.returncode not in (0, 1), " / ".join(bad)[:300]
 
 
+RUN_CHECKS = """
+import sys
+from core import feature_catalog as fc
+bad = 0
+for name in sys.argv[1:]:
+    try:
+        ok, said = fc.RUNS[name]()[:2]
+    except Exception as exc:
+        ok, said = False, f"{type(exc).__name__}: {exc}"
+    if ok is False:
+        bad = 1
+        print("\u2717 " + name + " " + str(said)[:180], flush=True)
+import os
+os._exit(bad)
+"""
+
+
+def by_checks(repo: Path, names: list[str], env: dict) -> tuple[bool, str]:
+    """The same for a feature the audit tries itself (run: in the catalogue) instead of in core/trials."""
+    r = subprocess.run([sys.executable, "-c", RUN_CHECKS, *names], cwd=repo, env=dict(env, PYTHONPATH=str(repo), PYTHONUTF8="1"),
+                       capture_output=True, text=True, timeout=240, errors="replace")
+    bad = [ln[2:200] for ln in r.stdout.splitlines() if ln.startswith("✗")]
+    return bool(bad) or r.returncode != 0, " / ".join(bad)[:300] or r.stderr.strip()[-160:]
+
+
 def main(out: str, only: list[str], trials: bool = False):
     from core import feature_catalog as fc
     tools = tool_files()
@@ -121,10 +146,11 @@ def main(out: str, only: list[str], trials: bool = False):
             if only and not any(o == letter or o.lower() in feature.lower() for o in only):
                 continue
             tried = [c[4:] for c in checks if c.startswith("try:")]
-            if trials and not tried:
+            ran = [c[4:] for c in checks if c.startswith("run:")]
+            if trials and not tried and not ran:
                 continue
             for spec in checks:
-                names[spec] = tried
+                names[spec] = (tried, ran)
                 kind, _, arg = spec.partition(":")
                 if kind == "tool":
                     tool, _, action = arg.partition("/")
@@ -160,13 +186,16 @@ def main(out: str, only: list[str], trials: bool = False):
                 (repo / rel).write_text(broken, encoding="utf-8")
                 clean_env = {k: v for k, v in env.items() if k != "FRIDAY_SELF_TEST"}
                 try:
-                    hit, row["by"] = by_trials(repo, names[spec], clean_env)
+                    tried, ran = names[spec]
+                    hit, row["by"] = by_trials(repo, tried, clean_env) if tried else (False, "")
+                    if not hit and ran:
+                        hit, row["by"] = by_checks(repo, ran, clean_env)
                     row["state"] = "yakalandı" if hit else "yakalanmadı"
                 except subprocess.TimeoutExpired:
                     row["state"] = "süre doldu"
                 finally:
                     (repo / rel).write_text(text, encoding="utf-8")
-                row["tests"] = names[spec]
+                row["tests"] = [n for some in names[spec] for n in some]
             elif broken is None or not files:
                 row["state"] = "bozulamadı" if broken is None else "testi yok"
             else:

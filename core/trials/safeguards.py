@@ -1,0 +1,178 @@
+"""Features that only had their wiring checked. Each trial here was written because the feature was broken on purpose
+(tools/audit_mutations.py, 2026-12-23) and the audit did not notice."""
+from __future__ import annotations
+
+import json
+import time
+
+from core.trials import need, trial
+from core.trials._kit import patch, use
+
+
+@trial("spoken_yes")
+def _spoken_yes(_tmp):
+    """'Evet' carries out the waiting question, 'hayır' takes it down; money and a yes said before the question do not count."""
+    from core import action_risk as ar, confirm, full_authority as fa, hold
+    ran, shown = [], []
+
+    def put(key="delete-file", risk=None):
+        confirm._pending = None
+        confirm.request(key, "Silinsin mi?", "deneme", lambda: ran.append(key) or "ok", risk=risk)
+
+    def settled(n):
+        end = time.monotonic() + 3
+        while len(ran) < n and time.monotonic() < end:
+            time.sleep(.01)
+        return len(ran)
+    before = confirm._pending
+    try:
+        with patch.object(confirm, "_show_cb", lambda *a: shown.append(a)), patch.object(confirm, "_hide_cb", lambda: None), \
+                patch.object(confirm, "_done_cb", None), patch.object(fa, "enabled", lambda: False), patch.object(hold, "on", lambda: False), \
+                patch("core.audit_mode.on_audit_thread", lambda: False), patch("core.audit_mode.is_audit_thing", lambda *_a: False):
+            put()
+            need(confirm.hear("evet", said_at=time.monotonic() - 60) == "" and not ran, "sorudan önce söylenen 'evet' cevap sayıldı")
+            need(confirm.hear("evet ama önce hava nasıl") == "" and not ran, "cümlenin içindeki 'evet' onay sayıldı")
+            need(confirm.hear("Evet.") == "yes" and settled(1) == 1, "'evet' denince iş yapılmadı")
+            put()
+            need(confirm.hear("hayır") == "no" and confirm._pending is None, "'hayır' soruyu kaldırmadı")
+            put("send_message", ar.Risk(ar.MONEY, "para"))
+            need(confirm.hear("evet") == "", "para işi sesle onaylandı")
+            need(confirm.hear("hayır") == "no", "para işi sesle reddedilemedi")
+            time.sleep(.05)
+            need(len(ran) == 1, f"reddedilen iş yapıldı: {ran}")
+    finally:
+        confirm._pending = before
+    return True, "'evet' yaptırdı, 'hayır' kaldırdı; önceden söylenen, cümle içindeki ve para için söylenen 'evet' sayılmadı"
+
+
+@trial("other_one")
+def _other_one(_tmp):
+    """'Yok, öbürü': the very call just turned down is not made again, and what is left is named."""
+    from core import references as r
+    kept = dict(r._last)
+    try:
+        r.note("open_app", {"name": "Ali"}, "1. Ali\n2. Ayşe")
+        said = r.guard("open_app", {"name": "Ali"}, "yok, öbürü")
+        need(said.startswith("NOT EXECUTED") and "Ayşe" in said and '"Ali"' not in said, f"istenmeyen iş yinelendi ya da öbürü bulunamadı: {said}")
+        need(r.guard("open_app", {"name": "Ayşe"}, "yok, öbürü") == "", "istenen iş de durduruldu")
+        need(r.guard("open_app", {"name": "Ali"}, "Ali'yi aç") == "", "'öbürü' denmeden durdurdu")
+    finally:
+        r._last.clear()
+        r._last.update(kept)
+    return True, "az önce istenmeyen yinelenmedi, kalan seçenek (Ayşe) söylendi"
+
+
+@trial("photo_told", "sahte model")
+def _photo_told(tmp):
+    """A photo handed to FRIDAY: the picture itself reaches the model with the user's question, the answer comes back as outside text."""
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from actions import file_processor as fp
+    Image.new("RGB", (60, 40), (200, 30, 30)).save(tmp / "cephe.png")
+    got = []
+    model = SimpleNamespace(generate_content=lambda parts: got.append(parts) or SimpleNamespace(text="Kırmızı bir cephe"))
+    with patch.object(fp, "_gemini_client", lambda: model):
+        said = use("file_processor", {"file_path": str(tmp / "cephe.png"), "action": "describe", "instruction": "Bu cephe ne renk?"})
+    need(got and got[0][0] == "Bu cephe ne renk?" and got[0][1].size == (60, 40) and got[0][1].getpixel((5, 5))[0] > 180, "fotoğraf ya da soru modele gitmedi")
+    need("Kırmızı bir cephe" in said, f"cevap dönmedi: {said[:120]}")
+    return True, "fotoğraf ve soru modele aynen gitti, cevap geri geldi"
+
+
+@trial("project_tool")
+def _project_tool(tmp):
+    from core import project_memory as pm
+    folder = tmp / "Villa"
+    folder.mkdir()
+    with patch.object(pm, "folder_for", lambda *_a, **_k: folder), patch.object(pm, "all_folders", lambda: [folder]):
+        use("project_memory", {"action": "note", "project": "Villa", "text": "merdiven kuzeyde", "why": "salon ışık alsın"})
+        need("salon ışık alsın" in use("project_memory", {"action": "ask", "project": "Villa", "question": "Merdiven neden kuzeyde?"}), "karar nedeniyle söylenmedi")
+        need("2031-05-10" in use("project_memory", {"action": "deadline", "project": "Villa", "day": "2031-05-10"}) and pm.load(folder)["deadline"] == "2031-05-10", "teslim günü yazılmadı")
+        use("project_memory", {"action": "deadline", "project": "Villa", "day": "2031-02-31"})
+        need(pm.load(folder)["deadline"] == "2031-05-10", "takvimde olmayan gün teslimi bozdu")
+    return True, "kararı nedeniyle söyledi, teslim gününü yazdı, olmayan günü kabul etmedi"
+
+
+@trial("learned_tool")
+def _learned_tool(_tmp):
+    from core import corrections as c
+    have = ["Kısa konuş", "Işıkları sorma"]
+    with patch.object(c, "rules", lambda: list(have)), patch.object(c, "forget", lambda which: have.pop(int(which) - 1) if str(which).isdigit() else ""):
+        said = use("learned_rules", {"action": "list"})
+        need("1. Kısa konuş" in said and "2. Işıkları sorma" in said, f"kurallar listelenmedi: {said}")
+        need("Kısa konuş" in use("learned_rules", {"action": "forget", "which": "1"}) and have == ["Işıkları sorma"], "kural unutulmadı ya da yanlışı gitti")
+        need("numarasını" in use("learned_rules", {"action": "forget", "which": "hepsi"}) and have, "belirsiz sözle kural sildi")
+    return True, "öğrendiklerini saydı, numarası söyleneni unuttu, belirsizde sormayı seçti"
+
+
+@trial("panel_cut", "sahte panel")
+def _panel_cut(_tmp):
+    from types import SimpleNamespace
+
+    from dashboard import server as panel
+    cut = []
+    fake = SimpleNamespace(revoke_all_from_here=lambda: cut.append(1) or {"revoked": 2, "screens_ended": 1})
+    with patch.object(panel, "ACTIVE", fake):
+        said = use("friday_everywhere", {"action": "revoke_panel"})
+    need(cut and "2 kayıtlı cihaz" in said and "1 ekran" in said, f"'panelden herkesi çıkar' bağlantıları kesmedi: {said}")
+    with patch.object(panel, "ACTIVE", None):
+        need("açık değil" in use("friday_everywhere", {"action": "revoke_panel"}), "panel kapalıyken 'kestim' dedi")
+    return True, "sözle bütün bağlantılar kesildi; panel kapalıyken yapılmış gibi söylemedi"
+
+
+@trial("setup_name", "sahte GitHub")
+def _setup_name(_tmp):
+    """The set-up code shows whose account it joins: the name GitHub gives, asked once per key, nothing made up when it fails."""
+    import base64
+
+    from core import sync_hub as sh
+    cfg, asked = {"github_token": "ghp_deneme123456", "gist_id": "g"}, []
+    with patch.object(sh, "settings", lambda: dict(cfg)), patch.object(sh, "save_settings", lambda **k: cfg.update(k)), \
+            patch.object(sh, "_req", lambda *_a, **_k: asked.append(1) or (200, {"login": "deneme-hesap"}, {})):
+        blob = sh.setup_link("anahtar").split("#s=")[1]
+        data = json.loads(base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)))
+        need(data["u"] == "deneme-hesap", "karekodda hesap adı yok; telefon kime bağlandığını gösteremez")
+        sh.setup_link("anahtar")
+        need(len(asked) == 1, "hesap adını her seferinde yeniden sordu")
+        cfg.update(github_token="ghp_baska654321")
+        with patch.object(sh, "_req", lambda *_a, **_k: (401, None, {})):
+            need(sh.github_login() == "", "geçersiz anahtarda eski hesabın adını gösterdi")
+    return True, "karekod hesabın gerçek adını taşıyor; geçersiz anahtarda ad uydurmadı"
+
+
+@trial("sheets_out")
+def _sheets_out(tmp):
+    """The A3 PDF opens with a page per drawing and the SketchUp script holds the building."""
+    from pypdf import PdfReader
+
+    from core import arch_drawings as ad, arch_exchange as ax
+    from plugins import architect
+    plan = json.loads(json.dumps(architect.SAMPLE))
+    sheets = ad.drawing_set(plan)
+    ad.write_pdf(sheets, tmp / "pafta.pdf", {"name": "Deneme"})
+    pages = PdfReader(str(tmp / "pafta.pdf")).pages
+    w, h = sorted(float(x) for x in (pages[0].mediabox.width, pages[0].mediabox.height))
+    need(len(pages) == len(sheets), f"{len(sheets)} çizimden {len(pages)} sayfa çıktı")
+    need(abs(w - 842) < 6 and abs(h - 1191) < 6, f"sayfa A3 değil: {w:.0f}×{h:.0f}")
+    ax.write_sketchup_rb(plan, tmp / "bina.rb")
+    rb = (tmp / "bina.rb").read_text(encoding="utf-8")
+    need("start_operation" in rb and "commit_operation" in rb and rb.count("prism(") > 50 and rb.rstrip().endswith("FridayArch.build"), "SketchUp betiğinde bina yok")
+    return True, f"{len(pages)} sayfalık A3 PDF açıldı; SketchUp betiği tek adımda geri alınabilir bir bina kuruyor"
+
+
+@trial("sign_tests", "sahte GitHub")
+def _sign_tests(_tmp):
+    """What the owner sees before approving a release: only the gate's own tests, a failure as a failure, an unreachable GitHub as nothing."""
+    from core import release_approval as ra
+    names = sorted(ra.GATE_JOBS)
+    jobs = [{"name": f"{names[0]} / test", "conclusion": "success"}, {"name": names[1], "conclusion": "failure"},
+            {"name": names[2], "conclusion": None}, {"name": "başka iş", "conclusion": "success"}]
+    with patch.object(ra, "_call", lambda *_a, **_k: {"jobs": jobs}):
+        need([c["state"] for c in ra.checks(1)] == ["geçti", "kaldı", "sürüyor"], "sürüm testlerinin sonucu yanlış gösterildi")
+
+    def down(*_a, **_k):
+        raise ra.ApprovalError("yok")
+    with patch.object(ra, "_call", down):
+        need(ra.checks(1) == [], "GitHub'a ulaşamazken test sonucu gösterdi")
+    return True, "geçen, kalan ve süren testler ayrı gösterildi; ulaşılamayınca sonuç uydurulmadı"

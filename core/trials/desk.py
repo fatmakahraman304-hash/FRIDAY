@@ -94,8 +94,22 @@ def _folder_backup(tmp):
         need("1 dosya" in use("folder_backup", {"action": "restore", "folder": "Villa", "file": "plan"}), "tek dosyayı çıkarmadı")
         use("folder_backup", {"action": "daily", "folder": "Villa"})
         need("her gün" in use("folder_backup", {"action": "list"}) and len(fb.due()) == 1, "günlük yedek kurulmadı")
-        fb.round_()
+        def daily(at=None):                               # the way FRIDAY does it every minute: a thread of its own
+            said, end = [], time.monotonic() + 10
+            with patch("core.hold.on", lambda: False), patch.object(fb.time, "time", lambda: at or real()):
+                began = fb.start(said.append)
+                while fb._running.is_set() and time.monotonic() < end:
+                    time.sleep(.02)
+            return began, said
+        real = time.time
+        need(daily() == (True, []), "günlük yedek kendiliğinden başlamadı ya da boşuna konuştu")
+        with patch.object(fb, "make", side_effect=fb.BackupError("disk takılı değil")):
+            first, again = daily(real() + 86400), daily(real() + 3 * 86400)
+        need(len(first[1]) == 1 and "disk takılı değil" in first[1][0] and again == (True, []), f"alınamayan yedeği söylemedi ya da aynı hatayı yineledi: {first}, {again}")
+        daily()
+        fb._save([dict(w, tried=real(), failed="") for w in fb.watched()])
         need(not fb.due() and len(fb.due(time.time() + 86400)) == 1, "günde birden çok yedekliyor ya da ertesi gün atlıyor")
+        need("yedeklenmiyor" in use("folder_backup", {"action": "daily_off", "folder": "Villa"}) and not fb.watched() and fb.backups(work), "günlük yedek durmadı ya da eldekiler silindi")
     return True, "yedeği geri okuyup doğruladı, bozulan dosyayı eski hâliyle yanına koydu, değişmeyeni yeniden yazmadı"
 
 
@@ -155,6 +169,13 @@ def _flashcards(tmp):
         need(by[questions[0]["id"]]["due"] == (date.today() + timedelta(days=1)).isoformat() and by[questions[1]["id"]]["due"] == date.today().isoformat(), "tekrar günleri yanlış")
         need("bugün 3" in use("flashcards", {"action": "list"}), "bugünün kartlarını yanlış saydı")
         need(fc.close("ısı köprüsü nedir bu", "Isı köprüsü") is None and fc.close("12 cm", "15 cm") is False, "yakın cevabı yanlış saydı ya da farklı rakamı kabul etti")
+        need("yazıldı" in use("flashcards", {"action": "add", "deck": "Yapı fiziği", "question": "U değeri nedir?", "answer": "Isı geçirgenliği"}), "kart eklenmedi")
+        mine = lambda: next((c for c in fc.load()["Yapı fiziği"] if c["q"] == "U değeri nedir?"), None)
+        need(mine() and mine()["a"] == "Isı geçirgenliği", "eklenen kart kayıtta yok")
+        use("flashcards", {"action": "mark", "question": "U değeri", "known": True})
+        need(mine()["due"] == (date.today() + timedelta(days=1)).isoformat(), "'bildi' deyince kart yarına geçmedi")
+        use("flashcards", {"action": "remove", "question": "U değeri nedir?"})
+        need(mine() is None and len(fc.load()["Yapı fiziği"]) == 4, "kart silinmedi ya da başka kart da gitti")
     return True, "belgeden 4 kart; bilinen yarına, bilinmeyen bugüne kaldı; yakın cevaba yanlış demedi"
 
 
@@ -175,7 +196,14 @@ def _sources(tmp):
         need("tutmuyor" in use("sources", {"action": "add", "work": "Tez", "isbn": "9783764374953"}), "yanlış ISBN'i kabul etti")
         use("sources", {"action": "word", "work": "Tez"})
         doc = Document(str(next((tmp / "FRIDAY" / "Kaynakça").glob("*.docx"))))
+        said = use("sources", {"action": "list", "work": "Tez"})
+        need("2 kaynak" in said and said.index("O'Brien") < said.index("Zumthor"), f"liste eksik ya da soyadına göre sıralı değil: {said}")
         need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres."], "eğik yazılar yanlış")
+        use("sources", {"action": "remove", "work": "Tez", "title": "Atmospheres"})
+        need([s["title"] for s in so.load()["Tez"]] == ["Occupant-centric design"], "kaynak silinmedi ya da yanlışı silindi")
+        with patch.object(open_data, "_get", lambda _u, **_k: {"message": {"items": [record["message"]]}}):
+            said = use("sources", {"action": "find", "query": "occupant design"})
+        need("Occupant-centric design" in said and "Hangisi" in said, f"adıyla aranan kaynak bulunamadı: {said}")
     return True, "DOI'den APA 7 künyesi ve metin içi gösterim; eksik yılı uydurmadı, bozuk ISBN'i kabul etmedi"
 
 
@@ -194,6 +222,10 @@ def _habits(tmp):
         need("üst üste 3 gün" in said and "henüz yok" in said, f"üst üste gün yanlış: {said}")
         need("üst üste 4 gün" in use("habits", {"action": "done", "name": "Eskiz"}) and "Zaten" in use("habits", {"action": "done", "name": "Eskiz"}), "bugünü iki kez yazdı ya da saymadı")
         need("yazılamaz" in use("habits", {"action": "done", "name": "Eskiz", "date": (today + timedelta(days=1)).isoformat()}), "yarını yazdı")
+        need("Silindi" in use("habits", {"action": "undo", "name": "Eskiz"}) and today.isoformat() not in hb.load()[0]["days"] and len(hb.load()[0]["days"]) == 4, "'geri al' bugünü silmedi")
+        use("habits", {"action": "add", "name": "Okuma"})
+        use("habits", {"action": "remove", "name": "Eskiz"})
+        need([x["name"] for x in hb.load()] == ["Okuma"], "bırakılan alışkanlık duruyor ya da yanlışı silindi")
         h = {"name": "Spor", "week": 2, "days": [(hb.monday(today) - timedelta(days=d)).isoformat() for d in (7, 6, 14, 13)]}
         need(hb.run_of(h, today) == 2, "haftalık diziyi yanlış saydı")
     return True, "üst üste günleri ve haftaları doğru saydı; bugünün boş olması diziyi bozmadı"
@@ -210,6 +242,16 @@ def _pc_security(tmp):
     need(len(ps.judge({"defender": {"on": False}, "firewall": [{"name": "Public", "on": False}], "uac": 0, "rdp": 0})[0]) == 4, "kapalı korumaları söylemedi")
     need(len(ps.judge({})[0]) == 2, "okunamayanı iyi saydı")
     need(ps.startup({"startup": [{"name": "A", "command": "a.exe"}, {"name": "Z", "command": r"C:\Users\x\AppData\Local\Temp\z.exe"}]})[0] == ("Z", True), "Temp'ten başlayanı fark etmedi")
+    import os
+    from types import SimpleNamespace as N
+
+    import psutil
+    lines = [N(status=psutil.CONN_LISTEN, laddr=N(ip=ip, port=port), pid=pid) for ip, port, pid in
+             (("0.0.0.0", 8443, os.getpid()), ("127.0.0.1", 9000, os.getpid()), ("::1", 9001, None), ("::", 445, None), ("192.168.1.9", 5000, 2 ** 30))]
+    lines.append(N(status=psutil.CONN_ESTABLISHED, laddr=N(ip="192.168.1.9", port=60000), pid=os.getpid()))
+    with patch.object(psutil, "net_connections", lambda **_k: lines):            # nothing is really opened: Windows would ask about the firewall
+        need(ps.listening() == [("bilinmeyen program", [5000], False), ("FRIDAY", [8443], True), ("Windows", [445], False)],
+             f"ağa açık programları yanlış saydı: {ps.listening()}")
     word, asked, board = "Kediler-1453", [], {"text": "Kediler-1453"}
     mark = hashlib.sha1(word.encode(), usedforsecurity=False).hexdigest().upper()
     with patch.object(ps, "_range", lambda five: asked.append(five) or f"{mark[5:]}:1234\r\nABC:0"), patch.object(ps, "clipboard_read", lambda: board["text"]), \
@@ -219,7 +261,7 @@ def _pc_security(tmp):
         said = use("pc_security", {"action": "password_new"})
         need(len(board["text"]) == 20 and board["text"] not in said, "parola üretmedi ya da söyledi")
     need("Hiçbir ayarı değiştirmedim" in use("pc_security", {"action": "status"}), "durumu söylemedi")
-    return True, "kapalı korumaları buldu, okunamayana iyi demedi; paroladan yalnız 5 işaret çıktı, parola hiç söylenmedi"
+    return True, "kapalı korumaları ve ağa açık programları buldu, okunamayana iyi demedi; paroladan yalnız 5 işaret çıktı, parola hiç söylenmedi"
 
 
 @trial("air_quality", "sahte hava servisi")
