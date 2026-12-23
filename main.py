@@ -853,6 +853,12 @@ class FridayLive:
             ))
         except Exception as e:
             print(f"[Routines] unavailable, using the fixed schedules: {e}")
+        try:
+            from actions.reminder import repair_waiting
+            if fixed := repair_waiting():
+                self.ui.write_log(f"SYS: Bekleyen {fixed} hatırlatıcı onarıldı; Friday kapalıyken de görünecek.")
+        except Exception as e:
+            print(f"[Reminder] waiting ones not checked: {e}")
 
         # ── Wake word ────────────────────────────────────────────────────────
         # _awake gates the mic (see _listen_audio) and the background speakers.

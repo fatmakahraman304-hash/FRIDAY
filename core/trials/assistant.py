@@ -1,9 +1,13 @@
 """Trials: the conversation, memory, lists, plans, reminders and routines."""
 from __future__ import annotations
 
+import ctypes
 import json
+import runpy
+import sys
 import time
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, patch, server, use
@@ -334,9 +338,23 @@ def _reminder(_tmp):
     from core.routines import desktop
     routines = [x for x in (desktop.engine().list() if desktop.engine() else [])]
     need(made or routines, f"hatırlatma kurulmadı: {text[:140]}")
+    told = [str(p) for a in made for p in a if str(p).endswith(".py")]
+    need(told, "çalınca açılacak program yazılmadı")
+    windll = SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda _o, text, title, _k: said.append((title, text)) or 1))
+    said: list = []
+    body = r._SCRIPT.format(message=ascii("Ali'nin çayı"), title=ascii("FRIDAY"), show=r._SHOW["windows"])
+    alone = _tmp / "hatirlatma.py"
+    alone.write_text(body, encoding="utf-8")
+    with patch.object(ctypes, "windll", windll, create=True), patch.dict(sys.modules, {"winsound": SimpleNamespace(Beep=lambda *_a: None)}), \
+            patch.object(sys, "argv", ["x"]):
+        try:
+            runpy.run_path(str(alone))
+        except SystemExit as end:
+            need(not end.code, "hatırlatma programı hatayla bitti")
+    need(said == [("FRIDAY", "Ali'nin çayı")] and not alone.exists(), f"hatırlatma penceresi açılmadı: {said}")
     need("past" in past.lower() or "geç" in past.lower(), "geçmiş tarihe hatırlatma kabul edildi")
     del shared
-    return True, "iki saat sonrasına kuruldu; geçmiş tarih reddedildi"
+    return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; geçmiş tarih reddedildi"
 
 
 @trial("news", "örnek haber akışı")

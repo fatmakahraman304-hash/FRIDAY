@@ -138,8 +138,14 @@ def parse_day(text: str) -> str:
     if not m:
         raise ValueError(f"tarih anlaşılamadı: {text}")
     today = date.today()
-    day = date(today.year, int(m.group(2)), int(m.group(1)))
-    return (day if day >= today else day.replace(year=today.year + 1)).isoformat()
+    for year in range(today.year, today.year + 9):            # 29.02 may be years away
+        try:
+            day = date(year, int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            continue
+        if day >= today:
+            return day.isoformat()
+    raise ValueError(f"böyle bir gün yok: {text}")
 
 
 def set_deadline(folder: Path, day: str) -> str:

@@ -385,6 +385,8 @@ class RoutineEngine:
             return
         late = now - nxt
         if r["quiet"] and self.in_quiet(dt):
+            if r["trigger"]["rule"].get("type") == "once" and r["kind"] == "say":
+                return                                   # it has no next time: said when the quiet hours end, never dropped
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
         if late > self.grace(r):

@@ -171,13 +171,16 @@ def t_reminder():
         if found.returncode != 0:
             return _r(FAIL, "Hatırlatıcı Görev Zamanlayıcı'ya eklenemedi",
                       "Görev Zamanlayıcı hizmeti kapalı olabilir; 'son hataları göster' de.")
+        ran = subprocess.run([sys.executable, str(script), "--deneme"], capture_output=True, text=True, errors="replace", timeout=60, **kw)
+        if ran.returncode != 0:
+            return _r(FAIL, f"Hatırlatıcının penceresi açılmadı: {(ran.stderr or 'neden bilinmiyor').strip().splitlines()[-1][:120]}")
     except Exception as exc:
         return _r(FAIL, f"Hatırlatıcı kurulamadı: {str(exc)[:120]}")
     finally:
         subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True, **kw)
         Path(script).unlink(missing_ok=True)
         (rm._scripts_dir() / f"{name}.xml").unlink(missing_ok=True)
-    return _r(OK, "Yarın için gerçek bir hatırlatıcı kuruldu, Görev Zamanlayıcı'da görüldü ve silindi")
+    return _r(OK, "Yarın için gerçek bir hatırlatıcı kuruldu, Görev Zamanlayıcı'da görüldü, penceresi 2 saniye açıldı ve silindi")
 
 
 # ── video ve resim ────────────────────────────────────────────────────────────
