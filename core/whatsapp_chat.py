@@ -294,7 +294,7 @@ class Assistant:
             job["name"] = title                   # an unsaved number: the way WhatsApp writes it
         page = self.driver.read()
         if page.get("group"):
-            self.stop(job, "bu bir grup sohbeti", PAUSED)
+            self.stop(job, f"bu bir grup sohbeti ({page['group']})", PAUSED)
             self.say(f"Tell the user that '{job['name']}' is a group chat and you do not write in groups on your own.")
             return
         if fold(page.get("title")) != fold(title):
@@ -304,6 +304,9 @@ class Assistant:
             return                                # the owner is typing here
         messages = page.get("messages") or []
         sent = {key(x) for x in job["sent"]}
+        for m in messages:                        # her own words are never somebody else's, whatever the page says
+            if not m["out"] and len(key(m["text"])) > 12 and key(m["text"]) in sent:
+                m["out"] = True
         if job.pop("fresh_start", False):         # handed back: what the owner wrote meanwhile is no reason to stop
             outs = [m["id"] for m in messages if m["out"]]
             job["handled"] = (job["handled"] + outs)[-200:]

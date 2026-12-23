@@ -460,8 +460,27 @@ function opWa(kind, a) {
     // a sticker or a picture may come without WhatsApp's own in/out class: then the row itself is taken
     const known = [...main.querySelectorAll('.message-in, .message-out')];
     const bare = [...main.querySelectorAll('[data-id]')].filter(r => !r.querySelector('.message-in, .message-out, [data-id]') &&
-        !r.closest('.message-in, .message-out') && r.querySelector('img[src^="blob:"], img[src^="data:"], video, [data-pre-plain-text], span.selectable-text'));
+        !r.closest('.message-in, .message-out') && r.querySelector('img[src^="blob:"], img[src^="data:"], video, [data-pre-plain-text]'));
     const inOrder = (x, y) => x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    const authorOf = m => { const p = m.querySelector('[data-pre-plain-text]');
+      return p ? clean((p.getAttribute('data-pre-plain-text').match(/^\[[^\]]*\]\s*(.*?):\s*$/) || [])[1]) : ''; };
+    const mine = new Set([...main.querySelectorAll('.message-out')].map(authorOf).filter(Boolean));
+    const chat = titleOf(), area = main.getBoundingClientRect();
+    // Whose message is it? The first sign that says so: WhatsApp's class, the id, the writer's name, the ticks (only
+    // one's own messages have them), and last the side of the page it stands on.
+    const isOut = (m, id) => {
+      if (m.classList.contains('message-out')) return true;
+      if (m.classList.contains('message-in')) return false;
+      if (/^(true|false)_/.test(id)) return id.startsWith('true_');
+      const who = authorOf(m);
+      if (who && mine.has(who)) return true;
+      if (who && same(who, chat)) return false;
+      if (m.querySelector('[data-icon^="msg-"], [data-icon*="check"], [data-icon^="tail-out"]') || [...m.querySelectorAll('[aria-label]')]
+          .some(e => /^(read|delivered|sent|pending|okundu|teslim edildi|iletildi|gönderildi|bekliyor)$/i.test(clean(e.getAttribute('aria-label'))))) return true;
+      if (m.querySelector('[data-icon^="tail-in"]')) return false;
+      const b = (m.querySelector('[data-pre-plain-text], img[src^="blob:"], video') || m).getBoundingClientRect();
+      return area.width > 200 && b.width > 0 && b.left + b.width / 2 > area.left + area.width * 0.6;
+    };
     return [...known, ...bare].sort(inOrder).map(m => {
       const holder = m.closest('[data-id]') || m.querySelector('[data-id]');
       const pre = m.querySelector('[data-pre-plain-text]');
@@ -476,7 +495,8 @@ function opWa(kind, a) {
       else if (m.querySelector('[data-icon*="document"]')) media = 'belge';
       else if (m.querySelector('img[src^="blob:"]')) media = 'fotoğraf';
       const icon = m.querySelector('[data-icon^="msg-"]');
-      return {id: holder ? holder.getAttribute('data-id') : '', out: m.classList.contains('message-out') || (!m.classList.contains('message-in') && !!m.querySelector('[data-icon^="msg-"], [data-icon^="tail-out"]')),
+      const id = (holder || m).getAttribute('data-id') || '';
+      return {id, out: isOut(m, id),
               text: text.slice(0, 4000), media: media || (text ? '' : 'medya'), time: meta[1] || '', author: clean(meta[2]),
               tick: icon ? icon.getAttribute('data-icon').replace('msg-', '') : ''};
     }).filter(m => m.id).slice(-40);
@@ -519,10 +539,13 @@ function opWa(kind, a) {
   }
   if (kind === 'read') {
     const list = messages();
-    const people = new Set(list.filter(m => !m.out && m.author).map(m => m.author));
+    // in a chat with one person nobody but that person and the owner writes; the title is never a writer in a group
+    const own = new Set(list.filter(m => m.out).map(m => m.author));
+    const people = new Set(list.filter(m => !m.out && m.author && !own.has(m.author) && !same(m.author, titleOf())).map(m => m.author));
     const sub = header ? [...header.querySelectorAll('span[title]')].map(e => e.getAttribute('title')).slice(1).join(' ') : '';
     return {title: titleOf(), draft: boxText(), composer: !!composer(), messages: list,
-            group: people.size > 1 || list.some(m => /@g\.us/.test(m.id)) || (sub.match(/,/g) || []).length >= 2};
+            group: list.some(m => /@g\.us/.test(m.id)) ? 'kimlik' : people.size > 1 ? people.size + ' ayrı yazan'
+                   : (sub.match(/,/g) || []).length >= 2 ? 'katılımcı listesi' : ''};
   }
   if (kind === 'type') {
     const box = composer();
