@@ -132,7 +132,7 @@ _PAY_PLACE = _rx(r"checkout", r"\bodeme", r"payment", r"\bsepet", r"\bcart\b", r
                  r"\border\b", r"billing", r"\bfatura", r"/pay\b", r"\bpay\b", r"purchase", r"satin al", r"subscribe",
                  r"abonelik", r"booking", r"rezervasyon", r"\bbagis", r"donate", r"wallet", r"cuzdan", r"\bbakiye",
                  r"paypal", r"stripe", r"iyzico", r"papara", r"3d ?secure")
-_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]*\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|\btoplam\b|\btotal\b|"
+_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]{0,20}\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|\btoplam\b|\btotal\b|"
                      r"\btutar\b|\bamount due\b|\bodenecek\b|\bara toplam\b|\bsubtotal\b)")
 _GENERIC = _rx(r"^$", r"^(devam|devam et|continue|next|ileri|tamam|ok|evet|yes|onayla|confirm|gonder|submit|bitir|"
                r"finish|done|kaydet|save|uygula|apply|go|git|>|→|›)$")

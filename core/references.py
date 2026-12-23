@@ -22,7 +22,7 @@ _ORDER = {"birinci": 0, "ilk": 0, "ikinci": 1, "ucuncu": 2, "dorduncu": 3, "besi
 _OTHER = re.compile(r"\b(obur|oteki|diger|digeri|other one|the other)\w*\b(?! (gun|hafta|ay|yil|kat)\w*\b)")
 _NTH = re.compile(r"^(?:(?:yok|hayir|degil|no)[ ,]+)?(" + "|".join(_ORDER) +
                   r")(?:s[iu]|s[iu]n[iu]|y[iu])?(?: (?:olsun|ac|sec|al|goster))?[.!]?$")
-_ROW = re.compile(r"^\s*(?:\d+[.)]|[-•📄📁])\s*(.+?)\s*$", re.M)
+_ROW = re.compile(r"^[ \t]*(?:\d{1,6}[.)]|[-•📄📁])[ \t]*(\S.*)$", re.M)
 _CHOICE = re.compile(r"\b(?:candidates|options|matches)=\"([^\"]+)\"")
 _WHICH = re.compile(r"\?\s+([^?\n]{3,300})$")
 

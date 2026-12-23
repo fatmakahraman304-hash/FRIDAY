@@ -137,7 +137,7 @@ _LEVEL_ACTIONS = {
     "volume_set": "SES", "volume_up": "SES", "volume_down": "SES", "mute": "SES", "unmute": "SES",
     "brightness_set": "PARLAKLIK", "brightness_up": "PARLAKLIK", "brightness_down": "PARLAKLIK",
 }
-_TEMP = re.compile(r"(-?\d+)\s*°C")
+_TEMP = re.compile(r"(?<!\d)(-?\d{1,4})\s{0,3}°C")
 
 
 def _detail(args: dict, keys: tuple[str, ...]) -> str:

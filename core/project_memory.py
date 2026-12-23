@@ -90,7 +90,7 @@ def _update(folder: Path, change) -> dict:
 def reason_in(text: str) -> str:
     """The reason the user gave inside their own sentence, or ''."""
     for pattern in _WHY:
-        m = pattern.search(str(text or "").strip())
+        m = pattern.search(str(text or "").strip()[:600])
         if m and len(m.group(1).strip()) > 3:
             return " ".join(m.group(1).split()).strip(" .,;")[:300]
     return ""

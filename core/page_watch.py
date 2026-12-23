@@ -63,7 +63,7 @@ def lines_of(text: str, about: str = "") -> list[str]:
     for i, r in enumerate(rows):
         words = re.findall(r"[^\W_]+", fold(r))
         if want and all(any(x.startswith(w) for x in words) for w in want):
-            after = rows[i + 1] if i + 1 < len(rows) and len(rows[i + 1]) <= 40 and not PRICE.search(r) and \
+            after = rows[i + 1] if i + 1 < len(rows) and len(rows[i + 1]) <= 40 and not PRICE.search(r[:400]) and \
                 (PRICE.search(rows[i + 1]) or (NUMBER.search(rows[i + 1]) and not NUMBER.search(r))) else ""
             out.append(f"{r} — {after}"[:400] if after else r[:400])
     return out

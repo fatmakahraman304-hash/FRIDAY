@@ -164,7 +164,9 @@ def _conversation(nodes: list[Node], runtime_ids, receiver: str, message: str,
         if node.name == body or label == body:
             candidates[index] = None
         elif node.kind in {"ListItem", "DataItem", "Group"}:
-            row = _TIMED_LABEL.fullmatch(label)
+            # The body has to be this one, so anything much longer is another message — and a long one full of commas
+            # kept the pattern busy for seconds.
+            row = _TIMED_LABEL.fullmatch(label) if len(label) <= len(body) + 80 else None
             if row and row["body"] == body:
                 candidates[index] = _RECEIPTS.get((row["status"] or "").casefold().rstrip("."))
     # A single bubble can expose the text on both its wrapper and a child.
