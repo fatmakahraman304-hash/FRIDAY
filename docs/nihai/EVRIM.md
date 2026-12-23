@@ -110,6 +110,19 @@ Açılış süresi bu makinede yavaşlamadı. Tarifler ise yaklaşık %18 büyü
 
 **Denenmedi:** imzalı sürümün doğrulanması (gerçek anahtar gerekir) ve Windows'ta gerçek kesinti.
 
+## Döngü 6 (2026-12-23, dal `friday/evrim-6`) — WhatsApp asistanı (#411) ile birlikte
+
+#411 başka bir oturumda main'in üstüne yazılmıştı; bu dalda #412 ile birleştirildi (#411'in kendi dalına dokunulmadı). Çakışan tek dosya özellik
+listesiydi. Asıl sorunlar iki iş yan yana gelince ortaya çıktı:
+
+- **"Acil dur" WhatsApp yazışmasını durdurmuyordu;** açıkken mesaj gittiği gösterildi. Artık gönderme anına kadar durduruyor, "çalışmaya devam et"
+  denince sürüyor.
+- **Karşıdakinin yazdığı metin**, sen cevap vermeden modele "şunu ona ilet" dedirtebilirdi. Artık son gelen mesajdan sonra senin bir şey söylemen
+  gerekiyor ("evet" yeter).
+- WhatsApp özelliklerinden 6 bozma denetimde fark edilmiyordu; iki yeni denemeyle 10'un 10'u yakalanıyor.
+
+**Denenmedi:** gerçek WhatsApp hesabı. Kişisel hesapta otomasyon WhatsApp kurallarına aykırı sayılabilir (docs/whatsapp-asistan.md).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
