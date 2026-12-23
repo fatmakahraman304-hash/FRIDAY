@@ -245,6 +245,25 @@ sen konuştuktan sonra okunan bir mesajdan ya da sayfadan çıkan yeni bir yazı
 
 Gerçek YouTube'dan altyazı alınmadı (bu ortamdan YouTube'a çıkılamıyor); deneme kütüphanenin gerçek sınıflarının kalıbıyla yapıldı.
 
+## Döngü 15 (2026-12-23, dal `friday/evrim-15`) — senin gerçek dosyaların
+
+Yutulan hatalar tarandı (programlama hatası çıkmadı), sonra Windows kapsam raporundan en az denenen kullanıcı özelliği seçildi: dosya işleyici.
+Taklitsiz, gerçek dosyalarla 12 deneme yapıldı; 12'sinde de hata çıktı (main'de de böyle):
+
+| Dosya | Önce | Şimdi |
+|---|---|---|
+| Eski Türkçe metin (Windows-1254) | ş, ğ, ı, ö, ü siliniyordu | aynen okunur |
+| Word / PowerPoint | tablolar, gruplar ve notlar okunmuyordu | okunur |
+| Eski `.doc`, bozuk ya da parolalı dosya | hata cümlesi belge sanılıp özetleniyordu | nedeni söylenir |
+| Uzun PDF | ilk 50.000 harften sonrası atılıp "çıkardım" deniyordu | tamamı; özette bir kısmı okunduysa söylenir |
+| Saydam resim → JPEG | hata, ya da siyah/renkli zemin | beyaz zemin |
+| Telefonda dik çekilmiş foto | yan dönüyordu | görüldüğü gibi |
+| Başında işaret olan JSON, bütün XML'ler | "geçersiz" | okunur |
+| Aynı işlemi ikinci kez yapmak | önceki sonucun üstüne yazıyordu | yeni adla kaydeder |
+| Arşiv açma | var olan dosyanın üstüne yazıyordu; kötü bir `.tar` klasör dışına yazabiliyordu | kendi klasörüne, dışarı çıkamaz |
+| "Şunu İngilizceye çevir" (PDF, metin) | PDF'te "bilinmeyen işlem"; metinde istek kaybolabiliyordu | istek modele gider |
+| Yüklenen kodu çalıştırma | sorulmadan çalışıyordu | sorulur; onaydan sonra değişen dosya çalışmaz |
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
