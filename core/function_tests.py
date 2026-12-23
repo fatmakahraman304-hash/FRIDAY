@@ -840,6 +840,7 @@ def tests():
         ("Toplantı notu", "Günlük araçlar", simple("meeting_notes", {"action": "last"}, "Toplantı notu")),
         ("MCP bağlantıları", "Günlük araçlar", simple("mcp_servers", {"action": "list"}, "MCP bağlantıları")),
         ("Gelen IFC modeli", "Günlük araçlar", simple("ifc_model", {"action": "report"}, "Gelen IFC modeli")),
+        ("Belge karşılaştırma", "Günlük araçlar", simple("doc_compare", {"action": "compare"}, "Belge karşılaştırma")),
         ("Şantiye hesabı", "Günlük araçlar", simple("site_tools", {"action": "stairs", "height": 3.0}, "Şantiye hesabı")),
         ("Kapasite simülasyonu", "Günlük araçlar",
          simple("capacity_simulation", {"initial_daily_load": 100, "daily_growth_pct": 5, "days": 10,

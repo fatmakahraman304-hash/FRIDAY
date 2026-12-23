@@ -24,6 +24,7 @@ deadlines.py
 debate_room.py
 dictation.py
 disk_cleanup.py
+doc_compare.py
 file_to_device.py
 focus_mode.py
 friday_everywhere.py

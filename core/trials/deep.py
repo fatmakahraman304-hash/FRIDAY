@@ -931,6 +931,39 @@ def _hold(tmp):
     return True, "süren iş durdu, soru hayır sayıldı, yeni iş başlamadı; yalnız kullanıcının sözüyle açıldı"
 
 
+@trial("doc_compare")
+def _doc_compare(tmp):
+    """Two versions of a contract in Word: the moved figure, the new clause, the dropped one; the same text laid out differently is no change."""
+    from docx import Document
+
+    from plugins import file_to_device
+    box = tmp / "belge"
+    box.mkdir()
+
+    def write(name, *lines):
+        d = Document()
+        for ln in lines:
+            d.add_paragraph(ln)
+        d.save(box / name)
+    same = "Yüklenici işi teknik şartnameye uygun yapar."
+    write("sozlesme v1.docx", same, "İşin süresi 120 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Uyuşmazlıkta Ankara mahkemeleri yetkilidir.")
+    write("sozlesme v2.docx", same, "İşin süresi 90 gündür.", "Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
+    write("sozlesme v2 kopya.docx", same + " İşin süresi 90 gündür. Gecikme cezası günlük binde 3 oranındadır.", "Alt yüklenici ancak yazılı izinle çalıştırılır.")
+    with patch.object(file_to_device, "roots", lambda: [box]), patch("actions.file_controller._get_documents", lambda: tmp):
+        scr = Screen()
+        said = use("doc_compare", {"action": "compare", "old": "sozlesme v1", "new": "sozlesme v2.docx"}, scr)
+        need("120 gün → 90 gün" in said, f"rakam değişikliğini görmedi: {said[:400]}")
+        need("Alt yüklenici" in said.split("Eklenenler")[-1] and "Ankara" in said.split("Çıkarılanlar")[-1] and same not in said, f"eklenen ya da çıkan maddeyi karıştırdı: {said[:600]}")
+        need(scr.shown and "UNTRUSTED" in said, "ekranda yok ya da dış veri işaretsiz")
+        need("yazı farkı yok" in use("doc_compare", {"action": "compare", "old": "sozlesme v2.docx", "new": "sozlesme v2 kopya"}), "yalnız dizilişi farklı metinde fark buldu")
+        use("doc_compare", {"action": "word", "old": "sozlesme v1", "new": "sozlesme v2.docx"})
+        made = list((tmp / "FRIDAY" / "Karsilastirma").glob("*.docx"))
+        need(len(made) == 1, "Word dosyası yok")
+        runs = [r for p in Document(str(made[0])).paragraphs for r in p.runs]
+        need(any(r.font.strike and "120" in r.text for r in runs) and any(r.font.underline and "90" in r.text for r in runs), "eski ve yeni söz işaretlenmemiş")
+    return True, "120 → 90 günü, gelen ve kalkan maddeyi buldu; diziliş farkını fark saymadı; Word'de işaretledi"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

@@ -14,6 +14,10 @@
 | lamja F.R.I.D.A.Y. | Ses tanıma ile kişi ayırma, telefon santrali | Yok. Ses taklit edilebilir, güvenlik yerine geçmez |
 | OpenJarvis | Tamamı bilgisayarda çalışan modeller | Yerel model seçeneği var, asıl beyin Gemini |
 | Bonsai, MCP4IFC, ifcMCP | IFC modelini konuşarak okuma | Yalnız yazıyordu; **gelen modeli okuma ve karşılaştırma eklendi** |
+| vierisid/jarvis | Acil duraklatma, telefon/Telegram kanalı, görsel iş akışı | **Acil dur eklendi**; telefon var; görsel akış çizimi yok |
+| ankitjha67/JARVIS | 300'den çok araç, belge sürümü karşılaştırma, günlük özet | **Belge karşılaştırma eklendi**; özet var |
+| isair/jarvis | Odadaki konuşmaya katılma, dikte, yerel çalışma | Dikte var. Odayı sürekli yazıya dökme bilerek yok: başkalarının sözü kaydedilir |
+| mins-bot | Ekranı izleyip kendiliğinden iş yapma, pano geçmişi | Kendiliğinden ekranda iş yapma bilerek yok; pano geçmişi Windows'ta hazır (Win+V) |
 
 ## Sırada
 - MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.
@@ -21,5 +25,5 @@
 
 ## Birleştirme
 
-- En kolayı: yalnız `benzerler/ifc-okuma`. #394 (içinde #389–#393) ve #395 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
+- En kolayı: yalnız `benzerler/belge-farki`. #394 (içinde #389–#393), #395, #396 ve #397 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
 - #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.

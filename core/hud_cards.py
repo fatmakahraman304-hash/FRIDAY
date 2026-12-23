@@ -72,6 +72,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "meeting_notes": ("TOPLANTI NOTU", "✎", ("name", "action",)),
     "mcp_servers": ("MCP BAĞLANTISI", "⇄", ("server", "tool",)),
     "ifc_model": ("IFC MODELİ", "▤", ("file", "other",)),
+    "doc_compare": ("BELGE FARKI", "≠", ("old", "new",)),
     "site_tools": ("ŞANTİYE HESABI", "◿", ()),
     "capacity_simulation": ("KAPASİTE SİMÜLASYONU", "◔", ()),
     "clipboard_bridge": ("PANO GÖNDERİLİYOR", "⇄", ("device",)),

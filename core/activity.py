@@ -77,6 +77,7 @@ _TOOL_NODE = {
     "meeting_notes": "tasks",
     "mcp_servers": "computer",
     "ifc_model": "files",
+    "doc_compare": "files",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
@@ -102,6 +103,7 @@ _TOOL_TEXT = {
     "meeting_notes": "Toplantı notu",
     "mcp_servers": "MCP bağlantıları",
     "ifc_model": "Gelen IFC modeli",
+    "doc_compare": "Belge karşılaştırma",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
     "send_message": "Mesaj", "control_center": "Kontrol Merkezi", "apps": "Uygulama",
