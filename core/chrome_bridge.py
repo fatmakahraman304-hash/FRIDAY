@@ -124,6 +124,7 @@ class Bridge:
         self.error = ""
         self._ready = threading.Event()
         self._server = None
+        self.listeners: dict = {}                # event name -> function(data), called on the bridge's loop: be quick
 
     # ── server ──
     def start(self) -> "Bridge":
@@ -199,6 +200,14 @@ class Bridge:
                             _swallowed(e)
                     continue
                 if msg.get("hello"):
+                    continue
+                if msg.get("event"):
+                    heard = self.listeners.get(str(msg["event"]))
+                    if heard is not None:
+                        try:
+                            heard(msg.get("data"))
+                        except Exception as e:           # noqa: BLE001 — a listener's trouble is not the bridge's
+                            _swallowed(e)
                     continue
                 fut = self._waiting.pop(msg.get("id"), None)
                 if fut is not None and not fut.done():

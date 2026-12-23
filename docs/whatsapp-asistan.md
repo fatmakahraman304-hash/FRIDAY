@@ -20,3 +20,21 @@ sohbetin son 30 mesajı, seçili yapay zekâ sağlayıcısına (Gemini / FreeLLM
 
 Bilinen sınır: laptop, Chrome ve FRIDAY açık olmalı. WhatsApp sayfasını değiştirirse `browser_bridge/background.js`
 içindeki `opWa` güncellenir. Kişisel hesapta otomasyon WhatsApp kurallarına aykırı sayılabilir; az kişiyle kullan.
+
+# WhatsApp aramaları
+
+Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.10.0) düğmelerine basar ve sesi taşır:
+karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal ses kablosu gerekmez.
+
+| Söyle | Ne olur |
+|---|---|
+| "WhatsApp aramalarına sen bak" | Bir kez onay. Sen 10 saniyede açmazsan FRIDAY açar ve konuşur. |
+| "Aramayı sen aç" | Çalan aramayı hemen açar. |
+| "Ahmet'i WhatsApp'tan ara, yarın 3'e randevu al" | Kişi başına bir kez onay, sonra arar ve konuşur. |
+| "5 olur de" | Süren aramada kararını iletir. |
+| "Aramayı bana ver" | Senin mikrofonun ve hoparlörün aynı aramaya geçer. |
+| "Aramayı kapat" / "WhatsApp aramalarına bakma" | Bitirir / cevap vermeyi kapatır. |
+
+Sınırlar (kodda): ilk cümlede yapay zekâ asistanı olduğunu söyler; grup ve görüntülü aramayı açmaz; para, söz ve özel bilgide
+sana sorar; en çok 15 dakika; 45 saniye sessizlikte sorar, sonra kapatır. Konuşmanın yazısı ekranda gösterilir, diske yazılmaz.
+Aramanın sesi konuşma için Gemini'ye gider.

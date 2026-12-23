@@ -122,3 +122,4 @@ browser_bridge/pairing.tmp
 # WhatsApp: the owner's contacts and who FRIDAY is writing to — private, never in the repository
 /config/whatsapp_contacts.json*
 /config/whatsapp_chats.json*
+/config/whatsapp_calls.json*

@@ -84,7 +84,7 @@ except OSError as exc:
     raise
 import numpy as np
 from core.snap_wake import SnapDetector, is_sleep_command
-from core.voice_commands import is_close_command, whatsapp_command
+from core.voice_commands import is_close_command, whatsapp_call_command, whatsapp_command
 # The first window and local tools do not need Gemini's SDK. Deferred type
 # annotations keep these proxies cold until a real Live/config/tool response
 # first uses them; model IDs, payloads and provider routing stay unchanged.
@@ -792,6 +792,8 @@ class FridayLive:
         try:                                           # WhatsApp conversations the owner had left running
             from core import whatsapp_chat
             whatsapp_chat.resume(self.ui)
+            from core import whatsapp_call
+            whatsapp_call.resume(self.ui)
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         threading.Thread(target=self._start_freellmapi, name="freellmapi-start", daemon=True).start()
@@ -2175,7 +2177,7 @@ class FridayLive:
         takipte" without calling the tool. Skipped when the model did call it for these words."""
         action = whatsapp_command(text)
         if not action:
-            return False
+            return self._whatsapp_call_order(text)
         from plugins import whatsapp
         if whatsapp.called_lately():
             return True
@@ -2187,6 +2189,23 @@ class FridayLive:
             if not result.startswith("status=started"):
                 self.ui.write_log(f"SYS: {result[:200]}")
         threading.Thread(target=go, daemon=True, name="whatsapp-order").start()
+        return True
+
+    def _whatsapp_call_order(self, text: str) -> bool:
+        action = whatsapp_call_command(text)
+        if not action:
+            return False
+        from core import whatsapp_call
+        from plugins import whatsapp_call as tool
+        desk = whatsapp_call.get(self.ui)
+        if (action == "answer" and not desk.ringing) or (action in ("take", "hangup") and desk.talk is None):
+            return False                              # no WhatsApp call: the words mean something else
+        if not tool.called_lately():
+            def go():
+                result = self._plugin_registry.run("whatsapp_call", {"action": action}, player=self.ui)
+                if not result.startswith(("status=started", "[CONFIRMATION_PENDING]")):
+                    self.ui.write_log(f"SYS: {result[:200]}")
+            threading.Thread(target=go, daemon=True, name="whatsapp-call-order").start()
         return True
 
     _last_user_text = ""

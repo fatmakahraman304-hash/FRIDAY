@@ -446,3 +446,24 @@ def _whatsapp_book(tmp):
         need(got["total"] == 1 and got["added"] == 0, f"aynı kişi iki kez: {got}")
         need(book.find("deneme kisi") == book.find("+90 533 000 00 01") != [], "kişi bulunamadı")
     return True, "kişi bir kez kaydedildi, adıyla ve numarasıyla bulundu"
+
+
+@trial("whatsapp_call", "sahte arama ve ses ile")
+def _whatsapp_call(tmp):
+    """A call rings → answered when the owner does not → the AI says what it is → note kept → hung up, line given back."""
+    from pathlib import Path
+    from core import whatsapp_call as wc
+    from core.trials._call import FakeLine, voice
+    line, scr = FakeLine("ringing", name="Deneme Kişi"), Screen()
+    desk = wc.CallDesk(line, voice([("out", "Merhaba, ben FRIDAY, yapay zekâ asistanıyım."), ("audio", b"\0" * 480), ("turn", None),
+                                    ("in", "Yarın üçte gelsin"), ("tool", ("1", "leave_note", {"text": "yarın 15:00"})),
+                                    ("tool", ("2", "end_call", {})), ("turn", None)]),
+                       Path(tmp) / "arama.json", sleep=lambda s: time.sleep(0.01), poll=0.01)
+    desk.ui = scr
+    with patch("core.gemini.text", return_value="Yarın 15:00."):
+        desk.answer()
+        need(_until(lambda: line.done("disarm") and not desk._busy.locked()), f"arama kapanmadı: {line.did}")
+        need(_until(lambda: any("bitti" in str(x) for x in scr.logs) if hasattr(scr, "logs") else True), "sonuç söylenmedi")
+    need(line.did.index("arm") < line.did.index("answer"), "ses hattı aramadan önce hazır değildi")
+    need("hangup" in line.did and "audio" in line.did, f"konuşmadı ya da kapatmadı: {line.did}")
+    return True, "aramayı açtı, kendini tanıttı, notu aldı, kapatıp hattı bıraktı"

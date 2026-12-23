@@ -768,6 +768,8 @@ def tests():
          simple("ai_chat", {"action": "status"}, "Yapay zekâ sohbetleri durumu", need="ChatGPT")),
         ("WhatsApp yazışmalarının durumu", "WhatsApp",
          simple("whatsapp", {"action": "status"}, "WhatsApp yazışmalarının durumu", need="WhatsApp")),
+        ("WhatsApp aramalarının durumu", "WhatsApp",
+         simple("whatsapp_call", {"action": "status"}, "WhatsApp aramalarının durumu", need="WhatsApp")),
         ("Gönderilen fotoğrafı gerçekten görüyor", "Bilgisayar kontrolü", t_vision),
         ("Her model fotoğrafı görüyor (yedekler dahil)", "Bilgisayar kontrolü", t_vision_rungs),
         ("Disk taraması", "Günlük araçlar", t_disk),

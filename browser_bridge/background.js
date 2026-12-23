@@ -97,6 +97,30 @@ chrome.runtime.onStartup.addListener(() => connect());
 chrome.runtime.onInstalled.addListener(() => connect());
 connect();
 
+// WhatsApp calls (wa_call.js in the WhatsApp page): commands go to it, its answers and the call's sound come back.
+const callPorts = new Set();
+let callN = 0; const callWait = new Map();
+chrome.runtime.onConnect.addListener(p => {
+  const from = hostOf((p.sender && (p.sender.origin || p.sender.url)) || '');
+  if (p.name !== 'wa-call' || from !== 'web.whatsapp.com') { p.disconnect(); return; }
+  callPorts.add(p);
+  p.onDisconnect.addListener(() => callPorts.delete(p));
+  p.onMessage.addListener(m => {
+    if (m.audio) { if (ws && trusted) { try { ws.send(JSON.stringify({event: 'wa_call_audio', data: m.audio})); } catch (e) {} } return; }
+    const f = callWait.get(m.n + '|' + p.sender.documentId); if (f) f(m.r);
+  });
+});
+async function callAll(m) {                       // every WhatsApp page and call window; the answers side by side
+  const ports = [...callPorts];
+  if (!ports.length) throw new Error('arama köprüsü yok');
+  return Promise.all(ports.map(p => new Promise(res => {
+    const n = ++callN, k = n + '|' + p.sender.documentId;
+    const done = r => { callWait.delete(k); res(r); };
+    callWait.set(k, done); setTimeout(() => done({error: 'cevap yok'}), 5000);
+    try { p.postMessage({...m, n}); } catch (e) { done({error: 'kapandı'}); }
+  })));
+}
+
 function allowedUrl(u) {
   return typeof u === 'string' && /^https?:\/\//.test(u);
 }
@@ -248,6 +272,17 @@ async function handle(msg) {
       await chrome.tabs.update(t.id, {url: 'https://web.whatsapp.com/send?phone=' + phone});
       await waitLoaded(t.id, 45000);
       return true;
+    }
+    case 'wa_call':
+      return callAll({cmd: String(msg.cmd || 'state'), what: String(msg.what || ''), data: String(msg.data || '')});
+    case 'wa_call_ready': {              // pages opened before this extension version have no call code yet
+      const t = await waTab();
+      if ([...callPorts].some(p => p.sender.tab && p.sender.tab.id === t.id)) return {ready: true};
+      await chrome.tabs.reload(t.id); await waitLoaded(t.id, 45000);
+      return {ready: false, reloaded: true};
+    }
+    case 'wa_mute': {
+      const t = await waTab(); await chrome.tabs.update(t.id, {muted: !!msg.on}); return true;
     }
     case 'wa_contacts':
       return inPage((await waTab()).id, opWaContacts, []);

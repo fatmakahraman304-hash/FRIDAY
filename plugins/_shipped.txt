@@ -69,6 +69,7 @@ wake_lan.py
 web_agent.py
 web_studio.py
 whatsapp.py
+whatsapp_call.py
 while_away.py
 window_flash.py
 wiz_light.py

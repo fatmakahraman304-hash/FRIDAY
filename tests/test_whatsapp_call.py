@@ -1,0 +1,303 @@
+"""FRIDAY on WhatsApp calls: the extension's two scripts in a real Chromium with real WebRTC sound both ways, and the call desk —
+who is answered, when, what must be said, how the line is given back."""
+import base64
+import math
+import struct
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core import whatsapp_call as wc
+from core.trials._call import FakeLine, voice
+from core.voice_commands import whatsapp_call_command
+from plugins import whatsapp_call as plug
+
+ROOT = Path(__file__).resolve().parent.parent
+HELLO = [("out", "Merhaba, ben FRIDAY, yapay zekâ asistanıyım."), ("turn", None)]
+BYE = [("tool", ("1", "end_call", {})), ("turn", None)]
+
+
+class Ui:
+    def __init__(self):
+        self.said, self.logs, self.shown = [], [], []
+
+    def request_say(self, t):
+        self.said.append(t)
+
+    def write_log(self, t):
+        self.logs.append(t)
+
+    def show_content(self, title, text):
+        self.shown.append((title, text))
+
+
+# WhatsApp Web, as far as a call goes: the other side is a second peer in the same page that plays a 440 Hz tone and
+# measures what it receives. `way` is how the page plays the other side: an <audio> element or its own sound graph.
+PAGE = """<html><body><div id="pane-side"></div><div id="main"><header><span dir="auto" title="Ahmet Usta">Ahmet Usta</span>
+<button aria-label="Video call"></button><button aria-label="Voice call" id="dial"></button></header></div><div id="call"></div><script>
+window.level = 0; window.constraintsSeen = 0;
+async function connectCall(way) {
+  constraintsSeen++;
+  const mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true}});
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+  mic.getTracks().forEach(t => a.addTrack(t, mic));
+  const far = new AudioContext(), osc = far.createOscillator(), d = far.createMediaStreamDestination(); osc.connect(d); osc.start();
+  d.stream.getTracks().forEach(t => b.addTrack(t, d.stream));
+  b.ontrack = e => { const an = far.createAnalyser(), el = new Audio(); el.muted = true; el.srcObject = e.streams[0]; el.play();
+    far.createMediaStreamSource(e.streams[0]).connect(an); const buf = new Float32Array(an.fftSize);
+    setInterval(() => { an.getFloatTimeDomainData(buf); level = Math.max(level, ...buf.map(Math.abs)); }, 50); };
+  a.ontrack = e => { if (way === 'audio') { const el = document.createElement('audio'); el.autoplay = true; el.srcObject = e.streams[0]; document.body.append(el); }
+    else { const keep = new Audio(); keep.muted = true; keep.srcObject = e.streams[0]; const c = new AudioContext(); c.createMediaStreamSource(e.streams[0]).connect(c.destination); } };
+  await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+  document.getElementById('call').innerHTML = '<div role="dialog"><div><span>Ahmet Usta</span><span>0:01</span></div><button aria-label="End call" onclick="this.closest(`[role=dialog]`).remove()"></button></div>';
+}
+function ring(name, sub, way) { document.getElementById('call').innerHTML =
+  `<div role="dialog"><div><span dir="auto">${name}</span><span>${sub}</span></div><div><button aria-label="Decline"></button><button aria-label="Accept" id="acc"></button></div></div>`;
+  document.getElementById('acc').onclick = () => connectCall(way); }
+document.getElementById('dial').onclick = () => connectCall('audio');
+</script></body></html>"""
+
+SHIM = """window.__got = []; window.__sound = [];
+window.chrome = {runtime: {connect: () => ({onMessage: {addListener: f => window.__ask = f}, onDisconnect: {addListener() {}},
+  postMessage: m => m.audio ? window.__sound.push(m.audio) : window.__got.push(m)})}};"""
+
+
+class InChromium(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+            cls.pw = sync_playwright().start()
+        except Exception as e:
+            raise unittest.SkipTest(f"playwright yok: {e}")
+        args = ["--autoplay-policy=no-user-gesture-required"]
+        for kw in ({}, {"executable_path": "/usr/bin/google-chrome"}):
+            try:
+                cls.browser = cls.pw.chromium.launch(args=args, **kw)
+                return
+            except Exception:
+                continue
+        cls.pw.stop()
+        raise unittest.SkipTest("Chromium yok")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        self.page = self.browser.new_page()
+        self.addCleanup(self.page.close)
+        for text in (SHIM, *((ROOT / "browser_bridge" / f).read_text("utf-8") for f in ("wa_call_page.js", "wa_call.js"))):
+            self.page.add_init_script(text)
+        self.page.route("http://localhost/wa", lambda r: r.fulfill(body=PAGE, content_type="text/html; charset=utf-8"))
+        self.page.goto("http://localhost/wa")
+        self.n = 0
+
+    def ask(self, cmd, **kw):
+        self.n += 1
+        self.page.evaluate("m => { window.__ask(m); }", {"cmd": cmd, "n": self.n, **kw})
+        self.page.wait_for_function("n => window.__got.some(m => m.n === n)", arg=self.n)
+        return self.page.evaluate("n => window.__got.find(m => m.n === n).r", self.n)
+
+    def whole(self, way):
+        self.page.evaluate("w => ring('Ahmet Usta', 'WhatsApp sesli arama', w)", way)
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["name"], st["video"], st["group"]), ("ringing", "Ahmet Usta", False, False))
+        self.assertEqual(self.ask("arm")["armed"], True)
+        self.assertTrue(self.ask("press", what="answer")["ok"])
+        self.page.wait_for_timeout(1200)
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["name"], st["page"]["mic"], st["page"]["sound"]), ("talking", "Ahmet Usta", 1, "running"))
+        heard = b"".join(base64.b64decode(x) for x in self.page.evaluate("window.__sound"))
+        top = max(abs(v) for v in struct.unpack(f"<{len(heard) // 2}h", heard))
+        self.assertGreater(top, 3000, "karşı tarafın sesi gelmedi")
+        self.assertLess(self.page.evaluate("level"), 0.05)                         # FRIDAY has said nothing yet
+        tone = b"".join(struct.pack("<h", int(12000 * math.sin(i * 0.15))) for i in range(24000))
+        self.assertGreater(self.ask("audio", data=base64.b64encode(tone).decode())["left"], 0.7)
+        self.page.wait_for_timeout(700)
+        self.assertGreater(self.page.evaluate("level"), 0.1, "FRIDAY'in sesi karşıya gitmedi")
+        self.assertLess(self.ask("hush")["left"], 0.1)
+        self.assertTrue(self.ask("press", what="hangup")["ok"])
+        self.assertEqual(self.ask("state")["phase"], "")
+        self.assertFalse(self.ask("disarm")["armed"])
+
+    def test_sound_both_ways_through_an_audio_element(self):
+        self.whole("audio")
+
+    def test_sound_both_ways_through_whatsapps_own_sound_graph(self):
+        self.whole("graph")
+
+    def test_nothing_is_touched_when_friday_is_not_on_the_call(self):
+        self.page.evaluate("ring('Ahmet Usta', 'Sesli arama', 'audio')")
+        self.page.evaluate("navigator.mediaDevices.getUserMedia({audio: true}).then(() => window.real = 'ok', e => window.real = e.name)")
+        self.page.wait_for_function("window.real")
+        self.assertNotEqual(self.page.evaluate("window.real"), "ok")                # the real device was asked, and there is none here
+        self.assertEqual(self.page.evaluate("window.__sound.length"), 0)
+
+    def test_dial_only_rings_the_chat_that_was_meant(self):
+        self.ask("arm")
+        self.assertFalse(self.ask("press", what="dial", data="Ayşe")["ok"])
+        self.assertEqual(self.page.evaluate("constraintsSeen"), 0)
+        self.assertTrue(self.ask("press", what="dial", data="Ahmet Usta")["ok"])
+        self.assertEqual(self.page.evaluate("constraintsSeen"), 1)
+
+    def test_group_video_and_turkish_words(self):
+        self.page.evaluate("ring('Aile', 'Grup görüntülü arama', 'audio')")
+        self.page.evaluate("() => { document.querySelector('[aria-label=Decline]').setAttribute('aria-label', 'Reddet'); document.querySelector('#acc').setAttribute('aria-label', 'Yanıtla'); }")
+        st = self.ask("state")
+        self.assertEqual((st["phase"], st["name"], st["video"], st["group"]), ("ringing", "Aile", True, True))
+
+
+class Desk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 0.0
+        for p in (patch("core.gemini.text", return_value="Özet."), patch("core.whatsapp_chat._names", lambda m=(): ("FRIDAY", "Murat"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def desk(self, line, script, **kw):
+        v = voice(script)
+        d = wc.CallDesk(line, v, Path(self.tmp.name) / "c.json", sleep=lambda s: time.sleep(0.005), poll=0.01, **kw)
+        d.ui = Ui()
+        return d, v
+
+    def wait(self, cond, seconds=5):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def over(self, d):
+        self.assertTrue(self.wait(lambda: d.ui.said and not d._busy.locked()), d.ui.logs)
+
+    def test_the_owner_answers_first_then_friday(self):
+        line = FakeLine("ringing", name="Ahmet Usta")
+        d, v = self.desk(line, HELLO + BYE, clock=lambda: self.now)
+        since = d.tick(0.0)
+        self.now = 5
+        since = d.tick(since)
+        self.assertNotIn("answer", line.did)
+        self.now = 50
+        d.tick(since)
+        self.over(d)
+        self.assertLess(line.did.index("arm"), line.did.index("answer"))
+        self.assertEqual(line.did[-2:], ["disarm", "mute False"])
+        self.assertIn("hangup", line.did)
+        self.assertIn("Merhaba, ben FRIDAY, Murat adına konuşan yapay zekâ asistanıyım", v.systems[0])
+        self.assertIn("Özet.", d.ui.shown[0][1])
+
+    def test_groups_and_video_are_only_told(self):
+        for more in ({"group": True}, {"video": True}):
+            line = FakeLine("ringing", name="Aile", **more)
+            d, _ = self.desk(line, HELLO, clock=lambda: self.now)
+            self.now = 0
+            since = d.tick(0.0)
+            self.now = 100
+            d.tick(since)
+            self.assertNotIn("answer", line.did)
+            self.assertTrue(any("Aile arıyor" in x for x in d.ui.logs))
+            with self.assertRaises(wc.WhatsAppError):
+                d.answer()
+
+    def test_calling_somebody_with_a_question_for_the_owner(self):
+        line = FakeLine()
+        holder = {}
+        script = HELLO + [("in", "Üç dolu, beş olur mu?"), ("tool", ("1", "ask_owner", {"question": "Beş olur mu?"})),
+                          lambda: holder["d"].tell("olur"), ("tool", ("2", "leave_note", {"text": "yarın 17:00"}))] + BYE
+        d, v = self.desk(line, script)
+        holder["d"] = d
+        d.dial("Ahmet Usta", "", "yarın 3'e randevu al")
+        self.assertTrue(self.wait(lambda: not d._busy.locked() and any("is over" in s for s in d.ui.said)), d.ui.logs)
+        self.assertIn("dial", line.did)
+        self.assertTrue(any("Beş olur mu?" in s for s in d.ui.said))
+        self.assertIn(("text", "[OWNER] olur"), v.told)
+        self.assertIn("yarın 17:00", d.ui.shown[0][1])
+        self.assertIn("ahmet usta", d.approved)
+
+    def test_it_is_made_to_say_that_it_is_an_ai(self):
+        line = FakeLine("ringing", name="Can")
+        d, v = self.desk(line, [("out", "Selam, buyurun."), ("turn", None)] + BYE)
+        d.answer()
+        self.over(d)
+        self.assertTrue(any(k == "text" and "AI assistant" in t for k, t in v.told))
+
+    def test_the_other_side_hangs_up_or_never_answers(self):
+        line = FakeLine("ringing", name="Can")
+
+        def gone():
+            line.phase = ""
+        d, _ = self.desk(line, HELLO + [gone])
+        d.answer()
+        self.over(d)
+        self.assertTrue(any("karşı taraf kapattı" in x for x in d.ui.logs), d.ui.logs)
+        line = FakeLine()
+        line.after_dial = ["dialing", "dialing", ""]
+        d, v = self.desk(line, HELLO)
+        d.dial("Can", "", "x")
+        self.over(d)
+        self.assertTrue(any("açmadı" in x for x in d.ui.logs), d.ui.logs)
+        self.assertEqual(v.systems, [])                                             # nobody to talk to: no voice session
+        self.assertEqual(line.did[-2:], ["disarm", "mute False"])
+
+    def test_the_owner_takes_the_call(self):
+        line = FakeLine("ringing", name="Can")
+        d, _ = self.desk(line, HELLO)
+        d.answer()
+        self.assertTrue(self.wait(lambda: d.talk is not None and d.talk.lines))
+        self.assertTrue(d.hand_over())
+        self.assertTrue(self.wait(lambda: d.talk is None))
+        self.assertNotIn("hangup", line.did)
+        self.assertNotIn("disarm", line.did)                                        # his voice still goes through the line
+        line.phase = ""
+        self.assertTrue(self.wait(lambda: "disarm" in line.did))
+
+    def test_a_dead_voice_session_does_not_leave_the_line_open(self):
+        line = FakeLine("ringing", name="Can")
+
+        def boom(system):
+            raise RuntimeError("anahtar yok")
+        d, _ = self.desk(line, HELLO)
+        d.voice = boom
+        d.answer()
+        self.over(d)
+        self.assertIn("hangup", line.did)
+        self.assertEqual(line.did[-2:], ["disarm", "mute False"])
+        self.assertTrue(any("anahtar yok" in x for x in d.ui.logs))
+
+    def test_the_tool_asks_once_per_person(self):
+        d, _ = self.desk(FakeLine(), HELLO)
+        with patch.object(wc, "get", lambda ui=None: d), patch("core.confirm.request", return_value="[CONFIRMATION_PENDING]") as asked, \
+                patch.object(plug, "_background"), patch("plugins.whatsapp._who", lambda n: ({"name": n, "phone": ""}, "")):
+            plug.run({"action": "call", "name": "Ahmet Usta", "goal": "randevu"})
+            self.assertEqual(asked.call_count, 1)
+            d.approved = ["ahmet usta"]
+            self.assertIn("status=started", plug.run({"action": "call", "name": "Ahmet Usta", "goal": "randevu"}))
+            self.assertEqual(asked.call_count, 1)
+            plug.run({"action": "calls_on"})
+            self.assertEqual(asked.call_count, 2)
+            self.assertFalse(d.on)                                                  # nothing before the yes
+
+    def test_words(self):
+        for said, action in {"WhatsApp aramalarına sen bak": "calls_on", "WhatsApp aramalarına cevap ver": "calls_on", "WhatsApp aramalarına bakma": "calls_off",
+                             "Aramayı sen aç": "answer", "Aramayı bana ver": "take", "Aramayı kapat": "hangup", "Ahmet'i ara": "", "Aramayı aç": ""}.items():
+            self.assertEqual(whatsapp_call_command(said), action, said)
+
+    def test_the_real_voice_settings_are_valid(self):
+        try:
+            from google.genai import types as t
+        except ImportError:
+            self.skipTest("google-genai yok")
+        t.LiveConnectConfig(response_modalities=["AUDIO"], tools=wc.TOOLS, system_instruction="x")
+
+
+if __name__ == "__main__":
+    unittest.main()

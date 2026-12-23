@@ -63,6 +63,21 @@ _WHATSAPP = [(re.compile(rf"{_WA} (?:{verbs}){_WA_END}"), action) for verbs, act
     ("rehberim?i? ?(?:al|kaydet|oku|cek|esitle|analiz et)", "sync_contacts"))]
 
 
+_CALLS = [(re.compile(r"(?:friday )?(?:lutfen )?(?:" + rx + r")(?: lutfen| artik| simdi)?"), action) for rx, action in (
+    (r"whats? ?ap+ ?(?:tan |dan )?(?:aramalar\w*|gelen aramalar\w*) (?:sen )?(?:bak|cevap ver|cevapla|ac|yanitla)", "calls_on"),
+    (r"whats? ?ap+ ?(?:tan |dan )?(?:aramalar\w*|gelen aramalar\w*) (?:sen )?(?:bakma|cevap verme|cevaplama|acma)", "calls_off"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|ya) sen (?:ac|cevapla|cevap ver|bak|al)|sen ac aramayi", "answer"),
+    (r"arama(?:yi)? bana (?:ver|aktar|bagla)|aramayi ben(?: devr)? ?aliyorum|bana bagla", "take"),
+    (r"(?:whats? ?ap+ )?aramayi (?:kapat|bitir|sonlandir)", "hangup"))]
+
+
+def whatsapp_call_command(text: str) -> str:
+    """The whatsapp_call tool's action for an unmistakable order, else ''. answer / take / hangup mean something
+    only while a WhatsApp call rings or runs: the caller checks that."""
+    said = normalize_command(text)
+    return next((action for rx, action in _CALLS if rx.fullmatch(said)), "")
+
+
 def whatsapp_command(text: str) -> str:
     """The whatsapp tool's action for an unmistakable order, else ''. Opening the app itself is not one."""
     said = normalize_command(text)
