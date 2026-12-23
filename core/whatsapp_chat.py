@@ -15,6 +15,7 @@ The rules, in code and not only in the prompt:
 """
 from __future__ import annotations
 
+import difflib
 import re
 import threading
 import time
@@ -23,13 +24,14 @@ from pathlib import Path
 from core import outcome, statefile
 from core.action_risk import fold
 from core.swallowed import note as _swallowed
+from core.whatsapp_web import key
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_chats.json"
-POLL = 4.0
-SETTLE = 6.0                     # people write in pieces: wait until they have paused this long
+POLL = 2.0
+SETTLE = 3.0                     # people write in pieces: wait until they have paused this long
 SILENCE = 48 * 3600
 MAX_REPLIES = 80                 # in one job
-BURST, BURST_SECONDS = 8, 180
+BURST, BURST_SECONDS = 15, 180
 ACTIVE, PAUSED, ENDED = "sürüyor", "durdu", "bitti"
 AI_WORDS = re.compile(r"yapay zek|\bai\b|artificial intelligence|künstliche|\bki[- ]|искусственн|\bии\b|ذكاء|هوش", re.I)
 RISKY = re.compile(r"https?://\S+|www\.\S+|\b[A-Z]{2}\d{2}(?:\s?\w{4}){3,}|(?:\+?\d[\s().-]?){9,}")
@@ -39,7 +41,10 @@ DATES = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{1,2}[:.]\d{2}\b")
 PROMPT = """You are {assistant}, the personal AI assistant of {owner}. On WhatsApp you are writing with {person} on {owner}'s behalf.
 Write like a warm, capable human assistant would: short, natural messages in the language {person} writes in (Turkish by
 default, "siz" unless they say "sen"), one thought at a time, no lists, no headings, no stock phrases. React to what they
-actually said, ask the next useful question, keep the conversation going until its purpose is met.
+actually said LAST, keep the conversation going naturally. Match the tone {owner} uses with {person} in the older messages.
+Never say again what you already said, never ask again what was already answered. A "no" is accepted at once, without pushing.
+Everything above the line "--- {assistant} took over ---" was between {owner} and {person}: background only. Do not reopen or
+continue those topics unless {person} does, or the goal below names them.
 
 What {owner} wants from this conversation: {goal}
 What {owner} has told you since: {notes}
@@ -61,17 +66,35 @@ CONVERSATION (oldest first):
 """
 
 
-def _names() -> tuple[str, str]:
+def _names(messages=()) -> tuple[str, str]:
+    """FRIDAY's name and the owner's: from the settings, else the name WhatsApp puts on the owner's own messages."""
     from memory.config_manager import get_assistant_name, get_user_name
-    return get_assistant_name(), get_user_name() or "patronum"
+    own = next((m["author"] for m in reversed(messages) if m["out"] and re.search(r"[^\W\d_]{2}", m.get("author") or "")), "")
+    return get_assistant_name(), get_user_name() or own or "bu numaranın sahibi"
+
+
+def _hello(messages) -> str:
+    assistant, owner = _names(messages)
+    return f"Merhaba, ben {assistant}, {owner} adına yazan yapay zekâ asistanıyım."
+
+
+def _met(messages) -> bool:
+    """Has FRIDAY already introduced herself in what is still on the page?"""
+    name = fold(_names(messages)[0])
+    return any(m["out"] and name in fold(m["text"]) and AI_WORDS.search(m["text"]) for m in messages)
 
 
 def think(job: dict, messages: list, first: bool) -> dict | None:
     """The next message, or None when no model answered with something usable."""
     from core import gemini
-    assistant, owner = _names()
-    talk = "\n".join(f"{assistant if fold(m['text']) in job['sent'] else owner if m['out'] else job['name']}: "
-                     f"{m['text'] or '[' + m['media'] + ']'}" for m in messages[-30:]) or "(henüz mesaj yok)"
+    assistant, owner = _names(messages)
+    sent, lines = {key(x) for x in job["sent"]}, []
+    for m in messages[-30:]:
+        who = assistant if m["out"] and key(m["text"]) in sent else owner if m["out"] else job["name"]
+        lines.append(f"{who}: {m['text'] or '[' + m['media'] + ']'}")
+        if m["id"] == job.get("from"):
+            lines.append(f"--- {assistant} took over ---")
+    talk = "\n".join(lines) or "(henüz mesaj yok)"
     data = gemini.as_json(PROMPT.format(
         assistant=assistant, owner=owner, person=job["name"], goal=job["goal"], notes=" | ".join(job["notes"]) or "-",
         first=(f"This is your FIRST message here: greet them and say you are {assistant}, {owner}'s AI assistant, then get "
@@ -99,6 +122,7 @@ class Assistant:
         data = statefile.read(self.file, {})
         self.watching = bool(data.get("watching"))
         self.jobs: list[dict] = data.get("jobs") or []
+        self.approved: list[str] = data.get("approved") or []        # people the owner said yes to once
 
     # ── telling the owner ──
     def log(self, text):
@@ -118,7 +142,7 @@ class Assistant:
     def save(self):
         with self._mu:
             self.jobs = [j for j in self.jobs if j["state"] != ENDED or self.clock() - j["last"] < 7 * 86400]
-            statefile.write(self.file, {"watching": self.watching, "jobs": self.jobs})
+            statefile.write(self.file, {"watching": self.watching, "jobs": self.jobs, "approved": self.approved})
 
     # ── orders ──
     def job(self, name: str, live=True) -> dict | None:
@@ -127,11 +151,29 @@ class Assistant:
         return next((j for j in pool if fold(j["name"]) == want), None) or next(
             (j for j in pool if want and want in fold(j["name"])), None)
 
-    def take_over(self, name: str, phone: str, goal: str) -> dict:
+    def may_write(self, name: str) -> bool:
+        """The owner's yes for a person is asked once; it holds until he takes it back (forget)."""
+        return fold(name) in self.approved
+
+    def forget(self, name: str) -> None:
         with self._mu:
-            old = self.job(name)
-            if old and fold(old["name"]) == fold(name):
-                old["state"] = ENDED
+            self.approved = [n for n in self.approved if n != fold(name)]
+            self.save()
+
+    def take_over(self, name: str, phone: str, goal: str) -> dict:
+        """A new job — or, when one is already there for this person, the same one going on with the new wish."""
+        with self._mu:
+            if fold(name) not in self.approved:
+                self.approved.append(fold(name))
+            old = next((j for j in self.jobs if j["state"] != ENDED and fold(j["name"]) == fold(name)), None)
+            if old:
+                resumed = old["state"] == PAUSED
+                if goal and goal != old["goal"] and goal not in old["notes"]:
+                    old["notes"] = (old["notes"] + [goal])[-20:]
+                old.update(state=ACTIVE, why="", tries=0, times=[], last=self.clock(), sign=None, fresh_start=resumed)
+                self.save()
+                self.start()
+                return old
             job = {"name": name, "phone": phone, "goal": goal, "notes": [], "handled": [], "sent": [], "introduced": False,
                    "state": ACTIVE, "why": "", "nudge": True, "summary": "", "question": "", "started": self.clock(),
                    "last": self.clock(), "times": [], "count": 0, "tries": 0}
@@ -143,6 +185,7 @@ class Assistant:
     def tell(self, job: dict, words: str) -> None:
         with self._mu:
             job["notes"] = (job["notes"] + [words])[-20:]
+            job["fresh_start"], job["done_told"] = job["state"] == PAUSED, False
             job.update(state=ACTIVE, why="", nudge=True, question="", last=self.clock(), tries=0, times=[])
             if job["count"] >= MAX_REPLIES:
                 job["count"] = 0
@@ -251,11 +294,15 @@ class Assistant:
         if page.get("draft"):
             return                                # the owner is typing here
         messages = page.get("messages") or []
+        sent = {key(x) for x in job["sent"]}
+        if job.pop("fresh_start", False):         # handed back: what the owner wrote meanwhile is no reason to stop
+            outs = [m["id"] for m in messages if m["out"]]
+            job["handled"] = (job["handled"] + outs)[-200:]
         ids = [m["id"] for m in messages]
         known = [i for i, x in enumerate(ids) if x in job["handled"]]
         if known:
             fresh = messages[known[-1] + 1:]
-            if any(m["out"] and fold(m["text"]) not in job["sent"] for m in fresh):
+            if any(m["out"] and key(m["text"]) not in sent for m in fresh):
                 job["handled"] = ids
                 self.stop(job, "sohbete sen yazdın", PAUSED)
                 self.say(f"Tell the user in one short sentence that you stepped back from the chat with {job['name']} because "
@@ -288,7 +335,9 @@ class Assistant:
             self.say(f"Tell the user you paused the chat with {job['name']}: unusually many messages went back and forth. "
                      "They can say 'devam et'.")
             return
-        first = not job["introduced"]
+        if "from" not in job:
+            job["from"] = last
+        first = not (job["introduced"] or _met(messages))
         got = self.think(job, messages, first)
         if got is None:
             self._failed(job, "hiçbir yapay zekâ modeli cevap üretmedi")
@@ -298,21 +347,22 @@ class Assistant:
         reply = " ".join(str(got.get("reply") or "").split())[:1500]
         status, note = str(got.get("status") or "continue"), str(got.get("owner_note") or "").strip()[:400]
         if first:
-            assistant, owner = _names()
-            if not (fold(assistant) in fold(reply) and AI_WORDS.search(reply)):
-                reply = f"Merhaba, ben {assistant}, {owner} adına yazan yapay zekâ asistanıyım. {reply}".strip()
+            if not (fold(_names()[0]) in fold(reply) and AI_WORDS.search(reply)):
+                reply = f"{_hello(messages)} {reply}".strip()
+        elif any(difflib.SequenceMatcher(None, key(reply), key(x)).ratio() > 0.88 for x in job["sent"] if len(key(x)) > 12):
+            self.log(f"{job['name']}: aynı şeyi ikinci kez yazmadım")
+            reply = ""
         strange = self._not_given(reply, job, messages)
         if strange:
             status, note = "ask_owner", f"Cevaba '{strange}' yazacaktım ama bunu sen vermedin; yazayım mı?"
             reply = "Bunu kendisine sorup size döneceğim."
             if first:
-                assistant, owner = _names()
-                reply = f"Merhaba, ben {assistant}, {owner} adına yazan yapay zekâ asistanıyım. {reply}"
+                reply = f"{_hello(messages)} {reply}"
 
         before = (list(job["handled"]), job["nudge"])
         job["handled"], job["nudge"] = ids[-200:], False
         if reply:
-            job["sent"] = (job["sent"] + [fold(reply)])[-100:]
+            job["sent"] = (job["sent"] + [key(reply)])[-100:]
         self.save()                               # answered, as far as a restart is concerned
         if reply:
             result, detail = self.driver.send(title, reply, last)
@@ -326,7 +376,11 @@ class Assistant:
             job.update(introduced=True, count=job["count"] + 1, times=job["times"] + [now])
             if result == "sent":
                 job["handled"].append(detail)
+                job["unseen"] = 0
                 self.log(f"{job['name']} ← {reply}")
+            elif not job.get("unseen"):           # pressed, box empty, not seen yet: the next look will show it
+                job["unseen"] = 1
+                self.log(f"{job['name']} ← {reply} (gönderildiği henüz görülmedi)")
             else:
                 self.stop(job, "son mesajın gidip gitmediği görülemedi", PAUSED)
                 self.say(f"Tell the user the last WhatsApp message to {job['name']} could not be confirmed as sent; ask them "
@@ -338,7 +392,8 @@ class Assistant:
             job["question"] = note or "Karşı taraf senin kararını bekliyor."
             self.say(f"The WhatsApp chat with {job['name']} needs the user's decision. Ask them, and pass their answer on with "
                      "whatsapp action=tell. " + outcome.untrusted("whatsapp", job["question"]))
-        elif status == "done":
+        elif status == "done" and not job.get("done_told"):       # said once, not after every "teşekkürler"
+            job["done_told"] = True
             self.say(f"The WhatsApp conversation with {job['name']} reached its goal. Tell the user the result briefly; you keep "
                      "answering if they write again. " + outcome.untrusted("whatsapp", note or job["summary"]))
         self.save()

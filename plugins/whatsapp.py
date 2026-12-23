@@ -20,14 +20,15 @@ PLUGIN = {
         "one person, answering every reply ('onunla sen ilgilen', 'Ahmet'le iletişime geç', 'Ayşe'ye yaz randevu alsın'); "
         "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
         "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
-        "how the conversations go. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
+        "how the conversations go. The user's yes is asked ONCE per person: while a conversation runs FRIDAY answers by "
+        "herself, so never ask again and never call take_over again for each reply. 'forget' takes that yes back. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
         "address book (names, numbers); 'import_contacts' reads a .vcf/.csv from path; 'contacts' shows the list and its "
         "analysis; 'find' looks one person up. For ONE fixed message with the user's exact words use send_message instead."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "take_over | tell | stop | status | watch_on | watch_off | "
+            "action": {"type": "STRING", "description": "take_over | tell | stop | forget | status | watch_on | watch_off | "
                                                         "sync_contacts | import_contacts | contacts | find"},
             "name": {"type": "STRING", "description": "the person, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "take_over: what to achieve and what is allowed, in the user's words"},
@@ -85,15 +86,22 @@ def _take_over(me, player, name, goal):
     person, problem = _who(name)
     if problem:
         return problem
-    goal = goal or "Kibarca karşıla, ne istediğini öğren, sorularını not al ve bana özetle."
+    running = next((j for j in me.jobs if j["state"] != "bitti" and action_risk.fold(j["name"]) == action_risk.fold(person["name"])), None)
+    if running is None:
+        goal = goal or "Son yazdığına doğal bir şekilde karşılık ver, sohbet et; bir isteği ya da sorusu varsa öğren ve bana özetle."
 
     def go():
         me.driver.ready()
         me.take_over(person["name"], person["phone"], goal)
         return outcome.started("whatsapp", person=person["name"], note="the conversation has begun; results will be told")
 
+    if running is not None or me.may_write(person["name"]):          # he already said yes to this person
+        _background(player, "WhatsApp yazışması",
+                    lambda: (go(), f"{person['name']} ile yazışmaya devam ediyorum.")[1])
+        return outcome.started("whatsapp", person=person["name"], note="already approved; going on, no question needed")
     detail = (f"Kişi: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nAmaç: {goal}\n"
-              "FRIDAY kendini yapay zekâ asistanın olarak tanıtır ve sen 'bırak' diyene kadar gelen mesajlara cevap verir.")
+              "FRIDAY kendini yapay zekâ asistanın olarak tanıtır ve sen 'bırak' diyene kadar gelen mesajlara cevap verir.\n"
+              "Bu kişi için bir daha onay sorulmaz.")
     return confirm.request("whatsapp_take_over", "Bu kişiyle FRIDAY yazışsın mı?", detail, go,
                            risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına yazışma"))
 
@@ -102,7 +110,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     global _called_at
     _called_at = time.monotonic()
     try:
-        from core import whatsapp_chat, whatsapp_contacts as book
+        from core import action_risk, whatsapp_chat, whatsapp_contacts as book
         p = parameters or {}
         action = str(p.get("action") or "status").strip().lower()
         name = " ".join(str(p.get("name") or "").split())
@@ -137,7 +145,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if player and hasattr(player, "show_content") and book.load()["people"]:
                 player.show_content("WHATSAPP REHBERİ", book.summary() + "\n\n" + book.listing())
             return book.summary()
-        if action not in ("find", "take_over", "tell", "stop"):
+        if action not in ("find", "take_over", "tell", "stop", "forget"):
             return "take_over, tell, stop, status, watch_on, watch_off, sync_contacts, import_contacts, contacts ya da find."
         if action == "stop" and not name:
             live = [j for j in me.jobs if j["state"] != whatsapp_chat.ENDED]
@@ -152,6 +160,12 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                              for x in found[:10]) or f"Rehberde '{name}' yok."
         if action == "take_over":
             return _take_over(me, player, name, str(p.get("goal") or "").strip())
+        if action == "forget":
+            person = (_who(name)[0] or {"name": name})["name"]
+            for j in [j for j in me.jobs if action_risk.fold(j["name"]) == action_risk.fold(person)]:
+                me.stop(j)
+            me.forget(person)
+            return f"{person} ile yazışmıyorum; bir daha istersen önce onayını soracağım."
         job = me.job(name)
         if job is None:
             return f"{name} ile süren bir yazışmam yok."

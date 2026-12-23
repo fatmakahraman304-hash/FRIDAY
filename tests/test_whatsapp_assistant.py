@@ -106,7 +106,7 @@ class InChromium(unittest.TestCase):
         p = patch.object(book, "FILE", Path(self.tmp.name) / "c.json")
         p.start()
         self.addCleanup(p.stop)
-        p = patch.object(wc, "_names", lambda: ("FRIDAY", "Murat"))
+        p = patch.object(wc, "_names", lambda messages=(): ("FRIDAY", "Murat"))
         p.start()
         self.addCleanup(p.stop)
 
@@ -180,6 +180,41 @@ class InChromium(unittest.TestCase):
         self.assertIn("yapay zekâ asistanıyım", self.chat("Ayşe")[-1][1])
         self.assertIn("FRIDAY", self.chat("Ayşe")[-1][1])
 
+    def test_asked_again_it_goes_on_without_starting_over(self):
+        """23.12.2026, the first real chat: every answer came as a new job — introduced again, asked again."""
+        firsts, texts = [], iter(["Merhaba, ben FRIDAY, Murat'ın yapay zekâ asistanıyım. Nasılsınız?", "Ne güzel.", "Ne güzel!", "Görüşürüz o zaman."])
+
+        def think(job, messages, first):
+            firsts.append(first)
+            return {"reply": next(texts)}
+        a = self.assistant(think)
+        job = a.take_over("Ahmet Usta", "", "sohbet et")
+        self.ticks(a)
+        self.page.evaluate("arrive('Ahmet Usta', 'iyiyim')")
+        self.assertIs(a.take_over("Ahmet Usta", "", "sohbet et"), job)
+        self.ticks(a)
+        self.page.evaluate("arrive('Ahmet Usta', 'sen?')")
+        self.ticks(a)
+        a.stop(job)
+        self.page.evaluate("arrive('Ahmet Usta', 'peki')")
+        again = a.take_over("Ahmet Usta", "", "sohbet et")                        # ended and begun again: still no second hello
+        self.ticks(a)
+        self.assertIsNot(again, job)
+        self.assertEqual(firsts, [True, False, False, False])
+        self.assertEqual(sum("yapay zekâ" in m[1] for m in self.chat("Ahmet Usta")), 1)
+
+    def test_a_paused_chat_goes_on_after_the_owner_wrote(self):
+        a = self.assistant(lambda *_: {"reply": f"Ben FRIDAY, yapay zekâ asistanı {self.now}"})
+        job = a.take_over("Ahmet Usta", "", "x")
+        self.ticks(a)
+        self.page.evaluate("() => { chats['Ahmet Usta'].push(['out','ben yazdım']); main(); side(); }")
+        self.ticks(a)
+        self.assertEqual(job["state"], wc.PAUSED)
+        self.page.evaluate("arrive('Ahmet Usta', 'tamam')")
+        a.take_over("Ahmet Usta", "", "x")
+        self.ticks(a)
+        self.assertEqual(job["state"], wc.ACTIVE)
+
     def test_an_invented_number_or_link_is_not_sent(self):
         a = self.assistant(lambda *_: {"reply": "Ben FRIDAY, yapay zekâ asistanı. IBAN: TR12 0001 0002 0003 0004 0005 06"})
         a.take_over("Ahmet Usta", "", "bilgi ver")
@@ -205,7 +240,8 @@ class InChromium(unittest.TestCase):
         self.assertEqual((g["state"], len(self.chat("Grup"))), (wc.PAUSED, 2))
 
     def test_a_bot_on_the_other_side_cannot_loop(self):
-        a = self.assistant(lambda *_: {"reply": f"Ben FRIDAY, yapay zekâ asistanı {self.now}"})
+        words = iter("".join(chr(97 + (i * k) % 26) for k in range(1, 30)) for i in range(1, 99))
+        a = self.assistant(lambda *_: {"reply": next(words)})
         job = a.take_over("Ayşe", "", "x")
         for _ in range(30):
             self.page.evaluate("arrive('Ayşe', 'otomatik cevap')")
@@ -279,6 +315,19 @@ class Book(unittest.TestCase):
         self.assertIn("Ahmet Usta (+905331234567)", asked.call_args.args[2])
         self.assertIn("randevu", asked.call_args.args[2])
         self.assertEqual(me.jobs, [])                                             # nothing before the yes
+        with patch.object(wc, "get", lambda ui=None: me), patch("core.confirm.request") as asked:
+            me.approved = [wc.fold("Ahmet Usta")]
+            with patch.object(plug, "_background") as going:
+                self.assertIn("already approved", plug.run({"action": "take_over", "name": "Ahmet Usta"}))
+            asked.assert_not_called()                                             # one yes per person
+            going.assert_called_once()
+            plug.run({"action": "forget", "name": "Ahmet Usta"})
+            self.assertFalse(me.may_write("Ahmet Usta"))
+
+    def test_the_owner_is_named_from_his_own_messages(self):
+        with patch("memory.config_manager.get_user_name", return_value=""):
+            self.assertEqual(wc._names([{"out": True, "author": "Murat", "text": ""}])[1], "Murat")
+            self.assertNotIn("patron", wc._names([])[1])
 
     def test_an_order_is_not_left_to_the_model(self):
         from core.voice_commands import whatsapp_command as cmd

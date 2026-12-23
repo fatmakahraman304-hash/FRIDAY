@@ -11,6 +11,7 @@ nothing new came in between. `send` says what was SEEN, never what was hoped:
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 
@@ -18,6 +19,11 @@ from core.action_risk import fold
 
 NEEDED = "1.9.0"
 LOCK = threading.RLock()                         # one WhatsApp page: the watcher and a command never mix
+
+
+def key(text: str) -> str:
+    """The letters and digits of a message: WhatsApp redraws emoji, *bold* and spaces its own way."""
+    return re.sub(r"[\W_]+", "", fold(text)) or fold(text)
 
 
 class WhatsAppError(RuntimeError):
@@ -144,10 +150,14 @@ class WhatsApp:
                 return ("changed" if got.get("changed") else "failed"), got.get("why") or "gönderilemedi"
             for _ in range(16):
                 self.sleep(0.5)
-                msgs = self.step("read").get("messages") or []
+                page = self.step("read")
+                msgs = page.get("messages") or []
                 ids = [m["id"] for m in msgs]
                 new = msgs[ids.index(last) + 1:] if last in ids else msgs
-                mine = next((m for m in new if m["out"] and fold(m["text"]) == fold(text)), None)
+                outs = [m for m in new if m["out"]]
+                mine = next((m for m in outs if key(m["text"]) == key(text)), None)
+                if mine is None and last in ids and len(outs) == 1 and not page.get("draft"):
+                    mine = outs[0]                             # the box emptied and one new message of ours is there
                 if mine:
                     return "sent", mine["id"]
         return "unverified", "mesaj sohbette görünmedi"
