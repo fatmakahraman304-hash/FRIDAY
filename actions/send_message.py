@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from core import activity, confirm, outcome
+from core.action_risk import fold
 from core.lazyimport import LazyModule, installed
 
 # Imported on first USE, not at launch — see core/lazyimport.py. PAUSE is 0.06
@@ -178,7 +179,42 @@ def _desktop_send(app_name: str, receiver: str, message: str) -> str:
         platform=app_name, to=receiver,
     )
 
+def _send_on_page(page, receiver: str, message: str) -> str | None:
+    """Through WhatsApp Web / Telegram Web in the owner's Chrome, where every step is seen: the chat that opened, the text in
+    the box, the message in the chat. None when the FRIDAY Köprüsü is not connected (then the desktop program is used)."""
+    from core import chrome_bridge
+    from core.whatsapp_web import WhatsAppError
+    if not chrome_bridge.available():
+        return None
+    facts = {"platform": page.app, "to": receiver}
+    try:
+        page.ready(open_chrome=False)
+        with page.lock:                               # the watcher must not turn to another chat in between
+            title = page.open_chat(receiver)
+            said, detail = "failed", ""
+            for _ in range(3):
+                seen = page.read()
+                if fold(seen.get("title")) != fold(title):
+                    return outcome.failed("send_message", "another chat opened; nothing was sent", **facts)
+                messages = seen.get("messages") or []
+                said, detail = page.send(title, message, messages[-1]["id"] if messages else "")
+                if said != "changed":                 # somebody wrote in that second: look again, then send
+                    break
+    except WhatsAppError as exc:
+        return outcome.failed("send_message", str(exc), **facts)
+    if said == "sent":
+        return outcome.done("send_message", verified=True, receipt="sent", **facts)
+    if said == "unverified":
+        return outcome.unverified("send_message", detail, receipt="unknown", **facts)
+    return outcome.failed("send_message", {"draft": "the owner has a half-written message in that chat; it was not touched",
+                                           "changed": "new messages kept arriving; nothing was sent"}.get(said, detail), **facts)
+
+
 def _send_whatsapp(receiver: str, message: str) -> str:
+    from core.whatsapp_web import WhatsApp
+    done = _send_on_page(WhatsApp(), receiver, message)
+    if done is not None:
+        return done
     if sys.platform != "win32":
         return _desktop_send("WhatsApp", receiver, message)
 
@@ -223,6 +259,10 @@ def _send_whatsapp(receiver: str, message: str) -> str:
 
 
 def _send_telegram(receiver: str, message: str) -> str:
+    from core.telegram_web import Telegram
+    done = _send_on_page(Telegram(), receiver, message)
+    if done is not None:
+        return done
     return _desktop_send("Telegram", receiver, message)
 
 def _send_signal(receiver: str, message: str) -> str:

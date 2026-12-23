@@ -103,6 +103,33 @@ def _freellmapi_launcher() -> str:
     return ""
 
 
+def _store_app_id(exe: str) -> str:
+    """'Family!App' of a Microsoft Store program from the path of its exe, read from its own manifest; '' when unknown.
+    …\\WindowsApps\\Name_1.2.0.0_x64__hash\\app\\Name.exe → Name_hash!App"""
+    import xml.etree.ElementTree as ET
+    from pathlib import Path, PureWindowsPath
+    parts = PureWindowsPath(exe).parts
+    at = next((i for i, p in enumerate(parts) if p.lower() == "windowsapps"), -1)
+    if at < 0 or at + 2 >= len(parts):
+        return ""
+    folder = parts[at + 1]
+    m = re.fullmatch(r"([A-Za-z0-9.-]+)_[\d.]+_[^_]*_[^_]*_([a-z0-9]{13})", folder)
+    if not m:
+        return ""
+    app = "App"                                            # what packagers call it when they do not choose a name
+    try:
+        root = Path(exe[:exe.lower().index(folder.lower()) + len(folder)])
+        tree = ET.parse(root / "AppxManifest.xml")
+        for node in tree.iter():
+            if node.tag.rsplit("}", 1)[-1] == "Application" and node.get("Id"):
+                app = node.get("Id")
+                if PureWindowsPath(node.get("Executable") or "").name.lower() == PureWindowsPath(exe).name.lower():
+                    break
+    except (OSError, ValueError, ET.ParseError) as e:
+        _swallowed(e)
+    return f"{m.group(1)}_{m.group(2)}!{app}"
+
+
 def running_freellmapi(base: str = "") -> bool:
     import urllib.request
     import urllib.error
@@ -129,7 +156,10 @@ def start_freellmapi(wait: float = 0.0) -> str:
     if not app:
         return "bu bilgisayarda bulunamadı"
     try:
-        os.startfile(app)                             # type: ignore[attr-defined]  (Windows only)
+        # A Microsoft Store program may not be started from its folder ("Erişim engellendi"): Windows
+        # opens it by its app id, the way the Start menu does.
+        packaged = _store_app_id(app) if "windowsapps" in app.lower() else ""
+        os.startfile("shell:AppsFolder\\" + packaged if packaged else app)      # type: ignore[attr-defined]  (Windows only)
         _started[0] = time.monotonic()
     except Exception as e:
         return f"açılamadı ({str(e)[:60]})"

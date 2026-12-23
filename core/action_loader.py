@@ -28,6 +28,7 @@ from core.swallowed import note as _swallowed
 
 from core import one_load, outcome
 
+import json
 import math
 import inspect
 import re
@@ -206,6 +207,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                     value = "true" if value else "false"
                 elif isinstance(value, (int, float)):
                     value = str(value)
+                elif isinstance(value, (dict, list)) and "json" in str((props.get(key) or {}).get("description", "")).lower():
+                    value = json.dumps(value, ensure_ascii=False)  # the field is JSON written as text: the object says the same
                 elif isinstance(value, (list, tuple)) and all(
                         isinstance(v, (str, int, float)) for v in value):
                     value = " ".join(str(v) for v in value)

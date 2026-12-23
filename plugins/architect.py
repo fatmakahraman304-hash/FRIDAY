@@ -666,17 +666,30 @@ def site_from_text(text: str) -> dict | None:
     return site
 
 
+def _plan_reply(got) -> dict | None:
+    """The model's answer as {"plan": …}; a model that sent the plan itself, or put it in a list, said the same."""
+    if isinstance(got, list):
+        got = next((x for x in got if isinstance(x, dict)), None)
+    if isinstance(got, dict) and not isinstance(got.get("plan"), dict) and (got.get("rooms") or got.get("floor_rooms")):
+        got = {"plan": got}
+    return got if isinstance(got, dict) and isinstance(got.get("plan"), dict) else None
+
+
 def plan_from_material(parts: list, note: str = "") -> dict:
     """The plan the material describes, measured and corrected; with what was read and assumed."""
     from core import gemini
     from plugins import _blender_brain as brain
     ask = READ_DOC + brain.PLAN_DOC + "\n" + brief_with_rules(note or "Bu malzemedeki binayı çiz.")
-    got = gemini.as_json([ask] + parts, tier=gemini.SMART, timeout_ms=180_000)
-    if not isinstance(got, dict) or not isinstance(got.get("plan"), dict):
+    raw = gemini.as_json([ask] + parts, tier=gemini.SMART, timeout_ms=180_000)
+    got = _plan_reply(raw)
+    if got is None:
         # one more try on the fast ladder (other models): a busy or quota-bound smart model is the usual cause
-        got = gemini.as_json([ask + "\nAnswer with the JSON object only."] + parts, tier=gemini.FAST,
+        raw = gemini.as_json([ask + "\nAnswer with the JSON object only."] + parts, tier=gemini.FAST,
                              timeout_ms=150_000)
-    if not isinstance(got, dict) or not isinstance(got.get("plan"), dict):
+        got = _plan_reply(raw)
+    if got is None and raw is None:              # no model answered: a clearer photo would not help
+        raise ValueError("Şu an hiçbir model cevap vermedi; malzeme okunmadı. Birazdan yeniden dener misin?")
+    if got is None:
         raise ValueError("Krokiyi / ödevi okuyamadım; daha net bir fotoğraf ya da metin gönderir misin?")
     plan = got["plan"]
     if not plan.get("site"):                   # the model skipped the parcel: read it from the words
