@@ -29,8 +29,12 @@ class Eyes:
     """Windows itself: the mouse button, the steering keys, the control under the pointer, the field that has the cursor."""
 
     def __enter__(self):
-        import comtypes
-        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        import comtypes                                            # the first import already opens COM for the thread it happens on
+        try:
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            self._opened = True
+        except OSError:                                            # open already, in the other mode: usable as it is, and not ours to close
+            self._opened = False
         import ctypes
 
         from pywinauto.uia_defines import IUIA
@@ -41,7 +45,8 @@ class Eyes:
     def __exit__(self, *_a):
         import comtypes
         self._uia = self._info = None
-        comtypes.CoUninitialize()
+        if self._opened:
+            comtypes.CoUninitialize()
 
     def down(self, code: int) -> bool:
         return bool(self._user.GetAsyncKeyState(code) & 0x8000)

@@ -201,6 +201,10 @@ class RealWindows(unittest.TestCase):
             time.sleep(.6)
         if not u.SetCursorPos(r[0] + 5, r[1] + 5):
             self.skipTest("bu Windows'ta masaüstü yok")
+        # the window belongs to the same python.exe as this test, which FRIDAY would rightly take for her own
+        own = patch("core.screenview.is_own_pid", lambda pid: pid == os.getpid())
+        own.start()
+        self.addCleanup(own.stop)
         demo.start("deneme")
         time.sleep(1.5)
         click((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)
@@ -215,8 +219,6 @@ class RealWindows(unittest.TestCase):
         demo.clear()
         print("[Göster]", name, program, steps, problem)
         self.assertEqual(problem, "")
-        if not steps:
-            self.skipTest("bu Windows'ta fare olayı görünmüyor")
         self.assertIn(("click", "Kaydet"), [(s["action"], s["target"]) for s in steps])
         self.assertIn("ali", [s["text"].lower() for s in steps if s["action"] == "type"])
 
