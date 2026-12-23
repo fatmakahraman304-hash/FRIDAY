@@ -177,6 +177,21 @@ Artık düzeltme en başta yapılır; bütün denetimler aracın alacağı sözl
 Python hatasıyla düşen farklı durum: önce 223, tek kapıdaki düzeltmeden sonra 2, onlar da giderildi. "belki" gibi bir söz artık "evet" sayılmaz.
 Araçların dışarıya bağlanan kısımları bu denemede kapalıydı; oralardaki hatalar bu ölçümün dışındadır.
 
+## Döngü 11 (2026-12-23, dal `friday/evrim-11`) — yarım cevap, boş hafıza demek değildir
+
+Araçlar ve cihaz eşitlemesi, bozuk cevap veren sahte bir internetle denendi.
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| GitHub "tamam" deyip dosyaları göndermezse (7 biçim denendi) | ortak hafıza boş sanılıyor, üstüne yalnız bu cihazın notları yazılıyordu; durum "bağlı" | hiçbir şey yazılmaz, durum nedeni söyler; bilgisayarda ve telefonda aynı kural |
+| Telefon ortak hafızada bozuk bir dosya görürse | üstüne yazıyordu | dokunmaz (bilgisayar zaten dokunmuyordu) |
+| Tek bozuk dosya (4 tür) | bilgisayarın bütün eşitlemesi duruyordu | yalnız o dosya atlanır |
+| Hava sitesi sıcaklığı göndermezse | "şu an 0°C" (uydurma) | "alınamadı" |
+| Site anlaşılmaz cevap verirse | `'list' object has no attribute…` | "site beklenmeyen bir yanıt verdi" |
+
+Yarım cevap GitHub'da seyrektir; kaybın gerçekte yaşanıp yaşanmadığı bilinmiyor.
+Sahte internete çıkabilen araç sayısı 8'di; anahtar ya da hesap isteyen araçlar bu ölçüme girmedi.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
