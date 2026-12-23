@@ -40,6 +40,7 @@ job_control.py
 laptop_battery.py
 learn_new_skill.py
 learned_rules.py
+mcp_servers.py
 meeting_notes.py
 my_documents.py
 network_check.py

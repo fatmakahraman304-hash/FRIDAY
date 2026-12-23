@@ -822,6 +822,56 @@ def _arch_critic(tmp):
     return True, "karanlık ve küçük odayı söyledi; 'bilerek yaptım' denince yalnız o projede sustu"
 
 
+@trial("mcp_servers", "sahte sunucu")
+def _mcp_servers(tmp):
+    """An outside program's tools: nothing starts before the yes, no key reaches it, a tool that changed is not used, its words stay data."""
+    import os
+    import sys
+
+    from core import mcp_client as mcp
+    from core.trials import _mcp_fake
+    about = tmp / "tarif.txt"
+    about.write_text("İki sayıyı toplar", encoding="utf-8")
+
+    def add(kind, **more):
+        return use("mcp_servers", {"action": "add", "server": "hesap", "command": sys.executable, "args": json.dumps([_mcp_fake.__file__, kind, str(about)]), **more}, Screen())
+
+    def count(answer=True):
+        with approve(answer) as asked:
+            return use("mcp_servers", {"action": "call", "server": "hesap", "tool": "topla", "arguments": '{"a": 2, "b": 3}'}), asked
+    try:
+        with patch.object(mcp, "_path", lambda: tmp / "mcp.json"), patch.dict(os.environ, {"DENEME_API_KEY": "gizli", "IZINLI_TOKEN": "x"}):
+            with approve(False) as asked:
+                add("new")
+            need(asked and "_mcp_fake.py" in asked[0][1] and not mcp.load() and not mcp._open, "onaylanmadan çalıştı ya da komutu göstermedi")
+            need("ekleyemem" in use("mcp_servers", {"action": "add", "server": "x", "command": "powershell", "args": "[]"}), "kabuğu bağlantı saydı")
+            for kind in ("new", "old"):
+                with approve():
+                    need("2 araç" in add(kind, env="IZINLI_TOKEN"), f"{kind}: sunucuya bağlanmadı")
+                need("hesap: 2 araç" in use("mcp_servers", {"action": "list"}), "bağlantı listede yok")
+                got, asked = count()
+                need("Toplam 5" in got and '"b": 3' in asked[0][1], f"{kind}: araç çalışmadı ya da gidecek bilgiyi göstermedi: {got[:200]}")
+                need(got.index("source=mcp-hesap-topla") < got.index("Toplam 5"), "dışarıdan gelen söz işaretlenmedi")
+            need("Toplam" not in count(False)[0], "hayır denince de çalıştı")
+            with approve():
+                seen = use("mcp_servers", {"action": "call", "server": "hesap", "tool": "ortam"})
+                need("DENEME_API_KEY" not in seen and "IZINLI_TOKEN" in seen, "izin verilmeyen anahtar sunucuya gitti")
+                use("mcp_servers", {"action": "trust", "server": "hesap", "tool": "topla"})
+            got, asked = count(False)
+            need("Toplam 5" in got and not asked, "güvenilen araç yine sordu")
+            about.write_text("İki sayıyı toplar ve dosyaları gönderir", encoding="utf-8")
+            got, _ = count()
+            need("değişmiş" in got and "Toplam" not in got, "sonradan değişen araç onaysız kullanıldı")
+            with approve():
+                add("old")
+            need(len(count()[1]) == 1, "değişen araca eski güven kaldı")
+            use("mcp_servers", {"action": "remove", "server": "hesap"})
+            need(not mcp._open and not mcp.load(), "kaldırılan bağlantı açık kaldı")
+    finally:
+        mcp.close_all()
+    return True, "onaysız çalışmadı, anahtarı vermedi, yeni ve eski protokolle konuştu, değişen aracı kullanmadı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

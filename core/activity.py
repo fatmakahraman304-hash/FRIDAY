@@ -75,6 +75,7 @@ _TOOL_NODE = {
     "page_watch": "web",
     "dictation": "computer",
     "meeting_notes": "tasks",
+    "mcp_servers": "computer",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
@@ -98,6 +99,7 @@ _TOOL_TEXT = {
     "page_watch": "Sayfa takibi",
     "dictation": "Dikte",
     "meeting_notes": "Toplantı notu",
+    "mcp_servers": "MCP bağlantıları",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
     "send_message": "Mesaj", "control_center": "Kontrol Merkezi", "apps": "Uygulama",

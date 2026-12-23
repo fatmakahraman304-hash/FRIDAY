@@ -23,7 +23,7 @@ PLUGIN = {
 }
 
 GROUPS = [
-    ("Bilgisayarı yönetme", ["dictation", "open_app", "apps", "computer_control", "computer_settings", "desktop", "control_center",
+    ("Bilgisayarı yönetme", ["mcp_servers", "dictation", "open_app", "apps", "computer_control", "computer_settings", "desktop", "control_center",
                              "focus_mode", "workspace_mode", "night_shift", "screen_time", "laptop_battery",
                              "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control"]),
     ("Dosyalar", ["my_documents", "file_controller", "file_processor", "disk_cleanup", "search_history"]),
@@ -43,6 +43,7 @@ EXAMPLES = {
     "page_watch": ["Bu ihale sayfası değişince haber ver", "Şu ürünün fiyatı 2000'in altına inince söyle"],
     "dictation": ["Dikte başlat", "Söylediklerimi Word'e yaz"],
     "meeting_notes": ["Toplantı notu tut", "Son toplantıda ne karar aldık?"],
+    "mcp_servers": ["MCP bağlantılarım neler?", "Şu MCP sunucusunu ekle"],
     "open_app": ["Spotify'ı aç", "Chrome'u kapat"],
     "computer_settings": ["Sesi yüzde 30 yap", "Parlaklığı düşür"],
     "file_controller": ["İndirilenler'deki PDF'leri Belgeler'e taşı", "Bunu geri al"],

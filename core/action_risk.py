@@ -215,3 +215,22 @@ def classify_text(*texts: str) -> Risk:
     """A risk for a question that comes only as words (core/confirm.request callers that pass no Risk)."""
     kind, why = _words_kind(" ".join(str(t or "") for t in texts))
     return Risk(kind, why) if kind != SAFE else SAFE_RISK
+
+
+_MONEY_TOOL = _rx(r"\bpay", r"\brefund", r"\bcharg", r"\btransfer", r"\bwithdraw", r"\bdeposit", r"\binvoice", r"\border", r"\btrade", r"\btrading",
+                  r"\bbuy", r"\bsell", r"\bpurchas", r"\bsubscri", r"\bdonat", r"\bbook(ing)?\b", r"\breserv", r"\bwallet", r"\bbank", r"\bmoney",
+                  r"\bprice plan", r"\bbilling", r"\bodeme", r"\bsiparis", r"\biade", r"\bbanka", r"\bpara\b", r"\bcuzdan", r"\brezervasyon", r"\bbagis")
+_SECRET_TOOL = _rx(r"\btoken", r"\bcredential", r"\bsecret", r"\bapi ?key", r"\bprivate key", r"\banahtar")
+
+
+def tool_risk(name: str, description: str = "", arguments: str = "") -> Risk:
+    """The risk of calling somebody else's tool. Nothing on a screen tells what it does, only its own words, so a noun is
+    enough ("createPayment"): too careful costs one question, too easy costs money."""
+    label = re.sub(r"[_\-./]+", " ", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name or "")))
+    said, sent = fold(f"{label} {description}"), fold(arguments)
+    for kind, more, own in ((MONEY, _MONEY_TOOL, _MONEY), (SECRET, _SECRET_TOOL, _SECRET)):
+        m = more.search(said) or own.search(said) or own.search(sent)
+        if m:
+            return Risk(kind, m.group(0).strip())
+    kind, why = _words_kind(f"{label} {arguments}")
+    return Risk(kind, why) if kind != SAFE else SAFE_RISK

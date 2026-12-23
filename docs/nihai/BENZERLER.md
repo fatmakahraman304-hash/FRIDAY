@@ -10,12 +10,12 @@
 | PersonalJarvis | Başka programlara dikte, izin sınıfları, görev ekibi | **Dikte eklendi**; onay ve arka plan görevleri vardı |
 | Mark-L | Kaynak denetimli araştırma, yerel model, geri alma | Var |
 | adirangel/JARVIS | Çalışırken beceri yazma, satın alma onayı | Var |
-| RustamovAkrom/JARVIS | MCP sunucuları, Telegram'dan uzaktan kullanma | Uzaktan kullanma telefonla var; **MCP yok** |
+| RustamovAkrom/JARVIS | MCP sunucuları, Telegram'dan uzaktan kullanma | Uzaktan kullanma telefonla var; **MCP eklendi** |
 | lamja F.R.I.D.A.Y. | Ses tanıma ile kişi ayırma, telefon santrali | Yok. Ses taklit edilebilir, güvenlik yerine geçmez |
 | OpenJarvis | Tamamı bilgisayarda çalışan modeller | Yerel model seçeneği var, asıl beyin Gemini |
 
 ## Sırada
-- MCP istemcisi: binlerce hazır bağlantı açar, ama dışarıdan program çalıştırır; onay ve yalıtım ister.
+- MCP yapıldı (core/mcp_client.py). Eksiği: giriş (OAuth) isteyen internet sunucuları. Program ayrı bir kum havuzunda değil, senin yetkinle çalışır; koruma onay, anahtar vermeme ve sabitlenen araç listesidir.
 - (Toplantı notu yapıldı: core/meeting.py)
 
 ## Birleştirme
