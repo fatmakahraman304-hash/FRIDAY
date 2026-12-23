@@ -227,6 +227,20 @@ içindeki her hata satırı, o programda bulunmayan bir işlevi çağırıyordu;
 
 Tekrar kuralları 400 rastgele örnekte dakika dakika hesapla karşılaştırıldı: 0 fark. Denetim artık pencereyi de 2 saniye açıp deniyor.
 
+## Döngü 14 (2026-12-23, dal `friday/evrim-14`) — sessizce ölmüş özellikler
+
+Hatırlatıcı hatası, yutulan bir hatanın arkasında kalmış ölü bir özellikti. Aynı türden başkası var mı diye bütün kod tarandı.
+
+**Bulunan (main'de de var):** YouTube videosu özetleme. Kullandığı kütüphane yeni sürümünde `list_transcripts` işlevini kaldırmış; kilitli sürüm
+(1.2.6) de onsuz. Her video için "altyazı alınamadı" deniyordu. Testler işlevi taklitle değiştirdiği için, sistem denetimi de özetlemeyi hiç
+denemediği için bunu görmüyordu. Düzeltildi; "altyazısı yok" ile "YouTube şu an vermedi" artık ayrı söylenir.
+
+**Bir daha olmasın:** `tools/check_library_names.py`, kodun dış kütüphanelerden kullandığı her adın kurulu sürümde gerçekten bulunduğuna bakar ve
+her PR'da Windows'ta ve Linux'ta çalışır. Linux'ta 71 kütüphane parçası tarandı; YouTube dışında eksik ad çıkmadı. Bu denetim adın varlığına bakar,
+verdiği cevabın biçimine bakmaz.
+
+Gerçek YouTube'dan altyazı alınmadı (bu ortamdan YouTube'a çıkılamıyor); deneme kütüphanenin gerçek sınıflarının kalıbıyla yapıldı.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
