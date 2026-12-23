@@ -159,6 +159,10 @@ class ActionRegistry:
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
+        from core import hold
+        held = hold.refuse(name, parameters)
+        if held:
+            return held
         try:
             return outcome.result_text(name, _call_handler(rec.handler, parameters, ctx or {},
                                                            schema=rec.parameters))

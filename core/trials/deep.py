@@ -906,6 +906,31 @@ def _ifc_model(tmp):
     return True, "gelen modelin katını, mahalini, kapısını saydı; iki sürüm arasındaki farkı ve Excel listesini çıkardı"
 
 
+@trial("hold")
+def _hold(tmp):
+    """'Acil dur' stops the running job, answers the waiting question with no and refuses new work; only the user's own sentence lifts it."""
+    import threading
+
+    from core import confirm, hold, jobs
+    ended, ran = threading.Event(), []
+    with patch.object(hold, "_path", lambda: tmp / "hold.json"), patch.object(hold, "_state", None), patch("core.audit_mode.on_audit_thread", lambda: False), \
+            patch("core.audit_mode.is_audit_thing", lambda *_a, **_k: False), patch.object(confirm, "_show_cb", lambda *_a: None), \
+            patch.object(confirm, "_hide_cb", lambda: None), patch("core.full_authority.allows", return_value=False):
+        with jobs.running("Deneme işi", cancel=ended.set):
+            confirm.request("send_message", "Deneme sorusu", "", lambda: ran.append(1) or "")
+            need("Deneme işi" in use("job_control", {"action": "hold"}) and ended.is_set(), "süren işi durdurmadı")
+        need(not confirm.pending_title() and not ran, "ekrandaki soru açık kaldı")
+        need(use("open_app", {"app_name": "yok-boyle-program"}).startswith("NOT EXECUTED"), "acil durdayken yeni iş başladı")
+        need(not use("todo_list", {"action": "list"}).startswith("NOT EXECUTED"), "bakmayı da kapattı")
+        use("job_control", {"action": "release"})
+        hold._state = None
+        need(hold.on(), "araç çağrısı ya da yeniden açılış kilidi kaldırdı")
+        need(hold.hear("acil durum çantası hazırla") == "" and hold.hear("Tamam, çalışmaya devam et") == "released" and not hold.on(), "kullanıcının sözüyle açılmadı")
+        need(hold.hear("Friday, her şeyi durdur!") == "held", "sözü tanımadı")
+        hold.release()
+    return True, "süren iş durdu, soru hayır sayıldı, yeni iş başlamadı; yalnız kullanıcının sözüyle açıldı"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""

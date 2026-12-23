@@ -215,6 +215,10 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
             return f"{AUDIT} '{title}' denendi ama olmadı: {e}"
         return f"{AUTO} Denetim kendi deneme işini onaylayıp yaptı: {title}. Sonuç: {result}"
 
+    from core import hold
+    if hold.on() and key not in ("release-approval", "full-authority"):          # these two are pressed by the owner on the screen
+        return hold.refuse(key) or f"NOT EXECUTED: held by 'acil dur': {title}"
+
     try:
         from core import full_authority
         auto = full_authority.allows(key, title, detail, risk=risk)
@@ -305,6 +309,21 @@ def resolve(accepted: bool, token: str) -> None:
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
+
+
+def reject() -> bool:
+    """Answer a waiting question with no and take it down (core/hold.py). True when there was one."""
+    with _lock:
+        p = _pending
+    if p is None:
+        return False
+    if _hide_cb:
+        try:
+            _hide_cb()
+        except Exception as exc:
+            _swallowed(exc)
+    resolve(False, p.token)
+    return True
 
 
 def last_decision() -> Optional[Decision]:

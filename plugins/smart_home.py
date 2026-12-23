@@ -306,6 +306,9 @@ def when_from(p: dict, now: float | None = None) -> float | None:
 def run_due_timers(now: float | None = None) -> list[str]:
     """Run every delayed command whose time has come; what each did."""
     import time as _t
+    from core import hold
+    if hold.on():
+        return []                        # they stay on the list; one that is long past when the hold ends is skipped, as after a night off
     now = _t.time() if now is None else now
     items = _load_timers()
     due = [t for t in items if float(t.get("at", 0)) <= now]

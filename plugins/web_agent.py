@@ -23,6 +23,8 @@ import re
 import threading
 import time
 
+from core import hold
+
 PLUGIN = {
     "name": "web_agent",
     "description": (
@@ -381,7 +383,7 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
             history.append(f"{url} adresini açtım")
         fails, seen = 0, []
         for step in range(1, MAX_STEPS + 1):
-            if _stop.is_set():
+            if _stop.is_set() or hold.on():
                 result = "Web görevini durdurdum."
                 break
             _state.update(step=step)

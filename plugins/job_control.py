@@ -11,10 +11,12 @@ PLUGIN = {
     "description": (
         "Stop or list FRIDAY's long-running jobs (Blender builds/renders, background research and drafting tasks). "
         "Use when the user says stop / cancel / give up on a job that is running: 'dur', 'iptal et', "
-        "'vazgeçtim', 'Blender'daki işi durdur', 'araştırmayı iptal et'. action=list shows what is running."
+        "'vazgeçtim', 'Blender'daki işi durdur', 'araştırmayı iptal et'. action=list shows what is running. "
+        "'acil dur', 'her şeyi durdur' → hold: stops all work and keeps anything new from starting; only the user's own "
+        "sentence ('çalışmaya devam et') lifts it, no tool can."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "cancel | list"},
+        "action": {"type": "STRING", "description": "cancel | list | hold"},
         "which": {"type": "STRING", "description": "Optional: words naming the job ('Blender', 'araştırma'); empty = all"},
     }, "required": ["action"]},
 }
@@ -38,6 +40,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         p = parameters or {}
         action = str(p.get("action") or "list").lower().strip()
         which = str(p.get("which") or "").strip()
+        if action == "hold":
+            from core import hold
+            stopped = hold.engage("istek")
+            return ("Acil dur açık: hiçbir iş başlamaz. " + ("Durdurulan: " + "; ".join(stopped) + ". " if stopped else "Süren iş yoktu. ")
+                    + "Açmak için kullanıcının kendisi 'çalışmaya devam et' demeli.")
         eng, tasks = _tasks()
         try:
             from plugins import blender_studio

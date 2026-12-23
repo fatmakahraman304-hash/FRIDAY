@@ -141,6 +141,7 @@ class TaskEngine:
         self._lock = threading.RLock()
         self._workers: dict[str, threading.Thread] = {}
         self._flags: dict[str, dict] = {}
+        self._held: set[str] = set()
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._agents = None
@@ -186,6 +187,19 @@ class TaskEngine:
         for th in workers:
             th.join(max(0.0, deadline - time.monotonic()))
 
+    def pause(self) -> list[str]:
+        """core/hold.py: running tasks stop after the round in flight and go on where they were once the hold is lifted."""
+        with self._lock:
+            names = []
+            for tid, flags in self._flags.items():
+                flags["halt"] = True
+                self._held.add(tid)
+                names.append(str((self.store.get(tid) or {}).get("title") or tid))
+            return names
+
+    def wake(self) -> None:
+        self._wake.set()
+
     def close(self, wait: float = 5.0) -> None:
         """Stop the scheduler and workers before releasing the record lock."""
         deadline = time.monotonic() + max(0.0, wait)
@@ -200,23 +214,29 @@ class TaskEngine:
 
     def _recover(self) -> None:
         for t in self.store.all():
-            if t.get("status") != "running":
-                continue
-            if t.get('workspace'):
-                self._finish(t['id'],'needs_review',error='Workspace operation interrupted; review before restarting')
-                continue
-            if t.get("cognitive_ref"):
-                from core.tasks.cognitive_tools import has_uncertain_call
-                if has_uncertain_call(t):
-                    self._finish(t["id"], "needs_review", error="An interrupted tool call has an unknown outcome; it was not repeated.")
-                    continue
-            attempts = int(t.get("attempts") or 0) + 1
-            if attempts > MAX_ATTEMPTS:
-                self._finish(t["id"], "failed",
-                             error=f"interrupted {attempts - 1} times before it could finish")
-                continue
-            self.store.mutate(t["id"], lambda x, a=attempts: x.update(status="queued", attempts=a))
-            self._event(t["id"], "state", "resuming after an interruption")
+            if t.get("status") == "running":
+                self._requeue(t["id"], counted=True)
+
+    def _requeue(self, tid: str, counted: bool = False) -> None:
+        """A task that was cut off goes back in the line, unless a tool call was left with an unknown outcome. `counted`: it was a crash."""
+        t = self.store.get(tid)
+        if t is None:
+            return
+        if t.get('workspace'):
+            self._finish(t['id'],'needs_review',error='Workspace operation interrupted; review before restarting')
+            return
+        if t.get("cognitive_ref"):
+            from core.tasks.cognitive_tools import has_uncertain_call
+            if has_uncertain_call(t):
+                self._finish(t["id"], "needs_review", error="An interrupted tool call has an unknown outcome; it was not repeated.")
+                return
+        attempts = int(t.get("attempts") or 0) + int(counted)
+        if attempts > MAX_ATTEMPTS:
+            self._finish(t["id"], "failed",
+                         error=f"interrupted {attempts - 1} times before it could finish")
+            return
+        self.store.mutate(t["id"], lambda x, a=attempts: x.update(status="queued", attempts=a))
+        self._event(t["id"], "state", "resuming after an interruption")
 
     # ── the public surface ───────────────────────────────────────────────────
     def start(self, task: str, agent: str = "general", minutes=None, rounds=None,
@@ -328,8 +348,15 @@ class TaskEngine:
             self._wake.clear()
 
     def _dispatch(self) -> None:
+        from core import hold
+        if hold.on():
+            return
         now = self._clock()
         with self._lock:
+            for tid in [t for t in self._held if not (t in self._workers and self._workers[t].is_alive())]:
+                self._held.discard(tid)
+                if (self.store.get(tid) or {}).get("status") == "running":
+                    self._requeue(tid)
             self.plans.advance()
             self.cognitive.advance()
             self._workers = {k: v for k, v in self._workers.items() if v.is_alive()}

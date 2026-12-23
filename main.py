@@ -105,7 +105,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import dictation, outcome
+from core import dictation, hold, outcome
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -1538,6 +1538,8 @@ class FridayLive:
         realtime_selected = self._engine_mode() == "realtime"
         realtime_active = getattr(self, "_session_realtime", False)
         raw = str(text).strip()
+        if not raw.startswith(("[", "/")) and self._hear_hold(raw):
+            return
         command, _, query = raw.partition(" ")
         if command.casefold() == "/realtime-hatirla":
             self._request_realtime_recall(query)
@@ -2139,6 +2141,11 @@ class FridayLive:
         if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
+        if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
+            await asyncio.to_thread(self._hear_hold, self._last_user_text)
+        held = hold.refuse(fc.name, dict(fc.args or {}))
+        if held:
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": held})
         args = dict(fc.args or {})
         card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
         self._hud_card(fc.name, args, "start", "", card_id)
@@ -3302,6 +3309,15 @@ class FridayLive:
             self._vision_busy = False
         return True
 
+    def _hear_hold(self, text: str) -> str:
+        """"Acil dur" and its end (core/hold.py), said or written. The answer is on the screen; nothing has to be spoken for it to be true."""
+        was = hold.on()
+        got = hold.hear(text)
+        if got and hold.on() != was:
+            self.ui.write_log("SYS: ACİL DUR — süren işler durduruldu, yenisi başlamaz. Açmak için: 'çalışmaya devam et'." if got == "held"
+                              else "SYS: Acil dur kalktı; çalışmaya devam ediyorum.")
+        return got
+
     async def _dictate(self, text: str) -> None:
         """What was said goes to the program with the cursor (core/dictation.py); a problem is shown, never spoken over the user."""
         try:
@@ -3421,6 +3437,8 @@ class FridayLive:
                                     self.request_reconnect(keep_context=True, reason="go_away")
                                 continue
                             dictation.turn_over(spoke=bool(out_buf))
+                            if self._awake:
+                                await asyncio.to_thread(self._hear_hold, user_text)
                             if self._awake and is_close_command(user_text):
                                 in_buf, out_buf = [], []
                                 self.interrupt()

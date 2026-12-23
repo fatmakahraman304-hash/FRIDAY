@@ -360,7 +360,8 @@ class ScreenAgent:
         self.cancel.set()
 
     def _check(self):
-        if self.cancel.is_set():
+        from core import hold
+        if self.cancel.is_set() or hold.on():
             raise Stopped("Durduruldu.")
         now = self.mouse()
         if self._last_mouse and now and (abs(now[0] - self._last_mouse[0]) + abs(now[1] - self._last_mouse[1])

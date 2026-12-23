@@ -138,6 +138,10 @@ class PluginRegistry:
             return f"The '{name}' plugin is currently disabled."
         if not self._approved_now(rec):
             return "Kullanıcı eklentisi onaylanmamış, değişmiş veya yeniden başlatma bekliyor."
+        from core import hold
+        held = hold.refuse(name, parameters)
+        if held:
+            return held
         try:
             from core.action_loader import coerce_parameters
             clean = coerce_parameters(parameters, rec.parameters)
