@@ -1,6 +1,6 @@
 # WhatsApp asistanı
 
-FRIDAY, WhatsApp Web'i senin Chrome'unda arka planda kullanır (FRIDAY Köprüsü 1.9.0).
+FRIDAY, WhatsApp Web'i senin Chrome'unda arka planda kullanır (FRIDAY Köprüsü 1.9.1).
 
 | Söyle | Ne olur |
 |---|---|

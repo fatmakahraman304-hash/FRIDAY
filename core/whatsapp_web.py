@@ -17,7 +17,7 @@ import time
 
 from core.action_risk import fold
 
-NEEDED = "1.9.0"
+NEEDED = "1.9.1"
 LOCK = threading.RLock()                         # one WhatsApp page: the watcher and a command never mix
 
 

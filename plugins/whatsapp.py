@@ -21,7 +21,7 @@ PLUGIN = {
         "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
         "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
         "how the conversations go. The user's yes is asked ONCE per person: while a conversation runs FRIDAY answers by "
-        "herself, so never ask again and never call take_over again for each reply. 'forget' takes that yes back. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
+        "herself, so never ask again and never call take_over again for each reply. To say whether a chat is running, look with status first. 'forget' takes that yes back. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
         "address book (names, numbers); 'import_contacts' reads a .vcf/.csv from path; 'contacts' shows the list and its "
         "analysis; 'find' looks one person up. For ONE fixed message with the user's exact words use send_message instead."
     ),

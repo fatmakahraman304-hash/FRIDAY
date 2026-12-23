@@ -457,7 +457,12 @@ function opWa(kind, a) {
   };
   const messages = () => {
     if (!main) return [];
-    return [...main.querySelectorAll('.message-in, .message-out')].map(m => {
+    // a sticker or a picture may come without WhatsApp's own in/out class: then the row itself is taken
+    const known = [...main.querySelectorAll('.message-in, .message-out')];
+    const bare = [...main.querySelectorAll('[data-id]')].filter(r => !r.querySelector('.message-in, .message-out, [data-id]') &&
+        !r.closest('.message-in, .message-out') && r.querySelector('img[src^="blob:"], img[src^="data:"], video, [data-pre-plain-text], span.selectable-text'));
+    const inOrder = (x, y) => x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    return [...known, ...bare].sort(inOrder).map(m => {
       const holder = m.closest('[data-id]') || m.querySelector('[data-id]');
       const pre = m.querySelector('[data-pre-plain-text]');
       const meta = pre ? (pre.getAttribute('data-pre-plain-text').match(/^\[([^\]]*)\]\s*(.*?):\s*$/) || []) : [];
@@ -465,12 +470,13 @@ function opWa(kind, a) {
           && !e.closest('[aria-label*="Quoted" i], [aria-label*="Alıntı" i], .quoted-mention'));
       let text = spans.length ? words(spans[spans.length - 1]) : '';
       let media = '';
-      if (m.querySelector('[data-icon*="audio"], [data-icon*="ptt"], audio')) media = 'sesli mesaj';
+      if (m.querySelector('img[alt*="sticker" i], img[alt*="çıkartma" i], [aria-label*="sticker" i], [aria-label*="çıkartma" i]')) media = 'çıkartma';
+      else if (m.querySelector('[data-icon*="audio"], [data-icon*="ptt"], audio')) media = 'sesli mesaj';
       else if (m.querySelector('video, [data-icon*="video"]')) media = 'video';
       else if (m.querySelector('[data-icon*="document"]')) media = 'belge';
       else if (m.querySelector('img[src^="blob:"]')) media = 'fotoğraf';
       const icon = m.querySelector('[data-icon^="msg-"]');
-      return {id: holder ? holder.getAttribute('data-id') : '', out: m.classList.contains('message-out'),
+      return {id: holder ? holder.getAttribute('data-id') : '', out: m.classList.contains('message-out') || (!m.classList.contains('message-in') && !!m.querySelector('[data-icon^="msg-"], [data-icon^="tail-out"]')),
               text: text.slice(0, 4000), media: media || (text ? '' : 'medya'), time: meta[1] || '', author: clean(meta[2]),
               tick: icon ? icon.getAttribute('data-icon').replace('msg-', '') : ''};
     }).filter(m => m.id).slice(-40);

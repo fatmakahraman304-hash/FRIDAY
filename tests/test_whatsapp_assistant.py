@@ -49,7 +49,7 @@ def op_source(name):
 
 class PageBridge:
     """The extension's page code on a page, without the extension around it."""
-    version = "1.9.0"
+    version = "1.9.1"
 
     def __init__(self, page):
         self.page, self.fn, self.ops = page, op_source("opWa"), []
@@ -202,6 +202,37 @@ class InChromium(unittest.TestCase):
         self.assertIsNot(again, job)
         self.assertEqual(firsts, [True, False, False, False])
         self.assertEqual(sum("yapay zekâ" in m[1] for m in self.chat("Ahmet Usta")), 1)
+
+    def test_taking_over_answers_what_is_already_waiting(self):
+        """23.12.2026, second chat: the owner wrote, they answered, "sen ilgilen" — and FRIDAY waited for ever."""
+        texts = iter(["Ben FRIDAY, yapay zekâ asistanı. Merhaba!", "", "Türkçe de olur, keyfiniz nasıl?"])
+        musts = []
+
+        def think(job, messages, first):
+            musts.append(bool(job.get("must")))
+            return {"reply": next(texts)}
+        a = self.assistant(think)
+        job = a.take_over("Ahmet Usta", "", "x")
+        self.ticks(a)
+        self.page.evaluate("() => { chats['Ahmet Usta'].push(['out','ben yazdım']); chats['Ahmet Usta'].push(['in','I dont speak']); main(); side(); }")
+        self.ticks(a)
+        self.assertEqual(job["state"], wc.PAUSED)
+        self.assertTrue(any("durdum" in x for x in a.ui.logs))
+        a.take_over("Ahmet Usta", "", "x")
+        a.take_over("Ahmet Usta", "", "x")                                        # said twice, answered once
+        self.ticks(a)
+        self.assertEqual(self.chat("Ahmet Usta")[-1], ["out", "Türkçe de olur, keyfiniz nasıl?"])
+        self.assertEqual(musts, [False, False, True])
+        a.take_over("Ahmet Usta", "", "x")                                        # the last word is hers: no second message
+        self.ticks(a)
+        self.assertEqual(len(musts), 3)
+
+    def test_a_sticker_without_the_usual_class_is_seen(self):
+        self.wa.open_chat("Ahmet Usta")
+        self.page.evaluate("""() => document.querySelector('footer').insertAdjacentHTML('beforebegin',
+          '<div data-id="STK"><img alt="Sticker" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>')""")
+        last = self.wa.read()["messages"][-1]
+        self.assertEqual((last["id"], last["out"], last["media"]), ("STK", False, "çıkartma"))
 
     def test_a_paused_chat_goes_on_after_the_owner_wrote(self):
         a = self.assistant(lambda *_: {"reply": f"Ben FRIDAY, yapay zekâ asistanı {self.now}"})
