@@ -36,6 +36,10 @@ class Junk(unittest.TestCase):
         _acts, plugs = _kit.registry()
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             box = Path(d)
+            for name in ("flashcards", "sources", "habit_log", "folder_backup"):          # what these keep, kept here for the while
+                p = patch(f"core.{name}._path", lambda n=name: box / f"{n}.json")
+                p.start()
+                self.addCleanup(p.stop)
             (box / "bozuk.ifc").write_bytes(b"ISO-10303-21;\nDATA;#1=IFCWALL('a',$,'x');#2=IFCRELAGGREGATES();#3=IFCLOCALPLACEMENT(#3,#3);#4=IFCDOOR(#9);"
                                             b"#5=IFCUNITASSIGNMENT((#77));#6=IFCBUILDINGSTOREY('s');ENDSEC;END-ISO-10303-21;")
             (box / "bos.pdf").write_bytes(b"")
@@ -47,8 +51,7 @@ class Junk(unittest.TestCase):
                     patch.object(timers, "_path", lambda: box / "t.json"), patch("memory.memory_manager.MEMORY_PATH", box / "m.json"), \
                     patch("memory.memory_manager.BACKUP_PATH", box / "m.json.bak"), patch("memory.memory_manager.ARCHIVE_PATH", box / "arsiv.json"), \
                     patch("core.library.path", lambda: box / "d.db"), patch("core.library.start_refresh", lambda *_a, **_k: False), \
-                    patch("core.page_watch._path", lambda: box / "p.json"), patch("core.flashcards._path", lambda: box / "fk.json"), patch("core.sources._path", lambda: box / "s.json"), \
-                    patch("core.habit_log._path", lambda: box / "h.json"), patch("core.folder_backup._path", lambda: box / "fb.json"), patch("core.mcp_client._path", lambda: box / "mcp.json"), \
+                    patch("core.page_watch._path", lambda: box / "p.json"), patch("core.mcp_client._path", lambda: box / "mcp.json"), \
                     patch("core.gemini.client", side_effect=RuntimeError("model yok"), create=True):
                 for name in TOOLS:
                     props = importlib.import_module("plugins." + name).PLUGIN["parameters"]["properties"]
