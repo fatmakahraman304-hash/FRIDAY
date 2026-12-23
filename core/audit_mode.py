@@ -143,6 +143,8 @@ def decide(key: str, title: str, detail: str, risk=None) -> tuple[bool, str]:
         return (True, "zaten kurulu paket (değişiklik yok)") if _installed(detail) else (False, "yeni kurulum — sorulmadan yapılmaz")
     if key == "dev-agent-run":
         return (True, "denetimin kendi deneme projesi") if _own_path(detail) else (False, "denetim projesi değil")
+    if key == "code-run":                                     # the file's place decides, not what is written in it
+        return (True, "denetimin kendi deneme programı") if _own_path(detail.split("\n")[0].removeprefix("Dosya: ")) else (False, "senin programın")
     if key == "send_message":
         me = _self_contact().casefold()
         m = re.search(r"Alıcı:\s*(.+)", str(detail or ""))

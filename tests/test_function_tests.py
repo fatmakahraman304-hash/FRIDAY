@@ -7,6 +7,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from core import audit_mode
 from core import function_tests as ft
 from core import system_audit as sa
 
@@ -142,7 +143,8 @@ class PutBack(unittest.TestCase):
 
     def test_local_jobs_pass_here(self):
         for fn in (ft.t_studio_math, ft.t_holo, ft.t_chess, ft.t_file_processor, ft.t_code_run):
-            status, detail, _ = fn()
+            with audit_mode.running():                      # as the audit does: it answers for its own throw-away program
+                status, detail, _ = fn()
             self.assertEqual(status, ft.OK, f"{fn.__name__}: {detail}")
 
 

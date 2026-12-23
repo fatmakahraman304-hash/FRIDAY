@@ -309,7 +309,7 @@ def resolve(accepted: bool, token: str) -> None:
         except Exception as e:
             result = f"failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
-        if _done_cb and p.key.startswith(("boundary:", "delete-file")):      # the others report by themselves
+        if _done_cb and p.key.startswith(("boundary:", "delete-file", "code-run")):      # the others report by themselves
             try:
                 _done_cb(p.key, p.title, result)
             except Exception as exc:

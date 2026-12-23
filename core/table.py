@@ -34,7 +34,10 @@ def read(path: Path, sheet: str = "") -> tuple[list[str], list[list]]:
     elif path.suffix.lower() == ".xls":
         raise ValueError("eski .xls biçimi okunmuyor; dosyayı Excel'de .xlsx olarak kaydet")
     else:
-        text = decode(path.read_bytes())
+        data = path.read_bytes()
+        if data[:2] == b"PK" or b"\0" in data[:200] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+            raise ValueError(f"{path.suffix} biçimi okunmuyor; dosyayı .xlsx ya da .csv olarak kaydet")
+        text = decode(data)
         first = next((ln for ln in text.splitlines() if ln.strip()), "")
         delim = "\t" if path.suffix.lower() == ".tsv" else max(";,\t|", key=first.count) if first else ","
         raw = [[_value(v) if i else v for v in row] for i, row in enumerate(csv.reader(io.StringIO(text), delimiter=delim))][:MAX_ROWS]
