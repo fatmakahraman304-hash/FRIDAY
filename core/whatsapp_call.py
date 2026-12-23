@@ -28,7 +28,7 @@ from core.whatsapp_chat import AI_WORDS
 from core.whatsapp_web import WhatsApp, WhatsAppError
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_calls.json"
-NEEDED = "1.11.0"
+NEEDED = "1.11.1"
 POLL = 1.5
 OWNER_FIRST = 10                 # seconds the owner has to answer an incoming call himself
 RING_LIMIT = 50                  # an outgoing call nobody answers

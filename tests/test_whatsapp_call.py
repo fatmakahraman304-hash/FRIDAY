@@ -166,6 +166,26 @@ class InChromium(unittest.TestCase):
         self.assertTrue(self.ask("press", what="join", data="Ahmet Usta")["ok"])
         self.assertEqual(self.page.evaluate("[constraintsSeen, window.wrong]"), [1, None])
 
+    def test_the_join_button_of_the_real_page(self):
+        """23.12.2026: in the chat's top bar beside the members, and on the row in the list; the word "call" is nowhere near."""
+        self.ask("arm")
+        bar = """() => { document.querySelector('#main header').innerHTML = '<div><span dir="auto"><img alt="🦋"><img alt="🧿"><img alt="🥀"><img alt="🙏🏻"></span><span title="Aso, Mom, Murat">Aso, Mom, Murat</span></div><div><button id="jn"><span data-icon="videocam"></span><span>Join</span></button><button aria-label="Search"></button></div>';
+          document.getElementById('jn').onclick = () => connectCall('audio'); }"""
+        self.page.evaluate(bar)
+        self.assertTrue(self.ask("press", what="join", data="🦋🧿🥀🙏🏻")["ok"])
+        self.assertEqual(self.page.evaluate("constraintsSeen"), 1)
+        self.page.evaluate("""() => { document.getElementById('jn').remove(); document.getElementById('pane-side').innerHTML =
+          '<div role="row"><span dir="auto" title="Aso">Aso</span><span>Voice call</span></div><div role="row"><span dir="auto" title="🦋🧿🥀🙏🏻">x</span><span>Video call • 4 joined</span><button id="rw">Join</button></div>';
+          document.getElementById('rw').onclick = () => window.row = 1; }""")
+        self.assertEqual(self.ask("press", what="join", data="🦋🧿🥀🙏🏻")["ok"], True)
+        self.assertEqual(self.page.evaluate("window.row"), 1)
+
+    def test_a_join_window_before_the_call(self):
+        self.page.evaluate("""() => { document.getElementById('call').innerHTML = '<div><span>Aile</span><button id="lob">Join call</button></div>';
+          document.getElementById('lob').onclick = () => window.lobby = 1; }""")
+        self.assertTrue(self.ask("confirm")["ok"])
+        self.assertEqual(self.page.evaluate("window.lobby"), 1)
+
     def test_dial_only_rings_the_chat_that_was_meant(self):
         self.ask("arm")
         self.assertFalse(self.ask("press", what="dial", data="Ayşe")["ok"])
