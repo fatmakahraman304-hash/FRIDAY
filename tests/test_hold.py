@@ -19,6 +19,8 @@ class Base(unittest.TestCase):
         for p in (patch.object(hold, "_path", lambda: self.tmp / "hold.json"), patch.object(hold, "_state", None)):
             p.start()
             self.addCleanup(p.stop)
+        from plugins import web_agent
+        self.addCleanup(web_agent._stop.clear)                 # nothing may stay stopped for the next test
 
 
 class Words(Base):

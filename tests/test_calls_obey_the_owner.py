@@ -24,6 +24,12 @@ class Obey(unittest.TestCase):
                   patch.object(hold, "on", lambda: self.held[0]), patch.object(hold, "_set", lambda on, why="": self.held.__setitem__(0, on))):
             p.start()
             self.addCleanup(p.stop)
+        from core.tasks import desktop
+        from plugins import web_agent
+        engine = patch.object(desktop, "engine", lambda: None)
+        engine.start()
+        self.addCleanup(engine.stop)
+        self.addCleanup(web_agent._stop.clear)                 # the stop word reaches everything: nothing may stay stopped for the next test
         pv.forget_all()
         self.addCleanup(pv.forget_all)
 

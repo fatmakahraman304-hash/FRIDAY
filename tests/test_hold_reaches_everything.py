@@ -16,6 +16,8 @@ class Held(unittest.TestCase):
                   mock.patch("actions.dev_agent.request_code_agent_cancel", return_value=False), mock.patch("core.mcp_client.close_all")):
             p.start()
             self.addCleanup(p.stop)
+        from plugins import web_agent
+        self.addCleanup(web_agent._stop.clear)                 # nothing may stay stopped for the next test
 
     def projector(self, decide):
         from core import projector_agent as pa
