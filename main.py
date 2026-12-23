@@ -2889,10 +2889,14 @@ class FridayLive:
 
         # Deleting for good is asked first, in one sentence (core/boundaries.py).
         from core import boundaries
-        asked = boundaries.question(name, args)
+        asked, gate = boundaries.question(name, args), f"boundary:{name}"
+        if not asked:                          # an address from a page or mail, with something of the user's added to it
+            leaving = await asyncio.to_thread(provenance.leak, name, args)
+            if leaving:
+                asked, gate = ("Bu adres açılsın mı?", f"{leaving}\n{str(args.get('url') or args)[:300]}"), f"boundary:leak:{name}"
         if asked:
             result = await loop.run_in_executor(None, lambda: confirm_gate.request(
-                f"boundary:{name}", asked[0], asked[1], lambda: self._run_tool_for_plugin(name, args)))
+                gate, asked[0], asked[1], lambda: self._run_tool_for_plugin(name, args)))
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
             return types.FunctionResponse(id=fc.id, name=name, response={"result": result})

@@ -341,10 +341,10 @@ def _url(raw) -> str:
     return url
 
 
-def ask_user(title: str, detail: str, risk=None) -> bool:
+def ask_user(title: str, detail: str, risk=None, key: str = "web_agent") -> bool:
     """Block this worker until the user presses CONFIRM (True) or not (False)."""
     from core import confirm
-    return confirm.ask_and_wait("web_agent", title, detail, timeout=CONFIRM_WAIT_S, stop=_stop, risk=risk)
+    return confirm.ask_and_wait(key, title, detail, timeout=CONFIRM_WAIT_S, stop=_stop, risk=risk)
 
 
 def _log(player, text: str) -> None:
@@ -431,6 +431,16 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                     stop_all = True
                     break
                 why = risky(mv, el, obs)
+                leaving = ""
+                if action == "goto":
+                    from core import provenance
+                    leaving = provenance.leak("web_agent", {"url": str(mv.get("url") or "")})
+                if leaving:                               # asked in every mode: nothing on the page says "send"
+                    _log(player, f"onay bekliyor — {leaving}")
+                    if not ask_user("Bu adres açılsın mı?", f"{leaving}\n{str(mv.get('url'))[:300]}", key="boundary:leak:web_agent"):
+                        result = f"{leaving} Onaylamadın; orada durdum."
+                        stop_all = True
+                        break
                 if why:
                     _log(player, f"onay bekliyor — {why}")
                     risk = risk_of(mv, el, obs)

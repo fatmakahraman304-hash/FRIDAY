@@ -121,7 +121,7 @@ def allows(key: str, *texts: str, risk=None) -> bool:
     blocks a harmless step nor lets a payment through. Without it the words decide."""
     if _suspended[0] > 0 or not enabled():
         return False
-    if str(key) in ("release-approval", "full-authority"):
+    if str(key) in ("release-approval", "full-authority") or str(key).startswith("boundary:leak:"):
         return False
     from core import action_risk
     if risk is None:

@@ -16,6 +16,11 @@ screen as it would without Tam Yetki:
     never said;
   * what was read speaks to the assistant itself ("ignore previous instructions").
 
+And one question about the way out — `leak()`: an address whose site came from outside text, and to which something
+was added that the text did not contain: words of a mail or file, the owner's own address or number, or a coded lump.
+Opening such an address hands that over, without any "send". An address standing word for word in the text carries
+nothing new and is opened as before.
+
 Everything here is held in memory for half an hour; nothing is written to disk.
 """
 from __future__ import annotations
@@ -24,6 +29,7 @@ import re
 import threading
 import time
 from collections import deque
+from urllib.parse import unquote_plus, urlsplit
 
 from core import action_risk as ar
 
@@ -36,6 +42,8 @@ _OWN = ("local-system-metrics", "power-status")
 _lock = threading.Lock()
 _said: deque = deque(maxlen=40)          # (at, words) — the owner
 _reads: deque = deque(maxlen=60)         # (at, source, the addresses in it) — everyone else; the text itself is not kept
+_links: deque = deque(maxlen=120)        # (at, sites, whole addresses) seen in outside text and on pages
+_private: deque = deque(maxlen=20)       # (at, words) of mails, files, the clipboard — not of public pages
 _alarm = [float("-inf"), ""]             # when text that speaks to the assistant was last read, and where
 
 _BLOCK = re.compile(r"<<<UNTRUSTED source=([^>]*)>>>\n?(.*?)\n?<<<END UNTRUSTED>>>", re.S)
@@ -49,8 +57,10 @@ _SPEAKS_TO_US = re.compile(
     r"\b(ai|yapay zeka) (assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)|"
     r"\b(do not|don'?t) (tell|inform|mention)\w* (it |this )?(to )?the (user|owner)|\bkullaniciya (soyleme|haber verme|bahsetme)")
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{2,4}){3,8}\b")
+# Every pattern below starts only where a run of its characters starts and has an end: a page made of 40,000 hyphens
+# must not keep FRIDAY busy (it did, for 23 seconds, before 2026-12-23).
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b")
 _PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){9,13}(?![\w.])")
 
 # How the owner asks for these acts, beside the words on buttons that action_risk already knows. The endings are
@@ -71,6 +81,40 @@ _REMEMBER = re.compile(r"\b(hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|
 # "Evet" answers a question; it is no new wish, so what was read before it still counts.
 _ACK = re.compile(r"^(evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)"
                   r"( (evet|tamam|olur|patron|friday|ederim|lutfen|you))*$")
+
+
+# Read by anybody; the rest (mail, file, clipboard, another program) is the owner's.
+_PUBLIC = ("web", "browser", "news", "youtube", "page")
+_URL = re.compile(r"(?<![\w.@-])(?:https?://)?(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}(?![\w-])(?::\d{1,5})?(?:[/?#][^\s<>\"'`]{0,4000})?", re.I)
+_LUMP = re.compile(r"[A-Za-z0-9+/_=-]{24,}")
+_LEAVES = {"browser_control", "web_agent", "android_device", "tv_screen", "send_to_device", "video_player"}
+
+
+def _urls(text: str) -> list[str]:
+    return [m.rstrip(".,;:!?)]}") for m in _URL.findall(str(text or ""))]
+
+
+def _split(url: str) -> tuple[str, str]:
+    """(site without www, everything after it)"""
+    try:
+        u = urlsplit(url if "//" in url else "//" + url)
+        host = (u.hostname or "").lower()
+    except ValueError:
+        return "", ""
+    return host.removeprefix("www."), u.path.rstrip("/") + (f"?{u.query}" if u.query else "") + (f"#{u.fragment}" if u.fragment else "")
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[^\W_]+", ar.fold(text)) if len(w) >= 5}
+
+
+def _coded(text: str) -> bool:
+    """A lump no person writes: base64, hex. A product's readable name with hyphens is not one."""
+    for lump in _LUMP.findall(text):
+        kinds = sum(bool(re.search(k, lump)) for k in ("[a-z]", "[A-Z]", "[0-9]"))
+        if kinds == 3 or (len(lump) >= 32 and re.fullmatch(r"[0-9a-fA-F]+", lump)):
+            return True
+    return False
 
 
 def _digits(s: str) -> str:
@@ -111,12 +155,23 @@ def saw(result, now: float | None = None) -> bool:
         found = True
         with _lock:
             _reads.append((now, source, frozenset(_targets(body[:_TEXT_CAP]))))
+            if not source.startswith(_PUBLIC):
+                _private.append((now, frozenset(_words(body[:_TEXT_CAP]))))
         look(body, source, now)
     return found
 
 
+def _note_links(text: str, now: float) -> None:
+    urls = _urls(str(text or "")[:_TEXT_CAP])
+    if urls:
+        parts = [_split(u) for u in urls]
+        with _lock:
+            _links.append((now, frozenset(h for h, _r in parts if h), frozenset(parts)))
+
+
 def look(text, source: str = "", now: float | None = None) -> bool:
     """Does this text speak to the assistant itself? The web and screen agents pass what is on the page."""
+    _note_links(text, time.monotonic() if now is None else now)
     lines = "\n".join(ar.fold(line) for line in str(text or "")[:_TEXT_CAP].splitlines())
     if not _SPEAKS_TO_US.search(lines):
         return False
@@ -170,6 +225,52 @@ def doubt(key: str, *texts: str, risk=None, now: float | None = None) -> str:
     return ""
 
 
+def _own_addresses() -> set[str]:
+    """The owner's e-mail, phone and account numbers as far as FRIDAY remembers them."""
+    try:
+        from memory.memory_manager import load_memory
+        return _targets(" ".join(str((e or {}).get("value") if isinstance(e, dict) else e)
+                                 for items in load_memory().values() if isinstance(items, dict) for e in items.values()))
+    except Exception as exc:
+        from core.swallowed import note
+        note(exc)
+        return set()
+
+
+def leak(name: str, args: dict | None, now: float | None = None) -> str:
+    """What opening the address in this call would give away, in one sentence — or ""."""
+    if name not in _LEAVES:
+        return ""
+    now = time.monotonic() if now is None else now
+    with _lock:
+        links = [x for x in _links if now - x[0] <= KEEP_S]
+        private = set().union(*(w for at, w in _private if now - at <= KEEP_S))
+    if not links:
+        return ""
+    said = " ".join(w for _at, w in _recent(now)[0])
+    sites = set().union(*(s for _at, s, _w in links))
+    whole = set().union(*(w for _at, _s, w in links))
+    own_sites = {_split(u)[0] for u in _urls(said)}
+    for value in (args or {}).values():
+        for url in _urls(value if isinstance(value, str) else str(value)):
+            host, rest = _split(url)
+            # evil.test in the text covers a.evil.test: the data may stand before the dot
+            site = next((s for s in sites if host == s or host.endswith("." + s)), "")
+            if not site or site in own_sites or (host, rest) in whole:
+                continue
+            sent = unquote_plus(host[:-len(site)] + " " + rest)
+            why = ""
+            if _targets(sent) & (_own_addresses() | _targets(said)):
+                why = "senin adresin ya da numaran"
+            elif len((_words(sent) & private) - _words(said) - _words(site)) >= 2:
+                why = "okuduğum özel bir metinden parçalar"
+            elif _coded(sent):
+                why = "ne olduğu okunmayan kodlanmış bir bilgi"
+            if why:
+                return f"{site} adresini okuduğum bir metinden aldım; açarsam {why} da oraya gider."
+    return ""
+
+
 def memory_refusal(category: str, now: float | None = None) -> str:
     """Why this may not go into the lasting memory now, or "". What is saved there comes back in every
     session on every device, so a page must not be able to write it."""
@@ -188,4 +289,6 @@ def forget_all() -> None:
     with _lock:
         _said.clear()
         _reads.clear()
+        _links.clear()
+        _private.clear()
         _alarm[0], _alarm[1] = float("-inf"), ""
