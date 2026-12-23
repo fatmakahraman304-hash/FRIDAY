@@ -27,11 +27,20 @@ def _key(s: str) -> str:
     return re.sub(r"\s+", " ", s.replace("\u00ad", "").replace("’", "'").replace("“", '"').replace("”", '"')).strip().casefold()
 
 
+def _open(path: Path) -> list[tuple[str, str]]:
+    try:
+        return list(read(path))
+    except ValueError:                                             # its own words: "parolalı PDF"
+        raise
+    except Exception as exc:
+        raise CompareError(f"{path.name} açılamadı; dosya bozuk olabilir ({type(exc).__name__})") from exc
+
+
 def _edges(path: Path) -> set[str]:
     """The running header, footer and page number of a PDF: what stands at the top or bottom of nearly every page."""
     if path.suffix.lower() != ".pdf":
         return set()
-    pages = [[_shape(ln) for ln in t.split("\n") if ln.strip()] for _p, t in read(path)]
+    pages = [[_shape(ln) for ln in t.split("\n") if ln.strip()] for _p, t in _open(path)]
     pages = [p for p in pages if p]
     seen = Counter(ln for p in pages for ln in {*p[:3], *p[-3:]})
     return {ln for ln, n in seen.items() if len(pages) > 1 and n > len(pages) * .6}
@@ -45,7 +54,7 @@ def units(path: Path, edges: set[str] = frozenset()) -> list[tuple[str, str]]:
     """[(place, sentence)]"""
     if path.suffix.lower() not in KINDS:
         raise CompareError(f"{path.suffix or 'uzantısız'} dosyayı okuyamıyorum")
-    pages = [(place, text) for place, text in read(path)]
+    pages = _open(path)
     if path.suffix.lower() == ".pdf":
         pages = [(p, re.sub(r"(?<=\w)-\n(?=[a-zçğıöşü])", "", "\n".join(ln for ln in t.split("\n") if _shape(ln) not in edges)).replace("\n", " ")) for p, t in pages]
         joined, place_at = "", []                                  # a sentence may run over the page

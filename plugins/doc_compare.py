@@ -27,7 +27,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "compare ya da word."
         paths = []
         for which, said in (("old", "eski"), ("new", "yeni")):
-            name = str(p.get(which) or "").strip()
+            name = str(p.get(which) or "").strip()[:240]
             if not name:
                 return f"Hangi dosya {said} sürüm?"
             path = find_file(name, roots(), depth=5)

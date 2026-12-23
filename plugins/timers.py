@@ -26,8 +26,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         p = parameters or {}
         action, name = str(p.get("action") or "list").strip().lower(), str(p.get("name") or "").strip()
         if action == "start":
-            seconds = float(p.get("minutes") or 0) * 60 + float(p.get("seconds") or 0)
-            if seconds <= 0:
+            try:
+                seconds = float(p.get("minutes") or 0) * 60 + float(p.get("seconds") or 0)
+            except (TypeError, ValueError):
+                seconds = 0
+            if not seconds > 0:                                    # also not-a-number
                 return "Kaç dakika?"
             try:
                 t = timers.start(seconds, name)

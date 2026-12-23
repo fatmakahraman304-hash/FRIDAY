@@ -58,7 +58,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         action = str(p.get("action") or "report").strip().lower()
         if action not in ("report", "excel", "compare"):
             return "report, excel ya da compare."
-        name, other = str(p.get("file") or "").strip(), str(p.get("other") or "").strip()
+        name, other = str(p.get("file") or "").strip()[:240], str(p.get("other") or "").strip()[:240]
         files = _all()
         path = _find(name, files) if name else (files[0] if files else None)
         if path is None:

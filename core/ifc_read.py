@@ -104,10 +104,13 @@ def read(path: Path) -> dict:
     m = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'", src[:20000])
     schema = m.group(1).upper() if m else "?"
     rec: dict[int, tuple[str, str]] = {}
+    whole = 0
     for m in _REC.finditer(src):
+        whole += 1
         kind = m.group(2).upper()
         if kind in _WANT:
             rec[int(m.group(1))] = (kind, m.group(3).rstrip()[:-1])
+    torn = len(re.findall(r"(?m)^\s*#\d+\s*=", src)) - whole       # records that begin but cannot be read: a damaged file must not pass for a complete one
     done: dict[int, list[str]] = {}
 
     def args(i) -> list[str]:
@@ -228,7 +231,7 @@ def read(path: Path) -> dict:
     model = {"file": path.name, "name": text(at(by["IFCPROJECT"][0], 2)) if by["IFCPROJECT"] else "", "schema": schema,
              "program": text(at(by["IFCAPPLICATION"][0], 2)) if by["IFCAPPLICATION"] else "", "storeys": [{"name": s["name"], "z": s["z"]} for s in storeys],
              "rooms": rooms, "items": items}
-    model["notes"] = notes(model)
+    model["notes"] = ([f"Dosyanın {torn} satırı bozuk, okunamadı; sayılar eksik olabilir."] if torn > 0 else []) + notes(model)
     return model
 
 

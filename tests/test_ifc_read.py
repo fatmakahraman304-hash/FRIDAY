@@ -74,6 +74,10 @@ class Read(unittest.TestCase):
             with self.assertRaisesRegex(ifc.IfcError, say):
                 ifc.read(p)
 
+    def test_a_damaged_line_is_told(self):
+        self.assertNotIn("bozuk", " ".join(ifc.read(SMALL)["notes"]))
+        self.assertIn("1 satırı bozuk", self.edited(("'Mutfak'", "'Mutfak"))["notes"][0])
+
     def test_the_excel_has_the_rooms_and_no_formula_from_a_name(self):
         from openpyxl import load_workbook
         book = load_workbook(ifc.write_xlsx(ifc.read(SMALL), self.tmp))

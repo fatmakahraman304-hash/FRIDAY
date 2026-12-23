@@ -29,5 +29,5 @@
 
 ## Birleştirme
 
-- En kolayı: yalnız `benzerler/sayac-gider-gunler`. #389–#398 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
+- En kolayı: yalnız `benzerler/taranmis-pdf`. #389–#399 bunun içinde, çakışmaları çözülmüş. Tek PR almak yeter.
 - #389 tek başına birleştirilemez: main'in yeni hâliyle çakışıyor. Çözerken sıkı kural seçildi: sesle "evet" para ve gizli bilgide geçmez.

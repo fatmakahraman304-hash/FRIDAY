@@ -143,8 +143,11 @@ class PluginRegistry:
         if held:
             return held
         try:
-            from core.action_loader import coerce_parameters
+            from core.action_loader import coerce_parameters, not_numbers
             clean = coerce_parameters(parameters, rec.parameters)
+            wrong = not_numbers(clean, rec.parameters)
+            if wrong:
+                return wrong
             return outcome.result_text(name, _call_run(rec.run, clean, player, session_memory))
         except Exception as e:
             self._logger(f"Plugin '{name}' crashed during run(): {e}")

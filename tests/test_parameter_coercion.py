@@ -32,6 +32,21 @@ class Coerce(unittest.TestCase):
         self.assertEqual(coerce_parameters(None, SCHEMA), {})
         self.assertEqual(coerce_parameters({"action": {"x": 1}}, SCHEMA), {"action": {"x": 1}})
 
+    def test_a_field_that_wants_a_number_gets_one_or_the_tool_is_not_run(self):
+        from core.action_loader import not_numbers
+        for given, want in (("1.250,50", 1250.5), ("0,5", 0.5), ("-3", -3.0), ("7", 7.0), (2, 2)):
+            clean = coerce_parameters({"ratio": given}, SCHEMA)
+            self.assertEqual((clean["ratio"], not_numbers(clean, SCHEMA)), (want, ""), given)
+        self.assertEqual(coerce_parameters({"ratio": " ", "count": ""}, SCHEMA), {})
+        ran = []
+        rec = ActionRecord(name="x", file="x.py", handler=lambda parameters: ran.append(1) or "ok", parameters=SCHEMA, valid=True)
+        reg = ActionRegistry({"x": rec}, lambda *_a: None)
+        for bad in ("iki saat", "nan", "inf", [], {"a": 1}, True, "2026-02-30"):
+            for field in ("ratio", "count"):
+                self.assertIn("is not a number", reg.run("x", {field: bad}), bad)
+        self.assertEqual(ran, [])
+        self.assertEqual((reg.run("x", {"ratio": "1,5"}), ran), ("ok", [1]))
+
     def test_registry_handler_never_sees_none(self):
         seen = {}
 

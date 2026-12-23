@@ -57,7 +57,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action in ("add_folder", "remove_folder"):
             if not str(p.get("folder") or "").strip():
                 return "Hangi klasör?"
-            folder = _folder(p.get("folder")).resolve()
+            try:
+                folder = _folder(p.get("folder")).resolve()
+                folder.is_dir()
+            except (OSError, ValueError):                          # too long, or letters no folder can have
+                return "Bu bir klasör adı olamaz; klasörün adını ya da yolunu söyle."
             now = [Path(f).resolve() for f in st["folders"]]
             if action == "remove_folder":
                 if folder not in now:

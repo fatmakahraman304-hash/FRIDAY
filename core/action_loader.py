@@ -28,6 +28,7 @@ from core.swallowed import note as _swallowed
 
 from core import one_load, outcome
 
+import math
 import inspect
 import re
 import traceback
@@ -191,6 +192,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
         if value is None:
             continue
         want = str((props.get(key) or {}).get("type", "")).upper()
+        if want in ("NUMBER", "INTEGER") and isinstance(value, str) and not value.strip():
+            continue                                               # left empty: the tool's own default
         try:
             if want == "STRING" and not isinstance(value, str):
                 if isinstance(value, bool):
@@ -218,7 +221,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                 value = int(value)
             elif want == "NUMBER" and isinstance(value, str):
                 try:
-                    value = float(value.strip().replace(",", "."))
+                    t = value.strip()
+                    value = float(t.replace(".", "").replace(",", ".") if re.fullmatch(r"-?\d{1,3}(\.\d{3})+,\d+", t) else t.replace(",", "."))      # 1.250,50
                 except ValueError as _swallowed_exc:
                     _swallowed(_swallowed_exc)
             elif want == "BOOLEAN" and isinstance(value, str):
@@ -233,6 +237,19 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
     return out
 
 
+def not_numbers(parameters: dict, schema: dict | None) -> str:
+    """'' or what to send back when a field declared as a number holds something else ("iki saat", a list, not-a-number). Said once here,
+    so that no tool stumbles over it with a Python error, and none quietly works with a guess."""
+    props = (schema or {}).get("properties") or {}
+    wrong = []
+    for key, value in (parameters or {}).items():
+        if str((props.get(key) or {}).get("type", "")).upper() in ("NUMBER", "INTEGER"):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                wrong.append(f"{key} = {str(value)[:40]!r}")
+    return (f"NOT EXECUTED: {', '.join(wrong)} is not a number. Send digits in the unit the field asks for, or ask the user in one sentence; do not guess."
+            if wrong else "")
+
+
 def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None = None) -> str:
     """Invoke the handler passing only the context kwargs it actually declares
     (or all of them if it has **kwargs), so each action's existing signature
@@ -245,7 +262,8 @@ def _call_handler(fn: Callable, parameters: dict, ctx: dict, schema: dict | None
             kwargs[key] = ctx.get(key)
     # Every path into a handler goes through here, so this is where a model's
     # null or mistyped argument is fixed — see coerce_parameters.
-    return fn(parameters=coerce_parameters(parameters, schema), **kwargs)
+    clean = coerce_parameters(parameters, schema)
+    return not_numbers(clean, schema) or fn(parameters=clean, **kwargs)
 
 
 def _validate(module, filename: str) -> ActionRecord:

@@ -66,7 +66,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             pm.set_fact(folder, p["key"], str(p.get("value") or ""))
             return f"{title}: {p['key']} = {p.get('value') or '(silindi)'}"
         if action == "deadline":
-            day = pm.set_deadline(folder, str(p.get("day") or ""))
+            try:
+                day = pm.set_deadline(folder, str(p.get("day") or ""))
+            except ValueError:
+                return "Gün anlaşılamadı ya da takvimde yok; teslim gününü YYYY-AA-GG olarak ver."
             return f"{title} teslimi {day}. Yaklaşınca eksikleri söylerim." if day else f"{title}: teslim tarihi kaldırıldı."
         if action in ("need", "done", "drop"):
             items = [i.strip() for i in str(p.get("items") or "").split(",") if i.strip()]

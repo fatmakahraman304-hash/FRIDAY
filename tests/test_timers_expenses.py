@@ -58,6 +58,24 @@ class Timers(Base):
         self.assertEqual(me._outbox, ["[TIMER_DONE] x"])
 
 
+class Junk(Base):
+    def test_what_is_not_a_number_or_a_file_gets_a_plain_answer(self):
+        for minutes in ("on", "nan", "inf", "1e999", {"a": 1}, -3):
+            said = _kit.use("timers", {"action": "start", "minutes": minutes})
+            self.assertNotIn("error:", said, minutes)
+        self.assertEqual(timers.load(), [])
+        broken = self.tmp / "b.docx"
+        broken.write_bytes(b"PK\x03\x04")
+        self.assertIn("bozuk olabilir", _kit.use("doc_compare", {"action": "compare", "old": str(broken), "new": str(self._txt())}))
+        for tool, key in (("ifc_model", "file"), ("doc_compare", "old")):
+            self.assertNotIn("error:", _kit.use(tool, {"action": "report" if key == "file" else "compare", key: "x" * 5000, "new": "y"}))
+
+    def _txt(self):
+        p = self.tmp / "a.txt"
+        p.write_text("Bir cümle.", encoding="utf-8")
+        return p
+
+
 class Yearly(Base):
     def test_dates_as_they_are_said(self):
         for text, want in (("03-14", (None, 3, 14)), ("1960-03-14", (1960, 3, 14)), ("14.03", (None, 3, 14)), ("14.3.1960", (1960, 3, 14)), ("02-29", (None, 2, 29)),
