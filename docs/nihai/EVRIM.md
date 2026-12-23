@@ -58,6 +58,19 @@ Pillow CVE-2026-137940, ImageMath bölümünde. Düzeltilmiş sürümü henüz y
 **Sınırı:** Adres kontrolü, yalnız sitesi okunan metinden gelen adreslere bakar; anlamca yeniden yazılmış bir bilgi geçebilir. Google araması gibi
 bilinen sitelerde sormaz. Telefon tarafı gerçek telefonda denenmedi; kararları node ile, sayfanın açılışı başsız tarayıcıyla denendi.
 
+## Döngü 3 (2026-12-23, dal `friday/evrim-3`)
+
+Soru: bir özellik bozulsa sistem denetimi fark eder mi? Özellikler geçici bir kopyada tek tek bilerek bozuldu (`tools/audit_mutations.py --trials`).
+
+- **24 bozma fark edilmiyordu.** 11'i yeni özelliklerde (kaynakça, tekrar kartları, alışkanlık, günlük klasör yedeği, ağa açık programlar), 13'ü eskilerde: "geri al",
+  sesle verilen "evet / hayır", "yok, öbürü", fotoğraf okutma, proje hafızası, öğrenilen kurallar, telefon panelini kesme, kurulum karekodundaki hesap
+  adı, PDF pafta, SketchUp betiği ve sürüm testlerinin gösterimi.
+- 9 yeni deneme yazıldı (`core/trials/safeguards.py`), 5 deneme genişletildi. Aynı bozmalar yinelendi: 24'ünün 24'ü yakalanıyor.
+- Ölçüm aracı artık denetimin kendi içindeki denemeleri ("run:") de sınıyor; önceden bu özellikler hiç ölçülmüyordu.
+- Bu özelliklerde bozuk bir şey bulunmadı; eksik olan denetimdi.
+
+**Sınırı:** Bozma kaba bir bozmadır (işlev boş döner). İnce bir hesap hatasını yakalayacağını göstermez. Blender isteyen 10 satır bu makinede ölçülemedi.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
