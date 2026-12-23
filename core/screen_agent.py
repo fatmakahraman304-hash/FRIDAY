@@ -653,6 +653,8 @@ class ScreenAgent:
         self.view_title = str(getattr(view, "title", "") or "")
         try:
             self.view_context = " ".join(str(getattr(e, "label", "") or "") for e in getattr(view, "elements", []))[:6000]
+            from core import provenance
+            provenance.look(self.view_context, "ekran")     # text on the screen that gives orders costs the standing yes
         except TypeError:
             self.view_context = ""
         if action == "wait":

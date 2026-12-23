@@ -132,7 +132,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             # Unknown external app actions are not trusted to be read-only.
             # Exact arguments are captured before the user approves; the model
             # cannot forge the interface token or change the approved payload.
-            from core import confirm
+            from core import action_risk, confirm
             snapshot = json.dumps(args, ensure_ascii=False, sort_keys=True)
             if len(snapshot) > 1800:
                 return outcome.failed("apps", "onayda tam kapsam gösterilemiyor; işlemi daha küçük parçalara böl", tool=slug)
@@ -146,7 +146,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     player.show_content("Uygulama işlem sonucu", result)
                 return result
             return confirm.request("apps-run", "Harici uygulama işlemi",
-                                   f"{slug}\n{snapshot}", execute_approved)
+                                   f"{slug}\n{snapshot}", execute_approved,
+                                   risk=action_risk.tool_risk(slug, "", snapshot))   # "STRIPE_CREATE_REFUND" is money
         if action == "connected":
             items = composio.toolkits(connected_only=True)
             names = ", ".join(t["slug"] for t in items if t["connected"]) or "none"

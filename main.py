@@ -94,6 +94,7 @@ genai = LazyModule("google.genai")
 types = LazyModule("google.genai.types")
 from ui import FridayUI
 from memory.memory_manager import (
+    MEMORY_CATEGORIES,
     load_memory, update_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
     search_memory, set_trim_notifier,
@@ -105,7 +106,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import dictation, hold, outcome
+from core import dictation, hold, outcome, provenance
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -1225,6 +1226,7 @@ class FridayLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
+        provenance.saw(instruction)                   # a finished job may carry a page's words
         if self._hold_for_later(instruction):
             return                                    # nobody would hear it: told when they are back
         loop = getattr(self, "_loop", None)
@@ -1640,6 +1642,7 @@ class FridayLive:
         if not self._awake:
             self.wake(reason="yazılı komut")
         self._last_user_text, self._last_user_at = text, time.monotonic()
+        provenance.user_said(text)
         if not str(text).startswith("["):
             if confirm_gate.hear(text):               # the answer to the question on screen
                 return
@@ -2160,6 +2163,7 @@ class FridayLive:
             result = (getattr(resp, "response", None) or {}).get("result", "")
         except Exception:
             result = ""
+        provenance.saw(result)                 # a page or mail it brought back is not the user speaking
         activity.record_tool(fc.name, args, result=result)
         self._hud_card(fc.name, args, "end", result, card_id)
         self._bring_to_front(fc.name, args, result)
@@ -2863,6 +2867,14 @@ class FridayLive:
                     self.ui.set_state("LISTENING")
                 return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
             elif key and value:
+                if category not in MEMORY_CATEGORIES:
+                    category = "notes"
+                refused = provenance.memory_refusal(category)
+                if refused:
+                    self.ui.write_log(f"SYS: Hafızaya yazmadım — {category}/{key}: okunan metinden geldi, sen istemedin.")
+                    if not self.ui.muted:
+                        self.ui.set_state("LISTENING")
+                    return types.FunctionResponse(id=fc.id, name=name, response={"result": f"NOT EXECUTED: {refused}."})
                 update_memory({category: {key: {"value": value}}})
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
@@ -3465,6 +3477,7 @@ class FridayLive:
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
                                 self._last_user_text = combined_text(in_buf)
                                 self._last_user_at = self._last_user_speech
+                                provenance.user_said(self._last_user_text)
 
                         if sc.turn_complete:
                             user_text = " ".join(in_buf).strip()

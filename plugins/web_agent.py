@@ -403,6 +403,11 @@ def run_task(goal: str, url: str, browser: str, player, *, session=None, decide_
                 break
             stop_all = False
             start_url = obs.get("url")
+            try:                                          # a page that gives FRIDAY orders costs it the standing yes
+                from core import provenance
+                provenance.look(obs.get("text"), str(start_url or "web sayfası")[:80])
+            except Exception as e:
+                print(f"[WebAgent] {e}")
             for mv in plan:
                 action = str(mv.get("action") or "").lower()
                 note = str(mv.get("note") or action)[:160]

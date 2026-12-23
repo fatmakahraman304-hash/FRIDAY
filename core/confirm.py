@@ -235,6 +235,14 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         return (f"{AUTO} Tam Yetki açık, onay sormadan yaptım: {title}. Sonuç: {result} "
                 "Kullanıcıya kısaca ne yapıldığını söyle.")
 
+    try:                                             # the owner sees why it is asked although Tam Yetki is on
+        from core import provenance
+        why = provenance.doubt(key, title, detail, risk=risk)
+    except Exception as e:
+        _swallowed(e)
+        why = ""
+    shown = f"⚠ {why}\n{detail}" if why else detail
+
     if _show_cb is None:
         # No interface bound (headless, or a very early call). Refuse rather
         # than silently performing something irreversible.
@@ -252,7 +260,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         voice = _by_voice(_pending)
 
     try:
-        _show_cb(title, detail, token)
+        _show_cb(title, shown, token)
     except Exception as e:
         with _lock:
             if _pending and _pending.token == token:
