@@ -121,6 +121,8 @@ class InChromium(unittest.TestCase):
         self.assertGreater(self.ask("audio", data=base64.b64encode(tone).decode())["left"], 0.7)
         self.page.wait_for_timeout(700)
         self.assertGreater(self.page.evaluate("level"), 0.1, "FRIDAY'in sesi karşıya gitmedi")
+        self.assertEqual([self.ask("state")["page"]["listen"], self.ask("listen", data="on")["listen"], self.ask("listen", data="off")["listen"]],
+                         [False, True, False])
         self.assertLess(self.ask("hush")["left"], 0.1)
         self.assertTrue(self.ask("press", what="hangup")["ok"])
         self.assertEqual(self.ask("state")["phase"], "")
@@ -294,6 +296,24 @@ class Desk(unittest.TestCase):
         line.phase = ""
         self.assertTrue(self.wait(lambda: "disarm" in line.did))
 
+    def test_the_owner_listens_in(self):
+        line = FakeLine("ringing", name="Can")
+        d, _ = self.desk(line, HELLO)
+        d.answer()
+        self.assertTrue(self.wait(lambda: d.talk is not None and d.talk.lines))
+        self.assertIn("mute True", line.did)                                        # silent in the room until he asks
+        self.assertFalse(d.room_is_loud())
+        d.set_listen("speaker")
+        self.assertEqual(line.did[-2:] if line.did[-1].startswith("mute") else line.did[-3:-1], ["listen", "mute False"])
+        self.assertTrue(d.room_is_loud())                                           # the main FRIDAY stops hearing the room
+        d.set_listen("headset")
+        self.assertFalse(d.room_is_loud())
+        d.hang_up()
+        self.over(d)
+        d.set_listen("speaker")
+        self.assertFalse(d.room_is_loud())                                          # no call, she hears again
+        self.assertEqual(wc.CallDesk(line, file=d.file).listen, "speaker")          # and the next calls are heard too
+
     def test_a_dead_voice_session_does_not_leave_the_line_open(self):
         line = FakeLine("ringing", name="Can")
 
@@ -323,7 +343,9 @@ class Desk(unittest.TestCase):
 
     def test_words(self):
         for said, action in {"WhatsApp aramalarına sen bak": "calls_on", "WhatsApp aramalarına cevap ver": "calls_on", "WhatsApp aramalarına bakma": "calls_off",
-                             "Aramayı sen aç": "answer", "Aramayı bana ver": "take", "Aramayı kapat": "hangup", "Ahmet'i ara": "", "Aramayı aç": ""}.items():
+                             "Aramayı sen aç": "answer", "Aramayı bana ver": "take", "Aramayı kapat": "hangup", "Ahmet'i ara": "", "Aramayı aç": "",
+                             "Aramayı dinleyeyim": "listen", "Ben de aramayı dinleyeyim": "listen", "Aramayı kulaklıkla dinleyeyim": "listen_headset",
+                             "Aramayı dinlemeyi bırak": "listen_off", "Müzik dinle": ""}.items():
             self.assertEqual(whatsapp_call_command(said), action, said)
 
     def test_the_real_voice_settings_are_valid(self):

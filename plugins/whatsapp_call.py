@@ -17,13 +17,14 @@ PLUGIN = {
         "FRIDAY SPEAKS on WhatsApp voice calls herself as the user's assistant. 'call' = ring a person and talk with them about goal "
         "('Ahmet'i ara, yarın 3'e randevu al'); 'answer' = pick up the call ringing now; 'calls_on' / 'calls_off' = from now on answer "
         "incoming calls (one-to-one and group; the camera stays off) when the user does not; 'tell' = the user's words for the running call; 'take' = the "
-        "user takes the call over with his own microphone; 'hangup'; 'decline'; 'status'. What is on or running is known only "
+        "user takes the call over with his own microphone; 'listen' = the user hears FRIDAY's calls live on the laptop, both "
+        "sides (message='kulaklık' when he wears headphones), 'listen_off' ends that; 'hangup'; 'decline'; 'status'. What is on or running is known only "
         "from this tool. For writing on WhatsApp use whatsapp, not this."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "call | answer | calls_on | calls_off | tell | take | hangup | decline | status"},
+            "action": {"type": "STRING", "description": "call | answer | calls_on | calls_off | tell | take | listen | listen_off | hangup | decline | status"},
             "name": {"type": "STRING", "description": "call: the person or group, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "call: what to say or arrange, with every limit; calls_on: what to tell callers"},
             "message": {"type": "STRING", "description": "tell: what the user decided"},
@@ -120,6 +121,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Aramayı bitiriyorum." if desk.hang_up() else "Süren bir WhatsApp araması yok."
         if action == "take":
             return "Arama sende, konuşabilirsin." if desk.hand_over() else "Şu an konuştuğum bir arama yok."
+        if action in ("listen", "listen_headset"):
+            headset = action == "listen_headset" or "kulakl" in action_risk.fold(p.get("message") or "")
+            desk.set_listen("headset" if headset else "speaker")
+            when = "Aramayı duyuyorsun" if desk.talk else "Bundan sonraki aramalarımı duyacaksın"
+            return when + ("." if headset else "; hoparlör açıkken odayı dinlemem, bana yazarak söyle.")
+        if action == "listen_off":
+            desk.set_listen("")
+            return "Aramaların sesini laptopta kapattım."
         if action == "tell":
             words = str(p.get("message") or goal).strip()
             if not words:
@@ -130,6 +139,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not name:
                 return "Kimi arayayım?"
             return _call(desk, name, goal or "Hâlini hatırını sor, kısaca sohbet et ve bir isteği varsa not al.")
-        return "call, answer, calls_on, calls_off, tell, take, hangup, decline ya da status."
+        return "call, answer, calls_on, calls_off, tell, take, listen, listen_off, hangup, decline ya da status."
     except Exception as e:                        # noqa: BLE001 — a plugin never raises
         return f"WhatsApp aramasında hata: {e}"

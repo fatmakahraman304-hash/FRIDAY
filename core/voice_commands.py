@@ -68,6 +68,10 @@ _CALLS = [(re.compile(r"(?:friday )?(?:lutfen )?(?:" + rx + r")(?: lutfen| artik
     (r"whats? ?ap+ ?(?:tan |dan )?(?:aramalar\w*|gelen aramalar\w*) (?:sen )?(?:bakma|cevap verme|cevaplama|acma)", "calls_off"),
     (r"(?:whats? ?ap+ )?arama(?:yi|ya) sen (?:ac|cevapla|cevap ver|bak|al)|sen ac aramayi", "answer"),
     (r"arama(?:yi)? bana (?:ver|aktar|bagla)|aramayi ben(?: devr)? ?aliyorum|bana bagla", "take"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) (?:dinlemeyi birak|dinlemeyecegim|dinleme)|dinlemeyi birak", "listen_off"),
+    (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) kulaklik(?:la|tan) (?:ben de |bende )?dinle(?:yeyim|yecegim)?", "listen_headset"),
+    (r"(?:whats? ?ap+ )?(?:ben de |bende )?arama(?:yi|lari|larini) (?:ben de |bende )?dinle(?:yeyim|yecegim|mek istiyorum)?|"
+     r"(?:ben de |bende |beni de )?aramaya (?:gireyim|gir|al)|aramaya beni de al", "listen"),
     (r"(?:whats? ?ap+ )?aramayi (?:kapat|bitir|sonlandir)", "hangup"))]
 
 

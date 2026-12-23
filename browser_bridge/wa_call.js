@@ -88,7 +88,7 @@
     if (m.cmd === 'state') return {...state(), page: await page({cmd: 'state'}), main: !!document.querySelector('#pane-side')};
     if (m.cmd === 'press') return /^(answer|decline|hangup|dial)$/.test(m.what) ? press(m.what, m.data) : {ok: false};
     if (m.cmd === 'confirm') return confirmDial();
-    if (/^(arm|disarm|audio|hush|handover)$/.test(m.cmd)) return page({cmd: m.cmd, data: m.data});
+    if (/^(arm|disarm|audio|hush|handover|listen)$/.test(m.cmd)) return page({cmd: m.cmd, data: m.data});
     return {ok: false};
   }
   function connect() {

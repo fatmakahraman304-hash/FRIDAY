@@ -11,7 +11,7 @@
   const realMic = md.getUserMedia.bind(md), realList = md.enumerateDevices.bind(md);
   const realQuery = navigator.permissions && navigator.permissions.query.bind(navigator.permissions);
   const Ctx = window.AudioContext, plug = AudioNode.prototype.connect;
-  let armed = false, out = null, voice = null, ear = null, earIn = null, until = 0, sources = new Set();
+  let armed = false, out = null, voice = null, room = null, ear = null, earIn = null, until = 0, sources = new Set();
   let micAsked = 0, heard = 0, realStream = null, realNode = null;
   const outputs = new Set(), players = new Set(), tapped = new WeakMap();
   const emit = m => document.dispatchEvent(new CustomEvent('friday-call-out', {detail: JSON.stringify(m)}));
@@ -63,7 +63,7 @@
   function speak(b64) {                              // 24 kHz PCM16, played one after another
     const pcm = new Int16Array(bytes(b64).buffer), buf = out.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
-    const n = out.createBufferSource(); n.buffer = buf; plug.call(n, voice);
+    const n = out.createBufferSource(); n.buffer = buf; plug.call(n, voice); plug.call(n, room);
     until = Math.max(until, out.currentTime + 0.05);
     n.start(until); until += buf.duration;
     sources.add(n); n.onended = () => sources.delete(n);
@@ -72,6 +72,7 @@
   async function arm() {
     if (armed) return;
     out = new Ctx({sampleRate: 24000}); voice = out.createMediaStreamDestination();
+    room = out.createGain(); room.gain.value = 0; plug.call(room, out.destination);   // FRIDAY in the owner's room, when he listens
     ear = new Ctx({sampleRate: 16000}); earIn = ear.createGain();
     const rec = ear.createScriptProcessor(1024, 1, 1);
     rec.onaudioprocess = e => {
@@ -92,7 +93,7 @@
     armed = false; hush();
     if (realStream) realStream.getTracks().forEach(t => t.stop());
     [out, ear].forEach(c => c.close().catch(() => {}));
-    out = voice = ear = earIn = realStream = realNode = null;
+    out = voice = room = ear = earIn = realStream = realNode = null;
   }
   async function handover() {                        // the owner takes the call: his own microphone into the same line
     hush();
@@ -106,9 +107,10 @@
       else if (m.cmd === 'disarm') disarm();
       else if (m.cmd === 'audio' && armed) speak(m.data);
       else if (m.cmd === 'hush' && armed) hush();
+      else if (m.cmd === 'listen' && armed) room.gain.value = m.data === 'on' ? 1 : 0;
       else if (m.cmd === 'handover' && armed) await handover();
       if (armed && out.state !== 'running') { out.resume().catch(() => {}); ear.resume().catch(() => {}); }
-      r = {armed, mic: micAsked, heard, sound: armed ? out.state : '', left: armed ? Math.max(0, until - out.currentTime) : 0};
+      r = {armed, listen: !!(armed && room.gain.value), mic: micAsked, heard, sound: armed ? out.state : '', left: armed ? Math.max(0, until - out.currentTime) : 0};
     } catch (e) { r = {error: String(e && e.message || e).slice(0, 200)}; }
     emit({n: m.n, page: r});
   });

@@ -28,7 +28,7 @@ from core.whatsapp_chat import AI_WORDS
 from core.whatsapp_web import WhatsApp, WhatsAppError
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_calls.json"
-NEEDED = "1.10.1"
+NEEDED = "1.10.2"
 POLL = 1.5
 OWNER_FIRST = 10                 # seconds the owner has to answer an incoming call himself
 RING_LIMIT = 50                  # an outgoing call nobody answers
@@ -363,9 +363,11 @@ class CallDesk:
         self.goal = str(data.get("goal") or "")
         self.groups = bool(data.get("groups"))                 # the owner's yes covers group and video calls too
         self.approved: list[str] = data.get("approved") or []
+        self.listen = str(data.get("listen") or "")            # the owner hears FRIDAY's calls: "", "speaker" or "headset"
+        self.owner_talks = False                               # he has taken the call: his voice is not meant for FRIDAY
 
     def save(self):
-        statefile.write(self.file, {"on": self.on, "groups": self.groups, "goal": self.goal, "approved": self.approved})
+        statefile.write(self.file, {"on": self.on, "groups": self.groups, "goal": self.goal, "listen": self.listen, "approved": self.approved})
 
     def log(self, text):
         if self.ui:
@@ -469,7 +471,7 @@ class CallDesk:
         talk = None
         try:
             self.line.order("arm")
-            self.line.mute(True)                               # else the main FRIDAY hears the call in the room
+            self._room()
             got = self.line.press("answer") if incoming else self.line.press("dial", name)
             if not got.get("ok"):
                 seen = ", ".join(got.get("labels") or [])
@@ -496,7 +498,24 @@ class CallDesk:
                 threading.Thread(target=self._after_handover, daemon=True, name="whatsapp-call-owner").start()
         self._report(name, talk, problem)
 
+    def _room(self) -> None:
+        """The call in the owner's room, both voices — or silence there."""
+        self.line.order("listen", data="on" if self.listen else "off")
+        self.line.mute(not self.listen)
+
+    def set_listen(self, how: str) -> None:
+        """how: "speaker", "headset" or "" (off). Holds for the running call and the next ones."""
+        self.listen = how
+        self.save()
+        if self._busy.locked() and not self.owner_talks:
+            self._room()
+
+    def room_is_loud(self) -> bool:
+        """Would the main FRIDAY's microphone pick the call up now? Then she does not listen to the room."""
+        return self.owner_talks or (self.listen == "speaker" and self._busy.locked())
+
     def _release(self) -> None:
+        self.owner_talks = False
         for step in (lambda: self.line.order("disarm"), lambda: self.line.mute(False)):
             try:
                 step()
@@ -587,14 +606,16 @@ class CallDesk:
         got = self.line.order("handover")
         if not any(r.get("armed") for r in got):
             raise WhatsAppError("mikrofonun açılamadı: " + next((r["error"] for r in got if r.get("error")), "Chrome izin vermedi"))
+        self.line.order("listen", data="off")
         self.line.mute(False)
-        talk.handed = True
+        self.owner_talks = talk.handed = True
         talk.end("aramayı sen aldın")
         return True
 
     def status(self) -> str:
         now = f"Şu an {self.talk.person} ile konuşuyorum." if self.talk else (
             f"{self.ringing.get('name') or 'Biri'} arıyor." if self.ringing else "Süren arama yok.")
+        now += {"speaker": " Aramaları hoparlörden dinliyorsun.", "headset": " Aramaları kulaklıktan dinliyorsun."}.get(self.listen, "")
         return f"WhatsApp aramalarına cevap verme {'açık' if self.on else 'kapalı'}. {now}"
 
 
@@ -610,6 +631,11 @@ def get(ui=None) -> CallDesk:
         if ui is not None:
             _one.ui = ui
         return _one
+
+
+def room_is_loud() -> bool:
+    """Asked for every block of the main microphone: never creates anything."""
+    return _one is not None and _one.room_is_loud()
 
 
 def resume(ui) -> None:

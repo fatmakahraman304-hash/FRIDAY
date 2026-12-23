@@ -123,6 +123,15 @@ from core                     import gemini as _gemini
 
 
 
+def _call_in_the_room() -> bool:
+    """Safe inside the audio callback, for the same reasons as _debate_speaking."""
+    check = getattr(sys.modules.get("core.whatsapp_call"), "room_is_loud", None)
+    try:
+        return bool(check and check())
+    except Exception:
+        return False
+
+
 def _debate_speaking() -> bool:
     """Is the debate room (core/debate.py) talking out loud? Never imports it:
     if the room was never opened the module is not loaded and nothing speaks."""
@@ -3070,6 +3079,7 @@ class FridayLive:
 
             if (self.ui.muted or self._phone_active or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
+                    or _call_in_the_room()          # the owner listens to a WhatsApp call, or talks on it
                     or _debate_speaking()):         # the debate room talking out loud
                 speech_blocks.clear()
                 return
