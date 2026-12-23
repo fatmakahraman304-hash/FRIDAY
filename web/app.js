@@ -287,7 +287,7 @@ S.name = "FRIDAY";
 
   // ── shared memory: the gist ─────────────────────────────────────────────
   async function gistContent(file) {
-    if (!file.truncated) return file.content || '';
+    if (!file.truncated) return file.content;
     const url = new URL(file.raw_url);
     if (url.origin !== 'https://gist.githubusercontent.com') throw new Error('Beklenmeyen Gist adresi');
     const reply = await fetch(url, { cache: 'no-store', redirect: 'error' });
@@ -319,7 +319,7 @@ S.name = "FRIDAY";
       const tag = r.headers.get('ETag') || '';
       const g = await r.json();
       const out = {};
-      for (const [name, f] of Object.entries(g.files || {})) {
+      for (const [name, f] of Object.entries(Vault.filesOf(g))) {
         out[name] = await gistContent(f);
       }
       const clear = await Vault.openFiles(S.memKey || '', out);    // throws (and so nothing is written) if a file does not open
@@ -393,7 +393,7 @@ S.name = "FRIDAY";
     async files(id) {
       const g = await Cloud.req('GET', '/gists/' + id);
       const out = {};
-      for (const [n, f] of Object.entries(g.files || {})) {
+      for (const [n, f] of Object.entries(Vault.filesOf(g))) {
         if (!/^history-\d{4}-\d{2}\.json$/.test(n)) continue;
         out[n] = await gistContent(f);
       }
@@ -504,13 +504,13 @@ S.name = "FRIDAY";
   async function syncNow(extra = {}) {
     if (!Cloud.ok()) return null;
     try {
-      const f = await Cloud.read();
-      memory = mergeMemory(J(f['memory.json'], {}), memory);
-      recent = J(f['recent.json'], []);
+      const f = await Cloud.read(), shared = Vault.reader(f);
+      const cloudMem = shared.get('memory.json', {});
+      memory = mergeMemory(cloudMem, memory);
+      recent = shared.get('recent.json', []);
       devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
       feedCore(); watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
       const writes = { ...extra };
-      const cloudMem = J(f['memory.json'], {});
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
       // A queued turn stays queued until the shared copy is seen to hold it: a failed write, or another device
       // writing recent.json at the same moment, can no longer drop it (it is simply sent again).
@@ -523,19 +523,19 @@ S.name = "FRIDAY";
       // Commands for this device: each in its own cmd-<id>-<command>.json (only that file is deleted once
       // handled), plus the old inbox file that older FRIDAYs still write — read, never rewritten.
       const fresh = c => !c || !c.ts || Date.now() - Date.parse(c.ts) < 12 * 3600e3;
-      const myInbox = J(f[`inbox-${S.id}.json`], []).filter(fresh);
+      const myInbox = shared.get(`inbox-${S.id}.json`, []).filter(fresh);
       const cmdPrefix = `cmd-${S.id}-`;
       const myCmds = Object.keys(f).filter(k => k.startsWith(cmdPrefix)).map(k => [k, J(f[k], null)])
         .filter(([, c]) => c && c.id);
       const incoming = myInbox.concat(myCmds.map(([, c]) => c).filter(c => !myInbox.some(x => x.id === c.id)));
       if (incoming.length) runInbox(incoming);
       for (const [name, c] of myCmds) if (inboxDone.includes(c.id)) writes[name] = null;
-      const cloudG = J(f['images.json'], []);
+      const cloudG = shared.get('images.json', []);
       const haveG = new Set(cloudG.map(g => g && g.id));
       galleryNew = galleryNew.filter(g => !haveG.has(g.id));      // kept until the shared copy holds it
       gallery = mergeGallery(cloudG, galleryNew);
       if (galleryNew.length) writes['images.json'] = JSON.stringify(gallery);
-      const cloudRem = J(f['reminders.json'], []);
+      const cloudRem = shared.get('reminders.json', []);
       reminders = mergeReminders(reminders, cloudRem);
       const remSig = L => L.map(r => [r.id, +r.due, r.text, r.cancelled || ''].join('|')).join('\n');
       if (remSig(mergeReminders(cloudRem, [])) !== remSig(reminders)) writes['reminders.json'] = JSON.stringify(reminders);
@@ -544,6 +544,7 @@ S.name = "FRIDAY";
         lastBeat = Date.now(); beatDirty = false;
         writes['device-' + S.id + '.json'] = JSON.stringify(myBeat());
       }
+      shared.keep(writes);                        // a damaged shared file is left as it is
       if (Object.keys(writes).length) await Cloud.write(writes);
       localStorage.setItem('friday_mem', JSON.stringify(memory));
       localStorage.setItem('friday_recent', JSON.stringify(recent));
@@ -1049,10 +1050,10 @@ S.name = "FRIDAY";
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const f = await Cloud.read();
-        const box = J(f[`inbox-${target}.json`], []).filter(x => x && x.id !== item.id);
+        const shared = Vault.reader(await Cloud.read());
+        const box = shared.get(`inbox-${target}.json`, []).filter(x => x.id !== item.id);
         box.push(item);
-        await Cloud.write({ [name]: body, [`inbox-${target}.json`]: JSON.stringify(box.slice(-keep)) });
+        await Cloud.write(shared.keep({ [name]: body, [`inbox-${target}.json`]: JSON.stringify(box.slice(-keep)) }));
         return true;
       } catch (e) { last = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
     }
@@ -1711,6 +1712,7 @@ S.name = "FRIDAY";
       current: 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
       daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max' });
     const js = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
+    if (!js || !js.current || !Number.isFinite(js.current.temperature_2m)) throw new Error('site şu anki sıcaklığı göndermedi');
     return { js, place };
   }
   async function weatherTool(a) {

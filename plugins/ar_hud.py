@@ -85,7 +85,7 @@ def weather_payload(city: str = "") -> dict:
         "daily": "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"})
     js = od._get(f"https://api.open-meteo.com/v1/forecast?{q}")
     cur, d = js.get("current") or {}, js.get("daily") or {}
-    cards = [{"meta": "şu an", "value": f"{round(cur.get('temperature_2m', 0))}°",
+    cards = [{"meta": "şu an", "value": f"{od.degrees_now(js)}°",
               "title": od.WMO.get(cur.get("weather_code"), ""),
               "body": " · ".join(x for x in (
                   f"hissedilen {round(cur['apparent_temperature'])}°" if cur.get("apparent_temperature") is not None else "",

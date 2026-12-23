@@ -12,7 +12,8 @@ const Cloud = {
 };
 const J = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
 global.setTimeout = (f) => f();
-const postCommand = new Function('Cloud', 'J', src + '\nreturn postCommand;')(Cloud, J);
+const Vault = require(path.join(__dirname, '..', '..', 'web', 'vault.js'));
+const postCommand = new Function('Cloud', 'J', 'Vault', src + '\nreturn postCommand;')(Cloud, J, Vault);
 postCommand('tel', { id: 'w1-abc', kind: 'say', text: 'merhaba' }).then(() => {
   const inbox = JSON.parse(store['inbox-tel.json']);
   console.log(JSON.stringify({ writes, cmd: store['cmd-tel-w1-abc.json'] ? JSON.parse(store['cmd-tel-w1-abc.json']).id : null,

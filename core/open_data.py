@@ -23,6 +23,10 @@ WMO = {0: "açık", 1: "çoğunlukla açık", 2: "parçalı bulutlu", 3: "kapal�
 DAYS_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 
 
+class BadAnswer(RuntimeError):
+    TEXT = "site beklenmeyen bir yanıt verdi; biraz sonra yeniden dene"
+
+
 def _get(url: str, timeout: int = 12) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "FRIDAY/1.0"})
     ctx = None
@@ -32,7 +36,27 @@ def _get(url: str, timeout: int = 12) -> dict:
     except Exception:
         ctx = None
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        return json.loads(r.read().decode("utf-8"))
+        raw = r.read()
+    try:
+        js = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        js = None
+    if not isinstance(js, dict):
+        raise BadAnswer(BadAnswer.TEXT)
+    return js
+
+
+def why(exc: Exception) -> str:
+    """What went wrong in words: a site that changed its answer shows up here as a KeyError, which tells nobody anything."""
+    return BadAnswer.TEXT if isinstance(exc, (KeyError, TypeError, AttributeError, IndexError)) else str(exc)
+
+
+def degrees_now(js: dict) -> int:
+    """The temperature the site gave. Without one there is nothing to say; it is never made up as 0."""
+    now = (js.get("current") or {}).get("temperature_2m")
+    if isinstance(now, bool) or not isinstance(now, (int, float)):
+        raise BadAnswer("site şu anki sıcaklığı göndermedi")
+    return round(now)
 
 
 def geocode(name: str) -> dict | None:
@@ -48,7 +72,7 @@ def geocode(name: str) -> dict | None:
 def weather_text(js: dict, place: str, days: int = 3) -> str:
     cur = js.get("current") or {}
     d = js.get("daily") or {}
-    lines = [f"{place}: şu an {round(cur.get('temperature_2m', 0))}°C, {WMO.get(cur.get('weather_code'), 'bilinmiyor')}"
+    lines = [f"{place}: şu an {degrees_now(js)}°C, {WMO.get(cur.get('weather_code'), 'bilinmiyor')}"
              + (f", hissedilen {round(cur['apparent_temperature'])}°C" if cur.get("apparent_temperature") is not None else "")
              + (f", rüzgâr {round(cur['wind_speed_10m'])} km/s" if cur.get("wind_speed_10m") is not None else "") + "."]
     from datetime import date
@@ -79,7 +103,7 @@ def weather(city: str = "", lat: float | None = None, lon: float | None = None, 
             "daily": "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"})
         return weather_text(_get(f"https://api.open-meteo.com/v1/forecast?{q}"), place, days)
     except Exception as exc:
-        return f"Hava durumu alınamadı: {exc}"
+        return f"Hava durumu alınamadı: {why(exc)}"
 
 
 AIR_WORDS = ((20, "iyi"), (40, "makul"), (60, "orta"), (80, "kötü"), (100, "çok kötü"), (float("inf"), "aşırı kötü"))      # the European index
@@ -172,4 +196,4 @@ def currency(base: str = "USD", targets: str = "TRY,EUR", amount: float = 1.0) -
         parts = [f"{amt:g} {b} = {v:,.2f} {k}".replace(",", "X").replace(".", ",").replace("X", ".") for k, v in rates.items()]
         return "; ".join(parts) + f" (Avrupa Merkez Bankası, {js.get('date', '')})."
     except Exception as exc:
-        return f"Kur alınamadı: {exc}"
+        return f"Kur alınamadı: {why(exc)}"
