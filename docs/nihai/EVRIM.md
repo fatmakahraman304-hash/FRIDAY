@@ -71,6 +71,23 @@ Soru: bir özellik bozulsa sistem denetimi fark eder mi? Özellikler geçici bir
 
 **Sınırı:** Bozma kaba bir bozmadır (işlev boş döner). İnce bir hesap hatasını yakalayacağını göstermez. Blender isteyen 10 satır bu makinede ölçülemedi.
 
+## Döngü 4 (2026-12-23, dal `friday/evrim-4`)
+
+Soru: yazarken disk dolarsa ya da laptop kapanırsa ne kaybolur? İlk dördü düzeltmeden önce çalıştırılarak ya da testte gösterildi.
+
+| Bulunan | Önce | Şimdi |
+|---|---|---|
+| Kendi dosyanın üstüne yazma, disk dolu | eski metin siliniyor, geri alma kopyası da atılıyordu | eski metin aynen kalıyor, "yazamadım" deniyor |
+| Konu takibi (haber izleme) | bütün hafıza dosyasını korumasız yazıyordu; aynı anda kaydedilen bilgi kaybolabilirdi | hafızanın kendi kilidi ve yazıcısıyla |
+| Haber taraması sürerken eklenen ya da bırakılan konu | tarama bitince geri alınıyordu | son hâli korunuyor |
+| Alışkanlık kaydında yarım kalmış tek satır | bütün kayıt okunmuyordu | yalnız o satır atlanıyor |
+| "Formu benim bilgilerimle doldur" | hafızanın eski yerine bakıyor, bilgi bulamıyordu | bugünkü hafızadan okuyor |
+
+Kod ajanının değiştirdiği dosyalar, Blender tasarım geçmişi, mimari proje listesi ve web sitesinde "geri dön" de aynı yolla yazılıyor.
+
+**Sınırı:** Elektrik kesintisi gerçekten denenmedi; yazmanın ortasında hata verdirilerek denendi. Word, Excel, resim gibi yeni üretilen dosyalar bu
+yoldan geçmez (üstüne yazdıkları eski bir dosya olmadığı sürece kayıp olmaz).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

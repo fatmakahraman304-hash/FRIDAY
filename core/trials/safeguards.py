@@ -176,3 +176,30 @@ def _sign_tests(_tmp):
     with patch.object(ra, "_call", down):
         need(ra.checks(1) == [], "GitHub'a ulaşamazken test sonucu gösterdi")
     return True, "geçen, kalan ve süren testler ayrı gösterildi; ulaşılamayınca sonuç uydurulmadı"
+
+
+@trial("whole_files", "sahte dolu disk")
+def _whole_files(tmp):
+    """The disk is full in the middle of writing: the user's file keeps its old text; watching a topic keeps what is remembered."""
+    from actions import background_monitor as bm, file_controller as fc
+    from core import statefile
+    from memory import memory_manager as mm
+    book = tmp / "tez.txt"
+    book.write_text("aylarca yazılan metin", encoding="utf-8")
+
+    def full(*_a):
+        raise OSError(28, "No space left on device")
+    with patch.object(fc, "_is_safe_path", lambda _p: True):
+        with patch.object(statefile.os, "fsync", full):
+            said = fc.write_file(str(book), "", "yeni")
+        need("Could not" in said and book.read_text(encoding="utf-8") == "aylarca yazılan metin", "disk dolunca eski metin gitti ya da 'yazdım' dedi")
+        need(not list(tmp.glob("*.tmp")), "yarım dosya bıraktı")
+        fc.write_file(str(book), "", "yeni")
+        need(book.read_text(encoding="utf-8") == "yeni", "yer varken yazmadı")
+    mm.remember("deneme_bilgisi", "duruyor", "notes")
+    bm.add_monitor("deneme konusu")
+    need("deneme konusu" in bm.list_monitors() and "duruyor" in mm.search_memory("deneme_bilgisi"), "konu takibi hafızayı bozdu ya da konuyu yazmadı")
+    bm.remove_monitor("deneme konusu")
+    need("deneme konusu" not in bm.list_monitors(), "takip bırakılmadı")
+    mm.forget("deneme_bilgisi", "notes")
+    return True, "disk doluyken eski metin aynen kaldı ve olmadığını söyledi; konu takibi hafızaya dokunmadı"
