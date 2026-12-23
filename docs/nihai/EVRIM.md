@@ -155,6 +155,18 @@ Telefon, ses ve arka plan işi aynı kayda aynı anda yazabilir. Kayıt tutan ar
 Yol: `core/statefile.changing(path)` okuma, değiştirme ve yazmayı tek adım yapar. Zaten sağlam çıkanlar: gider, alışkanlık, zamanlayıcı, kaynak, yapılacaklar.
 Kilit tek FRIDAY süreci içindir; ana hafıza ayrıca süreçler arası kilit kullanır.
 
+## Döngü 9 (2026-12-23, dal `friday/evrim-9`) — cevap vermeyen bir şey Friday'i kilitlemesin
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Uzun oturumda 32 araç takılırsa | ses yolu ve yeni araçlar duruyordu; hiç başlamamış araca "çalışıyor" deniyordu | her aracın kendi iş parçacığı var; 45 takılı araçla ses yolu hemen cevap verdi |
+| 40'tan çok bitmemiş araç | bilinmiyordu | yenisi başlatılmaz, takılanların adı söylenir |
+| Harfleri damla damla yollayan site | site bitene kadar bekliyordu (denemede 40 sn, sınırı yoktu) | 60 saniyede vazgeçer |
+| Ses çalarken aygıtın çekilmesi | "bitti" haberi gelmezse sonsuza dek bekleme | sesin süresi + 5 sn |
+| `pip show`, `icacls` | süresiz | 60 sn / 10 dk |
+
+Takılan aracın kendisi durdurulamaz (Python iş parçacığı öldürmez); yalnız başkalarını engellemez. Mac/Linux'a özel komutlarda süre sınırı hâlâ yok.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
