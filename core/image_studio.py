@@ -94,13 +94,14 @@ def last_image() -> Path | None:
 
 
 def _remember(path: Path, prompt: str, **extra) -> None:
-    data = _state()
-    hist = [h for h in data.get("history", []) if isinstance(h, dict)][-19:]
+    from core import statefile
     entry = {"path": str(path), "prompt": prompt[:300], "ts": time.strftime("%Y-%m-%d %H:%M")}
     entry.update({k: v for k, v in extra.items() if v not in (None, "")})
-    hist.append(entry)
-    data.update({"last": str(path), "history": hist})
-    _save_state(data)
+    with statefile.changing(_STATE):
+        data = _state()
+        hist = [h for h in data.get("history", []) if isinstance(h, dict)][-19:]
+        data.update({"last": str(path), "history": [*hist, entry]})
+        _save_state(data)
 
 
 def _entry_for(path: str | Path) -> dict:
@@ -120,12 +121,14 @@ def gemini_resting() -> bool:
 
 
 def _rest_gemini(on: bool) -> None:
-    data = _state()
-    if on:
-        data["gemini_no_quota_until"] = time.time() + NO_QUOTA_REST
-    else:
-        data.pop("gemini_no_quota_until", None)
-    _save_state(data)
+    from core import statefile
+    with statefile.changing(_STATE):
+        data = _state()
+        if on:
+            data["gemini_no_quota_until"] = time.time() + NO_QUOTA_REST
+        else:
+            data.pop("gemini_no_quota_until", None)
+        _save_state(data)
 
 
 def _no_quota(err: str) -> bool:

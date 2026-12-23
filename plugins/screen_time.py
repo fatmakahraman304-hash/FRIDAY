@@ -105,11 +105,19 @@ def _idle_seconds() -> float:
     return 0.0
 
 
-def _loop():
+def _start() -> None:
+    """One counter at a time: turned off and on again within a step, the old one must not count beside the new one."""
+    _state["on"], _state["run"] = True, object()
+    threading.Thread(target=_loop, args=(_state["run"],), daemon=True, name="screen-time").start()
+
+
+def _loop(mine) -> None:
     data = kit.load(FILE)
     n = 0
-    while _state["on"]:
+    while _state["on"] and _state.get("run") is mine:
         time.sleep(STEP)
+        if _state.get("run") is not mine:
+            return                                          # the newer one owns the file now
         try:
             if _idle_seconds() > IDLE_LIMIT:
                 continue
@@ -124,19 +132,25 @@ def _loop():
     kit.save(FILE, data)
 
 
+def _keep(on: bool) -> None:
+    with kit.changing("pc_extras.json"):
+        cfg = kit.load("pc_extras.json")
+        cfg["screen_time"] = on
+        kit.save("pc_extras.json", cfg)
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         p = parameters or {}
         act = str(p.get("action") or "report").lower()
         if act == "start":
             if not _state["on"]:
-                _state["on"] = True
-                threading.Thread(target=_loop, daemon=True, name="screen-time").start()
-                cfg = kit.load("pc_extras.json"); cfg["screen_time"] = True; kit.save("pc_extras.json", cfg)
+                _start()
+                _keep(True)
             return "Ekran süreni takip ediyorum (her 30 saniyede öndeki uygulama; veriler bu bilgisayarda kalır)."
         if act == "stop":
             _state["on"] = False
-            cfg = kit.load("pc_extras.json"); cfg["screen_time"] = False; kit.save("pc_extras.json", cfg)
+            _keep(False)
             return "Ekran süresi takibi kapatıldı."
         return report_text(kit.load(FILE), str(p.get("period") or "today").lower())
     except Exception as exc:
@@ -145,5 +159,4 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
 # Turned on before: keep counting after a restart.
 if kit.load("pc_extras.json").get("screen_time") and not _state["on"]:
-    _state["on"] = True
-    threading.Thread(target=_loop, daemon=True, name="screen-time").start()
+    _start()

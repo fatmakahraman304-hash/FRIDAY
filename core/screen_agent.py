@@ -204,17 +204,19 @@ def forget_recipe(goal: str, path: Path | None = None) -> None:
 
 
 def _write_recipe(row: dict, path: Path, keep: bool = True) -> None:
-    rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != row["goal"].casefold()] + ([row] if keep else [])
-    while len(rows) > MAX_RECIPES:                                 # the oldest of FRIDAY's own goes first
-        rows.remove(next((r for r in rows if not r.get("shown")), rows[0]))
-    try:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(path)
-    except OSError as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+    from core import statefile
+    path = Path(path)
+    with statefile.changing(path):                                     # two jobs may finish together: neither recipe is lost
+        rows = [r for r in load_recipes(path) if r.get("goal", "").casefold() != row["goal"].casefold()] + ([row] if keep else [])
+        while len(rows) > MAX_RECIPES:                                 # the oldest of FRIDAY's own goes first
+            rows.remove(next((r for r in rows if not r.get("shown")), rows[0]))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
 
 def recipe_hint(recipes: list) -> str:

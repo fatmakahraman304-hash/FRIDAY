@@ -44,20 +44,25 @@ def _save(data: dict) -> None:
 
 def begin(name: str = "") -> bool:
     """False when notes of an unfinished meeting are still there: they are never written over."""
-    old = load()
-    if old.get("lines") and not old.get("done"):
-        return False
-    _save({"name": " ".join(str(name or "").split())[:80], "start": time.time(), "lines": []})
-    return True
+    from core import statefile
+    with statefile.changing(_path()):
+        old = load()
+        if old.get("lines") and not old.get("done"):
+            return False
+        _save({"name": " ".join(str(name or "").split())[:80], "start": time.time(), "lines": []})
+        return True
 
 
 def heard(text: str) -> None:
+    from core import statefile
     from core.redact import clean
-    data = load()
-    lines = data.setdefault("lines", [])
-    if sum(len(x[1]) for x in lines) < MAX_CHARS:
-        lines.append([datetime.now().strftime("%H:%M"), clean(" ".join(str(text).split()))[:4000]])
-        _save(data)
+    line = [datetime.now().strftime("%H:%M"), clean(" ".join(str(text).split()))[:4000]]
+    with statefile.changing(_path()):
+        data = load()
+        lines = data.setdefault("lines", [])
+        if sum(len(x[1]) for x in lines) < MAX_CHARS:
+            lines.append(line)
+            _save(data)
 
 
 def transcript(data: dict) -> str:
@@ -161,7 +166,10 @@ def finish(folder: Path) -> tuple[dict, Path | None, str]:
         problem = str(exc)[:200]
     path = write_docx(data, folder)
     data.update(done=not problem, file=str(path))
-    _save(data)
+    from core import statefile
+    with statefile.changing(_path()):
+        data["lines"] = load().get("lines") or data.get("lines") or []     # a last sentence written down while the summary was being made stays
+        _save(data)
     return data, path, problem
 
 

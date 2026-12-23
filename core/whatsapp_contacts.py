@@ -84,14 +84,15 @@ def from_whatsapp(raw: list) -> tuple[list, list]:
 
 
 def _store(people: list, groups: list | None = None) -> dict:
-    data = load()
-    before = len(data["people"])
-    data["people"] = _merge(data["people"], people)
-    if groups is not None:
-        data["groups"] = sorted(set(data["groups"]) | set(groups))
-    data["at"] = time.time()
-    if not statefile.write(FILE, data):
-        raise OSError("rehber diske yazılamadı")
+    with statefile.changing(FILE):
+        data = load()
+        before = len(data["people"])
+        data["people"] = _merge(data["people"], people)
+        if groups is not None:
+            data["groups"] = sorted(set(data["groups"]) | set(groups))
+        data["at"] = time.time()
+        if not statefile.write(FILE, data):
+            raise OSError("rehber diske yazılamadı")
     return {"total": len(data["people"]), "added": max(0, len(data["people"]) - before)}
 
 

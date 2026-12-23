@@ -4,6 +4,8 @@
                              <name>.bozuk and the last good copy (<name>.bak) is used
     write(path, value)    -> True when it is on the disk. The new text is complete before it takes the old one's place,
                              so at any moment the file is either the old or the new one, never a piece of one.
+    with changing(path):     reading, changing and writing as one step. The phone, the voice and a background job can all
+                             add to the same list at the same moment; without this the last one writes over the others
 
 Nothing here raises: a state file is never worth stopping FRIDAY for. What went wrong is noted once per file.
 """
@@ -15,9 +17,11 @@ import shutil
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 _locks: dict[str, threading.Lock] = {}
+_changes: dict[str, threading.RLock] = {}
 _guard = threading.Lock()
 _told: set[str] = set()
 
@@ -25,6 +29,15 @@ _told: set[str] = set()
 def _lock(path: Path) -> threading.Lock:
     with _guard:
         return _locks.setdefault(str(path), threading.Lock())
+
+
+@contextmanager
+def changing(path):
+    """Hold this around read → change → write. Safe to nest; nothing slow (network, model) belongs inside."""
+    with _guard:
+        lock = _changes.setdefault(os.path.abspath(path), threading.RLock())
+    with lock:
+        yield
 
 
 def _note(path: Path, what: str) -> None:

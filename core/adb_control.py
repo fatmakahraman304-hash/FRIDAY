@@ -182,9 +182,11 @@ def _target(name: str = "") -> tuple[str | None, str]:
                 return None, (f"{key} bağlanamadı: {msg}. Projeksiyon açık ve aynı Wi-Fi'de mi? "
                               "Açıksa Geliştirici seçeneklerinde hata ayıklama kapanmış olabilir.")
             target = moved
-    d = _load()
-    d["last"] = key
-    _save(d)
+    from core import statefile
+    with statefile.changing(_STATE):
+        d = _load()
+        d["last"] = key
+        _save(d)
     return target, key
 
 
@@ -300,12 +302,14 @@ def relocate(key: str, dev: dict) -> str:
             continue
         if want and _serial(cand["addr"]) != want:
             continue
-        d = _load()
-        rec = d.setdefault("devices", {}).get(key) or dict(dev)
-        rec["ip"] = cand["addr"]
-        d["devices"][key] = rec
-        d["last"] = key
-        _save(d)
+        from core import statefile
+        with statefile.changing(_STATE):
+            d = _load()
+            rec = d.setdefault("devices", {}).get(key) or dict(dev)
+            rec["ip"] = cand["addr"]
+            d["devices"][key] = rec
+            d["last"] = key
+            _save(d)
         return cand["addr"]
     return ""
 
@@ -328,10 +332,12 @@ def learn(name: str, ip: str, kind: str = "projector") -> tuple[bool, str]:
     pkgs = sorted({ln.split(":", 1)[1].strip() for ln in pk.splitlines() if ln.startswith("package:")})
     info["apps"] = [p for p in pkgs if not p.startswith(("com.android.providers", "android.", "com.android.internal"))][:300]
     info["learned"] = time.strftime("%Y-%m-%d %H:%M")
-    d = _load()
-    d.setdefault("devices", {})[name] = info
-    d["last"] = name
-    _save(d)
+    from core import statefile
+    with statefile.changing(_STATE):
+        d = _load()
+        d.setdefault("devices", {})[name] = info
+        d["last"] = name
+        _save(d)
     known = [w for w, cands in APPS.items() if any(c in info["apps"] for c in cands)]
     return True, (f"{name} öğrenildi: {info['maker']} {info['model']}, Android {info['android']}, işlemci {info['chip']}, "
                   f"ekran {info['screen']}, {len(info['apps'])} uygulama" + (f" (tanıdıklarım: {', '.join(known)})" if known else "") + ".")
