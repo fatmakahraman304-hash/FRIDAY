@@ -469,6 +469,8 @@ TRIED_BY = {
     "Sayfa takibi: değişince ya da fiyat düşünce haber verme": ["try:page_watch"],
     "Dikte: söylediğini imlecin olduğu programa yazma": ["try:dictation"],
     "Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle": ["try:meeting_notes"],
+    "Sözü kesilince hemen kısılıp susma": ["try:barge_in"],
+    "Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma": ["try:arch_critic"],
     "Güneş analizi: cephelerin güneş saati, gölge boyu": ["try:site_sums"],
     "Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde": ["try:film_manner"],
     "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],

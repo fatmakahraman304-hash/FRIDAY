@@ -765,6 +765,63 @@ def _meeting_notes(tmp):
     return True, "sessizce dinledi, dökümü korudu; dayanağı olmayan kararı attı; işleri ancak istenince ve bir kez ekledi"
 
 
+@trial("barge_in", "sahte hoparlör")
+def _barge_in(_tmp):
+    """Cut in while she speaks: softer at once, then what the sound device still holds is thrown away."""
+    import numpy as np
+    main, live = _session()
+    heard = []
+    speaker = types.SimpleNamespace(latency=.05, start=lambda: heard.append("başladı"), stop=lambda: None, close=lambda: None,
+                                    abort=lambda: heard.append("sustu"), write=lambda d: heard.append(int(np.abs(np.frombuffer(d, dtype=np.int16)).max())))
+
+    async def go():
+        live.audio_in_queue, live._turn_done_event = asyncio.Queue(), asyncio.Event()
+        live._voice_gain, live._gain_checked, live._dashboard = 1.0, time.monotonic(), None
+        loud, task = np.full(2400, 10000, dtype=np.int16).tobytes(), asyncio.create_task(live._play_audio())
+        for step in (lambda: None, lambda: setattr(live, "_duck_until", time.monotonic() + 5)):
+            step()
+            n = len(heard)
+            await live.audio_in_queue.put(loud)
+            for _ in range(200):
+                if any(isinstance(h, int) for h in heard[n:]):
+                    break
+                await asyncio.sleep(.02)
+        live.interrupt()
+        for _ in range(200):
+            if "sustu" in heard:
+                break
+            await asyncio.sleep(.02)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    with patch.object(main.sd, "RawOutputStream", lambda **_k: speaker, create=True), patch.object(main.audio_devices, "resolve", return_value=None):
+        asyncio.run(go())
+    levels = [h for h in heard if isinstance(h, int)]
+    need(levels and levels[0] == 10000 and levels[-1] <= 2500, f"söz kesilirken kısılmadı: {levels}")
+    need(heard[-2:] == ["sustu", "başladı"], f"söz kesilince susmadı: {heard}")
+    return True, "söz kesilirken sesi beşte bire indi, kesinleşince hoparlörde kalanı da attı"
+
+
+@trial("arch_critic")
+def _arch_critic(tmp):
+    """The critic sees a dark house and a too small room, and stays quiet about what the architect did on purpose — in that project."""
+    import copy
+
+    from plugins import architect as ar
+    dark = dict(copy.deepcopy(ar.SAMPLE), windows=dict(ar.SAMPLE["windows"], sides=["back"]))
+    need("gün ışığı" in " ".join(ar.critique(dark)) and "karar senin" in ar.critic_line(ar.critique(dark)), "karanlık odayı söylemedi")
+    with patch.object(ar, "ROOT", tmp / "Mimari"):
+        use("architect", {"action": "sample"}, Screen())
+        folder = ar.project_dir()
+        plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
+        plan["floor_rooms"]["1"][0]["rect"] = [-6.75, -4.75, -4.5, -1.5]
+        (folder / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        room = lambda *a: any("Yatak Odası 1" in n for n in ar.critique(plan, *a))  # noqa: E731
+        need(room(folder), "küçük odayı söylemedi")
+        need("Tamam" in use("architect", {"action": "accept", "request": "yatak odası 1 küçük kalsın"}), "bilerek yapılanı kabul etmedi")
+        need(not room(folder) and room(), "kabul edilen not susmadı ya da her projede sustu")
+    return True, "karanlık ve küçük odayı söyledi; 'bilerek yaptım' denince yalnız o projede sustu"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""
