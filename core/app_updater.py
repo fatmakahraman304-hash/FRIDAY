@@ -399,6 +399,7 @@ def _replace_bytes(path, data):
         os.replace(tmp, path)
 
 
+_APPLYING = b'AETHER/1 applying'
 _GIT_MARKER = b'AETHER/3 git\n'
 _ZIP_MARKER = b'AETHER/2 zip\n'
 _ROLLBACK_MARKER = b'AETHER/2 rollback\n'
@@ -417,7 +418,72 @@ def _backup_directory(root, name):
     return backup
 
 
+_NOTHING_DONE = (False, 'Kesilen güncelleme toparlandı; önceki sürüm eksiksiz duruyor. GÜNCELLE ile yeniden deneyebilirsin.')
+
+
+def _git_busy(root, *but):
+    """The name of a Git operation that has not ended, or ''."""
+    for state in ('index.lock', 'MERGE_HEAD', 'rebase-apply', 'rebase-merge', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'):
+        if state not in but and (root / _git(root, 'rev-parse', '--git-path', state)).exists():
+            return state
+    return ''
+
+
+def _blob(root, commit, name):
+    p = subprocess.run(['git', '-C', str(root), 'cat-file', 'blob', f'{commit}:{name}'], capture_output=True, timeout=60,
+                       stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == 'nt' else 0)
+    if p.returncode:
+        raise _RecoveryRequired(f'Sürüm dosyası okunamadı: {name}')
+    return p.stdout.replace(b'\r\n', b'\n')
+
+
+def _undo_half_merge(root, marker, before, after, progress):
+    """The power went while Git was writing the new files: HEAD is still the old version, some files are already new, one may
+    be half written. Every such file is compared with both versions first; one that is neither is somebody's edit, and then
+    nothing is touched. Git leaves index.lock behind; it is ours only when it is younger than our own record."""
+    lock = root / _git(root, 'rev-parse', '--git-path', 'index.lock')
+    if lock.exists() and lock.stat().st_mtime < marker.stat().st_mtime - 2:
+        raise _RecoveryRequired('Bu güncellemeden önce başlamış bir Git işlemi var; işlem kaydı korunuyor.')
+    fields = _git(root, 'diff', '--name-status', '--no-renames', '-z', before, after).split('\0')
+    changes = dict(zip(fields[1::2], fields[0::2]))
+    other = [n for n in _local_changes(root)[0] if n not in changes]
+    if other:
+        raise _RecoveryRequired(f'Güncellemeye ait olmayan yerel değişiklik var: {other[0]}. İşlem kaydı korunuyor.')
+    remove, restore = [], []
+    for name, kind in changes.items():
+        path = _target(root, name)
+        if not path.exists():
+            if kind != 'A':
+                restore.append(name)
+            continue
+        if not path.is_file():
+            raise _RecoveryRequired(f'Beklenmeyen klasör: {name}. İşlem kaydı korunuyor.')
+        here = path.read_bytes().replace(b'\r\n', b'\n')
+        if kind != 'A' and here == _blob(root, before, name):
+            continue
+        if kind == 'D' or not _blob(root, after, name).startswith(here.removesuffix(b'\r')):
+            raise _RecoveryRequired(f'Kesintiden sonra değişmiş dosya: {name}. İşlem kaydı korunuyor.')
+        (remove if kind == 'A' else restore).append(name)
+    progress(f'Yarım kalan {len(remove) + len(restore)} dosya önceki sürüme döndürülüyor…')
+    lock.unlink(missing_ok=True)
+    for name in remove:
+        _target(root, name).unlink()
+    for i in range(0, len(restore), 50):
+        _git(root, 'restore', f'--source={before}', '--staged', '--worktree', '--', *(f':(literal){n}' for n in restore[i:i + 50]))
+    _git(root, 'read-tree', before)
+    if _git(root, 'rev-parse', 'HEAD') != before or _local_changes(root)[0]:
+        raise _RecoveryRequired('Önceki sürüme dönüş doğrulanamadı; işlem kaydı korunuyor.')
+
+
 def _recover_transaction(root, marker, raw, progress):
+    if raw == _APPLYING:
+        # Local edits were being set aside. Git finishes each of its own steps or leaves index.lock, so without one the
+        # edits are either still in the files or in a stash named friday-update; nothing is thrown away here.
+        if not (root / '.git').exists() or _git_busy(root):
+            raise _RecoveryRequired('Devam eden Git işlemi var; işlem kaydı korunuyor.')
+        kept = [line for line in _git(root, 'stash', 'list').splitlines() if 'friday-update' in line]
+        marker.unlink()
+        return False, _NOTHING_DONE[1] + (f' Yerel değişikliklerin git stash listesinde duruyor: {kept[0]}' if kept else '')
     if not raw.startswith(_GIT_MARKER):
         return _recover_zip(root, marker, raw, progress)
     record = json.loads(raw[len(_GIT_MARKER):])
@@ -425,14 +491,18 @@ def _recover_transaction(root, marker, raw, progress):
     if (not re.fullmatch('[0-9a-f]{40}', before) or not re.fullmatch('[0-9a-f]{40}', after)
             or not re.fullmatch(r'aether-backup/[0-9]+', backup) or before == after):
         raise _RecoveryRequired('Git işlem kaydı geçersiz.')
+    head = _git(root, 'rev-parse', 'HEAD')
     if (_git(root, 'symbolic-ref', '--short', 'HEAD') != record['branch']
-            or _git(root, 'rev-parse', 'refs/heads/' + backup) != before
-            or _git(root, 'rev-parse', 'HEAD') != after
-            or _git(root, 'status', '--porcelain', '--untracked-files=no')):
+            or _git(root, 'rev-parse', 'refs/heads/' + backup) != before or head not in (before, after)):
         raise _RecoveryRequired('Git işlemi veya yerel dosyalar doğrulanamadı; işlem kaydı korunuyor.')
-    for state in ('index.lock', 'MERGE_HEAD', 'rebase-apply', 'rebase-merge', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'):
-        if (root / _git(root, 'rev-parse', '--git-path', state)).exists():
-            raise _RecoveryRequired('Devam eden Git işlemi var; işlem kaydı korunuyor.')
+    if _git_busy(root, 'index.lock') or (head == after and _git_busy(root)):
+        raise _RecoveryRequired('Devam eden Git işlemi var; işlem kaydı korunuyor.')
+    if head == before:                       # stopped before the new version was in place
+        _undo_half_merge(root, marker, before, after, progress)
+        marker.unlink()
+        return _NOTHING_DONE
+    if _git(root, 'status', '--porcelain', '--untracked-files=no'):
+        raise _RecoveryRequired('Git işlemi veya yerel dosyalar doğrulanamadı; işlem kaydı korunuyor.')
     progress('Kurulan Git sürümü ve geri dönüş noktası doğrulandı.')
     marker.unlink()
     return True, 'Kurulan Git sürümü doğrulandı. FRIDAY yeniden başlatılacak.'
@@ -718,7 +788,7 @@ def _update_locked(root, progress, *, prepared_manifest=None):
             marker.write(checking)
     except FileExistsError:
         raw = lock.read_bytes()
-        if raw.startswith((_GIT_MARKER, _ZIP_MARKER, _ROLLBACK_MARKER)):
+        if raw == _APPLYING or raw.startswith((_GIT_MARKER, _ZIP_MARKER, _ROLLBACK_MARKER)):
             return _recover_transaction(root, lock, raw, progress)
         if raw != checking:
             raise RuntimeError('Başka bir güncelleme veya yarım kalan kurulum var. '
@@ -776,8 +846,6 @@ def _update_locked(root, progress, *, prepared_manifest=None):
             raise RuntimeError('Hazırlanan paket ile güncel sürümün bağımlılıkları farklı.')
         if prepared_manifest is None and _needs_dependency_install(old_req, new_req):
             raise RuntimeError('Bu sürüm yeni bağımlılıklar gerektiriyor. FRIDAY’ı kapatıp yeni sürümün setup.py kurulumunu çalıştır. Mevcut sürüm korunuyor.')
-        if is_git:
-            _replace_bytes(lock, b'AETHER/1 applying')
         progress('Yedek alınıyor…')
         note = ''
         if is_git:
@@ -792,6 +860,8 @@ def _update_locked(root, progress, *, prepared_manifest=None):
                 record = {'branch': branch, 'before': current, 'after': sha, 'backup': backup}
                 _replace_bytes(lock, _GIT_MARKER + json.dumps(record).encode('utf-8'))
                 release_marker = False
+            else:
+                _replace_bytes(lock, _APPLYING)
             label = None
             if real_changes:
                 shown = ', '.join(real_changes[:5]) + (' …' if len(real_changes) > 5 else '')
@@ -921,8 +991,8 @@ if __name__ == "__main__":
         with _update_guard(ROOT):
             marker = ROOT / ".aether-update.lock"
             raw = marker.read_bytes() if marker.exists() else b""
-            if raw.startswith((_GIT_MARKER, _ZIP_MARKER, _ROLLBACK_MARKER)):
-                _recover_transaction(ROOT, marker, raw, print)
+            if raw == _APPLYING or raw.startswith((_GIT_MARKER, _ZIP_MARKER, _ROLLBACK_MARKER)):
+                print(_recover_transaction(ROOT, marker, raw, print)[1])
                 print("Kurtarma doğrulandı. FRIDAY'ı açabilirsin.")
             elif marker.exists():
                 sys.exit("Bu kilit otomatik ZIP kurtarmasına uygun değil. Güncelleme kılavuzuna bak.")

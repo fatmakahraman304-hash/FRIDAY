@@ -34,7 +34,9 @@ Bekleyen ZIP işlemi nedeniyle açılış durduysa FRIDAY kapalıyken kurulum kl
 .\.venv\Scripts\python.exe -m core.app_updater --recover
 ```
 
-Git güncellemesinin dosya uygulama aşamasında kesinti, geri almada hata veya önceki sürümden kalan belirsiz bir kilit bildirilirse FRIDAY’ı kapatın. Kurulum klasörünü, gizli yedekleri ve kullanıcı verilerini ayrı bir konuma kopyalayın. Windows’ta kalıcı hafıza ve devamlılık kayıtları için `%LOCALAPPDATA%\AetherMurat` klasörünü de koruyun. Güncelleme kilidini tek başına kaldırmak yarım işlemi onarmaz.
+Git güncellemesi yarıda kesilirse FRIDAY sonraki açılışta (ya da **GÜNCELLE** ile) kendisi toparlar: dosyaları tek tek iki sürümle karşılaştırır, yarım kalanları önceki sürüme döndürür ve yeniden deneyebilirsiniz. Kesintiden sonra sizin düzenlediğiniz bir dosya ya da başka bir Git işlemi görürse hiçbir şeye dokunmadan durur. **Bu, 23 Aralık 2026 sürümünden sonra geçerlidir;** ondan önceki sürümden bu sürüme geçerken laptopu prize takın ve güncelleme bitene kadar kapatmayın.
+
+Geri almada hata, düzenlenmiş bir dosya veya önceki sürümden kalan belirsiz bir kilit bildirilirse FRIDAY’ı kapatın. Kurulum klasörünü, gizli yedekleri ve kullanıcı verilerini ayrı bir konuma kopyalayın. Windows’ta kalıcı hafıza ve devamlılık kayıtları için `%LOCALAPPDATA%\AetherMurat` klasörünü de koruyun. Güncelleme kilidini tek başına kaldırmak yarım işlemi onarmaz.
 
 - Git için `git status --short`, `git branch --list "aether-backup/*"`, `git stash list` ve `git rev-parse HEAD` ile durumu kaydedin. Önceki sürümü denemek için yedek dalı ayrı bir çalışma klasöründe açabilirsiniz.
 - ZIP için güncelleme günlüğündeki yedek konumunu ve `.aether-update.json` dosyasını saklayın. Yedek klasörü işlem öncesinde var olan dosyaları içerir. Yeni eklenmiş dosyalar veya yarıda kalmış işlem nedeniyle klasörün tek başına eksiksiz bir kurulum olduğu varsayılamaz. Bilinen çalışan sürümü ayrı klasörde açıp kişiselleştirme ve hafızayı doğrulayın.
