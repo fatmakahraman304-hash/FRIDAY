@@ -225,6 +225,7 @@ class HologramPanels(unittest.TestCase):
         banner.show()
         banner.hide()
         self.assertFalse(banner._pulse_timer.isActive())
+        self.app.processEvents()                 # its focus events are over before Python lets go of it
 
     def test_first_run_panel_is_centred_when_the_window_opens(self):
         import tempfile
