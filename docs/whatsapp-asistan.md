@@ -24,7 +24,7 @@ içindeki `opWa` güncellenir. Kişisel hesapta otomasyon WhatsApp kurallarına 
 
 # WhatsApp aramaları
 
-Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.10.2) düğmelerine basar ve sesi taşır:
+Arama, Chrome'daki WhatsApp Web'in kendi aramasıdır. FRIDAY Köprüsü (1.11.0) düğmelerine basar ve sesi taşır:
 karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal ses kablosu gerekmez.
 
 | Söyle | Ne olur |
@@ -32,6 +32,7 @@ karşının sesi FRIDAY'e, FRIDAY'in sesi mikrofon yerine aramaya gider. Sanal s
 | "WhatsApp aramalarına sen bak" | Bir kez onay. Sen 10 saniyede açmazsan FRIDAY açar ve konuşur. |
 | "Aramayı sen aç" | Çalan aramayı hemen açar. |
 | "Ahmet'i WhatsApp'tan ara, yarın 3'e randevu al" | Kişi başına bir kez onay, sonra arar ve konuşur. |
+| "Aile grubundaki aramaya katıl" / "aramaya katıl" | Başlamış grup aramasına sonradan girer. |
 | "5 olur de" | Süren aramada kararını iletir. |
 | "Aramayı dinleyeyim" / "aramayı kulaklıkla dinleyeyim" | İki tarafı da laptoptan canlı duyarsın; sonraki aramalarda da sürer. Hoparlörde FRIDAY odayı dinlemez, ona yazarsın; kulaklıkta konuşabilirsin. |
 | "Aramayı dinlemeyi bırak" | Laptoptaki sesi kapatır, arama sürer. |

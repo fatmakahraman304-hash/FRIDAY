@@ -28,7 +28,7 @@ from core.whatsapp_chat import AI_WORDS
 from core.whatsapp_web import WhatsApp, WhatsAppError
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_calls.json"
-NEEDED = "1.10.2"
+NEEDED = "1.11.0"
 POLL = 1.5
 OWNER_FIRST = 10                 # seconds the owner has to answer an incoming call himself
 RING_LIMIT = 50                  # an outgoing call nobody answers
@@ -197,14 +197,14 @@ class Talk:
     """One conversation on an open line, from the first word to hanging up."""
 
     def __init__(self, line, person: str, goal: str, incoming: bool, desk, voice=LiveVoice, clock=time.monotonic,
-                 group: bool = False):
+                 group: bool = False, join: bool = False):
         from core.whatsapp_chat import _names
         assistant, owner = _names()
         self.line, self.person, self.desk, self.clock = line, person, desk, clock
         self.opening = (f"Merhaba, ben {assistant}, {owner} adına konuşan yapay zekâ asistanıyım." +
-                        (" Kendisi şu an müsait değil, ben yardımcı olayım." if incoming else ""))
+                        (" Kendisi şu an müsait değil, ben yardımcı olayım." if incoming and not join else ""))
         self.voice = voice(PROMPT.format(assistant=assistant, owner=owner, person=person, goal=goal, opening=self.opening,
-                                         direction="They called; you answered." if incoming else "You called them.")
+                                         direction="You have just joined their call, which was already going on." if join else "They called; you answered." if incoming else "You called them.")
                            + (GROUP.format(assistant=assistant, owner=owner) if group else ""))
         self.group = group
         names = [w for w in re.findall(r"\w{3,}", fold(owner)) if w not in ("bu", "numaranin", "sahibi")]
@@ -364,6 +364,7 @@ class CallDesk:
         self.groups = bool(data.get("groups"))                 # the owner's yes covers group and video calls too
         self.approved: list[str] = data.get("approved") or []
         self.listen = str(data.get("listen") or "")            # the owner hears FRIDAY's calls: "", "speaker" or "headset"
+        self.last_group: tuple = ()                            # (name, when) of the group that rang last
         self.owner_talks = False                               # he has taken the call: his voice is not meant for FRIDAY
 
     def save(self):
@@ -431,6 +432,8 @@ class CallDesk:
             return 0.0
         now, name = self.clock(), st.get("name") or "Bilinmeyen biri"
         self.ringing = st
+        if st.get("group"):
+            self.last_group = (name, now)
         since = since or now
         kind = "grup araması" if st.get("group") else "görüntülü arama" if st.get("video") else ""
         mine = not kind or self.groups
@@ -460,25 +463,52 @@ class CallDesk:
             self.save()
         return self._begin(title, goal, incoming=False, group=group)
 
-    def _begin(self, name, goal, incoming, group=False) -> str:
+    def join(self, name: str, goal: str) -> str:
+        """Into a call that is already going on in a group."""
+        title = self.line.open_chat(name)
+        if fold(name) not in self.approved:
+            self.approved.append(fold(name))
+            self.save()
+        return self._begin(title, goal, incoming=True, group=True, join=True)
+
+    def going_on(self) -> list:
+        """Groups with a call to join: what the chat list says, else the group that rang last."""
+        seen = self.line.look().get("joins") or []
+        if not seen and self.last_group and self.clock() - self.last_group[1] < 7200:
+            seen = [self.last_group[0]]
+        return seen
+
+    def _begin(self, name, goal, incoming, group=False, join=False) -> str:
         if not self._busy.acquire(blocking=False):
             raise WhatsAppError("Zaten bir aramadayım.")
-        threading.Thread(target=self._whole_call, args=(name, goal, incoming, group), name="whatsapp-call", daemon=True).start()
+        threading.Thread(target=self._whole_call, args=(name, goal, incoming, group, join), name="whatsapp-call", daemon=True).start()
         return name
 
-    def _whole_call(self, name, goal, incoming, group=False) -> None:
+    def _whole_call(self, name, goal, incoming, group=False, join=False) -> None:
         problem = ""
         talk = None
         try:
             self.line.order("arm")
             self._room()
-            got = self.line.press("answer") if incoming else self.line.press("dial", name)
+            if join:
+                got = {}
+                for _ in range(8):                             # the chat has just been opened: its bar comes a moment later
+                    got = self.line.press("join", name)
+                    if got.get("ok"):
+                        break
+                    self.sleep(0.5)
+                if not got.get("ok"):
+                    seen = ", ".join(self.line.look().get("labels") or [])
+                    raise WhatsAppError("bu grupta süren bir arama göremedim; arama bitmiş olabilir ya da WhatsApp Web 'Katıl' düğmesini "
+                                        f"göstermiyor (gördüğüm arama düğmeleri: {seen or 'yok'})")
+            else:
+                got = self.line.press("answer") if incoming else self.line.press("dial", name)
             if not got.get("ok"):
                 seen = ", ".join(got.get("labels") or [])
                 raise WhatsAppError(f"arama düğmesini bulamadım (gördüklerim: {seen or 'yok'})")
             self.log(f"{name}: arama " + ("açılıyor" if incoming else "çalıyor"))
             self._connect(incoming)
-            talk = self.talk = Talk(self.line, name, goal, incoming, self, self.voice, clock=self.clock, group=group)
+            talk = self.talk = Talk(self.line, name, goal, incoming, self, self.voice, clock=self.clock, group=group, join=join)
             self.log(f"{name}: hat açık, konuşuyorum")
             talk.run()
         except Exception as e:                                 # noqa: BLE001 — told below, and the line is always closed

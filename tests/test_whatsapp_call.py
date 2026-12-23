@@ -153,6 +153,19 @@ class InChromium(unittest.TestCase):
         self.assertTrue(self.ask("press", what="answer")["ok"])
         self.assertEqual(self.page.evaluate("[constraintsSeen, window.wrong]"), [1, None])
 
+    def test_joining_a_call_that_is_going_on(self):
+        self.ask("arm")
+        self.page.evaluate("""() => { const m = document.getElementById('main');
+          m.insertAdjacentHTML('beforeend', '<div class="message-in"><div>Yaz kampı grubuna davet</div><button aria-label="Katıl" onclick="window.wrong = 1"></button></div>'); }""")
+        self.assertFalse(self.ask("press", what="join", data="Ahmet Usta")["ok"])   # an invitation is not a call
+        self.page.evaluate("""() => { document.getElementById('main').insertAdjacentHTML('beforeend', '<div class="message-in"><div><span>Görüntülü grup araması</span><span>3 kişi</span></div><button id="jn">Katıl</button></div>');
+          document.getElementById('jn').onclick = () => connectCall('audio');
+          document.getElementById('pane-side').innerHTML = '<div role="row"><span dir="auto" title="Aile">Aile</span><span>Devam eden görüntülü arama</span></div><div role="row"><span dir="auto" title="Can">Can</span><span>Cevapsız arama</span></div>'; }""")
+        self.assertEqual(self.ask("state")["joins"], ["Aile"])
+        self.assertFalse(self.ask("press", what="join", data="Başka Grup")["ok"])
+        self.assertTrue(self.ask("press", what="join", data="Ahmet Usta")["ok"])
+        self.assertEqual(self.page.evaluate("[constraintsSeen, window.wrong]"), [1, None])
+
     def test_dial_only_rings_the_chat_that_was_meant(self):
         self.ask("arm")
         self.assertFalse(self.ask("press", what="dial", data="Ayşe")["ok"])
@@ -223,6 +236,23 @@ class Desk(unittest.TestCase):
                 self.over(d)
                 self.assertIn("GROUP call", v.systems[0])
             self.assertEqual("answer" in line.did, yes)
+
+    def test_joining_late(self):
+        line = FakeLine()
+        d, v = self.desk(line, HELLO + BYE)
+        d.join("Aile", "dinle")
+        self.over(d)
+        self.assertIn("already going on", v.systems[0])
+        self.assertIn("GROUP call", v.systems[0])
+        self.assertNotIn("müsait değil", v.systems[0])
+        self.assertEqual(line.title, "Aile")
+        line = FakeLine()
+        d, v = self.desk(line, HELLO)
+        line.press = lambda what, title="": {"ok": False}
+        d.join("Aile", "dinle")
+        self.over(d)
+        self.assertTrue(any("süren bir arama göremedim" in x for x in d.ui.logs))
+        self.assertEqual(v.systems, [])
 
     def test_in_a_group_she_is_heard_only_when_addressed(self):
         line = FakeLine("ringing", name="Aile", group=True)
@@ -344,7 +374,7 @@ class Desk(unittest.TestCase):
     def test_words(self):
         for said, action in {"WhatsApp aramalarına sen bak": "calls_on", "WhatsApp aramalarına cevap ver": "calls_on", "WhatsApp aramalarına bakma": "calls_off",
                              "Aramayı sen aç": "answer", "Aramayı bana ver": "take", "Aramayı kapat": "hangup", "Ahmet'i ara": "", "Aramayı aç": "",
-                             "Aramayı dinleyeyim": "listen", "Ben de aramayı dinleyeyim": "listen", "Aramayı kulaklıkla dinleyeyim": "listen_headset",
+                             "Aramayı dinleyeyim": "listen", "Aramaya katıl": "join", "Grup aramasına katıl": "join", "Bende aramaya gireyim": "listen", "Aramaya sen de gir": "join", "Ben de aramayı dinleyeyim": "listen", "Aramayı kulaklıkla dinleyeyim": "listen_headset",
                              "Aramayı dinlemeyi bırak": "listen_off", "Müzik dinle": ""}.items():
             self.assertEqual(whatsapp_call_command(said), action, said)
 

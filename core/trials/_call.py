@@ -32,9 +32,9 @@ class FakeLine:
 
     def press(self, what, title=""):
         self.did.append(what)
-        self.title = title
+        self.title = title or getattr(self, "title", "")
         self.mic = 1
-        self.phase = {"answer": "talking", "dial": "dialing"}.get(what, "")
+        self.phase = {"answer": "talking", "join": "talking", "dial": "dialing"}.get(what, "")
         return {"ok": True}
 
     def order(self, cmd, **kw):

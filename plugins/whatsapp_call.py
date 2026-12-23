@@ -15,7 +15,7 @@ PLUGIN = {
     "name": "whatsapp_call",
     "description": (
         "FRIDAY SPEAKS on WhatsApp voice calls herself as the user's assistant. 'call' = ring a person and talk with them about goal "
-        "('Ahmet'i ara, yarın 3'e randevu al'); 'answer' = pick up the call ringing now; 'calls_on' / 'calls_off' = from now on answer "
+        "('Ahmet'i ara, yarın 3'e randevu al'); 'answer' = pick up the call ringing now; 'join' = enter a group call that is ALREADY going on (name = the group, may be left out); 'calls_on' / 'calls_off' = from now on answer "
         "incoming calls (one-to-one and group; the camera stays off) when the user does not; 'tell' = the user's words for the running call; 'take' = the "
         "user takes the call over with his own microphone; 'listen' = the user hears FRIDAY's calls live on the laptop, both "
         "sides (message='kulaklık' when he wears headphones), 'listen_off' ends that; 'hangup'; 'decline'; 'status'. What is on or running is known only "
@@ -24,7 +24,7 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "call | answer | calls_on | calls_off | tell | take | listen | listen_off | hangup | decline | status"},
+            "action": {"type": "STRING", "description": "call | answer | join | calls_on | calls_off | tell | take | listen | listen_off | hangup | decline | status"},
             "name": {"type": "STRING", "description": "call: the person or group, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "call: what to say or arrange, with every limit; calls_on: what to tell callers"},
             "message": {"type": "STRING", "description": "tell: what the user decided"},
@@ -55,16 +55,31 @@ def _background(desk, title, work):
     threading.Thread(target=go, daemon=True, name="whatsapp-call-work").start()
 
 
-def _call(desk, name, goal):
+def _spoken_group(name: str) -> str:
+    """"aile" for the group "Aile 🏡" when joining: here a group is always meant."""
+    from core import whatsapp_contacts as book
+    found = book.find_groups(name + " grubu")
+    return found[0] if len(found) == 1 else ""
+
+
+def _exact_group(name: str):
+    from core import whatsapp_contacts as book
+    return name if book.is_group(name) else None
+
+
+def _call(desk, name, goal, join=False):
     from core import action_risk, confirm
     from plugins.whatsapp import _who, group_words
-    person, problem = _who(name)
+    person, problem = ({"name": name, "phone": "", "group": True}, "") if join else _who(name)
     if problem:
         return problem
 
     def go():
         def ring():
             desk.line.prepare()
+            if join:
+                desk.join(person["name"], goal)
+                return f"{person['name']} aramasına katılıyorum"
             desk.dial(person["name"], person["phone"], goal, bool(person.get("group")))
             return f"{person['name']} aranıyor"
         _background(desk, "Arama", ring)
@@ -73,7 +88,7 @@ def _call(desk, name, goal):
     if action_risk.fold(person["name"]) in desk.approved:
         return go()
     return confirm.request(
-        "whatsapp_call", "FRIDAY bu kişiyi arasın mı?",
+        "whatsapp_call", "FRIDAY bu aramaya katılsın mı?" if join else "FRIDAY bu kişiyi arasın mı?",
         f"{'Grup' if person.get('group') else 'Kişi'}: {person['name']}" + (f" (+{person['phone']})" if person["phone"] else "") + f"\nKonu: {goal}\nFRIDAY kendini yapay zekâ "
         "asistanın olarak tanıtır ve konuşur. Bir daha onay sorulmaz." + group_words(person), go,
         risk=action_risk.Risk(action_risk.OUTBOUND, "WhatsApp'ta senin adına arama"))
@@ -134,11 +149,21 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not words:
                 return "Ne söyleyeyim?"
             return "Aramada iletiyorum." if desk.tell(words) else "Şu an konuştuğum bir arama yok."
+        if action == "join":
+            name = " ".join(str(p.get("name") or "").split())
+            if not name:
+                groups = desk.going_on()
+                if len(groups) != 1:
+                    return outcome.ask("whatsapp_call", "Which group's call should FRIDAY join?", options=", ".join(groups[:6]) or "unknown")
+                name = groups[0]
+            elif name not in desk.going_on() and _exact_group(name) is None:
+                name = _spoken_group(name) or name
+            return _call(desk, name, goal or "Aramaya katıl, dinle, sana sorulursa yardımcı ol; konuşulanları bana özetle.", join=True)
         if action == "call":
             name = " ".join(str(p.get("name") or "").split())
             if not name:
                 return "Kimi arayayım?"
             return _call(desk, name, goal or "Hâlini hatırını sor, kısaca sohbet et ve bir isteği varsa not al.")
-        return "call, answer, calls_on, calls_off, tell, take, listen, listen_off, hangup, decline ya da status."
+        return "call, answer, join, calls_on, calls_off, tell, take, listen, listen_off, hangup, decline ya da status."
     except Exception as e:                        # noqa: BLE001 — a plugin never raises
         return f"WhatsApp aramasında hata: {e}"

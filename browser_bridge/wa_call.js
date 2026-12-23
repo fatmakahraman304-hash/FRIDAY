@@ -10,7 +10,7 @@
     hangup: /^(end|leave|hang ?up|cancel)( the)? call$|^hang ?up$|^aramayı (bitir|sonlandır|kapat|iptal et)$|^aramadan (ayrıl|çık)$|^(çağrıyı|görüşmeyi) (bitir|sonlandır|kapat)$/i,
     dial: /^((start )?(a )?voice call|(sesli )?ara|sesli arama( başlat)?|sesli arama yap|call|start call|aramayı başlat)$/i,
   };
-  const JOIN = /^(join|open)( (voice |video )?call)?$|^(aramaya )?katıl$/i;       // group calls; only beside "decline" or in the call window
+  const JOIN = /^(join|open)( (the )?((group )?(voice |video )?)call)?$|^((sesli |görüntülü |grup )*aramaya )?katıl$/i;       // group calls; only beside "decline" or in the call window
   const ICON = {answer: /call-?accept|accept-?call|answer/i, decline: /call-?(decline|reject)/i, hangup: /call-?end|end-?call|hang-?up/i,
                 dial: /^(?!.*video).*(voice-?call|audio-?call|ic-call|^call$)/i};
   const NOT_NAME = /call|arama|arıyor|aranıyor|çalıyor|ringing|calling|whatsapp|görüntülü|sesli|encrypted|şifreli|^\d{1,2}:\d{2}(:\d{2})?$|mute|^from |^kimden|participant|katılımcı|mikrofon|sessiz|minimi|küçült/i;
@@ -52,17 +52,40 @@
       return {phase: /ringing|calling|connecting|çalıyor|aranıyor|bağlanıyor/i.test(all) ? 'dialing' : /\b\d{1,2}:\d{2}\b/.test(all) ? 'talking' : 'open',
               name: t.find(x => !NOT_NAME.test(x)) || ''};
     }
-    return {phase: '', labels: buttons().map(b => label(b) || icon(b)).filter(x => /call|ara|yanıt|cevap|redd|answer|accept|decline/i.test(x)).slice(0, 12)};
+    return {phase: '', joins: [...new Set(callsInList())], labels: buttons().map(b => label(b) || icon(b)).filter(x => /call|ara|yanıt|cevap|redd|answer|accept|decline/i.test(x)).slice(0, 12)};
+  }
+  // A call that is already going on in the open group: its "join" stands in a bar or on the call's own message. A bare
+  // "join" counts only beside words about a call (an invitation to a group or an event has one too); the newest is last.
+  function ongoing() {
+    const m = document.querySelector('#main');
+    return m ? buttons(m).filter(b => {
+      const t = label(b);
+      if (!JOIN.test(t) || /^open/i.test(t)) return false;
+      if (/call|arama/i.test(t)) return true;
+      for (let e = b.parentElement, i = 0; e && e !== m && i < 6; e = e.parentElement, i++) {
+        const c = e.cloneNode(true); c.querySelectorAll('button, [role="button"]').forEach(x => x.remove());
+        const words = clean([c.textContent, ...[...e.querySelectorAll('[aria-label]')].map(x => x.getAttribute('aria-label'))].join(' '));
+        if (/\bcall|arama/i.test(words)) return true;
+        if (words.length > 3) return false;            // the first words around it are about something else
+      }
+      return false;
+    }).pop() || null : null;
+  }
+  function callsInList() {                           // chats whose row says that a call is going on
+    return [...document.querySelectorAll('#pane-side [role="row"], #pane-side [role="listitem"]')]
+      .filter(r => /(ongoing|active)[^.]{0,20}call|(devam eden|süren)[^.]{0,20}arama|tap to join|katılmak için/i.test(clean(r.textContent)) ||
+                   buttons(r).some(b => JOIN.test(label(b))))
+      .map(r => r.querySelector('span[dir="auto"][title], span[title]')).filter(Boolean).map(t => clean(t.getAttribute('title')));
   }
   function press(what, title) {
-    if (what === 'dial') {                           // the chat may have changed since FRIDAY opened it: never ring somebody else
+    if (what === 'dial' || what === 'join') {                           // the chat may have changed since FRIDAY opened it: never ring somebody else
       const h = document.querySelector('#main header');
       const t = h && h.querySelector('[data-testid="conversation-info-header-chat-title"], span[dir="auto"][title], span[dir="auto"]');
       const now = t ? clean(t.getAttribute('title') || t.textContent) : '';
       if (!title || now.toLocaleLowerCase('tr') !== clean(title).toLocaleLowerCase('tr')) return {ok: false, why: 'başka sohbet açık', labels: []};
     }
     const root = what === 'dial' ? document.querySelector('#main header') : document;
-    let b = what === 'answer' ? ringer().answer : root && find(what, root);
+    let b = what === 'answer' ? ringer().answer : what === 'join' ? ongoing() : root && find(what, root);
     if (what === 'dial' && !b) b = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="application"]')].map(r => find('dial', r)).find(Boolean);
     if (!b) return {ok: false, why: 'düğme yok', labels: (root ? buttons(root) : []).map(x => label(x) || icon(x)).filter(Boolean).slice(0, 12)};
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(n => b.dispatchEvent(
@@ -86,7 +109,7 @@
     document.dispatchEvent(new CustomEvent('friday-call-in', {detail: JSON.stringify({...m, n: k})})); });
   async function handle(m) {
     if (m.cmd === 'state') return {...state(), page: await page({cmd: 'state'}), main: !!document.querySelector('#pane-side')};
-    if (m.cmd === 'press') return /^(answer|decline|hangup|dial)$/.test(m.what) ? press(m.what, m.data) : {ok: false};
+    if (m.cmd === 'press') return /^(answer|decline|hangup|dial|join)$/.test(m.what) ? press(m.what, m.data) : {ok: false};
     if (m.cmd === 'confirm') return confirmDial();
     if (/^(arm|disarm|audio|hush|handover|listen)$/.test(m.cmd)) return page({cmd: m.cmd, data: m.data});
     return {ok: false};

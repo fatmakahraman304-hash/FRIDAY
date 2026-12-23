@@ -2207,6 +2207,8 @@ class FridayLive:
         from core import whatsapp_call
         from plugins import whatsapp_call as tool
         desk = whatsapp_call.get(self.ui)
+        if action == "join" and desk.ringing:
+            action = "answer"
         if (action == "answer" and not desk.ringing) or (action in ("take", "hangup") and desk.talk is None):
             return False                              # no WhatsApp call: the words mean something else
         if not tool.called_lately():

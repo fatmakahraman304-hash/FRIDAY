@@ -71,7 +71,8 @@ _CALLS = [(re.compile(r"(?:friday )?(?:lutfen )?(?:" + rx + r")(?: lutfen| artik
     (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) (?:dinlemeyi birak|dinlemeyecegim|dinleme)|dinlemeyi birak", "listen_off"),
     (r"(?:whats? ?ap+ )?arama(?:yi|lari|larini) kulaklik(?:la|tan) (?:ben de |bende )?dinle(?:yeyim|yecegim)?", "listen_headset"),
     (r"(?:whats? ?ap+ )?(?:ben de |bende )?arama(?:yi|lari|larini) (?:ben de |bende )?dinle(?:yeyim|yecegim|mek istiyorum)?|"
-     r"(?:ben de |bende |beni de )?aramaya (?:gireyim|gir|al)|aramaya beni de al", "listen"),
+     r"(?:ben de |bende )?aramaya gireyim|(?:ben de |bende |beni de )aramaya al|aramaya beni de al", "listen"),
+    (r"(?:whats? ?ap+ )?(?:aramaya|grup aramasina) (?:sen )?(?:de )?(?:gir|katil|dahil ol)", "join"),
     (r"(?:whats? ?ap+ )?aramayi (?:kapat|bitir|sonlandir)", "hangup"))]
 
 
