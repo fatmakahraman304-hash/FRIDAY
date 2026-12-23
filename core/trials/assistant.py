@@ -79,6 +79,19 @@ def _memory(_tmp):
     return True, "kaydetti, buldu, listeledi, unuttu"
 
 
+@trial("memory_past")
+def _memory_past(_tmp):
+    from memory import memory_manager as mm
+    mm.remember("sister_name_trial", "Elif", "relationships")
+    mm.remember("sister_name_trial", "Zeynep", "relationships")
+    out = mm.search_memory("kız kardeşimin adı ne")
+    need("Zeynep" in out, "Türkçe soru İngilizce notu bulamadı")
+    need("önceden: Elif" in out, "eski değer unutulmuş")
+    mm.forget("sister_name_trial", "relationships")
+    need("Elif" not in mm.search_memory("kardeş"), "unut denince geçmişi kaldı")
+    return True, "Türkçe soruyla bulundu, eskisi tarihiyle söylendi, unutunca ikisi de gitti"
+
+
 @trial("memory_ui", "ekransız pencere")
 def _memory_ui(_tmp):
     from memory import memory_manager as mm

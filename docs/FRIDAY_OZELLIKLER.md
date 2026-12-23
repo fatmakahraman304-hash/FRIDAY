@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-209 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+211 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -81,6 +81,7 @@
 ## H. Hafıza ve kişisel asistan
 - Kalıcı hafızaya kaydetme / unutma — `save_memory`
 - Hafızada arama, geri çağırma — `recall_memory`
+- Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme
 - Oturumlar arası özet ve devamlılık
 - Konuşma geçmişinde arama — `search_history`
 - Hafızanın Ayarlar'da görünmesi
@@ -246,6 +247,7 @@
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Tam Yetki ve onay sistemi — `full_authority/status`
+- Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
 - Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
 - Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
