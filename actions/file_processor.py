@@ -16,6 +16,7 @@ Supported types:
   pptx    → summarize, extract_text, to_pdf
 """
 
+from core.swallowed import note as _swallowed
 import os
 import re
 import json
@@ -218,6 +219,12 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
                         text += page.extract_text() + "\n"
             except ImportError:
                 return ""
+        if not text.strip():                                       # a scan: read with Windows' own recognition, where there is one
+            try:
+                from core.library import read
+                text = "\n".join(t for _place, t in read(path)).strip()
+            except Exception as exc:
+                _swallowed(exc)
         return text[:max_chars]
 
     if action in ("summarize", "extract_text", "translate_hint", "analyze", "reformat"):

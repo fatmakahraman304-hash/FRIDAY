@@ -26,6 +26,8 @@ MAX_UNPACKED = 300 * 1024 * 1024       # an Office file is a zip: what it would 
 MAX_CHARS = 3_000_000                  # of one file
 MAX_FILES = 20_000
 PIECE = 900
+MAX_SCANS = 60                         # pages of one file read with the machine's eye
+UNREAD = "yazı yok (taranmış resim olabilir)"
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "site-packages", "appdata", "$recycle.bin", "windows"}
 SECRET = re.compile(r"(?i)parola|sifre|şifre|password|passwd|secret|credential|kurtarma.?kod|recovery|\.env|private.?key|cuzdan|cüzdan|seed.?phrase")
 STALE = 15 * 60                        # look for changed files again after this long
@@ -102,6 +104,16 @@ def _check_zip(p: Path) -> None:
             raise ValueError("açılınca çok büyüyen dosya")
 
 
+def _has_picture(page) -> bool:
+    """An empty page is empty; one with a picture on it may be a scan."""
+    try:
+        things = page["/Resources"].get_object().get("/XObject")
+        return any(x.get_object().get("/Subtype") in ("/Image", "/Form") for x in (things.get_object() if things else {}).values())
+    except Exception as exc:
+        _swallowed(exc)
+        return False
+
+
 def read(p: Path):
     """[(place, text)] of one file: the place is what the user would look for — a page, a sheet, a slide, a heading."""
     kind = p.suffix.lower()
@@ -110,8 +122,12 @@ def read(p: Path):
         doc = PdfReader(str(p))
         if doc.is_encrypted and not doc.decrypt(""):
             raise ValueError("parolalı PDF")
-        for i, page in enumerate(doc.pages, 1):
-            yield f"sayfa {i}", page.extract_text() or ""
+        texts = [page.extract_text() or "" for page in doc.pages]
+        scans = [i for i, t in enumerate(texts, 1) if len(t.strip()) < 5 and _has_picture(doc.pages[i - 1])]
+        from core import pdf_ocr
+        seen = pdf_ocr.read(p, scans[:MAX_SCANS])
+        for i, t in enumerate(texts, 1):
+            yield (f"sayfa {i} ({pdf_ocr.MARK})", seen[i]) if seen.get(i, "").strip() else (f"sayfa {i}", t)
     elif kind == ".docx":
         _check_zip(p)
         from docx import Document
@@ -176,7 +192,9 @@ def refresh(roots: list[Path] | None = None, stop=None) -> dict:
     roots = folders() if roots is None else roots
     out = {"read": 0, "kept": 0, "gone": 0, "bad": 0}
     with closing(_open()) as db:
-        known = {p: (i, s) for i, p, s in db.execute("SELECT id,path,stamp FROM files")}
+        known = {p: (i, s, n) for i, p, s, n in db.execute("SELECT id,path,stamp,note FROM files")}
+        from core import pdf_ocr
+        eyes = pdf_ocr.available()
         for p in _files(roots):
             if stop is not None and stop.is_set():
                 return out                                         # stopped half way: nothing not yet seen counts as gone
@@ -186,7 +204,7 @@ def refresh(roots: list[Path] | None = None, stop=None) -> dict:
                 _swallowed(exc)
                 continue
             old, stamp = known.pop(str(p), None), f"{st.st_mtime_ns}:{st.st_size}"
-            if old and old[1] == stamp:
+            if old and old[1] == stamp and not (eyes and old[2] == UNREAD):      # a scan passed over before this computer could read one
                 out["kept"] += 1
                 continue
             note, rows, size = "", [], 0
@@ -200,7 +218,7 @@ def refresh(roots: list[Path] | None = None, stop=None) -> dict:
                         note = "yalnız baş tarafı okundu"
                         break
                 if not rows:
-                    note = "yazı yok (taranmış resim olabilir)"
+                    note = UNREAD if not eyes else "yazı yok; taranmış sayfa da okunamadı"
             except Exception as exc:
                 note, rows = f"okunamadı: {str(exc)[:80] or type(exc).__name__}", []
                 out["bad"] += 1
@@ -215,7 +233,7 @@ def refresh(roots: list[Path] | None = None, stop=None) -> dict:
             out["read"] += 1
         # A drive that is not plugged in is not a deleted folder: its files stay in the index.
         away = [r for r in roots if not r.is_dir()]
-        for p, (i, _s) in known.items():
+        for p, (i, _s, _n) in known.items():
             if any(Path(p).is_relative_to(r) for r in away):
                 continue
             with db:

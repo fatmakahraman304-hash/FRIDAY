@@ -12,6 +12,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from core.library import KINDS, read
+from core.pdf_ocr import MARK
 
 MAX_UNITS = 12_000
 _END = re.compile(r"(?<=[.!?;:])\s+(?=[A-ZÇĞİÖŞÜ0-9“\"(•\-–])")
@@ -60,7 +61,7 @@ def units(path: Path, edges: set[str] = frozenset()) -> list[tuple[str, str]]:
         out = [(p, " ".join(part.split())) for p, t in pages for line in t.split("\n") for part in _END.split(line)]
     out = [(p, s) for p, s in out if re.search(r"\w", s)]
     if not out:
-        raise CompareError(f"{path.name} içinde yazı yok (taranmış görüntü olabilir)")
+        raise CompareError(f"{path.name} içinde yazı yok (taranmış görüntü olabilir; bu bilgisayar okuyamadı)")
     if len(out) > MAX_UNITS:
         raise CompareError(f"{path.name} çok uzun ({len(out)} cümle)")
     return out
@@ -125,7 +126,8 @@ def compare(old: Path, new: Path) -> dict:
             came.remove(y)
             moved.append((a[x][0], b[y][0], b[y][1]))
     return {"old": old.name, "new": new.name, "same": same, "changed": [c for _y, c in sorted(changed, key=lambda c: c[0])],
-            "added": [b[y] for y in sorted(came)], "removed": [a[x] for x in sorted(gone)], "moved": moved}
+            "added": [b[y] for y in sorted(came)], "removed": [a[x] for x in sorted(gone)], "moved": moved,
+            "scan": sorted({f.name for f, u in ((old, a), (new, b)) if any(MARK in place for place, _s in u)})}
 
 
 def total(d: dict) -> int:
@@ -133,6 +135,11 @@ def total(d: dict) -> int:
 
 
 def report(d: dict, limit: int = 0) -> str:
+    text = _report(d, limit)
+    return text + (f"\n\nDikkat: {', '.join(d['scan'])} taranmış; harf ve rakamı makine okudu, küçük farklar okuma hatası olabilir. Aslına bak." if d.get("scan") else "")
+
+
+def _report(d: dict, limit: int = 0) -> str:
     def cut(rows):
         return (rows[:limit], len(rows) - limit) if limit and len(rows) > limit else (rows, 0)
     if not total(d):

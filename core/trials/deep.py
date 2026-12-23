@@ -1056,6 +1056,31 @@ def _expenses(tmp):
     return True, "tutarları kuruşuyla topladı, sınırı söyledi, para birimlerini karıştırmadı; yalnız bu bilgisayarda tuttu"
 
 
+@trial("scanned_pdf")
+def _scanned_pdf(tmp):
+    """A PDF that is only a picture of text. On Windows it is really read by Windows; elsewhere, or without a recognition language, the reading is a stand-in and said to be."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from core import library, pdf_ocr
+    sheet = Image.new("RGB", (1240, 1754), "white")
+    ImageDraw.Draw(sheet).text((110, 160), "Contract period 120 days", fill="black", font=ImageFont.load_default(size=44))
+    pdf = tmp / "tarama.pdf"
+    sheet.save(pdf, "PDF", resolution=150)
+    before = pdf.read_bytes()
+    real = pdf_ocr.available()
+    if real:
+        need("120 days" in pdf_ocr.read(pdf, [1]).get(1, ""), "Windows taranmış sayfayı okuyamadı")
+        place, text = next(iter(library.read(pdf)))
+    else:
+        import types
+        rows = [{"language": "tr"}, {"page": 1, "lines": ["Contract period 120 days"]}]
+        with patch.object(pdf_ocr, "_run", lambda *_a, **_k: rows), patch.object(pdf_ocr, "_known", {}), patch.object(pdf_ocr, "os", types.SimpleNamespace(name="nt")):
+            place, text = next(iter(library.read(pdf)))
+    need("taranmış" in place and "120 days" in text, f"taranmış sayfa okunmadı ya da belirtilmedi: {place} {text[:80]}")
+    need(pdf.read_bytes() == before, "belgeyi değiştirdi")
+    return True, f"taranmış sayfayı Windows okudu ({pdf_ocr.language()})" if real else "bu bilgisayarda yazı tanıma yok; bağlantı sahte okuyucuyla denendi"
+
+
 @trial("same_core")
 def _same_core(_tmp):
     """The phone's core is the laptop's: same parts, same places, fed by the same load."""
