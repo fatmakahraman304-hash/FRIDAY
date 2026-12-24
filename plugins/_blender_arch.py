@@ -648,9 +648,9 @@ def furnish(b, plan):
                 side = min(dist, key=dist.get)
                 wall = {"S": (at[0], y0 - 0.06), "N": (at[0], y1 + 0.06), "W": (x0 - 0.06, at[1]), "E": (x1 + 0.06, at[1])}[side]
                 inward = {"S": (0, 1), "N": (0, -1), "W": (1, 0), "E": (-1, 0)}[side]
-                cx, cy = wall[0] + inward[0] * 0.1, wall[1] + inward[1] * 0.1
+                cx, cy = wall[0] + inward[0] * 0.07, wall[1] + inward[1] * 0.07       # its back reaches an outer wall too, whose face lies 6 cm further
                 z = f.z + l.get("z", 1.95 if kind == "mirror" else 1.3)
-                size = (0.3, 0.08, 0.08) if side in ("S", "N") else (0.08, 0.3, 0.08)
+                size = (0.3, 0.14, 0.08) if side in ("S", "N") else (0.14, 0.3, 0.08)
                 lamp = box(name, size, (cx, cy, z), bevel=0.01)
                 assign(lamp, m["light"])
                 made.append(lamp)
