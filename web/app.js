@@ -380,7 +380,7 @@ S.name = "FRIDAY";
   // can be answered. Not read on every sync — only when searching.
   // Desktop side: core/sync_hub.py (archive_*).
   const Archive = {
-    pending: Kept.list('friday_arch_q', ['text']), last: 0, busy: false,
+    pending: Kept.list('friday_arch_q', ['text', 'ts']).map(t => Kept.fit(t, { ts: '', text: '', device: '', role: 'user' })), last: 0, busy: false,
     queue(t) { this.pending.push(t); this.save(); if (this.pending.length >= 16) this.flush(); },
     save() { Kept.put('friday_arch_q', this.pending.slice(-400)); },
     async id() {

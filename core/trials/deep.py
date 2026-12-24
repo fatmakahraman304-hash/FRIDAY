@@ -90,6 +90,55 @@ def _live(_tmp):
     return True, f"oturum {len(names)} araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı"
 
 
+@trial("whole_exchange", "sahte pencere, ses yok")
+def _whole_exchange(_tmp):
+    """From the user's words to what is said after: the call goes through every gate, the question is answered by voice, and the result comes back to be told."""
+    from core import confirm, hold, provenance
+    from core.activity import status_of
+    _main, live = _session()
+    shown, told = [], []
+    live.plugin_say = told.append
+
+    def turn(said, tool="", reply=None, /, **args):
+        """The user says it, the model makes the call; `reply` is what the user says to the question."""
+        live._last_user_text, live._last_user_at = said, time.monotonic()
+        provenance.user_said(said)
+        got = str((asyncio.run(live._execute_tool(types.SimpleNamespace(name=tool, args=args, id="1"))).response or {}).get("result", "")) if tool else ""
+        if reply:
+            told.clear()
+            need(confirm.hear(reply, time.monotonic()), f"'{reply}' sözü cevap sayılmadı: {said}")
+            _until(lambda: told or confirm._pending is None and reply.startswith("hayır"), 4)
+        return got
+    done = lambda _key, title, result: live.plugin_say(confirm.told(title, result))                                      # noqa: E731 — as main.run binds it
+    with patch.object(confirm, "_show_cb", lambda *a: shown.append(a)), patch.object(confirm, "_hide_cb", None), patch.object(confirm, "_log_cb", None), \
+            patch.object(confirm, "_done_cb", done), patch.object(hold, "on", lambda: False):
+        need("süt" in turn("listeye süt ve ekmek yaz", "todo_list", action="add", item="süt, ekmek"), "liste yazılmadı")
+        need("PENDING" in turn("listeyi temizle", "todo_list", "evet sil", action="clear"), "liste sorulmadan silindi")
+        need(told and "2 madde silindi" in told[0], f"evetten sonra ne olduğu söylenmedi: {told}")
+        turn("statik kartı ekle", "flashcards", action="add", deck="Statik", question="M?", answer="K")
+        turn("statik kartlarını sil", "flashcards", "hayır kalsın", action="remove", deck="Statik")
+        need("1 kart" in turn("kartlarım neler", "flashcards", action="list"), "hayır denince sildi")
+        turn("statik kartlarını sil", "flashcards", "evet", action="remove", deck="Statik")
+        need(told and "silindi" in told[0], f"sonuç söylenmedi: {told}")
+        turn("filtre kahve severim", "save_memory", category="preferences", key="kahve", value="filtre")
+        need("Nothing is stored" in turn("çay sevdiğimi unut", "save_memory", category="preferences", key="çay", remove=True), "olmayan kayıt için soru sordu")
+        need("PENDING" in turn("kahveyi unut", "save_memory", "evet sil", category="notes", key="kahve", remove=True) and "filtre" in shown[-1][1], "başka bölümdeki kayıt bulunmadı")
+        turn("çay için sayaç kur", "timers", action="start", duration="20 dakika", label="çay")
+        turn("makarna için 10 dakika", "timers", action="start", minutes=10, name="makarna")
+        need("NOT EXECUTED" in turn("makarnayı durdur", "timers", action="cancel", foo="makarna"), "okunmayan adla bütün sayaçları durdurdu")
+        turn("çayı durdur", "timers", action="cancel", label="çay")
+        left = turn("ne kaldı", "timers", action="list")
+        need("makarna" in left and "çay" not in left, f"yanlış sayaç durdu: {left}")
+        need("no step called" in turn("kim yazmış", "whatsapp", action="unread"), "olmayan adım 'soru sordun' diye geri çevrildi")
+        n = len(shown)
+        need("PENDING" in turn("bilgisayarı kapat", "pc_extra", action="power", op="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
+        told.clear()
+        confirm.resolve(False, shown[-1][2])
+        need(_until(lambda: told and "said no" in told[0], 3), "ekranda hayır denince konuşma bilmiyor")
+        need(status_of(turn("dolar kaç lira", "currency", amount=1, base="USD", targets="TRY")) == "fail", "internet yokken yapılmış saydı")
+    return True, "söz, araç, soru, sözlü evet/hayır ve sonuç baştan sona denendi; yanlış adla sayaç durmadı, kapatma sözle onaylanmadı"
+
+
 @trial("research_full", "sahte sayfalar ve model")
 def _research_full(tmp):
     """Plan → read → record → review → write, with the real engine; an invented quote is marked, not trusted."""

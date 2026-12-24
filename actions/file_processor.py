@@ -799,6 +799,10 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         parameters = {**parameters, "file_path": str(hit)}
     if not path.is_file():
         return f"Path is not a file: {file_path_str}"
+    from core.file_health import problem
+    spoilt = problem(path)
+    if spoilt:
+        return f"failed: {spoilt}"
 
     file_type   = _detect_type(path)
     action      = (parameters.get("action") or "").lower().strip()
@@ -851,9 +855,8 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         # or a text file can carry anything its author put there, including a
         # sentence addressed to whatever reads it — so what comes out of one
         # goes to the model marked as data. See core/outcome.untrusted().
-        return outcome.untrusted(f"file:{path.suffix.lstrip('.') or 'text'}",
-                                 result) if result else outcome.done(
-            "file_processor", file=path.name, note="nothing to report")
+        told = outcome.untrusted(f"file:{path.suffix.lstrip('.') or 'text'}", result) if result else outcome.done("file_processor", file=path.name, note="nothing to report")
+        return f"failed: {told}" if re.match(r"(?:Could not|Invalid JSON|[A-Z][\w ]{2,30} failed:)", str(result or "")) else told
     except Exception as e:
         import traceback
         traceback.print_exc()

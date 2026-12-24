@@ -136,6 +136,8 @@ def _csv(text: str) -> list:
 
 def import_file(path) -> dict:
     path = Path(str(path)).expanduser()
+    if not path.is_file():
+        raise ValueError(f"'{path.name}' bir dosya değil ya da yerinde yok")
     text = path.read_text("utf-8-sig", errors="replace")
     people = _csv(text) if path.suffix.lower() == ".csv" else _vcf(text)
     if not people:

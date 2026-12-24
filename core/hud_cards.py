@@ -157,8 +157,17 @@ def _detail(args: dict, keys: tuple[str, ...]) -> str:
 def _failed(result: str) -> bool:
     text = str(result or "")
     low = text.lower()
-    return (low.startswith(("status=failed", "tool '", "error", "hata", "not executed"))
-            or "status=failed" in low[:80] or " failed:" in low[:120])
+    if (low.startswith(("status=failed", "tool '", "error", "hata", "not executed"))
+            or "status=failed" in low[:80] or " failed:" in low[:120]):
+        return True
+    from core.activity import status_of              # "açılamadı", "… bulamadım": no green tick beside a sentence that says it was not done
+    return status_of(text) == "fail" or (status_of(text) == "warn" and not text.startswith("status=") and not _asks(text))
+
+
+def _asks(result: str) -> bool:
+    from core.activity import status_of
+    text = str(result or "")
+    return status_of(text) == "warn" and bool(re.match(r"[^.!\n]{2,160}\?(?:\s|$)", text))
 
 
 def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id: str = "") -> dict | None:
@@ -255,7 +264,7 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
     else:
         text = str(result or "")
         card["state"] = ("waiting" if text.startswith(("STILL RUNNING", "[STARTED]", "status=started"))
-                         or "status=ask" in text[:40] or "status=pending" in text[:40]
+                         or "status=ask" in text[:40] or "status=pending" in text[:40] or _asks(text)
                          else "fail" if _failed(text) else "ok")
     return card
 

@@ -664,3 +664,25 @@ def _odd_saved_data(_tmp):
     kept = statefile.fit({"battery": None, "name": 5}, {"battery": statefile.Maybe(0.0), "name": ""})
     need(kept == {"name": "5"}, "bilinmeyen pil %0 sayıldı")
     return True, "bozuk satır atlandı, sağlamlar okundu; yarım kalan dosyada son sağlam kopya kullanıldı"
+
+
+@trial("broken_files")
+def _broken_files(tmp):
+    """An empty download, a half PDF, a picture called .docx, a password: the reason is said in words, never the library's."""
+    import zipfile
+
+    from PIL import Image
+
+    from core.activity import status_of
+    Image.new("RGB", (30, 20), (9, 99, 9)).save(tmp / "cephe.png")
+    png = (tmp / "cephe.png").read_bytes()
+    with zipfile.ZipFile(tmp / "arsiv.xlsx", "w") as z:
+        z.writestr("a.txt", "x")
+    for name, data, word in (("bos.pdf", b"", "boş"), ("yarim.pdf", b"%PDF-1.4\n1 0 obj\n<<", "yarım"), ("rapor.docx", png, "PNG resmi"), ("arsiv.xlsx", None, "Excel belgesi yok"),
+                             ("parolali.docx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600, "parolalı"), ("yarim.png", png[:40], "yarım"), ("ses.mp3", b"merhaba", "düz yazı")):
+        if data is not None:
+            (tmp / name).write_bytes(data)
+        said = use("file_processor", {"file_path": str(tmp / name), "action": "info"})
+        need(word in said and status_of(said) == "fail" and "zip file" not in said and "identify" not in said, f"{name}: {said[:160]}")
+    need("30" in use("file_processor", {"file_path": str(tmp / "cephe.png"), "action": "info"}), "sağlam resim okunmadı")
+    return True, "boş, yarım, yanlış uzantılı ve parolalı dosyada neyin yanlış olduğu Türkçe söylendi"

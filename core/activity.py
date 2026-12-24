@@ -17,6 +17,7 @@ gone through it — the count is real activity, never decoration.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
+import re
 import threading
 import time
 from collections import deque
@@ -177,8 +178,19 @@ def node_for_tool(name: str, args: dict | None = None) -> str:
     return _TOOL_NODE.get(name, "tasks")
 
 
+# What a tool says in plain words when it did not do it: "açılamadı", "anlayamadım", "gönderilemedi" (could not), "… bulunamadı", "not found".
+# Only the first sentence counts: "3 dosya taşındı. Biri açılamadı" was done.
+_COULD_NOT = re.compile(r"\b(?!bulamad|bulunamad)\w{2,}(?:amad[ıi]|emed[ıi])(?:m|k|lar|ler)?\b|\b(?:başarısız|reddedildi|ulaşılamıyor|yapamam|yapamıyorum|izleyemiyorum|ekleyemem)\b|"
+                        r"\bhata(?:sı)?\s*:(?!\s*(?:yok|0|%))|\baccess denied\b|^unknown (?:tool|action|\w+ operation)|\b(?:is|was|are) not (?:available|connected|installed|supported)\b|"
+                        r"\bnot a file\b|\berrno \d|^invalid\b", re.I)
+# It looked and there was nothing by that name, or it asked something back: neither done nor broken.
+_NOTHING = re.compile(r"\b(?:bulamad[ıi]m?|bulunamad[ıi])\b|\bnot found\b|\b(?:böyle|öyle|adında|diye)\b.{0,60}\byok\b", re.I)
+_DONE = re.compile(r"^[^:?]{0,60}\w(?:d[ıiuü]|t[ıiuü])\s*:")
+_WRAP = re.compile(r"^<<<UNTRUSTED[^>]*>>>\s*")
+
+
 def status_of(result) -> str:
-    """'fail', 'warn' or 'ok' from a tool's result, using core.outcome's lines."""
+    """'fail', 'warn' or 'ok' from a tool's result, using core.outcome's lines — and, where a tool answers in plain words, the words."""
     text = str(result or "").lstrip()
     if text.startswith("status=started "):
         return "info"
@@ -191,7 +203,12 @@ def status_of(result) -> str:
         return "fail"
     if low.startswith("tool '") and "' failed:" in low:      # main.py's exception wrapper
         return "fail"
-    return "ok"
+    if text.startswith(("status=", "[", "<<<", "NOT EXECUTED", "STILL RUNNING")):
+        return "ok"                                          # a line of its own kind, or a page's words: not judged by them
+    first = re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0]
+    if _COULD_NOT.search(first[:240]):
+        return "fail"
+    return "warn" if _NOTHING.search(first[:240]) or (first.endswith("?") and len(first) < 160 and not _DONE.search(first)) else "ok"
 
 
 def record(node: str, text: str, status: str = "ok", count: bool = True) -> None:

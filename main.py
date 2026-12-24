@@ -2220,11 +2220,15 @@ class FridayLive:
                 print(f"[SelfCheck] {exc}")
         try:                                   # learning from its own mistakes, with every tool
             from core import tool_lessons
-            ok_now = activity.status_of(result) == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
-            learned = tool_lessons.record(fc.name, args, ok_now, str(result))
+            state = activity.status_of(result)
+            ok_now = state == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
+            asked_back = state == "warn" and not str(result).startswith("status=")      # "Hangi gün?", "… bulamadım": nothing was called wrongly
+            learned = None
+            if not asked_back:
+                learned = tool_lessons.record(fc.name, args, ok_now, str(result))
             if learned:
                 print(f"[Lessons] learned: {learned['tool']} {learned['bad']} → {learned['good']}")
-            elif not ok_now and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING")):
+            elif not ok_now and not asked_back and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING")):
                 cure = tool_lessons.hint(fc.name, args)
                 if cure:
                     resp.response["result"] = f"{result}\n{cure}"

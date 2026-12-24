@@ -241,7 +241,9 @@ def create_folder(path: str, name: str = "") -> str:
         target = (base / name) if name else base
         if not _is_safe_path(target):
             return f"Access denied: {target}"
-        already = target.exists()
+        already = target.is_dir()
+        if target.exists():
+            return f"Folder already exists: {target.name}" if already else f"Could not create folder: a file called {target.name} is already there. Ask for another name."
         target.mkdir(parents=True, exist_ok=True)
         # Only offer to undo a folder we actually made. "mkdir -p" on something
         # that was already there is not a change, and undoing it would delete a
@@ -415,6 +417,9 @@ def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
             return why
         if not target.is_file():
             return f"Not a file: {target.name}"
+        from core.file_health import problem
+        if spoilt := problem(target):
+            return f"failed: {spoilt}"
 
         content = _words_of(target)
         if len(content) > max_chars:
