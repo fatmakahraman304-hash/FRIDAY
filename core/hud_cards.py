@@ -198,7 +198,7 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
                 "detail": _detail(args, ("city",)), "state": "fail"}
 
     if tool == "reminder":
-        if phase != "end" or _failed(result):
+        if phase != "end" or not str(result or "").startswith("Hatırlatma kuruldu"):          # a question, a list or a cancellation sets nothing
             return None
         when = " ".join(x for x in (str(args.get("date") or ""), str(args.get("time") or "")) if x)
         return {"id": cid, "kind": "info", "title": "HATIRLATMA KURULDU", "icon": "⏰",
