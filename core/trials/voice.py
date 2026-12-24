@@ -183,6 +183,34 @@ def _echo(_tmp):
                   f"yeniden açılınca ilk cümlesi {first[0] - 1.0:.1f} saniyede kesildi")
 
 
+@trial("snap", "kayıtlı şıklatma sesleri")
+def _snap(_tmp):
+    """Asleep, she does not wake for typing or for people talking, and does for every one of four real finger snaps."""
+    from pathlib import Path
+
+    import numpy as np
+
+    from core.snap_wake import SnapDetector
+    rng, snaps = np.random.default_rng(2), np.load(Path(__file__).with_name("snaps.npy")).astype(float) / 20000
+
+    def woken(sound):
+        ear, z = SnapDetector(16000), np.clip(sound, -32768, 32767).astype(np.int16)
+        return sum(ear.feed(z[i:i + 1024]) for i in range(0, len(z), 1024))
+    room = rng.normal(size=160000) * 20
+    typing, t = room.copy(), 0.5
+    while t < 9.5:
+        at, key = int(t * 16000), rng.normal(size=1600) * np.exp(-np.arange(1600) / rng.uniform(60, 160))
+        typing[at:at + len(key)] += (key / np.abs(key).max() * 9000)[:len(typing) - at]
+        t += rng.uniform(0.09, 0.3)
+    need(not woken(typing), "yanında yazı yazılınca uyandı")
+    need(not woken(room + _speech(9, 120, 10.0, 16000) * 12000), "yanında konuşulunca uyandı")
+    for n, snap in enumerate(snaps, 1):
+        sound = room[:48000].copy()
+        sound[16000:16000 + len(snap)] += snap * 6000
+        need(woken(sound) == 1, f"{n}. şıklatma duyulmadı")
+    return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı"
+
+
 @trial("whisper", "sahte ses modeli")
 def _whisper(_tmp):
     import numpy as np
