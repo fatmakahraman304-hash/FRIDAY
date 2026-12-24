@@ -196,6 +196,11 @@ def _order(words: list[str]) -> bool:
     return False
 
 
+# "Ahmet'e yaz geç kalıyorum", "anneme mesaj at akşam geliyorum": who, the order, and then the message in the user's own words.
+# What follows is what is to be written, not something being told to FRIDAY; "Ahmet'e yaz dedim" is.
+_DICTATED = re.compile(r"^(?:\w+ ){0,4}?(?!(?:bana|sana|bize|size|buraya|oraya|suraya|nereye)\b)\w*(?:e|a)(?: \w+(?:tan|ten|dan|den))? (?:(?:bir |bi )?(?:mesaj|mail|sms) (?:at|yaz|gonder|cek)|yaz|soyle|ilet|bildir|haber ver)\b (?!d[ei]|demi|mi\b|mu\b|mis|mus|diye\b|da$|de$|sana$|sene$)\w+")
+
+
 def _told(t: str) -> bool:
     return any(m.group(0) not in _TOLD_NOT for m in _TOLD.finditer(t))
 
@@ -216,6 +221,8 @@ def kind(text: str) -> str:
         return "chat"
     if re.match(r"^nerede kaldi\w* (oradan )?(devam|basla|surdur)", t2):
         return "task"                                    # "nerede kaldıysak devam et": a place, not a question
+    if _DICTATED.match(re.sub(r"^(?:friday|jarvis|hey|ya|hadi|lutfen|tamam|evet|simdi) ", "", t.replace("'", ""))):
+        return "task"
     order = _order(words) or bool(_NEED.search(t2)) or bool(_EN_ORDER.search(t2) and not mark)
     particle = bool(_PARTICLE.search(t2))
     asks = particle or bool(_ASK.search(t2)) or mark or bool(_HOW_EN.search(t2))
@@ -302,14 +309,36 @@ _LOOK_ACTIONS = {"status", "list", "inspect", "info", "get", "read", "search", "
                  "errors", "logs", "report"}
 
 
+# What each tool only looks up, counts or tells, where its own word for it is not in the list above. Without a row here a
+# question about it ("bu ay ne harcadım", "kaç basamak olur", "günüm nasıl geçti") was answered with NOT EXECUTED.
+# "*": every step of that tool. tests/test_questions_answered.py asks them one by one.
+_LOOKS = {
+    "web_search": "*", "day_report": "*", "site_tools": "*", "native_diagnostics": "*", "capacity_simulation": "*", "window_flash": "*", "plugin_review": "*", "normal_map": "*",
+    "control_center": "*", "expenses": {"summary"}, "project_memory": {"ask", "brief"}, "timers": {"watch"}, "meeting_notes": {"last"}, "doc_compare": {"compare"}, "ifc_model": {"compare"},
+    "file_controller": {"largest", "disk_usage"}, "disk_cleanup": {"scan"}, "youtube_video": {"summarize", "get_info", "trending"}, "pc_extra": {"windows", "processes", "clipboard", "wifi"},
+    "pc_security": {"password_check"}, "smart_home": {"timers"}, "deadlines": {"plan"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts"},
+    "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
+    "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
+    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
+    "coding_setup": {"metrics", "nvidia"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
+    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*", "core_modes": "*", "thinking_studio": {"resolve"},
+}
+_LOOK_OPS = {"", "list", "top", "read", "status"}
+_APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")
+_APP_ACTS = re.compile(r"(?:^|_)(SEND|CREATE|DELETE|UPDATE|INSERT|ADD|REMOVE|MOVE|TRASH|PATCH|MODIFY|POST|REPLY|WRITE|UPLOAD|SHARE|ARCHIVE|MARK|SET|RUN|EXECUTE|CLEAR|EDIT|INVITE|ACCEPT|CANCEL)(?:_|$)")
+
+
 def is_read_only(name: str, args: dict | None = None) -> bool:
     """A tool call that only looks. An explicit action decides first (todo_list action=add changes
     things, blender_studio action=status only looks); without one, the tool's name does."""
-    if name in ("studio_utilities", "core_modes"):
-        return True
-    if name == "thinking_studio" and (args or {}).get("action") == "resolve":
-        return True
     args = args or {}
+    step = next((v for key in ("action", "mode", "operation") if (v := str(args.get(key) or "").lower().strip())), "")
+    looks = _LOOKS.get(name)
+    if looks and (looks == "*" or step in looks):
+        return str(args.get("op") or "").lower().strip() in _LOOK_OPS
+    if name == "apps" and step == "run":                       # "bugün takvimimde ne var": reading a calendar or a mailbox
+        slug = str(args.get("tool_slug") or "").upper()
+        return bool(_APP_LOOKS.search(slug)) and not _APP_ACTS.search(slug)
     for key in ("action", "mode", "op", "command"):
         v = str(args.get(key) or "").lower().strip()
         if v:
