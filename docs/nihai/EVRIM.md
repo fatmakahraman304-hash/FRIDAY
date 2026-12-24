@@ -320,6 +320,9 @@ sayfasının videoları "gündem" diye okunabilirdi. Bilgisayarın ham hata söz
 Türkçe cümleye çevrilir. Arayüz turu yavaş açılan pencereyi bir kez arayıp vazgeçiyor, öylece bekleyebiliyordu. Boş GitHub
 yayın isteği için onay penceresi çıkıyordu; yeniden başlatma, kapatma ve Wi-Fi onayları İngilizceydi.
 
+Yeni yetenek öğrenme, yalıtımlı bilgisayarda hiç denenmiyormuş; artık araç yazılır, onaysız çalışmadığı ve onaydan sonra doğru
+sonuç verdiği görülür. Denemeler birkaç süreçte yan yana yürür (iki çekirdekte 120 → 48 saniye, üç süreçle).
+
 **Denenemeyen.** Denemeler sahte servislerle ve bu bilgisayarın dışına kapalı çalışır: gerçek WhatsApp, Telegram, Composio
 hesabı, gerçek mikrofon ve oda, gerçek TV ancak sahibinin bilgisayarında doğrulanır.
 

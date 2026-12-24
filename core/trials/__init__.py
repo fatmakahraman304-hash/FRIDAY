@@ -124,12 +124,47 @@ def run(names=(), timeout: float = 900.0) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
+_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice", "chess_play")
+
+
+def run_side_by_side(parts: int | None = None) -> dict:
+    """All trials, shared out over a few processes (each its own copy): the audit's other rows wait for them, and on the
+    owner's laptop one after another takes minutes. The long ones are dealt out first so no process gets them all."""
+    from concurrent.futures import ThreadPoolExecutor
+    parts = max(1, min(3, (os.cpu_count() or 2) // 2)) if parts is None else parts
+    if parts == 1:
+        return run()
+    names = [*load(), *_apart()]
+    names.sort(key=lambda n: _LONG.index(n) if n in _LONG else len(_LONG))
+    with ThreadPoolExecutor(parts) as pool:
+        got = list(pool.map(run, [names[i::parts] for i in range(parts)]))
+    return _joined(got)
+
+
+def _joined(results: list[dict]) -> dict:
+    """The rows of several runs as one: all must have ended well, and what they reached is added up."""
+    out: dict = {}
+    for got in results:
+        out.update({n: r for n, r in got.items() if n not in ("*", COVER)})
+    ends = [got.get("*", {}) for got in results]
+    out["*"] = {"ok": all(e.get("ok") for e in ends), "detail": " · ".join(e.get("detail", "") for e in ends if not e.get("ok"))[:400]}
+    covers = [got[COVER] for got in results if COVER in got]
+    if covers:
+        calls = sorted({tuple(c) for row in covers for c in row.get("calls", [])})
+        code: dict = {}
+        for row in covers:
+            for file, names in (row.get("code") or {}).items():
+                code.setdefault(file, set()).update(names)
+        out[COVER] = {"ok": True, "detail": f"{len(calls)} araç işlemi", "calls": calls, "code": {f: sorted(n) for f, n in sorted(code.items())}}
+    return out
+
+
 def outcomes(refresh: bool = False) -> dict:
     global _cache
     with _lock:
         at, got = _cache
         if refresh or not got or time.monotonic() - at > KEEP_S:
-            got = run()
+            got = run_side_by_side()
             _cache = (time.monotonic(), got)
         return got
 

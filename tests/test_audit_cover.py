@@ -44,6 +44,25 @@ class Measure(unittest.TestCase):
         self.assertNotIn("kod dosyası", ac.verdict({**row, "code": {}})[1])
 
 
+class SideBySide(unittest.TestCase):
+    def test_several_runs_are_one_result(self):
+        from core import trials
+        a = {"x": {"ok": True}, "*": {"ok": True, "detail": "son satır"}, trials.COVER: {"ok": True, "calls": [["lamp", "on"]], "code": {"core/a.py": ["x"]}}}
+        b = {"y": {"ok": False}, "*": {"ok": False, "detail": "çöktü"}, trials.COVER: {"ok": True, "calls": [["lamp", "on"], ["lamp", "off"]], "code": {"core/a.py": ["y"]}}}
+        got = trials._joined([a, b])
+        self.assertEqual((got["*"]["ok"], got["*"]["detail"]), (False, "çöktü"))          # a run that died is not hidden by the others
+        self.assertEqual(len(got[trials.COVER]["calls"]), 2)
+        self.assertEqual(got[trials.COVER]["code"], {"core/a.py": ["x", "y"]})
+        self.assertIn("y", got)
+
+    def test_every_trial_is_run_exactly_once(self):
+        from core import trials
+        dealt = []
+        with mock.patch.object(trials, "run", lambda names=(): dealt.extend(names) or {"*": {"ok": True}}):
+            trials.run_side_by_side(3)
+        self.assertEqual(sorted(dealt), sorted([*trials.load(), *trials._apart()]))
+
+
 class Honest(unittest.TestCase):
     def test_every_exception_is_a_real_file_with_a_reason(self):
         for name, why in ac.NOT_HERE.items():
