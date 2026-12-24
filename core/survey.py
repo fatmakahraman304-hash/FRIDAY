@@ -24,6 +24,15 @@ def number(value, low: float, high: float) -> float | None:
     return round(n, 3) if math.isfinite(n) and low <= n <= high else None
 
 
+def length(value, low: float, high: float) -> float | None:
+    """A length in metres, also when it was given in centimetres: 320 for a room is 3,20 m, for a room is never 320 m."""
+    n = number(value, low, high)
+    if n is None:
+        cm = number(value, high, 100 * high)
+        n = number(cm / 100, low, high) if cm and cm >= 100 else None
+    return n
+
+
 def clean(text, size: int) -> str:
     return re.sub(r"\s*[|/]\s*", " ", " ".join(str(text or "").split()))[:size].strip()
 

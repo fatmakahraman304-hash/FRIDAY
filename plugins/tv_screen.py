@@ -82,10 +82,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             def _play():
                 from core import remote_control
                 vid, title = remote_control.youtube_id(value)
-                if not vid:
-                    _log(player, f"'{value}' için video bulunamadı.")
-                    return
-                _log(player, srv.send_to_screen("video", vid, title or value))
+                said = srv.send_to_screen("video", vid, title or value) if vid else f"'{value}' için video bulunamadı."
+                _log(player, said)
+                if not vid and hasattr(player, "request_say"):          # "it is opening" was already said
+                    player.request_say("[TV — kullanıcıya bir cümleyle söyle] " + said)
             if not srv._screen_ws:
                 return srv.send_to_screen("video", "x")       # explains how to pair a TV
             threading.Thread(target=_play, daemon=True, name="tv-video").start()
@@ -99,8 +99,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return srv.send_to_screen("url", value)
 
         if action in ("image", "picture", "resim"):
-            if not value.startswith(("http://", "https://")):
-                return "Resim için bir internet adresi lazım."
+            if not value.startswith(("http://", "https://")):            # a picture from this computer: the last one drawn, or a file by its name
+                from core import places
+                from plugins.send_to_device import run as send
+                hit = places.file(value)[0] if value else None
+                if value and hit is None:
+                    return f"'{value}' adında bir resim bulamadım."
+                return send({"device": "tv", "what": "image", "image_path": str(hit or "")}, player)
             return srv.send_to_screen("image", value)
 
         if action in ("text", "yazi", "yazı"):

@@ -43,18 +43,21 @@ def send(mac: str, broadcast: str = "255.255.255.255") -> None:
 
 
 def find(saved: dict, name: str) -> tuple[str, str] | None:
-    n = (name or "").casefold().strip()
+    from core.turkish import find as named
+    from core.turkish import fold
+    n = fold(name)
     if not saved:
         return None
     if not n and len(saved) == 1:
         return next(iter(saved.items()))
     for k, v in saved.items():
-        if k.casefold() == n:
+        if fold(k) == n:
             return k, v
     for k, v in saved.items():
-        if n and (n in k.casefold() or k.casefold() in n):
+        if n and (n in fold(k) or fold(k) in n):
             return k, v
-    return None
+    near = named(n, saved) if n else []
+    return (near[0], saved[near[0]]) if len(near) == 1 else None
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:

@@ -61,12 +61,8 @@ def news_payload(query: str = "") -> dict:
 
 
 def _home_city() -> str:
-    try:
-        from memory.memory_manager import load_memory
-        city = (load_memory().get("identity") or {}).get("city") or {}
-        return str(city.get("value") if isinstance(city, dict) else city or "").strip()
-    except Exception:
-        return ""
+    from core.open_data import home_city
+    return home_city()
 
 
 def weather_payload(city: str = "") -> dict:

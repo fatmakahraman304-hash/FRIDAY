@@ -42,22 +42,31 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "add":
             if not item:
                 return "Listeye neyi ekleyeyim?"
-            mm.remember(PREFIX + item[:120], "açık", "notes")
-            return f"Listeye eklendi: {item}"
+            from core.turkish import fold
+            from core.turkish import items as split
+            have, new, old = {fold(k[len(PREFIX):]) for k in items}, [], []
+            for one in split(item) or [item]:                       # "süt, ekmek ve yumurta": three things to tick off
+                (old if fold(one) in have else new).append(one)
+                have.add(fold(one))
+            for one in new:
+                mm.remember(PREFIX + one[:120], "açık", "notes")
+            return ". ".join(t for t in (f"Listeye eklendi: {', '.join(new)}" if new else "", f"Zaten listede: {', '.join(old)}" if old else "") if t)
         if action == "done":
-            def folded(text):
-                return text.translate(str.maketrans("Iİ", "ıi")).casefold()
-            q = folded(item)
-            matches = [k for k in items if q and q in folded(k[len(PREFIX):])]
-            exact = [k for k in matches if folded(k[len(PREFIX):]) == q]
-            matches = exact or matches
-            if len(matches) > 1:
-                return "Hangi maddeyi tamamladın? " + ", ".join(k[len(PREFIX):] for k in matches)
-            if not matches:
-                return "Listede böyle bir madde bulamadım."
-            hit = matches[0]
-            mm.forget(hit, "notes")
-            return f"Tamamlandı, listeden çıktı: {hit[len(PREFIX):]}"
+            from core.turkish import find, fold
+            from core.turkish import items as split
+            names, done, asked, lost = [k[len(PREFIX):] for k in items], [], [], []
+            whole = next((n for n in names if fold(n) == fold(item)), None)
+            for one in [item] if whole or not item else split(item):
+                number = one.strip().rstrip(".").removesuffix("numara").strip()
+                hits = [names[int(number) - 1]] if number.isdigit() and 1 <= int(number) <= len(names) else find(one, names)
+                if not hits:
+                    hits = [n for n in names if len(fold(one)) > 2 and fold(one) in fold(n)]
+                (done if len(hits) == 1 else asked if hits else lost).append(hits[0] if len(hits) == 1 else ", ".join(hits) if hits else one)
+            for name in dict.fromkeys(done):
+                mm.forget(PREFIX + name, "notes")
+            said = [f"Tamamlandı, listeden çıktı: {', '.join(dict.fromkeys(done))}" if done else "", f"Hangi maddeyi tamamladın? {'; '.join(asked)}" if asked else "",
+                    ("Listede böyle bir madde bulamadım" + (f": {', '.join(x for x in lost if x)}" if any(lost) else "") + ".") if lost else ""]
+            return ". ".join(t for t in said if t)
         if action == "clear_done":
             return "Tamamlanan maddeler zaten listeden çıkarılıyor. Açık görevlerin korunuyor."
         if action == "clear":

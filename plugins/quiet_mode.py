@@ -4,6 +4,9 @@ The state and rules are core/quiet.py; FRIDAY holds back everything it would
 volunteer and tells it in one short report when quiet ends.
 """
 from __future__ import annotations
+
+import re
+
 from core.swallowed import note as _swallowed
 
 PLUGIN = {
@@ -13,13 +16,14 @@ PLUGIN = {
         "offers, check-ins, news wait and are told in one short report afterwards); reminders still come and "
         "it still answers when spoken to. 'bir saat rahatsız etme', 'toplantıdayım', 'film izliyorum, sessiz "
         "ol', 'ben söyleyene kadar sessiz', 'sessiz modu kapat', 'sessiz mod açık mı'. "
-        "action: on | off | status. minutes: how long (omit for 'until I say'). reason: optional, e.g. 'meeting'. "
+        "action: on | off | status. minutes: how long, or until: a clock ('akşam 8'e kadar'); omit both for 'until I say'. reason: optional, e.g. 'meeting'. "
         "listen=false for a meeting or a phone call ('toplantıdayım', 'telefondayım', 'görüşmedeyim'): FRIDAY also "
         "stops listening so other people's words are not taken as commands, and wakes by itself when it ends."
     ),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "on | off | status"},
         "minutes": {"type": "NUMBER", "description": "on: how many minutes; omit for until the user ends it"},
+        "until": {"type": "STRING", "description": "on: until this clock today, HH:MM"},
         "reason": {"type": "STRING", "description": "on: why (meeting, film, call …), optional"},
         "listen": {"type": "BOOLEAN", "description": "on: false = also stop listening (meetings, calls)"},
     }, "required": ["action"]},
@@ -33,6 +37,17 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "on":
             minutes = parameters.get("minutes")
             minutes = float(minutes) if minutes not in (None, "") else None
+            if minutes is None and str(parameters.get("until") or "").strip():
+                from datetime import datetime, timedelta
+
+                from core import turkish
+                now, at = datetime.now(), turkish.clock(re.sub(r"(?:['’]?(?:e|a|ye|ya))?\s*kadar$", "", str(parameters["until"]).strip()))
+                if at is None:
+                    return "Saat kaça kadar? Anlayamadım; sessiz mod açılmadı."
+                end = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
+                minutes = ((end if end > now else end + timedelta(days=1)) - now).total_seconds() / 60
+                if minutes > quiet.MAX_HOURS * 60:
+                    return f"{at} bugün geçti ya da {quiet.MAX_HOURS} saatten uzak; sessiz mod açılmadı. Saat kaça kadar?"
             listen = parameters.get("listen")
             listen = True if listen is None else str(listen).lower() not in ("false", "0", "no")
             quiet.start(minutes, str(parameters.get("reason") or ""), listen=listen)

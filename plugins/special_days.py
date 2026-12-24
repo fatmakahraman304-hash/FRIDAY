@@ -44,8 +44,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "add, list ya da remove."
         if not items:
             return "Kayıtlı önemli gün yok."
-        hits = [e for e in items if _fold(name) in _fold(e[0])] if name else items
-        hits = [e for e in hits if _fold(e[0]) == _fold(name)] or hits
+        from core.turkish import pick
+        hits = pick(name, items, lambda e: e[0])
         if not hits:
             return "Bu adla bir gün bulamadım. Kayıtlı olanlar: " + ", ".join(e[0] for e in items) + "."
         if action == "list":

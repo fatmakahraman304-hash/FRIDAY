@@ -775,6 +775,10 @@ def find_device(name: str, devs: list[dict] | None = None) -> dict | None:
     for d in devs:
         if n in str(d.get("name", "")).casefold():
             return d
+    from core.turkish import find
+    called = find(name, [str(d.get("name", "")) for d in devs if d.get("name")])            # "ipadime", "salon televizyonuna"
+    if len(called) == 1:
+        return next(d for d in devs if d.get("name") == called[0])
     kind = next((k for k, words in _KIND_WORDS if any(w in n for w in words)), None)
     if not kind:
         return None

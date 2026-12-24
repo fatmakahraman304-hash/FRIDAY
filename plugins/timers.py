@@ -36,7 +36,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 t = timers.start(seconds, name)
             except ValueError as exc:
                 return f"Kuramadım: {exc}."
-            return f"Başladı: {t['name']}, {timers.span(seconds)}; {time.strftime('%H:%M', time.localtime(t['end']))}'de çalacak."
+            from core.turkish import at
+            what = timers.span(seconds) if not name else f"{t['name']}, {timers.span(seconds)}"
+            return f"Başladı: {what}; {at(time.strftime('%H:%M', time.localtime(t['end'])))} çalacak."
         if action == "list":
             items = timers.load()
             return "\n".join(f"{t['name']}: {timers.span(t['end'] - time.time())} kaldı" for t in items) or "Çalışan sayaç yok."

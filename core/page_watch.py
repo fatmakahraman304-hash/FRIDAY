@@ -140,7 +140,8 @@ def remove(name: str) -> list[str]:
     q = fold(name)
     with _lock:
         items = load()
-        gone = [w for w in items if q and (q in fold(w["name"]) or q in fold(w.get("about", "")) or q in fold(w["url"]))]
+        from core.turkish import pick
+        gone = [w for w in items if q and (q in fold(w["name"]) or q in fold(w.get("about", "")) or q in fold(w["url"]))] or (pick(name, items, lambda w: w["name"]) if q else [])
         if len(gone) == 1:
             _save([w for w in items if w is not gone[0]])
     return [w["name"] for w in gone]

@@ -53,6 +53,13 @@ def folder_for(name: str = "", create: bool = False) -> Path | None:
         if want in _slug(p.name):
             return p
     other = _other_root() / want
+    if not (other / FILE).is_file():                               # "avlulu" is the "Avlulu Ev" there already is, also when something is written to it
+        from core.turkish import alike, fold
+        root = _other_root()
+        have = [p.parent for p in root.glob(f"*/{FILE}")] if root.is_dir() else []
+        near = [f for f in have if all(any(alike(w, x) for x in fold(load(f)["name"] or f.name).split()) for w in fold(name).split())]
+        if len(near) == 1:
+            return near[0]
     return other if create or (other / FILE).is_file() else None
 
 
@@ -136,6 +143,10 @@ def parse_day(text: str) -> str:
             continue
     m = re.fullmatch(r"(\d{1,2})[./](\d{1,2})", text)
     if not m:
+        from core import turkish
+        got = turkish.day(text)
+        if got:
+            return got.isoformat()
         raise ValueError(f"tarih anlaşılamadı: {text}")
     today = date.today()
     for year in range(today.year, today.year + 9):            # 29.02 may be years away
@@ -146,6 +157,16 @@ def parse_day(text: str) -> str:
         if day >= today:
             return day.isoformat()
     raise ValueError(f"böyle bir gün yok: {text}")
+
+
+def has_need(folder: Path, name: str) -> bool:
+    return any(_same_need(name, have) for have in load(folder)["needs"])
+
+
+def _same_need(said: str, have: str) -> bool:
+    """"maketi" is the "maket" that was asked for."""
+    from core.turkish import alike
+    return _norm(have) == _norm(said) or _norm(said) in _norm(have) or alike(said, have)
 
 
 def set_deadline(folder: Path, day: str) -> str:
@@ -161,7 +182,7 @@ def set_need(folder: Path, name: str, done: bool | None = False) -> str:
 
     def change(d):
         for have in d["needs"]:
-            if _norm(have) == _norm(name) or (done is not False and _norm(name) in _norm(have)):
+            if _norm(have) == _norm(name) or (done is not False and _same_need(name, have)):
                 kept[0] = have
         if done is None:
             d["needs"].pop(kept[0], None)

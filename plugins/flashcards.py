@@ -122,7 +122,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     return confirm.request("flashcards", f"{name} konusu silinsin mi?", f"{len(pool)} kart ve ne kadar bildiğinin kaydı gider.", drop, risk=Risk(DELETE, "kart silme"))
                 return "Hangi kart? Sorusunu söyle."
             q = fc.fold(text("question"))
-            hits = [c for c in pool if fc.fold(c["q"]) == q] or [c for c in pool if q in fc.fold(c["q"])]
+            from core.turkish import pick
+            hits = [c for c in pool if fc.fold(c["q"]) == q] or pick(q, pool, lambda c: c["q"])
             if len(hits) != 1:
                 return "Bu soruyla kart bulamadım." if not hits else "Hangisi? " + "; ".join(c["q"] for c in hits[:4])
             if action == "mark":

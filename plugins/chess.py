@@ -113,7 +113,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from core.chess_game import get_game
         game = get_game()
         p = parameters or {}
-        action = str(p.get("action") or "open").strip().lower()
+        action = str(p.get("action") or ("move" if str(p.get("move") or "").strip() else "open")).strip().lower()
         if action == "open":
             _show(player)
             return outcome.done("chess", **_state(game))

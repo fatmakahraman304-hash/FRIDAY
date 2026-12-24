@@ -26,8 +26,12 @@ def _fold(text: str) -> str:
 
 def _pick(items, name):
     """The entries a spoken name means: the exact one, else those containing it, else (no name) all of them."""
+    from core.turkish import find
     q = _fold(name)
     hits = [e for e in items if q and q in _fold(e[0])]
+    if q and not hits:                                            # "villanın", "villayı"
+        near = find(name, [e[0] for e in items])
+        hits = [e for e in items if e[0] in near]
     return [e for e in hits if _fold(e[0]) == q] or hits if q else list(items)
 
 
@@ -41,12 +45,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from datetime import date
 
         from core import deadlines as dl
+        from core.turkish import day as day_said
+        from core.turkish import upper
         from memory import memory_manager as mm
         p = parameters or {}
         action, name = str(p.get("action") or "list").strip().lower(), " ".join(str(p.get("name") or "").split())[:80]
         today, items = date.today(), dl.entries(mm.load_memory())
         if action == "add":
-            day = dl.parse_day(p.get("date"))
+            day = dl.parse_day(p.get("date")) or day_said(p.get("date"), today)
             if not name:
                 return "Neyin teslimi olduğunu söyle, yazayım."
             if day is None:
@@ -77,7 +83,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if not steps:
             return f"{hit}: {dl.left(day, today)}. Araya aşama koyacak gün yok; önce olmazsa olmaz paftaları bitirmek gerekir."
         text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim"
-        _show(player, f"{hit.upper()} — ÇALIŞMA PLANI", text)
+        _show(player, f"{upper(hit)} — ÇALIŞMA PLANI", text)
         return f"{hit} için plan ({dl.left(day, today)}):\n{text}"
     except Exception as exc:
         return f"Teslim listesine ulaşamadım: {exc}"

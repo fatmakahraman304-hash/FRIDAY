@@ -63,7 +63,7 @@ def check_url(url: str) -> str:
     try:
         infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
     except socket.gaierror:
-        raise Refused(f"'{host}' does not resolve") from None
+        raise Refused(f"'{host}' adresi bulunamadı (does not resolve)") from None
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved

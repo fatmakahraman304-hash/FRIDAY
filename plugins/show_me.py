@@ -69,8 +69,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Bana gösterdiğin bir iş yok."
         if action == "list":
             return "\n".join(f"{r['goal']}: {len(r['steps'])} adım ({r.get('app') or '?'})" for r in shown)
-        hits = [r for r in shown if name.casefold() in r["goal"].casefold()] if name else shown
-        hits = [r for r in hits if r["goal"].casefold() == name.casefold()] or hits
+        from core.turkish import pick
+        hits = pick(name, shown, lambda r: r["goal"])
         if len(hits) != 1:
             return ("Hangisi? " if hits else "Bu adla gösterdiğin bir iş yok. Olanlar: ") + ", ".join(r["goal"] for r in hits or shown) + "."
         r = hits[0]

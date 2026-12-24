@@ -88,7 +88,7 @@ def _project_tool(tmp):
     with patch.object(pm, "folder_for", lambda *_a, **_k: folder), patch.object(pm, "all_folders", lambda: [folder]):
         use("project_memory", {"action": "note", "project": "Villa", "text": "merdiven kuzeyde", "why": "salon ışık alsın"})
         need("salon ışık alsın" in use("project_memory", {"action": "ask", "project": "Villa", "question": "Merdiven neden kuzeyde?"}), "karar nedeniyle söylenmedi")
-        need("2031-05-10" in use("project_memory", {"action": "deadline", "project": "Villa", "day": "2031-05-10"}) and pm.load(folder)["deadline"] == "2031-05-10", "teslim günü yazılmadı")
+        need("10 Mayıs" in use("project_memory", {"action": "deadline", "project": "Villa", "day": "2031-05-10"}) and pm.load(folder)["deadline"] == "2031-05-10", "teslim günü yazılmadı")
         use("project_memory", {"action": "deadline", "project": "Villa", "day": "2031-02-31"})
         need(pm.load(folder)["deadline"] == "2031-05-10", "takvimde olmayan gün teslimi bozdu")
     return True, "kararı nedeniyle söyledi, teslim gününü yazdı, olmayan günü kabul etmedi"

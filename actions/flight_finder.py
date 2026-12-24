@@ -57,6 +57,10 @@ def _parse_date(raw: str) -> str:
     m = re.match(r"\d{4}-\d{2}-\d{2}", raw)
     if m:
         return m.group(0)
+    from core import turkish
+    said = turkish.day(raw, today.date())          # "haftaya cuma", "ayın 15'i"
+    if said:
+        return said.strftime("%Y-%m-%d")
     for fmt in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%m/%d/%Y"):
         try:
             return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
@@ -178,6 +182,17 @@ def _parse_flights_with_gemini(
         print(f"[FlightFinder] ⚠️ Gemini parse failed: {e}")
         return []
 
+def _price(text) -> float:
+    """"1.250,50 TL" and "₺1,300" compared as sums, not as strings of digits."""
+    t = re.sub(r"[^\d.,]", "", str(text)).strip(".,")
+    if m := re.fullmatch(r"(\d{1,3}(?:[.,]\d{3})+)(?:[.,](\d{1,2}))?", t):
+        t = re.sub(r"[.,]", "", m[1]) + "." + (m[2] or "0")
+    try:
+        return float(t.replace(",", ".")) or float("inf")
+    except ValueError:
+        return float("inf")
+
+
 def _format_spoken(
     flights:     list[dict],
     origin:      str,
@@ -186,8 +201,8 @@ def _format_spoken(
 ) -> str:
     if not flights:
         return (
-            f"I couldn't find any flights from {origin} to {destination} "
-            f"on {date}. The page may not have loaded correctly."
+            f"status=unverified No flight from {origin} to {destination} on {date} could be read from the page. "
+            "That does not mean there is none: say that the page is open in the browser for the user to look at, and do not make up a flight or a price."
         )
 
     lines = [f"Here are the top flights from {origin} to {destination} on {date}."]
@@ -215,7 +230,7 @@ def _format_spoken(
     if priced:
         cheapest = min(
             priced,
-            key=lambda x: int(re.sub(r"[^\d]", "", str(x["price"])) or "999999"),
+            key=lambda x: _price(x["price"]),
         )
         lines.append(
             f"The cheapest option is {cheapest.get('airline')} "
@@ -270,7 +285,8 @@ def _format_text_report(
 def _save_to_desktop(content: str, origin: str, destination: str) -> str:
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"flights_{origin}_{destination}_{ts}.txt".replace(" ", "_")
-    desktop  = Path.home() / "Desktop"
+    from core import places
+    desktop  = places.known("desktop")
     desktop.mkdir(parents=True, exist_ok=True)
     filepath = desktop / filename
 
@@ -314,6 +330,8 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
     return_date = _parse_date(return_raw) if return_raw else None
     if not date or return_raw and not return_date:
         return f"I could not tell which day '{return_raw if date else date_raw}' is. Ask the user for the day and month."
+    if date < datetime.now().strftime("%Y-%m-%d") or return_date and return_date < date:
+        return f"status=failed {'The return day ' + return_date + ' is before the departure' if return_date and return_date < date else 'The day ' + date + ' has passed'}. Ask the user for the right day."
 
     if player:
         player.write_log(f"✈ Uçuş arıyorum: {origin} → {destination} · {date}")
@@ -375,11 +393,11 @@ TOOL = {
             },
             "date": {
                 "type": "STRING",
-                "description": "Departure date (any format)"
+                "description": "Departure day, YYYY-MM-DD"
             },
             "return_date": {
                 "type": "STRING",
-                "description": "Return date for round trips"
+                "description": "Return day for round trips, YYYY-MM-DD"
             },
             "passengers": {
                 "type": "INTEGER",

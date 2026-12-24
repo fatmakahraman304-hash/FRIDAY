@@ -44,7 +44,8 @@ def _save(decks: dict) -> None:
 def deck_named(decks: dict, name: str) -> str | None:
     q = fold(name).strip()
     exact = [d for d in decks if fold(d) == q]
-    near = [d for d in decks if q and q in fold(d)]
+    from core.turkish import pick
+    near = pick(q, decks) if q else []                                           # "statiği" for "Statik"
     return exact[0] if exact else near[0] if len(near) == 1 else None
 
 

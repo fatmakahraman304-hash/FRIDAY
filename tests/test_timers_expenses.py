@@ -60,7 +60,9 @@ class Timers(Base):
 
 class Junk(Base):
     def test_what_is_not_a_number_or_a_file_gets_a_plain_answer(self):
-        for minutes in ("on", "nan", "inf", "1e999", {"a": 1}, -3):
+        self.assertIn("Başladı", _kit.use("timers", {"action": "start", "minutes": "on"}))                     # "on dakika"
+        timers.cancel("")
+        for minutes in ("çok", "nan", "inf", "1e999", {"a": 1}, -3):
             said = _kit.use("timers", {"action": "start", "minutes": minutes})
             self.assertNotIn("error:", said, minutes)
         self.assertEqual(timers.load(), [])
@@ -90,7 +92,7 @@ class Yearly(Base):
 class Ledger(Base):
     def test_sums_the_way_they_are_written_here(self):
         for text, want in (("850", 85000), ("1.250,50", 125050), ("1250.5", 125050), ("12.500", 1250000), ("1,250.75", 125075), ("12.500 TL", 1250000), ("₺99,90", 9990), ("0,335", None), ("12,500", None), ("1,250,000", 125000000),
-                           ("0", None), ("-5", None), ("", None), ("beş yüz", None), ("1.2.3", None), ("99999999999", None)):
+                           ("0", None), ("-5", None), ("", None), ("beş yüz", 50000), ("iki bin beş yüz lira", 250000), ("20 dolar", 2000), ("çok", None), ("1.2.3", None), ("99999999999", None)):
             self.assertEqual(ex.kurus(text), want, text)
         self.assertEqual([ex.tl(n) for n in (85000, 125050, 5)], ["850 TL", "1.250,50 TL", "0,05 TL"])
 

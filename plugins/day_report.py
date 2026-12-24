@@ -27,9 +27,10 @@ def focus_today(log: list, today: date | None = None) -> tuple[int, float]:
     now = time.time()
     for s in log or []:
         if datetime.fromtimestamp(s.get("start", 0)).date() == today:
-            n += 1
             end = s.get("end") or now
-            minutes += max(0.0, min(end, now) - s["start"]) / 60
+            spent = max(0.0, min(end, now) - s["start"]) / 60
+            n += spent >= 1                              # started and stopped at once is not a round
+            minutes += spent
     return n, max(0.0, minutes)
 
 
