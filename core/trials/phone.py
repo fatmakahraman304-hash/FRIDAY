@@ -1,0 +1,259 @@
+"""Trials of FRIDAY's own page as phone, tablet, TV, projector and watch, in this computer's Chrome.
+
+The page is the shipped web/ folder. Every service it talks to (the shared memory, the model, weather, maps) is a stand-in
+answered inside the browser; anything else is refused, so nothing leaves the computer.
+"""
+from __future__ import annotations
+
+import contextlib
+import datetime
+import functools
+import http.server
+import json
+import re
+import threading
+import time
+from pathlib import Path
+
+from core.trials import need, trial
+
+WEB = Path(__file__).resolve().parents[2] / "web"
+KINDS = {"phone": (430, 932, True), "tablet": (1180, 820, True), "tv": (1920, 1080, False), "projector": (1920, 1080, False), "watch": (396, 484, True)}
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def _now(hours: float = 0) -> str:
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class Cloud:
+    """The shared memory: files in a dictionary. The laptop in it answers every command it is given."""
+
+    def __init__(self):
+        self.commands: list[tuple[str, dict]] = []
+        self.files = {
+            "memory.json": "{}", "recent.json": "[]",
+            "images.json": json.dumps([{"id": "g1", "prompt": "taş duvarlı ev", "url": "https://img.test/ev.png", "from": "Laptop", "ts": _now(5)}]),
+            "projects-pcX.json": json.dumps({"computer": "Laptop", "projects": [{"id": 1, "title": "Kafe sitesi", "status": "devam ediyor", "updated": _now(1)}]}),
+            "archive.json": json.dumps({"gist": "arsiv"}),
+            "device-pcX.json": json.dumps({"id": "pcX", "name": "Laptop", "kind": "pc", "seen": _now(), "active": True, "commands": True, "cpu": 12, "ram": 40}),
+            "device-tvX.json": json.dumps({"id": "tvX", "name": "Salon TV", "kind": "tv", "seen": _now(), "active": True}),
+        }
+
+    def write(self, files: dict) -> None:
+        for name, f in files.items():
+            if f is None:
+                self.files.pop(name, None)
+                continue
+            self.files[name] = f["content"]
+            m = re.match(r"cmd-(\w+)-", name)
+            if m:
+                item = json.loads(f["content"])
+                self.commands.append((m.group(1), item))
+                if m.group(1) == "pcX":
+                    box = json.loads(self.files.get("outbox-pcX.json", "[]"))
+                    self.files["outbox-pcX.json"] = json.dumps(box + [{"id": item["id"], "reply": "yapıldı", "state": "bitti", "ts": _now()}])
+
+
+def _answers(cloud: Cloud):
+    """(address pattern, answer). The model draws, reads and searches; the rest is weather, money and places."""
+    cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "ETag"}
+
+    def reply(body):
+        def go(route):
+            if route.request.method == "OPTIONS":
+                return route.fulfill(status=204, headers=cors)
+            data = body(route.request) if callable(body) else body
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json", "ETag": f'"{time.time()}"'}, body=data if isinstance(data, str) else json.dumps(data))
+        return go
+
+    def gist(req):
+        if req.method == "PATCH":
+            if "/arsiv" in req.url:
+                return {}
+            cloud.write(json.loads(req.post_data or "{}").get("files", {}))
+            return {}
+        if req.url.split("?")[0].endswith("/arsiv"):
+            day = _now(24)
+            return {"files": {f"history-{day[:7]}.json": {"content": json.dumps([{"ts": day, "role": "user", "text": "ahşap cephe istiyorum", "device": "Laptop"}])}}}
+        return {"files": {k: {"content": v} for k, v in cloud.files.items()}}
+
+    def model(req):
+        if "/models?" in req.url:
+            return {"models": [{"name": "models/gemini-deneme", "supportedGenerationMethods": ["generateContent"]}]}
+        part = {"inlineData": {"mimeType": "image/png", "data": PIXEL}} if "-image" in req.url else {"text": "Deneme cevabı."}
+        return {"candidates": [{"content": {"parts": [part]}, "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://ornek.test/a", "title": "Kaynak"}}]}}]}
+    days = [_now(-24 * n)[:10] for n in range(3)]
+    return (("https://api.github.com/**", reply(gist)), ("https://generativelanguage.googleapis.com/**", reply(model)),
+            ("https://geocoding-api.open-meteo.com/**", reply({"results": [{"name": "Lefkoşa", "latitude": 35.18, "longitude": 33.36, "country": "Kıbrıs"}]})),
+            ("https://api.open-meteo.com/**", reply({"current": {"temperature_2m": 11, "apparent_temperature": 9, "weather_code": 3, "wind_speed_10m": 12, "relative_humidity_2m": 60},
+                                                     "daily": {"time": days, "temperature_2m_max": [12] * 3, "temperature_2m_min": [5] * 3, "weather_code": [3] * 3, "precipitation_probability_max": [20] * 3}})),
+            ("https://api.frankfurter.dev/**", reply({"amount": 100, "base": "USD", "date": days[0], "rates": {"TRY": 4321.5}})),
+            ("https://api.openverse.org/**", reply({"results": [{"title": "Taş ev", "url": "https://img.test/1.png", "thumbnail": "https://img.test/1.png", "foreign_landing_url": "https://ornek.test", "creator": "x", "license": "by"}]})),
+            ("https://img.test/**", lambda r: r.fulfill(status=200, headers={**cors, "Content-Type": "image/png"}, body=__import__("base64").b64decode(PIXEL))),
+            ("https://ntfy.sh/**", lambda r: r.fulfill(status=200, headers={**cors, "Content-Type": "text/event-stream"}, body=": ok\n\n")))
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}   # Windows' registry may say text/plain
+
+    def log_message(self, *_a):
+        pass
+
+
+@contextlib.contextmanager
+def chrome():
+    """This computer's Chrome, unseen; None when it or the driver is missing."""
+    from core.system_audit import _chrome_installed
+    exe = _chrome_installed()
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        exe = ""
+    if not exe:
+        yield None, ""
+        return
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(WEB)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
+            try:
+                yield browser, f"http://127.0.0.1:{srv.server_address[1]}/index.html"
+            finally:
+                browser.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def open_page(browser, address: str, kind: str, cloud: Cloud):
+    """FRIDAY's page on one kind of device. Returns (context, page, script errors, addresses that were refused)."""
+    w, h, touch = KINDS[kind]
+    ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=touch, permissions=["geolocation", "camera", "microphone"],
+                              geolocation={"latitude": 35.1856, "longitude": 33.3823}, locale="tr-TR")
+    me = json.dumps({"id": "dX", "tok": "t", "gist": "g", "key": "k", "devName": "Deneme", "kind": kind})
+    ctx.add_init_script(f"if(!localStorage.getItem('friday_web'))localStorage.setItem('friday_web', {json.dumps(me)}); window.__open=[]; window.open=(u)=>{{window.__open.push(String(u)); return {{}};}};")
+    refused: list[str] = []
+
+    def other(route):
+        if route.request.url.startswith(address.rsplit("/", 1)[0]):
+            return route.continue_()
+        refused.append(route.request.url.split("?")[0])
+        return route.abort()
+    ctx.route("**/*", other)
+    for pattern, answer in _answers(cloud):
+        ctx.route(pattern, answer)
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    page.goto(address)
+    page.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
+    return ctx, page, errors, refused
+
+
+def declared() -> set[str]:
+    """The tools the phone's brain is offered: app.js's own list and what the other scripts add."""
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    own = app[app.index("const TOOLS = ["):]
+    names = set(re.findall(r"\{ name: '(\w+)', description:", own[:own.index("\n  ];")]))
+    for f in WEB.glob("*.js"):
+        names |= set(re.findall(r"F\.tool\(\{ name: '(\w+)'", f.read_text(encoding="utf-8")))
+    return names
+
+
+# (tool, arguments, a word its answer must have), in the order one person could say them
+ASKS = [
+    ("remember", {"category": "preferences", "key": "cephe", "value": "ahşap sever"}, "Kaydedildi"), ("search_memory", {"query": "cephe"}, "ahşap"), ("forget", {"key": "cephe"}, "Silindi"),
+    ("list_devices", {}, "Salon TV"), ("status_report", {}, "işlemci %12"), ("projects", {}, "Kafe sitesi"), ("weather", {"city": "Lefkoşa"}, "11°C"),
+    ("currency", {"base": "dolar", "amount": 100}, "4.321,5"), ("show_code", {"filename": "a.py", "code": "print(1)"}, "gösterildi"),
+    ("open_link", {"url": "https://ornek.test"}, "Açıldı"), ("open_link", {"url": "javascript:alert(1)"}, "Geçerli bir adres değil"), ("open_app", {"app": "youtube", "query": "barok"}, "açılıyor"),
+    ("make_image", {"prompt": "stone house"}, "Çizmeye"), ("screen_share", {"on": True}, "onayı istendi"), ("screen_share", {"on": False}, "kapandı"),
+    ("camera", {"on": False}, "kapandı"), ("guard", {"on": True}, "Güvenlik modu açık"), ("guard", {"on": False}, "kapandı"),
+    ("reminder", {"action": "set", "text": "su iç", "minutes": 30}, "su iç"), ("reminder", {"action": "list"}, "su iç"), ("reminder", {"action": "cancel", "id": "su"}, "1 hatırlatıcı iptal"),
+    ("todo", {"action": "add", "item": "çimento"}, "çimento"), ("todo", {"action": "list"}, "çimento"), ("todo", {"action": "done", "item": "çimento"}, "Tamamlandı"),
+    ("protocol", {"action": "list"}, "sabah"), ("protocol", {"action": "run", "name": "çalışma"}, ""), ("gallery", {"action": "list"}, "taş duvarlı"), ("gallery", {"action": "show", "query": "taş"}, "Ekranda"),
+    ("gallery", {"action": "send", "query": "taş", "device": "tv"}, "gönderildi"), ("place", {"action": "save", "name": "araba"}, "kaydedildi"), ("place", {"action": "list"}, "araba"),
+    ("place", {"action": "find", "name": "araba"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"), ("search_history", {"query": "cephe"}, "ahşap cephe"),
+    ("notifications", {}, "Ayarlar"), ("chess", {"action": "new", "color": "white"}, "started"), ("chess", {"action": "move", "move": "e4"}, "e4"), ("chess", {"action": "hint"}, ""),
+    ("coffee_fortune", {}, "Fal ekranı"), ("projector", {}, "op gerekli"), ("send_to_device", {"device": "tv", "what": "open", "url": "https://ornek.test/video"}, "gönderildi"),
+    ("send_to_device", {"device": "buzdolabı", "what": "say", "text": "x"}, "bulamadım"), ("find_device", {"device": "tv"}, "çal"), ("image_search", {"query": "taş ev"}, "1 fotoğraf"),
+    ("research", {"question": "gazbeton fiyatı"}, "Araştır"), ("read_page", {"url": "https://ornek.test/a"}, "okuyorum"), ("photo", {"question": "bu ne"}, "Fotoğraf"),
+    ("improve_yourself", {"skill": "PDF çevir"}, "Laptop"), ("deadlines", {"action": "add", "name": "Vize", "date": "2099-01-10"}, "Yazıldı: Vize"), ("deadlines", {"action": "list"}, "Vize"),
+    ("deadlines", {"action": "plan", "name": "Vize"}, ""), ("deadlines", {"action": "done", "name": "Vize"}, "Vize"), ("site_diary", {"action": "add", "text": "kalıp bitti", "project": "Deneme"}, "yazıldı"),
+    ("site_diary", {"action": "list", "project": "Deneme"}, "kalıp bitti"), ("site_diary", {"action": "undo"}, ""), ("survey", {"action": "add", "room": "Salon", "project": "Ev", "width": 5.2, "length": 4, "height": 2.8}, "Salon"),
+    ("survey", {"action": "list"}, "20,8"), ("survey", {"action": "remove", "room": "Salon"}, "silindi"), ("site_tools", {"action": "slope", "rise": 0.5, "run": 10}, "%5"),
+    ("site_tools", {"action": "stairs", "height": 3}, "basamak"), ("site_tools", {"action": "sun", "day": "2026-06-21", "facade": 180, "height": 6}, ""), ("site_tools", {"action": "level"}, "terazisi"),
+    ("computer_command", {"command": "Blender'ı aç"}, "yapıldı"), ("computer_quick", {"action": "volume_up"}, "yapıldı"), ("computer_screen", {}, "yapıldı"),
+    ("background_task", {"task": "yalıtımı araştır", "kind": "research"}, "yapıldı"), ("projector", {"op": "key", "arg": "home"}, "yapıldı"),
+]
+
+
+@trial("phone_tools", "sahte servislerle Chrome'da")
+def _phone_tools(_tmp):
+    """Every tool the phone's brain can call is called on the page itself; what goes to another device really lands in its box."""
+    missing = declared() ^ {name for name, _a, _w in ASKS}
+    need(not missing, f"denenmeyen ya da olmayan telefon aracı: {sorted(missing)}")
+    cloud = Cloud()
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", cloud)
+        wrong = []
+        for name, args, word in ASKS:
+            said = page.evaluate("async ([n, a]) => { try { return String(await window.FRIDAY.runTool(n, a)); } catch (e) { return 'HATA ' + e.message; } }", [name, args])
+            if not said or said.startswith(("HATA", "Bilinmeyen")) or word not in said:
+                wrong.append(f"{name} {args.get('action', '')}: {said[:90]}")
+        opened = page.evaluate("window.__open")
+        ctx.close()
+    need(not wrong, "; ".join(wrong)[:380])
+    need(not errors, f"sayfada betik hatası: {errors[:2]}")
+    got = {(to, c.get("kind") or "") for to, c in cloud.commands}
+    need({("tvX", "open"), ("tvX", "ring"), ("tvX", "image")} <= got and any(to == "pcX" and "Blender" in str(c.get("text")) for to, c in cloud.commands), f"cihazlara gidenler: {got}")
+    need("https://ornek.test" in opened and not any("javascript" in u for u in opened), f"açılan adresler: {opened}")
+    return True, f"telefonun {len(declared())} aracı {len(ASKS)} istekle sayfanın içinde denendi; {len(cloud.commands)} komut TV'ye ve laptopa ulaştı"
+
+
+@trial("phone_kinds", "sahte servislerle Chrome'da")
+def _phone_kinds(_tmp):
+    """The page opens as each kind of device: no script error, its own layout, nothing wider than the screen, its own check answers."""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        wrong = []
+        for kind in KINDS:
+            ctx, page, errors, _refused = open_page(browser, address, kind, Cloud())
+            page.wait_for_timeout(700)
+            seen = page.evaluate("({kind: window.FRIDAY.kind, wide: document.documentElement.scrollWidth - innerWidth, text: document.body.innerText.length})")
+            checks = {c["name"]: c for c in page.evaluate("window.FRIDAY.selfCheck()")["checks"]}
+            if errors:
+                wrong.append(f"{kind}: {errors[0]}")
+            if seen["kind"] != kind or seen["wide"] > 2 or seen["text"] < 20:
+                wrong.append(f"{kind}: görünüm {seen}")
+            if not checks.get("Ortak hafıza", {}).get("ok"):
+                wrong.append(f"{kind}: kendi denetimi {list(checks)[:4]}")
+            ctx.close()
+    need(not wrong, "; ".join(wrong)[:380])
+    return True, "telefon, tablet, TV, projeksiyon ve saat görünümü açıldı; betik hatası ve taşma yok"
+
+
+@trial("phone_offline", "internetsiz")
+def _phone_offline(_tmp):
+    """With every service unreachable the page still opens and says so instead of breaking."""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx = browser.new_context(viewport={"width": 430, "height": 932}, locale="tr-TR")
+        ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(address.rsplit("/", 1)[0]) else r.abort())
+        ctx.add_init_script("localStorage.setItem('friday_web', JSON.stringify({id:'dX',tok:'t',gist:'g',key:'k',devName:'Deneme',kind:'phone'}));")
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.goto(address)
+        page.wait_for_function("window.FRIDAY", timeout=20000)
+        said = page.evaluate("(async () => [await window.FRIDAY.runTool('weather', {city: 'Lefkoşa'}), await window.FRIDAY.runTool('todo', {action: 'add', item: 'su'}), await window.FRIDAY.runTool('todo', {action: 'list'})])()")
+        ctx.close()
+    need("alınamadı" in said[0], f"bağlantı yokken hava söyledi: {said[0]}")
+    need("su" in said[2], f"liste internetsiz çalışmadı: {said}")
+    need(not errors, f"betik hatası: {errors[:2]}")
+    return True, "internetsiz açıldı; havayı alamadığını söyledi, liste çalıştı"

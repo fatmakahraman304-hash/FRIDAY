@@ -874,7 +874,7 @@ _CAT_AREA = {"A": "Ses ve konuşma", "B": "Ses ve konuşma", "C": "Bilgisayar ko
              "P": "Hologram ve Holo Masa", "Q": "Hologram ve Holo Masa", "R": "Tarayıcı ve Gemini",
              "S": "Günlük araçlar", "T": "Blender", "U": "Mimari ve AutoCAD", "V": "Mimari ve AutoCAD",
              "W": "Photoshop", "X": "Kod ajanı", "Y": "Kod ajanı", "Z": "Sistem sağlığı", "AA": "Günlük araçlar",
-             "AB": "Günlük araçlar"}
+             "AB": "Günlük araçlar", "AC": "Sistem sağlığı", "AD": "Arayüz ve HUD"}
 
 
 def catalog_items():

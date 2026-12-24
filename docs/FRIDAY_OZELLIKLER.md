@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-219 özellik, 28 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+241 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -276,3 +276,29 @@
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
 - İş durumu, durum raporu, kontrol merkezi — `work_status, status_report, control_center/open`
 - Pencere yanıp sönen uygulamalar — `window_flash`
+
+## AC. Kendiliğinden çalışan parçalar
+- Kendiliğinden fark etme: takılan bellek, şarj, kesilen internet, inen dosya — `awareness/recent`
+- Konu takibi: istediğin konuda yeni haber çıkınca bir kez söyler — `manage_monitor`
+- Mola ve geç saat hatırlatması: bir kez, istersen kapalı — `care_notes/set`
+- İki ekrana pencere yerleştirme, oyun modu — `workspace_mode`
+- Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders
+- Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak
+- Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası
+- İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı
+- Eski ses kayıtlarını temizleme
+- Sunucudaki ikinci FRIDAY ile eşleşme
+- Bilgisayardaki tasarım programlarını tanıma
+
+## AD. Telefon sayfası, pencereler ve ayarlar
+- Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar
+- Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
+- İnternet yokken telefon sayfası
+- Kapalı telefona şifreli bildirim
+- Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır
+- FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web
+- İş kartları: başladı, bitti, olmadı
+- Hologram yüz ve konuşan ağız
+- Sohbette yalnız insan dili (program satırı görünmez)
+- Ayarlar: her biri değişir, kalır, geri alınır
+- Denetimin kapsamı: hangi araç işlemi ve kod dosyası gerçekten denendi

@@ -65,7 +65,7 @@ def approve(answer: bool = True):
     from core import confirm
     asked = []
 
-    def request(_key, title, detail, run, risk=None):
+    def request(key="", title="", detail="", run=str, risk=None):
         asked.append((str(title), str(detail)))
         return str(run()) if answer else "[ONAY] Kullanıcı hayır dedi; yapılmadı."
 

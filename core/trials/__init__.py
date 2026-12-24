@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards")
+MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards", "every", "every_more", "phone", "inner", "rest", "hidden")
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
@@ -80,7 +80,7 @@ def _copy(dest: Path):
             shutil.copy2(p, dest / p.name)
 
 
-def run(names=(), timeout: float = 420.0) -> dict:
+def run(names=(), timeout: float = 900.0) -> dict:
     """The trials in their own process and copy. Never raises: a run that dies says so for every trial it did not reach."""
     from core.redact import clean, clean_env
     from core.self_tests import console_python
@@ -181,6 +181,23 @@ def _guard():
         os.startfile = lambda *_a, **_k: None
 
 
+COVER = "*denenen"                                            # the row that says which tools, with which action, were used
+
+
+def _watch_tools(seen: set):
+    """Write down every tool call the trials make, so that what nobody tries can be named (core/audit_cover.py)."""
+    from core.action_loader import ActionRegistry
+    from core.plugin_loader import PluginRegistry
+    for kind in (ActionRegistry, PluginRegistry):
+        real = kind.run
+
+        def run(self, name, parameters, *a, _real=real, **k):
+            p = parameters if isinstance(parameters, dict) else {}
+            seen.add((str(name), str(p.get("action") or p.get("operation") or p.get("mode") or p.get("view") or "").strip().lower()))
+            return _real(self, name, parameters, *a, **k)
+        kind.run = run
+
+
 def main(argv) -> int:
     out = Path(argv[0]) if argv and argv[0].endswith(".jsonl") else None
     names = [a for a in argv if not a.endswith(".jsonl")]
@@ -192,6 +209,11 @@ def main(argv) -> int:
         print(f"\n{len(got) - 1} deneme, {len(bad)} başarısız")
         return 1 if bad else 0
     _guard()
+    used: set = set()
+    ran: dict = {}
+    from core import audit_cover
+    audit_cover.watch_code(ROOT, ran)
+    _watch_tools(used)
     from core.trials._kit import registry
     registry()                                               # first: the trials then meet the very modules the tools run in
     todo = {n: v for n, v in {**load(), **_apart()}.items() if not names or n in names}
@@ -210,6 +232,8 @@ def main(argv) -> int:
             f.write(json.dumps({"name": name, "ok": None if ok is None else bool(ok), "detail": str(detail)[:400], "fake": fake,
                                 "seconds": round(time.monotonic() - t0, 2)}, ensure_ascii=False) + "\n")
             f.flush()
+        f.write(json.dumps({"name": COVER, "ok": True, "detail": f"{len(used)} araç işlemi", "calls": sorted(used),
+                            "code": {k: sorted(v) for k, v in sorted(dict(ran).items())}}, ensure_ascii=False) + "\n")
     return 0                                                 # what failed is in the rows; the exit code says the run finished
 
 

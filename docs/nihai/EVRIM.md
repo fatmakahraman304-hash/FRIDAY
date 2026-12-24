@@ -296,6 +296,33 @@ okuma, modelin cevabı sarma biçimine takılmaz. Kendi testleri birkaç süreç
 Tıklama efekti bütün uygulamaya kurulu Python süzgeciydi ve PyQt'yi izsiz çökertebiliyordu (test dosyasında 15/15); artık
 yalnız pencereyi izler (0/15).
 
+## Döngü 17 — Denetimde olmayan her şey denetime (24.12.2026)
+
+Sahibinin isteği: "sistem denetiminde olmayan her şeyi ekle, sonra denetimde olan her şeyi geliştir."
+
+**Önce ölçüldü.** Denemeler çalışırken her araç çağrısı ve FRIDAY'in kendi kodundan ilk kez başlayan her işlev yazılır
+(`core/audit_cover.py`; Python 3.12+ `sys.monitoring`). Döngü başında araçların 807 işleminden 360'ı deneniyordu (sayım
+kabaydı; temiz sayımla toplam 689) ve kod dosyalarının kaçının çalıştığı bilinmiyordu.
+
+**Şimdi.** 689 araç işleminin hepsi denenir. Denemelerde çalışabilecek bütün kod dosyaları en az bir denemede gerçekten
+çalışır; çalışamayan 18 dosya (Blender'ın içinde, ekran kartıyla, yalnız Windows'ta çalışan ve denetimin kendi parçaları)
+nedeniyle birlikte `NOT_HERE` listesindedir. İşlevlerin yarıdan biraz fazlası çalışır; "dosya çalıştı" o dosyadaki her satır
+denendi demek değildir. Telefon sayfasının 40 aracı gerçek Chrome'da, beş cihaz türünde ve internetsiz denenir. Telefon
+panelinin 16 adresi yabancıya kapalı mı diye gerçek ağ katmanından yoklanır. Katalog 219 satırdan 241'e, 28 bölümden 30'a
+çıktı. Yeni bir araç, işlem ya da dosya denemesiz eklenirse `tests/test_trials.py` düşer. Denetimdeki "Denetimin kapsamı"
+satırı denenmeyeni adıyla söyler.
+
+**Bulunan ve düzeltilen arızalar.** "Evi modelle", "cepheyi renderla", "planı ölçülendir", "müziği duraklat", "maili yanıtla"
+sohbet sanılıyor, araç "sen istemedin" diye geri çevriliyordu. Dosya araması 500 klasörden sonra durup "yok" diyordu; artık
+süreyle durur, yarım kaldıysa söyler, Türkçe harf farkına bakmaz. Türkçe harfli ve Latin olmayan takip konuları birbirine
+karışabiliyordu. Sessiz ses kaydı "yazıya döküldü" diye kaydediliyordu. YouTube'un kaldırdığı gündem sayfası yerine açılış
+sayfasının videoları "gündem" diye okunabilirdi. Bilgisayarın ham hata sözleri ("[WinError 32]…") artık yapılacak işi söyleyen
+Türkçe cümleye çevrilir. Arayüz turu yavaş açılan pencereyi bir kez arayıp vazgeçiyor, öylece bekleyebiliyordu. Boş GitHub
+yayın isteği için onay penceresi çıkıyordu; yeniden başlatma, kapatma ve Wi-Fi onayları İngilizceydi.
+
+**Denenemeyen.** Denemeler sahte servislerle ve bu bilgisayarın dışına kapalı çalışır: gerçek WhatsApp, Telegram, Composio
+hesabı, gerçek mikrofon ve oda, gerçek TV ancak sahibinin bilgisayarında doğrulanır.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
