@@ -35,7 +35,7 @@ def _load() -> dict:
     with _lock:
         if _state is None:
             from core import statefile
-            _state = statefile.read(_path(), {})
+            _state = statefile.read(_path(), {}, {"on": statefile.Maybe(None), "at": 0.0, "why": ""})
         return _state
 
 

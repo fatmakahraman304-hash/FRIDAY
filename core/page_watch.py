@@ -32,8 +32,11 @@ def _path():
 
 def load() -> list[dict]:
     from core import statefile
-    data = statefile.read(_path(), [])
-    return [w for w in data if isinstance(w, dict) and w.get("url")] if isinstance(data, list) else []
+    may = statefile.Maybe
+    items = statefile.read(_path(), [], [{"url": statefile.Must(""), "name": "", "about": "", "hours": 3.0, "below": may(None), "fails": 0, "checked": 0.0,
+                                          "shapes": may([""]), "seen": may([""]), "last": may([""])}])
+    return [{**w, "name": w["name"] or w["url"], "hours": w["hours"] if w["hours"] > 0 else 3.0, "below": w.get("below") if isinstance(w.get("below"), (int, float)) else None}
+            for w in items]
 
 
 def _save(items: list[dict]) -> None:

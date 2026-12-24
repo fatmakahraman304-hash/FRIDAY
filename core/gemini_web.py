@@ -164,7 +164,7 @@ async (src) => {
 # ----------------------------------------------------------- account state
 def _load() -> dict:
     from core import statefile
-    return statefile.read(_STATE, {})
+    return statefile.read(_STATE, {}, {"enabled": statefile.Maybe(True), "accounts": statefile.Maybe([0]), "current": statefile.Maybe(0), "resting": statefile.Maybe({"*": 0.0})})
 
 
 def _save(d: dict) -> None:

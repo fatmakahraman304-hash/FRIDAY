@@ -2909,8 +2909,16 @@ class FridayLive:
         if time.monotonic() - self._last_user_at > 90:
             return ""                       # a tool the model chose on its own (briefing, follow-up …)
         from core import intent, references
-        return (intent.guard(name, args, self._last_user_text)
-                or references.guard(name, args, self._last_user_text))
+        blocked = intent.guard(name, args, self._last_user_text) or references.guard(name, args, self._last_user_text)
+        return (blocked and self._no_such_step(name, args)) or blocked
+
+    def _no_such_step(self, name: str, args: dict) -> str:
+        """A step the tool does not have was answered with "that was a question", and the question then stayed unanswered."""
+        from core.action_loader import unknown_step
+        for registry in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None)):
+            if registry is not None and registry.has(name):
+                return unknown_step(name, args, registry.schema(name))
+        return ""
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
@@ -2953,11 +2961,13 @@ class FridayLive:
             key      = args.get("key", "")
             value    = args.get("value", "")
             if key and args.get("remove"):
-                from memory.memory_manager import forget
+                from memory.memory_manager import forget, kept
                 from core import confirm
-                result = confirm.request("memory_delete", "Hafıza kaydını sil",
-                                         f"{category}/{key} (diğer günlükler ve yedekler etkilenmez)",
-                                         lambda: forget(key, category))
+                at, value = kept(key, category)
+                result = (confirm.request("memory_delete", "Hafızadan silinsin mi?",
+                                          f"{at.partition('/')[2].replace('_', ' ')}: {value[:200]}\n(Günlükler ve yedekler etkilenmez.)",
+                                          lambda: forget(at.partition("/")[2], at.partition("/")[0]))
+                          if at else f"Nothing is stored as {category}/{key}; nothing was removed. recall_memory shows what is kept and under which name.")
                 if not self.ui.muted:
                     self.ui.set_state("LISTENING")
                 return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
@@ -4595,8 +4605,7 @@ class FridayLive:
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
             log  = self.ui.write_log,
-            done = lambda _key, title, result: self.plugin_say(
-                f"[CONFIRMED_DONE] The user approved '{title}'. Result: {str(result)[:300]}"),
+            done = lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)),
         )
         set_trim_notifier(self.ui.write_log)
         # The user's own recorded voice (old voice-clone feature) is removed

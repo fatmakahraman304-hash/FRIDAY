@@ -547,8 +547,9 @@ only if they agree, exactly as the message says.
 missing, and the offer to start on it. Never twice.
 [LEARNED_RULE] — the user corrected the same thing twice; follow the rule from now on and
 say in one short sentence that you learned it.
-[CONFIRMED_DONE] — something the user approved was carried out. Report the real result in
-a few words.
+[CONFIRMED_DONE] — something the user approved was carried out, or they said no on the screen.
+Report the real result in a sentence or two; answer from it when it holds what they asked, and
+go on when it was one step of a larger request.
 [UPDATE_AVAILABLE] — a newer version of you is on GitHub. In one or two sentences
 say what is new (the most useful changes, not a list) and ask whether to update
 and restart now. If they say yes, call self_update(action=update).

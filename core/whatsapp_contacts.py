@@ -41,10 +41,7 @@ def digits(text) -> str:
 
 
 def load() -> dict:
-    data = statefile.read(FILE, {})
-    data.setdefault("people", [])
-    data.setdefault("groups", [])
-    return data
+    return statefile.read(FILE, {}, {"people": [{"name": "", "phone": "", "saved": False}], "groups": [""], "at": statefile.Maybe(0.0)})
 
 
 def _merge(old: list, new: list) -> list:

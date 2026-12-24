@@ -82,6 +82,7 @@ class RoutineEngine:
         self._startup_awake = False
         self._startup_done: set[str] = set()
         self._idle_last: dict[str, float] = {}
+        self._odd: set[str] = set()                            # routines whose trouble was already written down
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
@@ -115,10 +116,18 @@ class RoutineEngine:
         """A damaged file does not mean "no routines": the last good copy is used, or the next save would have wiped
         every routine the user has."""
         from core import statefile
-        doc = statefile.read(self.path, {})
-        doc.setdefault("version", 1)
-        doc.setdefault("quiet_hours", "")
-        doc.setdefault("routines", [])
+        must, may = statefile.Must, statefile.Maybe
+        doc = statefile.read(self.path, {}, {"version": 1, "quiet_hours": "", "seeded": may(False), "routines": [{
+            "id": must(""), "name": "", "kind": must(""), "builtin": "", "text": "", "trigger": must({"type": must("")}), "options": {}, "deliver": "voice",
+            "agent": "general", "minutes": 10, "quiet": False, "system": False, "enabled": True, "source": "", "created": 0.0, "next_ts": 0.0, "last_run": 0.0,
+            "runs": 0, "last_result": ""}]})
+        doc["routines"] = [r for r in doc["routines"] if r["kind"] in KINDS]
+        for r in doc["routines"]:
+            try:
+                r["trigger"] = self._check_trigger(r["trigger"])
+            except (ValueError, TypeError, KeyError, OverflowError) as exc:      # kept, and callable by its name; never at a guessed time
+                r.update(trigger={"type": "command"}, enabled=False, last_result=f"switched off: its time could not be read ({exc})"[:200])
+                self._log(f"[Routines] '{r['name']}' switched off: its time could not be read ({exc})")
         return doc
 
     def _save(self) -> None:
@@ -351,31 +360,39 @@ class RoutineEngine:
         for r in self.list():
             if not r["enabled"]:
                 continue
-            t = r["trigger"]["type"]
-            if t == "startup":
-                if r["id"] in self._startup_done or self._session_at is None:
-                    continue
-                if not self._startup_awake:
-                    self._startup_done.add(r["id"])
-                elif ready:
-                    self._startup_done.add(r["id"])
-                    self._fire(r)
-                elif self._mono() - self._session_at > STARTUP_WINDOW:
-                    self._startup_done.add(r["id"])
-                    self._log(f"[Routines] '{r['name']}' skipped: the assistant was not ready after start")
-            elif t == "idle":
-                if not ready or (r["quiet"] and self.in_quiet(dt)):
-                    continue
-                trig = r["trigger"]
-                if idle < trig["minutes"] * 60:
-                    continue
-                last = self._idle_last.get(r["id"])
-                if last is not None and self._mono() - last < trig["cooldown"] * 60:
-                    continue
-                self._idle_last[r["id"]] = self._mono()
+            try:
+                self._tick_one(r, now, dt, ready, idle)
+            except Exception as exc:                          # one odd routine must not keep the others from their time
+                if r["id"] not in self._odd:
+                    self._odd.add(r["id"])
+                    self._log(f"[Routines] '{r['name']}' could not be looked at: {type(exc).__name__}: {exc}")
+
+    def _tick_one(self, r: dict, now: float, dt: datetime, ready: bool, idle: float) -> None:
+        t = r["trigger"]["type"]
+        if t == "startup":
+            if r["id"] in self._startup_done or self._session_at is None:
+                return
+            if not self._startup_awake:
+                self._startup_done.add(r["id"])
+            elif ready:
+                self._startup_done.add(r["id"])
                 self._fire(r)
-            elif t == "time":
-                self._tick_time(r, now, dt, ready and idle >= CALM_SECONDS)
+            elif self._mono() - self._session_at > STARTUP_WINDOW:
+                self._startup_done.add(r["id"])
+                self._log(f"[Routines] '{r['name']}' skipped: the assistant was not ready after start")
+        elif t == "idle":
+            if not ready or (r["quiet"] and self.in_quiet(dt)):
+                return
+            trig = r["trigger"]
+            if idle < trig["minutes"] * 60:
+                return
+            last = self._idle_last.get(r["id"])
+            if last is not None and self._mono() - last < trig["cooldown"] * 60:
+                return
+            self._idle_last[r["id"]] = self._mono()
+            self._fire(r)
+        elif t == "time":
+            self._tick_time(r, now, dt, ready and idle >= CALM_SECONDS)
 
     def _tick_time(self, r: dict, now: float, dt: datetime, ready: bool) -> None:
         nxt = float(r.get("next_ts") or 0)

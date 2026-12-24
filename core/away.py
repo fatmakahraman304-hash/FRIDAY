@@ -23,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from core.statefile import Maybe, Must
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DIGEST_PATH = BASE_DIR / "memory" / "away_digest.json"
 
@@ -78,10 +80,13 @@ def is_back(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
 
 # ── the digest ────────────────────────────────────────────────────────────────
 
+_ITEM = {"at": 0.0, "kind": "note", "key": "", "text": Must("")}
+
+
 def _load() -> list[dict]:
     from core import statefile
     cutoff = time.time() - KEEP_FOR
-    return [i for i in statefile.read(DIGEST_PATH, []) if isinstance(i, dict) and i.get("text") and float(i.get("at", 0)) >= cutoff]
+    return [i for i in statefile.read(DIGEST_PATH, [], [_ITEM]) if i["at"] >= cutoff]
 
 
 def _save(items: list[dict]) -> None:
@@ -128,7 +133,7 @@ def _remember_last(items: list[dict]) -> None:
 def last_told() -> dict:
     """The digest told most recently, for 'what did I miss again?'."""
     from core import statefile
-    return statefile.read(_LAST_PATH, {})
+    return statefile.read(_LAST_PATH, {}, {"told_at": Maybe(0.0), "items": Maybe([_ITEM])})
 
 
 def _ago(seconds: float) -> str:

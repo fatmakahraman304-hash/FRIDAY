@@ -32,9 +32,10 @@ def _path() -> Path:
 
 def load() -> dict:
     from core import statefile
-    data = statefile.read(_path(), {})
-    data = data if isinstance(data, dict) else {}
-    return {"items": [i for i in data.get("items") or [] if isinstance(i, dict) and isinstance(i.get("kurus"), int)], "limits": dict(data.get("limits") or {})}
+    must = statefile.Must
+    data = statefile.read(_path(), {}, {"items": [{"id": must(""), "day": must(""), "kurus": must(0), "currency": "TRY", "what": "", "category": "Diğer", "project": ""}],
+                                        "limits": {"*": 0}})
+    return {"items": [i for i in data["items"] if re.fullmatch(r"\d{4}-\d\d-\d\d", i["day"])], "limits": data["limits"]}
 
 
 def _save(data: dict) -> None:

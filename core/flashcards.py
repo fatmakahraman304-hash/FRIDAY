@@ -31,8 +31,8 @@ def _path():
 
 def load() -> dict[str, list[dict]]:
     from core import statefile
-    data = statefile.read(_path(), {})
-    return {str(k): [c for c in v if isinstance(c, dict) and c.get("q") and c.get("a") and c.get("id")] for k, v in data.items() if isinstance(v, list)}
+    must = statefile.Must
+    return statefile.read(_path(), {}, {"*": [{"id": must(""), "q": must(""), "a": must(""), "note": "", "box": 0, "due": "", "seen": 0, "wrong": 0}]})
 
 
 def _save(decks: dict) -> None:

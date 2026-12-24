@@ -91,8 +91,7 @@ def _file():
 def _known() -> dict:
     """{mac: {"name": …, "ip": where it was last}}"""
     from core import statefile
-    data = statefile.read(_file(), {})
-    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+    return statefile.read(_file(), {}, {"*": {"name": statefile.Maybe(""), "ip": statefile.Maybe("")}})
 
 
 def _keep(found: dict) -> None:

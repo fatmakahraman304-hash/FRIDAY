@@ -70,7 +70,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return ". ".join(t for t in said if t)
         if action == "clear_done":
             return "Tamamlanan maddeler zaten listeden çıkarılıyor. Açık görevlerin korunuyor."
-        if action == "clear":
+        if action == "clear" and items:
             for k in items:
                 mm.forget(k, "notes")
             return f"{len(items)} madde silindi."

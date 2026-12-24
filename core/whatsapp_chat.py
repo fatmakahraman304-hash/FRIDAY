@@ -28,6 +28,9 @@ from core.swallowed import note as _swallowed
 from core.whatsapp_web import key
 
 FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_chats.json"
+_SAVED = {"watching": False, "owner": "", "approved": [""], "jobs": [{
+    "name": statefile.Must(""), "app": "WhatsApp", "phone": "", "goal": "", "notes": [""], "handled": [""], "sent": [""], "introduced": False, "state": statefile.Must(""),
+    "why": "", "nudge": False, "summary": "", "question": "", "started": 0.0, "last": 0.0, "times": [0.0], "count": 0, "tries": 0}]}
 POLL = 2.0
 SETTLE = 3.0                     # people write in pieces: wait until they have paused this long
 SILENCE = 48 * 3600
@@ -133,7 +136,7 @@ class Assistant:
         self._down_since = 0.0
         self._down_told = False
         self._group_told: dict = {}              # group -> when it was last mentioned
-        data = statefile.read(self.file, {})
+        data = statefile.read(self.file, {}, _SAVED)
         self.watching = bool(data.get("watching"))
         self.jobs: list[dict] = data.get("jobs") or []
         self.owner = str(data.get("owner") or "")    # his name on WhatsApp, for calls, where no message shows it

@@ -4,6 +4,7 @@
                              <name>.bozuk and the last good copy (<name>.bak) is used
     write(path, value)    -> True when it is on the disk. The new text is complete before it takes the old one's place,
                              so at any moment the file is either the old or the new one, never a piece of one.
+    read(path, default, like)   also gives every field the kind `like` shows (see fit); a row that is worthless is left out
     with changing(path):     reading, changing and writing as one step. The phone, the voice and a background job can all
                              add to the same list at the same moment; without this the last one writes over the others
 
@@ -11,7 +12,9 @@ Nothing here raises: a state file is never worth stopping FRIDAY for. What went 
 """
 from __future__ import annotations
 
+import copy
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -55,7 +58,92 @@ def _parse(path: Path, kind: type):
     return data
 
 
-def read(path, default):
+class Must:
+    """A field a row is worthless without: a timer without its end, a card without its question."""
+
+    def __init__(self, like):
+        self.like = like
+
+
+class Maybe:
+    """A field that may be missing, and then stays missing; one of another kind counts as missing too (a battery of null is not 0 %)."""
+
+    def __init__(self, like):
+        self.like = like
+
+
+_BIG = {float: 3.2e10, int: 10 ** 15}                        # a moment past the year 2984 stops Windows' own clock functions
+
+
+def _start(like):
+    like = like.like if isinstance(like, (Must, Maybe)) else like
+    if isinstance(like, dict):
+        return {k: _start(v) for k, v in like.items() if k != "*" and not isinstance(v, Maybe)}
+    return [] if isinstance(like, list) else like
+
+
+def _fit(value, like) -> tuple:
+    if isinstance(like, (Must, Maybe)):
+        like = like.like
+    if like is None:
+        return value, True
+    if isinstance(like, dict):
+        if not isinstance(value, dict):
+            return _start(like), False
+        out, good = dict(value), True
+        for key, kind in like.items():
+            if key == "*":
+                rows = {k: _fit(v, kind) for k, v in value.items() if k not in like}
+                out = {**{k: out[k] for k in like if k in out}, **{k: v for k, (v, ok) in rows.items() if ok}}
+            elif key in value:
+                out[key], ok = _fit(value[key], kind)
+                if not ok and isinstance(kind, Maybe):
+                    del out[key]
+                good = good and (not isinstance(kind, Must) or (ok and out[key] not in ("", None)))
+            elif isinstance(kind, Must):
+                good = False
+            elif not isinstance(kind, Maybe):
+                out[key] = _start(kind)
+        return out, good
+    if isinstance(like, list):
+        if not isinstance(value, list):
+            return [], False
+        return [v for v, ok in (_fit(x, like[0]) for x in value) if ok] if like else value, True
+    if isinstance(like, bool):
+        return (value, True) if isinstance(value, bool) else (like, False)
+    if isinstance(like, str):
+        return (value, True) if isinstance(value, str) else (str(value), True) if isinstance(value, (int, float)) and not isinstance(value, bool) else (like, False)
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return like, False
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > _BIG[type(like)]:
+        return like, False
+    return (int(value) if isinstance(like, int) else value), True
+
+
+def fit(value, like):
+    """What was stored, in the form `like` shows: a field of another kind gets the one in `like`, a missing one too, a row
+    without what it Must have is left out; what `like` does not speak of stays as it is. An older version, a hand edit or
+    another device may have written something else, and one odd row must not close the whole list.
+
+        {"items": [{"day": Must(""), "kurus": Must(0), "what": ""}], "limits": {"*": 0}}      "*": whatever the keys are called
+    """
+    return copy.deepcopy(_fit(value, like)[0])
+
+
+def read(path, default, like=None):
+    data = _read(path, default)
+    if like is None or data is default:
+        return data if like is None else fit(data, like)
+    right = fit(data, like)
+    if isinstance(data, list) and len(right) < len(data):
+        _note(Path(path), f"{len(data) - len(right)} kayıt okunamadı, listeye alınmadı")
+    return right
+
+
+def _read(path, default):
     path = Path(path)
     kind = type(default)
     try:

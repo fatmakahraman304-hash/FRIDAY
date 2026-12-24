@@ -34,8 +34,9 @@ def _path():
 
 def load() -> dict[str, list[dict]]:
     from core import statefile
-    data = statefile.read(_path(), {})
-    return {str(k): [s for s in v if isinstance(s, dict) and s.get("title")] for k, v in data.items() if isinstance(v, list)}
+    who = [{"family": statefile.Must(""), "given": ""}]
+    return statefile.read(_path(), {}, {"*": [{"title": statefile.Must(""), "kind": "book", "authors": who, "editors": who, "year": statefile.Maybe(None),
+                                               **dict.fromkeys(("journal", "volume", "issue", "pages", "publisher", "doi", "isbn", "url"), "")}]})
 
 
 def _save(data: dict) -> None:

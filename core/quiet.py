@@ -24,7 +24,8 @@ _lock = threading.Lock()
 
 def _read() -> dict:
     from core import statefile
-    return statefile.read(STATE_PATH, {})
+    may = statefile.Maybe
+    return statefile.read(STATE_PATH, {}, {"since": may(0.0), "until": may(0.0), "open": may(False), "reason": may(""), "listen": may(True)})
 
 
 def _write(data: dict) -> None:

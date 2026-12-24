@@ -368,7 +368,7 @@ class CallDesk:
         self._told = ""
         self._his = False
         self._down = False
-        data = statefile.read(self.file, {})
+        data = statefile.read(self.file, {}, {"on": False, "goal": "", "groups": False, "approved": [""], "listen": ""})
         self.on = bool(data.get("on"))
         self.goal = str(data.get("goal") or "")
         self.groups = bool(data.get("groups"))                 # the owner's yes covers group and video calls too

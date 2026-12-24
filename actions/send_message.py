@@ -431,7 +431,7 @@ def _send_and_report(player, platform: str, receiver: str,
     elif player and outcome.is_problem(result):
         player.write_log(f"[msg] {receiver} için mesaj gönderimi doğrulanamadı.")
 
-    if player and hasattr(player, "request_say") and (node == "whatsapp" or not verified):
+    if player and hasattr(player, "request_say"):
         try:
             player.request_say(
                 "Tell the user the result in their language. WhatsApp receipt=sent means sent, "

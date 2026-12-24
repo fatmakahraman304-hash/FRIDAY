@@ -639,3 +639,28 @@ def _bg_page(_tmp):
     from providers.llm_routellm import RouteLLM
     need("izin" in _raises(ValueError, RouteLLM, {"api_key": "x"}), "izinsiz ücretli hesap kullanılacaktı")
     return True, "giriş gerekince pencere öne geldi, bitince gizlendi; süre dolunca bıraktı"
+
+
+@trial("odd_saved_data")
+def _odd_saved_data(_tmp):
+    """A list with one spoilt row, one half-written file, one shared memory with an odd line: the good rows are still there, and nobody hears a Python error."""
+    from core import expenses, statefile, timers
+    use("expenses", {"action": "add", "amount": 250, "what": "çimento", "category": "Malzeme"})
+    use("timers", {"action": "start", "minutes": 20, "label": "çay"})
+    use("habits", {"action": "add", "name": "eskiz"})
+    book = json.loads(expenses._path().read_text(encoding="utf-8"))
+    book["items"] += [{"id": "x", "day": None, "kurus": "?"}, "?", None]
+    expenses._path().write_text(json.dumps(book), encoding="utf-8")
+    said = use("expenses", {"action": "list"})
+    need("çimento" in said and "NoneType" not in said, f"bir bozuk satır defteri kapattı: {said[:160]}")
+    clocks = json.loads(timers._path().read_text(encoding="utf-8"))
+    timers._path().write_text(json.dumps([{"name": None, "end": "?"}, *clocks]), encoding="utf-8")
+    need("çay" in use("timers", {"action": "list"}), "bozuk satır sayacı düşürdü")
+    use("timers", {"action": "start", "minutes": 30, "label": "ekmek"})
+    whole = timers._path().read_text(encoding="utf-8")
+    timers._path().write_text(whole[: len(whole) // 2], encoding="utf-8")                      # the power went while it was written
+    said = use("timers", {"action": "list"})
+    need("çay" in said and timers._path().with_name("timers.json.bozuk").exists(), f"yarım dosyadan son sağlam kopyaya dönülmedi: {said}")
+    kept = statefile.fit({"battery": None, "name": 5}, {"battery": statefile.Maybe(0.0), "name": ""})
+    need(kept == {"name": "5"}, "bilinmeyen pil %0 sayıldı")
+    return True, "bozuk satır atlandı, sağlamlar okundu; yarım kalan dosyada son sağlam kopya kullanıldı"

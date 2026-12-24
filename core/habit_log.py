@@ -24,8 +24,8 @@ def _day(text) -> date | None:
 
 def load() -> list[dict]:
     from core import statefile
-    return [{**h, "days": sorted({d for d in h.get("days") or [] if _day(d)}), "week": min(7, max(1, int(h.get("week") or 7)))}
-            for h in statefile.read(_path(), []) if isinstance(h, dict) and h.get("name")]
+    return [{**h, "days": sorted({d for d in h["days"] if _day(d)}), "week": min(7, max(1, h["week"] or 7))}
+            for h in statefile.read(_path(), [], [{"name": statefile.Must(""), "week": 7, "days": [""]}])]
 
 
 def save(items: list[dict]) -> None:

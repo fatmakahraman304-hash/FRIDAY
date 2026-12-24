@@ -256,7 +256,7 @@ def _timers_path():
 
 def _load_timers() -> list[dict]:
     from core import statefile
-    return [t for t in statefile.read(_timers_path(), []) if isinstance(t, dict)]
+    return statefile.read(_timers_path(), [], [{"at": statefile.Must(0.0), "params": statefile.Must({"action": statefile.Must("")})}])
 
 
 def _save_timers(items: list[dict]) -> bool:

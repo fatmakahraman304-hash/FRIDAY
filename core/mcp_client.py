@@ -50,8 +50,14 @@ def _path() -> Path:
 
 def load() -> dict:
     from core import statefile
-    data = statefile.read(_path(), {})
-    return data if isinstance(data, dict) else {}
+    must = statefile.Must
+    server = {"spec": must(dict.fromkeys(("command", "url"), statefile.Maybe("")) | dict.fromkeys(("args", "env"), statefile.Maybe([""]))), "added": 0.0,
+              "tools": {"*": {"mark": "", "description": "", "schema": {}, "trusted": False}}}
+    data = {k: v for k, v in statefile.read(_path(), {}, {"*": server}).items() if v["spec"].get("url") or v["spec"].get("command")}
+    for v in data.values():
+        if not v["spec"].get("url"):
+            v["spec"] = {"args": [], "env": [], **v["spec"]}
+    return data
 
 
 def _save(data: dict) -> None:

@@ -26,8 +26,7 @@ def _path():
 
 def load() -> list[dict]:
     from core import statefile
-    data = statefile.read(_path(), [])
-    return sorted((t for t in data if isinstance(t, dict) and isinstance(t.get("end"), (int, float)) and t.get("name")), key=lambda t: t["end"])
+    return sorted(statefile.read(_path(), [], [{"name": statefile.Must(""), "end": statefile.Must(0.0), "length": 0.0}]), key=lambda t: t["end"])
 
 
 def _save(items: list[dict]) -> None:

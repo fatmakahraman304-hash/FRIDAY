@@ -347,6 +347,9 @@ def _when(day: str, clock: str) -> datetime | None:
     from core import turkish
     if day and clock:
         said = turkish.moment(f"{day} {clock}")
+        if not said and turkish.day(day) == datetime.now().date() and re.search(r"\b(?:sonra|içinde|icinde)\w*$", clock.strip().lower()):
+            got = turkish.when(clock)                          # today, "10 dakika sonra": counted from now
+            return got.replace(microsecond=0) if got else None
         return datetime.strptime(said, "%Y-%m-%d %H:%M") if said else None
     got = turkish.when(clock or day)
     return got.replace(microsecond=0) if got else None

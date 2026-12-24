@@ -74,7 +74,7 @@ APPS = {"youtube": ["com.google.android.youtube.tv", "com.google.android.youtube
 
 def _load() -> dict:
     from core import statefile
-    return statefile.read(_STATE, {})
+    return statefile.read(_STATE, {}, {"devices": {}, "last": statefile.Maybe("")})
 
 
 def _save(d: dict) -> None:

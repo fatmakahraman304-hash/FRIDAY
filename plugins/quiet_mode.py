@@ -41,11 +41,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 from datetime import datetime, timedelta
 
                 from core import turkish
-                now, at = datetime.now(), turkish.clock(re.sub(r"(?:['’]?(?:e|a|ye|ya))?\s*kadar$", "", str(parameters["until"]).strip()))
-                if at is None:
+                until = re.sub(r"(?:['’]?(?:e|a|ye|ya))?\s*kadar$", "", str(parameters["until"]).strip())
+                now, at = datetime.now(), turkish.clock(until)
+                wait = None if at else turkish.duration(re.sub(r"\s*(?:boyunca|sonraya|sonra)$", "", until))     # "1 saat": how long, not until when
+                if at is None and not wait:
                     return "Saat kaça kadar? Anlayamadım; sessiz mod açılmadı."
-                end = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
+                end = now + timedelta(seconds=wait) if wait else now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
                 minutes = ((end if end > now else end + timedelta(days=1)) - now).total_seconds() / 60
+                at = at or f"{end:%H:%M}"
                 if minutes > quiet.MAX_HOURS * 60:
                     return f"{at} bugün geçti ya da {quiet.MAX_HOURS} saatten uzak; sessiz mod açılmadı. Saat kaça kadar?"
             listen = parameters.get("listen")

@@ -158,6 +158,10 @@ class ActionRegistry:
         rec = self._actions.get(name)
         return coerce_parameters(parameters, rec.parameters) if rec else dict(parameters or {})
 
+    def schema(self, name: str) -> dict | None:
+        rec = self._actions.get(name)
+        return rec.parameters if rec else None
+
     def names(self) -> set[str]:
         return set(self._actions.keys())
 
@@ -280,6 +284,15 @@ def _options(spec: dict) -> list[str]:
         return [str(v) for v in spec["enum"]]
     about = str(spec.get("description") or "")
     return [m[1] for part in about.split("|") if (m := re.match(r"\s*(?:[\wçğıöşü]+:\s*)?([a-z][a-z0-9_]*)", part))] if " | " in about else []
+
+
+def unknown_step(tool: str, args: dict, schema: dict | None) -> str:
+    """'' or what to send back when the call names a step this tool does not have, with the steps it does have."""
+    step, spec = str((args or {}).get("action") or "").strip(), ((schema.get("properties") or {}).get("action") or {}) if isinstance(schema, dict) else {}
+    options = _options(spec)
+    if not step or len(options) < 2 or step in options or step.lower() in str(spec.get("description") or "").lower():
+        return ""
+    return f"NOT EXECUTED: {tool} has no step called '{step[:40]}'. Its steps: {', '.join(options)}. Use the one that answers the user, or say what you cannot do."
 
 
 def _as_declared(key: str, value: str, spec: dict) -> str:

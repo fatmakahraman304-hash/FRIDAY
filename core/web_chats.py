@@ -77,7 +77,7 @@ _slock = threading.Lock()
 
 def _load() -> dict:
     from core import statefile
-    return statefile.read(_STATE, {})
+    return statefile.read(_STATE, {}, {"*": {"last": "", "rest_until": statefile.Maybe(0.0)}})
 
 
 def _save(data: dict) -> None:
