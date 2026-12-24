@@ -163,7 +163,7 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
     _north(d, (b.x1 + 2.4, b.y1 + 1.2))
     for label, (p, q) in (cuts or {}).items():
         _cut_mark(d, label, p, q)
-    d.text((cx, b.y0 - 4.3), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
+    d.text((cx, b.y0 - _dims_off(b, "front")[1] - 2.1), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
            0.4, "YAZI")
     return d
 
@@ -185,7 +185,7 @@ def _in_the_way(b, level, cuts=None):
     if b.stairs and b.floors > 1:
         st = b.stair()
         for start, way, l0, l1, _z, count, going in st["flights"]:
-            r0, r1 = sorted((start, start + way * count * going))
+            r0, r1 = sorted((start - way * 0.42, start + way * count * going))              # with what is written before the first step
             out.append(((l0, r0, l1, r1) if st["along_y"] else (r0, l0, r1, l1), 2.0))
     for p, q in (cuts or {}).values():
         out.append(((min(p[0], q[0]) - 0.06, min(p[1], q[1]) - 0.06, max(p[0], q[0]) + 0.06, max(p[1], q[1]) + 0.06), 1.5))
@@ -200,7 +200,7 @@ def _room_label(d, b, r, name, area, taken):
     gap = b.ti / 2 + 0.08
     wide, tall = x1 - x0 - 2 * gap, y1 - y0 - 2 * gap
     words = name.split()
-    halves = min((max(len(" ".join(words[:k])), len(" ".join(words[k:]))), k) for k in range(1, len(words)))[1] if len(words) > 1 else 0
+    halves = min((max(len(" ".join(words[:k])), len(" ".join(words[k:]))), -k, k) for k in range(1, len(words)))[2] if len(words) > 1 else 0
     best = None
     for h in ((0.28, 0.24, 0.2, 0.17, 0.14) if min(x1 - x0, y1 - y0) > 2.2 else (0.2, 0.17, 0.14)):
         for lines in ([name], [" ".join(words[:halves]), " ".join(words[halves:])] if halves else None):
@@ -256,14 +256,31 @@ def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
     for k, below, here in b.terraces():
         if k == level:
             d.poly(below, "BALKON")
-            outside = [q for q in below if not inside(inset(here, -0.05), q)]
-            c = (sum(q[0] for q in outside) / len(outside), sum(q[1] for q in outside) / len(outside)) if outside else None
+            c = _open_middle(below, here)
             if c:
                 d.text(c, "TERAS", 0.25, "YAZI")
     _balconies_plan(b, level, d)
     if stairs and b.stairs and (level < b.floors - 1 or level > 0):
         _stairs_plan(b, d, up=f.stairs_up)
     return d
+
+
+def _open_middle(below, here):
+    """The point of a terrace farthest from its edges and from the floor standing on it."""
+    xs, ys = [p[0] for p in below], [p[1] for p in below]
+    edges = [(poly[i], poly[(i + 1) % len(poly)]) for poly in (below, here) for i in range(len(poly))]
+
+    def clear(p):
+        out = 1e9
+        for a, b in edges:
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 or 1e-9
+            t = min(1.0, max(0.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2))
+            out = min(out, math.dist(p, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))))
+        return out
+    n = 24
+    spots = [(min(xs) + (max(xs) - min(xs)) * (i + 0.5) / n, min(ys) + (max(ys) - min(ys)) * (j + 0.5) / n) for i in range(n) for j in range(n)]
+    spots = [p for p in spots if inside(below, p) and not inside(here, p)]
+    return max(spots, key=lambda p: (round(clear(p), 2), -abs(p[0] - sum(xs) / len(xs)) - abs(p[1] - sum(ys) / len(ys)))) if spots else None
 
 
 def _same_floor(b, l1, l2):
@@ -388,12 +405,27 @@ def _stairs_plan(b, d, up=True):
     ang = math.atan2(bb[1] - a[1], bb[0] - a[0])
     for s_ in (2.6, -2.6):
         d.line(bb, (bb[0] - 0.25 * math.cos(ang + s_ / 4), bb[1] - 0.25 * math.sin(ang + s_ / 4)), "MERDIVEN")
-    d.text(walk[0], ("YUKARI " if up else "AŞAĞI ") + f"{st['steps']}×{st['riser'] * 100:.1f}", 0.12, "YAZI")
+    start, way, l0, l1, *_ = st["flights"][0]
+    before = P(start - way * 0.26, (l0 + l1) / 2)                                             # in front of the first step, where there is floor
+    free = any(min(r["rect"][0], r["rect"][2]) + 0.2 < before[0] < max(r["rect"][0], r["rect"][2]) - 0.2 and
+               min(r["rect"][1], r["rect"][3]) + 0.2 < before[1] < max(r["rect"][1], r["rect"][3]) - 0.2 for r in b.levels[0 if up else -1].rooms)
+    d.text(before if free else walk[0], ("YUKARI " if up else "AŞAĞI ") + f"{st['steps']}×{st['riser'] * 100:.1f}", 0.12, "YAZI", rot=0.0 if ay or not free else 90.0)
+
+
+def _dims_off(b, side):
+    """How far from the facade the two dimension chains run: past a balcony that stands there."""
+    out = 0.0
+    for level in range(b.floors):
+        for rect in _balcony_rects(b, level):
+            out = max(out, b.y0 - min(p[1] for p in rect) if side == "front" else b.x0 - min(p[0] for p in rect))
+    first = max(1.3, out + 0.45)
+    return first, first + 0.9
 
 
 def _plan_dims(b, f, d):
-    d.dim((b.x0, b.y0), (b.x1, b.y0), -2.2)
-    d.dim((b.x0, b.y0), (b.x0, b.y1), 2.2)
+    (front, all_front), (left, all_left) = _dims_off(b, "front"), _dims_off(b, "left")
+    d.dim((b.x0, b.y0), (b.x1, b.y0), -all_front)
+    d.dim((b.x0, b.y0), (b.x0, b.y1), all_left)
     for w in f.walls:                        # every front and left facade: its openings in a chain
         if w.side not in ("front", "left"):
             continue
@@ -408,9 +440,9 @@ def _plan_dims(b, f, d):
         for p, q in zip(marks, marks[1:]):
             if q - p > 0.05:
                 if axis == 0:
-                    d.dim((p, face), (q, face), -(face - b.y0) - 1.3, h=0.15)
+                    d.dim((p, face), (q, face), -(face - b.y0) - front, h=0.15)
                 else:
-                    d.dim((face, p), (face, q), (face - b.x0) + 1.3, h=0.15)
+                    d.dim((face, p), (face, q), (face - b.x0) + left, h=0.15)
 
 
 def _north(d, c):
@@ -445,8 +477,8 @@ def section_lines(b: Building):
         cy, cx = (y0 + y1) / 2, (x0 + x1) / 2
     else:
         cy, cx = (b.y0 + b.y1) / 2, (b.x0 + b.x1) / 2
-    near, far = 1.2, 2.7                                               # the front and the left carry the dimension chains
-    return {"A": ((b.x0 - far, cy), (b.x1 + near, cy)), "B": ((cx, b.y0 - far), (cx, b.y1 + near))}
+    front, left = _dims_off(b, "front")[1] + 0.5, _dims_off(b, "left")[1] + 0.5       # past the dimension chains
+    return {"A": ((b.x0 - left, cy), (b.x1 + 1.2, cy)), "B": ((cx, b.y0 - front), (cx, b.y1 + 1.2))}
 
 
 # ── sections ─────────────────────────────────────────────────────────────────

@@ -491,6 +491,7 @@ class Opening:
     flip: bool = False       # hinged at the other jamb (a mirrored building)
     side: int = 0            # the side the leaf opens to: +1 right of the wall's direction, -1 left, 0 as the kind has it
     leaf: str = "swing"      # swing | double | slide | none (an open passage)
+    rooms: tuple = ()        # the names of the two rooms a planned door joins
 
 
 @dataclass
@@ -557,6 +558,7 @@ class Building:
         p = dict(plan or {})
         self.plan = p
         self.notes = []
+        self.door_notes = []     # rooms reached only through another one, doors with no room for them
         self.name = str(p.get("name") or "Bina")
         self.floors = max(1, int(p.get("floors", 2)))
         self.fh = float(p.get("floor_height", 3.0))
@@ -623,6 +625,7 @@ class Building:
     def _doors_as_first(self):
         """Walls run the way they first did, so every door keeps its hinge and swing."""
         mirror = any(m.mirror for m in self.maps)
+        self.door_notes = list(self.first.door_notes)
         for lv, old in zip(self.levels, self.first.levels):
             lines = [(self.back(*w.a), self.back(*w.b)) for w in old.walls if not w.side]
             if self.plan.get("door_rule") == 2:
@@ -650,6 +653,12 @@ class Building:
             if w.side:
                 for o in w.openings:
                     o.flip = mirror
+                w.openings = [o for o in w.openings if o.kind != "window"]
+        for was in (w for w in old.walls if w.side):             # the windows too: which way one gave way to a wall depends on where it is counted from
+            for o in (o for o in was.openings if o.kind == "window"):
+                c = self.back(*was.point(o.u))
+                w = min((w for w in lv.walls if w.side), key=lambda w, c=c: math.dist(w.point(min(max(w.u_of(c), 0.0), w.length)), c))
+                w.openings.append(Opening(w.u_of(c), o.width, o.bottom, o.height, "window"))
         for w in inner:
             w.openings = []
         for was in (w for w in old.walls if not w.side):
@@ -662,7 +671,7 @@ class Building:
                         same = w.u_of(lo) < u                  # does the wall run the way it did?
                         n = (w.dir[1], -w.dir[0])
                         side = 1 if (tip[0] - c[0]) * n[0] + (tip[1] - c[1]) * n[1] > 0 else -1
-                        w.openings.append(Opening(u, o.width, o.bottom, o.height, o.kind, o.flip if same else not o.flip, side, o.leaf))
+                        w.openings.append(Opening(u, o.width, o.bottom, o.height, o.kind, o.flip if same else not o.flip, side, o.leaf, o.rooms))
                         break
 
     # ── the site: parcel, setbacks, coverage ──
@@ -797,8 +806,40 @@ class Building:
             inner.append(w)
         walls += inner
         if planned:
-            self.notes += [f"{'Zemin kat' if level == 0 else f'{level}. kat'}: {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
+            self._windows_clear(walls, inner)
+            self.door_notes += [f"{'Zemin kat' if level == 0 else f'{level}. kat'} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
         return Floor(level, level * self.fh + self.ts, poly, walls, rooms, bool(self.stairs) and level < self.floors - 1)
+
+    def _windows_clear(self, walls, inner):
+        """No window stands across the end of an inner wall: it moves to the side with less way to go, or is parted by the wall."""
+        need = self.ti / 2 + 0.06
+        for w in walls:
+            if not w.side:
+                continue
+            ends = []
+            for i in inner:
+                for p in (i.a, i.b):
+                    u = w.u_of(p)
+                    if 0 < u < w.length and math.dist(w.point(u), p) <= w.t / 2 + 0.2:
+                        ends.append(u)
+            for o in [o for o in w.openings if o.kind == "window"]:
+                hit = sorted(e for e in ends if abs(e - o.u) < o.width / 2 + need - 1e-9)
+                if not hit:
+                    continue
+                others = [q for q in w.openings if q is not o]
+
+                def free(u, width, others=others):
+                    return w.margin + 0.1 <= u - width / 2 and u + width / 2 <= w.length - w.margin - 0.1 and \
+                        all(abs(e - u) >= width / 2 + need - 1e-6 for e in ends) and all(abs(q.u - u) >= (q.width + width) / 2 + 0.15 for q in others)
+                moved = min(((abs(u - o.u), u) for e in hit for u in (e - o.width / 2 - need, e + o.width / 2 + need) if free(u, o.width)), default=None)
+                if moved and moved[0] <= 0.9:
+                    o.u = moved[1]
+                    continue
+                marks = [o.u - o.width / 2] + [v for e in hit for v in (e - need, e + need)] + [o.u + o.width / 2]
+                parts = [(a, b) for a, b in zip(marks[::2], marks[1::2]) if b - a >= 0.6]
+                if parts:
+                    k = w.openings.index(o)
+                    w.openings[k:k + 1] = [Opening((a + b) / 2, b - a, o.bottom, o.height, "window") for a, b in parts]
 
     def stair(self):
         return stair_flights(self.stairs, self.fh, self.stair_spec) if self.stairs else None
@@ -1071,7 +1112,7 @@ class DoorPlan:
         grown = (zone[0] - 0.35, zone[1] - 0.35, zone[2] + 0.35, zone[3] + 0.35)
         return not any(grown[0] <= x <= grown[2] and grown[1] <= y <= grown[3] for x, y in self.steps_at)
 
-    def best(self, p, q, wish=None):
+    def best(self, p, q, wish=None, anchor=None):
         """(cost, wall, opening, swing zone) for the best place of a door between p and q, or None."""
         wish = wish or {}
         into = q if _plain(wish.get("into")) == _plain(q.name) and wish.get("into") else p if wish.get("into") else self.into(p, q)
@@ -1106,10 +1147,12 @@ class DoorPlan:
                 cost += sum(6 for z in self.swings if self._hit(swing, z)) + sum(2 for z in self.swings if self._hit(other, z))
                 near = [s for s in self.steps_at if any(r.kind == "stair" or (r.kind == "hub" and r.holds(s)) for r in (p, q))]
                 if near and leaf != "none" or "stair" in (p.kind, q.kind) and self.steps_at:       # the way from the stair is short
-                    cost += (0.4 if "stair" in (p.kind, q.kind) else 0.12) * min(math.dist(w.point(u), s) for s in near or self.steps_at)
+                    cost += (0.4 if "stair" in (p.kind, q.kind) else 0.12 if bool(p.unit) != bool(q.unit) else 0.05) * min(math.dist(w.point(u), s) for s in near or self.steps_at)
+                if anchor is not None:                         # and the way through the room to it
+                    cost += 0.06 * math.dist(w.point(u), anchor)
                 if found is None or cost < found[0] - 1e-9:
                     low = u - here / 2 - u0 <= u1 - u - here / 2     # hinged at the jamb by the corner, so it opens against that wall
-                    found = (cost, w, Opening(u, here, 0.0, min(2.1, self.b.wall_h - 0.1), "door", not low, side, leaf), swing)
+                    found = (cost, w, Opening(u, here, 0.0, min(2.1, self.b.wall_h - 0.1), "door", not low, side, leaf, (p.name, q.name)), swing)
         return found
 
     # ── which rooms, which door ──
@@ -1174,7 +1217,7 @@ class DoorPlan:
         for i, p in enumerate(rooms):
             for q in rooms[i + 1:]:
                 price = self.price(p, q)
-                if price is None or frozenset((id(p), id(q))) in closed:
+                if price is None:
                     continue
                 spot = self.best(p, q)
                 if spot is not None:
@@ -1183,8 +1226,9 @@ class DoorPlan:
             doors = sorted((c, e) for e, c in edges.items() if {rooms[e[0]].unit, rooms[e[1]].unit} == {unit, ""})
             for _c, e in doors[1:]:
                 del edges[e]
-        for p, q, _d in asked:
-            edges[tuple(sorted((rooms.index(p), rooms.index(q))))] = 0.01
+        for p, q, d in asked:                                  # the user's doors come on top of the others; they take none away
+            if self.best(p, q, d) is not None:
+                edges.setdefault(tuple(sorted((rooms.index(p), rooms.index(q)))), 20.0)
         root = self.root()
         cost, came, heap = {root: 0.0}, {}, [(0.0, root)]
         while heap:
@@ -1207,9 +1251,19 @@ class DoorPlan:
                 q = rooms[j]
                 if {p.kind, q.kind} in ({"dining", "kitchen"}, {"dining", "living"}) and p.unit == q.unit and (i, j) in edges:
                     joined.setdefault((i, j), {})
+        def way_in(i, j):
+            """Where one enters the room the door is reached through: the middle of its wall to the room before it."""
+            near = i if came.get(j) == i else j if came.get(i) == j else None
+            if near is None:
+                return None
+            if near == root:
+                return self.entrance if self.level == 0 else None
+            walls = self.shared(rooms[near], rooms[came[near]])
+            return walls[0][0].point((walls[0][1] + walls[0][2]) / 2) if walls else None
+        joined = {k: d for k, d in joined.items() if frozenset((id(rooms[k[0]]), id(rooms[k[1]]))) not in closed}
         # the tight walls first, so that a wide one gives way
         for (i, j), wish in sorted(joined.items(), key=lambda kv: (not kv[1], sum(u1 - u0 for _w, u0, u1 in self.shared(rooms[kv[0][0]], rooms[kv[0][1]])))):
-            spot = self.best(rooms[i], rooms[j], wish)
+            spot = self.best(rooms[i], rooms[j], wish, way_in(i, j))
             if spot is None:
                 notes.append(f"{rooms[i].name} ile {rooms[j].name} arasına kapı sığmadı.")
                 continue
@@ -1218,9 +1272,17 @@ class DoorPlan:
             self.swings.append(swing)
             if _cost >= 25 and not wish:
                 notes.append(f"{rooms[i].name} ile {rooms[j].name} arasındaki geçiş basamakların yanına açılıyor; merdivenin önünde boş yer yok.")
+        reached, todo = {root}, [root]
+        while todo:
+            i = todo.pop()
+            more = {a + z - i for a, z in joined if i in (a, z)} - reached
+            reached |= more
+            todo += more
         for j, r in enumerate(rooms):
-            if j != root and j not in came:
-                notes.append(f"{r.name} hiçbir odaya komşu değil ya da arasına kapı sığmıyor; kapısız kaldı.")
+            if j not in reached and not any(j in k for k in joined):
+                notes.append(f"{r.name}: kapısız kaldı" + ("." if j in came else "; girilebilecek bir odaya komşu değil ya da arasına kapı sığmıyor."))
+            elif j not in reached:
+                notes.append(f"{r.name}: girişten buraya kapılarla ulaşılamıyor.")
             elif j in came and r.kind != "stair" and rooms[came[j]].kind in _PRIVATE and not (r.kind in ("bath", "dress") and rooms[came[j]].kind in ("bed", "dress")):
                 notes.append(f"{r.name}: ancak {rooms[came[j]].name} içinden girilebiliyor.")
             elif j in came and r.kind in ("bed", "bath") and rooms[came[j]].kind == "kitchen":
@@ -1340,3 +1402,9 @@ def net_area(room, b: Building, level: int = 0) -> float:
     hits = sum(inside(inner, (cx0 + (cx1 - cx0) * (i + 0.5) / n, cy0 + (cy1 - cy0) * (j + 0.5) / n))
                for i in range(n) for j in range(n))
     return max(0.0, (cx1 - cx0) * (cy1 - cy0) * hits / (n * n))
+
+
+def doors_of(plan) -> dict:
+    """{(floor, the two rooms' names): (leaf, width)} of the inner doors as they are drawn."""
+    b = Building(dict(plan, door_rule=2))
+    return {(f.level, frozenset(o.rooms)): (o.leaf, round(o.width, 2)) for f in b.levels for w in f.walls for o in w.openings if o.rooms}

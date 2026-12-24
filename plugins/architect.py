@@ -80,18 +80,19 @@ _status = "Henüz mimari proje çizilmedi."
 SAMPLE = {
     "name": "Örnek Villa", "width": 14, "depth": 10, "floors": 2, "floor_height": 3.0, "wall": 0.25,
     "inner_wall": 0.12, "slab": 0.2,
-    "rooms": [{"name": "Salon", "rect": [-6.75, -4.75, 1.5, 0.5]}, {"name": "Mutfak", "rect": [1.5, -4.75, 6.75, 0.5]},
-              {"name": "Hol", "rect": [-6.75, 0.5, 1.5, 4.75]}, {"name": "Merdiven", "rect": [1.5, 0.5, 4.0, 4.75]},
-              {"name": "WC", "rect": [4.0, 0.5, 6.75, 4.75]}],
+    "door_rule": 2,
+    "rooms": [{"name": "Salon", "rect": [-6.75, -4.75, -0.9, 0.5]}, {"name": "Antre", "rect": [-0.9, -4.75, 1.2, 0.5]},
+              {"name": "Mutfak", "rect": [1.2, -4.75, 6.75, 0.5]}, {"name": "Çalışma Odası", "rect": [-6.75, 0.5, -2.0, 4.75]},
+              {"name": "Hol", "rect": [-2.0, 0.5, 4.0, 4.75]}, {"name": "WC", "rect": [4.0, 0.5, 6.75, 4.75]}],
     "floor_rooms": {"1": [{"name": "Yatak Odası 1", "rect": [-6.75, -4.75, 0, 0.5]},
                           {"name": "Yatak Odası 2", "rect": [0, -4.75, 6.75, 0.5]},
-                          {"name": "Koridor", "rect": [-6.75, 0.5, 1.5, 4.75]},
-                          {"name": "Merdiven", "rect": [1.5, 0.5, 4.0, 4.75]},
+                          {"name": "Yatak Odası 3", "rect": [-6.75, 0.5, -2.0, 4.75]},
+                          {"name": "Koridor", "rect": [-2.0, 0.5, 4.0, 4.75]},
                           {"name": "Banyo", "rect": [4.0, 0.5, 6.75, 4.75]}]},
     "windows": {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2, "sides": ["front", "back", "left", "right"]},
-    "entrance": {"side": "front", "x": -2.0, "width": 1.6, "height": 2.4, "canopy": True},
+    "entrance": {"side": "front", "x": 0.15, "width": 1.6, "height": 2.4, "canopy": True},
     "balconies": {"side": "front", "width": 3.4, "depth": 1.4, "from_floor": 1, "positions": [3.5], "rail": "glass"},
-    "stairs": {"rect": [1.5, 0.6, 4.0, 4.65]},
+    "stairs": {"rect": [-0.1, 2.25, 3.95, 4.7]},
     "roof": {"type": "hip", "pitch": 30, "overhang": 0.5},
 }
 
@@ -206,6 +207,7 @@ def check(plan: dict) -> list[str]:
                 if ratio < 1 / 8:
                     out.append(f"{label} · {name}: pencere alanı döşemenin %{ratio * 100:.0f}'i — gün ışığı için "
                                "genelde en az 1/8 (%12.5) istenir.")
+    out += b.door_notes
     if b.stairs:
         st = b.stair()
         rise = st["riser"]
@@ -243,7 +245,7 @@ def critique(plan: dict, folder: Path | None = None) -> list[str]:
     """The critic's remarks the architect has not already answered with 'bilerek yaptım', gravest first."""
     from core import project_memory as pm
     accepted = set(pm.load(folder)["accepted"]) if folder is not None else set()
-    weight = ("merdiven", "baş yüksekliği", "gün ışığı", "arsa:", "koridor", "küçük", "dar")
+    weight = ("merdiven", "baş yüksekliği", "gün ışığı", "arsa:", "kapısız", "içinden girilebiliyor", "koridor", "küçük", "dar")
 
     def rank(note):
         return next((i for i, w in enumerate(weight) if w in note.lower()), len(weight))
