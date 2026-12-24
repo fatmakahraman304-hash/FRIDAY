@@ -160,12 +160,16 @@ def _set(bsdf, key, value):
         bsdf.inputs[key].default_value = value
 
 
-def wood(name, color=(0.36, 0.2, 0.1), grain=1.0):
-    """Long-fibre grain along the object's x axis, darker growth lines, a light varnish."""
+def wood(name, color=(0.36, 0.2, 0.1), grain=1.0, along="x"):
+    """Long-fibre grain along the object's x axis (or y, z, or along a UV map's u when `along` names one), darker growth lines, a light varnish."""
     mat, nt, bsdf = _principled(name)
-    tc = nt.nodes.new("ShaderNodeTexCoord")
+    if along in ("x", "y", "z"):
+        tc, coord = nt.nodes.new("ShaderNodeTexCoord"), "Object"
+    else:
+        tc, coord = nt.nodes.new("ShaderNodeUVMap"), "UV"
+        tc.uv_map = along
     mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (1.5 * grain, 40.0 * grain, 40.0 * grain)     # stretched: fibres run along x
+    mp.inputs["Scale"].default_value = [(1.5 if axis == along or (axis == "x" and coord == "UV") else 40.0) * grain for axis in "xyz"]   # stretched along the fibres
     fib = nt.nodes.new("ShaderNodeTexNoise")
     fib.inputs["Scale"].default_value = 2.0
     fib.inputs["Detail"].default_value = 8.0
@@ -187,7 +191,7 @@ def wood(name, color=(0.36, 0.2, 0.1), grain=1.0):
     bump = nt.nodes.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value = 0.05
     L = nt.links
-    L.new(tc.outputs["Object"], mp.inputs["Vector"])
+    L.new(tc.outputs[coord], mp.inputs["Vector"])
     L.new(mp.outputs["Vector"], fib.inputs["Vector"])
     L.new(mp.outputs["Vector"], rings.inputs["Vector"])
     L.new(fib.outputs["Fac"], mix.inputs[0])

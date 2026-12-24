@@ -567,6 +567,9 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     doors = tr.door_wish(instruction, plan)                  # one inner door: arithmetic too
     if doors is not None:
         return _checked(instruction, doors, keep=plan)
+    seen = tr.view_wish(instruction, plan)                   # the same building, pictured another way
+    if seen is not None:
+        return _checked(instruction, seen, keep=plan)
     ask = (f"{PLAN_DOC}\n\nCurrent building plan:\n{json.dumps(plan, ensure_ascii=False)}\n\n"
            f"The user says: {instruction}\n"
            "Apply exactly this change and keep EVERYTHING else identical (same sizes, rooms, names, extras, style). "

@@ -42,13 +42,30 @@ EPS = 1e-4
 
 # ── low-level: meshes from boxes, booleans baked into the mesh ───────────────
 
-def _boxes_mesh(name, boxes):
-    """One object made of several boxes: boxes = [(centre, size, rot_z_deg), ...] (world)."""
+def _boxes_mesh(name, boxes, soft=0.0, upright=False):
+    """One object made of several boxes: boxes = [(centre, size, rot_z_deg), ...] (world). Each box carries its own wood grain (the UV map
+    "Damar", in metres: along its longest edge, or upwards when `upright`); `soft` rounds its edges — a cushion is no brick."""
     bm = bmesh.new()
-    for centre, size, rz in boxes:
+    grain = bm.loops.layers.uv.new("Damar")
+    for n, (centre, size, rz) in enumerate(boxes):
         geom = bmesh.ops.create_cube(bm, size=1.0)
         verts = geom["verts"]
         bmesh.ops.scale(bm, vec=Vector(size), verts=verts)
+        if soft:
+            edges = list({e for v in verts for e in v.link_edges})
+            r = min(soft, min(size) * 0.45)
+            made = bmesh.ops.bevel(bm, geom=edges, offset=r, offset_type="OFFSET", segments=4 if soft > 0.01 else 1, profile=0.5, affect="EDGES")
+            verts = list({v for v in verts if v.is_valid} | {v for f in made["faces"] for v in f.verts})
+        along = 2 if upright else max(range(3), key=lambda k: size[k])
+        one, two = (k for k in range(3) if k != along)
+        for face in {f for v in verts for f in v.link_faces}:
+            face.normal_update()
+            face.smooth = bool(soft > 0.01 and max(e.calc_length() for e in face.edges) < 3 * soft)
+            side = max(range(3), key=lambda k: abs(face.normal[k]) if face.normal.length else abs(face.calc_center_median()[k]))
+            for loop in face.loops:
+                p = loop.vert.co
+                uv = (p[one], p[two]) if side == along else (p[along], p[two if side == one else one])
+                loop[grain].uv = (uv[0] + n * 0.37, uv[1] + n * 1.73 + (0.61 if side == one else 0.0))   # no two boards alike
         bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=_rot(rz), verts=verts)
         bmesh.ops.translate(bm, vec=Vector(centre), verts=verts)
     me = bpy.data.meshes.new(name)
@@ -155,6 +172,71 @@ class Wall:
         return obj
 
 
+def _plastered_inside(obj, wall, material):
+    """The inner half of an outer wall, jambs too, gets the inner plaster: a brick house is not brick in its bedrooms. The facade stays the
+    mesh's first material."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    middle = (wall.a + wall.b) / 2
+    if wall.quad:
+        q = [Vector((*p[:2], 0)) for p in wall.quad]
+        middle = sum(q, Vector((0, 0, 0))) / len(q)
+    bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=middle, plane_no=wall.normal, dist=1e-5)
+    obj.data.materials.append(material)
+    for face in bm.faces:
+        face.material_index = int((face.calc_center_median() - middle).dot(wall.normal) < -1e-4)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def dress(obj, mat):
+    """Another facade on a wall; what it has on its inside stays."""
+    if len(obj.data.materials) > 1:
+        obj.data.materials[0] = mat
+        return obj
+    return assign(obj, mat)
+
+
+def skirting(b, mats):
+    """The strip at the foot of the walls, in every dry room, open at doors and at glass that reaches the floor."""
+    ai = _interior()
+    for f in b.levels:
+        strips = []
+        for room in b.rooms_of(f.level):
+            if ai.room_type(room.get("name")) in ("bath", "wc", "stairs"):
+                continue
+            try:
+                x0, y0, x1, y1 = ai._norm(room["rect"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            for w in f.walls:
+                (ax, ay), (bx, by) = w.a[:2], w.b[:2]
+                across = 1 if abs(ay - by) < 1e-6 else 0 if abs(ax - bx) < 1e-6 else None
+                if across is None:
+                    continue
+                at, lo, hi = (ay, x0, x1) if across else (ax, y0, y1)
+                near, far = (y0, y1) if across else (x0, x1)
+                tol = w.t / 2 + 0.12
+                inward = 1 if abs(at - near) <= tol else -1 if abs(at - far) <= tol else 0
+                if not inward:
+                    continue
+                s, e = sorted((ax, bx) if across else (ay, by))
+                cur, end = max(s, lo), min(e, hi)
+                gaps = []
+                for o in w.openings:
+                    if o.bottom < 0.1:
+                        c = w.point(o.u)[0 if across else 1]
+                        gaps.append((c - o.width / 2, c + o.width / 2))
+                face = at + inward * (w.t / 2 + 0.006)
+                for g0, g1 in sorted(gaps) + [(end, end)]:
+                    if min(g0, end) - cur > 0.05:
+                        u, n = (cur + min(g0, end)) / 2, min(g0, end) - cur
+                        strips.append(((u, face, f.z + 0.04), (n, 0.012, 0.08), 0) if across else ((face, u, f.z + 0.04), (0.012, n, 0.08), 0))
+                    cur = max(cur, g1)
+        if strips:
+            assign(_boxes_mesh(f"Süpürgelik {f.level}", strips), mats["skirting"])
+
+
 def window(name, wall, u, width, height, bottom, mats):
     """Frame, mullion/transom, glass and an outside sill, fitted in a wall opening."""
     c = wall.point(u, bottom + height / 2)
@@ -164,8 +246,8 @@ def window(name, wall, u, width, height, bottom, mats):
     if mats.get("modern") and bottom < 0.2:                 # floor-to-ceiling glass: slim frame, panels ~1.3 m
         parts = [box(f"{name} kasa sol", (f, d, height), (-width / 2 + f / 2, 0, 0), bevel=0.002),
                  box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.002),
-                 box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.002),
-                 box(f"{name} kasa alt", (width, d, f), (0, 0, -height / 2 + f / 2), bevel=0.002)]
+                 box(f"{name} kasa üst", (width - 2 * f, d, f), (0, 0, height / 2 - f / 2), bevel=0.002),
+                 box(f"{name} kasa alt", (width - 2 * f, d, f), (0, 0, -height / 2 + f / 2), bevel=0.002)]
         panels = max(1, round(width / 1.3))
         for k in range(1, panels):
             parts.append(box(f"{name} kayıt {k}", (f * 0.8, d * 0.9, height - 2 * f),
@@ -177,8 +259,8 @@ def window(name, wall, u, width, height, bottom, mats):
         return e
     parts = [box(f"{name} kasa sol", (f, d, height), (-width / 2 + f / 2, 0, 0), bevel=0.004),
              box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.004),
-             box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.004),
-             box(f"{name} kasa alt", (width, d, f), (0, 0, -height / 2 + f / 2), bevel=0.004)]
+             box(f"{name} kasa üst", (width - 2 * f, d, f), (0, 0, height / 2 - f / 2), bevel=0.004),
+             box(f"{name} kasa alt", (width - 2 * f, d, f), (0, 0, -height / 2 + f / 2), bevel=0.004)]
     if width > 1.1:
         parts.append(box(f"{name} kayıt", (f * 0.8, d * 0.9, height - 2 * f), (0, 0, 0), bevel=0.003))
     if height > 1.6:
@@ -201,7 +283,7 @@ def door(name, wall, u, width, height, mats, outside_step=False, flip=False, lea
     f, d = 0.07, min(0.11, wall.t * 0.7)
     for p in (box(f"{name} kasa sol", (f, d, height), (-width / 2 + f / 2, 0, 0), bevel=0.004),
               box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.004),
-              box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.004)):
+              box(f"{name} kasa üst", (width - 2 * f, d, f), (0, 0, height / 2 - f / 2), bevel=0.004)):
         assign(_part(e, p), mats["frame"])
     if leaf == "none":
         return e
@@ -358,10 +440,11 @@ def _materials(style):
             "frame": metal("Alüminyum doğrama", tuple(s.get("frame_color") or (0.04, 0.04, 0.045)), 0.45),
             "glass": glass("Cam", (0.82, 0.88, 0.9), 0.0),
             "sill": plaster("Harpuşta", fc),
-            "door": wood("Kapı", tuple(s.get("door_color") or (0.36, 0.22, 0.12))),
+            "door": wood("Kapı", tuple(s.get("door_color") or (0.36, 0.22, 0.12)), along="z"),
             "metal": metal("Metal", (0.05, 0.05, 0.055), 0.4),
             "rail_glass": glass("Korkuluk camı", (0.85, 0.92, 0.94), 0.02),
             "stairs": stone("Merdiven", (0.78, 0.76, 0.72)),
+            "skirting": plastic("Süpürgelik", (0.9, 0.9, 0.89), 0.4),
         }
     return {
         "facade": facade,
@@ -373,10 +456,11 @@ def _materials(style):
         "frame": plastic("Doğrama", tuple(s.get("frame_color") or (0.93, 0.93, 0.92)), 0.35),
         "glass": glass("Cam", (0.85, 0.92, 0.95), 0.0),
         "sill": stone("Denizlik", (0.8, 0.79, 0.76)),
-        "door": wood("Kapı", tuple(s.get("door_color") or (0.3, 0.17, 0.08))),
+        "door": wood("Kapı", tuple(s.get("door_color") or (0.3, 0.17, 0.08)), along="z"),
         "metal": metal("Metal", (0.2, 0.2, 0.21), 0.35),
         "rail_glass": glass("Korkuluk camı", (0.8, 0.9, 0.92), 0.05),
         "stairs": stone("Merdiven", (0.7, 0.69, 0.66)),
+        "skirting": plastic("Süpürgelik", (0.9, 0.9, 0.88), 0.4),
     }
 
 
@@ -386,25 +470,32 @@ def _stairs(name, rect, z_base, rise, mat, spec=None, mats=None):
     """Solid steps with nosings from z_base up `rise`, landings, and a handrail on every flight."""
     st = _layout().stair_flights(rect, rise, spec)
     along_y, h = st["along_y"], st["riser"]
-    boxes = []
+    bm = bmesh.new()
 
-    def put(a_c, l_c, a_len, l_len, z_bottom, z_top):
-        if along_y:
-            boxes.append(((l_c, a_c, (z_bottom + z_top) / 2), (l_len, a_len, z_top - z_bottom), 0))
-        else:
-            boxes.append(((a_c, l_c, (z_bottom + z_top) / 2), (a_len, l_len, z_top - z_bottom), 0))
+    def run(profile, lane0, lane1):
+        """One side outline [(along, height)] drawn across the lane: a flight is one clean body. Boxes standing in each other
+        shared their side faces, and those came out black in the pictures."""
+        rows = [[bm.verts.new((lane, a, z_base + z) if along_y else (a, lane, z_base + z)) for a, z in profile] for lane in (lane0, lane1)]
+        made = [bm.faces.new(rows[0]), bm.faces.new(rows[1][::-1])]
+        for k in range(len(profile)):
+            q = (k + 1) % len(profile)
+            made.append(bm.faces.new((rows[0][k], rows[1][k], rows[1][q], rows[0][q])))
+        bmesh.ops.recalc_face_normals(bm, faces=made)
     for start, d, lane0, lane1, zf, count, going in st["flights"]:
+        line = []
         for i in range(count):
-            top = zf + (i + 1) * h
-            s = start + d * (i + 0.5) * going
-            put(s, (lane0 + lane1) / 2, going, lane1 - lane0, max(0.0, top - 0.35) if zf > 0 else 0.0, top)
+            line += [(start + d * i * going, zf + i * h if i else (zf if zf > 0 else 0.0)), (start + d * i * going, zf + (i + 1) * h)]
+        end = start + d * count * going
+        line.append((end, zf + count * h))
+        line += [(end, zf + count * h - 0.2), (start, zf - 0.2)] if zf > 0.25 else [(end, 0.0)]      # an upper flight is a sloping slab
+        run(line, lane0, lane1)
     for a_lo, a_hi, lane0, lane1, zl in st["landings"]:
-        put((a_lo + a_hi) / 2, (lane0 + lane1) / 2, a_hi - a_lo, lane1 - lane0, max(0.0, zl - 0.25), zl)
-    for start, d, lane0, lane1, zf, count, going in st["flights"][1:]:   # the upper flight's sloping slab
-        for i in range(count):
-            s = start + d * (i + 0.5) * going
-            put(s, (lane0 + lane1) / 2, going, lane1 - lane0, max(0.0, zf + i * h - 0.2), zf + i * h + 0.05)
-    obj = _boxes_mesh(name, [(( c[0], c[1], c[2] + z_base), size, rz) for c, size, rz in boxes])
+        run([(a_lo, max(0.0, zl - 0.25)), (a_lo, zl), (a_hi, zl), (a_hi, max(0.0, zl - 0.25))], lane0, lane1)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
     assign(obj, mat)
     if mats is None or (spec or {}).get("handrail", True) is False:
         return obj
@@ -565,7 +656,8 @@ def _piece_boxes(kind, L, D, parts_u=()):
     def add(key, u, v, z, su, sv, sz):
         b.setdefault(key, []).append((u, v, z, su, sv, sz))
     if kind == "bed":
-        add("wood", L / 2, D / 2, 0.15, L, D, 0.3)
+        add("wood", L / 2, D / 2, 0.17, L, D, 0.26)              # the frame stands on a set-back plinth
+        add("wood_dark", L / 2, D / 2, 0.02, L - 0.2, D - 0.2, 0.04)
         add("bedding", L / 2, D / 2 + 0.03, 0.4, L - 0.06, D - 0.1, 0.2)
         add("wood", L / 2, 0.04, 0.55, L, 0.08, 1.1)
         n = 2 if L > 1.2 else 1
@@ -579,14 +671,17 @@ def _piece_boxes(kind, L, D, parts_u=()):
         h = {"wardrobe": 2.2, "shelf": 2.0, "shoe": 1.0}[kind]
         add("wood_light" if kind != "shelf" else "wood", L / 2, D / 2, h / 2, L, D, h)
         if kind != "shelf":
-            doors = max(1, int(L / 0.5))
-            for k in range(doors):
-                add("metal", L * (k + 0.5) / doors, D + 0.015, h * 0.5, 0.02, 0.03, 0.25)
+            doors = max(2, 2 * round(L / 1.0))
+            for k in range(doors):                              # leaves with a line of shadow between them, handles in pairs
+                add("wood_light", L * (k + 0.5) / doors, D + 0.009, h / 2, L / doors - 0.006, 0.018, h - 0.02)
+                add("metal", L * (k + (0.88 if k % 2 == 0 else 0.12)) / doors, D + 0.03, h * 0.48, 0.015, 0.025, 0.25)
     elif kind in ("desk", "table", "meeting", "coffee"):
         h = 0.4 if kind == "coffee" else 0.75
         add("wood", L / 2, D / 2, h - 0.02, L, D, 0.04)
         for leg in _legs(L, D, h - 0.04):
             add("metal" if kind != "coffee" else "wood", *leg)
+        if kind == "coffee":                                    # a rug holds the sofa and the table together
+            add("rug", L / 2, D / 2, 0.007, L + 1.1, D + 0.9, 0.014)
     elif kind == "chair":
         add("wood", L / 2, D / 2, 0.455, L * 0.95, D * 0.95, 0.05)
         for leg in _legs(L, D, 0.43, 0.035, 0.03):
@@ -602,12 +697,18 @@ def _piece_boxes(kind, L, D, parts_u=()):
         for k in range(n):
             add("fabric_light", 0.18 + inner * (k + 0.5) / n, 0.22 + (D - 0.22) / 2, 0.48, inner / n - 0.02,
                 D - 0.24, 0.12)
+            add("fabric_light", 0.18 + inner * (k + 0.5) / n, 0.3, 0.73, inner / n - 0.03, 0.16, 0.38)
     elif kind == "tv":
         add("wood_dark", L / 2, D / 2, 0.225, L, D, 0.45)
         add("black", L / 2, 0.15, 0.475, 0.3, 0.18, 0.05)
         add("black", L / 2, 0.15, 0.5 + 0.38, min(1.4, L - 0.2), 0.05, 0.76)
     elif kind == "counter":
-        add("cabinet", L / 2, (D - 0.03) / 2, 0.43, L, D - 0.03, 0.86)
+        add("cabinet", L / 2, (D - 0.06) / 2, 0.48, L, D - 0.06, 0.76)
+        add("black", L / 2, (D - 0.12) / 2, 0.05, L, D - 0.12, 0.1)         # the plinth, set back
+        fronts = max(1, round(L / 0.6))
+        for k in range(fronts):
+            add("cabinet", L * (k + 0.5) / fronts, D - 0.05, 0.48, L / fronts - 0.005, 0.02, 0.75)
+            add("metal", L * (k + 0.5) / fronts, D - 0.032, 0.8, 0.16, 0.016, 0.012)
         add("worktop", L / 2, D / 2, 0.88, L, D, 0.04)
         for part, u in parts_u:
             if part == "sink":
@@ -615,7 +716,10 @@ def _piece_boxes(kind, L, D, parts_u=()):
             elif part == "hob":
                 add("black", u, D / 2, 0.905, 0.6, 0.5, 0.01)
     elif kind == "fridge":
-        add("metal", L / 2, D / 2, 0.925, L, D, 1.85)
+        add("metal", L / 2, (D - 0.03) / 2, 0.925, L, D - 0.03, 1.85)
+        for z, h in ((0.35, 0.64), (1.27, 1.14)):                           # freezer below, fridge above
+            add("metal", L / 2, D - 0.014, z, L - 0.01, 0.028, h)
+            add("black", L / 2, D + 0.012, z + (0.27 if z < 1 else -0.53), L * 0.55, 0.025, 0.018)      # across the leaf: the same in a mirrored house
     elif kind == "wc":
         add("ceramic", L / 2, 0.45, 0.2, L * 0.85, 0.5, 0.4)
         add("ceramic", L / 2, 0.1, 0.6, L * 0.95, 0.2, 0.4)
@@ -638,8 +742,8 @@ def _piece_boxes(kind, L, D, parts_u=()):
 
 
 def _interior_materials():
-    return {"wood": wood("Mobilya ahşap", (0.42, 0.27, 0.15)), "wood_light": wood("Açık ahşap", (0.7, 0.55, 0.38)),
-            "wood_dark": wood("Koyu ahşap", (0.18, 0.11, 0.07)), "metal": metal("Mobilya metal", (0.75, 0.75, 0.77), 0.3),
+    return {"wood": wood("Mobilya ahşap", (0.42, 0.27, 0.15), along="Damar"), "wood_light": wood("Açık ahşap", (0.7, 0.55, 0.38), along="Damar"),
+            "wood_dark": wood("Koyu ahşap", (0.18, 0.11, 0.07), along="Damar"), "rug": fabric("Halı", (0.5, 0.47, 0.42)), "metal": metal("Mobilya metal", (0.75, 0.75, 0.77), 0.3),
             "fabric": fabric("Döşemelik", (0.38, 0.40, 0.42)), "fabric_light": fabric("Minder", (0.62, 0.6, 0.55)),
             "bedding": fabric("Yatak örtüsü", (0.55, 0.6, 0.66)), "bedding_white": fabric("Yastık", (0.92, 0.92, 0.9)),
             "black": plastic("Siyah", (0.02, 0.02, 0.02), 0.3), "cabinet": plastic("Dolap kapağı", (0.9, 0.9, 0.88), 0.35),
@@ -670,7 +774,8 @@ def furnish(b, plan):
                     world.append(((wx, wy, f.z + z), (su, sv, sz), rz))
                 obj = _boxes_mesh(f"{p.name} {f.level}-{k + 1}" + ("" if key in ("wood", "fabric", "ceramic", "metal",
                                                                                    "cabinet", "wood_light") else f" {key}"),
-                                  world)
+                                  world, soft=0.035 if key in ("fabric", "fabric_light", "bedding", "bedding_white") else 0.003,
+                                  upright=p.kind in ("wardrobe", "shoe"))
                 assign(obj, m.get(key, m["wood"]))
                 made.append(obj)
         if plan.get("services", True) is False:
@@ -901,7 +1006,9 @@ def building(plan):
                 tagbase = f"{level}-{n_in}"
                 w = Wall(f"İç duvar {tagbase}", wl.a, wl.b, z0, wall_h, wl.t)
             w.openings = [(o.u, o.width, o.bottom, o.height, o.kind) for o in wl.openings]
-            w.build(mats["facade"] if facade else mats["inner"])
+            body = w.build(mats["facade"] if facade else mats["inner"])
+            if facade:
+                _plastered_inside(body, w, mats["inner"])
             for idx, (u, width, bottom, height, kind) in enumerate(w.openings):
                 flip = getattr(wl.openings[idx], "flip", False)
                 tag = f"{tagbase}-{idx + 1}"
@@ -936,6 +1043,11 @@ def building(plan):
                 obj.location.y += (y0 + y1) / 2
     if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
         try:
+            if globals().get("floor_finish") is not None:  # plugins/_blender_modern.py, loaded after this file
+                floor_finish(b, b.modern if isinstance(b.modern, dict) else {})
+                if not mats.get("modern"):
+                    ceilings(b, mats["inner"])
+            skirting(b, mats)
             furnish(b, p)
         except Exception as exc:                           # the building stands even if a piece cannot be placed
             import traceback
@@ -1043,7 +1155,10 @@ def _outdoor_plan(plan, root, samples):
     if lights or (lights is None and (time in ("dusk", "golden") or view == "interior")):
         L = _layout()
         try:
-            room_lights(L.Building(plan))
+            if time in ("dusk", "golden"):
+                room_lights(L.Building(plan))
+            else:
+                room_lights(L.Building(plan), (1.0, 0.95, 0.9), 2.5)
         except Exception as exc:
             print(f"[yutulan hata] _blender_arch.py oda ışığı: {type(exc).__name__}: {exc}")
     scene.render.engine = "CYCLES"

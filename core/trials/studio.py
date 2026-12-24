@@ -70,6 +70,44 @@ def _doors(_tmp):
     return True, f"{len(doors_of(plan))} iç kapı yerinde; sürgülü yapma, kaldırma sözle oldu, olmayacak kapı nedeniyle söylendi"
 
 
+@trial("arch_views")
+def _views(tmp):
+    """Every room is looked at from where its furniture shows; the view changes by the words said; in real Blender the camera stands in the
+    room asked for and the outer wall is plastered inside."""
+    import subprocess
+    from core import arch_interior as ai
+    from plugins import _arch_templates as templates, _blender_brain as brain, blender_studio as bs
+    from plugins._arch_layout import Building
+    plan = templates.fallback_plan("10x9 metre iki katlı ev")
+    b, rooms = Building(plan), 0
+    for f in b.levels:
+        for room in b.rooms_of(f.level):
+            (x, y), _to = ai.best_view(b, f.level, room)
+            x0, y0, x1, y1 = ai._norm(room["rect"])
+            need(x0 < x < x1 and y0 < y < y1, f"kamera odanın dışında: {room['name']}")
+            need(not any(p.height >= 1.2 and p.rect[0] < x < p.rect[2] and p.rect[1] < y < p.rect[3] for p in ai.furniture(b, f.level)), f"kamera dolabın içinde: {room['name']}")
+            rooms += 1
+    with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
+        inside = brain.edit_plan(plan, "mutfağı içeriden göster")
+        above = brain.edit_plan(inside, "kuş bakışı göster")
+    need(inside["render"] == {"view": "interior", "room": "Mutfak"} and above["render"].get("view") == "aerial" and "room" not in above["render"], "istenen görünüş alınmadı")
+    need(inside["rooms"] == plan["rooms"], "görünüş istenince bina değişti")
+    try:
+        exe = str(bs.executable())
+    except Exception:
+        return True, f"{rooms} odanın bakış yeri doğru, görünüş sözle değişti (Blender yok: üç boyutlusu denenmedi)"
+    look = tmp / "bak.py"
+    look.write_text("import bpy, json, sys\ns = bpy.context.scene\nw = next(o for o in s.objects if o.name.startswith('Dış duvar'))\n"
+                    "json.dump({'cam': list(s.camera.location), 'wall': [m.name for m in w.data.materials], 'used': sorted({p.material_index for p in w.data.polygons})}, open(sys.argv[-1], 'w'))\n", encoding="utf-8")
+    bs.building_project(exe, tmp, "ev", inside)
+    subprocess.run([exe, "-b", str(tmp / "scene.blend"), "--python", str(look), "--", str(tmp / "g.json")], capture_output=True, timeout=180, check=True, env=bs.blender_env())
+    seen = json.loads((tmp / "g.json").read_text(encoding="utf-8"))
+    x0, y0, x1, y1 = ai._norm(next(r for r in plan["rooms"] if r["name"] == "Mutfak")["rect"])
+    need(x0 < seen["cam"][0] < x1 and y0 < seen["cam"][1] < y1, f"kamera mutfakta değil: {seen['cam']}")
+    need(len(seen["wall"]) == 2 and seen["used"] == [0, 1], f"dış duvarın içi sıvanmadı: {seen['wall']}")
+    return True, f"{rooms} odanın bakış yeri doğru; mutfak içeriden, sonra kuş bakışı sözle istendi; gerçek Blender'da kamera mutfakta, dış duvarın içi sıvalı"
+
+
 @trial("arch_own_plan", "cevap vermeyen model")
 def _own_plan(_tmp):
     """No model answers: the size, floors and rooms said are composed into a plan that passes every check, and the answer says so."""

@@ -129,6 +129,9 @@ def changes(before: dict, after_: dict) -> list[str]:
             out.append(f"{label} değişti")
     if (before.get("doors") or None, before.get("door_rule")) != (after_.get("doors") or None, after_.get("door_rule")):
         out += _door_changes(before, after_)
+    if (before.get("render") or None) != (after_.get("render") or None):
+        from plugins._arch_transform import view_said
+        out.append(f"görünüş: {view_said(after_)}")
     return out
 
 

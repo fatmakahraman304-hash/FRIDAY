@@ -43,6 +43,12 @@ def room_type(name: str) -> str:
     return "room"
 
 
+def open_plan(name: str) -> bool:
+    """A living room and a kitchen in one: "Salon + mutfak", "Açık mutfaklı salon"."""
+    low = str(name or "").translate({ord("İ"): "i", ord("I"): "ı"}).lower()
+    return room_type(name) == "kitchen" and bool(re.search(r"salon|oturma|living|yaşam|yasam", low))
+
+
 WET = {"bath", "wc", "kitchen", "laundry"}
 
 
@@ -373,8 +379,12 @@ def _dining(f: RoomFit, tw, td, seats):
     return None
 
 
-def _kitchen(f: RoomFit):
+def _kitchen(f: RoomFit, beside_living=False):
+    """The worktop along the window wall, a fridge at its end, a table. Beside a living room (one open space) it keeps to a short wall
+    and leaves the long ones and the middle to the sofa."""
     sides = sorted("SNWE", key=lambda s: (-(len(f.windows[s]) > 0), -f.length(s)))
+    if beside_living:
+        sides = sorted("SNWE", key=lambda s: (f.length(s) < 2.4, f.length(s), -(len(f.windows[s]) > 0)))
     run = None
     for side in sides:
         a, b = f.span(side)
@@ -386,6 +396,8 @@ def _kitchen(f: RoomFit):
             if lo - cur > (best[1] - best[0] if best else 0):
                 best = (cur, lo)
             cur = max(cur, hi)
+        if beside_living and best and best[1] - best[0] > 3.6:       # from the nearer corner
+            best = (best[0], best[0] + 3.6) if best[0] - a <= b - best[1] else (best[1] - 3.6, best[1])
         if best and best[1] - best[0] >= 1.8:
             run = f.place("counter", best[1] - best[0], 0.6, [side], starts=[best[0]], use=1.0, name="Tezgah")
             if run:
@@ -408,10 +420,13 @@ def _kitchen(f: RoomFit):
                     else (run.rect[0], run.rect[1] + 0.7, run.rect[2], run.rect[3])
                 fr = f.against(side, end, 0.7, 0.7)
                 f.pieces.append(Piece("fridge", "Buzdolabı", fr, side, 1.85, f.name))
-    else:
-        f.place("fridge", 0.7, 0.7, None, "corner", tall=True, use=0.9)
+    if not any(p.kind == "fridge" for p in f.pieces):          # no room for it at the end of the run: near it, on another wall
+        near = [run.side] + [s for s in f.sides_by_length() if s != run.side] if run else None
+        f.place("fridge", 0.7, 0.7, near, "corner", tall=True, use=0.9)
+    if beside_living:
+        _living(f)
     x0, y0, x1, y1 = f.box
-    if (x1 - x0) * (y1 - y0) >= 10 and min(x1 - x0, y1 - y0) >= 2.6:
+    if (x1 - x0) * (y1 - y0) >= 10 and min(x1 - x0, y1 - y0) >= 2.6 and not any(p.kind == "table" for p in f.pieces):
         _dining(f, 1.2, 0.8, 4)
 
 
@@ -527,7 +542,7 @@ def furniture(b, level) -> list[Piece]:
                                  float(g.get("height", HEIGHT.get(kind, 0.75))), name))
             continue
         f = RoomFit(b, level, room)
-        layout = LAYOUTS.get(room_type(name))
+        layout = (lambda fit: _kitchen(fit, beside_living=True)) if open_plan(name) else LAYOUTS.get(room_type(name))
         if layout:
             try:
                 layout(f)
@@ -535,6 +550,119 @@ def furniture(b, level) -> list[Piece]:
                 print(f"[Mimari] room could not be furnished: {exc!r}")
         out += f.pieces
     return out
+
+
+# ── a picture from inside a room ─────────────────────────────────────────────
+_SEEN = {"bed": 3.0, "sofa": 3.0, "counter": 3.0, "meeting": 3.0, "table": 2.0, "desk": 2.0, "bath": 2.0, "basin": 2.0, "wc": 1.5, "shower": 1.5,
+         "armchair": 1.0, "coffee": 1.0, "tv": 1.0, "fridge": 1.0, "wardrobe": 1.0, "shelf": 1.0, "washer": 0.7}
+_NORMAL = {"S": (0, 1), "N": (0, -1), "W": (1, 0), "E": (-1, 0)}
+
+
+def _crosses(p, q, r):
+    """Whether the way from p to q runs through the rectangle r."""
+    t0, t1 = 0.0, 1.0
+    for a, b, lo, hi in ((p[0], q[0], r[0], r[2]), (p[1], q[1], r[1], r[3])):
+        d = b - a
+        if abs(d) < 1e-9:
+            if not lo < a < hi:
+                return False
+            continue
+        u, v = sorted(((lo - a) / d, (hi - a) / d))
+        t0, t1 = max(t0, u), min(t1, v)
+    return t1 - t0 > 1e-6
+
+
+def named_room(b, name, level=0):
+    """(level, room) the words mean: that name on the given floor, else on another one; without a name the largest room of the floor one
+    would show a visitor — not its stair hall."""
+    def plain(text):
+        return str(text or "").translate({ord("İ"): "i", ord("I"): "ı"}).lower().strip()
+    levels = sorted((f.level for f in b.levels), key=lambda k: (k != level, k))
+    want = plain(name)
+    for same in ((lambda n: n == want), (lambda n: want in n), (lambda n: n and n in want)) if want else ():
+        for k in levels:
+            hit = next((r for r in b.rooms_of(k) if r.get("rect") and same(plain(r.get("name")))), None)
+            if hit:
+                return k, hit
+    rooms = [r for r in b.rooms_of(levels[0]) if r.get("rect")]
+
+    def worth(r):
+        q, kind = _norm(r["rect"]), room_type(r.get("name"))
+        return (q[2] - q[0]) * (q[3] - q[1]) * (0.1 if kind in ("stairs", "hall", "bath", "wc", "laundry") else 1.0)
+    return (levels[0], max(rooms, key=worth)) if rooms else (levels[0], None)
+
+
+def best_view(b, level, room, hfov=96.0, inset=0.35):
+    """Where a photographer would stand in a room and where they would look: ((x, y), (dx, dy)). The place along the walls that sees most
+    of its furniture, from the front and not from its side, a window or two and as much of the room as it can; never inside a
+    wardrobe, on the stair or with a fridge right before the lens."""
+    fit = RoomFit(b, level, room)
+    x0, y0, x1, y1 = fit.box
+    pieces = [p for p in furniture(b, level) if p.room == fit.name and _hit(p.rect, fit.box)]
+    stair = [_norm(b.stairs)] if b.stairs and _hit(_norm(b.stairs), fit.box) else []
+    tall = [p.rect for p in pieces if p.height >= 1.2] + stair
+    high = [p for p in pieces if p.height >= 1.2 or p.kind == "tv"]                 # what fills the picture when one stands beside it
+    windows = []
+    for side, spans in fit.windows.items():
+        for a, e in spans:
+            a, e = (max(a, x0), min(e, x1)) if side in ("S", "N") else (max(a, y0), min(e, y1))
+            at = {"S": y0, "N": y1, "W": x0, "E": x1}[side]
+            windows.append((((a + e) / 2, at) if side in ("S", "N") else (at, (a + e) / 2), min(e - a, 3.0)))
+    dx, dy = min(inset, (x1 - x0) / 3), min(inset, (y1 - y0) / 3)
+    ax0, ay0, ax1, ay1 = x0 + dx, y0 + dy, x1 - dx, y1 - dy
+    spots = [(ax1, ay1), (ax0, ay1), (ax1, ay0), (ax0, ay0)]
+    for k in range(1, 6):
+        t = k / 6
+        spots += [(ax0 + (ax1 - ax0) * t, y) for y in (ay1, ay0)] + [(x, ay0 + (ay1 - ay0) * t) for x in (ax1, ax0)]
+    half, across = math.radians(hfov / 2), math.hypot(x1 - x0, y1 - y0)
+    best = None
+    for n, at in enumerate(spots):
+        if any(_hit((at[0], at[1], at[0], at[1]), _grow(p.rect, 0.3 if p.height >= 1.2 else 0.05)) for p in pieces) or \
+                any(_hit((at[0], at[1], at[0], at[1]), _grow(r, 0.1)) for r in stair):
+            continue
+        for step in range(36):
+            turn = math.radians(step * 10)
+
+            def shown(q):
+                d = math.hypot(q[0] - at[0], q[1] - at[1])
+                off = abs((math.atan2(q[1] - at[1], q[0] - at[0]) - turn + math.pi) % (2 * math.pi) - math.pi)
+                return d, (off < half - 0.06)
+            score = 0.0 if n < 4 else -0.4                                       # a corner shows two walls whole
+            for p in pieces:
+                r = p.rect
+                pts = [((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)] + [(r[0] + (r[2] - r[0]) * u, r[1] + (r[3] - r[1]) * v) for u in (.1, .9) for v in (.1, .9)]
+                seen = 0.0
+                for q in pts:
+                    d, inside = shown(q)
+                    if inside and not any(t is not r and _crosses(at, q, t) for t in tall):
+                        seen += min(1.0, max(0.0, (d - 0.6) / 1.6)) / len(pts)   # what stands at one's feet is cut by the picture's edge
+                if p.side in _NORMAL:
+                    d = math.hypot(at[0] - pts[0][0], at[1] - pts[0][1]) or 1.0
+                    front = ((at[0] - pts[0][0]) * _NORMAL[p.side][0] + (at[1] - pts[0][1]) * _NORMAL[p.side][1]) / d
+                    seen *= 0.4 + 0.6 * max(0.0, front)
+                score += _SEEN.get(p.kind, 0.3) * seen
+            for p in high:
+                q = (min(max(at[0], p.rect[0]), p.rect[2]), min(max(at[1], p.rect[1]), p.rect[3]))
+                near = [shown(c) for c in (q, *((x, y) for x in p.rect[::2] for y in p.rect[1::2]))]
+                d = min(d for d, _in in near)
+                if d < 1.6 and any(inside for _d, inside in near):
+                    score -= 1.6 * (1.6 - d)
+            for q, wide in windows:
+                d, inside = shown(q)
+                if inside and not any(_crosses(at, q, t) for t in tall):
+                    score += 0.45 * wide * min(1.0, d / 2.0)
+            reach = 0.0
+            for k in (-0.8, -0.4, 0.0, 0.4, 0.8):
+                ux, uy = math.cos(turn + half * k), math.sin(turn + half * k)
+                to = min([(x1 - at[0]) / ux if ux > 1e-6 else (x0 - at[0]) / ux if ux < -1e-6 else 1e9,
+                          (y1 - at[1]) / uy if uy > 1e-6 else (y0 - at[1]) / uy if uy < -1e-6 else 1e9])
+                reach += to / across / 5
+            score += 5.0 * reach
+            if best is None or score > best[0] + 1e-9:
+                best = (score, at, (math.cos(turn), math.sin(turn)))
+    if best is None:                                                             # a room full to its walls: its middle, the long way
+        return ((x0 + x1) / 2, (y0 + y1) / 2), ((-1.0, 0.0) if x1 - x0 >= y1 - y0 else (0.0, -1.0))
+    return best[1], best[2]
 
 
 # ── ceilings, lights, switches, sockets ──────────────────────────────────────

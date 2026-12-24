@@ -492,7 +492,7 @@ def cladding(b, m, mats):
                 key = f"Dış duvar {side} {level}"
                 for o in objs:
                     if o.name == key or o.name.startswith(key + "."):
-                        assign(o, mat)
+                        dress(o, mat)
                         count += 1
     return count
 
@@ -774,10 +774,12 @@ def hedge(name, rect, height=0.9, seed=3):
             if nz:
                 spots.append(((cx + u * w * 0.97, cy + v * d * 0.95, height * 0.94 + out + wave), (0, 0, 1)))
             elif ny:
-                spots.append(((cx + u * w * 0.97, cy + ny * (d * 0.45 + out + wave), (v + 0.5) * height * 0.95), (0, ny, 0)))
+                spots.append(((cx + u * w * 0.97, cy + ny * (d / 2 - 0.04 + out + wave), (v + 0.5) * height * 0.95), (0, ny, 0)))
             else:
-                spots.append(((cx + nx * (w * 0.48 + out + wave), cy + u * d * 0.95, (v + 0.5) * height * 0.95), (nx, 0, 0)))
+                spots.append(((cx + nx * (w / 2 - 0.04 + out + wave), cy + u * d * 0.95, (v + 0.5) * height * 0.95), (nx, 0, 0)))
     leaves = _leaves(f"{name} yaprak", spots, 0.075 * math.sqrt(1100.0 / each), seed)
+    for v in leaves.data.vertices:                              # clipped: nothing sticks out of its shape or into the ground
+        v.co = (min(max(v.co.x, cx - w / 2), cx + w / 2), min(max(v.co.y, cy - d / 2), cy + d / 2), min(max(v.co.z, 0.0), height))
     assign(leaves, _mat("hedge", lambda: foliage("Çit bitkisi", (0.085, 0.18, 0.04), single=True)))
     obj = _merge([core, leaves], name)
     obj["friday_modern"] = True
@@ -868,16 +870,43 @@ def floor_finish(b, m):
                 x0, y0, x1, y1 = _rect(r["rect"])
             except (KeyError, TypeError, ValueError):
                 continue
-            if fl.level > 0 and b.stairs:                       # never cover the stair opening
-                sx0, sy0, sx1, sy1 = _rect(b.stairs)
-                if x0 < sx1 and sx0 < x1 and y0 < sy1 and sy0 < y1:
-                    continue
             name = str(r.get("name", ""))
-            fin = box(f"Zemin kaplaması {name} {fl.level}", (x1 - x0, y1 - y0, 0.01),
-                      ((x0 + x1) / 2, (y0 + y1) / 2, fl.z + 0.005), bevel=0)
+            pieces = _around((x0, y0, x1, y1), _rect(b.stairs) if fl.level > 0 and b.stairs else None)      # never over the stair opening
+            if not pieces:
+                continue
+            fin = _boxes_mesh(f"Zemin kaplaması {name} {fl.level}", [(((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, fl.z + 0.005), (q[2] - q[0], q[3] - q[1], 0.01), 0)
+                                                                     for q in pieces])
             assign(fin, wet if any(w in name.lower() for w in WET) else wood_)
             fin["friday_modern"] = True
             made.append(fin)
+    return made
+
+
+def _around(r, hole):
+    """The rectangles left of r when the hole is taken out of it."""
+    x0, y0, x1, y1 = r
+    if hole is None or not (x0 < hole[2] and hole[0] < x1 and y0 < hole[3] and hole[1] < y1):
+        return [r]
+    a, c, b_, d = max(x0, hole[0]), max(y0, hole[1]), min(x1, hole[2]), min(y1, hole[3])
+    return [q for q in ((x0, y0, x1, c), (x0, d, x1, y1), (x0, c, a, d), (b_, c, x1, d)) if q[2] - q[0] > 0.02 and q[3] - q[1] > 0.02]
+
+
+def ceilings(b, material):
+    """Plaster under a concrete slab: from inside a room one does not see the raw floor above."""
+    made = []
+    for fl in b.levels:
+        z, boxes = fl.z + b.wall_h, []
+        for r in b.rooms_of(fl.level):
+            try:
+                rect = _rect(r["rect"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            boxes += [(((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, z - 0.004), (q[2] - q[0], q[3] - q[1], 0.008), 0)
+                      for q in _around(rect, _rect(b.stairs) if fl.stairs_up and b.stairs else None)]
+        if boxes:
+            obj = assign(_boxes_mesh(f"Tavan sıvası {fl.level}", boxes), material)
+            obj["friday_hangs"] = True
+            made.append(obj)
     return made
 
 
@@ -889,7 +918,8 @@ def modern_parts(b, p, mats):
         frames(b, m, mats)
         cladding(b, m, mats)
         louvers(b, m, mats)
-        floor_finish(b, m)
+        if p.get("furniture", True) is False:                  # building() has laid them otherwise
+            floor_finish(b, m)
     holes = terrace_and_pool(b, p, mats)
     landscape(b, p)
     return holes
@@ -951,7 +981,8 @@ def sky(time="day", azimuth=-35.0):
 
 
 def room_lights(b, warmth=(1.0, 0.8, 0.6), watts_m2=6.0):
-    """Warm ceiling light in every room — what makes the glass glow at dusk."""
+    """Ceiling light in every room: warm at dusk, when it makes the glass glow; by day a weak, nearly white one that lifts the corners
+    the sky does not reach."""
     made = []
     for fl in b.levels:
         for k, r in enumerate(b.rooms_of(fl.level)):
@@ -1013,20 +1044,20 @@ def eye_camera(lo, hi, yaw=-30.0, lens=24.0, height=1.65, margin=1.12):
 
 
 def interior_camera(b, room=None, floor=0, lens=16.0):
-    """From a corner of the named room (or the largest one) at 1.3 m, looking across it to the far corner."""
+    """In the named room (on whichever floor it is; without a name the largest one of the floor) at 1.3 m, from where its furniture and
+    windows show best (core/arch_interior.py:best_view)."""
+    ai = _interior()
     scene = bpy.context.scene
-    fl = next((f for f in b.levels if f.level == int(floor)), b.levels[0])
-    rooms = b.rooms_of(fl.level)
-    pick = None
-    if room:
-        pick = next((r for r in rooms if str(r.get("name", "")).lower() == str(room).lower()), None) or \
-            next((r for r in rooms if str(room).lower() in str(r.get("name", "")).lower()), None)
-    if pick is None and rooms:
-        pick = max(rooms, key=lambda r: abs((_rect(r["rect"])[2] - _rect(r["rect"])[0]) *
-                                            (_rect(r["rect"])[3] - _rect(r["rect"])[1])))
+    try:
+        floor = int(floor or 0)
+    except (TypeError, ValueError):
+        floor = 0
+    level, pick = ai.named_room(b, room, floor)
     if pick is None:
         return None
-    x0, y0, x1, y1 = _rect(pick["rect"])
+    if room:
+        print(f"[Mimari] iç görünüş: {pick.get('name')} ({level}. kat)")
+    z = next(f.z for f in b.levels if f.level == level)
     cam = scene.camera
     if cam is None:
         cam = _link(bpy.data.objects.new("Kamera", bpy.data.cameras.new("Kamera")))
@@ -1034,10 +1065,8 @@ def interior_camera(b, room=None, floor=0, lens=16.0):
     cam.data.lens = lens
     cam.data.sensor_fit = "HORIZONTAL"
     cam.data.shift_y = 0.0
-    pos = Vector((x1 - 0.35, y1 - 0.35, fl.z + 1.3))             # back corner, looking towards the facade
-    aim = Vector((x0 + (x1 - x0) * 0.3, y0 + 0.2, fl.z + 1.25))
-    d = aim - pos
-    cam.location = pos
-    cam.rotation_euler = (math.radians(90), 0.0, math.atan2(d.y, d.x) - math.radians(90))
+    (x, y), (dx, dy) = ai.best_view(b, level, pick, math.degrees(cam.data.angle_x))
+    cam.location = (x, y, z + 1.3)
+    cam.rotation_euler = (math.radians(90), 0.0, math.atan2(dy, dx) - math.radians(90))
     cam.data.clip_start, cam.data.clip_end = 0.05, 500
     return cam

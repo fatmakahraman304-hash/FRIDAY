@@ -1,6 +1,7 @@
 """Turning, mirroring and facing a whole building — by arithmetic, never by a model rewriting coordinates.
 
     door_wish(text, plan)        -> the plan with the inner door the words speak of, or None
+    view_wish(text, plan)        -> the plan pictured the way the words ask (from inside a room, from above, at dusk), or None
     parse(text, plan)            -> (Move | None, what is left of the instruction)
     apply(plan, move)            -> a new plan; every size is exactly the same, only where things stand changes
     keep_the_rest(old, new, text)-> after a model edited a plan: what the instruction did not mention is put back
@@ -295,13 +296,8 @@ _DOOR_TALK = (r"\b(?:kapi|gecis|arasi|ara|bir|tane|yeni|ic|oda|lutfen|friday|ols
               r"disari|ile|ve|yerine|orta|sol|sag|al|kaydir|tasi|kalsin|kat|zemin|ust|alt|da|de|ki|birak|tak|gelsin|yer|sadece|simdi|ya|hale|getir|cevir|degistir|ol|ye|ya|yi)\w*|\b\d+(?:[.,]\d+)?\w*")
 
 
-def door_wish(text: str, plan: dict):
-    """The plan with the door the words speak of — "salon ile mutfak arasına sürgülü kapı koy", "WC kapısını 90 cm yap" — or None when
-    they speak of something else or more. Raises ValueError with the reason when no such door can stand there."""
-    from plugins._arch_layout import doors_of
-    t = _fold(text)
-    if not re.search(r"\b(?:kapi|gecis|aciklik)", t) or re.search(r"\b(?:giris|dis|balkon|garaj|bahce|bina|sokak|teras)\w* kapi|\b(?:renk|boya|cam|ahsap|celik)", t):
-        return None
+def _rooms_said(t, plan):
+    """The rooms of the plan that folded words speak of, in their order: ([(place, name, word)], the words with "·" over them)."""
     rooms = {str(r.get("name")): _fold(r.get("name")).strip() for v in [plan.get("rooms") or []] + list((plan.get("floor_rooms") or {}).values()) for r in v if isinstance(r, dict) and r.get("name")}
     left, named = t, []
     for name, low in sorted(rooms.items(), key=lambda kv: -len(kv[1])):
@@ -310,7 +306,92 @@ def door_wish(text: str, plan: dict):
         if m:
             named.append((m.start(), name, m[0]))
             left = left[:m.start()] + "·" * len(m[0]) + left[m.end():]
-    named.sort()
+    return sorted(named), left
+
+
+# ── the picture, by the words ────────────────────────────────────────────────
+_LIGHT = (("golden", r"\b(?:gun|gunes)\w* bat\w*|\baltin (?:saat|isi)\w*"), ("dusk", r"\b(?:aksam|gece|alacakaranlik|hava kararinca|karanlik)\w*"),
+          ("morning", r"\b(?:sabah|gun dogum|gun dogar|safak)\w*"), ("day", r"\b(?:gunduz|ogle|gun isig|gunes isig|aydinlik)\w*"))
+_FROM = (("aerial", r"\bkus bakis\w*|\b(?:havadan|yukaridan|tepeden|ustten|drone\w*)\b"),
+         ("interior", r"\b(?:icerid|icerd|icind)\w*|\bic (?:mekan|gorun|taraf)\w*|\bic(?:ini|ine|i|eri|eriyi|eriye)\b"),
+         ("eye", r"\bgoz hizasi\w*|\b(?:disari|disar|sokak|bahce|yol|yer)(?:dan|den|si|sini|yi)\b|\bdis (?:gorun|cephe)\w*|\binsan goz\w*"))
+_CORNERS = ((-148.0, r"\bsol arka\w*|\barka sol\w*"), (148.0, r"\bsag arka\w*|\barka sag\w*"), (-30.0, r"\bsol on\w*|\bon sol\w*"), (30.0, r"\bsag on\w*|\bon sag\w*"),
+            (180.0, r"\barka(?:dan|sindan|yi|sini)\b|\barka cephe\w*"), (0.0, r"\bon(?:den|unden|unu)\b|\bon cephe\w*|\bkarsidan\b"),
+            (-90.0, r"\bsol(?:dan|undan|unu)\b|\bsol cephe\w*"), (90.0, r"\bsag(?:dan|indan|ini)\b|\bsag cephe\w*"))
+_SHOW = (r"\b(?:goster|bak|gorun|gorey|goreb|gormek|gor|render|resm|resim|foto|kare|cek|al|kamera|aci|cevir|don|yap|olsun|et|bir|kere|kez|de|da|bana|bize|simdi|lutfen|friday|"
+         r"isig|isik|saat|vakt|zaman|hal|tekrar|yeni|ayri|sadece|istiyorum|ister|misin|nasil|ne|hava|koy|ver|hazirla|cikar|ile|ve|ki|kat|zemin|tarafi|cephe|model|bas)\w*|\b\d+\b")
+
+
+def view_wish(text: str, plan: dict):
+    """The same building seen the way the words ask — "salonu içeriden göster", "kuş bakışı bak", "akşam ışığında sol önden göster" — or None
+    when they ask for something else or more. Nothing in the building changes, only its "render"."""
+    named, left = _rooms_said(_fold(text), plan)
+    now, said = dict(plan.get("render") or {}), {}
+
+    def take(rows, key):
+        nonlocal left
+        for value, rx in rows:
+            if re.search(rx, left):
+                said[key], left = value, re.sub(rx, " ", left)
+                return
+    take(_LIGHT, "time")
+    take(_FROM, "view")
+    take(_CORNERS, "yaw")
+    level = 0 if re.search(r"\bzemin", left) else int(m[1]) if (m := re.search(r"\b(\d+)\.? ?kat", left)) else 1 if re.search(r"\bust kat", left) else None
+    shown = re.search(r"\b(?:goster|bak|gorun|gorey|goreb|gormek|render|resm|resim|foto|cek|kamera|cevir)", left)
+    rest = re.sub(_SHOW + "|" + _WHOLE + "|·+|" + r"\bust\b", " ", left)
+    if len(named) > 1 or re.findall(r"[a-z]{2,}", rest) or not (said or named) or not (shown or said.keys() - {"yaw"}):
+        return None
+    if named and "view" not in said:
+        said["view"] = "interior"                                    # a room is looked at from inside
+    if named and said["view"] != "interior" or said.get("view") == "interior" and "yaw" in said:
+        return None
+    if "yaw" in said and "view" not in said and now.get("view") == "interior":
+        said["view"] = "eye"                                         # a side of the house is seen from outside
+    new = copy.deepcopy(plan)
+    if said.get("view", now.get("view")) == "interior":
+        if "view" in said:                                           # another room than the last picture's
+            now.pop("room", None), now.pop("floor", None)
+        if named:
+            now["room"] = named[0][1]
+        if level is not None:
+            now["floor"] = level
+    else:
+        now.pop("room", None), now.pop("floor", None)
+    if "time" in said:                                               # its lights and exposure belong to the light asked for
+        now.pop("interior_lights", None), now.pop("exposure", None)
+    now.update(said)
+    if now.get("view") == "interior":
+        now.pop("yaw", None)
+    new["render"] = now
+    return new
+
+
+def view_said(plan: dict) -> str:
+    """The picture in words: "Salon içinden, akşam ışığında"."""
+    r = plan.get("render") or {}
+    where = {"interior": f"{r.get('room')} içinden" if r.get("room") else "içeriden", "aerial": "kuş bakışı", "eye": "göz hizasından"}.get(str(r.get("view")), "")
+    try:
+        turn = float(r["yaw"]) if r.get("view") != "interior" and r.get("yaw") is not None else None
+    except (TypeError, ValueError):
+        turn = None
+    if turn is not None:
+        turn = (turn + 180) % 360 - 180
+        side = next(w for lim, w in ((15, "önden"), (75, "önden"), (105, ""), (165, "arkadan"), (181, "arkadan")) if abs(turn) <= lim)
+        hand = "" if abs(turn) <= 15 or abs(turn) > 165 else "sağ" if turn > 0 else "sol"
+        where = ", ".join(x for x in (where, f"{hand} {side}".strip() if side else f"{hand}dan") if x)
+    light = {"dusk": "akşam ışığında", "golden": "gün batımında", "morning": "sabah ışığında", "day": "gündüz"}.get(str(r.get("time")), "")
+    return ", ".join(x for x in (where, light) if x) or "kendi açısından"
+
+
+def door_wish(text: str, plan: dict):
+    """The plan with the door the words speak of — "salon ile mutfak arasına sürgülü kapı koy", "WC kapısını 90 cm yap" — or None when
+    they speak of something else or more. Raises ValueError with the reason when no such door can stand there."""
+    from plugins._arch_layout import doors_of
+    t = _fold(text)
+    if not re.search(r"\b(?:kapi|gecis|aciklik)", t) or re.search(r"\b(?:giris|dis|balkon|garaj|bahce|bina|sokak|teras)\w* kapi|\b(?:renk|boya|cam|ahsap|celik)", t):
+        return None
+    named, left = _rooms_said(t, plan)
     toward = None
     if len(named) == 2:
         (a0, _n, w0), (b0, _m, w1) = named

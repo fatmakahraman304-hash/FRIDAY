@@ -423,11 +423,19 @@ planda bir kez daha düzelttirilir. Model cevap vermezse plan sözdeki ölçü, 
 kolundan geçer, arka görünüşte ön balkon görünmez, PDF basıldığı ölçeği ve doğru sayfa sayısını söyler. Eski projelerin kapıları
 kullanıcı kapıdan söz edene kadar yerinde kalır.
 
+**İçeriden görünüş.** Odaların içine bakılınca ayrı bir hata yığını çıktı: tuğla evin yatak odası da tuğlaydı, tavanı ve yerleri ham
+betondu, kamera mutfakta tezgâha sırtını dönüyordu, üst kattaki oda istenince zemin kat çiziliyordu, merdivenin ve pencerelerin üst üste
+binen yüzleri siyah çıkıyordu, ahşabın damarı masanın ucunda benek oluyordu. Dış duvarların içi artık sıvalı, her evde döşeme, tavan sıvası ve
+süpürgelik var; mobilyanın kapağı, kulpu, yastığı, halısı yerinde; kamera odayı en iyi gösteren yerden bakar. "Salonu içeriden göster",
+"kuş bakışı", "akşam ışığında arkadan" sözleri modelsiz uygulanır, bina değişmez ve cevap olarak o görünüşün resmi gelir (eskiden dört yandan
+küçük resim geliyordu). "Salon mutfak" tek mekânına yalnız mutfak konuyordu, artık koltuk ve televizyon da var; buzdolabı küçük mutfakta da
+unutulmaz.
+
 **Belgeler.** Word dosyaları Amerikan kâğıdıyla ve İngilizce denetimiyle açılıyordu (her Türkçe sözün altı kırmızı); artık A4 ve Türkçe. Excel
 listeleri tek sayfaya sığarak basılır, "=" ile başlayan yabancı metin formül olmaz. Sunumda kalan tek madde ayrı slayda düşmez, pafta
 kendi adını taşır. PDF'ten Word'e satırlar paragraf olur. IFC dosyası şema denetiminden sorunsuz geçti.
 
-**Denetime eklenen.** 254 satır 258 oldu; beş yeni deneme: iç kapılar, sözden plan, evdeki panel, telefon
+**Denetime eklenen.** 254 satır 259 oldu; altı yeni deneme: iç kapılar, sözden plan, istenen görünüş, evdeki panel, telefon
 pencereleri, su terazisi. Pencere denemesi sığmayan yazıyı da arıyor.
 
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.

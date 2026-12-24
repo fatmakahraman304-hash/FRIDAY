@@ -1520,7 +1520,9 @@ _LOOK = """
 import bpy, json, sys
 s = bpy.context.scene; c = s.camera; w = s.world.node_tree
 json.dump({"names": [o.name for o in s.objects], "mats": sorted({m.name for o in s.objects if o.type == "MESH" for m in o.data.materials if m}),
-           "wall": [m.name for o in s.objects if o.name.startswith("Dış duvar front 1") for m in o.data.materials if m],
+           "wall": [m.name for o in s.objects if o.name.startswith("Dış duvar front 1") for m in o.data.materials[:1] if m],
+           "inside": sorted({o.data.materials[f.material_index].name for o in s.objects if o.name.startswith("Dış duvar front 1") for f in o.data.polygons
+                             if (o.matrix_world.to_3x3() @ f.normal).y > 0.9}),
            "sun": [round(o.data.energy, 3) for o in s.objects if o.type == "LIGHT" and o.data.type == "SUN"],
            "lamps": sum(o.type == "LIGHT" and o.data.type == "AREA" for o in s.objects), "sky": any(n.type == "TEX_SKY" for n in w.nodes),
            "cam": [round(v, 3) for v in c.location], "tilt": round(c.rotation_euler.x, 4), "lens": round(c.data.lens, 1)},
@@ -1554,6 +1556,7 @@ def _blender_modern(tmp):
         if part in ("Havuz suyu", "Şezlong", "Ağaç", "Çit"):
             need(not any(n.startswith(part) for n in dusk["names"]), f"istenmeyen parça eklendi: {part}")
     need(day["wall"] and all("ahşap" in m.lower() for m in day["wall"]), f"üst kat cephesi ahşap kaplanmadı: {day['wall']}")
+    need(day["inside"] and all(m.startswith("İç duvar") for m in day["inside"]), f"dış duvarın iç yüzü sıva değil: {day['inside']}")
     need(day["sky"] and day["sun"] and dusk["sun"] and dusk["sun"][0] < day["sun"][0], f"gün ve akşam ışığı aynı: {day['sun']} {dusk['sun']}")
     need(abs(day["cam"][2] - 1.65) < 0.01 and abs(day["tilt"] - 1.5708) < 0.01, f"göz hizası kamera eğik: {day['cam']} {day['tilt']}")
     x, y, z = dusk["cam"]
