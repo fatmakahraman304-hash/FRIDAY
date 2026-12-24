@@ -861,7 +861,91 @@ def _foreground_linux() -> tuple[str, str, int, Any]:
 # gone. We walk UIAElementInfo ourselves, which is the layer underneath, and
 # check the clock at every node.
 # ---------------------------------------------------------------------------
+MAX_DEPTH_AT_ONCE = 70       # a web page nests deeper than a program does, and depth costs nothing when all comes at once
+_WITH_CONTENT = 12           # fields asked one by one for a text they do not give with the rest
+
+
+def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
+    """The whole window in ONE question to it, instead of six or more for every control.
+
+    The walk below asks the other program for each control's children, rectangle, name, type and state one after another; a page with
+    a few hundred controls ran out of its time and was then read as a picture only. UI Automation can hand over the subtree with
+    these properties filled in (a cache request); what follows is reading our own memory.
+    """
+    from comtypes import COMError
+    from pywinauto.uia_defines import IUIA
+    ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045}
+    uia, mod = IUIA().iuia, IUIA().UIA_dll
+    try:                                                       # a program that hangs must not hang the agent
+        uia.QueryInterface(mod.IUIAutomation2).TransactionTimeout = max(200, int((deadline - time.monotonic()) * 1000))
+    except Exception as exc:
+        _swallowed(exc)
+    ask = uia.CreateCacheRequest()
+    for i in ids.values():
+        ask.AddProperty(i)
+    ask.TreeScope = 7                                          # itself, its children and everything below
+    try:
+        root = uia.ElementFromHandleBuildCache(hwnd, ask)
+    except COMError as exc:
+        if time.monotonic() >= deadline - 0.05:
+            raise TimeoutError("accessibility scan exceeded its budget") from exc
+        raise
+    types_ = {v: k for k, v in IUIA().known_control_types.items()}
+    out: list[Element] = []
+    frontier: list[tuple[Any, int]] = [(root, 0)]
+    asked = at = 0
+    while at < len(frontier) and len(out) < MAX_ELEMENTS:
+        node, depth = frontier[at]
+        at += 1
+        if at % 200 == 0:
+            time.sleep(0.001)
+            if time.monotonic() > deadline + 0.3:
+                break                                          # what was read is right; the rest is only deeper
+        try:
+            r = node.CachedBoundingRectangle
+            w, h = r.right - r.left, r.bottom - r.top
+            off = bool(node.CachedIsOffscreen)
+            name = str(node.CachedName or "")
+            role = _UIA_ROLES.get(str(types_.get(node.CachedControlType, "")).lower(), ROLE_OTHER)
+            secret = bool(node.CachedIsPassword)
+            value = ""
+            if not secret and role in _TEXTUAL_ROLES:
+                value = str(node.GetCachedPropertyValue(ids["value"]) or "")[:_UIA_TEXT_LIMIT]
+            if w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and not off and (depth == 0 or name or value or role not in (ROLE_OTHER, ROLE_GROUP)):
+                if not value and not secret and role == ROLE_EDIT and asked < _WITH_CONTENT and time.monotonic() < deadline:
+                    asked += 1
+                    value = _uia_value(_Raw(node), role, name)
+                out.append(Element(
+                    eid=len(out), role=role, name=name, value=value, left=int(round(r.left * scale)), top=int(round(r.top * scale)),
+                    width=int(round(w * scale)), height=int(round(h * scale)), enabled=bool(node.CachedIsEnabled), focused=bool(node.CachedHasKeyboardFocus),
+                    scrollable=role in (ROLE_LIST, ROLE_TABLE, ROLE_TREE, ROLE_GROUP), depth=depth, protected=secret))
+            if depth < MAX_DEPTH_AT_ONCE:
+                kids = node.GetCachedChildren()
+                if kids:
+                    frontier += [(kids.GetElement(i), depth + 1) for i in range(kids.Length)]
+        except (COMError, ValueError):
+            continue
+    return out
+
+
+class _Raw:
+    """A COM element where _uia_value expects pywinauto's wrapper."""
+
+    def __init__(self, element):
+        self.element = element
+
+
 def _scan_windows(hwnd: Any, scale: float, deadline: float) -> list[Element]:
+    try:
+        return _scan_at_once(hwnd, scale, deadline)
+    except TimeoutError:
+        raise
+    except Exception as exc:
+        _swallowed(exc)                                        # an old Windows or an odd program: the careful walk still works
+    return _walk_windows(hwnd, scale, deadline)
+
+
+def _walk_windows(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     from pywinauto.uia_element_info import UIAElementInfo
 
     root = UIAElementInfo(hwnd)

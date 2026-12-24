@@ -2,7 +2,7 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "tests/test_skydive.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/skydive_exam.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "tools/skydive_bench.py", "tests/test_skydive.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
 jobs:
@@ -23,3 +23,7 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v tests.test_skydive tests.test_function_tests
+      - name: Skydive sınavı (gerçek Chrome, gerçek fare; model yerine kontrol listesini okuyan)
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python tools/skydive_bench.py --own-profile --need 9

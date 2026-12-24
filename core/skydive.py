@@ -773,7 +773,7 @@ class Session:
         k = mapping.get("k") or 1
         box = ((target.left, target.top, target.width, target.height) if hasattr(target, "width") else (target.x - 22, target.y - 22, 44, 44))
         w, h = max(1.0, mapping["w"] / k), max(1.0, mapping["h"] / k)
-        self.show("mark", {"monitor": (mapping["left"], mapping["top"]), "shape": d.get("shape") if d.get("shape") in SHAPES else "circle",
+        self.show("mark", {"monitor": (mapping["left"], mapping["top"]), "size": (w, h), "shape": d.get("shape") if d.get("shape") in SHAPES else "circle",
                            "rect": ((box[0] - mapping["left"]) / w, (box[1] - mapping["top"]) / h, box[2] / w, box[3] / h),
                            "text": str(d.get("text") or label)[:120]})
         self._status("showing", str(d.get("text") or label)[:120])
