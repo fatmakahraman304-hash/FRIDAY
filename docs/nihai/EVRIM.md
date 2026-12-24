@@ -326,6 +326,42 @@ sonuç verdiği görülür. Denemeler birkaç süreçte yan yana yürür (iki ç
 **Denenemeyen.** Denemeler sahte servislerle ve bu bilgisayarın dışına kapalı çalışır: gerçek WhatsApp, Telegram, Composio
 hesabı, gerçek mikrofon ve oda, gerçek TV ancak sahibinin bilgisayarında doğrulanır.
 
+## Döngü 18 — Denetimdeki her özellik, evde söylendiği sözlerle (24.12.2026)
+
+Sahibinin isteği: "sistem denetimindeki bütün özellikleri güçlendir."
+
+**Yöntem.** Denetim "çalışıyor mu" diye soruyor ve düzgün parametre veriyordu. Bu döngüde araçlara bir insanın söyleyeceği
+sözler verildi ("yarın akşam sekizde", "iki metre seksen", "ikinciyi sil", "Ahmet'e") ve cevaplar tek tek okundu.
+
+**En önemli bulgu.** Sorunun bir şeyi değiştirmesini önleyen kapı, yalnız bakan araçları da durduruyordu: "bu ay ne harcadım",
+"günüm nasıl geçti", "bu merdiven kaç basamak olur", "haberlerde ne var" gibi 58 sorudan 45'i "yapılmadı" diye dönüyordu.
+Şimdi 58'i de cevap verir; aynı sorular yine hiçbir şeyi silmez, göndermez, kapatmaz. "Ahmet'e yaz geç kalıyorum" sohbet
+sanılıyordu, artık istek.
+
+**Söylendiği hâliyle yanlış iş yapanlar (düzeldi).**
+- "Kesitleri göster", "ön cepheyi aç" zemin kat planını açıp "ekranda" diyordu. Olmayan projenin adı söylenince son projeyi değiştiriyordu.
+- "Çay prizini yarın sabah 8'de kapat" zamanı anlamayıp hemen kapatıyordu.
+- Telefonda güvenlik kamerası "hayır" yazısını açık sayıyordu.
+- Kod yardımcısı uzun dosyanın ilk 6.000 harfini iyileştirip dosyanın yerine yazıyordu; ekrandaki parçayı bütün dosyanın üstüne kaydedebiliyordu.
+- "20 dolar" 20 TL yazılıyordu. "2 dakika ileri" 2 saniye sayılabiliyordu. "Karanlık moda geç" ikinci kez söylenince aydınlatıyordu.
+- Olmayan bir adım söylenince 6 araç yine de iş başlatıyordu ("adım" sözü ekranı kısıyordu).
+- Pafta üstünde KORIDOR, MERDIVEN yazıyordu; artık KORİDOR, MERDİVEN.
+- Telefon uygulaması iki Mehmet'ten birini sormadan arıyordu; artık sorar (Alıcı 6.5).
+
+**Yeni ortak parçalar.** `core/turkish.py` gün, saat, süre, sayı, ölçü, sıra ve adları bir kez okur, bütün araçlar kullanır;
+`web/turkish.js` telefonda aynısını yapar ve bir test ikisini karşılaştırır. Emin olmadığında hiçbir şey uydurmaz, araç
+sorar. `core/places.py` gerçek Masaüstü ve Belgeler'i (OneDrive'a taşınmışsa da) ve dosyayı adıyla bulur.
+
+**Yeni yapılabilenler.** Hatırlatmalar listelenir ve sözle iptal edilir: pencere, sesli kopya ve öbür cihazlardaki birlikte
+kalkar. Oda ışığına ad verilir, rengi söylenir, azar azar kısılır, "geri al" eski ışığı getirir. "Akşam sekize kadar sessiz
+ol". Birkaç pafta yan yana görünür. m², dönüm (Türkiye ve Kıbrıs ayrı), kN, MPa çevrilir.
+
+**Denetime eklenen.** 241 satır 247 oldu. Olmayan adım (95 araç), evde söylenen sözler ve sorulan sorular artık denetimin
+kendi denemeleridir; telefonun denemesi 66 istekten 81'e çıktı.
+
+**Denenemeyen.** Gerçek oda ve mikrofon, gerçek ampul, gerçek WhatsApp ve Telegram, telefon uygulamasının yeni sürümü,
+OneDrive'a taşınmış gerçek Masaüstü: sahibinin evinde birlikte denenecek.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

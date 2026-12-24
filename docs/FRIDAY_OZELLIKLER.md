@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-241 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+247 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -9,6 +9,9 @@
 - Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
 - Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
+- Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez
+- Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)
+- Olmayan bir adım söylenince hiçbir iş başlamaz
 - 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
 - 1.000 maddelik yetenek kataloğunda arama — `thinking_studio/search`
 - Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri — `core_modes/draft`
@@ -108,6 +111,7 @@
 - Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
 - Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı — `habits/add, habits/done, habits/undo, habits/list, habits/remove`
 - Tek seferlik hatırlatma — `reminder`
+- Hatırlatmaları listeleme, sözle her yerden iptal etme — `reminder/list, reminder/cancel`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
@@ -116,6 +120,7 @@
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
 ## K. Dosya ve belge yönetimi
+- Dosyayı ve klasörü adıyla bulma; Masaüstü OneDrive'da olsa da
 - Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
@@ -150,6 +155,7 @@
 - Home Assistant: ışık, priz, klima, perde, sahne — `smart_home/scene, smart_home/set`
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
+- WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
 - Tuya / Smart Life
 - Ev uyarıları — `home_alerts/on`
 - Cihaz hesabı

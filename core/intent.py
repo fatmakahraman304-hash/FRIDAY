@@ -201,6 +201,9 @@ def _order(words: list[str]) -> bool:
 _DICTATED = re.compile(r"^(?:\w+ ){0,4}?(?!(?:bana|sana|bize|size|buraya|oraya|suraya|nereye)\b)\w*(?:e|a)(?: \w+(?:tan|ten|dan|den))? (?:(?:bir |bi )?(?:mesaj|mail|sms) (?:at|yaz|gonder|cek)|yaz|soyle|ilet|bildir|haber ver)\b (?!d[ei]|demi|mi\b|mu\b|mis|mus|diye\b|da$|de$|sana$|sene$)\w+")
 
 
+_EMBEDDED = re.compile(r"\b(?:ne|neyi|neler|nere\w*|kac\w*|hangi\w*|kim\w*|nasil|neden)\b.*\b\w+(?:dig|dug|tig|tug|acag|eceg)(?:im|in|imiz|iniz|lar|ler|um|un)?[iu](?:n[iu])?\b")
+
+
 def _told(t: str) -> bool:
     return any(m.group(0) not in _TOLD_NOT for m in _TOLD.finditer(t))
 
@@ -247,6 +250,9 @@ def kind(text: str) -> str:
         return "how" if explain else "task"
     if explain and not particle:
         return "how"
+    # asked inside an order: "saat kaçta çıkacağımı yaz Ayşe'ye", "ne varsa kapat", "kaçta kalkacaksam ona göre alarm kur"
+    if order and asks and not particle and not mark and (_EMBEDDED.search(t2) or re.search(r"\bne varsa\b|\bona gore\b", t2)):
+        return "task"
     # asked
     if asks:
         look = _LOOKFIRST.match(t2) or _LOOKFIRST.search(" ".join(words[:3]) + " x x")

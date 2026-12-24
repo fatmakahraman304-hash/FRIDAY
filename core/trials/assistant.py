@@ -325,6 +325,47 @@ def _quiet(_tmp):
     return True, "30 dakikalığına açıldı, süresinde biter, elle kapanır"
 
 
+@trial("spoken_words")
+def _spoken(_tmp):
+    """The same things as they are said at home: days, sums, places in a list, names with their endings, a file by its name."""
+    from core import places, whatsapp_contacts as book
+    from core.turkish import day
+    told = [("todo_list", {"action": "add", "item": "süt, ekmek ve yumurta"}, "süt, ekmek, yumurta"), ("todo_list", {"action": "done", "item": "ikinciyi"}, "ekmek"),
+            ("todo_list", {"action": "sil", "item": "yumurtayı"}, "yumurta"), ("expenses", {"action": "add", "amount": "iki bin beş yüz", "what": "çimento", "project": "Villa"}, "2.500 TL"),
+            ("expenses", {"action": "list", "project": "villanın"}, "çimento"), ("special_days", {"action": "add", "name": "annemin doğum günü", "date": "5 Mart"}, "5 Mart"),
+            ("special_days", {"action": "remove", "name": "annemin"}, "listeden çıktı"), ("deadlines", {"action": "add", "name": "maket", "date": "haftaya cuma"}, "Cuma"),
+            ("deadlines", {"action": "done", "name": "maketi"}, "maket"), ("timers", {"action": "start", "minutes": "yarım saat", "name": "fırın"}, "30 dakika"), ("timers", {"action": "stop", "name": "fırını"}, "fırın"),
+            ("habits", {"action": "add", "name": "su iç"}, "takipte"), ("habits", {"action": "done", "name": "suyu"}, "bugün yapıldı"), ("quiet_mode", {"action": "aç", "minutes": "yarım saat"}, "30 more min"),
+            ("quiet_mode", {"action": "kapat"}, "off"), ("site_tools", {"action": "stairs", "height": "iki metre seksen"}, "16 rıht"), ("studio_utilities", {"operation": "convert", "arguments": '{"value":"iki yüz elli","source":"santim","target":"metre"}'}, "2.5")]
+    wrong = [f"{name} {args}: {said[:80]}" for name, args, word in told if word not in (said := use(name, args, Screen()))]
+    need(not wrong, "; ".join(wrong)[:380])
+    need(day("29 Şubat") and day("bir ara") is None, "gün yanlış okundu")
+    folder = places.known("documents") / "Villa Projesi"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "zemin kat planı.pdf").write_text("x", encoding="utf-8")
+    need(places.file("zemin kat planı")[0] == folder / "zemin kat planı.pdf" and places.folder("villa projesi klasörü")[0] == folder, "dosya adıyla bulunamadı")
+    with patch.object(book, "load", lambda: {"people": [{"name": n, "phone": "", "saved": True} for n in ("Ahmet Yılmaz", "Mehmet Kaya", "Mehmet Demir")], "groups": ["Aile"]}):
+        need([p["name"] for p in book.find("Ahmet'e")] == ["Ahmet Yılmaz"] and len(book.find("mehmeti")) == 2 and book.find_groups("aile grubuna") == ["Aile"], "kişi adıyla bulunamadı")
+    return True, f"{len(told)} iş evde söylendiği gibi söylendi ve doğru anlaşıldı; dosya, klasör ve kişi adıyla bulundu"
+
+
+@trial("questions")
+def _questions(_tmp):
+    """A question is answered by the step that looks it up; the same question changes, sends and deletes nothing."""
+    from core import intent
+    asked = [("bu ay ne harcadım", "expenses", {"action": "summary"}), ("günüm nasıl geçti", "day_report", {}), ("kaç basamak olur bu merdiven", "site_tools", {"action": "stairs"}),
+             ("yeni sözleşmede ne değişmiş", "doc_compare", {"action": "compare"}), ("bugün haberlerde ne var", "web_search", {"mode": "news"}), ("villa kaç metrekare", "architect", {"action": "areas"}),
+             ("diskte ne kadar yer var", "file_controller", {"action": "disk_usage"}), ("merdiveni neden kuzeye almıştık", "project_memory", {"action": "ask"}),
+             ("bugün takvimimde ne var", "apps", {"action": "run", "tool_slug": "GOOGLECALENDAR_EVENTS_LIST"}), ("kaç dakika oldu", "timers", {"action": "watch"})]
+    refused = [said for said, tool, args in asked if intent.guard(tool, args, said)]
+    need(not refused, f"cevap verilmeyen sorular: {refused}")
+    leaks = [said for said, _t, _a in asked for tool, args in (("send_message", {}), ("file_controller", {"action": "delete"}), ("smart_home", {"action": "off"}), ("apps", {"action": "run", "tool_slug": "GMAIL_SEND_EMAIL"}))
+             if not intent.guard(tool, args, said)]
+    need(not leaks, f"soruyla iş başladı: {leaks[:3]}")
+    need(not intent.guard("send_message", {}, "Ahmet'e yaz geç kalıyorum") and intent.guard("send_message", {}, "Ahmet'e yaz demiştim"), "mesaj isteği yanlış anlaşıldı")
+    return True, f"{len(asked)} soru cevaplandı; aynı sorular hiçbir şey göndermedi, silmedi, kapatmadı"
+
+
 @trial("reminder", "sahte zamanlayıcı")
 def _reminder(_tmp):
     from actions import reminder as r
