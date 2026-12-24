@@ -298,8 +298,9 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
 
             def watch():
                 m = QApplication.activeModalWidget()
-                if m is None:
+                if m is None or modal:
                     return
+                timer.stop()
                 from PyQt6.QtTest import QTest
                 modal["w"] = m
                 QTest.keyClick(m, Qt.Key.Key_Escape)          # what a person does first
@@ -309,12 +310,15 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
                 if _visible(m):
                     modal["stuck"] = True
                     m.reject() if hasattr(m, "reject") else m.close()
-            QTimer.singleShot(700, watch)                 # a modal window would block the tour
+            timer = QTimer()                                 # a modal window would block the tour: looked for until it is there
+            timer.timeout.connect(watch)                     # (one look after 0.7 s missed a slow one: the audit stood still 109 s)
+            timer.start(500)
             try:
                 opener()
             except Exception as exc:
                 caught.items.append(f"{type(exc).__name__}: {exc}")
             pump(STEP)
+            timer.stop()
             if modal:
                 pump(0.5)
                 errors += caught.items
