@@ -147,16 +147,9 @@
   /** minutes / "09:00" / "yarın 09:00" / "2026-12-15 09:00" → epoch ms (0 = now), or null. */
   function whenMillis(a) {
     if (Number(a.minutes) > 0) return Date.now() + Number(a.minutes) * 60000;
-    const t = String(a.at || '').trim().toLocaleLowerCase('tr');
-    if (!t) return 0;
-    const iso = t.match(/(\d{4})-(\d{2})-(\d{2})[ t](\d{1,2})[:.](\d{2})/);
-    if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3], +iso[4], +iso[5]).getTime();
-    const hm = t.match(/(\d{1,2})[:.](\d{2})/) || t.match(/saat\s*(\d{1,2})\b/);
-    if (!hm) return null;
-    const d = new Date(); d.setSeconds(0, 0); d.setHours(+hm[1], hm[2] ? +hm[2] : 0);
-    if (/yarın/.test(t)) d.setDate(d.getDate() + 1);
-    else if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);    // "09:00" already passed today: tomorrow
-    return d.getTime();
+    if (!String(a.at || '').trim()) return 0;
+    const t = window.FridayTurkish.when(a.at);
+    return t === null || t < Date.now() - 60000 ? null : t;
   }
   window.FridayAndroidWhen = whenMillis;        // for the tests
 

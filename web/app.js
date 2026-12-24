@@ -283,6 +283,7 @@ S.name = "FRIDAY";
     }
   }
   const sys = t => { transcript.push({ role: 'sys', text: t }); renderLog(); };
+  const Say = window.FridayTurkish;                      // web/turkish.js: days, clocks and amounts as they are said
   const Source = window.FridaySource.Source;    // web/source.js: what a page said is not what the user said
 
   // ── shared memory: the gist ─────────────────────────────────────────────
@@ -1200,7 +1201,7 @@ S.name = "FRIDAY";
         return H.card({ id: cid, kind: 'action', title: 'HAVA DURUMU', icon: '☁', detail: args.city || '', state: 'fail' });
       }
       if (name === 'reminder') {
-        if (phase !== 'end' || failed) return;
+        if (phase !== 'end' || failed || !/^Tamam:/.test(String(text))) return;       // a question, a list or a cancellation sets nothing
         return H.card({ id: cid, kind: 'info', title: 'HATIRLATMA KURULDU', icon: '⏰', value: String(args.time || args.when || '✓').slice(0, 8), detail: String(args.text || args.message || '').slice(0, 60), state: 'ok' });
       }
       const spec = HUD_TOOLS[name]; if (!spec) return;
@@ -1224,7 +1225,7 @@ S.name = "FRIDAY";
   }
 
   async function runTool(name, a) {
-    a = a || {};
+    a = Say.fix(TOOLS.find(t => t.name === name), a);
     if (extraTools[name]) return await extraTools[name](a);
     switch (name) {
       case 'remember': {
@@ -1725,15 +1726,19 @@ S.name = "FRIDAY";
       return L.join('\n');
     } catch (e) { return 'Hava durumu alınamadı: ' + (e.message || e); }
   }
-  const CUR = { dolar: 'USD', usd: 'USD', euro: 'EUR', avro: 'EUR', eur: 'EUR', sterlin: 'GBP', pound: 'GBP', gbp: 'GBP', tl: 'TRY', lira: 'TRY', try: 'TRY', frank: 'CHF', yen: 'JPY', yuan: 'CNY' };
-  const curCode = w => CUR[String(w || '').toLocaleLowerCase('tr').trim()] || String(w || '').toUpperCase().slice(0, 3);
+  // the same words as core/open_data.py
+  const CUR = { dolar: 'USD', usd: 'USD', euro: 'EUR', avro: 'EUR', eur: 'EUR', sterlin: 'GBP', pound: 'GBP', gbp: 'GBP', tl: 'TRY', lira: 'TRY', 'türk lirası': 'TRY', try: 'TRY', frank: 'CHF', chf: 'CHF', yen: 'JPY', ruble: 'RUB', yuan: 'CNY' };
+  const curCode = w => { const s = Say.fold(w); const k = Object.keys(CUR).find(x => Say.fold(x) === s) || Object.keys(CUR).find(x => Say.alike(s, x)); return k ? CUR[k] : String(w || '').trim().toUpperCase().slice(0, 3); };
   async function currencyTool(a) {
     try {
+      if (/altin|gumus/.test(Say.fold(`${a.base} ${a.targets}`))) return 'Altın ve gümüş bu kaynakta yok (yalnız para birimleri). Güncel fiyat için internette ara; tahmin etme.';
       const b = curCode(a.base || 'USD'), amt = +a.amount || 1;
-      const tg = String(a.targets || 'TRY').split(/[,\s]+/).map(curCode).filter(t => t && t !== b);
-      const js = await (await fetch(`https://api.frankfurter.dev/v1/latest?base=${b}&symbols=${(tg.length ? tg : ['TRY']).join(',')}&amount=${amt}`)).json();
-      if (!js.rates) return 'Kur bulunamadı.';
-      return Object.entries(js.rates).map(([k, v]) => `${amt} ${b} = ${v.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${k}`).join('; ') + ` (Avrupa Merkez Bankası, ${js.date}).`;
+      const said = String(a.targets || 'TRY').split(/\s*(?:,|;|\/|\sve\s)\s*/).filter(Boolean).map(curCode).filter(t => t && t !== b);
+      const tg = said.length ? said : [b === 'TRY' ? 'USD' : 'TRY'];
+      const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(b)}&symbols=${encodeURIComponent(tg.join(','))}&amount=${amt}`), js = r.ok ? await r.json() : {};
+      if (!js.rates || !Object.keys(js.rates).length) return 'Kur bulunamadı (bu para birimi desteklenmiyor olabilir).';
+      const say = v => v.toLocaleString('tr-TR', { maximumFractionDigits: v >= 1 ? 2 : 4 });
+      return Object.entries(js.rates).map(([k, v]) => `${say(amt)} ${b} = ${say(v)} ${k}`).join('; ') + ` (Avrupa Merkez Bankası, ${js.date}).`;
     } catch (e) { return 'Kur alınamadı: ' + (e.message || e); }
   }
 
@@ -2063,20 +2068,24 @@ S.name = "FRIDAY";
     const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
     if (act === 'add') {
       if (!item) return 'Neyi ekleyeyim?';
-      memory.notes[TODO + item.slice(0, 120)] = { value: 'açık', updated: nowIso() }; persist();
-      return `Listeye eklendi: ${item}`;
+      const have = new Set(items.map(([k]) => Say.fold(k.slice(TODO.length)))), fresh = [], old = [];
+      for (const one of Say.items(item)) { (have.has(Say.fold(one)) ? old : fresh).push(one); have.add(Say.fold(one)); }      // "süt, ekmek ve yumurta": three things to tick off
+      for (const one of fresh) memory.notes[TODO + one.slice(0, 120)] = { value: 'açık', updated: nowIso() };
+      if (fresh.length) persist();
+      return [fresh.length ? `Listeye eklendi: ${fresh.join(', ')}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
     }
     if (act === 'done') {
-      const q = item.toLocaleLowerCase('tr');
-      const matches = items.filter(([k]) => q && k.slice(TODO.length).toLocaleLowerCase('tr').includes(q));
-      const exact = matches.filter(([k]) => k.slice(TODO.length).toLocaleLowerCase('tr') === q);
-      const candidates = exact.length ? exact : matches;
-      if (candidates.length > 1) return 'Hangi maddeyi tamamladın? ' + candidates.map(([k]) => k.slice(TODO.length)).join(', ');
-      const hit = candidates[0];
-      if (!hit) return 'Listede böyle bir şey bulamadım.';
-      drop(hit[0]); persist();
-      if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
-      return `Tamamlandı ve listeden çıktı: ${hit[0].slice(TODO.length)}`;
+      const names = items.map(([k]) => k.slice(TODO.length)), done = new Set(), asked = [], lost = [], whole = names.find(n => Say.fold(n) === Say.fold(item));
+      for (const one of whole !== undefined || !item ? [item] : Say.items(item)) {
+        const n = /^(\d+)\.?(?:\s*numara)?$/.exec(one.trim());
+        let hits = n && names[+n[1] - 1] !== undefined ? [names[+n[1] - 1]] : Say.find(one, names);
+        if (!hits.length) hits = names.filter(x => Say.fold(one).length > 2 && Say.fold(x).includes(Say.fold(one)));
+        if (hits.length === 1) done.add(hits[0]); else if (hits.length) asked.push(hits.join(', ')); else lost.push(one);
+      }
+      for (const n of done) drop(TODO + n);
+      if (done.size) { persist(); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {}); }
+      return [done.size ? `Tamamlandı ve listeden çıktı: ${[...done].join(', ')}` : '', asked.length ? `Hangi maddeyi tamamladın? ${asked.join('; ')}` : '',
+        lost.length ? `Listede böyle bir madde bulamadım${lost.some(Boolean) ? ': ' + lost.filter(Boolean).join(', ') : ''}.` : ''].filter(Boolean).join('. ');
     }
     if (act === 'clear_done') return 'Tamamlanan maddeler zaten listeden çıkarılıyor. Açık görevlerin korunuyor.';
     if (act === 'clear') {
@@ -2130,12 +2139,7 @@ S.name = "FRIDAY";
   function parseWhen(a) {
     const min = Number(a.minutes);
     if (min > 0) return Date.now() + min * 60000;
-    const at = String(a.at || '').trim();
-    let m = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2})[:.](\d{2})$/.exec(at);
-    if (m) { const t = new Date(`${m[1]}T${m[2].padStart(2, '0')}:${m[3]}:00`).getTime(); return isNaN(t) ? 0 : t; }
-    m = /^(\d{1,2})[:.](\d{2})$/.exec(at);
-    if (m) { const d = new Date(); d.setHours(+m[1], +m[2], 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); return d.getTime(); }
-    return 0;
+    return Say.when(a.at) || 0;
   }
   const remTime = t => new Date(t).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   function reminderTool(a) {
@@ -2143,16 +2147,18 @@ S.name = "FRIDAY";
     const open = pendingRem();
     if (act === 'list') return open.length ? open.map((r, i) => `${i + 1}. ${remTime(r.due)}${r.repeat ? ' (her gün)' : ''} — ${r.text}${r.from ? ` (${r.from})` : ''}`).join('\n') : 'Kurulu hatırlatıcı yok.';
     if (act === 'cancel') {
-      const k = String(a.id || a.text || '').toLocaleLowerCase('tr').trim();
-      const all = !k || k === 'hepsi' || k === 'all';
-      const hit = open.filter((r, i) => all || String(i + 1) === k || r.text.toLocaleLowerCase('tr').includes(k));
+      const k = Say.fold(a.id || a.text || '');
+      const all = !k || ['hepsi', 'hepsini', 'tumu', 'all'].includes(k);
+      let hit = open.filter((r, i) => all || String(i + 1) === k || Say.fold(r.text).includes(k));
+      if (!hit.length) { const names = Say.find(k, open.map(r => r.text)); hit = open.filter(r => names.includes(r.text)); }      // "toplantıyı iptal et"
       const bases = new Set(hit.map(r => String(r.id).split('@')[0]));     // a daily one: the whole series
       reminders.forEach(r => { if (bases.has(String(r.id).split('@')[0]) && !r.cancelled) r.cancelled = nowIso(); });
       saveRem(); renderRem(); if (hit.length) syncNow();
       return hit.length ? `${hit.length} hatırlatıcı iptal edildi (bütün cihazlarda).` : 'Böyle bir hatırlatıcı bulamadım.';
     }
     const due = parseWhen(a);
-    if (!due) return 'Ne zaman? Dakika ya da saat söylemen lazım.';
+    if (!due) return a.at && Say.day(a.at) !== null ? 'O gün saat kaçta?' : 'Ne zaman? Dakika ya da saat söylemen lazım.';
+    if (due < Date.now() - 60000) return `${remTime(due)} geçti. Hangi gün, saat kaçta hatırlatayım?`;
     const protocol = String(a.protocol || '').trim(), repeat = /daily|her ?gün|günlük/i.test(String(a.repeat || '')) ? 'daily' : '';
     const text = String(a.text || (protocol ? `${protocol} protokolü` : 'Zamanlayıcı')).slice(0, 200);
     reminders.push({ id: S.id + '-' + Date.now().toString(36), text, due, from: devName(), cancelled: '', ...(repeat ? { repeat } : {}), ...(protocol ? { protocol } : {}), ...(a.op ? { op: String(a.op) } : {}) });

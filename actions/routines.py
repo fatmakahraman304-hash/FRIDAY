@@ -72,6 +72,8 @@ def routines(parameters: dict, player=None) -> str:
             return outcome.done("routines", quiet_hours=value or "off")
 
         rid = str(a.get("id") or "").strip()
+        if rid and eng.get(rid) is None and (called := eng.find_by_name(rid)):          # its name was given where the id goes
+            rid = called["id"]
         if not rid and a.get("name") and action in ("run_now", "remove", "update"):
             found = eng.find_by_name(str(a["name"]))
             rid = found["id"] if found else ""
@@ -109,6 +111,11 @@ def routines(parameters: dict, player=None) -> str:
                                 when=eng.describe(r), changed=",".join(fields))
 
         if action == "remove":
+            from actions import reminder
+            whole = [r for r in reminder.waiting() if rid in r["spoken"]]                # a reminder also waits as a window and on the other devices
+            if whole:
+                reminder.cancel(whole)
+                return outcome.done("routines", removed=rid) if eng.get(rid) is None else outcome.failed("routines", "it could not be removed")
             return (outcome.done("routines", removed=rid) if eng.remove(rid)
                     else outcome.failed("routines", "no routine with that id"))
 

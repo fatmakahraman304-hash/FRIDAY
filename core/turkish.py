@@ -1,0 +1,483 @@
+"""How people say days, clocks, amounts and names in Turkish, read once for every tool.
+
+"Haftaya cuma", "sabah dokuz buçuk", "iki bin beş yüz", "yarım saat", "%30", "3 metre": the model sometimes passes the
+words on as they were said, and each tool used to understand a different part of them. Everything here answers None
+when it is not sure; the tool then asks. Nothing is guessed.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date, datetime, timedelta
+
+MONTHS = ("ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik")
+DAYS = ("pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar")
+_ONES = {"sifir": 0, "bir": 1, "iki": 2, "uc": 3, "dort": 4, "bes": 5, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
+_TENS = {"on": 10, "yirmi": 20, "otuz": 30, "kirk": 40, "elli": 50, "altmis": 60, "yetmis": 70, "seksen": 80, "doksan": 90}
+_BIG = {"bin": 1000, "milyon": 10 ** 6, "milyar": 10 ** 9}
+
+
+def fold(text) -> str:
+    """Lower case without marks: "ÇEKME", "çekme" and "cekme" are one word."""
+    t = str(text or "").replace("İ", "i").replace("I", "ı").lower().replace("ı", "i")
+    return " ".join("".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c)).split())
+
+
+def upper(text) -> str:
+    """"film" → "FİLM" (str.upper() writes "FILM", which is another word's spelling)."""
+    return str(text or "").replace("i", "İ").replace("ı", "I").upper()
+
+
+# ── numbers ──────────────────────────────────────────────────────────────────
+def _digits(t: str) -> float | None:
+    """1250 · 1.250 · 1.250,50 · 3,5 · 3.5 (a dot before exactly three digits is a thousand here; "12,500" is unclear)."""
+    if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", t):
+        return float(t.replace(".", "").replace(",", "."))
+    if re.fullmatch(r"-?[1-9]\d{0,2},\d{3}", t):
+        return None
+    if re.fullmatch(r"-?\d+([.,]\d+)?", t):
+        return float(t.replace(",", "."))
+    return None
+
+
+def _words(t: str) -> float | None:
+    """"iki bin beş yüz", "2 bin", "1,5 milyon", "yüz elli", "dokuz buçuk"."""
+    total, part, seen, half = 0.0, 0.0, False, False
+    for i, w in enumerate(t.split()):
+        if half:
+            return None
+        n = _digits(w)
+        if n is not None:
+            if part:
+                return None
+            part = n
+        elif w in _ONES:
+            if part % 10:
+                return None
+            part += _ONES[w]
+        elif w in _TENS:
+            if part % 100:
+                return None
+            part += _TENS[w]
+        elif w == "yuz":
+            if part >= 10:
+                return None
+            part = (part or 1) * 100
+        elif w in _BIG:
+            total += (part or 1) * _BIG[w]
+            part = 0.0
+        elif w == "bucuk" and seen:
+            after = t.split()[i + 1:i + 2]
+            if after and after[0] in _BIG and part and part < 1000:          # "bir buçuk milyon"
+                part += 0.5
+            else:
+                half = True
+        else:
+            return None
+        seen = True
+    if not seen:
+        return None
+    if half and not part and total:                        # "iki bin buçuk" is not said
+        return None
+    return total + part + (0.5 if half else 0)
+
+
+def number(text) -> float | None:
+    """A number said or written, alone: "%30", "yüzde otuz", "3,5", "iki bin", "yarım". Anything beside it → None."""
+    if isinstance(text, bool):
+        return None
+    if isinstance(text, (int, float)):
+        return float(text)
+    t = re.sub(r"^(?:%\s*|yuzde\s+)|\s*%$", "", fold(text)).strip()
+    if t in ("yarim", "yari", "yarisi"):
+        return 0.5 if t == "yarim" and not str(text).strip().startswith("%") else None
+    return _digits(t) if _digits(t) is not None else _words(t)
+
+
+_TIME_UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600, "sa": 3600, "gun": 86400, "hafta": 604800}
+_LENGTHS = {"mm": 0.001, "milim": 0.001, "milimetre": 0.001, "cm": 0.01, "santim": 0.01, "santimetre": 0.01, "m": 1.0, "metre": 1.0, "mt": 1.0, "km": 1000.0, "kilometre": 1000.0}
+
+
+def _measured(text, units: dict) -> float | None:
+    """"bir buçuk saat", "1 saat 20 dakika", "4,20 m" in the units' own base. None when a word is left over."""
+    t = re.sub(r"(\d)([a-z])", r"\1 \2", fold(text).replace("'", " "))
+    out, words, any_unit, last = 0.0, [], False, 0.0
+    for w in t.split():
+        base = next((u for u in (w, *(w[:-n] for n in (2, 3, 4) if len(w) > n + 1)) if u in units), None) if w not in units else w
+        if base is None:
+            words.append(w)
+            continue
+        said = " ".join(words)
+        n = None if not said else 0.5 if said == "yarim" else 0.25 if said == "ceyrek" else number(said)
+        if n is None:
+            return None
+        out, words, any_unit, last = out + n * units[base], [], True, units[base]
+    if words and any_unit and (n := number(" ".join(words))) is not None and n == int(n):
+        if units is _LENGTHS and last == 1.0 and 10 <= n <= 99:                 # "iki metre seksen" is 2,80
+            return out + n / 100
+        if units is _TIME_UNITS and last == 3600 and 1 <= n <= 59:              # "bir saat yirmi"
+            return out + n * 60
+    return out if any_unit and not words else None
+
+
+def duration(text) -> float | None:
+    """Seconds: "yarım saat" 1800, "1 saat 20 dakika" 4800, "çeyrek saat" 900."""
+    return _measured(text, _TIME_UNITS)
+
+
+def metres(text) -> float | None:
+    return _measured(text, _LENGTHS)
+
+
+# ── days ─────────────────────────────────────────────────────────────────────
+def _date(y: int, m: int, d: int) -> date | None:
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
+def _coming(month: int, d: int, today: date, past: bool) -> date | None:
+    """A day without its year: the next time it comes (29 February may be years away), or the last time when it is about the past."""
+    for i in range(9):
+        got = _date(today.year + (-i if past else i), month, d)
+        if got and (got <= today if past else got >= today):
+            return got
+    return None
+
+
+def _month_ahead(today: date, n: int, d: int) -> date | None:
+    m = today.month - 1 + n
+    return _date(today.year + m // 12, m % 12 + 1, d)
+
+
+def day(text, today: date | None = None, past: bool = False) -> date | None:
+    """The day meant: ISO, 15.01.2027, 15 Ocak, cuma, haftaya cuma, yarın, 3 gün sonra, gelecek ayın 5'i, ayın 15'i, ay sonu.
+
+    past: it is about something that happened ("cuma günü harcadım"): a bare day name or date is the last one, not the next.
+    """
+    today = today or date.today()
+    t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b", "", fold(text)).strip(" .")
+    t = re.sub(r"\b(gunu|gunune|gunude|tarihinde|tarihi|tarihine|icin|kadar)\b", " ", t)
+    t = " ".join(t.split())
+    if re.fullmatch(r"bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)", t):
+        return today
+    t = re.sub(r"(?<=\w) (?:sabahi?|ogle|oglen|ogleden sonra|aksami?|gecesi|gece)$", "", t)
+    if m := re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[t ])", t):
+        return _date(*map(int, m.groups()))
+    if m := re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})", t):
+        d, mo, y = map(int, m.groups())
+        return _date(y + 2000 if y < 100 else y, mo, d)
+    if m := re.fullmatch(r"(\d{1,2})[./](\d{1,2})", t):
+        return _coming(int(m[2]), int(m[1]), today, past)
+    for said, n in (("evvelsi gun", -2), ("onceki gun", -2), ("dun", -1), ("bugun", 0), ("obur gun", 2), ("ertesi gun", 2), ("yarin", 1)):
+        if t == said:
+            return today + timedelta(days=n)
+    if m := re.fullmatch(r"(.+?) (gun|hafta|ay|yil) (sonra|sonraya|sonrasi|once|onceki|icinde)", t):
+        n = number(m[1])
+        if n is None or n != int(n) or n > 3000:
+            return None
+        n = int(n) * (-1 if m[3].startswith("once") else 1)
+        if m[2] in ("gun", "hafta"):
+            return today + timedelta(days=n * (7 if m[2] == "hafta" else 1))
+        n *= 12 if m[2] == "yil" else 1
+        return next((g for d in range(today.day, 27, -1) if (g := _month_ahead(today, n, d))), None) or _month_ahead(today, n, today.day)
+    if t in ("haftaya", "gelecek hafta", "onumuzdeki hafta", "haftaya bugun"):
+        return today + timedelta(days=7) if t in ("haftaya", "haftaya bugun") else None      # "gelecek hafta" is a week, not a day
+    if t in ("ay sonu", "ayin sonu", "bu ay sonu", "ay sonuna"):
+        return _month_ahead(today, 1, 1) - timedelta(days=1)
+    if t in ("hafta sonu", "bu hafta sonu"):
+        return None                                                                          # two days: ask which
+    if m := re.fullmatch(r"(?:bu )?ayin (\d{1,2})(?:i|si|u|sinde|inde|unda|una|ine|sine)?", t):
+        return _date(today.year, today.month, int(m[1])) if past or int(m[1]) >= today.day else _month_ahead(today, 1, int(m[1]))
+    if m := re.fullmatch(r"(?:gelecek|onumuzdeki) ayin (\d{1,2})(?:i|si|u|sinde|inde|unda|una|ine|sine)?", t):
+        return _month_ahead(today, 1, int(m[1]))
+    month_names = "|".join(MONTHS)
+    if m := re.fullmatch(rf"(\d{{1,2}}) ({month_names})(?:a|e|i|in|ta|da|de|te)?(?: (\d{{4}}))?(?: ({'|'.join(DAYS)}))?", t):
+        mo = MONTHS.index(m[2]) + 1
+        got = _date(int(m[3]), mo, int(m[1])) if m[3] else _coming(mo, int(m[1]), today, past)
+        return None if got and m[4] and DAYS[got.weekday()] != m[4] else got                # "15 Ocak pazartesi" when it is a Friday: which one?
+    if m := re.fullmatch(rf"(?:(bu|haftaya|gelecek|onumuzdeki|gelecek hafta|onumuzdeki hafta|bu hafta|gecen|gecen hafta|gectigimiz) )?({'|'.join(sorted(DAYS, key=len, reverse=True))})(?:ye|ya|a|e|yi|i|si)?", t):
+        how, want = m[1] or "", DAYS.index(m[2])
+        monday = today - timedelta(days=today.weekday())
+        if how in ("haftaya", "gelecek hafta", "onumuzdeki hafta"):
+            return monday + timedelta(days=7 + want)
+        if how == "gecen hafta":
+            return monday + timedelta(days=want - 7)
+        if how in ("gecen", "gectigimiz") or past and how != "bu hafta":
+            back = (today.weekday() - want) % 7
+            return today - timedelta(days=back or (0 if past and how in ("", "bu") else 7))
+        if how == "bu hafta":
+            return monday + timedelta(days=want)
+        return today + timedelta(days=(want - today.weekday()) % 7 or (0 if how == "bu" else 7))
+    return None
+
+
+def month(text, today: date | None = None) -> str | None:
+    """"aralık", "geçen ay", "2026 aralık", "2026-12" → YYYY-MM. A month's name is the last one that has begun."""
+    today = today or date.today()
+    t = fold(text)
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})", t):
+        return f"{m[1]}-{int(m[2]):02d}" if 1 <= int(m[2]) <= 12 else None
+    if t in ("bu ay", "bu ayin", "bu ayki"):
+        return today.strftime("%Y-%m")
+    if t in ("gecen ay", "gecen ayin", "gecen ayki", "onceki ay"):
+        return (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    if m := re.fullmatch(rf"(?:(\d{{4}}) )?({'|'.join(MONTHS)})(?: ayi| ayinda| ayinin)?(?: (\d{{4}}))?", t):
+        n, year = MONTHS.index(m[2]) + 1, m[1] or m[3]
+        return f"{int(year) if year else today.year - (n > today.month)}-{n:02d}"
+    return None
+
+
+# ── clocks ───────────────────────────────────────────────────────────────────
+_PARTS = {"sabah": "am", "sabahleyin": "am", "sabaha": "am", "ogleden once": "am", "ogle": "noon", "oglen": "noon", "ogleyin": "noon", "ogleden sonra": "pm", "ikindi": "pm",
+          "aksam": "pm", "aksamustu": "pm", "gece": "night"}
+
+
+def clock(text) -> str | None:
+    """HH:MM from "9", "09.30", "sabah 8", "akşam yedi buçuk", "dokuzu çeyrek geçe", "sekize on var", "öğlen", "gece yarısı"."""
+    t = re.sub(r"['’][a-z]+", "", fold(text)).strip(" .")
+    t = re.sub(r"^saat\s+", "", t)                                 # a day in front of it is not dropped: "yarın 9" is not "9"
+    if t in ("ogle", "oglen", "ogleyin"):
+        return "12:00"
+    if t in ("gece yarisi", "geceyarisi"):
+        return "00:00"
+    part = ""
+    for word in sorted(_PARTS, key=len, reverse=True):
+        if t.startswith(word + " "):
+            part, t = _PARTS[word], t[len(word):].strip()
+            break
+    t = re.sub(r"^saat\s+", "", t)
+    if number(t) is None:
+        t = re.sub(r"(?<=[a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$", "", t)          # "dokuzda", "sekiz buçuktaki"
+    h = mi = None
+    if m := re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?", t):
+        h, mi = int(m[1]), int(m[2] or 0)
+    elif m := re.fullmatch(r"((?:on |yirmi )?\S+) (ceyrek|yarim|\S+(?: \S+)?) (gece|geciyor|gecerken|var|kala)", t):
+        base, off = _hour_word(m[1]), 15 if m[2] == "ceyrek" else number(m[2])
+        if base is None or off is None or not 0 < off < 60:
+            return None
+        total = base * 60 + (off if m[3].startswith("gec") else -off)
+        h, mi = int(total % 1440 // 60), int(total % 60)
+    else:
+        n = number(t)
+        if n is None:
+            words = t.split()                                       # "dokuz otuz"
+            for cut in range(1, len(words)):
+                a, b = number(" ".join(words[:cut])), number(" ".join(words[cut:]))
+                if a is not None and b is not None and a == int(a) and 0 <= a <= 24 and b == int(b) and 10 <= b < 60:
+                    h, mi = int(a), int(b)
+                    break
+            else:
+                return None
+        else:
+            if n * 2 != int(n * 2):
+                return None
+            h, mi = int(n), 30 if n % 1 else 0
+            if h > 24 and not n % 1:                                  # "on dokuz otuz" adds up to 49 as one number
+                words = t.split()
+                for cut in range(len(words) - 1, 0, -1):
+                    a, b = number(" ".join(words[:cut])), number(" ".join(words[cut:]))
+                    if a is not None and b is not None and 0 <= a <= 23 and 10 <= b < 60:
+                        h, mi = int(a), int(b)
+                        break
+    if h is None or not (0 <= h <= 24 and 0 <= mi <= 59) or (h == 24 and mi):
+        return None
+    h %= 24
+    if part == "pm" and 1 <= h <= 11 or part == "noon" and 1 <= h <= 4 or part == "night" and 6 <= h <= 11:
+        h += 12
+    elif part in ("am", "night") and h == 12:
+        h = 0
+    return f"{h:02d}:{mi:02d}"
+
+
+def _hour_word(w: str) -> int | None:
+    """"dokuzu", "sekize", "9" → the hour. The ending is dropped only when what is left is a number."""
+    for cut in range(0, 4):
+        n = number(w[:len(w) - cut].strip()) if len(w) > cut else None
+        if n is not None and n == int(n) and 0 <= n <= 24:
+            return int(n)
+    # "dörde", "dördü": the t softens
+    return 4 if w in ("dorde", "dordu") else None
+
+
+def span(text) -> tuple[str, str] | None:
+    """Two clocks: "09:00-18:00", "sabah 9 ile akşam 6 arası", "dokuzdan altıya kadar"."""
+    t = re.sub(r"['’]\s*", "", fold(text).replace("–", "-"))
+    t = re.sub(r"\s+(?:arasi|arasinda|kadar|saatleri|saatleri arasinda)$", "", t)
+    for cut in (r"\s*-\s*", r"\s+ile\s+", r"(?<=[dt][ae]n)\s+"):
+        two = re.split(cut, t)
+        if len(two) == 2:
+            a, b = (clock(p) or clock(re.sub(r"(?:dan|den|tan|ten|ya|ye|a|e)$", "", p)) or next((clock(p[:-n] + "t") for n in (2,) if p.endswith("dorde")), None) for p in two)
+            if a and b:
+                if b <= a < "12:00" and ":" not in t and not any(w in two[1].split() for w in ("sabah", "gece", "ogle", "oglen")):
+                    b = f"{int(b[:2]) + 12:02d}{b[2:]}"                     # "dokuzdan altıya kadar" ends in the evening
+                return a, b
+    return None
+
+
+def moment(text, now: datetime | None = None) -> str | None:
+    """"yarın sabah 9", "15 Ocak 14:30", "cuma akşam sekizde" → "YYYY-MM-DD HH:MM". Both a day and a clock must be there."""
+    now = now or datetime.now()
+    t = re.sub(r"['’](?:da|de|ta|te|a|e|ya|ye)\b", "", fold(text))
+    if m := re.fullmatch(r"(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2})?", t):
+        return f"{m[1]} {m[2]}"
+    words = re.sub(r"^bu (?=sabah|ogle|aksam|gece|ikindi)", "bugun ", t).split()
+    for cut in range(1, len(words)):                       # the shortest day first: in "yarın akşam 8" the evening belongs to the clock
+        d = day(" ".join(words[:cut]), now.date())
+        c = clock(" ".join(words[cut:])) if d else None
+        if d and c:
+            return f"{d.isoformat()} {c}"
+    return None
+
+
+def weekdays(text) -> list[int] | None:
+    """ISO numbers (1 = Monday) from "hafta içi", "her gün", "salı ve perşembe", "pazartesiden cumaya"; None: not certain."""
+    t = re.sub(r"['’][a-z]+", "", fold(text)).strip(" .")
+    t = re.sub(r"^her (?=hafta|" + "|".join(DAYS) + ")", "", re.sub(r"\b(?:gunleri|gunu|olan gunler)\b", " ", t)).strip()
+    whole = {"hergun": range(1, 8), "her gun": range(1, 8), "gunluk": range(1, 8), "daily": range(1, 8), "her aksam": range(1, 8), "her sabah": range(1, 8),
+             "hafta ici": range(1, 6), "is gunleri": range(1, 6), "is": range(1, 6), "hafta sonu": (6, 7), "hafta sonlari": (6, 7)}
+    t = re.sub(r"(?<=\w) her gun$", "", " ".join(t.split()))
+    if t in whole:
+        return list(whole[t])
+    one = "|".join(sorted(DAYS, key=len, reverse=True))
+    if m := re.fullmatch(rf"({one})(?:(?:den|dan) |\s*-\s*)({one})(?:ye|ya|a|e)?(?: kadar)?", t):
+        a, b = DAYS.index(m[1]), DAYS.index(m[2])
+        return sorted({(a + i) % 7 + 1 for i in range((b - a) % 7 + 1)})
+    parts = [p for p in re.split(r"\s*(?:,|;|/|\bve\b|\bile\b|\s)\s*", t) if p]
+    got = [next((i for i, d in enumerate(DAYS, 1) if re.fullmatch(rf"{d}(?:leri|lari|yi|i|si)?", p)), None) for p in parts]
+    return sorted(set(got)) if got and None not in got else None
+
+
+# ── names and lists ──────────────────────────────────────────────────────────
+def items(text) -> list[str]:
+    """"süt, ekmek ve yumurta" → three. Without a comma it is one thing ("kapı ve pencere detayı")."""
+    t = str(text or "").strip()
+    parts = [p.strip(" .") for p in re.split(r"\s*[,;\n]\s*", t)]
+    if len(parts) > 1:
+        parts[-1:] = [p.strip(" .") for p in re.split(r"\s+(?:ve|ile|bir de|&)\s+", re.sub(r"^(?:ve|bir de)\s+", "", parts[-1]))]
+    return [p for p in parts if p]
+
+
+_ENDINGS = re.compile(r"(?:lar|ler)?(?:im|um|in|un|imiz|umuz)?(?:i|u|si|su|yi|yu|ni|nu|a|e|ya|ye|na|ne|da|de|ta|te|nda|nde|dan|den|tan|ten|nin|nun|in|un)?$")
+
+
+def alike(said, name) -> bool:
+    """Is this the same thing said with an ending: "maketi" for "maket", "kesitleri" for "kesit", "OFİS" for "ofis"."""
+    a, b = fold(said), fold(name)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    long, short = (a, b) if len(a) > len(b) else (b, a)
+    if len(short) == 2 and long.startswith(short):                    # su → suyu, ev → evi, iş → işe
+        return bool(re.fullmatch(r"yu|yun|ya|da|de|dan|den|te|ten|i|u|e|in|un|im|um|ler|lar|leri|lari", long[2:]))
+    if len(short) >= 3 and long.startswith(short) and " " not in long[len(short):] and _ENDINGS.fullmatch(long[len(short):]):
+        return True
+    # the same word with two different endings: toplantıyı ~ toplantısı, projeyi ~ projesi
+    same = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    if any(" " not in a[i:] + b[i:] and _ENDINGS.fullmatch(a[i:]) and _ENDINGS.fullmatch(b[i:]) for i in range(same, 3, -1)):
+        return True
+    # kitap → kitabı, renk → rengi, ağaç → ağacı, kağıt → kağıdı
+    soft = {"p": "b", "k": "g", "c": "c", "t": "d"}.get(short[-1])
+    return bool(soft and len(short) >= 4 and long.startswith(short[:-1] + soft) and " " not in long[len(short):] and _ENDINGS.fullmatch(long[len(short):]))
+
+
+def pick(said, rows, name=lambda r: r) -> list:
+    """The rows (dicts, tuples …) whose name is meant; every row when nothing was said."""
+    rows = list(rows)
+    if not fold(said):
+        return rows
+    names = find(said, [name(r) for r in rows]) or [name(r) for r in rows if len(fold(said)) > 2 and fold(said) in fold(name(r))]
+    return [r for r in rows if name(r) in names]
+
+
+def find(said, names, limit: int = 1) -> list:
+    """The names meant, best first: the same, the same with an ending, then every said word in the name. [] when none fits,
+    more than one only when they fit equally (the tool asks which)."""
+    names = list(names)
+    for fits in (lambda n: fold(n) == fold(said), lambda n: alike(said, n),
+                 lambda n: bool(fold(said)) and all(any(alike(w, x) or (len(w) > 2 and x.startswith(w)) for x in fold(n).split()) for w in fold(said).split()),
+                 lambda n: bool(fold(n)) and len(fold(n)) > 2 and re.search(rf"\b{re.escape(fold(n))}", fold(said)) is not None):
+        hit = [n for n in names if fits(n)]
+        if hit:
+            return hit[:max(limit, len(hit))]
+    return []
+
+
+# ── endings ──────────────────────────────────────────────────────────────────
+_HARD, _BACK = set("fstkçşhp"), set("aıou")
+_LAST = {0: "sıfır", 1: "bir", 2: "iki", 3: "üç", 4: "dört", 5: "beş", 6: "altı", 7: "yedi", 8: "sekiz", 9: "dokuz", 10: "on", 20: "yirmi", 30: "otuz", 40: "kırk", 50: "elli",
+         60: "altmış", 70: "yetmiş", 80: "seksen", 90: "doksan"}
+
+
+def _spoken(text: str) -> str:
+    """The word a number or clock ends with when it is read: 12:40 → kırk, 9:00 → dokuz, 100 → yüz."""
+    m = re.search(r"(\d+)(?::(\d{2}))?$", text)
+    if not m:
+        return text
+    n = int(m[2]) if m[2] and int(m[2]) else int(m[1])
+    if n and n % 1000 == 0:
+        return "bin" if n % 10 ** 6 else "milyon"
+    if n and n % 100 == 0:
+        return "yüz"
+    return _LAST[n % 10] if n % 10 or n == 0 else _LAST[n % 100]
+
+
+def at(text) -> str:
+    """"12:40" → "12:40'ta", "Lefkoşa" → "Lefkoşa'da": the ending that fits the sound."""
+    said = _spoken(str(text)).replace("I", "ı").replace("İ", "i").lower()
+    vowels = [c for c in said if c in "aıoueiöü"]
+    return f"{text}'{'t' if said[-1:] in _HARD else 'd'}{'a' if vowels and vowels[-1] in _BACK else 'e'}"
+
+
+# ── every tool's fields ──────────────────────────────────────────────────────
+_ISO_DAY = re.compile(r"YYYY-(?:MM|AA)-(?:DD|GG)")
+_ISO_MONTH = re.compile(r"YYYY-(?:MM|AA)(?!-)")
+_CLOCK_ALONE = re.compile(r"(?<!DD |GG )(?<!DDT)(?<!GGT)(?<![:\w])HH:MM(?!:)")
+_SECONDS = {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400}
+
+
+def text_field(key: str, value: str, about: str, now: datetime | None = None) -> str:
+    """The value in the form the field's own description asks for, when the words say it for certain; else as it came."""
+    v = value.strip()
+    timed = bool(re.search(r"(?<![:\w])HH:MM(?!:)", about))          # not "HH:MM:SS": a place in a film is no time of day
+    if not v or not (_ISO_DAY.search(about) or _ISO_MONTH.search(about) or timed):
+        return value
+    now = now or datetime.now()
+    if re.search(r"(?<!YYYY-)\b(?:MM|AA)-(?:DD|GG)", about) and _ISO_DAY.search(about):       # a day of every year: without a year when none was said
+        got = None if re.fullmatch(r"(?:\d{4}-)?\d{1,2}-\d{1,2}", v) else day(v, now.date())
+        return value if got is None else got.isoformat() if re.search(r"\d{4}", v) else got.strftime("%m-%d")
+    if _ISO_DAY.search(about) and timed:
+        return moment(v, now) or (clock(v) if _CLOCK_ALONE.search(about) else None) or value
+    if _ISO_DAY.search(about):
+        got = day(v, now.date(), past=bool(re.search("boş: bugün|günün hâli", about)))     # a diary field ("empty: today") is about what has happened
+        return got.isoformat() if got else value
+    if _ISO_MONTH.search(about):
+        return month(v, now.date()) or value
+    if "HH:MM-HH:MM" in about:
+        return "-".join(span(v) or ()) or value
+    when = None if clock(v) else moment(v, now)                                  # "bu akşam 8" fits a field for the clock alone; "yarın 9" does not
+    return clock(v) or (when[11:] if when and when[:10] == now.strftime("%Y-%m-%d") and when[11:] > now.strftime("%H:%M") else value)
+
+
+def number_field(key: str, value: str, about: str) -> float | None:
+    """The number a NUMBER field is meant to hold: "%30", "iki", "yarım saat" for minutes, "300 cm" for metres. None: not certain."""
+    n = number(value)
+    if n is None and (m := re.fullmatch(r"(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?", fold(value))):
+        n = float(m[1])                                                          # "ayın 1'i", "3.", "5'inci"
+    if n is not None:
+        return n
+    unit = next((u for name, u in _SECONDS.items() if re.search(rf"(?:^|_){name}$", key)), None)
+    unit = unit or next((u for said, u in (("in minutes", 60), ("in seconds", 1), ("in hours", 3600), ("dakika", 60), ("saniye", 1)) if said in about.lower()), None)
+    if unit:
+        got = duration(value)
+        return None if got is None else got / unit
+    got = metres(value)
+    if got is None:
+        return None
+    if key.endswith("_cm"):
+        return round(got * 100, 4)
+    if key.endswith("_m") or re.search(r"\(m\)|, m\b|\bmetre\b|\bmetres?\b", about):
+        return round(got, 4)
+    return None

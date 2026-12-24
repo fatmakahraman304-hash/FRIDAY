@@ -285,12 +285,13 @@ class RoutineEngine:
         return self._doc.get("quiet_hours") or ""
 
     def set_quiet_hours(self, between: str) -> str:
-        text = str(between or "").replace(" ", "")
+        text = str(between or "").strip()
         if text:
-            first, sep, last = text.partition("-")
-            if not sep:
+            from core import turkish
+            two = turkish.span(text)                                  # "gece 11'den sabah 7'ye"
+            if two is None:
                 raise ValueError("quiet hours are 'HH:MM-HH:MM'")
-            text = f"{R.hhmm(first)}-{R.hhmm(last)}"
+            text = "-".join(two)
         with self._lock:
             self._doc["quiet_hours"] = text
             self._save()

@@ -189,7 +189,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
     user hears "tool failed". Here: ``None`` values are dropped (so the
     handler's own default applies), scalars become strings where a STRING was
     declared, a list of scalars is joined for a STRING, and numeric strings are
-    turned into numbers for INTEGER/NUMBER. Unknown keys pass through untouched.
+    turned into numbers for INTEGER/NUMBER. Days, clocks and amounts said in
+    words become what the field asks for (core/turkish.py). Unknown keys pass through untouched.
     Never raises; anything it cannot fix is passed on as it was."""
     if not isinstance(parameters, dict):
         return {}
@@ -232,8 +233,14 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                 try:
                     t = value.strip()
                     value = float(t.replace(".", "").replace(",", ".") if re.fullmatch(r"-?\d{1,3}(\.\d{3})+,\d+", t) else t.replace(",", "."))      # 1.250,50
-                except ValueError as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
+                except ValueError:
+                    value = _said_number(key, value, props)
+            elif want == "INTEGER" and isinstance(value, str):
+                said = _said_number(key, value, props)
+                value = int(said) if isinstance(said, float) and said.is_integer() else value
+            elif want == "STRING" and isinstance(value, str) and value.strip():
+                from core import turkish
+                value = turkish.text_field(key, value, str((props.get(key) or {}).get("description", "")))      # "haftaya cuma" → the day the field asks for
             elif want == "ARRAY" and isinstance(value, (list, tuple)):
                 value = [v for v in value if v is not None]
                 if str(((props.get(key) or {}).get("items") or {}).get("type", "")).upper() == "STRING":
@@ -252,6 +259,13 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
             _swallowed(_swallowed_exc)
         out[key] = value
     return out
+
+
+def _said_number(key: str, value: str, props: dict):
+    """"yüzde otuz", "iki", "yarım saat" (for minutes), "300 cm" (for metres) → the number; what is not certain stays as it came."""
+    from core import turkish
+    got = turkish.number_field(key, value, str((props.get(key) or {}).get("description", "")))
+    return value if got is None else got
 
 
 def not_numbers(parameters: dict, schema: dict | None) -> str:

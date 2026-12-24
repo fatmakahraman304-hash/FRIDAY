@@ -25,7 +25,8 @@ ALL_DAYS = [1, 2, 3, 4, 5, 6, 7]
 
 
 def parse_hhmm(value) -> tuple[int, int]:
-    text = str(value or "").strip().replace(".", ":")
+    from core import turkish
+    text = (turkish.clock(value) or str(value or "")).strip().replace(".", ":")          # "sabah 8", "akşam yedi buçuk"
     hour, _, minute = text.partition(":")
     try:
         hour, minute = int(hour), int(minute or 0)
@@ -43,6 +44,10 @@ def hhmm(value) -> str:
 def parse_days(value) -> list[int]:
     if value in (None, "", []):
         return list(ALL_DAYS)
+    from core import turkish
+    said = turkish.weekdays(value if isinstance(value, str) else ", ".join(map(str, value))) if value else None         # "hafta içi", "salı ve perşembe"
+    if said:
+        return said
     items = value if isinstance(value, (list, tuple)) else re.split(r"[^\d]+", str(value))
     days = sorted({int(x) for x in items if str(x).strip().isdigit() and 1 <= int(x) <= 7})
     if not days:
@@ -122,8 +127,11 @@ def rule_from_args(a: dict, tz) -> dict:
             raise ValueError("every_minutes must be at least 5")
         start, end = "00:00", "23:59"
         if a.get("between"):
-            first, _, last = str(a["between"]).replace(" ", "").partition("-")
-            start, end = hhmm(first), hhmm(last)
+            from core import turkish
+            two = turkish.span(a["between"])
+            if two is None:
+                raise ValueError("between must be 'HH:MM-HH:MM'")
+            start, end = two
         return {"type": "interval", "minutes": minutes, "start": start, "end": end, "days": days}
     if a.get("monthly_day"):
         day = int(a["monthly_day"])
@@ -135,7 +143,8 @@ def rule_from_args(a: dict, tz) -> dict:
     if time_of_day:
         return {"type": "weekly", "time": hhmm(time_of_day), "days": days}
     if a.get("at"):
-        text = str(a["at"]).strip().replace("T", " ")
+        from core import turkish
+        text = turkish.moment(a["at"], datetime.now(tz)) or str(a["at"]).strip().replace("T", " ")          # "yarın akşam 8"
         try:
             when = datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=tz)
         except ValueError:
