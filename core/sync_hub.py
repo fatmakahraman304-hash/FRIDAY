@@ -663,7 +663,7 @@ def _rem_sig(items) -> str:
 
 
 def new_reminder_id() -> str:
-    return f"{device_id()}-{int(time.time() * 1000):x}"
+    return f"{device_id()}-{int(time.time() * 1000):x}{uuid.uuid4().hex[:6]}"     # several set at once (a focus plan) fell on one id, and only the last stayed
 
 
 def add_reminder(text: str, due_ts: float, rid: str = "") -> str:

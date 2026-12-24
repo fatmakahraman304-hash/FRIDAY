@@ -55,6 +55,13 @@ class Cancel(unittest.TestCase):
         self.assertIn("geçti", r.reminder({"date": "2020-01-01", "time": "09:00", "message": "x"}))
         self.assertEqual(self.jobs, [])
 
+    def test_several_in_the_same_moment_all_stay(self):
+        """A focus plan sets its rounds in one go; two of them fell on one id, and only the later one was left."""
+        self.assertEqual(len({sync_hub.new_reminder_id() for _ in range(300)}), 300)
+        for n in range(6):
+            r.reminder({"date": "yarın", "time": f"1{n}:00", "message": f"tur {n}"})
+        self.assertEqual(len(r.waiting()), 6)
+
     def test_which_one(self):
         for clock, text in (("14:30", "diş"), ("20:00", "fırın"), ("21:00", "fırın")):
             r.reminder({"date": "yarın", "time": clock, "message": text})

@@ -343,6 +343,8 @@ S.name = "FRIDAY";
       return g.id;
     },
   };
+  // Two made in the same moment ("5 ve 10 dakika sonra hatırlat") must not share an id: the second would take the first one's place.
+  const newId = (tag = '') => S.id + '-' + tag + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const J = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
   let memory = Kept.map('friday_mem');
   let recent = Kept.list('friday_recent', ['text']);
@@ -1079,7 +1081,7 @@ S.name = "FRIDAY";
       if (cmd.kind === 'say') return await sendToPc(d.name, words);
       return await sendToPc(d.name, words, { ...cmd, words });
     }
-    try { await postCommand(d.id, { ...cmd, id: S.id + '-' + Date.now().toString(36), from: devName(), ts: nowIso() }); }
+    try { await postCommand(d.id, { ...cmd, id: newId(), from: devName(), ts: nowIso() }); }
     catch (e) { return `${d.name} cihazına gönderilemedi: ${e.message || e}`; }
     return `${d.name} cihazına gönderildi${online(d) ? '' : ' (şu an kapalı görünüyor; açılınca görecek)'}.`;
   }
@@ -1564,7 +1566,7 @@ S.name = "FRIDAY";
       const f = await freeImage(en, aspect, seed);
       if (f.err) return 'Resim üretilemedi (' + [...errors.slice(-1), 'ücretsiz ressam: ' + f.err].join('; ').slice(0, 200) + '). Biraz sonra tekrar deneyeyim mi?';
       keepImage({ data: f.data, mime: f.mime, url: f.url, en, seed, prompt: edit ? `${lastImage.prompt} → ${prompt}` : prompt });
-      galleryNew.push({ id: S.id + '-' + Date.now().toString(36), prompt: lastImage.prompt.slice(0, 200), url: f.url, en, seed, from: devName(), ts: nowIso() });
+      galleryNew.push({ id: newId(), prompt: lastImage.prompt.slice(0, 200), url: f.url, en, seed, from: devName(), ts: nowIso() });
       syncSoon();
       showImage('');
       return edit ? 'Resim değiştirildi ve ekranda.' : 'Resim çizildi ve ekranda.';
@@ -1945,7 +1947,7 @@ S.name = "FRIDAY";
     return reply;
   }
   async function sendToReceiver(d, cmd) {
-    const id = S.id + '-r' + Date.now().toString(36);
+    const id = newId('r');
     await postCommand(d.id, { ...cmd, id, from: devName(), reply_to: S.id, ts: nowIso() });
     for (let i = 0; i < 10; i++) {               // ~20 s
       await new Promise(r => setTimeout(r, 3000));
@@ -2184,7 +2186,7 @@ S.name = "FRIDAY";
     if (due < Date.now() - 60000) return `${remTime(due)} geçti. Hangi gün, saat kaçta hatırlatayım?`;
     const protocol = String(a.protocol || '').trim(), repeat = /daily|her ?gün|günlük/i.test(String(a.repeat || '')) ? 'daily' : '';
     const text = String(a.text || (protocol ? `${protocol} protokolü` : 'Zamanlayıcı')).slice(0, 200);
-    reminders.push({ id: S.id + '-' + Date.now().toString(36), text, due, from: devName(), cancelled: '', ...(repeat ? { repeat } : {}), ...(protocol ? { protocol } : {}), ...(a.op ? { op: String(a.op) } : {}) });
+    reminders.push({ id: newId(), text, due, from: devName(), cancelled: '', ...(repeat ? { repeat } : {}), ...(protocol ? { protocol } : {}), ...(a.op ? { op: String(a.op) } : {}) });
     reminders.sort((x, y) => x.due - y.due); saveRem(); renderRem(); syncNow();
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
     if (repeat) { syncNow(); }
@@ -2816,7 +2818,7 @@ S.name = "FRIDAY";
       if (!Cloud.ok()) return 'Ortak hafıza kurulu değil.';
       await syncNow();
       const pc = findPc(''); if (!pc) return 'Bağlı bir bilgisayar yok.';
-      try { await postCommand(pc.id, { id: S.id + '-q' + Date.now().toString(36), text, from: devName(), ts: nowIso(), queued: true }, 20); }
+      try { await postCommand(pc.id, { id: newId('q'), text, from: devName(), ts: nowIso(), queued: true }, 20); }
       catch (e) { return `İş bilgisayara bırakılamadı: ${e.message || e}`; }
       return online(pc) ? `${pc.name} işe başladı.` : `${pc.name} şu an kapalı; açıldığında bu işi ilk iş yapacak.`;
     },

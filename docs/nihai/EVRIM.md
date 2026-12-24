@@ -378,7 +378,8 @@ Sahibinin isteği: "sistem denetimindeki her şeyi güçlendir, iyileştir, sağ
 - "Sakın silme", "hayır, gönderme" sözünün ardından gelen silme ve gönderme çağrısı durdurulur.
 - Bir cihazın ortak hafızaya yazdığı tek bozuk satır, bütün cihazların komutunu ve hatırlatıcısını durduruyordu. Artık her parça ayrı.
 - Telefon sayfası cevap vermeyen isteği sonsuza dek bekliyordu (Wi-Fi'den mobile geçince) ve bozuk bir hatırlatıcı kaydıyla hiç açılmıyordu.
-- Aynı saniyede yazılan iki şantiye notundan biri kayboluyordu.
+- Aynı anda kurulan iki hatırlatıcı aynı numarayı alabiliyor, yalnız sonuncusu kalıyordu (odak turları böyle kuruluyor). Aynı saniyede
+  yazılan iki şantiye notundan biri de kayboluyordu.
 - Sunucudaki ikinci FRIDAY'in dosya listesi eksikti, kurulumu duruyordu. Bir test onu artık yalnız kendi dosyalarıyla başlatıp kullanıyor.
 
 **Üstüne konuşma.** Yeniden açılınca ilk bir buçuk saniye ölçmeye gidiyordu ve ilk cümle kesilemiyordu. Mikrofon, hoparlör ve ses

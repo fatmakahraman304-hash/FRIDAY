@@ -292,10 +292,12 @@ def _phone_odd_storage(_tmp):
         page.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
         said = page.evaluate("""async () => { const T = async (n, a) => String(await window.FRIDAY.runTool(n, a)); window.FridaySteady.limit = 900;
             const out = [await T('reminder', {action: 'list'}), await T('projects', {}), await T('todo', {action: 'add', item: 'ekmek'}), await T('todo', {action: 'list'})];
+            await Promise.all([5, 10, 15, 20].map(m => T('reminder', {action: 'set', minutes: m, text: 'tur ' + m}))); out[0] = await T('reminder', {action: 'list'});
             const t = performance.now(); out.push(await T('currency', {amount: 100, from: 'USD', to: 'TRY'})); return [...out, performance.now() - t]; }""")
         ctx.close()
     need(not errors, f"betik hatası: {errors[:2]}")
     need("ilaç" in said[0] and "Kafe sitesi" in said[1] and "undefined" not in " ".join(said[:4]), f"sağlam kayıtlar okunmadı: {said[:2]}")
     need("ekmek" in said[3], f"liste yazılmadı: {said[3]}")
+    need(all(f"tur {m}" in said[0] for m in (5, 10, 15, 20)), f"aynı anda kurulan hatırlatıcılardan biri kayboldu: {said[0]}")
     need(said[5] < 8000 and "4321" not in said[4], f"cevapsız servis beklendi: {said[4:]}")
     return True, f"bozuk depoyla açıldı, sağlam kayıtlar duruyor; cevap vermeyen servisten {said[5] / 1000:.0f} saniyede vazgeçildi"
