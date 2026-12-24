@@ -919,6 +919,8 @@ S.name = "FRIDAY";
     if (!n) return null;
     const byName = others.find(d => (d.name || '').toLocaleLowerCase('tr') === n) || others.find(d => (d.name || '').toLocaleLowerCase('tr').includes(n));
     if (byName) return byName;
+    const called = Say.find(n, others.map(d => d.name).filter(Boolean));                             // "ipadime", "salon televizyonuna"
+    if (called.length === 1) return others.find(d => d.name === called[0]);
     const kind = Object.keys(KIND_WORDS).find(k => KIND_WORDS[k].test(n));
     const ofKind = others.filter(d => d.kind === kind || (kind === 'tv' && d.kind === 'projector'));
     return ofKind.sort((a, b) => (online(b) - online(a)) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
@@ -1213,6 +1215,8 @@ S.name = "FRIDAY";
 
   // The brain asked for it (buttons and the user's own typing call runTool directly): web/source.js decides whose idea it was.
   async function toolForBrain(name, a) {
+    const decl = TOOLS.find(t => t.name === name), no = Say.unknownStep(decl, Say.fix(decl, a));
+    if (no) return no;
     const why = Source.judge(name, a);
     if (why === 'refuse') return 'Kaydedilmedi: bu, okunan bir sayfadan geldi; kullanıcı bunu istemedi. Kendi söylerse o zaman kaydet.';
     if (why === 'ask') {
@@ -1224,6 +1228,12 @@ S.name = "FRIDAY";
     return await runTool(name, a);
   }
 
+  /** "ornek.com/a" → https://ornek.com/a; '' for anything that is no web address (javascript:, a sentence). */
+  function fullUrl(said) {
+    const s = String(said || '').trim();
+    if (/^https?:\/\/\S+$/i.test(s)) return s;
+    return /^[\p{L}\d-]+(\.[\p{L}\d-]+)+(:\d+)?([/?#]\S*)?$/u.test(s) ? 'https://' + s : '';
+  }
   async function runTool(name, a) {
     a = Say.fix(TOOLS.find(t => t.name === name), a);
     if (extraTools[name]) return await extraTools[name](a);
@@ -1236,13 +1246,16 @@ S.name = "FRIDAY";
       }
       case 'forget': {
         let done = false;
+        const keys = CATS.flatMap(c => Object.keys(memory[c] || {})), one = keys.includes(a.key) || String(a.key).includes(': ') ? [a.key] : [...new Set(Say.find(a.key, keys))];
+        if (one.length > 1) return `Hangisi? ${one.slice(0, 6).join(', ')}.`;
+        if (one.length) a.key = one[0];                                                                // "parseli" for "parsel"
         for (const c of (a.category ? [a.category] : CATS)) if (memory[c] && a.key in memory[c]) {
           delete memory[c][a.key]; done = true;
           memory._deleted = memory._deleted || {}; memory._deleted[c + '/' + a.key] = nowIso();
         }
         localStorage.setItem('friday_mem', JSON.stringify(memory));
         if (done && Cloud.ok()) { try { await Cloud.write({ 'memory.json': JSON.stringify(memory) }); } catch {} }
-        return done ? 'Silindi.' : 'Bulunamadı.';
+        return done ? `Silindi: ${a.key}.` : 'Bulunamadı.';
       }
       case 'search_memory': {
         const facts = CATS.flatMap(c => Object.entries(memory[c] || {}).map(([k, v]) => [c, k, entry(v).value]));
@@ -1262,8 +1275,8 @@ S.name = "FRIDAY";
         return 'Kod ekranda gösterildi ve kaydedildi.';
       }
       case 'open_link': {
-        const url = String(a.url || '');
-        if (!/^https?:\/\//i.test(url)) return 'Geçerli bir adres değil.';
+        const url = fullUrl(a.url);
+        if (!url) return 'Geçerli bir adres değil.';
         const w = window.open(url, '_blank');
         if (!w) askUser('Bağlantı', `${a.title || url} açılsın mı?`, () => window.open(url, '_blank'));
         return 'Açıldı.';
@@ -1372,8 +1385,8 @@ S.name = "FRIDAY";
         if (!newest.length) return 'Galeri boş. Bir resim çizeyim mi?';
         const act = String(a.action || 'list').toLowerCase();
         if (act === 'list') return 'Galeri (en yeni önce):\n' + newest.slice(0, 10).map((g, i) => `${i + 1}. ${g.prompt.slice(0, 70)} — ${g.from}, ${String(g.ts).slice(0, 16).replace('T', ' ')}`).join('\n');
-        const q = String(a.query || '').toLocaleLowerCase('tr').trim();
-        const g = q ? newest.find(x => x.prompt.toLocaleLowerCase('tr').includes(q)) : newest[Math.max(1, +a.number || 1) - 1];
+        const q = Say.fold(a.query), near = q ? Say.find(q, newest.map(x => x.prompt)) : [];
+        const g = q ? newest.find(x => Say.fold(x.prompt).includes(q)) || newest.find(x => near.includes(x.prompt)) : newest[Math.max(1, +a.number || 1) - 1];
         if (!g) return 'Galeride öyle bir resim bulamadım.';
         if (act === 'send') return await sendToDevice(a.device, { kind: 'image', url: g.url, mime: 'image/jpeg', prompt: g.prompt, en: g.en || '', seed: g.seed || 0, title: g.prompt.slice(0, 80) });
         keepImage({ data: '', mime: 'image/jpeg', url: g.url, prompt: g.prompt, en: g.en || '', seed: g.seed || 0 });
@@ -1404,7 +1417,7 @@ S.name = "FRIDAY";
           if (!lastCode && !a.text) return 'Gönderilecek kod yok.';
           return await sendToDevice(a.device, { kind: 'code', text: a.text || lastCode.code, filename: lastCode?.filename || title || 'kod.txt', title });
         }
-        if (what === 'open') { const url = String(a.url || ''); if (!/^https?:\/\//i.test(url)) return 'Geçerli bir adres lazım.'; return await sendToDevice(a.device, { kind: 'open', url, title }); }
+        if (what === 'open') { const url = fullUrl(a.url); if (!url) return 'Geçerli bir adres lazım.'; return await sendToDevice(a.device, { kind: 'open', url, title }); }
         if (!a.text) return 'Ne göndereyim?';
         return await sendToDevice(a.device, { kind: what === 'say' ? 'say' : 'text', text: String(a.text), title });
       }
@@ -1652,6 +1665,7 @@ S.name = "FRIDAY";
     let key = '', steps = null;
     if (n && saved[n]) { key = n; steps = saved[n]; }
     if (!steps && n) { const k = Object.keys(saved).find(k => k.includes(n) || n.includes(k)); if (k) { key = k; steps = saved[k]; } }
+    if (!steps && n) { const k = Say.find(n, Object.keys(saved)); if (k.length === 1) { key = k[0]; steps = saved[key]; } }
     if (!steps && n) { const base = PROTO_ALIASES[n] || Object.entries(PROTO_ALIASES).find(([k]) => n.includes(k))?.[1]; if (base) { key = base; steps = saved[base] || PROTOCOLS[base]; } }
     if (!steps) return `'${a.name || ''}' diye bir protokol yok. Var olanlar: ${names.join(', ')}. İstersen adımlarını söyle, kaydedeyim.`;
     toast(`⚡ ${key.toLocaleUpperCase('tr')} PROTOKOLÜ`);
@@ -1681,8 +1695,10 @@ S.name = "FRIDAY";
       localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
       return `"${name}" konumu kaydedildi (±${Math.round(c.accuracy)} m). Bütün cihazlar biliyor.`;
     }
-    const hit = places.find(([k]) => k.slice(PLACE.length) === name) || places.find(([k]) => k.includes(name));
-    if (!hit) return `"${name}" diye kayıtlı bir yer yok.`;
+    const near = Say.find(name, places.map(([k]) => k.slice(PLACE.length)));                       // "arabayı", "arabam"
+    if (near.length > 1) return `Hangisi? ${near.join(', ')}.`;
+    const hit = places.find(([k]) => k.slice(PLACE.length) === near[0]);
+    if (!hit) return `"${name}" diye kayıtlı bir yer yok.` + (places.length ? ` Olanlar: ${places.map(([k]) => k.slice(PLACE.length)).join(', ')}.` : '');
     if (act === 'forget') {
       delete memory.notes[hit[0]]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + hit[0]] = nowIso();
       localStorage.setItem('friday_mem', JSON.stringify(memory)); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});

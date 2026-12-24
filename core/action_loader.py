@@ -264,7 +264,7 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
 # Words for one and the same step. Only when a tool has exactly one of them is another taken for it ("create" where a tool
 # says "save"); with two of them ("stop" and "close") the tool answers itself. Clearing everything is in none of the rows.
 _SAME_STEP = (("start", "open", "on", "begin", "enable", "turn_on", "baslat", "ac"), ("stop", "close", "off", "end", "disable", "turn_off", "finish", "kapat", "bitir", "durdur"),
-              ("add", "create", "new", "save", "ekle", "olustur", "kaydet", "yaz"), ("remove", "delete", "cancel", "forget", "sil", "kaldir", "iptal", "iptal_et", "unut"),
+              ("add", "create", "new", "save", "set", "ekle", "olustur", "kaydet", "yaz"), ("remove", "delete", "cancel", "forget", "sil", "kaldir", "iptal", "iptal_et", "unut"),
               ("list", "listele", "show_all", "goster", "show"), ("show", "view", "display", "goster"), ("status", "state", "durum", "info", "report", "rapor"), ("done", "complete", "finish", "tamamla", "bitti"),
               ("edit", "update", "change", "modify", "degistir", "guncelle"), ("search", "find", "ara", "bul"), ("next", "sonraki", "ileri"), ("prev", "previous", "onceki"), ("run", "calistir", "execute", "start", "baslat"),
               ("cancel", "iptal", "stop", "durdur"), ("summarize", "summary", "ozet", "ozetle"))

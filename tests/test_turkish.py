@@ -103,6 +103,19 @@ class SameOnThePhone(unittest.TestCase):
         self.assertEqual(got["F"], [{"at": "20:00"}, {"at": "2026-12-25 09:00"}, {"when": "2026-12-25 20:00"}, {"date": "2027-01-01"}, {"date": "bilmem"}, {"spent": "2026-12-18"}, {"minutes": 30},
                                     {"width": 4.2}, {"days": 3}, {"days": 3}, {"days": 3}, {"days": "3,5"}, {"clip": "9"}, {"name": "yarın"}])
 
+    def test_the_phone_does_not_start_what_was_not_said(self):
+        """"hayır" is a full string: the camera guard went on when the brain sent it as text. A step a tool does not have starts nothing."""
+        decl = {"description": "Güvenlik. action: run | list | save (adım | adım) | delete.", "parameters": {"properties": {"action": {"type": "STRING"}, "on": {"type": "BOOLEAN"}}}}
+        js = ("const t=require(process.argv[1]),[d,q]=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+              "console.log(JSON.stringify(q.map(a=>{const f=t.fix(d,a);return [f.action??null,f.on??null,t.unknownStep(d,f)]})))")
+        asked = [{"on": "hayır"}, {"on": "evet"}, {"on": "belki"}, {"on": False}, {"action": "create"}, {"action": "sil"}, {"action": "uçur"}]
+        r = subprocess.run([NODE, "-e", js, str(ROOT / "web/turkish.js")], input=json.dumps([decl, asked]), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        got = json.loads(r.stdout)
+        self.assertEqual([g[1] for g in got[:4]], [False, True, None, False])
+        self.assertEqual([g[0] for g in got[4:]], ["save", "delete", "uçur"])
+        self.assertEqual([bool(g[2]) for g in got], [False] * 6 + [True])
+
     def test_the_page_loads_it_before_the_tools_and_offline(self):
         page = (ROOT / "web/index.html").read_text(encoding="utf-8")
         self.assertLess(page.index("turkish.js"), page.index('"app.js"'))

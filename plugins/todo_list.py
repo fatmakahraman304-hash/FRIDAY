@@ -37,6 +37,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from memory import memory_manager as mm
         p = parameters or {}
         action = str(p.get("action") or "list").strip().lower()
+        action = "done" if action in ("remove", "delete", "sil", "kaldır", "kaldir") else action       # a finished thing leaves the list; so does one that is taken off
         item = str(p.get("item") or "").strip()
         items = _items()
         if action == "add":

@@ -198,13 +198,47 @@
     const d = duration(fold(s).replace(/\s+(?:sonra|sonraya|icinde)$/, '')); return d ? now.getTime() + d * 1000 : null;
   }
 
+  // Words for one and the same step; only when a tool has exactly one of them is another taken for it (as in core/action_loader.py).
+  const SAME_STEP = [['start', 'open', 'on', 'begin', 'enable', 'turn_on', 'baslat', 'ac'], ['stop', 'close', 'off', 'end', 'disable', 'turn_off', 'finish', 'kapat', 'bitir', 'durdur'],
+    ['add', 'create', 'new', 'save', 'set', 'ekle', 'olustur', 'kaydet', 'yaz'], ['remove', 'delete', 'cancel', 'forget', 'done', 'sil', 'kaldir', 'iptal', 'iptal_et', 'unut'], ['list', 'listele', 'show_all', 'goster', 'show'],
+    ['show', 'view', 'display', 'goster'], ['done', 'complete', 'finish', 'tamamla', 'bitti'], ['find', 'search', 'ara', 'bul'], ['next', 'sonraki', 'ileri'], ['prev', 'previous', 'onceki'],
+    ['run', 'calistir', 'execute', 'start', 'baslat'], ['cancel', 'iptal', 'stop', 'durdur']];
+  const YES = ['true', '1', 'yes', 'on', 'evet', 'ac', 'acik'], NO = ['false', '0', 'no', 'off', 'hayir', 'kapat', 'kapali'];
+  /** The steps a tool names: in the field itself, or as "action: a | b | c" in the tool's own description. */
+  function steps(decl) {
+    const spec = decl?.parameters?.properties?.action; if (!spec) return [];
+    if (spec.enum) return spec.enum;
+    const bare = s => { let t = String(s || ''), was; do { was = t; t = t.replace(/\([^()]*\)/g, ''); } while (t !== was); return t; };
+    const list = /^\s*([a-z_]+(?:\s*\|\s*[a-z_]+)+)/.exec(bare(spec.description)) || /action\s*[:=]\s*([a-z_]+(?:\s*\|\s*[a-z_]+)+)/.exec(bare(decl.description));
+    return list ? list[1].split('|').map(s => s.trim()) : [];
+  }
+  function step(decl, said) {
+    const have = steps(decl), word = fold(said).replace(/ /g, '_');
+    if (!have.length || have.includes(said)) return said;
+    if (have.includes(word)) return word;
+    const fit = new Set(SAME_STEP.filter(row => row.includes(word)).flatMap(row => have.filter(h => row.includes(h))));
+    return fit.size === 1 ? [...fit][0] : said;
+  }
+  /** What to answer when the step asked for does not exist (nothing is started then); '' when it does. */
+  function unknownStep(decl, args) {
+    const have = steps(decl), said = args?.action;
+    if (!have.length || said === undefined || said === null || said === '' || have.includes(said)) return '';
+    const known = new RegExp(`(?:^|[^\\p{L}_])${String(said).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^\\p{L}_])`, 'u').test(`${decl.description} ${decl.parameters.properties.action.description || ''}`);
+    return known ? '' : `'${said}' diye bir adım yok; hiçbir şey yapmadım. Adımlar: ${have.join(', ')}.`;
+  }
+
   const UNITS = { seconds: 1, minutes: 60, hours: 3600, days: 86400 };
   /** The arguments in the form the tool's own declaration asks for; what is not certain stays as it came. */
   function fix(decl, args, today) {
     const props = decl?.parameters?.properties || {}, out = { ...(args || {}) };
     for (const [key, spec] of Object.entries(props)) {
       const v = out[key], about = String(spec?.description || ''), want = String(spec?.type || 'STRING').toUpperCase();
-      if (typeof v !== 'string' || !v.trim()) continue;
+      if (want === 'BOOLEAN' && (typeof v === 'string' || typeof v === 'number')) {           // "hayır" is a full string, and a full string is true
+        const w = fold(v); if (YES.includes(w)) out[key] = true; else if (NO.includes(w)) out[key] = false; else delete out[key];
+        continue;
+      }
+      if (key === 'action' && typeof v === 'string' && v.trim()) out[key] = step(decl, v.trim());
+      if (typeof v !== 'string' || !v.trim() || key === 'action') continue;
       if (want === 'NUMBER' || want === 'INTEGER') {
         if (Number.isFinite(Number(v))) { out[key] = Number(v); continue; }
         let n = number(v); const at = n === null && /^(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?$/.exec(fold(v));
@@ -227,6 +261,6 @@
     }
     return out;
   }
-  const api = { fold, number, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, iso };
+  const api = { fold, number, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, steps, unknownStep, iso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FridayTurkish = api;
 })(typeof window !== 'undefined' ? window : globalThis);
