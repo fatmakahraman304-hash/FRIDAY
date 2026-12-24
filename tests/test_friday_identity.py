@@ -75,6 +75,13 @@ class FridayIdentity(unittest.TestCase):
         self.assertEqual((ROOT / 'web/friday-theme.css').read_bytes(), (ROOT / 'dashboard/static/friday-theme.css').read_bytes())
         self.assertIn("'friday-theme.css' + suffix", (ROOT / 'web/sw.js').read_text(encoding='utf-8'))
 
+    def test_an_opening_sheet_stays_in_the_middle(self):
+        # .sheet is centred by its transform; an opening animation with a transform of its own threw every sheet half a screen to the right
+        css = (ROOT / 'web/friday-theme.css').read_text(encoding='utf-8')
+        opening = re.search(r'@keyframes stark-open\{.*?\}\}', css)[0]
+        self.assertNotIn('transform', opening)
+        self.assertIn('translate:', opening)
+
     def test_provider_identity_is_not_relabelled_or_removed(self):
         from providers.llm_openai import PRESETS, CATALOG
         self.assertEqual(PRESETS['Aether API'], 'https://api.aetherapi.dev/v1')
