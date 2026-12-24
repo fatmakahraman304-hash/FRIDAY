@@ -156,10 +156,10 @@ def find_groups(name: str) -> list:
     exact = [g for g in groups if fold(g) == want]
     if exact:
         return exact
-    words = [w for w in want.split() if w not in ("grup", "grubu", "grubuna", "grubunda", "group")]
+    words = [w for w in want.split() if not re.match(r"(?:grup|grub|group)", w)]
     if not words or words == want.split():             # no word "grup": people are meant first
         return []
-    return [g for g in groups if all(any(t.startswith(w) for t in fold(g).split()) for w in words)]
+    return [g for g in groups if all(any(t.startswith(w) for t in fold(g).split()) for w in words)] or _as_said(" ".join(words), groups, str)
 
 
 def find(name: str) -> list:
@@ -174,7 +174,28 @@ def find(name: str) -> list:
     if exact:
         return exact
     words = want.split()
-    return [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]
+    near = [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]
+    return near or _as_said(name, people, lambda p: p["name"])
+
+
+def sure(name: str, called: str) -> bool:
+    """Was the name said as it is written ("Ahmet" for "Ahmet Yılmaz")? "Berke" for "Berk" fits too, but may be somebody else: it is asked about."""
+    plain = fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
+    return bool(plain) and all(any(t.startswith(w) for t in fold(called).split()) for w in plain)
+
+
+_CALLED = {"bey", "hanim", "abi", "abim", "abla", "ablam", "hoca", "hocam", "usta", "amca", "teyze", "dayi", "hala", "kardes"}
+
+
+def _as_said(name: str, rows: list, called) -> list:
+    """"Ahmet'e", "anneme", "Ayşe Hanım'ı": the name with its ending, and without the title the book may not have."""
+    from core import turkish
+    words = turkish.fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
+    for said in (words, [w for w in words if not any(turkish.alike(w, t) for t in _CALLED)]):
+        hits = [r for r in rows if said and all(any(turkish.alike(w, t) for t in turkish.fold(called(r)).split()) for w in said)]
+        if hits:
+            return hits
+    return []
 
 
 def summary() -> str:

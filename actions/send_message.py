@@ -359,9 +359,9 @@ def send_message(
     session_memory=None,
 ) -> str:
     params       = parameters or {}
-    receiver     = params.get("receiver", "").strip()
-    message_text = params.get("message_text", "").strip()
-    platform     = params.get("platform", "whatsapp").strip()
+    receiver     = str(params.get("receiver") or "").strip()
+    message_text = str(params.get("message_text") or "").strip()
+    platform     = str(params.get("platform") or "whatsapp").strip()
 
     if not receiver:
         return outcome.failed("send_message", "no recipient was given")
@@ -376,7 +376,14 @@ def send_message(
             to=receiver, platform=platform,
         )
 
-    detail = f"Platform: {platform}\nAlıcı: {receiver}\nMesaj: {message_text}"
+    number = ""
+    if _resolve_platform(platform) is _send_whatsapp:              # "Ahmet'e" is the "Ahmet Yılmaz" of the address book; two Ahmets are asked about
+        from plugins.whatsapp import _who
+        person, question = _who(receiver)
+        if question:
+            return question.replace("action=whatsapp", "action=send_message", 1)
+        receiver, number = person["name"], person["phone"]
+    detail = f"Platform: {platform}\nAlıcı: {receiver}" + (f" (+{number})" if number and number not in receiver else "") + f"\nMesaj: {message_text}"
     return confirm.request("send_message", "Mesaj gönderilsin mi?", detail,
                            lambda: _send_and_report(player, platform, receiver, message_text))
 

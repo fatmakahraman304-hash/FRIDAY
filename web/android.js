@@ -70,10 +70,13 @@
       (off.length ? ` Şu an kapalı izinler: ${off.join(', ')}; bu işler istenirse phone_setup ile nasıl açılacağını söyle.` : '');
   });
 
+  /** "Ahmet'i", "Ayşe Hanım'a" → the name as the contacts have it. */
+  const called = who => String(who || '').replace(/['’]\p{L}+(?=\s|$)/gu, '').trim();
+
   // ── tools ──────────────────────────────────────────────────────────────────
   J.tool({ name: 'phone_call', description: 'Telefondan birini ara (rehberdeki adla ya da numarayla): "annemi ara", "0532… ara".',
     parameters: obj({ who: { type: 'STRING', description: 'rehberdeki ad ya da numara' } }, ['who']) },
-    a => run({ op: 'call', who: String(a.who || '') }));
+    a => run({ op: 'call', who: called(a.who) }));
 
   J.tool({ name: 'phone_call_control', description: 'Çalan aramayı (telefon ya da WhatsApp) yönet: answer (aç) | reject (reddet) | ' +
       'reject_message (reddet ve arayana kullanıcının meşgul mesajını SMS ile gönder) | hangup (süren aramayı kapat). text: reject için özel mesaj.',
@@ -86,7 +89,7 @@
 
   J.tool({ name: 'phone_sms', description: 'SMS gönder. Telefon ekranında kullanıcıya Gönder / İptal sorulur; o basmadan gitmez.',
     parameters: obj({ who: STR, text: STR }, ['who', 'text']) },
-    a => { settle(a); const who = String(a.who || ''), text = String(a.text || '');
+    a => { settle(a); const who = called(a.who), text = String(a.text || '');
            return askThen('SMS gönderilsin mi?', `${who}\n"${text}"`, () => run({ op: 'sms', who, text })); });
 
   J.tool({ name: 'phone_notifications', description: 'Telefondaki son bildirimleri ve gelen mesajları oku. app: whatsapp, gmail, instagram… (boşsa hepsi).',
@@ -96,7 +99,7 @@
   J.tool({ name: 'phone_reply', description: 'Gelen bir mesaja bildiriminin kendi cevap kutusundan yaz (WhatsApp, Telegram, SMS, Instagram…). ' +
       'Telefon ekranında kullanıcıya Gönder / İptal sorulur. who: mesajı gönderenin adı.',
     parameters: obj({ who: STR, text: STR, app: STR }, ['who', 'text']) },
-    a => { settle(a); const who = String(a.who || ''), text = String(a.text || ''), app = String(a.app || '');
+    a => { settle(a); const who = called(a.who), text = String(a.text || ''), app = String(a.app || '');
            return askThen('Mesaj gönderilsin mi?', `${who}${app ? ' (' + app + ')' : ''}\n"${text}"`,
                           () => run({ op: 'reply', who, text, app })); });
 
