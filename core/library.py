@@ -13,16 +13,16 @@ import sqlite3
 import threading
 import time
 import unicodedata
-import zipfile
 from contextlib import closing
 from pathlib import Path
 
 from core.identity import data_home
 from core.swallowed import note as _swallowed
 
-KINDS = {".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".md", ".csv", ".html", ".htm", ".rtf"}
+OFFICE = {".docx", ".docm", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".pptx", ".ppt", ".pps", ".ppsx", ".odp"}
+KINDS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm"} | OFFICE
 MAX_FILE = 80 * 1024 * 1024
-MAX_UNPACKED = 300 * 1024 * 1024       # an Office file is a zip: what it would unpack to
+READER = 2                             # how files are read; one more, and what was read the old way is read again
 MAX_CHARS = 3_000_000                  # of one file
 MAX_FILES = 20_000
 PIECE = 900
@@ -98,12 +98,6 @@ def _plain(p: Path) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def _check_zip(p: Path) -> None:
-    with zipfile.ZipFile(p) as z:
-        if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
-            raise ValueError("açılınca çok büyüyen dosya")
-
-
 def _has_picture(page) -> bool:
     """An empty page is empty; one with a picture on it may be a scan."""
     try:
@@ -130,41 +124,15 @@ def read(p: Path):
         seen = pdf_ocr.read(p, scans[:MAX_SCANS])
         for i, t in enumerate(texts, 1):
             yield (f"sayfa {i} ({pdf_ocr.MARK})", seen[i]) if seen.get(i, "").strip() else (f"sayfa {i}", t)
-    elif kind == ".docx":
-        _check_zip(p)
-        from docx import Document
-        doc, head, part = Document(str(p)), "başlangıç", []
-        for par in doc.paragraphs:
-            if par.style is not None and str(par.style.name).lower().startswith(("heading", "başlık", "title")) and par.text.strip():
-                yield f"bölüm: {head}", "\n".join(part)
-                head, part = par.text.strip()[:80], []
-            part.append(par.text)
-        yield f"bölüm: {head}", "\n".join(part)
-        for i, table in enumerate(doc.tables, 1):
-            yield f"tablo {i}", "\n".join(" | ".join(c.text for c in row.cells) for row in table.rows)
-    elif kind == ".xlsx":
-        _check_zip(p)
-        from openpyxl import load_workbook
-        book = load_workbook(p, read_only=True, data_only=True)
-        try:
-            for sheet in book.worksheets:
-                rows = (" | ".join(str(v) for v in row if v is not None) for row in sheet.iter_rows(values_only=True))
-                yield f"sayfa: {sheet.title}", "\n".join(r for r in rows if r)
-        finally:
-            book.close()
-    elif kind == ".pptx":
-        _check_zip(p)
-        from pptx import Presentation
-        for i, slide in enumerate(Presentation(str(p)).slides, 1):
-            yield f"slayt {i}", "\n".join(s.text_frame.text for s in slide.shapes if s.has_text_frame)
+    elif kind in OFFICE:
+        from core import office_read
+        yield from office_read.parts(p)
     elif kind in (".html", ".htm"):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(_plain(p), "html.parser")
         for tag in soup(["script", "style"]):
             tag.decompose()
         yield "metin", soup.get_text("\n")
-    elif kind == ".rtf":
-        yield "metin", re.sub(r"\\'[0-9a-f]{2}|\\[a-z]+-?\d* ?|[{}]", " ", _plain(p))
     else:
         yield "metin", _plain(p)
 
@@ -205,7 +173,7 @@ def refresh(roots: list[Path] | None = None, stop=None) -> dict:
             except OSError as exc:
                 _swallowed(exc)
                 continue
-            old, stamp = known.pop(str(p), None), f"{st.st_mtime_ns}:{st.st_size}"
+            old, stamp = known.pop(str(p), None), f"{st.st_mtime_ns}:{st.st_size}" + (f":{READER}" if p.suffix.lower() == ".pdf" or p.suffix.lower() in OFFICE else "")
             if old and old[1] == stamp and not (eyes and old[2] == UNREAD):      # a scan passed over before this computer could read one
                 out["kept"] += 1
                 continue

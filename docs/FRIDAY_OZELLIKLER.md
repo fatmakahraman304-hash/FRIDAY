@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-263 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+266 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -138,6 +138,9 @@
 - Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
 - Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
+- Eski ve yabancı Office dosyaları: .doc .xls .ppt, .odt .ods .odp, .rtf — Office kurulu olmadan
+- Word'de otomatik madde numarası, dipnot, yorum ve metin kutusu; sunumda grafik sayıları ve konuşmacı notu
+- Tabloyu göründüğü gibi okuma: üstündeki başlık, toplam satırı, öbür sayfalar; sonucu dosyada olmayan formülleri hesaplama
 - Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu — `presentation`
 - PowerPoint okuma
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`

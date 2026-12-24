@@ -37,7 +37,7 @@ def _clean(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"(?:\ufffe|\u00ad|\x02)\n?", "", text)              # a word cut at the end of a line
     text = re.sub(r"\n(?=[,;:)\]](?:\s|$))", "", text)                 # a comma after a raised sign is not a line of its own
-    return re.sub(r"[ \t]+\n", "\n", text.replace("\x00", ""))
+    return "\n".join(line.rstrip(" \t") for line in text.replace("\x00", "").split("\n"))
 
 
 def _open(path):

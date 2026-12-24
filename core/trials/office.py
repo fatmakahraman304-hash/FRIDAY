@@ -101,6 +101,51 @@ def _pdf_tables(tmp):
     return True, "sayfayı aşan ve çizgisiz tablolar Excel'e sayı olarak, Word'e tablo olarak geçti; tablosuz dosyada bulamadığını söyledi"
 
 
+@trial("old_office")
+def _old_office(tmp):
+    """The same specification, bill and talk in every format from 1997 to today: the same words, notes and figures come out of each."""
+    import zipfile
+
+    from core import office_read, table
+    with zipfile.ZipFile(Path(__file__).with_name("samples.zip")) as z:
+        z.extractall(tmp)
+    for name in ("sartname.docx", "sartname.doc", "sartname.rtf", "sartname.odt"):
+        text = office_read.text(tmp / name)
+        need(all(s in text for s in ("Beton sınıfı C30", "Salon | 5,20 | 6,40", "Resmî tatiller dâhildir", "Kiler eksik", "Kuzey cephesi kapalıdır", "ğüşıöç ĞÜŞİÖÇ")), f"{name} eksik okundu")
+    need("Madde 2. Demir" in office_read.text(tmp / "sartname.docx"), "madde numaraları okunmadı")
+    for name in ("kesif.xlsx", "kesif.xls", "kesif.ods"):
+        got = table.load(tmp / name)
+        need(got.head[4] == "Tutar" and [r[4] for r in got.rows] == [148750, 55800, 100000] and got.totals[0][4] == 304550 and got.others == ["Mahal", "Notlar"], f"{name} yanlış okundu: {got}")
+    for name in ("sunum.pptx", "sunum.ppt", "sunum.odp"):
+        got = office_read.parts(tmp / name)
+        need(len(got) == 2 and "Güneş ışığı güneyden" in got[0][1] and "Jüriye önce kesiti göster" in got[0][1], f"{name} yanlış okundu")
+    said = use("file_processor", {"file_path": str(tmp / "kesif.xls"), "action": "stats"}, Screen())
+    need("sum 304550" in said and "Total row" in said, f"toplam satırını da topladı: {said[:200]}")
+    (tmp / "belge.docx").write_bytes((tmp / "sartname.doc").read_bytes()[:9000])
+    said = use("file_processor", {"file_path": str(tmp / "belge.docx"), "action": "word_count"}, Screen())
+    need("failed" in said and "Error" not in said, f"yarım dosyayı okudum dedi: {said[:160]}")
+    return True, "Word, Excel ve PowerPoint'in 97'den bugüne ve LibreOffice'in biçimleri aynı metni, notu ve sayıyı verdi"
+
+
+@trial("missing_results")
+def _missing_results(tmp):
+    """A workbook written by a program holds formulas and no results: her own expense list is one, and it has its totals when it is read back."""
+    from openpyxl import Workbook
+
+    from core import expenses, office_read, table
+    spent = [{"day": f"2026-12-0{n}", "what": "x", "category": c, "project": "", "kurus": k, "currency": "TRY"} for n, c, k in ((1, "Malzeme", 125050), (2, "Malzeme", 50000), (3, "İşçilik", 900000))]
+    book = {n: rows for n, _h, rows in office_read.sheets(expenses.write_xlsx(spent, tmp, "deneme"))}
+    need(book["Özet"][1:] == [["Malzeme", "TL", 1750.5], ["İşçilik", "TL", 9000]], f"gider toplamları yanlış: {book['Özet']}")
+    wb = Workbook()
+    for row in (["Mahal", "En", "Boy", "Alan"], ["Salon", 5.2, 6.4, "=ROUND(B2*C2,2)"], ["Mutfak", 3, 3.6, "=IF(B3>0,B3*C3,0)"], ["Kur", 1, 1, '=WEBSERVICE("http://x")'], ["Toplam", None, None, "=SUM(D2:D3)"]):
+        wb.active.append(row)
+    wb.save(tmp / "a.xlsx")
+    got = table.load(tmp / "a.xlsx")
+    need([r[3] for r in got.rows[:2]] == [33.28, 10.8] and got.totals[0][3] == 44.08, f"formüller yanlış: {got}")
+    need(got.rows[2][3] == '=WEBSERVICE("http://x")', "bilmediği formüle değer uydurdu")
+    return True, "sonucu dosyada olmayan formülleri hesapladı; bilmediğini formül olarak gösterdi"
+
+
 @trial("word_edit")
 def _word(tmp):
     from docx import Document
@@ -132,7 +177,7 @@ def _excel(tmp):
     rows = lambda f: [[c.value for c in r] for r in openpyxl.load_workbook(tmp / f).active]                 # noqa: E731
     need([r[1] for r in rows("metraj_sorted.xlsx")] == ["Alan", 9, 14, 32], "sıralanan Excel bozuk")
     need([r[0] for r in rows("metraj_filtered.xlsx")] == ["Mahal", "Salon", "Mutfak"], "süzülen Excel yanlış")
-    need("Salon,32" in (tmp / "metraj_converted.csv").read_text(encoding="utf-8-sig"), "CSV çıkmadı")
+    need("Salon;32" in (tmp / "metraj_converted.csv").read_text(encoding="utf-8-sig"), "CSV çıkmadı")
     need(rows("metraj.xlsx")[1] == ["Salon", 32], "asıl dosya değişti")
     turk = tmp / "fiyat.csv"                                  # as Turkish Excel saves it: ";" and cp1254
     turk.write_bytes("Ürün;Fiyat\r\nÇimento;1.250,50\r\nŞap;300\r\n".encode("cp1254"))

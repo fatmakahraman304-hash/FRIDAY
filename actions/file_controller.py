@@ -380,7 +380,9 @@ def _words_of(target: Path) -> str:
     from core import library
     if target.suffix.lower() in library.KINDS - {".txt", ".md", ".csv", ".html", ".htm"}:
         return "\n".join(text for _place, text in library.read(target))
-    if b"\0" in target.open("rb").read(2048) and target.open("rb").read(2) not in (b"\xff\xfe", b"\xfe\xff"):
+    with target.open("rb") as f:
+        head = f.read(2048)
+    if b"\0" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff"):
         return f"'{target.name}' is not a text file ({target.suffix or 'no ending'}); its words cannot be read this way."
     return places.read_text(target)
 

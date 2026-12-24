@@ -67,7 +67,7 @@ class Files(unittest.TestCase):
         book.write(self.dir / "p.pdf")
         self.assertIn("parolalı", self.do(self.dir / "p.pdf", "summarize"))
         (self.dir / "a.ods").write_bytes(b"PK\x03\x04xx")
-        self.assertIn("okunmuyor", self.do(self.dir / "a.ods", "analyze"))
+        self.assertIn("bozuk", self.do(self.dir / "a.ods", "analyze"))
         self.assertEqual(self.asked, [])
 
     def test_a_long_document_is_kept_whole_and_a_part_is_called_a_part(self):

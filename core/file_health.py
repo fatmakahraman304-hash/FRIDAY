@@ -16,8 +16,8 @@ from pathlib import Path
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _KINDS = ((b"%PDF", "PDF"), (b"\x89PNG", "PNG resmi"), (b"\xff\xd8\xff", "JPEG resmi"), (b"GIF8", "GIF resmi"), (b"BM", "BMP resmi"), (b"PK\x03\x04", "Office ya da zip"),
           (b"Rar!", "RAR arşivi"), (b"7z\xbc\xaf", "7z arşivi"), (_OLE, "eski Office ya da parolalı"), (b"MZ", "Windows programı"), (b"ID3", "MP3"), (b"RIFF", "WAV/AVI/WebP"), (b"OggS", "OGG"))
-_INSIDE = {".docx": ("word/document.xml", "Word"), ".docm": ("word/document.xml", "Word"), ".xlsx": ("xl/workbook.xml", "Excel"), ".xlsm": ("xl/workbook.xml", "Excel"),
-           ".pptx": ("ppt/presentation.xml", "PowerPoint")}
+_WORD, _EXCEL, _SHOW = ("Word", {"docx", "doc", "odt", "rtf", "html"}), ("Excel", {"xlsx", "xls", "xlsb", "ods", "xml", "html"}), ("PowerPoint", {"pptx", "ppt", "odp"})
+_INSIDE = {**dict.fromkeys((".docx", ".docm", ".doc"), _WORD), **dict.fromkeys((".xlsx", ".xlsm"), _EXCEL), **dict.fromkeys((".pptx", ".pptm", ".ppsx", ".ppt", ".pps"), _SHOW)}
 _PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 _MEDIA = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mov", ".avi", ".mkv", ".webm"}
 _AGAIN = "Yeniden indirip ya da gönderenden yeniden isteyip dene."
@@ -69,18 +69,19 @@ def problem(path) -> str:
         elif b"startxref" not in tail and b"%%EOF" not in tail and not _pages(path):
             why = "sonu yok; inmesi yarım kalmış"
     elif ext in _INSIDE:
-        need, name = _INSIDE[ext]
-        if head.startswith(_OLE):
-            why = f"parolalı ya da eski biçimde. {name} ile açıp parolasız, yeni biçimde kaydedersen okurum"
-        elif not zipfile.is_zipfile(path):
-            why = "sonu yok; inmesi yarım kalmış" if head.startswith(b"PK") else is_ or f"içinde {name} belgesi yok"
-        else:
-            try:
-                with zipfile.ZipFile(path) as z:
-                    if need not in z.namelist() or "[Content_Types].xml" not in z.namelist():
-                        why = f"zip olarak açılıyor ama içinde {name} belgesi yok"
-            except (zipfile.BadZipFile, OSError):
-                why = "içi bozuk"
+        from core import office_read
+        name, readable = _INSIDE[ext]
+        try:
+            found = office_read.kind(path)
+            if found not in readable:
+                why = f"zip olarak açılıyor ama içinde {name} belgesi yok" if head.startswith(b"PK") and not found else is_ or f"içinde {name} belgesi yok"
+        except office_read.Locked:
+            why = f"parolalı. {name} ile açıp parolasız kaydedersen okurum"
+        except office_read.Old:
+            why = ("parolalı ya da bozuk. " f"{name} açabiliyorsa parolasız, yeni biçimde kaydedersen okurum" if head.startswith(_OLE)
+                   else "içi bozuk" if zipfile.is_zipfile(path) else "sonu yok; inmesi yarım kalmış" if head.startswith(b"PK") else is_ or f"içinde {name} belgesi yok")
+        except OSError:
+            return ""
     elif ext == ".zip" and not zipfile.is_zipfile(path):
         why = "sonu yok; inmesi yarım kalmış" if head.startswith(b"PK") else is_ or "zip değil"
     elif ext in _PICTURES:
