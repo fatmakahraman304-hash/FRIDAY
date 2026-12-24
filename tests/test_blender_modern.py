@@ -72,6 +72,21 @@ class ModernVilla(unittest.TestCase):
                      "Havuz harpuştası", "Taşma kanalı", "Dış teras", "Şezlong 4", "Ağaç 5 taç", "Çit 1",
                      "Saksı 1", "Giriş yolu", "Zemin kaplaması Salon 0", "Arazi"):
             self.assertTrue(has(part), part)
+        # the sun stands before the front (-y), left of it, as the sky shows it: it stood behind the house and every front lay in shade
+        import math
+
+        from plugins import blender_studio as studio
+        folder = Path(self.tmp.name) / "modern-villa"
+        look = Path(self.tmp.name) / "bak"
+        look.mkdir()
+        sun = next(d for d in studio.invoke(studio.executable(), folder / "scene.blend", look, "inspect")["details"] if d["name"].startswith("Güneş"))
+        tilt, turn = math.radians(sun["rotation_deg"][0]), math.radians(sun["rotation_deg"][2])
+        travels = (-math.sin(turn) * math.sin(tilt), math.cos(turn) * math.sin(tilt), -math.cos(tilt))
+        self.assertGreater(travels[1], 0.3)
+        self.assertGreater(travels[0], 0.1)
+        self.assertLess(travels[2], -0.3)
+        leaves = next(o for o in report["objects"] if o[0] == "Ağaç 1 taç")
+        self.assertTrue(leaves)
 
     def test_no_pool_no_trees_unless_asked(self):
         plain = {k: v for k, v in VILLA.items() if k not in ("pool", "landscape", "terrace")}

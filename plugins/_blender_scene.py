@@ -598,7 +598,7 @@ def main():
              "materials": [slot.name for slot in o.material_slots],
              "modifiers": [m.type for m in o.modifiers],
              "bones": list(o.data.bones.keys())[:80] if o.type == "ARMATURE" else []}
-            for o in list(scene.objects)[:100]]
+            for o in sorted(scene.objects, key=lambda o: o.type not in ("LIGHT", "CAMERA"))[:100]]          # a big scene still tells its light and camera
         report["names"] = [o.name for o in scene.objects]
     if request["mode"] == "reference":
         report["operators"] = reference(request["query"])

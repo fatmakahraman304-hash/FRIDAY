@@ -119,8 +119,9 @@ def cladding_stone(name, color=(0.62, 0.57, 0.5)):
     br.inputs["Row Height"].default_value = 0.15
     br.inputs["Bias"].default_value = 0.0
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 18.0
+    noise.inputs["Scale"].default_value = 5.0
     noise.inputs["Detail"].default_value = 12.0
+    in_metres(nt, noise)
     mul = nt.nodes.new("ShaderNodeMix")
     mul.data_type = "RGBA"
     mul.blend_type = "MULTIPLY"
@@ -153,7 +154,9 @@ def pavers(name, color=(0.7, 0.68, 0.64), tile=0.6):
     br.offset = 0.0
     nt.links.new(tc.outputs["Object"], br.inputs["Vector"])
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 6.0
+    noise.inputs["Scale"].default_value = 1.8
+    noise.inputs["Detail"].default_value = 8.0
+    in_metres(nt, noise)
     mix = nt.nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"
     mix.blend_type = "MULTIPLY"
@@ -205,10 +208,12 @@ def water(name):
     _set(bsdf, "IOR", 1.333)
     _set(bsdf, "Roughness", 0.02)
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 2.5
-    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Scale"].default_value = 1.6
+    noise.inputs["Detail"].default_value = 3.0
+    in_metres(nt, noise)
     bump = nt.nodes.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value = 0.12
+    bump.inputs["Distance"].default_value = 0.08
     nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     out = nt.nodes.get("Material Output")
@@ -220,8 +225,9 @@ def water(name):
     return mat
 
 
-def foliage(name, color=(0.16, 0.3, 0.08), light=0.0):
-    """Leaves: colour varies cluster to cluster, a little sheen and translucency so the sun glows through."""
+def foliage(name, color=(0.16, 0.3, 0.08), light=0.0, single=False):
+    """Leaves: colour varies cluster to cluster, a little sheen and translucency so the sun glows through.
+    single: a mesh of separate leaves — thin, lit through from behind — not a lump standing for many."""
     mat, nt, bsdf = _principled(name)
     noise = nt.nodes.new("ShaderNodeTexNoise")
     noise.inputs["Scale"].default_value = 4.0
@@ -241,14 +247,32 @@ def foliage(name, color=(0.16, 0.3, 0.08), light=0.0):
     _set(bsdf, "Roughness", 0.65)
     _set(bsdf, "Subsurface Weight", 0.15)
     _set(bsdf, "Sheen Weight", 0.3)
+    if single:
+        noise.inputs["Scale"].default_value = 1.7
+        in_metres(nt, noise)
+        bump.inputs["Strength"].default_value = 0.0
+        _set(bsdf, "Roughness", 0.45)
+        _set(bsdf, "Subsurface Weight", 0.0)
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        through, mix = nt.nodes.new("ShaderNodeBsdfTranslucent"), nt.nodes.new("ShaderNodeMixShader")
+        glow = nt.nodes.new("ShaderNodeValToRGB")
+        glow.color_ramp.elements[0].color = (*(c * Vector((1.5, 1.5, 0.8))), 1)
+        glow.color_ramp.elements[1].color = (*(c * Vector((3.2, 2.7, 1.2))), 1)
+        nt.links.new(noise.outputs["Fac"], glow.inputs["Fac"])
+        nt.links.new(glow.outputs["Color"], through.inputs["Color"])
+        mix.inputs[0].default_value = 0.35
+        nt.links.new(bsdf.outputs[0], mix.inputs[1])
+        nt.links.new(through.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], out.inputs["Surface"])
     return mat
 
 
 def bark(name, birch=False):
     mat, nt, bsdf = _principled(name)
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 14.0
+    noise.inputs["Scale"].default_value = 3.0
     noise.inputs["Detail"].default_value = 10.0
+    in_metres(nt, noise, scale=(2.0, 2.0, 9.0) if birch else (8.0, 8.0, 1.6))          # a birch is marked across, other bark splits along the trunk
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     if birch:
         ramp.color_ramp.elements[0].position = 0.62
@@ -635,6 +659,46 @@ def terrace_and_pool(b, p, mats):
 
 # ── landscape ────────────────────────────────────────────────────────────────
 
+def _leaves(name, spots, size, seed, up=0.35):
+    """One mesh of single leaves, a small folded diamond each. spots: [(point, direction the plant's surface faces there)]."""
+    rng = random.Random(seed)
+    verts, faces = [], []
+    for (px, py, pz), (nx, ny, nz) in spots:
+        n = Vector((nx + rng.gauss(0, 0.55), ny + rng.gauss(0, 0.55), nz + up + rng.gauss(0, 0.45)))
+        n = n.normalized() if n.length > 1e-3 else Vector((0, 0, 1))
+        along = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 0.3)))
+        along = along - n * along.dot(n)                        # the leaf lies in the surface, its tip hanging a little
+        along = along.normalized() if along.length > 1e-3 else n.orthogonal().normalized()
+        across, ln = n.cross(along), size * rng.uniform(0.7, 1.35)
+        p, k = Vector((px, py, pz)), len(verts)
+        half, fold = across * (ln * 0.3), n * (ln * 0.08)
+        verts += [p, p + along * (ln * 0.45) + half + fold, p + along * ln, p + along * (ln * 0.45) - half + fold]
+        faces += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    me.update()
+    return _link(bpy.data.objects.new(name, me))
+
+
+def _leaf_spots(centre, rx, rz, clusters, each, spread, seed):
+    """Where the leaves of a crown sit: in bunches at the ends of twigs, thickest near the outside, with holes between them."""
+    rng, out = random.Random(seed), []
+    cx, cy, cz = centre
+    for _ in range(clusters):
+        while True:
+            u, v, w = rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1)
+            d = math.sqrt(u * u + v * v + w * w)
+            if 0.3 < d <= 1:
+                break
+        s = 1 - 0.35 * max(0.0, w) ** 2                          # a crown is narrower at its top
+        bx, by, bz = cx + u * rx * s, cy + v * rx * s, cz + w * rz
+        r = spread * rng.uniform(0.7, 1.3)
+        for _leaf in range(each):
+            a, b, c = rng.gauss(0, 0.5), rng.gauss(0, 0.5), rng.gauss(0, 0.38)
+            out.append(((bx + a * r, by + b * r, bz + c * r), (a + u * 0.6, b + v * 0.6, c + 0.2)))
+    return out
+
+
 def _crown(name, centre, rx, rz, count, lump, seed):
     """A broken, leafy crown: many small lumps scattered through an ellipsoid (denser inside), one mesh."""
     rng = random.Random(seed)
@@ -673,13 +737,17 @@ def tree(name, x, y, height=6.0, kind="round", seed=1):
         branches.append(br)
     made += branches
     if birch:                                            # tall, loose, airy crown
-        crown = _crown(f"{name} taç", (x, y, trunk_h * 0.62 + (height - trunk_h * 0.62) * 0.55),
-                       height * 0.17, (height - trunk_h * 0.62) * 0.52, 110, 0.26, seed)
-        leaf = _mat("leaf_birch", lambda: foliage("Huş yaprağı", (0.22, 0.34, 0.07), 0.1))
+        centre, rx, rz = (x, y, trunk_h * 0.62 + (height - trunk_h * 0.62) * 0.55), height * 0.17, (height - trunk_h * 0.62) * 0.52
+        crown = _leaves(f"{name} taç", _leaf_spots(centre, rx, rz, 95, 95, height * 0.05, seed), 0.105, seed)
+        leaf = _mat("leaf_birch", lambda: foliage("Huş yaprağı", (0.2, 0.32, 0.06), 0.1, single=True))
     else:
         cr = height * 0.27
-        crown = _crown(f"{name} taç", (x, y, trunk_h + cr * 0.75), cr, cr * 0.85, 130, 0.34, seed)
-        leaf = _mat("leaf_round", lambda: foliage("Yaprak", (0.11, 0.22, 0.05)))
+        centre = (x, y, trunk_h + cr * 0.75)
+        crown = _leaves(f"{name} taç", _leaf_spots(centre, cr, cr * 0.85, 120, 90, cr * 0.3, seed), 0.15, seed)
+        leaf = _mat("leaf_round", lambda: foliage("Yaprak", (0.1, 0.2, 0.045), single=True))
+        core = _crown(f"{name} iç taç", centre, cr * 0.6, cr * 0.5, 14, cr * 0.3, seed)           # the dark of the inside, so the sky does not show through everywhere
+        assign(core, _mat("leaf_inside", lambda: foliage("İç yaprak", (0.03, 0.06, 0.015))))
+        made.append(core)
     assign(crown, leaf)
     made.append(crown)
     for o in made:
@@ -689,28 +757,29 @@ def tree(name, x, y, height=6.0, kind="round", seed=1):
 
 
 def hedge(name, rect, height=0.9, seed=3):
-    """A clipped hedge: a rounded core box covered with leafy lumps so its outline is soft, not geometric."""
+    """A clipped hedge: a dark body with its leaves standing on every side of it, so its edge is soft, not geometric."""
     x0, y0, x1, y1 = _rect(rect)
     w, d = max(x1 - x0, 0.3), max(y1 - y0, 0.3)
-    core = box(f"{name} gövde", (w * 0.9, d * 0.8, height * 0.85), ((x0 + x1) / 2, (y0 + y1) / 2, height * 0.43),
-               bevel=min(w, d) * 0.3)
-    rng = random.Random(seed)
-    lumps = []
-    n = int(max(10, (w * d + (w + d) * height) * 22))
-    for i in range(n):
-        face = rng.random()
-        px = rng.uniform(x0 + 0.05, x1 - 0.05)
-        py = rng.uniform(y0 + 0.05, y1 - 0.05)
-        pz = rng.uniform(height * 0.15, height * 0.95)
-        if face < 0.35:
-            pz = height * rng.uniform(0.85, 0.97)
-        elif w >= d:
-            py = y0 + 0.08 if rng.random() < 0.5 else y1 - 0.08
-        else:
-            px = x0 + 0.08 if rng.random() < 0.5 else x1 - 0.08
-        lumps.append(_blob(f"{name} {i}", (px, py, pz), rng.uniform(0.1, 0.16), seed * 13 + i, subdiv=2, rough=0.3))
-    obj = _merge([core] + lumps, name)
-    assign(obj, _mat("hedge", lambda: foliage("Çit bitkisi", (0.1, 0.21, 0.05))))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    core = box(f"{name} gövde", (w * 0.96, d * 0.9, height * 0.94), (cx, cy, height * 0.47), bevel=min(w, d, height) * 0.22)
+    assign(core, _mat("leaf_inside", lambda: foliage("İç yaprak", (0.03, 0.06, 0.015))))
+    sides = [((0, 0, 1), w * d), ((0, -1, 0), w * height), ((0, 1, 0), w * height), ((-1, 0, 0), d * height), ((1, 0, 0), d * height)]
+    whole = sum(a for _n, a in sides)
+    each = min(1100.0, 26000.0 / whole)                          # a long hedge gets larger leaves, not a mesh nobody can open
+    rng, spots = random.Random(seed), []
+    for (nx, ny, nz), area in sides:
+        for _ in range(int(area * each)):
+            u, v, out = rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5), rng.gauss(0.0, 0.025)
+            wave = 0.03 * math.sin(u * w * 2.1 + seed) + 0.02 * math.sin(v * 9.0 + u * w * 4.7)
+            if nz:
+                spots.append(((cx + u * w * 0.97, cy + v * d * 0.95, height * 0.94 + out + wave), (0, 0, 1)))
+            elif ny:
+                spots.append(((cx + u * w * 0.97, cy + ny * (d * 0.45 + out + wave), (v + 0.5) * height * 0.95), (0, ny, 0)))
+            else:
+                spots.append(((cx + nx * (w * 0.48 + out + wave), cy + u * d * 0.95, (v + 0.5) * height * 0.95), (nx, 0, 0)))
+    leaves = _leaves(f"{name} yaprak", spots, 0.075 * math.sqrt(1100.0 / each), seed)
+    assign(leaves, _mat("hedge", lambda: foliage("Çit bitkisi", (0.085, 0.18, 0.04), single=True)))
+    obj = _merge([core, leaves], name)
     obj["friday_modern"] = True
     obj["friday_plant"] = True
     return obj
@@ -832,7 +901,8 @@ TIMES = {"day": (38.0, 2.6, 0.075), "morning": (24.0, 2.3, 0.07), "golden": (11.
 
 
 def sky(time="day", azimuth=-35.0):
-    """A physical sky (multiple scattering where Blender has it) and a sun lamp aimed the same way."""
+    """A physical sky (multiple scattering where Blender has it) and a sun lamp aimed the same way.
+    azimuth: where the sun stands seen from the building, measured from its front (-y) towards its right (+x); -35 = front left."""
     scene = bpy.context.scene
     elev, sun_e, strength = TIMES.get(str(time), TIMES["day"])
     world = scene.world or bpy.data.worlds.new("World")
@@ -851,7 +921,7 @@ def sky(time="day", azimuth=-35.0):
             continue
     if ok:
         for attr, val in (("sun_disc", False), ("sun_elevation", math.radians(elev)),
-                          ("sun_rotation", math.radians(180 + azimuth)), ("altitude", 200.0)):
+                          ("sun_rotation", math.radians(180 - azimuth)), ("altitude", 200.0)):
             try:
                 setattr(sk, attr, val)
             except (AttributeError, TypeError) as exc:            # this Blender's sky has no such setting
@@ -874,8 +944,9 @@ def sky(time="day", azimuth=-35.0):
     warm = {"day": (1.0, 0.97, 0.92), "morning": (1.0, 0.93, 0.85), "golden": (1.0, 0.78, 0.55),
             "dusk": (1.0, 0.6, 0.4)}.get(str(time), (1.0, 0.97, 0.92))
     sun.data.color = warm
-    # the light travels from the sun towards the ground: tilt from straight down by (90 - elevation)
-    sun.rotation_euler = (math.radians(90 - elev), 0.0, math.radians(azimuth + 180))
+    # the light travels from the sun towards the ground: tilt from straight down by (90 - elevation). (It was turned by 180° more:
+    # the lamp stood behind the house, its front lay in shade and the shadows ran against the sky.)
+    sun.rotation_euler = (math.radians(90 - elev), 0.0, math.radians(azimuth))
     return sun
 
 

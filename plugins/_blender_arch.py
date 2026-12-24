@@ -258,11 +258,52 @@ def brick(name, color=(0.55, 0.22, 0.14), mortar=(0.75, 0.73, 0.7)):
     return mat
 
 
+def in_metres(nt, *textures, scale=(1.0, 1.0, 1.0)):
+    """Lets textures measure in metres. Left alone a noise is stretched over the object's own box: the lawn, a slab as wide as the horizon,
+    was one single patch, and a tree trunk's bark ran in streaks as long as the trunk."""
+    tc, mp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = scale
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    for t in textures:
+        nt.links.new(mp.outputs[0], t.inputs["Vector"])
+
+
+def lawn(name, dark=(0.045, 0.1, 0.02), light=(0.15, 0.24, 0.06)):
+    """Grass: patches some metres wide, tufts within them, blades as a bump."""
+    mat, nt, bsdf = _principled(name)
+    noise, tuft, fine = (nt.nodes.new("ShaderNodeTexNoise") for _ in range(3))
+    for n, size_, detail in ((noise, 0.3, 6.0), (tuft, 7.0, 12.0), (fine, 45.0, 4.0)):
+        n.inputs["Scale"].default_value, n.inputs["Detail"].default_value = size_, detail
+        n.inputs["Roughness"].default_value = 0.65
+    in_metres(nt, noise, tuft, fine)
+    both = nt.nodes.new("ShaderNodeMath")
+    both.operation = "MULTIPLY_ADD"                         # half the wide patches, half the tufts
+    both.inputs[1].default_value = 0.45
+    half = nt.nodes.new("ShaderNodeMath")
+    half.operation = "MULTIPLY"
+    half.inputs[1].default_value = 0.55
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.36, 0.64
+    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (*dark, 1), (*light, 1)
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.9, 0.04
+    nt.links.new(tuft.outputs["Fac"], half.inputs[0])
+    nt.links.new(noise.outputs["Fac"], both.inputs[0])
+    nt.links.new(half.outputs[0], both.inputs[2])
+    nt.links.new(both.outputs[0], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(fine.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    _set(bsdf, "Roughness", 0.95)
+    return mat
+
+
 def plaster(name, color=(0.86, 0.83, 0.77)):
     mat, nt, bsdf = _principled(name)
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 60.0
-    noise.inputs["Detail"].default_value = 8.0
+    noise.inputs["Scale"].default_value = 14.0
+    noise.inputs["Detail"].default_value = 10.0
+    in_metres(nt, noise)
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     c = Vector(color)
     ramp.color_ramp.elements[0].color = (*(c * 0.92), 1)
@@ -679,8 +720,8 @@ def site_works(b, mats):
     st = b.site
     bd = st["boundary"]
     n = len(bd)
-    lawn = _prism("Parsel", bd, 0.0, 0.02)
-    assign(lawn, stone("Parsel çimi", (0.18, 0.32, 0.12)))
+    ground = _prism("Parsel", bd, 0.0, 0.02)
+    assign(ground, lawn("Parsel çimi", (0.07, 0.15, 0.035), (0.2, 0.32, 0.09)))
     edges = [(bd[i], bd[(i + 1) % n]) for i in range(n)]
     kerb = _band("Parsel sınırı", edges, 0.0, 0.35, 0.15)
     assign(kerb, mats["base"])
@@ -980,23 +1021,7 @@ def _ground(scene, span, holes=()):
                 _cut(o, [(((x0 + x1) / 2, (y0 + y1) / 2, 0.0), (x1 - x0 - 0.02, y1 - y0 - 0.02, 1.0), 0)
                          for x0, y0, x1, y1 in holes])
     site["friday_floor"] = True
-    mat, nt, bsdf = _principled("Çim")
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 0.35
-    noise.inputs["Detail"].default_value = 8.0
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.06, 0.12, 0.03, 1)
-    ramp.color_ramp.elements[1].color = (0.17, 0.26, 0.07, 1)
-    fine = nt.nodes.new("ShaderNodeTexNoise")
-    fine.inputs["Scale"].default_value = 180.0
-    bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.6
-    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(fine.outputs["Fac"], bump.inputs["Height"])
-    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-    _set(bsdf, "Roughness", 0.95)
-    assign(site, mat)                                       # a cut leaves an empty slot: replace, never append
+    assign(site, lawn("Çim"))                                     # a cut leaves an empty slot: replace, never append
     return site
 
 
@@ -1074,16 +1099,7 @@ def _outdoor_classic(target=None, samples=128, yaw=-32.0, pitch=10.0):
     scene.collection.objects.link(site)
     site["friday_floor"] = True
     site.location.z = -0.001
-    mat, nt, bsdf = _principled("Çim")
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 30.0
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.05, 0.11, 0.03, 1)
-    ramp.color_ramp.elements[1].color = (0.13, 0.22, 0.06, 1)
-    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    _set(bsdf, "Roughness", 0.95)
-    site.data.materials.append(mat)
+    site.data.materials.append(lawn("Çim"))
     sun = bpy.data.lights.new("Güneş", "SUN")
     sun.energy = 3.5
     sun.angle = math.radians(1.5)
