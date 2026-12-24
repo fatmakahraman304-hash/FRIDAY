@@ -43,6 +43,16 @@
     if (['yarim', 'yari', 'yarisi'].includes(t)) return null;
     const d = digits(t); return d !== null ? d : words(t);
   }
+  const NTH = ['birinci', 'ikinci', 'ucuncu', 'dorduncu', 'besinci', 'altinci', 'yedinci', 'sekizinci', 'dokuzuncu', 'onuncu'];
+  /** Which one in a list: "ikinci", "3.", "5'inci", "sonuncu" (with the list's length); null: no place was said. */
+  function nth(text, count = 0) {
+    const t = fold(text).replace(/['’]/g, '').replace(/\s+(?:sirada\w*|madde\w*|numara\w*|olan\w*|kural\w*|resim|resmi|not\w*|hatirlatma\w*)$/, '');
+    const m = /^(\d{1,3})\s*(?:\.|inci|nci|uncu|ncu|numara\w*)?(?:si|sini|yi|yu|i|u)?$/.exec(t);
+    if (m) return +m[1];
+    const i = NTH.findIndex(w => t === w || (t.startsWith(w) && t.length - w.length <= 5 && !t.includes(' '))); if (i >= 0) return i + 1;
+    if (['ilk', 'ilki', 'ilkini', 'bastaki'].includes(t)) return 1;
+    return /^son(?:uncu(?:su|sunu|yu)?|daki(?:ni)?)?$/.test(t) ? count || null : null;
+  }
   const TIME = { saniye: 1, sn: 1, dakika: 60, dk: 60, saat: 3600, sa: 3600, gun: 86400, hafta: 604800 };
   const LEN = { mm: .001, milim: .001, milimetre: .001, cm: .01, santim: .01, santimetre: .01, m: 1, metre: 1, mt: 1, km: 1000, kilometre: 1000 };
   function measured(text, units) {
@@ -197,8 +207,9 @@
       if (typeof v !== 'string' || !v.trim()) continue;
       if (want === 'NUMBER' || want === 'INTEGER') {
         if (Number.isFinite(Number(v))) { out[key] = Number(v); continue; }
-        let n = number(v), nth = n === null && /^(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?$/.exec(fold(v));
-        if (nth) n = +nth[1];
+        let n = number(v); const at = n === null && /^(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?$/.exec(fold(v));
+        if (at) n = +at[1];
+        if (n === null) n = nth(v);
         if (n === null) { const u = Object.keys(UNITS).find(x => key === x || key.endsWith('_' + x)), low = about.toLowerCase(); const by = u ? UNITS[u] : low.includes('dakika') ? 60 : low.includes('saniye') ? 1 : 0; const s = by ? duration(v) : null; n = s === null ? null : s / by; }
         if (n === null) { const l = metres(v); if (l !== null) n = key.endsWith('_cm') ? +(l * 100).toFixed(4) : /\(m\)|, m\b|\bmetre\b| m(?:;|$)/.test(about) ? +l.toFixed(4) : null; }
         if (n !== null && (want === 'NUMBER' || Number.isInteger(n))) out[key] = n;
@@ -216,6 +227,6 @@
     }
     return out;
   }
-  const api = { fold, number, duration, metres, day, clock, moment, items, alike, find, when, fix, iso };
+  const api = { fold, number, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, iso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FridayTurkish = api;
 })(typeof window !== 'undefined' ? window : globalThis);

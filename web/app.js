@@ -2077,8 +2077,8 @@ S.name = "FRIDAY";
     if (act === 'done') {
       const names = items.map(([k]) => k.slice(TODO.length)), done = new Set(), asked = [], lost = [], whole = names.find(n => Say.fold(n) === Say.fold(item));
       for (const one of whole !== undefined || !item ? [item] : Say.items(item)) {
-        const n = /^(\d+)\.?(?:\s*numara)?$/.exec(one.trim());
-        let hits = n && names[+n[1] - 1] !== undefined ? [names[+n[1] - 1]] : Say.find(one, names);
+        const place = Say.nth(one, names.length);                  // "2", "ikinciyi", "sonuncuyu"
+        let hits = place && names[place - 1] !== undefined ? [names[place - 1]] : Say.find(one, names);
         if (!hits.length) hits = names.filter(x => Say.fold(one).length > 2 && Say.fold(x).includes(Say.fold(one)));
         if (hits.length === 1) done.add(hits[0]); else if (hits.length) asked.push(hits.join(', ')); else lost.push(one);
       }
@@ -2149,7 +2149,8 @@ S.name = "FRIDAY";
     if (act === 'cancel') {
       const k = Say.fold(a.id || a.text || '');
       const all = !k || ['hepsi', 'hepsini', 'tumu', 'all'].includes(k);
-      let hit = open.filter((r, i) => all || String(i + 1) === k || Say.fold(r.text).includes(k));
+      const place = Say.nth(k, open.length);
+      let hit = open.filter((r, i) => all || i + 1 === place || Say.fold(r.text).includes(k));
       if (!hit.length) { const names = Say.find(k, open.map(r => r.text)); hit = open.filter(r => names.includes(r.text)); }      // "toplantıyı iptal et"
       const bases = new Set(hit.map(r => String(r.id).split('@')[0]));     // a daily one: the whole series
       reminders.forEach(r => { if (bases.has(String(r.id).split('@')[0]) && !r.cancelled) r.cancelled = nowIso(); });

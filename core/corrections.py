@@ -163,8 +163,10 @@ def forget(which: str) -> str:
         rows = _load()
         have = [r for r in rows if r.get("rule")]
         which = str(which or "").strip()
-        if which.isdigit():
-            hit = have[int(which) - 1] if 0 < int(which) <= len(have) else None
+        from core.turkish import nth
+        place = nth(which, len(have))                              # "ikinci kuralı"
+        if place is not None:
+            hit = have[place - 1] if 0 < place <= len(have) else None
         else:
             want = _stems(which)
             found = [r for r in have if want and want <= _stems(r["rule"] + " " + r["text"])]

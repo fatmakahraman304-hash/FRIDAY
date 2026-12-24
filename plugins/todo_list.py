@@ -52,13 +52,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 mm.remember(PREFIX + one[:120], "açık", "notes")
             return ". ".join(t for t in (f"Listeye eklendi: {', '.join(new)}" if new else "", f"Zaten listede: {', '.join(old)}" if old else "") if t)
         if action == "done":
-            from core.turkish import find, fold
+            from core.turkish import find, fold, nth
             from core.turkish import items as split
             names, done, asked, lost = [k[len(PREFIX):] for k in items], [], [], []
             whole = next((n for n in names if fold(n) == fold(item)), None)
             for one in [item] if whole or not item else split(item):
-                number = one.strip().rstrip(".").removesuffix("numara").strip()
-                hits = [names[int(number) - 1]] if number.isdigit() and 1 <= int(number) <= len(names) else find(one, names)
+                place = nth(one, len(names))                         # "2", "ikinciyi", "sonuncuyu"
+                hits = [names[place - 1]] if place and place <= len(names) else find(one, names)
                 if not hits:
                     hits = [n for n in names if len(fold(one)) > 2 and fold(one) in fold(n)]
                 (done if len(hits) == 1 else asked if hits else lost).append(hits[0] if len(hits) == 1 else ", ".join(hits) if hits else one)

@@ -240,7 +240,7 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
                 value = int(said) if isinstance(said, float) and said.is_integer() else value
             elif want == "STRING" and isinstance(value, str) and value.strip():
                 from core import turkish
-                value = turkish.text_field(key, value, str((props.get(key) or {}).get("description", "")))      # "haftaya cuma" → the day the field asks for
+                value = turkish.text_field(key, _as_declared(key, value, props.get(key) or {}), str((props.get(key) or {}).get("description", "")))      # "haftaya cuma" → the day the field asks for
             elif want == "ARRAY" and isinstance(value, (list, tuple)):
                 value = [v for v in value if v is not None]
                 if str(((props.get(key) or {}).get("items") or {}).get("type", "")).upper() == "STRING":
@@ -259,6 +259,44 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
             _swallowed(_swallowed_exc)
         out[key] = value
     return out
+
+
+# Words for one and the same step. Only when a tool has exactly one of them is another taken for it ("create" where a tool
+# says "save"); with two of them ("stop" and "close") the tool answers itself. Clearing everything is in none of the rows.
+_SAME_STEP = (("start", "open", "on", "begin", "enable", "turn_on", "baslat", "ac"), ("stop", "close", "off", "end", "disable", "turn_off", "finish", "kapat", "bitir", "durdur"),
+              ("add", "create", "new", "save", "ekle", "olustur", "kaydet", "yaz"), ("remove", "delete", "cancel", "forget", "sil", "kaldir", "iptal", "iptal_et", "unut"),
+              ("list", "listele", "show_all", "goster", "show"), ("show", "view", "display", "goster"), ("status", "state", "durum", "info", "report", "rapor"), ("done", "complete", "finish", "tamamla", "bitti"),
+              ("edit", "update", "change", "modify", "degistir", "guncelle"), ("search", "find", "ara", "bul"), ("next", "sonraki", "ileri"), ("prev", "previous", "onceki"), ("run", "calistir", "execute", "start", "baslat"),
+              ("cancel", "iptal", "stop", "durdur"))
+_SAME_WORD = {"today": ("bugun",), "yesterday": ("dun",), "tomorrow": ("yarin",), "week": ("hafta", "bu hafta", "haftalik"), "month": ("ay", "bu ay", "aylik"), "all": ("hepsi", "tumu", "hepsini"),
+              "up": ("yukari",), "down": ("asagi",), "left": ("sol", "sola"), "right": ("sag", "saga"), "light": ("acik", "aydinlik"), "dark": ("koyu", "karanlik"), "easy": ("kolay",),
+              "medium": ("orta",), "hard": ("zor",), "doors": ("kapi", "kapilar", "pencere"), "alarms": ("alarm", "alarmlar", "duman", "gaz"), "presence": ("gelis", "karsilama", "varlik")}
+
+
+def _options(spec: dict) -> list[str]:
+    """The words a field may hold: its enum, or "add | list | remove" in its description."""
+    if spec.get("enum"):
+        return [str(v) for v in spec["enum"]]
+    about = str(spec.get("description") or "")
+    return [m[1] for part in about.split("|") if (m := re.match(r"\s*(?:[\wçğıöşü]+:\s*)?([a-z][a-z0-9_]*)", part))] if " | " in about else []
+
+
+def _as_declared(key: str, value: str, spec: dict) -> str:
+    """The declared word meant by another one for the same thing; the value itself when that is not certain."""
+    options = _options(spec)
+    if not options or len(value) > 24:
+        return value
+    from core import turkish
+    said = turkish.fold(value)
+    if value in options or said.replace(" ", "_") in options:
+        return value if value in options else said.replace(" ", "_")
+    if re.search(rf"(?<![\w]){re.escape(value.lower())}(?![\w])", str(spec.get("description") or "").lower()):
+        return value                                               # the description itself speaks of it
+    if key == "action":
+        word = said.replace(" ", "_")
+        fit = {o for row in _SAME_STEP if word in row for o in options if o in row}
+        return fit.pop() if len(fit) == 1 else value
+    return next((o for o in options if said in _SAME_WORD.get(o, ())), value)
 
 
 def _said_number(key: str, value: str, props: dict):

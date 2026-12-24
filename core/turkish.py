@@ -94,6 +94,23 @@ def number(text) -> float | None:
     return _digits(t) if _digits(t) is not None else _words(t)
 
 
+_NTH = ("birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu")
+
+
+def nth(text, count: int = 0) -> int | None:
+    """Which one in a list: "ikinci", "ikincisini", "3.", "5'inci", "sonuncu" (with the list's length). None: no place was said."""
+    t = re.sub(r"['’]", "", fold(text)).strip()
+    t = re.sub(r"\s+(?:sirada\w*|madde\w*|numara\w*|olan\w*|kural\w*|resim|resmi|not\w*|hatirlatma\w*)$", "", t)
+    if m := re.fullmatch(r"(\d{1,3})\s*(?:\.|inci|nci|uncu|ncu|numara\w*)?(?:si|sini|yi|yu|i|u)?", t):
+        return int(m[1])
+    for i, word in enumerate(_NTH, 1):
+        if t == word or t.startswith(word) and len(t) - len(word) <= 5 and " " not in t:                  # "ikinci kat" is a thing, not a place
+            return i
+    if t in ("ilk", "ilki", "ilkini", "bastaki"):
+        return 1
+    return count or None if re.fullmatch(r"son(?:uncu(?:su|sunu|yu)?|daki(?:ni)?)?", t) else None
+
+
 _TIME_UNITS = {"saniye": 1, "sn": 1, "dakika": 60, "dk": 60, "saat": 3600, "sa": 3600, "gun": 86400, "hafta": 604800}
 _LENGTHS = {"mm": 0.001, "milim": 0.001, "milimetre": 0.001, "cm": 0.01, "santim": 0.01, "santimetre": 0.01, "m": 1.0, "metre": 1.0, "mt": 1.0, "km": 1000.0, "kilometre": 1000.0}
 
@@ -466,8 +483,9 @@ def number_field(key: str, value: str, about: str) -> float | None:
     n = number(value)
     if n is None and (m := re.fullmatch(r"(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?", fold(value))):
         n = float(m[1])                                                          # "ayın 1'i", "3.", "5'inci"
+    n = nth(value) if n is None else n                                          # "ikinci" of a list
     if n is not None:
-        return n
+        return float(n)
     unit = next((u for name, u in _SECONDS.items() if re.search(rf"(?:^|_){name}$", key)), None)
     unit = unit or next((u for said, u in (("in minutes", 60), ("in seconds", 1), ("in hours", 3600), ("dakika", 60), ("saniye", 1)) if said in about.lower()), None)
     if unit:

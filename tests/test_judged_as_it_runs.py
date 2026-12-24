@@ -55,6 +55,18 @@ class JudgedAsItRuns(unittest.TestCase):
             with self.subTest(args):
                 self.assertIn(part, not_numbers(coerce_parameters(args, SCHEMA), SCHEMA))
 
+    def test_another_word_for_the_same_step(self):
+        """"create" where a tool says "save"; with two that could be meant, or a destructive one in between, nothing is guessed."""
+        def got(options, said, key="action"):
+            return coerce_parameters({key: said}, {"properties": {key: {"type": "STRING", "description": options}}})[key]
+        for options, said, want in (("run | list | save | delete", "create", "save"), ("run | list | save | delete", "start", "run"), ("on | off | status", "kapat", "off"),
+                                    ("start | list | cancel", "stop", "cancel"), ("open | stop | close", "kapat", "kapat"), ("add | list | clear", "remove", "remove"),
+                                    ("add | list | clear (sil: her şeyi)", "sil", "sil"), ("add | list", "bambaşka", "bambaşka")):
+            with self.subTest(options + "/" + said):
+                self.assertEqual(got(options, said), want)
+        self.assertEqual(got("today | yesterday | week", "dün", "period"), "yesterday")
+        self.assertEqual(got("today | yesterday | week", "delete", "period"), "delete")
+
     def test_what_can_be_put_right_goes_through(self):
         got = coerce_parameters({"confirm": 1, "names": ["a", None, 5], "steps": [{"a": 1}], "path": 7, "count": "3"}, SCHEMA)
         self.assertEqual(coerce_parameters({"count": "yirmi beş"}, SCHEMA), {"count": 25})               # said in words

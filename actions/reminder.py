@@ -445,8 +445,8 @@ def _list_or_cancel(action: str, which: str) -> str:
     said = turkish.fold(which)
     if said in ("hepsi", "hepsini", "tumu", "tumunu", "all"):
         hits = rows
-    elif said.rstrip(".").isdigit() and 1 <= int(said.rstrip(".")) <= len(rows):
-        hits = [rows[int(said.rstrip(".")) - 1]]
+    elif (place := turkish.nth(which, len(rows))) and place <= len(rows):
+        hits = [rows[place - 1]]
     else:
         names = turkish.find(which, [r["text"] for r in rows]) if which else [r["text"] for r in rows]
         at = turkish.clock(which) if which and not names else None                                   # "dokuzdakini iptal et"
