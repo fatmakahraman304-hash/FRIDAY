@@ -40,9 +40,19 @@ def _windows_record(info: Path) -> tuple[str, int] | None:
     return text.decode("utf-16-le", "replace").split("\0")[0], when
 
 
+def _names(original: Path) -> set[str]:
+    """The path as it was called and as the bin writes it: C:\\Users\\RUNNER~1 is C:\\Users\\runneradmin there, a linked folder is its target."""
+    names = {str(original)}
+    try:
+        names.add(str(original.parent.resolve() / original.name))
+    except OSError:                                           # the folder is gone too: its first name is all there is
+        pass
+    return {os.path.normcase(n) for n in names}
+
+
 def _in_windows_bin(original: Path, bins: list[Path]) -> tuple[Path, Path] | None:
     """The newest ($R file, $I file) that came from this very path."""
-    want, found = os.path.normcase(str(original)), []
+    want, found = _names(original), []
     for place in bins:
         try:
             infos = list(place.glob("$I*"))
@@ -54,7 +64,7 @@ def _in_windows_bin(original: Path, bins: list[Path]) -> tuple[Path, Path] | Non
             except OSError:
                 continue
             kept = info.with_name("$R" + info.name[2:])
-            if got and os.path.normcase(got[0]) == want and os.path.lexists(kept):
+            if got and os.path.normcase(got[0]) in want and os.path.lexists(kept):
                 found.append((got[1], kept, info))
     return max(found)[1:] if found else None
 
@@ -78,7 +88,7 @@ def _in_desktop_bin(original: Path, home: Path) -> tuple[Path, Path] | None:
         except (OSError, ValueError, KeyError, configparser.Error):
             continue
         kept = home / "files" / info.stem
-        if came == str(original) and os.path.lexists(kept):
+        if came in _names(original) and os.path.lexists(kept):
             found.append((when, info.stat().st_mtime_ns, kept, info))
     return max(found)[2:] if found else None
 

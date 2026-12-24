@@ -57,6 +57,14 @@ class WindowsBin(unittest.TestCase):
         back = trash.restore(self.at)
         self.assertEqual((back.name, back.read_text(encoding="utf-8"), self.at.read_text(encoding="utf-8")), ("plan (2).pdf", "silinen", "yenisi"))
 
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "bağlantı kurmak Windows'ta yönetici ister")
+    def test_a_folder_known_by_two_names(self):
+        """The bin wrote the long name, FRIDAY had called it by the short one (C:\\Users\\RUNNER~1)."""
+        short = self.dir / "KISA~1"
+        short.symlink_to(self.at.parent, target_is_directory=True)
+        self.bin("AAAAAA", 2, self.at.parent.resolve() / self.at.name, 100, "a")
+        self.assertTrue(trash.restore(short / self.at.name).exists())
+
     def test_an_emptied_bin_is_said(self):
         with self.assertRaisesRegex(trash.NotInBin, "boşaltılmış"):
             trash.restore(self.at)
