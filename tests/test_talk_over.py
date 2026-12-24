@@ -22,6 +22,19 @@ class OwnVoice(unittest.TestCase):
             for loud in (0.03, 0.12, 0.5):
                 self.assertEqual(talk_over(delay=delay, echo=loud), [], (delay, loud))
 
+    def test_typing_beside_her_does_not_stop_her(self):
+        """Fourteen of seventeen real rooms with somebody typing stopped her; an architect works while she talks."""
+        for loud in (0.7, 1.5, 3.0):
+            self.assertEqual(talk_over(typing_at=6.0, loud=loud), [], loud)
+
+    def test_typing_does_not_hide_a_person(self):
+        stops = [s for s in talk_over(typing_at=5.0, person_at=8.0, loud=1.5) if s > 8]
+        self.assertTrue(stops and stops[0] < 10.0, stops)
+
+    def test_a_microphone_that_turns_itself_up(self):
+        for at in (4.0, 6.0, 9.0):                                # it used to stop her three times a second from then on
+            self.assertLessEqual(len(talk_over(turned_up_at=at)), 1, at)
+
     def test_headphones_let_nothing_back(self):
         self.assertEqual(talk_over(quieter_until=99), [])
 

@@ -120,9 +120,10 @@ def _speech(seed: int, pitch: float, seconds: float, rate: int):
 
 
 def talk_over(person_at: float = 0.0, loud: float = 1.0, delay: float = 0.3, seconds: float = 14.0, echo: float = 0.12,
-              quieter_until: float = 0.0, guard=None, start: float = 100.0):
+              quieter_until: float = 0.0, guard=None, start: float = 100.0, typing_at: float = 0.0, turned_up_at: float = 0.0):
     """FRIDAY speaks for `seconds` out of a speaker into a room; from `person_at` on somebody else talks too, `loud` times as
-    loud as the echo. Returns the moments the guard would have stopped her."""
+    loud as the echo; from `typing_at` somebody types that loud; at `turned_up_at` Windows turns the microphone up tenfold.
+    Returns the moments the guard would have stopped her."""
     import numpy as np
     from core.echo import EchoGuard
     guard, rng = guard or EchoGuard(), np.random.default_rng(4)
@@ -139,7 +140,16 @@ def talk_over(person_at: float = 0.0, loud: float = 1.0, delay: float = 0.3, sec
         at = int(person_at * 16000)
         other = other[:len(mic) - at]
         mic[at:at + len(other)] += other * level / float(np.sqrt((other ** 2).mean())) * loud
+    if typing_at:
+        t = typing_at
+        while t < len(mic) / 16000 - 0.2:
+            at, key = int(t * 16000), rng.normal(size=1600) * np.exp(-np.arange(1600) / rng.uniform(60, 160))
+            mic[at:at + 1600] += key * level * loud * 2.5 * rng.uniform(0.6, 1.2)
+            t += rng.uniform(0.09, 0.26)
     mic += rng.normal(size=len(mic)) * 0.001
+    if turned_up_at:
+        mic *= 0.1
+        mic[int(turned_up_at * 16000):] *= 10
     out16, mic16 = (ours * 0.5 * 32767).astype(np.int16), (np.clip(mic, -1, 1) * 32767).astype(np.int16)
     events = [(max(0.0, i / 24000 - 0.2), 0, i) for i in range(0, len(out16), 2400)]         # the device is fed ahead
     events += [((i + 1024) / 16000 + rng.random() * 0.03, 1, i) for i in range(0, len(mic16) - 1024, 1024)]
@@ -165,7 +175,11 @@ def _echo(_tmp):
     need(fresh.begin_with(json.loads(json.dumps(learned.room()))), "öğrendiği odayı hatırlamadı")
     first = talk_over(person_at=1.0, loud=1.5, seconds=6, guard=fresh, start=500.0)
     need(first and 1.0 < first[0] < 2.0, f"tanıdığı odada ilk cümlesi kesilemedi ({first[:3] or 'hiç'})")
-    return True, (f"14 saniye kendi yankısında susmadı; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu; "
+    typed = talk_over(typing_at=6.0, loud=1.5)
+    need(not typed, f"yanında yazı yazılınca susuyor ({typed[:4]}. saniyede)")
+    up = talk_over(turned_up_at=6.0)
+    need(not up, f"mikrofon kendini açınca kendi sesini kullanıcı sandı ({up[:3]}. saniyede)")
+    return True, (f"14 saniye kendi yankısında susmadı, yanında yazı yazılınca da, mikrofon kendini açınca da; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu; "
                   f"yeniden açılınca ilk cümlesi {first[0] - 1.0:.1f} saniyede kesildi")
 
 
