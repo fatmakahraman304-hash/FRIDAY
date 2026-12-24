@@ -2181,10 +2181,10 @@ class FridayLive:
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
         if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
             await asyncio.to_thread(self._hear_hold, self._last_user_text)
-        held = hold.refuse(fc.name, dict(fc.args or {}))
+        args = self._cleaned_args(fc.name, fc.args)      # what the tool gets is also what is held, shown, checked afterwards and remembered
+        held = hold.refuse(fc.name, args)
         if held:
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": held})
-        args = dict(fc.args or {})
         card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
         self._hud_card(fc.name, args, "start", "", card_id)
         try:
@@ -2213,6 +2213,9 @@ class FridayLive:
                     result = resp.response["result"] = f"{result}\n{seen}"
                     if "FAILED" in seen:
                         self.ui.write_log(f"SYS: Kendi kontrolüm — {fc.name}: istenen sonuç oluşmadı.")
+                unread = self._not_used(fc.name, args)
+                if unread and isinstance(result, str):
+                    result = resp.response["result"] = result + unread
             except Exception as exc:
                 print(f"[SelfCheck] {exc}")
         try:                                   # learning from its own mistakes, with every tool
@@ -2912,6 +2915,19 @@ class FridayLive:
         blocked = intent.guard(name, args, self._last_user_text) or references.guard(name, args, self._last_user_text)
         return (blocked and self._no_such_step(name, args)) or blocked
 
+    def _not_used(self, name: str, args: dict) -> str:
+        from core.action_loader import not_used
+        return next((not_used(r.handler(name), args, r.schema(name)) for r in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None))
+                     if r is not None and r.has(name)), "")
+
+    def _lost_target(self, name: str, args: dict) -> str:
+        from core import intent
+        from core.action_loader import lost_target
+        if not intent.cannot_undo(name, args):
+            return ""
+        return next((lost_target(name, args, r.schema(name)) for r in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None))
+                     if r is not None and r.has(name)), "")
+
     def _no_such_step(self, name: str, args: dict) -> str:
         """A step the tool does not have was answered with "that was a question", and the question then stayed unanswered."""
         from core.action_loader import unknown_step
@@ -2935,6 +2951,7 @@ class FridayLive:
 
         # A question, a how-to or a "what if" never changes anything — whatever the tool.
         blocked = self._intent_guard(name, args)
+        blocked = blocked or self._lost_target(name, args)
         if blocked:
             print(f"[FRIDAY] 🛑 {name} not run — {blocked[:80]}")
             if not self.ui.muted:

@@ -264,3 +264,38 @@ def _phone_offline(_tmp):
     need("su" in said[2], f"liste internetsiz çalışmadı: {said}")
     need(not errors, f"betik hatası: {errors[:2]}")
     return True, "internetsiz açıldı; havayı alamadığını söyledi, liste çalıştı"
+
+
+@trial("phone_odd_storage", "sahte servislerle Chrome'da")
+def _phone_odd_storage(_tmp):
+    """The page opens though everything it kept is spoilt and other devices wrote odd lines; a service that never answers is given up and said so."""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        cloud = Cloud()
+        cloud.files.update({"reminders.json": json.dumps([None, {"id": 5, "due": "x"}, {"id": "a", "due": time.time() * 1000 + 9e6, "text": "ilaç"}]),
+                            "projects-pcX.json": json.dumps({"computer": None, "projects": [None, {"title": "Kafe sitesi", "note": 5}]}),
+                            "device-eski.json": "[5]", "recent.json": json.dumps([{"text": None}, "x"])})
+        w, h, touch = KINDS["phone"]
+        ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=touch, locale="tr-TR")
+        me = json.dumps({"id": "dX", "tok": "t", "gist": "g", "key": "k", "devName": "Deneme", "kind": "phone"})
+        spoilt = {"friday_rem": '{"a":1}', "friday_rem_fired": "5", "friday_mem": "[]", "friday_recent": '"x"', "friday_known_devs": "true", "friday_inbox_done": "{", "friday_projects": "[null]"}
+        ctx.add_init_script(f"localStorage.setItem('friday_web', {json.dumps(me)}); for (const [k, v] of Object.entries({json.dumps(spoilt)})) localStorage.setItem(k, v);")
+        ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(address.rsplit("/", 1)[0]) else r.abort())
+        for pattern, answer in _answers(cloud):
+            ctx.route(pattern, answer)
+        ctx.route("https://api.frankfurter.dev/**", lambda _r: None)                   # taken, and never answered
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.goto(address)
+        page.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
+        said = page.evaluate("""async () => { const T = async (n, a) => String(await window.FRIDAY.runTool(n, a)); window.FridaySteady.limit = 900;
+            const out = [await T('reminder', {action: 'list'}), await T('projects', {}), await T('todo', {action: 'add', item: 'ekmek'}), await T('todo', {action: 'list'})];
+            const t = performance.now(); out.push(await T('currency', {amount: 100, from: 'USD', to: 'TRY'})); return [...out, performance.now() - t]; }""")
+        ctx.close()
+    need(not errors, f"betik hatası: {errors[:2]}")
+    need("ilaç" in said[0] and "Kafe sitesi" in said[1] and "undefined" not in " ".join(said[:4]), f"sağlam kayıtlar okunmadı: {said[:2]}")
+    need("ekmek" in said[3], f"liste yazılmadı: {said[3]}")
+    need(said[5] < 8000 and "4321" not in said[4], f"cevapsız servis beklendi: {said[4:]}")
+    return True, f"bozuk depoyla açıldı, sağlam kayıtlar duruyor; cevap vermeyen servisten {said[5] / 1000:.0f} saniyede vazgeçildi"

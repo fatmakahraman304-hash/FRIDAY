@@ -646,7 +646,7 @@ def _odd_saved_data(_tmp):
     """A list with one spoilt row, one half-written file, one shared memory with an odd line: the good rows are still there, and nobody hears a Python error."""
     from core import expenses, statefile, timers
     use("expenses", {"action": "add", "amount": 250, "what": "çimento", "category": "Malzeme"})
-    use("timers", {"action": "start", "minutes": 20, "label": "çay"})
+    use("timers", {"action": "start", "minutes": 20, "name": "çay"})
     use("habits", {"action": "add", "name": "eskiz"})
     book = json.loads(expenses._path().read_text(encoding="utf-8"))
     book["items"] += [{"id": "x", "day": None, "kurus": "?"}, "?", None]
@@ -656,7 +656,7 @@ def _odd_saved_data(_tmp):
     clocks = json.loads(timers._path().read_text(encoding="utf-8"))
     timers._path().write_text(json.dumps([{"name": None, "end": "?"}, *clocks]), encoding="utf-8")
     need("çay" in use("timers", {"action": "list"}), "bozuk satır sayacı düşürdü")
-    use("timers", {"action": "start", "minutes": 30, "label": "ekmek"})
+    use("timers", {"action": "start", "minutes": 30, "name": "ekmek"})
     whole = timers._path().read_text(encoding="utf-8")
     timers._path().write_text(whole[: len(whole) // 2], encoding="utf-8")                      # the power went while it was written
     said = use("timers", {"action": "list"})

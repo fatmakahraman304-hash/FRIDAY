@@ -139,6 +139,10 @@ class PluginRegistry:
         rec = self._plugins.get(name)
         return rec.parameters if rec else None
 
+    def handler(self, name: str):
+        rec = self._plugins.get(name)
+        return rec.run if rec else None
+
     # -- called by main.py from _execute_tool's else branch --
     def run(self, name: str, parameters: dict, player=None, session_memory=None) -> str:
         rec = self._plugins.get(name)

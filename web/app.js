@@ -41,11 +41,12 @@
   // ?selftest=1&kind=… — the FRIDAY self-check page loads the app in a frame with
   // an empty, throw-away profile: no keys, no shared memory, nothing saved.
   const SELFTEST = (() => { try { const q = new URLSearchParams(location.search); return q.get('selftest') === '1' ? { kind: q.get('kind') || 'auto', id: 'selftest' } : null; } catch { return null; } })();
-  const S = SELFTEST || (() => { try { const key = "friday_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); return JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); } catch { return {}; } })();
+  const S = SELFTEST || (() => { try { const key = "friday_web"; const legacy = Object.keys(localStorage).find(k => k.endsWith("_web") && k !== key); const kept = JSON.parse(localStorage.getItem(key) || (legacy && localStorage.getItem(legacy)) || "{}"); return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}; } catch { return {}; } })();
 S.name = "FRIDAY";
   const assistantName = value => "FRIDAY";
   S.name = assistantName(S.name);
-  const save = () => { if (!SELFTEST) localStorage.setItem('friday_web', JSON.stringify(S)); };
+  const Kept = window.FridaySteady;                      // web/steady.js: what this device keeps, in the form it is used in
+  const save = () => { if (!SELFTEST) Kept.put('friday_web', S); };
   if (!S.id) { S.id = 'w' + Math.random().toString(36).slice(2, 12); save(); }
   if (!['Aoede', 'Charon'].includes(S.voice)) S.voice = 'Aoede';  // only FRIDAY's and JARVIS's own voices
   // A setup link (…#s=<code>) carries the keys from one device to another —
@@ -343,23 +344,25 @@ S.name = "FRIDAY";
     },
   };
   const J = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
-  let memory = J(localStorage.getItem('friday_mem'), {});
-  let recent = J(localStorage.getItem('friday_recent'), []);
+  let memory = Kept.map('friday_mem');
+  let recent = Kept.list('friday_recent', ['text']);
   let devices = [];
   let recentQueue = [];
-  let pcProjects = J(localStorage.getItem('friday_projects'), []);
+  let pcProjects = Kept.list('friday_projects', ['projects']);
   // shared gallery (images.json; core/sync_hub.merge_gallery is the same rule)
   let gallery = [], galleryNew = [];
   function mergeGallery(a, b) {
     const by = new Map();
-    for (const g of [...(a || []), ...(b || [])]) if (g && g.id && /^https:\/\//.test(g.url || '')) by.set(g.id, { ...(by.get(g.id) || {}), ...g });
+    for (const g of [...(a || []), ...(b || [])]) if (g && g.id && /^https:\/\//.test(g.url || '')) by.set(g.id, { ...(by.get(g.id) || {}), ...Kept.fit(g, { prompt: 'resim', ts: '', from: 'bir cihaz' }) });
     return [...by.values()].sort((x, y) => String(x.ts).localeCompare(String(y.ts))).slice(-40);
   }
   function projectsText() {
     const L = [];
-    for (const pc of pcProjects) for (const p of (pc.projects || [])) {
-      const step = p.stages ? ` — aşama ${p.stage}/${p.stages}${p.current ? ' (' + p.current + ')' : ''}` : '';
-      L.push(`[${pc.computer}] #${p.id} ${p.title}: ${p.status}${step}${p.note ? ' — ' + p.note.slice(0, 160) : ''} (${(p.updated || '').replace('T', ' ')})`);
+    for (const pc of pcProjects) for (let p of Array.isArray(pc.projects) ? pc.projects : []) {
+      p = Kept.fit(p, { id: '', title: '', status: '', stage: null, stages: null, current: '', note: '', updated: '' });
+      if (!p.title) continue;
+      const step = p.stages && p.stage !== null ? ` — aşama ${p.stage}/${p.stages}${p.current ? ' (' + p.current + ')' : ''}` : '';
+      L.push(`[${Kept.fit(pc, { computer: 'Bilgisayar' }).computer}] #${p.id} ${p.title}: ${p.status}${step}${p.note ? ' — ' + p.note.slice(0, 160) : ''} (${(p.updated || '').replace('T', ' ')})`);
     }
     return L.join('\n');
   }
@@ -377,9 +380,9 @@ S.name = "FRIDAY";
   // can be answered. Not read on every sync — only when searching.
   // Desktop side: core/sync_hub.py (archive_*).
   const Archive = {
-    pending: J(localStorage.getItem('friday_arch_q'), []), last: 0, busy: false,
+    pending: Kept.list('friday_arch_q', ['text']), last: 0, busy: false,
     queue(t) { this.pending.push(t); this.save(); if (this.pending.length >= 16) this.flush(); },
-    save() { try { localStorage.setItem('friday_arch_q', JSON.stringify(this.pending.slice(-400))); } catch {} },
+    save() { Kept.put('friday_arch_q', this.pending.slice(-400)); },
     async id() {
       if (!Cloud.ok()) return '';
       const f = Cloud.cache || await Cloud.read();
@@ -495,7 +498,7 @@ S.name = "FRIDAY";
             if (!k || !v || entry((memory[c] || {})[k] || '').value === v) continue;
             memory[c] = memory[c] || {}; memory[c][k] = { value: v, updated: nowIso() }; n++;
           }
-          if (n) { localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow(); console.info('[öğrenme]', n, 'yeni bilgi'); }
+          if (n) { Kept.put('friday_mem', memory); syncNow(); console.info('[öğrenme]', n, 'yeni bilgi'); }
           return;
         } catch {}
       }
@@ -508,8 +511,9 @@ S.name = "FRIDAY";
       const f = await Cloud.read(), shared = Vault.reader(f);
       const cloudMem = shared.get('memory.json', {});
       memory = mergeMemory(cloudMem, memory);
-      recent = shared.get('recent.json', []);
-      devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(Boolean);
+      recent = shared.get('recent.json', []).map(t => Kept.fit(t, { text: '', device: 'bir cihaz', role: 'user', ts: '' }));
+      devices = Object.entries(f).filter(([k]) => k.startsWith('device-')).map(([, v]) => J(v, null)).filter(d => d && typeof d === 'object' && d.id && typeof d.id === 'string')
+        .map(d => Kept.fit(d, { name: 'Cihaz', kind: '', seen: '', claim: '', ver: '', battery: null, cpu: null, ram: null, disk: null }));
       feedCore(); watchDevices(); watchTurns(); try { adoptReceiverLan(); } catch {}
       const writes = { ...extra };
       if (JSON.stringify(cloudMem) !== JSON.stringify(memory)) writes['memory.json'] = JSON.stringify(memory);
@@ -519,8 +523,8 @@ S.name = "FRIDAY";
       const haveRecent = new Set(recent.map(recentKey));
       recentQueue = recentQueue.filter(t => !haveRecent.has(recentKey(t)));
       if (recentQueue.length) { recent = recent.concat(recentQueue).slice(-40); writes['recent.json'] = JSON.stringify(recent); }
-      pcProjects = Object.entries(f).filter(([k]) => k.startsWith('projects-')).map(([, v]) => J(v, null)).filter(Boolean);
-      try { localStorage.setItem('friday_projects', JSON.stringify(pcProjects)); } catch {}
+      pcProjects = Object.entries(f).filter(([k]) => k.startsWith('projects-')).map(([, v]) => J(v, null)).filter(p => p && Array.isArray(p.projects));
+      Kept.put('friday_projects', pcProjects);
       // Commands for this device: each in its own cmd-<id>-<command>.json (only that file is deleted once
       // handled), plus the old inbox file that older FRIDAYs still write — read, never rewritten.
       const fresh = c => !c || !c.ts || Date.now() - Date.parse(c.ts) < 12 * 3600e3;
@@ -547,8 +551,8 @@ S.name = "FRIDAY";
       }
       shared.keep(writes);                        // a damaged shared file is left as it is
       if (Object.keys(writes).length) await Cloud.write(writes);
-      localStorage.setItem('friday_mem', JSON.stringify(memory));
-      localStorage.setItem('friday_recent', JSON.stringify(recent));
+      Kept.put('friday_mem', memory);
+      Kept.put('friday_recent', recent);
       renderDevices();
       updateOwner();
       batteryWatch();
@@ -565,10 +569,10 @@ S.name = "FRIDAY";
     setTimeout(syncLoop, document.visibilityState !== 'visible' ? 180000 : isActive() ? 10000 : 45000);
   }
   // a device joining for the first time is learnt at once and said by the device with the voice
-  let knownDevs = J(localStorage.getItem('friday_known_devs'), null);
+  let knownDevs = Array.isArray(J(localStorage.getItem('friday_known_devs'), null)) ? Kept.list('friday_known_devs') : null;      // null: the first look learns quietly
   function watchDevices() {
     const others = devices.filter(d => d.id && d.id !== S.id);
-    if (!knownDevs) { knownDevs = others.map(d => d.id); localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs)); return; }
+    if (!knownDevs) { knownDevs = others.map(d => d.id); Kept.put('friday_known_devs', knownDevs); return; }
     for (const d of others) {
       if (knownDevs.includes(d.id)) continue;
       knownDevs.push(d.id);
@@ -577,7 +581,7 @@ S.name = "FRIDAY";
       toast('🔗 ' + d.name + ' bağlandı'); sys('🔗 ' + msg);
       if (amOwner() && ws && ready) tellBrain(msg);
     }
-    localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs.slice(-50)));
+    Kept.put('friday_known_devs', knownDevs.slice(-50));
   }
   const CAP_TR = { mic: 'mikrofon', speaker: 'hoparlör', speech: 'konuşma tanıma', voice_tr: 'Türkçe ses', camera: 'kamera', screen: 'ekran',
     touch: 'dokunmatik', notify: 'bildirim', vibrate: 'titreşim', wakelock: 'ekranı açık tutma', geo: 'konum', battery: 'pil bilgisi',
@@ -785,8 +789,9 @@ S.name = "FRIDAY";
   function entry(v) { return v && typeof v === 'object' ? { value: String(v.value ?? ''), updated: String(v.updated ?? '') } : { value: String(v ?? ''), updated: '' }; }
   function mergeMemory(a, b) {           // newer `updated` wins; same rule as core/sync_hub.merge_memory
     const out = {};
-    const tomb = { ...((a || {})._deleted || {}) };
-    for (const [k, t] of Object.entries((b || {})._deleted || {})) if (!tomb[k] || t > tomb[k]) tomb[k] = t;
+    const gone = m => Object.entries(m && m._deleted && typeof m._deleted === 'object' ? m._deleted : {}).filter(([, t]) => typeof t === 'string');
+    const tomb = Object.fromEntries(gone(a));
+    for (const [k, t] of gone(b)) if (!tomb[k] || t > tomb[k]) tomb[k] = t;
     for (const c of new Set([...CATS, ...Object.keys(a || {}), ...Object.keys(b || {})])) {
       if (c === '_deleted') continue;
       const ca = (a || {})[c] || {}, cb = (b || {})[c] || {};
@@ -864,7 +869,7 @@ S.name = "FRIDAY";
         if (name in f) writes[name] = null;
       if (Object.keys(writes).length) await Cloud.write(writes);
       devices = devices.filter(d => !ids.includes(d.id));
-      if (Array.isArray(knownDevs)) { knownDevs = knownDevs.filter(id => !ids.includes(id)); localStorage.setItem('friday_known_devs', JSON.stringify(knownDevs)); }
+      if (Array.isArray(knownDevs)) { knownDevs = knownDevs.filter(id => !ids.includes(id)); Kept.put('friday_known_devs', knownDevs); }
       renderDevices(); updateOwner();
       toast(ids.length === 1 ? 'Cihaz kaldırıldı' : `${ids.length} cihaz kaldırıldı`);
     } catch (e) { toast('Kaldırılamadı: ' + (e.message || e)); }
@@ -926,7 +931,7 @@ S.name = "FRIDAY";
     return ofKind.sort((a, b) => (online(b) - online(a)) || Date.parse(b.seen || 0) - Date.parse(a.seen || 0))[0] || null;
   }
   // Something sent to this device by another one (desktop: sync_hub.send_to_device).
-  let inboxDone = J(localStorage.getItem('friday_inbox_done'), []);
+  let inboxDone = Kept.list('friday_inbox_done');
   function runInbox(cmds) {
     let did = false;
     for (const c of Array.isArray(cmds) ? cmds : []) {
@@ -971,7 +976,7 @@ S.name = "FRIDAY";
         }
       } catch (e) { console.warn('inbox', e); }
     }
-    if (did) localStorage.setItem('friday_inbox_done', JSON.stringify(inboxDone.slice(-200)));
+    if (did) Kept.put('friday_inbox_done', inboxDone.slice(-200));
     return did;
   }
   // ── "telefonumu bul": this device rings loudly until touched (or 30 s) ──
@@ -1241,7 +1246,7 @@ S.name = "FRIDAY";
       case 'remember': {
         const c = CATS.includes(a.category) ? a.category : 'notes';
         memory[c] = memory[c] || {}; memory[c][String(a.key)] = { value: String(a.value), updated: nowIso() };
-        localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
+        Kept.put('friday_mem', memory); syncNow();
         return `Kaydedildi: ${c}/${a.key}`;
       }
       case 'forget': {
@@ -1253,7 +1258,7 @@ S.name = "FRIDAY";
           delete memory[c][a.key]; done = true;
           memory._deleted = memory._deleted || {}; memory._deleted[c + '/' + a.key] = nowIso();
         }
-        localStorage.setItem('friday_mem', JSON.stringify(memory));
+        Kept.put('friday_mem', memory);
         if (done && Cloud.ok()) { try { await Cloud.write({ 'memory.json': JSON.stringify(memory) }); } catch {} }
         return done ? `Silindi: ${a.key}.` : 'Bulunamadı.';
       }
@@ -1652,13 +1657,13 @@ S.name = "FRIDAY";
       const text = steps.join(' | ');
       if (text.length > 370) return 'Bu protokol çok uzun; adımları kısalt (en fazla 370 harf).';
       memory.preferences = memory.preferences || {}; memory.preferences[PROTO + n] = { value: text, updated: nowIso() };
-      localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
+      Kept.put('friday_mem', memory); syncNow();
       return `'${n}' protokolü kaydedildi (${steps.length} adım); bütün cihazlar biliyor.`;
     }
     if (act === 'delete') {
       if (!(n in saved)) return 'Böyle kayıtlı bir protokol yok.';
       delete memory.preferences[PROTO + n]; memory._deleted = memory._deleted || {}; memory._deleted['preferences/' + PROTO + n] = nowIso();
-      localStorage.setItem('friday_mem', JSON.stringify(memory));
+      Kept.put('friday_mem', memory);
       if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `'${n}' protokolü silindi.`;
     }
@@ -1692,7 +1697,7 @@ S.name = "FRIDAY";
       let c; try { c = await here(); } catch (e) { return e.message; }
       const when = new Date().toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
       memory.notes[PLACE + name] = { value: `${c.latitude.toFixed(6)},${c.longitude.toFixed(6)} | ${when} | ±${Math.round(c.accuracy)} m`, updated: nowIso() };
-      localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow();
+      Kept.put('friday_mem', memory); syncNow();
       return `"${name}" konumu kaydedildi (±${Math.round(c.accuracy)} m). Bütün cihazlar biliyor.`;
     }
     const near = Say.find(name, places.map(([k]) => k.slice(PLACE.length)));                       // "arabayı", "arabam"
@@ -1701,7 +1706,7 @@ S.name = "FRIDAY";
     if (!hit) return `"${name}" diye kayıtlı bir yer yok.` + (places.length ? ` Olanlar: ${places.map(([k]) => k.slice(PLACE.length)).join(', ')}.` : '');
     if (act === 'forget') {
       delete memory.notes[hit[0]]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + hit[0]] = nowIso();
-      localStorage.setItem('friday_mem', JSON.stringify(memory)); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
+      Kept.put('friday_mem', memory); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `"${hit[0].slice(PLACE.length)}" silindi.`;
     }
     const [coords, when] = entry(hit[1]).value.split('|').map(x => x.trim());
@@ -1778,7 +1783,7 @@ S.name = "FRIDAY";
   const chess = (() => { const g = J(localStorage.getItem('friday_chess'), null);
     return { sans: g?.sans || [], userWhite: g?.userWhite ?? true, level: g?.level || 'orta', teach: !!g?.teach, sel: null, hint: null, coach: '' }; })();
   function chessBoard() { const b = new CH.Board(); for (const san of chess.sans) { const m = b.parse(san); if (!m) break; b.push(m); } return b; }
-  const saveChess = () => localStorage.setItem('friday_chess', JSON.stringify({ sans: chess.sans, userWhite: chess.userWhite, level: chess.level, teach: chess.teach }));
+  const saveChess = () => Kept.put('friday_chess', { sans: chess.sans, userWhite: chess.userWhite, level: chess.level, teach: chess.teach });
   function chessState(b = chessBoard()) {
     const out = b.outcome(), pgn = chess.sans.map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '. ') + m).join(' ');
     const userTurn = b.white === chess.userWhite;
@@ -2080,7 +2085,7 @@ S.name = "FRIDAY";
     const act = String(a.action || 'list').toLowerCase(), item = String(a.item || '').trim();
     memory.notes = memory.notes || {};
     const items = Object.entries(memory.notes).filter(([k]) => k.startsWith(TODO));
-    const persist = () => { localStorage.setItem('friday_mem', JSON.stringify(memory)); syncNow(); };
+    const persist = () => { Kept.put('friday_mem', memory); syncNow(); };
     const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
     if (act === 'add') {
       if (!item) return 'Neyi ekleyeyim?';
@@ -2129,14 +2134,15 @@ S.name = "FRIDAY";
   // merge_reminders), so one set on the phone is known to the computer and the
   // other way round. Every device marks it due on its own; only the device that
   // has the voice says it out loud.
-  let reminders = J(localStorage.getItem('friday_rem'), []);
-  let remFired = J(localStorage.getItem('friday_rem_fired'), []);
-  const saveRem = () => { localStorage.setItem('friday_rem', JSON.stringify(reminders)); localStorage.setItem('friday_rem_fired', JSON.stringify(remFired.slice(-200))); };
   const REM_KEEP = 24 * 3600e3;
+  let reminders = mergeReminders(Kept.list('friday_rem', ['id', 'due']), []);
+  let remFired = Kept.list('friday_rem_fired');
+  const saveRem = () => { Kept.put('friday_rem', reminders); Kept.put('friday_rem_fired', remFired.slice(-200)); };
   function mergeReminders(a, b, now = Date.now()) {
     const by = new Map();
-    for (const r of [...(a || []), ...(b || [])]) {
-      if (!r || !r.id || !(+r.due)) continue;
+    for (let r of [...(a || []), ...(b || [])]) {
+      if (!r || !r.id || typeof r.id === 'object' || !(+r.due > 0 && +r.due < 3.2e13)) continue;      // past the year 2984 no clock can show it
+      r = Kept.fit(r, { id: '', text: '', ...(r.from ? { from: '' } : {}) });
       const old = by.get(r.id);
       by.set(r.id, old ? { ...old, ...r, cancelled: old.cancelled || r.cancelled || '' } : { ...r, cancelled: r.cancelled || '' });
     }
@@ -2712,7 +2718,7 @@ S.name = "FRIDAY";
     let sub = await reg.pushManager.getSubscription();
     if (sub && J(localStorage.getItem('friday_push_key'), '') !== pub) { await sub.unsubscribe(); sub = null; }
     sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(pub) });
-    localStorage.setItem('friday_push_key', JSON.stringify(pub));
+    Kept.put('friday_push_key', pub);
     await Cloud.write({ [`push-sub-${S.id}.json`]: JSON.stringify(sub.toJSON()) });
     return 'Bildirimler açık: sayfa kapalıyken de hatırlatıcılar, gönderilenler ve güvenlik uyarıları bildirim olarak gelecek (bilgisayardaki FRIDAY açıkken).';
   }

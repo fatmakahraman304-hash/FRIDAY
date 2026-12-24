@@ -367,10 +367,13 @@ def guard(name: str, args: dict, said: str) -> str:
     if k == "chat" and _is_question(said) and not _POLITE.search(_norm(said)):
         return not_a_command(said)
     # told, not asked for: nothing is deleted, sent, bought or switched off because of it
-    if _CANNOT_UNDO.search(f"{name} {' '.join(str(v) for k_, v in (args or {}).items() if k_ in ('action', 'mode', 'op', 'command'))}") \
-            and is_statement(said):
+    if cannot_undo(name, args) and is_statement(said):
         return not_a_command(said)
     return ""
+
+
+def cannot_undo(name: str, args: dict | None) -> bool:
+    return bool(_CANNOT_UNDO.search(f"{name} {' '.join(str(v) for k, v in (args or {}).items() if k in ('action', 'mode', 'op', 'command'))}"))
 
 
 _CANNOT_UNDO = re.compile(r"(delete|remove|uninstall|erase|format|clear|send|post|publish|share|buy|order|pay|shutdown|restart|"

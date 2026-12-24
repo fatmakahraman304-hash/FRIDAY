@@ -34,6 +34,7 @@ import inspect
 import re
 import traceback
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -162,6 +163,10 @@ class ActionRegistry:
         rec = self._actions.get(name)
         return rec.parameters if rec else None
 
+    def handler(self, name: str):
+        rec = self._actions.get(name)
+        return rec.handler if rec else None
+
     def names(self) -> set[str]:
         return set(self._actions.keys())
 
@@ -200,7 +205,7 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
         return {}
     props = (schema or {}).get("properties") or {}
     out = {}
-    for key, value in parameters.items():
+    for key, value in _in_own_fields(parameters, props).items():
         if value is None:
             continue
         want = str((props.get(key) or {}).get("type", "")).upper()
@@ -284,6 +289,61 @@ def _options(spec: dict) -> list[str]:
         return [str(v) for v in spec["enum"]]
     about = str(spec.get("description") or "")
     return [m[1] for part in about.split("|") if (m := re.match(r"\s*(?:[\wçğıöşü]+:\s*)?([a-z][a-z0-9_]*)", part))] if " | " in about else []
+
+
+# What the same thing is called in one tool and another. "zamanlayıcılardan çayı durdur" came as cancel(label="çay"); the field is
+# called name, so nothing was named, and nothing named means all of them.
+_SAME_FIELD = (("name", "label", "title", "ad", "isim"), ("text", "message", "message_text", "content", "body", "metin", "mesaj"), ("query", "q", "search", "question", "soru", "topic"),
+               ("url", "link", "address", "adres"), ("date", "day", "gun", "tarih"), ("time", "at", "clock", "hour", "saat"), ("path", "file_path", "filepath", "file", "folder", "directory", "dosya"),
+               ("minutes", "mins", "duration", "duration_minutes", "dakika"), ("seconds", "secs", "duration_seconds", "saniye"), ("amount", "value", "price", "sum", "tutar"),
+               ("action", "operation", "op", "command", "step"), ("receiver", "recipient", "to", "contact", "person", "name", "kime"), ("city", "location", "place", "sehir"),
+               ("app_name", "app", "application", "uygulama"), ("device", "target", "cihaz"), ("project", "project_name", "proje"), ("item", "task", "todo", "text", "madde"),
+               ("level", "percent", "brightness", "volume", "value"), ("note", "text", "comment", "not"), ("name", "item", "target", "what"),
+               ("platform", "app", "application", "service", "channel"), ("device", "to", "target"), ("what", "description", "desc", "aciklama", "name", "title"),
+               ("query", "title", "video"), ("project", "name", "title"), ("topic", "name", "deck", "title", "konu"))
+
+
+def _in_own_fields(parameters: dict, props: dict) -> dict:
+    """A value under another name for one of this tool's fields goes there too, when there is exactly one free field it can mean."""
+    odd = [k for k, v in parameters.items() if k not in props and v not in (None, "", [], {})] if props else []
+    if not odd:
+        return parameters
+    out = dict(parameters)
+    for key in odd:
+        fit = {f for row in _SAME_FIELD if str(key).lower() in row for f in row if f in props and out.get(f) in (None, "")}
+        near = [f for row in _SAME_FIELD if str(key).lower() in row for f in row if f in fit]
+        if len(fit) == 1 or (near and [r for r in _SAME_FIELD if str(key).lower() == r[0] and near[0] in r]):
+            out[near[0]] = out.pop(key)
+    return out
+
+
+@lru_cache(maxsize=256)
+def _source(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def not_used(handler, args: dict, schema: dict | None) -> str:
+    """'' or a line for the model: these fields said something and nothing read them."""
+    props = (schema.get("properties") or {}) if isinstance(schema, dict) else {}
+    odd = [k for k, v in (args or {}).items() if k not in props and v not in (None, "", [], {}, False)] if props else []
+    text = _source(getattr(getattr(handler, "__code__", None), "co_filename", "") or "") if odd else ""
+    odd = [k for k in odd if text and not re.search(rf"""["']{re.escape(k)}["']""", text)]      # some tools also read an older name
+    return f"\n[NOT USED: {', '.join(f'{k} = {str(args[k])[:40]!r}' for k in odd)} — this tool has no such field. Its fields: {', '.join(props)}. If that mattered, say so or call again.]" if odd else ""
+
+
+def lost_target(tool: str, args: dict, schema: dict | None) -> str:
+    """'' or what to send back when something is to be removed or stopped, and the only thing that says what stands in a field this tool does not have."""
+    props = (schema.get("properties") or {}) if isinstance(schema, dict) else {}
+    odd = [k for k, v in (args or {}).items() if k not in props and v not in (None, "", [], {}, False)]
+    named = [k for k, v in (args or {}).items() if k in props and k not in ("action", "op", "mode") and v not in (None, "", [], {})]
+    if not odd or named or not props:
+        return ""
+    fields = [k for k in props if k not in ("action", "op", "mode")]
+    return (f"NOT EXECUTED: {tool} has no field called {', '.join(map(repr, odd))}, so it would have been done to all of them or to the wrong one. "
+            f"Its fields: {', '.join(fields)}. Call it again with the right one.") if fields else ""
 
 
 def unknown_step(tool: str, args: dict, schema: dict | None) -> str:
