@@ -39,6 +39,17 @@ class Read(unittest.TestCase):
             self.assertIn(part, said)
         self.assertIn("toplamı 24,50 m²", ifc.report(ifc.read(SMALL)))
 
+    def test_ducts_rebar_and_what_it_does_not_know(self):
+        """A mechanical model from Revit was told as "eleman yok" with 480 ducts in it, and the beams of a truss were not counted."""
+        m = self.edited(("#33=IFCRELDEFINESBYTYPE", "#40=IFCFLOWSEGMENT('D0',$,'Kanal',$,$,$,$,$);\n#41=IFCREINFORCINGBAR('B0',$,'Donat',$,$,$,$,$,$);\n"
+                                                    "#42=IFCELEMENTASSEMBLY('A0',$,'Makas',$,$,$,$,$,$,$);\n#43=IFCBEAM('E0',$,'Kiris',$,$,$,$,$);\n#44=IFCTENDON('N0',$,'Halat',$,$,$,$,$);\n"
+                                                    "#45=IFCRELAGGREGATES('R7',$,$,$,#42,(#43));\n#46=IFCRELCONTAINEDINSPATIALSTRUCTURE('R8',$,$,$,(#40,#41,#42,#44),#8);\n#33=IFCRELDEFINESBYTYPE"))
+        said = ifc.report(m)
+        for part in ("1 boru / kanal", "1 donatı çubuğu", "1 birleşik eleman", "1 kiriş", "1 eleman sayılmadı, türünü tanımıyorum: 1 IFCTENDON"):
+            self.assertIn(part, said)
+        self.assertEqual(next(i["storey"] for i in m["items"] if i["guid"] == "E0"), "Zemin kat")
+        self.assertNotIn("sayılmadı", ifc.report(ifc.read(SMALL)))
+
     def test_feet_become_metres(self):
         m = self.edited(("#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);",
                          "#3=IFCCONVERSIONBASEDUNIT(#90,.LENGTHUNIT.,'FOOT',#91);\n#91=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.3048),#92);\n#92=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);"),

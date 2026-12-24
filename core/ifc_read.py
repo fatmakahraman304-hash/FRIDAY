@@ -21,6 +21,16 @@ KINDS = {
     "IFCBEAMSTANDARDCASE": "kiriş", "IFCSTAIR": "merdiven", "IFCRAMP": "rampa", "IFCRAILING": "korkuluk", "IFCCOVERING": "kaplama", "IFCFOOTING": "temel",
     "IFCPILE": "kazık", "IFCFURNISHINGELEMENT": "mobilya", "IFCFURNITURE": "mobilya", "IFCSANITARYTERMINAL": "vitrifiye", "IFCFLOWTERMINAL": "tesisat ucu",
     "IFCTRANSPORTELEMENT": "asansör", "IFCBUILDINGELEMENTPROXY": "türü yazılmamış eleman",
+    "IFCMEMBER": "profil", "IFCMEMBERSTANDARDCASE": "profil", "IFCPLATE": "levha / panel", "IFCPLATESTANDARDCASE": "levha / panel", "IFCSTAIRFLIGHT": "merdiven kolu",
+    "IFCRAMPFLIGHT": "rampa kolu", "IFCELEMENTASSEMBLY": "birleşik eleman", "IFCREINFORCINGBAR": "donatı çubuğu", "IFCREINFORCINGMESH": "hasır donatı",
+    "IFCSHADINGDEVICE": "güneş kırıcı", "IFCCHIMNEY": "baca", "IFCSYSTEMFURNITUREELEMENT": "mobilya", "IFCGEOGRAPHICELEMENT": "arazi elemanı",
+    "IFCFLOWSEGMENT": "boru / kanal", "IFCFLOWFITTING": "tesisat bağlantısı", "IFCDUCTSEGMENT": "hava kanalı", "IFCDUCTFITTING": "kanal bağlantısı", "IFCPIPESEGMENT": "boru",
+    "IFCPIPEFITTING": "boru bağlantısı", "IFCCABLECARRIERSEGMENT": "kablo tavası", "IFCCABLECARRIERFITTING": "kablo tavası bağlantısı", "IFCCABLESEGMENT": "kablo",
+    "IFCAIRTERMINAL": "menfez", "IFCLIGHTFIXTURE": "aydınlatma armatürü", "IFCOUTLET": "priz", "IFCSWITCHINGDEVICE": "anahtar", "IFCFIRESUPPRESSIONTERMINAL": "sprinkler",
+    "IFCFLOWCONTROLLER": "vana / damper", "IFCVALVE": "vana", "IFCDAMPER": "damper", "IFCFLOWMOVINGDEVICE": "pompa / fan", "IFCPUMP": "pompa", "IFCFAN": "fan",
+    "IFCENERGYCONVERSIONDEVICE": "mekanik cihaz", "IFCBOILER": "kazan", "IFCUNITARYEQUIPMENT": "klima cihazı", "IFCFLOWSTORAGEDEVICE": "depo", "IFCTANK": "depo",
+    "IFCFLOWTREATMENTDEVICE": "filtre / arıtma", "IFCELECTRICDISTRIBUTIONBOARD": "elektrik panosu", "IFCDISTRIBUTIONELEMENT": "tesisat elemanı",
+    "IFCDISTRIBUTIONFLOWELEMENT": "tesisat elemanı", "IFCDISTRIBUTIONCONTROLELEMENT": "kontrol cihazı",
 }
 _WANT = {*KINDS, "IFCPROJECT", "IFCBUILDINGSTOREY", "IFCSPACE", "IFCRELCONTAINEDINSPATIALSTRUCTURE", "IFCRELAGGREGATES", "IFCRELDEFINESBYPROPERTIES",
          "IFCRELDEFINESBYTYPE", "IFCELEMENTQUANTITY", "IFCQUANTITYAREA", "IFCPROPERTYSET", "IFCPROPERTYSINGLEVALUE", "IFCUNITASSIGNMENT", "IFCSIUNIT",
@@ -172,10 +182,13 @@ def read(path: Path) -> dict:
     where = {i: _one(at(i, 5)) for k in KINDS for i in by[k]}
     spots = {i: _one(at(_one(at(p, 1)), 0)) for i, p in where.items() if p in rec and _one(at(p, 1)) in rec}
     need_points = set(spots.values())
+    strange, others = {i for r in by["IFCRELCONTAINEDINSPATIALSTRUCTURE"] for i in refs(at(r, 4)) if i not in rec}, Counter()
     for m in _REC.finditer(src):                                   # second pass: only the few records the first one named
         i = int(m.group(1))
         if i in type_ids:
             type_names[i] = text([*split(m.group(3).rstrip()[:-1]), "", "", ""][2])
+        elif i in strange:
+            others[m.group(2).upper()] += 1
         elif i in need_points:
             points[i] = tuple(round((number(v) or 0.0) * metre, 3) for v in split(m.group(3).rstrip()[:-1].strip()[1:-1]))
     del src
@@ -217,11 +230,12 @@ def read(path: Path) -> dict:
         size, said = area(i)
         rooms.append({"guid": text(at(i, 0)), "name": long or short, "no": short if long else "", "storey": floor.get(storey_of(i), ""),
                       "area": None if size is None else round(size, 2), "said": said})
-    items = []
+    items, whole_kinds = [], KINDS.keys() - {"IFCELEMENTASSEMBLY"}            # a stair's flight belongs to the stair, but a beam of a truss is a beam
     for k, word in KINDS.items():
         for i in by[k]:
             it = {"guid": text(at(i, 0)), "kind": word, "name": text(at(i, 2)), "type": typed.get(i, "") or text(at(i, 4)),
-                  "storey": floor.get(storey_of(i), ""), "part": word not in ("kapı", "pencere") and kind(inside.get(i)) in KINDS, "at": points.get(spots.get(i)), "size": None}
+                  "storey": floor.get(storey_of(i), ""), "part": word not in ("kapı", "pencere") and kind(inside.get(i)) in whole_kinds,
+                  "at": points.get(spots.get(i)), "size": None}
             if word in ("kapı", "pencere"):
                 h, w = number(at(i, 8)), number(at(i, 9))
                 it["size"] = (round(w * metre, 3), round(h * metre, 3)) if h and w else None
@@ -230,7 +244,7 @@ def read(path: Path) -> dict:
     rooms.sort(key=lambda r: (order.get(r["storey"], 999), r["no"], r["name"]))
     model = {"file": path.name, "name": text(at(by["IFCPROJECT"][0], 2)) if by["IFCPROJECT"] else "", "schema": schema,
              "program": text(at(by["IFCAPPLICATION"][0], 2)) if by["IFCAPPLICATION"] else "", "storeys": [{"name": s["name"], "z": s["z"]} for s in storeys],
-             "rooms": rooms, "items": items}
+             "rooms": rooms, "items": items, "others": dict(others)}
     model["notes"] = ([f"Dosyanın {torn} satırı bozuk, okunamadı; sayılar eksik olabilir."] if torn > 0 else []) + notes(model)
     return model
 
@@ -265,6 +279,9 @@ def notes(m: dict) -> list[str]:
     same = [n for n, c in Counter((r["storey"], r["no"]) for r in rooms if r["no"]).items() if c > 1]
     if same:
         out.append(f"Aynı mahal numarası iki kez: {', '.join(n for _s, n in same[:5])}.")
+    others = {k: n for k, n in m.get("others", {}).items() if k not in ("IFCOPENINGELEMENT", "IFCVIRTUALELEMENT", "IFCANNOTATION", "IFCGRID", "IFCSPACE")}
+    if others:
+        out.append(f"{sum(others.values())} eleman sayılmadı, türünü tanımıyorum: {', '.join(f'{n} {k}' for k, n in sorted(others.items(), key=lambda kv: -kv[1])[:4])}.")
     proxy = sum(i["kind"] == KINDS["IFCBUILDINGELEMENTPROXY"] for i in items)
     if proxy:
         out.append(f"{proxy} elemanın türü yazılmamış (proxy).")
