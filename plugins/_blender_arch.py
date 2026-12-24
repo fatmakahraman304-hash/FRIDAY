@@ -47,10 +47,17 @@ def _boxes_mesh(name, boxes, soft=0.0, upright=False):
     "Damar", in metres: along its longest edge, or upwards when `upright`); `soft` rounds its edges — a cushion is no brick."""
     bm = bmesh.new()
     grain = bm.loops.layers.uv.new("Damar")
-    for n, (centre, size, rz) in enumerate(boxes):
+    for n, (centre, size, rz, *basin) in enumerate(boxes):
         geom = bmesh.ops.create_cube(bm, size=1.0)
         verts = geom["verts"]
         bmesh.ops.scale(bm, vec=Vector(size), verts=verts)
+        if basin:                                              # hollowed from above: (thickness of its rim, depth)
+            rim, deep = basin[0]
+            top = max({f for v in verts for f in v.link_faces}, key=lambda f: f.calc_center_median().z)
+            top.normal_update()
+            bmesh.ops.inset_region(bm, faces=[top], thickness=rim, use_even_offset=True)
+            bmesh.ops.translate(bm, vec=Vector((0, 0, -deep)), verts=list(top.verts))
+            verts = list(set(verts) | set(top.verts))
         if soft:
             edges = list({e for v in verts for e in v.link_edges})
             r = min(soft, min(size) * 0.45)
@@ -197,44 +204,91 @@ def dress(obj, mat):
     return assign(obj, mat)
 
 
+def _wall_faces(f, rect):
+    """The pieces of wall one sees from inside a room: (runs along x?, face, which way the room lies, from, to, openings (from, to, bottom, top))."""
+    x0, y0, x1, y1 = rect
+    out = []
+    for w in f.walls:
+        (ax, ay), (bx, by) = w.a[:2], w.b[:2]
+        along_x = abs(ay - by) < 1e-6
+        if not along_x and abs(ax - bx) > 1e-6:
+            continue                                             # an angled wall
+        at, lo, hi, near, far = (ay, x0, x1, y0, y1) if along_x else (ax, y0, y1, x0, x1)
+        tol = w.t / 2 + 0.12
+        inward = 1 if abs(at - near) <= tol else -1 if abs(at - far) <= tol else 0
+        s, e = sorted((ax, bx) if along_x else (ay, by))
+        s, e = max(s, lo), min(e, hi)
+        if not inward or e - s < 0.05:
+            continue
+        holes = []
+        for o in w.openings:
+            c = w.point(o.u)[0 if along_x else 1]
+            holes.append((max(s, c - o.width / 2), min(e, c + o.width / 2), o.bottom, o.bottom + o.height))
+        out.append((along_x, at + inward * w.t / 2, inward, s, e, sorted(h for h in holes if h[1] - h[0] > 0.01)))
+    return out
+
+
+def _on_wall(face, thick, s, e, z0, z1):
+    along_x, at, inward = face
+    u, n = (s + e) / 2, at + inward * thick / 2
+    return (((u, n, (z0 + z1) / 2), (e - s, thick, z1 - z0), 0) if along_x else ((n, u, (z0 + z1) / 2), (thick, e - s, z1 - z0), 0))
+
+
 def skirting(b, mats):
-    """The strip at the foot of the walls, in every dry room, open at doors and at glass that reaches the floor."""
+    """What dresses the foot of the walls: a strip in every dry room, open at doors and at glass that reaches the floor; tiles from floor
+    to ceiling where there is water."""
     ai = _interior()
     for f in b.levels:
-        strips = []
+        strips, tiles = [], []
         for room in b.rooms_of(f.level):
-            if ai.room_type(room.get("name")) in ("bath", "wc", "stairs"):
+            kind = ai.room_type(room.get("name"))
+            if kind == "stairs":
                 continue
             try:
-                x0, y0, x1, y1 = ai._norm(room["rect"])
+                faces = _wall_faces(f, ai._norm(room["rect"]))
             except (KeyError, TypeError, ValueError):
                 continue
-            for w in f.walls:
-                (ax, ay), (bx, by) = w.a[:2], w.b[:2]
-                across = 1 if abs(ay - by) < 1e-6 else 0 if abs(ax - bx) < 1e-6 else None
-                if across is None:
+            for along_x, at, inward, s, e, holes in faces:
+                face, cur = (along_x, at, inward), s
+                if kind in ("bath", "wc"):
+                    top = b.wall_h
+                    for u0, u1, z0, z1 in holes + [(e, e, 0.0, 0.0)]:
+                        if u0 - cur > 0.01:
+                            tiles.append(_on_wall(face, 0.008, cur, u0, f.z, f.z + top))
+                        if u1 > u0:
+                            tiles += [_on_wall(face, 0.008, u0, u1, f.z + lo, f.z + hi) for lo, hi in ((0.0, z0), (z1, top)) if hi - lo > 0.02]
+                        cur = max(cur, u1)
                     continue
-                at, lo, hi = (ay, x0, x1) if across else (ax, y0, y1)
-                near, far = (y0, y1) if across else (x0, x1)
-                tol = w.t / 2 + 0.12
-                inward = 1 if abs(at - near) <= tol else -1 if abs(at - far) <= tol else 0
-                if not inward:
-                    continue
-                s, e = sorted((ax, bx) if across else (ay, by))
-                cur, end = max(s, lo), min(e, hi)
-                gaps = []
-                for o in w.openings:
-                    if o.bottom < 0.1:
-                        c = w.point(o.u)[0 if across else 1]
-                        gaps.append((c - o.width / 2, c + o.width / 2))
-                face = at + inward * (w.t / 2 + 0.006)
-                for g0, g1 in sorted(gaps) + [(end, end)]:
-                    if min(g0, end) - cur > 0.05:
-                        u, n = (cur + min(g0, end)) / 2, min(g0, end) - cur
-                        strips.append(((u, face, f.z + 0.04), (n, 0.012, 0.08), 0) if across else ((face, u, f.z + 0.04), (0.012, n, 0.08), 0))
-                    cur = max(cur, g1)
+                for u0, u1, z0, _z1 in holes + [(e, e, 0.0, 0.0)]:
+                    if z0 >= 0.1:
+                        continue
+                    if u0 - cur > 0.05:
+                        strips.append(_on_wall(face, 0.012, cur, u0, f.z, f.z + 0.08))
+                    cur = max(cur, u1)
         if strips:
             assign(_boxes_mesh(f"Süpürgelik {f.level}", strips), mats["skirting"])
+        if tiles:
+            assign(_boxes_mesh(f"Duvar seramiği {f.level}", tiles), wall_tiles("Duvar seramiği"))
+
+
+def wall_tiles(name, color=(0.74, 0.76, 0.75), size=(0.6, 0.3)):
+    """Glazed wall tiles, 60 × 30 cm with a thin joint."""
+    mat, nt, bsdf = _principled(name)
+    br = nt.nodes.new("ShaderNodeTexBrick")
+    c = Vector(color)
+    br.inputs["Color1"].default_value, br.inputs["Color2"].default_value = (*c, 1), (*(c * 0.96), 1)
+    br.inputs["Mortar"].default_value = (*(c * 0.55), 1)
+    br.inputs["Scale"].default_value, br.inputs["Mortar Size"].default_value = 1.0, 0.0025
+    br.inputs["Brick Width"].default_value, br.inputs["Row Height"].default_value = size
+    br.offset = 0.0
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.invert = 0.2, True
+    nt.links.new(_wall_uv(nt), br.inputs["Vector"])
+    nt.links.new(br.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(br.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    _set(bsdf, "Roughness", 0.18)
+    return mat
 
 
 def window(name, wall, u, width, height, bottom, mats):
@@ -650,11 +704,11 @@ def _legs(L, D, h, t=0.045, inset=0.04):
 
 
 def _piece_boxes(kind, L, D, parts_u=()):
-    """{material key: [(u, v, z, su, sv, sz)]} — centres in the piece frame, z from the floor."""
+    """{material key: [(u, v, z, su, sv, sz, hollow)]} — centres in the piece frame, z from the floor; hollow: () or (rim, depth)."""
     b = {}
 
-    def add(key, u, v, z, su, sv, sz):
-        b.setdefault(key, []).append((u, v, z, su, sv, sz))
+    def add(key, u, v, z, su, sv, sz, hollow=()):
+        b.setdefault(key, []).append((u, v, z, su, sv, sz, hollow))
     if kind == "bed":
         add("wood", L / 2, D / 2, 0.17, L, D, 0.26)              # the frame stands on a set-back plinth
         add("wood_dark", L / 2, D / 2, 0.02, L - 0.2, D - 0.2, 0.04)
@@ -721,21 +775,35 @@ def _piece_boxes(kind, L, D, parts_u=()):
             add("metal", L / 2, D - 0.014, z, L - 0.01, 0.028, h)
             add("black", L / 2, D + 0.012, z + (0.27 if z < 1 else -0.53), L * 0.55, 0.025, 0.018)      # across the leaf: the same in a mirrored house
     elif kind == "wc":
-        add("ceramic", L / 2, 0.45, 0.2, L * 0.85, 0.5, 0.4)
-        add("ceramic", L / 2, 0.1, 0.6, L * 0.95, 0.2, 0.4)
+        add("ceramic", L / 2, D - 0.27, 0.27, L * 0.88, 0.5, 0.26)               # the bowl on its foot, seat and lid, the cistern
+        add("ceramic", L / 2, D - 0.33, 0.08, L * 0.55, 0.38, 0.16)
+        add("ceramic", L / 2, D - 0.26, 0.42, L * 0.92, 0.48, 0.035)
+        add("ceramic", L / 2, 0.1, 0.6, L * 0.95, 0.18, 0.4)
+        add("chrome", L / 2, 0.1, 0.805, 0.06, 0.04, 0.012)
     elif kind == "basin":
-        add("cabinet", L / 2, D / 2, 0.4, L, D, 0.8)
-        add("ceramic", L / 2, D / 2, 0.825, L - 0.04, D - 0.04, 0.05)
+        add("cabinet", L / 2, (D - 0.02) / 2, 0.5, L, D - 0.02, 0.6)              # hung on the wall, two drawers
+        for z in (0.36, 0.65):
+            add("cabinet", L / 2, D - 0.01, z, L - 0.006, 0.02, 0.28)
+            add("chrome", L / 2, D + 0.008, z + 0.09, L * 0.35, 0.016, 0.012)
+        add("ceramic", L / 2, D / 2, 0.86, L, D, 0.12, (0.05, 0.09))
+        add("chrome", L / 2, 0.026, 0.99, 0.03, 0.03, 0.15)
+        add("chrome", L / 2, 0.08, 1.055, 0.025, 0.14, 0.02)
         add("mirror", L / 2, 0.01, 1.55, L, 0.02, 0.7)
     elif kind == "bath":
-        add("ceramic", L / 2, D / 2, 0.275, L, D, 0.55)
+        add("ceramic", L / 2, D / 2, 0.275, L, D, 0.55, (0.07, 0.42))
+        add("chrome", L / 2, 0.05, 0.62, 0.16, 0.04, 0.04)
+        add("chrome", L / 2, 0.1, 0.62, 0.03, 0.12, 0.025)
     elif kind == "shower":
-        add("ceramic", L / 2, D / 2, 0.025, L, D, 0.05)
+        add("ceramic", L / 2, D / 2, 0.03, L, D, 0.06, (0.04, 0.03))
+        add("chrome", L / 2, 0.02, 1.5, 0.025, 0.025, 1.0)
+        add("chrome", L / 2, 0.16, 2.0, 0.22, 0.28, 0.02)
         add("shower_glass", L / 2, D - 0.006, 1.05, L, 0.012, 2.0)
-        add("shower_glass", L - 0.006, D / 2, 1.05, 0.012, D, 2.0)
+        open_end = dict(parts_u).get("open", L)                                   # the glass stands where no wall does
+        add("shower_glass", min(max(open_end, 0.006), L - 0.006), D / 2, 1.05, 0.012, D - 0.012, 2.0)
     elif kind == "washer":
         add("ceramic", L / 2, D / 2, 0.425, L, D, 0.85)
-        add("black", L / 2, D + 0.01, 0.45, 0.34, 0.02, 0.34)
+        add("black", L / 2, D + 0.004, 0.42, 0.34, 0.012, 0.34)
+        add("black", L / 2, D + 0.002, 0.79, L - 0.06, 0.008, 0.07)
     else:
         add("wood", L / 2, D / 2, 0.375, L, D, 0.75)
     return b
@@ -747,9 +815,21 @@ def _interior_materials():
             "fabric": fabric("Döşemelik", (0.38, 0.40, 0.42)), "fabric_light": fabric("Minder", (0.62, 0.6, 0.55)),
             "bedding": fabric("Yatak örtüsü", (0.55, 0.6, 0.66)), "bedding_white": fabric("Yastık", (0.92, 0.92, 0.9)),
             "black": plastic("Siyah", (0.02, 0.02, 0.02), 0.3), "cabinet": plastic("Dolap kapağı", (0.9, 0.9, 0.88), 0.35),
-            "worktop": stone("Tezgah taşı", (0.25, 0.25, 0.26)), "ceramic": plastic("Vitrifiye", (0.97, 0.97, 0.97), 0.08),
+            "chrome": metal("Krom", (0.85, 0.86, 0.88), 0.08), "worktop": stone("Tezgah taşı", (0.25, 0.25, 0.26)), "ceramic": plastic("Vitrifiye", (0.97, 0.97, 0.97), 0.08),
             "mirror": metal("Ayna", (0.95, 0.95, 0.95), 0.02), "shower_glass": glass("Duşakabin", (0.9, 0.95, 0.97), 0.02),
             "light": emission("Armatür", (1.0, 0.92, 0.78), 3.0), "lamp_body": plastic("Armatür gövdesi", (0.9, 0.9, 0.88), 0.4)}
+
+
+def _open_end(b, level, p, L):
+    """Which end of a piece along its wall looks into the room: 0 or L, in the piece's own measure."""
+    room = next((r for r in b.rooms_of(level) if r.get("name") == p.room), None)
+    if room is None:
+        return L
+    x0, y0, x1, y1 = p.rect
+    rx0, ry0, rx1, ry1 = _interior()._norm(room["rect"])
+    west, east, south, north = x0 - rx0, rx1 - x1, y0 - ry0, ry1 - y1
+    start, end = {"S": (west, east), "N": (east, west), "W": (north, south), "E": (south, north)}.get(p.side or p.front, (0, 1))
+    return 0.0 if start > end else L
 
 
 def furnish(b, plan):
@@ -767,14 +847,17 @@ def furnish(b, plan):
                 x0, y0, x1, y1 = p.rect
                 u = {"S": at - x0, "N": x1 - at, "W": y1 - at, "E": at - y0}.get(p.side or p.front, at - x0)
                 parts_u.append((part, u))
+            if p.kind == "shower":
+                parts_u.append(("open", _open_end(b, f.level, p, L)))
             for key, boxes in _piece_boxes(p.kind, L, D, parts_u).items():
                 world = []
-                for u, v, z, su, sv, sz in boxes:
+                for u, v, z, su, sv, sz, hollow in boxes:
                     wx, wy = _local(origin, rz, u, v)
-                    world.append(((wx, wy, f.z + z), (su, sv, sz), rz))
+                    world.append(((wx, wy, f.z + z), (su, sv, sz), rz, *([hollow] if hollow else [])))
                 obj = _boxes_mesh(f"{p.name} {f.level}-{k + 1}" + ("" if key in ("wood", "fabric", "ceramic", "metal",
                                                                                    "cabinet", "wood_light") else f" {key}"),
-                                  world, soft=0.035 if key in ("fabric", "fabric_light", "bedding", "bedding_white") else 0.003,
+                                  world, soft=0.035 if key in ("fabric", "fabric_light", "bedding", "bedding_white") else 0.05 if p.kind == "wc" and key == "ceramic"
+                                  else 0.015 if key == "ceramic" and p.kind != "washer" else 0.003,
                                   upright=p.kind in ("wardrobe", "shoe"))
                 assign(obj, m.get(key, m["wood"]))
                 made.append(obj)

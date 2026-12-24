@@ -426,7 +426,7 @@ kullanıcı kapıdan söz edene kadar yerinde kalır.
 **İçeriden görünüş.** Odaların içine bakılınca ayrı bir hata yığını çıktı: tuğla evin yatak odası da tuğlaydı, tavanı ve yerleri ham
 betondu, kamera mutfakta tezgâha sırtını dönüyordu, üst kattaki oda istenince zemin kat çiziliyordu, merdivenin ve pencerelerin üst üste
 binen yüzleri siyah çıkıyordu, ahşabın damarı masanın ucunda benek oluyordu. Dış duvarların içi artık sıvalı, her evde döşeme, tavan sıvası ve
-süpürgelik var; mobilyanın kapağı, kulpu, yastığı, halısı yerinde; kamera odayı en iyi gösteren yerden bakar. "Salonu içeriden göster",
+süpürgelik var; mobilyanın kapağı, kulpu, yastığı, halısı yerinde; banyoda duvar seramiği, içi boş küvet ve lavabo, duş ve batarya var; kamera odayı en iyi gösteren yerden bakar. "Salonu içeriden göster",
 "kuş bakışı", "akşam ışığında arkadan" sözleri modelsiz uygulanır, bina değişmez ve cevap olarak o görünüşün resmi gelir (eskiden dört yandan
 küçük resim geliyordu). "Salon mutfak" tek mekânına yalnız mutfak konuyordu, artık koltuk ve televizyon da var; buzdolabı küçük mutfakta da
 unutulmaz.
