@@ -19,8 +19,8 @@ from core.trials.voice import talk_over
 class OwnVoice(unittest.TestCase):
     def test_her_own_echo_never_stops_her(self):
         for delay in (0.12, 0.3, 0.6):
-            for echo in (0.03, 0.12, 0.5):
-                self.assertEqual(talk_over(delay=delay, echo=echo), [], (delay, echo))
+            for loud in (0.03, 0.12, 0.5):
+                self.assertEqual(talk_over(delay=delay, echo=loud), [], (delay, loud))
 
     def test_headphones_let_nothing_back(self):
         self.assertEqual(talk_over(quieter_until=99), [])

@@ -407,7 +407,6 @@ def _send_and_report(player, platform: str, receiver: str,
 
     print(f"[SendMessage] {result[:200]}")
     node = activity.node_for_tool("send_message", {"platform": platform})
-    verified = result.startswith(f"status={outcome.DONE} ")
     if node == "whatsapp":
         fields = result.split(maxsplit=4)[2:4]
         if fields[:1] == ["verified=true"]:
