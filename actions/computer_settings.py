@@ -77,7 +77,20 @@ def _number(value) -> int | None:
     if isinstance(value, (int, float)):
         return int(round(value))
     m = re.search(r"-?\d+(?:[.,]\d+)?", str(value))
-    return int(round(float(m.group(0).replace(",", ".")))) if m else None
+    if m:
+        return int(round(float(m.group(0).replace(",", "."))))
+    from core import turkish
+    words = turkish.fold(value).replace("%", " ").split()
+    if {"yari", "yarisi", "yarisina", "yariya"} & set(words):
+        return 50
+    if {"sonuna", "maksimum", "max", "full", "ful", "en"} & set(words) and not {"kis", "az", "dusuk", "alt"} & set(words):
+        return 100
+    for size in range(min(4, len(words)), 0, -1):                       # "yüzde kırk", "sesi otuz beş yap"
+        for i in range(len(words) - size + 1):
+            n = turkish.number(" ".join(words[i:i + size]).removeprefix("yuzde ").removesuffix("a").removesuffix("e")) if size == 1 else turkish.number(" ".join(words[i:i + size]))
+            if n is not None:
+                return int(round(n))
+    return None
 
 
 def _volume_step(delta: int) -> None:
@@ -709,37 +722,41 @@ def open_run():
     if _OS == "Windows":
         pyautogui.hotkey("win", "r")
 
-def dark_mode():
-    if _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            'tell app "System Events" to tell appearance preferences '
-            'to set dark mode to not dark mode'],
-            capture_output=True)
-    elif _OS == "Windows":
-        try:
+def dark_mode_get() -> bool | None:
+    """Is the computer dark now? None when it does not say."""
+    try:
+        if _OS == "Windows":
             import winreg
-            key_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS)
-            current, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-            winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, 1 - current)
-            winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, 1 - current)
-            winreg.CloseKey(key)
-        except Exception as e:
-            print(f"[Settings] dark_mode registry failed: {e}")
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+        if _OS == "Darwin":
+            out = subprocess.run(["osascript", "-e", 'tell app "System Events" to tell appearance preferences to get dark mode'],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10).stdout.strip()
+            return {"true": True, "false": False}.get(out)
+        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        return "dark" in out.stdout if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[Settings] theme not read: {e}")
+        return None
+
+
+def dark_mode_set(dark: bool) -> None:
+    if _OS == "Darwin":
+        subprocess.run(["osascript", "-e", f'tell app "System Events" to tell appearance preferences to set dark mode to {str(dark).lower()}'], capture_output=True, timeout=10)
+    elif _OS == "Windows":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", 0, winreg.KEY_ALL_ACCESS) as key:
+            for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0 if dark else 1)
     else:
-        try:
-            result = subprocess.run(
-                ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace"
-            )
-            current = result.stdout.strip()
-            new_scheme = "'default'" if "dark" in current else "'prefer-dark'"
-            subprocess.run(
-                ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", new_scheme],
-                capture_output=True
-            )
-        except Exception as e:
-            print(f"[Settings] dark_mode Linux failed: {e}")
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "'prefer-dark'" if dark else "'default'"], capture_output=True, timeout=10)
+
+
+def dark_mode():
+    """The other theme than the one now."""
+    dark_mode_set(not dark_mode_get())
+
 
 def toggle_wifi():
     if _OS == "Darwin":
@@ -926,6 +943,44 @@ _ALIASES = {
     "media_previous":  ("previous song", "previous track"),
 }
 
+# What is said in Turkish: every word-beginning of a row must be there. The first row that fits wins, so the narrower ones come first.
+_TURKISH = (
+    ("mute", ("ses", "kapat")), ("mute", ("ses", "kes")), ("mute", ("sustur",)), ("mute", ("sessiz",)),
+    ("volume_down", ("ses", "kis")), ("volume_down", ("ses", "azalt")), ("volume_down", ("ses", "dusur")), ("volume_down", ("ses", "alcalt")),
+    ("volume_up", ("ses", "yukselt")), ("volume_up", ("ses", "artir")), ("volume_up", ("ses", "arttir")), ("unmute", ("ses", "geri")), ("volume_up", ("ses", "ac")),
+    ("brightness_down", ("parlak", "kis")), ("brightness_down", ("parlak", "azalt")), ("brightness_down", ("parlak", "dusur")), ("brightness_down", ("ekran", "karart")),
+    ("brightness_up", ("parlak", "artir")), ("brightness_up", ("parlak", "arttir")), ("brightness_up", ("parlak", "yukselt")), ("brightness_up", ("parlak", "ac")),
+    ("screenshot", ("ekran", "goruntu")), ("full_screen", ("tam", "ekran")), ("lock_screen", ("kilitle",)), ("sleep_display", ("ekran", "kapat")), ("sleep_display", ("ekran", "sondur")),
+    ("restart", ("yeniden", "baslat", "bilgisayar")), ("shutdown", ("bilgisayar", "kapat")), ("show_desktop", ("masaustu",)),
+    ("new_tab", ("yeni", "sekme")), ("close_tab", ("sekme", "kapat")), ("next_tab", ("sonraki", "sekme")), ("prev_tab", ("onceki", "sekme")),
+    ("media_next", ("sonraki", "sark")), ("media_next", ("sonraki", "parca")), ("media_previous", ("onceki", "sark")), ("media_previous", ("onceki", "parca")),
+    ("media_play_pause", ("muzig", "durdur")), ("media_play_pause", ("muzik", "durdur")), ("media_play_pause", ("duraklat",)), ("media_play_pause", ("muzig", "devam")),
+    ("close_window", ("pencere", "kapat")), ("minimize", ("kucult",)), ("snap_left", ("pencere", "sol")), ("snap_right", ("pencere", "sag")), ("maximize", ("pencere", "buyut")),
+    ("zoom_in", ("yakinlas",)), ("zoom_out", ("uzaklas",)), ("zoom_in", ("buyut",)), ("undo", ("geri", "al")), ("redo", ("yinele",)), ("copy", ("kopyala",)), ("paste", ("yapistir",)),
+    ("select_all", ("tumunu", "sec")), ("select_all", ("hepsini", "sec")), ("save", ("kaydet",)), ("dark_mode", ("karanlik", "mod")), ("dark_mode", ("koyu",)), ("dark_mode", ("acik", "tema")),
+    ("dark_mode", ("aydinlik",)), ("toggle_wifi", ("wifi",)), ("toggle_wifi", ("wi-fi",)), ("task_manager", ("gorev", "yonetici")), ("file_explorer", ("dosya", "gezgin")),
+    ("open_settings", ("ayarlar",)), ("refresh_page", ("sayfa", "yenile")), ("refresh_page", ("yenile",)), ("scroll_bottom", ("en", "alta")), ("scroll_top", ("en", "uste")),
+    ("scroll_down", ("asagi",)), ("scroll_up", ("yukari",)), ("go_back", ("geri",)), ("go_forward", ("ileri", "git")),
+)
+
+
+def _turkish_action(description: str) -> dict | None:
+    from core import turkish
+    words = re.findall(r"[a-z0-9%-]+", turkish.fold(description))
+    if any(re.fullmatch(r"(?:kapat|kis|ac|kilitle|baslat|durdur|yukselt|artir|azalt|sil|kaydet)m[ae](?:yin|sin)?", w) for w in words):
+        return {"action": "", "value": None}                        # "sesi kapatma": the opposite of the word it begins with
+    fits = lambda stems: all(any(w.startswith(s) for w in words) for s in stems)                  # noqa: E731
+    level, action = _number(description), next((a for a, stems in _TURKISH if fits(stems)), "")
+    by = any(fits((w,)) for w in ("artir", "arttir", "yukselt"))              # "by 20", not "to 20"
+    if fits(("ses",)) and level is not None and action in ("", "volume_up", "unmute") and not by:
+        return {"action": "volume_set", "value": max(0, min(100, level))}                          # "sesi kırk yap", "sesi 40'a aç"
+    if fits(("parlak",)) and level is not None and action in ("", "brightness_up") and not by:
+        return {"action": "brightness_set", "value": max(0, min(100, level))}
+    if action == "dark_mode":
+        return {"action": action, "value": "off" if fits(("acik",)) or fits(("aydinlik",)) or fits(("kapat",)) else "on"}
+    return {"action": action, "value": level} if action else None
+
+
 _VALUE_ACTIONS = {"volume_set", "type_text", "press_key", "reload_n",
                   "scroll_up", "scroll_down", "brightness_set",
                   "seek_forward", "seek_backward"}
@@ -959,6 +1014,11 @@ def _detect_action(description: str) -> dict:
     # 1. Already an action name.
     if norm in known:
         return {"action": norm, "value": None}
+
+    # 1b. Said in Turkish.
+    said = _turkish_action(raw)
+    if said is not None:
+        return said
 
     low = raw.lower()
 
@@ -1012,8 +1072,8 @@ def computer_settings(
             "run: pip install pyautogui")
 
     params      = parameters or {}
-    raw_action  = params.get("action", "").strip()
-    description = params.get("description", "").strip()
+    raw_action  = str(params.get("action") or "").strip()
+    description = str(params.get("description") or "").strip()
     value       = params.get("value", None)
 
     if not raw_action and description:
@@ -1170,6 +1230,26 @@ def computer_settings(
             f"its position. If the video is on the assistant's own display, use "
             f"video_player action='seek' instead, which is exact",
             wanted=action, seconds=seconds)
+
+    if action not in ACTION_MAP and action not in _VALUE_ACTIONS:           # the user's own words where the action's name goes
+        said = _detect_action(raw_action.replace("_", " "))
+        if said["action"]:
+            return computer_settings({**params, "action": said["action"], "value": said["value"] if value is None else value}, response, player, session_memory)
+
+    if action == "dark_mode" and str(value or "").strip():
+        want = str(value).strip().lower() not in ("off", "light", "false", "0", "kapat", "kapali", "açık", "acik")
+        before = dark_mode_get()
+        if before == want:
+            return outcome.done("computer_settings", wanted=action, already="dark" if want else "light", verified=True)
+        try:
+            dark_mode_set(want)
+        except Exception as e:
+            return outcome.failed("computer_settings", f"the theme could not be changed: {e}", wanted=action)
+        now = dark_mode_get()
+        if now != want:
+            return outcome.unverified("computer_settings", "the theme could not be read back" if now is None else "the theme still reads as before", wanted=action)
+        push_undo("theme changed", lambda b=bool(before): (dark_mode_set(b), "Theme back as it was.")[1])
+        return outcome.done("computer_settings", wanted=action, theme="dark" if want else "light", verified=True)
 
     func = ACTION_MAP.get(action)
     if not func:
@@ -1345,7 +1425,7 @@ TOOL = {
                 "description": (
                     "volume_set / brightness_set: the level, 0-100. volume_up/down, "
                     "brightness_up/down: how much to change by (default 10). "
-                    "seek_forward/backward: seconds. scroll_up/down: wheel notches. "
+                    "seek_forward/backward: seconds. scroll_up/down: wheel notches. dark_mode: on (dark) | off (light). "
                     "type_text: the text. press_key: the key name."
                 )
             },
