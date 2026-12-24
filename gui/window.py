@@ -2256,10 +2256,10 @@ class MainWindow(QMainWindow):
         os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
         self._row_uptime = DataRow("ÇALIŞMA SÜRESİ", "--:--", "GREEN")
         self._row_proc = DataRow("SÜREÇLER", "--")
-        self._row_net = DataRow("AĞ", "--")
+        self._row_net = DataRow("Ağ", "--")
         self._row_os = DataRow("SİSTEM", os_name)
         self._row_engine = DataRow("MOTOR", "--", "PRI")
-        self._row_voice = DataRow("SES", "--")
+        self._row_voice = DataRow("Ses", "--")
         for row in (self._row_uptime, self._row_proc, self._row_net, self._row_os,
                     self._row_engine, self._row_voice):
             stp.body.addWidget(row)

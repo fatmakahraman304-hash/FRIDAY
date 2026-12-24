@@ -283,7 +283,7 @@ class HoloDesk(QWidget):
         self._model_thread=None;self._last_rgb=None;self.last_model=None
         dock=QHBoxLayout()
         for name in ("Dosyalar","Nesneler","Notlar","Widget","Sıfırla"):
-            b=QPushButton(name);b.setStyleSheet(btn_css("dim"));b.clicked.connect(lambda checked=False,name=name:self.action(name));dock.addWidget(b)
+            b=QPushButton(name);b.setStyleSheet(btn_css("dim", align="center"));b.setMinimumHeight(32);b.clicked.connect(lambda checked=False,name=name:self.action(name));dock.addWidget(b)
         self.mode=QComboBox();self.mode.addItems(["Döndür","Taşı"])
         self.mode.currentTextChanged.connect(self._mode);dock.addWidget(self.mode)
         self.pause=QPushButton("El kontrolünü duraklat")

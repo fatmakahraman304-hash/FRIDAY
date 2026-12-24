@@ -47,6 +47,62 @@ def _ago(ts: float) -> str:
     return f"{d // 3600} sa"
 
 
+BOX = (106.0, 80.0)      # what one node takes: its circle, its name, and under an app the "bağla" line
+TIGHTER = (BOX, (96.0, 76.0), (86.0, 72.0), (80.0, 66.0))       # a small window: closer, but still apart
+
+
+def apart(pos: dict, W: float, H: float, core: tuple) -> dict:
+    """The same nodes moved just enough that none stands on another's name, on the title, on the core or outside the panel.
+    On a laptop's 1366 × 768 the ring is flat and six app nodes covered each other's "bağla" line."""
+    for box in TIGHTER:
+        out, clear = _apart(pos, W, H, core, box)
+        if clear:
+            break
+    return out
+
+
+def _apart(pos, W, H, core, box):
+    bw, bh = box
+    spots = {k: [c.x(), c.y() + 17.0] for k, c in pos.items()}               # the middle of the box, not of the circle
+    fixed = [(core[0], core[1], core[2] * 2 + 24, core[2] * 2 + 24), (130.0, 38.0, 236.0, 50.0)]
+    x_lo, x_hi, y_lo, y_hi = bw / 2 + 6, W - bw / 2 - 6, bh / 2 + 10, H - 62 - bh / 2
+    if x_hi <= x_lo or y_hi <= y_lo:
+        return pos, True
+    still = False
+    keys = list(spots)
+    for _round in range(260):
+        still = True
+        for i, a in enumerate(keys):
+            pa = spots[a]
+            for b in keys[i + 1:]:
+                pb = spots[b]
+                dx, dy = pb[0] - pa[0], pb[1] - pa[1]
+                ox, oy = bw - abs(dx), bh - abs(dy)
+                if ox > 0.5 and oy > 0.5:
+                    still = False
+                    if ox / bw < oy / bh or (_round > 60 and _round % 2):              # wedged between the edge and the core: sideways
+                        s = ox / 2 * (1 if dx >= 0 else -1) * 0.6
+                        pa[0] -= s
+                        pb[0] += s
+                    else:
+                        s = oy / 2 * (1 if dy >= 0 else -1) * 0.6
+                        pa[1] -= s
+                        pb[1] += s
+            for x, y, w, h in fixed:
+                dx, dy = pa[0] - x, pa[1] - y
+                ox, oy = (bw + w) / 2 - abs(dx), (bh + h) / 2 - abs(dy)
+                if ox > 0.5 and oy > 0.5:
+                    still = False
+                    if ox < oy:
+                        pa[0] += ox * (1 if dx >= 0 else -1)
+                    else:
+                        pa[1] += oy * (1 if dy >= 0 else -1)
+            pa[0], pa[1] = min(max(pa[0], x_lo), x_hi), min(max(pa[1], y_lo), y_hi)
+        if still:
+            break
+    return {k: QPointF(x, y - 17.0) for k, (x, y) in spots.items()}, still
+
+
 class NetworkCanvas(QWidget):
     """The network: core, rings of nodes, glowing links and travelling pulses."""
 
@@ -124,6 +180,7 @@ class NetworkCanvas(QWidget):
         for i, k in enumerate(outer):
             a = -math.pi / 2 + i * 2 * math.pi / len(outer)
             self._pos[k] = QPointF(cx + math.cos(a) * r2x, cy + math.sin(a) * r2y)
+        self._pos = apart(self._pos, W, H, (cx, cy, self._core_r))
 
     def _node_at(self, pt: QPointF) -> str:
         """The node under the pointer: its circle, or the name and the "bağla"
@@ -452,8 +509,8 @@ class ControlCenter(QWidget):
         bar.setSpacing(10)
         back = QPushButton("‹  ANA EKRAN")
         back.setStyleSheet(btn_css("dim", align="center"))
-        back.setFixedSize(96, 32)
         back.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
+        back.setFixedSize(max(96, back.sizeHint().width()), 32)
         back.setCursor(Qt.CursorShape.PointingHandCursor)
         back.clicked.connect(self.back_requested.emit)
         bar.addWidget(back)

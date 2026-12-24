@@ -402,8 +402,10 @@ class CustomizeOverlay(HudFramed, QWidget):
         # every locale. Selecting one and applying rebuilds the Live session.
         from memory.config_manager import AVAILABLE_VOICES, DEFAULT_VOICE
         lay.addSpacing(4)
-        lay.addWidget(_lbl("ASİSTAN SESİ — FRIDAY'ın kendi sesi (JARVIS'in sesi Tartışma Odası'nda)", 8, color=C.TEXT_DIM,
-                            align=Qt.AlignmentFlag.AlignLeft))
+        about_voice = _lbl("ASİSTAN SESİ — FRIDAY'ın kendi sesi (JARVIS'in sesi Tartışma Odası'nda)", 8, color=C.TEXT_DIM,
+                           align=Qt.AlignmentFlag.AlignLeft)
+        about_voice.setWordWrap(True)
+        lay.addWidget(about_voice)
         self._sel_voice   = (voice or DEFAULT_VOICE)
         if self._sel_voice not in AVAILABLE_VOICES:
             self._sel_voice = DEFAULT_VOICE
@@ -429,8 +431,8 @@ class CustomizeOverlay(HudFramed, QWidget):
                                color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         clr_hdr.addStretch()
         df_btn = QPushButton("VARSAYILAN")
-        df_btn.setFixedSize(64, 20)
         df_btn.setFont(hud_font(7, QFont.Weight.Bold))
+        df_btn.setFixedSize(df_btn.fontMetrics().horizontalAdvance(df_btn.text()) + 18, 22)
         df_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         df_btn.setStyleSheet(f"""
             QPushButton {{
@@ -477,7 +479,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             QPushButton:hover {{ background: {C.PRI_GHO}; border: 1px solid {C.PRI}; }}
         """)
         save_btn.clicked.connect(self._save)
-        btn_row.addWidget(save_btn)
+        btn_row.addWidget(save_btn, 3)
 
         cancel_btn = QPushButton("İPTAL")
         cancel_btn.setFixedHeight(34)
@@ -491,7 +493,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
         """)
         cancel_btn.clicked.connect(self._cancel)
-        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(cancel_btn, 2)
         lay.addLayout(btn_row)
 
     # ── voice selection ──────────────────────────────────────────────────────
