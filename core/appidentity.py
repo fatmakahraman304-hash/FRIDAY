@@ -159,6 +159,24 @@ ALIASES: dict[str, dict[str, str]] = {
 }
 
 
+# What the system's own programs are called in Turkish, and names written the way they sound. The value is an alias above
+# or the program's own name.
+SAID: dict[str, str] = {
+    "hesap makinesi": "calculator", "not defteri": "notepad", "dosya gezgini": "explorer", "gezgin": "explorer", "görev yöneticisi": "task manager", "ayarlar": "settings", "komut istemi": "cmd",
+    "krom": "chrome", "kırom": "chrome", "vatsap": "whatsapp", "watsap": "whatsapp", "votsap": "whatsapp", "telegıram": "telegram", "spotifay": "spotify", "eksel": "excel", "vörd": "word",
+    "pavırpoint": "powerpoint", "blendır": "blender", "fotoşop": "Photoshop", "otokad": "AutoCAD", "oto kad": "AutoCAD", "skeçap": "SketchUp", "arşikad": "ArchiCAD", "lümyon": "Lumion", "stim": "steam",
+}
+
+
+def as_named(spoken: str) -> str:
+    """The program's name without what Turkish adds to it: "Chrome'u" → Chrome, "not defterini" → notepad, "fotoşop" → Photoshop."""
+    from core import turkish
+    plain = re.sub(r"['’][^\W\d_]+", "", str(spoken or "")).strip() or str(spoken or "")
+    if plain.lower() in ALIASES:
+        return plain
+    return next((name for said, name in SAID.items() if turkish.alike(plain, said)), None) or next((k for k in ALIASES if len(k) > 3 and turkish.alike(plain, k)), plain)
+
+
 def _contains_word(phrase: str, word: str) -> bool:
     """Is `word` in `phrase` as a whole word, not as a fragment of a longer one?
 
@@ -200,6 +218,7 @@ def launcher_name(spoken: str) -> str:
     the user's word being a fragment of an alias, is gone: it meant a two-letter
     utterance resolved to whichever alias happened to contain those letters.
     """
+    spoken = as_named(spoken)
     key = (spoken or "").lower().strip()
     if not key:
         return spoken
@@ -220,7 +239,7 @@ def spelling_variants(spoken: str) -> list[str]:
     is called `Code`. Deduplicated, empties dropped.
     """
     out: list[str] = []
-    for candidate in (spoken, launcher_name(spoken)):
+    for candidate in (spoken, as_named(spoken), launcher_name(spoken)):
         folded = fold(candidate)
         if folded and folded not in out:
             out.append(folded)

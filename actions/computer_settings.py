@@ -1029,7 +1029,7 @@ def _detect_action(description: str) -> dict:
 
     # 3. Alias phrases.
     for action, phrases in _ALIASES.items():
-        if any(_normalise(p) == norm or p in low for p in phrases):
+        if any(_normalise(p) == norm or re.search(rf"(?<!\w){re.escape(p)}(?!\w)", low) for p in phrases):          # "dim" is not in "adım"
             return {"action": action, "value": None}
 
     # 4. Fuzzy match on the action names — catches "fullscren", "volumeup".

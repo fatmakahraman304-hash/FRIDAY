@@ -117,6 +117,12 @@ def _seconds(value) -> float | None:
         for part in parts:
             total = total * 60 + part
         return total
+    from core import turkish
+    if m := re.match(r"(\d+)\s*\.\s*(dakika|saniye)", text.lower()):          # "5. dakikaya git"
+        return float(m[1]) * (60 if m[2] == "dakika" else 1)
+    words = turkish.duration(re.sub(r"\s*(?:ileri|geri|sar|git|atla|sonraya|önceye)\b.*$", "", text.lower()))
+    if words is not None:                                                       # "2 dakika 10 saniye", "yarım dakika"
+        return float(words)
     m = re.search(r"-?\d+(?:[.,]\d+)?", text)
     return float(m.group(0).replace(",", ".")) if m else None
 

@@ -186,6 +186,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Hangi kitabı açayım?"
             player.ar_command("pick:" + query[:160])
             return f"'{query}' kitabını açıyorum."
+        if action not in ("show", "open"):
+            return "show, next, prev, close, pick ya da rescan."
         topic = str(p.get("topic") or ("custom" if p.get("items") else "news")).strip().lower()
         if topic not in BUILDERS:
             return f"'{topic}' için HUD yok. Seçenekler: haberler, hava, yapılacaklar, sistem, kitaplık."

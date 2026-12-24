@@ -88,6 +88,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 cfg.get("wol", {}).pop(hit[0], None)
                 kit.save(FILE, cfg)
             return f"'{hit[0]}' silindi."
+        if act != "wake":
+            return "wake, save, list ya da forget."
         hit = find(saved, name)
         if not hit:
             return ("Önce o bilgisayarı kaydetmem lazım: adını ve MAC adresini söyle "

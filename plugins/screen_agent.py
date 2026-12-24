@@ -158,6 +158,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Sürdürülecek yarım bir ekran işi yok."
             goal, steps, plan = prev
             return _start(player, goal, history=steps, plan=plan)
+        if action != "start":
+            return "start, stop, resume ya da status."
         goal = str(p.get("goal") or "").strip()
         if not goal:
             return "Ekranda ne yapmamı istediğini söyle."

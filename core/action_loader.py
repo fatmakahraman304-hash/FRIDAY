@@ -267,10 +267,11 @@ _SAME_STEP = (("start", "open", "on", "begin", "enable", "turn_on", "baslat", "a
               ("add", "create", "new", "save", "ekle", "olustur", "kaydet", "yaz"), ("remove", "delete", "cancel", "forget", "sil", "kaldir", "iptal", "iptal_et", "unut"),
               ("list", "listele", "show_all", "goster", "show"), ("show", "view", "display", "goster"), ("status", "state", "durum", "info", "report", "rapor"), ("done", "complete", "finish", "tamamla", "bitti"),
               ("edit", "update", "change", "modify", "degistir", "guncelle"), ("search", "find", "ara", "bul"), ("next", "sonraki", "ileri"), ("prev", "previous", "onceki"), ("run", "calistir", "execute", "start", "baslat"),
-              ("cancel", "iptal", "stop", "durdur"))
+              ("cancel", "iptal", "stop", "durdur"), ("summarize", "summary", "ozet", "ozetle"))
 _SAME_WORD = {"today": ("bugun",), "yesterday": ("dun",), "tomorrow": ("yarin",), "week": ("hafta", "bu hafta", "haftalik"), "month": ("ay", "bu ay", "aylik"), "all": ("hepsi", "tumu", "hepsini"),
               "up": ("yukari",), "down": ("asagi",), "left": ("sol", "sola"), "right": ("sag", "saga"), "light": ("acik", "aydinlik"), "dark": ("koyu", "karanlik"), "easy": ("kolay",),
-              "medium": ("orta",), "hard": ("zor",), "doors": ("kapi", "kapilar", "pencere"), "alarms": ("alarm", "alarmlar", "duman", "gaz"), "presence": ("gelis", "karsilama", "varlik")}
+              "medium": ("orta",), "hard": ("zor",), "doors": ("kapi", "kapilar", "pencere"), "alarms": ("alarm", "alarmlar", "duman", "gaz"), "presence": ("gelis", "karsilama", "varlik"),
+              "news": ("haber", "haberler"), "weather": ("hava", "hava durumu"), "todo": ("yapilacaklar", "liste"), "system": ("sistem",), "books": ("kitap", "kitaplar", "kitaplik")}
 
 
 def _options(spec: dict) -> list[str]:

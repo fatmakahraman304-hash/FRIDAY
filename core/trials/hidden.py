@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import sys
 import time
 import types
@@ -15,7 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from core.trials import need, trial
-from core.trials._kit import Mock, Screen, patch, picture, server, use
+from core.trials._kit import Mock, Screen, approve, patch, picture, server, use
 
 
 def _raises(kind, fn, *a, **k) -> str:
@@ -24,6 +25,30 @@ def _raises(kind, fn, *a, **k) -> str:
     except kind as exc:
         return str(exc) or type(exc).__name__
     raise AssertionError(f"{getattr(fn, '__name__', fn)} kabul etti: {str(a)[:80]}")
+
+
+@trial("no_such_step", "sahte pencere")
+def _no_such_step(_tmp):
+    """Every tool, asked for a step it does not have: nothing starts, no question is put to the user, nothing is said to be done."""
+    from core import audit_cover
+    from core import feature_catalog as fc
+    says_done = re.compile(r"status=(?:done|started|unverified)|\[STARTED\]|\b(?:başladı|başlattım|başlıyor|açıyorum|açılıyor|kapatılıyor|kaydettim|yazıldı|silindi|gönderildi|durdurdum|kuruldu)\b", re.I)
+    wrong, n = [], 0
+    with approve(False) as asked:
+        for name, text in sorted(fc.declarations().items()):
+            if not text.lstrip().startswith("{"):                     # the conversation's own tools (undo, save_memory …) are not run through the registry
+                continue
+            props = (json.loads(text).get("parameters") or {}).get("properties") or {}
+            key = next((k for k in audit_cover._ACTION_KEYS if k in props and k != "view"), "")
+            if not key:
+                continue
+            before = len(asked)
+            said = use(name, {key: "olmayan_adim"}, Screen())
+            n += 1
+            if says_done.search(said) or len(asked) > before:
+                wrong.append(f"{name}: {said[:90] if len(asked) == before else 'onay sordu: ' + asked[-1][0]}")
+    need(not wrong, f"olmayan adımla iş başladı: {'; '.join(wrong)[:600]}")
+    return True, f"{n} araca olmayan bir adım söylendi; hiçbiri iş başlatmadı, yaptım demedi"
 
 
 @trial("every_page", "ekransız pencere")

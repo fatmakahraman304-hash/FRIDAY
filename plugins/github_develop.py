@@ -391,6 +391,9 @@ def self_release(instruction, player):
 
 def run(parameters, player=None, session_memory=None):
     mode = parameters.get("mode", "")
+    steps = PLUGIN["parameters"]["properties"]["mode"]["enum"]
+    if mode not in steps:                                     # "started" was said for a step that does not exist
+        return f"'{mode}' diye bir adım yok; hiçbir şey başlatmadım. Adımlar: {', '.join(steps)}."
     if mode in ("publish", "merge", "self_release"):
         from core import confirm
         if mode == "self_release" and not str(parameters.get("instruction") or "").strip():

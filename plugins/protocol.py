@@ -129,6 +129,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 mm.forget(PREFIX + key, "preferences")
                 return f"'{key}' protokolü silindi." + (" Hazır sürümü yine kullanılabilir." if key in DEFAULTS else "")
             return "Böyle kayıtlı bir protokol yok."
+        if action != "run":
+            return "run, list, save ya da delete."
         hit = find(name)
         if not hit:
             return (f"'{name}' diye bir protokol yok. Var olanlar: {', '.join(dict.fromkeys(list(DEFAULTS) + list(_saved())))}. "

@@ -321,6 +321,14 @@ def script_project(binary, source, folder, request, scene=None, log=print):
 def project_path(value):
     if value:
         path = Path(value).expanduser().resolve()
+        if not path.is_file():                                  # "villa": a .blend by its name in the user's folders
+            from core import places
+            name = str(value).strip()
+            hit, more = places.file(name if name.lower().endswith(".blend") else name + ".blend")
+            more = [p for p in more if p.suffix.lower() == ".blend"]
+            if not hit and len(more) > 1:
+                raise ValueError("Hangi dosya? " + ", ".join(str(p) for p in more) + ".")
+            path = hit or (more[0] if more else path)
     else:
         marker = ROOT / "latest.txt"
         if not marker.exists():
