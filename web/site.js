@@ -103,7 +103,7 @@
   async function startLevel() {
     if (listening) return;
     try {
-      if (root.DeviceOrientationEvent?.requestPermission && await root.DeviceOrientationEvent.requestPermission() !== 'granted') { $('lv-s').textContent = 'Hareket iznini vermeden ölçemem.'; return; }
+      if (root.DeviceOrientationEvent?.requestPermission && await root.DeviceOrientationEvent.requestPermission() !== 'granted') { $('lv-s').textContent = 'Hareket izni kapalı. Tarayıcının site ayarlarından hareket algılayıcılarına izin ver, sonra Terazi düğmesine dokun.'; return; }
     } catch { $('lv-s').textContent = 'Terazi düğmesine bir kez dokun; izin isteyeceğim.'; return; }
     root.addEventListener('deviceorientation', onTilt); listening = true;
     setTimeout(() => { if (!seen) $('lv-s').textContent = 'Bu cihazda eğim algılayıcı yok.'; }, 1500);

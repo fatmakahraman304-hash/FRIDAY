@@ -380,3 +380,31 @@ def _phone_sheets(_tmp):
         ctx.close()
     need(len(sheets) > 12 and not errors, f"{len(sheets)} sayfa, betik hatası: {errors[:2]}")
     return True, f"{len(sheets)} sayfa küçük telefonda ortada açıldı, içindeki her düğmeye dokunulabiliyor"
+
+
+@trial("phone_level", "taklit eğim algılayıcısı")
+def _phone_level(_tmp):
+    """The phone's spirit level: flat, tilted, on its edge and set to zero, with the angles a phone's own sensor would send."""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Cloud())
+        ctx.grant_permissions(["accelerometer", "gyroscope", "magnetometer"])
+        page.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
+        page.evaluate("document.getElementById('t-site').click()")
+        page.evaluate("document.querySelector('#s-site [data-tab=level]').click()")
+        page.wait_for_timeout(200)
+
+        def tilt(beta, gamma):
+            return page.evaluate("""([b, g]) => { for (let i = 0; i < 40; i++) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', {alpha: 0, beta: b, gamma: g}));
+                return new Promise(done => setTimeout(() => done([document.getElementById('lv-n').textContent, document.getElementById('lv').classList.contains('ok')]), 120)); }""", [beta, gamma])
+        flat, tilted, edge = tilt(0, 0), tilt(2, 0), tilt(-89, 0)
+        page.click("#lv-zero")
+        zeroed = tilt(-89, 0)
+        ctx.close()
+    number = lambda t: float(re.search(r"\d+(?:,\d+)?", t)[0].replace(",", "."))                          # noqa: E731
+    need(not errors, f"betik hatası: {errors[:2]}")
+    need(number(flat[0]) < 0.2 and flat[1], f"düz yüzey düz görünmedi: {flat}")
+    need(abs(number(tilted[0]) - 2) < 0.2 and not tilted[1], f"2° eğim yanlış: {tilted}")
+    need(number(edge[0]) < 1.2 and number(zeroed[0]) < 0.2 and zeroed[1], f"kenarda / sıfırlayınca yanlış: {edge} {zeroed}")
+    return True, f"düz {flat[0]}, 2° eğim {tilted[0]}, kenarına dikilince {edge[0]}; sıfırlama çalıştı"

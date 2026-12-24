@@ -659,6 +659,7 @@ TRIED_BY = {
     "Bilgisayardaki tasarım programlarını tanıma": ["try:arch_programs"],
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
+    "Telefonda su terazisi": ["try:phone_level"],
     "Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler": ["try:home_panel"],
     "İnternet yokken telefon sayfası": ["try:phone_offline"],
     "Kapalı telefona şifreli bildirim": ["try:phone_push"],
