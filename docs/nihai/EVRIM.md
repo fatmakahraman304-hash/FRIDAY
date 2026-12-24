@@ -385,7 +385,7 @@ Sahibinin isteği: "sistem denetimindeki her şeyi güçlendir, iyileştir, sağ
 düzeyi aynıysa odayı hatırlar: üretilmiş sesle ilk cümle yarım saniyede kesildi. Gerçek odada denenmedi.
 
 **Yeni ortak parçalar.** `core/statefile.py: fit` kayıtlı veriyi beklenen biçime getirir, bozuk satırı atlar, sağlamları okur (18 yer
-kullanıyor; 581 ayrı çökme biçimi 0 oldu). `core/file_health.py` açılmayan dosyanın nedenini söyler: boş, yarım, parolalı, uzantısı yanlış.
+kullanıyor; denemede çıkan 581 ayrı çökme biçiminden araçlarda kalan yok). `core/file_health.py` açılmayan dosyanın nedenini söyler: boş, yarım, parolalı, uzantısı yanlış.
 `web/steady.js` telefonda isteklere süre koyar ve deposunu güvenle okur. Kendi notlarını silmeye sözlü "evet" yeter; kapatma, program,
 paket, izin ve para yine ekrandan onaylanır.
 
