@@ -860,6 +860,7 @@ def tests():
         ("Blender bilgi bankası", "Blender", simple("blender_studio", {"action": "knowledge"}, "Blender bilgi bankası")),
         ("Gemini hesapları durumu", "Tarayıcı ve Gemini", simple("gemini_accounts", {"action": "status"}, "Gemini hesapları durumu")),
         ("Ekran ajanı durumu", "Bilgisayar kontrolü", simple("screen_agent", {"action": "status"}, "Ekran ajanı (başlatılmadı)")),
+        ("Skydive durumu", "Bilgisayar kontrolü", simple("skydive", {"action": "status"}, "Skydive (açılmadı)")),
         ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
         ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
         ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
