@@ -15,7 +15,7 @@ except ImportError:
 
 from core import places, turkish
 from core.statefile import put_text
-from core.undo import Snapshot, push_moves, push_undo
+from core.undo import Snapshot, push_moves, push_trash, push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
@@ -36,31 +36,6 @@ def _undo_create(target: Path):
             target.unlink()
         return f"Removed '{target.name}'."
     return _fn
-
-
-def _restore_from_trash(original: Path) -> str:
-    """Best-effort undelete.
-
-    delete_file uses send2trash, which is the right call: the file lands in the
-    Recycle Bin / Trash where the person can also find it themselves. Getting it
-    back out again is shell work and only reliable on Windows, where pywin32 is
-    already a dependency. Everywhere else this says where the file is instead of
-    pretending it failed — the file is not lost either way."""
-    if _OS == "Windows":
-        try:
-            import win32com.client
-            shell = win32com.client.Dispatch("Shell.Application")
-            bin_folder = shell.NameSpace(10)      # ssfBITBUCKET
-            for item in bin_folder.Items():
-                if str(bin_folder.GetDetailsOf(item, 1)).strip().lower() == \
-                        str(original.parent).strip().lower():
-                    if str(item.Name).strip().lower() == original.name.strip().lower():
-                        item.InvokeVerb("UNDELETE")
-                        return f"'{original.name}' restored from the Recycle Bin."
-        except Exception as e:
-            print(f"[file] Recycle Bin restore failed: {e}")
-    return (f"'{original.name}' is in the Recycle Bin — I could not pull it back "
-            f"automatically, but it is there and can be restored by hand.")
 
 
 _SAFE_ROOTS: list[Path] = [
@@ -280,7 +255,7 @@ def delete_file(path: str, name: str = "") -> str:
                 return "failed — Onay beklenirken hedef değişti."
             result = _safe_trash(target)
             if result.startswith("Moved to Trash") and not os.path.lexists(target):
-                push_undo(f"deleted {target.name}", lambda: _restore_from_trash(target))
+                push_trash(f"deleted {target.name}", [target])
                 return f"done — {result}"
             return f"unverified — {result}"
 

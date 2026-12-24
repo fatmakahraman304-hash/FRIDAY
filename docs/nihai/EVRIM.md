@@ -389,7 +389,11 @@ kullanıyor; denemede çıkan 581 ayrı çökme biçiminden araçlarda kalan yok
 `web/steady.js` telefonda isteklere süre koyar ve deposunu güvenle okur. Kendi notlarını silmeye sözlü "evet" yeter; kapatma, program,
 paket, izin ve para yine ekrandan onaylanır.
 
-**Denetime eklenen.** 247 satır 253 oldu; dört yeni deneme: bütün konuşma yolu, bozuk kayıt, açılmayan dosya, bozuk depolu telefon.
+**Geri al.** Silinen dosya "geri al" deyince Windows'ta dönmeyebiliyordu: uzantılar gizliyken kutu dosyayı uzantısız gösterir, aranan ad
+tutmuyordu. `core/trash.py` kutunun kendi kaydını okur, dosyayı yerine getirir; orada yenisi varsa yanına koyar. Fazla kopyaların
+silinmesi de artık geri alınır.
+
+**Denetime eklenen.** 247 satır 254 oldu; beş yeni deneme: bütün konuşma yolu, bozuk kayıt, açılmayan dosya, bozuk depolu telefon, çöp kutusundan dönüş.
 
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.
 

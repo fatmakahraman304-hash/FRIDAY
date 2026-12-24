@@ -686,3 +686,28 @@ def _broken_files(tmp):
         need(word in said and status_of(said) == "fail" and "zip file" not in said and "identify" not in said, f"{name}: {said[:160]}")
     need("30" in use("file_processor", {"file_path": str(tmp / "cephe.png"), "action": "info"}), "sağlam resim okunmadı")
     return True, "boş, yarım, yanlış uzantılı ve parolalı dosyada neyin yanlış olduğu Türkçe söylendi"
+
+
+@trial("bin_back")
+def _bin_back(tmp):
+    """A file is really put in this computer's bin and really comes back; what stands at its old place meanwhile is not touched."""
+    try:
+        import send2trash
+    except ImportError:
+        return None, "send2trash kurulu değil"
+    from core import undo
+    file = tmp / "plan.txt"
+    file.write_text("eski plan", encoding="utf-8")
+    send2trash.send2trash(str(file))
+    need(not file.exists(), "dosya kutuya gitmedi")
+    undo.push_trash("plan.txt silindi", [file])
+    said = undo.undo_last()
+    need(file.exists() and file.read_text(encoding="utf-8") == "eski plan", f"geri gelmedi: {said}")
+    send2trash.send2trash(str(file))
+    file.write_text("yeni plan", encoding="utf-8")
+    undo.push_trash("plan.txt silindi", [file])
+    undo.undo_last()
+    need(file.read_text(encoding="utf-8") == "yeni plan" and (tmp / "plan (2).txt").read_text(encoding="utf-8") == "eski plan", "yeni dosyanın üstüne yazdı")
+    undo.push_trash("yok.txt silindi", [tmp / "yok.txt"])
+    need(undo.undo_last().startswith("Could not undo"), "kutuda olmayan dosyayı geri aldım dedi")
+    return True, "dosya çöp kutusuna gitti ve 'geri al' ile yerine döndü; yerindeki yeni dosyaya dokunulmadı"

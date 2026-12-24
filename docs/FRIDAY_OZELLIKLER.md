@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-253 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+254 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -126,6 +126,7 @@
 - Dosyayı ve klasörü adıyla bulma; Masaüstü OneDrive'da olsa da
 - Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
+- Silinen dosyayı 'geri al' ile kutudan yerine getirme, yeniden açıldıktan sonra da
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
 - Word okuma ve düzenleme
 - Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
