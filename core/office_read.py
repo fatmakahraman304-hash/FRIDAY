@@ -260,7 +260,13 @@ def _word(path) -> list[tuple[str, str]]:
         names = {n.lower().replace("\\", "/").lstrip("/"): n for n in z.namelist()}
 
         def xml(name: str):
-            return etree.fromstring(z.read(names[name]), safe) if name in names else None
+            """A part of the file; a "strict" one calls the same things by other addresses."""
+            if name not in names:
+                return None
+            data = z.read(names[name])
+            for strict, usual in ((b"http://purl.oclc.org/ooxml/wordprocessingml/main", W), (b"http://purl.oclc.org/ooxml/drawingml/main", A), (b"http://purl.oclc.org/ooxml/officeDocument/math", M)):
+                data = data.replace(strict, usual.strip("{}").encode())
+            return etree.fromstring(data, safe)
         main = next((n for n in ("word/document.xml", "word/document2.xml", "word/document1.xml") if n in names), None) or next((n for n in names if n.startswith("word/document") and n.endswith(".xml")), "")
         doc = xml(main)
         body = [x for b in doc.findall(W + "body") for x in b] if doc is not None else None
@@ -610,13 +616,8 @@ def rtf(data: bytes) -> str:
 def _page(data: bytes):
     from bs4 import BeautifulSoup
 
-    from core.table import decode
-    m = re.search(rb"charset=[\"']?([\w-]+)", data[:4096], re.I)
-    try:
-        text = data.decode(m[1].decode()) if m else decode(data)
-    except (LookupError, UnicodeError):
-        text = decode(data)
-    soup = BeautifulSoup(text, "lxml")
+    from core.page_text import letters
+    soup = BeautifulSoup(letters(data), "lxml")
     for tag in soup(["script", "style", "noscript", "template"]):
         tag.decompose()
     return soup
@@ -902,7 +903,8 @@ def parts(path) -> list[tuple[str, str]]:
                 break
         return out
     if sort == "html":
-        return [("metin", re.sub(r"\n\s*\n+", "\n", _page(Path(path).read_bytes()).get_text("\n")))]
+        from core import page_text
+        return [("metin", page_text.whole(Path(path).read_bytes()))]
     if sort == "text":
         from core.table import decode
         return [("metin", decode(Path(path).read_bytes()))]

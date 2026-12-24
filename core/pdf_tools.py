@@ -13,10 +13,10 @@ import re
 import threading
 from pathlib import Path
 
-from core import pdf_text
+from core import pdf_text, pictures
 from core.swallowed import note as _swallowed
 
-PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+PICTURES = pictures.KINDS
 MOST_FILES, MOST_PAGES = 60, 3000
 A4 = (595.28, 841.89)
 STEPS = ((85, 2400), (75, 1900), (65, 1500), (55, 1200), (42, 950))      # JPEG quality, longest side in pixels
@@ -123,18 +123,18 @@ def _picture_page(path: Path) -> bytes:
     """One upright picture as an A4 page, its proportions kept."""
     from PIL import Image
 
-    from core.gemini import to_rgb
     try:
-        with Image.open(path) as im:
-            im = to_rgb(im)
-            im.thumbnail((3000, 3000))
-            page = A4 if im.height >= im.width else A4[::-1]
-            dpi = max(im.width / (page[0] - 40), im.height / (page[1] - 40)) * 72
-            sheet = Image.new("RGB", (round(page[0] * dpi / 72), round(page[1] * dpi / 72)), "white")
-            sheet.paste(im, ((sheet.width - im.width) // 2, (sheet.height - im.height) // 2))
-            out = io.BytesIO()
-            sheet.save(out, "PDF", resolution=dpi, quality=88)
-            return out.getvalue()
+        im = pictures.flat(pictures.load(path))
+        im.thumbnail((3000, 3000))
+        page = A4 if im.height >= im.width else A4[::-1]
+        dpi = max(im.width / (page[0] - 40), im.height / (page[1] - 40)) * 72
+        sheet = Image.new("RGB", (round(page[0] * dpi / 72), round(page[1] * dpi / 72)), "white")
+        sheet.paste(im, ((sheet.width - im.width) // 2, (sheet.height - im.height) // 2))
+        out = io.BytesIO()
+        sheet.save(out, "PDF", resolution=dpi, quality=88)
+        return out.getvalue()
+    except pictures.Unseen as exc:
+        raise PdfError(str(exc)) from None
     except Exception as exc:
         _swallowed(exc)
         raise PdfError(f"{path.name} resim olarak açılamadı") from None

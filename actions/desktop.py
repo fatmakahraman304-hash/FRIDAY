@@ -162,16 +162,14 @@ def _prepare(path: Path) -> tuple[Path | None, str]:
     if _OS != "Windows" or path.suffix.lower() in _WIN_NATIVE:
         return path, ""
     try:
-        from PIL import Image
+        target = _keep_dir() / f"{path.stem}.jpg"
+        from core import pictures
+        pictures.save(pictures.flat(pictures.load(path)), target, quality=95)
+        return target, ""
     except ImportError:
         return None, (f"Windows cannot use a {path.suffix} image as a wallpaper "
                       f"and Pillow is not installed to convert it - "
                       f"run: pip install pillow")
-    try:
-        target = _keep_dir() / f"{path.stem}.jpg"
-        with Image.open(path) as img:
-            img.convert("RGB").save(target, "JPEG", quality=95)
-        return target, ""
     except Exception as e:                                  # noqa: BLE001
         return None, f"the {path.suffix} image could not be converted: {e}"
 

@@ -72,33 +72,6 @@ def check_url(url: str) -> str:
     return url
 
 
-def _text_from_html(raw: bytes, encoding: str | None) -> tuple[str, str]:
-    from bs4 import BeautifulSoup
-
-    soup = BeautifulSoup(raw, "html.parser", from_encoding=encoding)
-    title = (soup.title.get_text(" ", strip=True) if soup.title else "")[:300]
-    for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "header",
-                     "aside", "form", "iframe", "button"]):
-        tag.decompose()
-    root = soup.find("article") or soup.find("main") or soup.body or soup
-    lines = []
-    for el in root.find_all(["h1", "h2", "h3", "h4", "p", "li", "td", "th", "pre", "blockquote"]):
-        text = el.get_text(" ", strip=True)
-        if not text:
-            continue
-        if el.name in ("h1", "h2", "h3", "h4"):
-            lines.append(f"\n## {text}")
-        elif el.name == "li":
-            lines.append(f"- {text}")
-        else:
-            lines.append(text)
-    body = "\n".join(lines).strip()
-    if len(body) < 200:                     # pages that are not built from <p>
-        body = root.get_text("\n", strip=True)
-    body = re.sub(r"\n{3,}", "\n\n", body)
-    return title, body
-
-
 def _text_from_pdf(data: bytes) -> str:
     from core import pdf_text
 
@@ -127,7 +100,8 @@ def _cut(resp, late: list) -> None:
 
 
 def fetch_document(url: str) -> dict:
-    """{"url": final address, "title", "text"}. Raises Refused or FetchError."""
+    """{"url": final address, "title", "text"}, of a web page also "published" and "author" as it says them and "whole", every line on it.
+    Raises Refused or FetchError."""
     import requests
 
     current = check_url(url)
@@ -177,14 +151,20 @@ def fetch_document(url: str) -> dict:
     if late:
         raise FetchError(f"the site was too slow; given up after {_WHOLE} seconds")
     data = b"".join(chunks)
+    named = re.search(r"charset=[\"']?([\w.:-]+)", ctype)           # only what the server said: where it says nothing the library assumes Latin-1, and "ş" becomes "ÅŸ"
+    charset, more = named[1] if named else "", {}
 
     try:
         if "pdf" in ctype or data[:5] == b"%PDF-":
             title, body = "", _text_from_pdf(data)
         elif "html" in ctype or b"<html" in data[:2000].lower():
-            title, body = _text_from_html(data, resp.encoding)
+            from core import page_text
+            page = page_text.read(data, charset)
+            title, body = page.title, page.text
+            more = {"published": page.published, "author": page.author, "whole": page_text.whole(data, charset)}
         elif ctype.startswith("text/") or "json" in ctype or "xml" in ctype:
-            title, body = "", data.decode(resp.encoding or "utf-8", errors="replace")
+            from core.page_text import letters
+            title, body = "", letters(data, charset)
         else:
             raise FetchError(f"not a readable page ({ctype or 'unknown type'})")
     except FetchError:
@@ -195,13 +175,14 @@ def fetch_document(url: str) -> dict:
     body = body.strip()
     if not body:
         raise FetchError("the page has no readable text (it may need a browser)")
-    return {"url": current, "title": title, "text": body}
+    return {"url": current, "title": title, "text": body, **more}
 
 
 def format_page(doc: dict, max_chars: int = 15_000) -> str:
     max_chars = max(2_000, min(40_000, int(max_chars or 15_000)))
     body = doc["text"]
-    text = f"URL: {doc['url']}\nTITLE: {doc.get('title') or ''}\n\n{body[:max_chars]}"
+    dated = "".join(f"{k}: {doc[v]}\n" for k, v in (("PUBLISHED", "published"), ("AUTHOR", "author")) if doc.get(v))
+    text = f"URL: {doc['url']}\nTITLE: {doc.get('title') or ''}\n{dated}\n{body[:max_chars]}"
     if len(body) > max_chars:
         text += f"\n\n[page truncated at {max_chars} of {len(body)} characters]"
     return outcome.untrusted("web", text)

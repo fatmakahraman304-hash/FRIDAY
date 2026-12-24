@@ -128,11 +128,8 @@ def read(p: Path):
         from core import office_read
         yield from office_read.parts(p)
     elif kind in (".html", ".htm"):
-        from bs4 import BeautifulSoup
-        soup = BeautifulSoup(_plain(p), "html.parser")
-        for tag in soup(["script", "style"]):
-            tag.decompose()
-        yield "metin", soup.get_text("\n")
+        from core import page_text
+        yield "metin", page_text.read(p.read_bytes()).text
     else:
         yield "metin", _plain(p)
 

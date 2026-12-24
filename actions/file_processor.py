@@ -49,7 +49,8 @@ def _gemini_client(tier: str = gemini.SMART):
 
 def _detect_type(path: Path) -> str:
     ext = path.suffix.lower().lstrip(".")
-    image_exts = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "svg", "ico"}
+    from core.pictures import KINDS
+    image_exts = {k[1:] for k in KINDS}
     video_exts = {"mp4", "avi", "mov", "mkv", "wmv", "flv", "webm", "m4v", "3gp"}
     audio_exts = {"mp3", "wav", "ogg", "m4a", "aac", "flac", "wma", "opus"}
     code_exts  = {"py", "js", "ts", "jsx", "tsx", "html", "css", "java", "c",
@@ -156,12 +157,6 @@ def _ask_about(path: Path, text: str, action: str, params: dict) -> str:
     return result + part
 
 
-def _picture(path: Path):
-    """The picture as it is seen: a phone writes "turned" beside the pixels, and that note is lost when the picture is saved anew."""
-    from PIL import Image, ImageOps
-    return ImageOps.exif_transpose(Image.open(path))
-
-
 def _how_dark(img) -> float | None:
     """Share of pixels that are (nearly) black, measured on a small copy — so FRIDAY can say a photo is black
     only when it really is, instead of guessing."""
@@ -176,10 +171,7 @@ def _how_dark(img) -> float | None:
 
 
 def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
-    try:
-        from PIL import Image
-    except ImportError:
-        return "Pillow is not installed. Run: pip install Pillow"
+    from core import pictures
 
     action = action or "describe"
 
@@ -187,11 +179,9 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
         try:
             model  = _gemini_client()
             try:
-                img = gemini.to_rgb(Image.open(path))
-                img.load()
-            except Exception as exc:
-                return (f"'{path.name}' resim olarak açılamadı (dosya bozuk ya da yarım inmiş olabilir): "
-                        f"{type(exc).__name__}")
+                img = pictures.flat(pictures.load(path))
+            except pictures.Unseen as exc:
+                return f"Image failed: {exc}."
             dark = _how_dark(img)
             if dark is not None and dark >= 0.995:
                 return (f"'{path.name}' gerçekten neredeyse tamamen siyah (piksellerin %{dark * 100:.1f}'i karanlık). "
@@ -224,9 +214,9 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
         height = int(params.get("height", 0))
         scale  = float(params.get("scale", 0))
         try:
-            img = _picture(path)
-            if img.mode == "P":
-                img = img.convert("RGBA")
+            img = pictures.load(path)
+            if img.mode not in ("RGB", "RGBA", "L", "CMYK", "I;16"):   # a palette has no colours between its colours
+                img = img.convert("RGBA") if img.mode in ("LA", "PA", "La", "RGBa") or "transparency" in img.info else pictures.flat(img)
             w, h = img.size
             if scale:
                 new_size = (int(w * scale), int(h * scale))
@@ -241,21 +231,20 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
             new_size = (max(1, new_size[0]), max(1, new_size[1]))
             if new_size[0] * new_size[1] > 200_000_000:
                 return f"{new_size[0]}x{new_size[1]} is too large a picture to make."
-            out = _output_path(path, f"resized_{new_size[0]}x{new_size[1]}", ".png" if img.mode == "RGBA" and path.suffix.lower() == ".gif" else None)
-            img.resize(new_size, Image.LANCZOS).save(out)
+            out = _output_path(path, f"resized_{new_size[0]}x{new_size[1]}", path.suffix if path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".avif") else ".png")
+            from PIL.Image import Resampling
+            small = img.resize(new_size, Resampling.LANCZOS)
+            small.info = {k: v for k, v in img.info.items() if k == "icc_profile"}       # the colours belong to the pixels
+            pictures.save(small, out)
             return f"Resized from {w}x{h} to {new_size[0]}x{new_size[1]}. Saved: {out.name}"
         except Exception as e:
             return f"Resize failed: {e}"
 
     if action == "convert":
-        fmt = params.get("format", "png").lower().strip(".")
-        fmt_map = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG",
-                   "webp": "WEBP", "bmp": "BMP", "tiff": "TIFF"}
-        pil_fmt = fmt_map.get(fmt, fmt.upper())
+        fmt = str(params.get("format") or "png").lower().strip(". ")
         try:
-            img = gemini.to_rgb(Image.open(path)) if fmt in ("jpg", "jpeg", "bmp", "pdf") else _picture(path)      # these hold no transparency
             out = _output_path(path, "converted", f".{fmt}")
-            img.save(out, pil_fmt)
+            pictures.save(pictures.load(path), out)
             return f"Converted to {fmt.upper()}. Saved: {out.name}"
         except Exception as e:
             return f"Convert failed: {e}"
@@ -263,20 +252,25 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     if action == "compress":
         quality = int(params.get("quality", 70))
         try:
-            img = gemini.to_rgb(Image.open(path))
+            img = pictures.flat(pictures.load(path))
             out = _output_path(path, f"compressed_q{quality}", ".jpg")
-            img.save(out, "JPEG", quality=quality, optimize=True)
+            pictures.save(img, out, quality=max(5, min(95, quality)))
             before = _file_size_str(path)
             after  = _file_size_str(out)
+            if out.stat().st_size >= path.stat().st_size:
+                out.unlink()
+                return f"Not compressed: as JPEG at quality {quality} it would be {after}, no smaller than now ({before}). No file was written; a lower quality or a smaller size (resize) would help."
             return f"Compressed: {before} → {after}. Saved: {out.name}"
         except Exception as e:
             return f"Compress failed: {e}"
 
     if action == "info":
         try:
-            img = Image.open(path)
-            return (f"Image info: {img.format}, {img.size[0]}x{img.size[1]}px, "
-                    f"mode: {img.mode}, size: {_file_size_str(path)}")
+            it = pictures.about(path)
+            more = [said.format(it[k]) for k, said in (("dpi", "{} dpi"), ("taken", "taken {}"), ("camera", "camera {}"), ("place", "taken at {0[0]}, {0[1]}")) if k in it]
+            if it["frames"] > 1:
+                more.append(f"{it['frames']} frames/pages")
+            return f"Image info: {it['format']}, {it['width']}x{it['height']}px, mode: {it['mode']}, size: {_file_size_str(path)}" + "".join(f", {m}" for m in more)
         except Exception as e:
             return f"Info failed: {e}"
 

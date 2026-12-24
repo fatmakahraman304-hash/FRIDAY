@@ -9,7 +9,6 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import fnmatch
-import html
 import ipaddress
 import json
 import os
@@ -631,10 +630,13 @@ class Workspace:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 FRIDAY"})
         opener = urllib.request.build_opener(PublicRedirect())
         with opener.open(req, timeout=20) as r:
-            raw = r.read(600_000).decode("utf-8", errors="replace")
-        text = re.sub(r"(?is)<(script|style|nav|footer|header)[^>]*>.*?</\1>", " ", raw)
-        text = html.unescape(re.sub(r"<[^>]+>", " ", text))
-        return re.sub(r"\s+", " ", text).strip()[:15000]
+            raw, said = r.read(3_000_000), r.headers.get_content_charset() or ""
+            sort = r.headers.get_content_type()
+        from core import page_text
+        if "html" not in sort and b"<html" not in raw[:2000].lower():  # a README, a JSON: its lines as they are
+            return page_text.letters(raw, said).strip()[:15000]
+        page = page_text.read(raw, said)
+        return f"{page.title}\n\n{page.text}".strip()[:15000]
 
 
 # ── brains ───────────────────────────────────────────────────────────────────

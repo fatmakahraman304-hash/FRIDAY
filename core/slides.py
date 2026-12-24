@@ -12,11 +12,12 @@ import math
 import re
 from pathlib import Path
 
+from core import pictures
 from core.swallowed import note as _swallowed
 
 W, H = 13.333, 7.5                                                   # inches, 16:9
 MOST_SLIDES, MOST_PICTURES = 60, 80
-PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+PICTURES = pictures.KINDS
 STYLES = {                                                           # ground, words, quiet words, accent
     "light": ("FFFFFF", "1E2329", "5C6670", "1F6FB2"),
     "dark": ("12161C", "F2F4F6", "A3ADB8", "5BB0F0"),
@@ -77,12 +78,11 @@ def caption(path: Path) -> str:
 
 def usable(pictures: list[Path]) -> tuple[list[Path], list[str]]:
     """(pictures that open, names of those that do not) — before the slides are laid out, so that none stays empty."""
-    from PIL import Image
+    from core.pictures import load
     good, bad = [], []
     for p in pictures:
         try:
-            with Image.open(p) as im:
-                im.load()
+            load(p)
             good.append(p)
         except Exception as exc:
             _swallowed(exc)
@@ -191,11 +191,7 @@ def _picture(path: Path, longest=2400):
     """(bytes for PowerPoint, width, height): upright, not larger than a projector can show."""
     import io
 
-    from PIL import Image
-
-    from core.gemini import to_rgb
-    with Image.open(path) as im:
-        im = to_rgb(im)
+    im = pictures.flat(pictures.load(path))
     im.thumbnail((longest, longest))
     out = io.BytesIO()
     im.save(out, "JPEG", quality=88)

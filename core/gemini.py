@@ -493,28 +493,8 @@ def _is_pil(item) -> bool:
 def to_rgb(img):
     """Any picture → an upright 8-bit RGB picture: phone photos turned by their EXIF tag, transparent PNGs
     on white (not on black), 16-bit and float images scaled to 0–255, CMYK / palette / grey converted."""
-    from PIL import Image, ImageOps
-    try:
-        img = ImageOps.exif_transpose(img)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    mode = img.mode
-    if mode in ("I;16", "I;16B", "I;16L", "I", "F"):
-        import numpy as np
-        a = np.asarray(img, dtype=np.float64)
-        lo, hi = float(np.nanmin(a)), float(np.nanmax(a))
-        a = (a - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(a)
-        img = Image.fromarray(a.clip(0, 255).astype("uint8"), "L")
-        mode = "L"
-    if mode == "P" and "transparency" in img.info:
-        img = img.convert("RGBA")
-        mode = "RGBA"
-    if mode in ("RGBA", "LA", "PA"):
-        rgba = img.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        bg.alpha_composite(rgba)
-        return bg.convert("RGB")
-    return img if mode == "RGB" else img.convert("RGB")
+    from core.pictures import flat
+    return flat(img)
 
 
 def image_part(img):

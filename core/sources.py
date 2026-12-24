@@ -149,7 +149,10 @@ def by_url(url: str) -> dict:
     title = clean(doc.get("title"), 300)
     if not title:
         raise SourceError("sayfanın başlığı yok; başlığı sen söyle")
-    return {"kind": "web", "title": title, "authors": [], "year": None, "site": host, "url": url, "seen": date.today().isoformat()}
+    who, year = clean(doc.get("author"), 80), re.search(r"\b(?:19|20)\d\d\b", str(doc.get("published") or ""))
+    # Only a person's name as the page itself gives it: "Haber Merkezi", an address or the site's own name is no author.
+    person = re.fullmatch(r"[^\W\d_][\w.'’-]*(?: [^\W\d_][\w.'’-]*){1,3}", who) and not re.search(r"(?i)merkez|editör|editor|redaksiyon|staff|admin|haber|ajans|team|news|desk", who) and who.casefold().replace(" ", "") not in host
+    return {"kind": "web", "title": title, "authors": [split_name(who)] if person else [], "year": int(year[0]) if year else None, "site": host, "url": url, "seen": date.today().isoformat()}
 
 
 def search(words: str) -> list[dict]:

@@ -663,20 +663,7 @@ Return JSON only: {"plan": {...}, "read": "one Turkish sentence: what you read",
 The plan format:
 """
 
-READ_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
-            ".bmp": "image/bmp", ".gif": "image/gif", ".heic": "image/heic", ".pdf": "application/pdf"}
-TEXT_EXT = (".txt", ".md", ".docx", ".rtf")
-
-
-def docx_text(path: Path) -> str:
-    """The words of a Word file, paragraphs and table cells — read from its XML, no Word library needed."""
-    import html
-    import zipfile
-    with zipfile.ZipFile(path) as z:
-        xml = z.read("word/document.xml").decode("utf-8", errors="replace")
-    pieces = re.findall(r"<w:t[^>]*>([^<]*)</w:t>|(</w:p>)|(</w:tc>)", xml)
-    text = "".join(t if t else ("\n" if p else " | ") for t, p, _c in pieces)
-    return html.unescape(text)
+TEXT_EXT = (".txt", ".md", ".docx", ".docm", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".pptx", ".ppt", ".odp", ".html", ".htm")       # a brief, or the programme as a table
 
 
 def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list, str]:
@@ -690,26 +677,24 @@ def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list
     if not path.is_file():
         raise ValueError(f"Dosya bulunamadı: {path}")
     ext = path.suffix.lower()
-    if ext in READ_EXT:
+    if ext == ".pdf":
         data = path.read_bytes()
         if len(data) > 18_000_000:
             raise ValueError(f"{path.name} çok büyük ({len(data) // 1_000_000} MB); daha küçük bir tarama gönder.")
-        if ext in (".bmp", ".gif", ".heic"):
-            from PIL import Image
-            import io
-            buf = io.BytesIO()
-            Image.open(path).convert("RGB").save(buf, "JPEG", quality=92)
-            data, mime = buf.getvalue(), "image/jpeg"
-        else:
-            mime = READ_EXT[ext]
-        return [types.Part.from_bytes(data=data, mime_type=mime)], path.name
+        return [types.Part.from_bytes(data=data, mime_type="application/pdf")], path.name
+    from core import pictures
+    if ext in pictures.KINDS:
+        # A sketch photographed sideways has to stand upright before the model measures it, and a large scan is made smaller, not refused.
+        import io
+        im = pictures.flat(pictures.load(path))
+        im.thumbnail((3072, 3072))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=92)
+        return [types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")], path.name
     if ext in TEXT_EXT:
-        if ext == ".docx":
-            text = docx_text(path)
-        else:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        return [f"MATERIAL ({path.name}):\n{text[:60000]}"], path.name
-    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, Word ya da metin gönder).")
+        from core import office_read
+        return [f"MATERIAL ({path.name}):\n{office_read.text(path).strip()[:60000]}"], path.name
+    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, Word, Excel, sunu ya da metin gönder).")
 
 
 _NUM = r"(\d+(?:[.,]\d+)?)"

@@ -93,7 +93,7 @@ class Files(unittest.TestCase):
     def test_an_earlier_result_is_never_written_over(self):
         from PIL import Image
         p = self.dir / "cephe.png"
-        Image.new("RGB", (40, 20)).save(p)
+        Image.effect_noise((200, 100), 80).convert("RGB").save(p)       # large enough that a JPEG of it is smaller
         (self.dir / "v.json").write_text("{}")
         (self.dir / "k.py").write_text("x=1")
         for path, action, more in ((p, "resize", {"width": 20}), (p, "convert", {"format": "jpg"}), (p, "compress", {}),
