@@ -18,6 +18,7 @@ class HumanReasons(unittest.TestCase):
             ("Could not write file: [Errno 28] No space left on device", "disk dolu"),
             ("Resize failed: [Errno 2] No such file or directory: '/home/a/resim.png'", "resim.png bulunamadı"),
             ('status=failed action=x reason="<urlopen error timed out>" -- This did NOT happen.', "zamanında cevap gelmedi"),
+            (outcome.crashed("x", OSError("[WinError 10061] No connection could be made")), "bağlantıyı kabul etmedi"),
             ("Tool 'x' failed: [WinError 10061] No connection could be made", "bağlantıyı kabul etmedi"),
         ):
             said = outcome.result_text("x", raw)

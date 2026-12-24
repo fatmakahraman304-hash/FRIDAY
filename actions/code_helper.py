@@ -619,7 +619,7 @@ Be specific and actionable. If you see an error message, quote it exactly."""
 
         response = gemini.call(contents, tier=gemini.SMART, timeout_ms=45_000)
         if response is None:
-            return "Sir, I couldn't reach Gemini to analyse that screenshot."
+            return "status=failed Ekran görüntüsünü inceleyecek modele ulaşamadım; hiçbir şeyi değiştirmedim."
 
         analysis = (response.text or "").strip()
         print(f"[Code] ✅ Screen analysis complete")

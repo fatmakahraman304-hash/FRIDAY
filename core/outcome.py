@@ -186,6 +186,13 @@ def failed(action: str, reason: str, /, **facts: Any) -> str:
     )
 
 
+def crashed(action: str, exc: BaseException) -> str:
+    """The tool itself broke. What it had done until then is not known, so neither success nor a clean failure is claimed."""
+    return _line(FAILED, action, {"reason": plain_reason("failed: " + (str(exc) or type(exc).__name__)).removeprefix("failed: ")[:200], "tool": "broke off halfway"}) + (
+        " -- Do NOT say it is done: it stopped in the middle. Tell the user in one plain sentence in their own language, without the "
+        "error's own words, and offer to try again or another way.")
+
+
 def started(action: str, /, **facts: Any) -> str:
     """It is under way on a background thread, and the result will follow.
 

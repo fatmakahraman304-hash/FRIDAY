@@ -18,7 +18,7 @@ TOOLS = ["habits", "sources", "flashcards", "file_tidy", "folder_backup", "prese
 JUNK = ["", None, " ", "x" * 5000, "🏠\u202e\x00", "'; DROP TABLE", 0, -1, 1e308, "nan", "inf", "-0", True, [], ["a"], {"a": 1}, "2026-02-30", "../../etc/passwd",
         "bozuk.ifc", "bos.pdf", "a.txt", "b.docx", "%s%n", "[]", "{}", "{", "hepsi", "12,500", "31.02"]
 RAW = re.compile(r"Traceback|has no attribute|could not convert|unsupported operand|invalid literal|index out of range|NoneType|not subscriptable|\[Errno|"
-                 r"KeyError|must be (a |an )?(str|string|real|int)|not iterable|codec can't|cannot unpack|unhashable|not supported between|plugin failed|embedded null|"
+                 r"KeyError|must be (a |an )?(str|string|real|int)|not iterable|codec can't|cannot unpack|unhashable|not supported between|broke off halfway|embedded null|"
                  r"cannot convert float|out of range|bad operand|not all arguments")
 
 

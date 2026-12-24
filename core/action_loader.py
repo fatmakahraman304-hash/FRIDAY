@@ -177,7 +177,7 @@ class ActionRegistry:
         except Exception as e:
             self._logger(f"Action '{name}' crashed during run(): {e}")
             traceback.print_exc()
-            return f"Tool '{name}' failed: {e}"
+            return outcome.crashed(name, e)
 
 
 def coerce_parameters(parameters, schema: dict | None) -> dict:

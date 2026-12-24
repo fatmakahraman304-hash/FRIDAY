@@ -1842,7 +1842,8 @@ class FridayLive:
     def speak_error(self, tool_name: str, error: str):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"Sir, {tool_name} encountered an error. {short}")
+        self.speak(f"[TOOL_ERROR] The tool {tool_name} broke off with an error ({short}). Say it to the user in one plain sentence in their language, "
+                   "without the tool's name or the error's own words, and offer to try again. Do not claim that anything was done.")
 
     def _build_config(self) -> types.LiveConnectConfig:
         from datetime import datetime
@@ -3151,7 +3152,7 @@ class FridayLive:
                     result = f"Unknown tool: {name}"
 
         except Exception as e:
-            result = f"Tool '{name}' failed: {e}"
+            result = outcome.crashed(name, e)
             traceback.print_exc()
             self.speak_error(name, e)
 

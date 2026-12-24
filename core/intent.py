@@ -286,7 +286,9 @@ def kind(text: str) -> str:
 def is_statement(text: str) -> bool:
     """The user told something about the world ("o dosyayı ben silmiştim"), nothing to do about it."""
     t = " ".join(re.findall(r"[\w']+", _norm(text)))
-    return kind(text) == "chat" and len(t.split()) >= 3 and _told(t)
+    words = t.split()
+    short = len(words) == 2 and words[0] not in ("evet", "tamam", "olur", "peki", "aynen", "tabii", "tabi", "ok", "tamamdir")       # "evet onayladım" is a yes
+    return kind(text) == "chat" and (len(words) >= 3 or short) and _told(t)
 
 
 ACTS = {"task", "feedback"}

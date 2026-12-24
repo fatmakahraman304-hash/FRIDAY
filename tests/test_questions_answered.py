@@ -74,7 +74,8 @@ CHANGES = [("send_message", {}), ("file_controller", {"action": "delete"}), ("ex
            ("apps", {"action": "run", "tool_slug": "GMAIL_GET_AND_DELETE"}), ("disk_cleanup", {"action": "clean"}), ("architect", {"action": "edit"}), ("timers", {"action": "cancel"})]
 WRITTEN = {"Ahmet'e yaz geç kalıyorum": True, "anneme mesaj at akşam geliyorum": True, "Ahmet'e yaz yarın geliyor mu": True, "friday Ayşe'ye söyle toplantı iptal oldu": True,
            "babama whatsapptan yaz ekmek alacağım": True, "gruba yaz yarın ders yok": True, "Ahmet'e yaz dedim ama yazmadın": False, "anneme yaz demiştim": False, "Ahmet'e yaz mı dedin": False,
-           "Ali bana mesaj attı geliyormuş": False, "Ahmet'e yazmış mıydık": False}
+           "Ali bana mesaj attı geliyormuş": False, "Ahmet'e yazmış mıydık": False,
+           "annem kapatmış": False, "mesajı gönderdim": False, "evet onayladım": True, "gönder dedim": True}
 
 
 class Questions(unittest.TestCase):
