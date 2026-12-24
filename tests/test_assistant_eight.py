@@ -149,11 +149,11 @@ class SelfCheck(Home):
             rooms[0]["rect"][2] = x1
             rooms[1]["rect"][0] = x1
             return self.edited(rooms=rooms)
-        self.assertEqual(verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(2.5)), [])
+        self.assertEqual(verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(0.1)), [])
         self.assertTrue(any("1 m istendi" in p for p in
-                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(1.9))))
+                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(-0.5))))
         self.assertTrue(any("büyümemiş" in p for p in
-                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(0.5))))
+                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(-1.9))))
 
     def test_a_removed_room_nobody_mentioned(self):
         rooms = [r for r in architect.SAMPLE["rooms"] if r["name"] != "WC"]

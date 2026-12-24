@@ -41,6 +41,57 @@ def _plans(_tmp):
     return True, f"mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam {area:.0f} m²"
 
 
+@trial("arch_doors")
+def _doors(_tmp):
+    """Every room of the sample has its door clear of the stair; a door changes by the words said, with no model; a room with none is named."""
+    from plugins import _blender_brain as brain, architect as ar
+    from plugins._arch_layout import Building, doors_of
+    plan = _plan()
+    b = Building(plan)
+    x0, y0, x1, y1 = b.stairs
+    for f in b.levels:
+        met = {n for w in f.walls for o in w.openings for n in o.rooms}
+        need(met == {r["name"] for r in f.rooms}, f"{f.level}. katta kapısız oda: {', '.join({r['name'] for r in f.rooms} - met)}")
+        for w in (w for w in f.walls if not w.side):
+            for o in w.openings:
+                tip = w.point(o.u, o.side * (w.t / 2 + o.width / 2))
+                need(o.leaf == "none" or not (x0 < tip[0] < x1 and y0 < tip[1] < y1), f"kapı merdivene açılıyor: {o.rooms}")
+    need(not b.door_notes, "; ".join(b.door_notes))
+    with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
+        slid = brain.edit_plan(plan, "banyo kapısı sürgülü olsun")
+        need(doors_of(slid)[(1, frozenset(("Banyo", "Koridor")))][0] == "slide" and slid["rooms"] == plan["rooms"], "kapı sürgülü olmadı")
+        shut = brain.edit_plan(plan, "WC kapısını kaldır")
+        need(any("WC: kapısız" in n for n in ar.check(shut)), "kapısız kalan oda söylenmedi")
+        try:
+            brain.edit_plan(plan, "salon ile WC arasına kapı koy")
+            need(False, "ortak duvarı olmayan iki oda arasına kapı kondu")
+        except ValueError as exc:
+            need("ortak duvar" in str(exc), f"neden söylenmedi: {exc}")
+    return True, f"{len(doors_of(plan))} iç kapı yerinde; sürgülü yapma, kaldırma sözle oldu, olmayacak kapı nedeniyle söylendi"
+
+
+@trial("arch_own_plan", "cevap vermeyen model")
+def _own_plan(_tmp):
+    """No model answers: the size, floors and rooms said are composed into a plan that passes every check, and the answer says so."""
+    from plugins import _arch_templates as ready, _blender_brain as brain, architect as ar
+    from plugins._arch_layout import Building
+    for text, want in (("6x8 metre küçük ev", (6, 8, 1)), ("12x9 metre dubleks ev 3 yatak odası", (12, 9, 2)), ("4 katlı 3+1 apartman", (26, 12, 4)), ("14'e 10 metre 3 katlı ofis", (14, 10, 3))):
+        p = ready.fallback_plan(text)
+        need((p["width"], p["depth"], p["floors"]) == want, f"“{text}” → {p['width']}×{p['depth']}, {p['floors']} kat")
+        wrong = brain.check_plan(p) + Building(p).door_notes
+        need(not wrong, f"“{text}”: {'; '.join(wrong[:2])}")
+    with patch("core.gemini.as_json", return_value=None):
+        folder, plan, files = ar.new_project("12x9 metre iki katlı 3+1 ev")
+        need("hiçbir model plan veremedi" in ar._summary(folder, plan, files), "planı kendisinin kurduğu söylenmedi")
+        made = None
+        try:
+            made = ar.new_project("ferah bir ev")
+        except ValueError as exc:
+            need("üretilemedi" in str(exc) or "kuramadım" in str(exc), f"neden söylenmedi: {exc}")
+        need(made is None, "ölçüsüz istekten ev uyduruldu")
+    return True, "4 tarif ölçüsüyle kuruldu, kendi planı olduğu söylendi; ölçüsüz istekten ev uydurulmadı"
+
+
 @trial("arch_rules")
 def _rules(_tmp):
     """A rule the user taught is kept and used; every change is a new version; the check finds a too small room."""

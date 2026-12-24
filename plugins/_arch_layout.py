@@ -1175,10 +1175,9 @@ class DoorPlan:
             open_ = bool(p.unit) == bool(q.unit) and (pair <= {"hub", "stair"} or pair in ({"living", "stair"}, {"dining", "living"}, {"dining", "kitchen"}))
             kind = "none" if open_ else "swing"
         width = {"none": 1.4, "double": 1.6, "slide": 0.9}.get(kind) or (1.0 if bool(p.unit) != bool(q.unit) else 0.8 if pair & {"bath", "store", "dress"} else 0.9)
-        try:
-            width = min(4.0, max(0.7, float(wish["width"]))) if wish.get("width") else width
-        except (TypeError, ValueError):
-            pass
+        said = str(wish.get("width") or "").replace(",", ".")
+        if re.fullmatch(r"\d+(?:\.\d+)?", said):
+            width = min(4.0, max(0.7, float(said)))
         return kind, width
 
     @staticmethod

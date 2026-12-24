@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-254 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+257 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -222,6 +222,9 @@
 - IFC4 BIM, SketchUp Ruby, OBJ
 - Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)
+- İç kapılar: köşeye, merdivenden uzağa; “banyo kapısı sürgülü olsun” ile değişir
+- Oda geçişleri: yalnız başka odadan girilen, kapısız kalan oda söylenir — `architect/check`
+- Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
 - Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
