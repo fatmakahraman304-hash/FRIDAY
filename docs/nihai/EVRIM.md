@@ -362,6 +362,37 @@ kendi denemeleridir; telefonun denemesi 67 istekten 81'e çıktı.
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek ampul, gerçek WhatsApp ve Telegram, telefon uygulamasının yeni sürümü,
 OneDrive'a taşınmış gerçek Masaüstü: sahibinin evinde birlikte denenecek.
 
+## Döngü 19 — Sözden sonuca bütün yol, ve işlerin ters gittiği anlar (24.12.2026)
+
+Sahibinin isteği: "sistem denetimindeki her şeyi güçlendir, iyileştir, sağlamlaştır."
+
+**Yöntem.** Araçlar tek tek değil, gerçek konuşma yolundan geçirildi: söz, modelin çağrısı, kapılar, ekrandaki soru, sözlü
+"evet", sonra söylenen. Ardından işleri bozan şeyler verildi: bozuk kayıt, yarım dosya, cevap vermeyen servis, aynı anda gelen işler.
+
+**En önemli bulgular (düzeldi).**
+- "Evet" dedikten sonra çoğu işin sonucu söylenmiyordu, yalnız günlüğe yazılıyordu: takvim okunuyor, disk temizleniyor, FRIDAY susuyordu.
+  Şimdi sonucu söyler, ekranda "hayır"a basılınca da bilir. İşinin ortasında soran ajanlar kendi raporunu verir.
+- Yapılamayan iş ekranda yeşil tik alıyordu ("Kur alınamadı", "açılamadı") ve FRIDAY bundan yanlış ders çıkarıyordu
+  ("İzmir olmadı, Ankara oldu"). Artık başarısızlık başarısızlık olarak görünür; internet kesintisi ders olmaz.
+- "Çayı durdur" sözü yanlış alan adıyla gelince bütün sayaçları durdurabiliyordu. Değer doğru alana taşınır; taşınamazsa hiçbir şey silinmez.
+- "Sakın silme", "hayır, gönderme" sözünün ardından gelen silme ve gönderme çağrısı durdurulur.
+- Bir cihazın ortak hafızaya yazdığı tek bozuk satır, bütün cihazların komutunu ve hatırlatıcısını durduruyordu. Artık her parça ayrı.
+- Telefon sayfası cevap vermeyen isteği sonsuza dek bekliyordu (Wi-Fi'den mobile geçince) ve bozuk bir hatırlatıcı kaydıyla hiç açılmıyordu.
+- Aynı saniyede yazılan iki şantiye notundan biri kayboluyordu.
+- Sunucudaki ikinci FRIDAY'in dosya listesi eksikti, kurulumu duruyordu. Bir test onu artık yalnız kendi dosyalarıyla başlatıp kullanıyor.
+
+**Üstüne konuşma.** Yeniden açılınca ilk bir buçuk saniye ölçmeye gidiyordu ve ilk cümle kesilemiyordu. Mikrofon, hoparlör ve ses
+düzeyi aynıysa odayı hatırlar: üretilmiş sesle ilk cümle yarım saniyede kesildi. Gerçek odada denenmedi.
+
+**Yeni ortak parçalar.** `core/statefile.py: fit` kayıtlı veriyi beklenen biçime getirir, bozuk satırı atlar, sağlamları okur (18 yer
+kullanıyor; 581 ayrı çökme biçimi 0 oldu). `core/file_health.py` açılmayan dosyanın nedenini söyler: boş, yarım, parolalı, uzantısı yanlış.
+`web/steady.js` telefonda isteklere süre koyar ve deposunu güvenle okur. Kendi notlarını silmeye sözlü "evet" yeter; kapatma, program,
+paket, izin ve para yine ekrandan onaylanır.
+
+**Denetime eklenen.** 247 satır 253 oldu; dört yeni deneme: bütün konuşma yolu, bozuk kayıt, açılmayan dosya, bozuk depolu telefon.
+
+**Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

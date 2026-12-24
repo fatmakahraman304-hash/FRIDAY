@@ -48,6 +48,15 @@ class NothingLostAtOnce(unittest.TestCase):
         together(lambda i: meeting.heard(f"satır {i}"), 20)
         self.assertEqual(len(meeting.load()["lines"]), 20)
 
+    def test_site_notes_of_the_same_second(self):
+        from memory import memory_manager as mm
+        from plugins import site_diary
+        for name in ("MEMORY_PATH", "BACKUP_PATH", "ARCHIVE_PATH", "_LEGACY_MEMORY_PATH"):
+            self.swap(mm, name, self.dir / f"{name}.json")
+        together(lambda i: site_diary.run({"action": "add", "project": "Yalı", "text": f"not {i}"}), 12)
+        kept = [k for k in mm.load_memory()["notes"] if k.startswith("şantiye")]
+        self.assertEqual(len(kept), 12)
+
     def test_a_sentence_written_while_the_summary_is_made_stays(self):
         self.swap(meeting, "_path", lambda: self.dir / "m.json")
         self.swap(meeting, "write_docx", lambda data, folder: self.dir / "x.docx")

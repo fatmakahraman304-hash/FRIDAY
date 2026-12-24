@@ -319,7 +319,7 @@
     const _sessionKey = sessionStorage.getItem('friday_key');
     if (!selfToken) location.replace('/login');
 
-    const _load = (store, k) => { try { return JSON.parse(store.getItem(k) || '{}'); } catch { return {}; } };
+    const _load = (store, k) => { try { const v = JSON.parse(store.getItem(k) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
     const peers   = _load(localStorage, 'friday_peers');      // id -> {url, dev, name}
     const peerTok = _load(sessionStorage, 'friday_peer_tok'); // id -> token
     const _savePeers = () => { localStorage.setItem('friday_peers', JSON.stringify(peers));
