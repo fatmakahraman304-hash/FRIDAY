@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from core.trials import need, trial
-from core.trials._kit import Mock, Screen, approve, patch, picture, use
+from core.trials._kit import Mock, Screen, approve, grid, paper, patch, picture, use
 
 
 @trial("files")
@@ -42,20 +42,7 @@ def _files(_tmp):
 def _pdf_word(tmp):
     """A real PDF is read, turned into Word, and the Word file is opened again."""
     from docx import Document
-    from PIL import Image, ImageDraw
-    del Image, ImageDraw
-    pdf = tmp / "teknik şartname.pdf"
-    body = b"BT /F1 14 Tf 72 720 Td (Beton sinifi C30 olacaktir) Tj ET"
-    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-            b"<< /Length %d >>\nstream\n" % len(body) + body + b"\nendstream", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    out, at = b"%PDF-1.4\n", []
-    for i, o in enumerate(objs, 1):
-        at.append(len(out))
-        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
-    x = len(out)
-    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % a for a in at)
-    pdf.write_bytes(out + b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % x)
+    pdf = paper(tmp / "teknik şartname.pdf", [[(72, 120, 14, "Beton sınıfı C30 olacaktır")]])
     text = use("file_processor", {"file_path": str(pdf), "action": "extract_text"}, Screen())
     got = text + " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in tmp.glob("*.txt"))
     need("C30" in got, f"PDF okunamadı: {text[:140]}")
@@ -66,6 +53,52 @@ def _pdf_word(tmp):
     text = use("file_processor", {"file_path": str(made[0]), "action": "word_count"}, Screen())
     need(any(ch.isdigit() for ch in text), f"Word okunamadı: {text[:120]}")
     return True, "PDF okundu, Word'e çevrildi, Word yeniden açıldı"
+
+
+@trial("pdf_read")
+def _pdf_read(tmp):
+    """Two columns, a form that was filled in and a note a teacher left on the page: all of it reaches her, in order."""
+    from core import pdf_text
+    left, right = ["Ön bahçe mesafesi", "beş metreden az", "olamaz."], ["Yan bahçe için", "bu ölçü üç", "metredir."]
+    note = "FEFF" + "Merdiven kaçış yönüne açılmıyor".encode("utf-16-be").hex()
+    pdf = paper(tmp / "yönetmelik.pdf", [[(60, 100 + 14 * n, 11, t) for n, t in enumerate(left)] + [(320, 100 + 14 * n, 11, t) for n, t in enumerate(right)]
+                                         + [(60, 300, 11, "Ada / parsel :"), (80, 320, 11, "Bodrum var")]], {1: [
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /V (142 / 7) /Rect [150 538 300 552] /DA (/F1 10 Tf 0 g) >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (b) /V /Yes /AS /Yes /Rect [60 518 72 530] /AP << /N << /Yes << >> /Off << >> >> >> >>",
+        f"<< /Type /Annot /Subtype /Text /Contents <{note}> /Rect [400 500 420 520] >>"]})
+    text = pdf_text.pages(pdf)[0]
+    need(text.split()[:14] == " ".join(left + right).split(), f"iki sütunu karıştırdı: {text[:140]}")
+    need("Ada / parsel: 142 / 7" in text and "[x] Bodrum var" in text, f"formda yazılanı görmedi: {text[-200:]}")
+    need("Merdiven kaçış yönüne açılmıyor" in text, "sayfaya bırakılan notu görmedi")
+    said = use("file_processor", {"file_path": str(pdf), "action": "extract_text"}, Screen())
+    saved = "".join(p.read_text(encoding="utf-8") for p in tmp.glob("*.txt"))
+    need("142 / 7" in said + saved, f"dosya aracı aynı metni vermedi: {said[:140]}")
+    return True, "iki sütunu sırasıyla okudu; formda doldurulanı, işaretli kutuyu ve sayfadaki notu gördü"
+
+
+@trial("pdf_tables")
+def _pdf_tables(tmp):
+    """A bill of quantities on two pages and one without lines: to Excel with numbers that add up, to Word as a table."""
+    from docx import Document
+    from openpyxl import load_workbook
+    head = ["Kalem", "Birim", "Miktar", "Tutar"]
+    one, two = [head, ["Beton C30", "m³", "42,5", "148.750 TL"], ["Demir", "ton", "3,8", "102.600 TL"], ["Tuğla", "m²", "186", "55.800 TL"]], [head, ["Seramik", "m²", "145", "87.000 TL"]]
+    bare = [["Oda", "Alan", "Kat"], ["Salon", "32,4", "Zemin"], ["Mutfak", "14,2", "Zemin"], ["Oda 1", "12,8", "Birinci"]]
+    pdf = paper(tmp / "keşif özeti.pdf", [[(72, 90, 14, "Keşif özeti"), *grid(one, top=720)], [*grid(two, top=60), (72, 200, 11, "Mahal listesi"), *grid(bare, top=260, lines=False), (72, 500, 11, "KDV dahil değildir.")]])
+    said = use("file_processor", {"file_path": str(pdf), "action": "to_excel"}, Screen())
+    made = list(tmp.glob("*.xlsx"))
+    need(made and "2 table(s)" in said, f"iki tabloyu bulmadı: {said[:160]}")
+    book = load_workbook(made[0])
+    first, second = book.worksheets
+    need([c.value for c in first["A"]] == ["Kalem", "Beton C30", "Demir", "Tuğla", "Seramik"], "sayfayı aşan tabloyu birleştirmedi")
+    need(sum(c.value for c in first["D"][1:]) == 394150 and second["B2"].value == 32.4, "sayıları sayı olarak yazmadı")
+    use("file_processor", {"file_path": str(pdf), "action": "to_word"}, Screen())
+    doc = Document(str(next(tmp.glob("*.docx"))))
+    need(len(doc.tables) == 3 and doc.tables[0].cell(1, 0).text == "Beton C30" and any("KDV" in p.text for p in doc.paragraphs), "Word'e tablo olarak geçmedi")
+    plain = paper(tmp / "yazı.pdf", [[(72, 100, 12, "Burada tablo yok.")]])
+    said = use("file_processor", {"file_path": str(plain), "action": "to_excel"}, Screen())
+    need("No table" in said and len(list(tmp.glob("*.xlsx"))) == 1, "tablo yokken dosya yaptı")
+    return True, "sayfayı aşan ve çizgisiz tablolar Excel'e sayı olarak, Word'e tablo olarak geçti; tablosuz dosyada bulamadığını söyledi"
 
 
 @trial("word_edit")

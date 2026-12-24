@@ -50,20 +50,8 @@ class Unseen(unittest.TestCase):
         w.add_blank_page(100, 100)
         w.write(str(pdf))
 
-        class Page:
-            def extract_text(self, *_a, **_k):
-                return BAD
-
-        class Doc:
-            pages = [Page()]
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_a):
-                pass
-        import pdfplumber
-        with patch.object(pdfplumber, "open", lambda *_a, **_k: Doc()):
+        from core import pdf_text
+        with patch.object(pdf_text, "_read", lambda *_a: [(BAD, "")]):
             said = file_processor._process_pdf(pdf, "to_word", {}, lambda *_a: None) if hasattr(file_processor, "_process_pdf") else None
         self.assertIsNotNone(said)
         self.assertIn(GOOD, self.word(next(self.tmp.glob("*.docx"))))

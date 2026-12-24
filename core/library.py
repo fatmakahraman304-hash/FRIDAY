@@ -118,13 +118,15 @@ def read(p: Path):
     """[(place, text)] of one file: the place is what the user would look for — a page, a sheet, a slide, a heading."""
     kind = p.suffix.lower()
     if kind == ".pdf":
-        from pypdf import PdfReader
-        doc = PdfReader(str(p))
-        if doc.is_encrypted and not doc.decrypt(""):
-            raise ValueError("parolalı PDF")
-        texts = [page.extract_text() or "" for page in doc.pages]
-        scans = [i for i, t in enumerate(texts, 1) if len(t.strip()) < 5 and _has_picture(doc.pages[i - 1])]
-        from core import pdf_ocr
+        from core import pdf_ocr, pdf_text
+        texts = pdf_text.pages(p)
+        scans = [i for i, t in enumerate(texts, 1) if len(t.strip()) < 5]
+        if scans:
+            from pypdf import PdfReader
+            doc = PdfReader(str(p))
+            if doc.is_encrypted:
+                doc.decrypt("")
+            scans = [i for i in scans[:4 * MAX_SCANS] if _has_picture(doc.pages[i - 1])]
         seen = pdf_ocr.read(p, scans[:MAX_SCANS])
         for i, t in enumerate(texts, 1):
             yield (f"sayfa {i} ({pdf_ocr.MARK})", seen[i]) if seen.get(i, "").strip() else (f"sayfa {i}", t)

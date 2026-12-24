@@ -100,17 +100,13 @@ def _text_from_html(raw: bytes, encoding: str | None) -> tuple[str, str]:
 
 
 def _text_from_pdf(data: bytes) -> str:
-    import pdfplumber
+    from core import pdf_text
 
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as fh:
         fh.write(data)
         tmp = Path(fh.name)
     try:
-        out = []
-        with pdfplumber.open(str(tmp)) as pdf:
-            for page in pdf.pages[:40]:
-                out.append(page.extract_text() or "")
-        return "\n\n".join(out).strip()
+        return "\n\n".join(pdf_text.pages(tmp, 40)).strip()
     finally:
         try:
             tmp.unlink()

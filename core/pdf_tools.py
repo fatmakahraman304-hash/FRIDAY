@@ -6,11 +6,14 @@ counted before anyone is told it is ready.
 """
 from __future__ import annotations
 
+import functools
 import io
 import os
 import re
+import threading
 from pathlib import Path
 
+from core import pdf_text
 from core.swallowed import note as _swallowed
 
 PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -35,10 +38,37 @@ def size(n: int) -> str:
     return f"{n / 1048576:.1f} MB".replace(".", ",") if n >= 104858 else f"{max(1, round(n / 1024))} KB"
 
 
+_mend = threading.local()
+
+
+def _mending(work):
+    """A file with a broken corner opens and then fails halfway. The work is done once more on copies PDFium has written anew; if that
+    fails too, the user hears what to do instead of a line out of the library."""
+    @functools.wraps(work)
+    def twice(*args, **kwargs):
+        try:
+            return work(*args, **kwargs)
+        except (PdfError, OSError):
+            raise
+        except Exception as exc:
+            _swallowed(exc)
+        _mend.on = True
+        try:
+            return work(*args, **kwargs)
+        except (PdfError, OSError):
+            raise
+        except Exception as exc:
+            _swallowed(exc)
+            raise PdfError("dosyanın içinde bozuk bir yer var; tarayıcıda açıp 'Yazdır → PDF olarak kaydet' ile yeni bir kopyasını çıkar, onunla yapayım") from None
+        finally:
+            _mend.on = False
+    return twice
+
+
 def _open(path: Path):
     from pypdf import PdfReader
     try:
-        doc = PdfReader(str(path))
+        doc = PdfReader(pdf_text.anew(path) if getattr(_mend, "on", False) else str(path))
         if doc.is_encrypted and not doc.decrypt(""):
             raise PdfError(f"{path.name} parolalı; önce parolasını kaldır")
         n = len(doc.pages)
@@ -61,7 +91,7 @@ def _write(writer, out: Path, pages: int) -> Path:
     try:
         with open(part, "wb") as f:
             writer.write(f)
-        if len(_open(part).pages) != pages:
+        if pdf_text.count(part) != pages:
             raise PdfError("yazılan dosyanın sayfa sayısı tutmadı; bırakmadım")
         os.replace(part, out)
     finally:
@@ -110,6 +140,7 @@ def _picture_page(path: Path) -> bytes:
         raise PdfError(f"{path.name} resim olarak açılamadı") from None
 
 
+@_mending
 def merge(files: list[Path], name: str = "") -> tuple[Path, int]:
     """PDFs and pictures, in the order given, as one PDF."""
     from pypdf import PdfReader, PdfWriter
@@ -131,6 +162,7 @@ def merge(files: list[Path], name: str = "") -> tuple[Path, int]:
     return _write(writer, files[0].with_name((clean or files[0].stem + " birleşik") + ".pdf"), n), n
 
 
+@_mending
 def extract(path: Path, pages: str) -> tuple[Path, int]:
     from pypdf import PdfWriter
     doc, writer = _open(path), PdfWriter()
@@ -141,6 +173,7 @@ def extract(path: Path, pages: str) -> tuple[Path, int]:
     return _write(writer, path.with_name(f"{path.stem} s{label}.pdf"), len(want)), len(want)
 
 
+@_mending
 def drop(path: Path, pages: str) -> tuple[Path, int]:
     from pypdf import PdfWriter
     doc, writer = _open(path), PdfWriter()
@@ -153,6 +186,7 @@ def drop(path: Path, pages: str) -> tuple[Path, int]:
     return _write(writer, path.with_name(f"{path.stem} kısaltılmış.pdf"), len(left)), len(left)
 
 
+@_mending
 def rotate(path: Path, degrees: int, pages: str = "") -> tuple[Path, int]:
     from pypdf import PdfWriter
     if degrees % 90 or not degrees % 360:
@@ -171,7 +205,12 @@ def _smaller(path: Path, quality: int, side: int) -> bytes:
     writer = PdfWriter(clone_from=_open(path))
     done = set()
     for page in writer.pages:
-        for img in page.images:
+        try:
+            pictures = list(page.images)
+        except Exception as exc:                              # one page whose pictures cannot be read keeps them as they are
+            _swallowed(exc)
+            continue
+        for img in pictures:
             ref = getattr(img, "indirect_reference", None)
             key = getattr(ref, "idnum", None)
             if key is None or key in done:
@@ -192,13 +231,17 @@ def _smaller(path: Path, quality: int, side: int) -> bytes:
             except Exception as exc:                          # one odd picture does not stop the rest
                 _swallowed(exc)
     for page in writer.pages:
-        page.compress_content_streams()
+        try:
+            page.compress_content_streams()
+        except Exception as exc:
+            _swallowed(exc)
     writer.compress_identical_objects()
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
 
 
+@_mending
 def compress(path: Path, target_mb: float | None = None) -> tuple[Path | None, int, int, bool]:
     """(new file or None, size before, size after, under the target?). Pictures are made only as small as the target needs."""
     from pypdf import PdfReader

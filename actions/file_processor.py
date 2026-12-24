@@ -3,7 +3,7 @@ file_processor.py — FRIDAY Universal File Processor
 
 Supported types:
   image   → describe, ocr, resize, convert, compress, crop
-  pdf     → summarize, extract_text, extract_pages, to_word
+  pdf     → summarize, extract_text, extract_pages, to_word, to_excel
   docx    → summarize, extract_text, reformat, translate_hint
   txt/md  → summarize, reformat, translate_hint, word_count
   csv     → analyze, filter, sort, convert, stats
@@ -114,16 +114,11 @@ def _text_of(path: Path, file_type: str) -> str:
 
 
 def _pdf_text(path: Path) -> str:
-    import pypdf
-    book = pypdf.PdfReader(path)
-    if book.is_encrypted and not book.decrypt(""):
-        raise Unreadable(f"'{path.name}' parolalı; parolasız bir kopyasını ver.")
+    from core import pdf_text
     try:
-        import pdfplumber
-        with pdfplumber.open(path) as pdf:
-            text = "\n".join(page.extract_text() or "" for page in pdf.pages)
-    except ImportError:
-        text = "\n".join(page.extract_text() or "" for page in book.pages)
+        text = "\n".join(pdf_text.pages(path))
+    except pdf_text.Locked:
+        raise Unreadable(f"'{path.name}' parolalı; parolasız bir kopyasını ver.") from None
     if not text.strip():                                           # a scan: read with Windows' own recognition, where there is one
         try:
             from core.library import read
@@ -321,17 +316,80 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
 
     return _process_image(path, "describe", {"instruction": f"{action}: {params}"})
 
+def _with_tables(path: Path, text: str) -> list:
+    """The PDF's text with its tables in their places; the text alone where the tables cannot be read (a scan, a long file)."""
+    from core import pdf_text
+    try:
+        if pdf_text.count(path) <= pdf_text.MOST_TABLE_PAGES:
+            parts = pdf_text.with_tables(path)
+            if parts and sum(len(p) if isinstance(p, str) else sum(len(c) for r in p.rows for c in r) for p in parts) >= 0.8 * len("".join(text.split())):
+                return parts
+    except Exception as exc:
+        _swallowed(exc)
+    return [text]
+
+
+def _word_table(doc, rows: list) -> None:
+    from core.office_text import columns
+    table = doc.add_table(rows=len(rows), cols=len(rows[0]))
+    table.style = "Table Grid"
+    for line, row in zip(table.rows, rows):
+        for cell, value in zip(line.cells, row):
+            cell.text = value
+    for cell in table.rows[0].cells:
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+    longest = [min(40, max(4, *(len(r[k]) for r in rows))) for k in range(len(rows[0]))]
+    columns(table, [16.4 * n / sum(longest) for n in longest])
+    doc.add_paragraph()
+
+
+def _pdf_tables(path: Path) -> str:
+    """Every table of the PDF on a sheet of its own; what is a number is written as one."""
+    from openpyxl import Workbook
+
+    from core import pdf_text
+    from core.office_text import printable
+    from core.office_text import sheet as finish
+    try:
+        found, looked = pdf_text.tables(path)
+        whole = pdf_text.count(path)
+    except Exception as exc:
+        _swallowed(exc)
+        raise Unreadable(f"'{path.name}' içindeki tablolar okunamadı; dosya parolalı ya da bozuk olabilir.") from None
+    part = f" Yalnız ilk {looked} sayfaya bakıldı ({whole} sayfa var)." if looked < whole else ""
+    if not found:
+        return f"No table found in the PDF (it may be a scan or a drawing); no file was written.{part}"
+    book, rows = Workbook(), 0
+    book.remove(book.active)
+    for n, t in enumerate(found, 1):
+        ws = book.create_sheet(f"Tablo {n} (s{t.page})")
+        for line in pdf_text.numbers(printable(t.rows)):
+            ws.append([value for value, _format in line])
+            for cell, (value, shape) in zip(ws[ws.max_row], line):
+                if isinstance(value, str):
+                    cell.data_type = "s"                               # "=..." out of somebody's file is words, not a formula
+                elif shape:
+                    cell.number_format = shape
+        rows += len(t.rows)
+        finish(ws)
+    out = _free_path(_output_path(path, "tablolar", ".xlsx"))
+    book.save(out)
+    return f"{len(found)} table(s), {rows} rows, from page(s) {', '.join(str(p) for p in dict.fromkeys(t.page for t in found))}. Saved: {out.name}.{part} Tell the user to check the figures against the PDF."
+
+
 def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or ("custom" if params.get("instruction") else "summarize")
 
     if action == "info":
         try:
-            import pdfplumber
-            with pdfplumber.open(path) as pdf:
-                pages = len(pdf.pages)
-            return f"PDF: {pages} pages, size: {_file_size_str(path)}"
+            from core import pdf_text
+            return f"PDF: {pdf_text.count(path)} pages, size: {_file_size_str(path)}"
         except Exception:
             return f"PDF size: {_file_size_str(path)}"
+
+    if action in ("to_excel", "tables", "to_csv") or (action == "convert" and str(params.get("format") or "").lower().lstrip(".") in ("xlsx", "excel", "csv")):
+        return _pdf_tables(path)
 
     text = _text_of(path, "pdf")
     if not text.strip():
@@ -347,14 +405,18 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
             from core.office_text import paragraphs, printable, word
             doc = word()
             doc.add_heading(path.stem, 0)
-            for para in paragraphs(printable(text)):
-                number = re.match(r"(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+[^\W\d_]", para)
-                if number and len(para) < 80 and para[-1] not in ".,;:":                 # "2.1 Ölçüler" is a heading, not a sentence
-                    doc.add_heading(para, min(4, number[1].count(".") + 1))
-                elif para.startswith("• "):
-                    doc.add_paragraph(para[2:], style="List Bullet")
-                else:
-                    doc.add_paragraph(para)
+            for part in _with_tables(path, text):
+                if not isinstance(part, str):
+                    _word_table(doc, printable(part.rows))
+                    continue
+                for para in paragraphs(printable(part)):
+                    number = re.match(r"(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+[^\W\d_]", para)
+                    if number and len(para) < 80 and para[-1] not in ".,;:":             # "2.1 Ölçüler" is a heading, not a sentence
+                        doc.add_heading(para, min(4, number[1].count(".") + 1))
+                    elif para.startswith("• "):
+                        doc.add_paragraph(para[2:], style="List Bullet")
+                    else:
+                        doc.add_paragraph(para)
             out = _output_path(path, "converted", ".docx")
             doc.save(out)
             return f"Converted to Word document. Saved: {out.name}"
@@ -869,7 +931,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_processor",
-    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word), Word docs & text files (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
+    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
@@ -885,7 +947,7 @@ TOOL = {
             },
             "action": {
                 "type": "STRING",
-                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\npptx: summarize | extract_text | analyze"
+                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\npptx: summarize | extract_text | analyze"
             },
             "instruction": {
                 "type": "STRING",

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-261 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+263 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -128,6 +128,8 @@
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
 - Silinen dosyayı 'geri al' ile kutudan yerine getirme, yeniden açıldıktan sonra da
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
+- PDF okuma: iki sütunlu sayfa sırasıyla, formda doldurulanlar ve sayfaya eklenen notlarla
+- PDF'teki tablolar: Excel'e sayı olarak, Word'e tablo olarak (sayfayı aşan ve çizgisiz tablolar dahil) — `file_processor/to_excel`
 - Word okuma ve düzenleme
 - Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
 - PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez) — `pdf_tools/merge, pdf_tools/extract, pdf_tools/drop, pdf_tools/rotate, pdf_tools/compress`
