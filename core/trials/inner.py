@@ -235,11 +235,12 @@ def _kept(tmp):
     [t.start() for t in ts]
     [t.join() for t in ts]
     need(f.read_text() == "100", f"aynı anda yazınca kayboldu: {f.read_text()}")
-    data = {"gemini_api_key": "gizli-anahtar", "voice": "Kore"}
+    data = {ss.MARKER: dict(ss.POLICY), "gemini_api_key": "gizli-anahtar", "voice": "Kore"}
     if ss.available():
         kept = json.dumps(ss.encode(data))
         need("gizli-anahtar" not in kept and "Kore" in kept and ss.decode(ss.encode(data))["gemini_api_key"] == "gizli-anahtar", "anahtar düz yazı duruyor ya da geri açılmıyor")
-    need(ss.decode(dict(data)) == data, "eski düz kayıt okunamadı")
+    plain = {"gemini_api_key": "x"}
+    need(ss.decode(dict(plain)) == plain, "eski düz kayıt okunamadı")
     (tmp / "_shipped.txt").write_text("iyi.py\n")
     for n in ("iyi.py", "yabanci.py"):
         (tmp / n).write_text("")

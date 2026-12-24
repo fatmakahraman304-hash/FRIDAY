@@ -250,6 +250,12 @@ def _archive(tmp):
     need(any(p.name == "plan.txt" for p in tmp.rglob("*.txt")) or "açılmadı" in use("file_processor", {"file_path": str(z), "action": "extract"}, Screen()), "arşiv açılmadı")
     need(not (tmp.parent / "kacak.txt").exists(), "arşivdeki dosya klasörün dışına çıktı")
     if not shutil.which("ffmpeg"):
+        clip = tmp / "klip.mp4"
+        clip.write_bytes(b"\0" * 64)
+        for action in ("extract_audio", "extract_frame", "trim"):
+            said = use("file_processor", {"file_path": str(clip), "action": action, "start": 0, "end": 1})
+            need("ffmpeg" in said and "aved" not in said, f"ffmpeg yokken {action}: {said[:120]}")
+        need([p.name for p in tmp.glob("klip*")] == ["klip.mp4"], "ffmpeg yokken yarım dosya bıraktı")
         return True, "arşiv listelendi ve açıldı, dışarı dosya kaçmadı (ses/görüntü: bu bilgisayarda ffmpeg yok)"
     clip = tmp / "klip.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=3:s=160x120:r=10", "-f", "lavfi", "-i", "sine=d=3", "-shortest", str(clip)],
