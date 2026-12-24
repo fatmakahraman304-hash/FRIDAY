@@ -17,6 +17,8 @@ from core.pdf_ocr import MARK
 MAX_UNITS = 12_000
 _END = re.compile(r"(?<=[.!?;:])\s+(?=[A-ZÇĞİÖŞÜ0-9“\"(•\-–])")
 _FIGURE = re.compile(r"(?:[₺$€£%]\s?|\b(?:yüzde|binde)\s)?(?<![\w])\d+(?:[.,/:]\d+)*(?:\s?(?:%|₺|m²|m³|(?:TL|USD|EUR|m2|m3|cm|mm|km|kg|m|kW)\b|metrekare|metre|gün|ay\b|hafta|yıl|saat|adet|kat\b|lira|kişi))?", re.I)
+_SIGN = r"(?:madde\s*)?\(?(?:\d{1,3}(?:\.\d{1,3}){0,4}|[a-zçğıöşü]|[ivx]{2,4})\s*(?:[.):]\s*[-–]?|[-–])"
+_ALONE, _BEFORE = re.compile(_SIGN, re.I), re.compile(rf"({_SIGN})\s+(?=[A-ZÇĞİÖŞÜ“\"(])", re.I)
 
 
 class CompareError(RuntimeError):
@@ -73,7 +75,24 @@ def units(path: Path, edges: set[str] = frozenset()) -> list[tuple[str, str]]:
         raise CompareError(f"{path.name} içinde yazı yok (taranmış görüntü olabilir; bu bilgisayar okuyamadı)")
     if len(out) > MAX_UNITS:
         raise CompareError(f"{path.name} çok uzun ({len(out)} cümle)")
-    return out
+    return _numbered(out)
+
+
+def _numbered(rows: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The number of an article goes to its place ("bölüm: Cezalar · Madde 4."): one new article gives every later one another number, and
+    those are not changes in what they say."""
+    out, wait = [], None
+    for place, s in rows:
+        if _ALONE.fullmatch(s):
+            if wait:
+                out.append(wait)
+            wait = (place, s)
+            continue
+        m = None if wait else _BEFORE.match(s)
+        sign, s = (wait[1], s) if wait else (m[1], s[m.end():]) if m else ("", s)
+        out.append((f"{place} · {' '.join(sign.split())}" if sign else place, s))
+        wait = None
+    return out + ([wait] if wait else [])
 
 
 def words(a: str, b: str) -> list[tuple[str, str]]:
@@ -99,10 +118,17 @@ def compare(old: Path, new: Path) -> dict:
     edges = _edges(old) | _edges(new)
     a, b = units(old, edges), units(new, edges)
     ka, kb = [_key(s) for _p, s in a], [_key(s) for _p, s in b]
-    changed, gone, came, same = [], [], [], 0
+    changed, gone, came, same, renumbered = [], [], [], 0, []
+
+    def number(x: int, y: int) -> None:
+        was, now = (p.partition(" · ")[2] for p in (a[x][0], b[y][0]))
+        if was and now and was != now:
+            renumbered.append((was, now))
     for op, i, j, k, m in SequenceMatcher(None, ka, kb, autojunk=False).get_opcodes():
         if op == "equal":
             same += j - i
+            for n in range(j - i):
+                number(i + n, k + n)
             continue
         left, right = list(range(i, j)), list(range(k, m))
         if left and right and len(left) * len(right) <= 40_000:
@@ -122,6 +148,7 @@ def compare(old: Path, new: Path) -> dict:
                         changed.append((y, {"place": b[y][0], "old": a[x][1], "new": b[y][1], "figures": figures(a[x][1], b[y][1])}))
                     else:
                         same += 1
+                        number(x, y)
         gone += left
         came += right
     back = {}
@@ -135,7 +162,7 @@ def compare(old: Path, new: Path) -> dict:
             came.remove(y)
             moved.append((a[x][0], b[y][0], b[y][1]))
     return {"old": old.name, "new": new.name, "same": same, "changed": [c for _y, c in sorted(changed, key=lambda c: c[0])],
-            "added": [b[y] for y in sorted(came)], "removed": [a[x] for x in sorted(gone)], "moved": moved,
+            "added": [b[y] for y in sorted(came)], "removed": [a[x] for x in sorted(gone)], "moved": moved, "renumbered": renumbered,
             "scan": sorted({f.name for f, u in ((old, a), (new, b)) if any(MARK in place for place, _s in u)})}
 
 
@@ -151,8 +178,10 @@ def report(d: dict, limit: int = 0) -> str:
 def _report(d: dict, limit: int = 0) -> str:
     def cut(rows):
         return (rows[:limit], len(rows) - limit) if limit and len(rows) > limit else (rows, 0)
+    signs = d.get("renumbered") or []
+    numbers = "Sözü aynı kalıp numarası değişen maddeler: " + ", ".join(f"{x} → {y}" for x, y in signs[:15]) + (f" … {len(signs) - 15} tane daha" if len(signs) > 15 else "") if signs else ""
     if not total(d):
-        return f"{d['old']} ile {d['new']} arasında yazı farkı yok ({d['same']} cümle aynı)."
+        return f"{d['old']} ile {d['new']} arasında yazı farkı yok ({d['same']} cümle aynı)." + (f" {numbers}" if numbers else "")
     out = [f"{d['old']} → {d['new']}: {len(d['changed'])} cümle değişmiş, {len(d['added'])} eklenmiş, {len(d['removed'])} çıkarılmış"
            + (f", {len(d['moved'])} yer değiştirmiş" if d["moved"] else "") + f"; {d['same']} cümle aynı."]
     moved_figures = [c for c in d["changed"] if any(c["figures"])]
@@ -166,7 +195,7 @@ def _report(d: dict, limit: int = 0) -> str:
         if rows:
             rows, more = cut(rows)
             out.append(f"\n{head}:\n" + "\n".join("- " + line(r) for r in rows) + (f"\n… {more} tane daha" if more else ""))
-    return "\n".join(out)
+    return "\n".join([*out, *([f"\n{numbers}"] if numbers else [])])
 
 
 def write_docx(d: dict, folder: Path) -> Path:

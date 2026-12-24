@@ -11,6 +11,7 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
    Oda ölçüleri aynı kalmalı, söylemediğiniz hiçbir şey değişmemeli.
 5. **(2 dk) Onay.** "Bilgisayarı 10 dakika sonra kapat" deyin. Ekranda soru çıkmalı; **Hayır** deyin.
 6. **(1 dk) Tablo.** Bir Excel dosyasını sürükleyip "Alan sütununa göre sırala" deyin; yeni dosya Excel'de açılmalı.
+   İçinde tablo olan bir PDF verip "bu PDF'teki tabloyu Excel yap" deyin; sayıları PDF ile karşılaştırın.
 7. **(3 dk, isteğe bağlı) Ortak hafıza.** "Ortak hafızayı şifrele" deyin, **kurtarma kodunu kâğıda yazın**, telefonda yeni QR'ı okutun.
 8. **(2 dk) Telefon.** Modüller → Şantiye: teraziyi masada dene. Sonra sesle "güney cephe ne zaman güneş alır?" de.
 9. **(2 dk) Sohbet.** İşle ilgisi olmayan bir şey anlatın; robot gibi mi, asistan gibi mi konuştuğuna bakın. Sonra sistem denetimindeki "Robot gibi değil, asistan gibi konuşma" satırını okuyun. Sonra laptopta "daha kısa konuş" deyin;

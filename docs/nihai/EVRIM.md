@@ -481,6 +481,45 @@ dayanımı eklenmiş gerçek dosyada eskiden "fark yok" diyordu).
 
 **Denenemeyen.** Sahibinin kendi odası, mikrofonu ve parmak şıklatması.
 
+## Döngü 22 — Başkalarının dosyaları (25.12.2026)
+
+Sahibinin isteği sürüyor. Belge araçları o güne kadar çoğunlukla kendi yaptığımız düzgün dosyalarla denenmişti. Bu kez iki açık projenin deneme
+dosyaları kullanıldı: pdf.js (1134 PDF) ve Apache POI (yaklaşık 1300 Word, Excel ve PowerPoint dosyası; bozuk ve kasıtlı zararlı olanlar dahil).
+Yalnız ölçmek için indirildi, hiçbiri depoda değil. Karşılaştırma LibreOffice, openpyxl ve Excel'in dosyada bıraktığı sonuçlarla yapıldı.
+
+| | main | bu döngü |
+|---|---|---|
+| PDF: 92 farklı dosyada doğru okunan sözcük / doğru sırada olan | %71 / %62 | %88 / %77 |
+| Word (.docx): LibreOffice'in gördüğü sözcüklerden okunan (dosya başına ortalama) | %83 | %96 |
+| PowerPoint (.pptx): aynı ölçü | %79 | %90 |
+| .doc | okumuyordu | %98 (133 dosya) |
+| .xls | okumuyordu | aynı tablonun .xlsx'iyle 3576 hücreden 3520'si aynı; kalanı içeriği farklı kaydedilmiş dosyalar |
+| .xlsx | openpyxl ile | 1.126.511 hücrenin 1.126.463'ü openpyxl ile aynı, yarı sürede; onun açamadığı 9 dosya da okunuyor |
+| Sonucu dosyada olmayan formül | boş görünüyordu | Excel'in sonuçlarıyla denenen 22.882 formülün 22.845'i aynı |
+
+**PDF.** İki sütunlu makalelerde satırlar birbirine karışıyor, sözcükler bitişiyordu. Artık Chrome'un da kullandığı okuyucu (PDFium) okuyor.
+Doldurulmuş formdaki yanıtlar, işaretli kutular ve sayfaya bırakılan notlar (öğretmen düzeltmesi gibi) hiç görülmüyordu; artık görülüyor. PDF'teki
+tablolar Excel'e sayı olarak, Word'e tablo olarak geçiyor; tablo yoksa dosya yapılmıyor, yalnız ilk 80 sayfaya bakıldıysa söyleniyor. İçinde bozuk
+yer olan dosyada birleştirme ve küçültme kütüphanenin İngilizce hatasını veriyordu; önce onarılmış kopyayla yeniden deneniyor, olmazsa ne yapılacağı söyleniyor.
+
+**Office.** Word'ün kendi çizdiği madde numaraları ("Madde 4"), dipnotlar, yorumlar, metin kutuları ve içerik denetimleri; sunumda grafik sayıları ve
+konuşmacı notları okunmuyordu. .doc, .xls, .ppt, .odt, .ods, .odp ve .rtf artık Office kurulu olmadan okunuyor; eklenen paket yok. Uzantıya değil içe
+bakılıyor (bankaların ".xls" dediği çoğu zaman web sayfası).
+
+**Tablo.** Başlık satırı ilk satır sanılıyordu; üstünde "Keşif özeti" yazan listede sütun adları kayboluyordu. Sondaki "Toplam" satırı da toplanıyor,
+sonuç iki katı çıkıyordu. Öbür sayfaların varlığı söylenmiyordu. Üçü de düzeldi. FRIDAY'in kendi yazdığı gider ve metraj dosyaları geri okununca
+toplamlar boştu (formülü yazan program sonucu yazmaz); artık hesaplanıyor, bilinmeyen formül olduğu gibi gösteriliyor. CSV artık Türkçe Excel'in
+beklediği gibi ";" ve ondalık virgülle yazılıyor.
+
+**Belge karşılaştırma.** Araya bir madde girince sonraki bütün maddeler "değişmiş" sayılıyordu; artık yalnız numarası değişenler ayrı satırda.
+
+**Dayanıklılık.** Gerçek dosyalar rastgele bozularak 273.000 kez okutuldu: çökme ve takılma yok, hepsi ya okundu ya da nedeni Türkçe söylendi.
+
+**Denetime eklenen.** 261 satır 266 oldu.
+
+**Sınırlar.** Eski .doc'ta otomatik madde numaraları okunmaz. İkili Excel (.xlsb) okunmaz, söylenir. PDF tablosu çizgisiz ve düzensizse kaçabilir;
+sayılar asıl belgeyle karşılaştırılmalı. Belgelerim dizini PDF ve Office dosyalarını bir kez yeniden okuyacak (eski okuyuşlar silinir).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
