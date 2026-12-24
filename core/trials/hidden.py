@@ -64,6 +64,7 @@ def _pages(tmp):
     with patch("core.wake_word.is_ready", return_value=False):
         w = MainWindow("")
         w._ready = True
+        w.resize(1366, 728)                                          # a common laptop's screen, less its task bar
         w.show()
         ui_tour.pump(0.3)
         for title, opener, *_ in ui_tour.entries(w, False):
@@ -87,13 +88,18 @@ def _pages(tmp):
             errors = [e for e in caught.items if "OpenGL" not in e]
             if errors or not asked and not ui_tour.changes(before, ui_tour.snapshot(w)):
                 wrong.append(f"{title}: {errors[0][:100] if errors else 'açılmadı'}")
+            elif not asked and (tight := ui_tour.cut_words(w)):
+                ui_tour.pump(0.5)                                    # still growing to its size?
+                tight = [t for t in ui_tour.cut_words(w) if t in tight]
+                if tight:
+                    wrong.append(f"{title}: sığmayan yazı: {', '.join(tight[:3])}")
             ui_tour.reset(w, before)
             n += 1
         w.close()
         w.deleteLater()
         ui_tour.pump(0.1)
     need(app and n > 24 and not wrong, "; ".join(wrong)[:380] or f"yalnız {n} sayfa")
-    return True, f"{n} düğme ve sesli komut açıldı, hata vermedi, kapandı"
+    return True, f"{n} düğme ve sesli komut açıldı, hata vermedi, yazıları sığdı, kapandı"
 
 
 @trial("side_panels", "ekransız pencere")

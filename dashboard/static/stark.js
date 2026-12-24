@@ -79,7 +79,10 @@
   if($('stark-clock'))$('stark-clock').textContent=`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   if($('stark-date'))$('stark-date').textContent=d.toLocaleDateString('tr-TR',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
   if($('stark-net')){const c=navigator.connection;$('stark-net').textContent=navigator.onLine?(c&&c.effectiveType?c.effectiveType.toUpperCase():'VAR'):'YOK';}
-  const s=$('stark-status-text');if(s){const on=navigator.onLine;s.textContent=on?'TÜM SİSTEMLER ÇEVRİMİÇİ':'BAĞLANTI YOK · YEREL MOD';body.classList.toggle('stark-offline',!on);}
+  // the page's own state decides too: "all systems online" stood over "the computer cannot be reached"
+  const s=$('stark-status-text');if(s){const st=body.dataset.state||'',on=navigator.onLine&&st!=='offline';
+   const say=!navigator.onLine?'BAĞLANTI YOK · YEREL MOD':st==='offline'?'BAĞLANTI YOK':st==='setup'?'KURULUM GEREKLİ':st==='connecting'?'BAĞLANIYOR':'TÜM SİSTEMLER ÇEVRİMİÇİ';
+   if(s.textContent!==say)s.textContent=say;body.classList.toggle('stark-offline',!on);}
  }
  tick();setInterval(tick,1000);
  if(navigator.getBattery)navigator.getBattery().then(b=>{const up=()=>{if($('stark-power'))$('stark-power').textContent=`%${Math.round(b.level*100)}${b.charging?' · ŞARJ':''}`;};up();b.onlevelchange=b.onchargingchange=up;}).catch(()=>{});

@@ -301,3 +301,82 @@ def _phone_odd_storage(_tmp):
     need(all(f"tur {m}" in said[0] for m in (5, 10, 15, 20)), f"aynı anda kurulan hatırlatıcılardan biri kayboldu: {said[0]}")
     need(said[5] < 8000 and "4321" not in said[4], f"cevapsız servis beklendi: {said[4:]}")
     return True, f"bozuk depoyla açıldı, sağlam kayıtlar duruyor; cevap vermeyen servisten {said[5] / 1000:.0f} saniyede vazgeçildi"
+
+
+# Every button and box one can see: is it the thing a finger meets there, and does it lie on the screen?
+_REACHED = """(root) => { const out = [], R = root ? document.getElementById(root) : document.body;
+  for (const e of R.querySelectorAll('button, input:not([type=hidden]):not([type=file]), select, textarea')) {
+    if (e.closest('[hidden]') || (e.checkVisibility && !e.checkVisibility({visibilityProperty: true, opacityProperty: true}))) continue;
+    if (!root && e.closest('.sheet, .drawer, dialog')) continue;
+    e.scrollIntoView({block: 'center', inline: 'center'}); const b = e.getBoundingClientRect(); if (b.width < 2 || b.height < 2) continue;
+    const name = (e.id || e.textContent.trim() || e.placeholder || e.type).slice(0, 24), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    if (b.left < -1 || b.right > innerWidth + 1) out.push(name + ': ekran dışında'); else if (!hit || !(e.contains(hit) || hit.contains(e))) out.push(name + ': üstünü ' + (hit ? (hit.id || hit.className || hit.tagName) : 'hiçlik') + ' örtüyor'); }
+  return out; }"""
+
+
+@trial("home_panel", "cevap vermeyen bilgisayarla Chrome'da")
+def _home_panel(_tmp):
+    """The panel the computer gives to a phone at home: nothing covers its buttons, the chat opens and closes, and it does not say
+    "all systems online" while the computer cannot be reached."""
+    static = WEB.parent / "dashboard" / "static"
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx = browser.new_context(viewport={"width": 360, "height": 640}, has_touch=True, locale="tr-TR")
+        ctx.add_init_script("sessionStorage.setItem('friday_token', 't'); sessionStorage.setItem('friday_key', 'k');")
+
+        def serve(route):
+            name = route.request.url.split("?")[0].rsplit("/", 1)[-1]
+            file = static / ("app.html" if name == "ev" else name)
+            if "/api/" in route.request.url or not file.is_file():
+                return route.abort()
+            kind = {"html": "text/html; charset=utf-8", "css": "text/css"}.get(file.suffix[1:], "text/javascript")
+            return route.fulfill(body=file.read_bytes().replace(b"__IP__", b"192.168.1.2").replace(b"__PORT__", b"8765"), content_type=kind)
+        ctx.route("**/*", serve)
+        page, errors = ctx.new_page(), []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.goto(address.rsplit("/", 1)[0] + "/ev")
+        page.wait_for_function("(document.getElementById('stark-status-text') || {}).textContent === 'BAĞLANTI YOK'", timeout=15000)
+        covered = page.evaluate(_REACHED, "")
+        need(not covered, f"ana ekranda dokunulamayan: {'; '.join(covered[:4])}")
+        page.click("#menu-btn")
+        page.click("#m-chat")
+        page.wait_for_timeout(500)
+        need(page.evaluate("document.elementFromPoint(180, 400).closest('.sheet') !== null"), "konuşma açılmadı")
+        page.click("#chat-close")
+        page.wait_for_timeout(500)
+        need(page.evaluate("document.elementFromPoint(180, 400).closest('.sheet') === null"), "konuşma kapanmadı, ekranı örtüyor")
+        dialogs = page.evaluate("[...document.querySelectorAll('dialog')].map(d => d.id)")
+        for d in dialogs:
+            page.evaluate("d => document.getElementById(d).showModal()", d)
+            covered = page.evaluate(_REACHED, d)
+            page.evaluate("d => document.getElementById(d).close()", d)
+            need(not covered, f"{d}: {'; '.join(covered[:3])}")
+        ctx.close()
+    need(not errors, f"betik hatası: {errors[:2]}")
+    return True, f"bütün düğmelere dokunulabiliyor, konuşma açılıp kapandı, {len(dialogs)} pencere sığıyor; bilgisayar yokken bunu söylüyor"
+
+
+@trial("phone_sheets", "sahte servislerle Chrome'da")
+def _phone_sheets(_tmp):
+    """Every sheet of the phone page on a small phone: it opens in the middle, stays on the screen, and each button in it can be touched."""
+    with chrome() as (browser, address):
+        if browser is None:
+            return None, "Chrome ya da playwright bu bilgisayarda yok"
+        ctx, page, errors, _refused = open_page(browser, address, "phone", Cloud())
+        page.set_viewport_size({"width": 360, "height": 640})
+        page.wait_for_function("window.FRIDAY && window.FRIDAY.devices.length > 0", timeout=20000)
+        covered = page.evaluate(_REACHED, "")
+        need(not covered, f"ana ekranda dokunulamayan: {'; '.join(covered[:4])}")
+        sheets = page.evaluate("[...document.querySelectorAll('section.sheet')].map(s => s.id)")
+        for s in sheets:
+            page.evaluate("id => document.querySelectorAll('section.sheet').forEach(s => { s.hidden = s.id !== id; })", s)
+            page.wait_for_timeout(40)                                                   # while it is still opening
+            left, right = page.evaluate("id => { const b = document.getElementById(id).getBoundingClientRect(); return [b.left, innerWidth - b.right]; }", s)
+            need(left >= 0 and right >= 0 and abs(left - right) < 14, f"{s} açılırken ortada değil: solda {left:.0f}, sağda {right:.0f}")
+            page.wait_for_timeout(500)
+            covered = page.evaluate(_REACHED, s)
+            need(not covered, f"{s}: {'; '.join(covered[:3])}")
+        ctx.close()
+    need(len(sheets) > 12 and not errors, f"{len(sheets)} sayfa, betik hatası: {errors[:2]}")
+    return True, f"{len(sheets)} sayfa küçük telefonda ortada açıldı, içindeki her düğmeye dokunulabiliyor"

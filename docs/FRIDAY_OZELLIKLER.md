@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-257 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+258 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -171,6 +171,7 @@
 - Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz
 - Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil — `friday_everywhere/revoke_panel`
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
+- Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`

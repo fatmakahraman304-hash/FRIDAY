@@ -5,24 +5,12 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from gui import control_center, providers_panel
+from gui.ui_tour import cut_words
 
 APP = QApplication.instance() or QApplication([])
-
-
-def cut(root) -> list[str]:
-    """Buttons narrower or flatter than their words, and texts taller than their place."""
-    out = []
-    for b in root.findChildren(QAbstractButton):
-        if b.isVisibleTo(root) and b.text() and isinstance(b, QPushButton) and type(b).__name__ != "IconButton":
-            if b.sizeHint().width() > b.width() + 2 or b.height() < b.fontMetrics().height() + 2:
-                out.append(f"{b.text()}: {b.width()}×{b.height()}, {b.sizeHint().width()} ister")
-    for t in root.findChildren(QLabel):
-        if t.isVisibleTo(root) and t.wordWrap() and t.text() and t.heightForWidth(t.width()) > t.height() + 4:
-            out.append(f"{t.text()[:50]}: {t.height()} < {t.heightForWidth(t.width())}")
-    return out
 
 
 class Fits(unittest.TestCase):
@@ -53,7 +41,19 @@ class Fits(unittest.TestCase):
         from gui.location_map import LocationPanel
         for make, size in ((control_center.ControlCenter, (1340, 560)), (ChessPanel, (1340, 560)), (HoloDesk, (1340, 560)), (lambda: LocationPanel(auto_start=False), (330, 190))):
             w = self.shown(make(), *size)
-            self.assertEqual(cut(w), [], type(w).__name__)
+            self.assertEqual(cut_words(w), [], type(w).__name__)
+
+    def test_the_tour_sees_a_cut_word(self):
+        page = QWidget()
+        button, text = QPushButton("‹  ANA EKRAN", page), QLabel("uzun bir açıklama " * 12, page)
+        text.setWordWrap(True)
+        text.setGeometry(0, 40, 200, 18)
+        button.setGeometry(0, 0, 40, 30)
+        self.shown(page, 300, 200)
+        self.assertEqual(len(cut_words(page)), 2)
+        button.setGeometry(0, 0, 200, 30)
+        text.setGeometry(0, 40, 280, 160)
+        self.assertEqual(cut_words(page), [])
 
     def test_a_choice_shows_its_whole_explanation(self):
         words = "Tek bir bağlantıyla sesin, asistanın sesi, konuşma metni ve araçlar birlikte çalışır. " * 3

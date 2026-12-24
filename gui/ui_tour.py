@@ -22,7 +22,7 @@ import time
 import traceback
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QWidget
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QWidget
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 STEP = 0.35                                        # seconds to let an opening/closing settle
@@ -72,6 +72,21 @@ def changes(before, after) -> list[str]:
 
 CLOSE_TEXTS = {"✕", "×", "x", "kapat", "geri", "← geri", "geri dön", "core’a dön", "core'a dön", "ana ekran",
                "vazgeç", "iptal", "close", "back", "← core", "çık", "ana ekrana dön", "kapat ×"}
+
+
+def cut_words(root) -> list[str]:
+    """Buttons narrower or flatter than their words, and texts taller than the place they were given, on this screen with its own
+    letters and scale: "ANA EKRAN" stood as "ANA EKRA" on a laptop."""
+    out = []
+    for b in root.findChildren(QPushButton):
+        if b.isVisibleTo(root) and b.text().strip() and type(b).__name__ != "IconButton" and b.width() > 1:
+            words = max(b.fontMetrics().horizontalAdvance(line) for line in b.text().replace("&", "").split("\n"))
+            if words > b.width() - 2 or b.sizeHint().width() > b.width() + 2 and words > b.width() - 14 or b.height() < b.fontMetrics().height() - 1:
+                out.append(b.text().strip().replace("\n", " ")[:40])
+    for t in root.findChildren(QLabel):
+        if t.isVisibleTo(root) and t.wordWrap() and t.text().strip() and t.width() > 1 and t.heightForWidth(t.width()) > t.height() + t.fontMetrics().height() // 2:
+            out.append(" ".join(t.text().split())[:40])
+    return list(dict.fromkeys(out))
 
 
 def _fold(text: str) -> str:
@@ -290,7 +305,7 @@ def _keys(w, sequence: str):
 # ── the tour ─────────────────────────────────────────────────────────────────
 def try_entry(w, base, title, opener, button, expect_esc=True):
     methods = [M_OWN] + ([M_AGAIN] if button is not None else []) + ([M_ESC] if expect_esc else []) + [M_HOME]
-    results, opened_as, errors, notes = {}, "", [], []
+    results, opened_as, errors, notes, tight = {}, "", [], [], []
     for method in methods:
         reset(w, base)
         with _Errors() as caught:
@@ -337,6 +352,9 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
                 return {"title": title, "status": FAIL, "detail": "Açılmadı: ekranda hiçbir şey değişmedi"
                         + (f" · hata: {caught.items[0][:160]}" if caught.items else ""),
                         "fix": "Bu düğmenin/komutun bağlantısı kopuk; ekran görüntüsünü gönder."}
+            if not opened_as and (tight := cut_words(w)):
+                pump(0.4)                                      # not while it is still growing to its size
+                tight = [t for t in cut_words(w) if t in tight]
             opened_as = opened_as or ", ".join(dict.fromkeys(opened))
             try:
                 if method == M_OWN:
@@ -375,8 +393,10 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
     elif failed or results.get(M_OWN) is None:
         status = WARN
     else:
-        status = OK
-    fix = ""
+        status = WARN if tight else OK
+    if tight:
+        detail += " · sığmayan yazı: " + ", ".join(f"“{t}”" for t in tight[:4])
+    fix = "Pencereyi büyütünce okunur; ekran görüntüsünü gönder." if tight else ""
     if failed:
         fix = "Şimdilik açık kalırsa Ana ekran düğmesi (ev simgesi) her şeyi kapatır. Ekran görüntüsünü gönder; düzeltilecek."
     return {"title": title, "status": status, "detail": detail, "fix": fix}

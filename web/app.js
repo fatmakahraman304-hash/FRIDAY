@@ -228,7 +228,7 @@ S.name = "FRIDAY";
   let micOn = false, micLvl = 0;
   const core = FridayReactor($('core'), { small: KIND === 'watch' });
   function setState(s) {
-    state = s; core.state = (s === 'listening' || s === 'connecting') ? 'idle' : (s === 'setup' ? 'sleeping' : s);
+    state = s; document.body.dataset.state = s; core.state = (s === 'listening' || s === 'connecting') ? 'idle' : (s === 'setup' ? 'sleeping' : s);
     $('st-title').textContent = STATES[s][0]; $('st-sub').textContent = STATES[s][1];
     emit('state', s);
     if (s === 'idle' && typeof amOwner === 'function' && !amOwner()) {
