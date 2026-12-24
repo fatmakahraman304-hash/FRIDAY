@@ -133,6 +133,7 @@ body.big .stark-read b{font-size:1.5vw}body.big .stark-read small{font-size:.75v
 body.big .stark-caption #st-title{font-size:1.7vw}body.big .stark-caption #st-sub{font-size:1vw}
 body.big .stark-nav button{font-size:1vw;min-height:4vw}body.big .stark-modules summary{font-size:.9vw}
 body.big .side .card{padding:1.4vw}
+html body.big:not(.watch) .ask{gap:1.5vw}body.big #side-log:empty::before{font-size:1.05vw}body.big .side .dev .sb{font-size:.92vw}body.big .hud div.it{font-size:1.15vw}body.big .hud h4{font-size:.9vw}
 body.big .stark-read{display:none}body.big .stark-stage{grid-template-columns:1fr}body.big .stark-reticle{grid-column:1;justify-self:center}
 .wrap{max-width:960px;padding-inline:24px}.wrap>.stark-stage{margin-top:16px}body .center .reactor{max-width:380px}
 
