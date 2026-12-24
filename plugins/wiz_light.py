@@ -226,7 +226,7 @@ def run(parameters, player=None, session_memory=None):
         if action == "discover":
             result = "Bulunan WiZ cihazları: " + ", ".join(f"{i}{' (' + named[i] + ')' if named[i] else ''}" for i in sorted(bulbs))
             if player:
-                player.show_content("WiZ cihazları", result)
+                player.show_content("AMPULLER", result)
             return result
         if light:
             from core.turkish import find

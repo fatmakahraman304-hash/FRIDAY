@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -94,9 +95,38 @@ SAMPLE = {
     "roof": {"type": "hip", "pitch": 30, "overhang": 0.5},
 }
 
-WHICH = {"plan": ("KAT PLANI",), "kesit": ("KESİTİ",), "gorunus": ("GÖRÜNÜŞ",), "görünüş": ("GÖRÜNÜŞ",),
-         "cati": ("ÇATI",), "çatı": ("ÇATI",), "alan": ("ALAN",), "mobilya": ("MOBİLYA",), "tavan": ("TAVAN",),
-         "elektrik": ("ELEKTRİK",), "aydinlatma": ("ELEKTRİK",), "aydınlatma": ("ELEKTRİK",)}
+# What a sheet is about, by the beginnings of the words said; the first row that fits wins ("elektrik planı" is no floor plan).
+WHICH = ((("mobilya", "yerlesim", "tefris"), "MOBİLYA"), (("elektrik", "aydinlatma", "priz", "armatur", "linye"), "ELEKTRİK"), (("tavan",), "TAVAN"), (("kesit",), "KESİT"),
+         (("gorunus", "gorunum", "cephe"), "GÖRÜNÜŞ"), (("cati",), "ÇATI PLANI"), (("alan", "metraj", "metrekare"), "ALAN"), (("vaziyet", "arsa", "yerleske"), "VAZİYET"), (("plan", "kat"), "KAT PLANI"))
+SIDES = {"on": "ÖN", "arka": "ARKA", "sol": "SOL", "sag": "SAĞ"}
+FLOORS = {"zemin": "ZEMİN", "giris": "ZEMİN", "bodrum": "BODRUM", "birinci": "1. KAT", "ikinci": "2. KAT", "ucuncu": "3. KAT", "dorduncu": "4. KAT", "besinci": "5. KAT", "normal": "NORMAL"}
+
+
+def sheets_for(which: str, titles: list[str]) -> list[str]:
+    """The sheets meant by "kesitler", "ön cephe", "birinci kat elektrik planı"; [] when the project has no such sheet."""
+    from core import turkish
+    said = turkish.fold(which).replace("'", " ")
+    if not said:
+        said = "plan"
+    words = said.split()
+    kind = next((title for stems, title in WHICH if any(w.startswith(stems) for w in words)), "")
+    if m := re.search(r"\b([ab])\s*-?\s*\1?\b(?=.*kesit)", said):
+        return [t for t in titles if t.startswith(f"{m[1].upper()}-{m[1].upper()}")]
+    hits = [t for t in titles if kind and kind in t]
+    if kind == "GÖRÜNÜŞ":
+        side = next((title for w, title in SIDES.items() if w in words), "")
+        hits = [t for t in hits if t.startswith(side)]
+    floor = next((title for w, title in FLOORS.items() if any(x.startswith(w) for x in words)), "")
+    if m := re.search(r"\b(\d)\s*\.?\s*kat", said):
+        floor = f"{m[1]}. KAT"
+    if re.search(r"\bust kat|en ust", said):
+        uppers = sorted({t[:6] for t in titles if re.match(r"\d\. KAT", t)})
+        floor = uppers[-1] if uppers else "NORMAL"
+    if re.match(r"\d", floor) and not any(t.startswith(floor) for t in titles) and any(t.startswith("NORMAL") for t in titles):
+        floor = "NORMAL"                                         # equal upper floors share one sheet
+    if floor:
+        hits = [t for t in hits or titles if t.startswith(floor)]
+    return hits
 
 
 # ── the architect's own rules ────────────────────────────────────────────────
@@ -247,12 +277,15 @@ def projects() -> list[Path]:
 
 
 def project_dir(name: str = "") -> Path | None:
+    """The named project, the newest of them; the last one worked on when no name is given. None when there is none by that name:
+    the change asked for one house must not be made to another."""
     found = projects()
-    if name:
-        for p in reversed(found):
-            if name.lower() in p.name.lower():
-                return p
-    return found[-1] if found else None
+    if not name:
+        return found[-1] if found else None
+    from core import turkish
+    called = lambda p: re.sub(r"^\d{8}-\d{4,6}-", "", p.name).replace("-", " ")                     # noqa: E731
+    hits = turkish.pick(re.sub(r"\s+(?:projesi|projem|projesini|projesinin|projesinde)$", "", name.strip()), found, called) or [p for p in found if name.lower() in p.name.lower()]
+    return hits[-1] if hits else None
 
 
 FOLDERS = ("01_Referanslar", "02_Konsept", "03_AutoCAD", "04_Revit", "05_SketchUp", "06_Render", "07_Sunum",
@@ -460,12 +493,29 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     return "\n".join(lines)
 
 
-def _show(player, files, which="plan"):
-    if player is None or not hasattr(player, "show_image"):
-        return
-    keys = WHICH.get(str(which or "plan").lower())
-    chosen = [(t, p) for t, p in files["pngs"] if keys is None or any(k in t for k in keys)] or [files["pngs"][0]]
-    player.show_image(str(chosen[0][1]), chosen[0][0])
+def _show(player, files, which="plan") -> list[str]:
+    """Puts the sheets on the screen and gives their titles; a project's first plan when what was said fits none of them."""
+    want = sheets_for(str(which or "plan"), [t for t, _p in files["pngs"]]) or [files["pngs"][0][0]]
+    chosen = [(t, p) for t, p in files["pngs"] if t in want][:4]
+    if player is not None and hasattr(player, "show_image"):
+        player.show_image(str(chosen[0][1] if len(chosen) == 1 else _together([p for _t, p in chosen])), " · ".join(t for t, _p in chosen))
+    return [t for t, _p in chosen]
+
+
+def _together(paths: list[Path]) -> Path:
+    """Up to four sheets as one picture, two by two: "kesitleri göster" means both of them."""
+    from PIL import Image
+    cards = []
+    for p in paths:
+        with Image.open(p) as im:
+            cards.append(im.convert("RGB").resize((1400, round(1400 * im.height / im.width)), Image.Resampling.LANCZOS))
+    cols, high = (1 if len(cards) == 1 else 2), max(c.height for c in cards)
+    out = Image.new("RGB", (cols * 1400 + (cols - 1) * 24, -(-len(cards) // cols) * high + (-(-len(cards) // cols) - 1) * 24), "white")
+    for i, c in enumerate(cards):
+        out.paste(c, (i % cols * 1424, i // cols * (high + 24)))
+    target = Path(tempfile.gettempdir()) / "friday-paftalar.png"
+    out.save(target)
+    return target
 
 
 def _files_of(folder: Path) -> dict:
@@ -523,8 +573,11 @@ def open_in(app: str, folder: Path) -> str:
     """The current version opened in the program the architect named — honestly said how far it went."""
     from core import arch_env
     files = _files_of(folder)
-    key = {"revit": "revit", "archicad": "archicad", "sketchup": "sketchup", "lumion": "lumion", "d5": "d5",
-           "d5 render": "d5", "autocad": "autocad", "photoshop": "photoshop", "blender": "blender"}.get(app.lower().strip())
+    from core.turkish import fold
+    said = fold(app).replace(" ", "")
+    key = next((k for k, words in {"archicad": ("archicad", "arsikad"), "autocad": ("autocad", "otokad", "otocad", "acad"), "revit": ("revit",), "sketchup": ("sketchup", "skecap", "sketch"),
+                                   "lumion": ("lumion", "lumiyon"), "d5": ("d5", "de5"), "photoshop": ("photoshop", "fotosop", "photosop"), "blender": ("blender", "blendir")}.items()
+                if any(w in said for w in words)), None)
     if key is None:
         return f"'{app}' için bağlantım yok. Seçenekler: AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, Photoshop."
     if key == "autocad":
@@ -534,7 +587,7 @@ def open_in(app: str, folder: Path) -> str:
     spec = arch_env.PROGRAMS[key]
     exe = arch_env.find_exe(spec)
     if os.name != "nt" or exe is None:
-        target = {"revit": files["ifc"], "archicad": files["ifc"], "sketchup": files["rb"]}.get(key, files["obj"])
+        target = {"revit": files["ifc"], "archicad": files["ifc"], "sketchup": files["rb"], "photoshop": files["pngs"][0][1] if files["pngs"] else files["pdf"]}.get(key, files["obj"])
         return (f"{spec['title']} bu bilgisayarda bulunamadı; açamadım. Dosya hazır: {target} — "
                 f"{spec['title']} kurulu bir bilgisayarda: {IMPORT_STEPS[key]}")
     try:
@@ -948,6 +1001,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             folder, plan, files = new_project("", plan)
             _show(player, files, which)
             return _summary(folder, plan, files)
+        if folder is None and p.get("project") and projects():
+            return f"'{p['project']}' adında bir proje bulamadım; başkasına dokunmadım. Olanlar: {', '.join(x.name for x in reversed(projects()[-8:]))}."
         if folder is None:
             return "Henüz bir mimari proje yok. Önce 'design' ile bir bina tarif et ya da 'sample' ile örnek çizdir."
         plan = json.loads((folder / "plan.json").read_text(encoding="utf-8"))
@@ -965,11 +1020,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             files = _files_of(folder)
             if not files["pngs"]:
                 files = draw(plan, folder, _architect_name())
-            if which in ("hepsi", "all", "tümü"):
+            from core.turkish import fold
+            if re.match(r"(?:hepsi|all|tumu|butun|pafta|cizim seti|pdf)", fold(which)):
                 if files["pdf"].is_file():
                     return _open_file(files["pdf"])
-            _show(player, files, which)
-            return f"{which} ekranda. Klasör: {folder}"
+            titles = [t for t, _p in files["pngs"]]
+            if not sheets_for(which, titles):
+                return f"Bu projede '{which}' paftası yok. Olanlar: {', '.join(titles)}."
+            shown, meant = _show(player, files, which), sheets_for(which, titles)
+            return f"Ekranda: {', '.join(shown)}." + (f" Öbürleri: {', '.join(t for t in meant if t not in shown)}." if len(meant) > len(shown) else "") + f" Klasör: {folder}"
         if action == "areas":
             from core import arch_drawings as ad
             return ad.area_text(ad.Building(plan))

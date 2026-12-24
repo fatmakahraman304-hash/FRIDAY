@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.turkish import upper
 from gui.theme import (
     C,
     DEFAULT_UI_COLOR,
@@ -1759,7 +1760,7 @@ class PluginSettingsOverlay(HudFramed, QWidget):
             default = field.get("default")
             stored  = values.get(key, default)
 
-            form.addWidget(self._lbl(label.upper(), 8, color=C.TEXT_DIM))
+            form.addWidget(self._lbl(upper(label), 8, color=C.TEXT_DIM))
 
             if ftype == "choice":
                 w = QComboBox()

@@ -1008,7 +1008,8 @@ def draw_switch(d, s, layer="ELEKTRIK"):
 def label(d, room, pieces, h=0.2, extra=()):
     """The room's name where no furniture is under it (the middle if it is free, else the clearest spot)."""
     x0, y0, x1, y1 = _norm(room["rect"])
-    text = str(room.get("name", "")).upper()
+    from core.turkish import upper
+    text = upper(room.get("name", ""))
     longest = max([len(text)] + [len(line) * 0.8 for line, _l in extra])
     h = min(h, (x1 - x0 - 0.3) / max(1.0, longest * 0.7))          # narrow rooms: smaller letters, never past the wall
     w = longest * h * 0.7 + 0.2

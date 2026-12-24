@@ -6,6 +6,8 @@ from core.swallowed import note as _swallowed
 import threading
 import time
 
+from core.turkish import upper
+
 PLUGIN = {
     "name": "ar_hud",
     "description": (
@@ -55,7 +57,7 @@ def news_payload(query: str = "") -> dict:
     items = news.headlines(query, limit=15)
     cards = [{"meta": " · ".join(x for x in (it.get("source"), it.get("published")) if x),
               "title": it["title"], "body": ""} for it in items]
-    return {"title": "HABERLER" if not query else f"HABERLER · {query.upper()}",
+    return {"title": "HABERLER" if not query else f"HABERLER · {upper(query)}",
             "subtitle": f"{'Türkiye gündemi' if not query else 'Konu: ' + query} · {_now()} · {len(cards)} başlık",
             "pages": _pages(cards), "speak": f"{len(cards)} başlık var. İlki: {items[0]['title']}."}
 
@@ -152,7 +154,7 @@ def custom_payload(title: str, items) -> dict:
              for i, t in enumerate(items or [], 1) if str(t).strip()]
     if not cards:
         raise ValueError("Gösterilecek madde yok.")
-    return {"title": (title or "FRIDAY").upper()[:40], "subtitle": f"{len(cards)} madde · {_now()}",
+    return {"title": upper(title or "FRIDAY")[:40], "subtitle": f"{len(cards)} madde · {_now()}",
             "pages": _pages(cards)}
 
 

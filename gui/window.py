@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.turkish import upper
 from gui.theme import (
     API_FILE,
     APP_PROTOCOL,
@@ -3056,7 +3057,7 @@ class MainWindow(QMainWindow):
         # dash is a search or a name in the user's language, and str.upper()
         # applies English rules to it (Turkish "istanbul" -> "ISTANBUL").
         label, dash, rest = str(title or "").partition(" — ")
-        self._content_title_lbl.setText((label.upper() + dash + rest)[:48])
+        self._content_title_lbl.setText((upper(label) + dash + rest)[:48])
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
         self._content_display.setPlainText(text)
         self._content_display.moveCursor(
@@ -3529,7 +3530,7 @@ class MainWindow(QMainWindow):
             "results": [],
             "answered": False,
         }
-        self._quiz_title_lbl.setText((topic or "SINAV").upper()[:48])
+        self._quiz_title_lbl.setText(upper(topic or "SINAV")[:48])
         self.hud.glance(0.0, -0.85, hold=1.3)
         self._reveal_below_hud(self._quiz_panel, 250)
         self._quiz_render()

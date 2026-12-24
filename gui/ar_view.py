@@ -26,6 +26,7 @@ from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, 
                          QPainterPath, QPen, QRadialGradient, QTextOption)
 from PyQt6.QtWidgets import QWidget
 
+from core.turkish import upper
 from gui.style import px_font
 from gui.theme import C
 
@@ -595,7 +596,7 @@ class ArView(QWidget):
             p.setPen(QColor(C.ACC))
             fm = QFontMetricsF(p.font())
             p.drawText(QRectF(r.left() + pad, y, r.width() - 2 * pad, 16), Qt.AlignmentFlag.AlignVCenter,
-                       fm.elidedText(meta.upper(), Qt.TextElideMode.ElideRight, r.width() - 2 * pad))
+                       fm.elidedText(upper(meta), Qt.TextElideMode.ElideRight, r.width() - 2 * pad))
             y += 22
         value = str(card.get("value") or "")
         if value:
@@ -648,7 +649,7 @@ class ArView(QWidget):
         cyan, amber = QColor(C.PRI), QColor(C.ACC)
         self._book_rects = []
         if self.frame is None and self.scan_state == "idle":
-            self._label(p, self._banner_rect(), self.camera_note.upper(), amber)
+            self._label(p, self._banner_rect(), upper(self.camera_note), amber)
         if self.scan_state == "scanning":
             # target-lock brackets sweeping in, and a scan line
             k = (now - getattr(self, "_scan_t0", now)) % 1.6 / 1.6
@@ -685,7 +686,7 @@ class ArView(QWidget):
             else:
                 tr = r.adjusted(4, 0, -4, 0)
             fm = QFontMetricsF(p.font())
-            text = fm.elidedText(book["title"].upper(), Qt.TextElideMode.ElideRight, tr.width())
+            text = fm.elidedText(upper(book["title"]), Qt.TextElideMode.ElideRight, tr.width())
             plate = QColor(C.BG)
             plate.setAlpha(150)
             p.fillRect(QRectF(tr.left(), tr.center().y() - fm.height() / 2, fm.horizontalAdvance(text) + 6,
@@ -696,10 +697,10 @@ class ArView(QWidget):
         if self.scan_state in ("done", "error") and self.selected < 0:
             if self.moved or self.scan_state == "error":
                 msg = ("⚠ KAMERA KIPIRDAMIŞ · DOKUN: YENİDEN TARA" if self.moved and self.scan_state == "done"
-                       else f"⚠ {self.scan_msg.upper()} · DOKUN: TEKRAR")
+                       else f"⚠ {upper(self.scan_msg)} · DOKUN: TEKRAR")
                 self._label(p, self._banner_rect(), msg, amber, filled=True)
             else:
-                self._label(p, self._banner_rect(), self.scan_msg.upper(), cyan)
+                self._label(p, self._banner_rect(), upper(self.scan_msg), cyan)
         self._panel_rects = []
         if self.selected >= 0:
             self._book_panels(p, w, h)
@@ -735,7 +736,7 @@ class ArView(QWidget):
             p.drawArc(QRectF(pos.x() - 18, pos.y() - 18, 36, 36), 90 * 16, -int(360 * 16 * self.hold))
             if 0 <= self.hover < len(self.books):
                 p.setFont(px_font(12, QFont.Weight.Bold, spacing=1.2))
-                text = self.books[self.hover]["title"].upper()
+                text = upper(self.books[self.hover]["title"])
                 fm = QFontMetricsF(p.font())
                 box = QRectF(pos.x() + 24, pos.y() - 12, fm.horizontalAdvance(text) + 18, 24)
                 bg = QColor(C.BG)

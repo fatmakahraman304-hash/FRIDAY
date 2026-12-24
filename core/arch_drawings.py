@@ -30,6 +30,8 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.turkish import upper        # "Koridor" → "KORİDOR"; str.upper() writes "KORIDOR" on the sheet
+
 # ── layers: name → AutoCAD colour index ──────────────────────────────────────
 LAYERS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI": 7, "KESIT": 1, "CATI": 30,
           "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7,
@@ -151,7 +153,7 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
         x0, y0, x1, y1 = (float(v) for v in r["rect"])
         c = ((x0 + x1) / 2, (y0 + y1) / 2)
         h = 0.28 if min(abs(x1 - x0), abs(y1 - y0)) > 2.2 else 0.2
-        d.text((c[0], c[1] + h * 0.7), str(r.get("name", "")).upper(), h, "YAZI")
+        d.text((c[0], c[1] + h * 0.7), upper(r.get("name", "")), h, "YAZI")
         d.text((c[0], c[1] - h * 0.8), f"{net_area(r, b, level):.2f} m²", h * 0.8, "YAZI")
     if level == 0:
         door_ = [(w, o) for w in f.walls for o in w.openings if o.kind == "entrance"]
@@ -663,7 +665,7 @@ def area_table(b: Building) -> Drawing:
     d.text((5.5, 1.0), "ALAN TABLOSU", 0.45, "YAZI")
     d.line((x0 - 0.2, 0.5), (x2 + 0.2, 0.5), "CERCEVE")
     for label, net, g in totals:
-        d.text((x0, y), label.upper(), 0.25, "YAZI", "left")
+        d.text((x0, y), upper(label), 0.25, "YAZI", "left")
         d.text((x2, y), f"BRÜT {g:.2f} m²", 0.25, "YAZI", "right")
         y -= 0.5
         for lbl, room, a in rows:
@@ -790,7 +792,7 @@ def site_plan(b: Building) -> Drawing:
     sb = sorted(set(round(v, 2) for v in st["setbacks"]))
     rows.append("Çekme mesafeleri: " + ", ".join(f"{v:g} m" for v in sb))
     x_t = max(xs) + 2.5
-    d.text((x_t, min(ys) + 3.0 + 0.6 * len(rows)), (st.get("name") or "PARSEL").upper(), 0.45, "YAZI", "left")
+    d.text((x_t, min(ys) + 3.0 + 0.6 * len(rows)), upper(st.get("name") or "PARSEL"), 0.45, "YAZI", "left")
     for k, row in enumerate(rows):
         d.text((x_t, min(ys) + 2.6 + 0.6 * (len(rows) - k - 1)), row, 0.32, "YAZI", "left")
     low = min(ys) - (11.0 if st["road"] else 4.0)            # below the road, never across it
