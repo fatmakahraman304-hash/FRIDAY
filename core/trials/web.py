@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from core.trials import need, trial
+from core.trials import _kit
 from core.trials._kit import Screen, approve, patch, picture, use
 
 
@@ -73,6 +74,27 @@ def _browser(_tmp):
     did = [d[0] for d in page.did]
     need({"go_to", "search", "new_tab", "close_tab", "fill_form", "click"} <= set(did), f"eksik işlem: {did}")
     return True, "gitme, arama, sekme aç/kapat, form ve tıklama; ödeme adımı 'para' diye soruldu ve yapılmadı"
+
+
+@trial("web_page", "bu bilgisayardaki örnek siteler")
+def _web_page(_tmp):
+    """Pages as Turkish offices serve them: no word about their letters, all of it one form, an article among teasers, a list of announcements."""
+    from core.tasks import web
+    said = "Yapı ruhsatı için başvuru sahibinin imar durumu belgesi, aplikasyon krokisi ve zemin etüdü raporunu müdürlüğe vermesi gerekir. "
+    form = f"<html><body><form id=aspnetForm><nav>Ana sayfa</nav><div><table><tr><td><h1>Ruhsat</h1><p>{said * 3}</p><table><tr><th>Oda</th><th>Alan (m<sup>2</sup>)</th></tr><tr><td>Salon</td><td>32,5</td></tr></table></td></tr></table></div></form></body></html>"
+    news = ("<html><head><title>Emsal değişti</title><meta property='article:published_time' content='2026-03-05T10:00'><meta name=author content='Ayşe Yılmaz'></head><body>"
+            + "".join(f"<article><h3><a href=/{n}>Başka haber {n}</a></h3><p>Kısa bir özet cümlesi burada durur, tıklayın lütfen.</p></article>" for n in range(4))
+            + f"<div class=metin><p>{said * 8}</p></div><div class=yorumlar><p>{'Bence çok yanlış bir karar olmuş, bilginize sunarım. ' * 5}</p></div></body></html>")
+    board = "<html><body><h1>Duyurular</h1><ul>" + "".join(f"<li><a href=/{n}>{n}. duyuru: jüri günü ve teslim saati</a></li>" for n in range(12)) + "</ul></body></html>"
+    pages = {"/form": form.encode("cp1254"), "/haber": news.encode(), "/duyuru": board.encode()}
+    with _kit.server(lambda _m, path, *_a: (200, pages[path], "text/html")) as (site, _seen), patch.object(web, "check_url", lambda u: u):
+        one, two, three = (web.fetch_document(site + p) for p in pages)
+        shown = web.fetch_page(site + "/haber")
+    need("başvuru sahibinin" in one["text"] and "Salon | 32,5" in one["text"] and "Alan (m²)" in one["text"] and "Ana sayfa" not in one["text"], f"resmî sayfa yanlış okundu: {one['text'][:200]}")
+    need("aplikasyon" in two["text"] and "Başka haber" not in two["text"] and "yanlış bir karar" not in two["text"], f"haber çevresiyle karıştı: {two['text'][:200]}")
+    need("PUBLISHED: 2026-03-05" in shown and "AUTHOR: Ayşe Yılmaz" in shown, "yazarı ve tarihi söylemedi")
+    need(three["text"].count("jüri günü") == 12, "duyuru listesi kayboldu")
+    return True, "harfleri, tablosu ve yazısıyla okudu; menü, başka haber ve yorumları ayırdı; duyuru listesi eksiksiz"
 
 
 @trial("web_search", "örnek arama sonuçları")

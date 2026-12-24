@@ -520,6 +520,35 @@ beklediği gibi ";" ve ondalık virgülle yazılıyor.
 **Sınırlar.** Eski .doc'ta otomatik madde numaraları okunmaz. İkili Excel (.xlsb) okunmaz, söylenir. PDF tablosu çizgisiz ve düzensizse kaçabilir;
 sayılar asıl belgeyle karşılaştırılmalı. Belgelerim dizini PDF ve Office dosyalarını bir kez yeniden okuyacak (eski okuyuşlar silinir).
 
+## Döngü 23 — Web sayfaları ve fotoğraflar (25.12.2026)
+
+Aynı yöntem iki işe daha uygulandı: internetten okunan sayfalar (Mozilla Readability'nin 130 gerçek sayfası) ve resimler (Pillow'un 720 deneme
+resmi). Yalnız ölçmek için indirildi, depoda değil.
+
+| | main | bu döngü |
+|---|---|---|
+| Sayfanın asıl yazısından bulunan sözcük | %94 | %99 |
+| Okunanın asıl yazı olan bölümü | %84 | %94 |
+| İkisinin dengesi (F1) | 0,86 | 0,96 |
+| Ajanın kendi sayfa okuyucusu (F1) | 0,77 | aynı okuyucuyu kullanıyor |
+| Açılabilen 670 resimden altı işin hepsini yapan | 589–670 | 670 |
+
+**Sayfalar.** Sunucu harf türünü söylemeyince (küçük belediye ve kurum sitelerinde sık) "başvuru" "baÅŸvuru" oluyordu. Bütün sayfası tek bir form
+olan resmî siteler boş okunuyordu. Birkaç haber kutusu olan sayfada yalnız ilk kutu okunuyordu. Tablo satırları dağılıyor, "m²" "m 2" oluyordu. Artık
+yazının nerede olduğuna bakılıyor; yazar ve tarih de okunuyor, kaynakça künyesine geçiyor (yalnız sayfa bir kişi adı veriyorsa). Duyuru gibi
+yalnız bağlantı listesi olan sayfa eksiksiz okunuyor. Sayfa takibi yeni okuyucuyla ilk bakışta eski kaydı yenileyecek; bunu "değişti" diye bildirmeyecek.
+
+**Resimler.** `.tif`, `.jfif`, `.avif` ve `.heic` tanınmıyordu. Renk notu düşürülüyor, telefon fotoğrafları soluk çıkıyordu. Taramanın dpi'ı kayboluyordu.
+Küçültülen resim büyük çıkınca da "sıkıştırıldı" deniyordu. Hepsi düzeldi. Fotoğrafın çekildiği gün, saat, makine ve yer okunuyor. SVG çiziliyor. HEIC (iPhone)
+açılamıyor; nedeni ve ne yapılacağı söyleniyor.
+
+**Kroki ve ödev.** Yan çekilmiş kroki modele yan gidiyordu; artık dik gidiyor, büyük tarama geri çevrilmeyip küçültülüyor. Ödev ya da ihtiyaç programı artık
+.doc, .rtf, .odt, Excel ve sunu olarak da verilebiliyor (önceden .rtf kodlarıyla birlikte gidiyordu).
+
+**Denetime eklenen.** 266 satır 268 oldu.
+
+**Sınırlar.** Uzun yorum listeleri ve foto galerileri bazen yazıya karışıyor. Betikle kurulan sayfalar, yazıyı veri olarak taşımıyorsa tarayıcı ister.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

@@ -110,6 +110,7 @@ CATALOG = [
     ("F", "İnternet ve tarayıcı", [
         ("Siteye gitme, arama, tıklama, yazma, form doldurma", ["tool:browser_control/go_to", "tool:browser_control/fill_form"]),
         ("Sekme yönetimi", ["tool:browser_control/new_tab", "tool:browser_control/close_tab"]),
+        ("Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz", ["code:core/page_text.py:read", "code:core/page_text.py:letters", "code:core/tasks/web.py:fetch_document"]),
         ("Web araması, haber, fiyat, karşılaştırma", ["tool:web_search/news", "tool:web_search/price", "tool:web_search/compare"]),
         ("Çok adımlı web ajanı", ["tool:web_agent/start"]),
         ("Kullanıcının kendi Chrome'u (eklenti köprüsü)", ["tool:chrome_bridge/status", "code:core/chrome_bridge.py:__file__"]),
@@ -197,6 +198,7 @@ CATALOG = [
         ("Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu", ["tool:presentation", "code:core/slides.py:plan", "code:core/slides.py:build", "code:core/slides.py:draft", "pkg:pptx=python-pptx"]),
         ("PowerPoint okuma", ["pkg:pptx=python-pptx"]),
         ("Görsel: boyutlandırma, sıkıştırma, dönüştürme", ["tool:file_processor/resize", "pkg:PIL=pillow"]),
+        ("Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir", ["code:core/pictures.py:load", "code:core/pictures.py:save", "code:core/pictures.py:about"]),
         ("Ses / video kırpma ve dönüştürme", ["bin:ffmpeg"]),
     ]),
     ("L", "Mesajlaşma, e-posta, uygulamalar", [
@@ -477,6 +479,7 @@ TRIED_BY = {
     "Sekme yönetimi": ["try:browser"],
     "Tarayıcı motoru": ["try:browser"],
     "Web araması, haber, fiyat, karşılaştırma": ["try:web_search"],
+    "Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz": ["try:web_page"],
     "Çok adımlı web ajanı": ["try:web_agent", "try:agents_start"],
     "Kullanıcının kendi Chrome'u (eklenti köprüsü)": ["try:chrome_status", "try:own_chrome", "try:background_page"],
     "YouTube'da arama ve oynatma": ["try:youtube", "try:trending_gone"],
@@ -518,6 +521,7 @@ TRIED_BY = {
     "Tabloyu göründüğü gibi okuma: üstündeki başlık, toplam satırı, öbür sayfalar; sonucu dosyada olmayan formülleri hesaplama": ["try:missing_results", "try:old_office"],
     "PowerPoint okuma": ["try:powerpoint"],
     "Görsel: boyutlandırma, sıkıştırma, dönüştürme": ["try:image_tools"],
+    "Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir": ["try:pictures"],
     "Ses / video kırpma ve dönüştürme": ["try:media_cut", "try:archive_media", "try:transcripts"],
     "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt", "try:messages_rest"],
     "WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma": ["try:whatsapp_chat", "try:whatsapp_held", "try:whatsapp_orders"],

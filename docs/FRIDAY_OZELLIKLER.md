@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-266 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+268 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -68,6 +68,7 @@
 ## F. İnternet ve tarayıcı
 - Siteye gitme, arama, tıklama, yazma, form doldurma — `browser_control/go_to, browser_control/fill_form`
 - Sekme yönetimi — `browser_control/new_tab, browser_control/close_tab`
+- Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
 - Çok adımlı web ajanı — `web_agent/start`
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
@@ -144,6 +145,7 @@
 - Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu — `presentation`
 - PowerPoint okuma
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
+- Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir
 - Ses / video kırpma ve dönüştürme
 
 ## L. Mesajlaşma, e-posta, uygulamalar

@@ -146,6 +146,46 @@ def _missing_results(tmp):
     return True, "sonucu dosyada olmayan formülleri hesapladı; bilmediğini formül olarak gösterdi"
 
 
+@trial("pictures")
+def _pictures(tmp):
+    """A photo a phone took sideways, half a download, an iPhone file, a deep scan: upright and whole, or told in words."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from core import pictures as pics
+    im = Image.new("RGB", (1200, 800), (40, 90, 160))
+    ImageDraw.Draw(im).rectangle((0, 0, 300, 200), fill=(220, 20, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    exif.get_ifd(0x8769)[0x9003] = "2026:12:05 14:30:10"
+    im.rotate(90, expand=True).save(tmp / "saha.jpg", exif=exif, quality=95)
+    for more in ({"action": "resize", "width": 300}, {"action": "convert", "format": "png"}, {"action": "convert", "format": "tif"}):
+        use("file_processor", {"file_path": str(tmp / "saha.jpg"), **more}, Screen())
+    made = [p for p in tmp.iterdir() if p.name != "saha.jpg"]
+    need(len(made) == 3, f"üç resim çıkmadı: {[p.name for p in made]}")
+    for p in made:
+        with Image.open(p) as got:
+            r, g, _b = got.convert("RGB").getpixel((got.width // 12, got.height // 12))
+            need(got.width > got.height and r > 180 and g < 80, f"{p.name} yan yatmış")
+    need("05.12.2026 14:30" in use("file_processor", {"file_path": str(tmp / "saha.jpg"), "action": "info"}, Screen()), "çekildiği günü söylemedi")
+    data = (tmp / "saha.jpg").read_bytes()
+    (tmp / "yarim.jpg").write_bytes(data[:len(data) // 2])
+    (tmp / "ayfon.heic").write_bytes(b"\0\0\0\x18ftypheic\0\0\0\0mif1heic" + b"\0" * 40)
+    before = len(list(tmp.iterdir()))
+    for name, word in (("yarim.jpg", "yarım"), ("ayfon.heic", "HEIC")):
+        said = use("file_processor", {"file_path": str(tmp / name), "action": "convert", "format": "png"}, Screen())
+        need("failed" in said and word in said, f"{name}: {said[:160]}")
+    need(len(list(tmp.iterdir())) == before, "açamadığı resimden dosya yaptı")
+    deep = Image.new("I;16", (20, 20), 2048)
+    deep.putpixel((0, 0), 4095)
+    need(abs(pics.flat(deep).getpixel((9, 9))[0] - 127) < 3, "12 bitlik tarama karardı")
+    clear = io.BytesIO()
+    pics.flat(Image.new("RGBA", (4, 4), (0, 0, 0, 0))).save(clear, "PNG")
+    need(Image.open(clear).getpixel((1, 1)) == (255, 255, 255), "saydam yer siyah oldu")
+    return True, "yan çekilmiş fotoğraf her biçimde dik çıktı, çekildiği gün okundu; yarım resmi ve HEIC'i nedeniyle geri çevirdi"
+
+
 @trial("word_edit")
 def _word(tmp):
     from docx import Document

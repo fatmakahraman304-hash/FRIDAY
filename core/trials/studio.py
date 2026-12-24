@@ -6,6 +6,7 @@ import json
 import math
 import struct
 import time
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, patch, use
@@ -168,6 +169,11 @@ def _brief(tmp):
     with patch("core.gemini.as_json", model):
         folder, _p, files = ar.project_from_material(doc, "sade olsun")
     need("TAKS 0.30" in seen[0], "ödev metni modele gitmedi")
+    import zipfile
+    with zipfile.ZipFile(Path(__file__).with_name("samples.zip")) as z:
+        z.extractall(tmp / "ornek")
+    for name, word in (("sartname.doc", "Salon | 5,20 | 6,40"), ("kesif.xls", "Beton C30"), ("sunum.pptx", "Eğim yüzde on sekiz")):
+        need(word in ar.material_parts(tmp / "ornek" / name)[0][0], f"{name} ödev olarak okunmadı")
     need((folder / "plan.json").is_file() and files, "projeye dönüşmedi")
     return True, "çekme mesafeleri, TAKS ve KAKS metinden okundu; proje klasörü oluştu"
 
