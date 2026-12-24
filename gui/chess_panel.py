@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QPushButton, QScrollAre
                              QWidget)
 
 from core.chess_game import LEVEL_NAMES, get_game
-from gui.style import btn_css, px_font, with_alpha
+from gui.style import at_least, btn_css, px_font, with_alpha
 from gui.theme import C, qcol
 
 GLYPH = {"k": "♚", "q": "♛", "r": "♜", "b": "♝", "n": "♞", "p": "♟"}
@@ -288,7 +288,7 @@ class ChessPanel(QWidget):
         back = QPushButton("‹  ANA EKRAN")
         back.setStyleSheet(btn_css("dim", align="center"))
         back.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
-        back.setFixedSize(max(96, back.sizeHint().width()), 32)
+        at_least(back, 96, 32)
         back.clicked.connect(self.back_requested.emit)
         bar.addWidget(back)
         title = QLabel("SATRANÇ")
@@ -298,7 +298,7 @@ class ChessPanel(QWidget):
         bar.addStretch()
         flip = QPushButton("Tahtayı çevir")
         flip.setStyleSheet(btn_css("dim", align="center"))
-        flip.setFixedSize(124, 32)
+        at_least(flip, 124, 32)
         flip.clicked.connect(self._flip)
         bar.addWidget(flip)
         root.addLayout(bar)

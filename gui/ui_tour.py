@@ -22,6 +22,7 @@ import time
 import traceback
 
 from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QWidget
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
@@ -76,7 +77,10 @@ CLOSE_TEXTS = {"✕", "×", "x", "kapat", "geri", "← geri", "geri dön", "core
 
 def cut_words(root) -> list[str]:
     """Buttons narrower or flatter than their words, and texts taller than the place they were given, on this screen with its own
-    letters and scale: "ANA EKRAN" stood as "ANA EKRA" on a laptop."""
+    letters and scale: "ANA EKRAN" stood as "ANA EKRA" on a laptop. Nothing is said where there are no letters to measure with
+    (an unseen window on Windows)."""
+    if not QFontDatabase.families():
+        return []
     out = []
     for b in root.findChildren(QPushButton):
         if b.isVisibleTo(root) and b.text().strip() and type(b).__name__ != "IconButton" and b.width() > 1:

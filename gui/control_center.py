@@ -25,7 +25,7 @@ from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPen,
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import activity
-from gui.style import btn_css, px_font, with_alpha
+from gui.style import at_least, btn_css, px_font, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
@@ -510,23 +510,23 @@ class ControlCenter(QWidget):
         back = QPushButton("‹  ANA EKRAN")
         back.setStyleSheet(btn_css("dim", align="center"))
         back.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
-        back.setFixedSize(max(96, back.sizeHint().width()), 32)
+        at_least(back, 96, 32)
         back.setCursor(Qt.CursorShape.PointingHandCursor)
         back.clicked.connect(self.back_requested.emit)
         bar.addWidget(back)
         bar.addStretch()
         self._live = QPushButton("●  CANLI")
         self._live.setEnabled(False)
-        self._live.setFixedSize(96, 32)
         self._live.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
         self._live.setStyleSheet(
             f"QPushButton {{ color: {C.PRI}; background: {C.PRI_GHO}; "
             f"border: 1px solid {C.BORDER_B}; border-radius: 16px; }}")
+        at_least(self._live, 96, 32)
         bar.addWidget(self._live)
         self._feed_btn = QPushButton("Etkinliği gizle")
         self._feed_btn.setStyleSheet(btn_css("dim", align="center"))
-        self._feed_btn.setFixedSize(132, 32)
         self._feed_btn.setFont(px_font(11, QFont.Weight.DemiBold))
+        at_least(self._feed_btn, 132, 32)
         self._feed_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._feed_btn.clicked.connect(self._toggle_feed)
         bar.addWidget(self._feed_btn)
@@ -605,6 +605,7 @@ class ControlCenter(QWidget):
         show = not self.feed.isVisible()
         self.feed.setVisible(show)
         self._feed_btn.setText("Etkinliği gizle" if show else "Etkinliği göster")
+        at_least(self._feed_btn, 132, 32)
 
     def showEvent(self, e):
         super().showEvent(e)

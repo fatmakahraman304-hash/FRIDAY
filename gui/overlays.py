@@ -42,7 +42,7 @@ from gui.theme import (
     qcol,
 )
 
-from gui.style import hud_font
+from gui.style import at_least, hud_font
 
 
 
@@ -201,7 +201,7 @@ class SetupOverlay(HudFramed, QWidget):
 
         # Gemini is not required. Somebody running a model on their own machine,
         # or out of free quota, has to be able to start without a key.
-        local_btn = QPushButton("ANAHTARSIZ — YEREL MODEL KULLAN")
+        local_btn = QPushButton("ANAHTARSIZ — YEREL MODEL")
         local_btn.setFont(hud_font(9, QFont.Weight.Bold))
         local_btn.setFixedHeight(30)
         local_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -427,12 +427,11 @@ class CustomizeOverlay(HudFramed, QWidget):
         # ── UI colour — colour wheel ─────────────────────────────────────────
         lay.addSpacing(4)
         clr_hdr = QHBoxLayout()
-        clr_hdr.addWidget(_lbl("ARAYÜZ RENGİ — işaretçiyi sürükleyin", 8,
+        clr_hdr.addWidget(_lbl("ARAYÜZ RENGİ — sürükleyin", 8,
                                color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         clr_hdr.addStretch()
         df_btn = QPushButton("VARSAYILAN")
         df_btn.setFont(hud_font(7, QFont.Weight.Bold))
-        df_btn.setFixedSize(df_btn.fontMetrics().horizontalAdvance(df_btn.text()) + 18, 22)
         df_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         df_btn.setStyleSheet(f"""
             QPushButton {{
@@ -441,6 +440,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             }}
             QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
         """)
+        at_least(df_btn, 64, 22)
         df_btn.clicked.connect(lambda: self._set_color(DEFAULT_UI_COLOR))
         clr_hdr.addWidget(df_btn)
         lay.addLayout(clr_hdr)
@@ -467,7 +467,7 @@ class CustomizeOverlay(HudFramed, QWidget):
         lay.addSpacing(6)
         btn_row = QHBoxLayout(); btn_row.setSpacing(8)
 
-        save_btn = QPushButton("▸  DEĞİŞİKLİKLERİ UYGULA")
+        save_btn = QPushButton("▸  UYGULA")
         save_btn.setFixedHeight(34)
         save_btn.setFont(hud_font(9, QFont.Weight.Bold))
         save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1081,10 +1081,10 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
             btn_row = QHBoxLayout(); btn_row.setSpacing(6)
             btn_row.addWidget(box, 1)
             test = QPushButton("TEST ET")
-            test.setFixedSize(64, 30)
             test.setFont(hud_font(8, QFont.Weight.Bold))
             test.setCursor(Qt.CursorShape.PointingHandCursor)
             test.setStyleSheet(_test_css)
+            at_least(test, 64, 30)
             btn_row.addWidget(test)
             lay.addLayout(btn_row)
 

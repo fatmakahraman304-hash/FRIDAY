@@ -99,6 +99,8 @@ def run(names=(), timeout: float = 900.0) -> dict:
                    PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1", FRIDAY_TRIAL="1", FRIDAY_SELF_TEST="1")
         for key in ("PYTHONPATH", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
             env.pop(key, None)
+        if os.name == "nt":                                  # an unseen window has no letters of its own there, and nothing drawn in it can be measured
+            env.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
         try:                                                 # the user's own choice of Blender lives in their settings
             from plugins import blender_studio
             env["FRIDAY_BLENDER_EXE"] = str(blender_studio.executable())

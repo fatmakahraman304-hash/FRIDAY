@@ -398,6 +398,40 @@ silinmesi de artık geri alınır.
 
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.
 
+## Döngü 20 — Gözle bakarak (24.12.2026)
+
+Sahibinin isteği aynı: "sistem denetimindeki her şeyi güçlendir, iyileştir, sağlamlaştır."
+
+**Yöntem.** Bu kez sonuçlara bakıldı: çizilen paftalar, kurulan modeller, yazılan belgeler, bilgisayarın her penceresi, telefonun ve
+televizyonun her sayfası resme dökülüp tek tek incelendi; dosyalar başka programların okuyucularıyla (ifcopenshell, ezdxf,
+LibreOffice, Blender 5.3) açıldı. Testlerin yeşil dediği yerlerde gözün hemen gördüğü hatalar çıktı.
+
+**En önemli bulgular (düzeldi).**
+- **Evdeki telefon paneli kullanılamıyordu.** Bilgisayarın telefona verdiği sayfada konuşma penceresi hep açık duruyor, düğmelerin üstünü
+  örtüyor ve kapanmıyordu. Üstte "tüm sistemler çevrimiçi" yazısı, bilgisayara ulaşılamazken de duruyordu. İkisi de düzeldi.
+- Telefon sayfasında her pencere yarım ekran sağdan fırlayıp yerine sıçrıyordu; artık ortada açılıyor.
+- 1366 × 768 ekranda bağlantı ağındaki uygulamalar birbirinin "bağla" yazısını örtüyor, "ANA EKRAN" düğmesi "ANA EKRA" okunuyor, motor
+  kartlarının açıklaması yarıda kesiliyor, "Konumumu bul" yazısız bir çizgiye iniyordu. Arayüz turu artık sığmayan yazıyı kendisi bulur.
+- Blender görüntülerinde güneş evin arkasından geliyordu: ön cephe hep gölgede, gölgeler gökyüzüyle ters. Yapraklar top yığınıydı, çim tek
+  renkti. Güneş öne alındı, yapraklar tek tek, çim ve ağaç kabuğu gerçek ölçüsünde.
+
+**Mimari.** Her iç duvarın ortasına bir kapı konuyordu: merdivene açılan, duvar birleşimine denk gelen, yatak odasını mutfağa bağlayan
+kapılar. Artık kapılar girişten içeri doğru planlanıyor: köşeye, duvara yaslanarak, merdivenden uzağa. "Banyo kapısı sürgülü olsun",
+"WC kapısını kaldır" gibi sözler modelsiz uygulanır, olmayacak kapının nedeni söylenir. Yalnız başka odadan girilen oda bildirilir ve yeni
+planda bir kez daha düzelttirilir. Model cevap vermezse plan sözdeki ölçü, kat ve oda sayısından kurulur (3553 ölçüde denendi); eskiden
+"6×8 metre ev" 20×11 metre villa çiziliyordu. Paftalarda oda adları boş yere yazılır, kesit çizgisi bakış yönünü gösterir, kesit merdiven
+kolundan geçer, arka görünüşte ön balkon görünmez, PDF basıldığı ölçeği ve doğru sayfa sayısını söyler. Eski projelerin kapıları
+kullanıcı kapıdan söz edene kadar yerinde kalır.
+
+**Belgeler.** Word dosyaları Amerikan kâğıdıyla ve İngilizce denetimiyle açılıyordu (her Türkçe sözün altı kırmızı); artık A4 ve Türkçe. Excel
+listeleri tek sayfaya sığarak basılır, "=" ile başlayan yabancı metin formül olmaz. Sunumda kalan tek madde ayrı slayda düşmez, pafta
+kendi adını taşır. PDF'ten Word'e satırlar paragraf olur. IFC dosyası şema denetiminden sorunsuz geçti.
+
+**Denetime eklenen.** 254 satır 258 oldu; beş yeni deneme: iç kapılar, sözden plan, evdeki panel, telefon
+pencereleri, su terazisi. Pencere denemesi sığmayan yazıyı da arıyor.
+
+**Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

@@ -43,6 +43,22 @@ class Fits(unittest.TestCase):
             w = self.shown(make(), *size)
             self.assertEqual(cut_words(w), [], type(w).__name__)
 
+    def test_with_wider_letters_too(self):
+        """Another computer's letters are wider (a Windows without Segoe UI, a bigger text size): the buttons grow with their words."""
+        from gui import overlays, style
+        from gui.chess_panel import ChessPanel
+
+        def wide(make):
+            def font(*a, **k):
+                f = make(*a, **k)
+                f.setStretch(130)
+                return f
+            return font
+        with mock.patch.object(overlays, "hud_font", wide(style.hud_font)), mock.patch.object(control_center, "px_font", wide(style.px_font)):
+            for make, size in ((control_center.ControlCenter, (1340, 560)), (ChessPanel, (1340, 560)), (overlays.SetupOverlay, (460, 440))):
+                w = self.shown(make(), *size)
+                self.assertEqual(cut_words(w), [], type(w).__name__)
+
     def test_the_tour_sees_a_cut_word(self):
         page = QWidget()
         button, text = QPushButton("‹  ANA EKRAN", page), QLabel("uzun bir açıklama " * 12, page)

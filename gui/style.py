@@ -69,6 +69,13 @@ def px_font(px: float, weight=QFont.Weight.Normal, mono: bool = False,
     return f
 
 
+def at_least(button, width: int, height: int) -> None:
+    """A button of this size, or wider when its words need it: with another computer's letters and scale they are longer.
+    Called after its font and its style are set."""
+    button.ensurePolished()
+    button.setFixedSize(max(width, button.sizeHint().width(), button.fontMetrics().horizontalAdvance(button.text()) + 16), height)
+
+
 def blend(col, a: float, base=None) -> QColor:
     """`col` mixed onto the background (or `base`) by `a` — opaque, so it is
     drawn on the raster engine's fast path."""

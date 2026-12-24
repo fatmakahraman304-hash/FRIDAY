@@ -89,7 +89,7 @@ from gui.providers_panel import (
 )
 
 
-from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
+from gui.style import DISPLAY_CSS, at_least, btn_css, hud_font, px_font, scroll_css
 from gui.location_map import LocationPanel
 from gui.widgets import (ArcLogo, CommandFrame, DataRow, DockBar, DockDivider, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
@@ -2343,11 +2343,11 @@ class MainWindow(QMainWindow):
         self._tasks_panel.body.addWidget(self._tasks_stack)
 
         self._panel_switch = QPushButton("Görevler")
-        self._panel_switch.setFixedSize(84, 24)
         self._panel_switch.setFont(px_font(11, QFont.Weight.DemiBold))
         self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
+        at_least(self._panel_switch, 84, 24)
         self._panel_switch.clicked.connect(self._flip_tasks_panel)
         self._tasks_panel.add_header_widget(self._panel_switch)
         lay.addWidget(self._tasks_panel, stretch=1)

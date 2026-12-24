@@ -139,6 +139,8 @@ def _place(work: Path, name: str, source: Path | None) -> tuple[Path, dict, str]
                HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"),
                LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),
                TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), **{GUARD: "1"})
+    if os.name == "nt":                                  # an unseen window has no letters of its own on Windows
+        env.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
     # git behaves the same on every computer inside the tests: an identity for the test repositories,
     # no CRLF conversion, long Windows paths, no "dubious ownership" refusal in the throw-away folders
     env.update(GIT_AUTHOR_NAME="FRIDAY test", GIT_AUTHOR_EMAIL="test@example.invalid",
