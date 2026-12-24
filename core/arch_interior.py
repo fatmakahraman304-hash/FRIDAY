@@ -546,6 +546,38 @@ CEILING = {
 }
 
 
+def _beside_stair(b, level, box):
+    """The largest part of a hall with no stair in it: a ceiling light over the open stairwell cannot be reached or hung."""
+    if not b.stairs or b.floors < 2 or not _hit(_norm(b.stairs), box, 0.05):
+        return tuple(box)
+    x0, y0, x1, y1 = box
+    sx0, sy0, sx1, sy1 = _norm(b.stairs)
+    parts = [(x0, y0, sx0, y1), (sx1, y0, x1, y1), (x0, y0, x1, sy0), (x0, sy1, x1, y1)]
+    parts = [p for p in parts if p[2] - p[0] >= 0.8 and p[3] - p[1] >= 0.8]
+    return max(parts, key=lambda p: (p[2] - p[0]) * (p[3] - p[1]), default=tuple(box))
+
+
+def _stair_lamp(b, level, fit):
+    """(point on a wall at the turn of the stair, its height above the floor) with no window behind it, or None."""
+    st = b.stair()
+    x0, y0, x1, y1 = fit.box
+    up = level < b.floors - 1
+    if st["landings"]:
+        r0, r1, l0, l1, z = st["landings"][0]
+    else:                                                      # one flight: beside its middle
+        start, way, l0, l1, _z, count, going = st["flights"][0]
+        middle, z = start + way * count * going / 2, b.fh / 2
+        r0, r1 = middle - 0.4, middle + 0.4
+    high = min(b.wall_h - 0.35, z + 1.8) if up else 1.9          # above the landing one stands on
+    ax0, ay0, ax1, ay1 = (l0, r0, l1, r1) if st["along_y"] else (r0, l0, r1, l1)
+    spots = []
+    for side, gap, line, lo, hi in (("N", y1 - ay1, y1, ax0, ax1), ("S", ay0 - y0, y0, ax0, ax1), ("E", x1 - ax1, x1, ay0, ay1), ("W", ax0 - x0, x0, ay0, ay1)):
+        for v in ((lo + hi) / 2, lo + 0.25, hi - 0.25):
+            if gap <= 0.4 and not any(w0 - 0.2 < v < w1 + 0.2 for w0, w1 in fit.windows[side] + [d["span"] for d in fit.doors if d["side"] == side]):
+                spots.append((v, line) if side in "NS" else (line, v))
+    return (spots[0], high) if spots else None
+
+
 def services(b, level, pieces=None) -> dict:
     if b.first is not None:                               # wired as it was, in its new place
         out = services(b.first, level)
@@ -579,12 +611,16 @@ def services(b, level, pieces=None) -> dict:
                          "height": b.wall_h - drop, "grid": kind == "meeting", "cove": "gizli ışık" in text})
         own = []
         if kind in ("hall",):
-            L = max(x1 - x0, y1 - y0)
+            hx0, hy0, hx1, hy1 = _beside_stair(b, level, fit.box)
+            L = max(hx1 - hx0, hy1 - hy0)
             n = max(1, int(L / 1.5))
             for k in range(n):
                 t = (k + 0.5) / n
-                p = (x0 + (x1 - x0) * t, cy) if (x1 - x0) >= (y1 - y0) else (cx, y0 + (y1 - y0) * t)
+                p = (hx0 + (hx1 - hx0) * t, (hy0 + hy1) / 2) if (hx1 - hx0) >= (hy1 - hy0) else ((hx0 + hx1) / 2, hy0 + (hy1 - hy0) * t)
                 own.append(("spot", p))
+            lamp = _stair_lamp(b, level, fit) if (hx0, hy0, hx1, hy1) != tuple(fit.box) else None
+            if lamp:                                               # and the steps lit from the wall of the landing
+                own.append(("wall", *lamp))
         elif kind == "living":
             seat = [p for p in mine if p.kind in ("coffee",)]
             own.append(("pendant", _centre(seat[0].rect) if seat else (cx, cy)))
@@ -624,8 +660,8 @@ def services(b, level, pieces=None) -> dict:
                     own.append(("panel", (gx, gy)))
         else:
             own.append(("ceiling", (cx, cy)))
-        for kind_l, at in own:
-            lights.append({"room": name, "kind": kind_l, "at": at})
+        for kind_l, at, *z in own:
+            lights.append({"room": name, "kind": kind_l, "at": at, **({"z": round(z[0], 2)} if z else {})})
         # one switch per door into the room, inside, on the latch side; two doors → two-way switches
         doors = [d for d in fit.doors if d["kind"] in ("door", "entrance")]     # not on a balcony door
         for d in doors:
@@ -1005,8 +1041,8 @@ def draw_switch(d, s, layer="ELEKTRIK"):
         d.line((x, y), (x - 0.18, y - 0.18), layer)
 
 
-def label(d, room, pieces, h=0.2, extra=()):
-    """The room's name where no furniture is under it (the middle if it is free, else the clearest spot)."""
+def label(d, room, pieces, h=0.2, extra=(), taken=()):
+    """The room's name where no furniture, door swing or stair is under it (the middle if it is free, else the clearest spot)."""
     x0, y0, x1, y1 = _norm(room["rect"])
     from core.turkish import upper
     text = upper(room.get("name", ""))
@@ -1015,13 +1051,13 @@ def label(d, room, pieces, h=0.2, extra=()):
     w = longest * h * 0.7 + 0.2
     lines = 1 + len(extra)
     best = None
-    for fy in (0.5, 0.65, 0.35, 0.8, 0.2, 0.9, 0.1):
-        for fx in (0.5, 0.35, 0.65, 0.25, 0.75):
+    for fy in (0.5, 0.65, 0.35, 0.8, 0.2, 0.9, 0.1, 0.28, 0.72):
+        for fx in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85):
             c = (x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy)
             box = (c[0] - w / 2, c[1] - h * lines * 1.6, c[0] + w / 2, c[1] + h)
             if box[0] < x0 or box[2] > x1 or box[1] < y0 or box[3] > y1:
                 continue
-            hits = sum(_hit(box, p.rect) for p in pieces if p.room == room.get("name"))
+            hits = sum(_hit(box, p.rect) for p in pieces if p.room == room.get("name")) + sum(_hit(box, z) for z in taken)
             if best is None or hits < best[0]:
                 best = (hits, c)
             if hits == 0:
@@ -1037,8 +1073,9 @@ def label(d, room, pieces, h=0.2, extra=()):
 def _legend(d, x, y, rows, title):
     """rows: text, or (draw(d, at), text) — the symbol itself drawn in front of its meaning."""
     d.text((x, y), title, 0.22, "YAZI", "left")
-    for k, row in enumerate(rows):
-        yy = y - 0.45 - k * 0.36
+    yy = y - 0.09
+    for row in rows:
+        yy -= 0.5 if isinstance(row, tuple) else 0.36                # a symbol with letters under it needs more height than a line
         if isinstance(row, tuple):
             row[0](d, (x + 0.2, yy + 0.06))
             d.text((x + 0.55, yy), row[1], 0.16, "YAZI", "left")
@@ -1058,15 +1095,16 @@ def _light_key(kind):
 
 
 def furniture_plan(b, level, floor_name=None):
-    from core.arch_drawings import Drawing, plan_shell
+    from core.arch_drawings import Drawing, _in_the_way, plan_shell
     title = (floor_name or ("ZEMİN KAT" if level == 0 else f"{level}. KAT")) + " MOBİLYA YERLEŞİM PLANI"
     d = Drawing(title)
     plan_shell(b, level, d)
     pieces = furniture(b, level)
     for p in pieces:
         draw_piece(d, p)
+    taken = [box for box, _weight in _in_the_way(b, level)]
     for room in b.rooms_of(level):
-        label(d, room, pieces)
+        label(d, room, pieces, taken=taken)
     counts = {}
     for p in pieces:
         counts[p.name] = counts.get(p.name, 0) + 1
@@ -1111,7 +1149,7 @@ def ceiling_plan(b, level, floor_name=None):
 
 
 def electrical_plan(b, level, floor_name=None):
-    from core.arch_drawings import Drawing, plan_shell
+    from core.arch_drawings import Drawing, _in_the_way, plan_shell
     title = (floor_name or ("ZEMİN KAT" if level == 0 else f"{level}. KAT")) + " ELEKTRİK VE AYDINLATMA PLANI"
     d = Drawing(title)
     plan_shell(b, level, d)
@@ -1121,8 +1159,9 @@ def electrical_plan(b, level, floor_name=None):
     sv = services(b, level, pieces)
     marks = pieces + [Piece("light", "", (l["at"][0] - 0.3, l["at"][1] - 0.3, l["at"][0] + 0.3, l["at"][1] + 0.3),
                             room=l["room"]) for l in sv["lights"] if l["kind"] not in ("cove", "linear")]
+    taken = [box for box, _weight in _in_the_way(b, level)]
     for room in b.rooms_of(level):
-        label(d, room, marks, 0.16)
+        label(d, room, marks, 0.16, taken=taken)
     for l in sv["lights"]:
         draw_light(d, l)
     for o in sv["outlets"]:

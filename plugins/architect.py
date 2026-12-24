@@ -89,7 +89,7 @@ SAMPLE = {
                           {"name": "Yatak Odası 3", "rect": [-6.75, 0.5, -2.0, 4.75]},
                           {"name": "Koridor", "rect": [-2.0, 0.5, 4.0, 4.75]},
                           {"name": "Banyo", "rect": [4.0, 0.5, 6.75, 4.75]}]},
-    "windows": {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 3.2, "sides": ["front", "back", "left", "right"]},
+    "windows": {"width": 1.4, "height": 1.5, "sill": 0.9, "spacing": 2.9, "sides": ["front", "back", "left", "right"]},
     "entrance": {"side": "front", "x": 0.15, "width": 1.6, "height": 2.4, "canopy": True},
     "balconies": {"side": "front", "width": 3.4, "depth": 1.4, "from_floor": 1, "positions": [3.5], "rail": "glass"},
     "stairs": {"rect": [-0.1, 2.25, 3.95, 4.7]},
@@ -391,9 +391,16 @@ def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
                 clashes.append(f"{f.level}. kat: '{na}' dış duvarların dışına taşıyor")
     out.append((not clashes, "Mahal çakışması yok" if not clashes else "; ".join(clashes[:6])))
     if b.stairs and b.floors > 1:
-        names = [any("merdiven" in str(r.get("name", "")).lower() for r in f.rooms) for f in b.levels]
-        out.append((all(names), "Merdiven her katta aynı yerde" if all(names) else
-                    "Merdiven her katın oda planında yer almıyor (" + ", ".join(
+        sx0, sy0, sx1, sy1 = (float(v) for v in b.stairs)
+        sx0, sx1, sy0, sy1 = *sorted((sx0, sx1)), *sorted((sy0, sy1))
+
+        def holds(r):                                          # the whole stair in one room: no wall stands on the steps
+            x0, y0, x1, y1 = (float(v) for v in r["rect"][:4])
+            w, h = min(max(x0, x1), sx1) - max(min(x0, x1), sx0), min(max(y0, y1), sy1) - max(min(y0, y1), sy0)
+            return w > 0 and h > 0 and w * h >= 0.9 * (sx1 - sx0) * (sy1 - sy0)
+        names = [any(holds(r) for r in f.rooms) for f in b.levels]
+        out.append((all(names), "Merdiven her katta bir odanın içinde, üstünden duvar geçmiyor" if all(names) else
+                    "Merdivenin yeri oda planına uymuyor, üstünden duvar geçiyor (" + ", ".join(
                         str(k) for k, ok in enumerate(names) if not ok) + ". kat)"))
     return out
 
@@ -406,12 +413,27 @@ def _architect_name() -> str:
         return ""
 
 
+def _own_plan(request: str, why: Exception) -> dict:
+    """No model gave a plan: the one FRIDAY composes itself — when the words give a size or a number of rooms to compose it from."""
+    from plugins import _arch_templates as ready
+    if not (ready.size_in(request) or ready.beds_in(request)):
+        raise why
+    plan = ready.fallback_plan(request)
+    plan.setdefault("notes", []).append("Şu an hiçbir model plan veremedi; ölçü, kat ve oda sayısını sözünden alıp planı kendim kurdum: "
+                                        + ready.said_of(plan) + ". Tarifteki öbür istekler bunda yok; model dönünce yeniden çizdirebilirsin.")
+    print(f"[Mimari] model plan veremedi, plan sözden kuruldu: {type(why).__name__}: {str(why)[:160]}")
+    return plan
+
+
 def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dict]:
     if plan is None:
-        from plugins import _blender_brain as brain
-        plan = brain.make_plan(brief_with_rules(request))
         from core import verify
-        wrong = verify.request_problems(request, plan)           # floors, roof, rooms against the words
+        from plugins import _blender_brain as brain
+        try:
+            plan = brain.make_plan(brief_with_rules(request))
+        except Exception as exc:
+            plan = _own_plan(request, exc)
+        wrong = verify.request_problems(request, plan) if not plan.get("fallback") else []      # floors, roof, rooms against the words
         if wrong:
             better = brain.make_plan(brief_with_rules(request), previous=plan, problems=wrong)
             if len(verify.request_problems(request, better)) < len(wrong):
@@ -476,6 +498,7 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
     lines = [f"{plan.get('name', 'Proje')} — sürüm {files.get('version', 1)}: {b.floors} kat, {b.W:g} × {b.D:g} m, "
              f"kat yüksekliği {b.fh:g} m, "
              f"{'kırma' if b.roof_type == 'hip' else 'beşik' if b.roof_type == 'gable' else 'teras'} çatı.",
+             *([plan["notes"][-1]] if plan.get("fallback") and plan.get("notes") else []),
              *(line for line in (files.get("self_check"), critic_line(critique(plan, folder))) if line),
              "Çizimler: " + ", ".join(t for t, _p in files["pngs"]) + ".",
              f"AutoCAD (03_AutoCAD): {files['dxf'].name} ve {files['dxf3d'].name}.",

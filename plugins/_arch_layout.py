@@ -1148,10 +1148,13 @@ class DoorPlan:
                 near = [s for s in self.steps_at if any(r.kind == "stair" or (r.kind == "hub" and r.holds(s)) for r in (p, q))]
                 if near and leaf != "none" or "stair" in (p.kind, q.kind) and self.steps_at:       # the way from the stair is short
                     cost += (0.4 if "stair" in (p.kind, q.kind) else 0.12 if bool(p.unit) != bool(q.unit) else 0.05) * min(math.dist(w.point(u), s) for s in near or self.steps_at)
+                beside = (u - here / 2 - u0, u1 - u - here / 2)       # wall left on either side of the opening
+                if leaf == "slide":                            # the leaf needs its own width of wall to go to
+                    cost += 8 * max(0.0, here - max(beside)) + (0.6 * corner if max(beside) >= here else 0)
                 if anchor is not None:                         # and the way through the room to it
                     cost += 0.06 * math.dist(w.point(u), anchor)
                 if found is None or cost < found[0] - 1e-9:
-                    low = u - here / 2 - u0 <= u1 - u - here / 2     # hinged at the jamb by the corner, so it opens against that wall
+                    low = beside[0] <= beside[1]                # hinged at the jamb by the corner, so it opens against that wall
                     found = (cost, w, Opening(u, here, 0.0, min(2.1, self.b.wall_h - 0.1), "door", not low, side, leaf, (p.name, q.name)), swing)
         return found
 
@@ -1283,6 +1286,9 @@ class DoorPlan:
                 notes.append(f"{r.name}: kapısız kaldı" + ("." if j in came else "; girilebilecek bir odaya komşu değil ya da arasına kapı sığmıyor."))
             elif j not in reached:
                 notes.append(f"{r.name}: girişten buraya kapılarla ulaşılamıyor.")
+            elif j in came and r.kind == "bath" and rooms[came[j]].kind in ("bed", "dress") and not r.master and sum(q.kind == "bed" and q.unit == r.unit for q in rooms) > 1 and \
+                    not any(q.kind == "bath" and q.unit == r.unit and came.get(k) is not None and rooms[came[k]].kind not in _PRIVATE for k, q in enumerate(rooms)):
+                notes.append(f"{r.name}: katın tek banyosu ama ancak {rooms[came[j]].name} içinden girilebiliyor.")
             elif j in came and r.kind != "stair" and rooms[came[j]].kind in _PRIVATE and not (r.kind in ("bath", "dress") and rooms[came[j]].kind in ("bed", "dress")):
                 notes.append(f"{r.name}: ancak {rooms[came[j]].name} içinden girilebiliyor.")
             elif j in came and r.kind in ("bed", "bath") and rooms[came[j]].kind == "kitchen":

@@ -193,7 +193,8 @@ def window(name, wall, u, width, height, bottom, mats):
     return e
 
 
-def door(name, wall, u, width, height, mats, outside_step=False, flip=False):
+def door(name, wall, u, width, height, mats, outside_step=False, flip=False, leaf="swing", side=-1):
+    """A door in its frame. leaf: swing | double | slide (hung on the face of the wall on its side) | none (the lined passage only)."""
     c = wall.point(u, height / 2)
     rz = math.degrees(math.atan2(wall.normal.y, wall.normal.x)) - 90.0
     e = _anchor(name, c, rz)
@@ -202,12 +203,17 @@ def door(name, wall, u, width, height, mats, outside_step=False, flip=False):
               box(f"{name} kasa sağ", (f, d, height), (width / 2 - f / 2, 0, 0), bevel=0.004),
               box(f"{name} kasa üst", (width, d, f), (0, 0, height / 2 - f / 2), bevel=0.004)):
         assign(_part(e, p), mats["frame"])
-    leaf = box(f"{name} kanat", (width - 2 * f, 0.045, height - f), (0, 0, -f / 2), bevel=0.005)
-    assign(_part(e, leaf), mats["door"])
-    if width - 2 * f > 1.2:                                  # double door: a centre line
+    if leaf == "none":
+        return e
+    double = leaf == "double" or (leaf == "swing" and width - 2 * f > 1.2)
+    latch = 1 if flip else -1                                # local x runs against the wall: hinged at its start, the latch is at -x
+    off = (latch * 0.5 * width, side * (wall.t / 2 + 0.03)) if leaf == "slide" else (0, 0)      # drawn half open, beside its opening
+    panel = box(f"{name} kanat", (width - 2 * f, 0.045, height - f), (off[0], off[1], -f / 2), bevel=0.005)
+    assign(_part(e, panel), mats["door"])
+    if double:                                               # a centre line between the two leaves
         line = box(f"{name} orta", (0.012, 0.05, height - f), (0, 0, -f / 2), bevel=0)
         assign(_part(e, line), mats["frame"])
-    handle = cylinder(f"{name} kol", 0.012, 0.14, ((-1 if flip else 1) * (width / 2 - f - 0.09), 0.045, 0.0), rot=(90, 0, 0), bevel=0.001)
+    handle = cylinder(f"{name} kol", 0.012, 0.14, (off[0] + (latch * 0.09 if double else latch * (width / 2 - f - 0.09)), off[1] + (0.045 if side < 0 or leaf != "slide" else 0.05), 0.0), rot=(90, 0, 0), bevel=0.001)
     assign(_part(e, handle), mats["metal"])
     if outside_step:
         step = box(f"{name} basamak", (width + 0.6, 0.45, 0.16), (0, wall.t / 2 + 0.225, -height / 2 - 0.08), bevel=0.01)
@@ -643,7 +649,7 @@ def furnish(b, plan):
                 wall = {"S": (at[0], y0 - 0.06), "N": (at[0], y1 + 0.06), "W": (x0 - 0.06, at[1]), "E": (x1 + 0.06, at[1])}[side]
                 inward = {"S": (0, 1), "N": (0, -1), "W": (1, 0), "E": (-1, 0)}[side]
                 cx, cy = wall[0] + inward[0] * 0.1, wall[1] + inward[1] * 0.1
-                z = f.z + (1.95 if kind == "mirror" else 1.3)
+                z = f.z + l.get("z", 1.95 if kind == "mirror" else 1.3)
                 size = (0.3, 0.08, 0.08) if side in ("S", "N") else (0.08, 0.3, 0.08)
                 lamp = box(name, size, (cx, cy, z), bevel=0.01)
                 assign(lamp, m["light"])
@@ -872,7 +878,8 @@ def building(plan):
                     door(f"Balkon kapısı {tag}", w, u, width, height, mats, flip=flip)
                     _balcony(tag, w, u, level, b, bal, mats)
                 else:
-                    door(f"İç kapı {tag}", w, u, width, height, mats, flip=flip)
+                    o = wl.openings[idx]
+                    door(f"Geçiş {tag}" if o.leaf == "none" else f"İç kapı {tag}", w, u, width, height, mats, flip=flip, leaf=o.leaf, side=o.side or 1)
         if fl.stairs_up:
             _stairs(f"Merdiven {level}", stairs, z0, fh, mats["stairs"], p.get("stairs") or {}, mats)
     roof_name = f"{name} çatısı"

@@ -475,10 +475,10 @@ def building_project(binary, folder, request, plan=None, player=None):
         except Exception as exc:
             # the model could not write a usable plan (quota, a weak free model …): never drop to a free-form
             # script of floating boxes — build FRIDAY's own checked plan from the request's words instead
-            from plugins._arch_templates import fallback_plan
+            from plugins._arch_templates import fallback_plan, said_of
             plan = fallback_plan(request)
-            note = (f"Model bina planı veremedi ({str(exc)[:120]}); isteğindeki sözlerden FRIDAY'ın hazır "
-                    f"planını kurdum: {plan['floors']} kat" + (", havuz" if plan.get("pool") else "")
+            note = (f"Model bina planı veremedi ({str(exc)[:120]}); isteğindeki sözlerden planı "
+                    f"kendim kurdum: {said_of(plan)}" + (", havuz" if plan.get("pool") else "")
                     + (", bahçe" if plan.get("landscape") else ""))
             print(f"[Blender] {note}")
             if player is not None:

@@ -475,6 +475,13 @@ def section_lines(b: Building):
     if b.stairs:
         x0, y0, x1, y1 = (float(v) for v in b.stairs)
         cy, cx = (y0 + y1) / 2, (x0 + x1) / 2
+        st = b.stair()
+        if len(st["flights"]) == 2:                                    # through the nearer flight, not down the gap between the two
+            lanes = [(f[2] + f[3]) / 2 for f in st["flights"]]
+            if st["along_y"]:
+                cx = max(lanes)
+            else:
+                cy = min(lanes)
     else:
         cy, cx = (b.y0 + b.y1) / 2, (b.x0 + b.x1) / 2
     front, left = _dims_off(b, "front")[1] + 0.5, _dims_off(b, "left")[1] + 0.5       # past the dimension chains
@@ -673,6 +680,9 @@ def elevation(b: Building, side: str) -> Drawing:
                 elif op.kind == "entrance" and b.ent.get("canopy", True):
                     d.poly([(h0 - 0.5, z1_ + 0.06), (h1 + 0.5, z1_ + 0.06), (h1 + 0.5, z1_ + 0.18), (h0 - 0.5, z1_ + 0.18)], "GORUNUS", fill=True)
         for rect in _balcony_rects(b, f.level):
+            out = (rect[2][0] - rect[1][0], rect[2][1] - rect[1][1])         # from the facade outwards
+            if out[0] * view[0] + out[1] * view[1] < -0.3 * math.hypot(*out):
+                continue                                                     # it hangs on the other side: the building hides it
             hs = sorted(hmap(*p) for p in rect)
             if hs[-1] - hs[0] < 0.2:
                 continue
@@ -1251,7 +1261,10 @@ def write_pdf(drawings, path: Path, info: dict) -> Path:
                 scale = s
                 break
         px = 300 / 25.4 * 1000 / scale
-        img = render(d, px, margin=120, title_block={**info, "sheet": f"{k:02d} — {d.title}", "scale": f"1/{scale}"})
+        said = Drawing(d.title, scale)                    # the sheet says the scale it is printed at
+        said.items = [(kind, layer, (data[0], data[1].replace(f"ÖLÇEK 1/{d.scale}", f"ÖLÇEK 1/{scale}"), *data[2:])) if kind == "text" else (kind, layer, data)
+                      for kind, layer, data in d.items]
+        img = render(said, px, margin=120, title_block={**info, "sheet": f"{k:02d} — {d.title}", "scale": f"1/{scale}"})
         page = Image.new("RGB", A3, (255, 255, 255))
         img.thumbnail(A3)
         page.paste(img, ((A3[0] - img.width) // 2, (A3[1] - img.height) // 2))
