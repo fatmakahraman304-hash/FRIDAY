@@ -334,8 +334,8 @@ Sahibinin isteği: "sistem denetimindeki bütün özellikleri güçlendir."
 sözler verildi ("yarın akşam sekizde", "iki metre seksen", "ikinciyi sil", "Ahmet'e") ve cevaplar tek tek okundu.
 
 **En önemli bulgu.** Sorunun bir şeyi değiştirmesini önleyen kapı, yalnız bakan araçları da durduruyordu: "bu ay ne harcadım",
-"günüm nasıl geçti", "bu merdiven kaç basamak olur", "haberlerde ne var" gibi 58 sorudan 45'i "yapılmadı" diye dönüyordu.
-Şimdi 58'i de cevap verir; aynı sorular yine hiçbir şeyi silmez, göndermez, kapatmaz. "Ahmet'e yaz geç kalıyorum" sohbet
+"günüm nasıl geçti", "bu merdiven kaç basamak olur", "haberlerde ne var" gibi 59 sorudan 49'u "yapılmadı" diye dönüyordu.
+Şimdi hepsi cevap verir; aynı sorular yine hiçbir şeyi silmez, göndermez, kapatmaz. "Ahmet'e yaz geç kalıyorum" sohbet
 sanılıyordu, artık istek.
 
 **Söylendiği hâliyle yanlış iş yapanlar (düzeldi).**
@@ -357,7 +357,7 @@ kalkar. Oda ışığına ad verilir, rengi söylenir, azar azar kısılır, "ger
 ol". Birkaç pafta yan yana görünür. m², dönüm (Türkiye ve Kıbrıs ayrı), kN, MPa çevrilir.
 
 **Denetime eklenen.** 241 satır 247 oldu. Olmayan adım (95 araç), evde söylenen sözler ve sorulan sorular artık denetimin
-kendi denemeleridir; telefonun denemesi 66 istekten 81'e çıktı.
+kendi denemeleridir; telefonun denemesi 67 istekten 81'e çıktı.
 
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek ampul, gerçek WhatsApp ve Telegram, telefon uygulamasının yeni sürümü,
 OneDrive'a taşınmış gerçek Masaüstü: sahibinin evinde birlikte denenecek.
