@@ -159,7 +159,14 @@ def _echo(_tmp):
     need(not alone, f"kendi sesini kullanıcı sandı ({alone[:3]}. saniyede)")
     stops = talk_over(person_at=8.0, loud=1.5)
     need(stops and 8.0 < stops[0] < 9.2, f"üstüne konuşulunca susmadı ({stops[:3] or 'hiç'})")
-    return True, f"14 saniye kendi yankısında susmadı; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu"
+    from core.echo import EchoGuard
+    learned, fresh = EchoGuard(), EchoGuard()
+    talk_over(guard=learned)
+    need(fresh.begin_with(json.loads(json.dumps(learned.room()))), "öğrendiği odayı hatırlamadı")
+    first = talk_over(person_at=1.0, loud=1.5, seconds=6, guard=fresh, start=500.0)
+    need(first and 1.0 < first[0] < 2.0, f"tanıdığı odada ilk cümlesi kesilemedi ({first[:3] or 'hiç'})")
+    return True, (f"14 saniye kendi yankısında susmadı; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu; "
+                  f"yeniden açılınca ilk cümlesi {first[0] - 1.0:.1f} saniyede kesildi")
 
 
 @trial("whisper", "sahte ses modeli")

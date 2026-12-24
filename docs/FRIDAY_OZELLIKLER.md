@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-247 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+253 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -29,6 +29,8 @@
 - Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
 - Yalnız iki ses: FRIDAY ve JARVIS
 - Sözü kesilince hemen kısılıp susma
+- Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
+- Sözden sonuca kadar: araç, soru, sözlü evet ya da hayır, ne olduğunun söylenmesi
 - 'Yok, öbürü' deyince diğer seçeneği anlama
 
 ## C. Bilgisayarın tamamını kontrol
@@ -52,6 +54,7 @@
 - Kamera görüntüsünü inceleme, kamerayı kapatma — `close_camera`
 - Kitap / nesne tarayıp web'de araştırma — `scan_research, camera_scan`
 - Ekrandaki yazıyı okuma (OCR) — `file_processor/ocr`
+- Açılmayan dosyada nedenini söyleme (boş, yarım inmiş, parolalı, uzantısı yanlış)
 - Gönderilen fotoğraf her modele ulaşıyor (REST, Live, sağlayıcı) — `file_processor/describe`
 - Gerçekten siyah fotoğrafı ölçerek söyleme
 
@@ -262,6 +265,8 @@
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
 - Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)
+- Bozuk ya da eski biçimdeki kayıtta sağlam satırları okuma; bir cihazın bozuk satırı ötekilerin komutunu durdurmaz
+- Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
 - Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
 - Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
@@ -300,6 +305,7 @@
 - Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar
 - Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
 - İnternet yokken telefon sayfası
+- Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması
 - Kapalı telefona şifreli bildirim
 - Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır
 - FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web

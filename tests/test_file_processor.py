@@ -72,7 +72,7 @@ class Files(unittest.TestCase):
 
     def test_a_long_document_is_kept_whole_and_a_part_is_called_a_part(self):
         p = self.dir / "uzun.pdf"
-        p.write_bytes(b"%PDF")
+        p.write_bytes(b"%PDF-1.4\n%%EOF")
         text = "satır\n" * 60_000 + "SON"
         with mock.patch.object(fp, "_pdf_text", return_value=text):
             self.do(p, "extract_text")
@@ -87,7 +87,7 @@ class Files(unittest.TestCase):
             self.do(self.dir / "a.txt", action, instruction="İngilizceye çevir")
             self.assertIn("İngilizceye çevir", self.asked[-1], action)
         with mock.patch.object(fp, "_pdf_text", return_value="metin"):
-            (self.dir / "a.pdf").write_bytes(b"%PDF")
+            (self.dir / "a.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
             self.assertEqual(self.do(self.dir / "a.pdf", "translate", instruction="çevir").strip(), "cevap")
 
     def test_an_earlier_result_is_never_written_over(self):

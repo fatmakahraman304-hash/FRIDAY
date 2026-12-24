@@ -135,7 +135,7 @@ def _whole_exchange(_tmp):
         told.clear()
         confirm.resolve(False, shown[-1][2])
         need(_until(lambda: told and "said no" in told[0], 3), "ekranda hayır denince konuşma bilmiyor")
-        need(status_of(turn("dolar kaç lira", "currency", amount=1, base="USD", targets="TRY")) == "fail", "internet yokken yapılmış saydı")
+        need(status_of(turn("şu sayfayı izle", "page_watch", action="add", url="http://127.0.0.1/x")) == "fail", "yapılamayan işi yapılmış saydı")
     return True, "söz, araç, soru, sözlü evet/hayır ve sonuç baştan sona denendi; yanlış adla sayaç durmadı, kapatma sözle onaylanmadı"
 
 
