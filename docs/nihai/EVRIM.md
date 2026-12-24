@@ -469,7 +469,8 @@ duyuluyor, yazı yazmak uyandırmıyor, konuşma yaklaşık dört dakikada bir. 
 da aynı kalıyor (166 MB). FRIDAY'in Chrome günlüğü sınırsız büyümüyor.
 
 **Güncelleme provası.** Laptoptaki sürüm (`d8b66e5`) ayrı bir klasöre kuruldu, içine hafıza, ayar, teslim, gider, alışkanlık, rölöve, kart, kaynakça,
-satranç ve mimari proje yazıldı; kendi güncelleyicisiyle bu dala geçirildi. 22 okumanın hepsi aynı bilgiyi verdi (yalnız sessiz modun cümlesi artık bitiş saatini de söylüyor), pencere açıldı.
+rutin ve mimari proje yazıldı; kendi güncelleyicisiyle bu dala geçirildi. 22 okumanın hepsi aynı bilgiyi verdi (yalnız sessiz modun cümlesi artık bitiş saatini de söylüyor), pencere açıldı,
+eski mimari proje yeni sürümle düzenlenebildi.
 
 **Denetime eklenen.** 259 satır 260 oldu: uyku ve şıklatma. Yankı denemesi artık klavyeyi ve kendini açan mikrofonu da deniyor.
 
