@@ -138,7 +138,7 @@
     if (number(t) === null) t = t.replace(/([a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$/, '$1');      // "dokuzda", "sekiz buçuktaki"
     let h = null, mi = 0, m; const w = t.split(' ');
     const two = (from, to, step, hi, bad) => { for (let c = from; c !== to; c += step) { const a = number(w.slice(0, c).join(' ')), b = number(w.slice(c).join(' ')); if (a !== null && b !== null && Number.isInteger(a) && a >= 0 && a <= hi && Number.isInteger(b) && b >= 10 && b < 60) { h = a; mi = b; return true; } } return !bad; };
-    if ((m = /^(\d{1,2})(?:[:.](\d{2}))?$/.exec(t))) { h = +m[1]; mi = +(m[2] || 0); }
+    if ((m = /^(\d{1,2})(?:[:.](\d{2})(?::\d{2})?)?$/.exec(t))) { h = +m[1]; mi = +(m[2] || 0); }
     else if ((m = /^((?:on |yirmi )?\S+) (ceyrek|yarim|\S+(?: \S+)?) (gece|geciyor|gecerken|var|kala)$/.exec(t))) {
       const base = hourWord(m[1]), off = m[2] === 'ceyrek' ? 15 : number(m[2]); if (base === null || off === null || !(off > 0 && off < 60)) return null;
       const total = mod(base * 60 + (m[3].startsWith('gec') ? off : -off), 1440); h = Math.floor(total / 60); mi = total % 60;

@@ -66,7 +66,7 @@ musteri client customer
 meslektas colleague coworker
 ad isim ism name called
 soyad surname lastname
-dogum birth birthday
+dogum dogdu dogdug birth birthday born
 yas age
 sehir memleket city town hometown
 ulke country
@@ -157,6 +157,33 @@ kuzey north
 guney south
 dogu east
 bati west
+parsel arsa plot land parcel
+cephe facade
+kolon sutun column columns
+kiris beam beams
+doseme slab
+cati roof
+merdiven stairs staircase
+duvar wall walls
+pencere window windows
+kapi door doors
+malzeme material materials
+ahsap timber wood wooden
+beton concrete
+celik steel
+tugla brick
+juri jury
+maket model
+cekme setback
+bodrum basement
+asansor elevator lift
+otopark garaj parking garage
+mutfak mutfag kitchen
+banyo bathroom
+santiye construction
+ruhsat permit
+muhendis engineer
+muteahhit yuklenici contractor
 `;
   const ENDINGS = /^(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|[iu]?n|s?[iu])?(?:y?l[ae]|n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?d[ae]n?|n?t[ae]n?|d[ae]?ki|c[ae]|l[iu]|l[iu]k|ci|cu)?(?:y?d[iu]\w*|y?m[iu]s\w*|d[iu]r|y?[iu]m|s[iu]n)?$/;
   const VERB = /^(?:[iu]?yor\w*|[ae]?r\w{0,4}|[ae]cag\w*|[ae]cak\w*|d[iu]\w{0,4}|t[iu]\w{0,4}|m[iu]s\w*|m[ae]\w{0,8}|y?[ae]n\w{0,4}|d[iu]g\w*|t[iu]g\w*|[iu][lnst]\w{0,8}|l[ae]\w{0,8})$/;

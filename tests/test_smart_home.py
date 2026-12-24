@@ -175,6 +175,19 @@ class TimerTest(unittest.TestCase):
         self.assertEqual(datetime.fromtimestamp(sh.when_from({"at": "7"}, now)).strftime("%d %H:%M"), "21 07:00")
         self.assertIsNone(sh.when_from({}, now))
 
+    def test_a_command_for_later_is_never_done_now(self):
+        """'Yarın sabah 8'de kapat' was not understood as a time and the lamp went off at once."""
+        import time
+        from datetime import datetime, timedelta
+        now = datetime.now()
+        tomorrow = (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+        self.assertEqual(sh.when_from({"at": "yarın sabah 8"}), tomorrow.timestamp())
+        self.assertAlmostEqual(sh.when_from({"at": "yarım saat sonra"}), time.time() + 1800, delta=5)
+        self.assertIsNone(sh.when_from({}))
+        for said in ("bir ara", "2020-01-01 09:00"):
+            with self.subTest(said), self.assertRaises(ValueError):
+                sh.when_from({"at": said})
+
     def test_schedule_and_run_later(self):
         out = sh.run({"action": "off", "target": "bütün ışıklar", "after_minutes": 30})
         self.assertIn("Scheduled", out)

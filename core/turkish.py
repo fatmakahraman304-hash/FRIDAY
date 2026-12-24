@@ -268,7 +268,7 @@ def clock(text) -> str | None:
     if number(t) is None:
         t = re.sub(r"(?<=[a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$", "", t)          # "dokuzda", "sekiz buçuktaki"
     h = mi = None
-    if m := re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?", t):
+    if m := re.fullmatch(r"(\d{1,2})(?:[:.](\d{2})(?::\d{2})?)?", t):
         h, mi = int(m[1]), int(m[2] or 0)
     elif m := re.fullmatch(r"((?:on |yirmi )?\S+) (ceyrek|yarim|\S+(?: \S+)?) (gece|geciyor|gecerken|var|kala)", t):
         base, off = _hour_word(m[1]), 15 if m[2] == "ceyrek" else number(m[2])
@@ -364,6 +364,19 @@ def weekdays(text) -> list[int] | None:
     parts = [p for p in re.split(r"\s*(?:,|;|/|\bve\b|\bile\b|\s)\s*", t) if p]
     got = [next((i for i, d in enumerate(DAYS, 1) if re.fullmatch(rf"{d}(?:leri|lari|yi|i|si)?", p)), None) for p in parts]
     return sorted(set(got)) if got and None not in got else None
+
+
+def when(text, now: datetime | None = None) -> datetime | None:
+    """The moment itself: "yarın akşam 8", "cuma 10:00", "akşam 8" (the next one), "yarım saat sonra", "bu akşam 8" (which may be past)."""
+    now = now or datetime.now()
+    said = str(text or "").strip()
+    if got := moment(said, now):
+        return datetime.strptime(got, "%Y-%m-%d %H:%M")
+    if at := clock(said):
+        t = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
+        return t if t > now else t + timedelta(days=1)
+    wait = duration(re.sub(r"\s+(?:sonra|sonraya|içinde|icinde)$", "", said))
+    return now + timedelta(seconds=wait) if wait else None
 
 
 # ── names and lists ──────────────────────────────────────────────────────────

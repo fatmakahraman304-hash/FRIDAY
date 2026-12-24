@@ -345,16 +345,11 @@ def _say(when: datetime) -> str:
 def _when(day: str, clock: str) -> datetime | None:
     """The moment meant. Without a day: the next time the clock reads it. "10 dakika sonra" is counted from now."""
     from core import turkish
-    now = datetime.now()
-    for whole in (f"{day} {clock}", clock, day):
-        if got := turkish.moment(whole, now):
-            return datetime.strptime(got, "%Y-%m-%d %H:%M")
-    if wait := turkish.duration(re.sub(r"\s+(?:sonra|içinde)$", "", clock or day)):
-        return (now + timedelta(seconds=wait)).replace(microsecond=0)
-    if at := turkish.clock(clock) if not day else None:
-        t = datetime.strptime(f"{now:%Y-%m-%d} {at}", "%Y-%m-%d %H:%M")
-        return t if t > now else t + timedelta(days=1)
-    return None
+    if day and clock:
+        said = turkish.moment(f"{day} {clock}")
+        return datetime.strptime(said, "%Y-%m-%d %H:%M") if said else None
+    got = turkish.when(clock or day)
+    return got.replace(microsecond=0) if got else None
 
 
 def _shared_open(now: float) -> dict[str, dict]:

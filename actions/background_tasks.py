@@ -10,26 +10,16 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 
 def _when(at: str) -> float:
     """'YYYY-MM-DD HH:MM', or 'HH:MM' meaning the next time the clock reads it."""
-    text = str(at or "").strip()
-    now = datetime.now()
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"):
-        try:
-            return datetime.strptime(text, fmt).timestamp()
-        except ValueError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-    try:
-        hm = datetime.strptime(text, "%H:%M")
-    except ValueError:
-        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'") from None
-    when = now.replace(hour=hm.hour, minute=hm.minute, second=0, microsecond=0)
-    if when <= now:
-        when += timedelta(days=1)
-    return when.timestamp()
+    from core import turkish
+    got = turkish.when(at)                                         # also "yarın sabah 9", "yarım saat sonra"
+    if got is None:
+        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'")
+    return got.timestamp()
 
 
 def _minutes(task: dict) -> str:

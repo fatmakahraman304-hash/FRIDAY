@@ -285,21 +285,27 @@ def home_summary(states: list[dict] | None = None) -> str:
     return "\n".join(lines)
 
 
+def _clock(ts: float) -> str:
+    """HH:MM, with the day when it is not today."""
+    from datetime import datetime
+    t = datetime.fromtimestamp(ts)
+    return f"{t:%H:%M}" if t.date() == datetime.now().date() else f"{t:%d.%m %H:%M}"
+
+
 def when_from(p: dict, now: float | None = None) -> float | None:
     """The time a delayed command should run, or None to run it now."""
     import time as _t
-    from datetime import datetime, timedelta
+    from datetime import datetime
     now = _t.time() if now is None else now
     if p.get("after_minutes") not in (None, ""):
         return now + max(0.0, float(p["after_minutes"])) * 60
     at = str(p.get("at") or "").strip()
-    m = re.match(r"^(\d{1,2})(?:[:.](\d{2}))?$", at)
-    if not m:
+    if not at:
         return None
-    base = datetime.fromtimestamp(now)
-    target = base.replace(hour=int(m.group(1)) % 24, minute=int(m.group(2) or 0), second=0, microsecond=0)
-    if target.timestamp() <= now:
-        target += timedelta(days=1)
+    from core import turkish
+    target = turkish.when(at, datetime.fromtimestamp(now))
+    if target is None or target.timestamp() <= now:                # it was said for later: never done now instead
+        raise ValueError(f"'{at}' zamanını anlayamadım ya da geçti; hiçbir şey yapmadım. Hangi gün, saat kaçta?")
     return target.timestamp()
 
 
@@ -419,11 +425,10 @@ def _run(p: dict) -> str:
     target = str(p.get("target") or "").strip()
 
     if action == "timers":
-        from datetime import datetime
         items = _load_timers()
         if not items:
             return "No delayed smart-home commands."
-        return "\n".join(f"- {datetime.fromtimestamp(float(t['at'])):%H:%M}: {t['params'].get('action')} "
+        return "\n".join(f"- {_clock(float(t['at']))}: {t['params'].get('action')} "
                          f"{t['params'].get('target', '')}" for t in sorted(items, key=lambda t: t["at"]))
     if action == "cancel_timers":
         from core import statefile
@@ -432,12 +437,14 @@ def _run(p: dict) -> str:
             _save_timers([])
         return f"Cancelled {n} delayed smart-home command(s)."
     if action in ("on", "off", "toggle", "set", "scene"):
-        later = when_from(p)
+        try:
+            later = when_from(p)
+        except ValueError as exc:
+            return str(exc)
         if later is not None:
             _cfg_ok = _cfg()
             if not (_cfg_ok.get("url") and _cfg_ok.get("token")):
                 raise LookupError
-            from datetime import datetime
             from core import statefile
             with statefile.changing(_timers_path()):
                 items = _load_timers()
@@ -445,7 +452,7 @@ def _run(p: dict) -> str:
                 kept = _save_timers(items)
             if not kept:
                 return "Zamanlama diske kaydedilemedi (disk dolu olabilir); kurulmadı."
-            return f"Scheduled: {action} {target} at {datetime.fromtimestamp(later):%H:%M}."
+            return f"Scheduled: {action} {target} at {_clock(later)}."
 
     if action == "setup":
         url = str(p.get("url") or "").strip().rstrip("/")
@@ -492,8 +499,13 @@ def _run(p: dict) -> str:
 
     if action == "scene":
         hits = match(target, states, ("scene", "script"))
+        if not hits:                                                # "film modu" for the scene "Film Gecesi": the one scene that shares a word that says something
+            words = [w for w in norm(target).split() if len(w) > 2 and w not in ("mod", "modu", "moduna", "sahne", "sahnesi", "sahnesini", "gecesi")]
+            near = [e for e in states if domain_of(e) in ("scene", "script") and any(_same(w, x) for w in words for x in norm(name_of(e)).split())]
+            hits = near if len(near) == 1 else []
         if not hits:
-            return f"No scene or script called '{target}'."
+            have = ", ".join(name_of(e) for e in states if domain_of(e) in ("scene", "script"))
+            return f"No scene or script called '{target}'." + (f" There are: {have}." if have else "")
         if len(hits) > 1:
             return _choose_device(hits)
         e = hits[0]
