@@ -246,6 +246,8 @@ def _scrape_trending(region: str = "TR", max_results: int = 8) -> list[dict]:
     url = f"https://www.youtube.com/feed/trending?gl={region.upper()}"
     try:
         r    = requests.get(url, headers=HEADERS, timeout=12)
+        if "/feed/trending" not in str(getattr(r, "url", url)) or getattr(r, "status_code", 200) >= 400:
+            return []                                     # sent on to the front page: those are not trending videos
         html = r.text
 
         titles   = re.findall(r'"title":\{"runs":\[\{"text":"([^"]+)"\}\]', html)
@@ -372,7 +374,9 @@ def _handle_trending(parameters: dict, player, speak) -> str:
 
     trending = _scrape_trending(region=region, max_results=8)
     if not trending:
-        return f"Could not fetch trending videos for region {region}."
+        return (f"status=failed No trending list for {region}: YouTube no longer shows one single trending page. "
+                "Do not make up a list. For what is popular now, use web_search (for example 'YouTube music charts "
+                f"{region}') or play something the user names.")
 
     lines  = [f"Top trending videos in {region}:"]
     lines += [f"{v['rank']}. {v['title']} — {v['channel']}" for v in trending]

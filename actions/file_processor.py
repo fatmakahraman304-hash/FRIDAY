@@ -604,7 +604,9 @@ def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
                 "Transcribe all speech in this audio file accurately.",
                 {"mime_type": mime, "data": content}
             ])
-            result = response.text.strip()
+            result = (response.text or "").strip()
+            if not result:
+                return "Transcription failed: no speech was heard in the recording"
             if params.get("save", True):
                 out = _output_path(path, "transcript", ".txt")
                 out.write_text(result, encoding="utf-8")

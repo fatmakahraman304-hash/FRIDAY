@@ -393,6 +393,8 @@ def run(parameters, player=None, session_memory=None):
     mode = parameters.get("mode", "")
     if mode in ("publish", "merge", "self_release"):
         from core import confirm
+        if mode == "self_release" and not str(parameters.get("instruction") or "").strip():
+            return "Kod değişikliğini açıkça belirt; neyin yayınlanacağı belli olmadan onay istemem."
         files = parameters.get("files", [])
         if not isinstance(files, list) or any(not isinstance(path, str) for path in files):
             return "Yayınlanacak dosya listesi geçersiz."

@@ -874,16 +874,15 @@ ACTION_MAP: dict[str, callable] = {
 # Asking before every action is what makes an assistant unusable, and every
 # question costs a round trip. Undo is both faster and safer than a prompt.
 _IRREVERSIBLE = {
-    "restart":     ("Restart this computer",
-                    "Anything unsaved will be lost. The computer restarts in 10 seconds."),
-    "shutdown":    ("Shut this computer down",
-                    "Anything unsaved will be lost. The computer powers off in 10 seconds."),
+    "restart":     ("Bilgisayar yeniden başlatılsın mı?",
+                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde yeniden başlar."),
+    "shutdown":    ("Bilgisayar kapatılsın mı?",
+                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde kapanır."),
     # Not obviously destructive, and that is exactly why it was missed: turning
     # the WiFi off cuts the assistant's own connection to the Live API, so it
     # cannot be asked to turn it back on.
-    "toggle_wifi": ("Switch WiFi off or on",
-                    "If this switches WiFi off, FRIDAY loses its connection and "
-                    "cannot switch it back on by voice."),
+    "toggle_wifi": ("Wi-Fi açılıp kapatılsın mı?",
+                    "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz."),
 }
 
 # Kept so anything still importing the old name keeps working.
