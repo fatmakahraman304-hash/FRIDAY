@@ -283,13 +283,12 @@ def add(work: str, source: dict) -> tuple[str, bool]:
 
 def write_docx(name: str, items: list[dict], folder, english: bool = False):
     """A page with hanging lines, ready to be put at the end of the paper."""
-    from docx import Document
     from docx.shared import Cm, Pt
 
-    from core.office_text import printable
+    from core.office_text import printable, word
     from core.survey import _free
     name, items = printable(name), printable(items)
-    doc = Document()
+    doc = word(english)
     doc.core_properties.title, doc.core_properties.author = name, ""
     doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(12)
     doc.add_heading("References" if english else "Kaynakça", 1)

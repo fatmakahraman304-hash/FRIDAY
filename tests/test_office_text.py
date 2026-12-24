@@ -8,7 +8,7 @@ from unittest.mock import patch
 from docx import Document
 from openpyxl import load_workbook
 
-from core import doc_compare, expenses, meeting, site_diary, sources, survey, table
+from core import doc_compare, expenses, meeting, office_text, site_diary, sources, survey, table
 from core.office_text import printable
 
 BAD = "Zemin\x0c etüdü\x00\x07 \ud83d🏠"
@@ -67,6 +67,40 @@ class Unseen(unittest.TestCase):
             said = file_processor._process_pdf(pdf, "to_word", {}, lambda *_a: None) if hasattr(file_processor, "_process_pdf") else None
         self.assertIsNotNone(said)
         self.assertIn(GOOD, self.word(next(self.tmp.glob("*.docx"))))
+
+    def test_a_word_page_is_a4_and_its_words_are_turkish(self):
+        from docx import Document
+        from docx.oxml.ns import qn
+        from docx.shared import Cm
+        for english, want in ((False, "tr-TR"), (True, "en-US")):
+            doc = office_text.word(english)
+            table = doc.add_table(rows=2, cols=2)
+            office_text.columns(table, (2, 14))
+            doc.save(str(self.tmp / "a.docx"))
+            back = Document(str(self.tmp / "a.docx"))
+            page = back.sections[0]
+            self.assertAlmostEqual(page.page_width, Cm(21), delta=2000)
+            self.assertAlmostEqual(page.page_height, Cm(29.7), delta=2000)
+            self.assertEqual(back.styles.element.find(f".//{qn('w:rPrDefault')}//{qn('w:lang')}").get(qn("w:val")), want)
+            self.assertGreater(back.tables[0].rows[1].cells[1].width, 5 * back.tables[0].rows[1].cells[0].width)
+            self.assertIsNotNone(back.tables[0].rows[0]._tr.find(f".//{qn('w:tblHeader')}"))
+
+    def test_a_list_prints_whole_and_words_never_become_formulas(self):
+        path = table.write(self.tmp / "t.xlsx", ["Ad", "Not", "Tutar"], [["=HYPERLINK(\"http://x\",\"tıkla\")", "uzun " * 30, 12.5], ["+90 555", "-", 3]])
+        sheet = load_workbook(path).active
+        self.assertEqual([sheet["A2"].data_type, sheet["A3"].data_type, sheet["C2"].value], ["s", "s", 12.5])
+        self.assertTrue(sheet["A1"].font.bold and sheet.freeze_panes == "A2" and sheet.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual((sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight, str(sheet.page_setup.paperSize), sheet.print_title_rows), (1, 0, "9", "$1:$1"))
+        self.assertGreater(sheet.column_dimensions["B"].width, 40)
+
+    def test_lines_that_go_on_are_one_paragraph_again(self):
+        text = ("Mimari Rapor\n1. Giriş\nBu yapı, deniz kenarında yer alan iki katlı bir konuttur ve bütün odaları birbirine bağ-\nlayan geniş bir hol çevresinde kurulmuştur. Güney cephesi denize bakar; yaşama mekânları bu\n"
+                "yöne açılır.\nİkinci paragraf kısa.\n2. Ölçüler\n\uf0b7 Salon 30 m²\n\uf0b7 Mutfak 28 m²\n\nSon söz.")
+        self.assertEqual(office_text.paragraphs(text), [
+            "Mimari Rapor", "1. Giriş", "Bu yapı, deniz kenarında yer alan iki katlı bir konuttur ve bütün odaları birbirine bağlayan geniş bir hol çevresinde kurulmuştur. "
+            "Güney cephesi denize bakar; yaşama mekânları bu yöne açılır.", "İkinci paragraf kısa.", "2. Ölçüler", "• Salon 30 m²", "• Mutfak 28 m²", "Son söz."])
+        self.assertEqual(office_text.paragraphs(""), [])
+        self.assertEqual("".join(office_text.paragraphs(text)).replace(" ", "").count("Salon"), 1)
 
     def test_everything_else_is_kept(self):
         for v in ("ğüşiöçİı", "a\tb\nc\r", 5, None, ("x", ["y", {"z": 1.5}]), "👩‍👩‍👧"):

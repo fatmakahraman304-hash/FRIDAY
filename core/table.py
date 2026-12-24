@@ -158,11 +158,16 @@ def write(path: Path, head: list[str], rows: list[list]) -> Path:
         import openpyxl
 
         from core.office_text import printable
+        from core.office_text import sheet as finish
         book = openpyxl.Workbook()
         ws = book.active
         ws.append(printable(list(head)))
         for r in rows:
             ws.append(printable(list(r)))
+            for cell in ws[ws.max_row]:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"                             # words that begin with "=" are words, not a formula out of someone's file
+        finish(ws)
         book.save(path)
     elif kind == ".json":
         path.write_text(json.dumps([{h: v.isoformat() if isinstance(v, (date, datetime)) else v for h, v in zip(head, r)} for r in rows],

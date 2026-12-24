@@ -102,10 +102,10 @@ def _stem(rows: list[dict]) -> str:
 def write_xlsx(rows: list[dict], folder: Path) -> Path:
     """Quantities as formulas, so a corrected measurement corrects the rest."""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    from openpyxl.styles import Font
 
     from core.office_text import printable
+    from core.office_text import sheet as finish
     rows = printable(rows)
     book = Workbook()
     sheet = book.active
@@ -118,16 +118,14 @@ def write_xlsx(rows: list[dict], folder: Path) -> Path:
             sheet.cell(i, col).data_type = "s"
     last = len(rows) + 1
     sheet.append(["Toplam", None, None, None, *(f"=SUM({c}2:{c}{last})" for c in "EFGHI")])
-    for cell in (*sheet[1], *sheet[last + 1]):
+    for cell in sheet[last + 1]:
         cell.font = Font(bold=True)
-    for cell in sheet[1]:
-        cell.fill = PatternFill("solid", fgColor="D6F3FF")
     for i in range(1, 11):
-        sheet.column_dimensions[get_column_letter(i)].width = 24 if i in (1, 10) else 14
         for row in range(2, last + 2):
             if 1 < i < 10:
                 sheet.cell(row, i).number_format = "0.00"
     sheet.freeze_panes = "B2"
+    finish(sheet, [24 if i in (0, 9) else 15 for i in range(10)])
     path = _free(folder, _stem(rows), ".xlsx")
     book.save(path)
     return path

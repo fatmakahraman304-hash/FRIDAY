@@ -45,9 +45,31 @@ def natural(path: Path):
     return [(0, int(t), "") if t.isdecimal() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", path.name) if t]
 
 
+def _drawn_as(path: Path) -> str:
+    """The title of a sheet FRIDAY drew, out of the project's own list; "" for any other picture."""
+    import json
+    for folder in (path.parent, path.parent.parent):
+        listed = folder / "cizimler.json"
+        try:
+            if listed.is_file() and listed.stat().st_size < 500_000:
+                for row in json.loads(listed.read_text(encoding="utf-8")):
+                    if Path(str(row["file"]).replace("\\", "/")).name == path.name:
+                        low = str(row["title"]).replace("İ", "i").replace("I", "ı").lower()
+                        first = re.match(r"\d+\. |[ab]-[ab] ", low)                 # "1. kat planı", "A-A kesiti", "Zemin kat planı"
+                        return (first[0].upper() + low[first.end():] if first else ("İ" if low[:1] == "i" else low[:1].upper()) + low[1:])[:80]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _swallowed(exc)
+    return ""
+
+
 def caption(path: Path) -> str:
-    """'02_guney-cephe.jpg' → 'Guney cephe'; a camera's own number says nothing and is left out."""
-    text = re.sub(r"[_\-]+", " ", re.sub(r"^\d+[\s_.\-]+", "", path.stem)).strip()
+    """'02_guney-cephe.jpg' → 'Guney cephe'; a camera's own number says nothing and is left out. A sheet of an architecture
+    project carries the title it was drawn with ("Zemin kat planı"), not its file's name with a date and a version in it."""
+    title = _drawn_as(path)
+    if title:
+        return title
+    stem = re.sub(r"^.+_\d{8}_v\d+_(?=\d+-)", "", path.stem)
+    text = re.sub(r"[_\-]+", " ", re.sub(r"^\d+[\s_.\-]+", "", stem)).strip()
     if not re.search(r"[^\W\d_]{3,}", text) or re.fullmatch(r"(?i)(img|dsc|dscn|pxl|image|photo|foto|resim|whatsapp image|screenshot|ekran görüntüsü|ekran alıntısı)(?![^\W\d_]).*", text):
         return ""
     return (text[0].replace("i", "İ") if text[0] == "i" else text[0].upper()) + text[1:80]
@@ -123,6 +145,9 @@ def split(slides: list[dict]) -> list[dict]:
                     break
                 s = {**s, "points": [text[:cut], text[cut + 1:]]}
                 continue
+            rest = len(s["points"]) - k
+            if rest < k and fit({**s, "points": s["points"][k:], "pictures": []}):         # the last one: half and half, not one lone point on a slide of its own
+                k -= (k - rest) // 2
             first = {**s, "points": s["points"][:k]}
             pt = fit(first)
             out.append(first)

@@ -344,14 +344,17 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
 
     if action == "to_word":
         try:
-            from docx import Document
-
-            from core.office_text import printable
-            doc  = Document()
+            from core.office_text import paragraphs, printable, word
+            doc = word()
             doc.add_heading(path.stem, 0)
-            for para in printable(text).split("\n\n"):
-                if para.strip():
-                    doc.add_paragraph(para.strip())
+            for para in paragraphs(printable(text)):
+                number = re.match(r"(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+[^\W\d_]", para)
+                if number and len(para) < 80 and para[-1] not in ".,;:":                 # "2.1 Ölçüler" is a heading, not a sentence
+                    doc.add_heading(para, min(4, number[1].count(".") + 1))
+                elif para.startswith("• "):
+                    doc.add_paragraph(para[2:], style="List Bullet")
+                else:
+                    doc.add_paragraph(para)
             out = _output_path(path, "converted", ".docx")
             doc.save(out)
             return f"Converted to Word document. Saved: {out.name}"

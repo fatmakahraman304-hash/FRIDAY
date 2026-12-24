@@ -171,13 +171,12 @@ def _report(d: dict, limit: int = 0) -> str:
 
 def write_docx(d: dict, folder: Path) -> Path:
     """The differences as a Word page: what went struck through in red, what came in underlined blue."""
-    from docx import Document
     from docx.shared import RGBColor
 
-    from core.office_text import printable
+    from core.office_text import printable, word
     from core.survey import _free
     d = printable(d)
-    doc = Document()
+    doc = word()
     doc.core_properties.title, doc.core_properties.author = "Karşılaştırma", ""
     doc.add_heading("Karşılaştırma", 0)
     doc.add_paragraph(printable(report(d).split("\n")[0]))

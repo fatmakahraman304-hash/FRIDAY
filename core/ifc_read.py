@@ -356,10 +356,10 @@ def compare(old: dict, new: dict) -> tuple[list[str], str]:
 def write_xlsx(m: dict, folder: Path) -> Path:
     """Rooms, doors and windows as lists; the total is a formula."""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    from openpyxl.styles import Font
 
     from core.office_text import printable
+    from core.office_text import sheet as finish
     from core.survey import _free
     book = Workbook()
     book.remove(book.active)
@@ -372,13 +372,9 @@ def write_xlsx(m: dict, folder: Path) -> Path:
             for cell in s[n]:
                 if isinstance(cell.value, str):
                     cell.data_type = "s"                           # a name that begins with "=" is text, not a formula
-        for cell in s[1]:
-            cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="D6F3FF")
-        for n, w in enumerate(widths, 1):
-            s.column_dimensions[get_column_letter(n)].width = w
-        s.freeze_panes = "A2"
+        finish(s, widths)
         return s
-    s = sheet("Mahaller", ["Kat", "No", "Mahal", "Alan (m²)", "Dosyadaki adı"], [(r["storey"], r["no"], r["name"], r["area"], r["said"]) for r in m["rooms"]], (18, 10, 30, 12, 20))
+    s = sheet("Mahaller", ["Kat", "No", "Mahal", "Alan (m²)", "Dosyadaki adı"], [(r["storey"], "" if r["no"] == r["name"] else r["no"], r["name"], r["area"], r["said"]) for r in m["rooms"]], (18, 10, 30, 12, 20))
     if m["rooms"]:
         s.append(["Toplam", None, None, f"=SUM(D2:D{len(m['rooms']) + 1})"])
         for cell in s[s.max_row]:

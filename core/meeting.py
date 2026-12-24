@@ -121,12 +121,10 @@ def as_text(s: dict) -> str:
 
 
 def write_docx(data: dict, folder: Path) -> Path:
-    from docx import Document
-
     from core.deadlines import parse_day, say_day
-    from core.office_text import printable
+    from core.office_text import columns, printable, word
     data = printable(data)
-    s, doc = data.get("result") or {}, Document()
+    s, doc = data.get("result") or {}, word()
     title = s.get("title") or data.get("name") or "Toplantı"
     start = datetime.fromtimestamp(float(data["start"]))
     doc.core_properties.title, doc.core_properties.author = title, ""
@@ -146,6 +144,7 @@ def write_docx(data: dict, folder: Path) -> Path:
             for t in s["tasks"]:
                 for cell, text in zip(table.add_row().cells, (t["text"], t["who"], say_day(parse_day(t["due"])) if t["due"] else ""), strict=True):
                     cell.text = text
+            columns(table, (8.2, 3.2, 5.0))
         if s["questions"]:
             doc.add_heading("Açık kalanlar", 1)
             for q in s["questions"]:

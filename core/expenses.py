@@ -158,9 +158,9 @@ def over(data: dict, month: str, category: str) -> list[str]:
 
 def write_xlsx(items: list[dict], folder: Path, title: str) -> Path:
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
 
     from core.office_text import printable
+    from core.office_text import sheet as finish
     from core.survey import _free
     items = printable(items)
     book = Workbook()
@@ -182,10 +182,7 @@ def write_xlsx(items: list[dict], folder: Path, title: str) -> Path:
         t.cell(n, 3).value = f"=SUMIFS(Giderler!E2:E{last},Giderler!C2:C{last},A{n},Giderler!F2:F{last},B{n})"
         t.cell(n, 3).number_format = "#,##0.00"
     for sheet, widths in ((s, (12, 34, 18, 22, 14, 8)), (t, (22, 8, 16))):
-        sheet.freeze_panes = "A2"
-        for cell, w in zip(sheet[1], widths, strict=True):
-            cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="D6F3FF")
-            sheet.column_dimensions[cell.column_letter].width = w
+        finish(sheet, widths)
     path = _free(folder, re.sub(r"[^\w-]+", "-", f"Giderler-{title}").strip("-"), ".xlsx")
     book.save(path)
     return path
