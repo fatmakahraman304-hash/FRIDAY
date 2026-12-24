@@ -68,7 +68,7 @@ class Junk(Base):
         self.assertEqual(timers.load(), [])
         broken = self.tmp / "b.docx"
         broken.write_bytes(b"PK\x03\x04")
-        self.assertIn("bozuk olabilir", _kit.use("doc_compare", {"action": "compare", "old": str(broken), "new": str(self._txt())}))
+        self.assertIn("bozuk ya da yarım", _kit.use("doc_compare", {"action": "compare", "old": str(broken), "new": str(self._txt())}))
         for tool, key in (("ifc_model", "file"), ("doc_compare", "old")):
             self.assertNotIn("error:", _kit.use(tool, {"action": "report" if key == "file" else "compare", key: "x" * 5000, "new": "y"}))
 

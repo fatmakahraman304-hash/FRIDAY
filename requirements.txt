@@ -97,9 +97,9 @@ pywinauto;  sys_platform == "win32"
 ddgs>=9,<10                  # web_search — the maintained successor to
                              # duckduckgo-search, which is tried first and
                              # falls back to the old name automatically
-pdfplumber                   # file_processor — PDF text and tables
+pdfplumber                   # PDF tables; brings pypdfium2 (core/pdf_text.py: the text, Chrome's own reader)
 pypdf>=7.1.1,<8              # file_processor — PDF fallback reader
-python-docx                  # file_processor — .docx reading
+python-docx                  # Word files; brings lxml (core/office_read.py)
 pynvml                       # the HUD's GPU meter (NVIDIA); keep this name: a renamed package makes installed copies refuse the update
 
 # ── Optional: heavy extras, install only if you want the feature ──────────────

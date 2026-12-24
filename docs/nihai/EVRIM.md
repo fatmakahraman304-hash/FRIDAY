@@ -494,7 +494,7 @@ Yalnız ölçmek için indirildi, hiçbiri depoda değil. Karşılaştırma Libr
 | PowerPoint (.pptx): aynı ölçü | %79 | %90 |
 | .doc | okumuyordu | %98 (133 dosya) |
 | .xls | okumuyordu | aynı tablonun .xlsx'iyle 3576 hücreden 3520'si aynı; kalanı içeriği farklı kaydedilmiş dosyalar |
-| .xlsx | openpyxl ile | 1.126.511 hücrenin 1.126.463'ü openpyxl ile aynı, yarı sürede; onun açamadığı 9 dosya da okunuyor |
+| .xlsx | openpyxl ile | 1.126.511 hücrenin 1.126.463'ü openpyxl ile aynı, yaklaşık yarı sürede; onun açamadığı 10, boş gördüğü 6 dosya da okunuyor |
 | Sonucu dosyada olmayan formül | boş görünüyordu | Excel'in sonuçlarıyla denenen 22.882 formülün 22.845'i aynı |
 
 **PDF.** İki sütunlu makalelerde satırlar birbirine karışıyor, sözcükler bitişiyordu. Artık Chrome'un da kullandığı okuyucu (PDFium) okuyor.
