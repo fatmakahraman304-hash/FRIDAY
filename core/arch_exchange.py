@@ -488,7 +488,7 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
 
     def element(entity, name, pl, items, kind, extra=""):
         style(kind, items)
-        return x.add(f"{entity}('{ifc_guid()}',{hist},{_s(name)},$,$,{pl},{shape(items)},$" + extra + ")")
+        return x.add(f"{entity}('{ifc_guid()}',{hist},{_s(name)},$,{_s(name) if '.USERDEFINED.' in extra else '$'},{pl},{shape(items)},$" + extra + ")")       # a type of its own must be named
 
     def props(obj, pset, values):
         ps = []

@@ -245,6 +245,8 @@ class Sheets(unittest.TestCase):
         doors = [o for f in Building(plan).levels for w in f.walls for o in w.openings if o.kind != "window"]
         self.assertEqual(text.count("=IFCDOOR("), sum(o.leaf != "none" for o in doors))
         self.assertEqual(text.count("=IFCOPENINGELEMENT("), len(doors) + sum(o.kind == "window" for f in Building(plan).levels for w in f.walls for o in w.openings) + 1)
+        own = [line for line in text.splitlines() if ".USERDEFINED." in line and "=IFCFURNITURE(" in line]
+        self.assertTrue(own and all(re.search(r"'[^']*',\$,'[^']+',#", line) for line in own), own[:1])        # IFC4: a user-defined type carries its name
         self.assertEqual(text.count(".SLIDING_TO_"), 1)
         self.assertIn(".DOUBLE_DOOR_SINGLE_SWING.", text)
         self.assertTrue(".SINGLE_SWING_LEFT." in text and ".SINGLE_SWING_RIGHT." in text)
