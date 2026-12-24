@@ -128,7 +128,8 @@ def ensure(start_url: str = "") -> str:
             "--window-size=1440,900",
         ] + ([start_url] if start_url else [])
         _LOG.parent.mkdir(parents=True, exist_ok=True)
-        log = open(_LOG, "ab")
+        big = _LOG.exists() and _LOG.stat().st_size > 2_000_000      # Chrome writes into it for as long as it runs
+        log = open(_LOG, "wb" if big else "ab")
         log.write(f"\n--- {time.ctime()} starting FRIDAY Chrome on port {port}\n".encode())
         log.flush()
         flags = 0

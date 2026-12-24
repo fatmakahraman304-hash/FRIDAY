@@ -440,6 +440,41 @@ pencereleri, su terazisi. Pencere denemesi sığmayan yazıyı da arıyor.
 
 **Denenemeyen.** Gerçek oda ve mikrofon, gerçek hesaplar, gerçek cihazlar: sahibinin evinde birlikte denenecek.
 
+## Döngü 21 — Gerçek odaların sesi (24.12.2026)
+
+Sahibinin isteği sürüyor. İlk ortak denemedeki şikâyet "ben konuşurken susmadı" idi; düzeltmesi o güne kadar yalnız üretilmiş sesle
+ölçülmüştü. Bu kez başkalarının gerçek cihaz ve odalarda yaptığı açık kayıtlar kullanıldı.
+
+**Kaynaklar** (yalnız ölçmek için indirildi; dört kısa şıklatma dışında hiçbiri depoda değil): Microsoft AEC Challenge (38 cihaz, 11 dakika
+yankı, 20 kişi FRIDAY'in yerindeki sesin üstüne konuşuyor), ESC-50 (20 tür ev sesi, 160 kayıt), OhSnap (MIT; dört kişinin 440 parmak şıklatması).
+
+**Üstüne konuşunca susmak.**
+
+| | laptoptaki sürüm (main) | #427'deki düzeltme | bu döngü |
+|---|---|---|---|
+| 20 kişiden fark edilen | 2 | 20 | 20 |
+| ilk 1 saniyede susan | 1 | 16 | 18 |
+| kimse konuşmadan susma | 0 | dakikada 1,7 | dakikada 0,5 |
+| yanında yazı yazılınca susan oda | ölçülmedi | 14 / 17 | 1–4 / 17 |
+
+Bulunanlar: klavye, yağmur, su sesi onu susturuyordu; Windows mikrofonu kendiliğinden açınca kendi sesini yabancı sanıyordu; gürültülü odada
+yankıyı olduğundan yüksek öğrenip insanı duymuyordu. Karar anında iki soru eklendi: "bu bizim sesimizin yükselmişi mi?", "bu bir insan mı?".
+Elektrik süpürgesi, siren, gülme, kapı gıcırtısı onu hâlâ susturabilir; yankıdan çok kısık konuşan kişi geç duyulur.
+
+**Uyku.** "Uyu" dedikten sonra parmak şıklatması bekleniyordu, ama klavye dakikada yaklaşık 100, yanında konuşmak 16 kez uyandırıyor, gerçek
+şıklatmaların ise beşte biri duyuluyordu: uyku pratikte çalışmıyordu. Algılayıcı baştan yazıldı: kayıtlarda şıklatmaların %86'sı ilk seferde
+duyuluyor, yazı yazmak uyandırmıyor, konuşma yaklaşık dört dakikada bir. Ağırlıklar bu kayıtlara göre ayarlandı; sahibinin odasında denenmedi.
+
+**Uzun süre açık kalmak.** Ayar pencereleri her açılışta arkada gizli bir kopya bırakıyordu. Artık bellek 29 pencere onar kez açılıp kapanınca
+da aynı kalıyor (166 MB). FRIDAY'in Chrome günlüğü sınırsız büyümüyor.
+
+**Güncelleme provası.** Laptoptaki sürüm (`d8b66e5`) ayrı bir klasöre kuruldu, içine hafıza, ayar, teslim, gider, alışkanlık, rölöve, kart, kaynakça,
+satranç ve mimari proje yazıldı; kendi güncelleyicisiyle bu dala geçirildi. 22 okumanın hepsi aynı bilgiyi verdi (yalnız sessiz modun cümlesi artık bitiş saatini de söylüyor), pencere açıldı.
+
+**Denetime eklenen.** 259 satır 260 oldu: uyku ve şıklatma. Yankı denemesi artık klavyeyi ve kendini açan mikrofonu da deniyor.
+
+**Denenemeyen.** Sahibinin kendi odası, mikrofonu ve parmak şıklatması.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
