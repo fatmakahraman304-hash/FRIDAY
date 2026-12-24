@@ -50,6 +50,24 @@ class Read(unittest.TestCase):
         self.assertEqual(next(i["storey"] for i in m["items"] if i["guid"] == "E0"), "Zemin kat")
         self.assertNotIn("sayılmadı", ifc.report(ifc.read(SMALL)))
 
+    def test_what_is_written_of_walls_and_doors(self):
+        """Fire rating, outer or inner, load bearing, U value; from the element or its type, and Revit's own 'Fire Rating' is no rating."""
+        end = "#33=IFCRELDEFINESBYTYPE('R6',$,$,$,(#27),#32);"
+        sets = ("#50=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('EI 60'),$);\n#51=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);\n"
+                "#52=IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.T.),$);\n#53=IFCPROPERTYSET('P0',$,'Pset_WallCommon',$,(#50,#51,#52));\n#54=IFCRELDEFINESBYPROPERTIES('R9',$,$,$,(#23),#53);\n"
+                "#55=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('Fire Rating'),$);\n#56=IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE(1.8),$);\n"
+                "#57=IFCPROPERTYSET('P1',$,'Pset_DoorCommon',$,(#55,#56));\n")
+        m = self.edited((end, sets + end), ("'Ah\\S\\~ap 90',$,$,$,", "'Ah\\S\\~ap 90',$,$,(#57),"))
+        facts = {i["guid"]: i["facts"] for i in m["items"]}
+        self.assertEqual(facts["W0"], {"FireRating": "EI 60", "IsExternal": "evet", "LoadBearing": "evet"})
+        self.assertEqual(facts["K0"], {"ThermalTransmittance": "1,8"})
+        said = ifc.report(m)
+        self.assertIn("Duvarlar: 1 dış; 1 taşıyıcı; yangın dayanımı hepsinde yazılı (EI 60)", said)
+        self.assertIn("Kapılar: U değeri hepsinde yazılı (1,8)", said)
+        self.assertNotIn("Duvarlar:", ifc.report(ifc.read(SMALL)))
+        lines, _how = ifc.compare(ifc.read(SMALL), m)
+        self.assertIn("1 duvar [Zemin kat]: yangın dayanımı yazılmamış → EI 60", lines)
+
     def test_feet_become_metres(self):
         m = self.edited(("#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);",
                          "#3=IFCCONVERSIONBASEDUNIT(#90,.LENGTHUNIT.,'FOOT',#91);\n#91=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.3048),#92);\n#92=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);"),

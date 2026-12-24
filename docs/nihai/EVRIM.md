@@ -472,7 +472,12 @@ da aynı kalıyor (166 MB). FRIDAY'in Chrome günlüğü sınırsız büyümüyo
 rutin ve mimari proje yazıldı; kendi güncelleyicisiyle bu dala geçirildi. 22 okumanın hepsi aynı bilgiyi verdi (yalnız sessiz modun cümlesi artık bitiş saatini de söylüyor), pencere açıldı,
 eski mimari proje yeni sürümle düzenlenebildi.
 
-**Denetime eklenen.** 259 satır 260 oldu: uyku ve şıklatma. Yankı denemesi artık klavyeyi ve kendini açan mikrofonu da deniyor.
+**Gelen modeller.** Revit ve ArchiCAD'den çıkmış 18 gerçek IFC okundu, sayılar başka bir okuyucuyla karşılaştırıldı. 480 kanallı mekanik modele
+"eleman yok" deniyor, 3680 donatı ve makas kirişleri sayılmıyordu; artık tesisat, donatı ve profiller sayılır, tanınmayan tür söylenir. Duvar, kapı ve
+pencerede yazılı yangın dayanımı, dış / iç, taşıyıcı ve U değeri okunur; iki sürüm karşılaştırılınca bunların değişmesi de görülür (yangın
+dayanımı eklenmiş gerçek dosyada eskiden "fark yok" diyordu).
+
+**Denetime eklenen.** 259 satır 261 oldu: uyku ve şıklatma, gelen modelde yazılı özellikler. Yankı denemesi artık klavyeyi ve kendini açan mikrofonu da deniyor.
 
 **Denenemeyen.** Sahibinin kendi odası, mikrofonu ve parmak şıklatması.
 

@@ -944,6 +944,7 @@ def _ifc_model(tmp):
         text = use("ifc_model", {"action": "report"}, scr)
         raw = before.decode("utf-8")
         need(f"{raw.count('=IFCDOOR(')} kapı" in text and f"{raw.count('=IFCSPACE(')} mahal" in text and "villa v2.ifc" in text, f"sayılar dosyayı tutmuyor: {text[:400]}")
+        need("Duvarlar: " in text and " dış" in text, f"duvarların dış / iç olduğu okunmadı: {text[-400:]}")
         need(scr.shown and " m²" in scr.shown[0][1] and "UNTRUSTED" in text, "mahal alanları ekranda yok ya da dış veri işaretsiz")
         said = use("ifc_model", {"action": "compare"}, Screen())
         need("villa v1.ifc → villa v2.ifc" in said and "kotu" in said, f"kat yüksekliği değişikliğini görmedi: {said[:400]}")
