@@ -1,5 +1,7 @@
 from core.swallowed import note as _swallowed
 import os
+import time
+import unicodedata
 import shutil
 import platform
 from pathlib import Path
@@ -200,6 +202,8 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
+        if not name and target.is_dir():
+            return "status=failed No file name was given: ask what the file should be called."
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -394,6 +398,8 @@ def write_file(path: str, name: str = "", content: str = "",
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
+        if not name and target.is_dir():
+            return "status=failed No file name was given: ask which file to write to."
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -426,6 +432,16 @@ def write_file(path: str, name: str = "", content: str = "",
         return f"Could not write file: {e}"
 
 
+SEARCH_S = 12.0
+_NOT_THE_USERS = {"node_modules", "appdata", "__pycache__", "$recycle.bin", "windows", "programdata", "site-packages", "venv"}
+
+
+def _said(text: str) -> str:
+    """A name the way it is said: "İÇ MEKÂN", "iç mekan" and "ic mekan" are the same file."""
+    text = unicodedata.normalize("NFKD", str(text or "").replace("İ", "i").replace("I", "ı").lower().replace("ı", "i"))
+    return "".join(c for c in text if not unicodedata.combining(c)).strip()
+
+
 def find_files(name: str = "", extension: str = "",
                path: str = "home", max_results: int = 20) -> str:
     try:
@@ -435,32 +451,35 @@ def find_files(name: str = "", extension: str = "",
         if not search_path.exists():
             return f"Search path not found: {path}"
 
-        results    = []
-        dir_count  = 0
-        max_dirs   = 500  # performance + safety limit
-
-        for item in search_path.rglob("*"):
-            if item.is_dir():
-                dir_count += 1
-                if dir_count > max_dirs:
+        results, cut = [], False
+        ends = time.monotonic() + SEARCH_S            # by time, not by a count of folders: 500 folders are one office project
+        want, ext = _said(name), extension.lower().lstrip(".")
+        for folder, dirs, names in os.walk(search_path):
+            dirs[:] = [d for d in dirs if d.lower() not in _NOT_THE_USERS and not d.startswith(".")]
+            for item in names:
+                if ext and not item.lower().endswith("." + ext):
+                    continue
+                if want and want not in _said(item):
+                    continue
+                full = Path(folder) / item
+                try:
+                    results.append(f"📄 {item} ({_format_size(full.stat().st_size)}) — {folder}")
+                except OSError:
+                    continue                          # gone or locked meanwhile: the others still count
+                if len(results) >= max_results:
                     break
-                continue
-            if not item.is_file():
-                continue
-            if extension and item.suffix.lower() != extension.lower():
-                continue
-            if name and name.lower() not in item.name.lower():
-                continue
-            size = _format_size(item.stat().st_size)
-            results.append(f"📄 {item.name} ({size}) — {item.parent}")
             if len(results) >= max_results:
                 break
+            if time.monotonic() > ends:
+                cut = True
+                break
 
+        rest = f" I stopped after {SEARCH_S:.0f} s, so not everything was looked at: say this, and ask for a narrower folder." if cut else ""
         if not results:
             query = name or extension or "files"
-            return f"No {query} found in {search_path.name}/"
+            return f"No {query} found in {search_path.name}/" + (" so far." + rest if cut else "")
 
-        return f"Found {len(results)} file(s):\n" + "\n".join(results)
+        return f"Found {len(results)} file(s):\n" + "\n".join(results) + (("\n" + rest.strip()) if cut else "")
 
     except Exception as e:
         return f"Search error: {e}"

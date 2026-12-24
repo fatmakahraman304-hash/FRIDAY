@@ -25,6 +25,14 @@ class Kinds(unittest.TestCase):
         wrong = {t: intent.kind(t) for t, want in CASES.items() if intent.kind(t) != want}
         self.assertEqual(wrong, {})
 
+    def test_an_architects_and_everyday_orders_are_orders(self):
+        """24.12.2026: these were taken for small talk, so the tool was refused although the user had asked."""
+        for said in ("evi modelle", "cepheyi renderla", "planı ölçülendir", "bahçeyi ağaçlandır", "sahneyi aydınlat", "fotoğrafı netleştir", "listeyi grupla",
+                     "müziği duraklat", "maili yanıtla", "ışıkları loşlaştır", "testleri koştur", "nerede kaldıysak devam et"):
+            self.assertTrue(intent.should_act(said), said)
+        for said in ("dün evi modelledim", "bu modelle çalışıyorum", "grupla konuştum", "evi modellesem mi", "o kaldıysa ben de kalırım"):
+            self.assertFalse(intent.should_act(said), said)
+
     def test_feedback_with_an_instruction_acts(self):
         self.assertTrue(intent.should_act("beğenmedim, ayakları kalınlaştır"))
         self.assertFalse(intent.should_act("Blender'ı yükledin mi?"))

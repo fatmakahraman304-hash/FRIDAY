@@ -71,7 +71,7 @@ def background_tasks(parameters: dict, player=None) -> str:
             from core.tasks.agenda import agenda
             return agenda(eng, action, a, player)
         except Exception as exc:
-            return outcome.failed(action, f"personal agenda unavailable: {type(exc).__name__}")
+            return outcome.failed(action, f"personal agenda: {str(exc)[:160] if isinstance(exc, ValueError) else type(exc).__name__}")
 
     if action in ("task_checkpoint", "task_checkpoint_limit", "task_checkpoint_history", "task_checkpoint_verify", "task_checkpoint_recover"):
         try:
@@ -124,7 +124,7 @@ def background_tasks(parameters: dict, player=None) -> str:
                    if selected["artifacts_included"] else "Ekler ve üretilen dosyalar dahil değildir.")
                 + " Harici raporlar dahil değildir.", recover)
         except ValueError as e:
-            return outcome.failed("task_checkpoint", str(e) if isinstance(e, secure_checkpoint.SnapshotLimitError) else type(e).__name__)
+            return outcome.failed("task_checkpoint", str(e)[:160] or type(e).__name__)
         except Exception as e:
             return outcome.failed("task_checkpoint", f"checkpoint unavailable: {type(e).__name__}")
 

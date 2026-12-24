@@ -71,7 +71,10 @@ sayfala sec seg sekillendir sendele ser serbest sergile sev seyret sez sifirla s
 soy soyle sozles sul sula sun sunum sur surdur sus sustur suz tak takip takla tamamla tamir tan tani tanimla tanit tara tart tasarla tasi tasit tat taz tazele tekrarla temizle
 temizlet teslim test tikla titret topla toparla toplat tut tutustur tuz tuzla ucur uc ugra ulas ulastir unut uret us uygula uyandir uyar uyarla uydur uyu uyut uz uzaklastir uzat uzlas
 var vazgec ver vur yak yakala yakinlastir yaklas yaklastir yap yapistir yaptir yar yarat yardim yarat yas yasla yat yatir yavasla yavaslat yay yayinla yaz yazdir ye yedekle yedir yeg yenile
-yerlestir yetis yetistir yik yika yikat yil yirt yogunlastir yoket yokla yolla yont yor yorumla yudum yukle yuksel yukselt yumusat yurut yuru yut yuvarla yuvarlat yuz zenginlestir ziple ziyaret zorla""".split())
+yerlestir yetis yetistir yik yika yikat yil yirt yogunlastir yoket yokla yolla yont yor yorumla yudum yukle yuksel yukselt yumusat yurut yuru yut yuvarla yuvarlat yuz zenginlestir ziple ziyaret zorla
+modelle renderla renderle olculendir olceklendir boyutlandir agaclandir aydinlat animasyonla netlestir keskinlestir bulaniklastir grupla kesitle gorsellestir
+saydamlastir dokula katla ofsetle extrude yuvarla pahla golgelendir isiklandir havalandir dijitallestir vektorlestir
+duraklat yanitla loslastir kostur sina bindir seslendir altyazila etkinlestir planlat ozetlet""".split())
 _ALL_STEMS = set(_STEMS) | _NOUNISH
 _VOICE = ("", "ma", "me", "abil", "ebil", "yabil", "yebil", "il", "ul", "in", "un", "n", "lar", "ler", "ayim", "tir", "dir")
 
@@ -109,7 +112,7 @@ _POLITE = re.compile(r"\b\w+(ar|er|ir|ur|abilir|ebilir|iver|uver|r) (misin|musun
                      r"\brica (etsem|ediyorum|edecegim)\b|^(can|could|would|will) you\b|\bplease\b")
 _COND_NOT = re.compile(r"^(kasa|masa|kisa|yoksa|mesela|hisse|kose|ise|herkese|firsat\w*|insan\w*|usak|arsa\w*|nese\w*|eksen|lisans\w*|"
                        r"\w+(sana|sene)|\w+iversen|esas\w*|asansor\w*|piyasa\w*|pansiyon|hassas|klasor\w*|kesin|nasilsa|neyse|kimse\w*|"
-                       r"aksam|yuksek\\w*|yasak|aksak|kesek|topsa|adrese?|ayse|hatice\\w*|musa|elbise\w*|adrese|sese|derse|mese|tasa\w*|yasa\w*|kurse|merkese|noktasa|salsa|hepse|sirasa|bolmesa)$")
+                       r"aksam|yuksek\w*|yasak|aksak|kesek|topsa|adrese?|ayse|hatice\w*|musa|elbise\w*|adrese|sese|derse|mese|tasa\w*|yasa\w*|kurse|merkese|noktasa|salsa|hepse|sirasa|bolmesa)$")
 _WOULD = re.compile(r"\b(acaba|mumkun|ileride|ilerde|bir gun|bu(ndan)? sonra bir gun|obur gun|ne olurdu|becerebilir)\b"
                     r"|\b(miydin|muydun|miydi)\b|\b\w+(ken|kesilirse|giderse) (de )?(\w+ )*\w+ (misin|musun|mu|mi)\b"
                     r"|\b(sen|siz)\b.*\b(da|de)\b \w+(abil|ebil)\w* (misin|musun|misiniz|musunuz)\b"
@@ -211,6 +214,8 @@ def kind(text: str) -> str:
     t2 = " ".join(words)
     if not t2:
         return "chat"
+    if re.match(r"^nerede kaldi\w* (oradan )?(devam|basla|surdur)", t2):
+        return "task"                                    # "nerede kaldıysak devam et": a place, not a question
     order = _order(words) or bool(_NEED.search(t2)) or bool(_EN_ORDER.search(t2) and not mark)
     particle = bool(_PARTICLE.search(t2))
     asks = particle or bool(_ASK.search(t2)) or mark or bool(_HOW_EN.search(t2))

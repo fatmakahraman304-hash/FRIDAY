@@ -89,12 +89,45 @@ def result_text(action: str, value: Any) -> str:
                           'Inspect the resulting state before deciding whether to retry',
                           verified=False, retry_automatically=False)
     if isinstance(value, str):
-        return value
+        return plain_reason(value)
     try:
         return json.dumps(value, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError):
         return unverified(action, 'the tool returned an unsupported result; inspect state before retrying',
                           verified=False, retry_automatically=False)
+
+
+# What a computer says when something fails, and the same thing for a person. Order matters: the most exact first.
+_FAILED_START = re.compile(r"status=failed|\[?failed|could not|cannot |error|failed|.{0,40}(?:failed|alınamadı|ulaşamadım|ulaşılamadı|çalışmadı|yapılamadı|açılamadı|okunamadı|tamamlanamadı)[:. ]",
+                           re.IGNORECASE)
+_NAMED = r"(?::? ?'(?P<name>[^'\n]{1,260})'(?: -> '[^'\n]{1,260}')?)?"
+_REASONS = tuple((re.compile(rx, re.IGNORECASE), said) for rx, said in (
+    (r"<urlopen error \[Errno (?:-2|-3|11001|11002|11004)\][^>]*>|\[Errno (?:-2|-3|11001|11002|11004)\][^\n\"]*|getaddrinfo failed|HTTPS?ConnectionPool\([^\n]*?(?:NameResolutionError|getaddrinfo)[^\n\"]*",
+     "internete ulaşılamadı (bağlantı yok ya da adres bulunamadı)"),
+    (r"<urlopen error (?:\[(?:Errno|WinError) (?:111|61|10061)\])[^>]*>|\[(?:Errno|WinError) (?:111|61|10061)\][^\n\"]*", "karşı taraf bağlantıyı kabul etmedi (program ya da cihaz kapalı olabilir)"),
+    (r"<urlopen error (?:_ssl\.c[^>]*|The read operation|)\s*timed out>|(?:The read operation |HTTPS?ConnectionPool\([^\n]*?)(?:timed out|Read timed out)[^\n\"]*|\[(?:Errno|WinError) (?:110|10060)\][^\n\"]*",
+     "zamanında cevap gelmedi"),
+    (r"\[WinError (?:32|33)\][^\n]*?" + _NAMED + r"$", "{name} başka bir programda açık; orada kapatıp yeniden dene"),
+    (r"\[(?:Errno 13|WinError 5)\] ?(?:Permission denied|Access is denied|Erişim engellendi)?" + _NAMED, "{name} için izin yok ya da dosya başka bir programda açık"),
+    (r"\[(?:Errno 28|WinError 112)\][^\n\"]*", "disk dolu; yer açıp yeniden dene"),
+    (r"\[(?:Errno 2|WinError [23])\] ?(?:No such file or directory|The system cannot find the (?:file|path) specified|Sistem belirtilen (?:dosyayı|yolu) bulamıyor)?" + _NAMED, "{name} bulunamadı"),
+    (r"\[(?:Errno 21|Errno 20|WinError 267)\] ?(?:Is a directory|Not a directory|The directory name is invalid)?" + _NAMED, "{name} bir dosya değil, klasör"),
+    (r"\[(?:Errno 36|WinError 206)\][^\n\"]*", "dosya adı ya da yolu çok uzun"),
+))
+
+
+def plain_reason(text: str) -> str:
+    """A failure with the computer's own words in it ("[WinError 32] …", "<urlopen error …>") → the cause a person can act
+    on. Only what reports a failure is touched: a log file that was read out keeps every character."""
+    if len(text) > 1500 or not ("rrno" in text or "Error" in text or "urlopen" in text or "getaddrinfo" in text or "timed out" in text) \
+            or not _FAILED_START.match(text):
+        return text
+    for rx, said in _REASONS:
+        def put(m, said=said):
+            name = (m.groupdict().get("name") or "").replace("\\\\", "\\").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            return said.replace("{name}", name or "dosya ya da program")
+        text = rx.sub(put, text)
+    return text
 
 
 def _render(value: Any) -> str:
