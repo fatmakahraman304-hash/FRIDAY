@@ -1,0 +1,241 @@
+"""Skydive: words into moves while they are being said, steering, showing, pausing, and the rules that hold at any speed."""
+import os
+import subprocess
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from core import confirm, gemini, skydive as sky
+from core.trials.sky import Desk
+
+
+class Words(unittest.TestCase):
+    def test_plain_orders_need_no_model(self):
+        self.assertEqual(sky.quick("Kaydet."), [{"action": "press", "keys": "ctrl+s"}])
+        self.assertEqual(sky.quick("sayfayı biraz aşağı kaydır")[0], {"action": "scroll", "direction": "down", "amount": 2})
+        self.assertEqual(sky.quick("Friday, lütfen Chrome'u aç")[0], {"action": "open_app", "text": "Google Chrome"})
+        self.assertEqual(sky.quick("Hesap makinesini aç"), [])            # not certain: it is thought about
+        for text in ("raporu kaydet", "dosyayı sil", "Ahmet'e yaz", "geri alma", "kaydetme", "chrome'u açma", "sayfayı aşağı kaydırma"):
+            self.assertEqual(sky.quick(text), [], text)
+
+    def test_click_by_name_only_when_there_is_one(self):
+        view = Desk(["Kaydet", "İptal", "Tamam", "Tamam"]).look()[0]
+        self.assertEqual(sky.quick("Kaydet'e tıkla", view), [{"action": "click", "element": 1}])
+        self.assertEqual(sky.quick("Tamam'a bas", view), [])
+
+    def test_orders_to_skydive_itself(self):
+        for text, want in (("Skydive'ı kapat", "close"), ("Skydive'dan çık", "close"), ("dur", "stop"), ("Friday dur", "stop"), ("devam et", "go"), ("yavaşla", "slower"),
+                           ("işaretleri temizle", "clear"), ("müziği durdur", ""), ("pencereyi kapat", ""), ("duralım mı", "")):
+            self.assertEqual(sky.order(text), want, text)
+        self.assertTrue(sky.opens("Friday Skydive'ı aç") and sky.opens("skydive moduna geç") and sky.opens("Sky dive aç"))
+        self.assertFalse(sky.opens("Skydive nedir") or sky.opens("Skydive'ı kapat"))
+
+    def test_asking_how_is_not_asking_to_do(self):
+        for text in ("bana nasıl yapıldığını göster", "nereye tıklayacağım", "hangi düğme nerede", "bunu nasıl yaparım"):
+            self.assertTrue(sky.wants_showing(text), text)
+        for text in ("Chrome'u aç", "fotoğrafları göster", "bunu kaydet"):
+            self.assertFalse(sky.wants_showing(text), text)
+
+    def test_moves_are_read_from_half_an_answer(self):
+        raw = '{"say":"Tamam \\"patron\\"","actions":[{"action":"click","element":3},{"action":"type","te'
+        got, head = sky.moves_in(raw)
+        self.assertEqual((got, head["say"]), ([{"action": "click", "element": 3}], 'Tamam "patron"'))
+        got, _ = sky.moves_in(raw + 'xt":"a ] b"}]}', 1)
+        self.assertEqual(got, [{"action": "type", "text": "a ] b"}])
+
+
+class Hearing(unittest.TestCase):
+    def test_parts_then_one_sentence_and_its_growth(self):
+        parts, whole, now = [], [], [0.0]
+        ear = sky.Ear(parts.append, lambda t, again: whole.append((t, again)), clock=lambda: now[0])
+        for text in ("Word'ü aç", "Word'ü aç ve", "Word'ü aç ve yeni sayfa ekle"):
+            now[0] += 0.3
+            ear.hear(text)
+        self.assertEqual(parts, ["Word'ü aç"])
+        ear.tick()
+        self.assertEqual(whole, [])
+        now[0] += 1.0
+        ear.tick()
+        ear.over()
+        self.assertEqual(whole, [("Word'ü aç ve yeni sayfa ekle", False)])
+        ear.turn_over("Word'ü aç ve yeni sayfa ekle, başlık yaz")
+        self.assertEqual(whole[1:], [("Word'ü aç ve yeni sayfa ekle, başlık yaz", True)])
+
+
+class Work(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(confirm.bind, None, None)
+
+    def desk(self, *a, **k):
+        d = Desk(*a, **k)
+        d.s.open()
+        self.addCleanup(d.s.close)
+        return d
+
+    def test_a_risky_move_without_a_yes_is_not_done(self):
+        for answer in (False, None):
+            ask = None if answer is None else (lambda *_a, **_k: answer)
+            d = self.desk(["Gönder"], {"actions": [{"action": "click", "element": 1}]}, confirm=ask)
+            d.s.tell("maili gönderir misin ona")
+            d.idle()
+            self.assertEqual(d.hands.did, [])
+
+    def test_the_question_gets_the_risk_and_falls_when_new_words_come(self):
+        got = []
+
+        def ask(_title, _detail, risk=None, stop=None):
+            got.append(risk)
+            return stop.wait(5) and False
+        d = self.desk(["Gönder", "Taslak"], {"actions": [{"action": "click", "element": 1}]}, {"actions": [{"action": "click", "element": 2}, {"action": "done"}]}, confirm=ask)
+        d.s.tell("Ahmet'in mailini halledelim")
+        self.assertTrue(d.until(lambda: got))
+        d.s.tell("taslaklara bakalım önce")
+        self.assertTrue(d.until(lambda: d.hands.did))
+        d.idle()
+        self.assertTrue(got[0])
+        self.assertEqual(d.hands.did, [("click", "Taslak")])
+
+    def test_passwords_are_left_to_the_user(self):
+        d = self.desk(["Şifre"], {"actions": [{"action": "type", "element": 1, "text": "123"}]})
+        d.s.tell("giriş kısmını doldur bakalım")
+        d.idle()
+        self.assertEqual(d.hands.did, [])
+
+    def test_the_users_hand_on_the_mouse_is_a_pause(self):
+        gate = threading.Event()
+
+        def slow():
+            gate.wait(3)
+            yield '{"actions":[{"action":"click","element":1}]}'
+        d = self.desk(["A"], slow, {"actions": [{"action": "click", "element": 1}, {"action": "done"}]})
+        d.s.tell("şu formu hallet")
+        self.assertTrue(d.until(lambda: d.asked))
+        d.mouse[0] = 600
+        self.assertTrue(d.until(lambda: any(n == "state" and x["state"] == "paused" for n, x in d.shown)))
+        self.assertEqual(d.hands.did, [])
+        gate.set()
+        self.assertTrue(d.until(lambda: d.hands.did))                         # the mouse rested: she goes on by herself
+
+    def test_stop_and_go_on(self):
+        gate = threading.Event()
+
+        def slow():
+            yield '{"actions":[{"action":"click","element":1},'
+            gate.wait(2)
+            yield '{"action":"click","element":1}]}'
+        d = self.desk(["A"], slow)
+        d.s.tell("üç kez bas bakalım")
+        self.assertTrue(d.until(lambda: d.hands.did))
+        d.s.tell("dur")
+        gate.set()
+        d.idle()
+        self.assertEqual(len(d.hands.did), 1)
+        self.assertTrue(sky.Session and not d.s.closed.is_set())
+        d.s.tell("devam")
+        self.assertTrue(d.until(lambda: len(d.asked) == 2))
+        self.assertIn("üç kez bas", d.asked[1])
+
+    def test_done_over_a_move_that_did_nothing_is_not_believed(self):
+        d = self.desk(["A"], {"actions": [{"action": "click", "element": 1}, {"action": "done", "text": "oldu"}]}, {"actions": [{"action": "fail", "text": "Düğme çalışmıyor"}]})
+        same = d.look()[0]
+        same.digest = "0"
+        d.s.pilot.settle = lambda _stop=None: same
+        d.s.tell("şunu açıver bana")
+        d.idle()
+        self.assertEqual(len(d.asked), 2)
+        self.assertEqual(d.said, ["Düğme çalışmıyor"])
+
+    def test_an_empty_model_ends_in_words_not_in_a_loop(self):
+        d = self.desk(["A"], *[{"actions": [{"action": "fly"}]}] * 9)
+        d.s.tell("şunu açıver bana")
+        d.idle()
+        self.assertEqual(len(d.asked), 3)
+        self.assertEqual(len(d.said), 1)
+
+    def test_speed_is_put_back_on_the_hands(self):
+        d = self.desk(["A"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, speed="careful")
+        seen = []
+        d.hands.each = lambda: seen.append(d.hands.MOVE_S)
+        d.s.tell("şunu açıver bana")
+        d.idle()
+        self.assertEqual((seen, d.hands.MOVE_S), ([sky.SPEEDS["careful"]["MOVE_S"]], 0.0))
+
+    def test_silence_closes_it(self):
+        now = [0.0]
+        d = self.desk([], clock=lambda: now[0])
+        now[0] = sky.CLOSE_AFTER_S + 1
+        self.assertTrue(d.until(lambda: d.s.closed.is_set()))
+
+
+class Streaming(unittest.TestCase):
+    def models(self, answers):
+        asked = []
+
+        def go(model, contents, **_k):
+            asked.append(model)
+            got = answers.pop(0)
+            for x in got:
+                if isinstance(x, Exception):
+                    raise x
+                yield mock.Mock(text=x)
+        client = mock.Mock()
+        client.models.generate_content_stream = go
+        return asked, mock.patch.object(gemini, "client", lambda **_k: client)
+
+    def setUp(self):
+        for name in ("_cooldown", "_gone"):
+            p = mock.patch.object(gemini, name, type(getattr(gemini, name))())
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_next_model_only_before_the_first_word(self):
+        asked, ps = self.models([[RuntimeError("429 RESOURCE_EXHAUSTED")], ["a", "b"]])
+        with ps:
+            self.assertEqual(list(gemini.stream("x", key="k")), ["a", "b"])
+        self.assertEqual(len(asked), 2)
+        asked, ps = self.models([["a", RuntimeError("503 UNAVAILABLE")], ["c"]])
+        with ps, mock.patch.object(gemini, "text", lambda *_a, **_k: "z"):
+            self.assertEqual(list(gemini.stream("x", key="k")), ["a"])
+
+    def test_when_none_streams_the_ladder_answers(self):
+        _asked, ps = self.models([[]] * 9)
+        with ps, mock.patch.object(gemini, "text", lambda *_a, **_k: "bütün"):
+            self.assertEqual(list(gemini.stream("x", key="k")), ["bütün"])
+
+
+ON_THE_DESKTOP = """
+import sys, time
+import mss
+from PyQt6.QtWidgets import QApplication, QWidget
+from core import screenview
+from gui import ui_tour
+from gui.skydive import SkyDesk
+app = QApplication([])
+plain = QWidget(); plain.setStyleSheet('background: #ff0000'); plain.setGeometry(app.primaryScreen().geometry()); plain.show(); ui_tour.pump(0.5)
+desk = SkyDesk()
+desk.command('open', {'speed': 'dengeli'})
+desk.command('mark', {'monitor': (0, 0), 'shape': 'box', 'rect': (0.3, 0.3, 0.4, 0.4), 'text': 'x'})
+ui_tour.pump(1.0)
+with mss.mss() as cam:
+    m = cam.monitors[1]
+    shot = cam.grab(m)
+c = desk.panel.geometry().center()
+dpr = desk.panel.devicePixelRatioF()
+print('unseen', desk.unseen, 'panel', shot.pixel(int(c.x() * dpr), int((desk.panel.y() + 5) * dpr)), 'mark', shot.pixel(int(m['width'] * 0.5), int(m['height'] * 0.3 - 10 * dpr)))
+"""
+
+
+@unittest.skipUnless(sys.platform == "win32", "the real Windows desktop")
+class OnWindows(unittest.TestCase):
+    def test_panel_and_marks_are_not_in_the_picture_she_looks_at(self):
+        out = subprocess.run([sys.executable, "-c", ON_THE_DESKTOP], capture_output=True, text=True, timeout=90, cwd=Path(__file__).resolve().parent.parent,
+                             env={**os.environ, "QT_QPA_PLATFORM": "windows", "PYTHONUTF8": "1"})
+        self.assertIn("unseen", out.stdout, out.stderr[-1500:])
+        if "unseen True" in out.stdout:                               # an old Windows says no: then they hide for the look instead
+            self.assertEqual(out.stdout.count("(255, 0, 0)"), 2, out.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

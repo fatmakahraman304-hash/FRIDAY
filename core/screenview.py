@@ -1758,6 +1758,15 @@ def window_pid_at(x: int, y: int) -> int:
                 return 0
             pid = wintypes.DWORD(0)
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if int(pid.value) == os.getpid():
+                # A drawing layer of ours that lets clicks through (gui/skydive.py) is not what a click lands on:
+                # ask again without the see-through windows.
+                user32.GetDesktopWindow.restype = wintypes.HWND
+                user32.ChildWindowFromPointEx.argtypes = [wintypes.HWND, wintypes.POINT, wintypes.UINT]
+                user32.ChildWindowFromPointEx.restype = wintypes.HWND
+                below = user32.ChildWindowFromPointEx(user32.GetDesktopWindow(), wintypes.POINT(int(x), int(y)), 0x0001 | 0x0002 | 0x0004)
+                if below:
+                    user32.GetWindowThreadProcessId(below, ctypes.byref(pid))
             return int(pid.value)
         if _OS == "mac":
             for pid, (left, top, width, height) in _quartz_windows(False):

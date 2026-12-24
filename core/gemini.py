@@ -1022,6 +1022,51 @@ def text(contents, tier: str = FAST, config=None,
     return (getattr(resp, "text", None) or "").strip() or default
 
 
+def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = ""):
+    """The reply piece by piece, for a caller that starts on its first words (core/skydive.py).
+
+    Google's REST models are asked in ladder order; a model that fails before its first word hands over to the next one. Once
+    words are out no other model is asked: two halves of two answers would be read as one. When none can stream, `text` answers
+    in one piece. Yields nothing when nobody answered; never raises for a model's failure."""
+    contents = normalize_media(contents)
+    secret = key or api_key()
+    names = [m for m in _LADDERS.get(tier, (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
+    cl = None
+    for model in names:
+        started, said, reason = time.monotonic(), False, ""
+        try:
+            cl = cl or client(timeout_ms=timeout_ms, key=secret)
+            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": config} if config is not None else {})):
+                words = getattr(piece, "text", None)
+                if words:
+                    said = True
+                    yield words
+            if said:
+                return
+            reason = "empty"
+        except Exception as exc:
+            msg = str(exc)
+            late = isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower()
+            reason = "auth" if is_key_error(msg) else "quota" if is_quota_error(msg) else "gone" if is_gone_error(msg) else "service"
+            print(f"[Gemini] {model}: stream stopped ({reason})")
+            if reason == "auth":
+                break
+            if reason == "quota":
+                _cool(model)
+            elif reason == "gone":
+                _cool(model, _GONE_SECONDS)
+            elif late or is_unavailable_error(msg):
+                _cool(model, _UNAVAILABLE_SECONDS)
+            if said:
+                return
+        finally:
+            with _cool_lock:
+                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
+    whole = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
+    if whole:
+        yield whole
+
+
 def as_json(contents, tier: str = FAST, config=None,
             timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):
     """`text`, parsed as JSON, tolerating the fences, reasoning and prose a

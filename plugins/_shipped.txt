@@ -73,6 +73,7 @@ self_update.py
 send_to_device.py
 show_me.py
 site_diary.py
+skydive.py
 site_tools.py
 smart_home.py
 sources.py

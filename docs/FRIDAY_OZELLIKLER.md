@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-261 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+264 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -64,6 +64,9 @@
 - Önemli adımda onay, parola yazmama
 - Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar — `show_me/start, show_me/stop, show_me/list, show_me/show, show_me/forget, show_me/run`
 - Öğrendiği iş tariflerini hatırlama
+- Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
+- Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
+- Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
 ## F. İnternet ve tarayıcı
 - Siteye gitme, arama, tıklama, yazma, form doldurma — `browser_control/go_to, browser_control/fill_form`
@@ -322,3 +325,4 @@
 - Sohbette yalnız insan dili (program satırı görünmez)
 - Ayarlar: her biri değişir, kalır, geri alınır
 - Denetimin kapsamı: hangi araç işlemi ve kod dosyası gerçekten denendi
+

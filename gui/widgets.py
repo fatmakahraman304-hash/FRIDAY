@@ -927,6 +927,12 @@ def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
         p.drawPolyline(QPolygonF([QPointF(cx - s * 0.35, cy + s * 0.45),
                                   QPointF(cx - s * 0.55, cy + s * 0.85),
                                   QPointF(cx + s * 0.05, cy + s * 0.45)]))
+    elif kind == "pointer":
+        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.35, cy - s * 0.85), QPointF(cx + s * 0.7, cy + s * 0.15), QPointF(cx + s * 0.18, cy + s * 0.2),
+                                 QPointF(cx + s * 0.42, cy + s * 0.78), QPointF(cx + s * 0.12, cy + s * 0.88), QPointF(cx - s * 0.1, cy + s * 0.32),
+                                 QPointF(cx - s * 0.35, cy + s * 0.6)]))
+        p.drawLine(QLineF(cx - s * 0.65, cy - s * 0.35, cx - s * 0.95, cy - s * 0.35))
+        p.drawLine(QLineF(cx - s * 0.65, cy + s * 0.1, cx - s * 0.95, cy + s * 0.1))
     elif kind == "pulse":
         p.drawPolyline(QPolygonF([QPointF(cx - s * 0.9, cy), QPointF(cx - s * 0.45, cy),
                                   QPointF(cx - s * 0.2, cy - s * 0.65), QPointF(cx + s * 0.15, cy + s * 0.65),
