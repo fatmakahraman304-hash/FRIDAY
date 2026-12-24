@@ -133,6 +133,34 @@ def _samples(pcm) -> np.ndarray:
     return np.asarray(pcm, dtype=np.float32).ravel() / 32768.0
 
 
+def _rooms_file():
+    from core.identity import data_home
+    return data_home() / "oda-sesi.json"
+
+
+def _rooms() -> dict:
+    from core import statefile
+    return statefile.read(_rooms_file(), {}, {"*": {"lag": statefile.Must(0), "gain": statefile.Must([0.0]), "heard": False, "volume": 0, "at": 0.0}})
+
+
+def known_room(devices: str, volume: int | None) -> dict | None:
+    """The room as it was with this microphone and this speaker, when the speaker is about as loud as then: her voice comes back
+    louder after it was turned up, and would be taken for somebody else's."""
+    kept = _rooms().get(devices)
+    return kept if kept and volume is not None and abs(kept["volume"] - volume) <= 5 else None
+
+
+def keep_room(devices: str, volume: int | None, guard: EchoGuard) -> bool:
+    from core import statefile
+    room = guard.room()
+    if room is None or volume is None:
+        return False
+    with statefile.changing(_rooms_file()):
+        rooms = {**_rooms(), devices: {**room, "volume": int(volume), "at": time.time()}}
+        newest = dict(sorted(rooms.items(), key=lambda kv: -kv[1]["at"])[:6])
+        return statefile.write(_rooms_file(), newest)
+
+
 ACTIVE: EchoGuard | None = None             # the running session's guard, for the audit
 
 
@@ -178,6 +206,24 @@ class EchoGuard:
             return False, "FRIDAY'in sesi hoparlörden nasıl dönüyor henüz ölçülmedi (birkaç saniye konuşunca ölçer)"
         heard = f", {self.delay:.2f} sn sonra geri duyuyor" if self._echo_heard else "; mikrofona geri dönmüyor (kulaklık gibi)"
         return True, f"kendi sesini tanıyor{heard}; üstüne konuşunca {self.stops} kez sustu"
+
+    def room(self) -> dict | None:
+        """What was learned about this room, to begin the next start with; None before anything was."""
+        if self._gain is None or self._lag is None or len(self._ratios) < _WARM:
+            return None
+        return {"lag": int(self._lag), "gain": [round(float(g), 6) for g in self._gain], "heard": bool(self._echo_heard)}
+
+    def begin_with(self, room: dict) -> bool:
+        """Start from what an earlier run learned. Without it nobody can stop the first sentence after a start: the first
+        second and a half goes into measuring. Learning goes on; a room that is not the same any more is learned again."""
+        try:
+            gain, lag = np.asarray(room["gain"], np.float32), int(room["lag"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if self.calibrated or gain.shape != (_BANDS,) or not np.isfinite(gain).all() or (gain < 0).any() or gain.max() <= 0 or not 0 <= lag < _MAX_LAG:
+            return False
+        self._gain, self._lag, self._echo_heard = gain, lag, room.get("heard") is True
+        return True
 
     def reset(self) -> None:
         """Playback stopped: drop the sounds, keep what was learned about the room."""

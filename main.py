@@ -3738,6 +3738,25 @@ class FridayLive:
             traceback.print_exc()
             raise
 
+    _room_kept_at = -1e9
+
+    def _begin_with_known_room(self) -> None:
+        """How her voice comes back in this room, as an earlier run learned it, so that even the first sentence can be stopped by talking over it."""
+        try:
+            speaker = get_output_device()
+            room = None if self._echo.calibrated else core_echo.known_room(f"{get_input_device() or '-'}|{speaker or '-'}", audio_devices.get_output_volume(speaker))
+            if room and self._echo.begin_with(room):
+                print("[FRIDAY] 🔊 Oda tanıdık: ilk cümlede de üstüne konuşulabilir")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+    def _keep_known_room(self) -> None:
+        try:
+            speaker = get_output_device()
+            core_echo.keep_room(f"{get_input_device() or '-'}|{speaker or '-'}", audio_devices.get_output_volume(speaker), self._echo)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
     async def _play_audio(self):
         print("[FRIDAY] 🔊 Play started")
 
@@ -3781,6 +3800,7 @@ class FridayLive:
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        await asyncio.to_thread(self._begin_with_known_room)
 
         try:
             heard_epoch = getattr(self, "_playback_epoch", 0)
@@ -3807,6 +3827,9 @@ class FridayLive:
                     ):
                         self.set_speaking(False)
                         self._turn_done_event.clear()
+                        if time.monotonic() - self._room_kept_at > 180 and self._echo.room() is not None:
+                            self._room_kept_at = time.monotonic()
+                            self._keep_task(asyncio.create_task(asyncio.to_thread(self._keep_known_room)))
                     continue
 
                 epoch = getattr(self, "_playback_epoch", 0)

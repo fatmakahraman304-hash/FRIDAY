@@ -1,13 +1,17 @@
 """Talking over FRIDAY: she stops for a person, and never for her own voice coming back from the speaker."""
 import asyncio
+import json
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
+from core import echo
 from core.echo import EchoGuard
 from core.trials.voice import talk_over
 
@@ -52,6 +56,42 @@ class Person(unittest.TestCase):
         guard.reset()
         stops = talk_over(person_at=2.0, loud=1.5, guard=guard, start=200.0)
         self.assertTrue(stops and 2.0 < stops[0] < 3.0, stops)
+
+
+class KnownRoom(unittest.TestCase):
+    """Measuring takes the first second and a half; what an earlier run learned lets the very first sentence be stopped."""
+
+    def test_the_first_sentence_too(self):
+        learned = EchoGuard()
+        talk_over(guard=learned)
+        fresh = EchoGuard()
+        self.assertTrue(fresh.begin_with(json.loads(json.dumps(learned.room()))))
+        soon = talk_over(person_at=1.0, loud=1.5, seconds=6, guard=fresh, start=500.0)
+        cold = talk_over(person_at=1.0, loud=1.5, seconds=6)
+        self.assertTrue(soon and 1.0 < soon[0] < 2.0 and soon[0] < cold[0], (soon, cold))
+        again = EchoGuard()
+        again.begin_with(learned.room())
+        self.assertEqual(talk_over(seconds=6, guard=again, start=500.0), [])                   # and her own voice still does not stop her
+
+    def test_only_where_and_as_loud_as_it_was(self):
+        learned = EchoGuard()
+        self.assertIsNone(learned.room())
+        talk_over(guard=learned)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(echo, "_rooms_file", lambda: Path(tmp) / "oda.json"):
+            self.assertFalse(echo.keep_room("mik|hoparlör", None, learned))
+            self.assertTrue(echo.keep_room("mik|hoparlör", 40, learned))
+            self.assertEqual(echo.known_room("mik|hoparlör", 43)["lag"], learned.room()["lag"])
+            self.assertIsNone(echo.known_room("mik|hoparlör", 70))
+            self.assertIsNone(echo.known_room("mik|kulaklık", 40))
+            for n in range(9):
+                echo.keep_room(f"oda{n}", 40, learned)
+            self.assertEqual(len(echo._rooms()), 6)
+
+    def test_nonsense_is_not_a_room(self):
+        for odd in ({}, {"lag": 3, "gain": [0.1] * 19}, {"lag": 99, "gain": [0.1] * 20}, {"lag": 3, "gain": [float("nan")] * 20}, {"lag": 3, "gain": [0.0] * 20}, {"lag": "x", "gain": 5}):
+            guard = EchoGuard()
+            self.assertFalse(guard.begin_with(odd), odd)
+            self.assertFalse(guard.calibrated)
 
 
 class Microphone(unittest.TestCase):
