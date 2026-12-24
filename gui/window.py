@@ -4114,6 +4114,7 @@ class MainWindow(QMainWindow):
         if self._customize_overlay:
             self._customize_overlay.hide()
         cw = self.centralWidget()
+        self._only_the_last(CustomizeOverlay)
         ov = CustomizeOverlay(
             cfg.get("assistant_name", "FRIDAY") or "FRIDAY",
             cfg.get("user_name", ""),
@@ -4189,6 +4190,13 @@ class MainWindow(QMainWindow):
         if voice_changed and self.on_voice_change:
             self.on_voice_change()
 
+    def _only_the_last(self, kind) -> None:
+        """Panels of this kind closed earlier are let go of, all but the last one, whose own background test may still answer it.
+        Every opening used to leave a whole hidden panel behind until FRIDAY was restarted."""
+        closed = [o for o in self.centralWidget().findChildren(kind, options=Qt.FindChildOption.FindDirectChildrenOnly) if not o.isVisible()]
+        for old in closed[:-1]:
+            old.deleteLater()
+
     def _centre_overlay(self, ov) -> None:
         """Place a floating overlay in the middle of the HUD and show it."""
         cw = self.centralWidget()
@@ -4204,6 +4212,7 @@ class MainWindow(QMainWindow):
     # ── Audio devices ────────────────────────────────────────────────────────
 
     def _open_audio_devices(self):
+        self._only_the_last(AudioDeviceOverlay)
         ov = AudioDeviceOverlay(parent=self.centralWidget())
         ov.picked.connect(self._on_audio_devices_applied)
         self._centre_overlay(ov)
@@ -4224,6 +4233,7 @@ class MainWindow(QMainWindow):
         to that is a line in the log rather than a traceback.
         """
         try:
+            self._only_the_last(ProvidersOverlay)
             ov = ProvidersOverlay(parent=self.centralWidget())
         except ImportError:
             self._log.append_log(
@@ -4287,6 +4297,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_manager(self):
         plugins = self.get_plugins() if self.get_plugins else []
         cw = self.centralWidget()
+        self._only_the_last(PluginManagerOverlay)
         ov = PluginManagerOverlay(plugins, parent=cw)
         ov.setGeometry(cw.rect())
         ov.show()
@@ -4295,6 +4306,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_settings(self):
         sections = self.get_plugin_settings() if self.get_plugin_settings else []
         cw = self.centralWidget()
+        self._only_the_last(PluginSettingsOverlay)
         ov = PluginSettingsOverlay(sections, parent=cw)
         ow = PluginSettingsOverlay._OW
         oh = min(560, cw.height() - 16)
