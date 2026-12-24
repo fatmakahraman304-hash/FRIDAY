@@ -105,6 +105,7 @@ class _Pending:
     run:     Callable[[], str]
     at:      float
     decision: Optional[Decision] = None
+    waited:  bool = False         # an agent in the middle of its work asked: its own report comes later
     spoken:  bool = True          # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)
 
 
@@ -198,7 +199,7 @@ def started(answer: str) -> bool:
     return str(answer or "").startswith((PENDING, AUTO))
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None) -> str:
+def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None, waited: bool = False) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
@@ -210,7 +211,8 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
     which is still asked.
 
     `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move
-    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`."""
+    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`.
+    `waited`: the asker stands by for the answer and tells the rest itself (ask_and_wait)."""
     global _pending
 
     try:
@@ -274,7 +276,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         global _last
         _last = Decision(token, key, title, detail)
         _pending = _Pending(token=token, key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok)
+                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok, waited=waited)
         voice = _by_voice(_pending)
 
     try:
@@ -301,7 +303,7 @@ QUIET_KEYS = ("send_message", "whatsapp", "telegram", "instagram", "messenger", 
 
 
 def _tell(p: "_Pending", result: str) -> None:
-    if _done_cb and not p.key.startswith(QUIET_KEYS):
+    if _done_cb and not p.waited and not p.key.startswith(QUIET_KEYS):
         try:
             _done_cb(p.key, p.title, result)
         except Exception as exc:
@@ -377,7 +379,7 @@ def ask_and_wait(key: str, title: str, detail: str, *, timeout: float | None = N
     global _pending
     ran = threading.Event()
     kw = {"risk": risk} if risk is not None else {}
-    out = request(key, title, detail, lambda: (ran.set(), "onaylandı")[1], **kw)
+    out = request(key, title, detail, lambda: (ran.set(), "onaylandı")[1], waited=True, **kw)
     if out.startswith(AUTO):
         return ran.is_set()
     if not out.startswith(PENDING):
