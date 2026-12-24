@@ -105,5 +105,21 @@ class Questions(unittest.TestCase):
                 self.assertEqual(not intent.guard("send_message", {}, said), sends)
 
 
+class SaidSoftlyOrNot(unittest.TestCase):
+    def test_a_soft_request_is_a_request(self):
+        for said in ("şunu bir düzeltsen", "bir baksan şu dosyaya", "müziği biraz kıssan", "kapıyı kilitlesen", "bana bir kahve molası hatırlatsan", "Ahmet'e bir mesaj atsan", "cv mi güncelle", "cv'mi güncelle"):
+            self.assertEqual(intent.kind(said), "task", said)
+        for said in ("sen olsan ne yapardın", "bir bilsen", "kapatsan elektrik gider mi", "ışığı açsan ne olur", "müziği kapatsam mı", "bunu silsem geri gelir mi", "kapatsan elektrik gider"):
+            self.assertNotEqual(intent.kind(said), "task", said)
+
+    def test_what_he_said_not_to_do_is_not_done(self):
+        for said, tool, step in (("sakın silme", "file_controller", "delete"), ("hayır, gönderme", "send_message", ""), ("bilgisayarı kapatma", "pc_extra", "shutdown"), ("Mehmet'i arama", "whatsapp_call", "call"),
+                                 ("yayınlama daha", "github_develop", "publish"), ("açma", "open_app", "")):
+            self.assertIn("said NOT to", intent.guard(tool, {"action": step}, said), said)
+        for said, tool, step in (("silme, taşı", "file_controller", "move"), ("onu silme bunu sil", "file_controller", "delete"), ("müziği çalma artık", "video_player", "stop"),
+                                 ("bana mola hatırlatma", "care_notes", "off"), ("bunu unutma", "save_memory", ""), ("ışıkları kapatma", "wiz_light", "on")):
+            self.assertEqual(intent.guard(tool, {"action": step}, said), "", said)
+
+
 if __name__ == "__main__":
     unittest.main()

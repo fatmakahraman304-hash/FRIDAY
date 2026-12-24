@@ -204,6 +204,36 @@ _DICTATED = re.compile(r"^(?:\w+ ){0,4}?(?!(?:bana|sana|bize|size|buraya|oraya|s
 _EMBEDDED = re.compile(r"\b(?:ne|neyi|neler|nere\w*|kac\w*|hangi\w*|kim\w*|nasil|neden)\b.*\b\w+(?:dig|dug|tig|tug|acag|eceg)(?:im|in|imiz|iniz|lar|ler|um|un)?[iu](?:n[iu])?\b")
 
 
+def _wished(words: list[str], conditional: list[str]) -> bool:
+    """One verb with -sen and nothing that follows from it: "ışığı kapatsan". "Kapatsan elektrik gider mi" supposes, "sen olsan" too."""
+    if len(conditional) != 1 or len(words) < 2 or _PARTICLE.search(" ".join(words)) or _ASK.search(" ".join(words)):
+        return False
+    m = re.fullmatch(r"(\w+?)y?s[ae]n(?:iz)?", conditional[0])
+    if not m or m[1] in ("ol", "bil", "gor", "de", "iste", "duy", "sev", "anla") or re.search(r"(?:[aeiu]r|m[ae]z|iyor|uyor|mis|mus|di|du|ti|tu)$", m[1]) and m[1] not in _VERBS:
+        return False
+    after = words[words.index(conditional[0]) + 1:]
+    return not after or (len(after) <= 3 and after[0] in ("su", "bu", "sunu", "bunu", "onu", "suna", "buna", "ona", "ya", "artik", "hadi", "bi", "bir", "lutfen", "bana"))
+
+
+# What the user said NOT to do, and the steps that would do it all the same.
+_NOT_TO = {"sil": "delete|remove|clear|erase|trash|uninstall", "gonder": "send|post|publish|share|tell|message", "at": "send|post|message|trash|delete", "yaz": "send|tell|message|write|type",
+           "paylas": "share|post|publish|send", "ac": "open|launch|play|start|turn_on|^on$|unlock", "kapat": "close|shutdown|sleep|power|turn_off|^off$|quit|restart", "cal": "play",
+           "ara": "call|dial", "baslat": "start|run|launch|develop", "indir": "download|install", "yukle": "upload|install", "kaydet": "save", "tasi": "move", "kilitle": "lock",
+           "yap": "send|delete|remove|buy|order|publish|shutdown|install|develop", "degistir": "edit|rename|replace|change|set", "calistir": "run|start|launch|execute", "yayinla": "publish|release|merge|post"}
+_DONT = re.compile(r"(?:^|\s)(" + "|".join(sorted(_NOT_TO, key=len, reverse=True)) + r")m[ae](?:y[iu]n(?:[iu]z)?)?(?: (?:sakin|lutfen|artik|simdi|daha|onu|bunu|sunu|hic))*$")
+
+
+def forbids(said: str, name: str, args: dict | None) -> bool:
+    """"Sakın silme", "hayır gönderme" — and the call would do just that. Only the last clause counts: "silme, taşı" wants the moving."""
+    clauses = [c.strip() for c in re.split(r"[.,;:!?]+", _norm(said)) if c.strip()]
+    m = _DONT.search(clauses[-1]) if clauses else None
+    if not m or len(clauses[-1].split()) > 7:
+        return False
+    step = " ".join(str(v).lower() for k, v in (args or {}).items() if k in ("action", "mode", "op", "command"))
+    words = f"{name} {step}" if not step or name in ("send_message", "open_app") else step
+    return any(re.search(_NOT_TO[m[1]], w) for w in re.split(r"\s+", words) if w)
+
+
 def _told(t: str) -> bool:
     return any(m.group(0) not in _TOLD_NOT for m in _TOLD.finditer(t))
 
@@ -235,6 +265,10 @@ def kind(text: str) -> str:
     explain = bool(_EXPLAIN.search(t2)) and not _TELL.search(t2)
     strong = _WOULD.search(t2)
 
+    if not mark and _wished(words, conditional):
+        return "task"                                    # "şunu bir düzeltsen", "bir baksan şu dosyaya": asked for softly
+    if not mark and len(words) >= 3 and words[-2] in ("mi", "mu") and words[-1] in _VERBS and _order(words[-1:]):
+        return "task"                                    # "cv mi güncelle": his CV, written apart; a question never ends with a bare verb
     # supposed
     if strong and not (_POLITE.search(t2) and re.search(r"\b(simdi|hemen|lutfen)\b", t2)):
         if not (order and not asks):
@@ -359,6 +393,8 @@ def guard(name: str, args: dict, said: str) -> str:
     a how-to question or a hypothetical and the tool would change something."""
     if not said or is_read_only(name, args):
         return ""
+    if forbids(said, name, args):
+        return "NOT EXECUTED: the user said NOT to do this. Say in two or three words that you leave it, and do not call it again for this."
     k = kind(said)
     if k in ("status", "how", "hypothetical"):
         return not_a_command(said)
