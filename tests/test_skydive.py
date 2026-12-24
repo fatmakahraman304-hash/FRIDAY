@@ -205,36 +205,57 @@ class Streaming(unittest.TestCase):
             self.assertEqual(list(gemini.stream("x", key="k")), ["bütün"])
 
 
-ON_THE_DESKTOP = """
-import sys, time
-import mss
+RED = """
+import sys
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QWidget
+app = QApplication([])
+w = QWidget(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+w.setStyleSheet('background: #ff0000')
+w.setGeometry(app.primaryScreen().geometry())
+w.show()
+app.exec()
+"""
+ON_THE_DESKTOP = """
+import subprocess, sys, time
+import mss
+from PyQt6.QtWidgets import QApplication
 from core import screenview
 from gui import ui_tour
 from gui.skydive import SkyDesk
-app = QApplication([])
-plain = QWidget(); plain.setStyleSheet('background: #ff0000'); plain.setGeometry(app.primaryScreen().geometry()); plain.show(); ui_tour.pump(0.5)
-desk = SkyDesk()
-desk.command('open', {'speed': 'dengeli'})
-desk.command('mark', {'monitor': (0, 0), 'shape': 'box', 'rect': (0.3, 0.3, 0.4, 0.4), 'text': 'x'})
-ui_tour.pump(1.0)
-with mss.mss() as cam:
-    m = cam.monitors[1]
-    shot = cam.grab(m)
-c = desk.panel.geometry().center()
-dpr = desk.panel.devicePixelRatioF()
-print('unseen', desk.unseen, 'panel', shot.pixel(int(c.x() * dpr), int((desk.panel.y() + 5) * dpr)), 'mark', shot.pixel(int(m['width'] * 0.5), int(m['height'] * 0.3 - 10 * dpr)))
+red = subprocess.Popen([sys.executable, '-c', sys.argv[1]])
+try:
+    app = QApplication([])
+    ui_tour.pump(4)
+    desk = SkyDesk()
+    desk.command('open', {'speed': 'dengeli'})
+    desk.command('mark', {'monitor': (0, 0), 'shape': 'box', 'rect': (0.3, 0.3, 0.4, 0.4), 'text': 'x'})
+    ui_tour.pump(1.0)
+    with mss.mss() as cam:
+        m = cam.monitors[1]
+        shot = cam.grab(m)
+    dpr = desk.panel.devicePixelRatioF()
+    c = desk.panel.geometry().center()
+    print('unseen', desk.unseen, 'visible', desk.panel.isVisible(), desk.layer.isVisible())
+    print('panel', shot.pixel(int(c.x() * dpr), int((desk.panel.y() + 5) * dpr)), 'mark', shot.pixel(int(m['width'] * 0.5), int(m['height'] * 0.3 - 10 * dpr)))
+    import os
+    under = screenview.window_pid_at(int(m['width'] * 0.5), int(m['height'] * 0.5))
+    print('through', under not in (0, os.getpid()), 'own', screenview.window_pid_at(int(c.x() * dpr), int(c.y() * dpr)) == os.getpid())
+finally:
+    red.kill()
 """
 
 
 @unittest.skipUnless(sys.platform == "win32", "the real Windows desktop")
 class OnWindows(unittest.TestCase):
-    def test_panel_and_marks_are_not_in_the_picture_she_looks_at(self):
-        out = subprocess.run([sys.executable, "-c", ON_THE_DESKTOP], capture_output=True, text=True, timeout=90, cwd=Path(__file__).resolve().parent.parent,
+    def test_she_does_not_see_her_panel_and_clicks_go_through_the_marks(self):
+        out = subprocess.run([sys.executable, "-c", ON_THE_DESKTOP, RED], capture_output=True, text=True, timeout=120, cwd=Path(__file__).resolve().parent.parent,
                              env={**os.environ, "QT_QPA_PLATFORM": "windows", "PYTHONUTF8": "1"})
-        self.assertIn("unseen", out.stdout, out.stderr[-1500:])
+        self.assertIn("visible True True", out.stdout, out.stderr[-1500:])
+        self.assertIn("through True own True", out.stdout)
         if "unseen True" in out.stdout:                               # an old Windows says no: then they hide for the look instead
             self.assertEqual(out.stdout.count("(255, 0, 0)"), 2, out.stdout)
+        print(out.stdout)
 
 
 if __name__ == "__main__":
