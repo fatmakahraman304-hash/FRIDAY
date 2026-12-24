@@ -48,7 +48,7 @@ def main() -> int:
 
     def session(show, say):
         extra = {} if "--model" in sys.argv else {"brain": skydive_exam.reader()}
-        return skydive.Session(show=show, say=say, recipes=None, rules=[], log=lambda t: print("   ", t), **extra).open()
+        return skydive.Session(show=show, say=say, confirm=lambda title, *_a, **_k: print("    SORDU:", title, _a, _k.get("risk")) or False, recipes=None, rules=[], log=lambda t: print("   ", t), **extra).open()
     page.state, start = {}, time.monotonic()
     page.close = lambda close=page.close: close()
     page.open = lambda: ""

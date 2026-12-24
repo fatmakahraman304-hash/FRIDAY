@@ -45,7 +45,8 @@ class Desk:
         self.sv = sv
         self.s = skydive.Session(show=lambda n, d, w: self.shown.append((n, d)), say=self.said.append, hands=self.hands, mouse=lambda: tuple(self.mouse),
                                  look=self.look, settle=lambda _stop=None: self.look()[0], brain=self.brain,
-                                 open_app=lambda n: self.hands.did.append(("open_app", n)) or "açıldı", **{"speed": "fast", "rules": [], "recipes": None, **parts})
+                                 open_app=lambda n: self.hands.did.append(("open_app", n)) or "açıldı", front=lambda: "deneme.exe",
+                                 open_page=lambda url: self.hands.did.append(("page", url)) or True, **{"speed": "fast", "rules": [], "recipes": None, **parts})
 
     def look(self):
         els = [self.sv.Element(i + 1, "button", name, "", 100, 100 + 40 * i, 80, 30) for i, name in enumerate(self.labels)]

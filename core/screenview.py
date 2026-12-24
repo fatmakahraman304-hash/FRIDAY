@@ -910,7 +910,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
             secret = bool(node.CachedIsPassword)
             value = ""
             if not secret and role in _TEXTUAL_ROLES:
-                value = str(node.GetCachedPropertyValue(ids["value"]) or "")[:_UIA_TEXT_LIMIT]
+                value = str(node.GetCachedPropertyValue(ids["value"]) or "").replace("\ufffc", "")[:_UIA_TEXT_LIMIT]
             if w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and not off and (depth == 0 or name or value or role not in (ROLE_OTHER, ROLE_GROUP)):
                 if not value and not secret and role == ROLE_EDIT and asked < _WITH_CONTENT and time.monotonic() < deadline:
                     asked += 1

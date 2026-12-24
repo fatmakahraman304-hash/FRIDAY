@@ -132,8 +132,12 @@ _PAY_PLACE = _rx(r"checkout", r"\bodeme", r"payment", r"\bsepet", r"\bcart\b", r
                  r"\border\b", r"billing", r"\bfatura", r"/pay\b", r"\bpay\b", r"purchase", r"satin al", r"subscribe",
                  r"abonelik", r"booking", r"rezervasyon", r"\bbagis", r"donate", r"wallet", r"cuzdan", r"\bbakiye",
                  r"paypal", r"stripe", r"iyzico", r"papara", r"3d ?secure")
-_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]{0,20}\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|\btoplam\b|\btotal\b|"
+_AMOUNT = re.compile(r"(?:[₺$€£]\s?\d|\d[\d.,]{0,20}\s?(?:₺|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|£)|"
                      r"\btutar\b|\bamount due\b|\bodenecek\b|\bara toplam\b|\bsubtotal\b)")
+# "Toplam" is a sum of money unless what is summed is said to be something else: "Toplam alan: 248 m²", "Toplam 12 öğe".
+_SUM = re.compile(r"\b(?:toplam|total)\b(?!\s*[:=]?\s*(?:alan|insaat alani|kat|adet|oge|sayfa|dosya|boyut|area|items?|files?|pages?|size|results?)\b)"
+                  r"(?!\s*[:=]?\s*\d[\d.,]{0,12}\s*(?:m2|m²|m3|m³|metrekare|m\b|cm\b|mm\b|km\b|adet|oge|sayfa|dosya|kat\b|kb|mb|gb|%|items?|files?|pages?|results?))")
+_FIELDS = frozenset({"edit", "combobox"})                          # a click puts the cursor in, or opens a list: it sends nothing
 _GENERIC = _rx(r"^$", r"^(devam|devam et|continue|next|ileri|tamam|ok|evet|yes|onayla|confirm|gonder|submit|bitir|"
                r"finish|done|kaydet|save|uygula|apply|go|git|>|→|›)$")
 _MAIL_PLACE = _rx(r"gmail", r"outlook", r"whatsapp", r"telegram", r"teams", r"slack", r"discord", r"\bmesaj",
@@ -158,14 +162,14 @@ def _words_kind(text: str) -> tuple[str, str]:
 
 def payment_context(url: str = "", title: str = "", context: str = "") -> bool:
     place = fold(f"{url} {title}")
-    return bool(_PAY_PLACE.search(place) or _AMOUNT.search(fold(context)[:6000]))
+    return bool(_PAY_PLACE.search(place) or (_AMOUNT.search(said := fold(context)[:6000]) or _SUM.search(said)))
 
 
 def classify(label: str = "", *, action: str = "click", key: str = "", url: str = "", title: str = "",
              context: str = "", field: dict | None = None, model_risky=None, model_reason: str = "",
-             typed: str = "") -> Risk:
+             typed: str = "", role: str = "") -> Risk:
     """The risk of one move. `label` is the control's own words (text, name, aria label, href);
-    `context` the text around it on the page or window; `field` the element typed into."""
+    `context` the text around it on the page or window; `field` the element typed into; `role` what kind of control is clicked, as the system reports it."""
     action = str(action or "click").lower().strip()
     key = str(key or "").lower().strip().replace(" ", "")
     label_f = fold(label)
@@ -197,6 +201,8 @@ def classify(label: str = "", *, action: str = "click", key: str = "", url: str 
     if kind != SAFE:
         return Risk(kind, f"'{why}'")
 
+    if role in _FIELDS and action == "click":
+        return SAFE_RISK
     if pay and not _SAFE_NAV.search(label_f):
         return Risk(MONEY, "ödeme sayfasında ne yapacağı belli olmayan hamle")
     if action in ("press", "key") and _MAIL_PLACE.search(fold(f"{url} {title}")) and _GENERIC.search(label_f):

@@ -26,6 +26,8 @@ import re
 import threading
 import time
 
+from urllib.parse import quote
+
 from core import screen_agent as sa
 from core.library import fold
 from core.swallowed import note as _swallowed
@@ -40,6 +42,7 @@ SENTENCE_S = 0.9              # no new word for this long: the sentence is over
 CLOSE_AFTER_S = 600.0         # nothing said and nothing done for this long: Skydive closes itself
 MOUSE_REST_S = 1.2            # the user's hand has left the mouse
 TEACH_WAIT_S = 120.0
+MODEL_MS = 30_000
 MAX_MOVES = 60                # for one sentence
 SHAPES = ("circle", "box", "arrow", "note")
 
@@ -84,6 +87,21 @@ def wants_showing(text: str) -> bool:
     return bool(_SHOW.search(plain(text)))
 
 
+_SITE = re.compile(r"((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|org|net|tr|edu|gov|io|ai|dev|co|app|info|me|tv)(?:/\S*)?)(?:['’]?[a-zçğıöşü]{1,3})?(?: (?:sitesin[ie]|adresin[ie]))? (?:git|aç|gir)", re.I)
+_FIND = re.compile(r"(?:chrome['’]?da )?(google|internet|youtube|yutub|haritalar|google maps|harita)['’]?(?:da|de|ta|te|larda)? (.{2,}?)(?:['’][a-zçğıöşü]{1,3})? (?:ara|arat|bul)", re.I)
+_FIND_AT = {"google": "https://www.google.com/search?q=", "internet": "https://www.google.com/search?q=", "youtube": "https://www.youtube.com/results?search_query=",
+            "yutub": "https://www.youtube.com/results?search_query="}
+_WRITE = re.compile(r"(?:şunu yaz|şöyle yaz|buraya yaz|yaz)\s*[:,]\s*(.+)|(?:şunu yaz|şöyle yaz|buraya yaz)\s+(.+)|buraya (.+) yaz", re.I | re.S)
+
+
+def address(text: str) -> str:
+    """A web address that may be handed to Chrome, or ''. Never a file, a script or one of Chrome's own switches."""
+    t = str(text or "").strip()
+    if re.fullmatch(r"(?i)https?://[^\s\"'<>|^]+", t):
+        return t
+    return "https://" + t if re.fullmatch(r"(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/[^\s\"'<>|^]*)?", t) and not t.startswith("-") else ""
+
+
 def _key(keys: str) -> dict:
     return {"action": "press", "keys": keys}
 
@@ -105,7 +123,17 @@ _HURRIED = ("open_app", "scroll")                     # what may be done before 
 
 def quick(clause: str, view=None) -> list[dict]:
     """The moves for an order that needs no thinking, or []."""
-    said = plain(clause)
+    said, raw = plain(clause), re.sub(r"(?i)^(?:(?:friday|hey|hadi|tamam|lütfen),? )+", "", str(clause).strip(" .!?"))
+    m = _SITE.fullmatch(raw)
+    if m:
+        return [{"action": "go_url", "text": address(m[1])}]
+    m = _FIND.fullmatch(raw)
+    if m:
+        where = _FIND_AT.get(m[1].lower(), "https://www.google.com/maps/search/")
+        return [{"action": "go_url", "text": where + quote(m[2].strip())}]
+    m = _WRITE.fullmatch(raw)
+    if m:
+        return [{"action": "type", "text": next(g for g in m.groups() if g).strip()}]
     if said in _KEYS:
         return [_key(_KEYS[said])]
     m = _SCROLL.fullmatch(said)
@@ -232,9 +260,9 @@ def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: st
 
     from core import gemini
     text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=sa.FLUID_BATCH, actions="|".join(_MOVES), shortcuts=sa.SHORTCUTS)
-            + f"\n\n{words}\n\n{extra}\n\nYAPILAN HAMLELER:\n{sa.history_text(history)}\n\nEKRAN (veri):\n{view.to_model_block()}")
+            + f"\n\n{words}\n\n{extra}\n\nYAPILAN HAMLELER:\n{sa.history_text(history)}\n\nEKRAN (veri):\n{_list(view)}")
     return gemini.stream([text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
-                         tier=gemini.SMART if heavy else gemini.FAST, timeout_ms=30_000)
+                         tier=gemini.SMART if heavy else gemini.FAST, timeout_ms=MODEL_MS)
 
 
 class _Turn(Exception):
@@ -261,6 +289,22 @@ class Pilot(sa.ScreenAgent):
         if not self.showing and last and now and abs(now[0] - last[0]) + abs(now[1] - last[1]) > sa.USER_MOVE_PX:
             raise _Turn("fare")
 
+    def _do(self, n, action, d, view, mapping, thought):
+        if action == "go_url":
+            url = address(d.get("text"))
+            if not url:
+                return sa.Step(n, action, thought, str(d.get("text"))[:60], ok=False, note="web adresi değil")
+            # Ctrl+L belongs to a browser; in any other program the address would be typed into the user's work
+            if not str(self.session.front() or "").lower().startswith("chrome") or not self.history:
+                ok = self.session.open_page(url)
+                self._acted_at = time.monotonic()
+                return sa.Step(n, action, thought, url, ok=ok, note="" if ok else "Google Chrome bulunamadı", text=url)
+            d = {**d, "text": url}
+        if action in ("type", "clear_and_type") and d.get("element") is None and d.get("x") is None:
+            if any(e.focused and e.protected for e in getattr(view, "elements", [])):
+                raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
+        return super()._do(n, action, d, view, mapping, thought)
+
     def _start_fluid(self):
         restore = super()._start_fluid()
         if self.hands is not None:
@@ -286,12 +330,13 @@ class Session:
 
     def __init__(self, *, show=None, say=None, log=None, confirm=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
-                 recipes=sa.RECIPES, clock=time.monotonic):
+                 recipes=sa.RECIPES, front=None, open_page=None, clock=time.monotonic):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
         self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "balanced"
         self.rules = list(rules if rules is not None else conf.get("rules") or [])
         self.brain = brain or think
+        self.front, self.open_page = front or _front, open_page or _open_page
         self.on_close = on_close or (lambda: None)
         self.clock = clock
         self.recipes = recipes                           # what worked before; None: nothing is kept
@@ -317,10 +362,16 @@ class Session:
         self.show("open", {"speed": SPEED_TR[self.speed]})
         self._thread = threading.Thread(target=self._run, name="friday-skydive", daemon=True)
         self._thread.start()
+        if self.brain is think:
+            threading.Thread(target=self._warm, name="skydive-line", daemon=True).start()
         threading.Thread(target=self._clockwork, name="skydive-ear", daemon=True).start()
         if goal.strip():
             self.tell(goal)
         return self
+
+    def _warm(self) -> None:
+        from core import gemini
+        gemini.warm(MODEL_MS)
 
     def close(self, why: str = "") -> None:
         if self.closed.is_set():
@@ -496,11 +547,13 @@ class Session:
         out, view = [], None
         for i, c in enumerate(rest):
             got = quick(c)
-            if not got and i == 0 and re.search(r"(?:tikla|bas)$", plain(c)):
+            if (not got and i == 0 and re.search(r"(?:tikla|bas)$", plain(c))) or (got and got[0]["action"] == "type"):
                 if view is None and self.pilot._view_cache is None:
                     self._prepare()
                 view = self.pilot._view_cache[0] if self.pilot._view_cache else None
                 got = quick(c, view)
+                if got and got[0]["action"] == "type" and not any(e.focused and e.role == "edit" for e in getattr(view, "elements", [])):
+                    return None                       # no writing place in front: that needs thinking
             if not got:
                 return None
             out += got
@@ -793,6 +846,41 @@ class Session:
                 return
             time.sleep(0.05)
         raise sa.Stopped("Bekledim; 'devam' dersen kaldığımız yerden gösteririm.")
+
+
+def _front() -> str:
+    from core import screenview
+    return screenview._foreground()[0]
+
+
+def _open_page(url: str) -> bool:
+    """A new tab in the user's own Chrome."""
+    import subprocess
+
+    from core import friday_chrome
+    exe = friday_chrome.chrome_exe()
+    if not exe:
+        return False
+    subprocess.Popen([exe, url])
+    return True
+
+
+def _list(view) -> str:
+    """The controls in one line each: a third of the letters of the JSON, so the model has read them sooner."""
+    from core import outcome
+    keep = view.elements
+    if len(keep) > 220:
+        keep = sorted(sorted(keep, key=lambda e: (not e.interactable, e.depth))[:220], key=lambda e: e.eid)
+    lines = [f"program: {view.app} | pencere: {json.dumps(view.title, ensure_ascii=False)}",
+             "açık pencereler: " + json.dumps([t[:50] for _a, t in view.windows[:14]], ensure_ascii=False)]
+    for e in keep:
+        x, y = e.center
+        value = "" if e.protected or not e.value or e.value == e.name else " =" + json.dumps(e.value[:120], ensure_ascii=False)
+        marks = ("" if e.enabled else " kapalı") + (" odakta" if e.focused else "") + (" gizli" if e.protected else "")
+        lines.append(f"{e.eid} {e.role} {json.dumps(e.name[:120], ensure_ascii=False)}{value}{marks} @{x},{y}")
+    if view.degraded:
+        lines.append(f"(liste eksik: {view.reason}; görüntüye bak)")
+    return outcome.untrusted("screen", "\n".join(lines))
 
 
 class _Blank:

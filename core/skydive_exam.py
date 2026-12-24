@@ -261,7 +261,7 @@ def reader(delay: float = 0.0):
             acts = [{"action": "point", "element": find(view, "Kaydet"), "shape": "circle", "text": "Burada"}, end]
         elif "Arşive" in said:
             at = find(view, "Arşive taşı")
-            acts = [c("Arşive taşı"), end] if at is not None else [{"action": "press", "keys": "end"}]
+            acts = [c("Arşive taşı"), end] if at is not None else [{"action": "scroll", "direction": "down", "amount": 15}]
         else:
             acts = [{"action": "fail", "text": "bilmiyorum"}]
         yield json.dumps({"say": say, "thought": "", "actions": acts}, ensure_ascii=False)

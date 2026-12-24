@@ -1022,7 +1022,65 @@ def text(contents, tier: str = FAST, config=None,
     return (getattr(resp, "text", None) or "").strip() or default
 
 
-def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = ""):
+_line: tuple = ("", 0, None)              # (key, deadline, client) kept open: a new one costs a handshake before every answer
+
+
+def _open_line(key: str, timeout_ms: int):
+    global _line
+    if _line[:2] != (key, timeout_ms) or _line[2] is None:
+        _line = (key, timeout_ms, client(timeout_ms=timeout_ms, key=key))
+    return _line[2]
+
+
+def warm(timeout_ms: int = DEFAULT_TIMEOUT_MS) -> None:
+    """Open the line to Google before the first question, so that the question itself does not wait for it. Asks no model."""
+    secret = api_key()
+    if secret:
+        try:
+            _open_line(secret, timeout_ms).models.get(model=next(m for m in _LADDERS[FAST] if m != LIVE and not _cooling(m)))
+        except Exception as exc:
+            print(f"[Gemini] line not opened early: {type(exc).__name__}")
+
+
+def _pieces(cl, model, contents, config, first_s: float):
+    """One model's words. TimeoutError when the first has not come within first_s: a healthy one starts within a second or two."""
+    import queue
+    box: queue.Queue = queue.Queue()
+    gone = threading.Event()
+
+    def ask():
+        try:
+            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": config} if config is not None else {})):
+                if gone.is_set():
+                    return
+                if getattr(piece, "text", None):
+                    box.put(piece.text)
+            box.put(None)
+        except Exception as exc:
+            box.put(exc)
+    threading.Thread(target=ask, name="gemini-stream", daemon=True).start()
+    wait = first_s
+    try:
+        while True:
+            try:
+                got = box.get(timeout=wait)
+            except queue.Empty:
+                raise SlowStart(model) from None
+            if got is None:
+                return
+            if isinstance(got, Exception):
+                raise got
+            wait = 20.0
+            yield got
+    finally:
+        gone.set()
+
+
+class SlowStart(Exception):
+    """The model may be fine and only busy: the next one is asked, and this one is not put aside for half an hour."""
+
+
+def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0):
     """The reply piece by piece, for a caller that starts on its first words (core/skydive.py).
 
     Google's REST models are asked in ladder order; a model that fails before its first word hands over to the next one. Once
@@ -1035,19 +1093,17 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
     for model in names:
         started, said, reason = time.monotonic(), False, ""
         try:
-            cl = cl or client(timeout_ms=timeout_ms, key=secret)
-            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": config} if config is not None else {})):
-                words = getattr(piece, "text", None)
-                if words:
-                    said = True
-                    yield words
+            cl = cl or _open_line(secret, timeout_ms)
+            for words in _pieces(cl, model, contents, config, first_s):
+                said = True
+                yield words
             if said:
                 return
             reason = "empty"
         except Exception as exc:
             msg = str(exc)
             late = isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower()
-            reason = "auth" if is_key_error(msg) else "quota" if is_quota_error(msg) else "gone" if is_gone_error(msg) else "service"
+            reason = "slow" if isinstance(exc, SlowStart) else "auth" if is_key_error(msg) else "quota" if is_quota_error(msg) else "gone" if is_gone_error(msg) else "service"
             print(f"[Gemini] {model}: stream stopped ({reason})")
             if reason == "auth":
                 break

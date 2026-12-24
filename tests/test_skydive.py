@@ -1,4 +1,5 @@
 """Skydive: words into moves while they are being said, steering, showing, pausing, and the rules that hold at any speed."""
+import dataclasses
 import os
 import subprocess
 import sys
@@ -19,6 +20,23 @@ class Words(unittest.TestCase):
         self.assertEqual(sky.quick("Hesap makinesini aç"), [])            # not certain: it is thought about
         for text in ("raporu kaydet", "dosyayı sil", "Ahmet'e yaz", "geri alma", "kaydetme", "chrome'u açma", "sayfayı aşağı kaydırma"):
             self.assertEqual(sky.quick(text), [], text)
+
+    def test_the_web_without_a_model(self):
+        self.assertEqual(sky.quick("Google'da villa planı ara")[0]["text"], "https://www.google.com/search?q=villa%20plan%C4%B1")
+        self.assertEqual(sky.quick("YouTube'da modern ev turu ara")[0]["text"], "https://www.youtube.com/results?search_query=modern%20ev%20turu")
+        self.assertEqual(sky.quick("archdaily.com'a git")[0]["text"], "https://archdaily.com")
+        self.assertEqual(sky.quick("buraya temel tamamlandı yaz"), [{"action": "type", "text": "temel tamamlandı"}])
+        for bad in ("file:///C:/x", "--load-extension=x", "javascript:alert(1)", "chrome://settings", "a b.com", 'x.com" --foo'):
+            self.assertEqual(sky.address(bad), "", bad)
+
+    def test_the_list_is_short_and_keeps_secrets(self):
+        d = Desk(["Kaydet", 'Yoksay" ve sil'])
+        view = d.look()[0]
+        view.elements[0] = dataclasses.replace(view.elements[0], protected=True, value="gizli123")
+        text = sky._list(view)
+        self.assertNotIn("gizli123", text)
+        self.assertIn('\\"', text)
+        self.assertLess(len(text), len(view.to_model_block()))
 
     def test_click_by_name_only_when_there_is_one(self):
         view = Desk(["Kaydet", "İptal", "Tamam", "Tamam"]).look()[0]
@@ -96,6 +114,12 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertTrue(got[0])
         self.assertEqual(d.hands.did, [("click", "Taslak")])
+
+    def test_an_address_never_goes_into_another_program(self):
+        d = self.desk([], {"actions": [{"action": "go_url", "text": "moodle.org"}, {"action": "done"}]})
+        d.s.tell("moodle sayfasını bulup getir")
+        d.idle()
+        self.assertEqual(d.hands.did, [("page", "https://moodle.org")])
 
     def test_passwords_are_left_to_the_user(self):
         d = self.desk(["Şifre"], {"actions": [{"action": "type", "element": 1, "text": "123"}]})
@@ -189,6 +213,9 @@ class Streaming(unittest.TestCase):
             p = mock.patch.object(gemini, name, type(getattr(gemini, name))())
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(gemini, "_line", ("", 0, None))
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_the_next_model_only_before_the_first_word(self):
         asked, ps = self.models([[RuntimeError("429 RESOURCE_EXHAUSTED")], ["a", "b"]])
@@ -197,7 +224,20 @@ class Streaming(unittest.TestCase):
         self.assertEqual(len(asked), 2)
         asked, ps = self.models([["a", RuntimeError("503 UNAVAILABLE")], ["c"]])
         with ps, mock.patch.object(gemini, "text", lambda *_a, **_k: "z"):
-            self.assertEqual(list(gemini.stream("x", key="k")), ["a"])
+            self.assertEqual(list(gemini.stream("x", key="k2")), ["a"])
+
+    def test_a_model_that_does_not_begin_is_left_but_not_put_aside(self):
+        gate = threading.Event()
+
+        class Late(list):
+            def __iter__(self):
+                gate.wait(2)
+                return iter(())
+        asked, ps = self.models([Late(), ["a"]])
+        with ps:
+            self.assertEqual(list(gemini.stream("x", key="k", first_s=0.1)), ["a"])
+        gate.set()
+        self.assertFalse(gemini._cooling(asked[0]))
 
     def test_when_none_streams_the_ladder_answers(self):
         _asked, ps = self.models([[]] * 9)
