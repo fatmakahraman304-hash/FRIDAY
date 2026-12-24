@@ -64,7 +64,21 @@ class _Card(QPushButton):
             line.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
             lay.addWidget(line, len(self._words))
             self._words.append(line)
-        self.setMinimumHeight(84)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return max(84, self.layout().heightForWidth(width))
+
+    def sizeHint(self) -> QSize:
+        return QSize(260, self.heightForWidth(260))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(160, self.heightForWidth(max(160, self.width())))
 
     def paint_words(self, colour: str) -> None:
         for line in self._words:
@@ -72,7 +86,7 @@ class _Card(QPushButton):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.setMinimumHeight(max(84, self.layout().heightForWidth(self.width())))
+        self.updateGeometry()                                    # as tall as its words need at this width
 
 
 class ProvidersOverlay(HudFramed, _HudOverlay):

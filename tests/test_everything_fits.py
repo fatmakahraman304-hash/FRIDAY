@@ -5,7 +5,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from gui import control_center, providers_panel
 
@@ -57,9 +57,12 @@ class Fits(unittest.TestCase):
 
     def test_a_choice_shows_its_whole_explanation(self):
         words = "Tek bir bağlantıyla sesin, asistanın sesi, konuşma metni ve araçlar birlikte çalışır. " * 3
-        card = self.shown(providers_panel._Card("BAŞLIK", words), 300, 84)
-        card.resize(300, card.minimumHeight())
-        APP.processEvents()
+        page = QWidget()
+        rows = QVBoxLayout(page)
+        card = providers_panel._Card("BAŞLIK", words)
+        rows.addWidget(card)
+        rows.addWidget(QLabel("altı"), 1)
+        self.shown(page, 300, 400)
         body = card.findChildren(QLabel)[1]
         self.assertGreaterEqual(body.height() + 2, body.heightForWidth(body.width()))
         pressed = mock.Mock()
