@@ -145,7 +145,11 @@ def _architect(tmp):
         need("m²" in use("architect", {"action": "areas"}, scr), "alanlar okunmadı")
         folder = ar.projects()[-1]
         need(folder.name in use("architect", {"action": "list"}, scr) and use("architect", {"action": "status"}, scr), "proje listede yok")
-        need("ekranda" in use("architect", {"action": "show", "which": "plan"}, scr), "plan gösterilmedi")
+        need("ZEMİN KAT PLANI" in use("architect", {"action": "show", "which": "plan"}, scr), "plan gösterilmedi")
+        said = use("architect", {"action": "show", "which": "kesitleri"}, scr)
+        need("A-A KESİTİ" in said and "PLANI" not in said, f"kesit yerine başka pafta gösterildi: {said[:120]}")
+        need("paftası yok" in use("architect", {"action": "show", "which": "merdiven detayı"}, scr), "olmayan pafta gösterildi denildi")
+        need("dokunmadım" in use("architect", {"action": "edit", "request": "salonu büyüt", "project": "olmayan apartman"}, scr), "adı verilmeyen projeye dokunuldu")
         n = len(scr.shown)
         with patch.object(ar, "edit_project", lambda f, r: (f, _plan(), ar.draw(_plan(), f, ""))):
             use("architect", {"action": "edit", "request": "salonu büyüt"}, scr)

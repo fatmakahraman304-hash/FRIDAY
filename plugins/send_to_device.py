@@ -44,14 +44,14 @@ def _image_cmd(path_text: str, title: str) -> tuple[dict | None, str]:
     path = Path(path_text) if path_text else image_studio.last_image()
     if not path or not Path(path).is_file():
         return None, "Gönderilecek bir resim yok; önce bir resim çizeyim mi?"
-    if not str(mimetypes.guess_type(str(path))[0]).startswith("image/"):
-        return None, f"{Path(path).name} bir resim değil; yalnız resim gönderebilirim."
     entry = image_studio.history_entry(path)
     cmd = {"kind": "image", "title": title or entry.get("prompt", "")[:80], "prompt": entry.get("prompt", ""),
            "en": entry.get("en", ""), "seed": entry.get("seed", 0)}
     if entry.get("url"):                       # free painter: the link is enough, and small
         cmd.update(url=entry["url"], mime="image/jpeg")
         return cmd, ""
+    if not str(mimetypes.guess_type(str(path))[0]).startswith("image/"):
+        return None, f"{Path(path).name} bir resim değil; yalnız resim gönderebilirim."
     data = Path(path).read_bytes()
     if len(data) > MAX_IMAGE_BYTES:
         return None, "Resim göndermek için çok büyük (2,5 MB üstü)."
