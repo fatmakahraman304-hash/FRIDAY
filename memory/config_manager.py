@@ -232,15 +232,24 @@ def _normalize_identity(data):
     return data if isinstance(data, dict) else {}
 
 
+def _in_form(data: dict | None) -> dict | None:
+    """A setting of another kind than it can be (a hand edit, an old version) counts as not set: a number for the microphone's name kept FRIDAY from starting."""
+    if not isinstance(data, dict):
+        return data
+    from core.statefile import Maybe, fit
+    texts, flags = ("gemini_api_key", "user_name", "assistant_name", "input_device", "output_device"), ("wake_word_enabled", "push_to_talk_enabled", "morning_brief_enabled", "thinking_enabled")
+    return fit(data, {**dict.fromkeys(texts, Maybe("")), **dict.fromkeys(flags, Maybe(False)), "plugins_enabled": Maybe({})})
+
+
 def load_api_keys() -> dict:
     if not CONFIG_FILE.exists():
-        return _normalize_identity(_from_backup())
+        return _in_form(_normalize_identity(_from_backup()))
     for attempt in range(3):
         try:
             data = _storage.read_document(CONFIG_FILE)
             if not isinstance(data, dict):
                 raise ValueError("Settings file must contain a JSON object")
-            return _normalize_identity(data)
+            return _in_form(_normalize_identity(data))
         except _storage.StorageError:
             raise  # Never turn a locked/unreadable vault into fresh empty settings.
         except Exception as e:
@@ -251,7 +260,7 @@ def load_api_keys() -> dict:
                 good = _from_backup()            # the key and settings from the last good copy
                 if good is not None:
                     print("[Config] Using the last good copy of the settings")
-                    return _normalize_identity(good)
+                    return _in_form(_normalize_identity(good))
                 return {}
             time.sleep(0.05)
     return {}
