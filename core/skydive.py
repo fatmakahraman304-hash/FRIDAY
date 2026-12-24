@@ -564,7 +564,7 @@ class Session:
         p = self.pilot
         if p.stream is None and p.look == p._fluid_look and p.settle == p._fluid_settle:
             from core.screen_stream import ScreenStream
-            p.stream = ScreenStream().start()
+            p.stream = ScreenStream(fps=20, spots=4).start()
 
     def _prepare(self) -> None:
         """Hands ready and the control tree read, so that the first move waits for neither."""
@@ -791,7 +791,7 @@ class Session:
             changed = True
             if did:
                 after = p.settle(p.cancel)
-                changed = not (after is not None and before and getattr(after, "digest", None) == before)
+                changed = not (after is not None and before and getattr(after, "digest", None) == before) or self._looks_different(jpeg, after)
                 if not changed:
                     for s in did:
                         if s.action not in ("wait", "hover", "scroll"):
@@ -805,6 +805,22 @@ class Session:
                 return self._finish("done", "", spoke)
             if p._dead() >= sa.DEAD_STEPS * 2 or (len(p.history) >= sa.DEAD_STEPS and all(not s.ok for s in p.history[-sa.DEAD_STEPS:])):
                 return self._finish("fail", f"Ekran tepki vermiyor; en son {p.history[-1].target or p.history[-1].action} denedim.")
+
+    def _looks_different(self, before: bytes, view) -> bool:
+        """The list of controls is the same; is the picture? A colour picked or a shape drawn is not in any list."""
+        try:
+            import io
+
+            import numpy as np
+            from PIL import Image
+            if self.pilot.look != self.pilot._fluid_look:
+                return False
+            now = sa.default_look(view=view)[1]
+            a, b = (np.asarray(Image.open(io.BytesIO(x)).convert("L"), dtype=np.int16) for x in (before, now))
+            return a.shape != b.shape or int((np.abs(a - b) > 40).sum()) > 90          # more than a blinking cursor
+        except Exception as exc:
+            _swallowed(exc)
+            return False
 
     def _finish(self, action: str, text: str, spoke: bool = False) -> str:
         p = self.pilot

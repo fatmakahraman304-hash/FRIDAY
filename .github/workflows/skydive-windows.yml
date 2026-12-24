@@ -26,4 +26,4 @@ jobs:
       - name: Skydive sınavı (gerçek Chrome, gerçek fare; model yerine kontrol listesini okuyan)
         env:
           QT_QPA_PLATFORM: windows
-        run: python tools/skydive_bench.py --own-profile --need 9
+        run: python tools/skydive_bench.py --own-profile --need 10 --few-moves

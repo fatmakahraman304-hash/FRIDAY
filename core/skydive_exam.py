@@ -38,7 +38,7 @@ input[type=text],select,textarea{font:inherit;padding:6px 10px;width:320px}butto
 function tell(){for(const i of["ad","kat","not"])s[i]=q(i).value;s.havuz=q("havuz").checked;s.cephe=document.querySelector("[name=cephe]:checked").value;
 const r=q("kaydet").getBoundingClientRect(),d=devicePixelRatio,top=(outerHeight-innerHeight);s.kaydet=[(screenX+(outerWidth-innerWidth)/2+r.x)*d,(screenY+top+r.y)*d,r.width*d,r.height*d];s.y=scrollY;
 fetch("/state",{method:"POST",body:JSON.stringify(s)}).catch(()=>{})}
-for(const b of document.querySelectorAll("button"))b.onclick=()=>{s.clicks.push(b.id);tell()};for(const e of["input","change"])document.addEventListener(e,tell);
+document.addEventListener("click",e=>{if(e.isTrusted&&e.detail)s.hits=(s.hits||0)+1},true);for(const b of document.querySelectorAll("button"))b.onclick=()=>{s.clicks.push(b.id);tell()};for(const e of["input","change"])document.addEventListener(e,tell);
 q("salon").onpointerdown=e=>{drag=1;e.preventDefault()};document.addEventListener("pointerup",e=>{const r=q("zemin").getBoundingClientRect();
 if(drag&&e.clientX>r.x&&e.clientX<r.right&&e.clientY>r.y&&e.clientY<r.bottom){s.drop=1;q("zemin").textContent="Salon burada"}drag=0;tell()});
 setInterval(()=>fetch("/beat").then(r=>r.text()).then(t=>{if(t=="top")scrollTo(0,0);if(t=="close")close();tell()}).catch(()=>{}),250);tell()</script></html>"""
@@ -187,7 +187,7 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
             seen.update(said="", mark=None)
             page.order = "top"
             time.sleep(0.8)
-            n, firsts, at = len(s.pilot.history), len(s.timings), time.monotonic()
+            firsts, at = len(s.timings), time.monotonic()
             done = 0.0
             s.tell(t.words)
             quiet = 0.0
@@ -200,9 +200,15 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
                 if quiet and time.monotonic() - quiet > 1.5:
                     break
                 time.sleep(0.03)
-            moves = len(s.pilot.history) if len(s.pilot.history) < n else len(s.pilot.history) - n or len(s.pilot.history)
-            row = Row(t.name, bool(done), done or time.monotonic() - at, moves, s.timings[firsts] if len(s.timings) > firsts else 0.0,
+            end = time.monotonic() + 8                     # what she does after it is right counts too: ticked twice is not ticked
+            while done and (s.busy or not s.jobs.empty()) and time.monotonic() < end:
+                time.sleep(0.05)
+            time.sleep(0.35)
+            if done and not t.passed(page.state, seen):
+                done = 0.0
+            row = Row(t.name, bool(done), done or time.monotonic() - at, 0, s.timings[firsts] if len(s.timings) > firsts else 0.0,
                       "" if done else "; ".join(f"{h.action} {h.target} {h.note}".strip() for h in s.pilot.history[-3:])[:160] or "hiç hamle yapmadı")
+            row.moves = len(s.pilot.history)
             out.rows.append(row)
             if on_row:
                 on_row(row)

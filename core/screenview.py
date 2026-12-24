@@ -874,7 +874,8 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     """
     from comtypes import COMError
     from pywinauto.uia_defines import IUIA
-    ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045}
+    ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045,
+           "can_toggle": 30041, "toggle": 30086, "can_select": 30036, "selected": 30079, "can_open": 30028, "open": 30070}
     uia, mod = IUIA().iuia, IUIA().UIA_dll
     try:                                                       # a program that hangs must not hang the agent
         uia.QueryInterface(mod.IUIAutomation2).TransactionTimeout = max(200, int((deadline - time.monotonic()) * 1000))
@@ -911,6 +912,13 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
             value = ""
             if not secret and role in _TEXTUAL_ROLES:
                 value = str(node.GetCachedPropertyValue(ids["value"]) or "").replace("\ufffc", "")[:_UIA_TEXT_LIMIT]
+            if name and not value and not secret:              # ticked or not, open or not: without it a tick looks like "nothing happened"
+                if node.GetCachedPropertyValue(ids["can_toggle"]):
+                    value = {0: "off", 1: "on"}.get(node.GetCachedPropertyValue(ids["toggle"]), "mixed")
+                elif node.GetCachedPropertyValue(ids["can_select"]):
+                    value = "selected" if node.GetCachedPropertyValue(ids["selected"]) else ""
+                elif node.GetCachedPropertyValue(ids["can_open"]):
+                    value = {0: "closed", 1: "open"}.get(node.GetCachedPropertyValue(ids["open"]), "")
             if w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and not off and (depth == 0 or name or value or role not in (ROLE_OTHER, ROLE_GROUP)):
                 if not value and not secret and role == ROLE_EDIT and asked < _WITH_CONTENT and time.monotonic() < deadline:
                     asked += 1
