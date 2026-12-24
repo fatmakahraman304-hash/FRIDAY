@@ -59,10 +59,9 @@ def _who(name: str):
 
 
 def _desktop() -> Path:
-    for p in (Path.home() / "OneDrive" / "Desktop", Path.home() / "OneDrive" / "Masaüstü", Path.home() / "Desktop"):
-        if p.is_dir():
-            return p
-    return Path.home()
+    from core import places
+    p = places.known("desktop")
+    return p if p.is_dir() else Path.home()
 
 
 def _learn(platform: str, player) -> str:

@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 
 
+from core import places
+
+
 def get_base_dir():
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
@@ -15,8 +18,10 @@ def get_base_dir():
 
 BASE_DIR           = get_base_dir()
 API_CONFIG_PATH    = BASE_DIR / "config" / "api_keys.json"
-DESKTOP            = Path.home() / "Desktop"
+DESKTOP            = places.known("desktop")
 MAX_BUILD_ATTEMPTS = 3
+MAX_CODE           = 60000        # characters that go to the model and come back whole
+TOO_LONG           = "Bu dosya {} karakter; {} karakterden uzununu tek seferde güvenle değiştiremem, dosyaya dokunmadım. Değişecek bölümü söyle ya da dosyayı böl."
 # Model choice lives in core/gemini.py, and so does the timeout and the
 # fallback ladder. Writing a model name here is what left this file hanging
 # forever whenever that one alias was unwell.
@@ -48,7 +53,7 @@ def _clean_code(text: str) -> str:
     return text.strip()
 
 
-def _resolve_save_path(output_path: str, language: str) -> Path:
+def _resolve_save_path(output_path: str, language: str, description: str = "") -> Path:
     ext_map = {
         "python": ".py", "py": ".py",
         "javascript": ".js", "js": ".js",
@@ -58,30 +63,72 @@ def _resolve_save_path(output_path: str, language: str) -> Path:
         "bash": ".sh", "shell": ".sh", "powershell": ".ps1",
         "sql": ".sql", "json": ".json", "rust": ".rs", "go": ".go",
     }
+    ext = ext_map.get((language or "python").lower(), ".py")
     if output_path:
         p = Path(output_path)
-        return p if p.is_absolute() else DESKTOP / p
-    ext = ext_map.get((language or "python").lower(), ".py")
-    return DESKTOP / f"friday_code{ext}"
+        p = p if p.is_absolute() else DESKTOP / p
+        return p if p.suffix else p.with_name(p.name + ext)
+    return DESKTOP / f"{_name_for(description)}{ext}"
+
+
+_NO_NAME = {"bir", "bana", "icin", "ile", "ve", "yaz", "yap", "yazan", "yapan", "olan", "kod", "kodu", "program", "programi", "python", "script", "a", "an", "the", "that", "which", "to", "for",
+            "of", "and", "with", "code", "write", "create", "make"}
+
+
+def _name_for(description: str) -> str:
+    """A file name that says what it is ("hesap_makinesi"), so the second one written is not called the same as the first."""
+    from core.turkish import fold
+    words = [w for w in re.findall(r"[a-z0-9]+", fold(description)) if w not in _NO_NAME and len(w) > 1]
+    return "_".join(words[:4])[:48] or "friday_kod"
+
+
+def _free(path: Path) -> Path:
+    """The path itself, or name_2, name_3 when a file is already there: new code never replaces an older file."""
+    n, out = 2, path
+    while out.exists():
+        out, n = path.with_name(f"{path.stem}_{n}{path.suffix}"), n + 1
+    return out
+
+
+def _find(file_path: str) -> tuple[Path | None, str]:
+    """The code file meant: its path, or its name wherever it stands on the desktop and in the user's folders."""
+    if not file_path:
+        return None, "No file path provided."
+    hit, more = places.file(file_path)
+    if hit:
+        return hit, ""
+    if more:
+        return None, "Hangisi? " + " · ".join(str(q) for q in more)
+    return None, f"File not found: {file_path}"
 
 
 def _read_file(file_path: str) -> tuple[str, str]:
-    if not file_path:
-        return "", "No file path provided."
-    p = Path(file_path)
-    if not p.exists():
-        return "", f"File not found: {file_path}"
+    p, err = _find(file_path)
+    if p is None:
+        return "", err
     try:
-        return p.read_text(encoding="utf-8"), ""
+        return places.read_text(p), ""
     except Exception as e:
         return "", f"Could not read file: {e}"
 
 
 def _save_file(path: Path, content: str) -> str:
+    """Whole or not at all, and "geri al" brings the old one back. An empty answer never replaces a file."""
+    from core.statefile import put_text
+    from core.undo import Snapshot
+    if not content.strip():
+        return "Could not save: the answer was empty, the file was left as it was."
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return f"Saved to: {path}"
+        old = path.exists()
+        snap = Snapshot([path])
+        try:
+            put_text(path, content)
+        except Exception:
+            snap.discard()
+            raise
+        kept = not snap.skipped and snap.commit(f"wrote to {path.name}")
+        return f"Saved to: {path}" + (" ('geri al' brings the old version back)" if old and kept else "")
     except Exception as e:
         return f"Could not save: {e}"
 
@@ -102,7 +149,7 @@ def _has_error(output: str) -> bool:
 def _take_screenshot() -> Path | None:
     try:
         import pyautogui
-        screenshot_path = Path.home() / "Desktop" / f"friday_debug_{int(time.time())}.png"
+        screenshot_path = DESKTOP / f"friday_debug_{int(time.time())}.png"
         screenshot = pyautogui.screenshot()
         screenshot.save(str(screenshot_path))
         print(f"[Code] 📸 Screenshot: {screenshot_path}")
@@ -123,7 +170,7 @@ def _detect_intent(description: str, file_path: str, code: str) -> str:
     structural hints (does the file exist on disk, was code provided).
     """
     desc        = (description or "").strip()
-    file_exists = bool(file_path) and Path(file_path).exists()
+    file_exists = _find(file_path)[0] is not None
 
     if desc:
         try:
@@ -180,8 +227,10 @@ Code:"""
 
     response = model.generate_content(prompt)
     code     = _clean_code(response.text)
-    path     = _resolve_save_path(output_path, lang)
-    _save_file(path, code)
+    path     = _free(_resolve_save_path(output_path, lang, description))
+    status   = _save_file(path, code)
+    if not status.startswith("Saved"):
+        raise RuntimeError(status)
     return code, path
 
 
@@ -389,9 +438,12 @@ def _edit_action(file_path, instruction, player) -> str:
     if not instruction:
         return "Please describe what change to make."
 
-    content, err = _read_file(file_path)
+    path, err = _find(file_path)
+    content, err = _read_file(str(path)) if path else ("", err)
     if err:
         return err
+    if len(content) > MAX_CODE:
+        return TOO_LONG.format(len(content), MAX_CODE)
 
     if player:
         player.write_log("💻 Dosyayı düzenliyorum…")
@@ -414,9 +466,11 @@ Updated code:"""
     except Exception as e:
         return f"Could not edit code: {e}"
 
-    status = _save_file(Path(file_path), edited)
-    print(f"[Code] ✅ Edited: {file_path}")
-    return f"File edited. {status}\n\nPreview:\n{_preview(edited)}"
+    status = _save_file(path, edited)
+    if not status.startswith("Saved"):
+        return f"The file was not changed. {status}"
+    print(f"[Code] ✅ Edited: {path}")
+    return f"File edited. {status}\nLines: {len(content.splitlines())} → {len(edited.splitlines())}\n\nPreview:\n{_preview(edited)}"
 
 
 def _explain_action(file_path, code, player) -> str:
@@ -450,9 +504,9 @@ Explanation:"""
 def _run_action(file_path, args, timeout, player) -> str:
     if not file_path:
         return "Please provide a file path to run."
-    p = Path(file_path)
-    if not p.exists():
-        return f"File not found: {file_path}"
+    p, err = _find(file_path)
+    if p is None:
+        return err
     if player:
         player.write_log(f"💻 Çalıştırma isteği: {p.name}")
     return run_asked(p, args, timeout)
@@ -460,12 +514,16 @@ def _run_action(file_path, args, timeout, player) -> str:
 
 def _optimize_action(file_path, code, language, output_path, player) -> str:
 
+    path = None
     if file_path and not code:
-        code, err = _read_file(file_path)
+        path, err = _find(file_path)
+        code, err = _read_file(str(path)) if path else ("", err)
         if err:
             return err
     if not code:
         return "Please provide code or a file path to optimize."
+    if len(code) > MAX_CODE:                                   # half of it was sent and the file was replaced by that half
+        return TOO_LONG.format(len(code), MAX_CODE)
 
     if player:
         player.write_log("💻 Kodu iyileştiriyorum…")
@@ -483,7 +541,7 @@ Optimize the following code for:
 Return ONLY the optimized code — no explanation, no markdown, no backticks.
 
 Original code:
-{code[:6000]}
+{code}
 
 Optimized code:"""
 
@@ -494,12 +552,10 @@ Optimized code:"""
         return f"Could not optimize code: {e}"
 
     # Kaydet
-    if file_path:
-        save_path = Path(file_path)
-    else:
-        save_path = _resolve_save_path(output_path, lang)
-
+    save_path = path or _free(_resolve_save_path(output_path, lang, "iyilestirilmis kod"))
     status = _save_file(save_path, optimized)
+    if not status.startswith("Saved"):
+        return f"The file was not changed. {status}"
     print(f"[Code] ✅ Optimized: {save_path}")
 
     original_lines  = len(code.splitlines())
@@ -578,10 +634,10 @@ Be specific and actionable. If you see an error message, quote it exactly."""
             code_match = re.search(r"```[a-zA-Z]*\n(.*?)```", analysis, re.DOTALL)
             if code_match:
                 fixed_code = code_match.group(1).strip()
-                save_path  = Path(file_path)
-                _save_file(save_path, fixed_code)
-                analysis += f"\n\n✅ Fixed code has been saved to: {file_path}"
-                print(f"[Code] ✅ Fixed code saved: {file_path}")
+                source, _err = _find(file_path)
+                save_path  = _free(source.with_name(f"{source.stem}_duzeltilmis{source.suffix}"))    # what was on the screen may be a part of the file: beside it, not over it
+                status = _save_file(save_path, fixed_code)
+                analysis += f"\n\nFixed code, beside the original (which was not changed): {status}"
 
         return analysis
 
@@ -615,14 +671,15 @@ def code_helper(
         timeout     : Execution timeout in seconds (default: 30)
     """
     p           = parameters or {}
-    action      = p.get("action", "auto").lower().strip()
-    description = p.get("description", "").strip()
-    language    = p.get("language", "python").strip()
-    output_path = p.get("output_path", "").strip()
-    file_path   = p.get("file_path", "").strip()
-    code        = p.get("code", "").strip()
-    args        = p.get("args", [])
-    timeout     = int(p.get("timeout", 30))
+    said        = lambda key, other="": str(p.get(key) or other).strip()
+    action      = said("action", "auto").lower()
+    description = said("description")
+    language    = said("language", "python")
+    output_path = said("output_path")
+    file_path   = said("file_path")
+    code        = said("code")
+    args        = p.get("args") or []
+    timeout     = int(p.get("timeout") or 30)
 
     if action == "auto":
         action = _detect_intent(description, file_path, code)

@@ -787,8 +787,16 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         return "No file path provided."
 
     path = Path(file_path_str)
-    if not path.exists():
-        return f"File not found: {file_path_str}"
+    if not path.exists():                                      # "satış.csv", "masaüstü/plan.pdf", "kat planı": by its name in the user's folders
+        try:
+            from core import places
+            hit, more = places.file(file_path_str)
+        except ImportError:                                    # the server's body has no folders of the user's
+            hit, more = None, []
+        if hit is None:
+            return (f"File not found: {file_path_str}" + (". Ask which one is meant: " + "; ".join(f"{m.name} — {m.parent}" for m in more) if more else ""))
+        path = hit
+        parameters = {**parameters, "file_path": str(hit)}
     if not path.is_file():
         return f"Path is not a file: {file_path_str}"
 

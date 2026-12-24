@@ -1142,7 +1142,8 @@ class _BrowserSession:
     async def screenshot(self, path: str = None) -> str:
         page = await self._get_page()
         try:
-            save_path = path or str(Path.home() / "Desktop" / "friday_screenshot.png")
+            from core import places
+            save_path = path or str(places.known("desktop") / "friday_screenshot.png")
             await page.screenshot(path=save_path, full_page=False)
             if Path(save_path).is_file() and Path(save_path).stat().st_size:
                 return outcome.done("browser_control", screenshot=save_path, verified=True)

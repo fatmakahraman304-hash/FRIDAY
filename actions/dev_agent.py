@@ -1073,14 +1073,16 @@ def _resolve_folder(raw: str) -> Path | None:
     raw = (raw or "").strip().strip('"')
     if not raw:
         return None
-    for cand in (Path(raw).expanduser(), Path.home() / "Desktop" / raw,
+    from core import places
+    for cand in (Path(raw).expanduser(), places.known("desktop") / raw,
                  Path.home() / raw):
         try:
             if cand.is_dir():
                 return cand.resolve()
         except OSError:
             continue
-    return None
+    hit, _more = places.folder(raw)                  # by its name, wherever it stands in the user's folders
+    return hit.resolve() if hit else None
 
 
 def _refusal(folder: Path) -> str:

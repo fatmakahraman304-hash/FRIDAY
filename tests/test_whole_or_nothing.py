@@ -85,17 +85,7 @@ class TheUsersFile(Case):
                 self.assertEqual(self.f.read_text(encoding="utf-8"), "aylarca yazılan metin")
 
     def test_half_an_addition_is_taken_back(self):
-        real = open
-
-        def broken(path, mode="r", *a, **k):
-            h = real(path, mode, *a, **k)
-            if "a" not in mode:
-                return h
-            wrap = mock.MagicMock()
-            wrap.__enter__.return_value.write.side_effect = lambda t: (h.write(t[:3]), h.close(), (_ for _ in ()).throw(NO_SPACE))
-            wrap.__exit__.return_value = False
-            return wrap
-        with mock.patch.object(self.fc, "open", broken, create=True):
+        with mock.patch.object(statefile.os, "fsync", side_effect=NO_SPACE):
             self.assertIn("Could not", self.fc.write_file(str(self.f), "", " ve son bölüm", append=True))
         self.assertEqual(self.f.read_text(encoding="utf-8"), "aylarca yazılan metin")
 

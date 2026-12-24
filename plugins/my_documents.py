@@ -22,17 +22,8 @@ PLUGIN = {
 
 
 def _folder(text: str):
-    from pathlib import Path
-
-    from actions.file_controller import _get_desktop, _get_documents, _get_downloads
-    raw = str(text or "").strip().strip('"')
-    known = {"belgeler": _get_documents, "documents": _get_documents, "masaüstü": _get_desktop, "desktop": _get_desktop,
-             "indirilenler": _get_downloads, "downloads": _get_downloads}
-    make = known.get(raw.lower())
-    p = make() if make else Path(raw).expanduser()
-    if not make and not p.is_absolute():
-        p = next((base / raw for base in (_get_documents(), _get_desktop(), Path.home()) if (base / raw).is_dir()), p)
-    return p
+    from actions.file_controller import _resolve_path
+    return _resolve_path(str(text or ""))
 
 
 def _too_wide(p) -> bool:
