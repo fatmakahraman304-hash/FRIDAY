@@ -697,36 +697,13 @@ def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list
     raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, Word, Excel, sunu ya da metin gönder).")
 
 
-_NUM = r"(\d+(?:[.,]\d+)?)"
-
-
 def site_from_text(text: str) -> dict | None:
-    """The parcel an assignment states in words ("Arsa 24 m x 26 m … çekme ön 5 m, yan ve arka 3 m,
-    TAKS 0,30, KAKS 0,60") — used when the model's plan left the site out."""
-    import re
-    t = str(text or "")
-    m = re.search(r"(?:arsa|parsel)\D{0,20}" + _NUM + r"\s*m?\s*[x×*]\s*" + _NUM, t, re.I)
-    if not m:
-        return None
-    w, d = (float(v.replace(",", ".")) for v in m.groups())
-    site = {"name": "Ödevdeki arsa", "road": "front",
-            "boundary": [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]]}
-    set_ = {}
-    for side, words in (("front", r"ön"), ("side", r"yan"), ("back", r"arka")):
-        mm = re.search(words + r"\w*(?:\s+ve\s+\w+)?\s*" + _NUM + r"\s*m", t, re.I)
-        if mm:
-            set_[side] = float(mm.group(1).replace(",", "."))
-    if "back" not in set_:
-        mm = re.search(r"yan ve arka\s*" + _NUM, t, re.I)
-        if mm:
-            set_["back"] = set_.get("side") or float(mm.group(1).replace(",", "."))
-    if set_:
-        site["setbacks"] = set_
-    for key in ("taks", "kaks"):
-        mm = re.search(key + r"\s*[:=]?\s*" + _NUM, t, re.I)
-        if mm:
-            site[key] = float(mm.group(1).replace(",", "."))
-    return site
+    """The parcel an assignment states in words (core/parcel.py); None when its sides are not written."""
+    from core import parcel
+    plan: dict = {}
+    parcel.apply(plan, text)
+    site = plan.get("site") or {}
+    return site if site.get("boundary") else None
 
 
 def _plan_reply(got) -> dict | None:
@@ -755,13 +732,12 @@ def plan_from_material(parts: list, note: str = "") -> dict:
     if got is None:
         raise ValueError("Krokiyi / ödevi okuyamadım; daha net bir fotoğraf ya da metin gönderir misin?")
     plan = got["plan"]
-    if not plan.get("site"):                   # the model skipped the parcel: read it from the words
-        words = " ".join(p for p in parts if isinstance(p, str)) + " " + str(got.get("read") or "")
-        found = site_from_text(words)
-        if found:
-            plan["site"] = found
+    if not plan.get("site"):                   # the model saw the parcel, said so, and left it out of the plan
+        from core import parcel
+        parcel.apply(plan, str(got.get("read") or ""))
     plan.setdefault("brief", note or str(got.get("read") or ""))
-    plan = brain._checked(f"{note}\n{got.get('read', '')}", plan)
+    # What is written of the parcel is used as it is written, whatever the model read; the user's own words come last.
+    plan = brain._checked(f"{note}\n{got.get('read', '')}", plan, words=["\n".join(p for p in parts if isinstance(p, str)), note])
     plan["read_from"] = {"read": str(got.get("read") or "")[:400],
                          "assumptions": [str(a)[:200] for a in (got.get("assumptions") or [])][:12],
                          "questions": [str(q)[:200] for q in (got.get("questions") or [])][:6]}

@@ -678,13 +678,20 @@ def fit_site_limits(plan):
     return plan, notes
 
 
-def _checked(request, plan, keep=None):
-    from core import gemini
+def _checked(request, plan, keep=None, words=None):
+    """words: the texts whose figures of the parcel count as they are written; the request itself when there is no other material."""
+    from core import gemini, parcel
+    words = [request] if words is None else words
     if isinstance(plan, dict) and keep is not None:           # never lose the user's decisions or extras by accident
         rules = list(dict.fromkeys((keep.get("user_rules") or []) + (plan.get("user_rules") or [])))
         if rules:
             plan["user_rules"] = rules
     for attempt in range(3):
+        for said in words if isinstance(plan, dict) else ():
+            if fixed := parcel.apply(plan, said):
+                print("[Mimari] Arsa, yazıldığı gibi: " + "; ".join(fixed))
+                notes = plan.get("notes") if isinstance(plan.get("notes"), list) else []
+                plan["notes"] = list(dict.fromkeys([*notes, "Arsa, yazıldığı gibi: " + "; ".join(fixed)]))
         plan, fixed = fit_site_limits(plan)
         if fixed:
             print("[Mimari] Arsa sınırına uydurdum: " + "; ".join(fixed))
