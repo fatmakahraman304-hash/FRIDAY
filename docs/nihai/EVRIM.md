@@ -742,10 +742,10 @@ denince en yeni kopyasıyla bulunuyor. Birden çok dosya uyarsa soruluyor.
 FRIDAY bir cümleyi modele vermeden önce birçok küçük karar veriyor. Hepsi 16.521 gerçek cümle üstünde çalıştırıldı ve boşuna tetiklenenlere bakıldı. "Acil dur", kapanma, WhatsApp ve Blender sözleri hiçbir sıradan
 cümlede tetiklenmedi. Yanlış olanlar:
 
-**Sana ait soru dışarı gidiyordu.** Yazılı sohbette güncel bilgi gerektiren soru önce internette aranıyor. "Bu hafta Ayşe ile toplantım var mı", "en son kimden e-posta aldım" gibi sorular da olduğu gibi arama motoruna
+**Sana ait soru dışarı gidiyordu.** Canlı Gemini dışındaki bir beyinle konuşurken güncel bilgi gerektiren soru önce internette aranıyor. "Bu hafta Ayşe ile toplantım var mı", "en son kimden e-posta aldım" gibi sorular da olduğu gibi arama motoruna
 gidiyordu: takvim sorularının %22'si, alarm sorularının %14'ü. Artık sana ait olan aranmıyor; hava, döviz, haber ve maç soruları aranmaya devam ediyor. "İnternetten bak" dersen yine aranıyor.
 
-**Yangın merdiveni acil durum değildir.** "Yangın merdiveni ekle" yazılı sohbeti kriz moduna alıyordu, "kat planını çiz" haftalık plana, "cephe için malzeme" yemeğe, "saat beşte" besteye. Sözcüğün öteki anlamı artık ayrılıyor.
+**Yangın merdiveni acil durum değildir.** "Yangın merdiveni ekle" aynı beyinlerde isteği kriz moduna alıyordu, "kat planını çiz" haftalık plana, "cephe için malzeme" yemeğe, "saat beşte" besteye. Sözcüğün öteki anlamı artık ayrılıyor.
 
 **Gereksiz öğüt.** Her istekte modele bin hazır yetenekten uyanlar yazılıyor. Sıradan isteklerin %29'una ilgisiz bir öğüt ekleniyordu, şimdi %9'una.
 
