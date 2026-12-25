@@ -53,7 +53,7 @@ PLUGIN = {
                                                     "accept | areas | teach | rules | acad | list | sample | status | env | "
                                                     "open | versions | final | sketch | brief"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
-        "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, Word, text); empty = the "
+        "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, Word, Excel, text); empty = the "
                                                   "file dropped on FRIDAY's panel"},
         "source": {"type": "STRING", "description": "sketch/brief: camera to read a paper held up to the camera"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
@@ -691,10 +691,27 @@ def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=92)
         return [types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")], path.name
+    if ext in (".dxf", ".dwg"):
+        # What stands in the drawing as figures, and what it looks like; the parcel's corners are measured, not guessed from the picture.
+        import io
+
+        from core import dxf_read
+        drawing = dxf_read.load(path)
+        words = f"MATERIAL ({path.name}), a CAD drawing read by arithmetic, metres:\n{dxf_read.report(drawing, long=True)[:40000]}"
+        if land := dxf_read.parcel(drawing):
+            words += f"\nPARCEL CORNERS (m, y = north): {json.dumps(land)}"
+        parts = [words]
+        try:
+            buf = io.BytesIO()
+            dxf_read.picture(drawing).save(buf, "PNG")
+            parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/png"))
+        except dxf_read.DxfError as exc:
+            print(f"[Mimari] {exc}")
+        return parts, path.name
     if ext in TEXT_EXT:
         from core import office_read
         return [f"MATERIAL ({path.name}):\n{office_read.text(path).strip()[:60000]}"], path.name
-    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, Word, Excel, sunu ya da metin gönder).")
+    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, DXF, Word, Excel, sunu ya da metin gönder).")
 
 
 def site_from_text(text: str) -> dict | None:

@@ -71,6 +71,7 @@ def _detect_type(path: Path) -> str:
     if ext == "json":      return "json"
     if ext == "xml":       return "xml"
     if ext in ("pptx", "ppt", "pptm", "ppsx", "pps", "odp"): return "pptx"
+    if ext in ("dxf", "dwg"): return "drawing"
     return "unknown"
 
 
@@ -757,6 +758,20 @@ def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
     return f"Unknown archive action: '{action}'. Try: list, extract"
 
 
+def _process_drawing(path: Path, action: str, params: dict, speak=None) -> str:
+    """Somebody's DXF: its layers, areas, dimensions and words; its picture for whoever has no AutoCAD."""
+    from core import dxf_read
+    try:
+        d = dxf_read.load(path)
+        if action in ("convert", "to_image", "describe") and str(params.get("format") or "png").lower().strip(". ") in ("png", "jpg", "jpeg", "pdf"):
+            from core import pictures
+            out = pictures.save(dxf_read.picture(d), _output_path(path, "cizim", f".{str(params.get('format') or 'png').lower().strip('. ')}"))
+            return f"Drawn as a picture. Saved: {out.name}\n{dxf_read.report(d)}"
+        return dxf_read.report(d, long=action in ("extract_text", "analyze", "list"))
+    except dxf_read.DxfError as exc:
+        raise Unreadable(f"{exc}.") from None
+
+
 def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or ("custom" if params.get("instruction") else "summarize")
     text = _text_of(path, "pptx")
@@ -770,7 +785,7 @@ from core import outcome
 
 _KIND_TR = {"image": "fotoğrafa", "pdf": "PDF'e", "docx": "Word belgesine", "text": "metne", "csv": "tabloya",
             "excel": "Excel dosyasına", "json": "JSON dosyasına", "xml": "XML dosyasına", "code": "koda",
-            "audio": "ses dosyasına", "video": "videoya", "archive": "arşive", "pptx": "sunuma"}
+            "audio": "ses dosyasına", "drawing": "çizime", "video": "videoya", "archive": "arşive", "pptx": "sunuma"}
 _DO_TR = {"describe": "bakıyorum", "ocr": "yazısını okuyorum", "read": "yazısını okuyorum", "summarize": "özetliyorum",
           "analyze": "inceliyorum", "resize": "boyutlandırıyorum", "compress": "sıkıştırıyorum", "convert": "dönüştürüyorum"}
 
@@ -836,6 +851,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         "audio":   _process_audio,
         "video":   _process_video,
         "archive": _process_archive,
+        "drawing": _process_drawing,
         "pptx":    _process_pptx,
     }
 
@@ -865,7 +881,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_processor",
-    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files, old .doc and OpenDocument too (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
+    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files, old .doc and OpenDocument too (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), CAD drawings .dxf (info: layers, areas, dimensions, texts; convert to png), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
@@ -881,7 +897,7 @@ TOOL = {
             },
             "action": {
                 "type": "STRING",
-                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\npptx: summarize | extract_text | analyze"
+                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\ndxf: info | analyze | convert (png)\npptx: summarize | extract_text | analyze"
             },
             "instruction": {
                 "type": "STRING",

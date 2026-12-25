@@ -7,7 +7,7 @@ from __future__ import annotations
 PLUGIN = {
     "name": "my_documents",
     "description": (
-        "Kullanıcının KENDİ bilgisayarındaki belgelerin içinde arar (PDF, Word, Excel, PowerPoint, metin): 'yönetmelikte çekme mesafesi kaç', "
+        "Kullanıcının KENDİ bilgisayarındaki belgelerin içinde arar (PDF, Word, Excel, PowerPoint, DXF çizimi, metin): 'yönetmelikte çekme mesafesi kaç', "
         "'sözleşmede ceza maddesi ne', 'hangi dosyada zemin etüdü geçiyor' → search. Dosya adını ve sayfasını söyleyerek cevap ver; bulunan parçada "
         "yazmayan şeyi uydurma. 'şu klasörü de tara' → add_folder; 'şu klasörü tarama' → remove_folder; 'belgelerimi yeniden oku' → refresh; "
         "'kaç belge biliyorsun' → status. Tek bir dosyayı özetlemek için file_processor, dosyayı adıyla bulmak için file_controller."

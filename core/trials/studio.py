@@ -178,6 +178,58 @@ def _brief(tmp):
     return True, "çekme mesafeleri, TAKS ve KAKS metinden okundu; proje klasörü oluştu"
 
 
+@trial("dxf_read", "sahte model")
+def _dxf(tmp):
+    import json as js
+
+    from core import arch_drawings as ad, dxf_read, library, parcel
+    from plugins import architect as ar
+    sheet = ad.Drawing("Vaziyet")
+    land = [(400, 200), (424, 200), (424, 226), (400, 230)]
+    sheet.poly(land, "PARSEL")
+    sheet.poly([(405, 206), (417, 206), (417, 216), (405, 216)], "DUVAR")
+    sheet.text((412, 203), "Ada 112 Parsel 7", 0.4)
+    sheet.text((411, 211), "ÇALIŞMA ODASI → 3 m", 0.3)
+    path = ad.write_dxf([sheet], tmp / "vaziyet.dxf")
+    said = use("file_processor", {"file_path": str(path), "action": "info"})
+    need("Parsel: 672,00 m², 4 köşe" in said and "ÇALIŞMA ODASI → 3 m" in said, f"çizim yanlış okundu: {said[:300]}")
+    need("Saved" in use("file_processor", {"file_path": str(path), "action": "convert", "format": "png"}) and list(tmp.glob("*.png")), "çizimin resmi çıkmadı")
+    full = ad.write_dxf(ad.drawing_set(_plan()), tmp / "takim.dxf")
+    d = dxf_read.load(full)
+    need(d.whole and d.kinds["LINE"] > 100 and "ÖLÇEK 1/100" in dxf_read.words(d), "kendi pafta takımını geri okuyamadı")
+    # A model that reads 20 × 20 out of the picture does not move the measured corners.
+    plan = js.loads(js.dumps(_plan()))
+    plan["site"] = {"boundary": [[-10, -10], [10, -10], [10, 10], [-10, 10]], "north": 0, "road": "front"}
+    seen = []
+
+    def model(parts, *_a, **_k):
+        seen.append(parts)
+        return {"plan": plan, "read": "konut", "assumptions": []}
+    with patch("core.gemini.as_json", model):
+        _f, got, _files = ar.project_from_material(path, "yol güneyde olsun")
+    need("PARCEL CORNERS" in str(seen[0]), "köşeler modele gitmedi")
+    need(parcel._same_shape(got["site"]["boundary"], [[-12, -15], [12, -15], [12, 11], [-12, 15]]), f"arsa çizimdeki gibi değil: {got['site']['boundary']}")
+    need("Ada 112" in dict(library.read(path))["çizimdeki yazılar"], "belgelerde aranamıyor")
+    dwg = tmp / "plan.dwg"
+    dwg.write_bytes(b"AC1032" + bytes(300))
+    need("ODA File Converter" in use("file_processor", {"file_path": str(dwg), "action": "info"}), "DWG için ne yapılacağını söylemedi")
+    return True, "672 m²'lik parsel köşeleriyle okundu, resmi çizildi, projeye ölçüldüğü gibi girdi; kendi pafta takımını geri okudu; DWG'de ne yapılacağını söyledi"
+
+
+@trial("parcel_words")
+def _parcel(_tmp):
+    from core import parcel
+    for said, want in (("Arsa 24 m x 26 m. Çekme: ön 5 m, yan ve arka 3 m. TAKS 0,30, emsal 0,60, Yençok 9,50", {"width": 24, "depth": 26, "setbacks": {"front": 5, "side": 3, "back": 3}, "taks": .3, "kaks": .6, "max_height": 9.5}),
+                       ("yirmi metreye otuz metre bir arsam var, yol güneyde", {"width": 20, "depth": 30, "road_side": "guney"}),
+                       ("Salon 5x6 m, mutfak 3x4 m olsun", {}), ("600 m² arsa", {"area": 600})):
+        need(parcel.read(said) == want, f"{said!r} → {parcel.read(said)}")
+    plan = {"site": {"boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]], "taks": 0.9}}
+    notes = parcel.apply(plan, "Arsa 20 x 30 m, TAKS 0,30")
+    xs, ys = zip(*plan["site"]["boundary"])
+    need((max(xs) - min(xs), max(ys) - min(ys), plan["site"]["taks"]) == (20, 30, .3) and len(notes) == 2, f"yanlış okunan düzeltilmedi: {plan} {notes}")
+    return True, "arsa, çekme, TAKS, emsal ve yükseklik sözden doğru okundu; odanın ölçüsü arsa sanılmadı; modelin yanlışı düzeltildi"
+
+
 @trial("hologram", "sahte pencere")
 def _holo(_tmp):
     from core import holo_desk as hd

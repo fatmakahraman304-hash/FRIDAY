@@ -20,7 +20,7 @@ from core.identity import data_home
 from core.swallowed import note as _swallowed
 
 OFFICE = {".docx", ".docm", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".pptx", ".ppt", ".pps", ".ppsx", ".odp"}
-KINDS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm"} | OFFICE
+KINDS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm", ".dxf"} | OFFICE
 MAX_FILE = 80 * 1024 * 1024
 READER = 2                             # how files are read; one more, and what was read the old way is read again
 MAX_CHARS = 3_000_000                  # of one file
@@ -127,6 +127,11 @@ def read(p: Path):
     elif kind in OFFICE:
         from core import office_read
         yield from office_read.parts(p)
+    elif kind == ".dxf":
+        from core import dxf_read
+        drawing = dxf_read.load(p)
+        yield "çizimdeki yazılar", dxf_read.words(drawing)
+        yield "çizimin özeti", dxf_read.report(drawing)
     elif kind in (".html", ".htm"):
         from core import page_text
         yield "metin", page_text.read(p.read_bytes()).text

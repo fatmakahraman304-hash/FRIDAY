@@ -9,6 +9,8 @@ Only what is written: a parcel known by its area alone gets no invented sides, a
 """
 from __future__ import annotations
 
+import json
+import math
 import re
 
 from core.turkish import number
@@ -49,8 +51,9 @@ def _metres(n: str, unit: str | None, other: str | None = None) -> float:
 
 def _about_land(t: str, begin: int, end: int) -> bool:
     """Is the nearest thing these figures can belong to the parcel, and not a room or the building?"""
-    sentence = max(t.rfind(c, 0, begin) for c in ("\n", ";")) + 1
-    stop = min((k for k in (t.find(c, end) for c in ("\n", ";")) if k >= 0), default=len(t))
+    first, final = max(0, begin - 600), min(len(t), end + 200)          # a sentence, however long the paper is
+    sentence = max(first, max(t.rfind(c, first, begin) for c in ("\n", ";")) + 1)
+    stop = min((k for k in (t.find(c, end, final) for c in ("\n", ";")) if k >= 0), default=final)
     if (dot := re.search(r"[.!?]\s", t[end:stop])) is not None:
         stop = end + dot.start()
     for dot in re.finditer(r"[a-z)][.!?]\s", t[sentence:begin]):
@@ -113,8 +116,8 @@ def _setbacks(t: str) -> dict:
         v = _metres(m[1] or m[3], m[2] or m[4])
         if v <= 30:
             out = {"front": v, "side": v, "back": v}
-    word = r"(?:\s*(?:bahce\w*|cekme\w*|mesafe\w*|cephe\w*|sinir\w*|parsel\w*|taraf\w*|en az|minimum|min\.?|asgari|icin|ise|de|da|ve|ile|[,/:=(+-]))*\s*"
-    for m in re.finditer(rf"\b((?:{_ANY})(?:{word}\b(?:{_ANY}))*){word}{_N}('(?:er|ar|ser|sar))?{_U}", t):
+    word = r"(?:\s*(?:bahce\w*|cekme\w*|mesafe\w*|cephe\w*|sinir\w*|parsel\w*|taraf\w*|en az|minimum|min\.?|asgari|icin|ise|de|da|ve|ile|[,/:=(+-])){0,8}\s*"
+    for m in re.finditer(rf"\b((?:{_ANY})(?:{word}\b(?:{_ANY})){{0,3}}){word}{_N}('(?:er|ar|ser|sar))?{_U}", t):
         if re.search(r"cephe(?:si|nin)?\b", m[0]) and not re.search(r"cephe\w*(?:den|dan)|cekme|bahce", m[0]):
             continue                                                   # "ön cephesi 20 m" is how wide the parcel is
         v = _metres(m[2], m[4])
@@ -169,6 +172,11 @@ def read(text: str) -> dict:
         out["setbacks"] = back
     if way := _road(t):
         out["road_side"] = way
+    if m := re.search(r"PARCEL CORNERS[^\[\n]*(\[\[[-\d., \[\]]{5,8000}\]\])", str(text or "")):          # measured in a drawing (core/dxf_read.py)
+        corners = json.loads(m[1])
+        if 3 <= len(corners) <= 60 and all(len(p) == 2 for p in corners):
+            out = {k: v for k, v in out.items() if k not in ("width", "depth", "area")}
+            out["corners"] = corners
     if m := re.search(r"\b(?:ada)\s*(?:no)?\W{0,3}(\d+)\W{1,4}(?:parsel)\s*(?:no)?\W{0,3}(\d+)", t):
         out["name"] = f"Ada {m[1]} Parsel {m[2]}"
     return out
@@ -190,6 +198,22 @@ def _box(boundary) -> tuple | None:
         return None
 
 
+def _same_shape(boundary, corners) -> bool:
+    """The same corners in the same order, wherever the whole lies and with whichever it begins."""
+    try:
+        a, b = [(float(x), float(y)) for x, y in boundary], [(float(x), float(y)) for x, y in corners]
+    except (TypeError, ValueError):
+        return False
+    if len(a) != len(b):
+        return False
+    for start in range(len(b)):
+        turned = b[start:] + b[:start]
+        dx, dy = turned[0][0] - a[0][0], turned[0][1] - a[0][1]
+        if all(math.dist((x + dx, y + dy), q) < 0.02 for (x, y), q in zip(a, turned)):
+            return True
+    return False
+
+
 def apply(plan: dict, text: str) -> list[str]:
     facts = read(text)
     if not isinstance(plan, dict) or not facts:
@@ -206,6 +230,14 @@ def apply(plan: dict, text: str) -> list[str]:
             site.pop("edge_setbacks", None)
             site.setdefault("road", "front")
             notes.append(f"arsa {_written(w)} × {_written(d)} m" + (f" (okunan {_written(round(size[0], 2))} × {_written(round(size[1], 2))} düzeltildi)" if size else ""))
+    if "corners" in facts and not _same_shape(site.get("boundary"), facts["corners"]):
+        site["boundary"] = [list(map(float, p)) for p in facts["corners"]]
+        site.pop("edge_setbacks", None)
+        site.pop("road_edges", None)
+        site["north"] = 0.0                                            # drawn with the north up; the road lies where it is said to
+        site["road"] = {"guney": "front", "kuzey": "back", "dogu": "right", "bati": "left"}.get(facts.get("road_side", ""), site.get("road", "front"))
+        land = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(site["boundary"], [*site["boundary"][1:], site["boundary"][0]]))) / 2
+        notes.append(f"arsa sınırı çizimden: {len(site['boundary'])} köşe, {_written(round(land, 2))} m²")
     if "setbacks" in facts:
         now = dict(site.get("setbacks") or {})
         for side, v in facts["setbacks"].items():
