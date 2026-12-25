@@ -208,7 +208,7 @@ def _month_ahead(today: date, n: int, d: int) -> date | None:
 
 _ENDING = r"(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?|[iu]?nc[iu](?:s[iu](?:n(?:d[ae]|[ae])?)?)?)?"        # 5'i, beşinde, altısına, onu, üçte, ikinci
 _WEEKDAY_END = "(?:ye|ya|a|e|yi|i|si|nin|in|un|dan|den|daki|deki|ki)?"                # cumaya, salının, pazardan, cumaki
-_MONTH_END = "(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki)?"      # 3 temmuzu, 5 marttaki
+_MONTH_END = "(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki|[iu]n(?:d)?[ae])?"      # 3 temmuzu, 5 marttaki
 _ORDER = ("ilk", "ikinci", "ucuncu", "dorduncu", "besinci")
 _NAMED = {"cumhuriyet": "29 ekim", "zafer": "30 agustos", "cocuk": "23 nisan", "genclik": "19 mayis", "isci": "1 mayis"}
 
@@ -573,6 +573,52 @@ def weekdays(text) -> list[int] | None:
     parts = [p for p in re.split(r"\s*(?:,|;|/|\bve\b|\bile\b|\s)\s*", t) if p]
     got = [next((i for i, d in enumerate(DAYS, 1) if re.fullmatch(rf"{d}(?:leri|lari|yi|i|si)?", p)), None) for p in parts]
     return sorted(set(got)) if got and None not in got else None
+
+
+def repeat(text) -> dict | None:
+    """How often: "iki günde bir" {"every_days": 2}, "iki haftada bir salı" {"every_days": 14, "weekday": 2}, "her ayın ilk pazartesi" {"nth": (1, 1)},
+    "üç ayda bir ayın 5'inde" {"monthly_day": 5, "months": 3}, "her yıl 4 mayıs" {"yearly": (5, 4)}, "her salı" {"days": [2]}, "iki saatte bir" {"minutes": 120}. None: not certain."""
+    t = re.sub(r"['’]", "", fold(text)).strip(" .")
+    t = re.sub(r"(\w+) gunleri\b", r"\1leri", re.sub(r"^her (?:bir )?(?:sabah|ogle|oglen|aksam|gece)$|^(?:haftanin yedi gunu|hafta ici her gun)$", lambda m: "hafta ici" if "ici" in m[0] else "her gun", t))
+    t = " ".join(re.sub(r"\b(?:gunu|gununde|olmak uzere|tekrarla\w*|tekrar)\b", " ", t).split())
+    t = re.sub(r"^(her .+ (?:saat|dakika|gun|hafta|ay|yil)[dt][ae])$", r"\1 bir", re.sub(r"^ayin (?=\S)", "her ayin ", t))              # "her üç saatte", "ayın ilk pazartesi"
+    week, names = "|".join(sorted(DAYS, key=len, reverse=True)), "|".join(MONTHS)
+    one = lambda w: DAYS.index(w) + 1                                                                    # noqa: E731
+    if t in ("gun asiri", "bir gun arayla", "gunasiri"):
+        return {"every_days": 2}
+    if m := re.fullmatch(rf"(?:her )?(?:(.+?) )?(saat|dakika|gun|hafta|ay|yil|sene)(?:da|de|ta|te) bir(?: (.+))?|(saatlik|haftalik|aylik|yillik|senelik|saat basi|her saat|her hafta|her ay|her yil|her sene)(?: (.+))?", t):
+        unit = m[2] or next(u for u in ("saat", "hafta", "ay", "yil", "sene") if u in m[4])
+        n, rest = number(m[1]) if m[1] else 1, m[3] or m[5] or ""
+        if n is None or n != int(n) or n < 1 or n > 1000:
+            return {"minutes": int(n * 60)} if n and unit == "saat" and not rest and n * 60 == int(n * 60) and n * 60 >= 5 else None
+        n = int(n)
+        if unit in ("saat", "dakika"):
+            return None if rest else {"minutes": n * (60 if unit == "saat" else 1)}
+        if unit in ("gun", "hafta"):
+            if not rest:
+                return {"every_days": n * (7 if unit == "hafta" else 1)}
+            m = re.fullmatch(rf"({week}){_WEEKDAY_END}(?:leri|lari)?", rest)
+            return ({"days": [one(m[1])]} if n == 1 else {"every_days": 7 * n, "weekday": one(m[1])}) if m and unit == "hafta" else None
+        if unit == "ay":
+            got = {"monthly_day": 0} if not rest else repeat(re.sub(r"^(?:her )?(?:ayin )?", "her ayin ", rest))         # 0: the day it is set
+            return got if n == 1 or got is None else {**got, "months": n} if "monthly_day" in got else None
+        got = {"yearly": (0, 0)} if not rest else repeat("her " + rest)
+        return got if got and "yearly" in got and n == 1 else None
+    if m := re.fullmatch(rf"her ayin (ilk|birinci|ikinci|ucuncu|dorduncu|besinci|son) ({week}|gun)(?:si|i|u|unu|unde)?(?:nde|nda|ne|na|ni)?", t):
+        which = -1 if m[1] == "son" else 1 if m[1] == "birinci" else _ORDER.index(m[1]) + 1
+        return ({"monthly_day": 31 if which == -1 else which} if m[2] == "gun" else {"nth": (which, one(m[2]))})
+    if m := re.fullmatch(r"her ayin (?:son|sonu|sonunda|sonuna)", t):
+        return {"monthly_day": 31}
+    if m := re.fullmatch(r"her ayin (.+)", t):
+        n = int(m[1]) if m[1].isdigit() else _which_day(m[1])
+        return {"monthly_day": n} if n and 1 <= n <= 31 else None
+    if re.fullmatch(rf"her (?:yilin )?.*\b(?:{names})\w*\b.*", t):
+        got = day(re.sub(r"^her (?:yilin )?", "", t), date(2024, 1, 1))                                # a leap year: 29 February is a day of the year too
+        return {"yearly": (got.month, got.day)} if got and not re.search(r"\d{4}|iki bin", t) else None
+    if t.startswith("her ") or t in ("gunluk", "hafta ici", "hafta sonu", "hafta sonlari") or re.fullmatch(rf"(?:(?:{week})(?:leri|lari|ler|lar)[ ,]*(?:ve )?)+", t):
+        days = weekdays(re.sub(rf"\b({week})(?:ler|lar|ye|ya|a|e)\b", r"\1", t))
+        return {"days": days} if days else None
+    return None
 
 
 def when(text, now: datetime | None = None) -> datetime | None:

@@ -106,6 +106,20 @@ class Reading(unittest.TestCase):
         self.assertEqual(coerce_parameters({"date": "yarın"}, DECL["parameters"])["date"], iso(t.day("yarın", now.date())))
 
 
+REPEATS = {"iki günde bir": {"every_days": 2}, "gün aşırı": {"every_days": 2}, "her iki haftada bir": {"every_days": 14}, "iki haftada bir salı": {"every_days": 14, "weekday": 2}, "haftada bir cuma": {"days": [5]},
+           "her ayın ilk pazartesi": {"nth": (1, 1)}, "ayın son cuması": {"nth": (-1, 5)}, "her ayın ikinci cumasında": {"nth": (2, 5)}, "her ayın 15'inde": {"monthly_day": 15}, "her ayın beşi": {"monthly_day": 5}, "her ayın son günü": {"monthly_day": 31},
+           "üç ayda bir ayın 5'inde": {"monthly_day": 5, "months": 3}, "her yıl 4 mayıs": {"yearly": (5, 4)}, "her yılın 10 kasımında": {"yearly": (11, 10)}, "her 29 şubat": {"yearly": (2, 29)}, "iki saatte bir": {"minutes": 120},
+           "her üç saatte": {"minutes": 180}, "yarım saatte bir": {"minutes": 30}, "her salı ve perşembe": {"days": [2, 4]}, "salı günleri ve cuma günleri": {"days": [2, 5]}, "pazartesiler": {"days": [1]}, "her akşam": {"days": [1, 2, 3, 4, 5, 6, 7]},
+           "hafta içi her gün": {"days": [1, 2, 3, 4, 5]}, "bir daha": None, "her şey": None, "beşte bir": None, "her ayın kırkı": None, "her 1 ocak 2027": None, "iki buçuk günde bir": None, "ara sıra": None}
+
+
+class HowOften(unittest.TestCase):
+    def test_read(self):
+        for said, want in REPEATS.items():
+            with self.subTest(said):
+                self.assertEqual(t.repeat(said), want)
+
+
 class Levels(unittest.TestCase):
     def test_how_far_it_is_turned(self):
         for said, want in LEVELS.items():

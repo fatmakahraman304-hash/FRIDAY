@@ -495,7 +495,7 @@ def user_now() -> datetime:
 # is still worth having; a daily one from yesterday is not. Handed to the
 # routine engine as its grace_fn, so the server goes on judging lateness by
 # the rule, as it always has, rather than by the kind of routine.
-_RULE_GRACE = {"once": 6 * 3600, "weekly": 2 * 3600, "monthly": 6 * 3600}
+_RULE_GRACE = {"once": 6 * 3600, "weekly": 2 * 3600, "monthly": 6 * 3600, "nth": 6 * 3600, "every": 6 * 3600, "yearly": 6 * 3600}
 _BRIEF_GRACE_MIN = 45
 
 
@@ -1104,6 +1104,7 @@ _DECLS = [
                     "(for example: summarise the news). WHEN, exactly one of: at 'YYYY-MM-DD HH:MM' "
                     "(once) | time 'HH:MM' + optional days (repeats; days are numbers 1=Mon…7=Sun; "
                     "none = every day; weekdays = [1,2,3,4,5]) | monthly_day 1-31 + time | "
+                    "repeat + time (as said: 'iki haftada bir salı', 'her ayın ilk pazartesi', 'her yıl 4 mayıs') | "
                     "every_minutes N + optional between 'HH:MM-HH:MM' + optional days. Times are the "
                     "user's local time. list shows ids and next times; remove by id.",
      "parameters": {"type": "OBJECT", "properties": {
@@ -1111,7 +1112,7 @@ _DECLS = [
          "reminder": {"type": "STRING"}, "task": {"type": "STRING"},
          "at": {"type": "STRING"}, "time": {"type": "STRING"},
          "days": {"type": "ARRAY", "items": {"type": "INTEGER"}},
-         "monthly_day": {"type": "INTEGER"}, "every_minutes": {"type": "INTEGER"},
+         "monthly_day": {"type": "INTEGER"}, "every_minutes": {"type": "INTEGER"}, "repeat": {"type": "STRING"},
          "between": {"type": "STRING"}, "id": {"type": "STRING"}},
          "required": ["action"]}},
     {"name": "briefing",

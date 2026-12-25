@@ -66,7 +66,15 @@ def _smart(_tmp):
         sh.run_due_timers(time.time() + 31 * 60)
         need(house.s["light.salon"][1] == "off", "zamanı gelince kapanmadı")
         need("Cancelled" in use("smart_home", {"action": "cancel_timers"}), "zamanlayıcılar iptal edilemedi")
-    return True, "ışık, parlaklık, klima, priz, perde, sahne yapıldı ve cihazdan okundu; tepkisiz cihaz söylendi"
+        house.s["light.garaj"] = ("Garaj Lambası", "on", {})
+        house.s["light.mutfak"] = ("Mutfak Lambası", "on", {})
+        use("smart_home", {"action": "off", "target": "garajdaki bütün ışıkları"})
+        need((house.s["light.garaj"][1], house.s["light.mutfak"][1]) == ("off", "on"), "garajın ışığı söylendi, bütün ev karardı")
+        use("smart_home", {"action": "off", "target": "mutfağın ışığını"})
+        need(house.s["light.mutfak"][1] == "off", "'mutfağın ışığını' lamba bulunmadı")
+        use("smart_home", {"action": "on", "target": "evdeki ışıkları"})
+        need(all(house.s[k][1] == "on" for k in ("light.garaj", "light.mutfak", "light.salon")), "'evdeki ışıklar' bütün evi açmadı")
+    return True, "ışık, parlaklık, klima, priz, perde, sahne yapıldı ve cihazdan okundu; oda adları söylendiği gibi anlaşıldı; tepkisiz cihaz söylendi"
 
 
 @trial("wiz", "sahte WiZ ampul")

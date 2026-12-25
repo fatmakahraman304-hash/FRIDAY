@@ -403,18 +403,18 @@ class RoutineEngine:
             return
         late = now - nxt
         if r["quiet"] and self.in_quiet(dt):
-            if r["trigger"]["rule"].get("type") == "once" and r["kind"] == "say":
-                return                                   # it has no next time: said when the quiet hours end, never dropped
+            if r["trigger"]["rule"].get("type") in ("once", *R.SELDOM) and r["kind"] == "say":
+                return                                   # it has no next time, or one far away: said when the quiet hours end, never dropped
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
         if late > self.grace(r):
             # A one-time reminder that came due while the computer was off or
             # asleep used to be deleted without a word — the user never heard
             # it at all. Within a week it is said late, saying so, once the
-            # assistant can speak; a repeating routine simply waits for its
-            # next turn as before.
-            once = r["trigger"]["rule"].get("type") == "once"
-            if once and r["kind"] == "say" and late <= LATE_ONCE_LIMIT:
+            # assistant can speak, and so is one that comes once a month or a
+            # year (the rent, a birthday); a daily one waits for its next turn.
+            seldom = r["trigger"]["rule"].get("type") in ("once", *R.SELDOM)
+            if seldom and r["kind"] == "say" and late <= LATE_ONCE_LIMIT:
                 if not ready:
                     return
                 due = self.local_dt(nxt).strftime("%d.%m %H:%M")

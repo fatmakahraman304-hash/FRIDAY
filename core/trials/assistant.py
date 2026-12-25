@@ -303,6 +303,12 @@ def _routines(tmp):
         rows = {r["name"]: r for r in eng.list()}
         need(datetime.fromtimestamp(rows["Haftalık toplantı"]["next_ts"]).weekday() == 0, "haftalık rutin pazartesi değil")
         need(datetime.fromtimestamp(rows["Kira"]["next_ts"]).day == 1, "aylık rutin ayın 1'i değil")
+        for said, name, right in (("iki haftada bir salı", "Çöp", lambda d: d.isoweekday() == 2), ("her ayın ilk pazartesi", "Kasa sayımı", lambda d: d.isoweekday() == 1 and d.day <= 7), ("her yıl 4 mayıs", "Doğum günü", lambda d: (d.month, d.day) == (5, 4)),
+                                  ("üç ayda bir ayın 5'inde", "Vergi", lambda d: d.day == 5)):
+            made = use("routines", {"action": "add", "kind": "say", "name": name, "text": name, "repeat": said, "time": "sabah 9"})
+            row = next((r for r in eng.list() if r["name"] == name), None)
+            need(row and right(datetime.fromtimestamp(row["next_ts"])), f"'{said}' yanlış güne kuruldu: {made[:200]}")
+        need("not understood" in use("routines", {"action": "add", "kind": "say", "name": "x", "text": "x", "repeat": "ara sıra", "time": "09:00"}), "anlaşılmayan tekrar kuruldu")
         use("routines", {"action": "run_now", "name": "Günaydın"})
         for _ in range(40):
             if host.said:
@@ -311,7 +317,7 @@ def _routines(tmp):
         need(any("Günaydın vakti" in s for s in host.said), "şimdi çalıştır denince söylenmedi")
         use("routines", {"action": "quiet_hours", "between": "23:00-07:00"})
         need(eng.quiet_hours(), "sessiz saatler ayarlanmadı")
-    return True, "günlük, haftalık, aylık kuruldu; hemen çalıştı; sessiz saatler ayarlandı"
+    return True, "günlük, haftalık, aylık, iki haftada bir, ayın ilk pazartesisi, üç ayda bir ve yıllık kuruldu; hemen çalıştı; sessiz saatler ayarlandı"
 
 
 @trial("quiet")

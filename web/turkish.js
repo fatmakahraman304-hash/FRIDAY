@@ -217,7 +217,7 @@
     const E = '(?:i|si|u|sinde|inde|unda|una|ine|sine)?';
     if ((m = new RegExp(`^(bu )?ayin (\\d{1,2})${E}$`).exec(t))) return past || m[1] || +m[2] >= parts(today)[2] ? utc(parts(today)[0], parts(today)[1], +m[2]) : monthAhead(today, 1, +m[2]);
     if ((m = new RegExp(`^(?:gelecek|onumuzdeki) ayin (\\d{1,2})${E}$`).exec(t))) return monthAhead(today, 1, +m[1]);
-    if ((m = new RegExp(`^(\\d{1,2}) (${MN})(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki)?(?: (\\d{4}))?(?: (${DN}))?$`).exec(t))) {
+    if ((m = new RegExp(`^(\\d{1,2}) (${MN})(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki|[iu]n(?:d)?[ae])?(?: (\\d{4}))?(?: (${DN}))?$`).exec(t))) {
       const mo = MONTHS.indexOf(m[2]) + 1, got = m[3] ? utc(+m[3], mo, +m[1]) : coming(mo, +m[1], today, past);
       return got !== null && m[4] && DAYS[parts(got)[3]] !== m[4] ? null : got;
     }
