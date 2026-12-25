@@ -111,8 +111,8 @@ def check_blender():
 
 def check_ffmpeg():
     if shutil.which("ffmpeg"):
-        return _r(OK, "ffmpeg kurulu (ses ve video dönüştürme)")
-    return _r(SKIP, "ffmpeg yok — yalnız ses dosyası dönüştürmede gerekir (isteğe bağlı)", f"{CMD}winget install -e --id Gyan.FFmpeg")
+        return _r(OK, "ffmpeg kurulu (ses kaydını yazıya dökme, video kesme ve küçültme)")
+    return _r(SKIP, "ffmpeg yok — uzun ses kaydını ya da videoyu yazıya dökme, kesme, küçültme ve dönüştürme için gerekir (isteğe bağlı)", f"{CMD}winget install -e --id Gyan.FFmpeg")
 
 
 def check_wake_word():

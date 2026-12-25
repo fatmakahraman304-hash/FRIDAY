@@ -564,6 +564,30 @@ kuruluyordu. Hepsi düzeldi; "yarın 10 gibi", "ayın 30'unda", "yarın bu saatt
 
 **Denetime eklenen.** 268 satır 269 oldu.
 
+## Döngü 25 — Arsa, çizim, kayıt ve rehber (25.12.2026)
+
+**Arsa yazıldığı gibi.** Ödevde ya da imar durumunda yazan kenar, çekme, TAKS, KAKS, yükseklik ve kat sayısı artık sözden hesapla okunuyor (66 farklı
+söyleyiş doğru). Model kendi okuduğunda yanılırsa yazan rakam geçerli oluyor ve düzeltme söyleniyor. Yalnız alanı bilinen arsaya kenar uydurulmuyor,
+odanın ölçüsü arsa sanılmıyor.
+
+**Başkasının DXF çizimi.** Önceden okunamıyordu. Artık AutoCAD olmadan katmanlar, kapalı alanlar, ölçüler, yazılar okunuyor, resmi çiziliyor; "bu arsaya ev
+tasarla" denince parselin köşeleri çizimden ölçülüyor. Üç açık kaynak projenin 1.811 deneme çiziminde ezdxf'le karşılaştırıldı: nesne türleri 1.795'inde
+aynı, 637 kapalı alanın hepsi aynı, 127 ikili dosyanın hepsi yazılı hâliyle aynı. Çizimler "belgelerime sor" ile de aranıyor. DWG okunmuyor; ne yapılacağı
+söyleniyor. FRIDAY'ın kendi DXF'inde "→" gibi işaretler "?" oluyordu, düzeldi.
+
+**Ses ve video.** "1:20'den kes" en yakın ana kareden başlıyordu; artık tam yerinden. Olmayan bir yer istenince boş dosya için "kaydettim" deniyordu; artık
+her sonuç açılıp bakılıyor. Eski biçimdeki videolar küçültülürken hata veriyordu. "WhatsApp'a sığsın" gibi boyut söylenebiliyor. Uzun kayıt yazıya
+parça parça, saatiyle dökülüyor; modelin veremediği bölüm söyleniyor; sessiz kayıt modele hiç gitmiyor (model sessizlikten söz uydurabiliyor). Takılan
+ffmpeg bırakılıyor, "dur" deyince duruyor. x264'ün iki geçişli kodlaması bu bilgisayarda bir dosyada sonsuza dek durduğu için kullanılmadı.
+
+**Numara ve rehber.** "+90 (0)532…", "dahili 12", iki numara bir arada, kopyalanınca gelen görünmez işaretler yanlış numara yapıyordu. Yaklaşık 58.000 yazılış
+denendi (öteki ülkelerinkiler Google'ın numara kitaplığından), hepsi doğru. Eski telefonların, Outlook'un (Türkçe de) ve iPhone'un rehber dosyaları okunuyor; faks alınmıyor.
+
+**Denetime eklenen.** 269 satır 273 oldu.
+
+**Sınırlar.** DXF'te birden çok çizgi parsel olabilecekse hiçbiri seçilmiyor, soruluyor. Yazıya dökmenin Türkçe doğruluğu gerçek kayıtla ölçülmedi (Gemini
+anahtarı evde).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-271 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+273 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -148,6 +148,8 @@
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
 - Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir
 - Ses / video kırpma ve dönüştürme
+- Videoyu söylenen boyuta sığdırma (“WhatsApp'a sığsın”), tam söylenen yerden kesme, GIF, kareden resim
+- Toplantı ve ders kaydını yazıya dökme: uzunsa parça parça, saatiyle; dökülemeyen bölüm söylenir — `file_processor`
 
 ## L. Mesajlaşma, e-posta, uygulamalar
 - WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`

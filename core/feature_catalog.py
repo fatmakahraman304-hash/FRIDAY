@@ -201,6 +201,8 @@ CATALOG = [
         ("Görsel: boyutlandırma, sıkıştırma, dönüştürme", ["tool:file_processor/resize", "pkg:PIL=pillow"]),
         ("Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir", ["code:core/pictures.py:load", "code:core/pictures.py:save", "code:core/pictures.py:about"]),
         ("Ses / video kırpma ve dönüştürme", ["bin:ffmpeg"]),
+        ("Videoyu söylenen boyuta sığdırma (“WhatsApp'a sığsın”), tam söylenen yerden kesme, GIF, kareden resim", ["bin:ffmpeg", "code:core/media.py:shrink", "code:core/media.py:trim", "code:core/media.py:frame"]),
+        ("Toplantı ve ders kaydını yazıya dökme: uzunsa parça parça, saatiyle; dökülemeyen bölüm söylenir", ["code:core/media.py:speech", "tool:file_processor"]),
     ]),
     ("L", "Mesajlaşma, e-posta, uygulamalar", [
         ("WhatsApp / Telegram mesajı ve okundu kontrolü", ["tool:send_message", "code:core/whatsapp_receipts.py:wait_for_receipt"]),
@@ -526,6 +528,8 @@ TRIED_BY = {
     "PowerPoint okuma": ["try:powerpoint"],
     "Görsel: boyutlandırma, sıkıştırma, dönüştürme": ["try:image_tools"],
     "Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir": ["try:pictures"],
+    "Videoyu söylenen boyuta sığdırma (“WhatsApp'a sığsın”), tam söylenen yerden kesme, GIF, kareden resim": ["try:media_cut", "try:archive_media"],
+    "Toplantı ve ders kaydını yazıya dökme: uzunsa parça parça, saatiyle; dökülemeyen bölüm söylenir": ["try:transcripts"],
     "Ses / video kırpma ve dönüştürme": ["try:media_cut", "try:archive_media", "try:transcripts"],
     "WhatsApp / Telegram mesajı ve okundu kontrolü": ["try:whatsapp", "try:receipt", "try:messages_rest"],
     "WhatsApp'ta asistan gibi yazışma: her cevaba cevap, kararı sana sorma": ["try:whatsapp_chat", "try:whatsapp_held", "try:whatsapp_orders"],
