@@ -5,6 +5,7 @@ Also FRIDAY's own surfaces: the phone panel's addresses, everything the window c
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import io
 import json
 import threading
@@ -143,6 +144,8 @@ def _face(_tmp):
 
     from core import avatar
     app = QApplication.instance() or QApplication(["friday-deneme"])
+    if importlib.util.find_spec("core.friday_face"):              # the face that is a set of pictures is read on a thread of its own
+        importlib.import_module("core.friday_face").Art.get(wait=True)
     face, shots = avatar.HoloAvatar(), []
     face.style = "projection"                                    # the drawing for a computer without a usable graphics card
     for mouth in (0.0, 0.8):

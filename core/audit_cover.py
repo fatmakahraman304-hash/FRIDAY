@@ -29,7 +29,7 @@ _GPU = "ekran kartıyla çizer; açık pencerede denetlenir"
 NOT_HERE: dict[str, str] = {
     "core/_smoke_harness.py": _AUDIT, "core/audit_cover.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
-    "core/android_render.py": _GPU, "gui/android_gl.py": _GPU,
+    **{name: _GPU for name in ("core/android_render.py", "gui/android_gl.py") if (ROOT / name).is_file()},           # the newer face (#443) does without them
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır", "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
     "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
