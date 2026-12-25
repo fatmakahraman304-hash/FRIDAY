@@ -12,6 +12,7 @@
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
+import copy
 import json
 import re
 import threading
@@ -713,11 +714,60 @@ def _checked(request, plan, keep=None, words=None):
                   "\nReturn ONLY one complete JSON object, not an array or markdown.")
         plan = door_rule(gemini.as_json(prompt, tier=gemini.SMART), request, keep)
     bad = check_plan(plan)
+    if bad and (inside := into_walls(plan)) and not check_plan(inside):
+        print("[Mimari] Odalar dış duvarların içine oranlandı: " + "; ".join(bad[:2]))
+        return inside
     if bad:
         if not isinstance(plan, dict):
             raise ValueError("Bina planı üretilemedi: model üç denemede de JSON nesnesi döndürmedi.")
         raise ValueError("Bina planını doğru kuramadım: " + "; ".join(bad[:3]))
     return plan
+
+
+def into_walls(plan) -> dict | None:
+    """The same plan with its rooms brought to the size of the building, where a model drew them on a bigger scale ("Hol" 8,75 m long in a
+    house 9 m wide, 25.12.2026) and three times did not put it right. Every floor's rooms keep their places beside each other; None when
+    this is not what is wrong, or when the rooms would be too far from what was drawn."""
+    if not isinstance(plan, dict) or plan.get("footprint") or plan.get("floor_footprints"):
+        return None
+    try:
+        t = float(plan.get("wall", 0.25))
+        half = float(plan.get("width") or 12) / 2 - t, float(plan.get("depth") or 9) / 2 - t
+        out = copy.deepcopy(plan)
+        lists = [out.get("rooms") or [], *(v for v in (out.get("floor_rooms") or {}).values() if isinstance(v, list))]
+        moved = 0.0
+        ground = None
+        for rooms in lists:
+            rects = [[float(v) for v in r["rect"][:4]] for r in rooms]
+            if not rects:
+                continue
+            low = [min(min(r[a], r[a + 2]) for r in rects) for a in (0, 1)]
+            high = [max(max(r[a], r[a + 2]) for r in rects) for a in (0, 1)]
+            fit = []
+            for a in (0, 1):
+                if low[a] >= -half[a] - 0.05 and high[a] <= half[a] + 0.05:
+                    fit.append((1.0, 0.0))
+                    continue
+                scale = 2 * half[a] / (high[a] - low[a])
+                fit.append((scale, -half[a] - low[a] * scale))
+                moved = max(moved, abs(1 / scale - 1))
+            for r, rect in zip(rooms, rects):
+                r["rect"] = [round(v * fit[k % 2][0] + fit[k % 2][1], 2) for k, v in enumerate(rect)]
+            ground = ground or fit
+        if not 0.02 < moved <= 1.6:
+            return None
+        stairs = out.get("stairs")
+        if isinstance(stairs, dict) and stairs.get("rect") and ground:            # a flight keeps its size: only its place follows the rooms
+            x0, y0, x1, y1 = (float(v) for v in stairs["rect"][:4])
+            for a, (lo, hi) in enumerate(((x0, x1), (y0, y1))):
+                size = min(abs(hi - lo), 2 * half[a])
+                mid = (lo + hi) / 2 * ground[a][0] + ground[a][1]
+                mid = max(-half[a] + size / 2, min(half[a] - size / 2, mid))
+                stairs["rect"][a], stairs["rect"][a + 2] = round(mid - size / 2, 2), round(mid + size / 2, 2)
+        out.setdefault("notes", []).append("Model odaları binadan büyük çizmişti; yerleri aynı kalarak dış duvarların içine oranladım. Oda ölçülerine bir bak.")
+        return out
+    except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError):
+        return None
 
 
 def fix_extra(plan: dict, name: str, error: str) -> dict:

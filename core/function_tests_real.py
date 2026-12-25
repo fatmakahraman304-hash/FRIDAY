@@ -645,7 +645,8 @@ def t_arch_from_brief():
     rooms = len(plan.get("rooms") or []) + sum(len(v) for v in (plan.get("floor_rooms") or {}).values())
     if floors != 2 or rooms < 5 or not plan.get("site"):
         return _r(WARN, f"Ödev okundu ama eksik anlaşıldı: {floors} kat, {rooms} oda, arsa {'var' if plan.get('site') else 'yok'}")
-    return _r(OK, f"Ödev metninden proje: {floors} kat, {rooms} mahal, arsa ve çekmelerle; {n} pafta çizildi")
+    how = " · planı FRIDAY kendisi kurdu (modelin planı tutmadı ya da model cevap vermedi)" if plan.get("fallback") else ""
+    return _r(OK, f"Ödev metninden proje: {floors} kat, {rooms} mahal, arsa ve çekmelerle; {n} pafta çizildi{how}")
 
 
 def t_arch_from_sketch():

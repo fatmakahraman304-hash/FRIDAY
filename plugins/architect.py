@@ -450,6 +450,27 @@ def _own_plan(request: str, why: Exception) -> dict:
     return plan
 
 
+def _own_from_words(text: str, why: Exception) -> dict:
+    """An assignment in words whose plan the model could not get right: FRIDAY's own plan of the size, floors and rooms written there, on
+    the parcel written there. When that does not hold either, what was wrong with the model's is said."""
+    from core import parcel
+    from plugins import _blender_brain as brain
+    building = " ".join(s for s in re.split(r"(?<!\d)[.;\n]+|[.;\n]+(?!\d)", text)              # "arsa 24 x 26 m" is not the size of the house
+                        if not re.search(r"\b(?:arsa|parsel|çekme|cekme|taks|kaks|emsal|yol|imar)", s, re.I))
+    try:
+        plan = _own_plan(building, why)
+        parcel.apply(plan, text)
+        plan, _fixed = brain.fit_site_limits(plan)
+        wrong = brain.check_plan(plan)
+    except Exception as exc:
+        print(f"[Mimari] kendi planı da kurulamadı: {type(exc).__name__}: {str(exc)[:120]}")
+        raise why from None
+    if wrong:
+        print("[Mimari] kendi planı da tutmadı: " + "; ".join(wrong[:2]))
+        raise why
+    return plan
+
+
 def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dict]:
     if plan is None:
         from core import verify
@@ -802,7 +823,13 @@ def plan_from_material(parts: list, note: str = "") -> dict:
         parcel.apply(plan, str(got.get("read") or ""))
     plan.setdefault("brief", note or str(got.get("read") or ""))
     # What is written of the parcel is used as it is written, whatever the model read; the user's own words come last.
-    plan = brain._checked(f"{note}\n{got.get('read', '')}", plan, words=["\n".join(p for p in parts if isinstance(p, str)), note])
+    words = "\n".join(p for p in parts if isinstance(p, str))
+    try:
+        plan = brain._checked(f"{note}\n{got.get('read', '')}", plan, words=[words, note])
+    except ValueError as exc:
+        if any(not isinstance(p, str) for p in parts):         # a sketch or a photo: a plan made without looking at it would not be its building
+            raise
+        plan = _own_from_words(f"{words}\n{note}", exc)
     plan["read_from"] = {"read": str(got.get("read") or "")[:400],
                          "assumptions": [str(a)[:200] for a in (got.get("assumptions") or [])][:12],
                          "questions": [str(q)[:200] for q in (got.get("questions") or [])][:6]}
