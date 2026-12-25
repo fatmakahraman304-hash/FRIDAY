@@ -9,7 +9,7 @@ PLUGIN = {
         "SKYDIVE: kullanıcı konuşurken FRIDAY aynı anda onun bilgisayarını kullanır; cümle cümle yönlendirilir, gerektiğinde düğmeyi ekranda daire içine "
         "alıp gösterir. 'Skydive aç', 'Skydive moduna geç', 'ben konuşayım sen yap' → start (aynı cümlede iş de varsa goal). 'Şunu nasıl yapacağımı ekranda "
         "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Hız: speed (careful | balanced | fast). "
-        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Tek seferlik uzun bir iş için screen_agent kalır."
+        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Açıkken FRIDAY hiç konuşmaz, yalnız dinler ve yapar; kapanınca sohbet sürer. Tek seferlik uzun bir iş için screen_agent kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "start | stop | status | speed | rule | forget_rule | exam"},
@@ -23,10 +23,9 @@ def _parts(player) -> dict:
     """What a session needs from FRIDAY's window and voice."""
     from core import confirm, skydive
     tool = getattr(player, "run_tool", None)
-    voice = getattr(player, "skydive_say", None)
     return {
         "show": lambda name, data, wait: player.skydive_ui(name, data, wait),
-        "say": voice if callable(voice) else None,
+        "on_close": getattr(player, "skydive_closed", None),
         "log": player.write_log,
         "confirm": lambda title, detail, risk=None, stop=None: confirm.ask_and_wait("screen_agent", title, detail, risk=risk, stop=stop),
         "open_app": (lambda name: tool("open_app", {"app_name": name})) if callable(tool) else None,
@@ -39,6 +38,9 @@ def open_now(player, goal: str = "") -> None:
 
     from core import skydive
     fresh = not skydive.on()
+    hush = getattr(player, "skydive_opened", None)
+    if fresh and callable(hush):
+        hush()
     s = skydive.start(goal, **_parts(player))
     if fresh and platform.system() == "Windows":
         skydive.EscTwice(s.halt, lambda: s.own_esc).watch(s.closed)
@@ -94,7 +96,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if busy is not None and busy.is_alive():
             return "Ekranda süren bir iş var; önce 'dur' de, sonra Skydive'ı açayım."
         if action == "exam":
-            why = skydive.exam(_parts(player), lambda text: (player.write_log("SYS: " + text.split("\n")[0]), player.show_content("Skydive sınavı", text)))
+            why = skydive.exam({**_parts(player), "on_close": None}, lambda text: (player.write_log("SYS: " + text.split("\n")[0]), player.show_content("Skydive sınavı", text)))
             return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on iki işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
                            "Esc durdurur. Kullanıcıya bunu tek cümlede söyle.")
         open_now(player, str(p.get("goal") or "").strip())

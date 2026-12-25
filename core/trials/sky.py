@@ -160,10 +160,10 @@ def _voice(_tmp):
         return ns(data=spoken, session_resumption_update=None, go_away=None, tool_call=ns(function_calls=[call]) if call else None,
                   server_content=ns(interrupted=False, output_transcription=None, input_transcription=ns(text=heard) if heard else None, turn_complete=over))
     order = ns(name="file_controller", args={"action": "delete", "path": "a.docx"}, id="1")
-    stream = [[turn("sayfayı"), turn("aşağı kaydır"), turn(call=order), turn(spoken=b"11"), turn(over=True)], [turn("Skydive'ı kapat"), turn(over=True)],
+    stream = [[turn("sayfayı"), turn("aşağı kaydır"), turn(call=order), turn(spoken=b"11"), turn(over=True)], [turn("Skydive'ı kapat"), turn(spoken=b"33"), turn(over=True)],
               [turn("Teşekkürler"), turn(spoken=b"22"), turn(over=True)]]
-    ran, heard = [], []
-    d = Desk([])
+    ran, heard, said = [], [], []
+    d = Desk([], on_close=live._sky_closed)
 
     class Line:
         async def receive(self):
@@ -185,13 +185,16 @@ def _voice(_tmp):
             await live._receive_audio()
         except ConnectionResetError:
             return
-    with patch.object(skydive, "_now", d.s.open()), patch.object(live, "_queue_playback_audio", play), patch.object(live, "_persist_turn", lambda *_a: None):
+    with patch.object(skydive, "_now", d.s.open()), patch.object(live, "_say_queue", said), patch.object(live, "_loop", object()), patch.object(live, "_queue_playback_audio", play), patch.object(live, "_persist_turn", lambda *_a: None):
+        live.session = object()
+        need(live._quiet() and live._hold_for_later("[HATIRLATMA] su iç") and not said, "Skydive açıkken kendiliğinden konuşabilirdi")
         asyncio.run(go())
+        need(len(said) == 1 and "sohbet yeniden açık" in said[0][1], f"kapanınca konuşmaya dönmedi: {said}")
     need([n for n, _w in d.hands.did] == ["scroll"], f"yaptığı: {d.hands.did}")
     need("NOT EXECUTED" in str(ran[0].response), "Skydive açıkken sohbet de araç çalıştırdı")
     need(heard == [b"22"], f"araya girdi: {heard}")
     need(d.s.closed.is_set(), "'Skydive'ı kapat' kapatmadı")
-    return True, "söz Skydive'a gitti ve bir kez yapıldı; sohbet araya girmedi; sesle kapandı"
+    return True, "söz Skydive'a gitti ve bir kez yapıldı; açıkken hiç konuşmadı; sesle kapandı ve sohbete döndü"
 
 
 @trial("skydive_window", "ekransız pencere")

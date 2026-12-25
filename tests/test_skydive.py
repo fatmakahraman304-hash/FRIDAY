@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -336,11 +337,23 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual((seen, d.hands.MOVE_S), ([sky.SPEEDS["careful"]["MOVE_S"]], 0.0))
 
-    def test_silence_closes_it(self):
-        now = [0.0]
-        d = self.desk([], clock=lambda: now[0])
-        now[0] = sky.CLOSE_AFTER_S + 1
-        self.assertTrue(d.until(lambda: d.s.closed.is_set()))
+    def test_it_stays_open_until_he_shuts_it(self):
+        now, shut = [0.0], []
+        d = self.desk([], clock=lambda: now[0], on_close=lambda: shut.append(1))
+        now[0] = 7200.0
+        time.sleep(0.3)
+        self.assertFalse(d.s.closed.is_set())
+        d.s.tell("Skydive'ı kapat")
+        self.assertTrue(d.s.closed.is_set() and shut == [1])
+
+    def test_in_the_program_a_session_has_no_voice(self):
+        from plugins import skydive as plug
+        player = mock.Mock(spec=["skydive_ui", "write_log", "run_tool", "skydive_closed"])
+        self.assertNotIn("say", plug._parts(player))
+        d = self.desk(["A"], {"actions": [{"action": "ask_user", "text": "Hangisi olsun?"}]})
+        d.s.tell("birini seçer misin bana")
+        d.idle()
+        self.assertIn(("answer", {"text": "Hangisi olsun?"}), d.shown)
 
 
 class Streaming(unittest.TestCase):
