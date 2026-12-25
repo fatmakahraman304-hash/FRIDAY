@@ -290,6 +290,9 @@ def _phone_weak(tmp):
             if mode["now"] == "dead" or mode["now"] == "page only" and not self.path.startswith(("/?", "/index.html")) and self.path != "/":
                 gone.wait(30)
                 return
+            if self.path.startswith("/smart.js?v=bbb") and "cut" not in mode:
+                mode["cut"] = "once"                                      # one line breaks while the new version is coming down
+                return
             super().do_GET()
     gone = threading.Event()
     build("aaa")
