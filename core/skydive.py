@@ -970,7 +970,7 @@ class Session:
                     if self._already_written(view, d, mapping):
                         p.history.append(sa.Step(len(p.history) + 1, "wait", target="bu yazı zaten yazıldı; ekranın cevabı beklendi"))
                         did.append(p.history[-1])
-                        self._wait_for_answer(before)
+                        self._wait_for_answer(view)
                         broken = True
                         continue
                     if self._going_round(view, d, mapping):
@@ -1020,11 +1020,13 @@ class Session:
         waited = sum(s.action == "wait" for s in self.pilot.history[len(steps):])
         return waited < 3 and steps[-1].ok and steps[-1].text == str(d["text"]) and self.pilot._target(view, d, mapping)[1] == steps[-1].target
 
-    def _wait_for_answer(self, before: str) -> None:
-        end = time.monotonic() + 2.0
+    def _wait_for_answer(self, view) -> None:
+        def names(v):                                     # what appeared may be below the edge
+            return [e.name for e in (*v.elements, *getattr(v, "away", ()))]
+        before, end = names(view), time.monotonic() + 2.0
         while time.monotonic() < end:
             self.pilot._check()
-            if getattr(self.read(), "digest", "") != before:
+            if names(self.read()) != before:
                 return
             time.sleep(0.1)
 
