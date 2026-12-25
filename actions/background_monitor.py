@@ -9,6 +9,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from core import outcome
+
 
 # ── Blocked categories (never monitor regardless of what user says) ────────────
 
@@ -156,12 +158,12 @@ def check_all() -> list[str]:
 
             snippet = top.get("snippet", "")[:150]
             source  = top.get("source", "")
-            parts   = [f"[MONITOR_ALERT] {topic}", f"Headline: {title}"]
+            parts   = [f"Headline: {title}"]
             if snippet:
                 parts.append(snippet)
             if source:
                 parts.append(f"Source: {source}")
-            alerts.append("\n".join(parts))
+            alerts.append(f"[MONITOR_ALERT] {topic}\n" + outcome.untrusted("news", "\n".join(parts)))
             print(f"[Monitor] 🔔 New headline for '{topic}': {title[:60]}")
 
         except Exception as e:

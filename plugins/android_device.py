@@ -5,6 +5,7 @@ kumanda tuşları, ses, internete (Wi-Fi) bağla, ekranına bak (görüntü + Ge
 ne olduğunu anlatır), FRIDAY web uygulamasını üzerinde aç ve cihazı tanı.
 Bağlantı Wi-Fi üzerinden ADB ile (core/adb_control.py).
 """
+from core import outcome
 from core.swallowed import note as _swallowed
 
 import base64
@@ -111,7 +112,6 @@ def _look(device, question, player):
     if player:
         try:
             if text and hasattr(player, "request_say"):
-                from core import outcome
                 player.request_say(f"[PROJECTOR SCREEN] {outcome.untrusted('projector', text)} | Tell the user this in one or two Turkish sentences.")
             else:
                 player.write_log(f"FRIDAY: {text or 'Ekran görüntüsü ekranda.'}")
@@ -183,7 +183,7 @@ def _do(player, goal: str, dev: str):
     agent = pa.ProjectorAgent(goal, dev, confirm=sa.hud_confirm, on_event=on)
     _agent["agent"] = agent
     result = agent.run()
-    _say(player, f"[PROJECTOR TASK {result.status.upper()}] {result.summary} ({len(result.steps)} adım) | "
+    _say(player, f"[PROJECTOR TASK {result.status.upper()}] {outcome.untrusted('screen', result.summary)} ({len(result.steps)} adım) | "
                  f"Kullanıcıya bunu bir iki Türkçe cümleyle söyle.")
 
 

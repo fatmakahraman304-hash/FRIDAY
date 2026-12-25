@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
+from core import outcome
+
 PLUGIN = {
     "name": "screen_agent",
     "description": (
@@ -122,7 +124,7 @@ def _start(player, goal, history=None, plan=None) -> str:
                 "asked": "senin kararın gerekiyor", "limit": "yarım kaldı"}[result.status]
         again = " İstersen 'devam' de, kaldığım yerden sürdürürüm." if _current["previous"] else ""
         _say(player, f"[SCREEN_AGENT_DONE] Ekran işi {word} ({len(result.steps)} hamle): "
-                     f"{result.summary}{again} | Kullanıcıya bunu bir iki Türkçe cümleyle söyle; "
+                     f"{outcome.untrusted('screen', result.summary)}{again} | Kullanıcıya bunu bir iki Türkçe cümleyle söyle; "
                      f"bulduğun bir bilgi varsa onu söyle.")
 
     with _lock:

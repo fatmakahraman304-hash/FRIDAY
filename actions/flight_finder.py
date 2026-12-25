@@ -1,3 +1,4 @@
+from core import outcome
 from core.swallowed import note as _swallowed
 #flight_finder.py
 from urllib.parse import urlencode
@@ -362,7 +363,7 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         if speak:
             speak(spoken)
 
-        result = spoken
+        result = outcome.untrusted("web", spoken)
 
         if save and flights:
             report     = _format_text_report(flights, origin, destination, date, return_date, page_url)

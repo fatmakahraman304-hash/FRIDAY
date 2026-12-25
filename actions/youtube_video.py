@@ -362,9 +362,7 @@ def _handle_get_info(parameters: dict, player, speak) -> str:
         for key in ("title", "channel", "views", "duration", "likes")
         if key in info
     ]
-    result = "\n".join(lines)
-
-    return result
+    return outcome.untrusted("youtube", "\n".join(lines))          # whoever uploaded it wrote the title
 
 
 def _handle_trending(parameters: dict, player, speak) -> str:
@@ -381,9 +379,7 @@ def _handle_trending(parameters: dict, player, speak) -> str:
 
     lines  = [f"Top trending videos in {region}:"]
     lines += [f"{v['rank']}. {v['title']} — {v['channel']}" for v in trending]
-    result = "\n".join(lines)
-
-    return result
+    return outcome.untrusted("youtube", "\n".join(lines))
 
 _ACTION_MAP = {
     "play":      _handle_play,

@@ -1217,28 +1217,19 @@ class FridayLive:
         if self._quiet():
             return
         try:
-            alerts = await asyncio.to_thread(monitor_check_all)
-            if not alerts:
-                return
-            memory = load_memory()
-            lang_e = memory.get("identity", {}).get("language", {})
-            lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "Turkish"
-            for alert in alerts:
-                if not self.session:
-                    return
-                msg = (
-                    f"{alert}\n\n"
-                    f"Inform the user about this development naturally in {lang}. "
-                    "One brief sentence only."
-                )
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": msg}]},
-                    turn_complete=True,
-                )
-                print("[FRIDAY] Monitor alert sent.")
-                await asyncio.sleep(6)   # gap between consecutive alerts
+            self._tell_news(await asyncio.to_thread(monitor_check_all))
         except Exception as e:
             print(f"[Monitor] ⚠️ Background check error: {e}")
+
+    def _tell_news(self, alerts: list) -> None:
+        """New headlines on followed subjects, one by one at a calm moment; kept while the user is away, and until the
+        connection is back when it is down (a headline is found once and never again)."""
+        if not alerts:
+            return
+        entry = load_memory().get("identity", {}).get("language", {})
+        lang  = (entry.get("value", "") if isinstance(entry, dict) else str(entry)).strip() or "Turkish"
+        for alert in alerts:
+            self.plugin_say(f"{alert}\n\nInform the user about this development naturally in {lang}. One brief sentence only.")
 
     def plugin_say(self, instruction: str) -> None:
         """
@@ -1249,7 +1240,6 @@ class FridayLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
-        provenance.saw(instruction)                   # a finished job may carry a page's words
         if self._hold_for_later(instruction):
             return                                    # nobody would hear it: told when they are back
         loop = getattr(self, "_loop", None)
@@ -2198,6 +2188,8 @@ class FridayLive:
             result = (getattr(resp, "response", None) or {}).get("result", "")
         except Exception:
             result = ""
+        if provenance.marked(result) is not result:            # an order hidden in a file's name, a title
+            result = resp.response["result"] = provenance.marked(result)
         provenance.saw(result)                 # a page or mail it brought back is not the user speaking
         activity.record_tool(fc.name, args, result=result)
         self._hud_card(fc.name, args, "end", result, card_id)
@@ -2344,7 +2336,7 @@ class FridayLive:
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
                    ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"), ("[YEARLY_NOTE]", "deadline", "yearly"),
-                   ("[PAGE_CHANGED]", "page", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
+                   ("[PAGE_CHANGED]", "page", ""), ("[MONITOR_ALERT]", "news", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
     # not kept — "three hours without a break" told after the break is just wrong.
@@ -4105,7 +4097,7 @@ class FridayLive:
                                          news_text)
 
                     p2 = (
-                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{news_text}\n\n"
+                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{outcome.untrusted('news', news_text)}\n\n"
                         "Pick ONE headline, summarise it in one sentence, then say the full list "
                         f"is displayed on screen.{no_tools}{extra_clause}{lang_str}"
                     )
@@ -4198,22 +4190,7 @@ class FridayLive:
                 recent_speech = (time.monotonic() - self._last_user_speech) < 30
                 if not speaking and not recent_speech:
                     try:
-                        alerts = await asyncio.to_thread(monitor_check_all)
-                        memory = load_memory()
-                        lang_e = memory.get("identity", {}).get("language", {})
-                        lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
-                        for alert in alerts:
-                            msg = (
-                                f"{alert}\n\n"
-                                f"Inform the user about this development naturally in {lang}. "
-                                "One brief sentence only."
-                            )
-                            await self.session.send_client_content(
-                                turns={"role": "user", "parts": [{"text": msg}]},
-                                turn_complete=True,
-                            )
-                            print("[FRIDAY] Monitor alert sent.")
-                            await asyncio.sleep(6)   # gap between consecutive alerts
+                        self._tell_news(await asyncio.to_thread(monitor_check_all))
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
             await asyncio.sleep(1800)     # check every 30 minutes
@@ -4421,6 +4398,7 @@ class FridayLive:
                     # has no desktop WAKE button — so it wakes FRIDAY if asleep.
                     if not self._awake:
                         self.wake(reason="remote command")
+                    provenance.user_said(text)            # typed on the phone's panel by the owner
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
@@ -4854,6 +4832,7 @@ class FridayLive:
                     _orig_send = session.send_client_content
 
                     async def _send_and_arm(*a, _orig_send=_orig_send, **kw):
+                        provenance.sent(kw.get("turns") or (a[0] if a else None))    # somebody else's words in it are not the owner's
                         result = await _orig_send(*a, **kw)
                         # context-only turns (turn_complete=False, e.g. words said on
                         # another device) get no answer by design: no stall clock

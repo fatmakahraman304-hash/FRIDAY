@@ -290,6 +290,19 @@ def untrusted(source: str, content: str) -> str:
     return f"{_OPEN.format(source=label or 'external')}\n{text}\n{_CLOSE}"
 
 
+def clip(text: str, most: int) -> str:
+    """The first `most` characters; a block of outside text that is cut through is closed again. An open marker would make
+    everything after it look like that text — FRIDAY's own instructions included — and core/provenance.py would not see it."""
+    text = str(text or "")
+    if len(text) <= most:
+        return text
+    kept = text[:most]
+    at = kept.rfind("<<<")                                  # cut in the middle of a marker: the half goes
+    if at >= 0 and ">>>" not in kept[at:] and (_OPEN[:12].startswith(kept[at:at + 12]) or _CLOSE.startswith(kept[at:])):
+        kept = kept[:at]
+    return kept.rstrip() + " …" + (f"\n{_CLOSE}" if kept.count("<<<UNTRUSTED source=") > kept.count(_CLOSE) else "")
+
+
 _WRAP_RE = re.compile(r"<<<UNTRUSTED source=[^>]*>>>\n?(.*?)\n?<<<END UNTRUSTED>>>",
                       re.S)
 

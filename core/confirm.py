@@ -184,8 +184,7 @@ def told(title: str, result) -> str:
     text = str(result or "")
     if text == REFUSED:
         return f"[CONFIRMED_DONE] The user said no on the screen to '{title}'. Nothing was done. Say only that you left it, in two or three words."
-    if len(text) > TOLD_MOST:
-        text = text[:TOLD_MOST] + (" …\n<<<END UNTRUSTED>>>" if text.count("<<<UNTRUSTED") > text[:TOLD_MOST].count("<<<END UNTRUSTED>>>") else " …")
+    text = outcome.clip(text, TOLD_MOST)
     return (f"[CONFIRMED_DONE] The user approved '{title}' and it was carried out. Result:\n{text}\n"
             "Tell them in one or two natural sentences what came of it. When it holds what they asked for, answer from it; when it was one step of "
             "a larger request, go on with the rest. Never say it worked when the result says it did not.")

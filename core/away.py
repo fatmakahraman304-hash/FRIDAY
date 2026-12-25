@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 
+from core import outcome
 from core.statefile import Maybe, Must
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -103,7 +104,7 @@ def add(text: str, kind: str = "note", key: str = "") -> None:
         items = _load()
         if key:
             items = [i for i in items if i.get("key") != key]
-        items.append({"at": time.time(), "kind": kind, "key": key, "text": text[:1500]})
+        items.append({"at": time.time(), "kind": kind, "key": key, "text": outcome.clip(text, 1500)})
         _save(items[-MAX_ITEMS:])
 
 
@@ -235,13 +236,13 @@ def phone_note(instruction: str, kind: str) -> tuple[str, str] | None:
         m = re.search(r"The '([^']+)' tool", text)
         tool = (m.group(1) if m else "").replace("_", " ")
         r = re.search(r"Result:\s*(.*)", text, re.S)
-        body = (r.group(1) if r else text).strip()
+        body = outcome.unwrap(r.group(1) if r else text).strip()
         return (f"FRIDAY — {tool} tamamlandı" if tool else "FRIDAY — iş tamamlandı"), body[:300]
     if kind == "heads_up":
         m = re.search(r"In (\d+) minutes: (.*?)\. Give", text, re.S)
         return ("FRIDAY — yaklaşan", f"{m.group(2)} — {m.group(1)} dakika sonra." if m else text[:200])
     if kind == "page":
-        return "FRIDAY — sayfa değişti", re.sub(r"^\[[A-Z_]+\]\s*", "", text).split(" | The page", 1)[0][:300]
+        return "FRIDAY — sayfa değişti", outcome.unwrap(text).replace("\n", " ").strip()[:300]
     if kind == "system":
         body = re.sub(r"^\[[A-Z_]+\]\s*", "", text)
         return "FRIDAY — sistem uyarısı", body[:300]

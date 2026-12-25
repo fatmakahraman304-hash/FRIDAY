@@ -21,7 +21,7 @@ PLUGIN = {
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
-        from core import page_watch as pw
+        from core import outcome, page_watch as pw
         p = parameters or {}
         action = str(p.get("action") or "list").strip().lower()
         if action == "add":
@@ -34,7 +34,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                            None if below in (None, "") else float(below))
             except Exception as exc:
                 return f"Bu sayfayı izleyemiyorum: {exc}."
-            now = f" Şu an: {w['last'][0]}" if w["about"] and w["last"] else ""
+            now = "\nŞu an: " + outcome.untrusted("page", w["last"][0]) if w["about"] and w["last"] else ""
             return f"{w['name']} izleniyor; {w['hours']:g} saatte bir bakıp değişince söyleyeceğim.{now}"
         items = pw.load()
         if action not in ("list", "remove", "check"):
@@ -46,7 +46,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return f"{gone[0]} artık izlenmiyor." if len(gone) == 1 else "Hangisi? " + ", ".join(gone or [w["name"] for w in items]) + "."
         if action == "check":
             told = pw.check(force=True)
-            return "\n".join(f"{w['name']}: {what}" for w, what in told) if told else f"{len(items)} sayfaya baktım, yeni bir şey yok."
+            return outcome.untrusted("page", "\n".join(f"{w['name']}: {what}" for w, what in told)) if told else f"{len(items)} sayfaya baktım, yeni bir şey yok."
         text = "\n".join(f"{w['name']}" + (f" ({w['about']}" + (f", {w['below']:g} altı" if w.get("below") is not None else "") + ")" if w.get("about") else "")
                          + f" — {w['hours']:g} saatte bir" + (", son denemede okunamadı" if w.get("fails") else "") for w in items)
         if player is not None and hasattr(player, "show_content"):

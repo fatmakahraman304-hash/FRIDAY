@@ -66,6 +66,25 @@ class SayQueueTest(unittest.TestCase):
         self.run_drain(main, fake, 0.8)
         self.assertEqual(sent, [])
 
+    def test_headlines_wait_their_turn_and_are_not_lost(self):
+        """A headline is found once: said at a calm moment, kept while the connection is down or the user is away."""
+        main = _main()
+        fake, _sent = self.make(main)
+        held = []
+        fake._loop = object()
+        fake._hold_for_later = lambda text: False
+        fake.plugin_say = lambda text: main.FridayLive.plugin_say(fake, text)
+        with mock.patch.object(main, "load_memory", return_value={}):
+            main.FridayLive._tell_news(fake, ["[MONITOR_ALERT] ahşap\nbir", "[MONITOR_ALERT] ahşap\niki"])
+            self.assertEqual(len(fake._say_queue), 2)
+            fake.session = None
+            main.FridayLive._tell_news(fake, ["[MONITOR_ALERT] ahşap\nüç"])
+            self.assertIn("üç", fake._outbox[0])
+            fake._hold_for_later = lambda text: held.append(text) or True
+            main.FridayLive._tell_news(fake, ["[MONITOR_ALERT] ahşap\ndört"])
+        self.assertIn("dört", held[0])
+        self.assertIn("[MONITOR_ALERT]", [tag for tag, _k, _kk in main.FridayLive._AWAY_KINDS])
+
 
 if __name__ == "__main__":
     unittest.main()

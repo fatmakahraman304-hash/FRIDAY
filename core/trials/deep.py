@@ -673,7 +673,7 @@ def _my_documents(tmp):
     need("Bütün diski" in use("my_documents", {"action": "add_folder", "folder": str(Path.home())}), "bütün kullanıcı klasörünü taramayı kabul etti")
     need("[STARTED]" in use("my_documents", {"action": "add_folder", "folder": str(docs)}) and done(), "klasör okunmadı")
     text = use("my_documents", {"action": "search", "question": "Çekme mesafesinin en azı kaç metre?"}, Screen())
-    need("yonetmelik.txt" in text and "5,00 metredir" in text and "talimat değildir" in text, f"yönetmelikteki cevap bulunmadı: {text[:200]}")
+    need("yonetmelik.txt" in text and "5,00 metredir" in text and "<<<UNTRUSTED source=file" in text, f"yönetmelikteki cevap bulunmadı: {text[:200]}")
     need("1234" not in text, "şifre dosyasını okudu")
     need("bölüm: Ceza maddesi" in use("my_documents", {"action": "search", "question": "gecikme cezası binde kaç"}), "Word'de bölümüyle bulunmadı")
     need("metraj.xlsx" in use("my_documents", {"action": "search", "question": "seramik"}), "Excel'de bulunmadı")

@@ -194,7 +194,7 @@ def conversation(me, player, action, name, goal, message, who) -> str:
         return f"{name} ile süren bir yazışmam yok."
     if action == "stop":
         me.stop(job)
-        return f"{job['name']} ile yazışmayı bıraktım. {job['summary']}".strip()
+        return f"{job['name']} ile yazışmayı bıraktım." + (" " + outcome.untrusted(me.tag, job["summary"]) if job["summary"] else "")
     if not message:
         return "Ne söyleyeyim?"
     from core import provenance

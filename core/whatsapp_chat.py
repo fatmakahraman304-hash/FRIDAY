@@ -478,8 +478,9 @@ class Assistant:
         for j in self.jobs:
             if j["state"] == ENDED:
                 continue
+            told = " ".join(x for x in (j["summary"], f"Senden beklenen: {j['question']}" if j["question"] else "") if x)
             lines.append(f"{j['name']}: {j['state']}" + (f" ({j['why']})" if j["why"] else "") + f", {j['count']} mesaj yazdım."
-                         + (f" {j['summary']}" if j["summary"] else "") + (f" Senden beklenen: {j['question']}" if j["question"] else ""))
+                         + (" " + outcome.untrusted(self.tag, told) if told else ""))          # drawn from what the other side wrote
         return "\n".join(lines)
 
 

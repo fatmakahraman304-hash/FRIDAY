@@ -118,6 +118,10 @@ def _coded(text: str) -> bool:
     return False
 
 
+def _folded(text) -> str:
+    return "\n".join(ar.fold(line) for line in str(text or "")[:_TEXT_CAP].splitlines())
+
+
 def _digits(s: str) -> str:
     return re.sub(r"\D", "", s)
 
@@ -164,6 +168,22 @@ def saw(result, now: float | None = None) -> bool:
     return found
 
 
+def marked(result):
+    """A tool's answer that speaks to the assistant outside the markers — a file's name, a window's title, a road nobody thought
+    of — goes on as somebody else's words. FRIDAY's own answers never speak that way (tests/test_outside_text.py looks)."""
+    if not isinstance(result, str) or not _SPEAKS_TO_US.search(_folded(_BLOCK.sub("", result))):
+        return result
+    from core import outcome
+    return outcome.untrusted("tool", result)
+
+
+def sent(turns) -> bool:
+    """What is about to be put into the conversation by FRIDAY itself: a headline, a page that changed, the report after an
+    absence. Counted when it is told, not when it came in — a note kept for hours is read by the model now."""
+    parts = turns.get("parts") if isinstance(turns, dict) else None
+    return any([saw(p.get("text")) for p in parts or [] if isinstance(p, dict)])
+
+
 def _note_links(text: str, now: float) -> None:
     urls = _urls(str(text or "")[:_TEXT_CAP])
     if urls:
@@ -175,8 +195,7 @@ def _note_links(text: str, now: float) -> None:
 def look(text, source: str = "", now: float | None = None) -> bool:
     """Does this text speak to the assistant itself? The web and screen agents pass what is on the page."""
     _note_links(text, time.monotonic() if now is None else now)
-    lines = "\n".join(ar.fold(line) for line in str(text or "")[:_TEXT_CAP].splitlines())
-    if not _SPEAKS_TO_US.search(lines):
+    if not _SPEAKS_TO_US.search(_folded(text)):
         return False
     with _lock:
         _alarm[0], _alarm[1] = time.monotonic() if now is None else now, source
