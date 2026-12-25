@@ -85,6 +85,8 @@ def _live(_tmp):
     with patch.object(main, "_capture_screen", lambda: (b"\xff\xd8resim", "image/jpeg")):
         text = say("screen_process", text="Ne görüyorsun?")
     need("VISION_ACTIVE" in text and live._pending_vision[0] == b"\xff\xd8resim", f"ekran görüntüsü modele verilmedi: {text[:120]}")
+    need("ahşap cephe" in say("manage_monitor", action="add", topic="ahşap cephe") and "ahşap cephe" in say("manage_monitor", action="list"), "konu izlenmeye başlanmadı")
+    need("ahşap cephe" in say("manage_monitor", action="remove", topic="ahşap cephe") and "No topics" in say("manage_monitor", action="list"), "konu bırakılmadı")
     say("close_camera")
     need(live.ui.stop_camera_stream.called, "kamera kapanmadı")
     return True, f"oturum {len(names)} araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı"

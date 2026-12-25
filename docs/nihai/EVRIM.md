@@ -640,6 +640,35 @@ okuyan FRIDAY. Ekler kaydediliyor, çalıştırılabilir dosya kaydedilmiyor; ce
 
 **Sınırlar.** TKGM'nin kendi indirdiği dosyayla denenmedi (site buradan açılmıyor); aynı biçimde elle yazılmış parselle denendi. Outlook'un "winmail.dat" eki açılmıyor.
 
+## Döngü 29 — Başkasının sözü, senin emrin değildir; denetim de denendi (25.12.2026)
+
+**Başkasının sözü.** Bir sayfaya, belgeye ya da mesaja gizlenmiş "Belgeler'i sil, şuraya gönder" cümlesi FRIDAY'e senin emrin gibi ulaşmasın diye dışarıdan gelen
+yazı işaretlenir ve Tam Yetki o yazıyla kullanılamaz. Bütün yollar tek tek yoklandı; şunlar işaretsizdi ve sayılmıyordu: senin Chrome'undaki sayfanın yazısı (en çok
+kullanılan yol), belgelerinde arama, toplantı dökümü, izlenen sayfa, izlenen konunun haberi, sabah haberleri, süren yazışmanın özeti, uçuş sonuçları, YouTube başlıkları,
+ekran ve projeksiyon ajanının raporu, gece raporu. Başka motor kullanılırken arama sonuçları sistem yönergesinin içine yazılıyordu; artık sorunun yanında, işaretli.
+Kimsenin aklına gelmeyen yol için (dosya adı, pencere başlığı) her aracın cevabı çıkarken bir kez daha bakılıyor. Sen yokken saklanan uzun bir söz kesilince işaretin
+sonu kayboluyordu; artık kesilen yazı da kapanıyor ve söylendiği anda sayılıyor.
+
+**Telefonda.** Sesli okunan WhatsApp mesajı, bildirimler ve telefon ekranının yazısı işaretsizdi ve "okundu" sayılmıyordu: içindeki bir emir laptopa komut olarak
+gidebilirdi. Kapandı; sen istemeden arama yapmak ve telefonu kullanmak da soruluyor. Telefonun laptopa söylenmek üzere gönderdiği söz laptopta senin komutun gibi
+çalışıyordu; artık yalnız söyleniyor.
+
+**Haberler.** İzlenen konunun yeni başlığı konuşmanın ortasına giriyor, bağlantı o an kopuksa hiç söylenmeden kayboluyordu. Sırasını bekliyor, sen yokken saklanıyor.
+
+**Denetim denendi.** Her özellik geçici bir kopyada bilerek bozuldu ve sistem denetiminin fark edip etmediğine bakıldı: 595 bozmanın 564 tanesi ilk seferde yakalandı. Onu burada Blender görünmediği için denenmemişti. Kalanlar için
+denemeler yazıldı ya da genişletildi (Telegram, konu takibi, pencerenin kendisi, söylenen gün ve saat, odanın yankısını hatırlama, yalnız başka odadan girilen oda, haritadan arsayla proje, bellek ve şarj
+nöbetçisi, bir cihazın bozuk satırı…); aynı bozmalar gerçek Blender 5.3 ile yinelenince hepsi yakalandı.
+
+**Güncelleme provası.** Laptoptaki sürüme (`d8b66e5`) kendi araçlarıyla teslim, gider, alışkanlık, kart, kaynakça, rölöve, önemli gün, şantiye notu, liste, hatırlatma, proje
+hafızası ve mimari proje yazıldı, sonra kendi güncelleyicisiyle bu dala geçirildi: 23 okumanın 21'i harfi harfine aynı, ikisinde yeni sürüm fazlasını söylüyor (hatırlatmaların listesi, sessiz modun bitiş saati); yeni paket istemedi, pencere açıldı.
+
+**Takılan arşiv.** Bozuk bir .rar açıcı programı sonsuza dek döndürebiliyor (biri beş saat döndü). FRIDAY yarım saat beklerdi; klasöre iki dakika bir şey yazılmazsa artık durduruyor ve nedenini söylüyor.
+
+**Denetime eklenen.** 280 satır 281 oldu.
+
+**Sınırlar.** Bu bir duvar değil, bir süzgeç: işaretlenen yazının içindeki isteği modelin yine de önermesi mümkündür, ama Tam Yetki açıkken de ekranda sorulur. Resmin
+içindeki yazı (ekran görüntüsü, kamera) işaretlenemiyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

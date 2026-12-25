@@ -481,6 +481,7 @@ def _telegram_chat(tmp):
     from pathlib import Path
     from core import whatsapp_chat as wc
     from core.telegram_web import Telegram
+    from core.whatsapp_web import WhatsAppError
     talk, now, ops = [{"id": "1", "out": False, "text": "Merhaba, yarın uygun musun?", "media": ""}], [1000.0], []
     page = {"open": "", "box": "", "seen": True}
 
@@ -536,6 +537,11 @@ def _telegram_chat(tmp):
         talk.append({"id": "y", "out": False, "text": "alo", "media": ""})
         ticks()
         need(len(talk) == n + 1, "'bırak' denince de yazdı")
+    try:
+        me.driver.contacts()
+        need(False, "Telegram'ın rehberini aldı")
+    except WhatsAppError as exc:
+        need("Telegram'daki adıyla" in str(exc), f"rehberin neden alınmadığı söylenmedi: {exc}")
     need(ops and all(op.startswith("tg") for op in ops), f"başka bir sayfaya dokundu: {sorted(set(ops))}")
     return True, "mesajı söyledi, onaydan sonra yazdı, yapay zekâ olduğunu söyledi, 'bırak' denince sustu; kanalları okumadı"
 

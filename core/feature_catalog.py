@@ -694,7 +694,7 @@ TRIED_BY = {
     "Teslim yaklaşınca eksikleri kendiliğinden söyleme": ["try:deadline_note"],
     "Blender betik koruması: izin listesi, dosya yolu sınırı, sırsız ortam": ["try:blender_safety"],
     "Kendiliğinden fark etme: takılan bellek, şarj, kesilen internet, inen dosya": ["try:noticing"],
-    "Konu takibi: istediğin konuda yeni haber çıkınca bir kez söyler": ["try:topics"],
+    "Konu takibi: istediğin konuda yeni haber çıkınca bir kez söyler": ["try:topics", "try:live_session"],
     "Mola ve geç saat hatırlatması: bir kez, istersen kapalı": ["try:care"],
     "İki ekrana pencere yerleştirme, oyun modu": ["try:two_windows"],
     "Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders": ["try:own_repair"],

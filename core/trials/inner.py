@@ -358,7 +358,6 @@ def _shown(tmp):
     from PyQt6.QtWidgets import QApplication
 
     from gui import ui_tour
-    from gui.window import MainWindow
     from ui import FridayUI
     app = QApplication.instance() or QApplication(["friday-deneme"])
     pic = picture(tmp / "resim.png")
@@ -377,11 +376,10 @@ def _shown(tmp):
              ("agent_overlay", ("status", {"text": "çalışıyorum"})), ("agent_overlay", ("hide",)))
     wrong = []
     with patch("core.wake_word.is_ready", return_value=False):
-        w = MainWindow("")
-        ui = FridayUI.__new__(FridayUI)
-        ui._win = w
+        ui = FridayUI("")                                     # the whole of it, as it starts at home
+        w = ui._win
+        need(w.isVisible(), "pencere açılmadı")
         w._ready = True
-        w.show()
         ui_tour.pump(0.3)
         for name, args in calls:
             base = ui_tour.snapshot(w)

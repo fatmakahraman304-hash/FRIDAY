@@ -139,7 +139,7 @@ def _ask(args: list, timeout: float = 1800, growing: Path | None = None) -> str:
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
         begun = moved = looked = time.monotonic()
-        last = None
+        last, every = None, min(5.0, STILL / 4)
         try:
             while True:
                 try:
@@ -149,8 +149,9 @@ def _ask(args: list, timeout: float = 1800, growing: Path | None = None) -> str:
                     now = time.monotonic()
                 if now - begun > timeout:
                     raise ArchiveError("açması çok uzun sürdü; vazgeçtim. Arşiv bozuk olabilir" if timeout < 1800 else "açması yarım saati geçti; vazgeçtim")
-                if growing is not None and now - looked >= min(5.0, STILL / 4):
+                if growing is not None and now - looked >= every:
                     looked, seen = now, _weight(growing)
+                    every = max(every, 10 * (time.monotonic() - now))              # a folder of many files is not weighed all the time
                     if seen != last:
                         last, moved = seen, now
                     elif now - moved >= STILL:
