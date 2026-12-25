@@ -103,7 +103,8 @@ class SendingToGemini(unittest.TestCase):
         page.set_content(GEMINI % ignored)
         if text is not None:
             page.evaluate("t => { document.querySelector('.ql-editor').innerText = t; }", text)
-        got = page.evaluate(f"() => ({_op_chat_source('async function opSend(')})()")
+        got = page.evaluate("async () => { const inPage = async (_tab, fn, args) => fn(...args);\n"
+                            + _op_chat_source("function opSendStep(") + "\n" + _op_chat_source("async function sendAndSee(") + "\nreturn sendAndSee(1); }")
         self.assertIsNone(page.evaluate("window.feedback || null"))
         page.close()
         return got
@@ -116,7 +117,10 @@ class SendingToGemini(unittest.TestCase):
         self.assertTrue(self.send(1)["sent"])
 
     def test_a_request_that_never_goes_is_said(self):
-        self.assertFalse(self.send(99)["sent"])
+        got = self.send(99)
+        self.assertFalse(got["sent"])
+        self.assertIn("yazı kutuda kaldı", got["why"])
+        self.assertTrue(self.send(99, size=(120, 90))["hidden"])
         self.assertIn("boş", self.send(0, text="")["why"])
 
 
@@ -136,6 +140,36 @@ class DriverSending(unittest.TestCase):
                         asyncio.run(drv._ask("x", None))
                 else:
                     asyncio.run(drv._ask("x", None))
+
+
+    def ask(self, *answers):
+        """The driver with these answers to 'send', one after another: (what was asked of the bridge, the error)."""
+        import asyncio
+        from core import gemini_web as gw
+        did, left = [], list(answers)
+
+        class Bridge:
+            async def acall(self, op, _timeout, **_k):
+                did.append(op)
+                return {"ok": True} if op == "type" else left.pop(0) if op == "send" else True
+
+        async def no_wait(_s):
+            return None
+        drv = gw.GeminiBridge(bridge=Bridge())
+        with patch.object(gw.asyncio, "sleep", no_wait):
+            try:
+                asyncio.run(drv._ask("x", None))
+            except gw.PageError as exc:
+                return did, str(exc)
+        return did, ""
+
+    def test_a_page_that_is_not_drawn_is_shown_for_a_moment_and_asked_again(self):
+        stayed = {"sent": False, "hidden": True, "why": "düğme kapalı"}
+        self.assertEqual(self.ask(stayed, {"sent": True}), (["type", "send", "show", "send", "hide"], ""))
+        did, error = self.ask(stayed, stayed)
+        self.assertEqual(did[-1], "hide")                                    # it goes away again, whatever came of it
+        self.assertIn("düğme kapalı", error)
+        self.assertEqual(self.ask({"sent": False, "hidden": False, "why": "boş"})[0], ["type", "send"])
 
 
 class ExtensionPageCode(unittest.TestCase):

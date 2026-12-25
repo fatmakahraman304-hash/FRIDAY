@@ -660,8 +660,21 @@ class GeminiBridge(GeminiWeb):
             raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or ""))
         await asyncio.sleep(0.4)
         sent = await self.bridge.acall("send", 40, job=self.JOB)
-        if isinstance(sent, dict) and not sent.get("sent", True):          # an older extension answers only yes or no, before it could know
+        if self._stayed(sent) and sent.get("hidden") and not self.visible:
+            # A page that is not drawn may never light its button: the window comes up for a moment, and goes away again
+            await self.show()
+            try:
+                await asyncio.sleep(1.5)
+                sent = await self.bridge.acall("send", 40, job=self.JOB)
+            finally:
+                await self.hide()
+        if self._stayed(sent):
             raise PageError("Gemini'ye istek gönderilemedi: " + str(sent.get("why") or "sayfa düğmeyi almadı"))
+
+    @staticmethod
+    def _stayed(sent) -> bool:
+        """Seen not to go. (An older extension answers only yes or no, before it could know.)"""
+        return isinstance(sent, dict) and not sent.get("sent", True)
 
     async def fetch_image(self, src: str) -> tuple[bytes, str]:
         got = await self.bridge.acall("fetch", 90, job=self.JOB, url=src) or {}
