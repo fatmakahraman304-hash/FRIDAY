@@ -177,7 +177,10 @@ ASKS = [
     # as people say it
     ("reminder", {"action": "set", "text": "proje toplantısı", "at": "yarın akşam 8"}, "20:00"), ("reminder", {"action": "iptal", "text": "toplantıyı"}, "1 hatırlatıcı iptal"),
     ("reminder", {"action": "set", "text": "x", "at": "yarın"}, "saat kaçta"), ("todo", {"action": "ekle", "item": "süt, ekmek ve yumurta"}, "süt, ekmek, yumurta"),
-    ("todo", {"action": "done", "item": "ikinciyi"}, "ekmek"), ("todo", {"action": "sil", "item": "yumurtayı"}, "yumurta"), ("todo", {"action": "clear"}, "madde silindi"),
+    ("todo", {"action": "done", "item": "ikinciyi"}, "ekmek"), ("todo", {"action": "sil", "item": "yumurtayı"}, "yumurta"),
+    ("todo", {"action": "add", "item": "peynir ve zeytin", "list_name": "market listesi"}, "Alışveriş listesine eklendi: peynir, zeytin"), ("todo", {"action": "list"}, "Alışveriş listesi:\n1. peynir\n2. zeytin"),
+    ("todo", {"action": "list", "list_name": "yapılacaklar"}, "1. süt"), ("todo", {"action": "done", "item": "peyniri"}, "peynir"), ("todo", {"action": "clear", "list_name": "alışveriş"}, "1 madde silindi. Duruyor: yapılacaklar (1)"),
+    ("todo", {"action": "clear"}, "1 madde silindi."),
     ("guard", {"on": "hayır"}, "kapalı"), ("deadlines", {"action": "add", "name": "Villa", "date": "15 Ocak"}, "15 Ocak"), ("deadlines", {"action": "done", "name": "villayı"}, "Villa"),
     ("survey", {"action": "add", "room": "Mutfak", "project": "Ev", "width": "320 cm", "length": "4,10", "height": "iki metre seksen"}, "3,2 × 4,1"), ("survey", {"action": "remove", "room": "Mutfak"}, "silindi"),
     ("currency", {"base": "gram altın"}, "Altın ve gümüş bu kaynakta yok"),

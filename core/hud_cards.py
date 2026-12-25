@@ -231,11 +231,13 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
         return None
 
     if tool == "todo_list" and phase == "end" and not _failed(result):
+        from core.turkish import upper
+        title = upper(" ".join(str(args.get("list_name") or "").split())[:24]) or "YAPILACAKLAR"
         if action in ("add", "ekle") and args.get("item"):
-            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "EKLENDİ",
+            return {"id": cid, "kind": "info", "title": title, "icon": "☑", "value": "EKLENDİ",
                     "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
         if action in ("done", "complete", "tamamla", "remove", "sil") and args.get("item"):
-            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "✓ TAMAM",
+            return {"id": cid, "kind": "info", "title": title, "icon": "☑", "value": "✓ TAMAM",
                     "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
         return None
 

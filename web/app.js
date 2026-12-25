@@ -1178,8 +1178,8 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
     { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
-    { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil". action: add | list | done | clear_done | clear (tüm listeyi sil).',
-      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' } }, required: ['action'] } },
+    { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş). action: add | list | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
+      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
   ];
   const extraTools = {}, extraPrompt = [];
   let lastCode = null;
@@ -2087,40 +2087,62 @@ S.name = "FRIDAY";
   // ── shared to-do list: kept in shared memory (notes/"yapılacak: …"), so the
   // computer and every device see the same list ─────────────────────────────
   const TODO = 'yapılacak: ';
+  // "yapılacak: [alışveriş] süt" is on the list called alışveriş; without a name it is something to do. The same rules as plugins/todo_list.py.
+  const splitTodo = k => { const t = k.startsWith(TODO) ? k.slice(TODO.length) : k, m = /^\[([^\]]{1,40})\] ([\s\S]+)$/.exec(t); return m ? [m[1], m[2]] : ['', t]; };
+  const EVERY = '*', titled = n => n.slice(0, 1).toLocaleUpperCase('tr') + n.slice(1) + ' listesi';
+  function listOf(said, lists) {
+    const name = String(said || '').trim().replace(/(^|\s)liste[\p{L}\p{N}_]*$/iu, '').replace(/[[\]]/g, ' ').split(/\s+/).filter(Boolean).join(' '), t = Say.fold(name);
+    if (/^(?:butun|tum|her|hepsi\w*|tumu\w*|all)$/.test(t)) return EVERY;
+    if (!t || /^(?:yapilacak\w*|gorev\w*|is|isler\w*|to ?do|genel|ana)(?: is\w*)?$/.test(t)) return '';
+    if (/^(?:alisveris|market|bakkal|supermarket|alinacak)/.test(t)) return 'alışveriş';
+    const hits = Say.find(name, lists.filter(Boolean)); return hits.length === 1 && t.split(' ').length <= Say.fold(hits[0]).split(' ').length ? hits[0] : name.slice(0, 40);      // "parti alışverişi" is not the shopping list
+  }
   function todoTool(a) {
-    const act = String(a.action || 'list').toLowerCase(), item = String(a.item || '').trim();
+    const act = String(a.action || 'list').toLowerCase(), item = String(a.item || '').trim(), said = String(a.list_name || '').trim();
     memory.notes = memory.notes || {};
-    const items = Object.entries(memory.notes).filter(([k]) => k.startsWith(TODO));
+    const rows = Object.keys(memory.notes).filter(k => k.startsWith(TODO)).map(k => [...splitTodo(k), k]);
+    const lists = [...new Set(rows.map(r => r[0]))], which = listOf(said, lists), called = which && which !== EVERY ? titled(which) : 'Liste';
     const persist = () => { Kept.put('friday_mem', memory); syncNow(); };
     const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
     if (act === 'add') {
       if (!item) return 'Neyi ekleyeyim?';
-      const have = new Set(items.map(([k]) => Say.fold(k.slice(TODO.length)))), fresh = [], old = [];
-      for (const one of Say.items(item)) { (have.has(Say.fold(one)) ? old : fresh).push(one); have.add(Say.fold(one)); }      // "süt, ekmek ve yumurta": three things to tick off
-      for (const one of fresh) memory.notes[TODO + one.slice(0, 120)] = { value: 'açık', updated: nowIso() };
+      const to = which === EVERY ? '' : which, have = new Set(rows.filter(r => r[0] === to).map(r => Say.fold(r[1]))), fresh = [], old = [];
+      for (const one of Say.items(to === 'alışveriş' ? item.replace(/\s+ve\s+/g, ', ') : item)) { (have.has(Say.fold(one)) ? old : fresh).push(one); have.add(Say.fold(one)); }      // "süt, ekmek ve yumurta": three things to tick off
+      for (const one of fresh) memory.notes[TODO + (to ? `[${to}] ` : '') + one.slice(0, 120)] = { value: 'açık', updated: nowIso() };
       if (fresh.length) persist();
-      return [fresh.length ? `Listeye eklendi: ${fresh.join(', ')}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
+      return [fresh.length ? `${to ? called + 'ne' : 'Listeye'} eklendi: ${fresh.join(', ')}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
     }
     if (act === 'done') {
-      const names = items.map(([k]) => k.slice(TODO.length)), done = new Set(), asked = [], lost = [], whole = names.find(n => Say.fold(n) === Say.fold(item));
-      for (const one of whole !== undefined || !item ? [item] : Say.items(item)) {
-        const place = Say.nth(one, names.length);                  // "2", "ikinciyi", "sonuncuyu"
-        let hits = place && names[place - 1] !== undefined ? [names[place - 1]] : Say.find(one, names);
-        if (!hits.length) hits = names.filter(x => Say.fold(one).length > 2 && Say.fold(x).includes(Say.fold(one)));
-        if (hits.length === 1) done.add(hits[0]); else if (hits.length) asked.push(hits.join(', ')); else lost.push(one);
+      // Without a list's name the thing is looked for in every list; "ikinciyi" is the second of the list that is meant.
+      const near = rows.filter(r => which === EVERY || !said || r[0] === which), here = rows.filter(r => r[0] === (which === EVERY ? '' : which)), texts = [...new Set(near.map(r => r[1]))];
+      const done = new Set(), asked = [], lost = [], whole = near.find(r => [r[1], r[2].slice(TODO.length)].some(x => Say.fold(x) === Say.fold(item)));
+      for (const one of whole || !item ? [item] : Say.items(item)) {
+        const place = Say.nth(one, here.length);                  // "2", "ikinciyi", "sonuncuyu"
+        let hits;
+        if (whole) hits = [whole[2]];
+        else if (place && here[place - 1]) hits = [here[place - 1][2]];
+        else {
+          let names = Say.find(one, texts);
+          if (!names.length) names = texts.filter(x => Say.fold(one).length > 2 && Say.fold(x).includes(Say.fold(one)));
+          hits = near.filter(r => names.includes(r[1])).map(r => r[2]);
+        }
+        if (hits.length === 1) done.add(hits[0]); else if (hits.length) asked.push(hits.map(h => h.slice(TODO.length)).join(', ')); else lost.push(one);
       }
-      for (const n of done) drop(TODO + n);
+      for (const k of done) drop(k);
       if (done.size) { persist(); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {}); }
-      return [done.size ? `Tamamlandı ve listeden çıktı: ${[...done].join(', ')}` : '', asked.length ? `Hangi maddeyi tamamladın? ${asked.join('; ')}` : '',
+      return [done.size ? `Tamamlandı ve listeden çıktı: ${[...done].map(k => splitTodo(k)[1]).join(', ')}` : '', asked.length ? `Hangi maddeyi tamamladın? ${asked.join('; ')}` : '',
         lost.length ? `Listede böyle bir madde bulamadım${lost.some(Boolean) ? ': ' + lost.filter(Boolean).join(', ') : ''}.` : ''].filter(Boolean).join('. ');
     }
     if (act === 'clear_done') return 'Tamamlanan maddeler zaten listeden çıkarılıyor. Açık görevlerin korunuyor.';
     if (act === 'clear') {
-      const n = items.length; items.forEach(([k]) => drop(k)); persist();
+      const gone = rows.filter(r => which === EVERY || r[0] === which), left = lists.filter(n => which !== EVERY && n !== which);
+      gone.forEach(r => drop(r[2])); persist();
       if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
-      return `${n} madde silindi.`;
+      return `${gone.length} madde silindi.` + (left.length ? ` Duruyor: ${left.map(n => `${n || 'yapılacaklar'} (${rows.filter(r => r[0] === n).length})`).join(', ')}.` : '');
     }
-    return items.length ? items.map(([k], i) => `${i + 1}. ${k.slice(TODO.length)}`).join('\n') : 'Yapılacaklar listesi boş.';
+    const shown = !said || which === EVERY ? lists : lists.includes(which) ? [which] : [];
+    if (!shown.length) return which && which !== EVERY ? `${called} boş.${lists.length ? ` Olan listeler: ${lists.map(n => n || 'yapılacaklar').join(', ')}.` : ''}` : 'Yapılacaklar listesi boş.';
+    return [...shown].sort((x, y) => (x !== '') - (y !== '')).map(n => [...(n ? [titled(n) + ':'] : []), ...rows.filter(r => r[0] === n).map((r, k) => `${k + 1}. ${r[1]}`)].join('\n')).join('\n');
   }
 
   async function statusReport() {

@@ -145,8 +145,12 @@ def _todo(_tmp):
     need("Tamamlandı" in use("todo_list", {"action": "done", "item": "iskan"}), "iş bitirilemedi")
     left = use("todo_list", {"action": "list"})
     need("İskan" not in left and "Cephe" in left, "yanlış iş silindi")
+    use("todo_list", {"action": "add", "item": "süt, ekmek", "list_name": "market listesi"})
+    need("Alışveriş listesi:\n1. süt" in use("todo_list", {"action": "list", "list_name": "alışveriş"}), "alışveriş listesi ayrı tutulmadı")
+    use("todo_list", {"action": "clear", "list_name": "alışveriş"})
+    need("Cephe" in use("todo_list", {"action": "list"}), "alışveriş listesi boşaltılırken işler de silindi")
     use("todo_list", {"action": "clear"})
-    return True, "ekledi, büyük/küçük harf bakmadan buldu, yalnız biteni çıkardı"
+    return True, "ekledi, büyük/küçük harf bakmadan buldu, yalnız biteni çıkardı; alışveriş listesi işlere karışmadı"
 
 
 @trial("agenda")

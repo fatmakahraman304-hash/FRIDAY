@@ -36,6 +36,36 @@ class TodoListTest(unittest.TestCase):
         self.assertIn("1 madde", todo_list.run({"action": "clear"}))
         self.assertIn("başka not", self.mem["notes"])                     # other notes untouched
 
+    def test_the_shopping_list_is_not_the_work(self):
+        """25.12.2026: there was one list; "alışveriş listesini temizle" took the work off with the milk."""
+        from plugins import todo_list
+        run = lambda **p: todo_list.run(p)                                              # noqa: E731
+        run(action="add", item="Statikçiyi ara")
+        self.assertIn("Alışveriş listesine eklendi: süt, ekmek", run(action="add", item="süt ve ekmek", list_name="alışveriş listesi"))
+        run(action="add", item="yumurta", list_name="market listeme")                  # the same list, said otherwise
+        run(action="add", item="defter", list_name="okul malzemeleri")
+        self.assertIn("yapılacak: [alışveriş] süt", self.mem["notes"])                 # same key as web/app.js todoTool
+        self.assertEqual(run(action="list"), "1. Statikçiyi ara\nAlışveriş listesi:\n1. süt\n2. ekmek\n3. yumurta\nOkul malzemeleri listesi:\n1. defter")
+        self.assertEqual(run(action="list", list_name="yapılacaklar"), "1. Statikçiyi ara")
+        self.assertEqual(run(action="list", list_name="okul"), "Okul malzemeleri listesi:\n1. defter")
+        self.assertIn("Olan listeler: yapılacaklar, alışveriş", run(action="list", list_name="tatil"))
+        self.assertIn("çıktı: ekmek", run(action="done", item="ikinciyi", list_name="alışveriş"))
+        self.assertIn("çıktı: süt", run(action="done", item="sütü"))                  # no list said: found where it is
+        self.assertIn("Zaten listede", run(action="add", item="Yumurta", list_name="alışveriş"))
+        self.assertIn("Listeye eklendi: yumurta", run(action="add", item="yumurta"))  # on the other list it is another thing
+        self.assertIn("[alışveriş] yumurta", run(action="done", item="yumurta kır"[:7] + "yı"))
+        said = run(action="clear", list_name="alışveriş")
+        self.assertTrue(said.startswith("1 madde silindi") and "yapılacaklar (2)" in said, said)
+        self.assertIn("yapılacak: Statikçiyi ara", self.mem["notes"])
+        self.assertIn("3 madde", run(action="clear", list_name="bütün listeler"))
+
+    def test_which_list_is_meant(self):
+        from plugins.todo_list import EVERY, list_of
+        for said, want in {"": "", "yapılacaklar listem": "", "görevlerim": "", "alışveriş listeme": "alışveriş", "market": "alışveriş", "bakkal listesi": "alışveriş", "tatil listesine": "tatil", "okul listemden": "okul malzemeleri", "hepsi": EVERY,
+                           "[parti] listesi": "parti", "parti alışverişi": "parti alışverişi"}.items():
+            with self.subTest(said):
+                self.assertEqual(list_of(said, ["", "alışveriş", "okul malzemeleri"]), want)
+
     def test_ambiguous_completion_preserves_tasks_and_exact_match_wins(self):
         from plugins import todo_list
         for item in ("İlaç al", "İlaç al ve ara"):
