@@ -166,7 +166,7 @@ def check_packages():
 
 
 NET_BLIP = re.compile(r"gaierror|getaddrinfo failed|Name or service not known|timed out|Temporary failure in name"
-                      r"|ConnectionResetError|RemoteDisconnected|Network is unreachable|No route to host"
+                      r"|ConnectionResetError|WinError 100(?:53|54|60)|RemoteDisconnected|Network is unreachable|No route to host"
                       r"|\bConnectError|\bConnectTimeout|\bReadTimeout|\bWriteTimeout|All connection attempts failed", re.I)
 
 

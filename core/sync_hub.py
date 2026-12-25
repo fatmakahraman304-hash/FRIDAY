@@ -2386,7 +2386,34 @@ def _run_command(cid: str, text: str, sender: str) -> None:
 
 # ── the setup link for other devices ─────────────────────────────────────────
 
-WEB_URL = "https://fatmakahraman304-hash.github.io/JARV-S/"
+# The page stands under the repository's name. When the repository is renamed GitHub leads git and downloads on to the new name,
+# but not the page: the old address is simply gone (25.12.2026, JARV-S → FRIDAY). So the name that answers is the one that is used.
+WEB_HOST = "https://fatmakahraman304-hash.github.io/"
+WEB_NAMES = ("FRIDAY", "JARV-S")
+WEB_URL = f"{WEB_HOST}{WEB_NAMES[0]}/"
+_web = {"url": "", "at": 0.0}
+
+
+def web_version(url: str, timeout: float = 6.0) -> str:
+    """The version of the page at this address; raises when there is none."""
+    with urllib.request.urlopen(f"{url}version.json?t={int(time.time())}", timeout=timeout) as r:
+        return str(json.loads(r.read().decode()).get("version", ""))
+
+
+def web_url() -> str:
+    """The address the page answers at now (asked again every ten minutes); without internet the last one that did."""
+    if _testing.running_tests():
+        return WEB_URL
+    if _web["url"] and time.time() - _web["at"] < 600:
+        return _web["url"]
+    for name in WEB_NAMES:
+        try:
+            if web_version(f"{WEB_HOST}{name}/"):
+                _web.update(url=f"{WEB_HOST}{name}/", at=time.time())
+                return _web["url"]
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
+    return _web["url"] or WEB_URL
 
 
 def github_login(token: str = "") -> str:
@@ -2415,7 +2442,7 @@ def setup_link(gemini_key: str) -> str:
     if s.get("memory_secret"):
         payload["m"] = s["memory_secret"]          # the only way the key travels (after '#': never sent to a server)
     blob = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
-    return f"{WEB_URL}#s={blob}"
+    return f"{web_url()}#s={blob}"
 
 
 def _assistant_name() -> str:

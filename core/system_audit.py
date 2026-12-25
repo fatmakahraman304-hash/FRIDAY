@@ -122,12 +122,12 @@ def wish_web():
     if not m:
         return _r(SKIP, "GitHub deposu bulunamadı (ZIP kurulumu); web sürümü karşılaştırılamadı")
     live, error, url = "", "", ""
-    # The repository can be renamed (MARK-LVII → JARV-S): git keeps working
-    # through GitHub's redirect, but Pages does not redirect. So the app's own
-    # published address is tried first, then the one the git remote implies.
+    # The repository can be renamed (MARK-LVII → JARV-S → FRIDAY): git keeps working
+    # through GitHub's redirect, but Pages does not redirect. So the names the app
+    # knows are tried first, then the one the git remote implies.
     try:
-        from core.sync_hub import WEB_URL
-        known = [WEB_URL]
+        from core.sync_hub import WEB_HOST, WEB_NAMES
+        known = [f"{WEB_HOST}{name}/" for name in WEB_NAMES]
     except Exception:
         known = []
     candidates = known + [f"https://{m.group(1).lower()}.github.io/{repo}/"
@@ -140,7 +140,8 @@ def wish_web():
         except Exception as exc:
             error = str(getattr(exc, "reason", exc))[:120]
     if not live:
-        return _r(FAIL, f"Web FRIDAY'a ulaşılamadı ({url}): {error}", "GitHub → Settings → Pages açık mı kontrol et.")
+        return _r(FAIL, f"Web FRIDAY'a ulaşılamadı ({known[0] if known else url}): {error}",
+                  "GitHub'da deponun adı değiştiyse sayfanın adresi de değişir; değişmediyse GitHub → Settings → Pages açık mı kontrol et.")
     # The site is only republished when web/ changes, so the live version is the
     # last commit that touched the site, not necessarily the newest commit.
     site = _git("log", "-1", "--format=%H", "--", *SITE)

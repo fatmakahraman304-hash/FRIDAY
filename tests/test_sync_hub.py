@@ -78,6 +78,39 @@ class VoiceOwnerTest(unittest.TestCase):
         self.assertEqual(sync_hub.voice_owner(devs, now), "ph")
 
 
+class PageAddress(unittest.TestCase):
+    """The repository was renamed on 25.12.2026: git followed, the phone's page did not."""
+
+    def ask(self, there):
+        asked = []
+
+        def version(url, timeout=6.0):
+            asked.append(url)
+            if there not in url:
+                raise OSError("Not Found")
+            return "abc"
+        with mock.patch.object(sync_hub._testing, "running_tests", return_value=False), mock.patch.object(sync_hub, "web_version", version), \
+                mock.patch.dict(sync_hub._web, {"url": "", "at": 0.0}):
+            got = sync_hub.web_url()
+            first = len(asked)
+            self.assertEqual(sync_hub.web_url(), got)
+            if there != "nowhere":
+                self.assertEqual(len(asked), first)               # not asked again for every link
+            return got
+
+    def test_the_name_that_answers_is_used(self):
+        self.assertEqual(self.ask("/FRIDAY/"), "https://fatmakahraman304-hash.github.io/FRIDAY/")
+        self.assertEqual(self.ask("/JARV-S/"), "https://fatmakahraman304-hash.github.io/JARV-S/")
+
+    def test_without_internet_there_is_still_an_address(self):
+        self.assertEqual(self.ask("nowhere"), sync_hub.WEB_URL)
+
+    def test_the_link_goes_nowhere_else(self):
+        """It carries the owner's keys."""
+        self.assertRegex(sync_hub.WEB_HOST, r"^https://fatmakahraman304-hash\.github\.io/$")
+        self.assertTrue(all(n.replace("-", "").isalnum() for n in sync_hub.WEB_NAMES))
+
+
 class SetupLinkTest(unittest.TestCase):
     def test_link_carries_settings(self):
         with mock.patch.object(sync_hub, "settings", return_value={"github_token": "ghp_x", "gist_id": "abc"}), \

@@ -322,3 +322,69 @@ class PublishDelayTests(unittest.TestCase):
                 mock.patch.object(ra, "pending", return_value={"state": "done", "run_id": 1}):
             MainWindow._update_work(w)
         self.assertEqual(done, [(True, "ok")])
+
+
+class AfterARename(unittest.TestCase):
+    """The repository was renamed on 25.12.2026. GitHub answers a request to the old name with 307 and the new address: a question is led
+    on by urllib, an approval is not."""
+
+    def server(self, code, to):
+        import http.server
+        import json
+        import threading
+        got = []
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                got.append((self.path, self.headers.get("Authorization"), json.loads(body or b"null")))
+                self.send_response(200 if self.path.startswith("/new") else code)
+                if not self.path.startswith("/new"):
+                    self.send_header("Location", to)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def do_GET(self):
+                got.append((self.path, "GET", None))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Site)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{srv.server_port}", got
+
+    def approve(self, code, to="https://api.github.com/repositories/1/x"):
+        base, got = self.server(code, to)
+        real = ra.Request
+
+        def request(url, **k):                                 # api.github.com is this server
+            return real(url.replace("https://api.github.com/repositories/1", base + "/new"), **k)
+        with mock.patch.object(ra, "Request", request), mock.patch.object(ra, "forget_token") as forget:
+            try:
+                ra._call("POST", base + "/old/x", "anahtar", {"state": "approved"}, step="onay")
+                error = ""
+            except ra.ApprovalError as exc:
+                error = str(exc)
+        forget.assert_not_called()
+        return got, error
+
+    def test_the_approval_arrives_word_for_word(self):
+        for code in (301, 307, 308):
+            with self.subTest(code):
+                got, error = self.approve(code)
+                self.assertEqual(error, "")
+                self.assertEqual(got, [("/old/x", "Bearer anahtar", {"state": "approved"}), ("/new/x", "Bearer anahtar", {"state": "approved"})])
+
+    def test_it_is_not_carried_anywhere_else(self):
+        for to in ("https://api.github.com.example.org/x", "http://api.github.com/x", ""):
+            with self.subTest(to):
+                got, error = self.approve(307, to)
+                self.assertEqual(len(got), 1)                   # the key was shown to nobody else
+                self.assertIn("307", error)

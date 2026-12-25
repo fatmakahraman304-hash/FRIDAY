@@ -192,7 +192,7 @@ S.name = "FRIDAY";
   const KIND_NAMES = { phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat', pc: 'Bilgisayar', receiver: 'Alıcı (projeksiyonu kontrol eder)' };
   const ICON = { phone: '📱', tablet: '📱', tv: '📺', projector: '📽️', watch: '⌚', pc: '💻', receiver: '📡' };
   const ALICI_APK = 'https://github.com/fatmakahraman304-hash/JARV-S/releases/download/alici/aether-alici.apk';
-  const ALICI_SHORT = 'fatmakahraman304-hash.github.io/JARV-S/alici';
+  const ALICI_SHORT = location.host + location.pathname.replace(/[^/]*$/, '') + 'alici';      // the page's own address, whatever the repository is called
   let KIND = detectKind();
   function applyKind() {
     KIND = detectKind();
