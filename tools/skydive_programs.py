@@ -22,7 +22,7 @@ def main() -> int:
         asked.append(1)
         yield '{"actions":[{"action":"fail","text":"model gerekti"}]}'
     asked, rows, states = [], [], []
-    s = skydive.Session(brain=no_model, recipes=None, rules=[], open_app=lambda n: open_app({"app_name": n}), confirm=lambda *_a, **_k: False,
+    s = skydive.Session(brain=no_model, recipes=None, rules=[], open_app=lambda n: open_app({"app_name": n}),
                         show=lambda n, d, _w: (states.append(d["text"]), print("      ", d)) if n == "state" else None, log=lambda t: print("   ", t)).open()
 
     def say(sentence, right, limit=20.0):

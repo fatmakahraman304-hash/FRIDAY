@@ -9,7 +9,7 @@ PLUGIN = {
         "SKYDIVE: kullanıcı konuşurken FRIDAY aynı anda onun bilgisayarını kullanır; cümle cümle yönlendirilir, gerektiğinde düğmeyi ekranda daire içine "
         "alıp gösterir. 'Skydive aç', 'Skydive moduna geç', 'ben konuşayım sen yap' → start (aynı cümlede iş de varsa goal). 'Şunu nasıl yapacağımı ekranda "
         "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Hız: speed (careful | balanced | fast). "
-        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Açıkken FRIDAY hiç konuşmaz, yalnız dinler ve yapar; kapanınca sohbet sürer. Tek seferlik uzun bir iş için screen_agent kalır."
+        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Açıkken FRIDAY hiç konuşmaz ve onay istemez, kullanıcının sözü izindir; kapanınca sohbet sürer. Tek seferlik uzun bir iş için screen_agent kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "start | stop | status | speed | rule | forget_rule | exam"},
@@ -21,13 +21,11 @@ PLUGIN = {
 
 def _parts(player) -> dict:
     """What a session needs from FRIDAY's window and voice."""
-    from core import confirm, skydive
     tool = getattr(player, "run_tool", None)
     return {
         "show": lambda name, data, wait: player.skydive_ui(name, data, wait),
         "on_close": getattr(player, "skydive_closed", None),
         "log": player.write_log,
-        "confirm": lambda title, detail, risk=None, stop=None: confirm.ask_and_wait("screen_agent", title, detail, risk=risk, stop=stop),
         "open_app": (lambda name: tool("open_app", {"app_name": name})) if callable(tool) else None,
     }
 

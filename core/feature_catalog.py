@@ -109,6 +109,7 @@ CATALOG = [
         ("Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir", ["tool:skydive/start", "tool:skydive/stop", "code:core/skydive.py:Ear", "code:core/gemini.py:stream"]),
         ("Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz", ["code:core/skydive.py:wants_showing", "code:gui/skydive.py:SkyLayer"]),
         ("Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle", ["tool:skydive/exam", "code:core/skydive_exam.py:run", "code:core/screenview.py:_scan_at_once"]),
+        ("Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz", ["code:core/skydive.py:spoken", "code:core/skydive.py:named"]),
         ("Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme", ["tool:skydive/speed", "tool:skydive/rule", "tool:skydive/forget_rule", "code:core/skydive.py:EscTwice"]),
     ]),
     ("F", "İnternet ve tarayıcı", [
@@ -474,6 +475,7 @@ TRIED_BY = {
     "Öğrendiği iş tariflerini hatırlama": ["try:screen_agent"],
     "Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir": ["try:skydive", "try:skydive_voice"],
     "Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz": ["try:skydive_show", "try:skydive_window"],
+    "Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz": ["try:skydive"],
     "Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme": ["try:skydive"],
     "Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle": ["try:skydive_exam"],
     "Siteye gitme, arama, tıklama, yazma, form doldurma": ["try:browser", "try:browser_rest"],

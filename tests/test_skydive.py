@@ -104,28 +104,49 @@ class Work(unittest.TestCase):
         self.addCleanup(d.s.close)
         return d
 
-    def test_a_risky_move_without_a_yes_is_not_done(self):
-        for answer in (False, None):
-            ask = None if answer is None else (lambda *_a, **_k: answer)
-            d = self.desk(["Gönder"], {"actions": [{"action": "click", "element": 1}]}, confirm=ask)
-            d.s.tell("maili gönderir misin ona")
+    def test_what_he_says_is_done_without_a_question(self):
+        for label, words in (("Gönder", "maili gönderir misin ona"), ("Gönder", "Ahmet'e yolla şunu"), ("Sil", "şu dosyayı siliver"), ("Siparişi onayla", "tamam siparişi ver artık"),
+                             ("Öde", "ödemeyi yap hadi"), ("Yükle", "programı kursana buraya"), ("Kabul et", "siteye bir gir bakalım"), ("Format", "yazıyı kalın yapıver")):
+            d = self.desk([label], {"actions": [{"action": "click", "element": 1, "risky": True}, {"action": "done"}]})
+            d.s.tell(words)
             d.idle()
-            self.assertEqual(d.hands.did, [])
+            self.assertEqual(d.hands.did, [("click", label)], words)
+            self.assertNotIn("asking", [x.get("state") for _n, x in d.shown])
 
-    def test_the_question_gets_the_risk_and_falls_when_new_words_come(self):
-        got = []
+    def test_what_he_did_not_say_is_left_alone_and_evet_does_it(self):
+        for label, words in (("Gönder", "maili yaz ama gönderme"), ("Öde", "sepete bir bakıver"), ("Sil", "silindir çizer misin"), ("Siparişi onayla", "ödeme yapma, yalnız bak"),
+                             ("Oturumu kapat", "ayarlara bir bak")):
+            d = self.desk([label], {"actions": [{"action": "click", "element": 1}]}, {"actions": [{"action": "click", "element": 1}, {"action": "done"}]})
+            d.s.tell(words)
+            d.idle()
+            self.assertEqual(d.hands.did, [], words)
+            self.assertIn("basmadım", d.said[-1])
+            d.s.tell("evet")
+            d.idle()
+            self.assertEqual(d.hands.did, [("click", label)], words)
 
-        def ask(_title, _detail, risk=None, stop=None):
-            got.append(risk)
-            return stop.wait(5) and False
-        d = self.desk(["Gönder", "Taslak"], {"actions": [{"action": "click", "element": 1}]}, {"actions": [{"action": "click", "element": 2}, {"action": "done"}]}, confirm=ask)
-        d.s.tell("Ahmet'in mailini halledelim")
-        self.assertTrue(d.until(lambda: got))
-        d.s.tell("taslaklara bakalım önce")
-        self.assertTrue(d.until(lambda: d.hands.did))
-        d.idle()
-        self.assertTrue(got[0])
-        self.assertEqual(d.hands.did, [("click", "Taslak")])
+    def test_the_last_word_counts(self):
+        for stem, said, want in (("gonder", "gonder yok gonderme", False), ("gonder", "gonderme dur tamam gonder", True), ("sil", "silindir", False), ("sil", "siler misin", True),
+                                 ("sil", "silme", False), ("al", "alan", False), ("gonder", "gondermeyi unutma", True), ("gonder", "gondermeden bak", False), ("ode", "odeyiver", True)):
+            self.assertIs(sky.spoken(stem, said), want, said)
+
+    def test_a_page_with_prices_does_not_stop_ordinary_clicks(self):
+        def pressed(label, words, app="chrome.exe", title="Sepetim", move=None):
+            d = self.desk([label], {"actions": [move or {"action": "click", "element": 1}, {"action": "done"}]})
+            real = d.look
+
+            def look():
+                got = real()
+                got[0].app, got[0].title = app, title
+                return got
+            d.s.pilot.look = look
+            d.s.tell(words)
+            d.idle()
+            return len(d.hands.did)
+        self.assertEqual(pressed("Kırmızı kazak", "kırmızısına bir bak"), 1)
+        self.assertEqual(pressed("Devam", "sepete bir bakıver"), 0)
+        self.assertEqual(pressed("Devam", "siparişi tamamlayalım, sipariş ver"), 1)
+        self.assertEqual(pressed("Tutar", "hücreye geçiver", "excel.exe", "Bütçe", {"action": "press", "keys": "enter"}), 1)
 
     def test_an_address_never_goes_into_another_program(self):
         d = self.desk([], {"actions": [{"action": "go_url", "text": "moodle.org"}, {"action": "done"}]})
@@ -215,9 +236,9 @@ class Work(unittest.TestCase):
         d.s.tell("adı bir seçiver bakalım")
         d.idle()
         self.assertEqual(d.hands.did, [("click", "Ad")])
-        self.assertIn("basayım mı", d.said[-1])
+        self.assertIn("“Kaydet” düğmesine basmadım", d.said[-1])
         d = self.desk(["Ad", "Kaydet"], {"actions": [{"action": "click", "element": 1}]},
-                      {"thought": "Kaydetme işlemi", "actions": [{"action": "click", "element": 2, "risky": True, "risk_reason": "kaydetme"}]}, confirm=lambda *_a, **_k: False)
+                      {"thought": "Kaydetme işlemi", "actions": [{"action": "click", "element": 2, "risky": True, "risk_reason": "kaydetme"}]})
         d.s.tell("adı bir seçiver sonra kaydediver, kaydet yani")
         d.idle()
         self.assertEqual(d.hands.did, [("click", "Ad"), ("click", "Kaydet")])
@@ -263,7 +284,7 @@ class Work(unittest.TestCase):
         d.s.tell("bunu listeme koyar mısın")
         d.idle()
         self.assertEqual(len(d.hands.did), 1)
-        self.assertIn("Bir daha basayım mı", d.said[0])
+        self.assertIn("bir daha basmadım", d.said[0])
 
     def test_a_covered_button_is_not_pressed(self):
         d = self.desk(["Bas"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "fail", "text": "örtülü"}]},
