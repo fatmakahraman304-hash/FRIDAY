@@ -168,7 +168,7 @@ def _schedule_windows(target_dt: datetime, task_name: str,
 
     result = subprocess.run(
         ["schtasks", "/Create", "/TN", task_name, "/XML", str(xml_path), "/F"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", **_CNW,
+        capture_output=True, **_CNW,
     )
 
     try:
@@ -178,8 +178,8 @@ def _schedule_windows(target_dt: datetime, task_name: str,
 
     if result.returncode != 0:
         script_path.unlink(missing_ok=True)
-        err = (result.stderr or result.stdout).strip()
-        print(f"[Reminder] ❌ schtasks: {err}")
+        from core.console_text import decode
+        print(f"[Reminder] ❌ schtasks: {decode(result.stderr or result.stdout).strip()}")
         return ""  
 
     return task_name

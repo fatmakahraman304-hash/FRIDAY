@@ -118,6 +118,8 @@ def _save_file(path: Path, content: str) -> str:
     from core.undo import Snapshot
     if not content.strip():
         return "Could not save: the answer was empty, the file was left as it was."
+    if path.suffix.lower() == ".ps1" and not content.isascii():
+        content = "\ufeff" + content.lstrip("\ufeff")                  # without the mark Windows' own PowerShell reads "ığüş" in the old letters
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         old = path.exists()
@@ -260,7 +262,7 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
         ".js":  ["node"],
         ".ts":  ["ts-node"],
         ".sh":  ["bash"],
-        ".ps1": ["powershell", "-File"],
+        ".ps1": ["powershell", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File"],     # Windows runs no script at all otherwise; one from the internet still not
         ".rb":  ["ruby"],
         ".php": ["php"],
     }
@@ -271,12 +273,12 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
     try:
         result = subprocess.run(
             interp + [str(path)] + (args or []),
-            stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            encoding="utf-8", errors="replace",
+            stdin=subprocess.DEVNULL, capture_output=True,
             timeout=timeout, cwd=str(path.parent), env=dict(os.environ, PYTHONIOENCODING="utf-8")
         )
-        output = result.stdout.strip()
-        error  = result.stderr.strip()
+        from core.console_text import decode
+        output = decode(result.stdout).strip()
+        error  = decode(result.stderr).strip()
         parts  = []
         if output: parts.append(f"Output:\n{output}")
         if error:  parts.append(f"Stderr:\n{error}")

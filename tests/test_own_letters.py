@@ -1,7 +1,9 @@
 """Every text file is read and written as UTF-8 by name. Without it Python takes the computer's own letters: UTF-8 on the machines that test,
 cp1254 on a Turkish Windows, where the same file then comes back garbled or cannot be written at all ("ı" is not in cp1252)."""
 import ast
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -41,6 +43,35 @@ class OwnLetters(unittest.TestCase):
         found = [f"{f}:{line} {what}" for f in files if f and not f.startswith(("tests/", "tools/")) and (ROOT / f).is_file()
                  for line, what in nameless((ROOT / f).read_text(encoding="utf-8"))]
         self.assertEqual(found, [])
+
+
+class ConsoleLetters(unittest.TestCase):
+    def test_turkish_is_read_whichever_page_it_was_written_in(self):
+        from core.console_text import decode
+        said = "Erişim engellendi: ığüşöçİĞ"
+        for page in ("utf-8", "cp857"):
+            with self.subTest(page):
+                self.assertEqual(decode(said.encode(page)), said)
+        self.assertEqual(decode(b""), "")
+
+    @unittest.skipUnless(os.name == "nt", "gerçek Windows'ta")
+    def test_a_real_powershell(self):
+        from actions import code_helper
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "deneme.ps1"
+            code_helper._save_file(script, "Write-Output 'çü'")
+            self.assertIn("çü", code_helper._run_file(script, [], 60))
+
+    def test_a_powershell_script_carries_the_mark_only_where_it_needs_it(self):
+        from actions import code_helper
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text, mark in (("a.ps1", "Write-Output 'ığ'", True), ("b.ps1", "Write-Output 1", False), ("c.py", "print('ığ')", False)):
+                with self.subTest(name):
+                    path = Path(tmp) / name
+                    for _ in range(2):                          # saved again, still one mark
+                        code_helper._save_file(path, code_helper._read_file(str(path))[0] or text)
+                    self.assertEqual(path.read_bytes().count(b"\xef\xbb\xbf"), int(mark))
+                    self.assertTrue(path.read_text(encoding="utf-8-sig").startswith(text))
 
 
 if __name__ == "__main__":

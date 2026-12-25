@@ -46,13 +46,8 @@ _NOWIN = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if WIN el
 def _sh(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=timeout, **_NOWIN)
-        raw = r.stdout + r.stderr
-        for enc in ("utf-8", "cp857", "cp1254", "latin-1"):
-            try:
-                return r.returncode, raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-        return r.returncode, raw.decode("utf-8", "replace")
+        from core.console_text import decode
+        return r.returncode, decode(r.stdout + r.stderr)
     except Exception as exc:
         return 1, str(exc)
 
