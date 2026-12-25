@@ -211,6 +211,8 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
         want = str((props.get(key) or {}).get("type", "")).upper()
         if want in ("NUMBER", "INTEGER") and isinstance(value, str) and not value.strip():
             continue                                               # left empty: the tool's own default
+        if want in ("NUMBER", "INTEGER") and isinstance(value, str) and _a_little(value, str((props.get(key) or {}).get("description", ""))):
+            continue                                               # "biraz" where the tool has a step of its own
         try:
             if want == "STRING" and not isinstance(value, str):
                 if isinstance(value, bool):
@@ -376,6 +378,11 @@ def _as_declared(key: str, value: str, spec: dict) -> str:
         fit = {o for row in _SAME_STEP if word in row for o in options if o in row}
         return fit.pop() if len(fit) == 1 else value
     return next((o for o in options if said in _SAME_WORD.get(o, ())), value)
+
+
+def _a_little(value: str, about: str) -> bool:
+    from core import turkish
+    return bool(re.search("default|varsayılan", about.lower())) and turkish.fold(value) in turkish.VAGUE
 
 
 def _said_number(key: str, value: str, props: dict):

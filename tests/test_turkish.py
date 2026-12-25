@@ -45,6 +45,8 @@ MOMENTS = {"bu gece 12'de": "2026-12-25 00:00", "bu gece ikide": "2026-12-25 02:
            "yarın sabah erkenden 6'da": "2026-12-25 06:00", "öbür gün 14.30 civarında": "2026-12-26 14:30", "bayramın ikinci günü saat 10'da": "2027-03-10 10:00", "ayın ilk pazartesisi sabah 9": "2027-01-04 09:00", "martın birinde 14:00": "2027-03-01 14:00"}
 NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 1250.5, "12,500": None, "yarım": 0.5, "bir buçuk milyon": 1500000, "elli bin": 50000, "beş yirmi": None, "3 metre": None,
            "sekizyüzelli": 850, "binbeşyüz": 1500, "onüç": 13, "5bin": 5000, "ikibin beşyüz": 2500, "yarım milyon": 500000, "birbir": None, "onur": None, "binbir gece": None}
+LEVELS = {"yüzde otuz beşe": (35, True), "%40'a": (40, True), "yirmi": (20, False), "yirmiye": (20, True), "dörde": (4, True), "ona": (10, True), "yüze": (100, True), "yüzde yetmişte": (70, True), "yarıya": (50, True), "sonuna kadar": (100, True),
+          "maksimuma": (100, True), "en yükseğe": (100, True), "tam güce": (100, True), "biraz": None, "bir tık": None, "iki kademe": None, "tam ekran": None, "ortalama": None, "yüzde": None, "sesi elli beşe getir": (55, True)}
 SECONDS = {"yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
 METRES = {"4,20 m": 4.2, "420 cm": 4.2, "iki metre seksen": 2.8, "4 metre 20 santim": 4.2, "3 metre 5": None, "1,5": None}
 ITEMS = {"süt, ekmek ve yumurta": ["süt", "ekmek", "yumurta"], "kapı ve pencere detayı": ["kapı ve pencere detayı"], "": []}
@@ -104,6 +106,21 @@ class Reading(unittest.TestCase):
         self.assertEqual(coerce_parameters({"date": "yarın"}, DECL["parameters"])["date"], iso(t.day("yarın", now.date())))
 
 
+class Levels(unittest.TestCase):
+    def test_how_far_it_is_turned(self):
+        for said, want in LEVELS.items():
+            with self.subTest(said):
+                self.assertEqual(t.level(said), want)
+
+    def test_in_a_tool(self):
+        """"Yüzde otuz beşe" was refused as no number, and the volume went to 30."""
+        from plugins import wiz_light
+        read = lambda **p: coerce_parameters(p, wiz_light.PLUGIN["parameters"])                          # noqa: E731
+        self.assertEqual(read(action="brightness", brightness="yüzde otuz beşe"), {"action": "brightness", "brightness": 35})
+        self.assertEqual(read(action="dimmer", brightness="biraz"), {"action": "dimmer"})
+        self.assertEqual(read(action="brightness", brightness="mavi")["brightness"], "mavi")
+
+
 class AfterMidnight(unittest.TestCase):
     """"Yarın gece 12'de" was set a whole day early, and "bu gece 2'de" was refused as past."""
 
@@ -129,17 +146,18 @@ class AfterMidnight(unittest.TestCase):
 @unittest.skipUnless(NODE, "node not installed")
 class SameOnThePhone(unittest.TestCase):
     def test_both_read_alike(self):
-        said = {"D": list(DAYS), "P": list(PAST), "C": list(CLOCKS), "M": list(MOMENTS), "N": list(NUMBERS), "U": list(SECONDS), "L": list(METRES), "I": list(ITEMS), "A": [list(k) for k in ALIKE], "H": list(NTH),
+        said = {"D": list(DAYS), "P": list(PAST), "C": list(CLOCKS), "M": list(MOMENTS), "N": list(NUMBERS), "U": list(SECONDS), "L": list(METRES), "I": list(ITEMS), "A": [list(k) for k in ALIKE], "H": list(NTH), "V": list(LEVELS),
                 "F": [{"at": "akşam 8"}, {"at": "yarın 9"}, {"when": "cuma akşam 8"}, {"date": "haftaya cuma"}, {"date": "bilmem"}, {"spent": "cuma"}, {"minutes": "yarım saat"}, {"width": "420 cm"},
                       {"days": "ayın 3'ü"}, {"days": "3'ü"}, {"days": "üç"}, {"days": "3,5"}, {"clip": "9"}, {"name": "yarın"}], "DECL": DECL}
         js = ("const t=require(process.argv[1]),q=JSON.parse(require('fs').readFileSync(0,'utf8')),T=Date.UTC(2026,11,24),I=x=>x===null?null:t.iso(x);"
               "console.log(JSON.stringify({D:q.D.map(x=>I(t.day(x,T))),P:q.P.map(x=>I(t.day(x,T,true))),C:q.C.map(x=>t.clock(x)),M:q.M.map(x=>t.moment(x,T)),N:q.N.map(x=>t.number(x)),"
-              "U:q.U.map(x=>t.duration(x)),L:q.L.map(x=>t.metres(x)),I:q.I.map(x=>t.items(x)),A:q.A.map(([a,b])=>t.alike(a,b)),H:q.H.map(x=>t.nth(x,9)),F:q.F.map(x=>t.fix(q.DECL,x,T))}))")
+              "U:q.U.map(x=>t.duration(x)),L:q.L.map(x=>t.metres(x)),I:q.I.map(x=>t.items(x)),A:q.A.map(([a,b])=>t.alike(a,b)),H:q.H.map(x=>t.nth(x,9)),V:q.V.map(x=>t.level(x)),F:q.F.map(x=>t.fix(q.DECL,x,T))}))")
         r = subprocess.run([NODE, "-e", js, str(ROOT / "web/turkish.js")], input=json.dumps(said), capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         got = json.loads(r.stdout)
         here = {"D": [iso(t.day(x, NOW.date())) for x in DAYS], "P": [iso(t.day(x, NOW.date(), True)) for x in PAST], "C": [t.clock(x) for x in CLOCKS], "M": [t.moment(x, NOW) for x in MOMENTS],
-                "N": [t.number(x) for x in NUMBERS], "U": [t.duration(x) for x in SECONDS], "L": [t.metres(x) for x in METRES], "I": [t.items(x) for x in ITEMS], "A": [t.alike(a, b) for a, b in ALIKE], "H": [t.nth(x, 9) for x in NTH]}
+                "N": [t.number(x) for x in NUMBERS], "U": [t.duration(x) for x in SECONDS], "L": [t.metres(x) for x in METRES], "I": [t.items(x) for x in ITEMS], "A": [t.alike(a, b) for a, b in ALIKE], "H": [t.nth(x, 9) for x in NTH],
+                "V": [v and list(v) for v in map(t.level, LEVELS)]}
         for part, rows in here.items():
             for said_as, a, b in zip(said[part], rows, got[part]):
                 with self.subTest(f"{part}: {said_as}"):

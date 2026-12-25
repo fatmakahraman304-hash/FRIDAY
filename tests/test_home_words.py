@@ -14,7 +14,8 @@ class Settings(unittest.TestCase):
     def test_turkish_words(self):
         for said, want in {"sesi kıs": ("volume_down", None), "sesi 10 kıs": ("volume_down", 10), "sesi yüzde kırk yap": ("volume_set", 40), "sesi yarıya indir": ("volume_set", 50),
                            "sesi 20 artır": ("volume_up", 20), "parlaklığı yüzde yirmi artır": ("brightness_up", 20), "parlaklığı 40 yap": ("brightness_set", 40), "ekranı kapat": ("sleep_display", None),
-                           "bilgisayarı kapat": ("shutdown", None), "karanlık moda geç": ("dark_mode", "on"), "açık temaya geç": ("dark_mode", "off"), "geri dön": ("go_back", None),
+                           "bilgisayarı kapat": ("shutdown", None), "karanlık moda geç": ("dark_mode", "on"), "açık temaya geç": ("dark_mode", "off"), "sesi yüzde otuz beşe getir": ("volume_set", 35), "sesi yirmiye kıs": ("volume_set", 20), "sesi yirmi kıs": ("volume_down", 20), "sesi 10'a düşür": ("volume_set", 10),
+                           "sesi yetmişe yükselt": ("volume_set", 70), "parlaklığı yarıya düşür": ("brightness_set", 50), "sesi elliye getir": ("volume_set", 50), "sesi bir tık aç": ("volume_up", None), "sesi dörde getir": ("volume_set", 4), "geri dön": ("go_back", None),
                            "sesi kapatma": ("", None), "sesli oku": ("", None), "volume to 30": ("volume_set", 30)}.items():
             with self.subTest(said):
                 got = cs._detect_action(said)
@@ -59,10 +60,19 @@ class Light(unittest.TestCase):
 
     def test_colours_steps_and_no_false_done(self):
         self.assertIn("doğrulandı", w.run({"action": "color", "color": "sıcak beyaz", "ip": "192.168.1.5"}))      # 2701 K is 2700 K
-        self.assertIn("bilmiyorum", w.run({"action": "color", "color": "fuşya", "ip": "192.168.1.5"}))
+        self.assertIn("bilmiyorum", w.run({"action": "color", "color": "sevgi", "ip": "192.168.1.5"}))
         self.assertIn("%25", w.run({"action": "dimmer", "ip": "192.168.1.5"}))
         with mock.patch.object(w, "_same", lambda *_a: False):
             self.assertIn("doğrulanamadı", w.run({"action": "on", "ip": "192.168.1.5"}))
+
+    def test_a_colour_the_way_it_is_said(self):
+        for said, want in {"maviye": (0, 0, 255), "maviden sarıya": (255, 190, 0), "kırmızıdan maviye": (0, 0, 255), "moru": (140, 0, 255), "gece mavisi": (0, 0, 255), "amber": (255, 130, 0),
+                           "açık mavi": (102, 102, 255), "sıcağa": 2700, "gün ışığına": 5500, "maviden beyaza": 4200, "soğuk beyaza": 6200, "krem": 3000}.items():
+            with self.subTest(said):
+                self.assertEqual(w._colour(said), {"temp": want} if isinstance(want, int) else dict(zip("rgb", want)))
+        for said in ("kırmızı ve yeşil", "rengi", "koyu", ""):
+            with self.subTest(said), self.assertRaises(ValueError):
+                w._colour(said)
 
     def test_a_lost_packet_is_asked_again(self):
         srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

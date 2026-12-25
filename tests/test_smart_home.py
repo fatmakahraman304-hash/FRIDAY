@@ -226,6 +226,43 @@ class SummaryAndGraceTest(unittest.TestCase):
             out = sh.run_due_timers()
         self.assertIn("Skipped", out[0])
 
+class SaidAtHome(unittest.TestCase):
+    """25.12.2026, measured with recorded sentences: "garaj ışıkları" was every light in the house, "salonun ışığı" was no light at all."""
+    HOUSE = [{"entity_id": f"light.{i}", "state": "off", "attributes": {"friendly_name": f"{n} lambası"}} for i, n in enumerate(("Oturma odası", "Mutfak", "Yatak odası", "Çocuk odası", "Koridor", "Garaj", "Banyo"))] + [
+        {"entity_id": "vacuum.x", "state": "docked", "attributes": {"friendly_name": "Roborock"}}, {"entity_id": "cover.g", "state": "closed", "attributes": {"friendly_name": "Garaj kapısı"}},
+        {"entity_id": "cover.p", "state": "open", "attributes": {"friendly_name": "Mutfak perdesi"}}, {"entity_id": "switch.k", "state": "off", "attributes": {"friendly_name": "Kahve makinesi"}},
+        {"entity_id": "media_player.tv", "state": "off", "attributes": {"friendly_name": "Televizyon"}}]
+
+    def test_one_thing_is_meant(self):
+        for said, want in {"garaj ışıkları": "Garaj lambası", "garajdaki bütün ışıkları": "Garaj lambası", "garajı": "Garaj kapısı", "mutfağın ışığını": "Mutfak lambası", "yatak odamın ışığı": "Yatak odası lambası", "banyomdaki ışığı": "Banyo lambası",
+                           "holdeki ışığı": "Koridor lambası", "salon ışığı": "Oturma odası lambası", "elektrikli süpürgeyi": "Roborock", "robotu": "Roborock", "temizlik robotunu": "Roborock", "T.V.'yi": "Televizyon", "mutfak perdesini": "Mutfak perdesi",
+                           "kahve makinasını": "Kahve makinesi"}.items():
+            with self.subTest(said):
+                self.assertEqual([sh.name_of(e) for e in sh.match(said, self.HOUSE)], [want])
+
+    def test_the_whole_house(self):
+        for said in ("evdeki ışıkları", "evin ışıklarını", "evimdeki bütün ışıkları", "dairedeki ışıklar", "bütün ışıkları"):
+            with self.subTest(said):
+                self.assertEqual((len(sh.match(said, self.HOUSE)), sh._all_said(said)), (7, True))
+        for said in ("odadaki ışıkları", "ışıkları", "ışığı"):
+            with self.subTest(said):
+                self.assertFalse(sh._all_said(said))
+        self.assertTrue(sh._all_said("salondaki ışıkları"))
+
+    def test_unknown_names_what_is_near_and_changes_nothing(self):
+        with mock.patch.object(sh, "_states", return_value=self.HOUSE), mock.patch.object(sh, "_call") as call:
+            self.assertIn("Did they mean: Yatak odası lambası", sh.run({"action": "on", "target": "ebeveyn yatak odası ışığı"}))
+            self.assertIn("There are: Oturma odası lambası", sh.run({"action": "on", "target": "kiler ışığı"}))
+        call.assert_not_called()
+
+    def test_the_one_that_burns(self):
+        two = [{**e, "state": "on" if i == 1 else "off"} for i, e in enumerate(({"entity_id": "light.a", "attributes": {"friendly_name": "Salon Tavan"}}, {"entity_id": "light.b", "attributes": {"friendly_name": "Salon Masa"}}))]
+        with mock.patch.object(sh, "_states", return_value=two), mock.patch.object(sh, "_call") as call, mock.patch.object(sh, "CHECK_S", 0.0):
+            sh.run({"action": "off", "target": "salon ışığı"})
+            self.assertIn("hangisini", sh.run({"action": "on", "target": "salon ışığı"}))
+        self.assertEqual([c.args[2]["entity_id"] for c in call.call_args_list], ["light.b"])
+
+
 class AmbiguousDeviceTest(unittest.TestCase):
     def setUp(self):
         self.states = [

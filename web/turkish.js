@@ -47,6 +47,20 @@
     if (['yarim', 'yari', 'yarisi'].includes(t)) return null;
     const d = digits(t); return d !== null ? d : words(t);
   }
+  const TOP = /\b(?:sonuna(?: kadar)?|maksimum\w*|max|full?\w*|tam gu[cç]\w*|en (?:yukse[kg]|ust|son|fazla|cok)\w*)\b/, NO_AMOUNT = ['parca', 'tik', 'kademe', 'seviye', 'kat', 'sey', 'miktar', 'az', 'iki', 'nebze'];
+  const VAGUE = ['biraz', 'azicik', 'biraz daha', 'az', 'az biraz', 'hafif', 'hafifce', 'bir tik', 'bir parca', 'bir kademe', 'a bit', 'a little'];
+  /** How far something is turned: "yüzde otuz beşe" → [35, true], "on" → [10, false], "sonuna kadar" → [100, true]; true: it is to go there. */
+  function level(text) {
+    const t = fold(text).replace(/\byuzde\b|%/g, ' '), w = t.split(/\s+/).filter(Boolean);
+    if (w.some(x => ['yari', 'yarisi', 'yarisina', 'yariya', 'yarida'].includes(x))) return [50, true];
+    if (TOP.test(t)) return [100, true];
+    for (let size = Math.min(4, w.length); size > 0; size--) for (let i = 0; i + size <= w.length; i++) {
+      const said = w.slice(i, i + size).join(' '); let n = number(said), to = false;
+      if (n === null) for (const end of [/['’]?y?[ae]$/, /['’]?[dt][ae]$/]) { const bare = said.replace(end, '').replace(/dord$/, 'dort'); if (n === null && bare !== said) n = number(bare); to = true; }
+      if (n !== null && !(['bir', 'iki', 'uc'].includes(said) && NO_AMOUNT.includes(w[i + size]))) return [Math.round(n), to];
+    }
+    return null;
+  }
   const NTH = ['birinci', 'ikinci', 'ucuncu', 'dorduncu', 'besinci', 'altinci', 'yedinci', 'sekizinci', 'dokuzuncu', 'onuncu'];
   /** Which one in a list: "ikinci", "3.", "5'inci", "sonuncu" (with the list's length); null: no place was said. */
   function nth(text, count = 0) {
@@ -370,6 +384,8 @@
         let n = number(v); const at = n === null && /^(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?$/.exec(fold(v));
         if (at) n = +at[1];
         if (n === null) n = nth(v);
+        if (n === null && /default|varsayılan/i.test(about) && VAGUE.includes(fold(v))) { delete out[key]; continue; }        // "biraz" where the tool has a step of its own
+        if (n === null && /%|percent|yüzde|0\s*[-–]\s*100/i.test(about) && fold(v).split(' ').length <= 4) { const l = level(v); if (l) n = l[0]; }
         if (n === null) { const u = Object.keys(UNITS).find(x => key === x || key.endsWith('_' + x)), low = about.toLowerCase(); const by = u ? UNITS[u] : low.includes('dakika') ? 60 : low.includes('saniye') ? 1 : 0; const s = by ? duration(v) : null; n = s === null ? null : s / by; }
         if (n === null) { const l = metres(v); if (l !== null) n = key.endsWith('_cm') ? +(l * 100).toFixed(4) : /\(m\)|, m\b|\bmetre\b| m(?:;|$)/.test(about) ? +l.toFixed(4) : null; }
         if (n !== null && (want === 'NUMBER' || Number.isInteger(n))) out[key] = n;
@@ -387,6 +403,6 @@
     }
     return Object.assign(out, nightFields(args, props, today));
   }
-  const api = { fold, number, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, steps, unknownStep, iso };
+  const api = { fold, number, level, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, steps, unknownStep, iso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FridayTurkish = api;
 })(typeof window !== 'undefined' ? window : globalThis);

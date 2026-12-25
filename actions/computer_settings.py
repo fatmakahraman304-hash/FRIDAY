@@ -80,17 +80,8 @@ def _number(value) -> int | None:
     if m:
         return int(round(float(m.group(0).replace(",", "."))))
     from core import turkish
-    words = turkish.fold(value).replace("%", " ").split()
-    if {"yari", "yarisi", "yarisina", "yariya"} & set(words):
-        return 50
-    if {"sonuna", "maksimum", "max", "full", "ful", "en"} & set(words) and not {"kis", "az", "dusuk", "alt"} & set(words):
-        return 100
-    for size in range(min(4, len(words)), 0, -1):                       # "yüzde kırk", "sesi otuz beş yap"
-        for i in range(len(words) - size + 1):
-            n = turkish.number(" ".join(words[i:i + size]).removeprefix("yuzde ").removesuffix("a").removesuffix("e")) if size == 1 else turkish.number(" ".join(words[i:i + size]))
-            if n is not None:
-                return int(round(n))
-    return None
+    got = turkish.level(value)                                          # "yüzde kırk", "sesi otuz beşe getir", "sonuna kadar"
+    return got[0] if got else None
 
 
 def _volume_step(delta: int) -> None:
@@ -971,7 +962,10 @@ def _turkish_action(description: str) -> dict | None:
         return {"action": "", "value": None}                        # "sesi kapatma": the opposite of the word it begins with
     fits = lambda stems: all(any(w.startswith(s) for w in words) for s in stems)                  # noqa: E731
     level, action = _number(description), next((a for a, stems in _TURKISH if fits(stems)), "")
-    by = any(fits((w,)) for w in ("artir", "arttir", "yukselt"))              # "by 20", not "to 20"
+    to = bool((turkish.level(description) or (0, False))[1])                  # "yirmiye kıs" ends at 20, "yirmi kıs" goes down by 20
+    by = not to and any(fits((w,)) for w in ("artir", "arttir", "yukselt"))   # "by 20", not "to 20"
+    if to and level is not None and action in ("volume_down", "brightness_down"):
+        action = ""
     if fits(("ses",)) and level is not None and action in ("", "volume_up", "unmute") and not by:
         return {"action": "volume_set", "value": max(0, min(100, level))}                          # "sesi kırk yap", "sesi 40'a aç"
     if fits(("parlak",)) and level is not None and action in ("", "brightness_up") and not by:

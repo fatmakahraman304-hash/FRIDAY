@@ -104,7 +104,35 @@ def number(text) -> float | None:
     return _digits(t) if _digits(t) is not None else _words(t)
 
 
+_TOP = r"\b(?:sonuna(?: kadar)?|maksimum\w*|max|full?\w*|tam gu[cç]\w*|en (?:yukse[kg]|ust|son|fazla|cok)\w*)\b"
+_NO_AMOUNT = {"parca", "tik", "kademe", "seviye", "kat", "sey", "miktar", "az", "iki", "nebze"}
+
+
+def level(text) -> tuple[int, bool] | None:
+    """How far something is turned up or down, and whether it is to go there: "yüzde otuz beşe" (35, True), "on" (10, False),
+    "yarıya" (50, True), "sonuna kadar" (100, True). None: no amount was said ("biraz", "bir tık")."""
+    t = re.sub(r"\byuzde\b|%", " ", fold(text))
+    words = t.split()
+    if {"yari", "yarisi", "yarisina", "yariya", "yarida"} & set(words):
+        return 50, True
+    if re.search(_TOP, t):
+        return 100, True
+    for size in range(min(4, len(words)), 0, -1):
+        for i in range(len(words) - size + 1):
+            said, after = " ".join(words[i:i + size]), words[i + size:i + size + 1]
+            n, to = number(said), False
+            for end in (r"['’]?y?[ae]$", r"['’]?[dt][ae]$") if n is None else ():
+                bare = re.sub(r"dord$", "dort", re.sub(end, "", said))
+                n, to = number(bare) if n is None and bare != said else n, True
+            if n is not None and not (said in ("bir", "iki", "uc") and after and after[0] in _NO_AMOUNT):
+                return int(round(n)), to
+    return None
+
+
 _NTH = ("birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu")
+
+
+VAGUE = {"biraz", "azicik", "biraz daha", "az", "az biraz", "hafif", "hafifce", "bir tik", "bir parca", "bir kademe", "a bit", "a little"}
 
 
 def nth(text, count: int = 0) -> int | None:
@@ -693,6 +721,8 @@ def number_field(key: str, value: str, about: str) -> float | None:
     if n is None and (m := re.fullmatch(r"(?:ayin |her ayin )?(\d+)(?:['’]?(?:i|si|u|un|inci|nci|uncu|nin|ine|sine|inde|sinde)|\.)?", fold(value))):
         n = float(m[1])                                                          # "ayın 1'i", "3.", "5'inci"
     n = nth(value) if n is None else n                                          # "ikinci" of a list
+    if n is None and re.search(r"%|percent|yüzde|0\s*[-–]\s*100", about.lower()) and re.fullmatch(r"(?:\S+ ){0,3}\S+", fold(value)) and (got := level(value)):
+        n = got[0]                                                               # "yüzde otuz beşe", "yarıya", "sonuna kadar"
     if n is not None:
         return float(n)
     unit = next((u for name, u in _SECONDS.items() if re.search(rf"(?:^|_){name}$", key)), None)

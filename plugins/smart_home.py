@@ -48,22 +48,29 @@ PLUGIN = {
 }
 
 NS = "home_assistant"
+MOST = 60                    # devices changed by one sentence
 CHECK_S = 3.0                # how long the device gets to report that it did what was asked
 TIMEOUT = 8
 SENSITIVE = ("lock", "alarm_control_panel")
 CONTROLLABLE = ("light", "switch", "fan", "climate", "cover", "media_player", "scene", "script",
                 "input_boolean", "lock", "humidifier", "vacuum", "water_heater")
 DOMAIN_WORDS = {
-    "light": ("isik", "lamba", "ampul", "light", "lamp", "avize", "abajur", "led"),
-    "switch": ("priz", "plug", "switch", "anahtar"),
+    "light": ("isik", "isig", "lamba", "ampul", "light", "lamp", "avize", "abajur", "led"),
+    "switch": ("priz", "plug", "switch", "anahtar", "fis", "soket"),
     "climate": ("klima", "kombi", "termostat", "isitici", "ac", "thermostat", "heater"),
     "cover": ("perde", "panjur", "stor", "blind", "cover", "curtain", "garaj"),
     "fan": ("fan", "vantilator", "pervane"),
-    "media_player": ("tv", "televizyon", "hoparlor", "speaker", "muzik"),
+    "media_player": ("tv", "televizyon", "hoparlor", "speaker", "muzik", "calar", "radyo"),
     "lock": ("kilit", "kilid", "lock"),
     "vacuum": ("supurge", "vacuum", "robot"),
 }
-ALL_WORDS = ("hepsi", "butun", "tum", "all", "every", "tamami", "evdeki")
+ALL_WORDS = ("hepsi", "hepsini", "butun", "tum", "all", "every", "tamami", "tamamini")
+_HOME = re.compile(r"(?:ev|daire)(?:im|imiz|m|miz)?(?:in|i|e|de|deki|den|nin|yi|ye)?")         # "evdeki", "evimin": everything in it
+# Words that say the kind of device only when no other word does: "garaj ışığı" is a light, "garajı aç" is its door.
+_WEAK = ("garaj", "ac", "robot", "muzik")
+# What people add to a device's name; dropped when nothing at home carries it ("elektrikli süpürge" for the only vacuum).
+_ADDED = ("akilli", "elektrikli", "elektrik", "wifi", "wemo", "temizlik", "robot", "makine")
+_SAME_ROOM = (("hol", "koridor", "antre"), ("salon", "oturma"), ("ofis", "calisma"))
 
 
 # ── settings and HTTP ─────────────────────────────────────────────────────────
@@ -126,7 +133,8 @@ def norm(text: str) -> str:
     t = str(text or "").replace("ı", "i").replace("İ", "i").lower()
     t = unicodedata.normalize("NFKD", t)
     t = "".join(c for c in t if not unicodedata.combining(c))
-    return " ".join(re.sub(r"[^a-z0-9 ]", " ", t).split())
+    t = re.sub(r"(?<=[\w.])['’][a-z]{1,6}\b", "", t)                      # "Roomba'yı", "T.V.'yi"
+    return re.sub(r"\bt v\b", "tv", " ".join(re.sub(r"[^a-z0-9 ]", " ", t).split()))
 
 
 def _stem(word: str) -> str:
@@ -158,11 +166,25 @@ def _is_type_word(w: str) -> str:
     return ""
 
 
+def _weak(word: str) -> bool:
+    return word == "ac" or any(word.startswith(k) for k in _WEAK if len(k) > 2)
+
+
 def wanted_domains(target: str) -> set[str]:
-    return {d for d in (_is_type_word(w) for w in norm(target).split()) if d}
+    said = [(w, _is_type_word(w)) for w in norm(target).split()]
+    return {d for w, d in said if d and not _weak(w)} or {d for _w, d in said if d}
 
 
-_FILLER = {"the", "ve", "and", "bir", "de", "da", "mi", "mu", "acik", "kapali", "kalan", "olan"}
+_FILLER = {"the", "ve", "and", "bir", "de", "da", "mi", "mu", "acik", "kapali", "kalan", "olan", "bu", "su", "benim", "bizim"}
+
+
+def _all_said(target: str) -> bool:
+    """"Bütün ışıklar", "evdeki ışıklar", "açık kalan ışıklar", and the plural with its room: "salondaki ışıkları"."""
+    words = norm(target).split()
+    if any(w in ALL_WORDS or _HOME.fullmatch(w) for w in words) or "acik" in words and ("kalan" in words or "olan" in words) or "left on" in norm(target):
+        return True
+    many = [w for w in words if _is_type_word(w) and re.search(r"(?:lar|ler)(?:i|in|ini|a|e)?$", w)]
+    return bool(many) and any(w not in many and w not in _FILLER and not _is_type_word(w) and not re.fullmatch(r"oda(?:m|n|yi|da|daki|nin|min|mdaki|si)?", w) for w in words)
 
 
 def match(target: str, entities: list[dict], domains: tuple[str, ...] = CONTROLLABLE) -> list[dict]:
@@ -170,11 +192,10 @@ def match(target: str, entities: list[dict], domains: tuple[str, ...] = CONTROLL
     words = norm(target).split()
     if not words:
         return []
-    every = any(w in ALL_WORDS for w in words)
     only_on = "acik" in words and ("kalan" in words or "olan" in words) or "left on" in norm(target)
-    every = every or only_on                     # 'açık kalan ışıklar' = every light that is on
+    every = _all_said(target)                    # 'açık kalan ışıklar' = every light that is on
     doms = wanted_domains(target) & set(domains)
-    content = [w for w in words if w not in ALL_WORDS and w not in _FILLER and not _is_type_word(w)]
+    content = [w for w in words if w not in ALL_WORDS and w not in _FILLER and not _HOME.fullmatch(w) and (not _is_type_word(w) or _weak(w) and w != "ac")]
     pool = [e for e in entities if domain_of(e) in domains and (not doms or domain_of(e) in doms)
             and (not only_on or e.get("state") == "on")]
     t = norm(target)
@@ -185,19 +206,33 @@ def match(target: str, entities: list[dict], domains: tuple[str, ...] = CONTROLL
         if not doms:
             return []
         return pool
-    scored = []
-    for e in pool:
-        ew = norm(name_of(e)).split() + norm(e.get("entity_id", "").replace("_", " ").replace(".", " ")).split()
-        hit = sum(1 for w in content if any(_same(w, x) for x in ew))
-        if hit == len(content):
-            scored.append((hit, len(name_of(e)), e))
-    if not scored:
-        return []
-    scored.sort(key=lambda x: (-x[0], x[1]))
-    if every:
-        return [e for _, _, e in scored]
-    best = scored[0][0]
-    return [e for score, _, e in scored if score == best]
+    hits = _named(content, pool)
+    if not hits:                                 # "elektrikli süpürge" when it is called "Robot süpürge"; "robotu" when it is called "Roborock"
+        known = [w for w in content if not (any(w.startswith(k) for k in _ADDED) or _weak(w)) or _named([w], pool)]
+        hits = (_named(known, pool) if known else pool if doms else []) if known != content else []
+    if not hits:                                 # "hol" and "koridor" are one place
+        for row in _SAME_ROOM:
+            for w in (w for w in content if any(_same(w, r) for r in row)):
+                hits = hits or next((got for r in row if (got := _named([r if x == w else x for x in content if x == w or not x.startswith("oda")], pool))), [])
+    return hits
+
+
+def _words_of(e: dict) -> list[str]:
+    return norm(name_of(e)).split() + norm(e.get("entity_id", "").replace("_", " ").replace(".", " ")).split()
+
+
+def _named(content: list[str], pool: list[dict]) -> list[dict]:
+    """The devices whose name holds every one of these words, the shortest name first."""
+    return sorted((e for e in pool if all(any(_same(w, x) for x in _words_of(e)) for w in content)), key=lambda e: len(name_of(e)))
+
+
+def _like(target: str, entities: list[dict]) -> list[str]:
+    """What the user may have meant when no device has all the words said."""
+    doms = wanted_domains(target)
+    words = [w for w in norm(target).split() if len(w) > 2 and w not in ALL_WORDS and w not in _FILLER and not _HOME.fullmatch(w) and not _is_type_word(w)]
+    pool = [e for e in entities if domain_of(e) in (doms or CONTROLLABLE)]
+    count = {name_of(e): sum(any(_same(w, x) for x in _words_of(e)) for w in words) for e in pool}
+    return [n for n, c in sorted(count.items(), key=lambda x: -x[1]) if c][:4]
 
 
 # ── what to say back ──────────────────────────────────────────────────────────
@@ -404,15 +439,8 @@ def _seen(wanted: dict, sent: int) -> str:
     return f"{len(wanted) - len(left)} cihaz doğrulandı; şunlar istenen duruma geçmedi, doğrulanmadı: " + ", ".join(left)
 
 
-def _is_explicit_group(target: str) -> bool:
-    words = norm(target).split()
-    return (any(w in ALL_WORDS for w in words)
-            or ("acik" in words and ("kalan" in words or "olan" in words))
-            or "left on" in norm(target))
-
-
 def _ambiguous(hits: list[dict], target: str) -> bool:
-    return len(hits) > 1 and not _is_explicit_group(target)
+    return len(hits) > 1 and not _all_said(target)
 
 
 def _choose_device(hits: list[dict]) -> str:
@@ -516,11 +544,16 @@ def _run(p: dict) -> str:
         return "Unknown action; use on, off, toggle, set, scene, state, list, setup or status."
     hits = match(target, states)
     if not hits:
-        return f"No device called '{target}' in Home Assistant. Say 'evdeki cihazları listele' to hear the names."
+        like, doms = _like(target, states), wanted_domains(target)
+        there = [name_of(e) for e in states if domain_of(e) in doms][:8]
+        return f"No device called '{target}' in Home Assistant; nothing was changed. " + (f"Did they mean: {', '.join(like)}? Ask." if like else f"There are: {', '.join(there)}." if there else "Say 'evdeki cihazları listele' to hear the names.")
     if _ambiguous(hits, target):
-        return _choose_device(hits)
+        on = [e for e in hits if domain_of(e) in ("light", "switch", "fan", "input_boolean") and e.get("state") == "on"]
+        if action != "off" or len(on) != 1 or len({domain_of(e) for e in hits}) > 1:
+            return _choose_device(hits)
+        hits = on                                                    # two lamps in the room and only one of them burns: that one
     done, wanted = [], {}
-    for e in hits[:25]:
+    for e in hits[:MOST]:
         dom = domain_of(e)
         if dom in SENSITIVE:
             # a door is unlocked only when the user named that very lock, never by a loose match
@@ -538,4 +571,5 @@ def _run(p: dict) -> str:
                        if extra else ""))
     if not done:
         return "Nothing changed: locks and alarms are only changed when you name them exactly."
-    return "Komut gönderildi: " + "; ".join(done) + ". " + _seen(wanted, len(done))
+    left = f" {len(hits) - MOST} cihaz daha vardı; onlara dokunulmadı." if len(hits) > MOST else ""
+    return "Komut gönderildi: " + "; ".join(done) + ". " + _seen(wanted, len(done)) + left

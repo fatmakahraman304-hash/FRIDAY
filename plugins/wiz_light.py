@@ -5,13 +5,15 @@ stays with the bulb. Every command is read back from the bulb before it is calle
 """
 import ipaddress
 import json
+import re
 import socket
 import time
 
 COLOURS = {"kırmızı": (255, 0, 0), "yeşil": (0, 255, 0), "mavi": (0, 0, 255), "sarı": (255, 190, 0), "turuncu": (255, 90, 0), "mor": (140, 0, 255), "pembe": (255, 50, 130),
-           "turkuaz": (0, 220, 200), "camgöbeği": (0, 255, 255), "lacivert": (0, 0, 120), "eflatun": (200, 80, 255), "altın": (255, 160, 30), "red": (255, 0, 0), "green": (0, 255, 0),
+           "turkuaz": (0, 220, 200), "camgöbeği": (0, 255, 255), "lacivert": (0, 0, 120), "eflatun": (200, 80, 255), "altın": (255, 160, 30), "amber": (255, 130, 0), "kehribar": (255, 130, 0), "lavanta": (170, 110, 255), "bordo": (150, 0, 30), "fuşya": (255, 0, 140),
+           "limon": (230, 255, 0), "mercan": (255, 90, 60), "zümrüt": (0, 200, 90), "gül": (255, 70, 100), "red": (255, 0, 0), "green": (0, 255, 0),
            "blue": (0, 0, 255), "yellow": (255, 190, 0), "orange": (255, 90, 0), "purple": (140, 0, 255), "pink": (255, 50, 130)}
-WHITES = {"sıcak beyaz": 2700, "sıcak": 2700, "gün ışığı": 5500, "gündüz": 5500, "soğuk beyaz": 6200, "soğuk": 6200, "beyaz": 4200, "doğal beyaz": 4200, "nötr beyaz": 4200}
+WHITES = {"sıcak beyaz": 2700, "sıcak": 2700, "gün ışığı": 5500, "gündüz": 5500, "soğuk beyaz": 6200, "soğuk": 6200, "beyaz": 4200, "doğal beyaz": 4200, "nötr beyaz": 4200, "krem": 3000, "bej": 3000, "fildişi": 3400}
 PRESETS = {"film": {"state": True, "dimming": 20, "temp": 2700}, "game": {"state": True, "dimming": 50, "r": 0, "g": 0, "b": 255}, "sleep": {"state": True, "dimming": 10, "temp": 2700},
            "work": {"state": True, "dimming": 100, "temp": 4600}, "relax": {"state": True, "dimming": 45, "temp": 2700}}
 DONE = {"on": "açıldı", "off": "kapandı", "brightness": "parlaklık %{dimming}", "brighter": "parlaklık %{dimming}", "dimmer": "parlaklık %{dimming}", "film": "film ışığı", "game": "oyun ışığı",
@@ -131,14 +133,21 @@ def _number(p, key, low, high):
 
 
 def _colour(said: str) -> dict:
-    from core.turkish import find, fold
+    from core.turkish import alike, find, fold
     text = str(said or "").strip()
     if len(text) == 7 and text[0] == "#":
         return dict(zip("rgb", (int(text[i:i + 2], 16) for i in (1, 3, 5))))
+    text = " ".join(w for w in text.split() if not re.fullmatch(r"\w{2,}[dt][ae]n", fold(w))) or text               # "maviden sarıya": to yellow, not blue
     whites = find(text, WHITES) if fold(text) else []
-    if "beyaz" in fold(text) or any(fold(w) == fold(text) for w in WHITES):
+    if "beyaz" in fold(text) or whites and any(alike(text, w) for w in WHITES):
         return {"temp": WHITES[whites[0]] if whites else 4200}
-    hits = find(text, COLOURS) if fold(text) else []
+    words = fold(text).split()
+    at = {c: i for c in COLOURS for i, w in enumerate(words) if alike(w, c) or w.startswith(fold(c)) and len(fold(c)) > 3}
+    hits = sorted(at, key=at.get, reverse=True)                                            # "gece mavisi", "altın sarısı": the last word is the colour
+    if len({COLOURS[c] for c in hits}) > 1 and {"ve", "ile", "and"} & set(words):
+        raise ValueError(f"Bir ampul aynı anda tek renk yanar: {' mi, '.join(reversed(hits))} mi?")
+    if hits and {"acik", "soluk", "pastel", "ucuk"} & set(words):
+        return dict(zip("rgb", (round(v + (255 - v) * 0.4) for v in COLOURS[hits[0]])))
     if not hits:
         raise ValueError("Bu rengi bilmiyorum. Bildiklerim: " + ", ".join(c for c in COLOURS if not c.isascii() or c in ("mavi", "turuncu", "mor", "pembe", "turkuaz", "lacivert", "eflatun")) + ", sıcak beyaz, gün ışığı.")
     return dict(zip("rgb", COLOURS[hits[0]]))
