@@ -358,7 +358,7 @@ _LOOKS = {
     "web_search": "*", "day_report": "*", "site_tools": "*", "native_diagnostics": "*", "capacity_simulation": "*", "window_flash": "*", "plugin_review": "*", "normal_map": "*",
     "control_center": "*", "expenses": {"summary"}, "project_memory": {"ask", "brief"}, "timers": {"watch"}, "meeting_notes": {"last"}, "doc_compare": {"compare"}, "ifc_model": {"compare"},
     "file_controller": {"largest", "disk_usage"}, "disk_cleanup": {"scan"}, "youtube_video": {"summarize", "get_info", "trending"}, "pc_extra": {"windows", "processes", "clipboard", "wifi"},
-    "pc_security": {"password_check"}, "smart_home": {"timers"}, "deadlines": {"plan"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts"},
+    "pc_security": {"password_check"}, "smart_home": {"timers"}, "deadlines": {"plan"}, "calendar_days": "*", "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts"},
     "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
     "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},

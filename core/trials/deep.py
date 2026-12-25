@@ -1047,6 +1047,44 @@ def _timers(tmp):
     return True, "süre dolunca bir kez haber verdi; kapalıyken dolanı geç diye söyledi"
 
 
+@trial("calendar_days")
+def _calendar(_tmp):
+    from datetime import date
+
+    from core import workdays as wd
+    need("16 Mayıs 2027" in use("calendar_days", {"action": "when", "name": "2027-05-16"}) and "Kurban Bayramı 1. gün" in use("calendar_days", {"action": "when", "name": "2027-05-16"}), "bayramı bilmedi")
+    said = use("calendar_days", {"action": "list", "year": 2027, "land": "tr"})
+    need("9 Mart 2027 Salı – 11 Mart" in said and "15 Temmuz" in said, f"2027 tatilleri: {said[:200]}")
+    kktc = use("calendar_days", {"action": "list", "year": 2027, "land": "kktc"})
+    need("20 Temmuz" in kktc and "15 Kasım" in kktc and "15 Temmuz" not in kktc, "KKTC tatilleri Türkiye'ninkiyle karıştı")
+    need("22 iş günü" in use("calendar_days", {"action": "count", "from": "2027-05-01", "to": "2027-05-31", "week": 6, "land": "tr"}), "iş günü yanlış sayıldı")
+    need(wd.add(date(2027, 3, 8), 1) == date(2027, 3, 12) and "12 Mart 2027" in use("calendar_days", {"action": "add", "from": "2027-03-08", "days": 1, "land": "tr"}), "bayramı atlamadı")
+    need("bilmiyorum" in use("calendar_days", {"action": "list", "year": 2040, "land": "tr"}), "bilmediği yılın bayramını söylemedi")
+    return True, "2027 bayramları, KKTC'nin kendi tatilleri ve iş günleri doğru; bilmediği yılı söyledi"
+
+
+@trial("work_plan")
+def _work_plan(tmp):
+    """A programme is made, a delay moves the end only where it should, the chart opens in Excel."""
+    from core import identity
+    tasks = [{"name": "Kazı", "days": 5}, {"name": "Temel", "days": 10, "wait": 7, "after": ["Kazı"]}, {"name": "Kolonlar", "days": 8, "after": ["Temel"]},
+             {"name": "Çevre duvarı", "days": 6, "after": ["Kazı"]}, {"name": "Döşeme", "days": 7, "after": ["Kolonlar", "Çevre duvarı"]}]
+    with patch.object(identity, "data_home", lambda: tmp), patch("actions.file_controller._get_documents", lambda: tmp):
+        said = use("work_plan", {"action": "make", "name": "Deneme villası", "start": "2027-03-01", "tasks": tasks, "land": "tr"}, Screen())
+        need("01.03.2027 – 14.04.2027" in said and "18 iş günü payı" in said, f"program yanlış: {said[:300]}")
+        need("Bitiş değişmedi" in use("work_plan", {"action": "delay", "task": "çevre duvarı", "days": 4}), "payı olan iş bitişi kaydırdı")
+        need("14.04.2027 yerine 17.04.2027" in use("work_plan", {"action": "delay", "task": "temel", "days": 3}), "kritik işin gecikmesi yanlış")
+        need("döngü" in use("work_plan", {"action": "change", "task": "Kazı", "after": ["Döşeme"]}) and "17.04.2027" in use("work_plan", {"action": "show"}), "olmayacak sırayı kabul etti")
+        need("Kazı bitti" in use("work_plan", {"action": "done", "task": "kazı"}), "biteni yazmadı")
+        use("work_plan", {"action": "excel"})
+        from openpyxl import load_workbook
+        sheet = load_workbook(next(tmp.rglob("Deneme villası.xlsx"))).active
+        need(sheet["A3"].value == "Kazı" and sheet["D7"].value.strftime("%d.%m.%Y") == "17.04.2027" and sheet["G3"].fill.fgColor.rgb.endswith("6BAF6B"), "çizelge yanlış")
+        need("kaç gün sürer" in use("work_plan", {"action": "make", "tasks": [{"name": "Sıva"}]}), "süresi söylenmeyen işe süre uydurdu")
+        need("silindi" in use("work_plan", {"action": "remove"}) and "yok" in use("work_plan", {"action": "list"}), "silinmedi")
+    return True, "günler bayram ve pazarları atladı; payı olan işin gecikmesi bitişi kaydırmadı, olmayanınki kaydırdı; Excel çizelgesi açıldı"
+
+
 @trial("special_days")
 def _special_days(tmp):
     """A birthday is told a week before, a day before and on the day, once each; the year turns; 29 February has a day every year."""

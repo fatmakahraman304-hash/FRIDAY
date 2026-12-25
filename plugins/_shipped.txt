@@ -8,6 +8,7 @@ assistant_help.py
 autocad_live.py
 awareness.py
 blender_studio.py
+calendar_days.py
 camera_scan.py
 capabilities.py
 capacity_simulation.py
@@ -95,5 +96,6 @@ whatsapp_call.py
 while_away.py
 window_flash.py
 wiz_light.py
+work_plan.py
 work_status.py
 workspace_mode.py

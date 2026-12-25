@@ -878,6 +878,8 @@ def tests():
         ("Sunum hazırlama", "Günlük araçlar", simple("presentation", {"title": ""}, "Sunum hazırlama", "ne hakkında")),
         ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
         ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),
+        ("Tatil ve iş günü", "Günlük araçlar", simple("calendar_days", {"action": "when"}, "Tatil ve iş günü")),
+        ("İş programı", "Günlük araçlar", simple("work_plan", {"action": "list"}, "İş programı")),
         ("Gider defteri", "Günlük araçlar", simple("expenses", {"action": "summary"}, "Gider defteri")),
         ("Bilgisayar güvenliği", "Günlük araçlar", simple("pc_security", {"action": "status"}, "Bilgisayar güvenliği")),
         ("Alışkanlık takibi", "Günlük araçlar", simple("habits", {"action": "list"}, "Alışkanlık takibi")),
