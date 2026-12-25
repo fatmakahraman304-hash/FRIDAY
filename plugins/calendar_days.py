@@ -5,11 +5,11 @@ PLUGIN = {
     "name": "calendar_days",
     "description": (
         "Resmî tatil, bayram ve iş günü hesabı (Türkiye ve KKTC); tarihleri kendin söyleme, buna sor. 'Bayram ne zaman', '29 Ekim hangi güne geliyor' → when (name); 'bu yılki / 2027 tatilleri' → list (year); "
-        "'martın sonuna kaç iş günü var', 'şu iki tarih arası' → count (from, to); 'sözleşmeden 20 iş günü sonra' → add (from, days; geriye doğru eksi). "
+        "'martın sonuna kaç iş günü var', 'şu iki tarih arası' → count (from, to); 'tatilleri takvimime ekle' → calendar (.ics dosyası); 'sözleşmeden 20 iş günü sonra' → add (from, days; geriye doğru eksi). "
         "Tarihleri YYYY-AA-GG ver. week: 5 = hafta içi, 6 = cumartesi de çalışılıyor (şantiye). Birden çok işin sırası ve bitişi için work_plan."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "when | list | count | add"},
+        "action": {"type": "STRING", "description": "when | list | count | add | calendar"},
         "name": {"type": "STRING", "description": "when: tatilin adı ('kurban', 'ramazan', 'cumhuriyet') ya da bir gün (YYYY-AA-GG); boş = sıradaki tatiller"},
         "year": {"type": "INTEGER", "description": "list: hangi yıl (boş: bu yılın kalanı)"},
         "from": {"type": "STRING", "description": "count / add: ilk gün (boş: bugün)"},
@@ -84,6 +84,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if player is not None and callable(getattr(player, "show_content", None)):
                 player.show_content("RESMÎ TATİLLER", text)
             return text
+        if action == "calendar":
+            from core import calendar_file as cf
+            year = int(number(str(p.get("year") or "")) or today.year + (today.month > 10))
+            rows = wd.spans(year, where)
+            return cf.hand_out([cf.Event(n, a, b if b > a else None) for n, a, b in rows], f"{wd.LANDS[where]} resmî tatilleri {year}") + _tail(wd.doubt(date(year, 1, 1), date(year, 12, 31)))
         first = day_of("from") or (today if not p.get("from") else None)
         if first is None:
             return f"“{p.get('from')}” hangi gün, anlayamadım."
@@ -104,7 +109,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Kaç iş günü?"
             end = wd.add(first, int(n), where, week)
             return f"{_say(first, first)} gününden {abs(int(n))} iş günü {'sonra' if n >= 0 else 'önce'}: {_say(end, end)} ({left(end, today)}; haftada {week} gün, başlangıç günü sayılmadı)." + _tail(wd.doubt(min(first, end), max(first, end)))
-        return "when, list, count ya da add."
+        return "when, list, count, add ya da calendar."
     except (ValueError, OverflowError) as exc:
         return f"Hesaplayamadım: {exc}."
     except Exception as exc:

@@ -53,7 +53,7 @@ PLUGIN = {
                                                     "accept | areas | teach | rules | acad | list | sample | status | env | "
                                                     "open | versions | final | sketch | brief"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
-        "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, Word, Excel, text); empty = the "
+        "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, KML / GeoJSON from TKGM, Word, Excel, text); empty = the "
                                                   "file dropped on FRIDAY's panel"},
         "source": {"type": "STRING", "description": "sketch/brief: camera to read a paper held up to the camera"},
         "request": {"type": "STRING", "description": "design/edit: the user's brief or change, complete, in their words; "
@@ -708,10 +708,27 @@ def material_parts(path: Path | None = None, camera: bool = False) -> tuple[list
         except dxf_read.DxfError as exc:
             print(f"[Mimari] {exc}")
         return parts, path.name
+    from core import geo_parcel
+    if ext in geo_parcel.KINDS or ext == ".json":
+        import io
+
+        from core import arch_drawings
+        lands = geo_parcel.read(path)
+        words = f"MATERIAL ({path.name}), the parcel from the land registry's map, turned into metres:\n{geo_parcel.report(path)}"
+        if land := geo_parcel.parcel(lands):
+            one = next(x for x in lands if not x.line and 30 <= geo_parcel.area(x) <= 500_000)
+            at = geo_parcel.metres(one.rings[0])[1]
+            words += f"\nPARCEL CORNERS (m, y = north): {json.dumps(land)}" + (f"\nLOCATION: latitude {at[1]:.5f}, longitude {at[0]:.5f}" if geo_parcel.in_degrees(one.rings[0]) else "")
+            buf = io.BytesIO()
+            d = geo_parcel.drawing(one)
+            b = d.bounds()
+            arch_drawings.render(d, max(1.0, min(60.0, 1500 / max(b[2] - b[0], b[3] - b[1], 1.0)))).save(buf, "PNG")
+            return [words, types.Part.from_bytes(data=buf.getvalue(), mime_type="image/png")], path.name
+        return [words], path.name
     if ext in TEXT_EXT:
         from core import office_read
         return [f"MATERIAL ({path.name}):\n{office_read.text(path).strip()[:60000]}"], path.name
-    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, DXF, Word, Excel, sunu ya da metin gönder).")
+    raise ValueError(f"{path.name}: bu dosya türünü okuyamıyorum (resim, PDF, DXF, KML ya da GeoJSON, Word, Excel, sunu ya da metin gönder).")
 
 
 def site_from_text(text: str) -> dict | None:

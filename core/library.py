@@ -20,7 +20,7 @@ from core.identity import data_home
 from core.swallowed import note as _swallowed
 
 OFFICE = {".docx", ".docm", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".pptx", ".ppt", ".pps", ".ppsx", ".odp"}
-KINDS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm", ".dxf"} | OFFICE
+KINDS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm", ".dxf", ".eml", ".msg", ".epub"} | OFFICE
 MAX_FILE = 80 * 1024 * 1024
 READER = 2                             # how files are read; one more, and what was read the old way is read again
 MAX_CHARS = 3_000_000                  # of one file
@@ -132,6 +132,12 @@ def read(p: Path):
         drawing = dxf_read.load(p)
         yield "çizimdeki yazılar", dxf_read.words(drawing)
         yield "çizimin özeti", dxf_read.report(drawing)
+    elif kind in (".eml", ".msg"):
+        from core import mail_read
+        yield "e-posta", mail_read.report(mail_read.read(p))
+    elif kind == ".epub":
+        from core import epub_read
+        yield from epub_read.read(p).chapters
     elif kind in (".html", ".htm"):
         from core import page_text
         yield "metin", page_text.read(p.read_bytes()).text

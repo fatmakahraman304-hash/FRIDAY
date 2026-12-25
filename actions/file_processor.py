@@ -67,11 +67,27 @@ def _detect_type(path: Path) -> str:
     if ext in ("txt", "md", "rst", "log"): return "text"
     if ext in ("csv", "tsv"): return "csv"
     if ext in ("xlsx", "xls", "xlsm", "xltx", "xlsb", "ods"): return "excel"
-    if ext == "json":      return "json"
+    if ext == "json":      return "map" if _is_map(path) else "json"
     if ext == "xml":       return "xml"
     if ext in ("pptx", "ppt", "pptm", "ppsx", "pps", "odp"): return "pptx"
-    if ext in ("dxf", "dwg"): return "drawing"
+    if ext == "dxf":       return "drawing"
+    if ext in ("eml", "msg"): return "mail"
+    if ext in ("ics", "ical", "vcs"): return "calendar"
+    if ext in ("kml", "kmz", "geojson", "gpx"): return "map"
+    if ext == "epub":      return "book"
+    if ext in ("srt", "vtt"): return "text"
+    if ext == "vcf":       return "contacts"
     return "unknown"
+
+
+def _is_map(path: Path) -> bool:
+    """The parcel query saves its GeoJSON as .json too."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(3000) + (f.read()[-3000:] if path.stat().st_size < 50_000_000 else b"")
+    except OSError:
+        return False
+    return bool(re.search(rb'"type"\s*:\s*"(?:FeatureCollection|Feature|MultiPolygon|Polygon)"', head)) and b'"coordinates"' in head
 
 
 def _file_size_str(path: Path) -> str:
@@ -104,6 +120,9 @@ def _text_of(path: Path, file_type: str) -> str:
                 return office_read.text(path)
             except office_read.Old as exc:
                 raise Unreadable(f"'{path.name}': {exc}.") from None
+        if file_type == "book":
+            from core import epub_read
+            return "\n\n".join(f"{name}\n{text}" for name, text in epub_read.read(path).chapters)
     except ImportError as exc:
         raise Unreadable(f"gerekli paket kurulu değil: {exc.name}") from exc
     except Unreadable:
@@ -111,7 +130,11 @@ def _text_of(path: Path, file_type: str) -> str:
     except Exception as exc:
         raise Unreadable(f"'{path.name}' açılamadı; bozuk, yarım inmiş ya da parolalı olabilir ({type(exc).__name__}).") from exc
     from core.table import decode
-    return decode(path.read_bytes())
+    text = decode(path.read_bytes())
+    if path.suffix.lower() in (".srt", ".vtt"):                       # subtitles: the words, without their numbers and times
+        text = re.sub(r"(?m)^\s*(?:\d+\s*$|(?:\d+:)?\d+:\d+[.,]\d+\s*-->.*$|WEBVTT.*$|NOTE\b.*$)", "", text)
+        text = re.sub(r"\n{2,}", "\n", re.sub(r"<[^>\n]{1,40}>|\{\\[^}\n]*\}", "", text)).strip()
+    return text
 
 
 def _pdf_text(path: Path) -> str:
@@ -735,6 +758,99 @@ def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
     return f"Unknown archive action: '{action}'. Try: list, extract"
 
 
+def _process_mail(path: Path, action: str, params: dict, speak=None) -> str:
+    """A letter kept as a file: who, when, what, its attachments; they are saved on request, a program among them is not."""
+    from core import mail_read
+    try:
+        if action in ("extract", "save_attachments", "attachments"):
+            done, left = mail_read.save(path, _free_path(path.parent / f"{path.stem} ekleri"))
+            note = f" Not saved: {', '.join(left[:6])} (a program or empty)." if left else ""
+            return (f"Saved {len(done)} attachment(s) to: {done[0].parent}\n" + "\n".join(p.name for p in done[:40]) + note) if done else "No attachment was saved." + note
+        return mail_read.report(mail_read.read(path))[:60_000]
+    except mail_read.MailError as exc:
+        raise Unreadable(f"{exc}.") from None
+
+
+def _process_calendar(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import calendar_file
+    try:
+        return calendar_file.report(calendar_file.read(path))
+    except calendar_file.CalendarError as exc:
+        raise Unreadable(f"{exc}.") from None
+
+
+def _process_map(path: Path, action: str, params: dict, speak=None) -> str:
+    """A parcel from the land registry's query or Google Earth: its area, corners and sides in metres; as a DXF or a picture on request."""
+    from core import geo_parcel
+    try:
+        if action in ("convert", "to_image", "to_dxf"):
+            from core import arch_drawings
+            areas = [x for x in geo_parcel.read(path) if not x.line]
+            if not areas:
+                return "Convert failed: there is no closed area in it."
+            fmt = "dxf" if action == "to_dxf" else str(params.get("format") or ("png" if action == "to_image" else "dxf")).lower().strip(". ")
+            if fmt not in ("dxf", "png", "jpg", "pdf"):
+                return "Convert failed: a map becomes dxf, png, jpg or pdf."
+            sheets, out = [geo_parcel.drawing(x) for x in areas[:40]], _output_path(path, "parsel", f".{fmt}")
+            if fmt == "dxf":
+                arch_drawings.write_dxf(sheets, out)
+            else:
+                from core import pictures
+                size = max(b[2] - b[0] for b in [sheets[0].bounds()])
+                pictures.save(arch_drawings.render(sheets[0], max(1.0, min(60.0, 1800 / max(size, 1.0)))), out)
+            return f"Converted to {fmt.upper()} (metres, north up). Saved: {out.name}\n{geo_parcel.report(path)}"
+        return geo_parcel.report(path)
+    except geo_parcel.GeoError as exc:
+        raise Unreadable(f"{exc}.") from None
+
+
+def _process_book(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import epub_read
+    try:
+        book = epub_read.read(path)
+    except epub_read.BookError as exc:
+        raise Unreadable(f"{exc}.") from None
+    if action in ("", "info", "list"):
+        return (f"“{book.title or path.stem}”" + (f", {book.author}" if book.author else "") + f". {len(book.chapters)} bölüm, yaklaşık {sum(len(t.split()) for _n, t in book.chapters):,} sözcük.\n".replace(",", ".")
+                + "\n".join(f"  {i}. {n}" for i, (n, _t) in enumerate(book.chapters[:80], 1)))
+    return _process_text_doc(path, "book", action, params, speak)
+
+
+def _process_contacts(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import table, whatsapp_contacts
+    people = whatsapp_contacts._vcf(table.decode(path.read_bytes()))
+    if not people:
+        return "No contact with a number in it."
+    return f"{len(people)} numara: " + ", ".join(f"{p['name'] or '(adsız)'} {p['phone']}" for p in people[:30]) + (" …" if len(people) > 30 else "") + "\nWhatsApp rehberine eklemek için: whatsapp import_contacts."
+
+
+def _process_unknown(path: Path, action: str, params: dict, speak=None) -> str:
+    """Named for what it is, with the picture its program left in it. Only a file that is text is given to a model: from anything else it would make something up."""
+    from core import file_kinds
+    said = file_kinds.about(path)
+    if said:
+        if action in ("convert", "to_image", "describe", "preview") and (image := file_kinds.preview(path)) is not None:
+            from core import pictures
+            out = _output_path(path, "onizleme", ".png")
+            pictures.save(image.convert("RGB"), out)
+            return f"{said}\nThe small picture kept inside it: saved as {out.name} ({image.width}x{image.height})."
+        return said
+    with open(path, "rb") as f:
+        head = f.read(200_000)
+    if b"\0" in head[:8000] and head[:2] not in (b"\xff\xfe", b"\xfe\xff") or not head.strip():
+        return f"I do not know this kind of file ({path.suffix or 'no ending'}, {_file_size_str(path)}) and it is not text: nothing in it was read. Ask which program made it."
+    from core.table import decode
+    text = decode(head)
+    seen = text[:5000]
+    if "\ufffd" in seen or sum(c.isprintable() or c in "\r\n\t" for c in seen) < 0.95 * len(seen):
+        return f"I do not know this kind of file ({path.suffix or 'no ending'}, {_file_size_str(path)}) and it is not text: nothing in it was read. Ask which program made it."
+    task = params.get("instruction") or action or "Describe what this file contains and what can be done with it."
+    try:
+        return _gemini_client().generate_content(f"File: {path.name}\nIts beginning:\n{text[:10000]}\n\nTask: {task}").text.strip()
+    except Exception as e:
+        return f"Could not process: {e}\nIts beginning:\n{text[:1500]}"
+
+
 def _process_drawing(path: Path, action: str, params: dict, speak=None) -> str:
     """Somebody's DXF: its layers, areas, dimensions and words; its picture for whoever has no AutoCAD."""
     from core import dxf_read
@@ -762,7 +878,7 @@ from core import outcome
 
 _KIND_TR = {"image": "fotoğrafa", "pdf": "PDF'e", "docx": "Word belgesine", "text": "metne", "csv": "tabloya",
             "excel": "Excel dosyasına", "json": "JSON dosyasına", "xml": "XML dosyasına", "code": "koda",
-            "audio": "ses dosyasına", "drawing": "çizime", "video": "videoya", "archive": "arşive", "pptx": "sunuma"}
+            "audio": "ses dosyasına", "drawing": "çizime", "mail": "e-postaya", "calendar": "takvim dosyasına", "map": "haritaya", "book": "kitaba", "contacts": "rehber dosyasına", "video": "videoya", "archive": "arşive", "pptx": "sunuma"}
 _DO_TR = {"describe": "bakıyorum", "ocr": "yazısını okuyorum", "read": "yazısını okuyorum", "summarize": "özetliyorum",
           "analyze": "inceliyorum", "resize": "boyutlandırıyorum", "compress": "sıkıştırıyorum", "convert": "dönüştürüyorum"}
 
@@ -805,16 +921,6 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
     if player:                                          # the chat shows what a person would say, not a debug line
         player.write_log(_friendly_line(file_type, path.name, action))
 
-    if file_type == "unknown":
-        try:
-            content = path.read_text(encoding="utf-8", errors="ignore")[:10000]
-            model   = _gemini_client()
-            prompt  = f"File: {path.name}\nContent preview:\n{content}\n\nTask: {action or instruction or 'Describe what this file contains and what can be done with it.'}"
-            response = model.generate_content(prompt)
-            return response.text.strip()
-        except Exception as e:
-            return f"Unknown file type ({path.suffix}). Could not process: {e}"
-
     dispatch = {
         "image":   _process_image,
         "pdf":     _process_pdf,
@@ -829,6 +935,12 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         "video":   _process_video,
         "archive": _process_archive,
         "drawing": _process_drawing,
+        "mail": _process_mail,
+        "calendar": _process_calendar,
+        "map": _process_map,
+        "book": _process_book,
+        "contacts": _process_contacts,
+        "unknown": _process_unknown,
         "pptx":    _process_pptx,
     }
 
@@ -858,7 +970,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_processor",
-    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files, old .doc and OpenDocument too (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), CAD drawings .dxf (info: layers, areas, dimensions, texts; convert to png), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
+    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files, old .doc and OpenDocument too (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), CAD drawings .dxf (info: layers, areas, dimensions, texts; convert to png), e-mails .eml/.msg (info; extract = save the attachments), calendar invitations .ics, land parcels .kml/.kmz/.geojson from TKGM or Google Earth (info: area, sides, corners in metres; convert to dxf or png), e-books .epub, contacts .vcf, subtitles; Revit, SketchUp, ArchiCAD, DWG… (info: version; preview = the small picture inside), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
@@ -874,7 +986,7 @@ TOOL = {
             },
             "action": {
                 "type": "STRING",
-                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress (target_mb) | transcribe | info | convert (mp4, gif, mp3)\narchive: list | extract\ndxf: info | analyze | convert (png)\npptx: summarize | extract_text | analyze"
+                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress (target_mb) | transcribe | info | convert (mp4, gif, mp3)\narchive: list | extract\ndxf: info | analyze | convert (png)\neml/msg: info | extract\nics: info\nkml/kmz/geojson: info | convert (dxf, png)\nepub: info | summarize | extract_text\nrvt/skp/dwg…: info | preview\npptx: summarize | extract_text | analyze"
             },
             "instruction": {
                 "type": "STRING",

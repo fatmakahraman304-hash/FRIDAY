@@ -6,11 +6,11 @@ PLUGIN = {
     "description": (
         "İş programı (şantiye ya da proje): işlerin gün sayısından tatilleri atlayarak başlangıç ve bitiş günlerini, hangi işin gecikmesinin bitişi kaydıracağını hesaplar; günleri kendin hesaplama. "
         "Yeni program → make (name, start, tasks). 'Programı göster', 'ne zaman biter', 'şimdi hangi iş var' → show; 'temel 3 gün gecikti' → delay (task, days); 'sıva 6 gün sürsün / kalıptan sonra başlasın' → change; "
-        "'kazı bitti' → done; 'Excel yap', 'çubuk çizelge' → excel; 'programlarım' → list; 'programı sil' → remove. Süreleri kullanıcı söyler: söylemediği işi ve süreyi uydurma, sor. "
+        "'kazı bitti' → done; 'Excel yap', 'çubuk çizelge' → excel; 'telefonumun takvimine ekle' → calendar (.ics dosyası); 'programlarım' → list; 'programı sil' → remove. Süreleri kullanıcı söyler: söylemediği işi ve süreyi uydurma, sor. "
         "Tek bir teslim tarihi için deadlines."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "make | show | delay | change | done | excel | list | remove"},
+        "action": {"type": "STRING", "description": "make | show | delay | change | done | excel | calendar | list | remove"},
         "name": {"type": "STRING", "description": "Programın adı: 'Villa kaba inşaat' (tek program varsa boş kalabilir)"},
         "start": {"type": "STRING", "description": "make: ilk gün YYYY-AA-GG (boş: bugün); change: işin en erken başlayacağı gün"},
         "tasks": {"type": "ARRAY", "description": "make: işler, söylenen sırayla. Hiçbirinde after yoksa hepsi sırayla yapılır.", "items": {"type": "OBJECT", "properties": {
@@ -90,8 +90,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return shown(plan, done, (f"“{old}” duruyor; bunu “{name}” adıyla yazdım.\n" if old else "") + ("İşleri söylediğin sırayla, birbiri ardına koydum.\n" if chained else ""))
             if action == "list":
                 return "\n".join(f"{n}: {_d(max(r['end'] for r in wp.days_of(x)))} biter, {sum(t['done'] for t in x['tasks'])}/{len(x['tasks'])} iş bitti" for n, x in plans.items()) or "Kayıtlı iş programı yok."
-            if action not in ("show", "delay", "change", "done", "excel", "remove"):
-                return "make, show, delay, change, done, excel, list ya da remove."
+            if action not in ("show", "delay", "change", "done", "excel", "calendar", "remove"):
+                return "make, show, delay, change, done, excel, calendar, list ya da remove."
             if not plans:
                 return "Kayıtlı iş programı yok. İşleri ve kaçar gün süreceklerini söyle, kurayım."
             hits = pick(name, list(plans)) if name else list(plans)
@@ -103,6 +103,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if action == "excel":
                 from actions.file_controller import _get_documents
                 return f"{len(plan['tasks'])} iş çizelgeye yazıldı. Dosya: {wp.write_xlsx(plan, _get_documents() / 'FRIDAY' / 'İş programı')}"
+            if action == "calendar":
+                from core import calendar_file as cf
+                return cf.hand_out([cf.Event(r["name"], r["begin"], r["end"] if r["end"] > r["begin"] else None, note=f"{plan['name']}, {r['days']} iş günü" + ("; gecikirse bitiş kayar" if r["critical"] else ""))
+                                    for r in wp.days_of(plan) if not r["done"]], plan["name"])
             if action == "remove":
                 wp.save({n: x for n, x in plans.items() if n != plan["name"]})
                 return f"“{plan['name']}” silindi."

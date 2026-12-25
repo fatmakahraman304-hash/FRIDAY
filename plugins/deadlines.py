@@ -8,12 +8,12 @@ PLUGIN = {
     "name": "deadlines",
     "description": (
         "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'teslimlerim', 'neye kaç gün kaldı' → list; "
-        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done. "
-        "action: add | list | plan | done. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
+        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done; 'teslimleri telefonumun takvimine ekle' → calendar (.ics dosyası). "
+        "action: add | list | plan | done | calendar. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
         "Saatli tek bir hatırlatma için bunu değil reminder aracını kullan."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "add | list | plan | done"},
+        "action": {"type": "STRING", "description": "add | list | plan | done | calendar"},
         "name": {"type": "STRING", "description": "Neyin teslimi: 'villa projesi', 'ruhsat dosyası'"},
         "date": {"type": "STRING", "description": "add: teslim günü, YYYY-MM-DD"},
     }, "required": ["action"]},
@@ -73,10 +73,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             old = next((e[0] for e in items if _fold(e[0]) == _fold(name)), name)     # the same project keeps its one entry
             mm.remember(dl.PREFIX + old, day.isoformat(), "notes")
             return f"Yazıldı: {old} teslimi {dl.say_day(day)}, {dl.left(day, today)}."
-        if action not in ("list", "plan", "done"):
-            return "add, list, plan ya da done."
+        if action not in ("list", "plan", "done", "calendar"):
+            return "add, list, plan, done ya da calendar."
         if not items:
             return "Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim."
+        if action == "calendar":
+            from core import calendar_file as cf
+            return cf.hand_out([cf.Event(f"Teslim: {n}", d, alarm=900) for n, d in items], "Teslimler")
         if action == "list":
             text = "\n".join(f"{n}: {dl.say_day(d)} — {dl.left(d, today)}" for n, d in items)
             _show(player, "TESLİMLER", text)

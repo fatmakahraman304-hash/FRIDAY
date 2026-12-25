@@ -28,8 +28,9 @@ class Locked(Old):
 
 
 # ── the container: a small file system inside the file ───────────────────────
-def streams(data: bytes) -> dict[str, bytes]:
-    """{name in small letters: content}; the outermost one wins where a name comes twice (an embedded document has the same names)."""
+def streams(data: bytes, whole: bool = False) -> dict[str, bytes]:
+    """{name in small letters: content}; the outermost one wins where a name comes twice (an embedded document has the same names).
+    whole=True: every one of them under its full way, "folder/name"."""
     if data[:8] != MAGIC:
         raise Old("Office 97-2003 dosyası değil")
     if len(data) < 512 or data[30] not in (9, 12) or data[32] != 6:
@@ -74,19 +75,19 @@ def streams(data: bytes) -> dict[str, bytes]:
         raise Old("dosya bozuk ya da yarım inmiş")
     pool = chain(entries[0][5], fat, sector)
     out: dict[str, bytes] = {}
-    todo, been = [(entries[0][4], 0)], set()
+    todo, been = [(entries[0][4], 0, "")], set()
     found = []
     while todo:
-        n, deep = todo.pop()
+        n, deep, way = todo.pop()
         if n >= len(entries) or n in been:
             continue
         been.add(n)
         name, kind, left, right, child, start, length = entries[n]
-        todo += [(left, deep), (right, deep)]
+        todo += [(left, deep, way), (right, deep, way)]
         if kind == 1:
-            todo.append((child, deep + 1))
+            todo.append((child, deep + 1, f"{way}{name}/"))
         elif kind == 2:
-            found.append((deep, name, start, length))
+            found.append((deep, way + name if whole else name, start, length))
     for _deep, name, start, length in sorted(found, key=lambda f: f[0]):
         name = name.lower()                                            # some writers put "BOOK" or "worddocument"
         if name not in out:
