@@ -310,7 +310,9 @@ def _c(fn):
     try:
         return fn(cc, _client())
     except cc.ConnectError as exc:
-        raise ComposioError(str(exc)) from None
+        err = ComposioError(str(exc))
+        err.reply = exc.reply
+        raise err from None
 
 
 def _c_search(use_case: str) -> dict:
@@ -368,14 +370,26 @@ def _save_account(toolkit: str, account: str) -> None:
 
 _ID_KEYS = re.compile(r'"(?:connected_?account_?id|account_?id|accountId|connectedAccountId|nanoid|id)"\s*:\s*"([^"]{4,80})"')
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_WORDED = re.compile(r"\b([a-z0-9]+_[a-z]+-[a-z]+(?:-[a-z]+)*)\b")          # an id made of words, "gmail_brown-fox"
+_ALIAS = re.compile(r'\balias"?\s*[:=]\s*"([^"]{2,60})"')
+READ_WORDS = ("LIST", "FETCH", "GET", "SEARCH", "FIND", "READ")
+WRITE_WORDS = ("SEND", "CREATE", "DELETE", "UPDATE", "INSERT", "ADD", "REMOVE", "MOVE", "PATCH", "POST", "REPLY",
+               "UPLOAD", "SHARE", "ARCHIVE", "TRASH", "MODIFY", "SET", "WRITE", "EXECUTE", "RUN")
+
+
+def only_reads(tool_slug: str) -> bool:
+    """Does the tool's own name say that it only looks? (GOOGLECALENDAR_LIST_CALENDARS: yes; GMAIL_SEND_EMAIL: no.)"""
+    words = str(tool_slug).upper().split("_")
+    return any(w in words for w in READ_WORDS) and not any(w in words for w in WRITE_WORDS)
 
 
 def account_candidates(*blobs) -> list[str]:
-    """Every way a connected account is named in Composio's replies: ca_… ids first, then other
-    account ids, then e-mail addresses (the multi-account error lists the accounts it found)."""
+    """Every way a connected account is named in Composio's replies: ca_… ids first, then other account ids and the names the
+    owner gave them, then e-mail addresses (the multi-account error lists the accounts it found)."""
     text = " ".join(json.dumps(b, default=str) if not isinstance(b, str) else b for b in blobs)
     out: list[str] = []
-    for group in (re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", text), _ID_KEYS.findall(text), _EMAIL.findall(text)):
+    text = text.replace('\\"', '"')                      # an answer inside an answer
+    for group in (re.findall(r"\b(ca_[A-Za-z0-9_-]{6,})", text), _ID_KEYS.findall(text), _WORDED.findall(text), _ALIAS.findall(text), _EMAIL.findall(text)):
         for v in group:
             if v not in out and not v.startswith(("tool_", "COMPOSIO", "http")):
                 out.append(v)
@@ -398,7 +412,8 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
     except ComposioError as exc:
         # Composio sends a failed tool back as an error whose text is the reply itself:
         # read it like a reply, so two accounts or a missing id are handled the same way
-        data = _error_reply(str(exc))
+        # (the whole of it: the accounts stand behind the words that fit into a message, and were cut off)
+        data = _error_reply(getattr(exc, "reply", None)) or _error_reply(str(exc))
         if data is None:
             raise
     result = _c_result(data)
@@ -409,6 +424,11 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
         tried, ids = [], account_candidates(data) or account_candidates(_account_ids(tk))
         if not ids:
             ids = _account_ids(tk)
+        if ids and not only_reads(tool_slug):
+            # A mail or an event put into whichever account happens to answer is not what was asked for: the owner says which
+            result["error"] = (f"{tk} uygulamasına birden çok hesap bağlı ({', '.join(ids[:4])}) ve hangisinin kullanılacağı seçilmemiş; "
+                               "hiçbir şey yapılmadı. Kullanıcıya hangi hesabı istediğini sor, sonra action='account' ile kaydet.")[:400]
+            return result
         for cand in ids[:4]:
             if cand == account:
                 continue
@@ -427,6 +447,12 @@ def _c_execute(tool_slug: str, arguments: dict | None = None, _retry: bool = Tru
     return result
 
 
+def account_of(tool_slug: str) -> str:
+    """The account chosen for the tool's app, "" when there is only one or none was chosen."""
+    tk = _toolkit_of(tool_slug)
+    return str(_ACCOUNTS.get(tk) or _saved_accounts().get(tk, ""))
+
+
 def choose_account(toolkit: str, account: str) -> None:
     """The owner says which account to use for an app connected more than once."""
     tk = str(toolkit).strip().lower()
@@ -434,8 +460,15 @@ def choose_account(toolkit: str, account: str) -> None:
     _save_account(tk, _ACCOUNTS[tk])
 
 
-def _error_reply(text: str):
-    """The JSON reply inside an error's text ('COMPOSIO_MULTI_EXECUTE_TOOL: {...}'), or None."""
+def _error_reply(text):
+    """The JSON reply inside an error's text ('COMPOSIO_MULTI_EXECUTE_TOOL: {...}'), or None. An answer that is already read is
+    taken as it is."""
+    if isinstance(text, dict):
+        if isinstance(text.get("data"), dict) and "results" in text["data"]:
+            return text["data"]
+        return text if "results" in text or "error" in text else None
+    if not isinstance(text, str):
+        return None
     start = text.find("{")
     if start < 0:
         return None

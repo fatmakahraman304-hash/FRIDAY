@@ -166,13 +166,13 @@ def check_packages():
 
 
 NET_BLIP = re.compile(r"gaierror|getaddrinfo failed|Name or service not known|timed out|Temporary failure in name"
-                      r"|ConnectionResetError|RemoteDisconnected|Network is unreachable|No route to host", re.I)
+                      r"|ConnectionResetError|RemoteDisconnected|Network is unreachable|No route to host"
+                      r"|\bConnectError|\bConnectTimeout|\bReadTimeout|\bWriteTimeout|All connection attempts failed", re.I)
 
 
 # The voice session being closed by Google after a quiet spell (1008 "client inactivity",
 # 1011 deadline, a keepalive timeout) is routine: FRIDAY reconnects by herself.
-SESSION_RESTART = re.compile(r"client inactivity|1008 None|keepalive ping timeout|1011 .*deadline|"
-                             r"Deadline expired before operation could complete|1000 \(OK\)", re.I)
+from core.session_record import ROUTINE as SESSION_RESTART      # noqa: E402
 
 
 def check_errors():
@@ -191,7 +191,7 @@ def check_errors():
         if net:
             notes.append(f"{len(net)} kısa internet kesintisi")
         if restarts:
-            notes.append(f"{len(restarts)} kez ses oturumu sessizlikten kapanıp kendiliğinden yenilendi")
+            notes.append(f"{len(restarts)} kez ses oturumu kapanıp kendiliğinden yenilendi")
         if notes:
             return OK, "FRIDAY hatası yok; son 24 saatte " + ", ".join(notes), ""
         return OK, "Son 24 saatte kayda geçen hata yok", ""

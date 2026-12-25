@@ -63,6 +63,32 @@ class SideBySide(unittest.TestCase):
         self.assertEqual(sorted(dealt), sorted([*trials.load(), *trials._apart()]))
 
 
+class Theirs(unittest.TestCase):
+    """What the user taught her, and the projects made on their computer, are not holes in FRIDAY's own trials."""
+
+    def test_a_learned_tool_is_not_counted(self):
+        from core import feature_catalog as fc
+        with mock.patch.object(fc, "declarations", lambda: {"lamp": "{}", "satranc_oyna": "{}"}), mock.patch.object(fc, "learned", lambda: {"satranc_oyna"}):
+            self.assertEqual(set(ac.tools()), {"lamp"})
+
+    def test_a_project_of_the_user_is_not_counted(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("memory/bank.py", "memory/workspace/projects/ab12/oyun.py"):
+                (Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / name).write_text("def x():\n    pass\n", encoding="utf-8")
+            with mock.patch.object(ac, "ROOT", Path(d)):
+                self.assertEqual(set(ac.functions.__wrapped__()), {"memory/bank.py"})
+
+    def test_which_tools_are_learned(self):
+        from core import feature_catalog as fc, plugin_loader as pl
+        rows = [{"name": "satranc_oyna", "external": True}, {"name": "chess", "external": False}]
+        with mock.patch.object(pl.PluginRegistry, "list_for_ui", lambda _s: rows), mock.patch.object(fc, "_LEARNED", set()):
+            fc.declarations.__wrapped__()
+            self.assertEqual(fc._LEARNED, {"satranc_oyna"})
+
+
 class Honest(unittest.TestCase):
     def test_every_exception_is_a_real_file_with_a_reason(self):
         for name, why in ac.NOT_HERE.items():

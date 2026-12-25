@@ -186,6 +186,26 @@ class OwnTests(unittest.TestCase):
         self.assertEqual(row[0], "fail")
         self.assertIn("test_a", row[1])
 
+    def test_the_long_files_start_first_and_the_audit_leaves_out_what_it_tries_itself(self):
+        there = {p.stem for p in (st.ROOT / "tests").glob("test_*.py")}
+        self.assertFalse(set(st.LONGEST + st.IN_THE_AUDIT) - there)
+        jobs = st._jobs(sorted(there), st.IN_THE_AUDIT)
+        self.assertEqual(jobs[0], ["tests.test_ui_tour"])
+        self.assertEqual(sorted(m for j in jobs for m in j), sorted(f"tests.{n}" for n in there - set(st.IN_THE_AUDIT)))
+        with mock.patch.object(st, "run", return_value={"skipped_run": True}) as run:
+            st.audit_row()
+        self.assertEqual(run.call_args.kwargs["leave_out"], st.IN_THE_AUDIT)
+
+    def test_the_longest_check_is_the_first_of_the_audit(self):
+        self.assertIn(sa.OWN_TESTS, [title for title, _fn in sa.CODE])
+        order = []
+
+        def row(name):
+            return lambda: (order.append(name), sa._r(sa.OK, name))[1]
+        rows = sa._run(None, None, False, 20, 1, [("g", "a", row("a")), ("g", "b", row("b")), ("g", sa.OWN_TESTS, row("own"))])
+        self.assertEqual(order, ["own", "a", "b"])
+        self.assertEqual([r["title"] for r in rows], ["a", "b", sa.OWN_TESTS])     # shown where it belongs
+
     def test_what_ran_counts_when_the_time_is_up(self):
         with mock.patch.object(st, "ONE_JOB", 3.0):
             res, row = self.run_on({"a": "pass", "b": "time.sleep(60)", "c": "pass"})

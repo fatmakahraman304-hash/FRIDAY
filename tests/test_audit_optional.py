@@ -98,7 +98,7 @@ class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
         from unittest import mock
         from core import logbook
         from plugins import self_check
-        lines = ["2026-12-14 07:00:00 HATA socket.gaierror: [Errno 11001] getaddrinfo failed"] * 3
+        lines = ["2026-12-14 07:00:00 HATA socket.gaierror: [Errno 11001] getaddrinfo failed"] * 3 + ["2026-12-25 20:00:00 [Gemini] gemini-flash-lite-latest: ConnectError"]
         with mock.patch.object(logbook, "recent_errors", return_value=lines):
             status, text, _fix = self_check.check_errors()
         self.assertEqual(status, self_check.OK)

@@ -645,7 +645,8 @@ def t_arch_from_brief():
     rooms = len(plan.get("rooms") or []) + sum(len(v) for v in (plan.get("floor_rooms") or {}).values())
     if floors != 2 or rooms < 5 or not plan.get("site"):
         return _r(WARN, f"Ödev okundu ama eksik anlaşıldı: {floors} kat, {rooms} oda, arsa {'var' if plan.get('site') else 'yok'}")
-    return _r(OK, f"Ödev metninden proje: {floors} kat, {rooms} mahal, arsa ve çekmelerle; {n} pafta çizildi")
+    how = " · planı FRIDAY kendisi kurdu (modelin planı tutmadı ya da model cevap vermedi)" if plan.get("fallback") else ""
+    return _r(OK, f"Ödev metninden proje: {floors} kat, {rooms} mahal, arsa ve çekmelerle; {n} pafta çizildi{how}")
 
 
 def t_arch_from_sketch():
@@ -908,6 +909,13 @@ def t_autocad():
               + ("; DWG'ye çevirme konsolu da hazır" if found.get("console") else ""))
 
 
+def t_autocad_status():
+    said = call("autocad_live", {"action": "status"})
+    if "bulunamadı" in said:                          # not a fault: it is not on this computer, and FRIDAY said so
+        return _r(SKIP, "AutoCAD kurulu değil; FRIDAY bunu doğru söyledi, çizimleri DXF hazırlar")
+    return judge(said, "AutoCAD durumu")
+
+
 def t_autocad_live():
     """With AutoCAD installed: a new drawing, one line drawn through COM, counted, closed without saving."""
     from core.com_apps import WINDOWS, with_app
@@ -1037,9 +1045,6 @@ def t_voice_engines():
 
 
 # ── Composio: Gmail ve bütün uygulamalar ──────────────────────────────────────
-READ_WORDS = ("LIST", "FETCH", "GET", "SEARCH", "FIND", "READ")
-WRITE_WORDS = ("SEND", "CREATE", "DELETE", "UPDATE", "INSERT", "ADD", "REMOVE", "MOVE", "PATCH", "POST", "REPLY",
-               "UPLOAD", "SHARE", "ARCHIVE", "TRASH", "MODIFY", "SET", "WRITE", "EXECUTE", "RUN")
 APP_LABELS = {"gmail": "Gmail", "googlecalendar": "Google Takvim", "googledocs": "Google Dokümanlar",
               "googledrive": "Google Drive", "googlesheets": "Google E-Tablolar", "notion": "Notion"}
 
@@ -1051,11 +1056,12 @@ FIRST_READ = {"googlesheets": ("GOOGLESHEETS_SEARCH_SPREADSHEETS", "GOOGLESHEETS
 
 def _read_only_tools(tools: list) -> list:
     """Safe reading tools, the ones that need no id first (list/search before get-one-thing)."""
+    from core import composio
     out = []
     for t in tools:
         slug = str(t.get("slug", "")).upper()
         words = slug.split("_")
-        if any(w in words for w in WRITE_WORDS) or not any(w in words for w in READ_WORDS):
+        if not composio.only_reads(slug):
             continue
         if "*" in str(t.get("inputs", "")):
             continue                      # needs an argument we cannot know
@@ -1232,7 +1238,7 @@ def tests():
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
         ("AutoCAD canlı (çizgi + 3B katı)", "Mimari ve AutoCAD", t_autocad_live),
-        ("AutoCAD durumu", "Mimari ve AutoCAD", lambda: judge(call("autocad_live", {"action": "status"}), "AutoCAD durumu")),
+        ("AutoCAD durumu", "Mimari ve AutoCAD", t_autocad_status),
         ("Photoshop canlı (belge + katman)", "Photoshop", t_photoshop_live),
         ("Photoshop durumu", "Photoshop", lambda: judge(call("photoshop", {"action": "status"}), "Photoshop durumu")),
         ("Photoshop kısayolları", "Photoshop",

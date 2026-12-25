@@ -524,6 +524,19 @@ class Workspace:
                                      "tsc", "vitest", "jest"} for t in args[:3])
         return False
 
+    def own_check(self) -> str:
+        """The command FRIDAY tries the changed code with when the model will not: its tests, else the one program it wrote. "" when
+        neither is clear — a guess that runs the wrong thing would prove nothing."""
+        changed = sorted(p for p in self.changed if p.endswith(".py") and (self.root / p).is_file())
+        quoted = lambda p: f'"{p}"' if " " in p else p                                     # noqa: E731
+        tests = [p for p in changed if Path(p).name.startswith("test_") or p.startswith("tests/")]
+        if tests:
+            return " && ".join("python -m unittest " + quoted(p) for p in tests[:5]) if all("unittest" in (self.root / p).read_text(encoding="utf-8", errors="replace") for p in tests) \
+                else "python -m pytest -q"
+        named = [p for p in changed if Path(p).name in ("main.py", "app.py", "run.py", "__main__.py")]
+        one = named[0] if named else changed[0] if len(changed) == 1 else ""
+        return "python " + quoted(one) if one else ""
+
     def _resolve_python(self, executable: str) -> str:
         if executable not in {"python", "python.exe", "python3", "py", "py.exe"}:
             return executable
@@ -1257,7 +1270,7 @@ def _run(folder: Path, task: str, log=print, brain_list: list | None = None, max
     idle = 0
     short_retries = 0
     last_error = ""
-    finish_retries = 0
+    finish_retries, tried_by_friday = 0, ""
     previous_tool = ""
     repeated_tool = 0
     review_nudged = False
@@ -1348,6 +1361,13 @@ def _run(folder: Path, task: str, log=print, brain_list: list | None = None, max
                         raise RuntimeError(
                             "Kod ajanı değişiklikleri test etmeden bitirmek istedi. "
                             "Görev doğrulanamadı.")
+                    if finish_retries == 2 and (own := ws.own_check()):       # asked once and did not: FRIDAY tries it herself
+                        log(f"  Model denemedi; FRIDAY kendisi çalıştırıyor: {own}")
+                        said = ws.call("run", {"command": own, "timeout": 60})
+                        tried_by_friday = own if ws.test_passed and not ws.dirty_since_test else ""
+                        problem = (f"Sen denemeyince FRIDAY '{own}' komutunu kendisi çalıştırdı:\n{said[-3000:]}\n"
+                                   + ("Çıktı görevde istenene uyuyorsa finish çağır; uymuyorsa düzelt ve yeniden çalıştır."
+                                      if tried_by_friday else "Çalışmadı. Düzelt, run ile yeniden dene, sonra finish çağır."))
                     history.append({"role": "tool", "id": c["id"], "name": "finish",
                                     "result": problem})
                     continue
@@ -1376,6 +1396,8 @@ def _run(folder: Path, task: str, log=print, brain_list: list | None = None, max
                     log("  İkinci görüş: ciddi sorun yok.")
                 summary = str((c.get("args") or {}).get("summary") or text
                               or "İş bitti.").strip()
+                if tried_by_friday and not ws.dirty_since_test:
+                    summary += f" (Kodu yazan model denemedi; FRIDAY kendisi çalıştırdı, hatasız bitti: {tried_by_friday})"
                 return summary
             signature = json.dumps([c["name"], c.get("args") or {}],
                                    ensure_ascii=False, sort_keys=True, default=str)

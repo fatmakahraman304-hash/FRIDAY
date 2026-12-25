@@ -740,9 +740,10 @@ def code_hints():
     return _r(OK, "Denetimin ve araçların bütün 'Ayarlar → …' tarifleri var olan sayfaları gösteriyor")
 
 
+OWN_TESTS = "FRIDAY'ın kendi testleri (2.000+, temiz kopyada)"
 CODE = (("Bütün kod derleniyor", code_compile), ("Bütün araçlar yükleniyor", code_tools),
         ("Sohbete teknik satır düşmüyor", chat_lines),
-        ("FRIDAY'ın kendi testleri (2.000+, temiz kopyada)", lambda: __import__("core.self_tests", fromlist=["x"]).audit_row()),
+        (OWN_TESTS, lambda: __import__("core.self_tests", fromlist=["x"]).audit_row()),
         ("Yol tarifleri güncel", code_hints))
 
 
@@ -999,7 +1000,8 @@ def _run(progress, registry, components, timeout, workers, items) -> list[dict]:
         return {"group": group, "title": title, "status": status, "detail": detail, "fix": fix,
                 "seconds": round(time.monotonic() - started, 2)}
 
-    futures = {pool.submit(one, *item): item for item in items}
+    # The longest check starts first. In its place in the list it began when the others were done, and the time was up.
+    futures = {pool.submit(one, *item): item for item in sorted(items, key=lambda i: i[1] != OWN_TESTS)}
     try:
         for fut in cf.as_completed(futures, timeout=timeout):
             row = fut.result()

@@ -771,6 +771,28 @@ farkından. Her metin dosyasının harfleri adıyla yazılıyor ve bir test bunu
 
 Bunlar taklitle ve GitHub'ın gerçek Windows'unda denendi. Gerçek Wi-Fi düğmesi, gerçek Bluetooth ve evdeki telefon ancak sahibinin bilgisayarında denenebilir (`LAPTOP-DENEMESI.md`, 16. adım).
 
+## Döngü 36 — Sahibinin bilgisayarındaki ilk denetim (25.12.2026)
+
+Hepsi birleştikten sonra denetim ilk kez onun bilgisayarında koştu. Kırmızı ve sarı satırların nedeni tek tek bulundu.
+
+**Gerçek hatalar.**
+
+| Satır | Neden | Şimdi |
+|---|---|---|
+| Uçuş arama | Tek yön istenince sayfa gidiş dönüş açılıyor, fiyat iki yönün fiyatı oluyordu. Dönüş günü, kişi sayısı ya da sınıf söylenince sayfa hiç anlamıyordu. Beş saniye sonra, ne varsa o okunuyordu; model kotası bitince hiçbir şey okunamıyordu | Adres sayfanın kendi koduyla kuruluyor, liste gelene kadar bekleniyor, uçuşlar modelsiz okunuyor (`core/flight_page.py`). Aradaki trenler uçak sayılmıyor; fiyatın kaç kişi ve hangi yön için olduğu söyleniyor |
+| Google Takvim | İki hesap bağlı. Hesap adları cevabın sonundaydı, cevap 240 harfte kesiliyordu | Cevabın tamamı okunuyor. Okuma işi için çalışan hesap seçiliyor; **yazma işinde seçilmemiş hesaba hiçbir şey yazılmıyor**, hangisi diye soruluyor |
+| Le Chat | Site "Vibe" oldu; açılan duyuru yazı kutusunu örtüyordu | Duyuru kapatılıyor; satın alma, giriş ve sözleşme düğmelerine basılmıyor |
+| Gemini ile resim | İstek gitmeden bekleniyordu | İsteğin gittiği görülüyor; gitmediyse hemen söyleniyor |
+| Kod ajanı | Model denemeden bitirmek isteyince iş atılıyordu | FRIDAY kendisi deniyor ve bunu özette söylüyor |
+| Ödevden proje | Model odaları duvarların dışına taşırınca hiçbir şey çizilmiyordu | Ölçeği kaymış plan duvarların içine alınıyor; olmazsa yalnız yazılı ödevde FRIDAY'ın kendi planı çiziliyor ve öyle olduğu söyleniyor |
+| Arka plan görevleri | Ses hattına bağlıydılar; hat kopunca duruyorlardı | FRIDAY açık olduğu sürece çalışıyorlar, biri düşerse yeniden başlıyor |
+
+**Denetimin kendi hataları.** Dört araca konu verilmeden "çalış" deniyordu; şimdi geçici dosyalarla gerçekten iş yapıyorlar. Ses göstergesi denemesi bilgisayarın gerçek sesini okuyordu. Kendi testleri en sona kalıp süreyi aşıyordu; şimdi ilk
+başlıyor ve denetimin zaten yaptığı denemeleri bir daha yapmıyor. FRIDAY'ın kendi atlattığı kopmalar kırmızı değil sarı. Kapsam satırı sahibinin öğrettiği araçları ve kendi projelerini saymıyor.
+
+Uçuş sayfasının adresi ve dizilişi sahibinin Chrome'unda gerçek sayfada görüldü. Le Chat'in duyurusunu kapatmak da orada görüldü; cevabının okunması denenmedi. İki takvimli gerçek hesap, gerçek Gemini resmi ve arka plan görevleri onun
+bilgisayarında yeniden denetlenecek.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

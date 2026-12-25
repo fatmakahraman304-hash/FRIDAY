@@ -49,7 +49,13 @@ def _count(word):
     return int(word) if word.isdigit() else _NUM.get(word.lower())
 
 
+def _small(text) -> str:
+    """Small letters as in Turkish: "İki" becomes "iki" (lower() makes two letters of the "İ", and the number's name is not found)."""
+    return str(text or "").replace("İ", "i").replace("I", "ı").lower()
+
+
 def floors_in(text: str) -> int | None:
+    text = _small(text)
     m = re.search(_COUNT + r"\s*-?\s*kat", text, re.I)
     if m:
         return _count(m.group(1))
@@ -75,6 +81,7 @@ def size_in(text: str) -> tuple[float, float] | None:
 
 
 def beds_in(text: str) -> int | None:
+    text = _small(text)
     m = re.search(r"\b(\d)\s*(?:\+|artı)\s*1\b", text)
     if m:
         return int(m[1])
@@ -83,6 +90,7 @@ def beds_in(text: str) -> int | None:
 
 
 def _has(text, *words):
+    text = _small(text)
     return any(re.search(r"\b" + w, text, re.I) for w in words)
 
 

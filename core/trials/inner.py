@@ -172,7 +172,11 @@ def _cards(_tmp):
     ends = {said: hc.card_for("open_app", {"app_name": "Blender"}, "end", said, "1") for said in ("Blender açıldı.", "status=failed: bulunamadı", "STILL RUNNING")}
     need(start["id"] == "1" and start["state"] == "running" and "Blender" in start["detail"], f"başlangıç kartı yanlış: {start}")
     need([c["state"] for c in ends.values()] == ["ok", "fail", "waiting"], f"bitiş kartı yanlış: {ends}")
-    need(hc.card_for("computer_settings", {"action": "volume_set", "value": 40}, "end", "Volume set to 40%")["value"] == 40, "ses göstergesi yanlış")
+    from actions import computer_settings as cs                   # the card shows what the computer says, not what was asked for
+    for says, shown in ((55, 55), (None, 40)):
+        with patch.object(cs, "volume_get", lambda says=says: says):
+            card = hc.card_for("computer_settings", {"action": "volume_set", "value": 40}, "end", "Volume set to 40%")
+        need(card["value"] == shown, f"ses göstergesi yanlış: {card}")
     need(hc.log_cards("sıradan bir satır") == [], "her satıra kart çıkıyor")
     return True, "başlayan iş kartı aynı kartta bitti, olmadı ve sürüyor olarak döndü"
 

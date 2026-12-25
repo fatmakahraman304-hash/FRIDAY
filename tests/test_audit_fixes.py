@@ -48,6 +48,47 @@ class Accounts(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("birden çok hesap", r["error"])
 
+    def _whole(self, slug, names):
+        """Composio's failed answer as it comes: the names stand far behind the words that fit into a message."""
+        from core import composio_connect as cc
+        answer = {"successful": False, "data": {"results": [{"error": "Multiple googlecalendar accounts connected. " + "Choose one. " * 60 + names}]}}
+        asked = []
+
+        class Line:
+            key, search_session = "ck_x", ""
+
+            def schema(self, _name):
+                return {}
+
+            def call(self, name, args):
+                account = args["tools"][0].get("connected_account_id", "")
+                asked.append(account)
+                if not account:
+                    raise cc.ConnectError(f"{name}: {cc._short(answer)}", answer)
+                return {"results": [{"response": {"successful": True, "data": {"items": []}}}]}
+        with mock.patch.object(composio, "_client", return_value=Line()), mock.patch.object(composio, "_saved_accounts", return_value={}):
+            return composio._c_execute(slug, {}), asked
+
+    def test_the_names_behind_a_long_answer_are_found(self):
+        for names, first in (("ca_first123, ca_second456", "ca_first123"), ('{"id": "googlecalendar_brown-fox"}', "googlecalendar_brown-fox"),
+                             ("googlecalendar_brown-fox (work)", "googlecalendar_brown-fox"), ('alias: "is hesabim"', "is hesabim"), ("a@example.com", "a@example.com")):
+            composio._ACCOUNTS.clear()
+            with self.subTest(names):
+                r, asked = self._whole("GOOGLECALENDAR_LIST_CALENDARS", names)
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(asked, ["", first])
+
+    def test_nothing_is_written_into_an_account_nobody_chose(self):
+        r, asked = self._whole("GOOGLECALENDAR_CREATE_EVENT", "ca_first123, ca_second456")
+        self.assertFalse(r["ok"])
+        self.assertEqual(asked, [""])
+        self.assertIn("ca_first123, ca_second456", r["error"])
+        self.assertIn("hangi hesabı", r["error"])
+        with mock.patch.object(composio, "_save_account"):
+            composio.choose_account("googlecalendar", "ca_second456")
+        r, asked = self._whole("GOOGLECALENDAR_CREATE_EVENT", "ca_first123, ca_second456")
+        self.assertEqual((r["ok"], asked, composio.account_of("GOOGLECALENDAR_CREATE_EVENT")), (True, ["ca_second456"], "ca_second456"))
+
     def test_execute_args_name_the_account(self):
         from core import composio_connect as cc
         client = mock.Mock()

@@ -1,5 +1,7 @@
 # Main'e alma sırası
 
+> 25.12.2026: aşağıdakilerin hepsi #451 ve #452 ile main'e alındı. Bu sayfa nasıl yapıldığının kaydıdır.
+
 Yalnız sahibi evdeyken ve "al" dediğinde. Her çalışma ayrı PR'da bekler; sağlamlaştırma turları zincirdir, en yenisi öncekilerin hepsini içerir.
 
 1. **Sağlamlaştırma:** açık olan en yüksek numaralı `friday/saglamlastir-N` PR'ı (#427'den bu yana bütün turlar içinde).

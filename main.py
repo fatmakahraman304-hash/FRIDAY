@@ -2561,8 +2561,12 @@ class FridayLive:
                     text = away.greeting_instruction(gone, datetime.now().hour)
                 else:
                     continue
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+                try:
+                    await self.session.send_client_content(
+                        turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+                except Exception as exc:                    # the line broke under it: said when it is back
+                    print(f"[Away] {exc}")
+                    self._outbox.append(text)
             except Exception as exc:
                 print(f"[Away] {exc}")
 
@@ -2596,6 +2600,25 @@ class FridayLive:
                 turns={"role": "user", "parts": [{"text": quiet_mode.ended_instruction(items, away.describe)}]},
                 turn_complete=True)
         return True
+
+    def _start_watchers(self) -> None:
+        """The loops that look after the user and the computer, not after the voice line: they start with the first conversation and go on
+        while the line is down. They used to end with every dropped connection, so a delayed light, a watched page or a USB drive waited for
+        the internet, and the audit of 25.12.2026 found three of them "stopped" while the line was being made again."""
+        running = self.__dict__.setdefault("_watchers", {})
+        for watcher in (self._watch_away, self._drain_say, self._watch_vigil, self._watch_sentinel):
+            name = watcher.__name__
+            if name not in running or running[name].done():
+                running[name] = self._keep_task(asyncio.create_task(self._kept_going(watcher)))
+
+    async def _kept_going(self, watcher) -> None:
+        """A loop that breaks is written down and started again, later each time (1 … 10 min)."""
+        pause = 30.0
+        while True:
+            began = time.monotonic()
+            await self._guarded(watcher)
+            pause = 30.0 if time.monotonic() - began > 600 else min(600.0, pause * 2)
+            await asyncio.sleep(pause)
 
     async def _guarded(self, watcher) -> None:
         """A side watcher that fails stops alone; it never takes the voice session down with it
@@ -5074,10 +5097,7 @@ class FridayLive:
                     tg.create_task(self._guarded(self._watch_updates))
                     tg.create_task(self._guarded(self._watch_habits))
                     tg.create_task(self._guarded(self._watch_initiative))
-                    tg.create_task(self._guarded(self._watch_away))
-                    tg.create_task(self._guarded(self._drain_say))
-                    tg.create_task(self._guarded(self._watch_vigil))
-                    tg.create_task(self._guarded(self._watch_sentinel))
+                    self._start_watchers()
                     tg.create_task(self._send_realtime())
                     tg.create_task(self._listen_audio())
                     tg.create_task(self._receive_audio())

@@ -250,6 +250,8 @@ def _programs(tmp):
     need("Hiçbir şey kendiliğinden kurulmaz" in said, "onay sözü yok")
     if not com_apps.WINDOWS:
         need("Windows" in _raises(com_apps.AppUnavailable, com_apps.with_app, "AutoCAD.Application", lambda a: a), "Windows olmadığını söylemedi")
+    else:                                              # a program nobody has: said so, and nothing is opened
+        need(_raises(com_apps.AppUnavailable, com_apps.with_app, "FridayDeneme.OlmayanProgram", lambda a: a, launch=False, timeout=20), "olmayan programı açık sandı")
     rows = [{"status": dl.WARN, "fix": f"Aç: {dl.CMD}pip install x"}, {"status": dl.OK, "fix": f"{dl.CMD}gerekmez"}]
     need(dl.items() and dl.commands(rows) == ["pip install x"] and dl.console_python(), f"eksikler listesi yanlış: {dl.commands(rows)}")
     return True, "açık AutoCAD bulundu, olmayanlar 'kurulu değil' dendi; kurulum listesinde yalnız eksik olan var"

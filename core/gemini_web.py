@@ -659,7 +659,9 @@ class GeminiBridge(GeminiWeb):
         if not got.get("ok"):
             raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or ""))
         await asyncio.sleep(0.4)
-        await self.bridge.acall("send", 20, job=self.JOB)
+        sent = await self.bridge.acall("send", 40, job=self.JOB)
+        if isinstance(sent, dict) and not sent.get("sent", True):          # an older extension answers only yes or no, before it could know
+            raise PageError("Gemini'ye istek gönderilemedi: " + str(sent.get("why") or "sayfa düğmeyi almadı"))
 
     async def fetch_image(self, src: str) -> tuple[bytes, str]:
         got = await self.bridge.acall("fetch", 90, job=self.JOB, url=src) or {}

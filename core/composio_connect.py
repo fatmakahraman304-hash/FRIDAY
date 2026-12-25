@@ -26,7 +26,11 @@ PROTOCOL = "2025-03-26"
 
 
 class ConnectError(RuntimeError):
-    pass
+    """The words are cut to fit a message; `reply` is the whole answer, for whoever has to read on in it."""
+
+    def __init__(self, text: str = "", reply=None):
+        super().__init__(text)
+        self.reply = reply
 
 
 class McpClient:
@@ -149,7 +153,7 @@ class McpClient:
             except ValueError:
                 payload = joined
         if res.get("isError"):
-            raise ConnectError(f"{name}: {_short(payload)}")
+            raise ConnectError(f"{name}: {_short(payload)}", payload)
         return _unwrap(payload)
 
     def schema(self, name: str) -> dict:
@@ -177,7 +181,7 @@ def _unwrap(v):
                                                                 "log_id", "logId", "success"}:
             if v.get("successful") is False or v.get("success") is False:
                 if v.get("error"):
-                    raise ConnectError(_short(v["error"]))
+                    raise ConnectError(_short(v["error"]), v)
             v = v["data"]
         else:
             break

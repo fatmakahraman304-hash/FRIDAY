@@ -82,7 +82,9 @@ def judge(result: str, what: str, need: str | tuple = "", fix: str = ""):
     """ok/warn/fail from the tool's own outcome line, plus an optional must-contain."""
     from core import activity
     text = str(result or "").strip()
-    state = activity.status_of(re.sub(r"^\[TAM_YETKI\].*?Sonuç: ", "", text, flags=re.S))
+    bare = re.sub(r"^\[TAM_YETKI\].*?Sonuç: ", "", text, flags=re.S)
+    inner = re.sub(r"^<<<UNTRUSTED[^>]*>>>\s*", "", bare)          # a page's words are not judged, but the tool's own line in front of them is
+    state = activity.status_of(inner if inner.startswith("status=") else bare)
     why = re.search(r'\breason="([^"]+)', text)           # what went wrong, before the fields that would push it out of the line
     short = " ".join((why.group(1) if why and state != "ok" else text).split())[:160]
     if not text:
@@ -311,6 +313,61 @@ def t_files():
             return deleted
     return _r(OK, "Geçici klasörde oluşturma, yazma, okuma, yeniden adlandırma, listeleme ve onaylı silme "
                   "(geri dönüşüm kutusuna) çalışıyor")
+
+
+def t_doc_compare():
+    with _work_dir() as d:
+        old, new = Path(d) / "denetim-sozlesme-v1.txt", Path(d) / "denetim-sozlesme-v2.txt"
+        old.write_text("Teslim süresi 120 gündür.\nBedel 100.000 TL'dir.\n", encoding="utf-8")
+        new.write_text("Teslim süresi 90 gündür.\nBedel 100.000 TL'dir.\n", encoding="utf-8")
+        said = call("doc_compare", {"action": "compare", "old": str(old), "new": str(new)})
+    return judge(said, "İki belge karşılaştırıldı (deneme dosyaları silindi)", need=("120", "90"))
+
+
+def t_pdf_tools():
+    from PIL import Image
+    from pypdf import PdfReader
+    with _work_dir() as d:
+        folder = Path(d) / "denetim-taramalar"
+        folder.mkdir()
+        for n, colour in enumerate(("white", "lightgray", "gray"), 1):
+            Image.new("RGB", (420, 594), colour).save(folder / f"{n}.jpg")
+        said = call("pdf_tools", {"action": "merge", "folder": str(folder), "name": "denetim"})
+        made = list(folder.rglob("*.pdf"))
+        pages = len(PdfReader(str(made[0])).pages) if made else 0
+        if pages != 3:
+            return _r(FAIL, f"PDF birleştirme olmadı ({pages} sayfa): {said[:140]}")
+    return judge(said, "3 resim tek PDF oldu ve geri okundu (deneme dosyaları silindi)", need="3 sayfa")
+
+
+def t_file_tidy():
+    with _work_dir() as d:
+        folder = Path(d) / "denetim-klasoru"
+        folder.mkdir()
+        for name, text in (("plan.txt", "aynı içerik " * 200), ("plan kopya.txt", "aynı içerik " * 200), ("kesit.txt", "başka içerik " * 200)):
+            (folder / name).write_text(text, encoding="utf-8")
+        said = call("file_tidy", {"action": "find", "folder": str(folder)})
+        if len(list(folder.iterdir())) != 3:
+            return _r(FAIL, "Aynı dosyaları ararken dosya silindi")
+    return judge(said, "Aynı dosyalar bulundu, hiçbirine dokunulmadı (deneme klasörü silindi)", need="1 fazla kopya")
+
+
+def t_presentation():
+    """The deck lands in the user's documents, as it does for the user; the test's own file is taken away again."""
+    said = call("presentation", {"title": "FRIDAY denetim denemesi", "slides": [{"title": "Fikir", "points": ["Eve kuzeyden girilir"]}]})
+    where = re.search(r"Dosya: (.+?\.pptx)", said)
+    path = Path(where[1]) if where else None
+    if path is None or not path.is_file():
+        return _r(FAIL, f"Sunum dosyası oluşmadı: {said[:160]}")
+    try:
+        from pptx import Presentation
+        words = " ".join(s.text_frame.text for page in Presentation(str(path)).slides for s in page.shapes if s.has_text_frame)
+    finally:
+        if path.name.startswith("FRIDAY denetim denemesi"):
+            path.unlink(missing_ok=True)
+    if "Eve kuzeyden girilir" not in words:
+        return _r(FAIL, "Sunum açıldı ama yazılan madde içinde yok")
+    return _r(OK, "PowerPoint sunumu yazıldı, geri açılıp okundu (deneme dosyası silindi)")
 
 
 def _delete_through_confirmation(target: Path):
@@ -874,10 +931,10 @@ def tests():
         ("Toplantı notu", "Günlük araçlar", simple("meeting_notes", {"action": "last"}, "Toplantı notu")),
         ("MCP bağlantıları", "Günlük araçlar", simple("mcp_servers", {"action": "list"}, "MCP bağlantıları")),
         ("Gelen IFC modeli", "Günlük araçlar", simple("ifc_model", {"action": "report"}, "Gelen IFC modeli")),
-        ("Belge karşılaştırma", "Günlük araçlar", simple("doc_compare", {"action": "compare"}, "Belge karşılaştırma")),
-        ("PDF araçları", "Günlük araçlar", simple("pdf_tools", {"action": "merge"}, "PDF araçları", "Hangi dosyaları")),
-        ("Dosya düzeni", "Günlük araçlar", simple("file_tidy", {"action": "find"}, "Dosya düzeni", "Hangi klasör")),
-        ("Sunum hazırlama", "Günlük araçlar", simple("presentation", {"title": ""}, "Sunum hazırlama", "ne hakkında")),
+        ("Belge karşılaştırma", "Günlük araçlar", t_doc_compare),
+        ("PDF araçları", "Günlük araçlar", t_pdf_tools),
+        ("Dosya düzeni", "Günlük araçlar", t_file_tidy),
+        ("Sunum hazırlama", "Günlük araçlar", t_presentation),
         ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
         ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),
         ("Tatil ve iş günü", "Günlük araçlar", simple("calendar_days", {"action": "when"}, "Tatil ve iş günü")),

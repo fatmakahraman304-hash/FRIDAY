@@ -59,6 +59,16 @@ class Record(Fresh):
         sr.from_log("ÇÖKME (yakalanmamış hata): ValueError: bozuk")
         self.assertEqual(sr.read(sr.current_path())[-1]["status"], "fail")
 
+    def test_what_she_got_over_by_herself_is_not_red(self):
+        sr.begin(self.dir)
+        for line, colour in (("[WebSearch] ⚠️ DDG text() failed (bing): No results found.", "warn"),
+                             ("[FRIDAY] ❌ Recv: sent 1011 (internal error) keepalive ping timeout; no close frame received", "warn"),
+                             ("[FRIDAY] ❌ Recv: 1007 invalid argument", "fail"), ("[Mail] gönderim failed", "fail"),
+                             ("ÇÖKME (yakalanmamış hata): keepalive ping timeout", "fail")):
+            with self.subTest(line):
+                sr.from_log(line)
+                self.assertEqual(sr.read(sr.current_path())[-1]["status"], colour)
+
     def test_repeat_is_one_event_and_limit_holds(self):
         sr.begin(self.dir)
         sr.event("voice", "aynı", "ok")

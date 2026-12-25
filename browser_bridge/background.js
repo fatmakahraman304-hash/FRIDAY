@@ -435,16 +435,37 @@ function opChat(kind, site, text) {
                              (e.getAttribute('name') || '')) || e.tagName !== 'INPUT');
                          return eds[eds.length - 1] || null; };
   const answers = () => [...document.querySelectorAll(S.answer)].filter(e => (e.innerText || '').trim().length > 0);
+  // News of the site laid over its whole page ("Mistral 5 ile tanışın", 25.12.2026) hides the text box behind it. Escape puts it away; if it
+  // stays, its own close button. Never one that buys, agrees or signs in, and a box that speaks of terms is left to the owner.
+  const popup = () => {
+    const box = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')].filter(vis).pop();
+    if (!box) return false;
+    const n = (window.__fridayPopup = (window.__fridayPopup || 0) + 1);
+    if (n > 6) return false;                                    // it will not go: what the page asks for is the owner's to answer
+    if (n % 2) {
+      (box.contains(document.activeElement) ? document.activeElement : box)
+          .dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true}));
+      return true;
+    }
+    if (/şartlar|koşullar|gizlilik|çerez|sözleşme|terms|privacy|cookie|consent|agreement/i.test(box.innerText || '')) return true;
+    const say = e => ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '')).trim();
+    const b = [...box.querySelectorAll('button,[role=button]')].filter(vis).find(e =>
+        /kapat|close|dismiss|şimdi değil|not now|daha sonra|later|skip|atla|devam et|devam edin|continue to/i.test(say(e)) &&
+        !/yükselt|upgrade|satın|buy|subscri|abone|kabul|accept|agree|onayla|izin|allow|dene|try|google|apple|microsoft|e-?posta|email/i.test(say(e)));
+    if (b) b.click();
+    return true;
+  };
   const LIMIT = /(you'?ve|you have) (reached|hit) (the|your|our)[^.]{0,40}limit|usage (cap|limit)|out of (free )?messages|message limit|limit (resets|will reset)|try again (in|after|later|at)|too many (requests|messages)|rate limit|sınırına ulaştın|limitine ulaştın|mesaj sınırı|daha sonra tekrar dene/i;
   if (kind === 'state') {
     const ed = editor();
+    const covered = !ed && !S.login.test(location.href) && popup();
     const busy = all(S.stop).length > 0 || (S.streaming ? document.querySelector(S.streaming) !== null : false);
     const captcha = [...document.querySelectorAll('iframe')].some(f =>
         /recaptcha\/.*bframe|hcaptcha|challenges\.cloudflare|turnstile/.test(f.src || '') && vis(f));
     const btnLogin = [...document.querySelectorAll('a,button')].some(b =>
         /^\s*(log ?in|sign ?in|sign ?up|get started|continue with .{1,20}|oturum aç|giriş yap|giriş|kaydol|kayıt ol|başlayın|başla)\s*$/i
             .test(b.innerText || '') && shown(b));
-    const login = S.login.test(location.href) || (!ed && btnLogin);
+    const login = S.login.test(location.href) || (!ed && !covered && btnLogin);
     const buttons = ed ? [] : [...document.querySelectorAll('button,a[role=button],a')].filter(shown)
         .map(b => (b.innerText || b.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ')).filter(Boolean)
         .slice(0, 10);
@@ -829,7 +850,8 @@ function opState() {
 }
 
 function opType(text) {
-  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;      // a minimised window lays nothing out
+  const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
   const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
@@ -850,15 +872,31 @@ function opType(text) {
   return {ok: now.indexOf(text.slice(0, 30)) >= 0, why: 'yazı kutuya girmedi'};
 }
 
-function opSend() {
-  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
-  const b = [...document.querySelectorAll('button')].filter(vis).find(b =>
-      /send|gönder/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) &&
-      !b.disabled && b.getAttribute('aria-disabled') !== 'true');
-  if (b) { b.click(); return true; }
-  const ed = document.activeElement;
-  if (ed) ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
-  return false;
+async function opSend() {
+  // Press send and see it go: the box empties or an answer begins. A press the page did not take left FRIDAY waiting four minutes for a
+  // picture nobody had asked for.
+  const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
+  const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 4 && r.height > 4); };
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      '[contenteditable=true][role=textbox], textarea')].filter(vis);
+  const ed = eds[eds.length - 1];
+  const draft = () => ed && ed.isConnected ? (ed.value || ed.innerText || '').trim() : '';
+  const count = () => document.querySelectorAll('user-query, .user-query, model-response, .model-response, [data-response]').length;
+  const before = count(), text = draft();
+  if (!text) return {sent: false, why: 'yazı kutusu boş'};
+  const button = () => [...document.querySelectorAll('button')].filter(vis).find(b => {
+    const name = (b.getAttribute('aria-label') || '') + ' ' + (b.className || '');
+    return /send|gönder/i.test(name) && !/feedback|geri bildirim|share|paylaş/i.test(name) &&
+           !b.disabled && b.getAttribute('aria-disabled') !== 'true'; });
+  for (let i = 0; i < 4; i++) {
+    let b = null;
+    for (let t = 0; t < 10 && !(b = button()); t++) await wait(200);
+    if (b && i % 2 === 0) b.click();
+    else if (ed) { ed.focus(); ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true})); }
+    for (let t = 0; t < 10; t++) { await wait(200); if (draft() !== text || count() > before) return {sent: true, how: b && i % 2 === 0 ? 'button' : 'enter'}; }
+  }
+  return {sent: false, why: 'gönder düğmesine basıldı ama yazı kutuda kaldı'};
 }
 
 function opAnswer() {
@@ -879,7 +917,8 @@ function opAttach(name, mime, b64) {
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const file = new File([u], name, {type: mime});
   const dt = new DataTransfer(); dt.items.add(file);
-  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
+  const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
+  const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
   const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];

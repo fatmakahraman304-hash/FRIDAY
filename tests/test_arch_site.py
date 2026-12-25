@@ -129,5 +129,54 @@ class Material(unittest.TestCase):
         self.assertIn("DOSYA SÜRÜKLE", out)
 
 
+class AnAssignmentTheModelGetsWrong(unittest.TestCase):
+    """25.12.2026: the model drew the rooms on twice the scale of the house and three times did not mend it; nothing was drawn."""
+    BRIEF = ("MİMARİ PROJE ÖDEVİ\nArsa 24 m x 26 m, yol ön cepheden. Çekme: ön 5 m, yan ve arka 3 m. TAKS 0,30, KAKS 0,60.\n"
+             "İki katlı müstakil konut: zemin katta salon, mutfak, WC ve hol; birinci katta 3 yatak odası ve banyo. Kırma çatı.")
+
+    def plan(self, salon=(-8.75, 0, 0, 8.75)):
+        return {"name": "Konut", "width": 9, "depth": 10, "floors": 2, "floor_height": 3.0, "roof": {"type": "hip"}, "stairs": {"rect": [1, -4, 2.2, -1]},
+                "rooms": [{"name": "Salon", "rect": list(salon)}, {"name": "Mutfak", "rect": [0, 0, 8.75, 8.75]},
+                          {"name": "Hol", "rect": [0, -8.75, 8.75, -0.88]}, {"name": "WC", "rect": [-8.75, -8.75, 0, 0]}]}
+
+    def read(self, plan, parts=None):
+        from core import gemini
+        with mock.patch.object(gemini, "as_json", lambda ask, **_k: copy.deepcopy(plan) if "Previous plan" in str(ask) else {"plan": copy.deepcopy(plan), "read": "ödev"}), \
+                mock.patch("builtins.print"):
+            return architect.plan_from_material(parts or [self.BRIEF], "Ödevdeki binayı çiz.")
+
+    def test_rooms_on_too_big_a_scale_come_inside_the_walls(self):
+        from plugins import _blender_brain as brain
+        got = self.read(self.plan())
+        self.assertFalse(got.get("fallback"))
+        self.assertEqual((got["width"], got["depth"]), (9, 10))
+        self.assertEqual(brain.check_plan(got), [])
+        rects = {r["name"]: r["rect"] for r in got["rooms"]}
+        self.assertEqual(rects["Salon"], [-4.25, 0.0, 0.0, 4.75])                  # still the left back corner
+        self.assertAlmostEqual(got["stairs"]["rect"][2] - got["stairs"]["rect"][0], 1.2)      # a stair is not made narrower
+        self.assertIn("oranladım", " ".join(got["notes"]))
+
+    def test_a_plan_that_is_right_is_not_touched(self):
+        from plugins import _blender_brain as brain
+        good = self.read(self.plan())
+        self.assertIsNone(brain.into_walls(good))
+        self.assertIsNone(brain.into_walls(dict(self.plan(), footprint=[[0, 0], [9, 0], [9, 10], [0, 10]])))
+        self.assertIsNone(brain.into_walls("yok"))
+
+    def test_a_plan_that_cannot_be_mended_gives_way_to_fridays_own(self):
+        from plugins import _blender_brain as brain
+        got = self.read(self.plan(salon=(-8, 0, 3, 8)))                          # it lies over the kitchen
+        self.assertTrue(got["fallback"])
+        self.assertEqual((got["floors"], brain.check_plan(got)), (2, []))
+        names = " ".join(r["name"] for v in [got["rooms"], *got["floor_rooms"].values()] for r in v)
+        self.assertEqual(names.count("Yatak odası"), 3)
+        self.assertLess(got["width"] * got["depth"], 0.30 * 24 * 26)            # the parcel's 24 x 26 is not the house's size
+        self.assertEqual(got["site"]["setbacks"]["front"], 5.0)
+
+    def test_a_sketch_is_never_answered_with_another_building(self):
+        with self.assertRaisesRegex(ValueError, "doğru kuramadım"):
+            self.read(self.plan(salon=(-8, 0, 3, 8)), [self.BRIEF, object()])
+
+
 if __name__ == "__main__":
     unittest.main()

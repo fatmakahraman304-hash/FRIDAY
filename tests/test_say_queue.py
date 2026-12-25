@@ -13,6 +13,72 @@ def _main():
     return load_main()
 
 
+class WatchersOutliveTheLine(unittest.TestCase):
+    """25.12.2026: the audit found three loops "stopped"; they had ended with a dropped connection."""
+
+    def live(self, main, **loops):
+        live = types.SimpleNamespace(passes={}, starts={})
+        names = ("_watch_away", "_drain_say", "_watch_vigil", "_watch_sentinel")
+        for name in names:
+            async def loop(name=name):
+                live.starts[name] = live.starts.get(name, 0) + 1
+                while True:
+                    live.passes[name] = live.passes.get(name, 0) + 1
+                    await asyncio.sleep(0.01)
+            loop.__name__ = name
+            setattr(live, name, loops.get(name, loop))
+        for name in ("_start_watchers", "_kept_going", "_guarded", "_keep_task"):
+            setattr(live, name, types.MethodType(getattr(main.FridayLive, name), live))
+        return live
+
+    def test_they_go_on_while_the_line_is_down_and_are_not_doubled(self):
+        main = _main()
+        live = self.live(main)
+
+        async def session(drops):
+            async with asyncio.TaskGroup():
+                live._start_watchers()
+                await asyncio.sleep(0.03)
+                if drops:
+                    raise ConnectionError("1011 keepalive ping timeout")
+
+        async def go():
+            try:
+                await session(True)
+            except* ConnectionError:
+                pass
+            before = dict(live.passes)
+            await asyncio.sleep(0.05)                                 # nobody is connected
+            self.assertTrue(all(live.passes[n] > before[n] for n in before), (before, live.passes))
+            await session(False)
+        asyncio.run(go())
+        self.assertEqual(set(live.starts.values()), {1})
+
+    def test_one_that_breaks_is_started_again(self):
+        main = _main()
+        tries, slept = [], []
+
+        async def broken():
+            tries.append(1)
+            raise RuntimeError("USB")
+        broken.__name__ = "_watch_sentinel"
+        live = self.live(main, _watch_sentinel=broken)
+        real = asyncio.sleep
+
+        async def go():
+            async def quick(seconds):
+                if seconds >= 30:
+                    slept.append(seconds)
+                await real(0.001)
+            with mock.patch.object(main.asyncio, "sleep", quick), mock.patch("builtins.print"):
+                task = asyncio.create_task(live._kept_going(live._watch_sentinel))
+                await real(0.05)
+                task.cancel()
+        asyncio.run(go())
+        self.assertGreater(len(tries), 2)
+        self.assertEqual(slept[:3], [60.0, 120.0, 240.0])
+
+
 class SayQueueTest(unittest.TestCase):
     def make(self, main, speaking=False, last_user=-100.0):
         sent = []
