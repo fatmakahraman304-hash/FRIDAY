@@ -1045,9 +1045,6 @@ def t_voice_engines():
 
 
 # ── Composio: Gmail ve bütün uygulamalar ──────────────────────────────────────
-READ_WORDS = ("LIST", "FETCH", "GET", "SEARCH", "FIND", "READ")
-WRITE_WORDS = ("SEND", "CREATE", "DELETE", "UPDATE", "INSERT", "ADD", "REMOVE", "MOVE", "PATCH", "POST", "REPLY",
-               "UPLOAD", "SHARE", "ARCHIVE", "TRASH", "MODIFY", "SET", "WRITE", "EXECUTE", "RUN")
 APP_LABELS = {"gmail": "Gmail", "googlecalendar": "Google Takvim", "googledocs": "Google Dokümanlar",
               "googledrive": "Google Drive", "googlesheets": "Google E-Tablolar", "notion": "Notion"}
 
@@ -1059,11 +1056,12 @@ FIRST_READ = {"googlesheets": ("GOOGLESHEETS_SEARCH_SPREADSHEETS", "GOOGLESHEETS
 
 def _read_only_tools(tools: list) -> list:
     """Safe reading tools, the ones that need no id first (list/search before get-one-thing)."""
+    from core import composio
     out = []
     for t in tools:
         slug = str(t.get("slug", "")).upper()
         words = slug.split("_")
-        if any(w in words for w in WRITE_WORDS) or not any(w in words for w in READ_WORDS):
+        if not composio.only_reads(slug):
             continue
         if "*" in str(t.get("inputs", "")):
             continue                      # needs an argument we cannot know

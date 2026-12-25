@@ -145,8 +145,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 if player is not None and hasattr(player, "show_content"):
                     player.show_content("Uygulama işlem sonucu", result)
                 return result
+            account = composio.account_of(slug)
             return confirm.request("apps-run", "Harici uygulama işlemi",
-                                   f"{slug}\n{snapshot}", execute_approved,
+                                   f"{slug}\n{snapshot}" + (f"\nhesap: {account}" if account else ""), execute_approved,
                                    risk=action_risk.tool_risk(slug, "", snapshot))   # "STRIPE_CREATE_REFUND" is money
         if action == "connected":
             items = composio.toolkits(connected_only=True)

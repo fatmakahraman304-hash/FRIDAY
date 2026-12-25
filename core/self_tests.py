@@ -115,6 +115,9 @@ def log_path() -> Path:
 ONE_JOB = 600.0                              # seconds one process may take: a stuck test must not use up everybody's time
 BATCH = 6                                    # test files per process: few starts, and a stuck one holds up little
 MOST_WORKERS = 4
+IN_THE_AUDIT = ("test_trials", "test_feature_catalog")      # they run every trial again, which the audit does in rows of its own
+LONGEST = ("test_trials", "test_feature_catalog", "test_ui_tour", "test_video_studio", "test_web_hardening", "test_smart_home", "test_talk_over",
+           "test_assistant_eight", "test_whatsapp_call", "test_smart_web_browser", "test_arch_doors")
 
 
 def _workers() -> int:
@@ -193,8 +196,16 @@ def _add(total: dict, part: dict) -> None:
     total["causes"] = sorted(causes.items(), key=lambda kv: -len(kv[1]))
 
 
-def run(timeout: float = 1500.0) -> dict:
-    """Every test of FRIDAY, once, in clean copies, several files at a time. Never raises.
+def _jobs(names: list[str], leave_out=()) -> list[list[str]]:
+    """The long files on their own and first: started last, one of them would keep the whole run waiting."""
+    names = [n for n in names if n not in leave_out]
+    alone = [n for n in LONGEST if n in names]
+    rest = [n for n in names if n not in alone]
+    return [[f"tests.{n}" for n in job] for job in [[n] for n in alone] + [rest[i:i + BATCH] for i in range(0, len(rest), BATCH)]]
+
+
+def run(timeout: float = 1500.0, leave_out=()) -> dict:
+    """Every test of FRIDAY (but the files left out), once, in clean copies, several files at a time. Never raises.
 
     What ran is counted even when the time is up. A file that breaks is tried once more on its own: beside a
     busy computer and three other processes a test may only have been too slow."""
@@ -205,8 +216,8 @@ def run(timeout: float = 1500.0) -> dict:
     try:
         first, env, how = _place(work, "1", None)
         _blender(env)
-        modules = [f"tests.{p.stem}" for p in sorted((first / "tests").glob("test_*.py"))]
-        jobs = [modules[i:i + BATCH] for i in range(0, len(modules), BATCH)]
+        jobs = _jobs([p.stem for p in sorted((first / "tests").glob("test_*.py"))], leave_out)
+        modules = [m for job in jobs for m in job]
         waiting: queue.SimpleQueue = queue.SimpleQueue()
         for job in jobs:
             waiting.put(job)
@@ -272,7 +283,7 @@ def run(timeout: float = 1500.0) -> dict:
 
 def audit_row():
     """(status, detail, fix) for the system audit."""
-    res = run()
+    res = run(leave_out=IN_THE_AUDIT)
     if res.get("skipped_run"):
         return "skip", "Testlerin içindeyken testler yeniden başlatılmaz", ""
     if res.get("error"):
@@ -297,4 +308,4 @@ def audit_row():
             ("Kod ajanına 'kırık testleri düzelt' de. Tam günlük: " + res["log"]) if res.get("log") else \
             "Kod ajanına 'kırık testleri düzelt' de."
     return "ok", f"{res['ran']} testin hepsi geçti ({res['skipped']} test bu bilgisayarda gereken program olmadığı " \
-                 f"için atlandı) · {minutes:.1f} dk · temiz kopyada, senin dosyalarına dokunmadan", ""
+                 f"için atlandı) · {minutes:.1f} dk · temiz kopyada, senin dosyalarına dokunmadan; denemeler bu denetimin kendi satırlarında", ""

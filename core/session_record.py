@@ -36,6 +36,9 @@ _READY = re.compile(r"👂 Recv started|🎤 Mic stream open")
 _SKIP_LINE = re.compile(r"🔧|📤|📞|^\s*$")
 _TAG = re.compile(r"^\[([^\]]{1,40})\]\s*(.*)$")
 _FAIL = re.compile(r"❌|ÇÖKME|Traceback|\bfailed\b|başarısız|yapılamadı|açılamadı", re.I)
+# The voice line closed by Google, or lost on a slow network, and taken up again by FRIDAY herself: routine, not a fault.
+ROUTINE = re.compile(r"client inactivity|1008 None|keepalive ping timeout|1011 .*deadline|"
+                     r"Deadline expired before operation could complete|1000 \(OK\)", re.I)
 _WARN = re.compile(r"⚠|\bunavailable\b|not saved|cut short|reopening|yeniden açılıyor|kullanılamıyor", re.I)
 
 _lock = threading.Lock()
@@ -143,6 +146,8 @@ def from_log(line: str) -> None:
             return                                       # tracebacks' inner lines, plain output
         text = line if crash else (m.group(2) if m.group(1) == "FRIDAY" else f"{m.group(1)}: {m.group(2)}")
         status = "fail" if crash or _FAIL.search(line) else "warn" if _WARN.search(line) else "ok"
+        if status == "fail" and not crash and (ROUTINE.search(line) or "⚠" in line and "❌" not in line):
+            status = "warn"                              # she marked it ⚠ herself: it went on another way
         if status == "fail" and m and m.group(1) == "FreeLLMAPI":
             status = "warn"                              # an optional helper: FRIDAY goes on with the other models
         event("log", text, status, kind="log")
