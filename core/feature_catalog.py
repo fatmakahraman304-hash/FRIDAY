@@ -758,6 +758,15 @@ _MAIN_TOOLS = ("save_memory", "recall_memory", "screen_process", "close_camera",
                "manage_monitor")
 
 
+_LEARNED: set[str] = set()
+
+
+def learned() -> set[str]:
+    """The tools the user taught her: theirs, on this computer only."""
+    declarations()
+    return set(_LEARNED)
+
+
 @lru_cache(maxsize=1)
 def declarations() -> dict:
     """{tool name: declaration JSON text} for every tool the voice session offers."""
@@ -766,6 +775,7 @@ def declarations() -> dict:
     acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=lambda _m: None)
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=lambda _m: None)
     out = {d["name"]: json.dumps(d, ensure_ascii=False) for d in acts.get_tool_declarations() + plug.get_tool_declarations()}
+    _LEARNED.update(p["name"] for p in plug.list_for_ui() if p["external"])
     main = (ROOT / "main.py").read_text(encoding="utf-8")
     for name in _MAIN_TOOLS:                               # main.py's own tools
         if f'"name": "{name}"' in main:

@@ -30,7 +30,8 @@ NOT_HERE: dict[str, str] = {
     "core/_smoke_harness.py": _AUDIT, "core/audit_cover.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
     **{name: _GPU for name in ("core/android_render.py", "gui/android_gl.py") if (ROOT / name).is_file()},           # the newer face (#443) does without them
-    "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır", "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
+    "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
+    **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
     "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
     "plugins/_template.py": "çalışan bir parça değil, yeni eklenti için örnek",
@@ -65,8 +66,10 @@ def choices(declaration: str) -> list[str]:
 
 
 def tools() -> dict[str, list[str]]:
+    """FRIDAY's own tools. What the user taught her is theirs: no trial of hers can know what it should do."""
     from core import feature_catalog as fc
-    return {name: choices(text) for name, text in fc.declarations().items()}
+    theirs = fc.learned()
+    return {name: choices(text) for name, text in fc.declarations().items() if name not in theirs}
 
 
 @lru_cache(maxsize=1)
@@ -76,7 +79,7 @@ def functions() -> dict[str, frozenset]:
     for folder in FOLDERS:
         for path in sorted((ROOT / folder).rglob("*.py")):
             rel = path.relative_to(ROOT).as_posix()
-            if "__pycache__" in rel or rel.startswith("core/trials/"):
+            if "__pycache__" in rel or rel.startswith(("core/trials/", "memory/workspace/")):          # the user's own projects
                 continue
             names: set[str] = set()
 
