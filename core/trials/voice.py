@@ -87,6 +87,75 @@ def _ptt(_tmp):
     return True, "basınca dinledi, bırakınca sustu, kapanınca açık kalmadı"
 
 
+class Listener:
+    """A Live model that hears in its own way: `hears(sentence)` is (what it writes, what it understood, does it cut in?)."""
+
+    def __init__(self, clips, hears):
+        self.clips, self.hears, self.n, self.got, self.out = clips, hears, 0, 0, None
+
+    async def __aenter__(self):
+        import asyncio
+        self.out = asyncio.Queue()
+        return self
+
+    async def __aexit__(self, *_a):
+        return False
+
+    def _say(self, **kw):
+        from types import SimpleNamespace as S
+        sc = S(input_transcription=S(text=kw.get("wrote", "")), output_transcription=S(text=kw.get("said", "")), turn_complete=kw.get("turn", False))
+        call = [S(id="1", name="gorev", args={"is": kw["took"]})] if kw.get("took") else None
+        self.out.put_nowait(S(server_content=sc, tool_call=S(function_calls=call) if call else None))
+
+    async def send_realtime_input(self, audio):
+        from core import hearing
+        if not any(audio.data):                          # the quiet after a sentence
+            return
+        self.got += len(audio.data)
+        wrote, took, cuts = self.hears(hearing.SENTENCES[self.n])
+        whole = len(self.clips[self.n])
+        if self.got >= (whole // 4 if cuts else whole) and self.got - len(audio.data) < (whole // 4 if cuts else whole):
+            self._say(wrote=wrote)
+            if took:
+                self._say(took=took)
+                self._say(said="tamam")
+            self._say(turn=True)
+        if self.got >= whole:
+            self.n, self.got = self.n + 1, 0
+
+    async def send_tool_response(self, function_responses):
+        pass
+
+    async def receive(self):
+        while True:
+            yield await self.out.get()
+
+
+@trial("hearing", "sahte modeller ve okuma")
+def _hearing(_tmp):
+    """Four stand-in models hear the same reading: one well, one cutting in, one writing other words, one shut."""
+    import types
+    from core import gemini, hearing
+    clips = [b"\x01\x02" * 6000] * len(hearing.SENTENCES)
+    a, b, c, d = gemini.LIVE_MODELS
+    ways = {a: lambda s: (s[:12], s[:12], True), b: lambda s: ("la patata", "bir şey", False), c: lambda s: (s, s, False)}
+
+    def connect(model):
+        if model == d:
+            raise RuntimeError("404 model not found")
+        return Listener(clips, ways[model])
+    seen, again = [], []
+    player = types.SimpleNamespace(lend_mic=lambda _f: None, show_content=lambda _t, text: seen.append(text), write_log=lambda _t: None, hear_again=lambda: again.append(1))
+    need(gemini.live_model() == a, "baştaki model değişmiş")
+    need(hearing.exam(player, clips=clips, connect=connect, wait=True) == "", "sınav başlamadı")
+    need(gemini.live_model() == c and again, f"en iyi anlayana geçmedi: {seen[-1]}")
+    need("sözü kesti" in seen[-1] and "kapalı" in seen[-1], f"sonuç eksik: {seen[-1]}")
+    need("gemini-4-live" in use("hearing", {"action": "status"}), "durum söylemedi")
+    use("hearing", {"action": "reset"})
+    need(gemini.live_model() == a, "eski sıraya dönmedi")
+    return True, "dört modelden en iyi anlayanı seçti ve ona geçti; kapalı olanı söyledi"
+
+
 @trial("voice_level")
 def _level(_tmp):
     from core import voice_level

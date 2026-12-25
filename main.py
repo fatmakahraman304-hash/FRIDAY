@@ -839,6 +839,9 @@ class FridayLive:
         # through run_in_executor from its own side.
         self.ui.tool_catalog = self._tool_catalog
         self.ui.run_tool     = self._run_tool_for_plugin
+        self.ui.lend_mic     = self._lend_mic
+        self.ui.friday_talking = lambda: bool(self._is_speaking or self._tail_active())
+        self.ui.hear_again   = lambda: self.request_reconnect(keep_context=False, reason="listening model")
 
         # Background tasks (core/tasks). Attached once request_say exists, so a
         # finished task can speak; attaching is also what resumes any task a
@@ -1992,6 +1995,9 @@ class FridayLive:
             "word, prioritize their correction and explicitly restate the "
             "correct intent before proceeding. Distinguish questions ('yaptın mı') "
             "from commands ('yap'); preserve negation ('yapma', 'kapatma'). "
+            "A pause can split one sentence into two turns: when an utterance stops "
+            "unfinished ('ışığı…', 'şu dosyayı…') wait for the rest without acting, and "
+            "read what follows as the end of that same sentence. "
             "Do not repeat an operation because a partial audio transcript "
             "or trailing speaker echo repeats. Never claim to have understood "
             "a command that was not actually clear."
@@ -2013,7 +2019,7 @@ class FridayLive:
             # validation error, not something the API ignores. A declaration
             # that carries neither comes back as the same object, so what
             # Gemini receives is unchanged from the previous release.
-            tools=[{"function_declarations": strip_meta(_all_decls)}],
+            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, strip_meta(_all_decls))}],
             # Asks the server to issue session-resumption handles. Enabled but
             # NOT yet used: no handle is captured from the resumption update and
             # none is passed back here, so a reconnect starts a fresh session
@@ -2045,7 +2051,7 @@ class FridayLive:
             #  support it, and it never reliably detected tone in practice.
             #  To restore it on a 2.5 native-audio model, add back:
             #  cfg["enable_affective_dialog"] = True )
-            if get_proactive_audio_enabled():
+            if get_proactive_audio_enabled() and not _gemini.new_ears(LIVE_MODEL):       # those do it by themselves
                 cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
 
         if self._tuned_live:
@@ -2086,8 +2092,7 @@ class FridayLive:
 
         # Turkish first: without a hint short Turkish sentences were written down in Spanish or
         # English, and the words FRIDAY's own rules look for were not in them.
-        if "language_codes" in getattr(types.AudioTranscriptionConfig, "model_fields", {}):
-            out["input_audio_transcription"] = types.AudioTranscriptionConfig(language_codes=["tr-TR", "en-US"])
+        out["input_audio_transcription"] = _gemini.ears(LIVE_MODEL)
 
         # Screenshots and camera frames are tokenised at this resolution and then
         # stay in the session's context. 'medium' keeps on-screen text legible
@@ -2106,7 +2111,7 @@ class FridayLive:
         # appear to deliberate on the Live path, so pinning the field only adds a
         # way for a future release to behave differently. Set "thinking_enabled"
         # in config/api_keys.json to true to let it reason instead.
-        if get_thinking_enabled():
+        if get_thinking_enabled() and not _gemini.new_ears(LIVE_MODEL):
             out["thinking_config"] = types.ThinkingConfig(thinking_budget=-1)
 
         return out
@@ -2298,6 +2303,7 @@ class FridayLive:
         return True
 
     _last_user_text = ""
+    _unanswered = ("", 0.0)              # the user's words of a turn that ended without any answer, and when
     _last_user_at = float("-inf")        # never yet
     _last_tool = ("", 0.0)          # the last tool that changed something, and when: what a correction is about
     _in_started = 0.0               # when the sentence being heard began
@@ -3260,6 +3266,12 @@ class FridayLive:
                 )
             )
 
+    _mic_tap = None
+
+    def _lend_mic(self, taker) -> None:
+        """The microphone goes to `taker(pcm)` and nowhere else (the hearing test), until None gives it back."""
+        self._mic_tap = taker
+
     async def _listen_audio(self):
         print("[FRIDAY] 🎤 Mic started")
         loop = asyncio.get_event_loop()
@@ -3294,6 +3306,12 @@ class FridayLive:
         def callback(indata, frames, time_info, status):
             nonlocal interruption_pending
             self._mic_heartbeat = time.monotonic()      # the microphone is alive
+            tap = self._mic_tap
+            if tap is not None:
+                speech_blocks.clear()
+                if not self.ui.muted:
+                    tap(indata.tobytes())
+                return
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
             # streamed, so FRIDAY can't respond to speech not addressed to it and
@@ -3351,7 +3369,9 @@ class FridayLive:
                     return
                 self._tail_until = 0.0          # a real voice ends the tail early
                 speech_blocks.pop()             # this block is sent below, after the ones before it
-                for block in tuple(speech_blocks)[-3:]:
+                # It took four blocks of speech to be sure, and a word begins softer than that: with three
+                # sent, a quick answer lost its beginning ("yapma" came through as "ma").
+                for block in tuple(speech_blocks)[-7:]:
                     loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue,
                                               {"data": block, "mime_type": "audio/pcm"})
             elif self._echo.playing:
@@ -3603,7 +3623,11 @@ class FridayLive:
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
+                                # The server may end a turn while the user is still talking: the rest belongs to its beginning.
+                                begun, at = self._unanswered
                                 self._last_user_text = combined_text(in_buf)
+                                if begun and self._in_started - at < 2.5:
+                                    self._last_user_text = f"{begun} {self._last_user_text}"
                                 self._last_user_at = self._last_user_speech
                                 provenance.user_said(self._last_user_text)
 
@@ -3650,6 +3674,8 @@ class FridayLive:
                                 continue
 
                             full_in = " ".join(in_buf).strip()
+                            if full_in or out_buf:
+                                self._unanswered = ("" if out_buf else full_in, time.monotonic())
                             if full_in:
                                 from core import thinking_studio as studio
                                 explicit_mode = studio.control_command(full_in)
@@ -3717,6 +3743,7 @@ class FridayLive:
                                 self._keep_task(asyncio.create_task(_cam_close()))
 
                     if response.tool_call:
+                        self._unanswered = ("", 0.0)
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
                             print(f"[FRIDAY] 📞 {fc.name}")
@@ -4573,7 +4600,7 @@ class FridayLive:
             client = genai.Client(
                 api_key=_get_api_key(),
                 http_options={"api_version":
-                              "v1alpha" if self._enhanced_live else "v1beta"},
+                              "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"},
             )
             async with client.aio.live.connect(model=live_model,
                                                config=config) as session:
@@ -4783,8 +4810,10 @@ class FridayLive:
                 # off a quota limit is skipped; the name is published back to
                 # LIVE_MODEL so plugins follow whatever is actually in use.
                 global LIVE_MODEL
-                LIVE_MODEL = _gemini.live_model()
+                before, LIVE_MODEL = LIVE_MODEL, _gemini.live_model()
                 live_model = LIVE_MODEL
+                if live_model != before:                  # a conversation kept by one model cannot be taken up by another
+                    self._resume_handle = None
                 print(f"[FRIDAY] Live model: {live_model}")
 
                 realtime_mode = self._engine_mode() == "realtime"

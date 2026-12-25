@@ -39,6 +39,7 @@ gemini_accounts.py
 generate_image.py
 github_develop.py
 habits.py
+hearing.py
 holo_desk.py
 home_alerts.py
 ifc_model.py
