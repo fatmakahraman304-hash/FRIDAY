@@ -47,6 +47,7 @@
     return 'Ekranda onay soruyorum; kullanıcı Gönder\'e basmadan gitmez.';
   };
   const info = () => { try { return JSON.parse(A.info() || '{}'); } catch { return {}; } };
+  const theirs = (from, text) => window.FridaySource.Source.outside(from, text);      // web/source.js: somebody else's words
   const run = cmd => { try { return String(A.run(JSON.stringify(cmd))); } catch (e) { return 'Telefonda olmadı: ' + (e && e.message || e); } };
   const STR = { type: 'STRING' }, NUM = { type: 'NUMBER' }, BOOL = { type: 'BOOLEAN' };
   const obj = (properties, required = []) => ({ type: 'OBJECT', properties, required });
@@ -94,7 +95,7 @@
 
   J.tool({ name: 'phone_notifications', description: 'Telefondaki son bildirimleri ve gelen mesajları oku. app: whatsapp, gmail, instagram… (boşsa hepsi).',
     parameters: obj({ app: STR, limit: NUM }) },
-    a => run({ op: 'notifications', app: String(a.app || ''), limit: Number(a.limit) || 10 }));
+    a => theirs('notifications', run({ op: 'notifications', app: String(a.app || ''), limit: Number(a.limit) || 10 })));
 
   J.tool({ name: 'phone_reply', description: 'Gelen bir mesaja bildiriminin kendi cevap kutusundan yaz (WhatsApp, Telegram, SMS, Instagram…). ' +
       'Telefon ekranında kullanıcıya Gönder / İptal sorulur. who: mesajı gönderenin adı.',
@@ -121,7 +122,7 @@
         clearTimeout(t);
         if (ev.error) return resolve(ev.error);
         J.look(ev.data, 'image/jpeg', a.question ? 'şu soruyu yanıtla: ' + a.question : 'ekranda ne olduğunu kısaca anlat');
-        resolve('Ekranın görüntüsü geldi ve sana gösterildi.' + (ev.text ? ' Ekrandaki yazılar:\n' + String(ev.text).slice(0, 2500) : ''));
+        resolve('Ekranın görüntüsü geldi ve sana gösterildi.' + (ev.text ? ' Ekrandaki yazılar:\n' + theirs('screen', String(ev.text).slice(0, 2500)) : ''));
       };
       A.screen(String(a.question || ''), id);
     }));
@@ -204,7 +205,7 @@
           case 'visible': break;
           case 'screen': { const f = waiting[ev.id]; if (f) { delete waiting[ev.id]; f(ev); } break; }
           case 'agent_step': job.steps = ev.n; J.sys(`📱 ${ev.n}. adım: ${ev.thought}`); break;
-          case 'agent_done': J.sys('📱 ' + ev.text); J.tellBrain(`Telefonda istediğin iş bitti ("${ev.goal}"): ${ev.text}`); break;
+          case 'agent_done': J.sys('📱 ' + ev.text); J.tellBrain(`Telefonda istediğin iş bitti ("${ev.goal}"): ${theirs('screen', ev.text)}`); break;
           case 'call':
             lastCall.number = ev.number || ''; lastCall.from = ev.from || '';
             J.sys(`📞 ${ev.from} ${ev.app === 'WhatsApp' ? 'WhatsApp\'tan ' : ''}arıyor`);
@@ -214,7 +215,7 @@
           case 'call_done': J.sys(`📞 ${ev.from}: ${ev.text}`); break;
           case 'message':
             J.sys(`💬 ${ev.app} · ${ev.from}: ${ev.text}`);
-            if (ev.announce) J.tellBrain(`${ev.app} üzerinden ${ev.from} yazdı: "${ev.text}". Kısaca oku; cevap vermek isterse phone_reply kullan.`);
+            if (ev.announce) J.tellBrain(`${ev.app} üzerinden mesaj geldi: ${theirs('message', `${ev.from}: ${ev.text}`)} Kısaca oku; cevap vermek isterse phone_reply kullan.`);
             break;
           case 'ring_answered': answered(); break;
           case 'ring_declined': J.sys(`📵 FRIDAY'in araması reddedildi: ${ev.reason}`); break;

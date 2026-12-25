@@ -118,13 +118,53 @@ def tool() -> tuple[str, str] | None:
     return None
 
 
-def _ask(args: list, timeout: int = 1800) -> str:
-    try:
-        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
-    except subprocess.TimeoutExpired:
-        raise ArchiveError("açması yarım saati geçti; vazgeçtim") from None
-    said = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace")
-    if r.returncode not in (0,) or re.search(r"(?i)wrong password|incorrect password|encrypted", r.stderr.decode("utf-8", "replace")):
+STILL = 120.0                      # nothing written for this long: a damaged archive some programs turn over for ever
+
+
+def _weight(folder: Path) -> tuple[int, int]:
+    n = size = 0
+    for here, _dirs, names in os.walk(folder):
+        for name in names:
+            try:
+                size += os.lstat(os.path.join(here, name)).st_size
+                n += 1
+            except OSError as exc:
+                _swallowed(exc)
+    return n, size
+
+
+def _ask(args: list, timeout: float = 1800, growing: Path | None = None) -> str:
+    """What the program said. It is ended when it takes too long, or when the folder it unpacks into stops growing."""
+    from core.media import _end
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+        begun = moved = looked = time.monotonic()
+        last = None
+        try:
+            while True:
+                try:
+                    p.wait(.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    now = time.monotonic()
+                if now - begun > timeout:
+                    raise ArchiveError("açması çok uzun sürdü; vazgeçtim. Arşiv bozuk olabilir" if timeout < 1800 else "açması yarım saati geçti; vazgeçtim")
+                if growing is not None and now - looked >= min(5.0, STILL / 4):
+                    looked, seen = now, _weight(growing)
+                    if seen != last:
+                        last, moved = seen, now
+                    elif now - moved >= STILL:
+                        raise ArchiveError("açarken takılıp kaldı; arşiv bozuk ya da yarım inmiş")
+        finally:
+            if p.poll() is None:
+                _end(p)
+                try:
+                    p.wait(10)                                          # its files are free again once it is really gone
+                except subprocess.TimeoutExpired as exc:
+                    _swallowed(exc)
+        said_out, said_err = (f.seek(0) or f.read() for f in (out, err))
+    said = (said_out + b"\n" + said_err).decode("utf-8", "replace")
+    if p.returncode not in (0,) or re.search(r"(?i)wrong password|incorrect password|encrypted", said_err.decode("utf-8", "replace")):
         if re.search(r"(?i)password|passphrase|encrypted", said):
             raise NeedsPassword(any(str(a).startswith("-p") and len(str(a)) > 2 and str(a) != "-p-" for a in args))
         raise ArchiveError("arşiv bozuk, yarım inmiş ya da bu bilgisayardaki programın bilmediği türden")
@@ -142,20 +182,20 @@ def _listed(path: Path, password: str) -> list[Entry]:
     kind, exe = _by_tool(path)
     out: list[Entry] = []
     if kind == "7z":
-        said = _ask([exe, "l", "-slt", "-ba", "-sccUTF-8", f"-p{password}", "--", str(path)], 300)
+        said = _ask([exe, "l", "-slt", "-ba", "-sccUTF-8", f"-p{password}", "--", str(path)], 120)
         for block in re.split(r"\r?\n(?=Path = )", said):
             f = dict(m.groups() for m in re.finditer(r"(?m)^(Path|Size|Folder|Attributes|Encrypted) = ?(.*?)\r?$", block))
             if f.get("Path"):
                 size = f.get("Size", "")
                 out.append(Entry(f["Path"].replace("\\", "/"), int(size) if size.isdigit() else 0, f.get("Folder") == "+" or f.get("Attributes", "").startswith("D"), f.get("Encrypted") == "+"))
     elif kind == "unrar":
-        said = _ask([exe, "lt", "-scf", f"-p{password or '-'}", "--", str(path)], 300)
+        said = _ask([exe, "lt", "-scf", f"-p{password or '-'}", "--", str(path)], 120)
         for block in re.split(r"\r?\n\s*\r?\n", said):
             f = dict(m.groups() for m in re.finditer(r"(?m)^\s*(Name|Type|Size|Flags): (.*?)\r?$", block))
             if f.get("Name") and f.get("Type"):
                 out.append(Entry(f["Name"].replace("\\", "/"), int(f["Size"]) if f.get("Size", "").isdigit() else 0, f["Type"] == "Directory", "encrypted" in f.get("Flags", "")))
     else:
-        said = _ask([exe, "-tvf", str(path)], 300)
+        said = _ask([exe, "-tvf", str(path)], 120)
         for line in said.splitlines():
             m = re.match(r"([-dlhbcps])\S{9}\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+\S+\s+(.+)", line)
             if m:
@@ -168,11 +208,11 @@ def _listed(path: Path, password: str) -> list[Entry]:
 def _unpacked(path: Path, folder: Path, password: str) -> None:
     kind, exe = _by_tool(path)
     if kind == "7z":
-        _ask([exe, "x", "-y", "-snl-", "-sccUTF-8", f"-p{password}", f"-o{folder}", "--", str(path)])
+        _ask([exe, "x", "-y", "-snl-", "-sccUTF-8", f"-p{password}", f"-o{folder}", "--", str(path)], growing=folder)
     elif kind == "unrar":
-        _ask([exe, "x", "-y", "-ol-", f"-p{password or '-'}", "--", str(path), str(folder) + os.sep])
+        _ask([exe, "x", "-y", "-ol-", f"-p{password or '-'}", "--", str(path), str(folder) + os.sep], growing=folder)
     else:
-        _ask([exe, "-xf", str(path), "-C", str(folder)])
+        _ask([exe, "-xf", str(path), "-C", str(folder)], growing=folder)
 
 
 # ── the two questions ────────────────────────────────────────────────────────

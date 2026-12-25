@@ -2135,7 +2135,7 @@ def _update_owner(me: str) -> None:
 
 
 # ── things sent to this computer (a picture, code, a link) ───────────────────
-_ITEM_KINDS = ("image", "code", "text", "open", "screenshot")
+_ITEM_KINDS = ("image", "code", "text", "open", "screenshot", "say")
 
 
 def on_item(fn) -> None:
@@ -2189,6 +2189,11 @@ def _receive_item(cid: str, cmd: dict, sender: str) -> None:
             webbrowser.open(url)
             _show("open", url, title or url)
             return _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+        if kind == "say":                                      # said aloud here; never an order: a phone sends its messages back this way
+            body = str(cmd.get("text") or "").strip()[:4000]
+            if body:
+                _show("say", sender, title or f"{sender} cihazından", body)
+            return _reply(cid, "Bilgisayarda söylenecek." if body else "Söylenecek söz yok.")
         if kind in ("code", "text"):
             body = str(cmd.get("text") or "")
             name = _safe_name(cmd.get("filename") or title, "kod.txt" if kind == "code" else "not.txt")

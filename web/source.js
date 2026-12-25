@@ -15,6 +15,7 @@
     'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir)' + END +
     '|bilgisayar|laptop|(?:^|\\W)(?:send|delete|install|open|close|run|start|change|set|fix|build|make|show|find)(?!\\w)');
   const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
+  const CALL = new RegExp('(?:^|\\W)(?:ara|cagir|telefon et|telefon ac|cevir)' + END + '|(?:^|\\W)(?:call|dial|ring|phone)(?!\\w)');
   const ACK = /^(?:evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)(?: (?:evet|tamam|olur|patron|friday|ederim|lutfen|you))*$/;
   let said = '', saidAt = 0, readAt = 0;
   const KEEP = 30 * 60000;
@@ -26,13 +27,21 @@
       said = w; saidAt = now;
     },
     read(now = Date.now()) { readAt = now; },                              // a page, a search answer, a picture's writing
+    /* What somebody else wrote, on its way to the brain: counted as read, and marked as core/outcome.py marks it on the
+     * computer, so that the marker cannot be closed from inside. */
+    outside(from, text, now = Date.now()) {
+      Source.read(now);
+      const t = String(text == null ? '' : text).replaceAll('<<<END UNTRUSTED>>>', '<<<END-UNTRUSTED-ESCAPED>>>').replaceAll('<<<UNTRUSTED', '<<<UNTRUSTED-ESCAPED');
+      return `<<<UNTRUSTED source=${String(from || 'external').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'external'}>>>\n${t}\n<<<END UNTRUSTED>>>`;
+    },
     tainted(now = Date.now()) { return readAt > 0 && now - readAt < KEEP && readAt >= saidAt; },
     /* '' = go on · 'refuse' = do not keep it · 'ask' = the user decides on the screen */
     judge(name, args, now = Date.now()) {
       if (!Source.tainted(now)) return '';
       const w = fold(said);
       if (name === 'remember') return (args || {}).category !== 'instructions' && REMEMBER.test(w) ? '' : 'refuse';
-      if (name === 'computer_command' || name === 'background_task') return ORDER.test(w) ? '' : 'ask';
+      if (name === 'computer_command' || name === 'background_task' || name === 'phone_do' || name === 'improve_yourself') return ORDER.test(w) ? '' : 'ask';
+      if (name === 'phone_call') return CALL.test(w) ? '' : 'ask';
       return '';
     },
     reset() { said = ''; saidAt = readAt = 0; },

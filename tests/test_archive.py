@@ -144,6 +144,22 @@ class Locked(Base):
         self.assertEqual(archive.unpack(p, self.tmp / "ac", "1234"), 1)
         self.assertEqual((self.tmp / "ac/Ödev çizimi/güney cephe ığ.txt").read_text(encoding="utf-8"), "Işık şöyle\n")
 
+    def test_a_program_that_turns_in_circles_is_stopped(self):
+        """Found 2026-12-25: a damaged .rar kept the unpacker busy for five hours; FRIDAY would have waited half an hour."""
+        import sys
+        import time
+        box = self.tmp / "dönen"
+        box.mkdir()
+        with patch.object(archive, "STILL", 1.5):
+            start = time.monotonic()
+            with self.assertRaisesRegex(archive.ArchiveError, "takılıp kaldı"):
+                archive._ask([sys.executable, "-c", "while True: pass"], growing=box)
+            self.assertLess(time.monotonic() - start, 20)
+            slow = "import sys,time\nfor n in range(6):\n open(sys.argv[1]+'/'+str(n),'w').write('x'); time.sleep(.7)\nprint('bitti')"
+            self.assertIn("bitti", archive._ask([sys.executable, "-c", slow, str(box)], growing=box))       # slow, but it goes on
+        with self.assertRaisesRegex(archive.ArchiveError, "çok uzun sürdü"):
+            archive._ask([sys.executable, "-c", "while True: pass"], 1)
+
     def test_with_another_program(self):
         p, q = self.sample("arsiv.7z"), self.sample("yenikilit.zip")
         found = archive.tool()

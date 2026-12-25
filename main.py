@@ -4692,6 +4692,9 @@ class FridayLive:
                     ui.show_image(target, title)
                 elif kind in ("code", "text"):
                     ui.show_content(title, text)
+                elif kind == "say":
+                    self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
+                                    f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")
                 ui.write_log(f"SYS: {title or target}")
             sync_hub.on_item(_on_item)
 
