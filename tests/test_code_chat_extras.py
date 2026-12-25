@@ -263,7 +263,7 @@ class Brought(Desk):
             self.assertNotIn("use_connected_tool", [t["name"] for t in s._agent.TOOLS])
 
     def test_git_saves_when_approved_and_never_destroys(self):
-        git = lambda *a: subprocess.run(["git", *a], cwd=self.dir, capture_output=True, text=True)              # noqa: E731
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.dir, capture_output=True, text=True, encoding="utf-8")              # noqa: E731
         git("init")
         git("config", "user.email", "a@b.c")
         git("config", "user.name", "a")
