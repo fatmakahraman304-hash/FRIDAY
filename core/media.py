@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
+from core.swallowed import note as _swallowed
+
 PIECE = 15 * 60                         # seconds of speech given to a model at once: what it writes down has a longest length too
 EXACT = 20 * 60                         # a longer piece of film is copied from the key frame before it: writing it anew would take the evening
 STILL = 180                             # seconds without getting any further: it hangs
@@ -152,6 +154,30 @@ def _span(m: Media, start, end) -> tuple[float, float]:
     return a, b
 
 
+def _end(p) -> None:
+    """The program and what it started: ffmpeg from Chocolatey or Scoop is a small starter, and ending that alone leaves the real one writing."""
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=15, **_hidden())
+        except (OSError, subprocess.SubprocessError) as exc:
+            _swallowed(exc)
+    if p.poll() is None:
+        p.kill()
+
+
+def _patiently(do, seconds: float = 6.0) -> None:
+    """Windows keeps a file closed to others for a moment after its program ended, or while a virus scanner looks at it."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            do()
+            return
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.2)
+
+
 def _run(before: list, src: Path, after: list, out: Path, longest: float, name: str = "") -> None:
     """ffmpeg into `out` by way of a part file; stopped when the user says so. MediaError with its own last words when it did not work."""
     from core import jobs
@@ -174,7 +200,7 @@ def _run(before: list, src: Path, after: list, out: Path, longest: float, name: 
 
         def stop():
             stopped.set()
-            p.kill()
+            _end(p)
         try:
             with jobs.running(name or f"Ses/görüntü: {src.name}", cancel=stop):
                 end = time.monotonic() + longest
@@ -195,12 +221,15 @@ def _run(before: list, src: Path, after: list, out: Path, longest: float, name: 
                 words.seek(0)
                 lines = [ln for ln in words.read()[-4000:].decode("utf-8", "replace").splitlines() if ln.strip()]
                 raise MediaError(re.sub(r"^\[[^\]]*\]\s*", "", lines[-1])[:200] if lines else "ffmpeg dosya çıkarmadı")
-            part.replace(out)
+            _patiently(lambda: part.replace(out))
         finally:
             if p.poll() is None:
-                p.kill()
+                _end(p)
                 p.wait()
-            part.unlink(missing_ok=True)
+            try:
+                _patiently(lambda: part.unlink(missing_ok=True))
+            except OSError as exc:
+                _swallowed(exc)                                        # a half file stays; what is told is why there is no result
 
 
 def _checked(out: Path, seconds: float | None = None) -> Media:

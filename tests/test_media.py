@@ -123,6 +123,19 @@ class Files(unittest.TestCase):
         self.assertIn("takıldı", str(said.exception))
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_a_file_still_held_is_waited_for(self):
+        """Windows holds a file for a moment after its program ended; that is no reason to fail."""
+        real, tries = Path.replace, []
+
+        def held(self, to):
+            tries.append(1)
+            if len(tries) < 3:
+                raise PermissionError(13, "in use")
+            return real(self, to)
+        with mock.patch.object(Path, "replace", held):
+            media.convert(self.d / "ses.mp3", self.out / "a.wav")
+        self.assertEqual((len(tries), [p.name for p in self.out.iterdir()]), (3, ["a.wav"]))
+
     def test_speech_in_pieces(self):
         with mock.patch.object(media, "PIECE", 2):
             got = media.speech(self.d / "gezi.mkv", self.out)
