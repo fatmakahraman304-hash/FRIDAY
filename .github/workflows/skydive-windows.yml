@@ -31,4 +31,12 @@ jobs:
         if: always()
         env:
           QT_QPA_PLATFORM: windows
-        run: python tools/skydive_programs.py
+        shell: pwsh
+        timeout-minutes: 5
+        run: |                     # the opened programs stay open and would hold the step's own output: it goes to a file
+          $p = Start-Process python -ArgumentList "tools/skydive_programs.py" -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $null = $p.Handle
+          $p.WaitForExit(200000) | Out-Null
+          Get-Content out.txt -Encoding utf8; Get-Content err.txt -Encoding utf8
+          Get-Process notepad, CalculatorApp, calc -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $p.ExitCode
