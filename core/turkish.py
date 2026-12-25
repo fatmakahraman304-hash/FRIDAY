@@ -178,7 +178,9 @@ def _month_ahead(today: date, n: int, d: int) -> date | None:
     return _date(today.year + m // 12, m % 12 + 1, d)
 
 
-_ENDING = r"(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?)?"        # 5'i, beşinde, altısına, onu, üçte
+_ENDING = r"(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?|[iu]?nc[iu](?:s[iu](?:n(?:d[ae]|[ae])?)?)?)?"        # 5'i, beşinde, altısına, onu, üçte, ikinci
+_WEEKDAY_END = "(?:ye|ya|a|e|yi|i|si|nin|in|un|dan|den|daki|deki|ki)?"                # cumaya, salının, pazardan, cumaki
+_MONTH_END = "(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki)?"      # 3 temmuzu, 5 marttaki
 _ORDER = ("ilk", "ikinci", "ucuncu", "dorduncu", "besinci")
 _NAMED = {"cumhuriyet": "29 ekim", "zafer": "30 agustos", "cocuk": "23 nisan", "genclik": "19 mayis", "isci": "1 mayis"}
 
@@ -191,6 +193,35 @@ def _which_day(said: str) -> int | None:
         n = number(re.sub(r"dord$", "dort", said[:cut]))
         if n is not None and re.fullmatch(_ENDING, said[cut:]):
             return int(n) if n == int(n) and 1 <= n <= 31 else None
+    return None
+
+
+def _with_year(t: str) -> str | None:
+    """"yirmi mart iki bin on yedi" → "yirmi mart 2017"; None when no year stands at the end."""
+    m = re.fullmatch(rf"(.*\b(?:{'|'.join(MONTHS)})[a-z]*\b.*?) ((?:iki bin|bin (?:dokuz|sekiz) yuz)\b.*)", t)
+    for cut in range(5) if m else ():
+        n = number(m[2][:len(m[2]) - cut])
+        if n is not None and n == int(n) and 1800 <= n <= 2100 and re.fullmatch(r"(?:y?[aeiu]|[dt][ae](?:n|ki)?)?", m[2][len(m[2]) - cut:]):
+            return f"{m[1]} {int(n)}"
+    return None
+
+
+def _beside(t: str, today: date, past: bool) -> date | None:
+    """A day said twice ("yirmi dördü salı", "bugün beş mart") is that day when both agree. A number with its ending alone is a day of the month."""
+    week = "|".join(sorted(DAYS, key=len, reverse=True))
+    if m := re.fullmatch(rf"(.+) ({week}){_WEEKDAY_END}", t):
+        got = day(f"ayin {m[1]}" if m[1].isdigit() else m[1], today, past)
+        return got if got and DAYS[got.weekday()] == m[2] else None
+    if m := re.fullmatch(r"(bugun|yarin|dun) (.+)", t):
+        got, other = day(m[1], today), day(m[2], today, past) or day(m[2], today, not past)
+        return got if got == other or re.fullmatch(week, m[2]) and DAYS[got.weekday()] == m[2] else None
+    if m := re.fullmatch(rf"(bu|gelecek|onumuzdeki) (?:yil|sene) (.*\b(?:{'|'.join(MONTHS)})\b.*)|seneye (.*\b(?:{'|'.join(MONTHS)})\b.*)", t):
+        got = day(m[2] or m[3], today, past)
+        return _date(today.year + (0 if m[1] == "bu" else 1), got.month, got.day) if got else None
+    if m := re.fullmatch(r"(bu|gelecek|onumuzdeki) ay (.+)", t):
+        return day(f"{m[1]} ayin {m[2]}", today, past)
+    if number(t) is None and re.fullmatch(r"\S+ \S+?s?[iu]|(?:\S+ )?\S+?s?[iu]n(?:d[ae](?:n|ki)?|[ae])", t) and (n := _which_day(t)):
+        return day(f"ayin {n}", today, past)
     return None
 
 
@@ -275,9 +306,14 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
     past: it is about something that happened ("cuma günü harcadım"): a bare day name or date is the last one, not the next.
     """
     today = today or date.today()
-    t = re.sub(r"(?<=\d)['’][a-z]{1,6}\b", "", fold(text))
-    t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b", "", t).strip(" .")
-    t = re.sub(r"\b(gunu|gunune|gunude|tarihinde|tarihi|tarihine|icin|kadar)\b", " ", t)
+    t = fold(text)
+    if m := re.fullmatch(r"(\d{1,2})['’]?(?:s?[iu]|s?[iu]n(?:d[ae](?:n|ki)?|[ae]))", t):                                   # "15'i", "24'ünde"
+        return day(f"ayin {m[1]}", today, past)
+    t = re.sub(r"(?<=\d)['’][a-z]{1,6}\b", "", t)
+    t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una|daki|deki|taki|teki)\b", "", t).strip(" .")
+    t = re.sub(r"\bbugun(?:ku|ki|un|u|e|den)\b", "bugun", re.sub(r"\bdun(?:ku|ki|un|u|e|den)\b", "dun", re.sub(r"\byarin(?:ki|in|i|a|dan(?! sonra))\b", "yarin", t)))
+    t = re.sub(r"\b(ertesi|obur|onceki|evvelsi) gun(?:un|e|ku|u|den)\b", r"\1 gun", t)
+    t = re.sub(r"\b(gunu|gunune|gunude|gununde|gununu|gununun|gunundeki|gunku|gunki|tarihinde|tarihi|tarihine|icin|kadar)\b", " ", t)
     t = " ".join(t.split())
     if re.fullmatch(r"bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)", t):
         return today
@@ -305,18 +341,22 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
         return today + timedelta(days=7) if t in ("haftaya", "haftaya bugun") else None      # "gelecek hafta" is a week, not a day
     if t in ("ay sonu", "ayin sonu", "bu ay sonu", "ay sonuna"):
         return _month_ahead(today, 1, 1) - timedelta(days=1)
+    if m := re.fullmatch(r"(bu |gelecek |onumuzdeki )?ayin (ilk|son)", t):                      # "gelecek ayın ilk günü"
+        n = 1 if m[1] and m[1] != "bu " else 0
+        first = _month_ahead(today, n + (1 if m[2] == "son" or not m[1] and not past and today.day > 1 else 0), 1)
+        return first - timedelta(days=1) if m[2] == "son" else first
     if t in ("hafta sonu", "bu hafta sonu"):
         return None                                                                          # two days: ask which
-    if m := re.fullmatch(r"(?:bu )?ayin (\d{1,2})(?:i|si|u|sinde|inde|unda|una|ine|sine)?", t):
-        return _date(today.year, today.month, int(m[1])) if past or int(m[1]) >= today.day else _month_ahead(today, 1, int(m[1]))
+    if m := re.fullmatch(r"(bu )?ayin (\d{1,2})(?:i|si|u|sinde|inde|unda|una|ine|sine)?", t):
+        return _date(today.year, today.month, int(m[2])) if past or m[1] or int(m[2]) >= today.day else _month_ahead(today, 1, int(m[2]))
     if m := re.fullmatch(r"(?:gelecek|onumuzdeki) ayin (\d{1,2})(?:i|si|u|sinde|inde|unda|una|ine|sine)?", t):
         return _month_ahead(today, 1, int(m[1]))
     month_names = "|".join(MONTHS)
-    if m := re.fullmatch(rf"(\d{{1,2}}) ({month_names})(?:a|e|i|in|ta|da|de|te)?(?: (\d{{4}}))?(?: ({'|'.join(DAYS)}))?", t):
+    if m := re.fullmatch(rf"(\d{{1,2}}) ({month_names}){_MONTH_END}(?: (\d{{4}}))?(?: ({'|'.join(DAYS)}))?", t):
         mo = MONTHS.index(m[2]) + 1
         got = _date(int(m[3]), mo, int(m[1])) if m[3] else _coming(mo, int(m[1]), today, past)
         return None if got and m[4] and DAYS[got.weekday()] != m[4] else got                # "15 Ocak pazartesi" when it is a Friday: which one?
-    if m := re.fullmatch(rf"(?:(bu|haftaya|gelecek|onumuzdeki|gelecek hafta|onumuzdeki hafta|bu hafta|gecen|gecen hafta|gectigimiz) )?({'|'.join(sorted(DAYS, key=len, reverse=True))})(?:ye|ya|a|e|yi|i|si)?", t):
+    if m := re.fullmatch(rf"(?:(bu|haftaya|gelecek|onumuzdeki|gelecek hafta|onumuzdeki hafta|bu hafta|gecen|gecen hafta|gectigimiz) )?({'|'.join(sorted(DAYS, key=len, reverse=True))}){_WEEKDAY_END}", t):
         how, want = m[1] or "", DAYS.index(m[2])
         monday = today - timedelta(days=today.weekday())
         if how in ("haftaya", "gelecek hafta", "onumuzdeki hafta"):
@@ -329,8 +369,11 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
         if how == "bu hafta":
             return monday + timedelta(days=want)
         return today + timedelta(days=(want - today.weekday()) % 7 or (0 if how == "bu" else 7))
+    if said := _with_year(t):
+        return day(said, today, past)
     got = _said_day(t, today, past)
-    return day(got, today, past) if isinstance(got, str) and got != t else got if isinstance(got, date) else None
+    got = day(got, today, past) if isinstance(got, str) and got != t else got if isinstance(got, date) else None
+    return got or _beside(t, today, past)
 
 
 def month(text, today: date | None = None) -> str | None:
@@ -350,8 +393,8 @@ def month(text, today: date | None = None) -> str | None:
 
 
 # ── clocks ───────────────────────────────────────────────────────────────────
-_PARTS = {"sabah": "am", "sabahleyin": "am", "sabaha": "am", "ogleden once": "am", "ogle": "noon", "oglen": "noon", "ogleyin": "noon", "ogleden sonra": "pm", "ikindi": "pm",
-          "aksam": "pm", "aksamustu": "pm", "gece": "night"}
+_PARTS = {"sabah": "am", "sabahleyin": "am", "sabaha": "am", "ogleden once": "am", "ogle": "noon", "oglen": "noon", "ogleyin": "noon", "ogleden sonra": "pm", "ogleden sonraki": "pm", "ikindi": "pm",
+          "aksam": "eve", "aksamustu": "pm", "aksam uzeri": "pm", "aksamuzeri": "pm", "gece": "night"}
 
 
 def _tidy(t: str) -> str:
@@ -370,10 +413,16 @@ def _tidy(t: str) -> str:
 def clock(text) -> str | None:
     """HH:MM from "9", "09.30", "sabah 8", "akşam yedi buçuk", "dokuzu çeyrek geçe", "sekize on var", "öğlen", "gece yarısı"."""
     t = re.sub(r"['’][a-z]+", "", _tidy(fold(text))).strip(" .")
+    t = re.sub(r"^o\.? ?o\.? (?=\S)", "ogleden once ", re.sub(r"^o\.? ?s\.? (?=\S)", "ogleden sonra ", t))          # "ö. s. 5"
+    t = re.sub(r"\b(kala|gece)(?:ye|ya)$", r"\1", re.sub(r"(?<=[a-z]) (?:da|de|ta|te)$", "", t))
+    if t in ("ona", "onu", "onun", "ondan", "bire", "biri", "birden", "birinden"):               # "onu iptal et": nobody's clock
+        return None
+    if m := re.fullmatch(r"(saat |oglen |ogle |ogleyin |gece )*yarim(?:da|a|dan|i)?", t):        # "saat yarım" is half past twelve
+        return "00:30" if "gece" in t else "12:30" if m[1] else None
     t = re.sub(r"^saat\s+", "", t)                                 # a day in front of it is not dropped: "yarın 9" is not "9"
     if t in ("ogle", "oglen", "ogleyin"):
         return "12:00"
-    if t in ("gece yarisi", "geceyarisi"):
+    if re.fullmatch(r"gece ?yarisi(?:ni|na|nda|ndan)?", t):
         return "00:00"
     part = ""
     for word in sorted(_PARTS, key=len, reverse=True):
@@ -384,6 +433,10 @@ def clock(text) -> str | None:
             part, t = _PARTS[word], t[:-len(word)].strip()
             break
     t = re.sub(r"^saat\s+", "", t)
+    t = _apart(t)
+    if number(t) is None and (m := re.search(r"(?:s?[iu]n(?:d[ae](?:ki)?|[ae])|s[iu]|y?[aeiu]|[dt][ae]n)$", t)):            # "altıya", "dokuzu", "dört buçuğa", (gecenin) "ikisinde"
+        bare = re.sub(r"dord$", "dort", re.sub(r"bucug$", "bucuk", t[:m.start()]))
+        t = bare if number(bare) is not None or number(bare.split(" ")[-1]) is not None else t
     if number(t) is None:
         t = re.sub(r"(?<=[a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$", "", t)          # "dokuzda", "sekiz buçuktaki"
     h = mi = None
@@ -420,9 +473,11 @@ def clock(text) -> str | None:
     if h is None or not (0 <= h <= 24 and 0 <= mi <= 59) or (h == 24 and mi):
         return None
     h %= 24
-    if part == "pm" and 1 <= h <= 11 or part == "noon" and 1 <= h <= 4 or part == "night" and 6 <= h <= 11:
+    if part == "eve" and 1 <= h <= 3:                             # "akşam 2": the afternoon or the night?
+        return None
+    if part in ("pm", "eve") and 1 <= h <= 11 or part == "noon" and 1 <= h <= 4 or part == "night" and 6 <= h <= 11:
         h += 12
-    elif part in ("am", "night") and h == 12:
+    elif part in ("am", "night", "eve") and h == 12:
         h = 0
     return f"{h:02d}:{mi:02d}"
 
@@ -452,6 +507,11 @@ def span(text) -> tuple[str, str] | None:
     return None
 
 
+def at_night(said_clock, at: str = "") -> bool:
+    """"gece 12", "gece yarısı", "gece ikide", "akşam on iki": after midnight, and yet said of the evening before it."""
+    return bool(re.match(r"(?:saat )?(?:gece\b|aksam(?:in|i)? (?:saat )?(?:on ?iki|12(?!\d)))", _tidy(fold(said_clock)))) and (at or clock(said_clock) or "9") < "06:00"
+
+
 def moment(text, now: datetime | None = None) -> str | None:
     """"yarın sabah 9", "15 Ocak 14:30", "cuma akşam sekizde" → "YYYY-MM-DD HH:MM". Both a day and a clock must be there."""
     now = now or datetime.now()
@@ -462,6 +522,8 @@ def moment(text, now: datetime | None = None) -> str | None:
     for cut in range(1, len(words)):                       # the shortest day first: in "yarın akşam 8" the evening belongs to the clock
         d = day(" ".join(words[:cut]), now.date())
         c = clock(" ".join(words[cut:])) if d else None
+        if d and c and at_night(" ".join(words[cut:]), c) and (d != now.date() or now.hour >= 6 or c <= f"{now:%H:%M}"):
+            d += timedelta(days=1)                              # "yarın gece 12" ends tomorrow; "bu gece 2" said at one in the morning is an hour away
         if d and c:
             return f"{d.isoformat()} {c}"
     return None
@@ -587,6 +649,20 @@ _CLOCK_ALONE = re.compile(r"(?<!DD |GG )(?<!DDT)(?<!GGT)(?<![:\w])HH:MM(?!:)")
 _SECONDS = {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400}
 
 
+def _pair(props: dict) -> tuple[str, str] | None:
+    """The tool's day field and its clock field, when it has exactly one of each."""
+    about = {k: str((p or {}).get("description", "")) for k, p in props.items() if str((p or {}).get("type", "")).upper() == "STRING"}
+    days, clocks = [k for k, a in about.items() if _ISO_DAY.search(a) and "HH:MM" not in a], [k for k, a in about.items() if _CLOCK_ALONE.search(a) and not _ISO_DAY.search(a) and "HH:MM-" not in a]
+    return (days[0], clocks[0]) if len(days) == len(clocks) == 1 else None
+
+
+def night_fields(said: dict, props: dict, now: datetime | None = None) -> dict:
+    """A day and a clock in two fields: read apart, "yarın" + "gece 12" would be a day too early."""
+    two = _pair(props)
+    got = moment(f"{said.get(two[0])} {said.get(two[1])}", now) if two and said.get(two[0]) and at_night(said.get(two[1])) else None
+    return dict(zip(two, got.split())) if got else {}
+
+
 def text_field(key: str, value: str, about: str, now: datetime | None = None) -> str:
     """The value in the form the field's own description asks for, when the words say it for certain; else as it came."""
     v = value.strip()
@@ -607,7 +683,8 @@ def text_field(key: str, value: str, about: str, now: datetime | None = None) ->
     if "HH:MM-HH:MM" in about:
         return "-".join(span(v) or ()) or value
     when = None if clock(v) else moment(v, now)                                  # "bu akşam 8" fits a field for the clock alone; "yarın 9" does not
-    return clock(v) or (when[11:] if when and when[:10] == now.strftime("%Y-%m-%d") and when[11:] > now.strftime("%H:%M") else value)
+    tonight = re.match(r"(?:bu |bugun )(?:gece|aksam)\b", fold(v)) and when and when[11:] < "06:00"                       # "bu gece 2" is the next time a clock reads it
+    return clock(v) or (when[11:] if when and (tonight or when[:10] == now.strftime("%Y-%m-%d") and when[11:] > now.strftime("%H:%M")) else value)
 
 
 def number_field(key: str, value: str, about: str) -> float | None:

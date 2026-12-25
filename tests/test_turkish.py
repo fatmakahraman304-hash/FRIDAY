@@ -22,13 +22,23 @@ DAYS = {"yarın": "2026-12-25", "dün": "2026-12-23", "bu akşam": "2026-12-24",
         "ay sonunda": "2026-12-31", "yıl sonu": "2026-12-31", "yılbaşında": "2027-01-01", "martın sonunda": "2027-03-31", "şubat sonu": "2027-02-28", "ocağın ilk pazartesisi": "2027-01-04", "ocak ayının son cuması": "2027-01-29",
         "ayın ilk pazartesisi": "2027-01-04", "gelecek ayın üçüncü salısı": "2027-01-19", "kurban bayramında": "2027-05-16", "ramazan bayramı": "2027-03-09", "şeker bayramı": "2027-03-09", "kurban bayramından sonra": "2027-05-20",
         "bayramdan sonra": "2027-03-12", "bayramın ikinci günü": "2027-03-10", "kurban arifesinde": "2027-05-15", "cumhuriyet bayramı": "2027-10-29", "bayramdan önce": None, "paskalya bayramı": None, "şubatın beşinci pazartesisi": None,
+        "bugünkü": "2026-12-24", "yarınki": "2026-12-25", "dünkü": "2026-12-23", "yarına kadar": "2026-12-25", "salı günkü": "2026-12-29", "cumaki": "2026-12-25", "pazartesinin": "2026-12-28", "öbür güne": "2026-12-26",
+        "yirmi yedisi": "2026-12-27", "otuzunda": "2026-12-30", "yirmi ikisinde": "2027-01-22", "24'ü": "2026-12-24", "15'inde": "2027-01-15", "yirmi yedisi pazar": "2026-12-27", "yirmi yedisi salı": None, "24'ü perşembe": "2026-12-24",
+        "bugün perşembe": "2026-12-24", "bugün cuma": None, "bugün yirmi dört aralık": "2026-12-24", "beş mart iki bin yirmi sekiz": "2028-03-05", "on dokuz mayıs bin dokuz yüz on dokuzda": "1919-05-19",
+        "2 mart'taki": "2027-03-02", "üç hazirandaki": "2027-06-03", "seneye iki mart": "2027-03-02", "bu yıl on nisan": "2026-04-10", "bu ayın 22'si": "2026-12-22", "ayın 22'si": "2027-01-22", "bu ay yirmi sekizi": "2026-12-28",
+        "ayın son günü": "2026-12-31", "ayın ilk günü": "2027-01-01", "gelecek ayın son günü": "2027-01-31", "beşi": None, "15": None, "her ikisi": None, "cumadan sonra": None, "dünden beri": None, "iki bin yirmi sekiz": None,
         "32 ocak": None, "otuz iki mart": None, "gelecek ay": None, "iki": None, "20 iş günü sonra": None, "ocak ortası": None}
 PAST = {"cuma": "2026-12-18", "perşembe": "2026-12-24", "bu perşembe": "2026-12-24", "15 Ocak": "2026-01-15", "ayın 15'i": "2026-12-15", "kurban bayramında": "2026-05-27", "martın sonunda": "2026-03-31", "ayın ilk salısı": "2026-12-01", "ekimin son cuması": "2026-10-30"}
 CLOCKS = {"9": "09:00", "09.30": "09:30", "sabah 8": "08:00", "akşam yedi buçuk": "19:30", "gece 12": "00:00", "gece 2": "02:00", "öğlen": "12:00", "öğleden sonra 3": "15:00",
           "dokuzu çeyrek geçe": "09:15", "sekize on var": "07:50", "on ikiye çeyrek kala": "11:45", "yirmi ikiye beş var": "21:55", "on dokuz otuz": "19:30", "saat dokuzda": "09:00",
           "akşam 8'de": "20:00", "dörtte": "04:00", "14:30:00": "14:30", "25": None, "9:75": None, "akşam": None, "yarın 14:30": None,
-          "sabahın 5'inde": "05:00", "saat 6 buçukta akşam": "18:30", "akşam 8 buçuk gibi": "20:30", "gecenin ikisinde": None, "onbir buçukta": "11:30", "gece yarısı": "00:00"}
-MOMENTS = {"yarın sabah 9": "2026-12-25 09:00", "yarın akşam 8": "2026-12-25 20:00", "bu akşam sekiz buçukta": "2026-12-24 20:30", "15 Ocak 14:30": "2027-01-15 14:30",
+          "sabahın 5'inde": "05:00", "saat 6 buçukta akşam": "18:30", "akşam 8 buçuk gibi": "20:30", "gecenin ikisinde": "02:00", "sabahın altısında": "06:00",
+          "sabah altıya": "06:00", "akşam yediye": "19:00", "akşam dörde": "16:00", "dokuzu": "09:00", "saat sekizden": "08:00", "sabah altı buçuğa": "06:30", "öğlen on ikiye": "12:00", "sekiz kırk beşe": "08:45", "ö. s. beş": "17:00", "ö.ö. 9": "09:00",
+          "ikiye yirmi kalaya": "01:40", "öğleden sonraki ikide": "14:00", "akşamüzeri altıda": "18:00", "gece yarısına": "00:00", "saat yarım": "12:30", "öğlen yarımda": "12:30", "gece yarımda": "00:30", "yarım": None, "yarım saat": None,
+          "onu": None, "ona": None, "birden": None, "saat ona": "10:00", "akşam bire": None, "akşam 12": "00:00", "akşam on iki buçukta": "00:30", "akşam 4": "16:00", "yarına": None, "üç yüze": None, "hepsini": None, "sesi": None, "onbir buçukta": "11:30", "gece yarısı": "00:00"}
+MOMENTS = {"bu gece 12'de": "2026-12-25 00:00", "bu gece ikide": "2026-12-25 02:00", "yarın gece 12": "2026-12-26 00:00", "yarın gece yarısı": "2026-12-26 00:00", "cuma gecesi 1'de": "2026-12-26 01:00", "31 aralık gece 12": "2027-01-01 00:00",
+           "bu akşam on ikide": "2026-12-25 00:00", "yarın 00:00": "2026-12-25 00:00", "yarın 3": "2026-12-25 03:00", "yarın gece 11": "2026-12-25 23:00", "yarın üçü beş geçe": "2026-12-25 03:05",
+           "yarın sabah altıya": "2026-12-25 06:00", "yirmi yedisinde akşam 8": "2026-12-27 20:00", "ayın otuzunda sabah dokuza": "2026-12-30 09:00", "on biri yirmi geçe": None, "yarın sabah 9": "2026-12-25 09:00", "yarın akşam 8": "2026-12-25 20:00", "bu akşam sekiz buçukta": "2026-12-24 20:30", "15 Ocak 14:30": "2027-01-15 14:30",
            "cuma günü akşam 8": "2026-12-25 20:00", "3 gün sonra öğleden sonra üçte": "2026-12-27 15:00", "yarın": None, "akşam 8": None, "2027-01-15T09:00:00": "2027-01-15 09:00",
            "pazar akşamı 8'de": "2026-12-27 20:00", "cumartesi gecesi 11'de": "2026-12-26 23:00", "pazartesi sabahı saat 8'de": "2026-12-28 08:00", "yarın saat 10 gibi": "2026-12-25 10:00",
            "ayın 30'unda saat 10'da": "2026-12-30 10:00", "yarın akşama doğru 5'te": "2026-12-25 17:00", "yarın saat ondört otuzda": "2026-12-25 14:30", "yılbaşı günü saat 12": "2027-01-01 12:00",
@@ -92,6 +102,28 @@ class Reading(unittest.TestCase):
         self.assertEqual(t.text_field("time", "bu akşam 8", "HH:MM", NOW), "20:00")
         self.assertEqual(t.text_field("spent", "cuma", FIELDS["spent"][1], NOW), "2026-12-18")
         self.assertEqual(coerce_parameters({"date": "yarın"}, DECL["parameters"])["date"], iso(t.day("yarın", now.date())))
+
+
+class AfterMidnight(unittest.TestCase):
+    """"Yarın gece 12'de" was set a whole day early, and "bu gece 2'de" was refused as past."""
+
+    def test_awake_at_one(self):
+        one = NOW.replace(hour=1)
+        for said, want in {"bu gece 2'de": "2026-12-24 02:00", "bu gece yarısı": "2026-12-25 00:00", "yarın gece 2'de": "2026-12-26 02:00", "bu akşam 8": "2026-12-24 20:00"}.items():
+            with self.subTest(said):
+                self.assertEqual(t.moment(said, one), want)
+
+    def test_a_day_and_a_clock_in_two_fields(self):
+        props = {"date": {"type": "STRING", "description": "Date in YYYY-MM-DD format"}, "time": {"type": "STRING", "description": "Time in HH:MM format (24h)"}, "message": {"type": "STRING"}}
+        for date, clock, want in (("yarın", "gece 12", ("2026-12-26", "00:00")), ("2026-12-25", "gece 2", ("2026-12-26", "02:00")), ("yarın", "akşam 8", None), ("yarın", "", None), ("", "gece 12", None)):
+            with self.subTest(f"{date} {clock}"):
+                self.assertEqual(t.night_fields({"date": date, "time": clock}, props, NOW), dict(zip(("date", "time"), want)) if want else {})
+        two_clocks = {**props, "end": {"type": "STRING", "description": "HH:MM"}}
+        self.assertEqual(t.night_fields({"date": "yarın", "time": "gece 12"}, two_clocks, NOW), {})
+
+    def test_a_field_for_the_clock_alone(self):
+        self.assertEqual(t.text_field("at", "bu gece 2", "at this time, HH:MM", NOW), "02:00")
+        self.assertEqual(t.text_field("at", "yarın gece 2", "at this time, HH:MM", NOW), "yarın gece 2")
 
 
 @unittest.skipUnless(NODE, "node not installed")

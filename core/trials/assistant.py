@@ -381,7 +381,9 @@ def _reminder(_tmp):
         text = use("reminder", {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "message": "Fırını kapat"})
         past = use("reminder", {"date": "2020-01-01", "time": "10:00", "message": "geçmiş"})
         use("reminder", {"action": "set", "date": "yarın", "time": "akşam 8", "message": "Proje toplantısı"})
+        use("reminder", {"action": "set", "date": "yarın", "time": "gece 12", "message": "Sunucuyu kapat"})
         listed = use("reminder", {"action": "list"})
+        need(f"{datetime.now() + timedelta(days=2):%d}" in next((x for x in listed.splitlines() if "Sunucuyu" in x), "") and "00:00 — Sunucuyu" in listed, f"'yarın gece 12' yanlış güne kuruldu: {listed}")
         need("Fırını kapat" in listed and "yarın 20:00 — Proje toplantısı" in listed, f"liste yanlış: {listed}")
         gone = use("reminder", {"action": "cancel", "message": "toplantıyı"})
         need("Proje toplantısı" in gone and "Proje" not in use("reminder", {"action": "list"}), f"iptal edilmedi: {gone}")
@@ -404,7 +406,7 @@ def _reminder(_tmp):
     need(said == [("FRIDAY", "Ali'nin çayı")] and not alone.exists(), f"hatırlatma penceresi açılmadı: {said}")
     need("past" in past.lower() or "geç" in past.lower(), "geçmiş tarihe hatırlatma kabul edildi")
     del shared
-    return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; listelendi, sözle iptal edildi; geçmiş tarih reddedildi"
+    return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; yarın gece 12 doğru geceye kuruldu; listelendi, sözle iptal edildi; geçmiş tarih reddedildi"
 
 
 @trial("news", "örnek haber akışı")

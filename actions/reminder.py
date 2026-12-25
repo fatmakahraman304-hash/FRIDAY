@@ -289,8 +289,11 @@ def reminder(
     target_dt = _when(date_str, time_str)
     if target_dt is None:
         return "Ne zaman? Günü ve saati söyle." if not time_str else f"'{(date_str + ' ' + time_str).strip()}' zamanını anlayamadım; günü ve saati söyle."
-    if target_dt <= datetime.now():
+    now = datetime.now()
+    if target_dt <= now:
         return f"{_say(target_dt)} geçti; geçmişe hatırlatma kuramam. Hangi gün, saat kaçta?"
+    # Awake at one in the morning, "yarın sabah 9" is often the morning that comes in eight hours.
+    late = f" Gece yarısını geçtik: bu, birazdan gelecek sabah değil, ertesi sabah ({target_dt:%d.%m}). Bu sabah istendiyse söyle." if now.hour < 5 and target_dt.hour < 12 and (target_dt.date() - now.date()).days == 1 and target_dt.hour >= 5 else ""
 
     os_name    = _get_os()
     safe_msg   = _sanitise(message)
@@ -333,7 +336,7 @@ def reminder(
     if player:
         player.write_log(f"⏰ Hatırlatıcı kuruldu: {target_dt:%d.%m %H:%M} — {safe_msg[:40]}")
 
-    return f"Hatırlatma kuruldu: {_say(target_dt)} — {message}. FRIDAY kapalıyken de ekranda çıkar.{phone}"
+    return f"Hatırlatma kuruldu: {_say(target_dt)} — {message}. FRIDAY kapalıyken de ekranda çıkar.{phone}{late}"
 
 
 def _say(when: datetime) -> str:
@@ -561,7 +564,7 @@ TOOL = {
             },
             "date": {
                 "type": "STRING",
-                "description": "Date in YYYY-MM-DD format; empty = the next time the clock reads that time"
+                "description": "Date in YYYY-MM-DD format; empty = the next time the clock reads that time. After midnight the night is still the evening before: 'yarın gece 12' or 'yarın gece 2' said on the 24th = the 26th"
             },
             "time": {
                 "type": "STRING",

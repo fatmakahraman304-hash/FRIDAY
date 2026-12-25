@@ -267,6 +267,11 @@ def coerce_parameters(parameters, schema: dict | None) -> dict:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         out[key] = value
+    try:
+        from core import turkish
+        out.update(turkish.night_fields(parameters, props))         # "yarın" and "gece 12" in two fields are one moment
+    except Exception as _swallowed_exc:
+        _swallowed(_swallowed_exc)
     return out
 
 

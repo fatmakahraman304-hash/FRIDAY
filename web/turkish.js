@@ -91,7 +91,7 @@
   const MN = MONTHS.join('|'), DN = [...DAYS].sort((a, b) => b.length - a.length).join('|');
   // The feasts follow the moon; the same table as FEASTS in core/workdays.py (tests/test_turkish.py compares them).
   const FEASTS = { 2024: [[4, 10], [6, 16]], 2025: [[3, 30], [6, 6]], 2026: [[3, 20], [5, 27]], 2027: [[3, 9], [5, 16]], 2028: [[2, 26], [5, 5]], 2029: [[2, 14], [4, 24]], 2030: [[2, 4], [4, 13]], 2031: [[1, 24], [4, 2]], 2032: [[1, 14], [3, 22]] };
-  const ENDING = '(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?)?', ORDER = ['ilk', 'ikinci', 'ucuncu', 'dorduncu', 'besinci'];
+  const ENDING = '(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?|[iu]?nc[iu](?:s[iu](?:n(?:d[ae]|[ae])?)?)?)?', WE = '(?:ye|ya|a|e|yi|i|si|nin|in|un|dan|den|daki|deki|ki)?', ORDER = ['ilk', 'ikinci', 'ucuncu', 'dorduncu', 'besinci'];
   const NAMED = { cumhuriyet: '29 ekim', zafer: '30 agustos', cocuk: '23 nisan', genclik: '19 mayis', isci: '1 mayis' };
   /** "15", "besinde", "on besi" (folded): the day of a month. */
   function whichDay(said) {
@@ -149,9 +149,35 @@
     if ((m = /^((?:bu |gelecek |onumuzdeki )?ayin) (.+)$/.exec(t))) return (n = whichDay(m[2])) ? `${m[1]} ${n}` : null;
     return feast(t, today, past);
   }
+  /** "yirmi mart iki bin on yedi" → "yirmi mart 2017". */
+  function withYear(t) {
+    const m = new RegExp(`^(.*\\b(?:${MN})[a-z]*\\b.*?) ((?:iki bin|bin (?:dokuz|sekiz) yuz)\\b.*)$`).exec(t);
+    for (let cut = 0; m && cut < 5; cut++) {
+      const end = m[2].length - cut, n = number(m[2].slice(0, end));
+      if (n !== null && Number.isInteger(n) && n >= 1800 && n <= 2100 && /^(?:y?[aeiu]|[dt][ae](?:n|ki)?)?$/.test(m[2].slice(end))) return `${m[1]} ${n}`;
+    }
+    return null;
+  }
+  /** A day said twice ("yirmi dördü salı", "bugün beş mart") is that day when both agree. A number with its ending alone is a day of the month. */
+  function beside(t, today, past) {
+    let m, got, n;
+    if ((m = new RegExp(`^(.+) (${DN})${WE}$`).exec(t))) { got = day(/^\d+$/.test(m[1]) ? `ayin ${m[1]}` : m[1], today, past); return got !== null && DAYS[parts(got)[3]] === m[2] ? got : null; }
+    if ((m = /^(bugun|yarin|dun) (.+)$/.exec(t))) {
+      got = day(m[1], today); const other = day(m[2], today, past) ?? day(m[2], today, !past);
+      return got === other || (DAYS.includes(m[2]) && DAYS[parts(got)[3]] === m[2]) ? got : null;
+    }
+    if ((m = new RegExp(`^(?:(bu|gelecek|onumuzdeki) (?:yil|sene) (.*\\b(?:${MN})\\b.*)|seneye (.*\\b(?:${MN})\\b.*))$`).exec(t))) {
+      got = day(m[2] || m[3], today, past); return got !== null ? utc(parts(today)[0] + (m[1] === 'bu' ? 0 : 1), parts(got)[1], parts(got)[2]) : null;
+    }
+    if ((m = /^(bu|gelecek|onumuzdeki) ay (.+)$/.exec(t))) return day(`${m[1]} ayin ${m[2]}`, today, past);
+    if (number(t) === null && /^(?:\S+ \S+?s?[iu]|(?:\S+ )?\S+?s?[iu]n(?:d[ae](?:n|ki)?|[ae]))$/.test(t) && (n = whichDay(t))) return day(`ayin ${n}`, today, past);
+    return null;
+  }
   function day(text, today = here(), past = false) {
-    let t = fold(text).replace(/(\d)['’][a-z]{1,6}\b/g, '$1').replace(/['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b/g, '').replace(/^[ .]+|[ .]+$/g, '');
-    t = t.replace(/\b(?:gunu|gunune|gunude|tarihinde|tarihi|tarihine|icin|kadar)\b/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+    const own = /^(\d{1,2})['’]?(?:s?[iu]|s?[iu]n(?:d[ae](?:n|ki)?|[ae]))$/.exec(fold(text)); if (own) return day(`ayin ${own[1]}`, today, past);
+    let t = fold(text).replace(/(\d)['’][a-z]{1,6}\b/g, '$1').replace(/['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una|daki|deki|taki|teki)\b/g, '').replace(/^[ .]+|[ .]+$/g, '')
+      .replace(/\byarin(?:ki|in|i|a|dan(?! sonra))\b/g, 'yarin').replace(/\bdun(?:ku|ki|un|u|e|den)\b/g, 'dun').replace(/\bbugun(?:ku|ki|un|u|e|den)\b/g, 'bugun').replace(/\b(ertesi|obur|onceki|evvelsi) gun(?:un|e|ku|u|den)\b/g, '$1 gun');
+    t = t.replace(/\b(?:gunu|gunune|gunude|gununde|gununu|gununun|gunundeki|gunku|gunki|tarihinde|tarihi|tarihine|icin|kadar)\b/g, ' ').split(/\s+/).filter(Boolean).join(' ');
     if (/^bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)$/.test(t)) return today;
     t = t.replace(/(\w) (?:sabahi?|ogleden sonra|oglen|ogle|aksami?|gecesi|gece)$/, '$1');
     let m;
@@ -170,14 +196,18 @@
     }
     if (t === 'haftaya' || t === 'haftaya bugun') return today + 7 * DAY;
     if (['ay sonu', 'ayin sonu', 'bu ay sonu', 'ay sonuna'].includes(t)) return monthAhead(today, 1, 1) - DAY;
+    if ((m = /^(bu |gelecek |onumuzdeki )?ayin (ilk|son)$/.exec(t))) {
+      const first = monthAhead(today, (m[1] && m[1] !== 'bu ' ? 1 : 0) + (m[2] === 'son' || (!m[1] && !past && parts(today)[2] > 1) ? 1 : 0), 1);
+      return m[2] === 'son' ? first - DAY : first;
+    }
     const E = '(?:i|si|u|sinde|inde|unda|una|ine|sine)?';
-    if ((m = new RegExp(`^(?:bu )?ayin (\\d{1,2})${E}$`).exec(t))) return past || +m[1] >= parts(today)[2] ? utc(parts(today)[0], parts(today)[1], +m[1]) : monthAhead(today, 1, +m[1]);
+    if ((m = new RegExp(`^(bu )?ayin (\\d{1,2})${E}$`).exec(t))) return past || m[1] || +m[2] >= parts(today)[2] ? utc(parts(today)[0], parts(today)[1], +m[2]) : monthAhead(today, 1, +m[2]);
     if ((m = new RegExp(`^(?:gelecek|onumuzdeki) ayin (\\d{1,2})${E}$`).exec(t))) return monthAhead(today, 1, +m[1]);
-    if ((m = new RegExp(`^(\\d{1,2}) (${MN})(?:a|e|i|in|ta|da|de|te)?(?: (\\d{4}))?(?: (${DN}))?$`).exec(t))) {
+    if ((m = new RegExp(`^(\\d{1,2}) (${MN})(?:a|e|u|i|in|un|ta|da|de|te|tan|dan|den|ten|taki|daki|deki|teki)?(?: (\\d{4}))?(?: (${DN}))?$`).exec(t))) {
       const mo = MONTHS.indexOf(m[2]) + 1, got = m[3] ? utc(+m[3], mo, +m[1]) : coming(mo, +m[1], today, past);
       return got !== null && m[4] && DAYS[parts(got)[3]] !== m[4] ? null : got;
     }
-    if ((m = new RegExp(`^(?:(bu|haftaya|gelecek|onumuzdeki|gelecek hafta|onumuzdeki hafta|bu hafta|gecen|gecen hafta|gectigimiz) )?(${DN})(?:ye|ya|a|e|yi|i|si)?$`).exec(t))) {
+    if ((m = new RegExp(`^(?:(bu|haftaya|gelecek|onumuzdeki|gelecek hafta|onumuzdeki hafta|bu hafta|gecen|gecen hafta|gectigimiz) )?(${DN})${WE}$`).exec(t))) {
       const how = m[1] || '', want = DAYS.indexOf(m[2]), wd = parts(today)[3], monday = today - wd * DAY;
       if (['haftaya', 'gelecek hafta', 'onumuzdeki hafta'].includes(how)) return monday + (7 + want) * DAY;
       if (how === 'gecen hafta') return monday + (want - 7) * DAY;
@@ -185,10 +215,11 @@
       if (how === 'bu hafta') return monday + want * DAY;
       return today + (mod(want - wd, 7) || (how === 'bu' ? 0 : 7)) * DAY;
     }
+    const said = withYear(t); if (said) return day(said, today, past);
     const got = saidDay(t, today, past);
-    return typeof got === 'string' ? (got === t ? null : day(got, today, past)) : got;
+    return (typeof got === 'string' ? (got === t ? null : day(got, today, past)) : got) ?? beside(t, today, past);
   }
-  const PARTS = { 'ogleden sonra': 'pm', 'ogleden once': 'am', aksamustu: 'pm', sabahleyin: 'am', ogleyin: 'noon', ikindi: 'pm', sabaha: 'am', sabah: 'am', aksam: 'pm', oglen: 'noon', ogle: 'noon', gece: 'night' };
+  const PARTS = { 'ogleden sonra': 'pm', 'ogleden sonraki': 'pm', 'aksam uzeri': 'pm', aksamuzeri: 'pm', 'ogleden once': 'am', aksamustu: 'pm', sabahleyin: 'am', ogleyin: 'noon', ikindi: 'pm', sabaha: 'am', sabah: 'am', aksam: 'eve', oglen: 'noon', ogle: 'noon', gece: 'night' };
   function hourWord(w) {
     for (let cut = 0; cut < 4 && cut < w.length; cut++) { const n = number(w.slice(0, w.length - cut).trim()); if (n !== null && Number.isInteger(n) && n >= 0 && n <= 24) return n; }
     return w === 'dorde' || w === 'dordu' ? 4 : null;
@@ -200,17 +231,25 @@
     .replace(/\byilbasi (?:aksam|gece)\b/g, '31 aralik gece').replace(/\byilbasi(?: gunu)?\b/g, '1 ocak').replace(/\bayin (\d{1,2})['’]?[a-z]+\b/g, 'ayin $1')
     .split(/\s+/).filter(Boolean).join(' ');
   function clock(text) {
-    let t = tidy(fold(text)).replace(/['’][a-z]+/g, '').replace(/^[ .]+|[ .]+$/g, '').replace(/^saat\s+/, '');      // a day in front of it is not dropped: "yarın 9" is not "9"
+    let t = tidy(fold(text)).replace(/['’][a-z]+/g, '')
+      .replace(/^[ .]+|[ .]+$/g, '').replace(/^o\.? ?s\.? (?=\S)/, 'ogleden sonra ').replace(/^o\.? ?o\.? (?=\S)/, 'ogleden once ').replace(/([a-z]) (?:da|de|ta|te)$/, '$1').replace(/\b(kala|gece)(?:ye|ya)$/, '$1');
+    if (['ona', 'onu', 'onun', 'ondan', 'bire', 'biri', 'birden', 'birinden'].includes(t)) return null;               // "onu iptal et": nobody's clock
+    const noon = /^(saat |oglen |ogle |ogleyin |gece )*yarim(?:da|a|dan|i)?$/.exec(t); if (noon) return t.includes('gece') ? '00:30' : noon[1] ? '12:30' : null;
+    t = t.replace(/^saat\s+/, '');      // a day in front of it is not dropped: "yarın 9" is not "9"
     if (['ogle', 'oglen', 'ogleyin'].includes(t)) return '12:00';
-    if (t === 'gece yarisi' || t === 'geceyarisi') return '00:00';
-    let part = '';
+    if (/^gece ?yarisi(?:ni|na|nda|ndan)?$/.test(t)) return '00:00';
+    let part = '', m;
     for (const w of Object.keys(PARTS).sort((a, b) => b.length - a.length)) {
       if (t.startsWith(w + ' ')) { part = PARTS[w]; t = t.slice(w.length).trim(); break; }
       if (w !== 'gece' && t.endsWith(' ' + w)) { part = PARTS[w]; t = t.slice(0, -w.length).trim(); break; }      // "saat 8 akşam"
     }
     t = t.replace(/^saat\s+/, '');
+    t = apart(t);
+    if (number(t) === null && (m = /(?:s?[iu]n(?:d[ae](?:ki)?|[ae])|s[iu]|y?[aeiu]|[dt][ae]n)$/.exec(t))) {            // "altıya", "dokuzu", "dört buçuğa", "on iki otuza"
+      const bare = t.slice(0, m.index).replace(/bucug$/, 'bucuk').replace(/dord$/, 'dort'); if (number(bare) !== null || number(bare.split(' ').pop()) !== null) t = bare;
+    }
     if (number(t) === null) t = t.replace(/([a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$/, '$1');      // "dokuzda", "sekiz buçuktaki"
-    let h = null, mi = 0, m; const w = t.split(' ');
+    let h = null, mi = 0; const w = t.split(' ');
     const two = (from, to, step, hi, bad) => { for (let c = from; c !== to; c += step) { const a = number(w.slice(0, c).join(' ')), b = number(w.slice(c).join(' ')); if (a !== null && b !== null && Number.isInteger(a) && a >= 0 && a <= hi && Number.isInteger(b) && b >= 10 && b < 60) { h = a; mi = b; return true; } } return !bad; };
     if ((m = /^(\d{1,2})(?:[:.](\d{2})(?::\d{2})?)?$/.exec(t))) { h = +m[1]; mi = +(m[2] || 0); }
     else if ((m = /^((?:on |yirmi )?\S+) (ceyrek|yarim|\S+(?: \S+)?) (gece|geciyor|gecerken|var|kala)$/.exec(t))) {
@@ -223,18 +262,22 @@
     }
     if (h === null || h < 0 || h > 24 || mi < 0 || mi > 59 || (h === 24 && mi)) return null;
     h %= 24;
-    if ((part === 'pm' && h >= 1 && h <= 11) || (part === 'noon' && h >= 1 && h <= 4) || (part === 'night' && h >= 6 && h <= 11)) h += 12;
-    else if ((part === 'am' || part === 'night') && h === 12) h = 0;
+    if (part === 'eve' && h >= 1 && h <= 3) return null;               // "akşam 2": the afternoon or the night?
+    if (((part === 'pm' || part === 'eve') && h >= 1 && h <= 11) || (part === 'noon' && h >= 1 && h <= 4) || (part === 'night' && h >= 6 && h <= 11)) h += 12;
+    else if (['am', 'night', 'eve'].includes(part) && h === 12) h = 0;
     return `${p2(h)}:${p2(mi)}`;
   }
-  function moment(text, today = here()) {
+  /** "gece 12", "gece yarısı", "gece ikide", "akşam on iki": after midnight, and yet said of the evening before it. */
+  const atNight = (said, at) => /^(?:saat )?(?:gece\b|aksam(?:in|i)? (?:saat )?(?:on ?iki|12(?!\d)))/.test(tidy(fold(said))) && (at || clock(said) || '9') < '06:00';
+  /** late: the clock at this moment, for "bu gece 2" (at one in the morning it is an hour away). */
+  function moment(text, today = here(), late = '12:00') {
     const t = tidy(fold(text)).replace(/['’](?:da|de|ta|te|a|e|ya|ye)\b/g, ''); let m;
     if ((m = /^(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2})?$/.exec(t))) return `${m[1]} ${m[2]}`;
     const w = t.replace(/^bu (?=sabah|ogle|aksam|gece|ikindi)/, 'bugun ').split(' ');
     for (let cut = 1; cut < w.length; cut++) {             // the shortest day first: in "yarın akşam 8" the evening belongs to the clock
       const d = day(w.slice(0, cut).join(' '), today); if (d === null) continue;
-      const rest = w.slice(cut).join(' '), c = clock(rest);
-      if (c) return `${iso(d)} ${c}`;
+      const rest = w.slice(cut).join(' '), c = clock(rest), after = c && atNight(rest, c) && (d !== today || late >= '06:00' || c <= late);
+      if (c) return `${iso(after ? d + DAY : d)} ${c}`;
     }
     return null;
   }
@@ -267,7 +310,7 @@
   /** "yarın akşam 8", "cuma 10:00", "akşam 8" (the next one), "yarım saat sonra" → epoch ms on this device's clock; null: not certain. */
   function when(text, now = new Date()) {
     const s = String(text ?? '').trim().replace(/(?:bu|aynı|ayni) saat(?:te|lerde|ler)(?=\s|$)/g, `${p2(now.getHours())}:${p2(now.getMinutes())}`), base = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), local = m => new Date(m.replace(' ', 'T') + ':00').getTime();
-    const m = moment(s, base); if (m) return local(m);
+    const m = moment(s, base, `${p2(now.getHours())}:${p2(now.getMinutes())}`); if (m) return local(m);
     const c = clock(s); if (c) { const t = local(`${iso(base)} ${c}`); return t > now.getTime() ? t : local(`${iso(base + DAY)} ${c}`); }
     const d = duration(fold(s).replace(/\s+(?:sonra|sonraya|icinde|kadar)$/, '')); return d ? now.getTime() + d * 1000 : null;
   }
@@ -302,6 +345,15 @@
   }
 
   const UNITS = { seconds: 1, minutes: 60, hours: 3600, days: 86400 };
+  const clockNow = () => { const n = new Date(); return `${p2(n.getHours())}:${p2(n.getMinutes())}`; };
+  /** A day and a clock in two fields: read apart, "yarın" + "gece 12" would be a day too early. */
+  function nightFields(said, props, today) {
+    const text = Object.entries(props).filter(([, p]) => String(p?.type || '').toUpperCase() === 'STRING').map(([k, p]) => [k, String(p?.description || '')]), isDay = a => /YYYY-(?:MM|AA)-(?:DD|GG)/.test(a);
+    const days = text.filter(([, a]) => isDay(a) && !a.includes('HH:MM')), clocks = text.filter(([, a]) => !isDay(a) && !a.includes('HH:MM-') && /(^|[^:\w])HH:MM(?!:)/.test(a));
+    if (days.length !== 1 || clocks.length !== 1) return {};
+    const [d, c] = [days[0][0], clocks[0][0]], got = said?.[d] && atNight(said[c]) ? moment(`${said[d]} ${said[c]}`, today, clockNow()) : null;
+    return got ? { [d]: got.slice(0, 10), [c]: got.slice(11) } : {};
+  }
   /** The arguments in the form the tool's own declaration asks for; what is not certain stays as it came. */
   function fix(decl, args, today) {
     const props = decl?.parameters?.properties || {}, out = { ...(args || {}) };
@@ -326,14 +378,14 @@
       if (want !== 'STRING') continue;
       const isoDay = /YYYY-(?:MM|AA)-(?:DD|GG)/.test(about), timed = /(^|[^:\w])HH:MM(?!:)/.test(about);
       if (/HH:MM-HH:MM/.test(about)) continue;
-      if (isoDay && timed) out[key] = moment(v, today) || (/(?<!DD |GG |DDT|GGT)(?<![:\w])HH:MM(?!:)/.test(about) && clock(v)) || v;
+      if (isoDay && timed) out[key] = moment(v, today, clockNow()) || (/(?<!DD |GG |DDT|GGT)(?<![:\w])HH:MM(?!:)/.test(about) && clock(v)) || v;
       else if (isoDay) { const d = day(v, today, /boş: bugün|günün hâli/.test(about)); if (d !== null) out[key] = iso(d); }
       else if (timed) {
-        const now = new Date(), t0 = today ?? here(), m = clock(v) ? null : moment(v, t0), late = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
-        out[key] = clock(v) || (m && m.slice(0, 10) === iso(t0) && m.slice(11) > late ? m.slice(11) : v);       // "yarın 9" does not fit a field for the clock alone
+        const t0 = today ?? here(), late = clockNow(), m = clock(v) ? null : moment(v, t0, late), tonight = m && /^(?:bu |bugun )(?:gece|aksam)\b/.test(fold(v)) && m.slice(11) < '06:00';
+        out[key] = clock(v) || (tonight || (m && m.slice(0, 10) === iso(t0) && m.slice(11) > late) ? m.slice(11) : v);       // "yarın 9" does not fit a field for the clock alone
       }
     }
-    return out;
+    return Object.assign(out, nightFields(args, props, today));
   }
   const api = { fold, number, nth, duration, metres, day, clock, moment, items, alike, find, when, fix, steps, unknownStep, iso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FridayTurkish = api;
