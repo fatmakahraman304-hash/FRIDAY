@@ -235,7 +235,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🌙 Quiet Hours | A window in which nothing unprompted speaks. What you set for an exact time still does |
 | 🛰️ Command-Center HUD | Glass panels, ring gauges, network sparkline, a transcript-style log and one TASKS / ROUTINES panel |
 | ⚛️ 3-D Reactor Core | A depth-cued sphere with gyro rings, drawn in software at ~5 ms a frame — the classic face is still one setting away |
-| 🧑‍🎤 Holographic Avatar | An animated human head in the HUD — real facial geometry, lit and drawn in software, no GPU or extra packages |
+| 🧑‍🎤 Holographic Avatar | FRIDAY's own face in the HUD: she talks, blinks and looks around, drawn in software, no GPU or extra packages |
 | 👄 Real Lip-Sync | ~50 mouth shapes a second from the audio's formants **and** the transcript — closures, spreads and rounds, not a volume meter |
 | 🌍 Language-Free Mouth | Articulation is derived by Unicode reduction, so Latin, Cyrillic and Greek scripts all work from one rule set — and scripts that hide pronunciation fall back cleanly |
 | 🙂 Facial Acting | Brows track the phrase, gaze saccades between fixations, natural blinking, a small nod on stressed syllables |
@@ -264,7 +264,7 @@ It's not just an assistant — it's an extension of your digital life.
 | 🎙️ ElevenLabs Voice | One voice that speaks every language, streamed |
 | 🧮 Tool Budget | A small model is given the tools that matter instead of all 45 — core-first, by count and by size |
 | 🎙️ Real-time Voice | Ultra-low latency conversation in any language via Gemini Live API |
-| 🎨 Live Theming | Recolour the entire HUD from a hue wheel or hex — the avatar retints with it |
+| 🎨 Live Theming | Recolour the entire HUD from a hue wheel or hex |
 | 〰️ Reactive HUD | Waveform pulses to real audio — your mic while listening, FRIDAY while speaking |
 | 🎙️ Voice Picker | Choose from 5 native Gemini voices and switch live from the UI — no restart |
 | ♾️ Unlimited Sessions | Sliding-window context compression — one conversation can last for hours |
@@ -1187,9 +1187,10 @@ Kullanıcı/
 │   ├── gemini.py             # One place for every one-shot Gemini call — model ladder, timeouts,
 │   │                         #   cooldowns, and the configured provider as one more rung
 │   ├── prompt.txt            # All prompt wording — {tokens} are filled from the live system at startup
-│   ├── avatar.py             # Avatar renderer — lighting, pose, expression, mouth (QPainter)
-│   ├── avatar_mesh.py        # Head geometry — loads the face, generates skull/neck/rigs
-│   ├── face_model.obj        # The face itself (MediaPipe canonical model, Apache-2.0, 25 KB)
+│   ├── avatar.py             # How the face moves — mouth, gaze, blink, expression
+│   ├── friday_face.py        # How the face looks — mixes the artwork below into a frame (QPainter)
+│   ├── friday_face_art/      # FRIDAY's face, pre-lit: head turns, mouths, blinks
+│   ├── face_model.obj        # No longer drawn; installed copies refuse an update without it
 │   ├── viseme.py             # Transcript → mouth shapes, fused with the audio's timing
 │   ├── echo.py               # Tells your voice from the assistant's own echo; self-calibrating
 │   ├── hotkey.py             # Push-to-talk chord — global on Windows, windowed fallback elsewhere
@@ -1210,6 +1211,7 @@ Kullanıcı/
 
 | Asset | Source | Licence |
 | --- | --- | --- |
+| `core/friday_face_art/` | Rendered by `tools/friday_face/` from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh | CC0 1.0 |
 | `core/face_model.obj` | [MediaPipe](https://github.com/google-ai-edge/mediapipe) canonical face model — 468 vertices of measured human face geometry | Apache License 2.0 |
 
 ---

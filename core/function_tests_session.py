@@ -11,7 +11,7 @@
   Tam Yetki         money is never auto-approved; the audit itself always asks
   web / oyun        an existing site is served by the preview server, an existing
                     game is played headless for a few seconds
-  arayüz            the arc reactor core is on the HUD
+  arayüz            the arc reactor core is on the HUD; FRIDAY's face draws, talks and blinks
 
 Nothing here sends anything to anyone, buys, installs or deletes.
 """
@@ -353,6 +353,31 @@ def t_reactor():
                   "petek + veri akışı arka planı" + extra)
 
 
+def t_face():
+    """FRIDAY's face is drawn off screen: talking and blinking must change the picture."""
+    try:
+        from PyQt6.QtGui import QImage, QPainter
+        from core.friday_face import Art, Face
+        if Art.get(wait=True) is None:
+            return _r(FAIL, f"FRIDAY'in yüzü yüklenemedi: {Art._error[:120]}", "FRIDAY'i GÜNCELLE'den yeniden güncelle.")
+        face, seen = Face(), []
+        for mouth, open_ in ((0.0, 1.0), (0.9, 1.0), (0.0, 0.0)):
+            image = QImage(320, 280, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(0)
+            p = QPainter(image)
+            try:
+                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=1.0)
+                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=2.0)
+            finally:
+                p.end()
+            seen.append(bytes(image.constBits().asarray(image.sizeInBytes())))
+    except Exception as exc:
+        return _r(FAIL, f"FRIDAY'in yüzü çizilemedi: {str(exc)[:120]}")
+    if len(set(seen)) != 3:
+        return _r(FAIL, "FRIDAY'in yüzü çiziliyor ama ağzı ya da gözleri hareket etmiyor")
+    return _r(OK, "FRIDAY'in yüzü çiziliyor; konuşunca dudakları, göz kırpınca göz kapakları hareket ediyor")
+
+
 # ── WhatsApp ────────────────────────────────────────────────────────────────
 def t_whatsapp_app():
     """WhatsApp Desktop is installed (FRIDAY sends and reads through it)."""
@@ -419,4 +444,5 @@ def tests():
         ("Web stüdyosu önizlemesi", "Arayüz ve HUD", t_site_preview),
         ("Oyun stüdyosu: oyunu oynatma", "Arayüz ve HUD", t_game_play),
         ("Ark reaktörü arayüzü", "Arayüz ve HUD", t_reactor),
+        ("FRIDAY'in yüzü: konuşma ve göz kırpma", "Arayüz ve HUD", t_face),
     ]

@@ -23,6 +23,8 @@ import zipfile
 MANIFEST = 'friday-release.json'
 MAX_TOTAL = 100 * 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024
+# core/face_model.obj is no longer drawn. It stays because every installed copy checks an
+# update with ITS OWN list: a package without this file would be refused by all of them.
 REQUIRED = {'main.py', 'ui.py', 'setup.py', 'requirements.txt', 'LICENSE',
             'update_channel.json', 'core/face_model.obj'}
 PRIVATE_SUFFIXES = {'.jks', '.keystore', '.p12', '.pfx', '.key', '.pem', '.db', '.sqlite', '.sqlite3'}
