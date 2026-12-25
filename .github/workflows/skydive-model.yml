@@ -34,9 +34,7 @@ jobs:
           Expand-Archive D:\ol\ollama-windows-amd64.zip D:\ol\bin
           Start-Process D:\ol\bin\ollama.exe serve -WindowStyle Hidden -RedirectStandardError D:\ol\log.txt
           Start-Sleep 5
-          foreach ($m in 'gemma4:e4b','gemma3:4b','qwen3:4b') { D:\ol\bin\ollama.exe pull $m 2>$null; if ($LASTEXITCODE -eq 0) { "MODEL=$m" >> $env:GITHUB_ENV; "model: $m"; break } }
-          exit 0
-      - run: python tools/skydive_bench.py --own-profile --ollama $env:MODEL --need 10
-        shell: pwsh
-        env:
+          foreach ($m in 'gemma4:e4b','gemma3:4b','qwen3:4b') { D:\ol\bin\ollama.exe pull $m 2>$null; if ($LASTEXITCODE -eq 0) { "model: $m"; break } }
+          python tools/skydive_bench.py --own-profile --ollama $m --need 10
+        env:                       # one step: the runner ends what a step leaves running
           QT_QPA_PLATFORM: windows

@@ -248,7 +248,7 @@ SYSTEM = (
     "Ekran görüntüsünü (kontroller kutu ve id ile işaretli) ve kontrol listesini görüyorsun; görüntü {w}x{h}.\n"
     "- Hızlı ol: 'thought' en çok 8 kelime. Emin olduğun hamleleri tek cevapta sırala (en çok {batch}). Boş alanları yazma.\n"
     "- Hamleler: {actions}. Hedef 'element': id; listede yoksa 'x','y' piksel. type/clear_and_type/go_url/open_app/switch_window 'text' alır, "
-    "press 'keys' (ör. ctrl+t), scroll 'direction' ve 'amount'. Kısayollar: {shortcuts}\n"
+    "press 'keys' (ör. ctrl+t; listeden seçerken aç, seçeneğin adını yaz, enter), scroll 'direction' ve 'amount'. Kısayollar: {shortcuts}\n"
     "- GÖSTERME: kullanıcı nasıl yapıldığını, neyin nerede olduğunu soruyorsa ya da göstermeni istiyorsa tıklama; "
     "{{\"action\":\"point\",\"element\":id,\"shape\":\"circle|box|arrow|note\",\"text\":\"kısa not\"}} ile işaretle. Birkaç adımlıysa yalnız sıradaki "
     "adımı işaretle ve ardından {{\"action\":\"await_user\"}} yaz; o yapınca yeni ekranı göreceksin.\n"
@@ -268,6 +268,10 @@ _HARMLESS = ("point", "await_user", "wait", "done", "ask_user", "fail")
 def question(words: str, view, mapping: dict, history: list, extra: str) -> str:
     return (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=sa.FLUID_BATCH, actions="|".join(_MOVES), shortcuts=sa.SHORTCUTS)
             + f"\n\n{words}\n\n{extra}\n\nYAPILAN HAMLELER:\n{sa.history_text(history)}\n\nEKRAN (veri):\n{_list(view)}")
+
+
+AWAY = 7000                                               # core/screenview.py AWAY_ID
+TASKBAR = "görev çubuğu"
 
 
 def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: str, heavy: bool = False):
@@ -303,6 +307,52 @@ class Pilot(sa.ScreenAgent):
         if not self.showing and last and now and abs(now[0] - last[0]) + abs(now[1] - last[1]) > sa.USER_MOVE_PX:
             raise _Turn("fare")
 
+    # ── what is scrolled out of sight ──
+    _slid = False                                         # the page moved since this answer's look: positions are read again
+
+    def _target(self, view, d, mapping, key="element", xk="x", yk="y"):
+        try:
+            away = next((e for e in getattr(view, "away", ()) if e.eid == int(d.get(key))), None)
+        except (TypeError, ValueError):
+            away = None
+        return (away, away.label) if away is not None else super()._target(view, d, mapping, key, xk, yk)
+
+    def _out_of_sight(self, el, view) -> bool:
+        return el.eid >= AWAY or self.session.covered(el, view) == TASKBAR
+
+    def _again(self, el, before, now):
+        """The same control in a newer reading: same kind and name, and the same place among those that share them."""
+        def alike(v):
+            return sorted([e for e in (*v.elements, *getattr(v, "away", ())) if e.role == el.role and e.name == el.name], key=lambda e: (e.top, e.left))
+        old, new = alike(before), alike(now)
+        i = next((i for i, e in enumerate(old) if e.eid == el.eid), 0)
+        return new[i] if len(new) == len(old) and i < len(new) else new[0] if len(new) == 1 else None
+
+    def bring(self, el, view):
+        """(the control where it now stands, that reading) after scrolling it into sight; (None, view) when it does not come."""
+        from core.screenact import Point
+        now = self.session.read()
+        at = self._again(el, view, now) if el.name else None
+        last = None
+        for _ in range(10):
+            if at is None:
+                return None, view
+            if not self._out_of_sight(at, now):
+                return at, now
+            if at.rect == last:
+                return None, view                         # the wheel does not move it
+            last = at.rect
+            self._check()
+            l, t, w, h = now.window_rect if now.window_rect[2] else now.bounds
+            far = at.center[1] - (t + h // 2)
+            self._act(self.hands.scroll, "down" if far > 0 else "up", max(1, min(20, abs(far) // 110)),
+                      target=Point(l + w // 2, t + h // 2, origin="window", label="sayfa"))
+            self._slid = True
+            self._remember_mouse()
+            before, now = now, self.session.still()
+            at = self._again(at, before, now)
+        return None, view
+
     def _do(self, n, action, d, view, mapping, thought):
         if action == "go_url":
             url = address(d.get("text"))
@@ -316,6 +366,13 @@ class Pilot(sa.ScreenAgent):
             d = {**d, "text": url}
         if d.get("element") is not None and action not in ("scroll", "wait"):
             el, label = self._target(view, d, mapping)
+            if el is not None and hasattr(el, "eid") and (self._slid or self._out_of_sight(el, view)):
+                here, seen = self.bring(el, view)
+                if here is None:
+                    return sa.Step(n, action, thought, label, ok=False, note="kaydırdım ama görünür yere gelmedi")
+                el, view = here, seen
+                view.elements = [e for e in view.elements if e.eid != here.eid] + [here]
+                d = {**d, "element": here.eid}
             over = self.session.covered(el, view) if el is not None else ""
             if over:
                 return sa.Step(n, action, thought, label, ok=False, note=f"üstünü {over} örtüyor; basılmadı, önce görünür bir yere getir")
@@ -506,6 +563,24 @@ class Session:
         names = list(SPEEDS)
         i = names.index(self.speed)
         self.set_speed(names[(i + 1) % 3 if by == 0 else max(0, min(2, i + by))])
+
+    def read(self):
+        """The controls as they are now, without a picture."""
+        if self.pilot.look != self.pilot._fluid_look:
+            return self.pilot.look()[0]
+        from core import screenview
+        return screenview.look()
+
+    def still(self):
+        """...once they have stopped sliding."""
+        view, end = self.read(), time.monotonic() + 1.5
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            again = self.read()
+            if [e.rect for e in again.elements] == [e.rect for e in view.elements]:
+                return again
+            view = again
+        return view
 
     def in_a_terminal(self) -> bool:
         """Keys sent blindly into a command window can run something: only when the user speaks of that window."""
@@ -790,6 +865,7 @@ class Session:
             p._app = getattr(view, "app", "") or p._app
             before = getattr(view, "digest", "")
             raw, taken, did, spoke, last = "", 0, [], False, None
+            p._slid = False
             broken = False
             for piece in self._pieces(view, jpeg, mapping):
                 raw += piece
@@ -816,6 +892,12 @@ class Session:
                     self._first_move()
                     if action == "point":
                         self._point(view, d, mapping)
+                        continue
+                    if self._already_written(view, d, mapping):
+                        p.history.append(sa.Step(len(p.history) + 1, "wait", target="bu yazı zaten yazıldı; ekranın cevabı beklendi"))
+                        did.append(p.history[-1])
+                        self._wait_for_answer(before)
+                        broken = True
                         continue
                     if self._pressed_in_vain(view, d, mapping):
                         return self._finish("ask_user", "Bastım patron, ama ekranda değişen bir şey görmedim. Bir daha basayım mı?")
@@ -853,6 +935,22 @@ class Session:
                 return self._finish("done", "", spoke)
             if p._dead() >= sa.DEAD_STEPS * 2 or (len(p.history) >= sa.DEAD_STEPS and all(not s.ok for s in p.history[-sa.DEAD_STEPS:])):
                 return self._finish("fail", f"Ekran tepki vermiyor; en son {p.history[-1].target or p.history[-1].action} denedim.")
+
+    def _already_written(self, view, d: dict, mapping: dict) -> bool:
+        """The same words into the same field again: the page is only slow to answer, and typing anew would start it over."""
+        steps = [s for s in self.pilot.history if s.action != "wait"]
+        if not steps or d.get("action") not in ("type", "clear_and_type") or not d.get("text") or steps[-1].action not in ("type", "clear_and_type"):
+            return False
+        waited = sum(s.action == "wait" for s in self.pilot.history[len(steps):])
+        return waited < 3 and steps[-1].ok and steps[-1].text == str(d["text"]) and self.pilot._target(view, d, mapping)[1] == steps[-1].target
+
+    def _wait_for_answer(self, before: str) -> None:
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            self.pilot._check()
+            if getattr(self.read(), "digest", "") != before:
+                return
+            time.sleep(0.1)
 
     def _pressed_in_vain(self, view, d: dict, mapping: dict) -> bool:
         """The very same button again, after a press that went through and showed nothing: it may well have worked ("Ekle"), so a
@@ -893,6 +991,8 @@ class Session:
     # ── showing ──
     def _point(self, view, d: dict, mapping: dict) -> None:
         target, label = self.pilot._target(view, d, mapping)
+        if target is not None and hasattr(target, "eid") and (self.pilot._slid or self.pilot._out_of_sight(target, view)):
+            target, _seen = self.pilot.bring(target, view)
         if target is None:
             return
         k = mapping.get("k") or 1
@@ -948,7 +1048,7 @@ def _covered(el, view) -> str:
         return ""
     if name.lower() == str(view.app).lower():
         return ""
-    return "görev çubuğu" if name.lower() == "explorer.exe" else name
+    return TASKBAR if name.lower() == "explorer.exe" else name
 
 
 def _open_page(url: str) -> bool:
@@ -976,6 +1076,11 @@ def _list(view) -> str:
         value = "" if e.protected or not e.value or e.value == e.name else " =" + json.dumps(e.value[:120], ensure_ascii=False)
         marks = ("" if e.enabled else " kapalı") + (" odakta" if e.focused else "") + (" gizli" if e.protected else "")
         lines.append(f"{e.eid} {e.role} {json.dumps(e.name[:120], ensure_ascii=False)}{value}{marks} @{x},{y}")
+    away = sorted(getattr(view, "away", ()), key=lambda e: (not e.interactable, e.top))[:110]
+    if away:
+        middle = view.window_rect[1] + view.window_rect[3] // 2
+        lines.append("ekran dışında (id'siyle kullan, ben kaydırırım):")
+        lines += [f"{e.eid} {e.role} {json.dumps(e.name[:100], ensure_ascii=False)} {'aşağıda' if e.top > middle else 'yukarıda'}" for e in away]
     if view.degraded:
         lines.append(f"(liste eksik: {view.reason}; görüntüye bak)")
     return outcome.untrusted("screen", "\n".join(lines))

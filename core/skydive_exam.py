@@ -240,7 +240,7 @@ def reader(delay: float = 0.0):
     """A brain that finds its target by name in the controls it was given. For measuring FRIDAY without a model."""
     def find(view, *names):
         for name in names:
-            for e in view.elements:
+            for e in (*view.elements, *view.away):
                 if fold(name) == fold(e.name) and e.interactable:
                     return e.eid
         for name in names:
@@ -280,7 +280,7 @@ def reader(delay: float = 0.0):
             acts = [{"action": "point", "element": find(view, "Kaydet"), "shape": "circle", "text": "Burada"}, end]
         elif "Arşive" in said:
             at = find(view, "Arşive taşı")
-            acts = [c("Arşive taşı"), end] if at is not None and not (history and "örtüyor" in history[-1].note) else [{"action": "scroll", "direction": "down", "amount": 15}]
+            acts = [c("Arşive taşı"), end] if at is not None else [{"action": "scroll", "direction": "down", "amount": 15}]
         else:
             acts = [{"action": "fail", "text": "bilmiyorum"}]
         yield json.dumps({"say": say, "thought": "", "actions": acts}, ensure_ascii=False)

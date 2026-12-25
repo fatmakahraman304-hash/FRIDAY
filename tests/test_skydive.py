@@ -151,6 +151,23 @@ class Work(unittest.TestCase):
         d.s.tell("terminalde hepsini seç")
         d.idle()
 
+    def test_what_is_out_of_sight_is_brought_first(self):
+        d = self.desk(["Üstteki"], {"actions": [{"action": "click", "element": 7000}, {"action": "done"}]})
+        far = lambda: d.sv.Element(7000, "button", "Arşiv", "", 100, 1900, 80, 30)  # noqa: E731
+        d.away = lambda: [] if "Arşiv" in d.labels else [far()]
+        d.hands.each = lambda: d.hands.did[-1][0] == "scroll" and d.labels.append("Arşiv")
+        d.s.tell("şu arşiv düğmesini bulup hallet")
+        d.idle()
+        self.assertEqual(d.hands.did, [("scroll", "down"), ("click", "Arşiv")])
+        self.assertIn('7000 button "Arşiv" aşağıda', sky._list(type("V", (), {**d.sv.View(elements=[]).__dict__, "away": [far()]})()))
+
+    def test_the_same_words_are_not_typed_twice(self):
+        write = {"actions": [{"action": "clear_and_type", "element": 1, "text": "meşe"}]}
+        d = self.desk(["Ara"], write, write, {"actions": [{"action": "done", "text": "yazdım"}]})
+        d.s.tell("meşeyi aratır mısın bana")
+        d.idle()
+        self.assertEqual(sum(n == "clear_and_type" or n == "type_text" for n, _w in d.hands.did), 1, d.hands.did)
+
     def test_a_silent_button_is_pressed_once(self):
         press = {"actions": [{"action": "click", "element": 1}]}
         d = self.desk(["Listeye ekle"], press, press, press)
@@ -164,7 +181,7 @@ class Work(unittest.TestCase):
 
     def test_a_covered_button_is_not_pressed(self):
         d = self.desk(["Bas"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "fail", "text": "örtülü"}]},
-                      covered=lambda el, _view: "görev çubuğu" if el.name == "Bas" else "")
+                      covered=lambda el, _view: "notepad.exe" if el.name == "Bas" else "")
         d.s.tell("şuna basar mısın")
         d.idle()
         self.assertEqual((d.hands.did, d.said), ([], ["örtülü"]))

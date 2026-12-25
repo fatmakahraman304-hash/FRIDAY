@@ -40,6 +40,7 @@ class Desk:
     def __init__(self, labels, *answers, **parts):
         from core import screenview as sv
         from core import skydive
+        self.away = None
         self.labels, self.answers, self.asked = labels, list(answers), []
         self.hands, self.shown, self.said, self.mouse = Hands(), [], [], [100, 100]
         self.sv = sv
@@ -52,6 +53,7 @@ class Desk:
         els = [self.sv.Element(i + 1, "button", name, "", 100, 100 + 40 * i, 80, 30) for i, name in enumerate(self.labels)]
         v = self.sv.View(source="uia", degraded=False, app="deneme", title="Deneme", pid=4242, bounds=(0, 0, 1000, 800), window_rect=(0, 0, 1000, 800), elements=els)
         v.digest = str(len(self.hands.did))
+        v.away = self.away() if self.away else []
         return v, b"jpg", {"left": 0, "top": 0, "k": 1.0, "w": 1000, "h": 800}
 
     def brain(self, words, _view, _jpeg, _map, _history, extra, _heavy):

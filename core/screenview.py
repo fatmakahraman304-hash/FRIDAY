@@ -430,6 +430,9 @@ class View:
     # tree is believable. (0, 0, 0, 0) when the platform would not say.
     window_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
     elements: list[Element] = field(default_factory=list)
+    # Named controls and texts of this window that are scrolled out of sight. Nobody may click them where they are; core/skydive.py
+    # brings one into sight first.
+    away: list[Element] = field(default_factory=list)
     # Every visible top-level window on the desktop, as (process, title).
     #
     # WHY A VIEW IS NOT ONLY THE FRONT WINDOW
@@ -865,6 +868,17 @@ MAX_DEPTH_AT_ONCE = 70       # a web page nests deeper than a program does, and 
 _WITH_CONTENT = 12           # fields asked one by one for a text they do not give with the rest
 
 
+AWAY_ID = 7000
+
+
+class _Found(list):
+    """What is in sight, and beside it what is not."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.away: list = []
+
+
 def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     """The whole window in ONE question to it, instead of six or more for every control.
 
@@ -888,7 +902,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
             raise TimeoutError("accessibility scan exceeded its budget") from exc
         raise
     types_ = {v: k for k, v in IUIA().known_control_types.items()}
-    out: list[Element] = []
+    out = _Found()
     frontier: list[tuple[Any, int]] = [(root, 0)]
     asked = at = 0
     while at < len(frontier) and len(out) < MAX_ELEMENTS:
@@ -908,6 +922,9 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
             value = ""
             if not secret and role in _TEXTUAL_ROLES:
                 value = str(node.GetCachedPropertyValue(ids["value"]) or "").replace("\ufffc", "")[:_UIA_TEXT_LIMIT]
+            if off and name and w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and len(out.away) < 300 and role not in (ROLE_OTHER, ROLE_GROUP, ROLE_WINDOW):
+                out.away.append(Element(eid=AWAY_ID + len(out.away), role=role, name=name, value=value, left=int(round(r.left * scale)), top=int(round(r.top * scale)),
+                                        width=int(round(w * scale)), height=int(round(h * scale)), enabled=bool(node.CachedIsEnabled), depth=depth, protected=secret))
             if name and not value and not secret:              # ticked or not, open or not: without it a tick looks like "nothing happened"
                 if node.GetCachedPropertyValue(ids["can_toggle"]):
                     value = {0: "off", 1: "on"}.get(node.GetCachedPropertyValue(ids["toggle"]), "mixed")
@@ -2037,6 +2054,7 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
             elements: list[Element] = []
             if _OS == "windows" and _HAS_PYWINAUTO and handle:
                 elements = _scan_windows(handle, scale, deadline)
+                view.away = getattr(elements, "away", [])
                 view.source = "uia"
             elif _OS == "mac" and _HAS_PYOBJC and pid:
                 elements, ax_title = _scan_mac(pid, deadline)
