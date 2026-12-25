@@ -271,6 +271,79 @@ def _phone_offline(_tmp):
     return True, "internetsiz açıldı; havayı alamadığını söyledi, liste çalıştı"
 
 
+@trial("phone_weak_signal", "cevap vermeyen sunucuyla Chrome'da")
+def _phone_weak(tmp):
+    """One bar of signal: the server takes the call and never answers. The page that is here opens; a new version is shown only when all of it has come."""
+    import shutil
+    site, mode = tmp / "site", {"now": "ok"}
+
+    def build(version: str) -> None:
+        shutil.rmtree(site, ignore_errors=True)
+        shutil.copytree(WEB, site)
+        page = re.sub(r'(src|href)="([a-z_-]+\.(?:js|css))"', rf'\1="\2?v={version}"', (site / "index.html").read_text(encoding="utf-8"))
+        (site / "index.html").write_text(page, encoding="utf-8")
+        with (site / "app.js").open("a", encoding="utf-8") as f:
+            f.write(f"\nwindow.SURUM = '{version}';\n")
+
+    class Weak(Quiet):
+        def do_GET(self):
+            if mode["now"] == "dead" or mode["now"] == "page only" and not self.path.startswith(("/?", "/index.html")) and self.path != "/":
+                gone.wait(30)
+                return
+            super().do_GET()
+    gone = threading.Event()
+    build("aaa")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Weak, directory=str(site)))
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with chrome() as (browser, _address):
+            if browser is None:
+                return None, "Chrome ya da playwright bu bilgisayarda yok"
+            ctx = browser.new_context(viewport={"width": 430, "height": 932}, locale="tr-TR")
+            home = f"http://127.0.0.1:{srv.server_address[1]}/"
+            ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(home) else r.abort())
+            ctx.add_init_script("localStorage.setItem('friday_web', JSON.stringify({id:'dX',tok:'t',gist:'g',key:'k',devName:'Deneme',kind:'phone'}));")
+
+            def opened(wait: bool = False) -> tuple[str, float]:
+                page, start, got = ctx.new_page(), time.monotonic(), None
+                with contextlib.suppress(Exception):
+                    page.goto(home, wait_until="commit", timeout=15000)
+                    while not got and time.monotonic() - start < 15:
+                        got = page.evaluate("() => window.FRIDAY && window.SURUM || null")
+                        time.sleep(0.05)
+                took = time.monotonic() - start
+                if wait and got:
+                    page.evaluate("() => navigator.serviceWorker.ready.then(() => 1)")
+                    time.sleep(1.5)
+                page.close()
+                return got or "", took
+            first = opened(wait=True)
+            mode["now"] = "dead"
+            dead = opened()
+            gone.set()                                                    # the held lines are let go before the next step
+            time.sleep(0.3)
+            gone.clear()
+            mode["now"] = "ok"
+            build("bbb")
+            mode["now"] = "page only"
+            half = opened()
+            gone.set()
+            time.sleep(0.3)
+            mode["now"] = "ok"
+            whole = opened(wait=True)
+            ctx.close()
+    finally:
+        gone.set()
+        srv.shutdown()
+        srv.server_close()
+    need(first[0] == "aaa", "sayfa ilk kez açılmadı")
+    need(dead[0] == "aaa" and dead[1] < 9, f"sunucu cevap vermeyince sayfa açılmadı: {dead}")
+    need(half[0] == "aaa", f"yeni sürümün yarısı gösterildi: {half}")
+    need(whole[0] == "bbb", f"bağlantı gelince yeni sürüm açılmadı: {whole}")
+    return True, f"sunucu cevap vermezken {dead[1]:.0f} saniyede açıldı; yeni sürüm bütün dosyaları gelmeden gösterilmedi, gelince açıldı"
+
+
 @trial("phone_odd_storage", "sahte servislerle Chrome'da")
 def _phone_odd_storage(_tmp):
     """The page opens though everything it kept is spoilt and other devices wrote odd lines; a service that never answers is given up and said so."""
