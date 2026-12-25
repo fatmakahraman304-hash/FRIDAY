@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-285 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+283 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -23,7 +23,6 @@
 - 'Hey FRIDAY' uyandırma kelimesi
 - Bas-konuş kısayolu (Ctrl+Space)
 - Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi
-- Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer — `hearing/test`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
 - İnternetsiz konuşma tanıma (Whisper)
@@ -99,7 +98,6 @@
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
-- Adı olan ayrı listeler (alışveriş, okul…): işlere karışmaz, telefonda da aynı — `todo_list/clear`
 - Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
 - Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
 - Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider
@@ -120,7 +118,6 @@
 - Tek seferlik hatırlatma — `reminder`
 - Hatırlatmaları listeleme, sözle her yerden iptal etme — `reminder/list, reminder/cancel`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
-- Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
 - Sabah özeti, hava durumu, haber — `weather_report, day_report`
@@ -238,7 +235,8 @@
 ## U. Mimari proje ve çizimler
 - Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
-- DXF (2D / 3D), A3 PDF pafta
+- DXF (2D / 3D), ölçekli PDF pafta
+- Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…) — `architect/rules`
 - IFC4 BIM, SketchUp Ruby, OBJ
 - Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)

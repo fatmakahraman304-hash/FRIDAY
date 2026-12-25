@@ -567,7 +567,7 @@ def t_architect():
         failed = [t for ok, t in files.get("quality") or [] if not ok]
         if failed:
             return _r(FAIL, "Kalite kontrol: " + "; ".join(failed[:3]))
-    return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, A3 PDF, "
+    return _r(OK, f"Mimari çizim seti çıktı: {len(titles)} çizim ({', '.join(titles[:4])}…), AutoCAD DXF, 3B DXF, ölçekli PDF, "
                   "IFC (Revit/ArchiCAD), SketchUp betiği, OBJ (Lumion/D5) — hepsi yeniden açılıp okundu")
 
 
@@ -596,7 +596,7 @@ def t_arch_project():
         if lack:
             return _r(FAIL, "Çizim setinde eksik paftalar: " + ", ".join(lack))
         dxf = first["dxf"].read_bytes().decode("cp1254", errors="replace")
-        if not all(layer in dxf for layer in ("PARSEL", "CEKME", "YOL")):
+        if not all(layer in dxf for layer in ("YENİ_PARSEL_SINIR", "ARSA SINIRI", "YOL", "COLUMN4")):
             return _r(FAIL, "Vaziyet planı DXF'te parsel / çekme mesafesi / yol katmanı yok")
         final = architect.finalize(folder)
         if len(final) < 8:

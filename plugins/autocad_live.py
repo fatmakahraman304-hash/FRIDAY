@@ -71,8 +71,8 @@ def _doc(app, new=False):
     return app.ActiveDocument
 
 
-def _layers(doc):
-    for name, color in COLORS.items():
+def _layers(doc, colors=None):
+    for name, color in (colors or COLORS).items():
         try:
             layer = doc.Layers.Add(name)
             layer.color = color
@@ -123,14 +123,29 @@ def draw_items(ms, drawing, ox=0.0, oy=0.0) -> int:
 
 
 def plan2d(plan: dict) -> str:
-    from core import arch_drawings as ad
+    """The office's own sheets, 1 unit = 1 cm, frames and title blocks with them."""
+    from core import arch_office as ao, office_sheets as sheet, office_style as st
     from core.com_apps import with_app
-    drawings = ad.drawing_set(plan)
-    places = ad.layout(drawings)
+    pages = sheet.sheets(plan, ao.drawing_set(plan))
+    drawings, places, x = [], [], 0.0
+    for p in pages:
+        flat, big = ao.Drawing(p.name), ao.Drawing(p.name)
+        flat.items = ao.flat_items(p.drawing)
+        sheet.place(big, flat, 0.0, 0.0, 100.0)
+        for k, (kind, layer, d) in enumerate(big.items):              # AddText takes five values
+            if kind == "text":
+                big.items[k] = (kind, layer, d[:5])
+        drawings.append(big)
+        places.append((x, 0.0))
+        x += p.drawing.bounds()[2] * 100 + 400
 
     def go(app):
         doc = _doc(app, new=True)
-        _layers(doc)
+        try:
+            doc.SetVariable("INSUNITS", 5)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+        _layers(doc, {name: color for name, (color, _w, _ink) in st.LAYERS.items()})
         ms = doc.ModelSpace
         before = ms.Count
         made = 0
@@ -139,7 +154,7 @@ def plan2d(plan: dict) -> str:
         _send(doc, "_ZOOM _E")
         return doc.Name, before, ms.Count, made
     name, before, after, made = with_app(PROGID, go, timeout=600)
-    return (f"AutoCAD'de yeni çizim ({name}): {len(drawings)} çizim — "
+    return (f"AutoCAD'de yeni çizim ({name}), ofis standardında, 1 birim = 1 cm: {len(drawings)} pafta — "
             f"{', '.join(d.title for d in drawings[:5])}… — {after - before} nesne çizildi (katmanlarıyla).")
 
 
@@ -279,7 +294,8 @@ def model3d(plan: dict) -> str:
 # ── commands from words ──────────────────────────────────────────────────────
 FORBIDDEN = re.compile(r"\b(startapp|vl-file-delete|vl-file-rename|shell|_?SHELL|command-s\s+\"?_?QUIT|_?QUIT|"
                        r"_?CLOSEALL|vla-delete\s+\(vla-get-activedocument|dos_|acet-file)", re.I)
-COMMAND_DOC = """You turn an architect's request into AutoCAD input for the ACTIVE drawing (units: metres).
+COMMAND_DOC = """You turn an architect's request into AutoCAD input for the ACTIVE drawing. Its units are given below as INSUNITS:
+5 = centimetres (the office's sheets: a 25 cm wall is 25, letters 12–45), 4 = usually still drawn in centimetres, 6 or 0 = metres.
 Return JSON: {"lines": ["...", ...], "explain": "one Turkish sentence"} — each line is sent to the AutoCAD
 command line exactly as typed (end of line = Enter). Use English command names with the _ prefix and the
 - prefix for dialog-free versions (_-LAYER, _-INSERT, _-HATCH, _-PURGE). Coordinates as x,y or x,y,z.
@@ -312,10 +328,10 @@ def command(request: str) -> str:
     def context(app):
         doc = _doc(app)
         layers = [doc.Layers.Item(i).Name for i in range(min(doc.Layers.Count, 40))]
-        return doc.Name, doc.ModelSpace.Count, layers, str(doc.GetVariable("CLAYER"))
-    name, count, layers, current = with_app(PROGID, context, timeout=60)
+        return doc.Name, doc.ModelSpace.Count, layers, str(doc.GetVariable("CLAYER")), str(doc.GetVariable("INSUNITS"))
+    name, count, layers, current, units = with_app(PROGID, context, timeout=60)
     plan = plan_command(request, json.dumps({"drawing": name, "objects": count, "layers": layers,
-                                             "current_layer": current}, ensure_ascii=False))
+                                             "current_layer": current, "INSUNITS": units}, ensure_ascii=False))
     if not plan["lines"]:
         return "Bu isteği AutoCAD komutlarına çeviremedim; biraz daha açık anlatır mısın?"
     bad = [ln for ln in plan["lines"] if FORBIDDEN.search(ln)]

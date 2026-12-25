@@ -198,7 +198,7 @@ class SelfCheck(Home):
         def edit(plan, _words):
             return dict(copy.deepcopy(plan), roof={"type": "flat"})
         with mock.patch("plugins._blender_brain.edit_plan", side_effect=edit), \
-             mock.patch("core.arch_drawings.write_pdf", side_effect=OSError("disk full")):
+             mock.patch("core.office_sheets.write_pdf", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 architect.edit_project(folder, "çatıyı düz çatı yap")
         self.assertEqual((folder / "plan.json").read_bytes(), first)

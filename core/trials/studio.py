@@ -42,6 +42,31 @@ def _plans(_tmp):
     return True, f"mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam {area:.0f} m²"
 
 
+@trial("office_standard")
+def _office(tmp):
+    """The sheets come out as the user's office draws them, and the office's own checks find a chain that does not add up."""
+    from core import arch_office as ao, dxf_read, office_sheets as sheet, office_style as st
+    from plugins import architect as ar
+    plan = _plan()
+    ds = ao.drawing_set(plan)
+    pages = sheet.sheets(plan, ds)
+    need([p.number for p in pages] == ["MO1"] + [f"M:{k}" for k in range(2, len(pages) + 1)], "pafta numaraları kesintili")
+    need(pages[4].titles == ["B-B KESİTİ", "A-A KESİTİ"], "kesitler tek paftada değil")
+    first = next(d for d in ds if d.title == "ZEMİN KAT PLANI")
+    layers = {layer for _k, layer, _d in first.items}
+    need({"duvar", "COLUMN4", "AXIS2", "KESİT", "022", "0.20"} <= layers <= set(st.LAYERS), "ofis katmanları eksik")
+    said = {d[1] for k, _l, d in first.items if k == "text"}
+    need({"GK1", "K1", "P2", "A", "1", "+0.00", "-0.05"} <= said, "aks, kod ya da kot yazılmamış")
+    need(not ao.problems(plan, ds), "; ".join(ao.problems(plan, ds)))
+    k = next(i for i, it in enumerate(first.items) if it[0] == "dim" and it[2][4] == "DIS ÖLCU")
+    first.items.pop(k + 1)
+    need(ao.problems(plan, ds), "eksik ölçü fark edilmedi")
+    d = dxf_read.load(sheet.write_dxf(pages, tmp / "pafta.dxf"))
+    need(d.whole and d.kinds["DIMENSION"] > 100 and d.kinds["HATCH"] > 20, "AutoCAD dosyasında gerçek ölçü ve tarama yok")
+    need("1 birim = 1 cm" in use("architect", {"action": "rules"}) and "10 cm" in ar.brief_with_rules("ev"), "standart söylenmiyor ya da tarife girmiyor")
+    return True, f"{len(pages)} pafta ofis standardında; zincirler tutuyor, bozulan zincir yakalandı"
+
+
 @trial("arch_doors")
 def _doors(_tmp):
     """Every room of the sample has its door clear of the stair; a door changes by the words said, with no model; a room with none is named."""
