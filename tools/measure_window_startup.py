@@ -117,7 +117,7 @@ def measure(root: Path, interpreter: Path, output: Path, *, installed=False):
 def compare(before: Path, after: Path, output: Path):
     groups = []
     for root in (before, after):
-        values = [json.loads(file.read_text(encoding="utf-8")) for file in sorted(root.glob("*/metrics.json"))]
+        values = [json.loads(file.read_text()) for file in sorted(root.glob("*/metrics.json"))]
         if len(values) != 3 or not all(value["native_window"] and value["normal_exit"] and value["restart_receipt"] for value in values):
             raise AssertionError("Three normally closed native windows per checkout required")
         groups.append([value["first_visible_window_ms"] for value in values])

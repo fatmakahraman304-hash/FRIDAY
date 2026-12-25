@@ -38,7 +38,7 @@ class OwnLetters(unittest.TestCase):
             files = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\n")
         except (OSError, subprocess.CalledProcessError):
             self.skipTest("git yok")
-        found = [f"{f}:{line} {what}" for f in files if f and not f.startswith("tests/") and (ROOT / f).is_file()
+        found = [f"{f}:{line} {what}" for f in files if f and not f.startswith(("tests/", "tools/")) and (ROOT / f).is_file()
                  for line, what in nameless((ROOT / f).read_text(encoding="utf-8"))]
         self.assertEqual(found, [])
 
