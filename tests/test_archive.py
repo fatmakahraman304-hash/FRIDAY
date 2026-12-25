@@ -1,6 +1,8 @@
 """Archives open under the names their writer gave, into a folder of their own, whole or not at all."""
 import gzip
 import io
+import os
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -173,6 +175,27 @@ class Locked(Base):
                 self.assertEqual(archive.unpack(q, self.tmp / "ac2", "1234"), 1)
         with patch.object(archive, "tool", lambda: None), self.assertRaisesRegex(archive.ArchiveError, "winget install"):
             archive.entries(p)
+
+    def test_names_printed_in_the_letters_of_a_turkish_windows(self):
+        """Windows' own tar prints them so; found on the owner's laptop, where there is no 7-Zip."""
+        line = "-rw-rw-rw-  0 0      0          12 Dec 25 20:15 " + NAMES[0] + "\n"
+        for code in ("cp1254", "cp857", "utf-8"):
+            with self.subTest(code), patch.object(archive, "tool", lambda: ("tar", "tar")):
+                said = archive._ask([sys.executable, "-c", f"import sys; sys.stdout.buffer.write(bytes.fromhex('{line.encode(code).hex()}'))"])
+                self.assertEqual(said.splitlines()[0], line.rstrip())
+                with patch.object(archive, "_ask", lambda *_a, **_k: said):
+                    self.assertEqual([(e.name, e.size) for e in archive._listed(self.tmp / "a.7z", "")], [(NAMES[0], 12)])
+
+    @unittest.skipUnless(os.name == "nt", "Windows'un kendi tar programı")
+    def test_the_tar_of_this_windows(self):
+        exe = Path(os.environ["SystemRoot"]) / "System32" / "tar.exe"
+        name = next((n for n in (NAMES[0], "Ödev çizimi/güney cephe.txt") if n.encode("mbcs", "replace").decode("mbcs") == n), "")
+        if not exe.is_file() or not name:
+            self.skipTest("tar yok ya da bu Windows'un dilinde bu harfler yok")
+        with zipfile.ZipFile(self.tmp / "a.zip", "w") as z:
+            z.writestr(name, "içerik")
+        with patch.object(archive, "tool", lambda: ("tar", str(exe))):
+            self.assertEqual([e.name for e in archive._listed(self.tmp / "a.zip", "")], [name])
 
 
 if __name__ == "__main__":

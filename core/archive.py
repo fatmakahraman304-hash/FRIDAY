@@ -102,6 +102,16 @@ def _place(name: str) -> str:
     return "/".join(parts)
 
 
+def _letters(raw: bytes) -> str:
+    """What another program printed. The tar of Windows writes names in the letters of the computer's language, not in UTF-8:
+    on a Turkish one "Ödev çizimi" was read as "?dev ?izimi"."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        codes = ("mbcs", "oem", "cp1254") if os.name == "nt" else ("cp1254", "cp857")
+        return max((raw.decode(c, "replace") for c in codes), key=_reads_well)
+
+
 def _litter(name: str) -> bool:
     return name.startswith("__MACOSX/") or name.rsplit("/", 1)[-1] in (".DS_Store", "Thumbs.db", "desktop.ini")
 
@@ -164,7 +174,7 @@ def _ask(args: list, timeout: float = 1800, growing: Path | None = None) -> str:
                 except subprocess.TimeoutExpired as exc:
                     _swallowed(exc)
         said_out, said_err = (f.seek(0) or f.read() for f in (out, err))
-    said = (said_out + b"\n" + said_err).decode("utf-8", "replace")
+    said = _letters(said_out) + "\n" + _letters(said_err)
     if p.returncode not in (0,) or re.search(r"(?i)wrong password|incorrect password|encrypted", said_err.decode("utf-8", "replace")):
         if re.search(r"(?i)password|passphrase|encrypted", said):
             raise NeedsPassword(any(str(a).startswith("-p") and len(str(a)) > 2 and str(a) != "-p-" for a in args))
