@@ -82,7 +82,7 @@ def {fn}(parameters=None, *a, **k):
 
 def break_own(text: str, tool: str) -> str | None:
     """main.py answers this tool itself: there it now answers nothing."""
-    at = "        args = dict(fc.args or {})\n\n        print(f\"[FRIDAY]"
+    at = "        args = self._cleaned_args(name, fc.args)\n\n        print(f\"[FRIDAY]"
     if f'name == "{tool}"' not in text or text.count(at) != 1:
         return None
     return text.replace(at, at.split("\n", 1)[0] + f"\n        if name == {tool!r}:\n            return types.FunctionResponse("

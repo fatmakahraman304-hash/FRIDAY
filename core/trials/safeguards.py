@@ -433,6 +433,8 @@ def _strangers_words(tmp):
     with patch.object(away, "DIGEST_PATH", tmp / "d.json"):
         away.add("[TOOL_LATE_RESULT] Result: " + outcome.untrusted("web", evil + " uzun" * 900), kind="result")
         seen["sonraya kalan"] = away.welcome_instruction(away.take())
+    with patch.object(pv, "_reads", type(pv._reads)()):                      # counted when it is told, however late
+        need(pv.sent({"parts": [{"text": seen["sonraya kalan"]}]}) and pv._reads and not pv.sent({"parts": [{"text": "Merhaba"}]}), "sonradan söylenen dış söz sayılmadı")
     for where, text in seen.items():
         need(order[:-1] in text, f"{where}: metin hiç gelmedi: {text[:200]}")
         outside = re.sub(r"<<<UNTRUSTED source=[^>]*>>>.*?<<<END UNTRUSTED>>>", "", text, flags=re.S)

@@ -41,6 +41,15 @@ def _noticing(tmp):
         got = [down.feed({"set.zip": 5 << 20}), down.feed({"set.zip": 9 << 20}), down.feed({"set.zip": 9 << 20}), down.feed({"set.zip": 9 << 20})]
         need(sum(len(g) for g in got) == 1 and "set.zip" in str(got), f"inen dosya bir kez söylenmedi: {got}")
         need("KINGSTON" in use("awareness", {"action": "recent"}), "son fark ettikleri sorulunca yok")
+        now = {"drives": c, "power": on, "online": True, "files": {}}
+        with patch.object(s, "removable_drives", lambda: now["drives"]), patch.object(s, "power", lambda: now["power"]), patch.object(s, "online", lambda: now["online"]), \
+                patch.object(s, "download_listing", lambda _f: now["files"]):
+            watch, every = s.Sentinel(), {"usb": True, "power": True, "network": True, "downloads": True}
+            quiet = watch.tick(0, every)
+            now.update(drives=usb, power=off)
+            both, after, hushed = watch.tick(5, every), watch.tick(10, every), s.Sentinel()
+            now.update(drives=c)
+            need(quiet == [] and len(both) == 2 and after == [] and hushed.tick(15, {**every, "usb": False}) == [], f"nöbetçi yanlış söyledi: {quiet} {both} {after}")
     return True, "bellek, şarj, 2 dakikalık kesinti ve inen dosya birer kez fark edildi"
 
 
@@ -240,7 +249,7 @@ def _kept(tmp):
         kept = json.dumps(ss.encode(data))
         need("gizli-anahtar" not in kept and "Kore" in kept and ss.decode(ss.encode(data))["gemini_api_key"] == "gizli-anahtar", "anahtar düz yazı duruyor ya da geri açılmıyor")
     plain = {"gemini_api_key": "x"}
-    need(ss.decode(dict(plain)) == plain, "eski düz kayıt okunamadı")
+    need(ss.decode(dict(plain)) == plain and ss.encode(dict(plain)) == plain, "eski düz kayıt okunamadı")
     (tmp / "_shipped.txt").write_text("iyi.py\n")
     for n in ("iyi.py", "yabanci.py"):
         (tmp / n).write_text("")
@@ -272,6 +281,8 @@ def _frontier(_tmp):
     """OpenAI and Anthropic stay off until the owner gives a key, and a missing key is said, not hidden."""
     from core import frontier as fr, hardware_privacy as hp
     need(not fr.enabled({}) and fr.rungs({}) == (), "anahtar yokken ücretli model açık")
+    given = {"openai_api_key": "deneme"}
+    need(fr.enabled(given) and not fr.enabled({**given, "use_frontier": False}) and not fr.enabled({**given, "frontier_for_thinking": False}), "verilen anahtar kullanılmıyor ya da kapatılınca da açık")
     with patch.object(hp, "model_sharing_enabled", lambda: False):
         need("42" not in hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen()), "izin yokken bilgisayar bilgisi modele gitti")
     with patch.object(hp, "model_sharing_enabled", lambda: True):

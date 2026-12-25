@@ -669,6 +669,9 @@ def _odd_saved_data(_tmp):
     need("çay" in said and timers._path().with_name("timers.json.bozuk").exists(), f"yarım dosyadan son sağlam kopyaya dönülmedi: {said}")
     kept = statefile.fit({"battery": None, "name": 5}, {"battery": statefile.Maybe(0.0), "name": ""})
     need(kept == {"name": "5"}, "bilinmeyen pil %0 sayıldı")
+    from core import sync_hub
+    with patch.dict(sync_hub._state, {"apart_told": set()}):
+        need(sync_hub._apart("deneme", lambda a: a + 1, 1) == 2 and sync_hub._apart("deneme", lambda: {}["yok"], default="devam") == "devam", "bir cihazın bozuk satırı ötekilerin işini durdurur")
     return True, "bozuk satır atlandı, sağlamlar okundu; yarım kalan dosyada son sağlam kopya kullanıldı"
 
 

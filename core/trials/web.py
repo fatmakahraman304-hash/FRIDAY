@@ -474,6 +474,72 @@ def _whatsapp_chat(tmp):
     return True, "her mesaja bir kez cevap verdi, yapay zekâ olduğunu söyledi, 'bırak' denince sustu"
 
 
+@trial("telegram_chat", "sahte Telegram sayfasıyla")
+def _telegram_chat(tmp):
+    """The same assistant on Telegram's page, through the tool: watching begins, a message is told as somebody else's words, writing to a
+    person waits for a yes, the AI says that it is one, and only Telegram's page is touched."""
+    from pathlib import Path
+    from core import whatsapp_chat as wc
+    from core.telegram_web import Telegram
+    talk, now, ops = [{"id": "1", "out": False, "text": "Merhaba, yarın uygun musun?", "media": ""}], [1000.0], []
+    page = {"open": "", "box": "", "seen": True}
+
+    class Bridge:
+        def call(self, op, _timeout=20, kind="", title="", text="", **_kw):
+            ops.append(op)
+            if kind == "state":
+                return {"ready": True, "open": page["open"]}
+            if kind == "chats":
+                return {"ready": True, "chats": [{"title": "Deneme Kişi", "unread": 0 if talk[-1]["out"] or page["seen"] else 1, "preview": talk[-1]["text"], "group": False},
+                                                 {"title": "Haber Kanalı", "unread": 3 if page["seen"] else 9, "preview": "indirim", "group": True}]}
+            if kind == "open":
+                page["open"] = title if title == "Deneme Kişi" else page["open"]
+                return {"ok": title == "Deneme Kişi"}
+            if kind == "read":
+                return {"title": page["open"], "draft": "", "group": False, "messages": list(talk)}
+            if kind == "type":
+                page["box"] = text
+            if kind == "send":
+                talk.append({"id": str(len(talk) + 1), "out": True, "text": page["box"], "media": ""})
+                page["box"] = ""
+            return {"ok": True}
+    scr = Screen()
+    me = wc.Assistant(Telegram(Bridge(), sleep=lambda _s: None), lambda *_: {"reply": "Yarın 15:00 olur mu?"}, Path(tmp) / "tg.json", clock=lambda: now[0],
+                      tag="telegram", tool="message_assistant")
+    me.ui, me.start, me._told = scr, lambda: None, {}
+
+    def ticks():
+        for _ in range(3):
+            me.tick()
+            now[0] += wc.SETTLE + 1
+    with patch.object(wc, "get", lambda *_a: me), patch("core.provenance.answered_since_read", lambda: True):
+        use("message_assistant", {"platform": "telegram", "action": "watch_on"}, scr)
+        need(_until(lambda: me.watching), "Telegram takibi açılmadı")
+        me.tick()
+        page["seen"] = False                                  # from here on: new
+        me.tick()
+        told = [t for t in scr.said if t.startswith("[TELEGRAM]") and "yarın uygun musun" in t]
+        need(told and "<<<UNTRUSTED source=" in told[0] and not any("indirim" in t for t in scr.said), f"gelen mesaj söylenmedi ya da kanal da söylendi: {scr.said}")
+        ask = {"platform": "telegram", "action": "take_over", "name": "Deneme Kişi", "goal": "randevu"}
+        with approve(False) as asked:
+            use("message_assistant", ask, scr)
+        ticks()
+        need(asked and len(talk) == 1, "onaysız yazdı")
+        with approve(True):
+            use("message_assistant", ask, scr)
+        need(_until(lambda: bool(me.jobs)), "onaydan sonra başlamadı")
+        ticks()
+        need(talk[-1]["out"] and "yapay zekâ" in talk[-1]["text"], f"kendini tanıtmadı: {talk[-1]}")
+        need("Deneme Kişi" in use("message_assistant", {"platform": "telegram", "action": "status"}, scr), "süren yazışmayı söylemedi")
+        use("message_assistant", {"platform": "telegram", "action": "stop"}, scr)
+        n = len(talk)
+        talk.append({"id": "y", "out": False, "text": "alo", "media": ""})
+        ticks()
+        need(len(talk) == n + 1, "'bırak' denince de yazdı")
+    need(ops and all(op.startswith("tg") for op in ops), f"başka bir sayfaya dokundu: {sorted(set(ops))}")
+    return True, "mesajı söyledi, onaydan sonra yazdı, yapay zekâ olduğunu söyledi, 'bırak' denince sustu; kanalları okumadı"
+
+
 @trial("whatsapp_book")
 def _whatsapp_book(tmp):
     """The address book: read, one entry per number, found by name and by number."""

@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from core.trials import need, trial
 from core.trials._kit import Screen, patch, use
+from core.trials.inner import _until
 
 
 @trial("mail_file")
@@ -70,6 +71,13 @@ def _parcel(tmp):
     plan = {"site": {"boundary": [[-10, -10], [10, -10], [10, 10], [-10, 10]]}}
     parcel.apply(plan, architect.material_parts(path)[0][0])
     need(len(plan["site"]["boundary"]) == 4 and plan["site"]["boundary"][0] == [-12.012, -14.989], f"tasarıma gerçek köşeler gitmedi: {plan}")
+    house = {k: v for k, v in json.loads(json.dumps(architect.SAMPLE)).items() if k != "site"}
+    scr = Screen()
+    with patch.object(architect, "ROOT", tmp / "mimari"), patch("core.gemini.as_json", return_value={"read": "parsel ve iki katlı ev", "plan": house}):
+        use("architect", {"action": "brief", "path": str(path), "request": "bu arsaya iki katlı ev"}, scr)
+        need(_until(lambda: any(t.startswith("[ARCHITECT_") for t in scr.said), 60) and scr.said[-1].startswith("[ARCHITECT_DONE]"), f"arsadan proje çıkmadı: {scr.said}")
+        made = json.loads(next((tmp / "mimari").glob("*/plan.json")).read_text(encoding="utf-8"))
+        need(made["site"]["boundary"][0] == [-12.012, -14.989] and list((tmp / "mimari").glob("*/01_Referanslar/parsel.geojson")), f"proje haritadaki parsele oturmadı: {made.get('site')}")
     return True, "haritadaki derecelerden 672 m² ve kenarlar metre olarak çıktı; AutoCAD için DXF oldu, tasarıma gerçek köşeleriyle girdi"
 
 

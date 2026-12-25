@@ -58,6 +58,11 @@ def _doors(_tmp):
                 tip = w.point(o.u, o.side * (w.t / 2 + o.width / 2))
                 need(o.leaf == "none" or not (x0 < tip[0] < x1 and y0 < tip[1] < y1), f"kapı merdivene açılıyor: {o.rooms}")
     need(not b.door_notes, "; ".join(b.door_notes))
+    odd = {**json.loads(json.dumps(plan)), "rooms": [{"name": "Salon", "rect": [-6.75, -4.75, 1.2, 0.5]}, {"name": "Mutfak", "rect": [1.2, -4.75, 6.75, 0.5]},
+                                                     {"name": "Hol", "rect": [-6.75, 0.5, 4.0, 4.75]}, {"name": "Yatak Odası", "rect": [4.0, 0.5, 6.75, 4.75]}],
+           "floor_rooms": {"1": [{"name": "Yatak Odası 1", "rect": [-6.75, -4.75, 0, 0.5]}, {"name": "Koridor", "rect": [-6.75, 0.5, 6.75, 4.75]},
+                                 {"name": "Banyo", "rect": [0, -4.75, 3, -2]}, {"name": "Yatak Odası 2", "rect": [0, -2, 6.75, 0.5]}]}}
+    need(brain.door_problems(plan) == [] and any("içinden" in n for n in brain.door_problems(odd)), f"yalnız başka odadan girilen oda söylenmedi: {brain.door_problems(odd)}")
     with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
         slid = brain.edit_plan(plan, "banyo kapısı sürgülü olsun")
         need(doors_of(slid)[(1, frozenset(("Banyo", "Koridor")))][0] == "slide" and slid["rooms"] == plan["rooms"], "kapı sürgülü olmadı")

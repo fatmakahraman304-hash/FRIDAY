@@ -329,7 +329,8 @@ def _quiet(_tmp):
 def _spoken(_tmp):
     """The same things as they are said at home: days, sums, places in a list, names with their endings, a file by its name."""
     from core import places, whatsapp_contacts as book
-    from core.turkish import day
+    from datetime import datetime
+    from core.turkish import day, moment
     told = [("todo_list", {"action": "add", "item": "süt, ekmek ve yumurta"}, "süt, ekmek, yumurta"), ("todo_list", {"action": "done", "item": "ikinciyi"}, "ekmek"),
             ("todo_list", {"action": "sil", "item": "yumurtayı"}, "yumurta"), ("expenses", {"action": "add", "amount": "iki bin beş yüz", "what": "çimento", "project": "Villa"}, "2.500 TL"),
             ("expenses", {"action": "list", "project": "villanın"}, "çimento"), ("special_days", {"action": "add", "name": "annemin doğum günü", "date": "5 Mart"}, "5 Mart"),
@@ -340,6 +341,9 @@ def _spoken(_tmp):
     wrong = [f"{name} {args}: {said[:80]}" for name, args, word in told if word not in (said := use(name, args, Screen()))]
     need(not wrong, "; ".join(wrong)[:380])
     need(day("29 Şubat") and day("bir ara") is None, "gün yanlış okundu")
+    noon = datetime(2026, 12, 25, 12, 0)                       # a Friday
+    need([moment(t, noon) for t in ("yarın akşam sekizde", "15 Ocak 14:30", "pazartesi sabah 9", "yarın")]
+         == ["2026-12-26 20:00", "2027-01-15 14:30", "2026-12-28 09:00", None], "günü ve saati birlikte söylenen an yanlış okundu")
     folder = places.known("documents") / "Villa Projesi"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "zemin kat planı.pdf").write_text("x", encoding="utf-8")

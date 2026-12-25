@@ -163,16 +163,21 @@ def talk_over(person_at: float = 0.0, loud: float = 1.0, delay: float = 0.3, sec
 
 
 @trial("echo", "üretilmiş ses")
-def _echo(_tmp):
+def _echo(tmp):
     """FRIDAY's own sentence coming back from the speaker is ignored; another voice on top of it stops her."""
     alone = talk_over()
     need(not alone, f"kendi sesini kullanıcı sandı ({alone[:3]}. saniyede)")
     stops = talk_over(person_at=8.0, loud=1.5)
     need(stops and 8.0 < stops[0] < 9.2, f"üstüne konuşulunca susmadı ({stops[:3] or 'hiç'})")
+    from core import echo
     from core.echo import EchoGuard
     learned, fresh = EchoGuard(), EchoGuard()
     talk_over(guard=learned)
-    need(fresh.begin_with(json.loads(json.dumps(learned.room()))), "öğrendiği odayı hatırlamadı")
+    with patch.object(echo, "_rooms_file", lambda: tmp / "odalar.json"):            # kept on disk, and only for this microphone, speaker and loudness
+        need(echo.keep_room("mikrofon|hoparlör", 40, learned), "odayı kaydetmedi")
+        need(echo.known_room("mikrofon|hoparlör", 80) is None and echo.known_room("mikrofon|kulaklık", 40) is None, "başka hoparlörü aynı oda sandı")
+        kept = echo.known_room("mikrofon|hoparlör", 42)
+    need(kept and fresh.begin_with(kept), "öğrendiği odayı hatırlamadı")
     first = talk_over(person_at=1.0, loud=1.5, seconds=6, guard=fresh, start=500.0)
     need(first and 1.0 < first[0] < 2.0, f"tanıdığı odada ilk cümlesi kesilemedi ({first[:3] or 'hiç'})")
     typed = talk_over(typing_at=6.0, loud=1.5)
