@@ -1,197 +1,49 @@
-"""The screen of Kod Ajanı: conversations on the left, the talk in the middle, the changed files on the right.
+"""The screen of Kod Ajanı: conversations on the left, the talk in the middle, the changed files on the right when asked for.
 
-`CodeChatView` is one plain QWidget with no window of its own, so FRIDAY can place it inside its window later;
-`__main__.py` shows it alone. Everything the engine reports arrives through one signal, on the Qt thread.
+`CodeChatView` is one plain QWidget: FRIDAY's window shows it inside itself, `__main__.py` shows it alone. Everything the engine
+reports arrives through one signal, on the Qt thread. How it looks is in look.py.
 """
 from __future__ import annotations
 
-import html
+import os
 import re
 import threading
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut, QTextDocument, QTextOption
-from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
-                             QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-                             QSplitter, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut, QTextBlockFormat, QTextCursor, QTextDocument,
+                         QTextOption)
+from PyQt6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
+                             QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from code_chat import engine, extras, hub
-from gui.style import MONO_CSS, btn_css, px_font, scroll_css
-from gui.theme import C
+from code_chat.look import (MONO_CSS, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
+                            plain_scroll, round_css, scroll_css, shorten)
 
 SHOWN = 250                       # rows of a long conversation drawn at once
-READ_WIDTH = 860
-NAMES = {"read_file": "Okudu", "list_files": "Klasöre baktı", "search": "Aradı", "fetch_url": "Sayfa okudu",
-         "write_file": "Yazdı", "edit_file": "Düzenledi", "run": "Çalıştırdı", "review_changes": "Farkı gözden geçirdi", "use_skill": "Eklentiyi okudu",
-         "read_attachment": "Eki okudu", "save_attachment": "Eki projeye koydu", "find_connected_tools": "Bağlantılarda aradı",
-         "use_connected_tool": "Bağlantıyı kullandı"}
-MARKS = {"run": ("●", "PRI"), "ok": ("✓", "GREEN"), "fail": ("✕", "RED"), "no": ("⊘", "ACC"), "ask": ("?", "ACC"),
-         "stop": ("■", "TEXT_DIM")}
-
-
-_KEYWORDS = frozenset((
-    "import from export default function const let var return if else elif for while in of "
-    "class def async await try except catch finally raise throw new with as type interface "
-    "pass break continue yield lambda None True False null true false self this public private "
-    "static void int str bool float string number enum struct fn pub use mod impl match"
-).split())
-_TOKEN = re.compile(r"(#.*$|//.*$|/\*.*?\*/|\"(?:\\.|[^\"])*\"|'(?:\\.|[^'])*'|`[^`]*`|\b\d+(?:\.\d+)?\b|\b\w+\b|\s+|.)")
-
-
-def _colour(token: str) -> str:
-    if token.startswith(("#", "//", "/*")):
-        return C.TEXT_DIM
-    if token[:1] in "\"'`":
-        return C.GREEN
-    if token[:1].isdigit() or token in _KEYWORDS:
-        return C.ACC
-    return C.PRI_DIM if token[:1].isupper() and token.isidentifier() else C.TEXT
-
-
-def tokens(line: str) -> list[tuple[str, str]]:
-    """(text, colour) pieces of one code line: right for the languages written most, harmless for the rest."""
-    return [(m.group(0), _colour(m.group(0))) for m in _TOKEN.finditer(line)]
-
-
-def _label(text="", px=14, colour=None, bold=False, mono=False) -> QLabel:
-    w = QLabel(text)
-    w.setTextFormat(Qt.TextFormat.PlainText)
-    w.setFont(px_font(px, QFont.Weight.DemiBold if bold else QFont.Weight.Normal, mono))
-    w.setStyleSheet(f"color: {colour or C.TEXT}; background: transparent; border: none;")
-    return w
-
-
-def _button(text, kind="dim", px=13, height=32) -> QPushButton:
-    b = QPushButton(text)
-    b.setFont(px_font(px, QFont.Weight.DemiBold))
-    b.setFixedHeight(height)
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setStyleSheet(btn_css(kind, "center") if kind != "primary" else
-                    f"QPushButton {{ background: {C.PRI}; color: {C.DARK}; border: none; border-radius: 14px; padding: 0 16px; }}"
-                    f"QPushButton:hover {{ background: {C.PRI_DIM}; }}"
-                    f"QPushButton:disabled {{ background: {C.PANEL2}; color: {C.TEXT_DIM}; }}")
-    return b
-
-
-def _counts(add: int, gone: int) -> list:
-    return ([_label(f"+{add}", 13, C.GREEN)] if add else []) + ([_label(f"−{gone}", 13, C.RED)] if gone else [])
-
-
-class OneLine(QLabel):
-    """A line that ends in … where the room ends."""
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setFont(self.font())
-        p.setPen(QColor(C.TEXT))
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width()))
-
-
-class Choice(QComboBox):
-    def paintEvent(self, e):                          # a styled combo box loses its arrow
-        super().paintEvent(e)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(C.TEXT_DIM), 1.6))
-        x, y = self.width() - 16, self.height() / 2
-        p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
-
-
-def _clear(layout) -> None:
-    while layout.count():
-        w = layout.takeAt(0).widget()
-        if w is not None:
-            w.hide()
-            w.deleteLater()
-
-
-def code_html(text: str) -> str:
-    return "<br>".join("".join(f'<span style="color:{colour}">{_keep(piece)}</span>' for piece, colour in tokens(line))
-                       for line in text.expandtabs(4).splitlines())
-
-
-def _keep(text: str) -> str:
-    return html.escape(text).replace(" ", "&nbsp;")
-
-
-def diff_html(diff: str, limit: int = 400) -> str:
-    out, lines = [], diff.splitlines()
-    for line in lines[:limit]:
-        if line.startswith("@@ -0,0"):                # a new file has no place to name
-            continue
-        if line.startswith("@@"):
-            m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
-            out.append(f'<div style="color:{C.TEXT_DIM}">··· satır {m.group(1) if m else ""}</div>')
-        else:
-            back, colour = {"+": ("#0c3326", C.GREEN), "-": ("#3a1518", C.RED)}.get(line[:1], ("transparent", C.TEXT_MED))
-            out.append(f'<div style="background-color:{back};color:{colour}">{_keep(line.expandtabs(4)) or "&nbsp;"}</div>')
-    if len(lines) > limit:
-        out.append(f'<div style="color:{C.TEXT_DIM}">… {len(lines) - limit} satır daha</div>')
-    return "".join(out)
-
-
-class CodeBox(QFrame):
-    """Monospace text that keeps its lines: it scrolls sideways instead of wrapping."""
-
-    def __init__(self, title: str, body_html: str, plain: str, tall: int = 380):
-        super().__init__()
-        self.setObjectName("box")
-        self.setStyleSheet(f"#box {{ background: {C.DARK}; border: 1px solid {C.BORDER}; border-radius: 10px; }}")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(1, 3, 1, 3)
-        lay.setSpacing(0)
-        if title is not None:
-            top = QHBoxLayout()
-            top.setContentsMargins(12, 5, 6, 2)
-            top.addWidget(_label(title, 12, C.TEXT_DIM), 1)
-            copy = QToolButton()
-            copy.setText("Kopyala")
-            copy.setFont(px_font(12))
-            copy.setCursor(Qt.CursorShape.PointingHandCursor)
-            copy.setStyleSheet(f"QToolButton {{ color: {C.TEXT_DIM}; background: transparent; border: none; padding: 3px 8px; }}"
-                               f"QToolButton:hover {{ color: {C.WHITE}; }}")
-
-            def done():
-                QApplication.clipboard().setText(plain)
-                copy.setText("Kopyalandı")
-                QTimer.singleShot(1400, copy, lambda: copy.setText("Kopyala"))
-            copy.clicked.connect(done)
-            top.addWidget(copy)
-            lay.addLayout(top)
-        text = QLabel()
-        text.setTextFormat(Qt.TextFormat.RichText)
-        text.setFont(px_font(13, mono=True))
-        text.setText(f"<div style=\"font-family:{MONO_CSS}\">{body_html}</div>")
-        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        text.setStyleSheet(f"color: {C.TEXT}; background: transparent; padding: 4px 12px;")
-        text.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        area = QScrollArea()
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setWidgetResizable(True)
-        area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }" + scroll_css().replace(
-            "QScrollBar:horizontal { height: 0; }", f"QScrollBar:horizontal {{ background: transparent; height: 7px; }}"
-            f"QScrollBar::handle:horizontal {{ background: {C.BORDER_A}; border-radius: 3px; min-width: 24px; }}"
-            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }"
-            "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }"))
-        area.setWidget(text)
-        high = min(tall, text.sizeHint().height() + 2)
-        area.setFixedHeight(high)
-        area.horizontalScrollBar().rangeChanged.connect(lambda _a, more: area.setFixedHeight(high + (9 if more else 0)))
-        lay.addWidget(area)
+READ_WIDTH = 760
+# what a step is called while it runs, when it is over, and in the summary of many: "3 dosya okudu"
+STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files": ("klasöre bakıyor", "Klasöre baktı", "klasöre baktı", "folder"),
+         "search": ("arıyor", "Aradı", "{} arama yaptı", "search"), "fetch_url": ("sayfayı okuyor", "Sayfayı okudu", "{} sayfa okudu", "search"),
+         "write_file": ("yazıyor", "Yazdı", "{} dosya yazdı", "write"), "edit_file": ("düzenliyor", "Düzenledi", "{} düzenleme yaptı", "write"),
+         "run": ("çalıştırıyor", "Çalıştırdı", "{} komut çalıştırdı", "terminal"), "review_changes": ("farkı okuyor", "Farkı okudu", "farkı okudu", "file"),
+         "use_skill": ("eklentiyi okuyor", "Eklentiyi okudu", "{} eklenti okudu", "file"), "read_attachment": ("eki okuyor", "Eki okudu", "{} ek okudu", "file"),
+         "save_attachment": ("eki projeye koyuyor", "Eki projeye koydu", "{} eki projeye koydu", "file"),
+         "find_connected_tools": ("bağlantılara bakıyor", "Bağlantılara baktı", "bağlantılara baktı", "link"),
+         "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
+ENDS = {"fail": " · olmadı", "no": " · izin vermedin", "stop": " · durduruldu"}
 
 
 class Words(QLabel):
     """Markdown words. HTML in a model's answer is shown as text, never run."""
 
-    def __init__(self, text: str, colour=None):
+    def __init__(self, text: str):
         super().__init__()
         self.setTextFormat(Qt.TextFormat.RichText)
-        self.setFont(px_font(15))
+        self.setFont(font(16))
         self.setWordWrap(True)
-        self.setStyleSheet(f"color: {colour or C.TEXT}; background: transparent;")
+        self.setStyleSheet(f"color: {P.TEXT}; background: transparent;")
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.linkActivated.connect(lambda u: QDesktopServices.openUrl(QUrl(u)) if u.startswith(("https://", "http://")) else None)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
@@ -199,12 +51,19 @@ class Words(QLabel):
 
     def say(self, text: str) -> None:
         doc = QTextDocument()
-        doc.setDefaultFont(px_font(15))
+        doc.setDefaultFont(font(16))
         doc.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML)
+        block = doc.begin()
+        while block.isValid():                        # room between the lines and the paragraphs
+            f = QTextBlockFormat()
+            f.setLineHeight(145, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+            f.setTopMargin(3 if block.textList() else 12 if block.blockNumber() else 0)
+            f.setBottomMargin(3 if block.textList() else 0)
+            QTextCursor(block).mergeBlockFormat(f)
+            block = block.next()
         body = re.sub(r"<img[^>]*>", "", doc.toHtml())
-        body = body.replace("font-family:'monospace'", f"font-family:{MONO_CSS}; color:{C.PRI_DIM}")
-        body = re.sub(r'(<p style=" *)margin-top:\d+px; margin-bottom:\d+px', r"\1margin-top:5px; margin-bottom:5px", body)
-        self.setText(f"<style>a {{ color: {C.PRI}; }}</style>" + body)
+        body = body.replace("font-family:'monospace'", f"font-family:{MONO_CSS}; font-size:14px; background-color:{P.RAISED}")
+        self.setText(f"<style>a {{ color: {P.ACCENT}; }}</style>" + body)
 
 
 def pieces(text: str) -> list[tuple[str, str, str]]:
@@ -235,49 +94,47 @@ class Row(QWidget):
 
     def __init__(self, view: "CodeChatView", item: dict):
         super().__init__()
-        self.view, self.item, self.open, self.bubble, self.parts, self.cut = view, {}, None, None, [], False
+        self.view, self.item, self.open, self.bubble, self.parts, self.cut = view, {}, False, None, [], False
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
-        self.lay.setSpacing(6)
+        self.lay.setSpacing(12)
         self.set(item)
 
     def set(self, item: dict) -> None:
         if item == self.item:
             return
-        if item.get("status") != self.item.get("status"):
-            self.open = None
         self.item = item
         if item["kind"] == "assistant":
             self._assistant(item)
             return
-        _clear(self.lay)
+        clear(self.lay)
         getattr(self, "_" + item["kind"], self._notice)(item)
 
     def _user(self, item):
-        bubble = QFrame()
+        self.bubble = bubble = QFrame()
         bubble.setObjectName("mine")
-        bubble.setStyleSheet(f"#mine {{ background: {C.PRI_GHO}; border-radius: 14px; }}")
-        words = _label(item["text"], 15)
-        words.setVisible(bool(item["text"]))
-        words.setWordWrap(True)
-        words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        bubble.setStyleSheet(f"#mine {{ background: {P.RAISED}; border-radius: 16px; }}")
         inner = QVBoxLayout(bubble)
-        inner.setContentsMargins(16, 10, 16, 10)
+        inner.setContentsMargins(16, 11, 16, 11)
+        inner.setSpacing(9)
         for f in item.get("files") or []:
             seen = QPixmap(str(self.view.session.picture_path(f["id"]))) if f["kind"] == "image" else QPixmap()
             if seen.isNull():
-                inner.addWidget(_label("📄 " + f["name"], 13, C.PRI_DIM))
+                inner.addWidget(file_tag(f["name"]))
             else:
                 pic = QLabel()
-                pic.setPixmap(seen.scaled(300, 220, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                pic.setPixmap(seen.scaled(320, 240, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
                 pic.setToolTip(f["name"])
                 inner.addWidget(pic)
+        words = label(item["text"], 16, wrap=True)
+        words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        words.setVisible(bool(item["text"]))
         inner.addWidget(words)
         widest = max((QFontMetrics(words.font()).horizontalAdvance(x) for x in item["text"].splitlines()), default=10)
-        self.bubble, self.widest = bubble, max(widest + 40, 340 if item.get("files") else 0)
+        self.widest = max(widest + 36, 352 if item.get("files") else 0)
         self._fit_bubble()
         line = QHBoxLayout()
-        line.setContentsMargins(0, 10, 0, 4)
+        line.setContentsMargins(0, 18, 0, 8)
         line.addStretch(1)
         line.addWidget(bubble)
         holder = QWidget()
@@ -286,7 +143,7 @@ class Row(QWidget):
 
     def _fit_bubble(self):
         if self.bubble is not None:
-            self.bubble.setFixedWidth(max(60, min(620, self.widest, int(self.width() * 0.85) if self.isVisible() else 400)))
+            self.bubble.setFixedWidth(max(60, min(580, self.widest, int(self.width() * 0.8) if self.isVisible() else 400)))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -324,142 +181,236 @@ class Row(QWidget):
             old.deleteLater()
         if item.get("cut") and not item.get("live") and not self.cut:
             self.cut = True
-            self.lay.addWidget(_label("… burada durduruldu", 13, C.TEXT_DIM))
+            self.lay.addWidget(label("Burada durduruldu", 13, P.DIM))
 
     def _notice(self, item):
-        w = _label(item.get("text", ""), 13, C.TEXT_DIM)
-        w.setWordWrap(True)
-        self.lay.addWidget(w)
+        self.lay.addWidget(label(item.get("text", ""), 13, P.DIM, wrap=True))
 
     def _error(self, item):
-        w = _label(item["text"], 14, C.RED)
-        w.setWordWrap(True)
+        w = label(item["text"], 15, P.RED, wrap=True)
         w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        w.setStyleSheet(f"color: {C.RED}; background: {C.PANEL}; border: 1px solid {C.RED}; border-radius: 10px; padding: 10px 14px;")
         self.lay.addWidget(w)
 
     def _plan(self, item):
-        box = QFrame()
-        box.setObjectName("plan")
-        box.setStyleSheet(f"#plan {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-radius: 10px; }}")
+        box = QWidget()
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 10, 14, 10)
-        steps = item.get("steps") or []
-        done = sum(str(s).lower().startswith("[x]") for s in steps)
-        lay.addWidget(_label(f"Plan · {done}/{len(steps)}", 13, C.TEXT_DIM, True))
-        for s in steps:
-            ok = str(s).lower().startswith("[x]")
-            w = _label(("✓  " if ok else "○  ") + re.sub(r"^\[.?\]\s*", "", str(s)), 14, C.TEXT_DIM if ok else C.TEXT)
-            w.setWordWrap(True)
-            lay.addWidget(w)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.setSpacing(7)
+        steps = [str(s) for s in item.get("steps") or []]
+        now = next((i for i, s in enumerate(steps) if not s.lower().startswith("[x]")), -1)
+        for i, s in enumerate(steps):
+            done = s.lower().startswith("[x]")
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            mark = QLabel()
+            mark.setFixedWidth(18)
+            if done:
+                mark.setPixmap(icon("check", P.GREEN, 16).pixmap(16, 16))
+            else:
+                mark.setText("○")
+                mark.setFont(font(13))
+                mark.setStyleSheet(f"color: {P.ACCENT if i == now else P.DIM};")
+            line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+            line.addWidget(label(re.sub(r"^\[.?\]\s*", "", s), 15, P.DIM if done else P.TEXT if i == now else P.SOFT, wrap=True), 1)
+            lay.addLayout(line)
         self.lay.addWidget(box)
 
+    # ── a step, inside its Group ──────────────────────────────────────────
     def _tool(self, item):
         status = item.get("status", "ok")
-        mark, colour = MARKS.get(status, MARKS["ok"])
-        body = item.get("diff") or item.get("output") or ""
-        if self.open is None:
-            self.open = status == "ask" or bool(item.get("diff")) and item["diff"].count("\n") < 40 and status != "no" \
-                or status == "fail" and item["tool"] == "run"
+        doing, did, _many, glyph = STEPS.get(item["tool"], (item["tool"], item["tool"], "", "file"))
+        body = bool(item.get("diff") or item.get("output"))
         head = QPushButton()
-        head.setFlat(True)
-        head.setFixedHeight(26)
+        head.setFixedHeight(28)
         head.setCursor(Qt.CursorShape.PointingHandCursor if body else Qt.CursorShape.ArrowCursor)
-        head.setStyleSheet("QPushButton { background: transparent; border: none; }")
+        head.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 6px; }} QPushButton:hover {{ background: {P.RAISED if body else 'transparent'}; }}")
         line = QHBoxLayout(head)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(8)
-        name = NAMES.get(item["tool"], item["tool"])
-        if status == "ask":
-            name = ("GitHub'a göndereyim mi?" if item["tool"] == "run" and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if item["tool"] == "run"
-                    else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else "Bu değişikliği yapayım mı?")
-        elif status in ("no", "stop"):
-            name = {"run": "Komut", "write_file": "Dosya yazma", "edit_file": "Düzenleme", "use_connected_tool": "Bağlantı", "save_attachment": "Ek"}.get(item["tool"], name)
-            name += " · reddedildi" if status == "no" else " · durduruldu"
-        elif status == "run":
-            name = {"run": "Çalıştırıyor", "write_file": "Yazıyor", "edit_file": "Düzenliyor", "read_file": "Okuyor",
-                    "search": "Arıyor"}.get(item["tool"], name)
-        parts = [_label(mark, 13, getattr(C, colour), True), _label(name, 14, C.TEXT_MED, True)]
-        target = _label("", 13, C.TEXT_DIM, mono=True)
-        target.setText(QFontMetrics(target.font()).elidedText(" ".join(item.get("target", "").split()), Qt.TextElideMode.ElideMiddle, 460))
+        line.setContentsMargins(6, 0, 6, 0)
+        line.setSpacing(9)
+        mark = QLabel()
+        mark.setPixmap(icon(glyph, P.RED if status == "fail" else P.DIM, 15).pixmap(15, 15))
+        name = (doing[:1].upper().replace("i", "İ") + doing[1:]) if status in ("run", "ask") else did
+        parts = [mark, label(name, 14, P.SOFT)]
+        target = label("", 13, P.DIM, mono=True)
+        target.setText(shorten(" ".join(item.get("target", "").split()), target.font(), 420, Qt.TextElideMode.ElideMiddle))
         target.setToolTip(item.get("target", "")[:500])
         parts.append(target)
-        if item.get("add") or item.get("gone"):
-            parts += _counts(item.get("add", 0), item.get("gone", 0))
-        if body:
-            parts.append(_label("▾" if self.open else "▸", 13, C.TEXT_DIM))
+        parts += counts(item.get("add", 0), item.get("gone", 0))
+        if status in ENDS:
+            parts.append(label(ENDS[status].strip(" ·"), 13, P.RED if status == "fail" else P.DIM))
         for w in parts:
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             line.addWidget(w)
         line.addStretch(1)
+        self.lay.setSpacing(4)
         self.lay.addWidget(head)
         if body:
-            def toggle():
-                self.open = not self.open
-                item_now = self.item
-                _clear(self.lay)
-                self._tool(item_now)
-            head.clicked.connect(toggle)
+            head.clicked.connect(self._toggle)
         if self.open and body:
             if item.get("diff"):
                 self.lay.addWidget(CodeBox(None, diff_html(item["diff"]), item["diff"]))
             if item.get("output"):
-                text = item["output"]
-                self.lay.addWidget(CodeBox("gidecek bilgi" if item["tool"] == "use_connected_tool" and status == "ask" else "çıktı", "<br>".join(_keep(x.expandtabs(4)) for x in text.splitlines()), text, 260))
-        if status == "ask":
-            if item["tool"] == "run":
-                self.lay.addWidget(CodeBox(None, _keep(item["target"]), item["target"], 90))
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            for text, choice, kind in (("Evet", "yes", "primary"),
-                                       ("Evet, bu programı hep çalıştır" if item["tool"] == "run" else "Evet, düzenlemeleri sorma", "always", "choice"),
-                                       ("Hayır", "no", "dim")):
-                if choice == "always" and item.get("ask") == "send":
-                    continue
-                b = _button(text, kind)
-                b.clicked.connect(lambda _c, ch=choice: self.view.session.answer(item["id"], ch))
-                row.addWidget(b)
-            row.addStretch(1)
-            holder = QWidget()
-            holder.setLayout(row)
-            row.setContentsMargins(0, 2, 0, 6)
-            self.lay.addWidget(holder)
+                self.lay.addWidget(CodeBox(None, plain_html(item["output"]), item["output"], 280))
 
+    def _toggle(self):
+        self.open = not self.open
+        clear(self.lay)
+        self._tool(self.item)
+
+    # ── the end of a turn ─────────────────────────────────────────────────
     def _end(self, item):
         files = item.get("files") or []
-        if not files:
-            if item.get("stopped"):
-                self.lay.addWidget(_label("■ Durduruldu", 13, C.TEXT_DIM))
-            return
-        box = QFrame()
-        box.setObjectName("end")
-        box.setStyleSheet(f"#end {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-radius: 10px; }}")
-        line = QHBoxLayout(box)
-        line.setContentsMargins(14, 8, 10, 8)
-        line.setSpacing(10)
-        add, gone = sum(f["add"] for f in files), sum(f["del"] for f in files)
-        names = QVBoxLayout()
-        names.setSpacing(2)
-        top = f"{len(files)} dosya değişti" + (" · geri alındı" if item.get("undone") else " · durduruldu" if item.get("stopped") else "")
-        names.addWidget(_label(top, 14, C.TEXT, True))
-        if item.get("unproven") and not item.get("undone"):
-            names.addWidget(_label("Bu kod çalıştırılıp denenmedi.", 13, C.ACC))
-        line.addLayout(names, 1)
-        for w in _counts(add, gone):
-            line.addWidget(w)
-        page = next((f["path"] for f in files if f["path"].lower().endswith((".html", ".htm"))), "")
-        if page and not item.get("undone"):
-            see = _button("Sayfayı aç", "choice", 13, 30)
-            see.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.view.session.folder / page))))
-            line.addWidget(see)
-        look = _button("İncele", "choice", 13, 30)
-        look.clicked.connect(lambda: self.view.show_changes(item["id"]))
-        line.addWidget(look)
-        if item.get("undo"):
-            back = _button("Geri al", "dim", 13, 30)
-            back.clicked.connect(lambda: self.view.undo(item["id"]))
-            line.addWidget(back)
-        self.lay.addWidget(box)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(4)
+        said = self.view.last_words(item["id"])
+        if said:
+            line.addWidget(copier(said, "Yanıtı kopyala"))
+        if files:
+            line.addSpacing(4)
+            names = files[0]["path"] if len(files) == 1 else f"{len(files)} dosya değişti"
+            look = button(names, "quiet", 13, 28)
+            look.setToolTip("Değişiklikleri göster\n" + "\n".join(f["path"] for f in files[:12]))
+            look.clicked.connect(lambda: self.view.show_changes(item["id"]))
+            line.addWidget(look)
+            for w in counts(sum(f["add"] for f in files), sum(f["del"] for f in files)):
+                line.addWidget(w)
+            line.addSpacing(4)
+            page = next((f["path"] for f in files if f["path"].lower().endswith((".html", ".htm"))), "")
+            if page and not item.get("undone"):
+                see = button("Sayfayı aç", "quiet", 13, 28)
+                see.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.view.session.folder / page))))
+                line.addWidget(see)
+            if item.get("undo"):
+                back = button("Geri al", "quiet", 13, 28)
+                back.clicked.connect(lambda: self.view.undo(item["id"]))
+                line.addWidget(back)
+        note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
+        if note:
+            line.addWidget(label(note, 13, P.DIM))
+        line.addStretch(1)
+        if line.count() > 1:
+            holder = QWidget()
+            holder.setLayout(line)
+            self.lay.addWidget(holder)
+
+
+def counts(add: int, gone: int) -> list:
+    return ([label(f"+{add}", 13, P.GREEN)] if add else []) + ([label(f"−{gone}", 13, P.RED)] if gone else [])
+
+
+def file_tag(name: str) -> QWidget:
+    w = QWidget()
+    line = QHBoxLayout(w)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(8)
+    mark = QLabel()
+    mark.setPixmap(icon("file", P.SOFT, 17).pixmap(17, 17))
+    line.addWidget(mark)
+    line.addWidget(label(shorten(name, font(14), 280, Qt.TextElideMode.ElideMiddle), 14, P.SOFT), 1)
+    return w
+
+
+class Group(QWidget):
+    """The steps between two pieces of writing, as one quiet line that opens. A question to the user always stands open below it."""
+
+    def __init__(self, view: "CodeChatView"):
+        super().__init__()
+        self.view, self.rows, self.open = view, [], False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.head = button("", "quiet", 14, 30)
+        self.head.setLayoutDirection(Qt.LayoutDirection.RightToLeft)        # the little arrow after the words
+        self.head.setStyleSheet(self.head.styleSheet().replace("padding: 0 0px", "padding: 0 6px 0 0") + f"QPushButton {{ color: {P.DIM}; }} QPushButton:hover {{ background: transparent; color: {P.TEXT}; }}")
+        self.head.clicked.connect(self.toggle)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.addWidget(self.head)
+        top.addStretch(1)
+        lay.addLayout(top)
+        self.body = QWidget()
+        self.body.setObjectName("steps")
+        self.body.setStyleSheet(f"#steps {{ border-left: 1px solid {P.LINE}; }}")
+        self.steps = QVBoxLayout(self.body)
+        self.steps.setContentsMargins(12, 0, 0, 0)
+        self.steps.setSpacing(2)
+        self.body.hide()
+        lay.addWidget(self.body)
+        self.ask = QVBoxLayout()
+        lay.addLayout(self.ask)
+        self._asking = None
+
+    def add(self, row: Row) -> None:
+        self.rows.append(row)
+        self.steps.addWidget(row)
+        self.refresh()
+
+    def toggle(self) -> None:
+        self.open = not self.open
+        self.body.setVisible(self.open)
+        self.refresh()
+
+    def refresh(self) -> None:
+        items = [r.item for r in self.rows]
+        now = next((i for i in items if i.get("status") == "run"), None)
+        if now is not None:
+            doing = STEPS.get(now["tool"], (now["tool"],))[0]
+            where = now.get("target", "").replace("\\", "/").rsplit("/", 1)[-1] if now["tool"] in ("read_file", "write_file", "edit_file") else now.get("target", "")
+            text = (where + " " + doing).strip()
+        else:
+            text = summary(items)
+        self.head.setText(shorten(" ".join(text.split()), self.head.font(), 620))
+        self.head.setIcon(icon("down" if self.open else "right", P.DIM, 14))
+        asked = next((i for i in items if i.get("status") == "ask"), None)
+        if (asked or {}).get("id") != self._asking:
+            self._asking = (asked or {}).get("id")
+            clear(self.ask)
+            if asked:
+                self.ask.addWidget(question(self.view, asked))
+
+
+def summary(items: list) -> str:
+    """"2 dosya okudu, 1 düzenleme yaptı, 1 komut çalıştırdı" """
+    if len(items) == 1:
+        i = items[0]
+        return f"{STEPS.get(i['tool'], ('', i['tool']))[1]}  {i.get('target', '')}{ENDS.get(i.get('status'), '')}"
+    count: dict = {}
+    for i in items:
+        if i.get("status") != "ask":
+            count[i["tool"]] = count.get(i["tool"], 0) + 1
+    text = ", ".join(STEPS[t][2].format(n) if t in STEPS else t for t, n in count.items())
+    return (text[:1].upper().replace("I", "İ") if text[:1] == "i" else text[:1].upper()) + text[1:]
+
+
+def question(view, item: dict) -> QWidget:
+    """What the agent waits for, with the whole of what it would do."""
+    run = item["tool"] == "run"
+    title = ("GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
+             else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
+    card = QFrame()
+    card.setObjectName("ask")
+    card.setStyleSheet(f"#ask {{ background: {P.RAISED}; border: 1px solid {P.LINE}; border-radius: 14px; }}")
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(16, 14, 16, 14)
+    lay.setSpacing(11)
+    lay.addWidget(label(title, 15, P.TEXT, 500, wrap=True))
+    if item.get("diff"):
+        lay.addWidget(CodeBox(None, diff_html(item["diff"]), item["diff"], 320))
+    else:
+        text = item["target"] + (("\n" + item["output"]) if item["tool"] == "use_connected_tool" and item.get("output") else "")
+        lay.addWidget(CodeBox(None, plain_html(text), text, 220))
+    line = QHBoxLayout()
+    line.setSpacing(8)
+    for text, choice, kind in (("Evet", "yes", "main"), ("Evet, bir daha sorma", "always", "plain"), ("Hayır", "no", "quiet")):
+        if choice == "always" and item.get("ask") == "send":
+            continue
+        b = button(text, kind, 14, 34)
+        b.clicked.connect(lambda _c, ch=choice: view.session.answer(item["id"], ch))
+        line.addWidget(b)
+    line.addStretch(1)
+    lay.addLayout(line)
+    return card
 
 
 class Column(QWidget):
@@ -489,16 +440,16 @@ class Composer(QPlainTextEdit):
 
     def __init__(self):
         super().__init__()
-        self.setFont(px_font(15))
+        self.setFont(font(16))
         self.setTabChangesFocus(True)
         self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self.setPlaceholderText("Ne yapalım? Enter gönderir, Shift+Enter alt satıra geçer")
-        self.setStyleSheet(f"QPlainTextEdit {{ background: transparent; color: {C.TEXT}; border: none; }}" + scroll_css())
+        self.setPlaceholderText("Ne yapmak istiyorsun?")
+        self.setStyleSheet(f"QPlainTextEdit {{ background: transparent; color: {P.TEXT}; border: none; }}" + scroll_css())
         self.document().contentsChanged.connect(self._fit)
         self._fit()
 
     def _fit(self):
-        lines = max(2, min(9, int(self.document().size().height())))
+        lines = max(1, min(10, int(self.document().size().height())))
         self.setFixedHeight(lines * QFontMetrics(self.font()).lineSpacing() + 14)
 
     def resizeEvent(self, e):
@@ -515,11 +466,30 @@ class Composer(QPlainTextEdit):
         super().keyPressEvent(e)
 
 
+class OneLine(QLabel):
+    """A line that ends in … where the room ends."""
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setFont(self.font())
+        p.setPen(QColor(P.TEXT))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shorten(self.text(), self.font(), self.width()))
+
+
+def model_name(name: str) -> tuple[str, str]:
+    """"NVIDIA (z-ai/glm-5.3)" → ("glm-5.3", "NVIDIA")"""
+    m = re.match(r"(.*?)\s*\((.+)\)$", name)
+    if m:
+        return m.group(2).rsplit("/", 1)[-1], m.group(1).replace("FREE ", "")
+    who, _space, what = name.partition(" ")
+    return (what, who) if what else (name, "")
+
+
 class CodeChatView(QWidget):
     event_sig = pyqtSignal(object, str, object)       # session, kind, data
     models_sig = pyqtSignal(list, str)
     taken_sig = pyqtSignal(object, object, str)       # session, attachment, problem
-    closed = pyqtSignal()                             # "Kapat" inside FRIDAY's window
+    closed = pyqtSignal()                             # back to FRIDAY, inside its window
 
     def __init__(self, parent=None, store: Path | None = None, brains=None, inside: bool = False):
         super().__init__(parent)
@@ -529,11 +499,13 @@ class CodeChatView(QWidget):
         self.inside = inside
         self.ready: list[dict] = []                   # attachments waiting for the next message
         self.rows: dict[str, Row] = {}
+        self.names: list[str] = []                    # the models there are, best first
+        self._mode, self._model = engine.EDITS, ""    # for the next conversation
+        self._made: Path | None = None                # a project folder this window made and nothing has used yet
         self._busy_since, self._what = 0.0, ""
-        self._changes_of = ""
         self.setObjectName("chat")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setStyleSheet(f"#chat {{ background: {C.BG}; }} QToolTip {{ background: {C.PANEL2}; color: {C.TEXT}; border: 1px solid {C.BORDER}; }}")
+        self.setStyleSheet(f"#chat {{ background: {P.PAGE}; }} #chat .QWidget, #chat QLabel {{ background: transparent; }} QToolTip {{ background: {P.RAISED}; color: {P.TEXT}; border: 1px solid {P.LINE}; padding: 4px 6px; }}")
         self.event_sig.connect(self._on_event)
         self.models_sig.connect(self._on_models)
         self.taken_sig.connect(self._taken)
@@ -555,211 +527,292 @@ class CodeChatView(QWidget):
     def _build(self):
         split = QSplitter(Qt.Orientation.Horizontal, self)
         split.setHandleWidth(1)
-        split.setStyleSheet(f"QSplitter::handle {{ background: {C.BORDER}; }}")
+        split.setStyleSheet(f"QSplitter {{ background: transparent; }} QSplitter::handle {{ background: {P.LINE}; }}")
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(split)
+        split.addWidget(self._build_side())
+        split.addWidget(self._build_middle())
+        split.addWidget(self._build_panel())
+        self.panel.hide()
+        split.setSizes([264, 900, 500])
+        split.setStretchFactor(1, 1)
+        for i in range(3):
+            split.setCollapsible(i, False)
 
+    def _build_side(self):
         side = QWidget()
         side.setObjectName("side")
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        side.setStyleSheet(f"#side {{ background: {C.PANEL}; }}")
+        side.setStyleSheet(f"#side {{ background: {P.SIDE}; }}")
+        side.setMinimumWidth(210)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(12, 16, 12, 12)
-        lay.setSpacing(12)
-        lay.addWidget(_label("Kod Ajanı", 18, C.TEXT, True))
-        new = _button("Yeni sohbet", "primary", 14, 36)
+        lay.setContentsMargins(8, 12, 8, 10)
+        lay.setSpacing(2)
+        left = "QPushButton { text-align: left; padding: 0 8px; }"
+        if self.inside:
+            home = button(" FRIDAY'e dön", "quiet", 14, 36, "back")
+            home.setToolTip("Çalışan iş sürer")
+            home.clicked.connect(self.closed.emit)
+            home.setStyleSheet(home.styleSheet() + left)
+            lay.addWidget(home)
+        new = button(" Yeni sohbet", "quiet", 14, 36, "plus")
         new.setToolTip("Ctrl+N")
+        new.setStyleSheet(new.styleSheet() + left + f"QPushButton {{ color: {P.TEXT}; }}")
         new.clicked.connect(self.new)
         lay.addWidget(new)
+        more = button(" Modeller ve eklentiler", "quiet", 14, 36, "sliders")
+        more.setStyleSheet(more.styleSheet() + left)
+        more.clicked.connect(self.show_extras)
+        lay.addWidget(more)
+        self.recent = label("Sohbetler", 12, P.DIM)
+        self.recent.setContentsMargins(8, 18, 0, 4)
+        lay.addWidget(self.recent)
         self.list = QListWidget()
         self.list.setFrameShape(QFrame.Shape.NoFrame)
+        self.list.setFont(font(14))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setStyleSheet(f"QListWidget {{ background: transparent; outline: none; }}"
-                                f"QListWidget::item {{ border-radius: 8px; margin: 1px 0; }}"
-                                f"QListWidget::item:hover {{ background: {C.PANEL2}; }}"
-                                f"QListWidget::item:selected {{ background: {C.PRI_GHO}; }}" + scroll_css())
+        self.list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.list.setStyleSheet(f"QListWidget {{ background: transparent; border: none; outline: none; color: {P.SOFT}; }}"
+                                f"QListWidget::item {{ border-radius: 8px; padding: 7px 8px; }}"
+                                f"QListWidget::item:hover {{ background: {P.PAGE}; color: {P.TEXT}; }}"
+                                f"QListWidget::item:selected {{ background: {P.RAISED}; color: {P.TEXT}; }}" + scroll_css())
         self.list.itemClicked.connect(lambda i: self.open_path(i.data(Qt.ItemDataRole.UserRole)))
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         lay.addWidget(self.list, 1)
-        more = _button("Modeller ve eklentiler", "dim", 13, 34)
-        more.clicked.connect(self.show_extras)
-        lay.addWidget(more)
-        split.addWidget(side)
+        return side
 
+    def _build_middle(self):
         mid = QWidget()
+        mid.setMinimumWidth(460)
         lay = QVBoxLayout(mid)
-        lay.setContentsMargins(0, 0, 0, 14)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         bar = QHBoxLayout()
-        bar.setContentsMargins(20, 10, 16, 10)
-        bar.setSpacing(8)
+        bar.setContentsMargins(20, 9, 12, 9)
+        bar.setSpacing(6)
         self.title = OneLine()
-        self.title.setFont(px_font(15, QFont.Weight.DemiBold))
+        self.title.setFont(font(14, 500))
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         bar.addWidget(self.title, 1)
-        self.folder_btn = _button("", "dim", 13, 30)
-        self.folder_btn.setToolTip("Proje klasörünü aç")
-        self.folder_btn.clicked.connect(self._reveal)
-        bar.addWidget(self.folder_btn)
-        self.changes_btn = _button("Değişiklikler", "choice", 13, 30)
+        self.changes_btn = button("", "quiet", 13, 30)
         self.changes_btn.clicked.connect(lambda: self.panel.setVisible(self.panel.isHidden()))
         bar.addWidget(self.changes_btn)
-        if self.inside:
-            shut_all = _button("Kapat", "dim", 13, 30)
-            shut_all.setToolTip("FRIDAY'e dön; çalışan iş sürer")
-            shut_all.clicked.connect(self.closed.emit)
-            bar.addWidget(shut_all)
-        lay.addLayout(bar)
+        self.reveal_btn = glyph_button("folder", "Proje klasörünü aç", 30)
+        self.reveal_btn.clicked.connect(self._reveal)
+        bar.addWidget(self.reveal_btn)
+        top = QWidget()
+        top.setLayout(bar)
+        top.setFixedHeight(48)
+        lay.addWidget(top)
+
+        self.above = QWidget()                        # with below: holds the box in the middle while there is no talk yet
+        lay.addWidget(self.above, 5)
+        self.hello = label("Ne üzerinde çalışalım?", 28, P.TEXT, 400)
+        self.hello.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hello.setContentsMargins(0, 0, 0, 22)
+        lay.addWidget(self.hello)
 
         self.area = QScrollArea()
         self.area.setFrameShape(QFrame.Shape.NoFrame)
         self.area.setWidgetResizable(True)
         self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.area.setStyleSheet("QScrollArea { background: transparent; }" + scroll_css())
-        body = Column()
-        body.setObjectName("body")
-        body.setStyleSheet("#body { background: transparent; }")
-        self.column = body
-        self.talk = QVBoxLayout(body)
-        self.talk.setSpacing(10)
+        self.column = Column()
+        self.column.setObjectName("body")
+        self.column.setStyleSheet("#body { background: transparent; }")
+        self.talk = QVBoxLayout(self.column)
+        self.talk.setSpacing(14)
+        self.waiting = Waiting()
+        self.talk.addWidget(self.waiting)
         self.talk.addStretch(1)
         self.area.viewport().installEventFilter(self)
-        self.area.setWidget(body)
+        self.area.setWidget(self.column)
         self._stick = True
         sb = self.area.verticalScrollBar()
-        sb.rangeChanged.connect(lambda _a, top: sb.setValue(top) if self._stick else None)
+        sb.rangeChanged.connect(lambda _a, most: sb.setValue(most) if self._stick else None)
         sb.valueChanged.connect(self._scrolled)
-        lay.addWidget(self.area, 1)
+        lay.addWidget(self.area, 1000)
 
         low = QHBoxLayout()
         low.setContentsMargins(20, 0, 20, 0)
         low.addStretch(1)
         dock = QWidget()
-        dock.setMaximumWidth(READ_WIDTH)
+        dock.setMaximumWidth(READ_WIDTH + 32)
         low.addWidget(dock, 1000)
         low.addStretch(1)
         dl = QVBoxLayout(dock)
         dl.setContentsMargins(0, 6, 0, 0)
-        dl.setSpacing(6)
-        self.status = _label("", 13, C.PRI_DIM)
-        dl.addWidget(self.status)
+        dl.setSpacing(8)
+        self.queue = label("", 13, P.DIM, wrap=True)
+        self.queue.setContentsMargins(16, 0, 16, 0)
+        self.queue.hide()
+        dl.addWidget(self.queue)
         self.popup = QListWidget()
-        self.popup.setFont(px_font(14))
+        self.popup.setFont(font(14))
         self.popup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.popup.setStyleSheet(f"QListWidget {{ background: {C.PANEL2}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 10px; padding: 4px; outline: none; }}"
-                                 f"QListWidget::item {{ padding: 5px 8px; border-radius: 6px; }} QListWidget::item:selected {{ background: {C.PRI_GHO}; }}" + scroll_css())
+        self.popup.setStyleSheet(f"QListWidget {{ background: {P.RAISED}; color: {P.SOFT}; border: 1px solid {P.LINE}; border-radius: 12px; padding: 5px; outline: none; }}"
+                                 f"QListWidget::item {{ padding: 6px 9px; border-radius: 7px; }} QListWidget::item:selected {{ background: {P.HOVER}; color: {P.TEXT}; }}" + scroll_css())
         self.popup.itemClicked.connect(lambda _i: self._pick())
         self.popup.hide()
         dl.addWidget(self.popup)
-        self.queue = _label("", 13, C.TEXT_DIM)
-        self.queue.setWordWrap(True)
-        self.queue.hide()
-        dl.addWidget(self.queue)
+        dl.addWidget(self._build_box())
+        self.note = label("", 12, P.DIM, wrap=True)
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.note.setMinimumHeight(24)
+        dl.addWidget(self.note)
+        lay.addLayout(low)
+        self.below = QWidget()
+        lay.addWidget(self.below, 7)
+        return mid
+
+    def _build_box(self):
         box = QFrame()
         box.setObjectName("dock")
-        box.setStyleSheet(f"#dock {{ background: {C.PANEL}; border: 1px solid {C.BORDER_A}; border-radius: 16px; }}")
-        bl = QVBoxLayout(box)
-        bl.setContentsMargins(14, 10, 10, 10)
+        box.setStyleSheet(f"#dock {{ background: {P.RAISED}; border: 1px solid {P.LINE}; border-radius: 20px; }}")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(14, 13, 11, 10)
+        lay.setSpacing(6)
         self.chips = QHBoxLayout()
         self.chips.setSpacing(6)
         self.chips.addStretch(1)
-        bl.addLayout(self.chips)
+        lay.addLayout(self.chips)
         self.entry = Composer()
         self.entry.sent.connect(self.send)
         self.entry.given.connect(self.take)
         self.entry.key.connect(self._menu_key)
         self.entry.textChanged.connect(self._suggest)
-        bl.addWidget(self.entry)
+        self.entry.textChanged.connect(self._draw_send)
+        lay.addWidget(self.entry)
         row = QHBoxLayout()
-        row.setSpacing(8)
-        self.plus = _button("+", "dim", 17, 32)
-        self.plus.setFixedWidth(40)
-        self.plus.setStyleSheet(self.plus.styleSheet().replace("padding: 0 10px;", "padding: 0;"))
-        self.plus.setToolTip("Resim ya da dosya ekle (yapıştırabilir ya da sürükleyebilirsin)")
+        row.setSpacing(2)
+        self.plus = glyph_button("plus", "Resim ya da dosya ekle. Yapıştırabilir ya da sürükleyebilirsin", 34)
         self.plus.clicked.connect(self._choose_files)
         row.addWidget(self.plus)
-        self.mode = self._combo([(v, k) for k, v in engine.MODES.items()], 205)
-        self.mode.setCurrentIndex(self.mode.findData(engine.EDITS))
-        for i, tip in enumerate(("Her dosya değişikliği ve komuttan önce sorar", "Dosyaları sormadan düzenler, komuttan önce sorar",
-                                 "Hiç sormaz; komutları da kendisi çalıştırır", "Hiçbir şeyi değiştirmez, inceler ve plan yazar")):
-            self.mode.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
-        self.mode.activated.connect(self._mode_changed)
-        row.addWidget(self.mode)
-        self.model = self._combo([("Model: otomatik", "")], 210)
-        self.model.activated.connect(self._model_changed)
-        row.addWidget(self.model)
-        self.full = _label("", 12, C.TEXT_DIM)
-        self.full.setToolTip("Bağlam: modelin bu sohbetten aklında tuttuğu yer. Dolunca en eski adımlar özetlenir.")
-        row.addWidget(self.full)
+        self.folder_btn = self._chooser(self._folder_menu)
+        self.folder_btn.setIcon(icon("folder", P.SOFT, 16))
+        self.folder_btn.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.mode_btn, self.model_btn = self._chooser(self._mode_menu), self._chooser(self._model_menu)
+        row.addWidget(self.folder_btn)
+        row.addWidget(self.mode_btn)
         row.addStretch(1)
-        self.stop_btn = _button("Durdur", "dim", 14, 34)
-        self.stop_btn.setToolTip("Esc")
+        row.addWidget(self.model_btn)
+        row.addSpacing(6)
+        self.stop_btn = QPushButton()
+        self.stop_btn.setToolTip("Durdur (Esc)")
+        self.stop_btn.setIcon(icon("stop", P.TEXT, 20))
+        self.stop_btn.setStyleSheet(round_css(False))
         self.stop_btn.clicked.connect(self.stop)
-        row.addWidget(self.stop_btn)
-        self.send_btn = _button("Gönder", "primary", 14, 34)
+        self.send_btn = QPushButton()
+        self.send_btn.setToolTip("Gönder (Enter)")
         self.send_btn.clicked.connect(self.send)
-        row.addWidget(self.send_btn)
-        bl.addLayout(row)
-        dl.addWidget(box)
-        lay.addLayout(low)
-        split.addWidget(mid)
+        for b in (self.stop_btn, self.send_btn):
+            b.setFixedSize(34, 34)
+            b.setIconSize(QSize(19, 19))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(b)
+        lay.addLayout(row)
+        return box
 
+    def _chooser(self, fill) -> QPushButton:
+        b = button("", "quiet", 13, 34)
+        b.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        b.setIcon(icon("down", P.DIM, 13))
+        b.setIconSize(QSize(15, 15))
+        b.setStyleSheet(b.styleSheet().replace("padding: 0 0px", "padding: 0 9px"))
+        b.clicked.connect(lambda: fill(b))
+        return b
+
+    def _build_panel(self):
         self.panel = QWidget()
         self.panel.setObjectName("panel")
         self.panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.panel.setStyleSheet(f"#panel {{ background: {C.PANEL}; }}")
+        self.panel.setStyleSheet(f"#panel {{ background: {P.PAGE}; }}")
+        self.panel.setMinimumWidth(320)
         pl = QVBoxLayout(self.panel)
-        pl.setContentsMargins(14, 14, 10, 12)
+        pl.setContentsMargins(18, 9, 10, 10)
         head = QHBoxLayout()
-        self.panel_title = _label("Değişiklikler", 15, C.TEXT, True)
-        head.addWidget(self.panel_title, 1)
-        shut = _button("Kapat", "dim", 12, 30)
+        head.addWidget(label("Değişiklikler", 14, P.TEXT, 500), 1)
+        shut = glyph_button("close", "Kapat", 30)
         shut.clicked.connect(self.panel.hide)
         head.addWidget(shut)
         pl.addLayout(head)
-        pa = QScrollArea()
-        pa.setFrameShape(QFrame.Shape.NoFrame)
-        pa.setWidgetResizable(True)
-        pa.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }" + scroll_css())
         holder = QWidget()
         self.files = QVBoxLayout(holder)
-        self.files.setContentsMargins(0, 0, 6, 0)
+        self.files.setContentsMargins(0, 4, 8, 0)
         self.files.setSpacing(6)
-        pa.setWidget(holder)
-        pl.addWidget(pa, 1)
-        split.addWidget(self.panel)
-        self.panel.hide()
-        split.setSizes([250, 900, 460])
-        split.setStretchFactor(1, 1)
-        side.setMinimumWidth(190)
-        mid.setMinimumWidth(480)
-        self.panel.setMinimumWidth(300)
-        for i in range(3):
-            split.setCollapsible(i, False)
+        pl.addWidget(plain_scroll(holder), 1)
+        return self.panel
 
     def eventFilter(self, thing, e):
         if e.type() == QEvent.Type.Resize and thing is self.area.viewport():
-            side = max(20, (e.size().width() - READ_WIDTH) // 2)
-            self.talk.setContentsMargins(side, 6, side, 20)
+            side = max(24, (e.size().width() - READ_WIDTH) // 2)
+            self.talk.setContentsMargins(side, 4, side, 26)
         return super().eventFilter(thing, e)
 
-    def _combo(self, rows, width):
-        c = Choice()
-        c.setFont(px_font(13))
-        c.setFixedHeight(32)
-        c.setMinimumWidth(width)
-        c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        c.setStyleSheet(f"QComboBox {{ background: {C.PANEL2}; color: {C.TEXT_MED}; border: 1px solid {C.BORDER}; border-radius: 10px; padding: 0 10px; }}"
-                        f"QComboBox:hover {{ border-color: {C.PRI}; }} QComboBox::drop-down {{ border: none; width: 22px; }}"
-                        f"QComboBox QAbstractItemView {{ background: {C.PANEL2}; color: {C.TEXT}; border: 1px solid {C.BORDER_A};"
-                        f" selection-background-color: {C.PRI_GHO}; outline: none; }}")
-        for text, data in rows:
-            c.addItem(text, data)
-        return c
+    # ── folder, permission, model ─────────────────────────────────────────
+    def _popup_at(self, m, b) -> None:
+        at = b.mapToGlobal(b.rect().topLeft())
+        at.setY(at.y() - m.sizeHint().height() - 4)       # above the button: the box stands at the bottom
+        m.popup(at)
 
-    # ── models ────────────────────────────────────────────────────────────
+    def _folder_menu(self, b):
+        m = menu(self)
+        if self.session and self.session.items:
+            m.addAction(str(self.session.folder)).setEnabled(False)
+            m.addAction("Klasörü aç", self._reveal)
+            m.addAction("Başka klasörde yeni sohbet…", self._choose_folder)
+        else:
+            seen = list(dict.fromkeys(s["folder"] for s in engine.sessions(self.store) if Path(s["folder"]).is_dir()))[:6]
+            for f in seen:
+                m.addAction(Path(f).name, lambda f=f: self.open_folder(f)).setToolTip(f)
+            if seen:
+                m.addSeparator()
+            m.addAction("Klasör seç…", self._choose_folder)
+            m.addAction("Yeni proje olarak başla", self._no_folder)
+        self._popup_at(m, b)
+
+    def _mode_menu(self, b):
+        m = menu(self)
+        for key, tip in ((engine.ASK, "Her dosya değişikliği ve komuttan önce sorar"), (engine.EDITS, "Dosyaları düzenler, komuttan önce sorar"),
+                         (engine.FULL, "Sormadan çalışır; yalnız GitHub'a göndermeyi ve bağlantıları sorar"), (engine.PLAN, "Hiçbir şeyi değiştirmez, inceler ve plan yazar")):
+            a = m.addAction(engine.MODES[key] + ("\t✓" if key == self._mode else ""), lambda k=key: self._set_mode(k))
+            a.setToolTip(tip)
+        self._popup_at(m, b)
+
+    def _model_menu(self, b):
+        m = menu(self)
+        m.addAction("Otomatik" + ("\t✓" if not self._model else ""), lambda: self._set_model("")).setToolTip("Sırayla en iyisi; yanıt vermezse sıradaki sürdürür")
+        if self.names:
+            m.addSeparator()
+        for n in self.names:
+            what, who = model_name(n)
+            m.addAction(f"{what}\t{'✓' if n == self._model else who}", lambda n=n: self._set_model(n))
+        m.addSeparator()
+        m.addAction("Anahtar ekle…", self.show_extras)
+        self._popup_at(m, b)
+
+    def _set_mode(self, mode):
+        self._mode = mode
+        if self.session:
+            self.session.mode = mode
+        self._draw_choices()
+
+    def _set_model(self, name):
+        self._model = name
+        if self.session:
+            self.session.model = name
+        self._draw_choices()
+
+    def _draw_choices(self):
+        s = self.session
+        folder = s.folder.name if s and s.folder != self._made else "Yeni proje"
+        self.folder_btn.setText(" " + shorten(folder, self.folder_btn.font(), 170))
+        self.folder_btn.setToolTip(str(s.folder) if s else "Klasör seçmezsen Masaüstü'ndeki proje klasöründe yeni bir proje açılır")
+        self.mode_btn.setText(engine.MODES[self._mode] + " ")
+        self.model_btn.setText((model_name(self._model)[0] if self._model else "Otomatik") + " ")
+
     def _find_models(self):
         try:
             names = [b.name for b in (self._brains() if self._brains else engine.load_agent().brains())]
@@ -768,45 +821,21 @@ class CodeChatView(QWidget):
             self.models_sig.emit([], f"{type(exc).__name__}: {str(exc)[:160]}")
 
     def _on_models(self, names, problem):
-        while self.model.count() > 1:
-            self.model.removeItem(1)
-        for n in names:
-            self.model.addItem(n, n)
-        self.model.setToolTip("Otomatik: sırayla en iyisi; yanıt vermezse sıradaki model devam eder")
-        self._pick_model()
-        if not names and not (self.session and self.session.busy):
-            self.status.setText("Kod modeli bulunamadı: " + (problem or "soldaki 'Modeller ve eklentiler'den ücretsiz bir anahtar ekle."))
-
-    def _pick_model(self):
-        want = self.session.model if self.session else ""
-        self.model.setCurrentIndex(max(0, self.model.findData(want)))
+        self.names = names
+        self.note.setText("" if names else problem or "Henüz bir model yok. Soldaki Modeller ve eklentiler'den ücretsiz bir anahtar ekle.")
+        self._draw_choices()
 
     # ── conversations ─────────────────────────────────────────────────────
     def refresh_list(self):
         self.list.clear()
-        now = time.time()
-        for s in engine.sessions(self.store):
+        rows = engine.sessions(self.store)
+        self.recent.setVisible(bool(rows))
+        for s in rows:
             live = hub.get(s["id"])
-            ago = now - s["updated"]
-            when = "çalışıyor" if live and live.busy else "şimdi" if ago < 60 else f"{int(ago // 60)} dk" if ago < 3600 else \
-                f"{int(ago // 3600)} sa" if ago < 86400 else f"{int(ago // 86400)} gün"
-            item = QListWidgetItem()
+            item = QListWidgetItem(("●  " if live and live.busy else "") + " ".join(s["title"].split()))
             item.setData(Qt.ItemDataRole.UserRole, str(s["path"]))
-            item.setToolTip(f"{s['title']}\n{s['folder']}")
-            cell = QWidget()
-            cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            cell.setObjectName("cell")
-            cell.setStyleSheet("#cell { background: transparent; border: none; }")
-            cl = QVBoxLayout(cell)
-            cl.setContentsMargins(10, 7, 8, 7)
-            cl.setSpacing(2)
-            for text, px, colour in ((s["title"], 14, C.TEXT), (f"{Path(s['folder']).name} · {when}", 12, C.TEXT_DIM)):
-                w = _label(text, px, colour)
-                w.setText(QFontMetrics(w.font()).elidedText(text, Qt.TextElideMode.ElideRight, 196))
-                cl.addWidget(w)
-            item.setSizeHint(QSize(100, cell.sizeHint().height()))
+            item.setToolTip(f"{s['title'][:300]}\n{s['folder']}\n{time.strftime('%d.%m.%Y %H:%M', time.localtime(s['updated']))}")
             self.list.addItem(item)
-            self.list.setItemWidget(item, cell)
             if self.session and s["id"] == self.session.id:
                 self.list.setCurrentItem(item)
 
@@ -815,41 +844,89 @@ class CodeChatView(QWidget):
         if item is None:
             return
         path = Path(item.data(Qt.ItemDataRole.UserRole))
-        menu = QMenu(self)
-        menu.setStyleSheet(f"QMenu {{ background: {C.PANEL2}; color: {C.TEXT}; border: 1px solid {C.BORDER}; }} QMenu::item:selected {{ background: {C.PRI_GHO}; }}")
-        if menu.exec(self.list.mapToGlobal(pos)) if menu.addAction("Sohbeti sil") else None:
-            live = hub.get(path.stem)
-            if live and live.busy:
-                QMessageBox.information(self, "Kod Ajanı", "Bu sohbet çalışıyor; önce durdur.")
-                return
-            if QMessageBox.question(self, "Sohbeti sil", "Bu sohbet ve geri alma kopyaları silinsin mi? Proje dosyalarına dokunulmaz.") \
-                    != QMessageBox.StandardButton.Yes:
-                return
-            try:
-                (live or engine.Session.load(path)).delete()
-            except (OSError, ValueError, KeyError) as exc:
-                QMessageBox.warning(self, "Kod Ajanı", f"Silinemedi: {exc}")
-            hub.forget(path.stem)
-            if self.session and self.session.id == path.stem:
-                self._show(None)
-            self.refresh_list()
+        m = menu(self)
+        m.addAction("Sil", lambda: self._delete(path))
+        m.popup(self.list.mapToGlobal(pos))
+
+    def _delete(self, path: Path):
+        live = hub.get(path.stem)
+        if live and live.busy:
+            QMessageBox.information(self, "Kod Ajanı", "Bu sohbet çalışıyor; önce durdur.")
+            return
+        if QMessageBox.question(self, "Sohbeti sil", "Bu sohbet ve geri alma kopyaları silinsin mi? Proje dosyalarına dokunulmaz.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            (live or engine.Session.load(path)).delete()
+        except (OSError, ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Kod Ajanı", f"Silinemedi: {exc}")
+        hub.forget(path.stem)
+        if self.session and self.session.id == path.stem:
+            self._show(None)
+        self.refresh_list()
 
     def new(self):
+        """An empty page; the folder is chosen in the box, or a new project is made when the first message goes."""
+        self._show(None)
+        self.list.clearSelection()
+        self.entry.setFocus()
+
+    def _choose_folder(self):
         start = str(self.session.folder.parent) if self.session else str(Path.home())
-        folder = QFileDialog.getExistingDirectory(self, "Proje klasörünü seç (yeni proje için boş bir klasör aç)", start)
+        folder = QFileDialog.getExistingDirectory(self, "Proje klasörü", start)
         if folder:
             self.open_folder(folder)
+
+    def _no_folder(self):
+        if self.session and not self.session.items and self.session.folder != self._made:
+            self._show(None)
 
     def open_folder(self, folder) -> bool:
         why = engine.refusal(Path(folder))
         if why:
             QMessageBox.information(self, "Kod Ajanı", why)
             return False
-        s = hub.start(folder, self.store, self._brains)
-        s.model = self.model.currentData() or ""
-        self._show(s)
+        s = self.session
+        if s and not s.items and not s.busy:          # nothing was said yet: the same page, with what was attached to it
+            self._unmake()
+            s.folder = Path(folder).resolve()
+            self._draw_choices()
+        else:
+            self._show(self._start(folder))
         self.entry.setFocus()
         return True
+
+    def _start(self, folder):
+        s = hub.start(folder, self.store, self._brains)
+        s.mode, s.model = self._mode, self._model
+        return s
+
+    def _begin(self):
+        """The first message or file without a chosen folder: a new project, named after what was written."""
+        from core.identity import projects_home
+        words = re.sub(r"[^\w-]+", "_", " ".join(self.entry.toPlainText().split()[:4]).lower()).strip("_")[:40] or "yeni_proje"
+        folder, n = projects_home() / words, 1
+        while folder.exists():
+            n += 1
+            folder = projects_home() / f"{words}_{n}"
+        try:
+            folder.mkdir(parents=True)
+        except OSError as exc:
+            QMessageBox.warning(self, "Kod Ajanı", f"Proje klasörü açılamadı: {exc}")
+            return None
+        self._made = folder.resolve()
+        self.session = self._start(folder)
+        hub.current["id"] = self.session.id
+        self._draw_choices()
+        return self.session
+
+    def _unmake(self):
+        """Take back a folder made for a talk that never began. Only an empty one can go."""
+        if self._made is not None:
+            try:
+                self._made.rmdir()
+            except OSError:
+                self._made = None                     # something is in it: it stays
+        self._made = None
 
     def open_path(self, path):
         try:
@@ -866,15 +943,20 @@ class CodeChatView(QWidget):
             self._show(s)
 
     def _show(self, s):
+        if s is not self.session and self.session is not None and not self.session.items and not self.session.busy:
+            self._unmake()
+            hub.forget(self.session.id)
         self.session = s
         hub.current["id"] = s.id if s else ""
+        if s:
+            self._mode, self._model = s.mode, s.model
         self.ready.clear()
         self._draw_chips()
         self.popup.hide()
         self.entry.menu_open = False
         self.rows.clear()
         self._stick = True
-        while self.talk.count() > 1:
+        while self.talk.count() > 2:                  # the waiting line and the stretch stay
             w = self.talk.takeAt(0).widget()
             if w is not None:
                 w.hide()
@@ -882,48 +964,44 @@ class CodeChatView(QWidget):
         self.panel.hide()
         self.changes_btn.hide()
         self.queue.hide()
-        for w in (self.folder_btn, self.send_btn, self.entry, self.mode, self.plus):
-            w.setEnabled(s is not None)
-        self.folder_btn.setVisible(s is not None)
-        self.title.setText(s.title or "Yeni sohbet" if s else "")
-        if s is None:
-            hello = _label("Bir proje klasörü seç, ne istediğini yaz.\nAjan dosyaları okur, düzenler, çalıştırıp dener; her adımı burada görürsün.", 16, C.TEXT_MED)
-            hello.setWordWrap(True)
-            hello.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            hello.setContentsMargins(0, 150, 0, 14)
-            self.talk.insertWidget(0, hello)
-            b = _button("Proje klasörü seç", "primary", 15, 42)
-            b.setFixedWidth(220)
-            b.clicked.connect(self.new)
-            self.talk.insertWidget(1, b, 0, Qt.AlignmentFlag.AlignHCenter)
-            self._idle()
-            return
-        self.folder_btn.setText(s.folder.name)
-        self.folder_btn.setToolTip(f"{s.folder}\nKlasörü aç")
-        self.mode.setCurrentIndex(self.mode.findData(s.mode))
-        self._pick_model()
-        items = list(s.items)
+        self.title.setText(s.title if s else "")
+        self._draw_choices()
+        items = list(s.items) if s else []
         if len(items) > SHOWN:
-            self.talk.insertWidget(0, _label(f"Önceki {len(items) - SHOWN} satır gösterilmiyor; ajan hatırlıyor.", 13, C.TEXT_DIM))
+            self.talk.insertWidget(0, label(f"Önceki {len(items) - SHOWN} satır gösterilmiyor; ajan hatırlıyor.", 13, P.DIM))
         for item in items[-SHOWN:]:
             self._put(item)
-        self.full.setText(f"Bağlam %{s.context()}" if s.history else "")
         last = next((i for i in reversed(items) if i["kind"] == "end" and i.get("files")), None)
         if last:
             self._fill_changes(last)
-        if s.busy:
+        self._draw_page()
+        if s and s.busy:
             self._busy("Çalışıyor")
         else:
             self._idle()
         self.refresh_list()
 
+    def _draw_page(self):
+        """Nothing said yet: the box stands in the middle under one question. After that the talk has the room."""
+        fresh = not self.rows
+        for w in (self.above, self.hello, self.below):
+            w.setVisible(fresh)
+        self.area.setVisible(not fresh)
+        self.reveal_btn.setVisible(not fresh)
+        self.entry.setPlaceholderText("Ne yapmak istiyorsun?" if fresh else "Yanıtla…")
+
     # ── talking ───────────────────────────────────────────────────────────
     def send(self):
         text = self.entry.toPlainText().strip()
-        if self.session and (text or self.ready) and self.session.send(text, [f["id"] for f in self.ready]):
+        if not text and not self.ready:
+            return
+        s = self.session or self._begin()
+        if s and s.send(text, [f["id"] for f in self.ready]):
+            self._made = None                         # the project is in use from here on
             self.entry.clear()
             self.ready.clear()
             self._draw_chips()
+            self._draw_choices()
             self._stick = True
             if not self._clock.isActive():
                 self._busy("Hazırlanıyor")
@@ -938,7 +1016,20 @@ class CodeChatView(QWidget):
         if self.session:
             said = self.session.undo(item_id)
             if self.session.busy:
-                self.status.setText(said)
+                self.note.setText(said)
+
+    def last_words(self, end_id: str) -> str:
+        """The answer that stands above this end line."""
+        out, items = "", self.session.items if self.session else []
+        for i in items:
+            if i["id"] == end_id:
+                return out
+            out = "" if i["kind"] == "user" else i["text"] if i["kind"] == "assistant" else out
+        return ""
+
+    def _reveal(self):
+        if self.session:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.session.folder)))
 
     # ── files and pictures ────────────────────────────────────────────────
     def _choose_files(self):
@@ -946,9 +1037,9 @@ class CodeChatView(QWidget):
 
     def take(self, given):
         """Paths, or a picture from the clipboard. Reading a long PDF takes a while, so it is done beside the window."""
-        s = self.session
-        if s is None or isinstance(given, list) and not given:
+        if isinstance(given, list) and not given:
             return
+        s = self.session or self._begin()
         if isinstance(given, QImage):
             buffer = QBuffer()
             buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -957,7 +1048,7 @@ class CodeChatView(QWidget):
         else:
             jobs = [lambda p=p: s.attach(p) for p in given[:20]]
         if not s.busy:
-            self.status.setText("Ekleniyor…")
+            self.note.setText("Ekleniyor…")
 
         def work():
             for job in jobs:
@@ -973,7 +1064,7 @@ class CodeChatView(QWidget):
         if s is not self.session:
             return
         if not s.busy:
-            self.status.setText(problem)
+            self.note.setText(problem)
         elif problem:
             QMessageBox.information(self, "Kod Ajanı", problem)
         if got:
@@ -987,11 +1078,10 @@ class CodeChatView(QWidget):
                 w.hide()
                 w.deleteLater()
         for f in self.ready:
-            name = QFontMetrics(px_font(13)).elidedText(f["name"], Qt.TextElideMode.ElideMiddle, 170)
-            b = _button(name + "  ✕", "choice", 13, 30)
+            name = QFontMetrics(font(13)).elidedText(f["name"], Qt.TextElideMode.ElideMiddle, 170)
+            b = button(name + "   ×", "plain", 13, 34)
             b.setToolTip(f["name"] + "\nÇıkarmak için tıkla")
             if f["kind"] == "image":
-                from PyQt6.QtGui import QIcon
                 b.setIcon(QIcon(str(self.session.picture_path(f["id"]))))
                 b.setIconSize(QSize(22, 22))
             b.clicked.connect(lambda _c, i=f["id"]: self._drop_chip(i))
@@ -1018,10 +1108,10 @@ class CodeChatView(QWidget):
         before = self.entry.toPlainText()[:self.entry.textCursor().position()]
         m = re.search(r"(?:^/([\w-]*)|(?:^|\s)@([^\s@]*))$", before)
         rows = []
-        if m and self.session:
+        if m:
             if m.group(1) is not None:
-                rows = [("/" + k["name"], k["about"]) for k in self.session.skills.all(self.session.folder) if k["on"] and m.group(1).lower() in k["name"]]
-            else:
+                rows = [("/" + k["name"], k["about"]) for k in self._skills().all(self.session.folder if self.session else None) if k["on"] and m.group(1).lower() in k["name"]]
+            elif self.session:
                 want = m.group(2).lower()
                 rows = [("@" + f, "") for f in self._project_files() if want in f.lower()]
                 rows.sort(key=lambda r: (want not in r[0].rsplit("/", 1)[-1].lower(), len(r[0])))
@@ -1039,7 +1129,6 @@ class CodeChatView(QWidget):
     def _project_files(self) -> list[str]:
         folder, now = self.session.folder, time.monotonic()
         if getattr(self, "_files_of", None) != folder or now - self._files_at > 15:
-            import os
             out = []
             for root, dirs, files in os.walk(folder):
                 dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "venv", "__pycache__", "dist", "build"))
@@ -1072,31 +1161,19 @@ class CodeChatView(QWidget):
         self.entry.menu_open = False
         self.entry.setFocus()
 
+    def _skills(self):
+        return self.session.skills if self.session else extras.Skills(self.store.parent / "eklentiler")
+
     def show_extras(self):
         from code_chat.panels import ExtrasWindow
-        skills = self.session.skills if self.session else extras.Skills(self.store.parent / "eklentiler")
-        window = ExtrasWindow(self, skills, self.session.folder if self.session else None, _button, _label,
-                              [self.model.itemData(i) for i in range(1, self.model.count())])
+        window = ExtrasWindow(self, self._skills(), self.session.folder if self.session else None, self.names)
         window.changed.connect(lambda: threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start())
         window.exec()
-
-    def _mode_changed(self):
-        if self.session:
-            self.session.mode = self.mode.currentData()
-
-    def _model_changed(self):
-        if self.session:
-            self.session.model = self.model.currentData() or ""
-
-    def _reveal(self):
-        if self.session:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.session.folder)))
 
     # ── what the engine reports ───────────────────────────────────────────
     def _on_event(self, s, kind, data):
         if kind == "state" and not data["busy"] or kind == "title":
-            if s is self.session or kind == "state":
-                QTimer.singleShot(0, self.refresh_list)
+            QTimer.singleShot(0, self.refresh_list)
         if s is not self.session:
             return
         if kind == "item":
@@ -1109,12 +1186,11 @@ class CodeChatView(QWidget):
                 row.hide()
                 row.deleteLater()
         elif kind == "state":
-            self.full.setText(f"Bağlam %{s.context()}")
             self._busy(data["what"]) if data["busy"] else self._idle()
         elif kind == "title":
             self.title.setText(data)
         elif kind == "mode":
-            self.mode.setCurrentIndex(self.mode.findData(data))
+            self._set_mode(data)
         elif kind == "queued":
             self.queue.setVisible(bool(data))
             self.queue.setText("Sırada: " + " · ".join(" ".join(x.split())[:120] for x in data))
@@ -1124,34 +1200,63 @@ class CodeChatView(QWidget):
             self.ready = [s.files[f] for f in data["files"] if f in s.files] + self.ready
             self._draw_chips()
         elif kind == "problem":
-            self.status.setText(data)
+            self.note.setText(data)
 
     def _put(self, item):
         row = self.rows.get(item["id"])
         if row is not None:
             row.set(item)
+            if item["kind"] == "tool":
+                row.group.refresh()
             return
+        first = not self.rows
         row = self.rows[item["id"]] = Row(self, item)
-        self.talk.insertWidget(self.talk.count() - 1, row)
+        at = self.talk.count() - 2
+        if item["kind"] == "tool":
+            last = self.talk.itemAt(at - 1).widget() if at else None
+            if not isinstance(last, Group):
+                last = Group(self)
+                self.talk.insertWidget(at, last)
+            row.group = last
+            last.add(row)
+        else:
+            self.talk.insertWidget(at, row)
+        if first:
+            self._draw_page()
 
     def _busy(self, what):
         if not self._clock.isActive():
             self._busy_since = time.monotonic()
             self._clock.start()
-        self._what = what
-        self.stop_btn.show()
-        self.send_btn.setText("Sıraya ekle")
+        self._what = what.split(" · ")[0]
+        self.note.setText("")
+        self._draw_send()
         self._tick()
 
     def _idle(self):
         self._clock.stop()
-        self.status.setText("")
-        self.stop_btn.hide()
-        self.send_btn.setText("Gönder")
+        self.waiting.say("")
+        full = self.session.context() if self.session else 0
+        if full >= 50:
+            self.note.setText(f"Bu sohbetin %{full} kadarı dolu. Dolunca en eski adımlar özetlenir; yeni bir iş için yeni sohbet aç.")
+        elif not self.note.text().startswith("Henüz bir model yok"):
+            self.note.setText("")
+        self._draw_send()
+
+    def _draw_send(self):
+        busy, words = bool(self.session and self.session.busy), bool(self.entry.toPlainText().strip() or self.ready)
+        self.stop_btn.setVisible(busy)
+        self.send_btn.setVisible(not busy or words)
+        self.send_btn.setToolTip("Sıraya ekle (Enter)" if busy else "Gönder (Enter)")
+        self.send_btn.setStyleSheet(round_css(words))
+        self.send_btn.setIcon(icon("up", P.SIDE if words else P.DIM, 19))
 
     def _tick(self):
         secs = int(time.monotonic() - self._busy_since)
-        self.status.setText(f"● {self._what} · {secs // 60} dk {secs % 60} sn" if secs >= 60 else f"● {self._what} · {secs} sn")
+        live = self.session and any(i.get("live") for i in self.session.items[-2:])
+        asks = self.session and self.session._ask
+        took = f"  {secs // 60} dk {secs % 60} sn" if secs >= 60 else f"  {secs} sn" if secs >= 3 else ""
+        self.waiting.say("" if live or asks else self._what + took)
 
     def _scrolled(self, value):
         sb = self.area.verticalScrollBar()
@@ -1165,34 +1270,34 @@ class CodeChatView(QWidget):
             self.panel.show()
 
     def _fill_changes(self, item):
-        _clear(self.files)
+        clear(self.files)
         files = item.get("files") or []
-        self.changes_btn.setText(f"Değişiklikler · {len(files)}")
+        self.changes_btn.setText(f"{len(files)} değişiklik")
         self.changes_btn.show()
         for f in files:
             row = QHBoxLayout()
-            name = _label("", 13, C.TEXT, mono=True)
-            name.setText(QFontMetrics(name.font()).elidedText(f["path"], Qt.TextElideMode.ElideMiddle, 250))
-            name.setToolTip(f["path"])
-            row.addWidget(name, 1)
-            if f.get("new"):
-                row.addWidget(_label("yeni", 12, C.PRI_DIM))
-            for w in _counts(f["add"], f["del"]):
+            row.setSpacing(8)
+            name = button(shorten(f["path"], font(14), 300, Qt.TextElideMode.ElideMiddle), "quiet", 14, 30)
+            name.setToolTip(f["path"] + "\nKlasörde göster")
+            name.setStyleSheet(name.styleSheet() + f"QPushButton {{ color: {P.TEXT}; padding: 0 6px; margin-left: -6px; }}")
+            name.clicked.connect(lambda _c, p=f["path"]: QDesktopServices.openUrl(QUrl.fromLocalFile(str((self.session.folder / p).parent))))
+            row.addWidget(name)
+            for w in counts(f["add"], f["del"]):
                 row.addWidget(w)
-            look = _button("Göster", "dim", 12, 30)
-            look.setToolTip("Klasörde göster")
-            look.clicked.connect(lambda _c, p=f["path"]: QDesktopServices.openUrl(
-                QUrl.fromLocalFile(str((self.session.folder / p).parent))))
-            row.addWidget(look)
+            if f.get("new"):
+                row.addWidget(label("yeni", 13, P.DIM))
+            row.addStretch(1)
             holder = QWidget()
-            row.setContentsMargins(0, 6, 0, 0)
+            row.setContentsMargins(0, 8, 0, 0)
             holder.setLayout(row)
             self.files.addWidget(holder)
             if f["diff"]:
-                self.files.addWidget(CodeBox(None, diff_html(f["diff"]), f["diff"], 420))
+                self.files.addWidget(CodeBox(None, diff_html(f["diff"]), f["diff"], 460))
         self.files.addStretch(1)
 
     def shutdown(self) -> None:
+        if self.session and not self.session.items and not self.session.busy:
+            self._unmake()
         hub.unlisten(self._listener)
         for s in hub.busy():
             s.stop()

@@ -9,7 +9,7 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/wire.py` | Modelle konuşma: yazılırken gelen yanıt, resimler |
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
-| `code_chat/view.py`, `panels.py` | Ekran; "Modeller ve eklentiler" penceresi |
+| `code_chat/view.py`, `panels.py`, `look.py` | Ekran; "Modeller ve eklentiler" penceresi; renkler, yazı, simgeler |
 | `core/friday_agent.py` | Dosya ve komut araçları, model sırası |
 | `actions/dev_agent.py` | Sesle iş verme, durum, durdurma, yarım işi sürdürme |
 

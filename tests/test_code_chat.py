@@ -241,6 +241,35 @@ class Screen(unittest.TestCase):
         from code_chat.view import pieces
         self.assertEqual(pieces("önce\n```py\na\n```\nsonra\n```\nb"), [("text", "", "önce"), ("code", "py", "a"), ("text", "", "sonra"), ("code", "", "b")])
 
+    def test_a_message_without_a_folder_starts_a_project_and_an_unused_one_is_taken_back(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QApplication
+        from code_chat.view import CodeChatView, model_name, summary
+        app = QApplication.instance() or QApplication([])
+        self.assertEqual([model_name(n) for n in ("NVIDIA (z-ai/glm-5.3)", "FREE groq (llama-4)", "Anthropic claude-x", "deneme")],
+                         [("glm-5.3", "NVIDIA"), ("llama-4", "groq"), ("claude-x", "Anthropic"), ("deneme", "")])
+        self.assertEqual(summary([{"tool": "read_file"}, {"tool": "read_file"}, {"tool": "run"}]), "2 dosya okudu, 1 komut çalıştırdı")
+        with tempfile.TemporaryDirectory() as d, mock.patch("core.identity.projects_home", return_value=Path(d) / "projeler"):
+            home, note = Path(d) / "projeler", Path(d) / "not.txt"
+            note.write_text("x")
+            view = CodeChatView(store=Path(d) / "k" / "s", brains=lambda: [Brain([("Tamam.", [], None)])])
+            view.take([str(note)])                                       # a file first: it needs a conversation to be kept in
+            end = time.monotonic() + 10
+            while time.monotonic() < end and not view.ready:
+                app.processEvents()
+            self.assertEqual([p.name for p in home.iterdir()], ["yeni_proje"])
+            view.new()
+            self.assertEqual(list(home.iterdir()), [])                   # nothing was said: nothing stays behind
+            view.entry.setPlainText("Bana hesap makinesi yap lütfen")
+            view.send()
+            while time.monotonic() < end and (view.session.busy or len(view.rows) < 3):
+                app.processEvents()
+            self.assertEqual([p.name for p in home.iterdir()], ["bana_hesap_makinesi_yap"])
+            view.new()
+            self.assertTrue((home / "bana_hesap_makinesi_yap").is_dir())
+            view.shutdown()
+
     def test_a_turn_is_drawn_and_approved_with_the_button(self):
         from PyQt6.QtWidgets import QApplication, QPushButton
         from code_chat.view import CodeChatView

@@ -254,7 +254,7 @@ def _code_chat(tmp):
 
     from code_chat import engine, extras, hub, wire
     from code_chat.panels import ExtrasWindow
-    from code_chat.view import CodeChatView, _button, _label
+    from code_chat.view import CodeChatView
     app = QApplication.instance() or QApplication(["friday-deneme"])
     proj = tmp / "site"
     proj.mkdir()
@@ -314,7 +314,7 @@ def _code_chat(tmp):
         view.undo(end["id"])
         need(not (proj / "img" / "taslak.png").exists(), "geri alınmadı")
         app.processEvents()
-        window = ExtrasWindow(view, s.skills, proj, _button, _label)
+        window = ExtrasWindow(view, s.skills, proj)
         window.show()
         window.key.setText("yanlış")
         window._save_key()

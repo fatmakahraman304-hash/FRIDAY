@@ -5,12 +5,11 @@ import re
 import threading
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                             QScrollArea, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                             QVBoxLayout, QWidget)
 
 from code_chat import extras
-from gui.style import px_font, scroll_css
-from gui.theme import C
+from code_chat.look import P, button, font, label, plain_scroll
 
 
 class ExtrasWindow(QDialog):
@@ -18,26 +17,22 @@ class ExtrasWindow(QDialog):
     models = pyqtSignal(list, str)                           # what the ladder is now, problem
     changed = pyqtSignal()                                   # the key changed: the list under the box is asked again
 
-    def __init__(self, parent, skills: extras.Skills, project, button, label, names=()):
+    def __init__(self, parent, skills: extras.Skills, project, names=()):
         super().__init__(parent)
-        self.skills, self.project, self._button, self._label, self.names = skills, project, button, label, list(names)
+        self.skills, self.project, self.names = skills, project, list(names)
         self.setWindowTitle("Modeller, eklentiler, bağlantılar")
-        self.setStyleSheet(f"QDialog {{ background: {C.BG}; }} QCheckBox {{ color: {C.TEXT}; spacing: 10px; }}")
+        self.setStyleSheet(f"QDialog {{ background: {P.PAGE}; }} QCheckBox {{ color: {P.TEXT}; spacing: 10px; }} QCheckBox::indicator {{ width: 14px; height: 14px; border-radius: 4px; border: 1px solid {P.DIM}; }} "
+                           f"QCheckBox::indicator:checked {{ background: {P.ACCENT}; border-color: {P.ACCENT}; }}")
         self.resize(720, 640)
         self.linked.connect(self._linked)
         self.models.connect(self._models)
-        area = QScrollArea()
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setWidgetResizable(True)
-        area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }" + scroll_css())
         body = QWidget()
         self.lay = QVBoxLayout(body)
         self.lay.setContentsMargins(22, 18, 22, 18)
         self.lay.setSpacing(8)
-        area.setWidget(body)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(area)
+        outer.addWidget(plain_scroll(body))
         self.fill()
 
     def _line(self, *widgets, stretch=0) -> None:
@@ -51,7 +46,7 @@ class ExtrasWindow(QDialog):
         self.lay.addWidget(holder)
 
     def _wrapped(self, text, px=13, colour=None) -> QLabel:
-        w = self._label(text, px, colour or C.TEXT_DIM)
+        w = label(text, px, colour or P.DIM)
         w.setWordWrap(True)
         return w
 
@@ -61,31 +56,31 @@ class ExtrasWindow(QDialog):
             if w:
                 w.hide()
                 w.deleteLater()
-        self.lay.addWidget(self._label("Modeller", 17, C.TEXT, True))
+        self.lay.addWidget(label("Modeller", 17, P.TEXT, 500))
         self.ladder = self._wrapped(self._ladder())
         self.lay.addWidget(self.ladder)
         self.key = self._field("NVIDIA Build anahtarı (nvapi-…), build.nvidia.com'da ücretsiz")
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.save = self._button("Kaydet", "primary", 13, 36)
+        self.save = button("Kaydet", "main", 14, 36)
         self.save.setAutoDefault(False)
         self.save.clicked.connect(self._save_key)
         self._line(self.key, self.save)
         self.lay.addWidget(self._wrapped("Gemini, FreeLLMAPI ve diğer ücretsiz anahtarlar FRIDAY → Ayarlar'da kayıtlıysa kendiliğinden kullanılır."))
         self.lay.addSpacing(16)
-        add, folder = self._button("Dosyadan ekle", "choice", 13, 32), self._button("Klasörden ekle", "choice", 13, 32)
+        add, folder = button("Dosyadan ekle", "plain", 14, 32), button("Klasörden ekle", "plain", 14, 32)
         add.clicked.connect(self._add_file)
         folder.clicked.connect(self._add_folder)
-        self._line(self._label("Eklentiler", 17, C.TEXT, True), folder, add)
+        self._line(label("Eklentiler", 17, P.TEXT, 500), folder, add)
         self.lay.addWidget(self._wrapped("Ajana bir işi nasıl yapacağını öğreten yönergeler. Claude'un SKILL.md eklentileri de olur. Yazı kutusunda / ile seçilir; "
                                          "ajan uygun gördüğünü kendisi de okur."))
         for s in self.skills.all(self.project):
             box = QCheckBox("/" + s["name"])
-            box.setFont(px_font(14))
+            box.setFont(font(14))
             box.setChecked(s["on"])
             box.toggled.connect(lambda on, n=s["name"]: self.skills.switch(n, on))
-            widgets = [box, self._label(s["where"], 12, C.TEXT_DIM)]
+            widgets = [box, label(s["where"], 12, P.DIM)]
             if s["where"] == "senin":
-                gone = self._button("Sil", "dim", 12, 30)
+                gone = button("Sil", "quiet", 14, 30)
                 gone.clicked.connect(lambda _c, n=s["name"]: self._remove_skill(n))
                 widgets.append(gone)
             self._line(*widgets)
@@ -93,24 +88,24 @@ class ExtrasWindow(QDialog):
             about.setContentsMargins(28, 0, 0, 6)
             self.lay.addWidget(about)
         self.lay.addSpacing(16)
-        self.lay.addWidget(self._label("Bağlantılar", 17, C.TEXT, True))
+        self.lay.addWidget(label("Bağlantılar", 17, P.TEXT, 500))
         self.lay.addWidget(self._wrapped("Ajanın kullanabileceği uygulamalar ve MCP sunucuları; FRIDAY'inkiyle aynı liste. Bir şey gönderen ya da değiştiren her araçtan önce sana sorulur."))
         rows = extras.connections()
         for c in rows:
-            widgets = [self._label(c["name"], 14, C.TEXT)]
+            widgets = [label(c["name"], 14, P.TEXT)]
             if c["kind"] == "mcp":
-                gone = self._button("Kaldır", "dim", 12, 30)
+                gone = button("Kaldır", "quiet", 14, 30)
                 gone.clicked.connect(lambda _c, n=c["name"]: self._remove_link(n))
-                widgets += [self._label(f"{c['tools']} araç", 12, C.TEXT_DIM), gone]
+                widgets += [label(f"{c['tools']} araç", 12, P.DIM), gone]
             else:
-                widgets.append(self._label("bağlı", 12, C.GREEN))
+                widgets.append(label("bağlı", 12, P.GREEN))
             self._line(*widgets)
         if not any(c["kind"] == "app" for c in rows):
             self.lay.addWidget(self._wrapped("Gmail, Notion, GitHub gibi uygulamalar için FRIDAY → Ayarlar'a Composio anahtarını ekle."))
-        self.lay.addWidget(self._label("MCP sunucusu ekle", 14, C.TEXT, True))
+        self.lay.addWidget(label("MCP sunucusu ekle", 14, P.TEXT, 500))
         self.name, self.where = self._field("Kısa ad (ör. dosyalar)"), self._field("Komut ya da https adresi (ör. npx -y paket@1.2.3)")
         self.name.setMaximumWidth(190)
-        self.go = self._button("Bağla", "primary", 13, 36)
+        self.go = button("Bağla", "main", 14, 36)
         self.go.setAutoDefault(False)
         self.go.clicked.connect(self._link)
         self._line(self.name, self.where, self.go, stretch=1)
@@ -122,9 +117,9 @@ class ExtrasWindow(QDialog):
     def _field(hint) -> QLineEdit:
         w = QLineEdit()
         w.setPlaceholderText(hint)
-        w.setFont(px_font(14))
+        w.setFont(font(14))
         w.setFixedHeight(36)
-        w.setStyleSheet(f"QLineEdit {{ background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 10px; padding: 0 12px; }}")
+        w.setStyleSheet(f"QLineEdit {{ background: {P.RAISED}; color: {P.TEXT}; border: 1px solid {P.LINE}; border-radius: 10px; padding: 0 12px; }}")
         return w
 
     # ── models ────────────────────────────────────────────────────────────

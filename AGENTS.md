@@ -103,6 +103,7 @@ a small built-in fallback — instead of crashing.
   `gui/window.py`, connect it to a slot in its `__init__`, and add a thin public
   method on `FridayUI` in `ui.py` that only emits the signal. `show_content` /
   `_content_sig` / `_show_content` is the pattern to copy.
+- Kod Ajanı (`code_chat/`) has its own calm look, `code_chat/look.py`; the rest of the window follows the next line.
 - Colours come from the `C` palette in `gui/theme.py`; stylesheets use only its
   hex values, so the live re-theme can repaint them. Fonts come from
   `gui/style.py` — `hud_font(size)`, `mono_font(size)`, `px_font(px)` — never a
