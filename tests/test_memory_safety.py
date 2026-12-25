@@ -62,7 +62,7 @@ class MemorySafety(unittest.TestCase):
         """Security audit M-7: forgotten means gone from the disk, not only hidden."""
         from memory import continuity
         with patch.object(continuity, "data_dir", return_value=Path(self.tmp.name) / "data"):
-            continuity.record("Kullanıcı", "kapı şifresi 4471-KIRMIZI, unutma")
+            continuity.record("Kullanıcı", "bodrum kapısı 4471-KIRMIZI diye açılıyor, unutma")
             continuity.record("Kullanıcı", "bugün hava güzel")
             mm.ARCHIVE_PATH.write_text(json.dumps({"notes": {"kapi": {"value": "4471-KIRMIZI"}, "other": {"value": "x"}}}))
             out = mm.forget("kapi")
@@ -72,6 +72,9 @@ class MemorySafety(unittest.TestCase):
             with continuity.connect() as db:
                 texts = [r[0] for r in db.execute("SELECT text FROM events")]
             self.assertEqual(texts, ["bugün hava güzel"])
+            continuity.record("Kullanıcı", "kapı şifresi 4471-KIRMIZI, unutma")          # said as a password: never written down at all
+            with continuity.connect() as db:
+                self.assertNotIn("4471", " ".join(r[0] for r in db.execute("SELECT text FROM events")))
             self.assertEqual(continuity.forget_text("abc"), 0)       # too short to erase safely
 
     def test_second_forget_beats_fast_relearning_on_another_device(self):
