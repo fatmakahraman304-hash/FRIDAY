@@ -2078,6 +2078,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_conversation_state", "") == "SPEAKING" or not self.open_things():
             self._do_interrupt()
             return
+        if self.open_things()[0][0] == "Kod Ajanı":     # its settings, list or running work come before the screen itself
+            self._code_chat.escape()
+            return
         self.close_top()
 
     def _open_audit_page(self, run=False):

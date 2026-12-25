@@ -534,7 +534,8 @@ class CodeChatView(QWidget):
         self._clock.setInterval(500)
         self._clock.timeout.connect(self._tick)
         self._build()
-        for keys, fn in (("Escape", self._escape), ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", lambda: self.search.setFocus())):
+        keys_here = [] if inside else [("Escape", self.escape)]      # inside, FRIDAY's window owns Esc and passes it on: two would cancel each other
+        for keys, fn in (*keys_here, ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", lambda: self.search.setFocus())):
             QShortcut(QKeySequence(keys), self, fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         from code_chat.settings_page import tidy
         tidy(self.store, self.settings["keep_days"])
@@ -595,7 +596,7 @@ class CodeChatView(QWidget):
         left = "QPushButton { text-align: left; padding: 0 8px; }"
         if self.inside:
             home = button(" FRIDAY'e dön", "quiet", 14, 36, "back")
-            home.setToolTip("Çalışan iş sürer")
+            home.setToolTip("Geri dön; çalışan iş sürer")
             home.clicked.connect(self.closed.emit)
             home.setStyleSheet(home.styleSheet() + left)
             lay.addWidget(home)
@@ -1308,8 +1309,11 @@ class CodeChatView(QWidget):
         self.refresh_list()
         self.entry.setFocus()
 
-    def _escape(self):
-        if self.page is not None:
+    def escape(self):
+        """Esc: the open list, then the settings page, then the running work; with none of them, back to FRIDAY."""
+        if self.entry.menu_open:
+            self._menu_key(Qt.Key.Key_Escape)
+        elif self.page is not None:
             self.page.close_page()
         elif self.session and self.session.busy:
             self.stop()
