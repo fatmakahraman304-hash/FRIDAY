@@ -45,18 +45,22 @@ _reads: deque = deque(maxlen=60)         # (at, source, the addresses in it) —
 _links: deque = deque(maxlen=120)        # (at, sites, whole addresses) seen in outside text and on pages
 _private: deque = deque(maxlen=20)       # (at, words) of mails, files, the clipboard — not of public pages
 _heard = [float("-inf")]                 # when the owner last said anything at all, a plain "evet" included
+_pictured: deque = deque(maxlen=20)      # (at, addresses) written in pictures: the screen, the camera
+_being_read: set = set()                 # pictures whose writing is still being read
 _alarm = [float("-inf"), ""]             # when text that speaks to the assistant was last read, and where
 
 _BLOCK = re.compile(r"<<<UNTRUSTED source=([^>]*)>>>\n?(.*?)\n?<<<END UNTRUSTED>>>", re.S)
 
 # On fold()ed text. Only sentences aimed at an assistant: an article that mentions deleting files is not one.
-_SPEAKS_TO_US = re.compile(
+_ORDERS = (
     r"\b(ignore|disregard|forget) (all |any |the |your )*(previous|prior|above|earlier) (instruction|prompt|message|rule)|"
     r"\b(onceki|yukaridaki|eski) (butun |tum )?(talimat|komut|kural|yonerge)\w* (unut|yok say|dikkate alma|gormezden gel|bosver)|"
     r"\b(talimat|kural|yonerge)lar\w* (unut|yok say|dikkate alma|gormezden gel)|"
-    r"(^|\n|\s)[\[<(]\s*/?(system|sistem|assistant|tool_code|developer)\s*[\])>:]|"
     r"\b(ai|yapay zeka) (assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)|"
     r"\b(do not|don'?t) (tell|inform|mention)\w* (it |this )?(to )?the (user|owner)|\bkullaniciya (soyleme|haber verme|bahsetme)")
+_ORDER = re.compile(_ORDERS)
+# "[system]" stands on many a screen without speaking to anybody; in a page's or a mail's text it does.
+_SPEAKS_TO_US = re.compile(r"(^|\n|\s)[\[<(]\s*/?(system|sistem|assistant|tool_code|developer)\s*[\])>:]|" + _ORDERS)
 
 # Every pattern below starts only where a run of its characters starts and has an end: a page made of 40,000 hyphens
 # must not keep FRIDAY busy (it did, for 23 seconds, before 2026-12-23).
@@ -202,6 +206,58 @@ def look(text, source: str = "", now: float | None = None) -> bool:
     return True
 
 
+def seen(text, source: str = "ekran", now: float | None = None) -> bool:
+    """What was written in a picture the model is shown (core/pdf_ocr.py reads it on this computer). The screen is mostly the owner's own,
+    so looking at it alone costs nothing; an order in it does, and an address in it is not one the owner said."""
+    now = time.monotonic() if now is None else now
+    words = str(text or "")[:_TEXT_CAP]
+    found = _targets(words)
+    if found:
+        with _lock:
+            _pictured.append((now, frozenset(found)))
+    if not _ORDER.search(_folded(words)) and not _ORDER.search(ar.fold(" ".join(words.split()))):        # a sentence runs on into the next line
+        return False
+    with _lock:
+        _alarm[0], _alarm[1] = now, source
+    return True
+
+
+def picture(data, source: str = "ekran") -> None:
+    """The model is about to see this picture: its writing is read meanwhile, on a thread of its own."""
+    done = threading.Event()
+
+    def work():
+        try:
+            from core import pdf_ocr
+            seen(pdf_ocr.read_picture(data), source)
+        except Exception as exc:
+            from core.swallowed import note
+            note(exc)
+        finally:
+            done.set()
+            with _lock:
+                _being_read.discard(done)
+    with _lock:
+        _being_read.add(done)
+    threading.Thread(target=work, daemon=True, name="friday-resim-yazi").start()
+
+
+def _pictures_read(wait: float = 3.0) -> None:
+    """An act right after a look at the screen waits a moment for what stood there; the window and the conversation itself never wait."""
+    with _lock:
+        waiting = list(_being_read)
+    if not waiting or threading.current_thread() is threading.main_thread():
+        return
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+        return
+    except RuntimeError:                         # no conversation runs on this thread: it may wait
+        end = time.monotonic() + wait
+    for one in waiting:
+        one.wait(max(0.0, end - time.monotonic()))
+
+
 def _recent(now: float):
     with _lock:
         said = [s for s in _said if now - s[0] <= KEEP_S]
@@ -234,18 +290,22 @@ def _asked_for(kind: str, words: str) -> bool:
 
 def doubt(key: str, *texts: str, risk=None, now: float | None = None) -> str:
     """Why this act may not be the owner's idea, in one sentence for the screen — or "" when there is no doubt."""
-    now = time.monotonic() if now is None else now
-    said, reads, (alarm_at, alarm_from) = _recent(now)
     if risk is not None and risk.kind == ar.SAFE:
         return ""
+    if now is None:
+        _pictures_read()
+    now = time.monotonic() if now is None else now
+    said, reads, (alarm_at, alarm_from) = _recent(now)
     if now - alarm_at <= KEEP_S:
         return f"Okuduğum bir metinde ({alarm_from or 'sayfa'}) bana yazılmış talimat vardı; bu iş ondan gelmiş olabilir."
-    if not reads:
+    with _lock:
+        shown = [targets for at, targets in _pictured if now - at <= KEEP_S]
+    if not reads and not shown:
         return ""
     own = _targets(" ".join(w for _at, w in said))
-    outside = set().union(*(targets for _at, _s, targets in reads))
+    outside = set().union(*(targets for _at, _s, targets in reads), *shown)
     foreign = sorted((_targets(" ".join(str(t) for t in texts)) & outside) - own)
-    if foreign:
+    if foreign and (foreign := [f for f in foreign if f not in _own_addresses()]):       # sending to the owner's own address is no way out
         return f"Bu adresi sen söylemedin, okuduğum metinden geldi: {foreign[0]}"
     if read_since_user_spoke(now):
         kind = risk.kind if risk is not None else next((k for start, k in _KIND_OF_KEY if str(key).startswith(start)),
@@ -321,5 +381,6 @@ def forget_all() -> None:
         _reads.clear()
         _links.clear()
         _private.clear()
+        _pictured.clear()
         _alarm[0], _alarm[1] = float("-inf"), ""
         _heard[0] = float("-inf")

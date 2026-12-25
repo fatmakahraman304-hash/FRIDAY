@@ -1,12 +1,12 @@
-name: Ses ve video gerçek Windows'ta (ffmpeg kurulu)
+name: Ses, video, yazı tanıma ve arşiv gerçek Windows'ta
 
 # The full Windows run has no ffmpeg, so there the tests that cut and shrink real files are passed over. Here ffmpeg is installed.
 on:
   push:
     branches: [main]
-    paths: ["core/media.py", "tests/test_media.py", "actions/file_processor.py", ".github/workflows/media-windows.yml"]
+    paths: ["core/media.py", "tests/test_media.py", "actions/file_processor.py", "core/pdf_ocr.py", "core/archive.py", "tests/test_pdf_ocr.py", "tests/test_archive.py", ".github/workflows/media-windows.yml"]
   pull_request:
-    paths: ["core/media.py", "tests/test_media.py", "actions/file_processor.py", ".github/workflows/media-windows.yml"]
+    paths: ["core/media.py", "tests/test_media.py", "actions/file_processor.py", "core/pdf_ocr.py", "core/archive.py", "tests/test_pdf_ocr.py", "tests/test_archive.py", ".github/workflows/media-windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,10 @@ jobs:
       - name: FRIDAY'ın paketleri
         run: |
           python -m pip install -q -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows'un kendi yazı tanıması ve arşiv programları
+        run: |
+          python -m unittest -v tests.test_pdf_ocr tests.test_archive tests.test_provenance
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Kesme, küçültme, çevirme, yazıya dökme
         run: |

@@ -200,11 +200,13 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
 
     if action in ("describe", "ocr", "analyze", "read", "extract_text"):
         try:
+            img = pictures.flat(pictures.load(path))
+        except pictures.Unseen as exc:
+            return f"Image failed: {exc}."
+        except Exception as e:
+            return f"AI image analysis failed: {e}"
+        try:
             model  = _gemini_client()
-            try:
-                img = pictures.flat(pictures.load(path))
-            except pictures.Unseen as exc:
-                return f"Image failed: {exc}."
             dark = _how_dark(img)
             if dark is not None and dark >= 0.995:
                 return (f"'{path.name}' gerçekten neredeyse tamamen siyah (piksellerin %{dark * 100:.1f}'i karanlık). "
@@ -230,6 +232,11 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
                 return f"{result[:300]}...\n\nFull result saved to: {out}"
             return result
         except Exception as e:
+            from core import pdf_ocr
+            words = pdf_ocr.read_picture(img)
+            if words.strip():                                     # no internet, no model left: Windows itself still reads
+                return (f"Resme şu an bakacak model yok ({str(e)[:120]}). Üstündeki yazıyı bu bilgisayar kendisi okudu ({pdf_ocr.MARK}; bir harf ya da rakam yanlış olabilir):\n"
+                        + words[:6000])
             return f"AI image analysis failed: {e}"
 
     if action == "resize":

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-281 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+282 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -291,6 +291,7 @@
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
 - Dışarıdan gelen her sözü işaretleme: belge, sayfa, haber, yazışma, toplantı dökümü, video başlığı, dosya adı… içine gizlenmiş emir senin emrin sayılmaz
+- Ekranda ya da kameranın önünde yazan emri ve adresi senin sözün saymama; bunu anlamak için yazıyı bu bilgisayar kendisi okur
 - Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)
 - Bozuk ya da eski biçimdeki kayıtta sağlam satırları okuma; bir cihazın bozuk satırı ötekilerin komutunu durdurmaz
 - Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama

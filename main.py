@@ -3467,6 +3467,7 @@ class FridayLive:
         self._pending_vision = None
         b64 = _b64.b64encode(img_b).decode("ascii")
         print(f"[Vision] 📤 {len(img_b):,} bytes (angle={angle}) → main session")
+        provenance.picture(img_b, "kamera" if angle == "camera" else "ekran")        # an order written in it is not the owner's
 
         # Label the source. Without it the image arrives carrying nothing but
         # the user's own sentence, and a screenshot of this app — which has a

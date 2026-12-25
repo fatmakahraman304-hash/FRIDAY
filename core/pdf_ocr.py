@@ -61,6 +61,17 @@ foreach ($n in $env:FRIDAY_OCR_PAGES.Split(',')) {
 }
 """
 
+_PICTURE = r"""
+$null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$file = Got ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:FRIDAY_OCR_FILE)) ([Windows.Storage.StorageFile])
+$s = Got ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$decoder = Got ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bitmap = Got ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$seen = Got ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+@{ page = 1; lines = @($seen.Lines | ForEach-Object { $_.Text }) } | ConvertTo-Json -Compress
+"""
+_SIDE = 2560                                   # Windows takes no picture larger than this on some computers
+
 
 def _run(script: str, env: dict | None = None, timeout: float = 60) -> list[dict]:
     from core.redact import clean_env
@@ -93,6 +104,36 @@ def language() -> str:
 
 def available() -> bool:
     return bool(language())
+
+
+def read_picture(picture, timeout: float = 25) -> str:
+    """What is written in a picture (bytes of one, or a Pillow image), "" when nothing is or this computer cannot read it. It does not
+    wait for a long scan that is being read: whoever asks is in the middle of a conversation."""
+    if not available():
+        return ""
+    import io
+    import tempfile
+
+    from PIL import Image
+    fd, name = tempfile.mkstemp(suffix=".png", prefix="friday-yazi-")
+    os.close(fd)
+    try:
+        im = Image.open(io.BytesIO(picture)) if isinstance(picture, (bytes, bytearray)) else picture
+        im = im.convert("RGB")
+        if min(im.size) < 40:                                      # Windows refuses the very small ones
+            return ""
+        im.thumbnail((_SIDE, _SIDE))
+        im.save(name, compress_level=1)
+        rows = _run(_HEAD + _PICTURE, {"FRIDAY_OCR_FILE": str(Path(name).resolve())}, timeout=timeout)
+        return "\n".join(str(x) for row in rows if "page" in row for x in row.get("lines") or [])
+    except Exception as exc:                                       # a picture nobody can read is one without words
+        print(f"[OCR] {str(exc)[:160]}")
+        return ""
+    finally:
+        try:
+            os.unlink(name)
+        except OSError as exc:
+            print(f"[OCR] {exc}")
 
 
 def read(path: Path, pages: list[int]) -> dict[int, str]:

@@ -316,4 +316,8 @@ def _ocr(tmp):
     from core import gemini
     need("BARET ZORUNLU" in text, f"okunan yazı kayboldu: {text[:120]}")
     need(got and gemini.has_image(gemini.normalize_media(got[0])), "resim modele gitmedi")
-    return True, "resim modele ulaştı, okunan Türkçe yazı aynen döndü"
+    from core import pdf_ocr
+    with patch.object(fp, "_gemini_client", side_effect=RuntimeError("internet yok")), patch.object(pdf_ocr, "read_picture", lambda _im: "BARET ZORUNLU"):
+        text = use("file_processor", {"file_path": str(p), "action": "ocr"}, Screen())
+    need("BARET ZORUNLU" in text and "yanlış olabilir" in text and "<<<UNTRUSTED" in text, f"internet yokken bilgisayar kendisi okumadı: {text[:160]}")
+    return True, "resim modele ulaştı, okunan Türkçe yazı aynen döndü; internet yokken bilgisayar kendisi okudu"
