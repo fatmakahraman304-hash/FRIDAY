@@ -25,3 +25,5 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
     "temel 3 gün gecikti, bitiş kayar mı?" diye sorun ve "programı Excel yap" deyin.
 14. **(3 dk) Gerçek parsel.** parselsorgu.tkgm.gov.tr'den bir parseli KML ya da GeoJSON indirip panele bırakın, "bu parsel kaç metrekare?" deyin; sitedeki alanla
     karşılaştırın. Sonra "iş programımı telefonumun takvimine ekle" deyip çıkan dosyayı telefonda açın.
+15. **(2 dk) Gündelik cümleler.** "Yarın gece 12'de çöpü hatırlat" deyin; söylediği tarih öbür günün 00:00'ı olmalı. "Alışveriş listesine süt ve ekmek ekle", sonra "alışveriş listesini temizle"
+    deyin; işleriniz durmalı. "Sesi yüzde otuz beşe getir", "ışığı maviden sarıya al" ve "her ayın ilk pazartesisi sabah 9'da kasayı hatırlat" deyin.

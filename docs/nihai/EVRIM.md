@@ -690,6 +690,32 @@ bildirimler Aralık'ta bırakılan Android uygulamasına aitti; düzeltildi ama 
 
 **Denetime eklenen.** 281 satır 282 oldu.
 
+## Döngü 31 — Söylendiği gibi anlama (25.12.2026)
+
+Ölçü: gerçek insanların Türkçe asistan cümlelerinden oluşan açık bir derlem (MASSIVE 1.1, 16.521 cümle; CC BY 4.0, depoya konmadı). FRIDAY'in kuralları bu cümlelerle denendi, yanlışlar düzeltildi.
+
+**İstek mi, soru mu.** Yapılması istenen 7.550 cümlenin 167'si soru ya da varsayım sanılıp geri çevriliyordu; şimdi 107 ve kalanların çoğu gerçekten soru. Düzelenler: "bir gün önceden hatırlat", "mümkün olan en kısa sürede",
+"biraz caz dinleyebilir miyim", "listeye süt ekleyin", "doksan beşe kadar aç".
+
+**Gün ve saat.** "Yarın gece 12'de" bir gün erken kuruluyordu, "bu gece 2'de" geçmiş sayılıyordu, "akşam 12" öğlen oluyordu. Gece artık ait olduğu akşama göre okunuyor. "Sabah altıya", "yirmi ikisinde",
+"beş mart iki bin yirmi sekiz", "saat yarım" da okunuyor. Okunamayan gün ifadesi 914'ten 580 dolayına indi; kalanlar tek bir gün değil ("bu hafta", "her pazar"). Telefon ve bilgisayar 6.901 ifadede harfi harfine aynı okuyor.
+Gece yarısından sonra "yarın sabah" denirse hangi sabaha kurulduğu söyleniyor.
+
+**Tekrar.** Rutinler yalnız günlük, haftalık ve aylıktı. İki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir ve her yıl eklendi. Bilgisayar kapalıyken kaçan kira ya da doğum günü artık açılınca söyleniyor;
+eskiden sessizce bir sonraki aya ya da yıla kalıyordu.
+
+**Ev.** "Garaj ışıkları" evdeki bütün ışıkları seçiyordu, "mutfağın ışığı" hiçbirini bulmuyordu, "maviden sarıya" mavi yakıyordu, "sesi yüzde otuz beşe getir" 30 yapıyordu, "yirmiye kıs" yirmi puan kısıyordu. Hepsi düzeldi.
+Bulunamayan cihazda benzer adlar söyleniyor, hiçbir şey değişmiyor.
+
+**Listeler.** Tek liste vardı; "alışveriş listesini temizle" işleri de siliyordu. Artık her listenin adı var.
+
+**Kimin isteği.** Dış metin okunduktan sonra kendi isteğin de beşte bir oranında yeniden soruluyordu ("e-posta gönderir misin", "toplantıyı iptal et"). Bu oran gönderme isteklerinde %21'den %11'e, silmede %27'den %11'e indi;
+"bana haber ver" artık gönderme sayılmıyor.
+
+**Sınır.** Derlem yazıya dökülmüş cümlelerden oluşuyor; senin sesin, evin ve cihazlarınla deneme değildir.
+
+**Denetime eklenen.** 282 satır 284 oldu.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
