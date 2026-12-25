@@ -70,11 +70,15 @@ _PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){9,13}(?![\w.])")
 
 # How the owner asks for these acts, beside the words on buttons that action_risk already knows. The endings are
 # spelled out: "aç", "açar mısın", "açsana" are orders; "açıklar mısın" and "acaba" are not.
-_END = r"(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\w*|y?[iu]ver\w*|m[ae]ni\w*|[iu]?ns[iu]n|t)?\b"
+_END = (r"(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]niz|y?[iu]p|y?[ae]bilir\w*|y?[iu]ver\w*|m[ae]ni\w*|[iu]?ns[iu]n|t|"
+        r"m[ae]m (?:lazim|gerek\w*)|m[ae]k (?:ist\w*|lazim|gerek\w*)|m[ae]n (?:lazim|gerek\w*))?\b")
 _ASKS = {
-    ar.OUTBOUND: re.compile(rf"\b(mesaj|mail|e-?posta|cevap|yanit)\w* (at|yaz|ver|don){_END}|\b(at|yolla|ilet|haber ver|teslim et|"
-                            rf"cevapla|yanitla|davet et|yukle){_END}|\b(reply|answer|email|text|message|tell|upload|hand in)\b"),
-    ar.DELETE: re.compile(rf"\b(sil|temizle|bosalt|kaldir|cope at){_END}|\b(delete|clear|clean|erase)\b"),
+    ar.OUTBOUND: re.compile(rf"\b(mesaj|mail|e-?posta|cevap|yanit)\w* (at|yaz|ver|don|olustur|hazirla|baslat){_END}|\b(at|yolla|ilet|haber ver|teslim et|"
+                            rf"cevapla|yanitla|davet et|yukle|gonder|postala|paylas|yayinla|tweetle|twitle|bildir){_END}|\b\w+'?[ae] (soyle|sor|anlat|yaz){_END}|"
+                            rf"\b(facebook|instagram|twitter|whatsapp|linkedin|tiktok)\w*'?\w* (?:\S+ ){{0,3}}(koy|yaz|gir){_END}|"
+                            rf"\b(reply|answer|email|text|message|tell|upload|hand in)\b"),
+    ar.DELETE: re.compile(rf"\b(sil|temizle|bosalt|kaldir|cope at|iptal et|vazgec|kurtul){_END}|\biptal ed(?:in|er|ebil)|\w(?:den|dan|ten|tan) (?:\S+ ){{0,4}}(cikar|cikart){_END}|\w(?:den|dan|ten|tan) at{_END}|\b(delete|clear|clean|erase)\b"),
+    ar.MONEY: re.compile(rf"\b(satin al|siparis\w* (?:et|ver|olustur|gec)|ismarla|ode|(?:bilet|koltuk|oda|masa|taksi)\w* (?:al|ayirt|ayarla|tut)|rezerv\w* (?:et|yap)|para (?:gonder|yatir|yolla|cek)|havale et){_END}|\b(?:siparis|rezerve) ed(?:in|er|ebil)|\b(buy|order|book|pay)\b"),
     ar.SYSTEM: re.compile(rf"\b(kur|yukle|indir|guncelle|ac|kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|baglan|bagla|"
                           rf"olustur|onayla|devam et){_END}|\b(install|update|open|close|run|start|change|set|fix|build|connect|continue)\b"),
 }
@@ -285,6 +289,8 @@ def _asked_for(kind: str, words: str) -> bool:
     if kind == ar.SAFE:                        # nobody knows what it does: any order from the owner will do
         return any(rx.search(folded) for rx in _ASKS.values())
     rx = _ASKS.get(kind)
+    if kind == ar.OUTBOUND and re.search(r"\b(bana|bize)\b", folded) and not re.search(r"\w'(?:a|e|ya|ye)\b|mail|posta|mesaj|sms|whatsapp|telegram|telefon", folded):
+        return False                           # "bir haber çıkarsa bana haber ver", "bana söyle": told to the owner, sent to nobody
     return bool(rx and rx.search(folded)) or ar.classify_text(words).kind == kind
 
 

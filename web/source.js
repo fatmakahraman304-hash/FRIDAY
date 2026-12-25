@@ -10,9 +10,9 @@
   const wordsOf = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
   // ── whose idea ──
-  const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t)?(?![\\w])';
+  const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t|m[ae]m (?:lazim|gerek\\w*)|m[ae]k (?:ist\\w*|lazim|gerek\\w*)|m[ae]n (?:lazim|gerek\\w*))?(?![\\w])';
   const ORDER = new RegExp('(?:^|\\W)(?:at|yolla|gonder|ilet|haber ver|teslim et|cevapla|yanitla|yaz|yukle|sil|temizle|bosalt|kaldir|kur|indir|guncelle|ac|' +
-    'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir)' + END +
+    'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir|paylas|yayinla|postala|soyle|sor|bildir|iptal et|cikar|cikart|kurtul|durdur|oynat|cal|oku|yazdir|cevir|kaydet|siparis ver|siparis et|ayirt|al)' + END +
     '|bilgisayar|laptop|(?:^|\\W)(?:send|delete|install|open|close|run|start|change|set|fix|build|make|show|find)(?!\\w)');
   const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
   const CALL = new RegExp('(?:^|\\W)(?:ara|cagir|telefon et|telefon ac|cevir)' + END + '|(?:^|\\W)(?:call|dial|ring|phone)(?!\\w)');

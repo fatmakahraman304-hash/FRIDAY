@@ -106,6 +106,20 @@ class WhatTheOwnerWants(Gate):
                 act()
                 self.assertEqual(len(self.ran), 1, self.asked)
 
+    def test_the_ways_these_are_asked_for_at_home(self):
+        """25.12.2026: measured on recorded requests, one in five of the owner's own wishes was asked about once more, as if a page had had the idea."""
+        for kind, asked in ((ar.OUTBOUND, ("Ayşe'ye bir e-posta gönderir misin", "Kerem'e mail göndermem lazım", "bunu Facebook'ta paylaş", "Instagram'a bu fotoğrafı koy", "Mehmet'e söyle geç kalacağım", "ona bir e-posta oluştur", "ekibe toplantıyı bildir")),
+                            (ar.DELETE, ("yarınki toplantıyı iptal et", "listeden sütü çıkar", "market listemden eski iki şeyi çıkart", "bu listeden kurtul", "etkinliği iptal edin", "dosyayı silmem gerekiyor", "eskileri silmek istiyorum")),
+                            (ar.MONEY, ("bir pizza sipariş et", "yarına tren bileti al", "iki kişilik masa ayırt", "faturayı öde", "bu kitabı satın al", "İzmir'e koltuk ayırtabilir misin"))):
+            for words in asked:
+                with self.subTest(words):
+                    self.assertTrue(pv._asked_for(kind, words))
+        for kind, other in ((ar.OUTBOUND, ("yeni bir haber çıkarsa bana haber ver", "saati bana söyle", "ne yazıyor", "postacı geldi mi")), (ar.DELETE, ("çıkarken ışığı kapat", "bunu nasıl yaparım", "evden çıktım")),
+                            (ar.MONEY, ("bilet ne kadar", "ödev bitti", "siparişim nerede"))):
+            for words in other:
+                with self.subTest(words):
+                    self.assertFalse(pv._asked_for(kind, words))
+
     def test_a_new_wish_after_the_reading_is_done(self):
         pv.saw(MAIL)
         pv.user_said("Belgeler klasörünü sil")
