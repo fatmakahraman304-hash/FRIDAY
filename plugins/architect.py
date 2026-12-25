@@ -3,7 +3,7 @@
 One building model (the same plan FRIDAY's Blender engine builds) gives every
 drawing an architect hands over: kat planları, A-A / B-B kesitleri, dört
 görünüş, çatı planı, alan tablosu; as an AutoCAD DXF (2D set), a 3D DXF, an
-A3 PDF set with title blocks and pictures on FRIDAY's screen, an IFC4 BIM model (Revit, ArchiCAD),
+true-to-scale PDF set with title blocks and pictures on FRIDAY's screen, an IFC4 BIM model (Revit, ArchiCAD),
 a SketchUp Ruby builder and an OBJ for Lumion / D5 — every change saved as a new version in the
 project's 01_Referanslar … 08_Final folders, never over an earlier one. The same model
 is built in Blender in 3D, and a change ("balkonu kaldır", "salonu 1 m
@@ -27,10 +27,11 @@ from pathlib import Path
 PLUGIN = {
     "name": "architect",
     "description": (
-        "Mimari stüdyo (kullanıcı mimar): Türkçe tariften bina projesi ve TAM ÇİZİM SETİ üretir — kat planları, "
+        "Mimari stüdyo (kullanıcı mimar): Türkçe tariften bina projesi ve TAM ÇİZİM SETİ üretir, hepsi kullanıcının kendi ofisinin "
+        "ruhsat projesi standardında (akslar, kolonlar, çift ölçü zinciri, kapı-pencere kodları, kotlar, antetli ve numaralı paftalar) — kat planları, "
         "mobilya yerleşim, tavan ve elektrik-aydınlatma planları (priz, anahtar, armatür, linye, pano, devreler), "
         "A-A/B-B kesitleri, ön/arka/sol/sağ görünüşler, çatı planı, alan tablosu; AutoCAD DXF (2B set + 3B model), "
-        "A3 PDF pafta seti ve ekranda resim. action=design yeni proje ('3+1 iki katlı villa çiz', 'kesit ve görünüşleri "
+        "ölçekli PDF pafta seti ve ekranda resim. action=design yeni proje ('3+1 iki katlı villa çiz', 'kesit ve görünüşleri "
         "çıkar'); edit son projede YALNIZCA söylenen değişiklik ('balkonu kaldır', 'salonu 1 m büyüt', 'çatıyı kırma yap', 'planı 90 derece döndür', "
         "'aynala', 'girişi güneye çevir') "
         "— planlar, kesitler, görünüşler ve 3B birlikte güncellenir; show çizimi ekranda göster (which: plan, kesit, "
@@ -38,7 +39,7 @@ PLUGIN = {
         "çizimlerini çıkarır; autocad DXF'i AutoCAD'de açar (kuruluysa DWG'ye de çevirir); check teknik kontrol "
         "(oda alanları, merdiven, baş yüksekliği, gün ışığı, koridor, ıslak hacim havalandırması); accept kullanıcı bir "
         "kontrol notunu bilerek kabul edince ('koridor dar kalsın, bilerek yaptım') o notu bu projede susturur; areas alan hesabı; teach kullanıcının kuralını öğren "
-        "('yatak odaları en az 12 m² olsun', 'benim tarzım…'); rules öğrenilen kurallar; acad AutoCAD komutu/yöntemi "
+        "('yatak odaları en az 12 m² olsun', 'benim tarzım…'); rules ofisin çizim standardı ve öğrenilen kurallar ('çizim kuralların ne', 'paftaları nasıl çiziyorsun'); acad AutoCAD komutu/yöntemi "
         "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum; "
         "env bilgisayardaki mimarlık programlarını tarar ve raporlar (AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, "
         "Photoshop: kurulu mu, açık mı, nasıl kontrol edilir, eksik izin/bağlantı); open son sürümü bir programda açar "
@@ -67,7 +68,12 @@ PLUGIN = {
 PLUGIN_SETTINGS = {
     "title": "Mimari stüdyo",
     "fields": [{"key": "acad_path", "type": "text", "label": "AutoCAD (acad.exe) yolu",
-                "placeholder": "Otomatik bulmak için boş bırak"}],
+                "placeholder": "Otomatik bulmak için boş bırak"},
+               {"key": "office_architect", "type": "text", "label": "Antet: mimar", "placeholder": "Boşsa senin adın yazılır"},
+               {"key": "office_architect_no", "type": "text", "label": "Antet: mimar sicil no", "placeholder": "Boşsa antette boş kalır"},
+               {"key": "office_engineer", "type": "text", "label": "Antet: inşaat mühendisi", "placeholder": "Boşsa antette boş kalır"},
+               {"key": "office_engineer_no", "type": "text", "label": "Antet: mühendis sicil no", "placeholder": "Boşsa antette boş kalır"},
+               {"key": "office_drawn_by", "type": "text", "label": "Antet: çizen", "placeholder": "Boşsa FRIDAY"}],
 }
 
 from core.identity import artifact_home
@@ -156,7 +162,21 @@ def brief_with_rules(request: str) -> str:
     own = list(dict.fromkeys(rules() + corrections.rules("architect")))      # taught, or corrected twice
     extra = ("\nThe architect's standing rules (apply them unless this request says otherwise):\n- " + "\n- ".join(own)) \
         if own else ""
-    return f"{request}{extra}"
+    from core import office_style                                            # how the user's own office builds; the request wins
+    return f"{request}{extra}\n{office_style.design_rules()}"
+
+
+def office_defaults(plan: dict, request: str = "") -> dict:
+    """A plan FRIDAY composes itself (no model gave one) follows the office where the words are silent."""
+    from core import turkish
+    said = turkish.fold(request)
+    if not re.search(r"duvar", said):
+        plan["wall"], plan["inner_wall"] = 0.25, 0.10
+    if not re.search(r"doseme|kat yuksekli|tavan yuksekli|\d\s*(?:m|metre|cm)\s*(?:kat )?yuksek", said):
+        plan["slab"], plan["floor_height"] = 0.15, 2.94
+    if not re.search(r"cati|kirma|besik|kiremit|teras", said):
+        plan["roof"] = {"type": "flat"}
+    return plan
 
 
 # ── technical check ─────────────────────────────────────────────────────────
@@ -310,6 +330,7 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
     05_SketchUp (Ruby → SKP) · 06_Render (OBJ+MTL) · 07_Sunum (PNG, PDF) · 08_Final (on 'final')."""
     from core import arch_drawings as ad
     from core import arch_exchange as ax
+    from core import arch_office as ao, office_sheets as sheet
     folder.mkdir(parents=True, exist_ok=True)
     for name in FOLDERS:
         (folder / name).mkdir(exist_ok=True)
@@ -330,16 +351,18 @@ def draw(plan: dict, folder: Path, architect: str = "") -> dict:
         raise OSError(f"proje kaydedilemedi (disk dolu olabilir): {folder}")
     fresh(sub["02_Konsept"] / f"{base}_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
                                                              encoding="utf-8")
-    ds = ad.drawing_set(plan)
+    ds = ao.drawing_set(plan)                                              # the user's own office standard, on every project
+    pages = sheet.sheets(plan, ds, {"architect": architect})
     files = {"pngs": [], "version": version, "base": base}
     for k, d in enumerate(ds, 1):
-        png = ad.write_png(d, fresh(sub["07_Sunum"] / f"{base}_{k:02d}-{_file_slug(d.title)}.png"), 55)
+        png = sheet.write_png(d, fresh(sub["07_Sunum"] / f"{base}_{k:02d}-{_file_slug(d.title)}.png"))
         files["pngs"].append((d.title, png))
-    files["dxf"] = ad.write_dxf(ds, fresh(sub["03_AutoCAD"] / f"{base}_cizim-seti.dxf"))
+    files["dxf"] = sheet.write_dxf(pages, fresh(sub["03_AutoCAD"] / f"{base}_cizim-seti.dxf"))
     files["dxf3d"] = ad.write_dxf_3d(plan, fresh(sub["03_AutoCAD"] / f"{base}_model-3b.dxf"))
-    files["pdf"] = ad.write_pdf(ds, fresh(sub["07_Sunum"] / f"{base}_pafta-seti.pdf"),
-                                {"project": plan.get("name", "Proje"), "architect": architect,
-                                 "date": time.strftime("%d.%m.%Y")})
+    files["pdf"] = sheet.write_pdf(pages, fresh(sub["07_Sunum"] / f"{base}_pafta-seti.pdf"))
+    files["sheets"] = [f"{p.number} {p.name}" for p in pages]
+    files["standard"] = ao.problems(plan, ds)
+    files["assumptions"] = ao.assumptions(plan)
     files["ifc"] = ax.write_ifc(plan, fresh(sub["04_Revit"] / f"{base}_model.ifc"), architect)
     files["obj"] = ax.write_obj(plan, fresh(sub["06_Render"] / f"{base}_model.obj"))
     files["rb"] = ax.write_sketchup_rb(plan, fresh(sub["05_SketchUp"] / f"{base}_kur.rb"),
@@ -371,6 +394,8 @@ def quality(plan: dict, files: dict) -> list[tuple[bool, str]]:
         out.append(ax.verify(files[key]))
     bad_png = [p.name for _t, p in files["pngs"] if not ax.verify(p)[0]]
     out.append((not bad_png, f"{len(files['pngs'])} çizim görüntüsü" + (f" — açılmayan: {', '.join(bad_png)}" if bad_png else "")))
+    wrong = files.get("standard") or []
+    out.append((not wrong, "Ofis standardı: ölçü zincirleri, merdiven ve alanlar tutuyor" if not wrong else "; ".join(wrong[:4])))
     b = Building(plan)
     for note in b.notes:
         out.append(("taşıyor" not in note, note))
@@ -418,7 +443,7 @@ def _own_plan(request: str, why: Exception) -> dict:
     from plugins import _arch_templates as ready
     if not (ready.size_in(request) or ready.beds_in(request)):
         raise why
-    plan = ready.fallback_plan(request)
+    plan = office_defaults(ready.fallback_plan(request), request)
     plan.setdefault("notes", []).append("Şu an hiçbir model plan veremedi; ölçü, kat ve oda sayısını sözünden alıp planı kendim kurdum: "
                                         + ready.said_of(plan) + ". Tarifteki öbür istekler bunda yok; model dönünce yeniden çizdirebilirsin.")
     print(f"[Mimari] model plan veremedi, plan sözden kuruldu: {type(why).__name__}: {str(why)[:160]}")
@@ -440,6 +465,7 @@ def new_project(request: str, plan: dict | None = None) -> tuple[Path, dict, dic
                 plan = better
         if request:
             plan.setdefault("brief", request)
+        plan.setdefault("module", 0.05)                                     # windows on whole 5 cm steps, in the drawings and in 3D
     folder = ROOT / f"{time.strftime('%Y%m%d-%H%M')}-{_slug(plan.get('name') or request)}"
     n = 2
     while folder.exists():
@@ -478,6 +504,9 @@ def edit_project(folder: Path, instruction: str) -> tuple[Path, dict, dict]:
         if len(verify.edit_problems(instruction, plan, again)) < len(wrong):
             new = again
     new.setdefault("user_rules", plan.get("user_rules") or [])
+    for key in ("module", "axes", "columns", "permit"):                     # how it is drawn does not change with what is changed
+        if key in plan:
+            new.setdefault(key, plan[key])
     history = list(plan.get("history") or []) + [instruction]
     new["history"] = history[-30:]
     snap = undo.Snapshot([folder / f for f in STATE_FILES])
@@ -501,6 +530,8 @@ def _summary(folder: Path, plan: dict, files: dict) -> str:
              *([plan["notes"][-1]] if plan.get("fallback") and plan.get("notes") else []),
              *(line for line in (files.get("self_check"), critic_line(critique(plan, folder))) if line),
              "Çizimler: " + ", ".join(t for t, _p in files["pngs"]) + ".",
+             *(["Paftalar (ofis standardında): " + ", ".join(files["sheets"]) + "."] if files.get("sheets") else []),
+             *(["Varsayımlarım: " + "; ".join(files["assumptions"]) + "."] if files.get("assumptions") else []),
              f"AutoCAD (03_AutoCAD): {files['dxf'].name} ve {files['dxf3d'].name}.",
              f"Revit/ArchiCAD (04_Revit): {files['ifc'].name} — IFC4 BIM modeli.",
              f"SketchUp (05_SketchUp): {files['rb'].name} — SketchUp'ta modeli kurar ve .skp kaydeder.",
@@ -953,7 +984,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return teach(request)
         if action == "rules":
             own = rules()
-            return ("Öğrendiğim kuralların:\n- " + "\n- ".join(own)) if own else "Henüz bana bir mimari kural öğretmedin."
+            from core import office_style
+            return office_style.rules_text() + ("\nSonradan öğrettiklerin:\n- " + "\n- ".join(own) if own else "")
         if action == "status":
             return _status
         if action == "list":

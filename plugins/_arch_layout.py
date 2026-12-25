@@ -807,8 +807,33 @@ class Building:
         walls += inner
         if planned:
             self._windows_clear(walls, inner)
+        if self.plan.get("module"):
+            self._on_module(walls, inner, float(self.plan["module"]))
+        if planned:
             self.door_notes += [f"{'Zemin kat' if level == 0 else f'{level}. kat'} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
         return Floor(level, level * self.fh + self.ts, poly, walls, rooms, bool(self.stairs) and level < self.floors - 1)
+
+    def _on_module(self, walls, inner, step):
+        """The windows FRIDAY spaced out itself stand on whole steps from the corner (123.8 → 125), so a chain reads like an
+        architect's; doors and balconies, which the user places, stay to the millimetre."""
+        for w in walls:
+            if not w.side or w.side == "angled":
+                continue
+            ends = [u for i in inner for p in (i.a, i.b) for u in [w.u_of(p)] if 0 < u < w.length and math.dist(w.point(u), p) <= w.t / 2 + 0.2]
+            for o in w.openings:
+                if o.kind != "window":
+                    continue
+                left, right = (o.u - o.width / 2) / step, (o.u + o.width / 2) / step
+                whole = abs(o.width / step - round(o.width / step)) < 1e-6
+                a = [round(left), math.floor(left), math.ceil(left)] if whole else [math.ceil(left - 1e-6)]
+                for lo in a:
+                    width = o.width if whole else (math.floor(right + 1e-6) - lo) * step
+                    u = lo * step + width / 2
+                    if width >= 0.5 and w.margin <= lo * step and lo * step + width <= w.length - w.margin and \
+                            all(abs(e - u) >= width / 2 + self.ti / 2 + 0.02 for e in ends) and \
+                            all(q is o or abs(q.u - u) >= (q.width + width) / 2 + 0.09 for q in w.openings):
+                        o.u, o.width = round(u, 4), round(width, 4)
+                        break
 
     def _windows_clear(self, walls, inner):
         """No window stands across the end of an inner wall: it moves to the side with less way to go, or is parted by the wall."""

@@ -648,7 +648,7 @@ def verify(path: Path) -> tuple[bool, str]:
         if ext == ".dxf":
             text = path.read_bytes().decode("cp1254", errors="replace")
             ents = text.count("\n0\nLINE") + text.count("\n0\nPOLYLINE") + text.count("\n0\n3DFACE") \
-                + text.count("\n0\nTEXT") + text.count("\n0\nSOLID") + text.count("\n0\nLWPOLYLINE")
+                + text.count("\n0\nTEXT") + text.count("\n0\nSOLID") + text.count("\n0\nLWPOLYLINE") + text.count("\n0\nDIMENSION")
             ok = "ENTITIES" in text and text.rstrip().endswith("EOF") and ents > 0
             return ok, f"{path.name}: {ents} çizim nesnesi" + ("" if ok else " — dosya eksik bitmiş")
         if ext == ".pdf":

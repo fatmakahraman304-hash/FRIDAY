@@ -144,22 +144,23 @@ def _setup_name(_tmp):
 
 @trial("sheets_out")
 def _sheets_out(tmp):
-    """The A3 PDF opens with a page per drawing and the SketchUp script holds the building."""
+    """The PDF opens with a page per sheet at its true size (1/100: a centimetre is a metre) and the SketchUp script holds the building."""
     from pypdf import PdfReader
 
-    from core import arch_drawings as ad, arch_exchange as ax
+    from core import arch_exchange as ax, arch_office as ao, office_sheets as sheet
     from plugins import architect
     plan = json.loads(json.dumps(architect.SAMPLE))
-    sheets = ad.drawing_set(plan)
-    ad.write_pdf(sheets, tmp / "pafta.pdf", {"name": "Deneme"})
+    sheets = sheet.sheets(plan, ao.drawing_set(plan))
+    sheet.write_pdf(sheets, tmp / "pafta.pdf")
     pages = PdfReader(str(tmp / "pafta.pdf")).pages
-    w, h = sorted(float(x) for x in (pages[0].mediabox.width, pages[0].mediabox.height))
-    need(len(pages) == len(sheets), f"{len(sheets)} çizimden {len(pages)} sayfa çıktı")
-    need(abs(w - 842) < 6 and abs(h - 1191) < 6, f"sayfa A3 değil: {w:.0f}×{h:.0f}")
+    w, h = (float(x) / 72 * 2.54 for x in (pages[1].mediabox.width, pages[1].mediabox.height))
+    paper = [v * 100 / sheets[1].scale for v in sheets[1].drawing.bounds()[2:]]
+    need(len(pages) == len(sheets), f"{len(sheets)} paftadan {len(pages)} sayfa çıktı")
+    need(abs(w - paper[0]) < 0.1 and abs(h - paper[1]) < 0.1, f"sayfa ölçekli değil: {w:.1f}×{h:.1f} cm")
     ax.write_sketchup_rb(plan, tmp / "bina.rb")
     rb = (tmp / "bina.rb").read_text(encoding="utf-8")
     need("start_operation" in rb and "commit_operation" in rb and rb.count("prism(") > 50 and rb.rstrip().endswith("FridayArch.build"), "SketchUp betiğinde bina yok")
-    return True, f"{len(pages)} sayfalık A3 PDF açıldı; SketchUp betiği tek adımda geri alınabilir bir bina kuruyor"
+    return True, f"{len(pages)} sayfalık ölçekli PDF açıldı; SketchUp betiği tek adımda geri alınabilir bir bina kuruyor"
 
 
 @trial("sign_tests", "sahte GitHub")

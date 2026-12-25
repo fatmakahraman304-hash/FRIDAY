@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-282 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+283 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -235,7 +235,8 @@
 ## U. Mimari proje ve çizimler
 - Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
-- DXF (2D / 3D), A3 PDF pafta
+- DXF (2D / 3D), ölçekli PDF pafta
+- Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…) — `architect/rules`
 - IFC4 BIM, SketchUp Ruby, OBJ
 - Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)

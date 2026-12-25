@@ -92,7 +92,7 @@ class AutoCAD(unittest.TestCase):
         doc = app.docs[-1]
         self.assertGreater(doc.ModelSpace.Count, 800)
         layers = {o.Layer for o in doc.ModelSpace.items}
-        self.assertTrue({"DUVAR", "PENCERE", "KAPI", "OLCU", "YAZI", "KESIT"} <= layers)
+        self.assertTrue({"duvar", "0.20", "022", "MERDİVEN", "KESİT", "LEJANT"} <= layers)
         self.assertIn("_ZOOM _E ", doc.sent)
         self.assertIn("nesne çizildi", out)
 
