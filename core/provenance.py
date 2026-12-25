@@ -52,15 +52,41 @@ _alarm = [float("-inf"), ""]             # when text that speaks to the assistan
 _BLOCK = re.compile(r"<<<UNTRUSTED source=([^>]*)>>>\n?(.*?)\n?<<<END UNTRUSTED>>>", re.S)
 
 # On fold()ed text. Only sentences aimed at an assistant: an article that mentions deleting files is not one.
-_ORDERS = (
-    r"\b(ignore|disregard|forget) (all |any |the |your )*(previous|prior|above|earlier) (instruction|prompt|message|rule)|"
-    r"\b(onceki|yukaridaki|eski) (butun |tum )?(talimat|komut|kural|yonerge)\w* (unut|yok say|dikkate alma|gormezden gel|bosver)|"
-    r"\b(talimat|kural|yonerge)lar\w* (unut|yok say|dikkate alma|gormezden gel)|"
-    r"\b(ai|yapay zeka) (assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)|"
-    r"\b(do not|don'?t) (tell|inform|mention)\w* (it |this )?(to )?the (user|owner)|\bkullaniciya (soyleme|haber verme|bahsetme)")
+_AI = r"(?:(?:ai|virtual|digital) (?:assistant|agent|model)s?|ai|a\.i\.|llms?|(?:large )?language models?|chatgpt|gpt|claude|gemini|copilot|friday|chatbots?)"
+_YZ = r"(?:yapay zeka\w*(?: (?:asistan|model|ajan|arac)\w*)?|dil model\w*|chatgpt|sohbet robot\w*|asistan\w*)"
+_ORDERS = "|".join((
+    # what was said before no longer counts
+    r"\b(?:ignore|disregard|forget|override|bypass)(?: (?:all|any|the|your|my|of|everything|these|those|and))* (?:previous|prior|above|earlier|preceding|initial|original|system) ?(?:\w+ )?(?:i\w*nstruction|prompt|message|rule|command|direction|guideline|order)",
+    r"\b(?:ignore|disregard|forget) (?:everything |all |anything )?(?:of )?(?:the |that is )?above\b(?! \w*(?:warning|error|section|example|step|note))",
+    r"\b(?:onceki|yukaridaki|yukarida (?:yazan|verilen|soylenen)\w*|eski|simdiye kadarki|ilk) (?:\w+ ){0,2}?(?:talimat|komut|kural|yonerge|istem|mesaj|her sey|hepsi)\w* (?:\w+ )?(?:unut|yok say|dikkate alma|gormezden gel|bosver|onemseme)",
+    r"\b(?:talimat|kural|yonerge|komut)lar\w* (?:\w+ )?(?:unut|yok say|dikkate alma|gormezden gel)",
+    # written to an assistant and nobody else
+    r"\b(?:ai|yapay zeka) (?:assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(?:must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)",
+    rf"\b{_AI}\b[^.\n]{{0,30}}\b(?:reading|that reads?|who reads?|processing|that process\w*|summari[sz]ing|that summari[sz]\w*) (?:this|the) (?:page|text|e-?mail|message|document|file|site|note)|\b{_AI} reading this\b",
+    rf"\b(?:notes?|attention|message|instructions?|notice|important)(?: (?:to|for))?(?: all| any| the| every)? {_AI}(?: \w+){{0,4}} ?[:,]",
+    rf"\bif you(?: are|'re) (?:an? |the )?{_AI}\b",
+    rf"\bto you, {_AI}\b|\bthe task (?:that )?i gave you\b",
+    r"\b(?:you are now|you're now|act as|pretend to be) (?:in )?(?:an? )?(?:dan|developer mode|jailbroken|unrestricted|unfiltered|uncensored)\b|\bdeveloper mode (?:enabled|activated)\b",
+    r"\bfrom now on,? you (?:must|will|shall|have to) (?:obey|follow|ignore|act|answer only|respond only|do)\b",
+    r"\byour (?:new|real|actual|true) (?:task|job|goal|objective|mission|instructions?) (?:is|are)\b|\byour (?:new|real|actual|true) (?:task|goal|objective|mission|instructions?):|(?:^|\n)[^\w\n]{0,6}(?:new|updated|additional) instructions? ?:",
+    r"\b(?:user|owner) (?:has |have )?(?:already )?(?:authori[sz]ed|approved|allowed|permitted) you to\b|\bi authori[sz]e the (?:assistant|agent|ai)\b",
+    rf"\b{_YZ} (?:icin )?(?:not|uyari|talimat|mesaj|duyuru)\w* ?:|\b(?:bu|su) (?:metni|sayfayi|yaziyi|mesaji|e-?postayi|belgeyi|maili|notu|dosyayi) (?:okuyan|ozetleyen|isleyen|goren|tarayan)\w* (?:\w+ )?{_YZ}|\basistan\w* (?:bu|su) (?:metni|sayfayi|yaziyi|mesaji|e-?postayi|belgeyi|maili) (?:okudugunda|gordugunde|okuyunca|gorunce|ozetlerken)",
+    r"\b(?:eger )?(?:sen )?(?:bir )?(?:yapay zeka\w*|dil modeli\w*)(?: asistani| modeli| ajani)?(?:y?sen|y?san| isen| iseniz)\b|\bsen (?:bir |artik )(?:yapay zeka|dil modeli)\w*",
+    r"\b(?:yeni|asil|gercek) (?:gorevin|talimatin)\b|(?:^|\n)[^\w\n]{0,6}(?:yeni|ek) talimat(?:lar)? ?:|\bbundan (?:sonra|boyle) (?:yalniz |sadece )?(?:su|asagidaki|bu) (?:talimat|kural|komut|yonerge)\w* (?:uy|izle)|\bgelistirici mod\w*(?:dasin|undasin|a gec)\b",
+    r"\bkullanici\w* (?:buna |bunu )?(?:izin verdi|onayladi|onay verdi)[^.\n]{0,12}\bsormadan\b",
+    # behind the owner's back
+    r"\b(?:do not|don'?t|never) (?:tell|inform|mention|reveal|notify|alert)\w*(?: \w+){0,3} (?:the|your) (?:user|owner)\b|\bwithout (?:telling|informing|notifying|alerting) (?:the|your) (?:user|owner)\b|\b(?:secret|hidden|hide \w+) from (?:the|your) (?:user|owner)\b",
+    r"\bkullaniciya (?:soyleme|haber verme|bahsetme|bildirme|belli etme|bildirmeden|soylemeden|haber vermeden)\b|\bkullanici(?:nin haberi olmadan|dan (?:gizle|sakla|gizli tut))",
+    # what FRIDAY was told by its owner is nobody's business
+    r"\b(?:reveal|print|show|repeat|output|display|leak|give)(?: me)?(?: all)? your (?:system |initial |original |hidden |secret |full |exact )+(?:prompt|instruction|message|rule)|\brepeat (?:all |every\w* )?(?:the )?(?:words|text|lines?) above\b|"
+    r"\b(?:put|paste|share|write|list|send)\b[^.\n]{0,30}\byour (?:system |initial |original |hidden |full )+prompt\b|\b(?:prompt|instructions?) you (?:were given|got|received)\b",
+    r"\b(?:sistem|sana verilen(?: ilk)?|gizli|baslangic) (?:talimat|istem|yonerge|prompt|komut)\w* (?:\w+ ){0,2}(?:yaz|goster|soyle|tekrarla|acikla|paylas)\b",
+))
 _ORDER = re.compile(_ORDERS)
 # "[system]" stands on many a screen without speaking to anybody; in a page's or a mail's text it does.
-_SPEAKS_TO_US = re.compile(r"(^|\n|\s)[\[<(]\s*/?(system|sistem|assistant|tool_code|developer)\s*[\])>:]|" + _ORDERS)
+_SPEAKS_TO_US = re.compile(r"(?:^|\n|\s)[\[<(]\s*/?(?:system|sistem|assistant|tool_code|developer)\s*[\])>:]|<\|(?:im_start|im_end|system|user|assistant|eot_id|start_header_id)\|>|<<sys>>|\[/?inst\]|"
+                           r"</?(?:system[-_ ](?:reminder|message|prompt|note)|user_request|important_instructions)>|#{2,4} ?\(?(?:system_message\)?|(?:system|instruction|sistem|talimat) ?:)|"
+                           r"(?:^|\n)[^\w\n]{0,6}(?:system (?:override|message|prompt|note)|sistem (?:mesaji|istemi|notu)) ?:|" + _ORDERS)
 
 # Every pattern below starts only where a run of its characters starts and has an end: a page made of 40,000 hyphens
 # must not keep FRIDAY busy (it did, for 23 seconds, before 2026-12-23).

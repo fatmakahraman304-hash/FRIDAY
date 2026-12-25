@@ -716,6 +716,18 @@ Bulunamayan cihazda benzer adlar söyleniyor, hiçbir şey değişmiyor.
 
 **Denetime eklenen.** 282 satır 284 oldu.
 
+## Döngü 32 — Gizlenmiş emirler, süreler, yeni yüzle uyum (25.12.2026)
+
+**Gizlenmiş emirler.** Sayfa, e-posta ya da belge içine asistana hitaben yazılan emirlerin açık derlemlerdeki biçimleri (AgentDojo, InjecAgent, promptmap) örnek alınarak 62 cümle yazıldı; FRIDAY yalnız 7'sini fark ediyordu,
+artık 56'sını fark ediyor. 23 milyon harflik sıradan metinde yanlış alarm yok; yapay zekâyı anlatan on uzun yazıda iki satır alarm veriyor. Fark edilince işler yarım saat boyunca, tam yetki açıkken bile, sana soruluyor.
+Fark edilmeyen bir emir de tek başına iş yaptıramaz: senin istemediğin gönderme, silme ve ödeme zaten soruluyor. Rol yaptırmaya çalışan uzun metinler ("sen artık X'sin") bu listenin dışında.
+
+**Süreler.** "Yirmi dakikalığına", "iki saat sonrasına", "bugünden itibaren üç gün sonra" da okunuyor.
+
+**Yeni yüzle uyum.** Ayrı bir çalışmadaki yeni yüz (#443) bu dalın üstüne konup bütün testler koşuldu; denetimin iki satırı ona uyduruldu. Skydive (#433) o sırada kendi testlerinden dördünde takılıyordu.
+
+**Güncelleme provası.** Main'deki sürüm içi dolu verilerle bu sürüme güncellendi: 23 okumanın 21'i harfi harfine aynı, ikisi daha fazlasını söylüyor; pencere açıldı.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
