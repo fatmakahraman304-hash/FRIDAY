@@ -609,6 +609,15 @@ FRIDAY'ın kendi DXF ve IFC'si dış denetleyicilerden (ezdxf, ifcopenshell) hat
 
 **Denetime eklenen.** 273 satır 275 oldu.
 
+## Döngü 27 — ffmpeg gerçek Windows'ta, sayılar ve para (25.12.2026)
+
+**ffmpeg.** Windows denemesinde ffmpeg kurulu olmadığı için kesme ve küçültme testleri orada atlanıyordu; ayrı bir Windows denemesi eklendi ve ilk
+çalışmada gerçek bir hata çıktı: "dur" denince ya da ffmpeg takılınca yalnız başlatıcı kapanıyor, asıl program yazmaya devam ediyor, araç da cümle yerine hata
+veriyordu. Artık ikisi birden kapanıyor, Windows'un bir an daha tuttuğu dosya bekleniyor.
+
+**Sayı ve para.** Bitişik yazılan sayılar ("binbeşyüz", "5bin") okunmuyordu. 21.451 yazılış bilgisayarda ve telefonda aynı ve doğru. Gider defterinde 63
+söyleyişten 15'i anlaşılmıyordu ("150 lira 50 kuruş", "850 Türk Lirası", "yaklaşık 500 lira"); hepsi okunuyor. "500-600", "100 küsur" gibi belirsiz tutar yine soruluyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

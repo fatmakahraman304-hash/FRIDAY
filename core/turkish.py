@@ -40,9 +40,19 @@ def _digits(t: str) -> float | None:
     return None
 
 
+_JOINED = "(?:sifir|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|onbir|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|bin|milyon|milyar|bucuk)"
+
+
+def _apart(t: str) -> str:
+    """"sekizyüzelli" and "5bin" are written together as often as apart."""
+    t = re.sub(r"(?<=\d)(?=(?:bin|milyon|milyar|bucuk)\b)", " ", t)
+    return " ".join(" ".join(re.findall(_JOINED, w)).replace("onbir", "on bir") if len(w) > 3 and re.fullmatch(f"{_JOINED}+", w) else w for w in t.split())
+
+
 def _words(t: str) -> float | None:
-    """"iki bin beş yüz", "2 bin", "1,5 milyon", "yüz elli", "dokuz buçuk"."""
+    """"iki bin beş yüz", "2 bin", "1,5 milyon", "yüz elli", "dokuz buçuk", "binbeşyüz", "yarım milyon"."""
     total, part, seen, half = 0.0, 0.0, False, False
+    t = re.sub(r"^yarim (?=milyon|milyar)", "0,5 ", _apart(t))
     for i, w in enumerate(t.split()):
         if half:
             return None

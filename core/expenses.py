@@ -44,11 +44,26 @@ def _save(data: dict) -> None:
         raise OSError("gider defteri yazılamadı")
 
 
+def _plainly(text: str) -> str:
+    """Folded, the coin in its bare form and without "yaklaşık": "850 Türk Lirası'nı" → "850 lira"."""
+    from core.turkish import fold
+    t = re.sub(r"['’][a-z]{1,5}\b", "", fold(text))
+    t = re.sub(r"\bturk lira", "lira", re.sub(r"(?<=\d),-+(?=\s|$)", "", t))
+    t = re.sub(r"\b(?:yaklasik(?: olarak)?|asagi yukari|civari|civarinda|falan|filan|toplam|toplamda|tam)\b", " ", t)
+    t = re.sub(r"(?<=\d)(?=(?:tl|lira|try|dolar|euro|avro|usd|eur|sterlin|gbp|kurus)\b)", " ", t)
+    t = re.sub(r"\b(lira|dolar|euro|avro|sterlin|pound)(?:s?[iu](?:n[iau]?)?|y[aeiu]|[aeu]|l[iu]k|[dt][ae]n?)\b", r"\1", t)
+    return " ".join(t.split())
+
+
 def kurus(value) -> int | None:
     """1.250,50 · 1250.5 · 1250 → 125050 · 125050 · 125000. None when it is not a sum above zero."""
-    t = re.sub(r"[^\d.,-]", "", str(value if value is not None else ""))
-    from core.turkish import fold as plain, number
-    said = " ".join(w for w in plain(value).replace("₺", " ").split() if not any(w in words for words in _COIN.values()))
+    from core.turkish import number
+    whole = _plainly(str(value if value is not None else ""))
+    if m := re.fullmatch(r"(?:(.+?) ?(?:lira|tl|try|₺) )?(\S.*?) ?kurus(?:luk|a|u)?", whole):         # "150 lira 50 kuruş", "50 kuruş"
+        rest, small = kurus(m[1]) if m[1] else 0, number(m[2])
+        return rest + int(small) if rest is not None and small is not None and small == int(small) and 0 < small < 100 else None
+    t = re.sub(r"[^\d.,-]", "", whole)
+    said = " ".join(w for w in whole.replace("₺", " ").split() if not any(w in words for words in _COIN.values()))
     if re.search(r"[a-z]", said):                                  # "iki bin", "2 bin 500 lira": read as words, or asked
         n = number(said)
         return round(n * 100) if n and 0 < n * 100 <= MOST else None
@@ -68,8 +83,7 @@ def kurus(value) -> int | None:
 
 def coin_of(text: str) -> str:
     """The currency said beside the sum ("20 dolar", "15€"); "" when none is."""
-    from core.turkish import fold
-    said = re.sub(r"[\d.,]+", " ", fold(text)).replace("'", " ").split()
+    said = re.sub(r"[\d.,]+", " ", _plainly(str(text or ""))).replace("'", " ").split()
     return next((code for code, words in _COIN.items() if any(w in words for w in said)), "")
 
 

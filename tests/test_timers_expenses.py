@@ -94,6 +94,11 @@ class Ledger(Base):
         for text, want in (("850", 85000), ("1.250,50", 125050), ("1250.5", 125050), ("12.500", 1250000), ("1,250.75", 125075), ("12.500 TL", 1250000), ("₺99,90", 9990), ("0,335", None), ("12,500", None), ("1,250,000", 125000000),
                            ("0", None), ("-5", None), ("", None), ("beş yüz", 50000), ("iki bin beş yüz lira", 250000), ("20 dolar", 2000), ("çok", None), ("1.2.3", None), ("99999999999", None)):
             self.assertEqual(ex.kurus(text), want, text)
+        for text, want in (("yüz elli lira elli kuruş", 15050), ("150 lira 50 kuruş", 15050), ("12 lira 5 kuruş", 1205), ("50 kuruş", 50), ("150 lira 500 kuruş", None), ("binbeşyüz", 150000), ("5bin TL'ye", 500000), ("5 bin TL'ye", 500000),
+                           ("850 Türk Lirası", 85000), ("850 lirayı", 85000), ("850,-", 85000), ("yaklaşık 500 lira", 50000), ("500 lira civarında", 50000), ("yarım milyon", 50000000), ("500-600", None), ("500 ile 600 arası", None), ("100 küsur", None)):
+            self.assertEqual(ex.kurus(text), want, text)
+        for text, want in (("15 euroya", "EUR"), ("20 doları", "USD"), ("850 TL'ye", "TRY"), ("£10", "GBP"), ("850", "")):
+            self.assertEqual(ex.coin_of(text), want, text)
         self.assertEqual([ex.tl(n) for n in (85000, 125050, 5)], ["850 TL", "1.250,50 TL", "0,05 TL"])
 
     def test_kurus_never_drift(self):

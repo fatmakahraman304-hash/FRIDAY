@@ -33,7 +33,8 @@ MOMENTS = {"yarın sabah 9": "2026-12-25 09:00", "yarın akşam 8": "2026-12-25 
            "pazar akşamı 8'de": "2026-12-27 20:00", "cumartesi gecesi 11'de": "2026-12-26 23:00", "pazartesi sabahı saat 8'de": "2026-12-28 08:00", "yarın saat 10 gibi": "2026-12-25 10:00",
            "ayın 30'unda saat 10'da": "2026-12-30 10:00", "yarın akşama doğru 5'te": "2026-12-25 17:00", "yarın saat ondört otuzda": "2026-12-25 14:30", "yılbaşı günü saat 12": "2027-01-01 12:00",
            "yarın sabah erkenden 6'da": "2026-12-25 06:00", "öbür gün 14.30 civarında": "2026-12-26 14:30", "bayramın ikinci günü saat 10'da": "2027-03-10 10:00", "ayın ilk pazartesisi sabah 9": "2027-01-04 09:00", "martın birinde 14:00": "2027-03-01 14:00"}
-NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 1250.5, "12,500": None, "yarım": 0.5, "bir buçuk milyon": 1500000, "elli bin": 50000, "beş yirmi": None, "3 metre": None}
+NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 1250.5, "12,500": None, "yarım": 0.5, "bir buçuk milyon": 1500000, "elli bin": 50000, "beş yirmi": None, "3 metre": None,
+           "sekizyüzelli": 850, "binbeşyüz": 1500, "onüç": 13, "5bin": 5000, "ikibin beşyüz": 2500, "yarım milyon": 500000, "birbir": None, "onur": None, "binbir gece": None}
 SECONDS = {"yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
 METRES = {"4,20 m": 4.2, "420 cm": 4.2, "iki metre seksen": 2.8, "4 metre 20 santim": 4.2, "3 metre 5": None, "1,5": None}
 ITEMS = {"süt, ekmek ve yumurta": ["süt", "ekmek", "yumurta"], "kapı ve pencere detayı": ["kapı ve pencere detayı"], "": []}

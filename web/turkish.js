@@ -18,8 +18,12 @@
     if (/^-?[1-9]\d{0,2},\d{3}$/.test(t)) return null;
     return /^-?\d+([.,]\d+)?$/.test(t) ? parseFloat(t.replace(',', '.')) : null;
   }
+  const JOINED = '(?:sifir|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|onbir|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|bin|milyon|milyar|bucuk)';
+  /** "sekizyuzelli" and "5bin" are written together as often as apart. */
+  const apart = t => t.replace(/(\d)(?=(?:bin|milyon|milyar|bucuk)\b)/g, '$1 ').split(' ').filter(Boolean)
+    .map(w => w.length > 3 && new RegExp(`^${JOINED}+$`).test(w) ? w.match(new RegExp(JOINED, 'g')).join(' ').replace(/onbir/g, 'on bir') : w).join(' ');
   function words(t) {
-    let total = 0, part = 0, seen = false, half = false; const w = t.split(' ').filter(Boolean);
+    let total = 0, part = 0, seen = false, half = false; const w = apart(t).replace(/^yarim (?=milyon|milyar)/, '0,5 ').split(' ').filter(Boolean);
     for (let i = 0; i < w.length; i++) {
       if (half) return null;
       const n = digits(w[i]);
