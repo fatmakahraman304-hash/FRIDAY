@@ -109,7 +109,7 @@ _WAY = re.compile(_CLOCK + r"\s*[–—-]\s*" + _CLOCK)
 _LONG = re.compile(r"(?:(\d+)\s*(?:sa\b\.?|hr\b|h\b))?\s*(?:(\d+)\s*(?:dk\b\.?|min\b|m\b))?")
 _ROUTE = re.compile(r"\b([A-Z]{3})\s*[–—-]\s*([A-Z]{3})\b")
 _MONEY = re.compile(r"(?:₺|€|£|US\$|\$|TRY|USD|EUR|GBP)\s?\d[\d.,]*\d|\d[\d.,]*\d\s?(?:TL|TRY|₺|€|£|USD|EUR|GBP)\b")
-_ENDS = re.compile(r"Fiyat analizleri|Fiyatları takip et|Tercih edebileceğiniz|Diğer (?:gidiş )?uçuş|Price insights|Track prices|Other (?:departing )?flights")
+_ENDS = re.compile(r"Fiyat analizleri|Fiyatları takip et|Tercih edebil|Diğer (?:gidiş )?uçuş|Price insights|Track prices|Other (?:departing )?flights")
 _HEAD = re.compile(r"(Tek yön|Gidiş dönüş|Çok şehirli|One way|Round trip|Multi-city)\s+(\d)\s+(Premium ekonomi|Ekonomi|Business|First|Birinci sınıf|Premium economy|Economy)")
 
 
