@@ -256,15 +256,15 @@ def reader(delay: float = 0.0):
         end = {"action": "done", "text": "oldu"}
         say = ""
         if "Kule" in said:
-            acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"}, c("Kat sayısı"), {"action": "press", "keys": "4"},
-                    {"action": "press", "keys": "enter"}, c("Taş"), c("Havuz"), c("Kaydet"), end]
+            acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"},
+                    {"action": "select", "element": find(view, "Kat sayısı"), "text": "4"}, c("Taş"), {"action": "uncheck", "element": find(view, "Havuz")}, c("Kaydet"), end]
         elif "Malzeme" in said:
             there = find(view, "Meşe parke")
             acts = [c("Meşe parke"), end] if there is not None else [{"action": "clear_and_type", "element": find(view, "Malzeme ara"), "text": "meşe"}]
         elif "Proje adına" in said:
             acts = [{"action": "type", "element": find(view, "Proje adı"), "text": "Villa Deneme"}, end]
         elif "Kat sayısını" in said:
-            acts = [c("Kat sayısı"), {"action": "press", "keys": "3"}, {"action": "press", "keys": "enter"}, end]
+            acts = [{"action": "select", "element": find(view, "Kat sayısı"), "text": "3"}, end]
         elif "ahşap" in said:
             acts = [c("Ahşap"), end]
         elif "Havuz" in said:

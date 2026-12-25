@@ -168,6 +168,34 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual(sum(n == "clear_and_type" or n == "type_text" for n, _w in d.hands.did), 1, d.hands.did)
 
+    def test_moves_are_understood_however_they_are_written(self):
+        self.assertEqual({k: v for k, v in sky.tidy({"action": "drag", "from": 18, "to": {"element": 19}}).items() if "element" in k}, {"element": 18, "to_element": 19})
+        self.assertEqual(sky.tidy({"action": "press", "keys": ["ctrl", "t"]})["keys"], "ctrl+t")
+        self.assertEqual(sky.tidy({"action": "scroll", "amount": 1000})["amount"], 20)
+        self.assertIsNone(sky.tidy("click"))
+
+    def test_a_box_is_set_not_toggled(self):
+        d = self.desk(["Havuz"], {"actions": [{"action": "check", "element": 1}, {"action": "done", "text": "zaten"}]}, {"actions": [{"action": "done"}]})
+        real = d.look
+        d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], value="on")), got)[1])(real())
+        d.s.tell("havuz da olsun bence")
+        d.idle()
+        self.assertEqual(d.hands.did, [])
+
+    def test_going_round_ends_in_a_question(self):
+        d = self.desk(["Liste"], *[{"actions": [{"action": "click", "element": 1}]}] * 9)
+        d.s.tell("listeden birini seçer misin")
+        d.idle()
+        self.assertEqual(len(d.hands.did), 4)
+        self.assertIn("Başka türlü", d.said[-1])
+
+    def test_nothing_is_typed_when_the_field_was_not_reached(self):
+        d = self.desk(["Ad"], {"actions": [{"action": "clear_and_type", "element": 1, "text": "Kule"}]}, {"actions": [{"action": "fail", "text": "olmadı"}]})
+        d.hands.click = lambda *_a, **_k: False
+        d.s.tell("adı Kule yapar mısın")
+        d.idle()
+        self.assertEqual(d.hands.did, [])
+
     def test_a_silent_button_is_pressed_once(self):
         press = {"actions": [{"action": "click", "element": 1}]}
         d = self.desk(["Listeye ekle"], press, press, press)

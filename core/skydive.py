@@ -243,12 +243,39 @@ def moves_in(raw: str, taken: int = 0) -> tuple[list[dict], dict]:
     return out[taken:], head
 
 
+def tidy(d) -> dict | None:
+    """A move as the hands know it. Models name the same thing differently ("from"/"to", {"element": 3} inside "to")."""
+    if not isinstance(d, dict):
+        return None
+    d = dict(d)
+
+    def number(v):
+        if isinstance(v, dict):
+            v = v.get("element", v.get("id"))
+        return v if isinstance(v, int) or isinstance(v, str) and v.isdigit() else None
+    for mine, theirs in (("element", ("from", "from_element", "source", "id", "target")), ("to_element", ("to", "destination", "target_element"))):
+        if number(d.get(mine)) is None:
+            d.pop(mine, None)
+            d.update(next(({mine: number(d[k])} for k in theirs if number(d.get(k)) is not None), {}))
+    if d.get("action") in ("press", "hotkey") and not d.get("keys"):
+        d["keys"] = d.get("key") or d.get("text") or ""
+    if isinstance(d.get("keys"), list):
+        d["keys"] = "+".join(map(str, d["keys"]))
+    if d.get("action") == "scroll":
+        try:
+            d["amount"] = max(1, min(20, int(d.get("amount") or 5)))
+        except (TypeError, ValueError):
+            d["amount"] = 5
+    return d
+
+
 SYSTEM = (
     "Sen FRIDAY'in Skydive modusun: kullanıcı konuşurken onun bilgisayarını fare ve klavyeyle anında kullanıyorsun. "
     "Ekran görüntüsünü (kontroller kutu ve id ile işaretli) ve kontrol listesini görüyorsun; görüntü {w}x{h}.\n"
     "- Hızlı ol: 'thought' en çok 8 kelime. Emin olduğun hamleleri tek cevapta sırala (en çok {batch}). Boş alanları yazma.\n"
     "- Hamleler: {actions}. Hedef 'element': id; listede yoksa 'x','y' piksel. type/clear_and_type/go_url/open_app/switch_window 'text' alır, "
-    "press 'keys' (ör. ctrl+t; listeden seçerken aç, seçeneğin adını yaz, enter), scroll 'direction' ve 'amount'. Kısayollar: {shortcuts}\n"
+    "press 'keys' (ör. ctrl+t), scroll 'direction' ve 'amount', drag 'element' ve 'to_element'. Açılır listeden (combobox) seçmek tek hamledir: "
+    "{{\"action\":\"select\",\"element\":id,\"text\":\"seçenek\"}}. Kutuyu işaretlemek check, işaretini kaldırmak uncheck. Kısayollar: {shortcuts}\n"
     "- GÖSTERME: kullanıcı nasıl yapıldığını, neyin nerede olduğunu soruyorsa ya da göstermeni istiyorsa tıklama; "
     "{{\"action\":\"point\",\"element\":id,\"shape\":\"circle|box|arrow|note\",\"text\":\"kısa not\"}} ile işaretle. Birkaç adımlıysa yalnız sıradaki "
     "adımı işaretle ve ardından {{\"action\":\"await_user\"}} yaz; o yapınca yeni ekranı göreceksin.\n"
@@ -261,7 +288,7 @@ SYSTEM = (
     "Karar gerekiyorsa ask_user, olmuyorsa fail (ikisinde de text).\n"
     "Sadece JSON: {{\"say\":\"\",\"thought\":\"\",\"actions\":[{{\"action\":\"click\",\"element\":12}}]}}"
 )
-_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("point", "await_user")
+_MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("select", "check", "uncheck", "point", "await_user")
 _HARMLESS = ("point", "await_user", "wait", "done", "ask_user", "fail")
 
 
@@ -353,6 +380,47 @@ class Pilot(sa.ScreenAgent):
             at = self._again(at, before, now)
         return None, view
 
+    def _choose(self, n, action, d, el, label, thought):
+        """An option of a drop-down list, or a box ticked or not: the state is read, set, and read again."""
+        read, hands = self.session.read, self.hands
+        text = str(d.get("text") or "").strip()
+
+        def now():
+            return self._again(el, self._chosen_in, read())
+        if action == "select":
+            if not text:
+                return sa.Step(n, action, thought, label, ok=False, note="hangi seçenek olduğu yok")
+            if plain(el.value) == plain(text):
+                return sa.Step(n, action, thought, label, note=f"zaten {text}")
+            if not self._gate({**d, "action": "click"}, f"{label} {text}", thought):
+                raise sa.Stopped("Onay verilmedi — durdum.")
+            act = self._act(hands.click, el)
+            if act is not None and not act:
+                return sa.Step(n, action, thought, label, ok=False, note=str(act)[:120])
+            time.sleep(0.15)
+            seen = read()
+            option = [e for e in seen.elements if plain(e.name) == plain(text) and e.role in ("listitem", "menuitem", "other") and e.eid != el.eid]
+            if len(option) == 1 and not self.session.covered(option[0], seen):
+                self._act(hands.click, option[0])
+            else:
+                self._act(hands.press, text) if len(text) == 1 and text.isalnum() and text.isascii() else self._act(hands.type_text, text)
+                self._act(hands.press, "enter")
+            time.sleep(0.08)
+            got = now()
+            ok = got is None or not got.value or plain(got.value) == plain(text)
+            return sa.Step(n, action, thought, label, ok=ok, note=f"seçildi: {text}" if ok else f"seçilemedi; şu an {got.value!r}", text=text)
+        want = action == "check"
+        is_on = el.value in ("on", "selected")
+        if el.value in ("on", "off", "selected") and is_on == want:
+            return sa.Step(n, action, thought, label, note="zaten öyle")
+        if not self._gate({**d, "action": "click", "_role": el.role}, label, thought):
+            raise sa.Stopped("Onay verilmedi — durdum.")
+        act = self._act(hands.click, el)
+        self.after_act("click")
+        return sa.Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
+
+    _chosen_in = None
+
     def _do(self, n, action, d, view, mapping, thought):
         if action == "go_url":
             url = address(d.get("text"))
@@ -376,6 +444,12 @@ class Pilot(sa.ScreenAgent):
             over = self.session.covered(el, view) if el is not None else ""
             if over:
                 return sa.Step(n, action, thought, label, ok=False, note=f"üstünü {over} örtüyor; basılmadı, önce görünür bir yere getir")
+        if action in ("select", "check", "uncheck"):
+            el, label = self._target(view, d, mapping)
+            if el is None or not hasattr(el, "eid"):
+                return sa.Step(n, action, thought, label, ok=False, note="bunun için listeden bir 'element' gerekir")
+            self._chosen_in = view
+            return self._choose(n, action, d, el, label, thought)
         if action in ("press", "type", "clear_and_type", "hold_key") and d.get("element") is None and self.session.in_a_terminal():
             return sa.Step(n, action, thought, str(d.get("keys") or "yazı"), ok=False, note="önde komut penceresi var; oraya kendiliğimden tuş göndermem")
         if action in ("type", "clear_and_type") and d.get("element") is None and d.get("x") is None:
@@ -875,7 +949,7 @@ class Session:
                     spoke = True
                     self.show("answer", {"text": head["say"]})
                     self._say(head["say"])
-                for d in got:
+                for d in map(tidy, got):
                     action = d.get("action") if isinstance(d, dict) else None
                     if action == "hotkey":
                         action = d["action"] = "press"
@@ -899,6 +973,8 @@ class Session:
                         self._wait_for_answer(before)
                         broken = True
                         continue
+                    if self._going_round(view, d, mapping):
+                        return self._finish("ask_user", "Aynı yeri birkaç kez denedim, olmadı. Başka türlü tarif eder misin patron?")
                     if self._pressed_in_vain(view, d, mapping):
                         return self._finish("ask_user", "Bastım patron, ama ekranda değişen bir şey görmedim. Bir daha basayım mı?")
                     self._status("working", head.get("thought") or _what(d, view))
@@ -951,6 +1027,13 @@ class Session:
             if getattr(self.read(), "digest", "") != before:
                 return
             time.sleep(0.1)
+
+    def _going_round(self, view, d: dict, mapping: dict) -> bool:
+        """The same control for the fifth time within a few moves: opening and closing one list is not progress."""
+        if d.get("element") is None or d.get("action") in ("scroll", "wait"):
+            return False
+        label = self.pilot._target(view, d, mapping)[1]
+        return bool(label) and sum(s.action == d["action"] and s.target == label for s in self.pilot.history[-10:]) >= 4
 
     def _pressed_in_vain(self, view, d: dict, mapping: dict) -> bool:
         """The very same button again, after a press that went through and showed nothing: it may well have worked ("Ekle"), so a
@@ -1037,6 +1120,9 @@ def _covered(el, view) -> str:
     from core import screenview
     if not getattr(view, "pid", 0) or str(view.app).lower().startswith("applicationframehost"):     # a store app's window belongs to another process
         return ""
+    from core import screenact
+    if not screenact._on_screen(*el.center):              # the window reaches past the edge of the monitor
+        return TASKBAR
     pid = screenview.window_pid_at(*el.center)
     if not pid or pid == view.pid or screenview.is_own_pid(pid):
         return ""
@@ -1093,7 +1179,7 @@ class _Blank:
 def _what(d: dict, view) -> str:
     el = next((e.label for e in getattr(view, "elements", []) if e.eid == d.get("element")), "")
     word = {"click": "Tıklıyorum", "type": "Yazıyorum", "clear_and_type": "Yazıyorum", "press": "Tuş", "scroll": "Kaydırıyorum", "open_app": "Açıyorum",
-            "go_url": "Gidiyorum", "drag": "Sürüklüyorum", "switch_window": "Geçiyorum"}.get(d.get("action"), "Çalışıyorum")
+            "go_url": "Gidiyorum", "drag": "Sürüklüyorum", "switch_window": "Geçiyorum", "select": "Seçiyorum", "check": "İşaretliyorum", "uncheck": "İşaretini kaldırıyorum"}.get(d.get("action"), "Çalışıyorum")
     return f"{word}: {el or d.get('text') or d.get('keys')}"[:90] if el or d.get("text") or d.get("keys") else word
 
 

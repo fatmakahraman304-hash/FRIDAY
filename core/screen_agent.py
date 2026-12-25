@@ -734,7 +734,9 @@ class ScreenAgent:
                 raise Stopped("Onay verilmedi — durdum.")
             if action == "clear_and_type":
                 if target is not None:
-                    self._act(hands.click, target)
+                    act = self._act(hands.click, target)
+                    if act is not None and not act:      # not in the field: Ctrl+A and the words would go to whatever has the keyboard
+                        return Step(n, action, thought, label, ok=False, note=("alana girilemedi; yazılmadı: " + str(act))[:160])
                 self._act(hands.press, "ctrl+a")
                 act = self._act(hands.type_text, text)
             elif target is not None:
