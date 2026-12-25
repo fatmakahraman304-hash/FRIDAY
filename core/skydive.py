@@ -376,7 +376,7 @@ class Pilot(sa.ScreenAgent):
                       target=Point(l + w // 2, t + h // 2, origin="window", label="sayfa"))
             self._slid = True
             self._remember_mouse()
-            before, now = now, self.session.still()
+            before, now = now, self.session.still(now)
             at = self._again(at, before, now)
         return None, view
 
@@ -645,9 +645,13 @@ class Session:
         from core import screenview
         return screenview.look()
 
-    def still(self):
-        """...once they have stopped sliding."""
+    def still(self, before=None):
+        """...once they have begun to slide (a page answers the wheel a moment late) and have stopped."""
         view, end = self.read(), time.monotonic() + 1.5
+        late = time.monotonic() + 0.5
+        while before is not None and time.monotonic() < late and [e.rect for e in view.elements] == [e.rect for e in before.elements]:
+            time.sleep(0.04)
+            view = self.read()
         while time.monotonic() < end:
             time.sleep(0.05)
             again = self.read()
@@ -883,8 +887,13 @@ class Session:
             self._heard_at = 0.0
 
     def _words_block(self) -> str:
-        lines = [f"- {w} (biten iş)" for w in self.past] + [f"- {w}" for w in self.words[-6:-1]]
-        return (("ÖNCEKİ SÖZLERİ:\n" + "\n".join(lines) + "\n") if lines else "") + f"KULLANICININ SON SÖZÜ: {self.words[-1]}"
+        old = "; ".join(self.past)
+        lines = [f"- {w}" for w in self.words[:-1][-5:]]
+        now = self.words[-1]
+        parts = [p.strip() for p in re.split(r"\s*[,;]\s*(?:sonra |ve )?|\s+(?:ve sonra|sonra)\s+", now) if p.strip()]
+        todo = "\nPARÇALARI: " + " | ".join(f"{i}) {p}" for i, p in enumerate(parts, 1)) if len(parts) > 2 else ""
+        return ((f"BİTMİŞ ESKİ İŞLER (yalnız 'onu', 'şunu' gibi sözleri anlaman için; bunları YAPMA): {old}\n" if old else "")
+                + ("BU İŞTE ÖNCEKİ SÖZLERİ:\n" + "\n".join(lines) + "\n" if lines else "") + f"KULLANICININ SON SÖZÜ: {now}{todo}")
 
     def _extra(self) -> str:
         p, parts = self.pilot, []
@@ -973,13 +982,18 @@ class Session:
                         self._wait_for_answer(view)
                         broken = True
                         continue
+                    so = self._already_so(view, d, mapping)
+                    if so:
+                        p.history.append(sa.Step(len(p.history) + 1, action, target=so, note="zaten öyle"))
+                        did.append(p.history[-1])
+                        continue
                     if self._going_round(view, d, mapping):
                         return self._finish("ask_user", "Aynı yeri birkaç kez denedim, olmadı. Başka türlü tarif eder misin patron?")
                     if self._pressed_in_vain(view, d, mapping):
                         return self._finish("ask_user", "Bastım patron, ama ekranda değişen bir şey görmedim. Bir daha basayım mı?")
                     self._status("working", head.get("thought") or _what(d, view))
                     step = p._do(len(p.history) + 1, action, d, view, mapping, head.get("thought", ""))
-                    self.log(f"SYS: 🪂 Skydive · {action} {step.target}"[:160])
+                    self.log(f"SYS: 🪂 Skydive · {action} {step.target}{'' if step.ok else ' — olmadı: ' + step.note}"[:200])
                     p.history.append(step)
                     did.append(step)
                     p._remember_mouse()
@@ -991,6 +1005,8 @@ class Session:
                 if silent >= 3:
                     return self._finish("fail", "Şu an düşünemiyorum; model cevap vermedi. Kısa komutları yine yaparım.")
                 continue
+            if did and all(s.note.startswith("zaten") for s in did) and not broken:
+                return self._finish("done", "", spoke)    # she would only do again what already stands
             silent = 0 if did or last is not None else silent + 1
             if silent >= 3:
                 return self._finish("fail", "Bunu nasıl yapacağımı çıkaramadım; başka türlü söyler misin?")
@@ -1029,6 +1045,19 @@ class Session:
             if names(self.read()) != before:
                 return
             time.sleep(0.1)
+
+    def _already_so(self, view, d: dict, mapping: dict) -> str:
+        """The control's name when the move would only repeat what this job has done: the text stands in the field, the box was
+        clicked and has its answer. A second click would undo the first."""
+        if d.get("element") is None or d.get("action") not in ("click", "clear_and_type", "type"):
+            return ""
+        el, label = self.pilot._target(view, d, mapping)
+        role = getattr(el, "role", "")
+        before = [s for s in self.pilot.history if s.ok and s.target == label and not s.note.startswith("zaten")]
+        if d["action"] == "click":
+            mine = role == "radio" and el.value == "selected" or role == "checkbox" and any(s.action in ("click", "check", "uncheck") for s in before)
+            return label if mine else ""
+        return label if d.get("text") and role == "edit" and el.value.strip() == str(d["text"]).strip() and any(s.text for s in before) else ""
 
     def _going_round(self, view, d: dict, mapping: dict) -> bool:
         """The same control for the fifth time within a few moves: opening and closing one list is not progress."""

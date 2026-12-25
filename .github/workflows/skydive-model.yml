@@ -35,6 +35,8 @@ jobs:
           Start-Process D:\ol\bin\ollama.exe serve -WindowStyle Hidden -RedirectStandardError D:\ol\log.txt
           Start-Sleep 5
           foreach ($m in 'gemma4:e4b','gemma3:4b','qwen3:4b') { D:\ol\bin\ollama.exe pull $m 2>$null; if ($LASTEXITCODE -eq 0) { "model: $m"; break } }
-          python tools/skydive_bench.py --own-profile --ollama $m --need 10
+          $bad = 0                 # three times: one good run may be luck
+          foreach ($i in 1..3) { "=== $i. koşu"; python tools/skydive_bench.py --own-profile --ollama $m --need 11; if ($LASTEXITCODE -ne 0) { $bad++ } }
+          exit $bad
         env:                       # one step: the runner ends what a step leaves running
           QT_QPA_PLATFORM: windows

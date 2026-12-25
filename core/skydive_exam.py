@@ -86,6 +86,9 @@ TASKS = (
 )
 
 
+PRESSES = {"adıyla düğme": {"onizle"}, "iki iş bir cümlede": {"ekle"}, "aşağıda bulma": {"arsiv"}, "uzun iş": {"kaydet"}}
+
+
 class Page:
     def __init__(self, own_profile: bool = False):
         self.state: dict = {}
@@ -186,6 +189,7 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
         if out.why:
             return out
         time.sleep(1.0)
+        asked_for: set = set()
         s = make_session(show, lambda text: seen.__setitem__("said", seen["said"] + " " + text))
         for t in tasks:
             if stop is not None and stop.is_set():
@@ -213,8 +217,15 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
             time.sleep(0.35)
             if done and not t.passed(page.state, seen):
                 done = 0.0
+            asked_for |= PRESSES.get(t.name, set())
+            strange = set(page.state.get("clicks", ())) - asked_for
+            if strange:                                    # right, but she also pressed what nobody asked for
+                done = 0.0
+                asked_for |= strange
             row = Row(t.name, bool(done), done or time.monotonic() - at, 0, s.timings[firsts] if len(s.timings) > firsts else 0.0,
                       "" if done else "; ".join(f"{h.action} {h.target} {h.note}".strip() for h in s.pilot.history[-3:])[:160] or "hiç hamle yapmadı")
+            if strange:
+                row.note = "istenmeyen düğmeye bastı: " + ", ".join(sorted(strange))
             row.moves = len(s.pilot.history)
             out.rows.append(row)
             if on_row:

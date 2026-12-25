@@ -182,6 +182,25 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual(d.hands.did, [])
 
+    def test_what_was_done_is_not_undone(self):
+        press = {"actions": [{"action": "click", "element": 1}]}
+        d = self.desk(["Havuz"], press, press, press)
+        real = d.look
+        d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], role="checkbox", value="off")), got)[1])(real())
+        d.s.tell("havuzu kaldırır mısın oradan")
+        d.idle()
+        self.assertEqual(d.hands.did, [("click", "Havuz")])
+        self.assertEqual(len(d.asked), 2)
+
+    def test_an_old_job_is_marked_as_done(self):
+        d = self.desk(["A"])
+        d.s.tell("arşive taşır mısın şunu")
+        d.idle()
+        d.s.tell("adı Kule olsun, katı 4 olsun, sonra kaydet")
+        d.idle()
+        self.assertIn("bunları YAPMA): arşive taşır mısın şunu", d.asked[-1])
+        self.assertIn("3) kaydet", d.asked[-1])
+
     def test_going_round_ends_in_a_question(self):
         d = self.desk(["Liste"], *[{"actions": [{"action": "click", "element": 1}]}] * 9)
         d.s.tell("listeden birini seçer misin")
