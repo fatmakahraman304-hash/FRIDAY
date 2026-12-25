@@ -151,6 +151,10 @@ def _hearing(_tmp):
     need(gemini.live_model() == c and again, f"en iyi anlayana geçmedi: {seen[-1]}")
     need("sözü kesti" in seen[-1] and "kapalı" in seen[-1], f"sonuç eksik: {seen[-1]}")
     need("gemini-4-live" in use("hearing", {"action": "status"}), "durum söylemedi")
+    with patch.object(hearing, "read_aloud", lambda _p, stop: stop.wait(5) and []):
+        need("[STARTED]" in use("hearing", {"action": "test"}, player), "araçla başlamadı")
+        need("durdurdum" in use("hearing", {"action": "stop"}), "araçla durmadı")
+        hearing._running["thread"].join(5)
     use("hearing", {"action": "reset"})
     need(gemini.live_model() == a, "eski sıraya dönmedi")
     return True, "dört modelden en iyi anlayanı seçti ve ona geçti; kapalı olanı söyledi"
