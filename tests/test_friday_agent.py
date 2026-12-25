@@ -356,17 +356,30 @@ class AdvancedAgentReliabilityTest(unittest.TestCase):
             self.assertNotIn("MY_REFRESH_TOKEN", env)
             self.assertIn("PATH", env)
 
-    def test_finish_is_blocked_until_code_is_tested(self):
-        with tempfile.TemporaryDirectory() as temp:
-            brain = ScriptedBrain([
-                ("", [call("write_file", path="app.py", content="x=1\n")], None),
-                ("", [call("finish", summary="Bitti")], None),
-                ("", [call("finish", summary="Bitti")], None),
-                ("", [call("finish", summary="Bitti")], None),
-            ])
-            with self.assertRaisesRegex(RuntimeError, "test etmeden"):
-                ja.run(Path(temp), "Python yaz", log=lambda _: None, brain_list=[brain])
-            self.assertIn("test, derleme", str(brain.seen[2]).lower())
+    def unwilling(self, files, name="Bitti"):
+        """A model that writes these files and then only wants to be done. (what came of it, the brain)"""
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        brain = ScriptedBrain([("", [call("write_file", path=p, content=c) for p, c in files.items()], None)]
+                              + [("", [call("finish", summary=name)], None) for _ in range(3)])
+        try:
+            return ja.run(Path(temp.name), "Python yaz", log=lambda _: None, brain_list=[brain]), brain
+        except RuntimeError as exc:
+            return exc, brain
+
+    def test_a_model_that_will_not_try_its_code_has_it_tried_by_friday(self):
+        """25.12.2026: a model said 'finish' three times without running a one-file program that was right; the work was thrown away."""
+        said, brain = self.unwilling({"main.py": "print(6 * 7)\n"})
+        self.assertIn("test, derleme", str(brain.seen[2]).lower())            # first it is asked
+        self.assertIn("42", str(brain.seen[3]))                               # then it is shown what the program did
+        self.assertIn("FRIDAY kendisi çalıştırdı", str(said))
+        self.assertIn("Bitti", str(said))
+
+    def test_finish_is_blocked_while_the_code_does_not_work_or_cannot_be_tried(self):
+        for files in ({"main.py": "raise SystemExit(3)\n"}, {"a.py": "x=1\n", "b.py": "y=2\n"}, {"app.js": "let x = 1\n"},
+                      {"main.py": "print(1)\n", "test_main.py": "import unittest\nclass T(unittest.TestCase):\n    def test(self):\n        self.fail('yanlış')\n"}):
+            with self.subTest(sorted(files)):
+                self.assertRegex(str(self.unwilling(files)[0]), "test etmeden")
 
     def test_test_after_last_edit_allows_finish(self):
         with tempfile.TemporaryDirectory() as temp:
