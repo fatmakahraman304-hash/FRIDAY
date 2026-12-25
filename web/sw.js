@@ -34,7 +34,8 @@ async function gather(html, build) {
   const files = [...html.matchAll(/(?:src|href)="([\w./-]+\.(?:js|css)\?v=[\w.-]+)"/g)].map(m => new URL(m[1], base).href);
   await Promise.all(files.map(async url => {
     if (await cache.match(url)) return;
-    const got = await ask(url, 30000); if (!got.ok) throw new Error(url + ' ' + got.status);
+    const got = await ask(url, 30000).catch(() => later(300).then(() => ask(url, 30000)));      // one broken line is not a missing version
+    if (!got.ok) throw new Error(url + ' ' + got.status);
     await cache.put(url, got);
   }));
   await cache.put(new URL('index.html', base).href, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
