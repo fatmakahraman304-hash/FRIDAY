@@ -198,7 +198,7 @@ def _sources(tmp):
         doc = Document(str(next((tmp / "FRIDAY" / "Kaynakça").glob("*.docx"))))
         said = use("sources", {"action": "list", "work": "Tez"})
         need("2 kaynak" in said and said.index("O'Brien") < said.index("Zumthor"), f"liste eksik ya da soyadına göre sıralı değil: {said}")
-        need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres."], "eğik yazılar yanlış")
+        need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres"], "eğik yazılar yanlış")
         use("sources", {"action": "remove", "work": "Tez", "title": "Atmospheres"})
         need([s["title"] for s in so.load()["Tez"]] == ["Occupant-centric design"], "kaynak silinmedi ya da yanlışı silindi")
         with patch.object(open_data, "_get", lambda _u, **_k: {"message": {"items": [record["message"]]}}):

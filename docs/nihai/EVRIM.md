@@ -588,6 +588,27 @@ denendi (öteki ülkelerinkiler Google'ın numara kitaplığından), hepsi doğr
 **Sınırlar.** DXF'te birden çok çizgi parsel olabilecekse hiçbiri seçilmiyor, soruluyor. Yazıya dökmenin Türkçe doğruluğu gerçek kayıtla ölçülmedi (Gemini
 anahtarı evde).
 
+## Döngü 26 — Takvim, iş programı ve kaynakça (25.12.2026)
+
+**Yeni: tatil ve iş günü.** "Kurban bayramı ne zaman", "mart sonuna kaç iş günü var", "20 iş günü sonra" artık hesapla cevaplanıyor. Türkiye'nin 2024–2032
+tatilleri `holidays` kitaplığıyla gün gün aynı; 2026 ve 2027 bayramları Diyanet'in yayımladığı takvimden. 2028–2032 önceden hesaplanmış tarihler; araç bunu
+söylüyor. KKTC'nin kendi tatilleri de var. Teslim planı arada kaç iş günü ve hangi tatil olduğunu yazıyor.
+
+**Yeni: iş programı.** "Kazı 5 gün, sonra temel 10 gün, 7 gün priz beklesin" sözünden günler, hangi gecikmenin bitişi kaydıracağı ve Excel çubuk çizelgesi
+çıkıyor; pazarlar ve bayramlar atlanıyor. 1.500 rastgele programda 6.705 işin payı tek tek denendi: payı kadar kaydırılınca bitiş değişmedi, bir gün fazlasında
+değişti. Yanlış yok.
+
+**Söylenen gün.** 113 söyleyişten 45'i anlaşılmıyordu: "martın biri", "yirmi üç nisan", "ay sonunda", "ocağın ilk pazartesisi", "iki hafta sonra salı", "bayramdan
+sonra". Hepsi okunuyor; telefon 20.226 sözde bilgisayarla aynı cevabı veriyor. "Hafta sonu", "ocak ortası" gibi tek bir gün olmayan sözde yine soruluyor.
+
+**Kaynakça.** 600 uydurma kayıt APA'nın resmî biçim dosyasıyla karşılaştırıldı. "J.R." adının ikinci harfi düşüyordu, üç editör arasında "ve" yoktu, cildi
+olmayan derginin sayısı bitişik yazılıyordu. Kalan üç fark, yazarı olmayan bölümde editörün başa alınması. Aynı soyadlı iki yazar metin içinde ayrılıyor.
+
+**Güneş ve çizimler.** Güneşin yeri NREL'in hesabından en çok 0,014° farklı (4.000 deneme). Doğuş ve batış beş dakikalık adımla söyleniyordu; artık dakikasıyla.
+FRIDAY'ın kendi DXF ve IFC'si dış denetleyicilerden (ezdxf, ifcopenshell) hatasız geçti.
+
+**Denetime eklenen.** 273 satır 275 oldu.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

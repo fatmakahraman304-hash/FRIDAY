@@ -21,3 +21,5 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
 11. **(2 dk) Rölöve.** Telefonda Modüller → Planım → Ölçüler: iki oda yazın, "Metraj Excel"e basın. Dosya laptopta Belgeler / FRIDAY / Rolove içinde açılmalı.
 12. **(3 dk) Çizim ve kayıt.** Elinizdeki bir DXF'i (vaziyet planı olabilir) panele bırakıp "bu çizimde ne var?" deyin; parsel alanını ve kenarlarını kendi
     bildiğinizle karşılaştırın. Bir ses kaydı verip "bunu yazıya dök" deyin; Türkçesine bakın.
+13. **(2 dk) Takvim ve iş programı.** "Kurban bayramı ne zaman?" deyin. Sonra "Kazı 5 gün, sonra temel 10 gün, sonra kolonlar 8 gün; 1 Mart'ta başlıyoruz" deyin,
+    "temel 3 gün gecikti, bitiş kayar mı?" diye sorun ve "programı Excel yap" deyin.

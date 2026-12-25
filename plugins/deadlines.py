@@ -40,6 +40,17 @@ def _show(player, title: str, text: str) -> None:
         player.show_content(title, text)
 
 
+def _days_off(today, day) -> str:
+    """What stands between now and the day that is easily forgotten: the working days, and a feast."""
+    from core import workdays as wd
+    if (day - today).days > 730:
+        return ""
+    where = wd.land()
+    lost = [r for y in range(today.year, day.year + 1) for r in wd.spans(y, where) if r[2] >= today and r[1] <= day]
+    text = f"\nArada {wd.count(today, day, where)} iş günü var"
+    return text + (": " + ", ".join(f"{n} {a.day}{f'–{b.day}' if b > a else ''}.{b.month:02d}" for n, a, b in lost[:6]) + " tatil." if lost else ".")
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         from datetime import date
@@ -82,7 +93,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         steps = dl.plan(day, today)
         if not steps:
             return f"{hit}: {dl.left(day, today)}. Araya aşama koyacak gün yok; önce olmazsa olmaz paftaları bitirmek gerekir."
-        text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim"
+        text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim" + _days_off(today, day)
         _show(player, f"{upper(hit)} — ÇALIŞMA PLANI", text)
         return f"{hit} için plan ({dl.left(day, today)}):\n{text}"
     except Exception as exc:
