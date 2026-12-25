@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent.parent
 
 
 def friday_folder() -> Path | None:
-    places = [os.environ.get("FRIDAY_KLASORU"), HERE, r"C:\Murat-MAYK", Path.home() / "FRIDAY"]
+    places = [os.environ.get("FRIDAY_KLASORU"), HERE, Path.home() / "FRIDAY"]
     return next((Path(p) for p in places if p and (Path(p) / "core" / "friday_agent.py").is_file()), None)
 
 
