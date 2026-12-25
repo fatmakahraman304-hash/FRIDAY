@@ -28,7 +28,7 @@ def main() -> int:
     for p in (str(home), str(HERE)):
         if p not in sys.path:
             sys.path.append(p)
-    from code_chat import engine
+    from code_chat import engine, hub
     log = engine.data_dir() / "hata.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:             # pythonw has no console: what goes wrong must land somewhere
@@ -45,7 +45,7 @@ def main() -> int:
 
     class Window(CodeChatView):
         def closeEvent(self, e):
-            if any(s.busy for s in self.live.values()) and QMessageBox.question(
+            if hub.busy() and QMessageBox.question(
                     self, "Kod Ajanı", "Ajan hâlâ çalışıyor. Durdurup kapatayım mı?") != QMessageBox.StandardButton.Yes:
                 e.ignore()
                 return

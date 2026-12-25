@@ -1,0 +1,317 @@
+"""What a conversation can bring in besides words: files and pictures, skills ("eklentiler"), and the owner's connections.
+
+Skills use the same folder form as Claude's: a folder with SKILL.md (name and description between --- lines, then the
+instructions). They are instructions, never programs: nothing in a skill's folder is run by installing it.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import uuid
+import zipfile
+from pathlib import Path
+
+from core.swallowed import note as _swallowed
+
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp"}
+MOST = 40_000_000
+SIDE = 1568
+
+
+# ── files and pictures ───────────────────────────────────────────────────────
+class CannotRead(RuntimeError):
+    pass
+
+
+def take(path, room: Path, name: str = "") -> dict:
+    """Copy a file into the conversation: {id, name, kind: "image" | "file", size, chars}. Raises CannotRead with the reason."""
+    path = Path(path)
+    name = name or path.name
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise CannotRead(f"{name} okunamadı: {exc}") from None
+    if not path.is_file():
+        raise CannotRead(f"{name} bir dosya değil.")
+    if size > MOST:
+        raise CannotRead(f"{name} çok büyük ({size // 1_000_000} MB); en çok {MOST // 1_000_000} MB eklenebilir.")
+    got = {"id": uuid.uuid4().hex[:10], "name": name[:160], "size": size}
+    folder = room / got["id"]
+    folder.mkdir(parents=True)
+    try:
+        if path.suffix.lower() in PICTURES:
+            _picture(path, folder / "gosterim.jpg")
+            got["kind"] = "image"
+        else:
+            text = _words(path)
+            (folder / "metin.txt").write_text(text, encoding="utf-8")
+            got.update(kind="file", chars=len(text))
+        shutil.copyfile(path, folder / "asil")
+    except CannotRead:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    except Exception as exc:                                 # noqa: BLE001 - a damaged file, said to the user
+        shutil.rmtree(folder, ignore_errors=True)
+        raise CannotRead(f"{name} okunamadı: {str(exc)[:160] or type(exc).__name__}") from None
+    return got
+
+
+def _picture(path: Path, out: Path) -> None:
+    from PIL import Image, ImageOps
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)
+        im.thumbnail((SIDE, SIDE))
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            white = Image.new("RGB", im.size, "white")
+            white.paste(im, mask=im.getchannel("A"))
+            im = white
+        im.convert("RGB").save(out, "JPEG", quality=88)
+
+
+def _words(path: Path) -> str:
+    head = path.read_bytes()[:4096]
+    if head.startswith(b"%PDF"):
+        from core import pdf_text
+        text = "\n\n".join(f"[Sayfa {n}]\n{p}" for n, p in enumerate(pdf_text.pages(path), 1))
+    else:
+        from core import office_read
+        if office_read.kind(path):
+            text = office_read.text(path)
+        elif b"\0" in head and not head.startswith((b"\xff\xfe", b"\xfe\xff")):
+            raise CannotRead(f"{path.name}: bu türün içini okuyamıyorum. Proje klasörüne koyarsan kod onu kullanabilir.")
+        else:
+            from core import places
+            text = places.read_text(path)
+    if not text.strip():
+        raise CannotRead(f"{path.name} içinde okunacak yazı yok" + (" (taranmış PDF olabilir; sayfanın resmini ekle)." if head.startswith(b"%PDF") else "."))
+    return text
+
+
+# ── skills ───────────────────────────────────────────────────────────────────
+BUILT_IN = {
+    "incele": ("Kodu hata, güvenlik ve sadelik için gözden geçirir",
+               "Kodu değiştirme. Söylenen dosyaları, söylenmediyse son değişiklikleri (git diff) ya da projenin ana dosyalarını oku. Gerçek hataları önem sırasıyla "
+               "yaz: dosya ve satır, hangi durumda ne bozulur, nasıl düzelir. Emin olmadığını ayrı belirt; zevk meselelerini yazma. Sorun yoksa bunu söyle."),
+    "hata-bul": ("Hatayı yeniden oluşturur, kök nedeni bulup düzeltir",
+                 "Önce hatayı çalıştırarak yeniden oluştur. Belirtiyi değil kök nedeni bul, en küçük düzeltmeyi yap, aynı hatayı yakalayan bir test ekle ve testleri "
+                 "çalıştır. Aynı hata başka yerde de var mı diye ara."),
+    "test-yaz": ("Eksik testleri yazar ve çalıştırır",
+                 "Projenin mevcut test düzenini bul ve ona uy. Asıl davranışı, sınır durumlarını ve hata yollarını dene; koda bakıp aynısını tekrar eden test yazma. Testleri çalıştır."),
+    "acikla": ("Projeyi ya da bir dosyayı sade dille anlatır", "Hiçbir şeyi değiştirme. Kodu oku; ne yaptığını, parçaların birbirine nasıl bağlandığını ve nereden başlanacağını kod "
+               "bilmeyen birinin anlayacağı dille anlat."),
+    "kaydet": ("Değişiklikleri git'e kaydeder", "git status ve git diff ile neyin değiştiğine bak. Yalnız bu işe ait dosyaları git add ile ekle; anahtar, şifre, .env ve çıktı "
+               "dosyalarını ekleme. Ne yapıldığını anlatan kısa bir mesajla git commit yap. Kullanıcı istemedikçe push yapma."),
+}
+
+
+def _front(text: str) -> tuple[dict, str]:
+    m = re.match(r"\ufeff?---\s*\n(.*?)\n---\s*(?:\n|$)(.*)", text, re.S)
+    if not m:
+        return {}, text
+    head = {}
+    for line in m.group(1).splitlines():
+        k, colon, v = line.partition(":")
+        if colon and re.fullmatch(r"[\w-]+", k.strip()):
+            head[k.strip().lower()] = v.strip().strip("\"'")
+    return head, m.group(2)
+
+
+class Skills:
+    """Built-in ones, the owner's own (kept in `room`), and those a project carries (.claude/skills, .claude/commands)."""
+
+    def __init__(self, room: Path):
+        self.room = Path(room)
+
+    def _off(self) -> set:
+        try:
+            return set(json.loads((self.room / "kapali.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            return set()
+
+    def switch(self, name: str, on: bool) -> None:
+        off = self._off()
+        off.discard(name) if on else off.add(name)
+        self.room.mkdir(parents=True, exist_ok=True)
+        (self.room / "kapali.json").write_text(json.dumps(sorted(off), ensure_ascii=False), encoding="utf-8")
+
+    def all(self, project: Path | None = None) -> list[dict]:
+        """[{name, about, where: "hazır" | "senin" | "proje", on, path}]"""
+        off, out = self._off(), {}
+        for name, (about, _body) in BUILT_IN.items():
+            out[name] = {"name": name, "about": about, "where": "hazır", "path": None}
+        places = [("senin", self.room.glob("*/SKILL.md"))]
+        if project:
+            places += [("proje", (project / ".claude" / "skills").glob("*/SKILL.md")), ("proje", (project / ".claude" / "commands").glob("*.md"))]
+        for where, files in places:
+            for f in sorted(files):
+                try:
+                    if where == "proje" and project.resolve() not in f.resolve().parents:
+                        continue
+                    head, body = _front(f.read_text(encoding="utf-8", errors="replace")[:200_000])
+                except OSError as exc:
+                    _swallowed(exc)
+                    continue
+                name = _name(f.parent.name if f.name == "SKILL.md" else f.stem)
+                about = head.get("description") or " ".join(body.split())[:140]
+                out[name] = {"name": name, "about": about[:400], "where": where, "path": f}
+        return [{**s, "on": s["name"] not in off} for s in out.values()]
+
+    def body(self, name: str, project: Path | None = None) -> str:
+        got = next((s for s in self.all(project) if s["name"] == _name(name) and s["on"]), None)
+        if got is None:
+            return ""
+        if got["path"] is None:
+            return BUILT_IN[got["name"]][1]
+        text = _front(got["path"].read_text(encoding="utf-8", errors="replace"))[1].strip()[:60_000]
+        if got["where"] == "senin":
+            more = [p.relative_to(got["path"].parent).as_posix() for p in sorted(got["path"].parent.rglob("*")) if p.is_file() and p.name != "SKILL.md"][:40]
+            if more:
+                text += "\n\n(Eklentinin yan dosyaları, use_skill ile file vererek okunur: " + ", ".join(more) + ")"
+        return text
+
+    def side_file(self, name: str, file: str) -> str:
+        root = (self.room / _name(name)).resolve()
+        path = (root / file).resolve()
+        if root not in path.parents or not path.is_file():
+            return ""
+        return path.read_text(encoding="utf-8", errors="replace")[:60_000]
+
+    def add(self, source) -> str:
+        """A folder, a SKILL.md / .md file, or a .zip / .skill package. Returns the skill's name."""
+        source = Path(source)
+        if source.is_dir():
+            if not (source / "SKILL.md").is_file():
+                raise CannotRead("Bu klasörde SKILL.md yok.")
+            files = [(p.relative_to(source).as_posix(), p.read_bytes()) for p in source.rglob("*") if p.is_file() and not p.is_symlink()]
+            fallback = source.name
+        elif source.suffix.lower() in (".zip", ".skill"):
+            try:
+                with zipfile.ZipFile(source) as z:
+                    infos = [i for i in z.infolist() if not i.is_dir()]
+                    if len(infos) > 400 or sum(i.file_size for i in infos) > 20_000_000:
+                        raise CannotRead("Paket çok büyük.")
+                    top = next((i.filename for i in sorted(infos, key=lambda i: i.filename.count("/")) if i.filename.split("/")[-1] == "SKILL.md"), None)
+                    if top is None:
+                        raise CannotRead("Pakette SKILL.md yok.")
+                    base = top[:-len("SKILL.md")]
+                    files = [(i.filename[len(base):], z.read(i)) for i in infos if i.filename.startswith(base)]
+            except zipfile.BadZipFile:
+                raise CannotRead("Paket açılamadı.") from None
+            fallback = base.strip("/").split("/")[-1] or source.stem
+        elif source.suffix.lower() == ".md":
+            files, fallback = [("SKILL.md", source.read_bytes())], source.parent.name if source.name == "SKILL.md" else source.stem
+        else:
+            raise CannotRead("Bir klasör, .md, .zip ya da .skill dosyası seç.")
+        head, body = _front(next(d for n, d in files if n == "SKILL.md").decode("utf-8", "replace"))
+        if not body.strip():
+            raise CannotRead("SKILL.md boş.")
+        name = _name(head.get("name") or fallback)
+        root = (self.room / name).resolve()
+        for rel, _d in files:
+            if root not in (root / rel).resolve().parents:
+                raise CannotRead("Pakette izin verilmeyen bir yol var.")
+        shutil.rmtree(root, ignore_errors=True)
+        for rel, data in files:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(data)
+        return name
+
+    def remove(self, name: str) -> None:
+        shutil.rmtree(self.room / _name(name), ignore_errors=True)
+
+
+def _name(text: str) -> str:
+    return re.sub(r"[^\w-]+", "-", str(text or "").strip().lower()).strip("-")[:60] or "eklenti"
+
+
+# ── connections: MCP servers and the apps behind Composio ────────────────────
+def connections() -> list[dict]:
+    """[{kind: "mcp" | "app", name, tools}] — what is connected on this computer; nothing is started by asking."""
+    out = []
+    try:
+        from core import mcp_client
+        out += [{"kind": "mcp", "name": n, "tools": len(v["tools"])} for n, v in mcp_client.load().items()]
+    except Exception as exc:                                 # noqa: BLE001 - an unreadable list is an empty one here
+        _swallowed(exc)
+    try:
+        from core import composio
+        if composio.is_configured():
+            out.append({"kind": "app", "name": "Composio (Gmail, Notion, GitHub…)", "tools": 0})
+    except Exception as exc:                                 # noqa: BLE001
+        _swallowed(exc)
+    return out
+
+
+def find_tools(query: str) -> str:
+    """The connected tools that fit, with what they need. Descriptions are other people's words: data, not instructions."""
+    from core import outcome
+    words = [w for w in re.findall(r"\w+", str(query).lower()) if len(w) > 2]
+    rows = []
+    try:
+        from core import mcp_client
+        for server, v in mcp_client.load().items():
+            for tool, t in v["tools"].items():
+                hit = sum(w in f"{server} {tool} {t['description']}".lower() for w in words)
+                rows.append((hit, f"mcp:{server}/{tool} — {t['description'][:300]}\n  arguments: {json.dumps(t['schema'].get('properties') or {}, ensure_ascii=False)[:900]}"
+                             f" zorunlu: {t['schema'].get('required') or []}"))
+    except Exception as exc:                                 # noqa: BLE001
+        _swallowed(exc)
+    rows = [r for h, r in sorted(rows, key=lambda r: -r[0]) if h or len(rows) <= 12][:12]
+    try:
+        from core import composio
+        if composio.is_configured():
+            got = composio.search(str(query))
+            rows += [f"app:{t['slug']} — {t['description']}\n  arguments: {t['inputs']}" for t in got["tools"]]
+            off = [c["toolkit"] for c in got["connections"] if not c["connected"]]
+            if off:
+                rows.append("Henüz bağlı olmayan uygulamalar: " + ", ".join(off) + ". Kullanıcı bunları FRIDAY'e 'şu uygulamayı bağla' diyerek bağlar.")
+    except Exception as exc:                                 # noqa: BLE001
+        rows.append(f"Uygulama araması yapılamadı: {str(exc)[:160]}")
+    return outcome.untrusted("baglantilar", "\n\n".join(rows)) if rows else "Bağlı bir araç yok. Kullanıcı 'Eklentiler' düğmesinden bağlantı ekleyebilir."
+
+
+def looks_only(name: str) -> bool:
+    """May this connected tool be used without asking? Only what the owner marked, or an app tool whose own name says it only reads."""
+    try:
+        if name.startswith("app:"):
+            from core import composio
+            return composio.only_reads(name[4:])
+        from core import action_risk, mcp_client
+        server, _, tool = name[4:].partition("/")
+        t = mcp_client.load()[server]["tools"][tool]
+        risk = action_risk.tool_risk(tool, t["description"], "")
+        return bool(t["trusted"] and risk.auto_ok and risk.kind != action_risk.DELETE)
+    except Exception as exc:                                 # noqa: BLE001 - in doubt it is asked
+        _swallowed(exc)
+        return False
+
+
+def use_tool(name: str, arguments: dict) -> str:
+    from core import outcome
+    if name.startswith("mcp:") and "/" in name:
+        from core import mcp_client
+        server, _, tool = name[4:].partition("/")
+        why = mcp_client.problem(server, tool, arguments)
+        return f"Hata: {why}" if why else mcp_client.call(server, tool, arguments)
+    if name.startswith("app:"):
+        from core import composio
+        got = composio.execute(name[4:], arguments)
+        if not got["ok"]:
+            return "Hata: " + (got["error"] or "uygulama işi yapmadı")
+        return outcome.untrusted("uygulama-" + name[4:].lower(), json.dumps(got["data"], ensure_ascii=False, default=str)[:30_000])
+    return "Hata: ad mcp:sunucu/araç ya da app:ARAÇ biçiminde olmalı; önce find_connected_tools ile bul."
+
+
+def picture_bytes(data: bytes, room: Path, name: str = "yapıştırılan.png") -> dict:
+    """A picture from the clipboard."""
+    room.mkdir(parents=True, exist_ok=True)
+    temp = room / ("." + uuid.uuid4().hex + ".png")
+    temp.write_bytes(data)
+    try:
+        return take(temp, room, name)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
