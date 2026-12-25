@@ -1,11 +1,11 @@
-from core import outcome
+from core import flight_page, outcome
 from core.swallowed import note as _swallowed
 #flight_finder.py
-from urllib.parse import urlencode
 import json
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -98,28 +98,26 @@ def _parse_date(raw: str) -> str:
     return ""
 
 
-_CABIN_CODE: dict[str, str] = {
-    "economy":  "1",
-    "premium":  "2",
-    "business": "3",
-    "first":    "4",
-}
+_CABINS = ("economy", "premium", "business", "first")
+_PAGE_WAIT_S = 24          # a slow line: the list comes some seconds after the page
 
 
-def _build_google_flights_url(
-    origin:      str,
-    destination: str,
-    date:        str,
-    return_date: str | None = None,
-    passengers:  int        = 1,
-    cabin:       str        = "economy",
-) -> str:
-    cabin_code = _CABIN_CODE.get(cabin.lower(), "1")
-    # The sentence carries everything. A fixed "tfs" code used to be sent along; it spelled Istanbul → London,
-    # 15 March 2025, whatever had been asked for.
-    trip = f"Flights from {origin} to {destination} on {date}" + (f" returning {return_date}" if return_date else "")
-    return "https://www.google.com/travel/flights?" + urlencode(
-        {"q": trip, "curr": "TRY", "cabin": cabin_code, "adults": passengers})
+def _open(url: str):
+    """Opens the page and gives back what reads it, None when it did not open. In the owner's Chrome it is a window of its own:
+    "the tab in front" may be another one by the time the list is there."""
+    from core import chrome_bridge
+    if chrome_bridge.available():
+        bridge = chrome_bridge.Bridge.get()
+        bridge.call("open", 60, job="flights", url=url, show=True)
+        return lambda: str((bridge.call("page_text", 30, job="flights") or {}).get("text") or "")
+    from actions.browser_control import browser_control
+    if str(browser_control({"action": "go_to", "url": url}) or "").startswith("status=failed"):
+        return None
+
+    def words() -> str:
+        text = str(browser_control({"action": "get_text"}) or "")
+        return "" if text.startswith("status=failed") else text
+    return words
 
 
 def _search_flights_browser(
@@ -130,19 +128,20 @@ def _search_flights_browser(
     passengers:  int,
     cabin:       str,
 ) -> tuple[str, str]:
-    import time
-    from actions.browser_control import browser_control
-
-    url = _build_google_flights_url(
-        origin, destination, date, return_date, passengers, cabin
-    )
-
+    """The page's words once the list is on it. It used to be read after five seconds, whatever was there."""
+    url = flight_page.address(origin, destination, date, return_date, passengers, cabin)
+    start, end = flight_page.airports(origin), flight_page.airports(destination)
     print(f"[FlightFinder] 🌐 Opening: {url}")
-    browser_control({"action": "go_to", "url": url})
-    time.sleep(5)
-
-    raw = browser_control({"action": "get_text"})
-    return (raw or ""), url
+    words = _open(url)
+    raw, seen, until = "", 0, time.monotonic() + _PAGE_WAIT_S
+    while words and time.monotonic() < until:
+        time.sleep(2)
+        raw = words()
+        now = len(flight_page.read(raw, start, end)["flights"])
+        if now and now == seen:                       # the list has stopped growing
+            break
+        seen = now
+    return raw, url
 
 def _parse_flights_with_gemini(
     raw_text:    str,
@@ -194,6 +193,26 @@ def _price(text) -> float:
         return float("inf")
 
 
+def _said_with_prices(page: dict, return_date: str | None, passengers: int, cabin: str) -> str:
+    """What the page's prices are for, where that is not what was asked. Nothing when the page was not understood that far."""
+    said = []
+    if page.get("way") == "round" and not return_date:
+        said.append("The page shows ROUND TRIP prices although one way was asked for: say so with every price")
+    if page.get("way") == "one" and return_date:
+        said.append("The page shows ONE WAY prices only, the way back is not in them")
+    people = page.get("people") or 0
+    if people and people != min(9, passengers):
+        said.append(f"The prices are for {people} person, not for {passengers}")
+    elif people > 1:
+        said.append(f"The prices are for all {people} people together")
+    names = {"economy": ("ekonomi", "economy"), "premium": ("premium ekonomi", "premium economy"), "business": ("business",), "first": ("first", "birinci sınıf")}
+    if page.get("cabin") and page["cabin"].lower() not in names.get(cabin, ()):
+        said.append(f"The prices are for the class '{page['cabin']}', not for {cabin}")
+    if page.get("lowest"):
+        said.append(f"The lowest price the page names for that day is {page['lowest']} (its 'cheapest' tab)")
+    return "".join(f" {s}." for s in said)
+
+
 def _format_spoken(
     flights:     list[dict],
     origin:      str,
@@ -217,13 +236,13 @@ def _format_spoken(
         price     = f.get("price",     "")
         currency  = f.get("currency",  "")
 
-        stop_str  = "non-stop" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
+        stop_str  = "stops not readable" if stops is None else "non-stop" if stops == 0 else f"{stops} stop{'s' if stops > 1 else ''}"
         price_str = f"{price} {currency}".strip() if price else "price unavailable"
         dur_str   = f", {duration}" if duration else ""
 
         lines.append(
-            f"Option {i}: {airline}, departing {departure}, "
-            f"arriving {arrival}{dur_str}, {stop_str}, {price_str}."
+            f"Option {i}: {airline}, departing {departure}{' from ' + f['from'] if f.get('from') else ''}, "
+            f"arriving {arrival}{' at ' + f['to'] if f.get('to') else ''}{dur_str}, {stop_str}, {price_str}."
         )
 
     # Cheapest — strip non-digits for comparison
@@ -234,8 +253,8 @@ def _format_spoken(
             key=lambda x: _price(x["price"]),
         )
         lines.append(
-            f"The cheapest option is {cheapest.get('airline')} "
-            f"at {cheapest.get('price')} {cheapest.get('currency', '')}."
+            f"The cheapest of the {len(flights)} flights read is {cheapest.get('airline')} at {cheapest.get('departure', '--:--')} "
+            f"for {cheapest.get('price')} {cheapest.get('currency', '')}."
         )
 
     return " ".join(lines)
@@ -269,7 +288,7 @@ def _format_text_report(
     else:
         for i, f in enumerate(flights, 1):
             stops    = f.get("stops", 0)
-            stop_str = "Non-stop" if stops == 0 else f"{stops} stop(s)"
+            stop_str = "N/A" if stops is None else "Non-stop" if stops == 0 else f"{stops} stop(s)"
             lines += [
                 f"Flight {i}:",
                 f"  Airline   : {f.get('airline',   'N/A')}",
@@ -324,7 +343,7 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         return "Please provide a departure date."
 
     # Normalise cabin value
-    if cabin not in _CABIN_CODE:
+    if cabin not in _CABINS:
         cabin = "economy"
 
     date        = _parse_date(date_raw)
@@ -352,13 +371,18 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         )
 
         if not raw_text:
-            return "Could not retrieve flight data. The page may not have loaded."
+            return outcome.failed("flight_finder", "the Google Flights page could not be opened or read")
 
         if speak:
             speak("Analysing the results now.")
 
-        flights = _parse_flights_with_gemini(raw_text, origin, destination, date)
+        page    = flight_page.read(raw_text, flight_page.airports(origin), flight_page.airports(destination))
+        flights = page["flights"]
+        if not flights and page["hours"]:             # there are hours on the page, laid out in a way that is not known
+            flights = _parse_flights_with_gemini(raw_text, origin, destination, date)
         spoken  = _format_spoken(flights, origin, destination, date)
+        about   = _said_with_prices(page, return_date, passengers, cabin) if flights else ""
+        spoken += about
 
         if speak:
             speak(spoken)
@@ -366,7 +390,7 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
         result = outcome.untrusted("web", spoken)
 
         if save and flights:
-            report     = _format_text_report(flights, origin, destination, date, return_date, page_url)
+            report     = _format_text_report(flights, origin, destination, date, return_date, page_url) + about.strip() + "\n"
             saved_path = _save_to_desktop(report, origin, destination)
             result    += f" Results saved to Desktop: {saved_path}"
 
@@ -374,7 +398,7 @@ def flight_finder(parameters: dict, player=None, speak=None) -> str:
 
     except Exception as e:
         print(f"[FlightFinder] ❌ {e}")
-        return f"Flight search failed: {e}"
+        return outcome.failed("flight_finder", str(e) or type(e).__name__)
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────

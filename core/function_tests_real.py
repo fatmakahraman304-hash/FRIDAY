@@ -909,6 +909,13 @@ def t_autocad():
               + ("; DWG'ye çevirme konsolu da hazır" if found.get("console") else ""))
 
 
+def t_autocad_status():
+    said = call("autocad_live", {"action": "status"})
+    if "bulunamadı" in said:                          # not a fault: it is not on this computer, and FRIDAY said so
+        return _r(SKIP, "AutoCAD kurulu değil; FRIDAY bunu doğru söyledi, çizimleri DXF hazırlar")
+    return judge(said, "AutoCAD durumu")
+
+
 def t_autocad_live():
     """With AutoCAD installed: a new drawing, one line drawn through COM, counted, closed without saving."""
     from core.com_apps import WINDOWS, with_app
@@ -1233,7 +1240,7 @@ def tests():
         ("AutoCAD", "Mimari ve AutoCAD", t_autocad),
         ("Mimari kurallar", "Mimari ve AutoCAD", lambda: judge(call("architect", {"action": "rules"}), "Mimari kurallar")),
         ("AutoCAD canlı (çizgi + 3B katı)", "Mimari ve AutoCAD", t_autocad_live),
-        ("AutoCAD durumu", "Mimari ve AutoCAD", lambda: judge(call("autocad_live", {"action": "status"}), "AutoCAD durumu")),
+        ("AutoCAD durumu", "Mimari ve AutoCAD", t_autocad_status),
         ("Photoshop canlı (belge + katman)", "Photoshop", t_photoshop_live),
         ("Photoshop durumu", "Photoshop", lambda: judge(call("photoshop", {"action": "status"}), "Photoshop durumu")),
         ("Photoshop kısayolları", "Photoshop",

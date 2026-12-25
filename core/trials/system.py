@@ -376,17 +376,33 @@ def _new_skill(tmp):
 def _rates(_tmp):
     from actions import flight_finder as ff
     from core import open_data
+    from core import flight_page
     from urllib.parse import parse_qs, urlparse
     with patch.object(open_data, "_get", lambda *_a, **_k: {"amount": 100, "date": "2026-12-21", "rates": {"TRY": 4321.5}}):
         text = use("currency", {"base": "dolar", "targets": "TL", "amount": 100})
     need("100 USD = 4.321,50 TRY" in text, f"kur yanlış: {text}")
-    q = parse_qs(urlparse(ff._build_google_flights_url("Ankara", "İzmir", "2027-01-05")).query)
-    need("Ankara to İzmir on 2027-01-05" in q["q"][0] and "tfs" not in q, f"uçuş araması yanlış yere: {q}")
+    q = parse_qs(urlparse(flight_page.address("Ankara", "Bilinmeyen Köy", "2027-01-05")).query)
+    need(q["q"] == ["Flights from Ankara to Bilinmeyen Köy on 2027-01-05 one way"], f"uçuş araması yanlış yere: {q}")
+    opened = []
+
+    class Page:                                            # the owner's Chrome; made-up flights, laid out as the page lays them out
+        def call(self, op, _wait=0, **say):
+            opened.append((op, say.get("url", "")))
+            return {"text": "Gidiş dönüş\n1\nEkonomi\nEn ucuz\nen düşük: ₺2.100\n08:30\n – \n09:45\nPegasus\n1 sa. 15 dk.\nESB–ADB\nAktarmasız\n54 kg CO2e\n₺2.350\n"
+                            "gidiş dönüş\nTercih edebileceğiniz trenler\n22:47 – 06:37\nAnkara – İzmir\n7 sa. 50 dk.\nAktarmasız\n₺905\ntek yön"}
+    from core import chrome_bridge
+    with patch.object(chrome_bridge, "available", lambda: True), patch.object(chrome_bridge.Bridge, "get", lambda *_a: Page()), \
+            patch.object(ff.time, "sleep", lambda _s: None), patch("core.gemini.call", side_effect=RuntimeError("kota doldu")):
+        said = use("flight_finder", {"origin": "Ankara", "destination": "İzmir", "date": "2099-01-05"})
+    need(opened[0][0] == "open" and "tfs=" in opened[0][1] and "Pegasus, departing 08:30 from ESB, arriving 09:45 at ADB" in said and "₺2.350" in said,
+         f"uçuş sayfası okunamadı: {opened[:1]} {said[:300]}")
+    need("905" not in said, "treni uçak sandı")
+    need("ROUND TRIP" in said, "gidiş dönüş fiyatını tek yön diye söyledi")
     from datetime import datetime
     need(ff._next(5, 1, datetime(2026, 12, 22)) == "2027-01-05" and ff._parse_date("5 Ocak 2027") == "2027-01-05", "tarih yanlış anlaşıldı")
     with patch("core.gemini.text", lambda *_a, **_k: ""):
         need("could not tell" in use("flight_finder", {"origin": "Ankara", "destination": "İzmir", "date": "bilmem ne zaman"}), "anlaşılmayan tarihte bugünü aradı")
-    return True, "100 USD = 4.321,50 TRY; uçuş araması istenen şehir ve tarihle açılıyor"
+    return True, "100 USD = 4.321,50 TRY; uçuş araması istenen yer ve günle açılıyor, sayfa yapay zekâ olmadan okunuyor"
 
 
 @trial("small_tools", "sahte ağ ve oyun mağazası")

@@ -2612,7 +2612,7 @@ class FridayLive:
                 running[name] = self._keep_task(asyncio.create_task(self._kept_going(watcher)))
 
     async def _kept_going(self, watcher) -> None:
-        """A loop that breaks is written down and started again, later each time (30 s … 10 min)."""
+        """A loop that breaks is written down and started again, later each time (1 … 10 min)."""
         pause = 30.0
         while True:
             began = time.monotonic()
