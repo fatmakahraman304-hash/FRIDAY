@@ -10,7 +10,6 @@ H-4  Blender: a model-written script is read before it runs and refused when it 
 from __future__ import annotations
 
 import os
-import sys
 import tempfile
 import time
 import unittest
@@ -67,62 +66,6 @@ class DashboardSessions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r.status_code, 200)
                 r = await c.post("https://test/api/quick", json={"action": "screenshot", "times": "x"}, headers=hdr)
                 self.assertEqual(r.status_code, 200)                     # a bad 'times' is no longer a 500
-
-
-class CodingAgentGate(unittest.TestCase):
-    def setUp(self):
-        import contextlib, io
-        quiet = contextlib.redirect_stdout(io.StringIO())     # the agent prints emoji; a cp1252 console cannot
-        quiet.__enter__()
-        self.addCleanup(quiet.__exit__, None, None, None)
-        from actions import dev_agent
-        self.dev = dev_agent
-        self.tmp = Path(tempfile.mkdtemp())
-        (self.tmp / "main.py").write_text("print(1)\n", encoding="utf-8")
-        dev_agent._GRANTS.clear()
-
-    def test_nothing_runs_or_installs_without_the_users_yes(self):
-        with mock.patch.object(self.dev.subprocess, "run") as run, \
-                mock.patch("core.confirm.request", return_value="I cannot confirm 'x' right now"):
-            out = self.dev._run_project("python main.py", self.tmp)
-            self.assertIn("onay", out)
-            ok, note = self.dev._smoke_run(self.tmp, {"main.py": ""}, {"python": sys.executable})
-            self.assertIsNone(ok)
-            self.assertFalse(self.dev._try_auto_install("No module named 'evil_pkg'", self.tmp))
-        run.assert_not_called()
-
-    def test_install_waits_for_the_press_and_lists_the_packages(self):
-        seen = {}
-
-        def fake_request(key, title, detail, fn):
-            seen["detail"] = detail
-            fn()                                         # the user pressed CONFIRM
-            return "[CONFIRMATION_PENDING] ..."
-        with mock.patch("core.confirm.request", side_effect=fake_request), \
-                mock.patch.object(self.dev.subprocess, "run") as run:
-            run.return_value.returncode = 1              # 'pip show': not installed
-            run.return_value.stdout = run.return_value.stderr = ""
-            self.dev._install_dependencies(["requestz==1.0"], self.tmp)
-        self.assertIn("requestz", seen["detail"])
-        pip = run.call_args_list[-1].args[0]
-        self.assertEqual(pip[-2:], ["--", "requestz==1.0"])  # a name can never be read as an option
-
-    def test_the_program_never_gets_friday_secrets(self):
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "s", "GITHUB_TOKEN": "t", "MY_PASSWORD": "p", "PATH": os.environ.get("PATH", "")}), \
-                mock.patch.object(self.dev, "_approve", return_value=True), \
-                mock.patch.object(self.dev.subprocess, "run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = run.return_value.stderr = ""
-            self.dev._run_project("python main.py", self.tmp)
-            env = run.call_args.kwargs["env"]
-        for k in ("GEMINI_API_KEY", "GITHUB_TOKEN", "MY_PASSWORD"):
-            self.assertNotIn(k, env)
-        self.assertIn("PATH", env)
-
-    def test_bad_package_names_are_refused_before_asking(self):
-        with mock.patch.object(self.dev, "_approve") as approve:
-            self.assertFalse(self.dev._try_auto_install("No module named '--index-url=http://x'", self.tmp))
-        approve.assert_not_called()
 
 
 class BlenderGuard(unittest.TestCase):

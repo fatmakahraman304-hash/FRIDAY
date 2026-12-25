@@ -33,7 +33,7 @@ GROUPS = [
     ("Medya ve görsel", ["youtube_video", "video_player", "generate_image", "web_studio", "video_studio", "gallery", "normal_map"]),
     ("3B ve tasarım", ["site_tools", "site_diary", "survey", "blender_studio", "ifc_model", "camera_scan", "capacity_simulation", "presentation", "work_plan"]),
     ("Plan ve rutin", ["meeting_notes", "reminder", "routines", "todo_list", "deadlines", "day_report", "background_tasks", "protocol", "proactive", "timers", "special_days", "expenses", "flashcards", "habits", "calendar_days"]),
-    ("Kod ve geliştirme", ["dev_agent", "code_helper", "github_develop", "coding_setup", "application_learning"]),
+    ("Kod ve geliştirme", ["dev_agent", "github_develop", "application_learning"]),
     ("Oyun", ["web_studio", "chess", "game_updater"]),
     ("FRIDAY'ın kendisi", ["self_check", "self_update", "work_status", "job_control", "status_report", "capabilities"]),
 ]

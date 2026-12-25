@@ -1,6 +1,6 @@
 """A conversation with FRIDAY's coding agent: write, watch, approve, stop, undo.
 
-core/friday_agent.py does one job from start to finish and forgets it. This module keeps talking: every message
+This is where all of FRIDAY's coding happens, typed on the screen or asked for by voice (actions/dev_agent.py). Every message
 continues the same history, an answer may be just words, and each change can be looked at and taken back.
 
 It uses the agent's own tools, file protection and model ladder. No Qt here: everything that happens is reported to
@@ -53,6 +53,10 @@ SYSTEM = (
     "- Bitince araç çağırmadan yaz: ne yaptığını, nasıl denediğini ve varsa eksik kalanı birkaç cümleyle söyle. "
     "Yalnız tanımlı araçları kullan; yollar proje klasörüne görelidir."
 )
+REVIEW = ("Araç çağırma, yalnız metin yaz. Kıdemli bir geliştirici olarak başka bir modelin yaptığı değişikliği okuyorsun. İsteği yerine getirmeyen "
+          "yerleri, gerçek hataları, kırılacak sınır durumlarını ve güvenlik sorunlarını kısa maddelerle yaz. Zevk meselelerini yazma. Ciddi bir şey yoksa "
+          "yalnız SORUN YOK yaz.\n\nİSTEK:\n{wish}\n\nFARK:\n{diff}")
+SMALL = 15                        # changed lines below which no second model is asked
 PLAN_SYSTEM = ("\n\nŞU AN YALNIZ PLAN KİPİNDESİN: dosya değiştiremez, komut çalıştıramazsın. İncele ve uygulanabilir, "
                "somut bir plan yaz. Kullanıcı planı beğenirse kipi değiştirip 'uygula' diyecek.")
 
@@ -200,6 +204,8 @@ def _workspace(agent, folder: Path):
             old = _bytes(path)                               # a file with Windows line endings keeps them
             if old and b"\r\n" in old and "\r\n" not in content:
                 content = content.replace("\n", "\r\n")
+            if path.suffix.lower() == ".ps1" and not content.isascii() and not content.startswith("\ufeff"):
+                content = "\ufeff" + content                 # without the mark Windows PowerShell reads Turkish letters wrong
             super()._atomic_write(path, content)
 
         def _resolve_python(self, executable):
@@ -243,6 +249,7 @@ class Session:
         self.store = Path(store) if store else data_dir() / "sohbetler"
         self._brains = brains
         self._last_brain = ""
+        self._guide = ""
         self._seeing = False
         self._listening, self._hear, self._hush = None, lambda _p: None, lambda: None
         self._always: set[str] = set()                       # programs approved for the rest of this conversation
@@ -520,13 +527,8 @@ class Session:
         parts = [SYSTEM + (PLAN_SYSTEM if self.mode == PLAN else ""),
                  f"Proje klasörü: {self.folder.name}. İşletim sistemi: {'Windows' if os.name == 'nt' else sys.platform}. "
                  f"Tarih: {time.strftime('%Y-%m-%d')}."]
-        try:
-            from core.code_checks import rules_file
-            rules = rules_file(self.folder)
-            if rules is not None:
-                parts.append(f"Projenin kendi kuralları ({rules.name}):\n" + rules.read_text(encoding="utf-8", errors="replace")[:14000])
-        except OSError as exc:
-            _swallowed(exc)
+        if self._guide:
+            parts.append(self._guide)
         skills = [s for s in self.skills.all(self.folder) if s["on"]]
         if skills:
             parts.append("Eklentiler (use_skill ile okunur):\n" + "\n".join(f"- {s['name']}: {s['about'][:200]}" for s in skills[:40]))
@@ -601,6 +603,11 @@ class Session:
             wire.attach(self._agent, self._look, lambda piece: self._hear(piece), lambda: self._hush())
         agent = self._agent
         agent.reset_cancel()
+        try:
+            from core.code_checks import project_guide
+            self._guide = project_guide(self.folder)[:24_000]             # the project's own rules, how it is run and tested
+        except (OSError, ValueError) as exc:
+            _swallowed(exc)
         ws = _workspace(agent, self.folder)
         brain, stopped = None, False
         try:
@@ -619,9 +626,9 @@ class Session:
         self._state("Modeller hazırlanıyor")
         pool = self._pool()
         if not pool:
-            raise RuntimeError("Kullanılabilir bir kod modeli yok. FRIDAY → Ayarlar → Sağlayıcılar bölümüne ücretsiz bir "
-                               "anahtar (Gemini, NVIDIA, FreeLLMAPI…) ekle.")
-        brain, waited, nudges, refused, repeat, last = pool.pop(0), False, 0, False, 0, ""
+            raise RuntimeError("Kullanılabilir bir kod modeli yok. Soldaki 'Modeller ve eklentiler' penceresine ücretsiz bir "
+                               "NVIDIA anahtarı ya da FRIDAY → Ayarlar'a Gemini anahtarı ekle.")
+        brain, waited, nudges, refused, repeat, last, looked = pool.pop(0), False, 0, False, 0, "", False
         for _step in range(MAX_STEPS):
             self._check()
             agent.SYSTEM = self._prompt()
@@ -682,8 +689,30 @@ class Session:
                 nudges += 1
                 self.history.append({"role": "user", "text": problem})
                 continue
+            if not looked and not refused:
+                looked = True
+                found = self._second_look(ws, brain, pool)
+                if found:
+                    self._item("notice", text="İkinci bir model değişikliğe baktı ve düzeltilecek yer buldu; ajan bakıyor.")
+                    self.history.append({"role": "user", "text": "[Otomatik denetim] Başka bir model farkını okudu ve şunları yazdı:\n" + found
+                                         + "\nGerçek olanları düzelt ve dene, yanlış olanı geç. Sonra sonucu kısaca yaz."})
+                    continue
             return brain.name
         raise RuntimeError(f"{MAX_STEPS} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
+
+    def _second_look(self, ws, brain, pool) -> str:
+        """Another model reads a larger change cold. "" when it found nothing or could not answer: its trouble never holds up the work."""
+        other = next((b for b in pool if b.name != brain.name), None)
+        diff = ws.t_review_changes(max_chars=60_000) if other is not None and ws.originals else ""
+        if sum(line[:1] in "+-" for line in diff.splitlines()) < SMALL:
+            return ""
+        self._state("İkinci göz: " + other.name)
+        wish = next((i["text"] for i in reversed(self.items) if i["kind"] == "user"), "")
+        try:
+            said = str(self._think(other, [{"role": "user", "text": REVIEW.format(wish=wish[:4000], diff=diff)}], quiet=True)[0] or "").strip()
+        except self._agent.BrainError:
+            return ""
+        return "" if not said or re.match(r"\W*SORUN YOK", said.upper()) else said[:4000]
 
     def _more(self) -> list:
         """The chat's own tools, only those that have something to work with now."""

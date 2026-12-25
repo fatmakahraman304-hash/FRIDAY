@@ -43,12 +43,12 @@ MAX_LIMITS = {"memory_mb": 1024, "cpu_seconds": 300, "timeout_seconds": 300,
 
 # tools a plugin can never call: each would give it more than its own permissions
 NEVER_TOOLS = {
-    "computer_control", "computer_settings", "desktop_control", "file_controller", "code_helper",
+    "computer_control", "computer_settings", "desktop_control", "file_controller",
     "dev_agent", "github_develop", "learn_new_skill", "install_package", "self_update",
     "plugin_review", "send_message", "browser_control", "web_agent", "screen_agent",
     "windows_power", "pc_extra", "disk_cleanup", "phone_control", "android_device",
     "send_to_device", "file_to_device", "clipboard_bridge", "background_tasks", "routines",
-    "job_control", "coding_setup", "apps", "smart_home", "wiz_light", "camera_scan", "holo_desk",
+    "job_control", "apps", "smart_home", "wiz_light", "camera_scan", "holo_desk",
 }
 
 _HOST = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")

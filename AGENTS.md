@@ -1,6 +1,7 @@
 # Rules for coding agents working on FRIDAY
 
-The built-in coding agent (`actions/dev_agent.py`) reads this file before every
+Kod Ajanı (`code_chat/`, asked by voice through `actions/dev_agent.py`), where all of
+FRIDAY's coding is done, reads this file before every
 change it makes to this project, and so should any other agent or contributor.
 Each rule below exists because breaking it produced code that looked right,
 passed a syntax check and did nothing when used.

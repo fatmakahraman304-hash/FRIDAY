@@ -49,7 +49,6 @@ ayrılan cihaz · çalan hatırlatma.
 |---|---|
 | `background_tasks` | ✓ İşlem kartı «ARKA PLAN GÖREVİ» |
 | `browser_control` | ✓ İşlem kartı «TARAYICI» |
-| `code_helper` | ✓ İşlem kartı «KOD YARDIMCISI» |
 | `computer_control` | ✓ İşlem kartı «BİLGİSAYAR KONTROLÜ» |
 | `computer_settings` | ✓ Gösterge (ses / parlaklık, değer bilgisayardan okunur) |
 | `desktop_control` | ✓ İşlem kartı «MASAÜSTÜ» |
@@ -104,7 +103,6 @@ ayrılan cihaz · çalan hatırlatma.
 | `care_notes` | — Bir ayarı açıp kapatır; asıl OLAYLAR (USB takıldı, kapı açıldı, sistem uyarısı, hatırlatma) günlük üzerinden zaten kart olur. |
 | `chess` | — Kendi tam ekranını açar; açılışta hologram açılış efekti oynar. |
 | `clipboard_bridge` | ✓ İşlem kartı «PANO GÖNDERİLİYOR» |
-| `coding_setup` | — Ayar / kurulum / teşhis; sonucu konuşarak ve panelde verir. |
 | `control_center` | — Kendi tam ekranını açar; açılışta hologram açılış efekti oynar. |
 | `core_modes` | — Cevap bir metin; içerik panelinde ve sesle veriliyor. Kart aynı şeyi tekrar eder. |
 | `currency` | ✓ İşlem kartı «DÖVİZ» |

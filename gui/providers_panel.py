@@ -146,8 +146,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
     def __init__(self, parent=None):
         super().__init__(parent)
         # Imported HERE, on the click — never at startup. See the class docstring.
-        from memory.config_manager import (get_coding_provider, get_pipeline,
-                                           get_provider_config,
+        from memory.config_manager import (get_pipeline, get_provider_config,
                                            get_provider_mode, get_sidecar_first,
                                            get_sidecar_provider)
         from providers import registry
@@ -279,13 +278,11 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         self._footer.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
 
         # Every value below is a service id — "openai_compat@minimax" — so the
-        # fallback, the coding model and ② THINKING can each be a different
+        # fallback and ② THINKING can each be a different
         # service with settings of its own.
         self._pipe = {slot: self._normalise(sid, slot)
                       for slot, sid in dict(get_pipeline()).items()}
         self._sidecar = self._normalise(get_sidecar_provider(), "llm")
-        coding = get_coding_provider()
-        self._coding = "" if coding in {"claude_code", "codex_cli", "openai_compat@deepseek"} else self._normalise(coding, "llm")
         self._sidecar_first = get_sidecar_first()
         from core.free_models import enabled
         self._free_multi = enabled()
@@ -687,7 +684,6 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             self._body_lay.addWidget(w)
 
         self._body_lay.addWidget(self._sidecar_box_widget())
-        self._body_lay.addWidget(self._coding_box_widget())
         self._body_lay.addStretch(1)
         self._update_footer()
 
@@ -1019,60 +1015,6 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                 "metin kotası bitince durur (çoklu beyin modu açık değilse).", 7, C.TEXT_DIM))
         return w
 
-    def _coding_box_widget(self) -> QWidget:
-        """Which model dev_agent writes code with.
-
-        Separate from background requests because it is the one job where the
-        model makes the most difference and the requests are the longest — a
-        whole source file at a time. Whatever is picked is tried FIRST for code,
-        with Gemini behind it, so a service having a bad day still produces a
-        project instead of nothing."""
-        head = self._label("🛠  KODLAMA", 9, C.PRI, bold=True)
-        w, lay = self._box([head])
-        lay.addWidget(self._label(
-            "Otomatik kodlama: NVIDIA Build → Gemini. NVIDIA API anahtarını "
-            "girmek için NVIDIA'yı seçip API anahtarı alanını doldurun; "
-            "KAYDET VE UYGULA'ya bas. NVIDIA ilk tercihtir.",
-            7, C.TEXT_DIM))
-
-        sid = self._coding
-
-        def fmt(entry, _decl):
-            mark = "🖥" if entry.get("local") else (
-                "☁" if entry.get("local") is False else "  ")
-            tag = entry.get("id")
-            star = "   ★ ilk tercih" if tag == "nvidia" else ""
-            return f"{mark}  {entry['label']} ile kodla{star}"
-
-        self._coding_combo = self._service_combo(
-            "llm", ("Otomatik: NVIDIA → Gemini", ""), fmt)
-        # NVIDIA seçeneği ilk sırada; eski abonelik modelleri gösterilmez.
-        for i in range(self._coding_combo.count()):
-            if (self._coding_combo.itemData(i) or "").endswith("@nvidia"):
-                label = self._coding_combo.itemText(i)
-                value = self._coding_combo.itemData(i)
-                self._coding_combo.removeItem(i)
-                self._coding_combo.insertItem(1, label, value)
-                break
-        self._select(self._coding_combo, sid)
-        self._coding_combo.currentIndexChanged.connect(self._coding_changed)
-        lay.addWidget(self._coding_combo)
-
-        if not sid:
-            lay.addWidget(self._label(
-                "FRIDAY önce NVIDIA Build modellerini kullanır; NVIDIA kullanılamazsa "
-                "Gemini'ye geçer.",
-                7, C.TEXT_DIM))
-        elif sid == self._sidecar:
-            lay.addWidget(self._label(
-                "ARKA PLAN İSTEKLERİ bölümündeki ayarları kullanır.", 7, C.TEXT_DIM))
-        elif self._mode == "pipeline" and sid == self._pipe.get("llm"):
-            lay.addWidget(self._label(
-                "② DÜŞÜNME için seçtiğin modeli kullanır.", 7, C.TEXT_DIM))
-        else:
-            self._fields_into(lay, "llm", sid)
-        return w
-
     def _free_mode_changed(self, _ix) -> None:
         self._free_multi = self._first_combo.currentData() == "free"
         self._sidecar_first = self._first_combo.currentData() == "before"
@@ -1081,15 +1023,6 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         sid = self._sidecar_combo.currentData() or ""
         self._remember_edits()
         self._sidecar = sid
-        if sid:
-            self._apply_entry("llm", sid)
-            self._fetch_models(sid)
-        QTimer.singleShot(0, self._rebuild_body)
-
-    def _coding_changed(self, _ix) -> None:
-        sid = self._coding_combo.currentData() or ""
-        self._remember_edits()
-        self._coding = sid
         if sid:
             self._apply_entry("llm", sid)
             self._fetch_models(sid)
@@ -1365,7 +1298,6 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             creds=creds,
             sidecar=self._sidecar,
             sidecar_first=self._first_combo.currentData() == "before",
-            coding=self._coding,
             free_multi=self._free_multi,
         )
 
@@ -1377,7 +1309,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             _swallowed(_swallowed_exc)
 
         self.hide()
-        # Background-request and coding settings take effect on the next call
+        # Background-request settings take effect on the next call
         # with no reconnect. Only the conversation engine needs the session
         # rebuilt — and it does whenever anything it was BUILT from changed.
         #

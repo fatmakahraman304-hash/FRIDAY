@@ -247,8 +247,8 @@ def t_image():
 
 def _wait_job(seconds: float):
     from actions import dev_agent
-    _wait(lambda: (dev_agent._job_snapshot() or {}).get("finished") is not None, seconds, 3)
-    return dev_agent._job_snapshot() or {}
+    _wait(lambda: dev_agent.snapshot().get("finished") is not None, seconds, 3)
+    return dev_agent.snapshot()
 
 
 def t_dev_build():
@@ -257,12 +257,12 @@ def t_dev_build():
     from actions import dev_agent
     from core.identity import projects_home
     with LONG:
-        busy = dev_agent._job_snapshot() or {}
+        busy = dev_agent.snapshot()
         if busy and busy.get("finished") is None:
             return _r(SKIP, f"Kod ajanı şu an senin işinde ('{busy.get('folder', '?')}'); denetim onu bölmedi",
                       "O iş bitince denetimi yeniden çalıştır.")
         name = f"friday_denetim_{int(time.time())}"
-        res = call("dev_agent", {"mode": "build", "project_name": name, "language": "python", "timeout": 30,
+        res = call("dev_agent", {"mode": "build", "project_name": name, "language": "python",
                                  "description": "Tek dosyalık bir Python programı: main.py adında tek dosya; "
                                                 "'python main.py' çalışınca ekrana yalnızca 42 yazdırsın. Test gerekmez."})
         if "[STARTED]" not in res and activity_fail(res):
@@ -276,9 +276,9 @@ def t_dev_build():
                 return _r(FAIL, "Kod ajanı 15 dakikada küçük projeyi bitiremedi",
                           "'kod ajanının durumu' de; model kotası bitmiş olabilir.")
             status, result = str(job.get("status", "")), str(job.get("result", ""))
-            if status not in ("done", "bitti", "unverified"):
+            if status not in ("bitti", "doğrulanamadı"):
                 return _r(FAIL, f"Kod ajanı işi bitirdi ama durumu '{status}': {result[:160]}")
-            # 'unverified' = the agent had no test of its own; the audit runs the program itself below
+            # 'doğrulanamadı' = the agent had no test of its own; the audit runs the program itself below
             ran = ""
             for f in (folders[0].rglob("*.py") if folders else []):
                 out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
@@ -286,12 +286,12 @@ def t_dev_build():
                     ran = f.name
                     break
             if not ran:
-                if status == "unverified":
+                if status == "doğrulanamadı":
                     return _r(FAIL, f"Kod ajanı işi doğrulayamadı ve yazdığı program 42 yazmadı: {result[:140]}",
                               "'kod ajanının durumu' de; model kotası bitmiş olabilir.")
                 return _r(WARN, "Kod ajanı projeyi yazdı ama program çalıştırılınca 42 yazmadı")
             return _r(OK, f"Kod ajanı projeyi yazdı, {ran} çalıştı ve 42 yazdı (proje silindi)"
-                      + (" · ajanın kendi testi yoktu, denetim programı kendisi çalıştırdı" if status == "unverified" else ""))
+                      + (" · ajanın kendi testi yoktu, denetim programı kendisi çalıştırdı" if status == "doğrulanamadı" else ""))
         finally:
             for f in folders:
                 shutil.rmtree(f, ignore_errors=True)

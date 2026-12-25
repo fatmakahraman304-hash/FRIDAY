@@ -401,7 +401,6 @@ def _switches(_tmp):
     for name, steps in (("dictation", [({a: "status"}, ["kapalı"])]), ("focus_mode", [({a: "status"}, ["kapalı"])]), ("night_shift", [({"mode": "show"}, ["henüz"])]),
                         ("screen_agent", [({a: "status"}, ["çalışmıyorum"]), ({a: "stop"}, ["yok"])]), ("web_agent", [({a: "status"}, ["yok"]), ({a: "stop"}, ["yok"])]),
                         ("job_control", [({a: "list"}, ["yok"]), ({a: "cancel"}, ["bulamadım"])]), ("application_learning", [({a: "status"}, ["Henüz"])]),
-                        ("coding_setup", [({a: "metrics"}, ["ölçülmedi", "çağrı"]), ({a: "nvidia"}, ["anahtarı henüz"]), ({a: "model"}, ["kimliğini"])]),
                         ("holo_desk", [({"mode": "status"}, [""])])):
         wrong += _all_in(name, steps)
     need(not wrong, "; ".join(wrong)[:380])

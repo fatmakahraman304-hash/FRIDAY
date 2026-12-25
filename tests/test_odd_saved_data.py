@@ -44,7 +44,7 @@ def odd(value):
 
 
 def saved():
-    from core import coding_router, expenses, flashcards, folder_backup, gemini_web, habit_log, mcp_client, meeting, page_watch, quiet, sources, timers, web_chats, whatsapp_contacts
+    from core import expenses, flashcards, folder_backup, gemini_web, habit_log, mcp_client, meeting, page_watch, quiet, sources, timers, web_chats, whatsapp_contacts
     from plugins import _pc_kit, focus_mode, screen_time, smart_home, wake_lan
     now, day = time.time(), "2026-12-24"
     return {
@@ -70,7 +70,6 @@ def saved():
                     mcp_client.load, lambda: [mcp_client.shown(v["spec"]) for v in mcp_client.load().values()]),
         "accounts": ({"enabled": True, "accounts": [0, 1], "current": 0, "resting": {"0": now + 9}}, gemini_web.settings, gemini_web.summary),
         "chats": ({"claude": {"last": "https://c", "rest_until": now + 9}}, web_chats._load, lambda: (web_chats.summary(), web_chats.stand_in("chatgpt"))),
-        "coders": ({"codex": {"until": now + 9, "why": "429"}}, coding_router._load, lambda: coding_router.resting("codex")),
         "focus.json": ({"phases": [{"at": now + 9, "text": "Mola."}], "shared": ["a"], "task": "C", "log": [{"start": now, "end": now + 9, "task": ""}]},
                        lambda: _pc_kit.load("focus.json"), lambda: focus_mode.status_text(_pc_kit.load("focus.json"), now)),
         "pc_extras.json": ({"wol": {"ofis": "AA:BB:CC:DD:EE:FF"}, "screen_time": False}, lambda: _pc_kit.load("pc_extras.json"), lambda: wake_lan.run({"action": "list"})),

@@ -1,9 +1,7 @@
 """GPT-6 Astra and Claude Opus as FRIDAY's coding agent and thinking engine."""
 import json
-import tempfile
 import types
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from core import friday_agent as ja
@@ -140,48 +138,6 @@ class Selection(unittest.TestCase):
             self.assertEqual(ja.frontier_keys({}), {"openai": "", "anthropic": ""})
 
 
-class Scripted:
-    name = "test"
-
-    def __init__(self, turns):
-        self.turns, self.seen = list(turns), []
-
-    def turn(self, history):
-        self.seen.append([dict(h) for h in history])
-        return self.turns.pop(0)
-
-
-class PlanAndReview(unittest.TestCase):
-    def test_agent_plans_reviews_its_diff_and_is_asked_to_once(self):
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "notes.txt").write_text("eski\n", encoding="utf-8")
-            brain = Scripted([
-                ("", [call("plan", steps=["Dosyayı güncelle", "Gözden geçir"])], None),
-                ("", [call("edit_file", path="notes.txt", old="eski", new="yeni")], None),
-                ("", [call("finish", summary="bitti")], None),                    # nudged to review
-                ("", [call("review_changes")], None),
-                ("", [call("finish", summary="Gözden geçirildi, bitti.")], None),
-            ])
-            logs = []
-            out = ja.run(Path(d), "notu güncelle", log=logs.append, brain_list=[brain])
-        self.assertEqual(out, "Gözden geçirildi, bitti.")
-        nudge = [h for h in brain.seen[3] if h["role"] == "tool"][-1]["result"]
-        self.assertIn("review_changes", nudge)
-        diff = [h for h in brain.seen[4] if h["role"] == "tool"][-1]["result"]
-        self.assertIn("-eski", diff)
-        self.assertIn("+yeni", diff)
-        self.assertTrue(any("Plan (0/2)" in m for m in logs))
-
-    def test_review_without_changes(self):
-        with tempfile.TemporaryDirectory() as d:
-            ws = ja.Workspace(Path(d), log=lambda m: None)
-            self.assertIn("henüz", ws.t_review_changes())
-            ws.t_write_file("yeni.py", "x = 1\n")
-            self.assertIn("+x = 1", ws.t_review_changes())
-            self.assertIn("/dev/null", ws.t_review_changes())
-            self.assertIn("boş", ws.t_plan([]))
-
-
 class ThinkingLadder(unittest.TestCase):
     def test_smart_questions_go_to_frontier_first_and_fall_back(self):
         from core import gemini
@@ -252,42 +208,3 @@ class FrontierAnswers(unittest.TestCase):
         self.assertIn("gpt-6-astra ✓", msg)
         self.assertIn("claude-opus-5-5 ✕ anahtar geçersiz", msg)
         self.assertEqual(rec.requests[0][1]["reasoning"]["effort"], "low")
-
-
-class SecondOpinion(unittest.TestCase):
-    def test_a_second_model_reviews_before_finish(self):
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "calc.txt").write_text("a\n", encoding="utf-8")
-            main = Scripted([
-                ("", [call("edit_file", path="calc.txt", old="a", new="b")], None),
-                ("", [call("review_changes")], None),
-                ("", [call("finish", summary="ilk")], None),          # second opinion finds a bug
-                ("", [call("edit_file", path="calc.txt", old="b", new="c")], None),
-                ("", [call("review_changes")], None),
-                ("", [call("finish", summary="düzeltildi")], None),
-            ])
-            reviewer = Scripted([("- 'b' yanlış, görev 'c' istiyor", [], None)])
-            reviewer.name = "ikinci"
-            logs = []
-            out = ja.run(Path(d), "harfi c yap", log=logs.append, brain_list=[main, reviewer])
-            self.assertEqual(out, "düzeltildi")
-            self.assertEqual((Path(d) / "calc.txt").read_text(encoding="utf-8"), "c\n")
-        asked = reviewer.seen[0][0]["text"]
-        self.assertIn("harfi c yap", asked)
-        self.assertIn("+b", asked)
-        fed_back = [h for h in main.seen[3] if h["role"] == "tool"][-1]["result"]
-        self.assertIn("görev 'c' istiyor", fed_back)
-        self.assertTrue(any("İkinci görüş sorun buldu" in m for m in logs))
-
-    def test_clean_review_and_failures_never_block(self):
-        clean = Scripted([("SORUN YOK.", [], None)])
-        self.assertEqual(ja.second_opinion(clean, "g", "+x"), "")
-
-        class Broken:
-            name = "x"
-
-            def turn(self, history):
-                raise ja.BrainError("429")
-        self.assertEqual(ja.second_opinion(Broken(), "g", "+x"), "")
-        self.assertEqual(ja.second_opinion(None, "g", "+x"), "")
-        self.assertEqual(ja.second_opinion(clean, "g", ""), "")

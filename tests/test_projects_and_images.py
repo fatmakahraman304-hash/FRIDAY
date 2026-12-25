@@ -1,6 +1,5 @@
 """Projects survive restarts (journal, staged builds, resume) and FRIDAY draws pictures."""
 import base64
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,82 +38,6 @@ class JournalTest(unittest.TestCase):
             db.executemany("INSERT INTO projects(title,status) VALUES(?,?)", [("yeni", "bitti")] * 210)
         self.assertEqual(self.c.projects(unfinished_only=True, limit=1)[0]["id"], pid)
         self.assertEqual(self.c.project(pid)["title"], "Eski iş")
-
-
-class StagedBuildTest(unittest.TestCase):
-    def test_stages_run_in_order_and_resume_skips_done(self):
-        from actions import dev_agent
-        with tempfile.TemporaryDirectory() as d:
-            plan = {"project_name": "site", "summary": "Bir site",
-                    "stages": [{"title": "Yapı", "goal": "iskelet", "done": False},
-                               {"title": "Sayfalar", "goal": "sayfalar", "done": False}],
-                    "present": {"type": "none"}}
-            ran, journal = [], []
-            def checked_stage(folder, instruction, player, open_editor=True):
-                ran.append(instruction)
-                dev_agent._JOB["verification"] = "done"
-                return "Proje testleri geçti."
-            self.enterContext(mock.patch.object(dev_agent, "_JOB", {"finished": True, "phases": [], "steps": []}))
-            with mock.patch.object(dev_agent, "PROJECTS_DIR", Path(d)), \
-                 mock.patch.object(dev_agent, "_plan_stages", return_value=json.loads(json.dumps(plan))), \
-                 mock.patch.object(dev_agent, "_improve_folder", side_effect=checked_stage), \
-                 mock.patch.object(dev_agent, "_journal", side_effect=lambda pid, **k: journal.append(k)), \
-                 mock.patch.object(dev_agent, "_open_vscode"):
-                msg = dev_agent._build_staged("bana site yap", "html", "", None, 7)
-                self.assertEqual(len(ran), 2)
-                self.assertIn("STAGE 1/2: Yapı", ran[0])
-                self.assertIn("STAGE 2/2: Sayfalar", ran[1])
-                self.assertTrue((Path(d) / "site" / "README.md").exists())
-                self.assertIn("2 aşamada", msg)
-                # resume after stage 1: only stage 2 runs
-                ran.clear()
-                half = json.loads(json.dumps(plan))
-                half["stages"][0]["done"] = True
-                dev_agent._build_staged("bana site yap", "html", "", None, 7, plan=half, folder=Path(d) / "site")
-                self.assertEqual(len(ran), 1)
-                self.assertIn("STAGE 2/2", ran[0])
-
-    def test_unverified_stage_stops_and_survives_restart(self):
-        from actions import dev_agent
-        from memory import continuity
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(continuity, "data_dir", return_value=Path(d)), \
-             mock.patch.object(dev_agent, "_JOB", {"finished": True, "verification": "done"}), \
-             mock.patch.object(dev_agent, "_improve_folder", return_value="Kontrol çalışmadı") as improve, \
-             mock.patch.object(dev_agent, "_present") as present:
-            plan = {"stages": [{"title": t, "goal": t, "done": False} for t in ("A", "B")]}
-            pid = continuity.project_start("build", "Site", d, "istek")
-            dev_agent._build_staged("istek", "html", "", None, pid, plan=plan, folder=Path(d))
-            continuity.recover_jobs()
-            saved = continuity.project(pid)
-            self.assertEqual(saved["stage"], 0)
-            stage = saved["stages"]["plan"]["stages"][0]
-            self.assertFalse(stage["done"])
-            self.assertEqual(stage["verification"], "unverified")
-            improve.assert_called_once()
-            present.assert_not_called()
-
-    def test_resume_ambiguous_or_unknown_never_starts_a_worker(self):
-        from actions import dev_agent
-        rows = [{"id": i, "title": "Site " + str(i), "folder": "/site" + str(i)} for i in (1, 2)]
-        with mock.patch("memory.continuity.projects", return_value=rows), mock.patch.object(dev_agent, "_run_job") as run:
-            for target in ("", "Site", "#75"):
-                reply = dev_agent._start_resume(target)
-                self.assertTrue("Hangi proje" in reply or "bulamadım" in reply)
-            run.assert_not_called()
-
-    def test_resume_picks_interrupted_job(self):
-        from actions import dev_agent
-        with tempfile.TemporaryDirectory() as d:
-            pend = [{"id": 3, "kind": "improve", "title": "app", "folder": d, "instruction": "indirim ekle",
-                     "status": "yarıda kaldı", "stage": 0, "stages": []}]
-            got = {}
-            with mock.patch("memory.continuity.projects", return_value=pend), \
-                 mock.patch.object(dev_agent, "_journal"), \
-                 mock.patch.object(dev_agent, "_new_job"), \
-                 mock.patch.object(dev_agent, "_run_job", side_effect=lambda job, name, who, speak, player, pid=None: got.update(name=name, pid=pid) or "started"):
-                self.assertEqual(dev_agent._start_resume(""), "started")
-            dev_agent._job_lock.release()
-            self.assertEqual(got, {"name": "app", "pid": 3})
 
 
 class ImageStudioTest(unittest.TestCase):

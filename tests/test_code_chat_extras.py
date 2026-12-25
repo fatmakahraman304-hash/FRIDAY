@@ -14,7 +14,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from code_chat import engine, extras, hub, wire
-from tests.test_code_chat import Brain, Chat, call
+from core import friday_agent
+from tests.test_code_chat import Brain, Desk, call
 
 
 def sse(*events, done=False):
@@ -65,7 +66,7 @@ def png() -> bytes:
     return PNG
 
 
-class Streams(Chat):
+class Streams(Desk):
     def through(self, make, *replies, delay=0.0, text="yaz", files=()):
         server = Server(self, *replies, delay=delay)
         s = self.session()
@@ -166,7 +167,7 @@ class Streams(Chat):
         self.assertEqual(t["messages"][0]["content"], "bak \n(kırmızı)")
 
 
-class Brought(Chat):
+class Brought(Desk):
     def test_a_blind_model_gets_the_words_of_one_that_sees(self):
         pic = self.dir.parent / "p.png"
         pic.write_bytes(png())
@@ -179,6 +180,20 @@ class Brought(Chat):
         self.assertEqual(s.files[got["id"]]["about"], "kırmızı bir kare")
         self.assertIn("kırmızı bir kare", s._look(got["id"]))
         self.assertEqual(self.last(s, "assistant")["text"], "Anladım.")
+
+    def test_a_second_model_reads_a_larger_change_once(self):
+        big = "".join(f"satır {i}\n" for i in range(30))
+        for said, turns in (("- 3. satır yanlış", 3), ("SORUN YOK.", 2), (friday_agent.BrainError("503"), 2)):
+            with self.subTest(said):
+                (self.dir / "a.txt").unlink(missing_ok=True)
+                writer = Brain([("", [call("write_file", path="a.txt", content=big)], None), ("Yazdım.", [], None), ("Düzelttim.", [], None)], "yazan")
+                reader = Brain([said if isinstance(said, Exception) else (said, [], None)], "okuyan")
+                s = self.session(brains=[writer, reader])
+                s._agent = engine.load_agent()
+                s._agent.BrainError = friday_agent.BrainError
+                self.talk(s, "yaz")
+                self.assertEqual((len(writer.seen), len(reader.seen)), (turns, 1))
+                self.assertIn("satır 29", reader.seen[0][0]["text"])
 
     def test_a_long_file_is_read_in_parts_and_a_picture_goes_into_the_project(self):
         long, pic = self.dir.parent / "uzun.txt", self.dir.parent / "logo.png"
@@ -276,8 +291,6 @@ class Brought(Chat):
         self.addCleanup(hub.forget, a.id)
         self.assertIs(hub.for_folder(self.dir, self.store), a)
 
-
-del Chat                                                      # its own tests run in test_code_chat
 
 if __name__ == "__main__":
     unittest.main()

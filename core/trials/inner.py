@@ -379,7 +379,7 @@ def _shown(tmp):
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
              ("show_review", ("İnceleme", "özet", [{"heading": "Not", "detail": "x", "severity": "note", "quote": "", "suggestion": ""}])),
              ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)), ("show_prototype", ("<p>deneme</p>",)),
-             ("show_code_job", ({"id": 1, "title": "Kafe", "status": "running", "stage": 1, "stages": 3, "log": ["başladı"]},)),
+             ("code_chat", ("open",)),
              ("show_hud", ({"id": "1", "kind": "action", "title": "DENEME", "state": "running", "icon": "◎", "detail": "x"},)),
              ("agent_overlay", ("status", {"text": "çalışıyorum"})), ("agent_overlay", ("hide",)))
     wrong = []
@@ -397,7 +397,7 @@ def _shown(tmp):
             errors = [e for e in caught.items if "OpenGL" not in e]
             if errors:
                 wrong.append(f"{name}: {errors[0][:120]}")
-            elif name not in ("show_hud", "agent_overlay", "show_code_job", "show_camera_frame") and not ui_tour.changes(base, ui_tour.snapshot(w)):
+            elif name not in ("show_hud", "agent_overlay", "show_camera_frame") and not ui_tour.changes(base, ui_tour.snapshot(w)):
                 wrong.append(f"{name}: hiçbir şey görünmedi")
             ui.hide_quiz()
             w.close_all()

@@ -125,8 +125,7 @@ class MainWindow(QMainWindow):
     _gesture_finished_sig = pyqtSignal(int, str)
     _scan_request_sig = pyqtSignal()
     _scan_result_sig = pyqtSignal(bytes, object)
-    _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
-    _code_holo_sig  = pyqtSignal(object)     # coding agent events — hologram over the HUD
+    _code_chat_sig  = pyqtSignal(str, object)  # Kod Ajanı: "open" | "close", {"session": id} (code_chat/)
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
@@ -453,8 +452,7 @@ class MainWindow(QMainWindow):
         self._route_result_sig.connect(self._show_route)
         self._world_map_sig.connect(self._show_world_map)
         self._map_search_sig.connect(self._finish_map_search)
-        self._codejob_sig.connect(self._show_code_job)
-        self._code_holo_sig.connect(self._on_code_holo_event)
+        self._code_chat_sig.connect(self._code_chat_command)
         self._hud_card_sig.connect(self._show_hud_card)
         self._ar_sig.connect(self._show_ar)
         self._ar_cmd_sig.connect(self._ar_command)
@@ -468,13 +466,6 @@ class MainWindow(QMainWindow):
                 lambda _i: _reveal(self._hud_cam_stack))
         except Exception as exc:
             print(f"[UI] page reveal unavailable: {exc}")
-        try:
-            from core import friday_agent as _agent
-            listener = self._code_holo_sig.emit
-            _agent.add_listener(listener)
-            self.destroyed.connect(lambda *_a, _f=listener: _agent.remove_listener(_f))
-        except Exception as exc:
-            print(f"[UI] coding hologram unavailable: {exc}")
         try:
             from gui.click_fx import install as _install_click_fx
             _install_click_fx()
@@ -1873,7 +1864,7 @@ class MainWindow(QMainWindow):
 
 
     def _build_rose_navigation(self, central):
-        """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo on the
+        """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo, Kod on the
         left; microphone, stop, Skydive, controls, Satranç, Denetim, Ayarlar on the right. The
         two groups get the same fixed width so the command line is exactly centred."""
         row, s = self._dock_row, self._BAR_BTN
@@ -1893,7 +1884,7 @@ class MainWindow(QMainWindow):
         self._rose_settings_btn = icon('gear', 'Tercihler', self._toggle_settings_page)
         self._rose_nav = []
         for attr, tip in [('_chat_btn', 'Konuşmalar'), ('_sys_btn', 'Sistem kartı'), ('_cc_btn', 'Bağlantılar'),
-                          ('_earth_btn', 'Dünya'), ('_holo_btn', 'Holo masa'), ('_chess_btn', 'Satranç')]:
+                          ('_earth_btn', 'Dünya'), ('_holo_btn', 'Holo masa'), ('_code_btn', 'Kod Ajanı'), ('_chess_btn', 'Satranç')]:
             button = getattr(self, attr)
             button._compact = True
             button.setToolTip(tip)
@@ -1917,7 +1908,7 @@ class MainWindow(QMainWindow):
             return box
 
         left = group([self._rose_home_btn, self._chat_btn, self._sys_btn, self._cc_btn,
-                      self._earth_btn, self._holo_btn], "right")
+                      self._earth_btn, self._holo_btn, self._code_btn], "right")
         right = group([self._mute_btn, self._interrupt_btn, self._skydive_btn, self._ctrl_btn, self._chess_btn,
                        self._audit_btn, self._rose_settings_btn], "left")
         side = 50 + 6 * s + 6 * 6                        # the wider group (it has the round mic)
@@ -2022,6 +2013,9 @@ class MainWindow(QMainWindow):
             if (isinstance(ov, QWidget) and kind.endswith("Overlay") and kind != "SetupOverlay"
                     and ov.isVisible()):
                 out.append((kind, ov.close))
+        code = getattr(self, "_code_chat", None)
+        if code is not None and not code.isHidden():
+            out.append(("Kod Ajanı", lambda: self._code_chat_command("close", {})))
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
             out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
@@ -2541,6 +2535,10 @@ class MainWindow(QMainWindow):
         self._holo_btn.setToolTip("Holo Masa — el hareketleri, yüzen paneller ve 3D nesneler")
         self._holo_btn.clicked.connect(lambda: self._holo_desk_command(
             {"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
+        self._code_btn = IconButton("code", s)
+        self._code_btn.setToolTip("Kod Ajanı — bütün kodlama burada")
+        self._code_btn.clicked.connect(lambda: self._code_chat_command(
+            "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
         self._chess_btn = IconButton("knight", s)
         self._chess_btn.setCheckable(True)
         self._chess_btn.setToolTip("Satranç — asistanla oyna")
@@ -2993,12 +2991,6 @@ class MainWindow(QMainWindow):
         self._content_title_lbl = PanelText(w, "title")
         self._content_ts_lbl = PanelText(w, "code")
 
-        self._code_cancel_btn = IconButton("stop", 22, "", "MUTED_C")
-        self._code_cancel_btn.setToolTip("Kod Ajanını durdur (devam eden işlem güvenle iptal edilir)")
-        self._code_cancel_btn.clicked.connect(self._cancel_code_job)
-        self._code_cancel_btn.hide()
-        w.add_header_widget(self._code_cancel_btn)
-
         dismiss = IconButton("close", 22)
         dismiss.setToolTip("Kapat")
         dismiss.clicked.connect(w.hide)
@@ -3021,11 +3013,6 @@ class MainWindow(QMainWindow):
             }}
         """ + scroll_css())
         w.body.addWidget(self._content_display)
-        # Yalnızca süreyi yenilemek için çalışan yerel sayaç; API'ye istek yapmaz.
-        self._code_job_snapshot = None
-        self._code_job_clock = QTimer(self)
-        self._code_job_clock.setInterval(1000)
-        self._code_job_clock.timeout.connect(self._refresh_code_job_clock)
         return w
 
     def _reveal_below_hud(self, panel: QWidget, want: int) -> None:
@@ -3053,7 +3040,6 @@ class MainWindow(QMainWindow):
         if title == "FRIDAY Düşünce Stüdyosu — Mod Seçici":
             self._open_thinking_studio()
             return
-        self._code_cancel_btn.hide()
         # The panel opens below the head, so the head looks down at it. It is a
         # tiny thing that answers "did that land?" before you read a word.
         self.hud.glance(0.0, -0.85, hold=1.3)
@@ -3069,47 +3055,6 @@ class MainWindow(QMainWindow):
         )
         self._reveal_below_hud(self._content_panel, 220)
 
-    # ── the coding agent, live ───────────────────────────────────────────────
-    # The panel under the head shows a coding job while it runs: what was asked,
-    # the plan, every file with its state, and the steps as they happen. Drawn
-    # from a snapshot the job publishes on every step, so this slot never reads
-    # anything a worker thread is still changing.
-    _JOB_STATES = {
-        "waiting": ("TEXT_DIM", "○"), "writing": ("PRI", "✎"),
-        "done": ("GREEN", "✓"), "fixing": ("ACC2", "↻"),
-        "skipped": ("TEXT_DIM", "–"), "failed": ("RED", "✕"),
-        "broken": ("RED", "!"),
-    }
-    _JOB_PHASES = ("reading", "planning", "writing", "checking", "testing")
-    _JOB_PHASE_NAMES = {
-        "reading": "OKUMA", "planning": "PLANLAMA", "writing": "YAZMA",
-        "checking": "KONTROL", "testing": "TEST",
-    }
-    _JOB_STATUS_NAMES = {
-        "starting": "BAŞLIYOR", "done": "BİTTİ", "failed": "BAŞARISIZ",
-        "nothing changed": "DEĞİŞİKLİK YOK",
-        "finished with problems": "SORUNLU BİTTİ",
-        "cancelling": "İPTAL İSTENDİ", "cancelled": "İPTAL EDİLDİ",
-    }
-
-    def _cancel_code_job(self) -> None:
-        """Qt thread: set a cancellation flag; never block waiting for models."""
-        from actions import dev_agent
-        if dev_agent.request_code_agent_cancel():
-            self._code_cancel_btn.hide()
-
-    def _refresh_code_job_clock(self) -> None:
-        """API yanıtı gelmese de saniyeleri yenile; başka paneli ezme."""
-        job = self._code_job_snapshot
-        if not job or job.get("finished"):
-            self._code_job_clock.stop()
-            return
-        if (self._content_panel.isVisible()
-                and self._content_title_lbl.text().startswith("KOD AJANI — ")):
-            self._show_code_job(job)
-        else:
-            self._code_job_clock.stop()
-
     def _ar_view(self):
         view = getattr(self, "_ar", None)
         if view is None:
@@ -3124,7 +3069,7 @@ class MainWindow(QMainWindow):
         return view
 
     def _fit_ar(self):
-        for name in ("_ar", "_debate"):
+        for name in ("_ar", "_debate", "_code_chat"):
             view = getattr(self, name, None)
             if view is not None and not view.isHidden():
                 view.setGeometry(self.centralWidget().rect())
@@ -3232,6 +3177,42 @@ class MainWindow(QMainWindow):
             self.raise_()
             self.activateWindow()
 
+    def _code_chat_view(self):
+        view = getattr(self, "_code_chat", None)
+        if view is None:
+            from code_chat.view import CodeChatView
+            view = self._code_chat = CodeChatView(self.centralWidget(), inside=True)
+            view.hide()
+            view.closed.connect(lambda: self._code_chat_command("close", {}))
+            self.centralWidget().installEventFilter(self)
+        return view
+
+    def _code_chat_command(self, command: str, data):
+        """Slot — Qt main thread. The one place code is written: open (a given conversation) or close. Closing leaves the work running."""
+        if command == "close":
+            view = getattr(self, "_code_chat", None)
+            if view is not None:
+                view.hide()
+            return
+        view = self._code_chat_view()
+        hidden = view.isHidden()
+        view.setGeometry(self.centralWidget().rect())
+        view.show()
+        view.raise_()
+        confirm = getattr(self, "_confirm_overlay", None)
+        if confirm is not None and confirm.isVisible():
+            confirm.raise_()
+        if hidden:
+            try:
+                from gui.click_fx import reveal
+                reveal(view)
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+            view.refresh_list()
+        if isinstance(data, dict) and data.get("session"):
+            view.show_session(str(data["session"]))
+        view.entry.setFocus()
+
     def _debate_view(self):
         view = getattr(self, "_debate", None)
         if view is None:
@@ -3321,104 +3302,6 @@ class MainWindow(QMainWindow):
             from gui.hud_cards import HudCards
             cards = self._hud_cards = HudCards(self.hud)
         cards.push(card)
-
-    def _on_code_holo_event(self, event):
-        """Slot — Qt main thread. Draws the coding agent's live hologram."""
-        if not isinstance(event, dict):
-            return
-        holo = getattr(self, "_code_holo", None)
-        if holo is None:
-            from gui.code_holo import CodeHolo
-            holo = self._code_holo = CodeHolo(self.hud)
-        holo.on_event(event)
-
-    def _show_code_job(self, job: dict):
-        """Slot — Qt main thread. Draws the coding agent's progress."""
-        import time as _time
-        if not job:
-            return
-        self._code_job_snapshot = dict(job)
-        if job.get("finished"):
-            self._code_job_clock.stop()
-        elif not self._code_job_clock.isActive():
-            self._code_job_clock.start()
-        e = self._esc
-        col = lambda name: getattr(C, name, C.TEXT)
-        status = job.get("status", "")
-        finished = job.get("finished")
-        self._code_cancel_btn.setVisible(
-            not bool(finished) and not bool(job.get("cancel_requested"))
-            and status not in ("cancelling", "cancelled"))
-        took = (finished or _time.time()) - job.get("started", _time.time())
-
-        # Phase strip: where in the job it is, readable at a glance.
-        strip = []
-        phases = list(job.get("phases") or self._JOB_PHASES)
-        phase = job.get("phase", status)
-        here = phases.index(phase) if phase in phases else -1
-        for i, ph in enumerate(phases):
-            c = C.GREEN if i < here else C.TEXT_DIM
-            if i == here:
-                c = C.RED if status == "failed" else C.GREEN if finished and status == "done" else C.PRI
-            mark = "●" if i <= here else "○"
-            strip.append(f'<span style="color:{c};">{mark} {self._JOB_PHASE_NAMES.get(ph, ph.upper())}</span>')
-        if finished:
-            fin = C.GREEN if status == "done" else (C.RED if status == "failed" else C.ACC2)
-            strip.append(f'<span style="color:{fin};"><b>● {e(self._JOB_STATUS_NAMES.get(status, status.upper()))}</b></span>')
-
-        parts = [f'<div style="color:{C.TEXT}; font-family:Courier New;">',
-                 f'<div style="color:{C.TEXT_DIM};">{"  ".join(strip)}'
-                 f'&nbsp;&nbsp;·&nbsp;&nbsp;{took:.0f}s</div>']
-        if finished and job.get("result"):
-            parts.append(f'<div style="margin-top:6px;">{e(job["result"])}</div>')
-        parts.append(f'<div style="margin-top:6px;"><span style="color:{C.TEXT_DIM};">'
-                     f'İSTEK&nbsp;</span>{e(job.get("request", ""))}</div>')
-        if job.get("model_attempt"):
-            parts.append(f'<div><span style="color:{C.TEXT_DIM};">'
-                         f'DENENEN MODEL&nbsp;</span>{e(job["model_attempt"])}</div>')
-        if job.get("model_used"):
-            parts.append(f'<div><span style="color:{C.TEXT_DIM};">'
-                         f'YANIT VEREN MODEL&nbsp;</span>{e(job["model_used"])}</div>')
-        if job.get("summary"):
-            parts.append(
-                f'<div style="color:{C.WHITE}; border-left:2px solid {C.PRI};'
-                f' padding-left:8px; margin:8px 0;">{e(job["summary"])}</div>')
-        files = job.get("files") or {}
-        if files:
-            parts.append(f'<div style="color:{C.TEXT_DIM}; margin-top:4px;">DOSYALAR</div>')
-            for path, f in files.items():
-                cname, mark = self._JOB_STATES.get(f.get("state", ""), ("TEXT_DIM", "·"))
-                verb = "yeni " if f.get("action") == "create" else ""
-                parts.append(
-                    f'<div><span style="color:{col(cname)};">{mark}</span>&nbsp;'
-                    f'<span style="color:{C.WHITE};">{e(path)}</span>&nbsp;'
-                    f'<span style="color:{C.TEXT_DIM};">{verb}{e(f.get("what", ""))[:110]}'
-                    f'</span></div>')
-        # Newest first, so the latest step sits under the plan and the whole
-        # state of the job is visible without scrolling in a 220-pixel panel.
-        steps = job.get("steps") or []
-        if steps:
-            parts.append(f'<div style="color:{C.TEXT_DIM}; margin-top:8px;">'
-                         f'İŞLEMLER — en yeni üstte</div>')
-            for t, msg in reversed(steps[-14:]):
-                parts.append(f'<div><span style="color:{C.TEXT_DIM};">{float(t):6.1f}s'
-                             f'</span>&nbsp;{e(msg)}</div>')
-        parts.append("</div>")
-
-        # Only the app's own label is upper-cased — the folder name after the
-        # dash is the user's, in their language (see _show_content).
-        title = (f"KOD AJANI — {job.get('folder', '')}")[:48]
-        first = self._content_title_lbl.text() != title
-        self._content_title_lbl.setText(title)
-        self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
-        bar = self._content_display.verticalScrollBar()
-        keep = 0 if first or (finished and status == "failed") else bar.value()
-        self._content_display.setHtml("".join(parts))
-        # setHtml jumps to the top; put the reader back where they were.
-        bar.setValue(keep)
-        if first:
-            self.hud.glance(0.0, -0.85, hold=1.3)
-        self._reveal_below_hud(self._content_panel, 260)
 
     # ── document review ──────────────────────────────────────────────────────
     # Rendered as rich text into the content panel that already exists, rather

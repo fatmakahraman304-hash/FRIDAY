@@ -404,7 +404,7 @@ def reverse(spec: dict) -> str:
 # ── settings a tool changed ──────────────────────────────────────────────────
 # Tools whose settings are the user's own choices. Others keep bookkeeping there (paths found, limits
 # reached), and "geri al" must never land on that instead of the user's last real change.
-SETTINGS_TOOLS = frozenset({"architect", "awareness", "care_notes", "coding_setup", "home_alerts", "project_memory",
+SETTINGS_TOOLS = frozenset({"architect", "awareness", "care_notes", "home_alerts", "project_memory",
                             "self_update", "system_alerts", "voice_volume", "while_away"})
 
 

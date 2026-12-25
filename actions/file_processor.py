@@ -554,7 +554,7 @@ def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
 
     if action == "run":
         if ext == "py":
-            from actions.code_helper import run_asked
+            from actions.dev_agent import run_asked
             return run_asked(path, [], 30)
         return f"Direct execution not supported for .{ext} files."
 

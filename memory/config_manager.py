@@ -895,39 +895,6 @@ def save_sidecar_provider(provider_id: str) -> None:
     _patch_providers(sidecar=(provider_id or "").strip())
 
 
-def get_coding_provider() -> str:
-    """Explicit coding choice; otherwise reuse an active Aether API sidecar.
-
-    Friday's role-aware free model selection lets coding use MiniMax M3 Free
-    without a second key. Never override an explicitly configured provider or
-    enable Friday when it is not actually selected and configured locally.
-    """
-    chosen = str(get_providers().get("coding", "") or "").strip()
-    if chosen == "aether" + "_agent":                 # the agent's old id in settings saved before the rename
-        chosen = "friday_agent"
-    if chosen:
-        return chosen
-    # FRIDAY may be using the gateway for background requests OR as the
-    # primary language model in the STT -> LLM -> TTS pipeline.
-    if (get_sidecar_provider() != "openai_compat@aether" and
-            get_pipeline().get("llm") != "openai_compat@aether"):
-        return ""
-    cfg = get_provider_config("openai_compat@aether")
-    if not str(cfg.get("api_key") or "").strip():
-        return ""
-    # The automatic model option must be enabled. Legacy users on the
-    # shipped GPT OSS default are eligible; manual model choices are not.
-    from providers.llm_openai import aether_role_model, AETHER_FREE_ROLES
-    enabled = cfg.get("aether_auto_models")
-    if enabled is not None and str(enabled).strip().lower() not in (
-            "1", "true", "yes", "on"):
-        return ""
-    if (aether_role_model(cfg, "coding") ==
-            AETHER_FREE_ROLES["coding"]):
-        return "openai_compat@aether"
-    return ""
-
-
 def get_sidecar_first() -> bool:
     """Whether the side-call provider is tried BEFORE Gemini rather than after.
 

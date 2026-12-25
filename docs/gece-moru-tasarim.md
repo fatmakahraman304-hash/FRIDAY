@@ -103,15 +103,8 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
   ajana incelet", "görevler ne durumda", "hangi ajanlar var".
 
 
-## Kodlama hologramı ve etkileşim efektleri
+## Etkileşim efektleri
 
-- **Kodlama hologramı** (`gui/code_holo.py`): kod ajanı çalışırken HUD'un
-  üstünde yarı saydam bir panel açılır — `MODÜL: <klasör> · KURULUYOR %NN` ve
-  ilerleme çubuğu, ✓/▸ işaretli dosya ağacı, harf harf yazılan renklendirilmiş
-  kod ve son komutlar. Veri `core/friday_agent.py` olay akışından
-  (`add_listener`: start, plan, write, read, run, run_result, step, review,
-  finish, fail) bir Qt sinyaliyle gelir. Tıklayınca gizlenir; sonraki işte
-  yeniden açılır. Bitince 7 sn yeşil, hata olursa 10 sn kırmızı kalır.
 - **Tıklama nabzı** (`gui/click_fx.py`): uygulamaya bir kez kurulan olay
   süzgeci, her düğmeye basıldığında iki halka ve kıvılcımlar çizer; düğmenin
   davranışını değiştirmez. Devre dışı düğmede çıkmaz.

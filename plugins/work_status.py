@@ -77,8 +77,6 @@ def _background() -> list[str]:
         _swallowed(_swallowed_exc)
     try:
         from actions import dev_agent
-        # dev_agent.status_text() tek bir gerçek kaynaktan, aktif iş
-        # parçacığı ve SQLite günlük kaydından durumu okur.
         out.append(f"- Kodlama ajanı: {dev_agent.status_text()}")
     except Exception as _swallowed_exc:
         _swallowed(_swallowed_exc)

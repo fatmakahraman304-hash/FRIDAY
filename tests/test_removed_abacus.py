@@ -77,7 +77,6 @@ class RemovedAbacus(unittest.TestCase):
         with patch.object(cfg, "load_api_keys", return_value=self.sample()):
             self.assertEqual(cfg.get_provider_mode(), "gemini")
             self.assertEqual(cfg.get_sidecar_provider(), "")
-            self.assertEqual(cfg.get_coding_provider(), "")
             self.assertEqual(cfg.get_provider_config("openai_compat@abacus"), {})
 
     def test_unrelated_settings_are_exactly_unchanged(self):
@@ -117,12 +116,6 @@ class RemovedAbacus(unittest.TestCase):
             with patch.object(cfg, "CONFIG_FILE", file):
                 self.assertFalse(cfg.purge_abacus_settings())
             self.assertEqual(backup.read_text(), "{broken")
-
-    def test_stale_coding_request_cannot_restore_removed_model(self):
-        from core import coding_router, friday_agent
-        with patch.object(coding_router, "resting", return_value=0):
-            self.assertEqual(coding_router.ladder("openai_compat@abacus", lambda _:True), [friday_agent.PROVIDER_ID, coding_router.GEMINI])
-
 
     def test_unrelated_legacy_ids_and_malformed_selections_are_preserved(self):
         for data in (

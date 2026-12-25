@@ -76,7 +76,7 @@ class Held(unittest.TestCase):
         live = main.FridayLive.__new__(main.FridayLive)
         live.ui = mock.MagicMock()
         with mock.patch.object(main.time, "sleep"), mock.patch("memory.continuity.projects", return_value=[job]), \
-                mock.patch("actions.dev_agent._start_resume", return_value="[STARTED]") as start:
+                mock.patch("actions.dev_agent.resume", return_value="[STARTED]") as start:
             self.held = True
             live._resume_interrupted_work()
             start.assert_not_called()

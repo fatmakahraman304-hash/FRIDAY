@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import coding_router, friday_agent, nvidia_account
+from core import friday_agent, nvidia_account
 from memory import config_manager as cfg
 
 
@@ -48,7 +48,6 @@ class RemovedDeepSeekTests(unittest.TestCase):
     def test_in_memory_config_blocks_old_selection(self):
         old = self._old()
         with mock.patch.object(cfg, "load_api_keys", return_value=old):
-            self.assertEqual(cfg.get_coding_provider(), "")
             self.assertEqual(cfg.get_sidecar_provider(), "")
             self.assertEqual(cfg.get_provider_mode(), cfg.PROVIDER_MODE_GEMINI)
             self.assertEqual(cfg.get_pipeline()["llm"], "")
@@ -94,12 +93,6 @@ class RemovedDeepSeekTests(unittest.TestCase):
                         data["providers"]["creds"]["openai_compat@nvidia"]["api_key"],
                         "kept-nvidia-secret")
                     self.assertEqual(data["gemini_api_key"], "gemini-secret")
-
-    def test_stale_coding_choice_cannot_reenable_removed_provider(self):
-        with mock.patch.object(coding_router, "resting", return_value=0):
-            self.assertEqual(coding_router.ladder("openai_compat@deepseek",
-                                                  lambda _: True),
-                             [friday_agent.PROVIDER_ID, coding_router.GEMINI])
 
     def test_nvidia_and_gemini_are_only_auto_brains(self):
         with mock.patch.object(nvidia_account, "api_key", return_value="nvidia-key"), \

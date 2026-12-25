@@ -1,6 +1,6 @@
 # FRIDAY yazılım geliştirme
 
-Mevcut `dev_agent` yeni proje oluşturur, yerel projeleri geliştirir ve hata
+Kod Ajanı (`code_chat/`, sesle `dev_agent`) yeni proje oluşturur, yerel projeleri geliştirir ve hata
 kontrolleri yapar. `github_develop` Kullanıcı uyarlamasının GitHub deposunu ayrı
 `~/FridayDevelopment/FRIDAY` klasörüne alır.
 
@@ -16,7 +16,7 @@ Depo kuralları ve GitHub yetkileri ayrıca geçerlidir.
 
 Main'e alınan sürüm mevcut GÜNCELLE düğmesiyle indirilir. Çalışan uygulamanın
 klasöründe geliştirme yapılmaz. Diğer GitHub depolarını otomatik yayınlama bu
-aracın kapsamında değildir; yerel kopyaları mevcut dev_agent ile incelenebilir.
+aracın kapsamında değildir; yerel kopyaları Kod Ajanı ile incelenebilir.
 
 Dosya kapsamı koruma testleri çalıştırıldı. Gerçek Windows GitHub oturumu,
 modelle kod üretimi ve baştan sona yayınlama henüz cihazda denenmedi.

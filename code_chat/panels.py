@@ -1,4 +1,4 @@
-"""Eklentiler ve bağlantılar: the window where skills and connections are added, switched and removed."""
+"""Modeller, eklentiler, bağlantılar: the window where the coding models' key, skills and connections are set."""
 from __future__ import annotations
 
 import re
@@ -15,14 +15,17 @@ from gui.theme import C
 
 class ExtrasWindow(QDialog):
     linked = pyqtSignal(str, str)                            # name, problem ("" = connected)
+    models = pyqtSignal(list, str)                           # what the ladder is now, problem
+    changed = pyqtSignal()                                   # the key changed: the list under the box is asked again
 
-    def __init__(self, parent, skills: extras.Skills, project, button, label):
+    def __init__(self, parent, skills: extras.Skills, project, button, label, names=()):
         super().__init__(parent)
-        self.skills, self.project, self._button, self._label = skills, project, button, label
-        self.setWindowTitle("Eklentiler ve bağlantılar")
+        self.skills, self.project, self._button, self._label, self.names = skills, project, button, label, list(names)
+        self.setWindowTitle("Modeller, eklentiler, bağlantılar")
         self.setStyleSheet(f"QDialog {{ background: {C.BG}; }} QCheckBox {{ color: {C.TEXT}; spacing: 10px; }}")
         self.resize(720, 640)
         self.linked.connect(self._linked)
+        self.models.connect(self._models)
         area = QScrollArea()
         area.setFrameShape(QFrame.Shape.NoFrame)
         area.setWidgetResizable(True)
@@ -58,6 +61,17 @@ class ExtrasWindow(QDialog):
             if w:
                 w.hide()
                 w.deleteLater()
+        self.lay.addWidget(self._label("Modeller", 17, C.TEXT, True))
+        self.ladder = self._wrapped(self._ladder())
+        self.lay.addWidget(self.ladder)
+        self.key = self._field("NVIDIA Build anahtarı (nvapi-…), build.nvidia.com'da ücretsiz")
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.save = self._button("Kaydet", "primary", 13, 36)
+        self.save.setAutoDefault(False)
+        self.save.clicked.connect(self._save_key)
+        self._line(self.key, self.save)
+        self.lay.addWidget(self._wrapped("Gemini, FreeLLMAPI ve diğer ücretsiz anahtarlar FRIDAY → Ayarlar'da kayıtlıysa kendiliğinden kullanılır."))
+        self.lay.addSpacing(16)
         add, folder = self._button("Dosyadan ekle", "choice", 13, 32), self._button("Klasörden ekle", "choice", 13, 32)
         add.clicked.connect(self._add_file)
         folder.clicked.connect(self._add_folder)
@@ -94,12 +108,7 @@ class ExtrasWindow(QDialog):
         if not any(c["kind"] == "app" for c in rows):
             self.lay.addWidget(self._wrapped("Gmail, Notion, GitHub gibi uygulamalar için FRIDAY → Ayarlar'a Composio anahtarını ekle."))
         self.lay.addWidget(self._label("MCP sunucusu ekle", 14, C.TEXT, True))
-        self.name, self.where = QLineEdit(), QLineEdit()
-        for w, hint in ((self.name, "Kısa ad (ör. dosyalar)"), (self.where, "Komut ya da https adresi (ör. npx -y paket@1.2.3)")):
-            w.setPlaceholderText(hint)
-            w.setFont(px_font(14))
-            w.setFixedHeight(36)
-            w.setStyleSheet(f"QLineEdit {{ background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 10px; padding: 0 12px; }}")
+        self.name, self.where = self._field("Kısa ad (ör. dosyalar)"), self._field("Komut ya da https adresi (ör. npx -y paket@1.2.3)")
         self.name.setMaximumWidth(190)
         self.go = self._button("Bağla", "primary", 13, 36)
         self.go.setAutoDefault(False)
@@ -108,6 +117,53 @@ class ExtrasWindow(QDialog):
         self.note = self._wrapped("")
         self.lay.addWidget(self.note)
         self.lay.addStretch(1)
+
+    @staticmethod
+    def _field(hint) -> QLineEdit:
+        w = QLineEdit()
+        w.setPlaceholderText(hint)
+        w.setFont(px_font(14))
+        w.setFixedHeight(36)
+        w.setStyleSheet(f"QLineEdit {{ background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 10px; padding: 0 12px; }}")
+        return w
+
+    # ── models ────────────────────────────────────────────────────────────
+    def _ladder(self) -> str:
+        return ("Otomatikte sıra: " + " → ".join(self.names[:6]) + (f" ve {len(self.names) - 6} yedek" if len(self.names) > 6 else "") + ". Biri yanıt vermezse "
+                "sıradaki sürdürür; yazı kutusunun altından birini kendin de seçebilirsin.") if self.names else "Henüz kullanılabilir model yok; ücretsiz bir anahtar ekle."
+
+    def _save_key(self):
+        key = self.key.text().strip()
+        if not key.startswith("nvapi-") or len(key) < 20:
+            self.ladder.setText("Bu bir NVIDIA anahtarına benzemiyor; nvapi- ile başlar.")
+            return
+        from memory.config_manager import save_plugin_config
+        try:
+            save_plugin_config("coding", {"nvidia_key": key})
+        except Exception as exc:                             # noqa: BLE001 - a locked settings file, said in the window
+            self.ladder.setText(f"Kaydedilemedi: {str(exc)[:200]}")
+            return
+        self.key.clear()
+        self.save.setEnabled(False)
+        self.ladder.setText("Kaydedildi, modeller deneniyor…")
+
+        def work():
+            try:
+                from core import nvidia_account
+                found, problem = nvidia_account.available_models(key, refresh=True), ""
+            except Exception as exc:                         # noqa: BLE001
+                found, problem = [], str(exc)[:200]
+            try:
+                self.models.emit([f"NVIDIA ({m})" for m in found], problem)
+            except RuntimeError:                             # the window was closed meanwhile
+                print("[KodAjani] NVIDIA modelleri okundu")
+        threading.Thread(target=work, daemon=True, name="kod-anahtari").start()
+
+    def _models(self, names, problem):
+        self.save.setEnabled(True)
+        self.names = names + [n for n in self.names if not n.startswith("NVIDIA")]
+        self.ladder.setText(f"Anahtar kaydedildi ama modeller okunamadı: {problem}" if problem or not names else self._ladder())
+        self.changed.emit()
 
     # ── skills ────────────────────────────────────────────────────────────
     def _add(self, source) -> None:

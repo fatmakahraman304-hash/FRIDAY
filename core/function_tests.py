@@ -782,12 +782,12 @@ def t_code_run():
     with _work_dir() as d:
         script = Path(d) / "deneme.py"
         script.write_text("print(6 * 7)\n", encoding="utf-8")
-        res = call("code_helper", {"action": "run", "file_path": str(script), "timeout": 20})
+        res = call("dev_agent", {"mode": "run", "file": str(script)})
     return judge(res, "Kod çalıştırma", need="42")
 
 
 def t_coding_status():
-    return judge(call("coding_setup", {"action": "status"}), "Kod ajanı modelleri")
+    return judge(call("dev_agent", {"mode": "status"}), "Kod Ajanı durumu")
 
 
 def t_tasks():
@@ -887,8 +887,8 @@ def tests():
         ("Geçmişte arama", "Tek beyin ve cihazlar", t_history),
         ("Diğer cihazlar", "Tek beyin ve cihazlar", t_devices),
         ("Güncelleme kontrolü", "Sistem sağlığı", t_self_update),
-        ("Kod yazıp çalıştırma", "Kod ajanı", t_code_run),
-        ("Kod modelleri", "Kod ajanı", t_coding_status),
+        ("Kod çalıştırma", "Kod ajanı", t_code_run),
+        ("Kod Ajanı durumu", "Kod ajanı", t_coding_status),
         ("Arka plan görevleri", "Arka plan görevleri", t_tasks),
         ("Rutinler", "Arka plan görevleri", t_routines),
         ("Uzun işler listesi", "Arka plan görevleri", simple("job_control", {"action": "list"}, "Uzun işler")),

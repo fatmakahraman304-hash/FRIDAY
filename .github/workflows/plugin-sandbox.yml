@@ -8,11 +8,11 @@ on:
     branches: [main]
     paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
             "tests/test_user_plugin_approval.py", "tests/test_learned_tools_sandbox.py", "plugins/learn_new_skill.py",
-            "core/shipped_code.py", "actions/code_helper.py", ".github/workflows/plugin-sandbox.yml"]
+            "core/shipped_code.py", ".github/workflows/plugin-sandbox.yml"]
   pull_request:
     paths: ["core/sandbox/**", "core/user_plugin_approval.py", "core/plugin_loader.py", "tests/test_plugin_sandbox.py",
             "tests/test_user_plugin_approval.py", "tests/test_learned_tools_sandbox.py", "plugins/learn_new_skill.py",
-            "core/shipped_code.py", "actions/code_helper.py", ".github/workflows/plugin-sandbox.yml"]
+            "core/shipped_code.py", ".github/workflows/plugin-sandbox.yml"]
   workflow_dispatch:
 permissions:
   contents: read

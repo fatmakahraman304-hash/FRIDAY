@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-294 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+296 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -278,13 +278,15 @@
 - Photoshop programı
 
 ## X. Yazılım geliştirme
-- Kod yazma, açıklama, çalıştırma — `code_helper/write, code_helper/run`
-- Kodlama ajanı: proje geliştir, durum, devam — `dev_agent`
-- Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)
+- Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak — `dev_agent/open`
+- Kod Ajanı: sesle iş verme, durum, durdurma, devam — `dev_agent/improve, dev_agent/build, dev_agent/status, dev_agent/stop, dev_agent/resume, dev_agent/run`
+- Kod Ajanı: resim ve dosya ekleme
+- Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)
+- Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
-- Kodlama modeli ayarı (NVIDIA vb.) — `coding_setup/status`
+- Kod Ajanı: model seçimi ve NVIDIA anahtarı
 
 ## Y. Yeni yetenek öğrenme ve eklentiler
 - Yapamadığını öğrenip yeni araç yazma — `learn_new_skill`

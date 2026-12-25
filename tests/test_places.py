@@ -67,38 +67,6 @@ class Folders(unittest.TestCase):
         self.assertEqual(f.read_bytes(), b"PK\x03\x04")
 
 
-class Code(unittest.TestCase):
-    """actions/code_helper.py: what was there is not lost."""
-    def setUp(self):
-        from actions import code_helper as ch
-        from core import undo
-        self.ch, tmp = ch, tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.dir = Path(tmp.name)
-        self.said = "print('yeni')"
-        model = mock.Mock(generate_content=lambda _c: mock.Mock(text=self.said))
-        for patch in (mock.patch.object(ch, "_get_gemini", lambda *_a: model), mock.patch.object(ch, "DESKTOP", self.dir), mock.patch.object(undo, "_store", lambda: self.dir / "kopya")):
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def test_the_second_program_does_not_replace_the_first(self):
-        for want in ("hesap_makinesi.py", "hesap_makinesi_2.py"):
-            self.assertIn(want, self.ch.code_helper({"action": "write", "description": "bana bir hesap makinesi yaz"}))
-            self.assertTrue((self.dir / want).is_file())
-
-    def test_an_empty_or_half_answer_never_replaces_a_file(self):
-        f = self.dir / "uzun.py"
-        f.write_text("x = 1\n" * 20000, encoding="utf-8")
-        self.assertIn("dokunmadım", self.ch.code_helper({"action": "optimize", "file_path": str(f)}))
-        self.assertIn("dokunmadım", self.ch.code_helper({"action": "edit", "file_path": str(f), "description": "y ekle"}))
-        f.write_text("x = 1\n", encoding="utf-8")
-        self.said = ""
-        self.assertIn("not changed", self.ch.code_helper({"action": "edit", "file_path": str(f), "description": "y ekle"}))
-        self.assertEqual(f.read_text(encoding="utf-8"), "x = 1\n")
-        self.said = "x = 2"
-        self.assertIn("geri al", self.ch.code_helper({"action": "edit", "file_path": str(f), "description": "2 yap"}))
-
-
 class AsItIsAskedFor(unittest.TestCase):
     """25.12.2026: "villa projesindeki zemin kat planını" found nothing, although the file stood in the folder "Villa Projesi"."""
 

@@ -32,7 +32,9 @@ class Brain:
         return t
 
 
-class Chat(unittest.TestCase):
+class Desk(unittest.TestCase):
+    """A project folder, a scripted model and a conversation."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -64,6 +66,8 @@ class Chat(unittest.TestCase):
     def last(self, s, kind):
         return [i for i in s.items if i["kind"] == kind][-1]
 
+
+class Chat(Desk):
     def test_plain_answer_changes_nothing_and_the_next_message_remembers(self):
         s = self.session(("Merhaba.", [], None), ("Hatırlıyorum.", [], None))
         self.talk(s, "selam")
@@ -188,14 +192,14 @@ class Chat(unittest.TestCase):
         self.assertEqual(again.mode, engine.EDITS)                              # full power is not carried over
         self.assertEqual(again.items, s.items)
 
-    def test_fridays_own_coding_job_is_not_touched(self):
+    def test_conversations_do_not_share_their_prompt_tools_or_stop(self):
         prompt = friday_agent.SYSTEM
         s = self.session(("Merhaba.", [], None))
         self.talk(s, "selam")
         s.stop()
         self.assertFalse(friday_agent.cancel_requested())
         self.assertEqual(friday_agent.SYSTEM, prompt)
-        self.assertIn("finish", [t["name"] for t in friday_agent.TOOLS])
+        self.assertNotEqual(s._agent.SYSTEM, prompt)
 
     def test_through_a_real_http_model_server(self):
         bodies = []

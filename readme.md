@@ -1117,8 +1117,7 @@ Kullanıcı/
 │   ├── obsidian_vault.py     # Read and write notes in an Obsidian vault
 │   ├── document_review.py    # Review a document and report what should change
 │   ├── excel_writer.py       # Spreadsheet output
-│   ├── code_helper.py        # Write and run small programs
-│   ├── dev_agent.py          # Multi-file project work
+│   ├── dev_agent.py          # Voice door to Kod Ajanı (code_chat/): all coding
 │   ├── image_generator.py    # Generate images
 │   ├── upload_video.py       # Upload the video on your Desktop to YouTube
 │   ├── youtube_video.py      # Search, summarise and fetch transcripts

@@ -583,7 +583,7 @@ class CodeChatView(QWidget):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         lay.addWidget(self.list, 1)
-        more = _button("Eklentiler ve bağlantılar", "dim", 13, 34)
+        more = _button("Modeller ve eklentiler", "dim", 13, 34)
         more.clicked.connect(self.show_extras)
         lay.addWidget(more)
         split.addWidget(side)
@@ -768,12 +768,14 @@ class CodeChatView(QWidget):
             self.models_sig.emit([], f"{type(exc).__name__}: {str(exc)[:160]}")
 
     def _on_models(self, names, problem):
+        while self.model.count() > 1:
+            self.model.removeItem(1)
         for n in names:
             self.model.addItem(n, n)
         self.model.setToolTip("Otomatik: sırayla en iyisi; yanıt vermezse sıradaki model devam eder")
         self._pick_model()
         if not names and not (self.session and self.session.busy):
-            self.status.setText("Kod modeli bulunamadı: " + (problem or "FRIDAY → Ayarlar → Sağlayıcılar'a bir anahtar ekle."))
+            self.status.setText("Kod modeli bulunamadı: " + (problem or "soldaki 'Modeller ve eklentiler'den ücretsiz bir anahtar ekle."))
 
     def _pick_model(self):
         want = self.session.model if self.session else ""
@@ -793,6 +795,8 @@ class CodeChatView(QWidget):
             item.setToolTip(f"{s['title']}\n{s['folder']}")
             cell = QWidget()
             cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            cell.setObjectName("cell")
+            cell.setStyleSheet("#cell { background: transparent; border: none; }")
             cl = QVBoxLayout(cell)
             cl.setContentsMargins(10, 7, 8, 7)
             cl.setSpacing(2)
@@ -1071,7 +1075,10 @@ class CodeChatView(QWidget):
     def show_extras(self):
         from code_chat.panels import ExtrasWindow
         skills = self.session.skills if self.session else extras.Skills(self.store.parent / "eklentiler")
-        ExtrasWindow(self, skills, self.session.folder if self.session else None, _button, _label).exec()
+        window = ExtrasWindow(self, skills, self.session.folder if self.session else None, _button, _label,
+                              [self.model.itemData(i) for i in range(1, self.model.count())])
+        window.changed.connect(lambda: threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start())
+        window.exec()
 
     def _mode_changed(self):
         if self.session:
