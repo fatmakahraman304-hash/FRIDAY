@@ -211,28 +211,145 @@ def _agent_list(tmp):
     return True, f"{len(eng.agents())} uzman ajan yüklendi"
 
 
+def _coder(turns):
+    """A coding model that plays these turns."""
+    left = list(turns)
+    return Mock(turn=lambda _h: left.pop(0) if left else ("Bitti.", [], None)), left
+
+
 @trial("coding_agent", "sahte kodlama modeli")
 def _coding_agent(tmp):
-    """A real project folder goes to the agent, the change is written and the agent can say what it did."""
+    """Asked by voice: the request goes into the project's conversation, the change is written and tried, and the agent can say what it did."""
     from actions import dev_agent as da
+    from code_chat import engine, hub
     proj = tmp / "hesap"
     proj.mkdir()
     (proj / "alan.py").write_text("def alan(a, b):\n    return a + b\n", encoding="utf-8")
-
-    def change(folder, wish, player=None, **_k):
-        need("çarp" in wish, "istek ajana gitmedi")
-        f = Path(folder) / "alan.py"
-        f.write_text(f.read_text(encoding="utf-8").replace("a + b", "a * b"), encoding="utf-8")
-        da._update("writing", file="alan.py", state="done", what="toplama çarpma oldu")
-        return "alan.py düzeltildi."
-    with patch.object(da, "_improve_folder", change):
+    c = lambda n, **a: {"id": n, "name": n, "args": a}                                                       # noqa: E731
+    brain, _left = _coder([("Düzeltiyorum.", [c("edit_file", path="alan.py", old="a + b", new="a * b")], None), ("", [c("run", command="python alan.py")], None),
+                           ("Alan artık çarparak hesaplanıyor.", [], None)])
+    brain.name = "deneme"
+    shown = []
+    with patch.object(engine, "data_dir", lambda: tmp / "kod"), patch.object(engine.Session, "_pool", lambda _s: [brain]), approve(), \
+            patch.object(Screen, "code_chat", lambda _s, *a: shown.append(a), create=True):
         text = use("dev_agent", {"mode": "improve", "folder": str(proj), "description": "alanı çarparak hesapla"}, Screen())
-        need(text and _until(lambda: not da._job_lock.locked()), f"iş başlamadı ya da bitmedi: {text[:160]}")
-    need("a * b" in (proj / "alan.py").read_text(encoding="utf-8"), "dosya değişmedi")
-    need("hesap" in use("dev_agent", {"mode": "status"}), "ne yaptığını anlatamadı")
-    need("açıkla" in use("dev_agent", {"mode": "build"}), "ne yapılacağı söylenmeden projeye başladı")
-    need(use("dev_agent", {"mode": "resume", "project_name": "olmayan proje"}, Screen()).strip(), "devam isteği cevapsız kaldı")
-    return True, "klasörü aldı, dosyayı değiştirdi, durumunu anlattı; tarifsiz projeye başlamadı"
+        need("[STARTED]" in text and _until(lambda: da.snapshot().get("finished")), f"iş başlamadı ya da bitmedi: {text[:160]}")
+        need("a * b" in (proj / "alan.py").read_text(encoding="utf-8"), "dosya değişmedi")
+        need(shown and shown[0][0] == "open", "Kod Ajanı ekranı açılmadı")
+        need(da.snapshot()["status"] == "bitti" and "hesap" in use("dev_agent", {"mode": "status"}), f"ne yaptığını anlatamadı: {da.snapshot()}")
+        need("açıkla" in use("dev_agent", {"mode": "build"}), "ne yapılacağı söylenmeden projeye başladı")
+        need("bulamadım" in use("dev_agent", {"mode": "resume", "project_name": "olmayan proje"}, Screen()) or "yok" in use("dev_agent", {"mode": "resume"}, Screen()), "devam isteği cevapsız kaldı")
+        need("yok" in use("dev_agent", {"mode": "stop"}), "çalışmayan işi durdurdum dedi")
+        use("dev_agent", {"mode": "open"}, Screen())
+        for s in list(hub._live.values()):
+            hub.forget(s.id)
+    return True, "istek sohbete yazıldı, dosya değişti ve denendi, durumunu anlattı; tarifsiz projeye başlamadı"
+
+
+@trial("code_chat", "sahte kodlama modeli")
+def _code_chat(tmp):
+    """The Kod Ajanı screen itself: a picture and a file are given, a skill is chosen, a connected tool is asked for, words arrive while written, all of it is taken back."""
+    from PIL import Image
+    from PyQt6.QtWidgets import QApplication
+
+    from code_chat import engine, extras, hub, wire
+    from code_chat.settings_page import SECTIONS
+    from code_chat.view import CodeChatView
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    proj = tmp / "site"
+    proj.mkdir()
+    Image.new("RGB", (60, 40), "red").save(tmp / "taslak.png")
+    (tmp / "istek.txt").write_text("Başlık büyük olsun.", encoding="utf-8")
+    pack = tmp / "olcu"
+    pack.mkdir()
+    (pack / "SKILL.md").write_text("---\nname: olcu\ndescription: Ölçü kuralı\n---\nÖlçüleri metre yaz.", encoding="utf-8")
+    c = lambda n, a: {"id": n, "name": n, "args": a}                                                         # noqa: E731
+    seen, view = [], None
+
+    def turn(history):
+        seen.append(history)
+        ids = [f for f, v in view.session.files.items() if v["kind"] == "image"]
+        return {1: ("Bakıyorum.", [c("save_attachment", {"id": ids[0], "path": "img/taslak.png"}), c("use_skill", {"name": "olcu"}),
+                                   c("find_connected_tools", {"query": "takvim"}), c("use_connected_tool", {"name": "mcp:x/ekle", "arguments": "{}"})], None)}.get(
+            len(seen), ("**Hazır.**\n```py\nprint(1)\n```", [], None))
+    brain = Mock(turn=turn)
+    brain.name = "Gemini (deneme)"
+    used = []
+    with patch.object(extras, "connections", lambda: [{"kind": "mcp", "name": "x", "tools": 1}]), patch.object(extras, "find_tools", lambda _q: "mcp:x/ekle"), \
+            patch.object(extras, "looks_only", lambda _n: False), patch.object(extras, "use_tool", lambda n, _a: used.append(n) or "eklendi"):
+        view = CodeChatView(store=tmp / "kod" / "sohbetler", brains=lambda: [brain], inside=True)
+        view.resize(1200, 800)
+        view.show()
+        need(view.open_folder(proj), "proje açılmadı")
+        s = view.session
+        s.skills.add(pack)
+        view.take([str(tmp / "taslak.png"), str(tmp / "istek.txt")])
+
+        def until(ready, seconds=15):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not ready():
+                app.processEvents()
+                time.sleep(0.01)
+            return ready()
+        need(until(lambda: len(view.ready) == 2), "resim ve dosya eklenmedi")
+        view.entry.setPlainText("/ol")
+        cursor = view.entry.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        view.entry.setTextCursor(cursor)
+        view._suggest()
+        need(view.popup.count() == 1, "eklenti / ile bulunmadı")
+        view._pick()
+        view.entry.insertPlainText("bu taslağa göre yap")
+        view.send()
+        need(until(lambda: any(i.get("status") == "ask" for i in s.items)) and not used, "bağlantıdan önce sormadı")
+        s.answer(next(i["id"] for i in s.items if i.get("status") == "ask"), "yes")
+        need(until(lambda: not s.busy), "iş bitmedi")
+        first = seen[0][0]["text"]
+        need("Başlık büyük olsun." in first and "Ölçüleri metre yaz." in first and wire.PICTURE.search(first), "ek ya da eklenti modele gitmedi")
+        s._seeing = True
+        need(s._look(wire.PICTURE.search(first).group(1))[0] == "image/jpeg", "resim modele verilemiyor")
+        need(used == ["mcp:x/ekle"] and (proj / "img" / "taslak.png").is_file(), "bağlantı kullanılmadı ya da resim projeye konmadı")
+        end = next(i for i in s.items if i["kind"] == "end")
+        view.show_changes(end["id"])
+        view.undo(end["id"])
+        need(not (proj / "img" / "taslak.png").exists(), "geri alınmadı")
+        app.processEvents()
+        from code_chat import github
+        with patch.object(github, "state", lambda: {"gh": True, "git": True, "user": "deneme", "why": ""}), patch.object(github, "identity", lambda: ("A", "a@b.c")), \
+                patch.object(github, "repos", lambda: [{"name": "deneme/ev", "private": True, "about": "", "updated": ""}]):
+            view.show_settings()
+            for key, _name in SECTIONS:
+                view.page.show_section(key)
+                app.processEvents()
+                need(view.page.lay.count() > 3, f"ayarların {key} bölümü boş")
+                if key == "github":
+                    need(until(lambda: getattr(view.page, "repo_box", None) and view.page.repo_box.count()), "GitHub depoları gösterilmedi")
+        view.page.show_section("modeller")
+        view.page.key.setText("yanlış")
+        view.page.save.click()
+        need("benzemiyor" in view.page.key_note.text(), "yanlış anahtar kaydedildi")
+        view.settings.set(theme="acik", day_limit=1)
+        view.rebuild()
+        view.page.close_page()
+        view.settings.set(theme="koyu")
+        view.rebuild()
+        need(github.program() is not None and view.usage.today() >= 1, "kullanım sayılmadı")
+        s.send("bir daha")
+        need(until(lambda: not s.busy) and "sınırı doldu" in s.items[-1].get("text", ""), "günlük sınır durdurmadı")
+        try:
+            github.clone("../kotu", proj)
+            need(False, "yanlış depo adı kabul edildi")
+        except github.GitHubError as exc:
+            need("sahip/depo" in str(exc), "yanlış depo adı")
+        from core import nvidia_account
+        need("NVIDIA" in nvidia_account.status_text(), "NVIDIA modellerinin durumu boş")
+        need(engine.git_problem(["git", "push", "--force"]) and not engine.git_problem(["git", "status"]), "zorla gönderme kapalı değil")
+        back = engine.Session.load(s.store / f"{s.id}.json")
+        need(len(back.items) == len(s.items) and back.files, "sohbet kaydedilmedi")
+        view.shutdown()
+        view.close()
+        hub.forget(s.id)
+    return True, "resim, dosya, eklenti ve bağlantı kullanıldı; bağlantıdan önce soruldu; değişiklik geri alındı, sohbet kaydedildi"
 
 
 # ── account, devices, updates ────────────────────────────────────────────────
@@ -583,7 +700,6 @@ def _small(_tmp):
         need("done" in use("windows_power", {"action": "status"}, scr) and "Dengeli" in str(scr.shown), "güç planı okunmadı")
     scr = Screen()
     need("done" in use("native_diagnostics", {}, scr) and any("ÖLÇÜMLER" in t for _h, t in scr.shown), "sistem teşhisi boş")
-    need("NVIDIA" in use("coding_setup", {"action": "status"}) and "ulaşılamadı" not in use("coding_setup", {"action": "status"}), "kodlama modeli durumu boş")
     from core import sync_hub
     with patch.object(sync_hub, "settings", lambda: {}):
         need("github.com/settings/tokens" in use("friday_everywhere", {"action": "setup"}, Screen()) + str(_shown_setup()), "kurulum adımları gösterilmedi")

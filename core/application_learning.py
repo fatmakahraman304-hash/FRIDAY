@@ -84,18 +84,11 @@ def start(name, goal, player, publish=False):
                     github.workflow("prepare", "", [])
                 if not github.command(["git", "branch", "--show-current"]).startswith(("friday-dev/", "aether-dev/")):
                     raise RuntimeError("Geliştirme dalı bulunamadı.")
-                if not dev_agent._job_lock.acquire(False):
-                    raise RuntimeError("Başka bir kod geliştirme işi sürüyor.")
-                try:
-                    dev_agent._new_job(github.WORK, "FRIDAY", request, player, kind="improve")
-                    result = dev_agent._improve_folder(github.WORK, request, player, open_editor=False)
-                    changes = github.command(["git", "status", "--porcelain"])
-                    if not changes.strip():
-                        raise RuntimeError("Kod değişikliği üretilmedi; uygulama desteği eklenmedi.")
-                    github.tests(github.WORK)
-                    dev_agent._update("finished", result=result)
-                finally:
-                    dev_agent._job_lock.release()
+                _status, result = dev_agent.work_and_wait(github.WORK, request, player)
+                changes = github.command(["git", "status", "--porcelain"])
+                if not changes.strip():
+                    raise RuntimeError("Kod değişikliği üretilmedi; uygulama desteği eklenmedi.")
+                github.tests(github.WORK)
                 state = "testler geçti; yayınlanmadı, uygulama içi doğrulama gerekli"
             set_application(name, state, result)
             record("Uygulama sonucu", f"{name}: {state}. {result}")

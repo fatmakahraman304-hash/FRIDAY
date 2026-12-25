@@ -29,7 +29,6 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "file_processor": ("DOSYA İŞLENİYOR", "▤", ("file_path", "action")),
     "flight_finder": ("UÇUŞ ARAMASI", "✈", ("destination", "date")),
     "dev_agent": ("KOD AJANI", "</>", ("project_name", "description")),
-    "code_helper": ("KOD YARDIMCISI", "</>", ("description", "action")),
     "github_develop": ("GITHUB GELİŞTİRME", "</>", ("instruction",)),
     "generate_image": ("GÖRSEL ÜRETİLİYOR", "◈", ("prompt",)),
     "image_search": ("FOTOĞRAF ARAMASI", "▦", ("query",)),
@@ -114,7 +113,7 @@ NO_CARD = {
                     "a switch; its events reach the HUD through the log"),
     **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
                     "opens its own screen; the page reveal plays"),
-    **dict.fromkeys(("coding_setup", "friday_everywhere", "job_control", "window_flash"),
+    **dict.fromkeys(("friday_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
     "skydive": "has its own panel at the top of the screen (gui/skydive.py)",
@@ -136,7 +135,7 @@ NO_CARD = {
 #     home_alerts, care_notes, system_alerts, routines
 #   tools that open their own full screen (the page-reveal effect plays) — chess,
 #     holo_desk, control_center
-#   settings and bookkeeping — coding_setup, friday_everywhere, job_control,
+#   settings and bookkeeping — friday_everywhere, job_control,
 #     window_flash, remember/forget-style memory tools
 
 _LEVEL_ACTIONS = {

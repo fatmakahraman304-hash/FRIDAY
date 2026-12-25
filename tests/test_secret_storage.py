@@ -187,7 +187,7 @@ class ProtectedSettings(unittest.TestCase):
 
     def test_legacy_readers_get_decrypted_values_without_network_calls(self):
         self.enable()
-        for name in ('actions.code_helper', 'actions.dev_agent', 'actions.web_search',
+        for name in ('actions.web_search',
                      'actions.youtube_video', 'actions.flight_finder'):
             with self.subTest(module=name):
                 module = importlib.import_module(name)

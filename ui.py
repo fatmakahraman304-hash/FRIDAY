@@ -454,9 +454,9 @@ class FridayUI:
         if isinstance(card, dict):
             self._win._hud_card_sig.emit(dict(card))
 
-    def show_code_job(self, job: dict) -> None:
-        """Thread-safe: draw the coding agent's live progress in the panel."""
-        self._win._codejob_sig.emit(dict(job))
+    def code_chat(self, command: str = "open", data: dict | None = None) -> None:
+        """Thread-safe: Kod Ajanı — open (data={"session": id} for one conversation) | close."""
+        self._win._code_chat_sig.emit(str(command), dict(data or {}))
 
     def show_quiz(self, topic: str, questions, grade=None) -> None:
         """Thread-safe: put an interactive quiz on the board.

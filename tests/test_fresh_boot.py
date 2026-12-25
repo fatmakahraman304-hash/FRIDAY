@@ -48,7 +48,7 @@ class ProgramOutput(unittest.TestCase):
 
     def test_every_reader_survives_unknown_bytes(self):
         bad = []
-        files = [p for d in ("core", "plugins", "actions", "gui", "dashboard", "memory", "providers") for p in (ROOT / d).rglob("*.py")]
+        files = [p for d in ("core", "code_chat", "plugins", "actions", "gui", "dashboard", "memory", "providers") for p in (ROOT / d).rglob("*.py")]
         for p in [*files, ROOT / "main.py", ROOT / "ui.py", ROOT / "setup.py"]:
             for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
                 if isinstance(n, ast.Call) and getattr(n.func, "attr", "") in ("run", "Popen", "check_output"):
@@ -58,13 +58,12 @@ class ProgramOutput(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_turkish_output_of_a_script_is_read_right(self):
-        from actions import code_helper as ch, dev_agent as da
+        from actions import dev_agent as da
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "a.py"
             f.write_text("print('ölçü şantiye İğdır ✓')\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "cp1254:replace"}):     # what a Turkish Windows does
-                self.assertIn("ölçü şantiye İğdır ✓", ch._run_file(f, [], 30))
-                self.assertEqual(da._child_env()["PYTHONIOENCODING"], "utf-8")
+                self.assertIn("ölçü şantiye İğdır ✓", da._run_file(f, [], 30))
 
 
 if __name__ == "__main__":

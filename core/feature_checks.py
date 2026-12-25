@@ -228,7 +228,7 @@ def _safe_source(file, root):
 def _sources(root):
     # Fixed source directories only: no user config/history, checkouts, tests,
     # uploads, symlinks or arbitrary script paths enter the test process.
-    for folder in ('core', 'providers', 'actions', 'plugins', 'gui', 'dashboard'):
+    for folder in ('core', 'code_chat', 'providers', 'actions', 'plugins', 'gui', 'dashboard'):
         for file in sorted((root / folder).rglob('*.py')):
             if _safe_source(file, root) and not any(p.startswith('.') or p == '__pycache__' for p in file.relative_to(root).parts):
                 yield file

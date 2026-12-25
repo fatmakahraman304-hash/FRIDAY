@@ -205,13 +205,16 @@ def wish_computer():
 
 
 def wish_coding():
-    from core import coding_router, nvidia_account, friday_agent
-    order = " → ".join(coding_router.name(p) for p in coding_router.ladder(""))
+    from core import nvidia_account, friday_agent
+    names = [b.name for b in friday_agent.brains()]
+    if not names:
+        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
+    order = " → ".join(names[:4]) + (f" ve {len(names) - 4} yedek" if len(names) > 4 else "")
     top = [b.model for b in friday_agent.frontier_brains()]
     if top:
         return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
-        return _r(WARN, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok, yalnız Gemini yazacak",
+        return _r(OK, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok",
                   "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a gir.")
     return _r(OK, f"Kod yazma sırası: {order} (tamamen ücretsiz)")
 
@@ -615,7 +618,7 @@ def part_checks(stop=None):
 # ── KOD SAĞLIĞI ───────────────────────────────────────────────────────────────
 def code_compile():
     bad, n = [], 0
-    for folder in ("", "actions", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard"):
+    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard"):
         for path in sorted((ROOT / folder).glob("*.py")) if folder else [ROOT / "main.py", ROOT / "ui.py"]:
             n += 1
             try:

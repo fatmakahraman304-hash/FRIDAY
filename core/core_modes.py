@@ -239,7 +239,7 @@ TOOL_HINTS = {
     2: ("studio_utilities", "reminder", "routines"), 6: ("studio_utilities",),
     9: ("studio_utilities", "background_tasks", "thinking_studio"),
     10: ("web_search",), 11: ("studio_utilities", "file_processor"),
-    12: ("code_helper", "github_develop"), 13: ("routines", "background_tasks"),
+    12: ("dev_agent", "github_develop"), 13: ("routines", "background_tasks"),
     15: ("file_processor",), 16: ("studio_utilities",),
     19: ("studio_utilities",), 20: ("web_search", "normal_map"),
     22: ("studio_utilities", "web_search"), 25: ("studio_utilities",),

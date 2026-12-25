@@ -142,14 +142,14 @@ class CoreModeTests(unittest.TestCase):
         from providers.engine_pipeline import PipelineEngine
         history = [{"role":"user","content":"Python kodla"}]
         fake = SimpleNamespace(_system=core.system_block(),_history=history,
-                               _trimmed=lambda:history.copy(),tool_names=lambda:["code_helper"])
+                               _trimmed=lambda:history.copy(),tool_names=lambda:["dev_agent"])
         with patch("core.core_modes.route_history",wraps=core.route_history) as route:
             first = PipelineEngine._messages(fake)
             history.append({"role":"tool","content":"sonuç"})
             second = PipelineEngine._messages(fake)
             self.assertEqual(route.call_count,1)
             self.assertEqual(first[0],second[0])
-            self.assertIn("code_helper",first[0]["content"])
+            self.assertIn("dev_agent",first[0]["content"])
             history.append({"role":"user","content":"tarifini değiştir"})
             third = PipelineEngine._messages(fake)
             self.assertEqual(route.call_count,2)

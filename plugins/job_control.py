@@ -55,11 +55,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             lines = jobs.describe() + waiting + [f"- Arka plan görevi '{t.get('title')}': {t.get('status')}" for t in tasks]
             try:
                 from actions import dev_agent
-                if dev_agent._job_lock.locked():
-                    snap = dev_agent._job_snapshot()
-                    if snap and snap.get("finished") is None:
-                        lines.append(f"- ŞU AN SÜRÜYOR: Kodlama '{snap['folder']}' "
-                                     f"(aşama: {snap.get('phase') or snap.get('status')})")
+                if dev_agent.busy():
+                    lines.append("- ŞU AN SÜRÜYOR: " + dev_agent.status_text())
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
             return "Şu an süren işler:\n" + "\n".join(lines) if lines else "Şu an süren bir iş yok."
@@ -76,7 +73,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             try:
                 from actions import dev_agent
                 if dev_agent.request_code_agent_cancel():
-                    stopped.append("Kod Ajanı (iptal isteği gönderildi)")
+                    stopped.append("Kod Ajanı")
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
         for t in tasks:
@@ -88,10 +85,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     _swallowed(_swallowed_exc)
         if not stopped:
             return "Durduracak süren bir iş bulamadım." + (f" ('{which}' ile eşleşen yok.)" if which else "")
-        if any("iptal isteği gönderildi" in item for item in stopped):
-            return ("İptal işlemi başlatıldı: " + "; ".join(stopped)
-                    + ". Kod Ajanı mevcut model/komut yanıtından sonra duracak; "
-                      "son durumu Kod Ajanı panelinde görebilirsin.")
         return "Durdurdum: " + "; ".join(stopped)
     except Exception as exc:
         return f"İşi durduramadım: {exc}"

@@ -378,7 +378,7 @@ _LOOKS = {
     "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
     "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
-    "coding_setup": {"metrics", "nvidia"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
+    "dev_agent": {"status", "open"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
     "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*", "core_modes": "*", "thinking_studio": {"resolve"},
 }
 _LOOK_OPS = {"", "list", "top", "read", "status"}

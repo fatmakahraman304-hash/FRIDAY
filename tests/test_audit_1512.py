@@ -1,6 +1,5 @@
 """Fixes from the user's audit of 15.12.2026 08:48."""
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,43 +58,6 @@ class GoodNewsIsNotAnError(unittest.TestCase):
         bad = "[DevAgent] Düzeltme başarısız: main.py"
         self.assertTrue(logbook._GOOD.search(good))
         self.assertFalse(logbook._GOOD.search(bad))
-
-
-class SmallProjectsAreRunToCheck(unittest.TestCase):
-    """A project with no tests stopped at stage 1 as 'unverified': now its program is run
-    (after the user's on-screen yes, which these tests give; see tests/test_audit_security.py)."""
-
-    def setUp(self):
-        from unittest import mock
-        from actions import dev_agent
-        patcher = mock.patch.object(dev_agent, "_approve", return_value=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def _folder(self, code):
-        d = Path(tempfile.mkdtemp())
-        (d / "main.py").write_text(code, encoding="utf-8")
-        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
-        return d
-
-    def test_clean_run_verifies(self):
-        from actions import dev_agent
-        d = self._folder("print(42)\n")
-        ok, note = dev_agent._smoke_run(d, {"main.py": ""}, {"python": sys.executable})
-        self.assertTrue(ok)
-        self.assertIn("42", note)
-
-    def test_crash_fails(self):
-        from actions import dev_agent
-        d = self._folder("raise SystemExit('kırık')\n")
-        ok, _note = dev_agent._smoke_run(d, {"main.py": ""}, {"python": sys.executable})
-        self.assertFalse(ok)
-
-    def test_waiting_for_input_is_not_a_failure(self):
-        from actions import dev_agent
-        d = self._folder("input('ad: ')\n")
-        ok, _note = dev_agent._smoke_run(d, {"main.py": ""}, {"python": sys.executable})
-        self.assertIsNone(ok)
 
 
 class Patron(unittest.TestCase):

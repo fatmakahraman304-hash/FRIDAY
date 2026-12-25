@@ -260,7 +260,7 @@ def workflow(mode, instruction, files):
         branch = command(["git", "branch", "--show-current"])
         if not is_development_branch(branch) or command(["git", "status", "--porcelain"]):
             raise ValueError("Eşitlemek için temiz bir FRIDAY geliştirme dalı gerekli.")
-        if dev_agent._job_lock.locked():
+        if dev_agent.busy():
             raise ValueError("Kod geliştirme işi tamamlanınca tekrar dene.")
         command(["git", "fetch", "https://github.com/" + REPO + ".git", "refs/heads/main"])
         command(["git", "merge", "--ff-only", "FETCH_HEAD"])
@@ -279,7 +279,7 @@ def workflow(mode, instruction, files):
         if not is_development_branch(branch):
             raise ValueError('Yayın yalnızca ayrı geliştirme dalından yapılır.')
         from actions import dev_agent
-        if dev_agent._job_lock.locked():
+        if dev_agent.busy():
             raise ValueError('Kod geliştirme işi henüz bitmedi.')
         command(["gh", "auth", "status", "--hostname", "github.com"])
         remote = f"https://github.com/{REPO}.git"
@@ -324,24 +324,13 @@ def self_release(instruction, player):
         branch = f"{DEV_BRANCH_PREFIX}release-{time.time_ns()}"
         command(["git", "switch", "-c", branch], cwd=folder)
 
-        if not dev_agent._job_lock.acquire(False):
-            raise RuntimeError("Başka bir kod geliştirme işi sürüyor.")
-        try:
-            dev_agent._new_job(folder, "FRIDAY", instruction, player, kind="improve")
-            result = dev_agent._improve_folder(
-                folder,
-                instruction + "\n\nModify only FRIDAY source for the benign user request. "
-                "Follow AGENTS.md. Keep the release workflow, updater, secrets and CI gates intact. "
-                "Do not add offensive automation, exploits, or arbitrary command execution.",
-                player,
-                open_editor=False,
-            )
-            dev_agent._update("finished", result=result, finished=time.time())
-        except Exception as exc:
-            dev_agent._update("failed", result=str(exc), finished=time.time())
-            raise
-        finally:
-            dev_agent._job_lock.release()
+        # the owner approved the writing and the testing of this one release on the strip (run(), below): it is not asked step by step
+        dev_agent.work_and_wait(
+            folder,
+            instruction + "\n\nModify only FRIDAY source for the benign user request. "
+            "Follow AGENTS.md. Keep the release workflow, updater, secrets and CI gates intact. "
+            "Do not add offensive automation, exploits, or arbitrary command execution.",
+            player, full=True)
 
         changed = command(["git", "-c", "core.quotePath=false", "ls-files",
                            "--modified", "--others", "--exclude-standard"], cwd=folder)
@@ -427,7 +416,7 @@ def _start(parameters, player):
             try:
                 from actions import dev_agent
 
-                if dev_agent._job_lock.locked():
+                if dev_agent.busy():
                     raise ValueError("Kod geliştirme işi tamamlanınca tekrar dene.")
                 if WORK.resolve() == Path(__file__).resolve().parents[1]:
                     raise ValueError("FRIDAY’ı normal kurulumdan aç; bu klasör geliştirme kopyası.")

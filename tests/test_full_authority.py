@@ -83,15 +83,6 @@ class AgentAndDevTests(unittest.TestCase):
             self.assertFalse(a._approve("Satın al", "sepeti öde", {}))      # money still asks
         self.assertEqual(asked, ["Ekran ajanı: Satın al"])
 
-    def test_dev_agent_runs_without_waiting(self):
-        from actions import dev_agent
-        with On(), mock.patch.object(dev_agent, "_GRANTS", []):
-            confirm.bind(lambda *a: None, lambda: None)
-            try:
-                self.assertTrue(dev_agent._approve(Path("/tmp/fa-proj"), ["requests"], "python main.py"))
-            finally:
-                confirm.bind(None, None)
-
     def test_hud_confirm(self):
         from core import screen_agent as sa
         confirm.bind(lambda *a: None, lambda: None)

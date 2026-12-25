@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from actions import code_helper
+from actions import dev_agent
 from actions import file_processor as fp
 from core import audit_mode, outcome
 
@@ -153,7 +153,7 @@ class Files(unittest.TestCase):
         p.write_text("print(6 * 7)")
         with mock.patch("core.confirm.request", lambda key, title, detail, run, risk=None: asked.append((key, detail, run)) or "[CONFIRMATION_PENDING] x"):
             self.assertEqual(self.do(p, "run"), "[CONFIRMATION_PENDING] x")
-            self.assertIn("PENDING", code_helper.code_helper({"action": "run", "file_path": str(p)}))
+            self.assertIn("PENDING", dev_agent.dev_agent({"mode": "run", "file": str(p)}))
         self.assertEqual([k for k, _d, _r in asked], ["code-run"] * 2)
         self.assertIn("print(6 * 7)", asked[0][1])
         self.assertIn("42", asked[0][2]())

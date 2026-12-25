@@ -22,17 +22,11 @@ girdiğinde dünyanın en güçlü iki modelini önce kullanır:
 → NVIDIA Build → Gemini. Bir model hata verirse (kota, anahtar, kesinti) iş
 geçmişiyle birlikte sıradakine geçer.
 
-**Kod ajanı nasıl daha geniş düşünür** (`core/friday_agent.py`):
-- Sistem talimatı: amacı ve söylenmeyen beklentileri belirle, en az iki yaklaşımı
-  tart, kök nedeni düzelt, sınır durumlarını düşün.
-- `plan` aracı: çok adımlı işte plan yazılır, ilerledikçe güncellenir (kayıtta görünür).
-- `review_changes` aracı: görevde değişen dosyaların birleşik farkı. Ajan
-  `finish`'ten önce bir kez buna yönlendirilir; kıdemli bir mühendis gibi kendi
-  farkını okur.
-- **İkinci görüş:** `finish`'ten önce sıradaki, farklı bir model (ücretsizde
-  örneğin Kimi K2.6 veya Gemini) farkı soğuk gözle inceler; ciddi sorun
-  bulursa ajan düzeltir. İnceleyenin hatası işi asla durdurmaz.
-- Testsiz bitirme ve sözdizimi hatalı bitirme eskisi gibi engellenir.
+**Kod Ajanı nasıl daha geniş düşünür** (`code_chat/engine.py`, bkz. `kod-ajani.md`):
+- `plan` aracı: çok adımlı işte plan yazılır, ilerledikçe ekranda güncellenir.
+- Çalıştırılmamış ya da sözdizimi bozuk kod bir kez geri gönderilir; yine denenmezse ekranda açıkça yazar.
+- **İkinci göz:** 15 satırdan büyük değişikliği sıradaki, farklı bir model okur; ciddi sorun bulursa ajan
+  düzeltir. İkinci modelin hatası işi durdurmaz.
 - Modellerin düşünme blokları / reasoning öğeleri araç turları arasında
   değiştirilmeden geri gönderilir; böylece düşünce zinciri kopmaz.
 

@@ -1483,7 +1483,7 @@ class FridayLive:
                 self.ui.write_log(f"SYS: '{p['title']}' yarıda kalmıştı; 'acil dur' açık olduğu için başlatmadım. "
                                   "'Çalışmaya devam et' deyip projeyi sürdürmemi isteyebilirsin.")
                 return
-            result = dev_agent._start_resume(str(p["id"]), player=self.ui)
+            result = dev_agent.resume(str(p["id"]), player=self.ui)
             if str(result).startswith("[STARTED]"):
                 self.ui.write_log(
                     f"SYS: '{p['title']}' projesi yarıda kalmıştı; "
@@ -3224,7 +3224,7 @@ class FridayLive:
                 if (name == "dev_agent" and not args.get("folder")
                         and self.ui.current_file
                         and Path(self.ui.current_file).is_dir()
-                        and str(args.get("mode") or "").lower() != "status"):
+                        and str(args.get("mode") or "").lower() not in ("status", "stop", "open", "run", "resume")):
                     args["folder"] = self.ui.current_file
                     args["mode"] = "improve"
                 # While the call is still open, a tool's speak() is progress

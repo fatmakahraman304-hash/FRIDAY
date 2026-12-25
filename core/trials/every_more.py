@@ -220,33 +220,19 @@ def _photo(tmp):
     return True, "fotoğraf gönderildi, soru cevaplandı, AutoCAD'e çizgi komutu gitti"
 
 
-@trial("coding_rest", "sahte model ve kod ajanı")
+@trial("coding_rest", "sahte kod ajanı")
 def _coding(tmp):
-    """An existing file is changed and backed by its old self; the coding agent is asked, asked how it goes, and resumed."""
-    from actions import code_helper as ch, dev_agent as da
+    """The coding agent is asked to change, build and resume; FRIDAY's own code is worked on in its separate copy."""
+    from actions import dev_agent as da
     from plugins import github_develop as gd
-    f = tmp / "hesap.py"
-    f.write_text("print(1)\n", encoding="utf-8")
-    model = Mock(generate_content=lambda *_a, **_k: types.SimpleNamespace(text="print(2)\n"))
-    with patch.object(ch, "_get_gemini", lambda *_a, **_k: model):
-        need("print(2)" in use("code_helper", {"action": "explain", "file_path": str(f)}, Screen()), "açıklama gelmedi")
-        with approve():
-            use("code_helper", {"action": "edit", "file_path": str(f), "description": "2 yazsın"}, Screen())
-            need(f.read_text(encoding="utf-8").strip() == "print(2)", "dosya değişmedi")
-            said = use("code_helper", {"action": "auto", "description": "bu kodu açıkla", "file_path": str(f)}, Screen())
-            need(said and "Unknown" not in said, f"kendisi seçemedi: {said[:100]}")
-            with patch.object(ch, "_run_file", lambda *_a: "2"), patch.object(ch, "run_asked", lambda *_a: "2"):
-                built = use("code_helper", {"action": "build", "description": "2 yazdır", "output_path": str(tmp / "yeni.py")}, Screen())
-        need((tmp / "yeni.py").is_file(), f"yeni program yazılmadı: {built[:120]}")
     started = []
-    with patch.object(da, "_start_improve", lambda folder, d, **_k: started.append(("improve", folder, d)) or "başladı"), \
-            patch.object(da, "_start_build", lambda d, *_a, **_k: started.append(("build", d)) or "başladı"), patch.object(da, "_start_resume", lambda n, **_k: started.append(("resume", n)) or "sürüyor"):
+    with patch.object(da, "_start", lambda folder, said, kind, *_a, **_k: started.append((kind, folder.name, said)) or "[STARTED]"), patch.object(da, "PROJECTS_DIR", tmp / "projeler"):
         use("dev_agent", {"mode": "improve", "folder": str(tmp), "description": "test ekle"}, Screen())
         use("dev_agent", {"mode": "build", "description": "hesap makinesi"}, Screen())
         use("dev_agent", {"mode": "resume", "project_name": "hesap"}, Screen())
-        need("Tell me" in use("dev_agent", {"mode": "improve", "folder": str(tmp)}, Screen()), "ne yapılacağı söylenmeden başladı")
+        need("söyle" in use("dev_agent", {"mode": "improve", "folder": str(tmp)}, Screen()), "ne yapılacağı söylenmeden başladı")
         need(use("dev_agent", {"mode": "status"}, Screen()), "ajanın durumu boş")
-    need([s[0] for s in started] == ["improve", "build", "resume"], f"ajana gidenler: {started}")
+    need([s[0] for s in started][:2] == ["improve", "build"] and started[1][1] == "hesap_makinesi", f"ajana gidenler: {started}")
     done = []
     with patch.object(gd, "workflow", lambda m, *_a: done.append(m) or "tamam"), approve() as asked:
         for mode in ("inspect", "sync"):

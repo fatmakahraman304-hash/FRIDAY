@@ -377,17 +377,21 @@ CATALOG = [
         ("Photoshop programı", ["acct:Photoshop henüz bilgisayarında kurulu değil; kurulunca canlı çalışır"]),
     ]),
     ("X", "Yazılım geliştirme", [
-        ("Kod yazma, açıklama, çalıştırma", ["tool:code_helper/write", "tool:code_helper/run"]),
-        ("Kodlama ajanı: proje geliştir, durum, devam", ["tool:dev_agent", "code:core/coding_router.py:ladder"]),
-        ("Kod ajanı onayı: klasör + komut + paket + dosya özeti (SHA-256)",
-         ["code:actions/dev_agent.py:_tree_digest", "run:dev_approval"]),
+        ("Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak", ["tool:dev_agent/open", "code:code_chat/view.py:CodeChatView",
+                                                                        "code:code_chat/engine.py:Session"]),
+        ("Kod Ajanı: sesle iş verme, durum, durdurma, devam", ["tool:dev_agent/improve", "tool:dev_agent/build", "tool:dev_agent/status",
+                                                               "tool:dev_agent/stop", "tool:dev_agent/resume", "tool:dev_agent/run"]),
+        ("Kod Ajanı: resim ve dosya ekleme", ["code:code_chat/extras.py:take", "code:code_chat/wire.py:with_pictures"]),
+        ("Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)", ["code:code_chat/extras.py:Skills", "code:code_chat/extras.py:use_tool"]),
+        ("Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar", ["code:code_chat/engine.py:git_problem", "run:dev_approval"]),
         ("GitHub: hazırla, geliştir, test, yayınla, birleştir", ["tool:github_develop/develop", "tool:github_develop/test",
                                                                  "tool:github_develop/merge", "bin:git"]),
         ("Web sitesi / oyun tasarlama (Arena)", ["tool:web_studio/create", "tool:web_studio/edit", "run:web"]),
         ("Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince", ["tool:web_studio/create",
                                                                             "code:core/web_studio.py:_arena_ready",
                                                                             "code:core/web_studio.py:_gemini_fallback_allowed"]),
-        ("Kodlama modeli ayarı (NVIDIA vb.)", ["tool:coding_setup/status"]),
+        ("Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)", ["code:code_chat/settings_page.py:SettingsPage", "code:code_chat/settings.py:Usage"]),
+        ("Kod Ajanı: GitHub hesabı, depo açma, gönderme", ["code:code_chat/github.py:connect", "bin:git"]),
     ]),
     ("Y", "Yeni yetenek öğrenme ve eklentiler", [
         ("Yapamadığını öğrenip yeni araç yazma", ["tool:learn_new_skill", "code:core/sandbox/manager.py:__file__"]),
@@ -671,11 +675,14 @@ TRIED_BY = {
     "Kurallar, sürümler, kontrol": ["try:arch_rules", "try:architect_tool"],
     "Aç, 2D plan, 3D katı model, komut, geri al, kaydet": ["try:autocad"],
     "Görsel gönder, düzenle, geri al, kaydet, kısayollar": ["try:photoshop", "try:photo_cad_rest"],
-    "Kod yazma, açıklama, çalıştırma": ["try:coding", "try:coding_rest"],
-    "Kodlama ajanı: proje geliştir, durum, devam": ["live:Kod ajanıyla proje yazma", "try:coding_agent", "try:coding", "try:code_hands"],
+    "Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak": ["try:code_chat", "try:side_panels"],
+    "Kod Ajanı: sesle iş verme, durum, durdurma, devam": ["live:Kod ajanıyla proje yazma", "try:coding_agent", "try:coding", "try:coding_rest", "try:code_hands"],
+    "Kod Ajanı: resim ve dosya ekleme": ["try:code_chat"],
+    "Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)": ["try:code_chat"],
     "GitHub: hazırla, geliştir, test, yayınla, birleştir": ["try:github"],
     "Web sitesi / oyun tasarlama (Arena)": ["try:web_studio"],
-    "Kodlama modeli ayarı (NVIDIA vb.)": ["try:coding", "try:quick_answers"],
+    "Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)": ["try:code_chat"],
+    "Kod Ajanı: GitHub hesabı, depo açma, gönderme": ["try:code_chat"],
     "Yapamadığını öğrenip yeni araç yazma": ["try:new_skill", "try:new_tool_waits"],
     "Eklenti inceleme ve onay": ["try:plugin_guard"],
     "Uygulamayı kullanmayı öğrenme": ["try:learn"],
@@ -1186,36 +1193,31 @@ def _run_chrome_pairing():
 
 
 def _run_dev_approval():
-    """A throw-away project: one yes covers the same command on the same files only; another command, a new
-    package or a file changed afterwards is asked again. Nothing is run or installed."""
-    import contextlib
-    import io
+    """What the coding agent asks before: a command is asked, the same program is not after "always", sending to GitHub is asked every time,
+    and a destroying git command or a secret file never gets as far as a question. Nothing is run."""
     from unittest import mock
-    from actions import dev_agent
-    asked = []
+    from code_chat import engine
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "p"
+        folder.mkdir()
+        (folder / "a.py").write_text("print(1)\n", encoding="utf-8")
+        (folder / ".env").write_text("X=1", encoding="utf-8")
+        s = engine.Session(folder, None, Path(tmp) / "k")
+        s._agent = engine.load_agent()
+        ws, asked = engine._workspace(s._agent, s.folder), []
 
-    def request(key, title, detail, run, **kw):
-        asked.append(detail)
-        run()
-        return "[TAM_YETKI] denetim"
-    saved = list(dev_agent._GRANTS)
-    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
-            mock.patch("core.confirm.request", side_effect=request):
-        d = Path(tmp)
-        (d / "main.py").write_text("print(1)\n", encoding="utf-8")
-        try:
-            dev_agent._GRANTS.clear()
-            dev_agent._approve(d, [], "python main.py")
-            dev_agent._approve(d, [], "python main.py")                  # same → not asked
-            dev_agent._approve(d, [], "python main.py --baska")          # other command → asked
-            dev_agent._approve(d, ["paket-x"], "")                       # new package → asked
-            (d / "main.py").write_text("print(2)\n", encoding="utf-8")
-            dev_agent._approve(d, [], "python main.py")                  # changed file → asked
-        finally:
-            dev_agent._GRANTS[:] = saved
-    ok = len(asked) == 4
-    return ok, ("aynı komut tekrar sorulmadı; farklı komut, yeni paket ve değişen dosya yeniden soruldu"
-                if ok else f"{len(asked)} soru soruldu (4 olmalıydı)")
+        def answer(item, what, programs=None):
+            asked.append(item["target"])
+            if what == "run":
+                s._always |= programs or set()
+            return True
+        with mock.patch.object(s, "_allowed", answer), mock.patch.object(ws, "call", lambda *_a: "exit code 0"):
+            for command in ("python a.py", "python a.py", "git push", "git push", "git reset --hard", "cat .env"):
+                s._tool(ws, "run", {"command": command})
+    ok = asked == ["python a.py", "git push", "git push"]
+    return ok, ("aynı program bir kez, GitHub'a gönderme her seferinde soruldu; silen git komutu ve gizli dosya hiç çalışmadı"
+                if ok else f"sorulanlar: {asked}")
+
 
 
 def _run_release_gate():

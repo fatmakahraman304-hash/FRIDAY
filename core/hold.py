@@ -105,7 +105,7 @@ def engage(why: str = "") -> list[str]:
     def code():
         from actions import dev_agent
         if dev_agent.request_code_agent_cancel():
-            stopped.append("kodlama ajanı (elindeki adım bitince)")
+            stopped.append("kodlama ajanı")
 
     def question():
         from core import confirm

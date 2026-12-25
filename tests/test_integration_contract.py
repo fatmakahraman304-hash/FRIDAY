@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("core", "plugins", "actions", "gui", "providers", "memory", "dashboard")
+PACKAGES = ("core", "code_chat", "plugins", "actions", "gui", "providers", "memory", "dashboard")
 # Run outside FRIDAY's process (Blender, the sandbox worker, user projects) or need audio hardware.
 NOT_IMPORTED_HERE = ("plugins._blender_", "core.sandbox.worker", "core._smoke_harness",
                      "plugins._arch_layout", "core.arch_interior", "core.tts")
@@ -114,7 +114,7 @@ class IntegrationContract(unittest.TestCase):
 
     def test_third_party_imports_are_declared_and_locked(self):
         std = set(sys.stdlib_module_names)
-        local = {"core", "plugins", "actions", "gui", "providers", "memory", "dashboard", "tools", "ui", "main",
+        local = {"core", "code_chat", "plugins", "actions", "gui", "providers", "memory", "dashboard", "tools", "ui", "main",
                  "tests", "config", "setup", "web", "agents"}
         req = (ROOT / "requirements.txt").read_text("utf-8").lower()
         lock = (ROOT / "requirements.lock").read_text("utf-8").lower()

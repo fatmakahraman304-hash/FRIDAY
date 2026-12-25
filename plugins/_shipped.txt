@@ -16,7 +16,6 @@ care_notes.py
 chess.py
 chrome_bridge.py
 clipboard_bridge.py
-coding_setup.py
 control_center.py
 core_modes.py
 currency.py

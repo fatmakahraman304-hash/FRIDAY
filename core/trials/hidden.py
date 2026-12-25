@@ -104,7 +104,7 @@ def _pages(tmp):
 
 @trial("side_panels", "ekransız pencere")
 def _side(tmp):
-    """The panels that open on their own: the read book, the scan result, the code hologram, a tool waiting for a yes, a web page."""
+    """The panels that open on their own: the read book, the scan result, a tool waiting for a yes, a web page."""
     from PyQt6.QtWidgets import QApplication, QWidget
 
     from gui import ui_tour
@@ -118,13 +118,12 @@ def _side(tmp):
         from gui import tool_approval
         from gui.agent_overlay import AgentOverlay
         from gui.book_panel import BookPanel
-        from gui.code_holo import CodeHolo
         from gui.scan_panel import ScanPanel
         from gui.studio_workspace import WorkspaceDialog
         from gui.web_panel import WebPanel
         jpg = tmp / "x.jpg"
         Image.open(picture(tmp / "x.png")).convert("RGB").save(jpg)
-        scan, book, code = ScanPanel(host), BookPanel(host), CodeHolo(host)
+        scan, book = ScanPanel(host), BookPanel(host)
         scan.show_scan(jpg.read_bytes(), {"source": "kamera", "summary": "Bir maket", "details": ["Ahşap"], "qr": ["https://ornek.test"], "books": [{"title": "Kesit", "author": "B"}], "notice": ""})
         book.show_pages("Kesit", [(f"Sayfa {n}", "metin", "https://ornek.test") for n in range(6)])
         first = book.index
@@ -132,16 +131,12 @@ def _side(tmp):
         moved = book.index
         book.turn(-1)
         need((first, moved, book.index) == (0, 2, 0), "kitabın sayfası çevrilmedi")
-        for e in ({"type": "start", "module": "kahve"}, {"type": "plan", "steps": ["yaz", "dene"]}, {"type": "write", "path": "a.py", "content": "x = 1\ny = 2\n"}, {"type": "run", "command": "test"},
-                  {"type": "run_result", "command": "test", "code": 0}, {"type": "finish"}):
-            code.on_event(e)
-        need(code.state["phase"] == "done" and "a.py" in code.state["done"], "kod hologramı işi bitmiş göstermedi")
         ring = AgentOverlay()
         ring.status("Menüyü açıyorum", "2. adım", ["aç", "seç"], 1)
         ring.ring("click")
         desk, web = WorkspaceDialog(host), WebPanel(host)
         web.show_url("about:blank", "Deneme")
-        for w in (scan, book, code, ring, desk, web):
+        for w in (scan, book, ring, desk, web):
             w.resize(900, 600)
             w.show()
             ui_tour.pump(0.1)
@@ -150,7 +145,7 @@ def _side(tmp):
                                    "permissions": {}, "sha256": "ab" * 32, "learned": True, "hosts": []})
         need("kur_bak" in said, "araç onayında aracın adı yok")
         web.clear()
-        for w in (scan, book, code, ring, desk, web, host):
+        for w in (scan, book, ring, desk, web, host):
             w.hide()
             w.deleteLater()
         ui_tour.pump(0.1)
@@ -410,10 +405,9 @@ def _voice_gone(tmp):
 
 @trial("code_hands", "sahte kod programları")
 def _code(tmp):
-    """The coding agent's own hands: a hung test is stopped with all it started, a user's later edit is never undone, a closed account is said."""
-    import subprocess
-
-    from core import agent_coding as ac, agent_process as ap, claude_coding as cc, codex_coding as cx, code_checks as ck
+    """The coding agent's own hands: a hung test is stopped with all it started, broken code is seen, a user's later edit is never undone."""
+    from code_chat import engine
+    from core import agent_process as ap, code_checks as ck
     code, out, _err = ap.execute([sys.executable, "-c", "print('tamam')"], tmp, timeout=30, cancel_check=lambda: None)
     need(code == 0 and "tamam" in out, "komut çalışmadı")
     t0 = time.monotonic()
@@ -423,21 +417,18 @@ def _code(tmp):
     root.mkdir()
     (root / "a.py").write_text("eski", encoding="utf-8")
     (root / "b.py").write_text("benim", encoding="utf-8")
-    before = ac.snapshot(root)
-    (root / "a.py").write_text("ajanın", encoding="utf-8")
-    (root / "yeni.py").write_text("x = (", encoding="utf-8")
-    after = ac.snapshot(root)
-    need(ac.diff(before, after) == (["a.py"], ["yeni.py"], []), "değişiklikleri yanlış saydı")
     need(ck.syntax_problems(root, {"yeni.py": "x = ("}) and not ck.syntax_problems(root, {"b.py": "x = 1"}), "bozuk kodu görmedi")
-    (root / "b.py").write_text("sonradan ben değiştirdim", encoding="utf-8")
-    need(not ac.restore_checked(root, before, after) and (root / "a.py").read_text(encoding="utf-8") == "eski" and "sonradan" in (root / "b.py").read_text(encoding="utf-8") and not (root / "yeni.py").exists(), "geri alma yanlış dosyaya dokundu")
     need(isinstance(ck.detect_stack(root), dict) and ck.fingerprint(root), "proje tanınmadı")
-
-    def shut(*_a, **_k):
-        return subprocess.CompletedProcess([], 1, "", "not logged in")
-    with patch.object(cc, "_executable", lambda: "claude"), patch.object(cx, "_command", lambda: ["codex"]), patch.object(cc.subprocess, "run", shut):
-        need("login" in _raises(RuntimeError, cc.generate_content, "x") and "login" in _raises(RuntimeError, cx.generate_content, "x"), "kapalı oturumu söylemedi")
-    return True, "takılan test durduruldu, yalnız ajanın değişikliği geri alındı, kapalı oturum söylendi"
+    s = engine.Session(root, None, tmp / "kayit")
+    s._agent = engine.load_agent()
+    ws = engine._workspace(s._agent, s.folder)
+    for name in ("a.py", "b.py"):
+        need("yazıldı" in ws.call("write_file", {"path": name, "content": "ajanın"}), "yazamadı")
+    s._finish(ws, "deneme", time.time(), False)
+    (root / "b.py").write_text("sonradan ben değiştirdim", encoding="utf-8")
+    said = s.undo(s.items[-1]["id"])
+    need((root / "a.py").read_text(encoding="utf-8") == "eski" and "sonradan" in (root / "b.py").read_text(encoding="utf-8") and "dokunulmadı" in said, f"geri alma yanlış dosyaya dokundu: {said}")
+    return True, "takılan test durduruldu, bozuk kod görüldü, yalnız ajanın değişikliği geri alındı"
 
 
 @trial("new_tool_waits", "sahte model")

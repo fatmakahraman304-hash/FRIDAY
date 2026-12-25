@@ -5,7 +5,7 @@ The tests use only fake API keys; no real model calls or credits.
 import unittest
 from unittest import mock
 
-from core import coding_router, gemini
+from core import gemini
 from memory import config_manager
 from providers.llm_openai import (
     AETHER_FREE_ROLES, PRESETS, OpenAICompatLLM, aether_role_model,
@@ -90,43 +90,6 @@ class AetherSmartModelTests(unittest.TestCase):
                 self.assertEqual(reply.text, "done")
         self.assertEqual([cfg["aether_role"] for cfg in built],
                          ["fast", "research", "coding"])
-
-    def test_auto_coding_reuses_existing_local_aether_key(self):
-        provider = "openai_compat@aether"
-        settings = {"sidecar": provider, "coding": "",
-                    "creds": {provider: profile()}}
-        with mock.patch.object(config_manager, "get_providers",
-                               return_value=settings):
-            self.assertEqual(config_manager.get_coding_provider(), provider)
-        settings["coding"] = "openai_compat@nvidia"
-        with mock.patch.object(config_manager, "get_providers",
-                               return_value=settings):
-            self.assertEqual(config_manager.get_coding_provider(),
-                             "openai_compat@nvidia")
-        settings["coding"] = ""
-        settings["creds"][provider]["aether_auto_models"] = ""
-        with mock.patch.object(config_manager, "get_providers",
-                               return_value=settings):
-            self.assertEqual(config_manager.get_coding_provider(), "")
-        settings["sidecar"] = ""
-        with mock.patch.object(config_manager, "get_providers",
-                               return_value=settings):
-            self.assertEqual(config_manager.get_coding_provider(), "")
-        settings["creds"][provider]["aether_auto_models"] = "1"
-        settings["pipeline"] = {"llm": provider}
-        with mock.patch.object(config_manager, "get_providers",
-                               return_value=settings):
-            self.assertEqual(config_manager.get_coding_provider(), provider)
-
-    def test_chosen_aether_coding_precedes_nvidia_with_gemini_fallback(self):
-        with mock.patch.object(coding_router, "resting", return_value=0.0):
-            self.assertEqual(
-                coding_router.ladder("openai_compat@aether", lambda p: True),
-                ["openai_compat@aether", "friday_agent", ""])
-            self.assertEqual(
-                coding_router.ladder("", lambda p: True),
-                ["friday_agent", ""])
-
 
 if __name__ == "__main__":
     unittest.main()

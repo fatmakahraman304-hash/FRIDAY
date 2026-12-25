@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FOLDERS = ("actions", "core", "dashboard", "gui", "memory", "plugins", "providers", "security")
+FOLDERS = ("actions", "code_chat", "core", "dashboard", "gui", "memory", "plugins", "providers", "security")
 _ACTION_KEYS = ("action", "operation", "mode", "view")
 
 # main.py answers these itself, not through the tool registry the trials watch: {tool: the trial that uses it}
@@ -34,6 +34,7 @@ NOT_HERE: dict[str, str] = {
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,
     "plugins/_blender_modern.py": _BLENDER, "plugins/_blender_scene.py": _BLENDER, "plugins/_blender_world.py": _BLENDER,
+    "code_chat/__main__.py": "Kod Ajanı'nı FRIDAY olmadan tek başına açan başlangıç dosyası",
     "plugins/_template.py": "çalışan bir parça değil, yeni eklenti için örnek",
 }
 

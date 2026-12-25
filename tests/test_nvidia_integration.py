@@ -136,37 +136,6 @@ class NvidiaRoutingTests(unittest.TestCase):
                          "https://integrate.api.nvidia.com/v1/chat/completions")
         self.assertIn("tools", request.call_args.args[1])
 
-    def test_plain_code_uses_nvidia_first(self):
-        from actions import dev_agent
-        from core import coding_router
-        with mock.patch.object(coding_router, "ladder",
-                               return_value=[friday_agent.PROVIDER_ID, ""]), \
-             mock.patch.object(nvidia, "api_key", return_value="nvidia"), \
-             mock.patch.object(nvidia, "available_models",
-                               return_value=["z-ai/glm-5.3-flash"]), \
-             mock.patch.object(nvidia, "complete_text", return_value="NVIDIA yaptı") as run, \
-             mock.patch.object(dev_agent.gemini, "call") as gem:
-            self.assertEqual(dev_agent._get_model().generate_content("kod").text,
-                             "NVIDIA yaptı")
-        run.assert_called_once()
-        gem.assert_not_called()
-
-    def test_plain_code_uses_gemini_after_nvidia_429(self):
-        from actions import dev_agent
-        from core import coding_router
-        with mock.patch.object(coding_router, "ladder",
-                               return_value=[friday_agent.PROVIDER_ID, ""]), \
-             mock.patch.object(coding_router, "rest", return_value=3600), \
-             mock.patch.object(nvidia, "api_key", return_value="nvidia"), \
-             mock.patch.object(nvidia, "available_models",
-                               return_value=["z-ai/glm-5.3-flash"]), \
-             mock.patch.object(nvidia, "complete_text", side_effect=RuntimeError("NVIDIA 429")), \
-             mock.patch.object(dev_agent.gemini, "call",
-                               return_value=mock.Mock(text="Gemini devam etti")) as gem:
-            self.assertEqual(dev_agent._get_model().generate_content("kod").text,
-                             "Gemini devam etti")
-        gem.assert_called_once()
-
     def test_nvidia_ui_is_registered(self):
         from providers.llm_openai import PRESETS, CATALOG
         self.assertEqual(PRESETS["NVIDIA"], nvidia.BASE_URL)
@@ -175,8 +144,8 @@ class NvidiaRoutingTests(unittest.TestCase):
         from pathlib import Path
         panel = (Path(__file__).resolve().parents[1] / "gui/providers_panel.py").read_text(
             encoding="utf-8")
-        self.assertIn("NVIDIA API anahtarını", panel)
-        self.assertIn('endswith("@nvidia")', panel)
+        window = (Path(__file__).resolve().parents[1] / "code_chat/settings_page.py").read_text(encoding="utf-8")
+        self.assertIn("NVIDIA Build", window)             # the coding key is entered where the coding is done
         self.assertIn("working_model", panel)
         self.assertIn("box.setCurrentIndex(index)", panel)
 

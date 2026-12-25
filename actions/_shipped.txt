@@ -1,7 +1,6 @@
 background_monitor.py
 background_tasks.py
 browser_control.py
-code_helper.py
 computer_control.py
 computer_settings.py
 desktop.py

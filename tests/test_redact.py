@@ -154,10 +154,8 @@ class Children(Base):
             self.assertHidden(r.stdout)
             self.assertEqual(env["EXTRA"], "1")
             self.assertIn("PATH", env)
-            from actions import dev_agent
             from plugins import blender_studio
-            for made in (dev_agent._child_env(), blender_studio.blender_env()):
-                self.assertFalse(set(fake) & set(made))
+            self.assertFalse(set(fake) & set(blender_studio.blender_env()))
 
     def test_video_scene_code_runs_without_keys(self):
         src = (Path(__file__).parent.parent / "core/video_studio.py").read_text(encoding="utf-8")

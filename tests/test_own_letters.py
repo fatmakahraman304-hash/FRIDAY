@@ -58,23 +58,11 @@ class ConsoleLetters(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "gerçek Windows'ta")
     def test_a_real_powershell(self):
-        from actions import code_helper
+        from actions import dev_agent
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "deneme.ps1"
-            code_helper._save_file(script, "Write-Output 'çü'")
-            self.assertIn("çü", code_helper._run_file(script, [], 60))
-
-    def test_a_powershell_script_carries_the_mark_only_where_it_needs_it(self):
-        from actions import code_helper
-        with tempfile.TemporaryDirectory() as tmp:
-            for name, text, mark in (("a.ps1", "Write-Output 'ığ'", True), ("b.ps1", "Write-Output 1", False), ("c.py", "print('ığ')", False)):
-                with self.subTest(name):
-                    path = Path(tmp) / name
-                    for _ in range(2):                          # saved again, still one mark
-                        code_helper._save_file(path, code_helper._read_file(str(path))[0] or text)
-                    self.assertEqual(path.read_bytes().count(b"\xef\xbb\xbf"), int(mark))
-                    self.assertTrue(path.read_text(encoding="utf-8-sig").startswith(text))
-
+            script.write_text("\ufeffWrite-Output 'çü'", encoding="utf-8")
+            self.assertIn("çü", dev_agent._run_file(script, [], 60))
 
 if __name__ == "__main__":
     unittest.main()

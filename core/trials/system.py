@@ -170,25 +170,26 @@ def _plugins(tmp):
 
 @trial("coding", "sahte model")
 def _coding(tmp):
-    from core import coding_router as cr
-    need(cr.is_limit("429 quota exceeded") and not cr.is_limit("SyntaxError"), "limit hatası ayırt edilmedi")
-    order = cr.ladder("", lambda _p: True)
-    first = order[0]
-    cr.rest(first, "429 quota exceeded")
-    need(len(order) > 1 and cr.ladder("", lambda _p: True)[0] != first, f"limiti dolan model yine ilk sırada: {order}")
-    text = use("coding_setup", {"action": "status"})
-    need(text and "ulaşılamadı" not in text, f"kodlama durumu: {text[:120]}")
+    """One script is run after a yes and its output read; when a model is at its limit the next one goes on."""
     f = tmp / "topla.py"
     f.write_text("print(sum(range(5)))\n", encoding="utf-8")
     with approve():
-        out = use("code_helper", {"action": "run", "file_path": str(f)}, Screen())
+        out = use("dev_agent", {"mode": "run", "file": str(f)}, Screen())
     need("10" in out, f"kod çalıştırılmadı: {out[:160]}")
-    from actions import code_helper as ch
-    model = Mock(generate_content=lambda *_a, **_k: Mock(text="```python\nprint('ş')\n```"))
-    with patch.object(ch, "_get_gemini", lambda *_a, **_k: model):
-        use("code_helper", {"action": "write", "description": "ş yazdır", "output_path": str(tmp / "yeni.py")}, Screen())
-    need((tmp / "yeni.py").read_text(encoding="utf-8").strip() == "print('ş')", "yazılan kod dosyası bozuk")
-    return True, "limit dolunca sıradaki modele geçiş hazır; yazılan kod çalıştı ve çıktısı okundu"
+    from code_chat import engine
+    folder = tmp / "proje"
+    folder.mkdir()
+    s = engine.Session(folder, None, tmp / "kayit")
+    s._agent = engine.load_agent()
+
+    def full(_h):
+        raise s._agent.BrainError("429 quota exceeded")
+    from types import SimpleNamespace
+    s._brains = lambda: [SimpleNamespace(name="dolu", turn=full), SimpleNamespace(name="yedek", turn=lambda _h: ("Ben sürdürdüm.", [], None))]
+    s.send("selam")
+    s._worker.join(20)
+    need(any(i.get("brain") == "yedek" for i in s.items if i["kind"] == "assistant"), f"limiti dolan modelden sonra sıradaki gelmedi: {s.items[-1]}")
+    return True, "limit dolunca sıradaki model sürdürdü; dosya onaydan sonra çalıştı ve çıktısı okundu"
 
 
 @trial("github", "sahte GitHub")
