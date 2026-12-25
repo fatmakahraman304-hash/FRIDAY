@@ -1793,6 +1793,8 @@ class FridayLive:
                 self.ui.write_log(f"SYS: Skydive açılamadı: {exc}")
         threading.Thread(target=go, daemon=True, name="skydive-toggle").start()
 
+    _sky_turn = _sky_back = False
+
     def _sky_opened(self) -> None:
         """Skydive listens and does; from here to its end she says nothing, the sentence she is in included."""
         if self._is_speaking or (self.audio_in_queue is not None and not self.audio_in_queue.empty()):
@@ -1814,7 +1816,7 @@ class FridayLive:
         if self._sky_back and not skydive.on():
             self._sky_back = False
             self.plugin_say("[SKYDIVE] Skydive kapandı, sohbet yeniden açık. Skydive açıkken söylenenlerin hepsiyle Skydive ilgilendi: onlara cevap verme, "
-                            "onları yapma. Şimdi yalnız çok kısa bir cümleyle yeniden konuşabildiğinizi söyle.")
+                            "onları yapma. Şimdi yalnız çok kısa bir cümleyle yeniden sohbette olduğunu söyle.")
 
     def _on_ptt(self, held: bool) -> None:
         """Chord pressed or released — may arrive on the hotkey thread."""
