@@ -543,6 +543,7 @@ def _phone_wall(_tmp):
 def _phone_door(_tmp):
     """Windows' firewall shut the phone out: seen whatever language Windows speaks, put right after one yes, and said to be open only then."""
     from core import phone_door as pd
+    from plugins import self_check as sc
     exe, other = r"C:\Users\Çağrı\Python313\pythonw.exe", r"C:\Program Files\Başka\python.exe"
     store = {"1": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|Profile=Private|App={exe}|Name=Python Uygulaması|Defer=User|",
              "2": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|App={other}|Name=Python Uygulaması|",
@@ -568,9 +569,11 @@ def _phone_door(_tmp):
     real = pd.look, pd.programs, pd.last
     pd.look, pd.programs = look, lambda: [exe]
     try:
+        need(sc.check_phone_door()[0] == sc.WARN, "denetim engeli söylemedi")
         need(pd.open_door((8000, 8001), ask=lambda _lines: False).kind == pd.BLOCKED, "hayır denince açıldı dedi")
         need(pd.open_door((8000, 8001), ask=netsh).kind == pd.OPEN and pd.words(pd.last) == "", f"evet denince açılmadı: {pd.last}")
         need(pd.open_door((8000, 8001), ask=lambda _lines: need(False, "kapı açıkken yine sordu")).kind == pd.OPEN, "ikinci bakışta kapandı")
+        need(sc.check_phone_door()[0] == sc.OK, "denetim açık kapıya açık demedi")
     finally:
         pd.look, pd.programs, pd.last = real
     need("2" in store, "başka programın kuralını da sildi")

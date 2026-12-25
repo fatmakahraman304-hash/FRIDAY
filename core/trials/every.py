@@ -76,8 +76,7 @@ def _every_key(_tmp):
                 air[kind] = asked == "On"
             return types.SimpleNamespace(stdout=f"STATE {'On' if air[kind] else 'Off'}\n", stderr="", returncode=0)
         stubborn = []
-        with patch.object(radios, "get", lambda kind: radios._windows(kind, None)), patch.object(radios, "put", radios._windows), \
-                patch.object(radios, "subprocess", types.SimpleNamespace(run=powershell, DEVNULL=None)):
+        with patch.object(radios, "sys", types.SimpleNamespace(platform="win32")), patch.object(radios, "subprocess", types.SimpleNamespace(run=powershell, DEVNULL=None)):
             with approve(False) as asked:
                 use("computer_settings", {"action": "toggle_wifi", "value": "on"})
                 need(air["wifi"] and not asked, "açık Wi-Fi'ye 'aç' denince soru sordu ya da kapattı")
