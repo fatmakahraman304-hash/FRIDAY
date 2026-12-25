@@ -737,6 +737,20 @@ Rehberde hem "Ahmet" hem "Ahmet Yılmaz" varsa yalnız "Ahmet" denince adı yaln
 **Doğru dosya.** "Villa projesindeki zemin kat planını", "ocak faturasını", "yapı fiziği ödevimi", "sözleşmenin son hali", "birinci kat planı" bulunamıyordu. Dosya artık durduğu klasörün adıyla, ekiyle ve "son hali"
 denince en yeni kopyasıyla bulunuyor. Birden çok dosya uyarsa soruluyor.
 
+## Döngü 34 — Modelden önce verilen kararlar (25.12.2026)
+
+FRIDAY bir cümleyi modele vermeden önce birçok küçük karar veriyor. Hepsi 16.521 gerçek cümle üstünde çalıştırıldı ve boşuna tetiklenenlere bakıldı. "Acil dur", kapanma, WhatsApp ve Blender sözleri hiçbir sıradan
+cümlede tetiklenmedi. Yanlış olanlar:
+
+**Sana ait soru dışarı gidiyordu.** Yazılı sohbette güncel bilgi gerektiren soru önce internette aranıyor. "Bu hafta Ayşe ile toplantım var mı", "en son kimden e-posta aldım" gibi sorular da olduğu gibi arama motoruna
+gidiyordu: takvim sorularının %22'si, alarm sorularının %14'ü. Artık sana ait olan aranmıyor; hava, döviz, haber ve maç soruları aranmaya devam ediyor. "İnternetten bak" dersen yine aranıyor.
+
+**Yangın merdiveni acil durum değildir.** "Yangın merdiveni ekle" yazılı sohbeti kriz moduna alıyordu, "kat planını çiz" haftalık plana, "cephe için malzeme" yemeğe, "saat beşte" besteye. Sözcüğün öteki anlamı artık ayrılıyor.
+
+**Gereksiz öğüt.** Her istekte modele bin hazır yetenekten uyanlar yazılıyor. Sıradan isteklerin %29'una ilgisiz bir öğüt ekleniyordu, şimdi %9'una.
+
+**Kalıcı kural.** "Bundan sonra bir şarkı çal" iki kez söylenince kalıcı bir düzeltme gibi öğrenilebilirdi; artık öğrenilmiyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
