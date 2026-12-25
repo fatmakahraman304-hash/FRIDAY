@@ -876,11 +876,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     from pywinauto.uia_defines import IUIA
     ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045,
            "can_toggle": 30041, "toggle": 30086, "can_select": 30036, "selected": 30079, "can_open": 30028, "open": 30070}
-    uia, mod = IUIA().iuia, IUIA().UIA_dll
-    try:                                                       # a program that hangs must not hang the agent
-        uia.QueryInterface(mod.IUIAutomation2).TransactionTimeout = max(200, int((deadline - time.monotonic()) * 1000))
-    except Exception as exc:
-        _swallowed(exc)
+    uia = _patient_uia(max(200, int((deadline - time.monotonic()) * 1000)))
     ask = uia.CreateCacheRequest()
     for i in ids.values():
         ask.AddProperty(i)
@@ -934,6 +930,26 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
         except (COMError, ValueError):
             continue
     return out
+
+
+_uia8: list = []                                               # [the object that knows deadlines] or [None], once asked
+
+
+def _patient_uia(ms: int) -> Any:
+    """UI Automation that gives up on a program that hangs (Windows 8 and later); without that, the ordinary one."""
+    from pywinauto.uia_defines import IUIA
+    if not _uia8:
+        try:
+            import comtypes.client
+            mod = IUIA().UIA_dll
+            _uia8.append(comtypes.client.CreateObject(mod.CUIAutomation8, interface=mod.IUIAutomation2))
+        except Exception as exc:
+            _swallowed(exc)
+            _uia8.append(None)
+    if _uia8[0] is None:
+        return IUIA().iuia
+    _uia8[0].TransactionTimeout = ms
+    return _uia8[0]
 
 
 class _Raw:

@@ -124,6 +124,17 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual(d.hands.did, [("page", "https://moodle.org")])
 
+    def test_a_part_is_done_once_also_after_an_earlier_job(self):
+        d = self.desk([])
+        d.s.tell("Hesap makinesini aç")
+        d.idle()
+        d.s.ear.hear("Chrome'u aç")
+        d.s.ear.hear("Chrome'u aç ve masaüstünü")
+        self.assertTrue(d.until(lambda: len(d.hands.did) == 2))
+        d.s.ear.turn_over("Chrome'u aç ve masaüstünü göster")
+        d.idle()
+        self.assertEqual(d.hands.did[1:], [("open_app", "Google Chrome"), ("press", "win+d")])
+
     def test_no_blind_keys_into_a_command_window(self):
         d = self.desk([], front=lambda: "WindowsTerminal.exe")
         d.s.tell("hepsini seç")

@@ -548,6 +548,7 @@ class Session:
     def _job(self, kind: str, text: str) -> None:
         p = self.pilot
         if kind == "ready":
+            self.did = []                                 # a new sentence: what an earlier one did is not a part of it
             if self.jobs.empty():
                 self._prepare()
             return

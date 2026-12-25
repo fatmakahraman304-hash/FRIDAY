@@ -21,9 +21,9 @@ def main() -> int:
     def no_model(*_a, **_k):
         asked.append(1)
         yield '{"actions":[{"action":"fail","text":"model gerekti"}]}'
-    asked, rows = [], []
+    asked, rows, states = [], [], []
     s = skydive.Session(brain=no_model, recipes=None, rules=[], open_app=lambda n: open_app({"app_name": n}), confirm=lambda *_a, **_k: False,
-                        show=lambda n, d, _w: print("      ", n, d) if n == "state" else None, log=lambda t: print("   ", t)).open()
+                        show=lambda n, d, _w: (states.append(d["text"]), print("      ", d)) if n == "state" else None, log=lambda t: print("   ", t)).open()
 
     def say(sentence, right, limit=20.0):
         """The words arrive one after another; right() is asked of Windows, not of Skydive."""
@@ -64,6 +64,12 @@ def main() -> int:
     say("Hesap makinesini aç", lambda: "calc" in screenview._foreground()[0].lower() or "calc" in screenview._foreground()[1].lower())
     say("dosya gezginini aç ve masaüstünü göster", lambda: not front("calc") and "explorer" in screenview._foreground()[0].lower())
     s.close()
+    uia = screenview._uia8
+    print("süre sınırı:", bool(uia and uia[0]))
+    opened = [t for t in states if "File Explorer" in t]
+    print("Dosya Gezgini açılışı:", len(opened))
+    if len(opened) != 1 or not (uia and uia[0]):
+        rows.append(("iki kez açma / süre sınırı", False, 0, False, 0))
     print(f"{sum(r[1] for r in rows)}/{len(rows)}")
     return 0 if all(r[1] and not r[4] for r in rows) else 1
 
