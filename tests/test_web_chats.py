@@ -18,9 +18,9 @@ from core import web_chats as wc
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _op_chat_source() -> str:
+def _op_chat_source(name: str = "function opChat(") -> str:
     js = (ROOT / "browser_bridge" / "background.js").read_text("utf-8")
-    start = js.index("function opChat(")
+    start = js.index(name)
     depth, i = 0, js.index("{", start)
     while True:
         if js[i] == "{":
@@ -63,9 +63,79 @@ def _browser():
     try:
         from playwright.sync_api import sync_playwright
         pw = sync_playwright().start()
-        return pw, pw.chromium.launch()
     except Exception:
         return None, None
+    from core.system_audit import _chrome_installed
+    for exe in (None, _chrome_installed() or None):           # playwright's own browser, else this computer's Chrome
+        try:
+            return pw, pw.chromium.launch(executable_path=exe, args=["--no-sandbox"] if exe else [])
+        except Exception as exc:
+            print(f"[Test] tarayıcı açılmadı: {type(exc).__name__}")
+    pw.stop()
+    return None, None
+
+
+GEMINI = """<html><body><button aria-label="Geri bildirim gönder" style="width:30px;height:30px" onclick="window.feedback=1"></button>
+<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" style="width:400px;height:30px">mavi bir daire çiz</div></rich-textarea>
+<button aria-label="Mesaj gönder" class="send" disabled style="width:30px;height:30px"></button><div id="log"></div><script>
+let left = %d; const box = document.querySelector('.ql-editor'), send = document.querySelector('.send');
+setTimeout(() => { send.disabled = false; }, 500);
+send.onclick = () => { if (left-- > 0) return; box.innerText = ''; document.getElementById('log').innerHTML = '<model-response>çiziyorum</model-response>'; };
+</script></body></html>"""
+
+
+class SendingToGemini(unittest.TestCase):
+    """25.12.2026: FRIDAY waited four minutes for a picture; whether the request had gone was never looked at."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pw, cls.browser = _browser()
+        if cls.browser is None:
+            raise unittest.SkipTest("Chromium yok (playwright install chromium)")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def send(self, ignored, size=(900, 700), text=None):
+        page = self.browser.new_page(viewport={"width": size[0], "height": size[1]})
+        page.set_content(GEMINI % ignored)
+        if text is not None:
+            page.evaluate("t => { document.querySelector('.ql-editor').innerText = t; }", text)
+        got = page.evaluate(f"() => ({_op_chat_source('async function opSend(')})()")
+        self.assertIsNone(page.evaluate("window.feedback || null"))
+        page.close()
+        return got
+
+    def test_it_waits_for_the_button_and_sees_the_request_go(self):
+        self.assertTrue(self.send(0)["sent"])
+        self.assertTrue(self.send(0, size=(120, 90))["sent"])                # FRIDAY's own window is minimised
+
+    def test_a_press_the_page_did_not_take_is_made_again(self):
+        self.assertTrue(self.send(1)["sent"])
+
+    def test_a_request_that_never_goes_is_said(self):
+        self.assertFalse(self.send(99)["sent"])
+        self.assertIn("boş", self.send(0, text="")["why"])
+
+
+class DriverSending(unittest.TestCase):
+    def test_the_driver_stops_at_once_when_it_did_not_go(self):
+        import asyncio
+        from core import gemini_web as gw
+
+        class Bridge:
+            async def acall(self, op, _timeout, **_k):
+                return {"type": {"ok": True}, "send": answer}[op]
+        for answer, fails in (({"sent": False, "why": "düğme"}, True), ({"sent": True}, False), (True, False), (False, False)):
+            with self.subTest(answer=answer):
+                drv = gw.GeminiBridge(bridge=Bridge())
+                if fails:
+                    with self.assertRaisesRegex(gw.PageError, "gönderilemedi"):
+                        asyncio.run(drv._ask("x", None))
+                else:
+                    asyncio.run(drv._ask("x", None))
 
 
 class ExtensionPageCode(unittest.TestCase):
@@ -120,6 +190,43 @@ class ExtensionPageCode(unittest.TestCase):
         self.assertEqual(ans["codes"][0]["lang"], "python")
         self.assertIn('print("selam")', ans["codes"][0]["code"])
         page.close()
+
+    NEWS = """<html><body><main id="shell" aria-hidden="true"><div class="ProseMirror" contenteditable="true" style="width:400px;height:24px"></div></main>
+<div role="dialog" id="news" style="width:600px;height:300px"><h2>Mistral 5 ile tanışın</h2>%s</div><script>
+window.pressed = [];
+const away = () => { document.getElementById('news').remove(); document.getElementById('shell').removeAttribute('aria-hidden'); };
+document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { pressed.push(b.innerText || b.getAttribute('aria-label')); if (b.className === 'x') away(); }));
+if (%s) document.addEventListener('keydown', e => { if (e.key === 'Escape') away(); });</script></body></html>"""
+    BUTTONS = """<button style="width:200px;height:40px">Mistral 5'i denemek için yükseltme yapın.</button>
+<button class="x" style="width:200px;height:40px">Vibe'a Devam Edin</button><button class="x" aria-label="Kapat" style="width:30px;height:30px"></button>"""
+
+    def news(self, buttons, escape, polls=4):
+        page = self.browser.new_page()
+        page.set_content(self.NEWS % (buttons, "true" if escape else "false"))
+        states = [self.op(page, "state", "mistral") for _ in range(polls)]
+        pressed = page.evaluate("pressed")
+        page.close()
+        return states, pressed
+
+    def test_news_over_the_page_is_put_away_without_buying_anything(self):
+        """25.12.2026: Le Chat became Vibe and laid 'meet Mistral 5' over its page; FRIDAY said the page was unknown."""
+        states, pressed = self.news(self.BUTTONS, escape=True)
+        self.assertEqual([s["editor"] for s in states], [False, True, True, True])
+        self.assertFalse(states[0]["login"])
+        self.assertEqual(pressed, [])
+        states, pressed = self.news(self.BUTTONS, escape=False)
+        self.assertTrue(states[-1]["editor"])
+        self.assertEqual(pressed, ["Vibe'a Devam Edin"])
+
+    def test_a_box_about_terms_or_an_offer_is_left_to_the_owner(self):
+        size = 'style="width:200px;height:40px"'
+        for buttons in (f"<p>Devam ederek şartlar ve gizlilik politikasını kabul edersiniz.</p><button class='x' {size}>Devam Edin</button>",
+                        f"<button class='x' {size}>Pro'ya yükselt ve devam et</button>", f"<button class='x' {size}>Continue with Google</button>"):
+            with self.subTest(buttons[:40]):
+                states, pressed = self.news(buttons, escape=False, polls=9)
+                self.assertFalse(any(s["editor"] for s in states))
+                self.assertEqual(pressed, [])
+        self.assertTrue(states[-1]["login"])                                 # the last one asks for the account: that is said in the end
 
     def test_claude_streaming_and_limit(self):
         page = self.browser.new_page()

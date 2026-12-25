@@ -38,7 +38,7 @@ SITES = {
                    "good_for": "genel sohbet"},
     "grok":       {"name": "Grok", "home": "https://grok.com/", "login": "https://grok.com/sign-in",
                    "good_for": "güncel konular"},
-    "mistral":    {"name": "Le Chat (Mistral)", "home": "https://chat.mistral.ai/chat", "login": "https://chat.mistral.ai/",
+    "mistral":    {"name": "Vibe (Le Chat, Mistral)", "home": "https://chat.mistral.ai/work", "login": "https://chat.mistral.ai/",
                    "good_for": "hızlı sohbet"},
     "perplexity": {"name": "Perplexity", "home": "https://www.perplexity.ai/", "login": "https://www.perplexity.ai/",
                    "good_for": "kaynaklı araştırma"},
@@ -46,7 +46,7 @@ SITES = {
 ALIASES = {"chatgpt": "chatgpt", "chat gpt": "chatgpt", "gpt": "chatgpt", "openai": "chatgpt", "çetgpt": "chatgpt",
            "claude": "claude", "klod": "claude", "clod": "claude", "anthropic": "claude",
            "copilot": "copilot", "kopilot": "copilot", "grok": "grok", "mistral": "mistral", "le chat": "mistral",
-           "lechat": "mistral", "perplexity": "perplexity", "perpleksiti": "perplexity"}
+           "lechat": "mistral", "vibe": "mistral", "perplexity": "perplexity", "perpleksiti": "perplexity"}
 
 
 class ChatError(RuntimeError):
