@@ -2,12 +2,14 @@
 
     python tools/skydive_programs.py
 """
+import faulthandler
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.stdout.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+faulthandler.dump_traceback_later(150, exit=True)          # stuck: say where
 
 
 def main() -> int:
