@@ -267,7 +267,7 @@ def reader(delay: float = 0.0):
         end = {"action": "done", "text": "oldu"}
         say = ""
         if "Kule" in said:
-            acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"},
+            acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"}, c("Kat sayısı"),
                     {"action": "select", "element": find(view, "Kat sayısı"), "text": "4"}, c("Taş"), {"action": "uncheck", "element": find(view, "Havuz")}, c("Kaydet"), end]
         elif "Malzeme" in said:
             there = find(view, "Meşe parke")

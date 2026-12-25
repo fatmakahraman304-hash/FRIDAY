@@ -186,11 +186,19 @@ class Work(unittest.TestCase):
         press = {"actions": [{"action": "click", "element": 1}]}
         d = self.desk(["Havuz"], press, press, press)
         real = d.look
-        d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], role="checkbox", value="off")), got)[1])(real())
+        d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], role="checkbox", value="off" if d.hands.did else "on")), got)[1])(real())
         d.s.tell("havuzu kaldırır mısın oradan")
         d.idle()
         self.assertEqual(d.hands.did, [("click", "Havuz")])
         self.assertEqual(len(d.asked), 2)
+
+    def test_a_swallowed_click_is_made_once_more(self):
+        d = self.desk(["Taş"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]})
+        real = d.look
+        d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], role="radio", value="selected" if len(d.hands.did) > 1 else "")), got)[1])(real())
+        d.s.tell("cepheyi taş yapar mısın")
+        d.idle()
+        self.assertEqual(d.hands.did, [("click", "Taş")] * 2)
 
     def test_an_old_job_is_marked_as_done(self):
         d = self.desk(["A"])

@@ -410,7 +410,10 @@ class Pilot(sa.ScreenAgent):
                 self._act(hands.click, option[0])
             else:
                 self._act(hands.press, text) if len(text) == 1 and text.isalnum() and text.isascii() else self._act(hands.type_text, text)
-                self._act(hands.press, "enter")
+                time.sleep(0.08)
+                got = now()
+                if got is None or plain(got.value) != plain(text):      # the list was open and waits for Enter; closed, Enter would open it over the next move
+                    self._act(hands.press, "enter")
             time.sleep(0.08)
             got = now()
             ok = got is None or not got.value or plain(got.value) == plain(text)
@@ -423,7 +426,23 @@ class Pilot(sa.ScreenAgent):
             raise sa.Stopped("Onay verilmedi — durdum.")
         act = self._act(hands.click, el)
         self.after_act("click")
-        return sa.Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
+        step = sa.Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
+        if step.ok:
+            self._answered(el, self._chosen_in, step)
+        return step
+
+    def _answered(self, el, view, step) -> None:
+        """An open list or a menu may have swallowed the click: the box itself is asked, given time to answer, and clicked once more."""
+        role, value = getattr(el, "role", ""), getattr(el, "value", "")
+        if not getattr(el, "name", "") or not (role == "radio" and value == "" or role == "checkbox" and value in ("on", "off")):
+            return
+        end = time.monotonic() + 0.45
+        while time.monotonic() < end:
+            time.sleep(0.04)
+            got = self._again(el, view, self.session.read())
+            if got is None or got.eid >= AWAY or got.value != value:
+                return
+        step.ok, step.note = bool(self._act(self.hands.click, got)), "ilk tıklama işlemedi, bir daha basıldı"
 
     _chosen_in = None
 
@@ -467,7 +486,10 @@ class Pilot(sa.ScreenAgent):
         if action in ("type", "clear_and_type") and d.get("element") is None and d.get("x") is None:
             if any(e.focused and e.protected for e in getattr(view, "elements", [])):
                 raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
-        return super()._do(n, action, d, view, mapping, thought)
+        step = super()._do(n, action, d, view, mapping, thought)
+        if action == "click" and step.ok:
+            self._answered(el, view, step)
+        return step
 
     def _fluid_settle(self, stop=None):
         """Settled for the eye is not settled for a click: a page glides on by a few pixels long after it looks still. Its controls

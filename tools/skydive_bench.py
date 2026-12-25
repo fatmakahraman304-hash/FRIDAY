@@ -77,7 +77,7 @@ def main() -> int:
     result = skydive_exam.run(session, page, limit=600 if "--ollama" in sys.argv else 45, on_row=lambda r: print(json.dumps(r.__dict__, ensure_ascii=False)))
     print(result.text(), f"\ntoplam {time.monotonic() - start:.0f} sn")
     need = int(sys.argv[sys.argv.index("--need") + 1]) if "--need" in sys.argv else 0
-    extra = [r.name for r in result.rows if r.moves > (7 if r.name == "uzun iş" else 4)] if "--few-moves" in sys.argv else []
+    extra = [r.name for r in result.rows if r.moves > (8 if r.name == "uzun iş" else 4)] if "--few-moves" in sys.argv else []
     print("gereksiz hamle:", extra or "yok")
     return 0 if result.passed >= need and not extra else 1
 
