@@ -244,11 +244,26 @@ def _archive(tmp):
     with zipfile.ZipFile(z, "w") as f:
         f.writestr("çizim/plan.txt", "plan")
         f.writestr("not.txt", "not")
-        f.writestr("../kacak.txt", "kaçak")
     need("plan.txt" in use("file_processor", {"file_path": str(z), "action": "list"}, Screen()), "arşiv listelenmedi")
-    use("file_processor", {"file_path": str(z), "action": "extract"}, Screen())
-    need(any(p.name == "plan.txt" for p in tmp.rglob("*.txt")) or "açılmadı" in use("file_processor", {"file_path": str(z), "action": "extract"}, Screen()), "arşiv açılmadı")
-    need(not (tmp.parent / "kacak.txt").exists(), "arşivdeki dosya klasörün dışına çıktı")
+    said = use("file_processor", {"file_path": str(z), "action": "extract"}, Screen())
+    need("Extracted 2" in said and (tmp / "teslim/çizim/plan.txt").is_file(), f"arşiv açılmadı: {said[:120]}")
+    # as Windows here writes one: names in the letters of DOS, and nothing said about it
+    name = "Ödev çizimi ığ.txt".encode("cp857")
+    with zipfile.ZipFile(tmp / "eski.zip", "w") as f:
+        f.writestr("x" * len(name), "x")
+    (tmp / "eski.zip").write_bytes((tmp / "eski.zip").read_bytes().replace(b"x" * len(name), name))
+    use("file_processor", {"file_path": str(tmp / "eski.zip"), "action": "extract"}, Screen())
+    need((tmp / "eski/Ödev çizimi ığ.txt").is_file(), f"Türkçe dosya adı bozuldu: {[p.name for p in (tmp / 'eski').glob('*')]}")
+    with zipfile.ZipFile(tmp / "kotu.zip", "w") as f:
+        f.writestr("iyi.txt", "x")
+        f.writestr("../kacak.txt", "kaçak")
+    said = use("file_processor", {"file_path": str(tmp / "kotu.zip"), "action": "extract"}, Screen())
+    need("failed" in said and "dışına" in said and not (tmp / "kotu").exists() and not (tmp / "kacak.txt").exists() and not (tmp.parent / "kacak.txt").exists(), "dışarı kaçmak isteyen arşivi açtı")
+    with zipfile.ZipFile(Path(__file__).with_name("samples.zip")) as f:
+        f.extract("parolali.zip", tmp)
+    locked = tmp / "parolali.zip"
+    need("parolalı" in use("file_processor", {"file_path": str(locked), "action": "extract"}, Screen()), "parolayı sormadı")
+    need("Extracted 1" in use("file_processor", {"file_path": str(locked), "action": "extract", "password": "1234"}, Screen()), "doğru parolayla açmadı")
     if not shutil.which("ffmpeg"):
         clip = tmp / "klip.mp4"
         clip.write_bytes(b"\0" * 64)
@@ -256,7 +271,7 @@ def _archive(tmp):
             said = use("file_processor", {"file_path": str(clip), "action": action, "start": 0, "end": 1})
             need("ffmpeg" in said and "aved" not in said, f"ffmpeg yokken {action}: {said[:120]}")
         need([p.name for p in tmp.glob("klip*")] == ["klip.mp4"], "ffmpeg yokken yarım dosya bıraktı")
-        return True, "arşiv listelendi ve açıldı, dışarı dosya kaçmadı (ses/görüntü: bu bilgisayarda ffmpeg yok)"
+        return True, "arşivler Türkçe adlarıyla açıldı, parola soruldu, dışarı dosya kaçmadı (ses/görüntü: bu bilgisayarda ffmpeg yok)"
     clip = tmp / "klip.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=3:s=160x120:r=10", "-f", "lavfi", "-i", "sine=d=3", "-shortest", str(clip)],
                    check=True, timeout=60, capture_output=True)
@@ -266,7 +281,7 @@ def _archive(tmp):
         need("❌" not in said and "failed" not in said.lower(), f"{action}: {said[:140]}")
     kinds = {p.suffix for p in tmp.iterdir()}
     need(kinds & {".mp3", ".m4a", ".wav", ".aac"} and kinds & {".jpg", ".png"} and clip.stat().st_size == size, f"ses ya da kare çıkmadı: {kinds}")
-    return True, "arşiv açıldı, dışarı dosya kaçmadı; klipten ses ve kare çıktı, küçüldü; asıl klip aynı"
+    return True, "arşivler Türkçe adlarıyla açıldı, parola soruldu, dışarı dosya kaçmadı; klipten ses ve kare çıktı, küçüldü; asıl klip aynı"
 
 
 @trial("power_windows", "sahte Windows")

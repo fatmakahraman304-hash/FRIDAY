@@ -170,6 +170,15 @@ def optional(title, module, spec, what):
     return run
 
 
+def check_archives():
+    from core import archive
+    found = archive.tool()
+    if found is None:
+        return _r(SKIP, "İsteğe bağlı, kurulu değil — .7z ve .rar arşivlerini açmak için (zip ve tar için gerekmez)", f"{CMD}winget install --id 7zip.7zip -e")
+    name = {"7z": "7-Zip", "unrar": "WinRAR", "tar": "Windows'un kendi tar programı"}[found[0]]
+    return _r(OK, f".7z ve .rar arşivlerini {name} açıyor" + ("; bazı yeni .rar dosyaları için 7-Zip gerekebilir" if found[0] == "tar" else ""))
+
+
 DESIGN_LINKS = {
     "autocad": "https://www.autodesk.com/products/autocad/free-trial",
     "revit": "https://www.autodesk.com/products/revit/free-trial",
@@ -203,7 +212,7 @@ def items():
     rows = [("Python paketleri (requirements.txt)", check_packages), ("Google Chrome", check_chrome), ("Git", check_git),
             ("Blender", check_blender),
             ("Projeksiyondaki FRIDAY Alıcı sürümü", check_receiver), ("Bilgisayarda 'Hey FRIDAY' modeli", check_wake_word),
-            ("Mimarlık programları", design_programs), ("ffmpeg", check_ffmpeg)]
+            ("Mimarlık programları", design_programs), ("ffmpeg", check_ffmpeg), (".7z ve .rar arşivleri", check_archives)]
     rows += [(t, optional(t, m, s, w)) for t, m, s, w in OPTIONAL]
     return rows
 

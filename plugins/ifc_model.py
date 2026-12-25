@@ -86,5 +86,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return f"Listeler yazıldı: {len(model['rooms'])} mahal, {n['kapı']} kapı, {n['pencere']} pencere. Dosya: {out}"
         show(f"IFC — {path.name}", ifc_read.report(model, long=True))
         return outcome.untrusted("ifc", ifc_read.report(model)[:6000])
+    except ifc_read.IfcError as exc:                                    # a file that is no model: his answer, not a fault of the tool
+        return f"status=failed {path.name}: {exc}."
     except Exception as exc:
         return f"error: IFC modeli: {exc}"

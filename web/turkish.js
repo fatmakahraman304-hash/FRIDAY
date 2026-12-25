@@ -128,12 +128,21 @@
     for (let cut = 0; cut < 4 && cut < w.length; cut++) { const n = number(w.slice(0, w.length - cut).trim()); if (n !== null && Number.isInteger(n) && n >= 0 && n <= 24) return n; }
     return w === 'dorde' || w === 'dordu' ? 4 : null;
   }
+  /** Without what does not change the time: "pazar akşamı 8'de" is "pazar akşam 8'de", "yarın 10 gibi" is "yarın 10". The same rules as _tidy in core/turkish.py. */
+  const tidy = t => t.replace(/\b(sabah|aksam)(?:in|ina|inda|i|a dogru|a karsi)\b/g, '$1').replace(/\bgece(?:sinde|sine|si|nin)\b(?! yarisi)/g, 'gece')
+    .replace(/\bogle(?:nde|ni|ne|si|sinde)\b/g, 'ogle').replace(/\b(?:gibi|civari|civarinda|sularinda|suralarinda|tam|erkenden)\b/g, ' ')
+    .replace(/\b(on|yirmi|otuz|kirk|elli)(?=(?:bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz)(?:da|de|ta|te|e|a|i|u|yi|ye)?\b)/g, '$1 ')
+    .replace(/\byilbasi (?:aksam|gece)\b/g, '31 aralik gece').replace(/\byilbasi(?: gunu)?\b/g, '1 ocak').replace(/\bayin (\d{1,2})['’]?[a-z]+\b/g, 'ayin $1')
+    .split(/\s+/).filter(Boolean).join(' ');
   function clock(text) {
-    let t = fold(text).replace(/['’][a-z]+/g, '').replace(/^[ .]+|[ .]+$/g, '').replace(/^saat\s+/, '');      // a day in front of it is not dropped: "yarın 9" is not "9"
+    let t = tidy(fold(text)).replace(/['’][a-z]+/g, '').replace(/^[ .]+|[ .]+$/g, '').replace(/^saat\s+/, '');      // a day in front of it is not dropped: "yarın 9" is not "9"
     if (['ogle', 'oglen', 'ogleyin'].includes(t)) return '12:00';
     if (t === 'gece yarisi' || t === 'geceyarisi') return '00:00';
     let part = '';
-    for (const w of Object.keys(PARTS)) if (t.startsWith(w + ' ')) { part = PARTS[w]; t = t.slice(w.length).trim(); break; }
+    for (const w of Object.keys(PARTS).sort((a, b) => b.length - a.length)) {
+      if (t.startsWith(w + ' ')) { part = PARTS[w]; t = t.slice(w.length).trim(); break; }
+      if (w !== 'gece' && t.endsWith(' ' + w)) { part = PARTS[w]; t = t.slice(0, -w.length).trim(); break; }      // "saat 8 akşam"
+    }
     t = t.replace(/^saat\s+/, '');
     if (number(t) === null) t = t.replace(/([a-z]{2})(?:da|de|ta|te)(?:ki(?:ni|nin)?)?$/, '$1');      // "dokuzda", "sekiz buçuktaki"
     let h = null, mi = 0, m; const w = t.split(' ');
@@ -154,7 +163,7 @@
     return `${p2(h)}:${p2(mi)}`;
   }
   function moment(text, today = here()) {
-    const t = fold(text).replace(/['’](?:da|de|ta|te|a|e|ya|ye)\b/g, ''); let m;
+    const t = tidy(fold(text)).replace(/['’](?:da|de|ta|te|a|e|ya|ye)\b/g, ''); let m;
     if ((m = /^(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2})?$/.exec(t))) return `${m[1]} ${m[2]}`;
     const w = t.replace(/^bu (?=sabah|ogle|aksam|gece|ikindi)/, 'bugun ').split(' ');
     for (let cut = 1; cut < w.length; cut++) {             // the shortest day first: in "yarın akşam 8" the evening belongs to the clock
@@ -192,10 +201,10 @@
   }
   /** "yarın akşam 8", "cuma 10:00", "akşam 8" (the next one), "yarım saat sonra" → epoch ms on this device's clock; null: not certain. */
   function when(text, now = new Date()) {
-    const s = String(text ?? '').trim(), base = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), local = m => new Date(m.replace(' ', 'T') + ':00').getTime();
+    const s = String(text ?? '').trim().replace(/(?:bu|aynı|ayni) saat(?:te|lerde|ler)(?=\s|$)/g, `${p2(now.getHours())}:${p2(now.getMinutes())}`), base = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), local = m => new Date(m.replace(' ', 'T') + ':00').getTime();
     const m = moment(s, base); if (m) return local(m);
     const c = clock(s); if (c) { const t = local(`${iso(base)} ${c}`); return t > now.getTime() ? t : local(`${iso(base + DAY)} ${c}`); }
-    const d = duration(fold(s).replace(/\s+(?:sonra|sonraya|icinde)$/, '')); return d ? now.getTime() + d * 1000 : null;
+    const d = duration(fold(s).replace(/\s+(?:sonra|sonraya|icinde|kadar)$/, '')); return d ? now.getTime() + d * 1000 : null;
   }
 
   // Words for one and the same step; only when a tool has exactly one of them is another taken for it (as in core/action_loader.py).

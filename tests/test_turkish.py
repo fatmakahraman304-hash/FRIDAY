@@ -19,9 +19,13 @@ DAYS = {"yarın": "2026-12-25", "dün": "2026-12-23", "bu akşam": "2026-12-24",
 PAST = {"cuma": "2026-12-18", "perşembe": "2026-12-24", "bu perşembe": "2026-12-24", "15 Ocak": "2026-01-15", "ayın 15'i": "2026-12-15"}
 CLOCKS = {"9": "09:00", "09.30": "09:30", "sabah 8": "08:00", "akşam yedi buçuk": "19:30", "gece 12": "00:00", "gece 2": "02:00", "öğlen": "12:00", "öğleden sonra 3": "15:00",
           "dokuzu çeyrek geçe": "09:15", "sekize on var": "07:50", "on ikiye çeyrek kala": "11:45", "yirmi ikiye beş var": "21:55", "on dokuz otuz": "19:30", "saat dokuzda": "09:00",
-          "akşam 8'de": "20:00", "dörtte": "04:00", "14:30:00": "14:30", "25": None, "9:75": None, "akşam": None, "yarın 14:30": None}
+          "akşam 8'de": "20:00", "dörtte": "04:00", "14:30:00": "14:30", "25": None, "9:75": None, "akşam": None, "yarın 14:30": None,
+          "sabahın 5'inde": "05:00", "saat 6 buçukta akşam": "18:30", "akşam 8 buçuk gibi": "20:30", "gecenin ikisinde": None, "onbir buçukta": "11:30", "gece yarısı": "00:00"}
 MOMENTS = {"yarın sabah 9": "2026-12-25 09:00", "yarın akşam 8": "2026-12-25 20:00", "bu akşam sekiz buçukta": "2026-12-24 20:30", "15 Ocak 14:30": "2027-01-15 14:30",
-           "cuma günü akşam 8": "2026-12-25 20:00", "3 gün sonra öğleden sonra üçte": "2026-12-27 15:00", "yarın": None, "akşam 8": None, "2027-01-15T09:00:00": "2027-01-15 09:00"}
+           "cuma günü akşam 8": "2026-12-25 20:00", "3 gün sonra öğleden sonra üçte": "2026-12-27 15:00", "yarın": None, "akşam 8": None, "2027-01-15T09:00:00": "2027-01-15 09:00",
+           "pazar akşamı 8'de": "2026-12-27 20:00", "cumartesi gecesi 11'de": "2026-12-26 23:00", "pazartesi sabahı saat 8'de": "2026-12-28 08:00", "yarın saat 10 gibi": "2026-12-25 10:00",
+           "ayın 30'unda saat 10'da": "2026-12-30 10:00", "yarın akşama doğru 5'te": "2026-12-25 17:00", "yarın saat ondört otuzda": "2026-12-25 14:30", "yılbaşı günü saat 12": "2027-01-01 12:00",
+           "yarın sabah erkenden 6'da": "2026-12-25 06:00", "öbür gün 14.30 civarında": "2026-12-26 14:30"}
 NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 1250.5, "12,500": None, "yarım": 0.5, "bir buçuk milyon": 1500000, "elli bin": 50000, "beş yirmi": None, "3 metre": None}
 SECONDS = {"yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
 METRES = {"4,20 m": 4.2, "420 cm": 4.2, "iki metre seksen": 2.8, "4 metre 20 santim": 4.2, "3 metre 5": None, "1,5": None}

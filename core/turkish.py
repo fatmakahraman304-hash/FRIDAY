@@ -251,9 +251,22 @@ _PARTS = {"sabah": "am", "sabahleyin": "am", "sabaha": "am", "ogleden once": "am
           "aksam": "pm", "aksamustu": "pm", "gece": "night"}
 
 
+def _tidy(t: str) -> str:
+    """A folded time without what does not change it: "pazar akşamı 8'de" is "pazar akşam 8'de", "yarın 10 gibi" is "yarın 10"."""
+    t = re.sub(r"\b(sabah|aksam)(?:in|ina|inda|i|a dogru|a karsi)\b", r"\1", t)
+    t = re.sub(r"\bgece(?:sinde|sine|si|nin)\b(?! yarisi)", "gece", t)
+    t = re.sub(r"\bogle(?:nde|ni|ne|si|sinde)\b", "ogle", t)
+    t = re.sub(r"\b(?:gibi|civari|civarinda|sularinda|suralarinda|tam|erkenden)\b", " ", t)
+    t = re.sub(r"\b(on|yirmi|otuz|kirk|elli)(?=(?:bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz)(?:da|de|ta|te|e|a|i|u|yi|ye)?\b)", r"\1 ", t)
+    t = re.sub(r"\byilbasi (?:aksam|gece)\b", "31 aralik gece", t)
+    t = re.sub(r"\byilbasi(?: gunu)?\b", "1 ocak", t)
+    t = re.sub(r"\bayin (\d{1,2})['’]?[a-z]+\b", r"ayin \1", t)
+    return " ".join(t.split())
+
+
 def clock(text) -> str | None:
     """HH:MM from "9", "09.30", "sabah 8", "akşam yedi buçuk", "dokuzu çeyrek geçe", "sekize on var", "öğlen", "gece yarısı"."""
-    t = re.sub(r"['’][a-z]+", "", fold(text)).strip(" .")
+    t = re.sub(r"['’][a-z]+", "", _tidy(fold(text))).strip(" .")
     t = re.sub(r"^saat\s+", "", t)                                 # a day in front of it is not dropped: "yarın 9" is not "9"
     if t in ("ogle", "oglen", "ogleyin"):
         return "12:00"
@@ -263,6 +276,9 @@ def clock(text) -> str | None:
     for word in sorted(_PARTS, key=len, reverse=True):
         if t.startswith(word + " "):
             part, t = _PARTS[word], t[len(word):].strip()
+            break
+        if word != "gece" and t.endswith(" " + word):                                  # "saat 8 akşam"; "gece" there is "geçe"
+            part, t = _PARTS[word], t[:-len(word)].strip()
             break
     t = re.sub(r"^saat\s+", "", t)
     if number(t) is None:
@@ -336,7 +352,7 @@ def span(text) -> tuple[str, str] | None:
 def moment(text, now: datetime | None = None) -> str | None:
     """"yarın sabah 9", "15 Ocak 14:30", "cuma akşam sekizde" → "YYYY-MM-DD HH:MM". Both a day and a clock must be there."""
     now = now or datetime.now()
-    t = re.sub(r"['’](?:da|de|ta|te|a|e|ya|ye)\b", "", fold(text))
+    t = re.sub(r"['’](?:da|de|ta|te|a|e|ya|ye)\b", "", _tidy(fold(text)))
     if m := re.fullmatch(r"(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2})?", t):
         return f"{m[1]} {m[2]}"
     words = re.sub(r"^bu (?=sabah|ogle|aksam|gece|ikindi)", "bugun ", t).split()
@@ -369,13 +385,13 @@ def weekdays(text) -> list[int] | None:
 def when(text, now: datetime | None = None) -> datetime | None:
     """The moment itself: "yarın akşam 8", "cuma 10:00", "akşam 8" (the next one), "yarım saat sonra", "bu akşam 8" (which may be past)."""
     now = now or datetime.now()
-    said = str(text or "").strip()
+    said = re.sub(r"\b(?:bu|ayni) saat(?:te|lerde|ler)\b", now.strftime("%H:%M"), str(text or "").strip().replace("aynı", "ayni"))         # "yarın bu saatte"
     if got := moment(said, now):
         return datetime.strptime(got, "%Y-%m-%d %H:%M")
     if at := clock(said):
         t = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
         return t if t > now else t + timedelta(days=1)
-    wait = duration(re.sub(r"\s+(?:sonra|sonraya|içinde|icinde)$", "", said))
+    wait = duration(re.sub(r"\s+(?:sonra|sonraya|içinde|icinde|kadar)$", "", said))
     return now + timedelta(seconds=wait) if wait else None
 
 

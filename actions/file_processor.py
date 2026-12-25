@@ -56,7 +56,7 @@ def _detect_type(path: Path) -> str:
     code_exts  = {"py", "js", "ts", "jsx", "tsx", "html", "css", "java", "c",
                   "cpp", "cs", "go", "rs", "rb", "php", "swift", "kt", "sh",
                   "bash", "ps1", "lua", "r", "m", "sql", "yaml", "toml"}
-    archive_exts = {"zip", "rar", "tar", "gz", "7z", "bz2", "xz"}
+    archive_exts = {"zip", "rar", "tar", "gz", "tgz", "7z", "bz2", "xz"}
 
     if ext in image_exts:  return "image"
     if ext in video_exts:  return "video"
@@ -728,64 +728,34 @@ def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
 
 def _unpack(path: Path, params: dict) -> str:
     """Into a folder of its own: nothing that is already there is written over, and nothing lands outside it."""
-    import tarfile
-    import zipfile
+    from core import archive
     name = path.stem.removesuffix(".tar")
     wanted = Path(params["destination"]) if params.get("destination") else path.parent / name
     dest = wanted
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
         dest = _free_path(wanted / name if params.get("destination") and wanted.is_dir() else wanted)
     try:
-        if zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as z:
-                size, names = sum(i.file_size for i in z.infolist()), len(z.infolist())
-        elif tarfile.is_tarfile(path):
-            with tarfile.open(path) as t:
-                members = t.getmembers()
-                size, names = sum(m.size for m in members), len(members)
-        else:
-            return f"Extract failed: this kind of archive ({path.suffix}) cannot be opened here."
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if size > shutil.disk_usage(dest.parent).free * 0.9 or size > 50 * 1024 ** 3 or names > 200_000:
-            return f"Extract failed: it would unpack to {size / 1024 ** 3:.1f} GB in {names} files; not enough room, or not a normal archive."
-        dest.mkdir(exist_ok=True)
-        if zipfile.is_zipfile(path):
-            shutil.unpack_archive(path, dest, "zip")
-        else:
-            with tarfile.open(path) as t:
-                t.extractall(dest, filter="data")                  # refuses names and links that lead out of the folder
-        return f"Extracted to: {dest}"
-    except Exception as e:
-        if dest.is_dir() and not any(dest.iterdir()):
-            dest.rmdir()
+        n = archive.unpack(path, dest, str(params.get("password") or ""))
+    except (archive.ArchiveError, OSError) as e:
         return f"Extract failed: {e}"
+    return f"Extracted {n} file(s) to: {dest}"
 
 
 def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "list"
-
-    if action == "list":
+    if action in ("list", "info"):
+        from core import archive
         try:
-            import zipfile, tarfile
-            ext = path.suffix.lower()
-            if ext == ".zip":
-                with zipfile.ZipFile(path) as z:
-                    names = z.namelist()
-            elif ext in (".tar", ".gz", ".bz2", ".xz"):
-                with tarfile.open(path) as t:
-                    names = t.getnames()
-            else:
-                return f"Unsupported archive format: {ext}"
-            preview = "\n".join(names[:30])
-            suffix  = f"\n... and {len(names)-30} more" if len(names) > 30 else ""
-            return f"Archive contains {len(names)} files:\n{preview}{suffix}"
-        except Exception as e:
+            inside = [e for e in archive.entries(path, str(params.get("password") or "")) if not e.folder]
+        except (archive.ArchiveError, OSError) as e:
             return f"List failed: {e}"
-
+        lines = [f"{e.name} ({e.size / 1024:.0f} KB)" if e.size else e.name for e in inside[:40]]
+        return (f"Archive contains {len(inside)} files, {sum(e.size for e in inside) / 1024 ** 2:.1f} MB when unpacked" + (", locked with a password" if any(e.locked for e in inside) else "") + ":\n"
+                + "\n".join(lines) + (f"\n... and {len(inside) - 40} more" if len(inside) > 40 else ""))
     if action == "extract":
         return _unpack(path, params)
-
     return f"Unknown archive action: '{action}'. Try: list, extract"
+
 
 def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or ("custom" if params.get("instruction") else "summarize")
@@ -976,6 +946,10 @@ TOOL = {
             "destination": {
                 "type": "STRING",
                 "description": "Output folder for archive extract"
+            },
+            "password": {
+                "type": "STRING",
+                "description": "Password of a locked archive, only when the user says it"
             }
         },
         "required": []

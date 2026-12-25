@@ -111,7 +111,7 @@ WORKSPACE = BASE_DIR / "workspace"
 # the keyboard) are not "disabled" there, but absent.
 MANIFEST = (
     "core/__init__.py", "core/cloud.py", "core/swallowed.py", "core/action_loader.py", "core/confirm.py",
-    "core/gemini.py", "core/pictures.py", "core/lazyimport.py", "core/outcome.py", "core/plugin_loader.py", "core/turkish.py", "core/file_health.py",
+    "core/gemini.py", "core/pictures.py", "core/archive.py", "core/lazyimport.py", "core/outcome.py", "core/plugin_loader.py", "core/turkish.py", "core/file_health.py",
     "core/identity.py", "core/retired_providers.py", "core/tls.py",
     "core/prompt.txt", "core/undo.py",
     # what those call while they work: tests/test_cloud_body.py starts this body on its own and uses it
