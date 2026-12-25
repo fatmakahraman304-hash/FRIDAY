@@ -193,35 +193,75 @@ def find_groups(name: str) -> list:
 
 
 def find(name: str) -> list:
-    """Exact name or number first; otherwise everyone whose name holds all the words said."""
+    """Who is meant. A name as it is written and a name with an ending count alike: "aliye" may be Aliye and may be Ali'ye, and
+    whoever fits is returned for the tool to ask. The beginning of a longer name ("Yıldır" for "Yıldırım") counts only when nobody else fits."""
     want, people = fold(name), load()["people"]
     if not want:
         return []
     number = digits(name)
     if len(number) >= 10:
         return [p for p in people if p["phone"] == number]
-    exact = [p for p in people if fold(p["name"]) == want]
-    if exact:
-        return exact
-    words = want.split()
-    near = [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]
-    return near or _as_said(name, people, lambda p: p["name"])
+    said = _spoken(name)
+    for words in (said, said[:1] + [w for w in said[1:] if w not in _CALLED and not any(_is_it(w, t) for t in _CALLED)]):               # "Ayşe Hanım'ı": the title the book may not have
+        fits = [(p, _fit(words, _spoken(p["name"]))) for p in people]
+        written = [p for p, how in fits if how == 2]
+        written = [p for p in written if len(_spoken(p["name"])) == len(words)] or written                     # "Ahmet" beside "Ahmet Yılmaz"
+        if written or any(how == 1 for _p, how in fits):
+            return written + [p for p, how in fits if how == 1]
+        if hits := [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]:
+            return hits
+    return _as_said(name, people, lambda p: p["name"])
 
 
 def sure(name: str, called: str) -> bool:
-    """Was the name said as it is written ("Ahmet" for "Ahmet Yılmaz")? "Berke" for "Berk" fits too, but may be somebody else: it is asked about."""
-    plain = fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
-    return bool(plain) and all(any(t.startswith(w) for t in fold(called).split()) for w in plain)
+    """Was the name said as it is written ("Ahmet" for "Ahmet Yılmaz")? "Berke" for "Berk" fits too, but may be somebody else, and so may
+    "Yıldır" for "Yıldırım": it is asked about."""
+    plain = _spoken(name)
+    return bool(plain) and _fit(plain, _spoken(called)) == 2
 
 
 _CALLED = {"bey", "hanim", "abi", "abim", "abla", "ablam", "hoca", "hocam", "usta", "amca", "teyze", "dayi", "hala", "kardes"}
 
 
+def _spoken(name: str) -> list[str]:
+    """The words of a name; what stands behind an apostrophe is an ending and not part of it."""
+    return fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
+
+
+def _is_it(said: str, name: str) -> bool:
+    """Is this the name with an ending, as Turkish puts it: "aliye" Ali, "ahmede" Ahmet, "ablamla" Abla; not "nuri" for Nur (that is "nuru")?"""
+    if len(name) < 2:
+        return False
+    vowels = [c for c in name if c in "aeiou"]
+    high = "u" if vowels and vowels[-1] in "ou" else "i"
+    if name[-1] in "aeiou":
+        ends = rf"y[ae]|y{high}|n{high}n|d[ae]n?|yl[ae]|m(?:{high}z)?(?:[ae]|{high}|{high}n|d[ae]n?|l[ae])" + (rf"|n[ae]|n{high}|nd[ae]n?" if name[-2:] in ("si", "su") else "")        # "annesine"
+        return bool(re.fullmatch(re.escape(name) + f"(?:{ends})", said))
+    ends = rf"(?:{high}m(?:{high}z)?)?(?:[ae]|{high}|{high}n|[dt][ae]n?|l[ae])"
+    soft = {"p": "b", "k": "g", "t": "d"}.get(name[-1])
+    return bool(re.fullmatch(re.escape(name) + ends, said) or soft and re.fullmatch(re.escape(name[:-1] + soft) + rf"(?:{high}m(?:{high}z)?)?(?:[ae]|{high}|{high}n)", said))
+
+
+def _fit(words: list[str], name: list[str]) -> int:
+    """2: every word said stands in the name; 1: some of them with an ending; 0: not this name. An initial stands for its name ("Ahmet Y")."""
+    how, left = 2, list(name)
+    for i, w in enumerate(words):
+        # nobody is called by a title alone: "Beyda" is not every "… Bey"
+        free = [t for k, t in enumerate(name) if t in left and (i or not k or t not in _CALLED)]
+        hit = next((t for t in free if t == w), None) or (next((t for t in free if i and len(w) == 1 and t.startswith(w)), None))
+        if hit is None:
+            hit, how = next((t for t in free if _is_it(w, t)), None), 1
+        if hit is None:
+            return 0
+        left.remove(hit)
+    return how if words else 0
+
+
 def _as_said(name: str, rows: list, called) -> list:
-    """"Ahmet'e", "anneme", "Ayşe Hanım'ı": the name with its ending, and without the title the book may not have."""
+    """"proje ekibine", "Ahmet'e": the name with its ending, and without the title the book may not have."""
     from core import turkish
-    words = turkish.fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
-    for said in (words, [w for w in words if not any(turkish.alike(w, t) for t in _CALLED)]):
+    words = _spoken(name)
+    for said in (words, words[:1] + [w for w in words[1:] if not any(turkish.alike(w, t) for t in _CALLED)]):
         hits = [r for r in rows if said and all(any(turkish.alike(w, t) for t in turkish.fold(called(r)).split()) for w in said)]
         if hits:
             return hits

@@ -361,6 +361,10 @@ def _spoken(_tmp):
     need(places.file("zemin kat planı")[0] == folder / "zemin kat planı.pdf" and places.folder("villa projesi klasörü")[0] == folder, "dosya adıyla bulunamadı")
     with patch.object(book, "load", lambda: {"people": [{"name": n, "phone": "", "saved": True} for n in ("Ahmet Yılmaz", "Mehmet Kaya", "Mehmet Demir")], "groups": ["Aile"]}):
         need([p["name"] for p in book.find("Ahmet'e")] == ["Ahmet Yılmaz"] and len(book.find("mehmeti")) == 2 and book.find_groups("aile grubuna") == ["Aile"], "kişi adıyla bulunamadı")
+    with patch.object(book, "load", lambda: {"people": [{"name": n, "phone": "", "saved": True} for n in ("Ali Kaya", "Aliye Demir", "Taşkan Yıldırım", "Yıldır Ak", "Benek Bey", "Annem")], "groups": []}):
+        who = lambda said: sorted(p["name"] for p in book.find(said))                       # noqa: E731
+        need(who("aliye") == ["Ali Kaya", "Aliye Demir"] and who("Ali'ye") == ["Ali Kaya"], f"Ali'ye denince Aliye'ye yazılabilir: {who('aliye')}")
+        need(who("Yıldır Bey'e") == ["Yıldır Ak"] and who("anneme") == ["Annem"] and who("Beyda") == [], "adı benzeyen başka biri seçildi")
     return True, f"{len(told)} iş evde söylendiği gibi söylendi ve doğru anlaşıldı; dosya, klasör ve kişi adıyla bulundu"
 
 
