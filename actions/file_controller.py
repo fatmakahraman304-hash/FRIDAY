@@ -1,5 +1,7 @@
 from core.swallowed import note as _swallowed
 import os
+import time
+import unicodedata
 import shutil
 import platform
 from pathlib import Path
@@ -11,8 +13,9 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
+from core import places, turkish
 from core.statefile import put_text
-from core.undo import Snapshot, push_moves, push_undo
+from core.undo import Snapshot, push_moves, push_trash, push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
@@ -35,31 +38,6 @@ def _undo_create(target: Path):
     return _fn
 
 
-def _restore_from_trash(original: Path) -> str:
-    """Best-effort undelete.
-
-    delete_file uses send2trash, which is the right call: the file lands in the
-    Recycle Bin / Trash where the person can also find it themselves. Getting it
-    back out again is shell work and only reliable on Windows, where pywin32 is
-    already a dependency. Everywhere else this says where the file is instead of
-    pretending it failed — the file is not lost either way."""
-    if _OS == "Windows":
-        try:
-            import win32com.client
-            shell = win32com.client.Dispatch("Shell.Application")
-            bin_folder = shell.NameSpace(10)      # ssfBITBUCKET
-            for item in bin_folder.Items():
-                if str(bin_folder.GetDetailsOf(item, 1)).strip().lower() == \
-                        str(original.parent).strip().lower():
-                    if str(item.Name).strip().lower() == original.name.strip().lower():
-                        item.InvokeVerb("UNDELETE")
-                        return f"'{original.name}' restored from the Recycle Bin."
-        except Exception as e:
-            print(f"[file] Recycle Bin restore failed: {e}")
-    return (f"'{original.name}' is in the Recycle Bin — I could not pull it back "
-            f"automatically, but it is there and can be restored by hand.")
-
-
 _SAFE_ROOTS: list[Path] = [
     Path.home(),
 ]
@@ -70,81 +48,88 @@ def _is_safe_path(target: Path) -> bool:
         resolved = target.resolve()
         return any(
             resolved == root.resolve() or resolved.is_relative_to(root.resolve())
-            for root in _SAFE_ROOTS
+            for root in (_SAFE_ROOTS if _SAFE_ROOTS != [Path.home()] else [*_SAFE_ROOTS, *places.all_known()])      # Documents may stand on D:
         )
     except Exception:
         return False
 
 def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
+    return places.known("desktop")
 
 def _get_downloads() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOWNLOAD_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Downloads"
+    return places.known("downloads")
 
 def _get_documents() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOCUMENTS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Documents"
+    """Where FRIDAY's own results go too: the Documents folder already holding "FRIDAY", else the real one (OneDrive moves it)."""
+    return places.ours().parent
 
 def _get_pictures() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_PICTURES_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Pictures"
+    return places.known("pictures")
 
 def _get_music() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_MUSIC_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Music"
+    return places.known("music")
 
 def _get_videos() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_VIDEOS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Videos"
+    return places.known("videos")
+
+
+def _shortcut(text: str) -> Path | None:
+    kind = places.kind_of(text)
+    if kind == "documents":
+        return places.known("documents") if places.known("documents").is_dir() else _get_documents()
+    make = {"desktop": _get_desktop, "downloads": _get_downloads, "pictures": _get_pictures, "music": _get_music, "videos": _get_videos, "home": Path.home}.get(kind)
+    return make() if make else None
 
 
 def _resolve_path(raw: str) -> Path:
-    shortcuts: dict[str, Path] = {
-        "desktop":   _get_desktop(),
-        "downloads": _get_downloads(),
-        "documents": _get_documents(),
-        "pictures":  _get_pictures(),
-        "music":     _get_music(),
-        "videos":    _get_videos(),
-        "home":      Path.home(),
-    }
-    raw   = raw.strip().strip('"').strip("'")
-    lower = raw.lower()
-    if lower in shortcuts:
-        return shortcuts[lower]
-
-    # "desktop/notes/a.md" and "desktop\notes\a.md" — a shortcut followed by a
-    # sub-path.  Without this branch the whole string falls through to the
-    # relative-path return below and is resolved against the process CWD instead
-    # of the real Desktop: an "Access denied" when the project lives outside the
-    # home directory, or — worse — a silent write into a stray "desktop" folder
-    # inside the project when it lives inside it.
+    """"masaüstü", "indirilenler/teslim", an absolute path, or a folder's own name ("Villa Projesi") inside the user's folders."""
+    raw = str(raw or "").replace("\x00", "").strip().strip('"').strip("'")
+    whole = _shortcut(raw)
+    if whole:
+        return whole
+    # "desktop/notes/a.md": a shortcut followed by a sub-path. Without this the whole string would be read against the
+    # program's own folder: an "Access denied", or worse a silent write into a stray "desktop" folder there.
     head, sep, rest = raw.replace("\\", "/").partition("/")
-    if sep and head.lower() in shortcuts:
-        rest = rest.strip("/")
-        return shortcuts[head.lower()] / rest if rest else shortcuts[head.lower()]
+    base = _shortcut(head) if sep and head else None
+    if base:
+        return base / rest.strip("/") if rest.strip("/") else base
+    p = Path(raw).expanduser()
+    if raw and not p.is_absolute():
+        hit, _more = places.folder(raw)
+        if hit:
+            return hit
+    return p
 
-    return Path(raw).expanduser()
+
+def _target(path: str, name: str, sure: bool = False) -> tuple[Path | None, str]:
+    """(the existing file or folder meant, "") or (None, what to say). The ending may be left out ("not" → not.txt).
+    sure: it will be moved, renamed or deleted, so a name that is only similar is asked about, not used."""
+    name = str(name or "").strip().strip('"')
+    base = _resolve_path(path)
+    exact = (base / name) if name else base
+    if not _is_safe_path(exact) and (exact.is_absolute() and (name or Path(str(path)).is_absolute() or base.is_absolute())):
+        return None, f"Access denied: {exact}"
+    if exact.exists():
+        return exact, ""
+    where = base if name and base.is_dir() else None
+    want = name or str(path)
+    hit, more = places.file(want, where)
+    if hit is None and not more and where:                       # not in that folder: perhaps in another one of theirs
+        hit, more = places.file(want)
+    if hit is None and not more and not Path(want).suffix:
+        hit, more = places.folder(want)
+    found = [h for h in ([hit] if hit else more) if _is_safe_path(h)]
+    if len(found) == 1 and (not sure or turkish.fold(found[0].stem) == turkish.fold(Path(want).stem) and found[0].parent == (where or found[0].parent)):
+        return found[0], ""
+    if found:
+        return None, "Not found under that exact name. Ask which one is meant: " + "; ".join(f"{h.name} — {h.parent}" for h in found)
+    return None, f"File not found: {Path(want).name}"
+
+
+def _taken(dst: Path) -> str:
+    return (f"status=failed '{dst.name}' already exists in {dst.parent.name}/, so nothing was moved or copied: it would have been overwritten. "
+            "Ask whether to give the new one another name.")
+
 
 def _format_size(b: int) -> str:
     for unit in ["B", "KB", "MB", "GB", "TB"]:
@@ -171,7 +156,10 @@ def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
-            return f"Path not found: {target}"
+            hit, more = places.folder(path)
+            if hit is None:
+                return (f"Path not found: {path}. " + ("Which one: " + "; ".join(str(m) for m in more) if more else "Ask where it is.")).strip()
+            target = hit
         if not target.is_dir():
             return f"Not a directory: {target}"
 
@@ -182,8 +170,13 @@ def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
             if item.is_dir():
                 items.append(f"📁 {item.name}/")
             else:
-                size = _format_size(item.stat().st_size)
+                try:
+                    size = _format_size(item.stat().st_size)
+                except OSError:
+                    size = "?"
                 items.append(f"📄 {item.name} ({size})")
+        if len(items) > 150:
+            items = items[:150] + [f"… and {len(items) - 150} more"]
 
         if not items:
             return f"Directory is empty: {target.name}/"
@@ -200,6 +193,8 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
+        if not name and target.is_dir():
+            return "status=failed No file name was given: ask what the file should be called."
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -221,7 +216,9 @@ def create_folder(path: str, name: str = "") -> str:
         target = (base / name) if name else base
         if not _is_safe_path(target):
             return f"Access denied: {target}"
-        already = target.exists()
+        already = target.is_dir()
+        if target.exists():
+            return f"Folder already exists: {target.name}" if already else f"Could not create folder: a file called {target.name} is already there. Ask for another name."
         target.mkdir(parents=True, exist_ok=True)
         # Only offer to undo a folder we actually made. "mkdir -p" on something
         # that was already there is not a change, and undoing it would delete a
@@ -235,12 +232,9 @@ def create_folder(path: str, name: str = "") -> str:
 
 def delete_file(path: str, name: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
+        target, why = _target(path, name, sure=True)
+        if target is None:
+            return why.replace("File not found", "Not found")
 
         # Safe-directory check — protect critical user folders
         protected = {
@@ -261,7 +255,7 @@ def delete_file(path: str, name: str = "") -> str:
                 return "failed — Onay beklenirken hedef değişti."
             result = _safe_trash(target)
             if result.startswith("Moved to Trash") and not os.path.lexists(target):
-                push_undo(f"deleted {target.name}", lambda: _restore_from_trash(target))
+                push_trash(f"deleted {target.name}", [target])
                 return f"done — {result}"
             return f"unverified — {result}"
 
@@ -276,12 +270,11 @@ def delete_file(path: str, name: str = "") -> str:
 
 def move_file(path: str, name: str = "", destination: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        src    = (base / name) if name else base
+        src, why = _target(path, name, sure=True)
         dst    = _resolve_path(destination) if destination else None
 
-        if not src.exists():
-            return f"Source not found: {src.name}"
+        if src is None:
+            return why.replace("File not found", "Source not found")
         if dst is None:
             return "No destination specified."
         if not _is_safe_path(src):
@@ -291,6 +284,10 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
 
         if dst.is_dir():
             dst = dst / src.name
+        elif not dst.suffix and src.is_file() and not dst.exists() and not Path(str(destination)).is_absolute() and not places.kind_of(str(destination).replace("\\", "/").partition("/")[0]):
+            return f"Destination folder not found: {destination}. Ask where it is, or whether to make it."
+        if dst.exists() and not (src.exists() and dst.samefile(src)):
+            return _taken(dst)
 
         dst.parent.mkdir(parents=True, exist_ok=True)
         origin = src.resolve()
@@ -304,12 +301,11 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
 
 def copy_file(path: str, name: str = "", destination: str = "") -> str:
     try:
-        base = _resolve_path(path)
-        src  = (base / name) if name else base
+        src, why = _target(path, name)
         dst  = _resolve_path(destination) if destination else None
 
-        if not src.exists():
-            return f"Source not found: {src.name}"
+        if src is None:
+            return why.replace("File not found", "Source not found")
         if dst is None:
             return "No destination specified."
         if not _is_safe_path(src):
@@ -319,6 +315,10 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
 
         if dst.is_dir():
             dst = dst / src.name
+        elif not dst.suffix and src.is_file() and not dst.exists() and not Path(str(destination)).is_absolute() and not places.kind_of(str(destination).replace("\\", "/").partition("/")[0]):
+            return f"Destination folder not found: {destination}. Ask where it is, or whether to make it."
+        if dst.exists() and not (src.exists() and dst.samefile(src)):
+            return _taken(dst)
 
         dst.parent.mkdir(parents=True, exist_ok=True)
 
@@ -347,17 +347,19 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
 
 def rename_file(path: str, name: str = "", new_name: str = "") -> str:
     try:
-        base     = _resolve_path(path)
-        target   = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
+        target, why = _target(path, name, sure=True)
+        if target is None:
+            return why.replace("File not found", "Not found")
         if not new_name:
             return "No new name provided."
+        new_name = str(new_name).strip()
+        if any(c in new_name for c in '/\\:*?"<>|') or new_name in (".", ".."):
+            return "status=failed A file name cannot hold / \\ : * ? \" < > | — ask for another name."
+        if target.is_file() and target.suffix and not new_name.lower().endswith(target.suffix.lower()) and Path(new_name).suffix.lower() not in _KNOWN_ENDINGS:
+            new_name += target.suffix                    # "adını notlarım yap": it stays a .txt, or nothing opens it any more
 
         new_path = target.parent / new_name
-        if new_path.exists():
+        if new_path.exists() and not new_path.samefile(target):
             return f"A file named '{new_name}' already exists here."
 
         old_path = target.resolve()
@@ -369,18 +371,34 @@ def rename_file(path: str, name: str = "", new_name: str = "") -> str:
         return f"Could not rename: {e}"
 
 
+_KNOWN_ENDINGS = frozenset((".txt .md .csv .json .xml .html .htm .css .js .py .pdf .doc .docx .rtf .odt .xls .xlsx .ppt .pptx .jpg .jpeg .png .gif .bmp .webp .tif .tiff .svg .heic .mp3 .wav .m4a "
+                             ".ogg .flac .mp4 .mov .avi .mkv .webm .zip .rar .7z .dwg .dxf .dwf .rvt .rfa .ifc .skp .3dm .3ds .max .blend .obj .fbx .stl .glb .psd .ai .indd .exe .msi .lnk").split())
+
+
+def _words_of(target: Path) -> str:
+    """What is written in the file: also inside a PDF, Word, Excel or PowerPoint, and in an old Turkish encoding."""
+    from core import library
+    if target.suffix.lower() in library.KINDS - {".txt", ".md", ".csv", ".html", ".htm"}:
+        return "\n".join(text for _place, text in library.read(target))
+    with target.open("rb") as f:
+        head = f.read(2048)
+    if b"\0" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        return f"'{target.name}' is not a text file ({target.suffix or 'no ending'}); its words cannot be read this way."
+    return places.read_text(target)
+
+
 def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"File not found: {target.name}"
+        target, why = _target(path, name)
+        if target is None:
+            return why
         if not target.is_file():
             return f"Not a file: {target.name}"
+        from core.file_health import problem
+        if spoilt := problem(target):
+            return f"failed: {spoilt}"
 
-        content = target.read_text(encoding="utf-8", errors="ignore")
+        content = _words_of(target)
         if len(content) > max_chars:
             content = content[:max_chars] + f"\n\n[Truncated — {len(content)} total chars]"
         return content
@@ -389,26 +407,28 @@ def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
         return f"Could not read file: {e}"
 
 
+_NOT_TEXT = {".docx", ".doc", ".xlsx", ".xls", ".xlsm", ".pptx", ".ppt", ".pdf", ".odt", ".ods", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".zip", ".rar", ".7z", ".mp3", ".wav",
+             ".mp4", ".mov", ".dwg", ".skp", ".rvt", ".ifcx", ".blend", ".3dm", ".exe", ".dll", ".db", ".sqlite"}
+
+
 def write_file(path: str, name: str = "", content: str = "",
                append: bool = False) -> str:
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
+        if not name and target.is_dir():
+            return "status=failed No file name was given: ask which file to write to."
         if not _is_safe_path(target):
             return f"Access denied: {target}"
+        if target.suffix.lower() in _NOT_TEXT:
+            return (f"status=failed {target.name} düz yazı dosyası değil; içine yazı yazmak dosyayı bozar. Ona dokunmadım. "
+                    "Word, Excel, PDF ya da sunu için onu hazırlayan aracı kullan.")
         target.parent.mkdir(parents=True, exist_ok=True)
 
         snap = Snapshot([target])          # the exact bytes, whatever kind of file it is
-        mode = "a" if append else "w"
         try:
             if append and target.exists():
-                size = target.stat().st_size
-                try:
-                    with open(target, mode, encoding="utf-8") as f:
-                        f.write(content)
-                except Exception:
-                    os.truncate(target, size)   # half a sentence at the end is not what was asked
-                    raise
+                places.add_text(target, content)
             else:
                 put_text(target, content)
         except Exception:
@@ -426,6 +446,16 @@ def write_file(path: str, name: str = "", content: str = "",
         return f"Could not write file: {e}"
 
 
+SEARCH_S = 12.0
+_NOT_THE_USERS = {"node_modules", "appdata", "__pycache__", "$recycle.bin", "windows", "programdata", "site-packages", "venv"}
+
+
+def _said(text: str) -> str:
+    """A name the way it is said: "İÇ MEKÂN", "iç mekan" and "ic mekan" are the same file."""
+    text = unicodedata.normalize("NFKD", str(text or "").replace("İ", "i").replace("I", "ı").lower().replace("ı", "i"))
+    return "".join(c for c in text if not unicodedata.combining(c)).strip()
+
+
 def find_files(name: str = "", extension: str = "",
                path: str = "home", max_results: int = 20) -> str:
     try:
@@ -435,35 +465,50 @@ def find_files(name: str = "", extension: str = "",
         if not search_path.exists():
             return f"Search path not found: {path}"
 
-        results    = []
-        dir_count  = 0
-        max_dirs   = 500  # performance + safety limit
-
-        for item in search_path.rglob("*"):
-            if item.is_dir():
-                dir_count += 1
-                if dir_count > max_dirs:
-                    break
-                continue
-            if not item.is_file():
-                continue
-            if extension and item.suffix.lower() != extension.lower():
-                continue
-            if name and name.lower() not in item.name.lower():
-                continue
-            size = _format_size(item.stat().st_size)
-            results.append(f"📄 {item.name} ({size}) — {item.parent}")
-            if len(results) >= max_results:
+        found, cut = [], False
+        ends = time.monotonic() + SEARCH_S            # by time, not by a count of folders: 500 folders are one office project
+        want, ext = _said(name), extension.lower().lstrip(".")
+        words = [_stem(w) for w in want.replace("_", " ").replace("-", " ").split()]
+        for folder, dirs, names in os.walk(search_path):
+            dirs[:] = [d for d in dirs if d.lower() not in _NOT_THE_USERS and not d.startswith(".")]
+            above = _said(str(Path(folder).relative_to(search_path))) if words else ""
+            for item in names:
+                if ext and not item.lower().endswith("." + ext):
+                    continue
+                low = _said(item)
+                # the words as they stand, then every word in the name, then "villa planı": some in the folder's name
+                rank = 0 if want in low else 1 if all(w in low for w in words) else 2 if any(w in low for w in words) and all(w in low or w in above for w in words) else None
+                if rank is None:
+                    continue
+                full = Path(folder) / item
+                try:
+                    st = full.stat()
+                except OSError:
+                    continue                          # gone or locked meanwhile: the others still count
+                found.append((rank, -st.st_mtime, item, st.st_size, folder))
+            if time.monotonic() > ends:
+                cut = True
                 break
-
-        if not results:
+        found.sort()
+        best = [f for f in found if f[0] == found[0][0]] if words else found
+        rest = f" I stopped after {SEARCH_S:.0f} s, so not everything was looked at: say this, and ask for a narrower folder." if cut else ""
+        if not found:
             query = name or extension or "files"
-            return f"No {query} found in {search_path.name}/"
-
-        return f"Found {len(results)} file(s):\n" + "\n".join(results)
+            return f"No {query} found in {search_path.name}/" + (" so far." + rest if cut else "")
+        more = f"\n({len(best) - max_results} more; the newest are shown)" if len(best) > max_results else ""
+        return f"Found {len(best)} file(s):\n" + "\n".join(f"📄 {item} ({_format_size(size)}) — {folder}" for _r, _t, item, size, folder in best[:max_results]) + more + (
+            ("\n" + rest.strip()) if cut else "")
 
     except Exception as e:
         return f"Search error: {e}"
+
+
+def _stem(word: str) -> str:
+    """"planı", "kesitleri" → plan, kesit: enough of the word to find it in a name."""
+    for tail in ("lerini", "larini", "leri", "lari", "sini", "nin", "nun", "ini", "unu", "ler", "lar", "si", "su", "yi", "yu", "in", "un", "i", "u"):
+        if word.endswith(tail) and len(word) - len(tail) >= 4:
+            return word[:-len(tail)]
+    return word
 
 
 def get_largest_files(path: str = "downloads", count: int = 10) -> str:
@@ -475,13 +520,17 @@ def get_largest_files(path: str = "downloads", count: int = 10) -> str:
         if not search_path.exists():
             return f"Path not found: {path}"
 
-        files = []
-        for item in search_path.rglob("*"):
-            if item.is_file():
+        files, ends, cut = [], time.monotonic() + SEARCH_S, False
+        for folder, dirs, names in os.walk(search_path):
+            dirs[:] = [d for d in dirs if d.lower() not in _NOT_THE_USERS]
+            for item in names:
                 try:
-                    files.append((item.stat().st_size, item))
-                except Exception:
+                    files.append(((Path(folder) / item).stat().st_size, Path(folder) / item))
+                except OSError:
                     continue
+            if time.monotonic() > ends:
+                cut = True
+                break
 
         files.sort(reverse=True)
         top = files[:count]
@@ -492,6 +541,8 @@ def get_largest_files(path: str = "downloads", count: int = 10) -> str:
         lines = [f"Top {len(top)} largest files in {search_path.name}/:"]
         for size, f in top:
             lines.append(f"  {_format_size(size):>10}  {f.name}  ({f.parent})")
+        if cut:
+            lines.append(f"(I stopped after {SEARCH_S:.0f} s: not every folder was looked at. Say so.)")
 
         return "\n".join(lines)
 
@@ -580,12 +631,9 @@ def organize_desktop() -> str:
 
 def get_file_info(path: str, name: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
-        if not _is_safe_path(target):
-            return f"Access denied: {target}"
-        if not target.exists():
-            return f"Not found: {target.name}"
+        target, why = _target(path, name)
+        if target is None:
+            return why.replace("File not found", "Not found")
 
         stat = target.stat()
         info = {
@@ -597,6 +645,17 @@ def get_file_info(path: str, name: str = "") -> str:
             "Modified":  datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
             "Extension": target.suffix or "—",
         }
+        if target.is_dir():
+            size, count, ends = 0, 0, time.monotonic() + SEARCH_S
+            for folder, _dirs, names in os.walk(target):
+                for n in names:
+                    try:
+                        size, count = size + (Path(folder) / n).stat().st_size, count + 1
+                    except OSError:
+                        continue
+                if time.monotonic() > ends:
+                    break
+            info["Size"] = f"{_format_size(size)} in {count} files" + (" so far (not finished counting)" if time.monotonic() > ends else "")
         return "\n".join(f"  {k}: {v}" for k, v in info.items())
 
     except Exception as e:
@@ -610,7 +669,7 @@ def file_controller(
 ) -> str:
     params = parameters or {}
     action = params.get("action", "").lower().strip()
-    path   = params.get("path", "desktop")
+    path   = params.get("path") or ("home" if action == "find" else "desktop")     # "planı bul": anywhere in the user's folders
     name   = params.get("name", "")
 
     if player:
@@ -692,11 +751,11 @@ TOOL = {
             },
             "path": {
                 "type": "STRING",
-                "description": "File/folder path or shortcut: desktop, downloads, documents, home"
+                "description": "Folder: desktop, downloads, documents, home, a full path, or a folder's own name (Villa Projesi). find: leave empty to look everywhere"
             },
             "destination": {
                 "type": "STRING",
-                "description": "Destination path for move/copy"
+                "description": "move/copy: the folder to put it in (same forms as path)"
             },
             "new_name": {
                 "type": "STRING",
@@ -708,7 +767,7 @@ TOOL = {
             },
             "name": {
                 "type": "STRING",
-                "description": "File name to search for"
+                "description": "File name; its ending may be left out"
             },
             "extension": {
                 "type": "STRING",

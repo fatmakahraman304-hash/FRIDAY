@@ -42,7 +42,7 @@ def _path():
 
 def watched() -> list[dict]:
     from core import statefile
-    return [w for w in statefile.read(_path(), []) if isinstance(w, dict) and isinstance(w.get("folder"), str)]
+    return statefile.read(_path(), [], [{"folder": statefile.Must(""), "to": "", "tried": statefile.Maybe(0.0), "failed": statefile.Maybe("")}])
 
 
 def _save(items: list[dict]) -> None:

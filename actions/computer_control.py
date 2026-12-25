@@ -70,7 +70,8 @@ _SAFE_SCREENSHOT_ROOTS = (
 )
 
 def _safe_screenshot_path(requested: str | None) -> Path:
-    fallback = Path.home() / "Desktop" / "friday_screenshot.png"
+    from core import places
+    fallback = places.known("desktop") / "friday_screenshot.png"
     if not requested:
         return fallback
     try:

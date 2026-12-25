@@ -252,7 +252,7 @@ def _load() -> None:
     old = []
     for r in rows if isinstance(rows, list) else []:
         spec = r.get("spec") if isinstance(r, dict) else None
-        if isinstance(spec, dict) and spec.get("kind") in ("files", "move"):
+        if isinstance(spec, dict) and spec.get("kind") in ("files", "move", "trash"):
             old.append(_Entry(label=str(r.get("label", "")), undo=lambda s=spec: reverse(s),
                               at=float(r.get("at") or 0), spec=spec))
     _stack[:0] = old[-MAX_DEPTH:]
@@ -327,6 +327,12 @@ def push_moves(label: str, pairs) -> None:
     push_undo(label, lambda: reverse(spec), spec)
 
 
+def push_trash(label: str, paths) -> None:
+    """Files that went to the recycle bin; "geri al" takes them out again (core/trash.py)."""
+    spec = {"kind": "trash", "paths": [str(p) for p in paths]}
+    push_undo(label, lambda: reverse(spec), spec)
+
+
 def _beside(path: Path, tag: str) -> Path:
     n, out = 2, path.with_name(f"{path.stem} ({tag}){path.suffix}")
     while out.exists():
@@ -337,6 +343,18 @@ def _beside(path: Path, tag: str) -> Path:
 
 def reverse(spec: dict) -> str:
     """Carry out a saved reversal and say what came of it, file by file."""
+    if spec["kind"] == "trash":
+        from core import trash
+        back, left = [], []
+        for p in map(Path, spec["paths"]):
+            try:
+                at = trash.restore(p)
+                back.append(p.name if at.name == p.name else f"{p.name} (something else stands there now, so it is called '{at.name}')")
+            except trash.NotInBin as exc:
+                left.append(f"'{p.name}': {exc}")
+        if not back:
+            raise RuntimeError("; ".join(left[:3]))
+        return f"Back from the recycle bin: {', '.join(back[:5])}" + (f" and {len(back) - 5} more" if len(back) > 5 else "") + "." + (" But: " + "; ".join(left[:3]) + "." if left else "")
     if spec["kind"] == "move":
         back, left = [], []
         for origin, now in ((Path(a), Path(b)) for a, b in reversed(spec["pairs"])):

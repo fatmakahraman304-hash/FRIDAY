@@ -1142,7 +1142,8 @@ class _BrowserSession:
     async def screenshot(self, path: str = None) -> str:
         page = await self._get_page()
         try:
-            save_path = path or str(Path.home() / "Desktop" / "friday_screenshot.png")
+            from core import places
+            save_path = path or str(places.known("desktop") / "friday_screenshot.png")
             await page.screenshot(path=save_path, full_page=False)
             if Path(save_path).is_file() and Path(save_path).stat().st_size:
                 return outcome.done("browser_control", screenshot=save_path, verified=True)
@@ -1369,10 +1370,10 @@ def _via_bridge(action: str, params: dict) -> str:
             return outcome.unverified("browser_control", "kaydırma gönderildi", operation=action, detail=where)
         if action == "get_text":
             r = b.call("page_text", 30, job="active")
-            return f"{r.get('title', '')} — {r.get('url', '')}\n\n{r.get('text', '')[:12000]}"
+            return outcome.untrusted("browser", f"{r.get('title', '')} — {r.get('url', '')}\n\n{r.get('text', '')[:12000]}")
         if action == "get_url":
             r = b.call("url", 10, job="active")
-            return f"{r.get('url', '')} ({r.get('title', '')})"
+            return outcome.untrusted("browser", f"{r.get('url', '')} ({r.get('title', '')})")
         if action == "screenshot":
             import base64
             import time as _t

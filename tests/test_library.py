@@ -97,7 +97,7 @@ class Library(unittest.TestCase):
     def test_a_zip_bomb_is_refused(self):
         import zipfile
         f = self.root / "bomba.docx"
-        with patch.object(lib, "MAX_UNPACKED", 1000):
+        with patch("core.office_read.MOST_UNPACKED", 1000):
             with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
                 z.writestr("word/document.xml", "0" * 5000)
             self.assertEqual(lib.refresh([self.root])["bad"], 1)

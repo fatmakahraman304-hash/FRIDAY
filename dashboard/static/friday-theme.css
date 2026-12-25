@@ -101,9 +101,9 @@ body .chip:hover,body .btn:hover{border-color:var(--line2);color:var(--hot);box-
 html body .btn.pri,html body .btn.on,html body .chip.on{background:var(--grad);color:var(--ink);border-color:transparent;font-weight:650;box-shadow:0 0 18px var(--glow)}
 body .chip.new{border-color:var(--green);color:var(--green)}
 
-/* sheets, panels and forms */
+/* sheets, panels and forms. Centred by its margins: a transform here undid the one that keeps the home panel's chat sheet closed, and it covered the page */
 body .scrim{background:rgba(0,6,11,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-html body .sheet{background:linear-gradient(180deg,rgba(9,30,43,.96),rgba(3,12,19,.98));color:var(--text);width:min(760px,calc(100% - 24px));left:50%;right:auto;transform:translateX(-50%);
+html body .sheet{background:linear-gradient(180deg,rgba(9,30,43,.96),rgba(3,12,19,.98));color:var(--text);width:min(760px,calc(100% - 24px));left:0;right:0;margin-inline:auto;
  bottom:max(12px,env(safe-area-inset-bottom));max-height:calc(100dvh - 40px);padding:26px;border:1px solid var(--line2);border-radius:28px;
  box-shadow:0 30px 90px rgba(0,0,0,.6),0 0 60px rgba(53,212,255,.12);clip-path:none;backdrop-filter:var(--glass);-webkit-backdrop-filter:var(--glass)}
 html body .sheet h2{color:var(--hot);font-size:18px;font-weight:650;letter-spacing:.02em;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
@@ -133,6 +133,7 @@ body.big .stark-read b{font-size:1.5vw}body.big .stark-read small{font-size:.75v
 body.big .stark-caption #st-title{font-size:1.7vw}body.big .stark-caption #st-sub{font-size:1vw}
 body.big .stark-nav button{font-size:1vw;min-height:4vw}body.big .stark-modules summary{font-size:.9vw}
 body.big .side .card{padding:1.4vw}
+html body.big:not(.watch) .ask{gap:1.5vw}body.big #side-log:empty::before{font-size:1.05vw}body.big .side .dev .sb{font-size:.92vw}body.big .hud div.it{font-size:1.15vw}body.big .hud h4{font-size:.9vw}
 body.big .stark-read{display:none}body.big .stark-stage{grid-template-columns:1fr}body.big .stark-reticle{grid-column:1;justify-self:center}
 .wrap{max-width:960px;padding-inline:24px}.wrap>.stark-stage{margin-top:16px}body .center .reactor{max-width:380px}
 
@@ -191,7 +192,8 @@ body .dev .dev-x:hover,body .dev .dev-x:focus-visible{color:var(--red);border-co
 @keyframes stark-ring{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
 .stark-reveal{animation:stark-open .42s cubic-bezier(.2,.8,.2,1)}
 .stark-reveal::after{content:none}
-@keyframes stark-open{0%{opacity:0;transform:translateY(10px) scale(.98);filter:blur(6px)}100%{opacity:1;transform:none;filter:none}}
+/* its own translate and scale, not transform: what is centred or hidden by a transform keeps it while it opens */
+@keyframes stark-open{0%{opacity:0;translate:0 10px;scale:.98;filter:blur(6px)}100%{opacity:1;translate:0 0;scale:1;filter:none}}
 @media (prefers-reduced-motion: reduce){.stark-reveal{animation:none}}
 
 /* ── HUD cards (stark.js FRIDAY_HUD) ─────────────────────────────────── */

@@ -378,6 +378,17 @@ class Book(unittest.TestCase):
         self.assertEqual(book.import_file(self.dir / "b.csv")["total"], 3)       # the same number is the same person
         self.assertEqual(book.find("ayse kaya")[0]["phone"], "491701234567")
         self.assertEqual(len(book.find("Ahmet")), 2)
+        people = [{"name": n, "phone": ""} for n in ("Yıldır İhsanoğlu", "Taşkan Yıldırım", "Ali Kaya", "Aliye Demir", "Berk", "Berke Can", "Annem", "Nur Ak", "Nuri Usta", "Ahmet Yılmaz", "Ahmet Yıldız", "Ayşe Hanım", "Ayşen", "Yılmaz Demir",
+                                                     "Gök Akça", "Göken Duran", "Ali'nin Annesi")]
+        with patch.object(book, "load", lambda: {"people": people, "groups": []}):
+            for said, who, sure in (("aliye", ["Aliye Demir", "Ali Kaya"], True), ("Ali Kaya'ya", ["Ali Kaya"], True), ("ali kayaya", ["Ali Kaya"], False), ("göke", ["Gök Akça"], False), ("Yıldır Bey'e", ["Yıldır İhsanoğlu"], False),
+                                    ("berke", ["Berke Can", "Berk"], True), ("anneme", ["Annem"], False), ("annemle", ["Annem"], False), ("nuri", ["Nuri Usta"], True), ("nuru", ["Nur Ak"], False), ("ahmede", ["Ahmet Yılmaz", "Ahmet Yıldız"], False),
+                                    ("Ahmet Y", ["Ahmet Yılmaz", "Ahmet Yıldız"], True), ("Ahmet Yıl", ["Ahmet Yılmaz", "Ahmet Yıldız"], False), ("ayşeyi", ["Ayşe Hanım"], False), ("ayşeni", ["Ayşen"], False), ("Demir'e", ["Aliye Demir", "Yılmaz Demir"], True),
+                                    ("ali'nin annesine", ["Ali'nin Annesi"], False), ("Beyda", [], False)):
+                with self.subTest(said):
+                    got = book.find(said)
+                    self.assertEqual([p["name"] for p in got], who)
+                    self.assertEqual(bool(got) and book.sure(said, got[0]["name"]), sure)
         self.assertEqual(book.find("0533 123 4567")[0]["name"], "Ahmet Usta")
         self.assertIn("Toplam 3 kişi", book.summary())
 

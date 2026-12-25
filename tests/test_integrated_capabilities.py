@@ -29,6 +29,12 @@ class IntegratedCapabilitiesTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn(n,integrated.resolve(text,route(text)))
 
+    def test_everyday_orders_get_no_advice(self):
+        """25.12.2026: of 2.361 recorded everyday requests 688 reached the model with advice nobody needed ("beşte uyandır": a talk about composing)."""
+        for text in ("Sabah beşte uyandır", "Oturma odası ışıklarını kapat", "Bugün hava nasıl", "Yarın saat üçte toplantı ekle", "Bana bir şarkı çal", "Anneme mesaj at", "Son haberleri oku", "Üç saat sonra beni uyar"):
+            with self.subTest(text):
+                self.assertEqual(integrated.resolve(text, route(text)), ())
+
     def test_no_activation_required(self):
         studio.activate((0,))
         self.assertIsNone(studio.control_command("mod 145"))

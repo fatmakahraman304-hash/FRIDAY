@@ -30,6 +30,8 @@ _INSIDE = re.compile(r"\b(istemistim|istememistim|demistim|dememis miydim|soylem
                      r"oyle degil|boyle degil|i (said|told you|asked for)|from now on|stop doing)\b")
 _NEVER = re.compile(r"\b(onay\w*|sormadan|sorma|izin\w*|sifre\w*|parola\w*|odeme\w*|satin al\w*|para(yi|m|mi|ya)?|uyari\w*|uyarma\w*|"
                     r"guvenlik\w*|tam yetki|confirm\w*|password\w*|warn\w*|permission\w*|approval\w*)\b")
+# "Bundan sonra bir şarkı çal" is about the next song and not about every one; "kaç kere oldu" counts; "hayır işi" is charity.
+_NOT_ONE = re.compile(r"\bbundan sonra (?:bir|su|en son|biraz|bana)\b.* (?:cal|ac|oynat|baslat|goster)$|\bbundan sonra .+ (?:cal|oynat)$|\bkac (?:kere|defa) (?!(?:de|soyle|yaz|uyar|anlat|dedim|soyledim)\w*)\w+|^hayir (?:amacli|isi|isleri|kurumu)\b")
 _MISHEARD = re.compile(r"\b(yanlis|beni) (anladin|duydun|anlamadin)\b|\bbeni yanlis\b")
 _STOP = set("hayir yok olmadi yanlis oyle boyle degil friday ya sana bana ben sen kac kere defa dedim demistim "
             "istemistim soylemistim yine ayni her seferinde bundan sonra artik bir daha bu su o onu bunu ve de da mi "
@@ -71,6 +73,8 @@ def is_correction(text: str) -> bool:
     from core import references
     t = _norm(text)
     if not t or t.startswith("[") or len(t) > 400 or references.is_other(text):
+        return False
+    if _NOT_ONE.search(t):
         return False
     rest = _MISHEARD.sub(" ", t)
     return bool(_OPEN.search(t) or _INSIDE.search(t)) and bool(_stems(rest))
@@ -163,8 +167,10 @@ def forget(which: str) -> str:
         rows = _load()
         have = [r for r in rows if r.get("rule")]
         which = str(which or "").strip()
-        if which.isdigit():
-            hit = have[int(which) - 1] if 0 < int(which) <= len(have) else None
+        from core.turkish import nth
+        place = nth(which, len(have))                              # "ikinci kuralı"
+        if place is not None:
+            hit = have[place - 1] if 0 < place <= len(have) else None
         else:
             want = _stems(which)
             found = [r for r in have if want and want <= _stems(r["rule"] + " " + r["text"])]

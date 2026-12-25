@@ -1,4 +1,5 @@
 from core.swallowed import note as _swallowed
+import ast
 import json
 import os
 import platform
@@ -96,11 +97,11 @@ _SHOW = {
 }
 
 
-def _write_notify_script(task_name: str, message: str, os_name: str, when: datetime | None = None) -> Path:
+def _write_notify_script(task_name: str, message: str, os_name: str, when: datetime | None = None, shared: str = "") -> Path:
     path = _scripts_dir() / f"{task_name}.py"
     title = "FRIDAY hatırlatıyor" + (f" — {when:%d.%m %H:%M}" if when else "")
     # ascii(): the program reads the same whatever encoding the computer is set to
-    path.write_text(_SCRIPT.format(message=ascii(message), title=ascii(title), show=_SHOW[os_name if os_name in _SHOW else "linux"]),
+    path.write_text((f"# shared: {shared}\n" if shared else "") + _SCRIPT.format(message=ascii(message), title=ascii(title), show=_SHOW[os_name if os_name in _SHOW else "linux"]),
                     encoding="utf-8")
     path.chmod(0o600)   # owner read/write only
     return path
@@ -167,7 +168,7 @@ def _schedule_windows(target_dt: datetime, task_name: str,
 
     result = subprocess.run(
         ["schtasks", "/Create", "/TN", task_name, "/XML", str(xml_path), "/F"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", **_CNW,
+        capture_output=True, **_CNW,
     )
 
     try:
@@ -177,8 +178,8 @@ def _schedule_windows(target_dt: datetime, task_name: str,
 
     if result.returncode != 0:
         script_path.unlink(missing_ok=True)
-        err = (result.stderr or result.stdout).strip()
-        print(f"[Reminder] ❌ schtasks: {err}")
+        from core.console_text import decode
+        print(f"[Reminder] ❌ schtasks: {decode(result.stderr or result.stdout).strip()}")
         return ""  
 
     return task_name
@@ -276,20 +277,23 @@ def reminder(
     session_memory=None,
 ) -> str:
 
-    date_str = parameters.get("date", "").strip()
-    time_str = parameters.get("time", "").strip()
-    message  = parameters.get("message", "Reminder").strip()
-
-    if not date_str or not time_str:
-        return "I need both a date and a time to set a reminder."
-
-    try:
-        target_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
-    except ValueError:
-        return "I couldn't parse that date or time. Please use YYYY-MM-DD and HH:MM."
-
-    if target_dt <= datetime.now():
-        return "That time has already passed — I can't set a reminder in the past."
+    said = lambda key: str(parameters.get(key) or "").strip()                   # noqa: E731
+    action = said("action").lower() or "set"
+    if action in ("list", "cancel"):
+        return _list_or_cancel(action, said("message"))
+    if action != "set":
+        return "set, list ya da cancel."
+    date_str, time_str, message = said("date"), said("time"), said("message")
+    if not message:
+        return "Neyi hatırlatayım?"
+    target_dt = _when(date_str, time_str)
+    if target_dt is None:
+        return "Ne zaman? Günü ve saati söyle." if not time_str else f"'{(date_str + ' ' + time_str).strip()}' zamanını anlayamadım; günü ve saati söyle."
+    now = datetime.now()
+    if target_dt <= now:
+        return f"{_say(target_dt)} geçti; geçmişe hatırlatma kuramam. Hangi gün, saat kaçta?"
+    # Awake at one in the morning, "yarın sabah 9" is often the morning that comes in eight hours.
+    late = f" Gece yarısını geçtik: bu, birazdan gelecek sabah değil, ertesi sabah ({target_dt:%d.%m}). Bu sabah istendiyse söyle." if now.hour < 5 and target_dt.hour < 12 and (target_dt.date() - now.date()).days == 1 and target_dt.hour >= 5 else ""
 
     os_name    = _get_os()
     safe_msg   = _sanitise(message)
@@ -303,16 +307,16 @@ def reminder(
     # the shared gist; at that moment the one that has the voice says it.
     shared_id = _share_with_devices(message, target_dt)
     if shared_id:
-        phone += " Every device FRIDAY runs on knows it too; whichever is active at that moment says it."
+        phone += " Bütün cihazlar da biliyor; o an hangisi açıksa o söyler."
     # The assistant also says it aloud at that moment when it is running — a
     # routine (core/routines), independent of the system notification below.
     phone += _add_spoken_routine(message, target_dt,
                                  source=f"shared:{shared_id}" if shared_id else "reminder")
 
     try:
-        script_path = _write_notify_script(task_name, _one_line(message), os_name, target_dt)
+        script_path = _write_notify_script(task_name, _one_line(message), os_name, target_dt, shared_id)
     except Exception as e:
-        return f"Could not prepare the reminder script: {e}{phone}"
+        return f"status=failed Hatırlatma penceresi hazırlanamadı ({e}).{phone}"
 
     try:
         if os_name == "windows":
@@ -324,16 +328,140 @@ def reminder(
     except Exception as e:
         script_path.unlink(missing_ok=True)
         print(f"[Reminder] ❌ Scheduling exception: {e}")
-        return f"Something went wrong while scheduling the reminder.{phone}"
+        return f"status=failed Bilgisayarın zamanlayıcısı hatırlatmayı almadı ({e}); FRIDAY kapalıyken ekranda çıkmaz.{phone}"
 
     if not job_id:
-        return f"I couldn't register the reminder with the system scheduler.{phone}"
+        return f"status=failed Bilgisayarın zamanlayıcısı hatırlatmayı almadı; FRIDAY kapalıyken ekranda çıkmaz.{phone}"
 
     if player:
-        player.write_log(f"⏰ Hatırlatıcı kuruldu: {date_str} {time_str} — {safe_msg[:40]}")
+        player.write_log(f"⏰ Hatırlatıcı kuruldu: {target_dt:%d.%m %H:%M} — {safe_msg[:40]}")
 
-    friendly_time = target_dt.strftime("%B %d at %I:%M %p")
-    return f"Reminder set for {friendly_time}.{phone}"
+    return f"Hatırlatma kuruldu: {_say(target_dt)} — {message}. FRIDAY kapalıyken de ekranda çıkar.{phone}{late}"
+
+
+def _say(when: datetime) -> str:
+    from core.deadlines import say_day
+    days = (when.date() - datetime.now().date()).days
+    return f"{'bugün' if days == 0 else 'yarın' if days == 1 else say_day(when.date())} {when:%H:%M}"
+
+
+def _when(day: str, clock: str) -> datetime | None:
+    """The moment meant. Without a day: the next time the clock reads it. "10 dakika sonra" is counted from now."""
+    from core import turkish
+    if day and clock:
+        said = turkish.moment(f"{day} {clock}")
+        if not said and turkish.day(day) == datetime.now().date() and re.search(r"\b(?:sonra|içinde|icinde)\w*$", clock.strip().lower()):
+            got = turkish.when(clock)                          # today, "10 dakika sonra": counted from now
+            return got.replace(microsecond=0) if got else None
+        return datetime.strptime(said, "%Y-%m-%d %H:%M") if said else None
+    got = turkish.when(clock or day)
+    return got.replace(microsecond=0) if got else None
+
+
+def _shared_open(now: float) -> dict[str, dict]:
+    """The reminders all devices know that are still to come, by their id."""
+    try:
+        from core import sync_hub
+        with sync_hub._state["lock"]:
+            rows = {str(r.get("id")): dict(r) for r in [*(sync_hub._state.get("reminders") or []), *(sync_hub._state.get("rem_new") or [])]}
+        return {k: r for k, r in rows.items() if not r.get("cancelled") and float(r.get("due") or 0) / 1000 > now}
+    except Exception as e:
+        print(f"[Reminder] the devices' list could not be read: {e}")
+        return {}
+
+
+def _engine():
+    from core.routines import desktop
+    return desktop.engine()
+
+
+def waiting() -> list[dict]:
+    """Every reminder still to come, each once, soonest first: the window on this computer, the spoken copy, the other devices' copy."""
+    now, out = datetime.now(), []
+
+    def add(text, due: float, **where):
+        old = next((r for r in out if r["text"] == text and abs(r["due"] - due) < 60 or where.get("shared") and r.get("shared") == where["shared"]), None)
+        if old is None:
+            out.append(old := {"text": text, "due": due, "jobs": [], "spoken": [], "shared": ""})
+        for key, value in where.items():
+            old[key] = [*old[key], value] if isinstance(old[key], list) else value or old[key]
+    for path in _scripts_dir().glob("*Reminder_*.py"):
+        try:
+            text = path.read_text(encoding="utf-8")
+            said, due = re.search(r"^message = (.+)$", text, re.M), re.search(r"Reminder_(\d{8}_\d{6})", path.name)
+            when = datetime.strptime(due[1], "%Y%m%d_%H%M%S")
+            if when > now:
+                tag = re.search(r"^# shared: (\S+)$", text, re.M)
+                add(str(ast.literal_eval(said[1])), when.timestamp(), jobs=path, **({"shared": tag[1]} if tag else {}))
+        except (OSError, ValueError, TypeError, SyntaxError) as exc:
+            print(f"[Reminder] {path.name} could not be read: {exc}")
+    for rid, r in _shared_open(now.timestamp()).items():
+        add(str(r.get("text") or "Hatırlatma"), float(r["due"]) / 1000, shared=rid)
+    for r in _engine().list() if _engine() else []:
+        source = str(r.get("source") or "")
+        if (source == "reminder" or source.startswith("shared:")) and float(r.get("next_ts") or 0) > now.timestamp():
+            add(str(r.get("text") or r.get("name")).removeprefix("Hatırlatma: "), float(r["next_ts"]), spoken=str(r["id"]), **({"shared": source[7:]} if source.startswith("shared:") else {}))
+    return sorted(out, key=lambda r: r["due"])
+
+
+def _unschedule(path: Path) -> None:
+    """The window's appointment with the computer's own scheduler. The program it would start goes first, so that nothing
+    can ring even when the scheduler does not answer."""
+    path.unlink(missing_ok=True)
+    name, kind = path.stem, _get_os()
+    try:
+        if kind == "windows":
+            subprocess.run(["schtasks", "/Delete", "/TN", name, "/F"], capture_output=True, timeout=20, **_CNW)
+        elif kind == "mac":
+            plist = Path.home() / "Library" / "LaunchAgents" / f"com.friday.reminder.{name}.plist"
+            subprocess.run(["launchctl", "unload", str(plist)], capture_output=True, timeout=20)
+            plist.unlink(missing_ok=True)
+        elif shutil.which("systemctl"):
+            subprocess.run(["systemctl", "--user", "stop", f"{name}.timer"], capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[Reminder] the scheduler kept an empty entry for {name}: {exc}")
+
+
+def cancel(rows: list[dict]) -> None:
+    """Everywhere at once: the window here, what would be said aloud, and every other device."""
+    for r in rows:
+        for path in r["jobs"]:
+            _unschedule(path)
+        if r["shared"]:
+            from core import sync_hub
+            sync_hub.cancel_reminder(r["shared"])
+        for rid in r["spoken"]:
+            if _engine():
+                _engine().remove(rid)
+
+
+def _list_or_cancel(action: str, which: str) -> str:
+    from core import turkish
+    rows = waiting()
+    if not rows:
+        return "Bekleyen hatırlatma yok."
+    shown = [f"{i}. {_say(datetime.fromtimestamp(r['due']))} — {r['text']}" for i, r in enumerate(rows, 1)]
+    if action == "list":
+        return "\n".join(shown)
+    said = turkish.fold(which)
+    if said in ("hepsi", "hepsini", "tumu", "tumunu", "all"):
+        hits = rows
+    elif (place := turkish.nth(which, len(rows))) and place <= len(rows):
+        hits = [rows[place - 1]]
+    else:
+        names = turkish.find(which, [r["text"] for r in rows]) if which else [r["text"] for r in rows]
+        at = turkish.clock(which) if which and not names else None                                   # "dokuzdakini iptal et"
+        same = {at, f"{(int(at[:2]) + 12) % 24:02d}{at[2:]}"} if at else set()                          # "iki buçuktaki" may be 14:30
+        hits = [r for r in rows if r["text"] in names or datetime.fromtimestamp(r["due"]).strftime("%H:%M") in same]
+        if not hits:
+            return "Böyle bir hatırlatma bulamadım. Bekleyenler:\n" + "\n".join(shown)
+        if len(hits) > 1:
+            return "Hangisi?\n" + "\n".join(shown[rows.index(r)] for r in hits)
+    cancel(hits)
+    left = [r for r in waiting() if any(r["text"] == h["text"] and abs(r["due"] - h["due"]) < 60 for h in hits)]
+    if left:
+        return "Tam iptal edilemedi: " + ", ".join(r["text"] for r in left) + ". Bilgisayar bu kaydı bırakmadı."
+    return f"İptal edildi: {', '.join(r['text'] for r in hits)}."
 
 
 def _share_with_devices(message: str, target_dt: datetime) -> str:
@@ -391,7 +519,7 @@ def _add_spoken_routine(message: str, target_dt: datetime, source: str = "remind
         eng.add(name=message[:60] or "Reminder", kind="say", text=message,
                 trigger={"type": "time", "rule": {"type": "once", "at_ts": target_dt.timestamp()}},
                 source=source)
-        return " It will also be said aloud at that time while the assistant is running."
+        return " FRIDAY açıksa sesli de söyler."
     except Exception as e:
         print(f"[Reminder] spoken copy not set: {e}")
         return ""
@@ -424,13 +552,19 @@ def _mirror_to_cloud(message: str, target_dt: datetime) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
-    "description": "Sets a timed reminder using Task Scheduler.",
+    "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'ilaç hatırlatmasını iptal et' → cancel "
+                   "(message = hangisi, numarası ya da 'hepsi'; burada, telefonda ve sesli olanı birlikte kalkar). FRIDAY kapalıyken de ekranda çıkar. "
+                   "Tekrarlayan işler için routines, geri sayım için timers.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
+            "action": {
+                "type": "STRING",
+                "description": "set (varsayılan) | list | cancel"
+            },
             "date": {
                 "type": "STRING",
-                "description": "Date in YYYY-MM-DD format"
+                "description": "Date in YYYY-MM-DD format; empty = the next time the clock reads that time. After midnight the night is still the evening before: 'yarın gece 12' or 'yarın gece 2' said on the 24th = the 26th"
             },
             "time": {
                 "type": "STRING",
@@ -441,11 +575,7 @@ TOOL = {
                 "description": "Reminder message text"
             }
         },
-        "required": [
-            "date",
-            "time",
-            "message"
-        ]
+        "required": []
     },
     "handler": reminder,
 }

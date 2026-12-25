@@ -51,12 +51,25 @@ class JudgedAsItRuns(unittest.TestCase):
 
     def test_what_cannot_be_put_right_is_sent_back_in_words(self):
         for args, part in (({"path": {"a": 1}}, "path"), ({"confirm": "belki"}, "true or false"), ({"names": [{"a": 1}]}, "list of texts"),
-                           ({"steps": 3}, "list"), ({"count": "iki"}, "not a number"), ({"path": [["x", None]]}, "not a text")):
+                           ({"steps": 3}, "list"), ({"count": "birkaç"}, "not a number"), ({"path": [["x", None]]}, "not a text")):
             with self.subTest(args):
                 self.assertIn(part, not_numbers(coerce_parameters(args, SCHEMA), SCHEMA))
 
+    def test_another_word_for_the_same_step(self):
+        """"create" where a tool says "save"; with two that could be meant, or a destructive one in between, nothing is guessed."""
+        def got(options, said, key="action"):
+            return coerce_parameters({key: said}, {"properties": {key: {"type": "STRING", "description": options}}})[key]
+        for options, said, want in (("run | list | save | delete", "create", "save"), ("run | list | save | delete", "start", "run"), ("on | off | status", "kapat", "off"),
+                                    ("start | list | cancel", "stop", "cancel"), ("open | stop | close", "kapat", "kapat"), ("add | list | clear", "remove", "remove"),
+                                    ("add | list | clear (sil: her şeyi)", "sil", "sil"), ("add | list", "bambaşka", "bambaşka")):
+            with self.subTest(options + "/" + said):
+                self.assertEqual(got(options, said), want)
+        self.assertEqual(got("today | yesterday | week", "dün", "period"), "yesterday")
+        self.assertEqual(got("today | yesterday | week", "delete", "period"), "delete")
+
     def test_what_can_be_put_right_goes_through(self):
         got = coerce_parameters({"confirm": 1, "names": ["a", None, 5], "steps": [{"a": 1}], "path": 7, "count": "3"}, SCHEMA)
+        self.assertEqual(coerce_parameters({"count": "yirmi beş"}, SCHEMA), {"count": 25})               # said in words
         self.assertEqual(got, {"confirm": True, "names": ["a", "5"], "steps": [{"a": 1}], "path": "7", "count": 3})
         self.assertEqual(not_numbers(got, SCHEMA), "")
         self.assertEqual(coerce_parameters({"confirm": " "}, SCHEMA), {})

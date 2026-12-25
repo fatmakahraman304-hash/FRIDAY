@@ -127,7 +127,30 @@ def changes(before: dict, after_: dict) -> list[str]:
                        ("modern", "modern öğeler"), ("site", "arsa")):
         if (before.get(key) or None) != (after_.get(key) or None):
             out.append(f"{label} değişti")
+    if (before.get("doors") or None, before.get("door_rule")) != (after_.get("doors") or None, after_.get("door_rule")):
+        out += _door_changes(before, after_)
+    if (before.get("render") or None) != (after_.get("render") or None):
+        from plugins._arch_transform import view_said
+        out.append(f"görünüş: {view_said(after_)}")
     return out
+
+
+_LEAF_TR = {"swing": "kanatlı", "double": "çift kanatlı", "slide": "sürgülü", "none": "kapısız geçiş"}
+
+
+def _door_changes(before, after_):
+    from plugins._arch_layout import doors_of
+    try:
+        a, b = (doors_of(before) if before.get("door_rule") == 2 else {}), doors_of(after_)
+    except Exception as exc:
+        print(f"[Denetim] kapılar karşılaştırılamadı: {exc}")
+        return ["iç kapılar değişti"]
+    if not a:
+        return ["iç kapılar yeniden yerleştirildi"]
+    label = lambda k: " – ".join(sorted(k[1])) + f" ({_floor_name(k[0])})"                      # noqa: E731
+    out = [f"{label(k)} kapısı kaldırıldı" for k in a if k not in b] + [f"{label(k)} arasına {_LEAF_TR[b[k][0]]} kapı kondu ({b[k][1]:.2f} m)" if b[k][0] != "none" else f"{label(k)} arası açıldı" for k in b if k not in a]
+    out += [f"{label(k)} kapısı: {_LEAF_TR[a[k][0]]} {a[k][1]:.2f} m → {_LEAF_TR[b[k][0]]} {b[k][1]:.2f} m" for k in a if k in b and a[k] != b[k]]
+    return out or ["iç kapıların yeri değişti"]
 
 
 def _named_rooms(text: str, rooms: dict) -> list:
@@ -186,7 +209,7 @@ def edit_problems(request: str, before: dict, after_: dict) -> list[str]:
                 out.append(f"{left[0][1]} kaldırılmamış")
         grow = re.search(r"\b(buyut|genislet|uzat|artir)", clause)
         shrink = re.search(r"\b(kucult|daralt|kisalt|azalt)", clause)
-        if rooms and (grow or shrink):
+        if rooms and (grow or shrink) and not re.search(r"kapi|gecis|pencere", clause):
             amount = re.search(r"(\d+(?:[.,]\d+)?)\s*(m2|metrekare|cm|santim|m\b|metre)", clause)
             for key in rooms:
                 if key not in b:

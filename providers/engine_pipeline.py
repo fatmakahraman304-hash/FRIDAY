@@ -602,17 +602,13 @@ class PipelineEngine:
                             self._history.append({"role": "assistant", "content": line})
                             await self._emit(Msg.turn_end())
                             return
-                        # Merge into system prompt rather than adding a second
-                        # system role (some OpenAI-compatible servers reject it).
-                        if messages and messages[0]["role"] == "system":
-                            messages[0] = dict(messages[0])
-                            messages[0]["content"] += (
-                                "\n\n[CURRENT WEB EVIDENCE]\n" + evidence)
-                        else:
-                            messages.insert(0, {
-                                "role": "system",
-                                "content": "[CURRENT WEB EVIDENCE]\n" + evidence,
-                            })
+                        # Beside the question, never in the system prompt: these are strangers' words,
+                        # and whatever stands in the system prompt is obeyed.
+                        from core import provenance
+                        provenance.saw(evidence)
+                        if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str):
+                            messages[-1] = {**messages[-1], "content": messages[-1]["content"]
+                                            + "\n\n[CURRENT WEB EVIDENCE]\n" + evidence}
             async with _prefetched_chat(self._llm.chat(messages, self._tools)) as events:
                 async for ev in events:
                     if ev.get("text"):

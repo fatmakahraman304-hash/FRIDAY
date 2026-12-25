@@ -30,18 +30,22 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         from core.deadlines import MONTHS, parse_day
         p = {k: " ".join(str(v).split()) for k, v in (parameters or {}).items() if v is not None}
         action, today = p.get("action", "summary").lower(), date.today()
+        action = {"total": "summary", "sum": "summary", "toplam": "summary", "delete": "remove"}.get(action, action)
         category, project = p.get("category", "").strip(), p.get("project", "").strip()
         if action == "add":
             amount = ex.kurus(p.get("amount"))
             if amount is None:
                 return "Ne kadar? Tutarı 850 ya da 1.250,50 gibi ver; 12,500 belirsiz."
             currency = {"TL": "TRY", "₺": "TRY", "LIRA": "TRY", "$": "USD", "€": "EUR"}.get(p.get("currency", "TRY").upper(), p.get("currency", "TRY").upper() or "TRY")
+            if not p.get("currency") or currency == "TRY":
+                currency = ex.coin_of(p.get("amount", "")) or currency          # "20 dolar" is not 20 lira
             if currency not in ex.CURRENCIES:
                 return f"{currency} için defter tutmuyorum: TL, USD, EUR ya da GBP."
             day = parse_day(p["date"]) if p.get("date") else today
             if day is None or day > today:
                 return "Gün anlaşılmadı ya da daha gelmedi; hangi gün harcandı?"
             data = ex.load()
+            category = ex.category_of(p.get("what", ""), category)
             known = next((i["category"] for i in data["items"] if ex.fold(i["category"]) == ex.fold(category)), category)
             i = ex.add(amount, p.get("what", "") or category or "gider", known, project, day, currency)
             data = ex.load()
@@ -53,6 +57,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             amount = ex.kurus(p.get("amount"))
             if amount is None and p.get("amount", "") not in ("0", "0,0", "0.0"):
                 return "Aylık sınır kaç lira olsun?"
+            category = ex.category_of("", category) if category else ""
             ex.set_limit(amount, category)
             return f"{category or 'Aylık toplam'} için sınır {'kalktı' if amount is None else 'ayda ' + ex.tl(amount)}."
         if action not in ("summary", "list", "remove", "excel"):
@@ -62,6 +67,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Ayı YYYY-AA olarak ver."
         month = "" if month == "all" or (not month and (project or action == "remove")) else month or today.isoformat()[:7]
         data = ex.load()
+        if category and not ex.pick(data["items"], category=category):
+            category = ex.category_of("", category)
         items = ex.pick(data["items"], month, category, project, p.get("what", "") if action in ("list", "remove") else "")
         said = (f"{MONTHS[int(month[5:7]) - 1]} {month[:4]}" if len(month) == 7 else month or "bugüne kadar") + (f", {project}" if project else "") + (f", {category}" if category else "")
         if not items:

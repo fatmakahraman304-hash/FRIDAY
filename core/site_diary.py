@@ -55,11 +55,9 @@ def as_text(rows: list[dict]) -> str:
 
 def write_report(rows: list[dict], folder: Path, project: str = "") -> Path:
     """A Word file: a table per day, problems and decisions gathered at the end."""
-    from docx import Document
-
-    from core.office_text import printable
+    from core.office_text import columns, printable, word
     rows, project = printable(rows), printable(project)
-    doc = Document()
+    doc = word()
     title = "Şantiye defteri" + (f" — {project}" if project else "")
     doc.core_properties.title, doc.core_properties.author = title, ""
     doc.add_heading(title, 0)
@@ -73,6 +71,7 @@ def write_report(rows: list[dict], folder: Path, project: str = "") -> Path:
         for r in (r for r in rows if r["when"].startswith(day)):
             for cell, text in zip(table.add_row().cells, (r["when"][11:16], r["kind"], r["project"], r["text"]), strict=True):
                 cell.text = text
+        columns(table, (1.6, 1.9, 3.4, 9.5))
     for kind, head in (("sorun", "Sorunlar"), ("karar", "Kararlar")):
         some = [r for r in rows if r["kind"] == kind]
         if some:

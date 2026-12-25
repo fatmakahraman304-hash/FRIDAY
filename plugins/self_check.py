@@ -120,7 +120,8 @@ def check_plugins(registry=None):
         count = sum(1 for f in (ROOT / "plugins").glob("*.py") if not f.name.startswith("_"))
         return OK, f"{count} eklenti dosyası bulundu. Yükleme durumu masaüstü oturumunda denetlenir.", ""
     records = registry()
-    invalid = [r for r in records if not r["valid"]]
+    # a user plugin nobody has approved yet is kept out on purpose: that is the gate working
+    invalid = [r for r in records if not r["valid"] and "onayı yok" not in str(r.get("error") or "")]
     clash = [r for r in invalid if "çakışıyor" in str(r.get("error") or "")]
     if clash and len(clash) == len(invalid):
         names = ", ".join(r["file"] for r in clash[:5])
@@ -235,9 +236,24 @@ def check_home():
             "Home Assistant açık mı, bilgisayar aynı ağda mı?"
 
 
+def check_phone_door():
+    from core import phone_door as pd
+    from dashboard.server import PORT, SECURE_PORT
+    state = pd.look((PORT, SECURE_PORT))
+    fix = "FRIDAY penceresinde UZAKTAN KONTROL'e bas ve çıkan Windows sorusuna Evet de."
+    if state.kind == pd.BLOCKED:
+        return WARN, "Windows güvenlik duvarı evdeki telefonun bu bilgisayara bağlanmasını engelliyor", fix
+    if state.kind == pd.CLOSED:
+        return SKIP, "Evdeki telefonun bağlanması için Windows izni henüz verilmemiş (telefon sayfasını evde kullanacaksan gerekir)", fix
+    if state.kind == pd.UNKNOWN:
+        return SKIP, "Windows güvenlik duvarının kuralları okunamadı", ""
+    return OK, "Evdeki telefon bu bilgisayara bağlanabilir" + (" (Windows güvenlik duvarı kapalı)" if state.kind == pd.OFF else ""), ""
+
+
 CHECKS = (("Yapay zekâ", check_model), ("İnternet", check_internet), ("Ses", check_audio), ("Disk", check_disk),
           ("Hafıza", check_memory), ("Eklentiler", check_plugins), ("Blender", check_blender), ("Paketler", check_packages),
-          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home))
+          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home),
+          ("Evdeki telefonun bağlanması", check_phone_door))
 
 
 def run_checks(timeout: float = 12.0, registry=None) -> list[tuple[str, str, str, str]]:

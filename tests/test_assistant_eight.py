@@ -149,11 +149,11 @@ class SelfCheck(Home):
             rooms[0]["rect"][2] = x1
             rooms[1]["rect"][0] = x1
             return self.edited(rooms=rooms)
-        self.assertEqual(verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(2.5)), [])
+        self.assertEqual(verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(0.1)), [])
         self.assertTrue(any("1 m istendi" in p for p in
-                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(1.9))))
+                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(-0.5))))
         self.assertTrue(any("büyümemiş" in p for p in
-                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(0.5))))
+                            verify.edit_problems("salonu 1 m büyüt", architect.SAMPLE, salon(-1.9))))
 
     def test_a_removed_room_nobody_mentioned(self):
         rooms = [r for r in architect.SAMPLE["rooms"] if r["name"] != "WC"]
@@ -198,7 +198,7 @@ class SelfCheck(Home):
         def edit(plan, _words):
             return dict(copy.deepcopy(plan), roof={"type": "flat"})
         with mock.patch("plugins._blender_brain.edit_plan", side_effect=edit), \
-             mock.patch("core.arch_drawings.write_pdf", side_effect=OSError("disk full")):
+             mock.patch("core.office_sheets.write_pdf", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 architect.edit_project(folder, "çatıyı düz çatı yap")
         self.assertEqual((folder / "plan.json").read_bytes(), first)
@@ -382,6 +382,37 @@ class Consent(Home):
             self.assertEqual(confirm.hear("vazgeç"), "no")
         time.sleep(0.05)
         self.assertEqual(self.ran, [])
+
+    def test_after_a_yes_the_result_is_told_but_an_agent_tells_its_own(self):
+        import threading
+        self.ask("apps-run", "GMAIL_FETCH")
+        confirm.resolve(True, confirm._pending.token)
+        self.wait()
+        time.sleep(0.05)
+        self.assertEqual(self.told, [("apps-run", "Mesaj gönderilsin mi?", "ok")])
+        self.assertIn("carried out", confirm.told(*self.told[0][1:]))
+        self.told.clear()
+        self.ask("disk-cleanup", "temp")
+        confirm.resolve(False, confirm._pending.token)
+        self.assertEqual(self.told[0][2], confirm.REFUSED)
+        self.assertIn("said no", confirm.told(*self.told[0][1:]))
+        self.told.clear()
+        got = []
+        agent = threading.Thread(target=lambda: got.append(confirm.ask_and_wait("web_agent", "Gönderilsin mi?", "form", timeout=5)))
+        agent.start()
+        for _ in range(200):
+            if confirm._pending is not None:
+                break
+            time.sleep(0.01)
+        confirm.resolve(True, confirm._pending.token)
+        agent.join(5)
+        self.assertEqual((got, self.told), ([True], []))                 # it goes on working; "done" would be too early
+
+    def test_a_long_result_stays_marked_as_somebody_elses_words(self):
+        page = "<<<UNTRUSTED source=x>>>\n" + "a" * 9000 + "\n<<<END UNTRUSTED>>>"
+        said = confirm.told("Uygulama", page)
+        self.assertLess(len(said), 4000)
+        self.assertEqual(said.count("<<<UNTRUSTED"), said.count("<<<END UNTRUSTED>>>"))
 
     def test_what_counts_as_handing_in(self):
         from core.screen_agent import ScreenAgent

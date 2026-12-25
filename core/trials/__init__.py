@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards")
+MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", "system", "deep", "desk", "safeguards", "every", "every_more", "phone", "inner", "rest", "hidden", "papers", "sky")
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
@@ -35,6 +35,8 @@ CODE = ("actions", "agents", "browser_bridge", "core", "dashboard", "gui", "plug
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")
+RUN = "run-"                                                 # a catalog check that needs a process of its own (feature_catalog.ISOLATED);
+                                                             # the name also names a folder, so no ":" (Windows)
 _TRIALS: dict = {}
 _lock = threading.Lock()
 _cache: tuple[float, dict] = (0.0, {})
@@ -56,6 +58,11 @@ def load() -> dict:
     return _TRIALS
 
 
+def _apart() -> dict:
+    from core import feature_catalog as fc
+    return {RUN + name: ((lambda _tmp, fn=fc.RUNS[name]: fn()), "") for name in fc.ISOLATED}
+
+
 # ── the audit's side ─────────────────────────────────────────────────────────
 def _copy(dest: Path):
     for name in CODE:
@@ -73,7 +80,7 @@ def _copy(dest: Path):
             shutil.copy2(p, dest / p.name)
 
 
-def run(names=(), timeout: float = 420.0) -> dict:
+def run(names=(), timeout: float = 900.0) -> dict:
     """The trials in their own process and copy. Never raises: a run that dies says so for every trial it did not reach."""
     from core.redact import clean, clean_env
     from core.self_tests import console_python
@@ -89,9 +96,12 @@ def run(names=(), timeout: float = 420.0) -> dict:
         env = clean_env(dict(os.environ))
         env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"),
                    XDG_CONFIG_HOME=str(home / ".config"), TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), QT_QPA_PLATFORM="offscreen",
-                   PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1", FRIDAY_TRIAL="1", FRIDAY_SELF_TEST="1")
+                   PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="0", FRIDAY_TRIAL="1", FRIDAY_SELF_TEST="1")
+        # PYTHONUTF8 off, as FRIDAY itself runs: with it on, a file read in the computer's own letters (Turkish Windows: cp1254) looks fine here only
         for key in ("PYTHONPATH", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
             env.pop(key, None)
+        if os.name == "nt":                                  # an unseen window has no letters of its own there, and nothing drawn in it can be measured
+            env.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
         try:                                                 # the user's own choice of Blender lives in their settings
             from plugins import blender_studio
             env["FRIDAY_BLENDER_EXE"] = str(blender_studio.executable())
@@ -117,12 +127,47 @@ def run(names=(), timeout: float = 420.0) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
+_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice", "chess_play")
+
+
+def run_side_by_side(parts: int | None = None) -> dict:
+    """All trials, shared out over a few processes (each its own copy): the audit's other rows wait for them, and on the
+    owner's laptop one after another takes minutes. The long ones are dealt out first so no process gets them all."""
+    from concurrent.futures import ThreadPoolExecutor
+    parts = max(1, min(3, (os.cpu_count() or 2) // 2)) if parts is None else parts
+    if parts == 1:
+        return run()
+    names = [*load(), *_apart()]
+    names.sort(key=lambda n: _LONG.index(n) if n in _LONG else len(_LONG))
+    with ThreadPoolExecutor(parts) as pool:
+        got = list(pool.map(run, [names[i::parts] for i in range(parts)]))
+    return _joined(got)
+
+
+def _joined(results: list[dict]) -> dict:
+    """The rows of several runs as one: all must have ended well, and what they reached is added up."""
+    out: dict = {}
+    for got in results:
+        out.update({n: r for n, r in got.items() if n not in ("*", COVER)})
+    ends = [got.get("*", {}) for got in results]
+    out["*"] = {"ok": all(e.get("ok") for e in ends), "detail": " · ".join(e.get("detail", "") for e in ends if not e.get("ok"))[:400]}
+    covers = [got[COVER] for got in results if COVER in got]
+    if covers:
+        calls = sorted({tuple(c) for row in covers for c in row.get("calls", [])})
+        code: dict = {}
+        for row in covers:
+            for file, names in (row.get("code") or {}).items():
+                code.setdefault(file, set()).update(names)
+        out[COVER] = {"ok": True, "detail": f"{len(calls)} araç işlemi", "calls": calls, "code": {f: sorted(n) for f, n in sorted(code.items())}}
+    return out
+
+
 def outcomes(refresh: bool = False) -> dict:
     global _cache
     with _lock:
         at, got = _cache
         if refresh or not got or time.monotonic() - at > KEEP_S:
-            got = run()
+            got = run_side_by_side()
             _cache = (time.monotonic(), got)
         return got
 
@@ -174,6 +219,23 @@ def _guard():
         os.startfile = lambda *_a, **_k: None
 
 
+COVER = "*denenen"                                            # the row that says which tools, with which action, were used
+
+
+def _watch_tools(seen: set):
+    """Write down every tool call the trials make, so that what nobody tries can be named (core/audit_cover.py)."""
+    from core.action_loader import ActionRegistry
+    from core.plugin_loader import PluginRegistry
+    for kind in (ActionRegistry, PluginRegistry):
+        real = kind.run
+
+        def run(self, name, parameters, *a, _real=real, **k):
+            p = parameters if isinstance(parameters, dict) else {}
+            seen.add((str(name), str(p.get("action") or p.get("operation") or p.get("mode") or p.get("view") or "").strip().lower()))
+            return _real(self, name, parameters, *a, **k)
+        kind.run = run
+
+
 def main(argv) -> int:
     out = Path(argv[0]) if argv and argv[0].endswith(".jsonl") else None
     names = [a for a in argv if not a.endswith(".jsonl")]
@@ -185,9 +247,14 @@ def main(argv) -> int:
         print(f"\n{len(got) - 1} deneme, {len(bad)} başarısız")
         return 1 if bad else 0
     _guard()
+    used: set = set()
+    ran: dict = {}
+    from core import audit_cover
+    audit_cover.watch_code(ROOT, ran)
+    _watch_tools(used)
     from core.trials._kit import registry
     registry()                                               # first: the trials then meet the very modules the tools run in
-    todo = {n: v for n, v in load().items() if not names or n in names}
+    todo = {n: v for n, v in {**load(), **_apart()}.items() if not names or n in names}
     with open(out, "a", encoding="utf-8") if out else sys.stdout as f:
         for name, (fn, fake) in todo.items():
             t0 = time.monotonic()
@@ -203,6 +270,8 @@ def main(argv) -> int:
             f.write(json.dumps({"name": name, "ok": None if ok is None else bool(ok), "detail": str(detail)[:400], "fake": fake,
                                 "seconds": round(time.monotonic() - t0, 2)}, ensure_ascii=False) + "\n")
             f.flush()
+        f.write(json.dumps({"name": COVER, "ok": True, "detail": f"{len(used)} araç işlemi", "calls": sorted(used),
+                            "code": {k: sorted(v) for k, v in sorted(dict(ran).items())}}, ensure_ascii=False) + "\n")
     return 0                                                 # what failed is in the rows; the exit code says the run finished
 
 

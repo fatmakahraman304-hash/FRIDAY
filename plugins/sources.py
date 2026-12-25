@@ -72,14 +72,20 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 if not new:
                     return f"Bu kaynak {name} listesinde zaten var."
                 lack = so.missing(s)
-                return f"{name} listesine eklendi: {so.plain(so.entry(s, english))} Metin içinde: {so.inline(s, english)}." + (f" Kayıtta yok: {', '.join(lack)}; biliyorsan söyle." if lack else "")
-            name = next((k for k in data if so.fold(k) == so.fold(work)), None) or next((k for k in data if work and so.fold(work) in so.fold(k)), None)
+                return f"{name} listesine eklendi: {so.plain(so.entry(s, english))} Metin içinde: {so.inline(s, english, among=so.load().get(name, []))}." + (f" Kayıtta yok: {', '.join(lack)}; biliyorsan söyle." if lack else "")
+            from core.turkish import pick
+            fits = pick(work, data) if work or len(data) == 1 else []
+            if len(fits) > 1:
+                return "Hangi çalışma? " + ", ".join(fits) + "."
+            name = fits[0] if fits else None
             if name is None or not data[name]:
                 return "Bu listede kaynak yok." if data else "Henüz kaynak yok. DOI, ISBN ya da adres verirsen eklerim."
             items = data[name]
             if action == "remove":
                 q = so.fold(text("title"))
-                hits = [s for s in items if q and (q in so.fold(s["title"]) or any(q in so.fold(a["family"]) for a in s.get("authors") or []))]
+                from core.turkish import pick
+                named = pick(text("title"), items, lambda s: s["title"]) if q else []
+                hits = named if len(named) == 1 else [s for s in items if q and (q in so.fold(s["title"]) or any(q in so.fold(a["family"]) for a in s.get("authors") or []))]
                 if len(hits) != 1:
                     return "Hangi kaynak? Başlığını söyle." if not hits else "Hangisi? " + "; ".join(s["title"] for s in hits[:5])
                 with so._lock:
@@ -90,7 +96,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if action == "word":
                 from actions.file_controller import _get_documents
                 return f"{len(items)} kaynak APA 7 düzeninde yazıldı. Teslimden önce bir gözden geçir. Dosya: {so.write_docx(name, items, _get_documents() / 'FRIDAY' / 'Kaynakça', english)}"
-            rows = "\n".join(f"{so.plain(so.entry(s, english, letter))}\n   metin içinde: {so.inline(s, english, letter)}" for s, letter in so.ordered(items))
+            rows = "\n".join(f"{so.plain(so.entry(s, english, letter))}\n   metin içinde: {so.inline(s, english, letter, items)}" for s, letter in so.ordered(items))
             if player is not None and hasattr(player, "show_content"):
                 player.show_content(f"KAYNAKÇA — {name}", rows)
             return f"{name}: {len(items)} kaynak.\n{rows[:6000]}"

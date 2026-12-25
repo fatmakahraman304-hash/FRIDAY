@@ -52,6 +52,22 @@ class MissedReminder(unittest.TestCase):
         self.assertIn("İlacını al", self.host.said[0])
         self.assertEqual(self.eng.list(), [])    # a one-off is done once it is said
 
+    def test_the_rent_and_a_birthday_are_said_late_too(self):
+        """A monthly or yearly one missed because the computer was off waited silently for the next month or year; a daily one still waits for tomorrow."""
+        from datetime import datetime
+        soon = datetime.fromtimestamp(self.now[0] + 600)
+        for rule, heard in (({"type": "monthly", "day": soon.day, "time": f"{soon:%H:%M}"}, True), ({"type": "yearly", "month": soon.month, "day": soon.day, "time": f"{soon:%H:%M}"}, True),
+                            ({"type": "weekly", "days": [1, 2, 3, 4, 5, 6, 7], "time": f"{soon:%H:%M}"}, False)):
+            with self.subTest(rule["type"]):
+                self.host.said.clear()
+                start, r = self.now[0], self.eng.add("kira", "say", text="Kirayı yatır", trigger={"type": "time", "rule": rule})
+                self.now[0] += 9 * 3600
+                self.eng.tick()
+                self.assertEqual([("Kaçırılan" in s) for s in self.host.said], [True] if heard else [])
+                self.assertGreater(self.eng.get(r["id"])["next_ts"], self.now[0])                              # and its next turn stands
+                self.eng.remove(r["id"])
+                self.now[0] = start
+
     def test_on_time_is_unchanged_and_week_old_is_dropped(self):
         self.once(60)
         self.now[0] += 61

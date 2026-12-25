@@ -143,6 +143,8 @@ def from_log(line: str) -> None:
             return                                       # tracebacks' inner lines, plain output
         text = line if crash else (m.group(2) if m.group(1) == "FRIDAY" else f"{m.group(1)}: {m.group(2)}")
         status = "fail" if crash or _FAIL.search(line) else "warn" if _WARN.search(line) else "ok"
+        if status == "fail" and m and m.group(1) == "FreeLLMAPI":
+            status = "warn"                              # an optional helper: FRIDAY goes on with the other models
         event("log", text, status, kind="log")
     except Exception as _swallowed_exc:
         _swallowed(_swallowed_exc)

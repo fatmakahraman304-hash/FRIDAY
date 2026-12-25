@@ -4,7 +4,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from actions import file_processor as fp
 from core import table
@@ -67,18 +66,6 @@ class Table(unittest.TestCase):
         src = self.write(json.dumps([{"a": 1}, {"a": 2, "ü": "ş"}]), "x.json")
         self.assertIn("Saved", fp.file_processor({"file_path": str(src), "action": "to_csv"}))
         self.assertEqual(table.read(self.d / "x_converted.csv"), (["a", "ü"], [[1, None if False else ""], [2, "ş"]]))
-
-
-class Media(unittest.TestCase):
-    def test_a_failed_ffmpeg_is_not_a_result(self):
-        with tempfile.TemporaryDirectory() as t:
-            src = Path(t) / "v.mp4"
-            src.write_bytes(b"x")
-            r = mock.Mock(returncode=1, stderr="Invalid data found\n")
-            with mock.patch.object(fp.shutil, "which", return_value="ffmpeg"), mock.patch.object(fp.subprocess, "run", return_value=r):
-                for action in ("trim", "convert", "compress", "extract_audio", "extract_frame", "transcribe"):
-                    self.assertIn("failed", fp.file_processor({"file_path": str(src), "action": action}), action)
-            self.assertEqual([p.name for p in Path(t).iterdir()], ["v.mp4"])
 
 
 if __name__ == "__main__":

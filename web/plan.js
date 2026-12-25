@@ -158,7 +158,7 @@
     if (!['list', 'plan', 'done'].includes(act)) return 'add, list, plan ya da done.';
     if (!items.length) return 'Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim.';
     if (act === 'list') { open('due'); return items.map(([n, d]) => `${n}: ${sayDay(d)} — ${left(d, today)}`).join('\n'); }
-    const q = fold(name), some = items.filter(e => fold(e[0]).includes(q)), exact = some.filter(e => fold(e[0]) === q), hits = q ? (exact.length ? exact : some) : items;
+    const names = root.FridayTurkish.find(name, items.map(e => e[0])), hits = fold(name) ? items.filter(e => names.includes(e[0])) : items;
     if (!hits.length) return `Bu adla bir teslim bulamadım. Kayıtlı olanlar: ${items.map(e => e[0]).join(', ')}.`;
     if (hits.length > 1) return `Hangisi? ${hits.map(e => e[0]).join(', ')}.`;
     const [hit, day] = hits[0];

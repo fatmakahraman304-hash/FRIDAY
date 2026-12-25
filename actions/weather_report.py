@@ -12,7 +12,10 @@ def weather_action(
     when     = parameters.get("time", "today")  
 
     if not city or not isinstance(city, str) or not city.strip():
-        msg = "Sir, the city is missing for the weather report."
+        from core.open_data import home_city
+        city = home_city()                       # "yarın hava nasıl": where the user lives, when they have said it
+    if not city:
+        msg = "status=ask Hangi şehrin havası? Kullanıcıya sor; yaşadığı şehri söylerse save_memory ile (identity, city) kaydet, bir daha sorma."
         _log(msg, player)
         return msg
 
@@ -66,7 +69,6 @@ TOOL = {
             "air": {"type": "BOOLEAN", "description": "Hava durumu yerine hava kalitesi, çöl tozu ve UV"}
         },
         "required": [
-            "city"
         ]
     },
     "handler": weather_action,

@@ -70,13 +70,20 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 day = pm.set_deadline(folder, str(p.get("day") or ""))
             except ValueError:
                 return "Gün anlaşılamadı ya da takvimde yok; teslim gününü YYYY-AA-GG olarak ver."
-            return f"{title} teslimi {day}. Yaklaşınca eksikleri söylerim." if day else f"{title}: teslim tarihi kaldırıldı."
+            from datetime import date
+
+            from core.deadlines import left, say_day
+            when = date.fromisoformat(day) if day else None
+            return f"{title} teslimi {say_day(when)}, {left(when, date.today())}. Yaklaşınca eksikleri söylerim." if day else f"{title}: teslim tarihi kaldırıldı."
         if action in ("need", "done", "drop"):
-            items = [i.strip() for i in str(p.get("items") or "").split(",") if i.strip()]
+            from core.turkish import items as split
+            items = split(p.get("items"))
             if not items:
                 return "Hangi maddeler?"
             state = {"need": False, "done": True, "drop": None}[action]
             for item in items:
+                if state is not False and not pm.has_need(folder, item):
+                    return f"{title} için istenenler arasında '{item}' yok. Yazılı olanlar: {', '.join(pm.load(folder)['needs']) or 'hiçbiri'}."
                 pm.set_need(folder, item, state)
             lacks = pm.missing(folder)
             return f"{title}: " + ("eksik kalanlar: " + ", ".join(lacks) if lacks else "teslim için eksik görünmüyor.")

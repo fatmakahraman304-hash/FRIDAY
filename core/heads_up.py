@@ -25,8 +25,9 @@ def _norm(text: str) -> str:
 
 
 def looks_like_appointment(text: str) -> bool:
+    from core.turkish import alike                                   # "uçuşu" is a flight; "trend" is no train and "classical" no class
     words = re.findall(r"[a-z0-9]+", _norm(text))
-    return any(w.startswith(k) for w in words for k in WORDS)
+    return any(w == k or w.startswith(k) and alike(w, k) for w in words for k in WORDS)
 
 
 def due_soon(reminders: list[dict], told: set, now: float | None = None, lead_min: int = LEAD_MIN) -> list[dict]:

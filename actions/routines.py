@@ -19,7 +19,7 @@ def _trigger(a: dict) -> dict | None:
     if on == "idle":
         return {"type": "idle", "minutes": int(a.get("idle_minutes") or 15),
                 "cooldown": int(a.get("cooldown_minutes") or 20)}
-    if any(a.get(k) for k in ("at", "time", "monthly_day", "every_minutes")):
+    if any(a.get(k) for k in ("at", "time", "monthly_day", "every_minutes", "repeat")):
         return {"type": "time", "rule": R.rule_from_args(a, datetime.now().astimezone().tzinfo)}
     return None
 
@@ -58,7 +58,7 @@ def routines(parameters: dict, player=None) -> str:
             trigger = _trigger(a)
             if trigger is None:
                 return outcome.failed("routines", "say when: at, time (+ days), monthly_day, "
-                                                  "every_minutes, or on = startup | idle")
+                                                  "repeat, every_minutes, or on = startup | idle")
             r = eng.add(name=a.get("name") or a.get("text") or "", kind=kind, text=a.get("text") or "",
                         trigger=trigger, deliver=a.get("deliver") or "voice",
                         agent=a.get("agent") or "general", minutes=a.get("minutes") or 10,
@@ -72,6 +72,8 @@ def routines(parameters: dict, player=None) -> str:
             return outcome.done("routines", quiet_hours=value or "off")
 
         rid = str(a.get("id") or "").strip()
+        if rid and eng.get(rid) is None and (called := eng.find_by_name(rid)):          # its name was given where the id goes
+            rid = called["id"]
         if not rid and a.get("name") and action in ("run_now", "remove", "update"):
             found = eng.find_by_name(str(a["name"]))
             rid = found["id"] if found else ""
@@ -109,6 +111,11 @@ def routines(parameters: dict, player=None) -> str:
                                 when=eng.describe(r), changed=",".join(fields))
 
         if action == "remove":
+            from actions import reminder
+            whole = [r for r in reminder.waiting() if rid in r["spoken"]]                # a reminder also waits as a window and on the other devices
+            if whole:
+                reminder.cancel(whole)
+                return outcome.done("routines", removed=rid) if eng.get(rid) is None else outcome.failed("routines", "it could not be removed")
             return (outcome.done("routines", removed=rid) if eng.remove(rid)
                     else outcome.failed("routines", "no routine with that id"))
 
@@ -129,7 +136,8 @@ TOOL = {
         "instruction, e.g. 'tell me the weather and my agenda'); kind 'task' = start a background "
         "task (text = the task, agent researcher|general, minutes). WHEN, one of: at 'YYYY-MM-DD "
         "HH:MM' (once) | time 'HH:MM' + optional days (numbers 1=Mon…7=Sun; weekdays = [1,2,3,4,5]) | "
-        "monthly_day 1-31 + time | every_minutes + optional between 'HH:MM-HH:MM' | on 'startup' | "
+        "monthly_day 1-31 + time | repeat + time: anything else that comes back, in the user's words ('iki günde bir', "
+        "'iki haftada bir salı', 'her ayın ilk pazartesi', 'üç ayda bir ayın 5', 'her yıl 4 mayıs' for a birthday) | every_minutes + optional between 'HH:MM-HH:MM' | on 'startup' | "
         "on 'idle' + idle_minutes | on 'command' = a NAMED routine that runs only when the user says its name "
         "('akşam modu: ışığı kıs, müzik aç, yarının takvimini oku' → add kind prompt, on command, name 'akşam modu'; "
         "later 'akşam modu' / 'akşam modunu çalıştır' → run_now with name). "
@@ -156,6 +164,7 @@ TOOL = {
             "time": {"type": "STRING"},
             "days": {"type": "ARRAY", "items": {"type": "INTEGER"}},
             "monthly_day": {"type": "INTEGER"},
+            "repeat": {"type": "STRING"},
             "every_minutes": {"type": "INTEGER"},
             "between": {"type": "STRING"},
             "on": {"type": "STRING", "enum": ["startup", "idle", "command"]},

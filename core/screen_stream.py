@@ -47,6 +47,17 @@ def default_grab():
     return np.asarray(img, dtype=np.int16)
 
 
+def _spots(a, b) -> int:
+    """How many of the thumbnail's dots moved: text sliding over a white page hardly changes the mean."""
+    try:
+        import numpy as np
+        a, b = np.asarray(a, dtype=np.int16), np.asarray(b, dtype=np.int16)
+        return int((np.abs(a - b) > 6).sum()) if a.shape == b.shape else a.size
+    except Exception as e:
+        _swallowed(e)
+        return 0
+
+
 def _diff(a, b) -> float:
     try:
         import numpy as np
@@ -60,7 +71,9 @@ def _diff(a, b) -> float:
 
 
 class ScreenStream:
-    def __init__(self, grab=None, fps: float = FPS, change: float = CHANGE):
+    def __init__(self, grab=None, fps: float = FPS, change: float = CHANGE, spots: int = 0):
+        """`spots` > 0: that many moved dots count as movement too (core/skydive.py clicks right after a scroll)."""
+        self.spots = spots
         self.grab = grab or default_grab
         self.period = 1.0 / max(1.0, fps)
         self.change = change
@@ -106,7 +119,7 @@ class ScreenStream:
                 self._stop.wait(self.period)
                 continue
             with self._cv:
-                if self._prev is None or _diff(cur, self._prev) >= self.change:
+                if self._prev is None or _diff(cur, self._prev) >= self.change or (self.spots and _spots(cur, self._prev) >= self.spots):
                     self.changed_at = time.monotonic()
                 self._prev = cur
                 self.frames += 1

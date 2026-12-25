@@ -404,6 +404,14 @@ class FridayUI:
         """Thread-safe: "next", "prev" or "close" for the AR HUD."""
         self._win._ar_cmd_sig.emit(str(command))
 
+    @property
+    def skydive_toggle(self):
+        return self._win.skydive_toggle
+
+    @skydive_toggle.setter
+    def skydive_toggle(self, fn) -> None:
+        self._win.skydive_toggle = fn
+
     def step_aside(self, working: bool) -> None:
         """Thread-safe: minimise FRIDAY while the screen agent works (True), restore after (False)."""
         self._win._agent_window_sig.emit(bool(working))
@@ -418,6 +426,14 @@ class FridayUI:
         if done is not None:
             payload["done"] = done
         self._win._agent_overlay_sig.emit(str(command), payload)
+        if done is not None:
+            done.wait(wait)
+
+    def skydive_ui(self, command: str, data: dict | None = None, wait: float = 0.0) -> None:
+        """Thread-safe: Skydive's panel and marks (gui/skydive.py). With `wait` the caller blocks until the Qt thread has done it."""
+        import threading
+        done = threading.Event() if wait else None
+        self._win._skydive_sig.emit(str(command), {**(data or {}), "done": done})
         if done is not None:
             done.wait(wait)
 

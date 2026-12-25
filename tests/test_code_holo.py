@@ -155,16 +155,18 @@ class ClickEffects(unittest.TestCase):
         button.clicked.connect(lambda: clicked.append(1))
         win.show()
         self.addCleanup(win.deleteLater)
+        self.app.processEvents()                                 # the window comes to the front
         before = fx.pulses
         from PyQt6.QtTest import QTest
-        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        click = lambda: QTest.mouseClick(win.windowHandle(), Qt.MouseButton.LeftButton, pos=button.geometry().center())
+        click()                                                  # through the window, as a real mouse does
         self.assertEqual(clicked, [1])
         self.assertEqual(fx.pulses, before + 1)
         pulses = [c for c in win.findChildren(click_fx.Pulse)]
         self.assertTrue(pulses)
         self.assertTrue(pulses[0].testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
         button.setEnabled(False)
-        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        click()
         self.assertEqual(fx.pulses, before + 1)                   # disabled: no effect
 
     def test_reveal_over_an_opened_page(self):

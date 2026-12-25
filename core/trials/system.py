@@ -328,19 +328,48 @@ def _autocad(_tmp):
     return True, f"2B sete {n2} nesne, 3B modele {len(did) - n2} parça çizildi; geri aldı, kaydetti"
 
 
-@trial("new_skill", "sahte kod ajanı")
+@trial("new_skill", "sahte model")
 def _new_skill(tmp):
-    from core.sandbox import host
-    ok, how = host.isolation()
-    scr = Screen()
-    text = use("learn_new_skill", {"request": "zar at"}, scr) if not ok else ""
-    if not ok:
-        need("yazmıyorum" in text, "yalıtım yokken yeni araç yazıyor")
-        return True, f"bu bilgisayarda yalıtım yok ({how[:60]}); yeni araç yazmayı reddetti"
+    """What FRIDAY cannot do yet: she writes a tool, shows it, and it works only after the owner's click — inside its own sealed process."""
+    from core import user_plugin_approval as store
+    from core.sandbox import host, manager
     from plugins import learn_new_skill as ls
+    ok, how = host.isolation()
+    if not ok:
+        need("yazmıyorum" in use("learn_new_skill", {"request": "zar at"}, Screen()), "yalıtım yokken yeni araç yazıyor")
     need(ls.slug("Zar at!") and " " not in ls.slug("Zar at!"), "araç adı bozuk")
     need(ls.free_name("todo_list") != "todo_list", "var olan aracın adını aldı")
-    return True, "yalıtım hazır; var olan araçların adı korunuyor"
+    meta = {"name": "kat_topla", "description": "Kat alanlarını toplar", "parameters": {"type": "OBJECT", "properties": {"a": {"type": "INTEGER"}, "b": {"type": "INTEGER"}}}}
+    code = f"PLUGIN = {meta!r}\n\n\ndef run(parameters):\n    return str(parameters['a'] + parameters['b'])\n"
+    asked, ready, scr = [], [], Screen()
+    scr.reload_plugins = ready.append
+    scr.request_tool_approval = lambda report, decided: asked.append((report, decided))
+    with patch.object(store, "directory", return_value=tmp / "araclar"), patch.object(host, "isolation", lambda: (True, how)), patch("core.gemini.text", lambda *_a, **_k: "```python\n" + code + "```"):
+        def learn():
+            n = len(asked)
+            said = use("learn_new_skill", {"request": "iki kat alanını topla", "skill": "kat topla"}, scr)
+            end = time.monotonic() + 15
+            while (len(asked) == n or ls._busy.locked()) and time.monotonic() < end:
+                time.sleep(0.02)
+            need(len(asked) == n + 1, f"onay sorulmadı: {said[:120]} {str(scr.said)[-160:]}")
+            return asked[-1]
+        report, decided = learn()
+        need(report["name"] == "kat_topla" and report["learned"] and not report.get("problem"), f"onay penceresi yanlış: {report}")
+        decided(False)
+        need("DECLINED" in str(scr.said) and "reddedildi" not in str(scr.said), "onaylanmayan araç için ne olduğunu söylemedi")
+        need("5" != str(manager.run("kat_topla", {"a": 2, "b": 3})).strip(), "onaylanmamış araç çalıştı")
+        _report, decided = learn()
+        decided(True)
+        need("[LEARNED_SKILL]" in str(ready), f"onaylanınca hazır olmadı: {str(scr.said)[-200:]}")
+    if not ok:
+        return True, f"yalıtım yokken ({how[:50]}) yazmayı reddetti; yazılan araç yalnız onaydan sonra hazır oldu"
+    with patch.object(store, "directory", return_value=tmp / "araclar"):
+        try:
+            got = str(manager.run("kat_topla", {"a": 2, "b": 3}))
+        finally:
+            manager.stop_all()
+    need("5" in got, f"onaylanan araç çalışmadı: {got[:160]}")
+    return True, "araç yazıldı, onaysız çalışmadı; onaydan sonra yalıtılmış süreçte doğru sonucu verdi"
 
 
 @trial("money_rates", "örnek kur ve uçuş verisi")

@@ -64,7 +64,7 @@ class Compare(unittest.TestCase):
         plain = TEXT.translate(str.maketrans("ıİşŞğĞçÇöÖüÜâ", "iIsSgGcCoOuUa"))
         self.assertEqual(dc.total(dc.compare(self.pdf("a.pdf", plain, 60), self.pdf("b.pdf", plain, 43))), 0)
         d = dc.compare(self.pdf("a.pdf", plain, 60), self.pdf("c.pdf", plain.replace("5 metredir", "10 metredir"), 43))
-        self.assertEqual([(c["place"], c["figures"]) for c in d["changed"]], [("sayfa 1", (["5 metre"], ["10 metre"]))])
+        self.assertEqual([(c["place"], c["figures"]) for c in d["changed"]], [("sayfa 1 · Madde 1.", (["5 metre"], ["10 metre"]))])
 
     def test_what_cannot_be_compared_says_why(self):
         a = self.txt("a.txt", TEXT)
@@ -82,6 +82,28 @@ class Compare(unittest.TestCase):
         d = dc.compare(self.txt("a.txt", many), self.txt("b.txt", many.replace("uygulanır", "yürütülür", 40)))
         self.assertEqual(len(d["changed"]), 40)
         self.assertLess(time.monotonic() - t, 20)
+
+
+class Articles(unittest.TestCase):
+    def test_a_new_article_does_not_change_the_ones_after_it(self):
+        from docx import Document
+        lines = ["Beton sınıfı C30 olacaktır.", "Demir B420C olacaktır.", "Süre yüz yirmi gündür.", "Gecikme cezası binde üçtür."]
+        with tempfile.TemporaryDirectory() as d:
+            files = []
+            for name, said in (("a", lines), ("b", [lines[0], "Zemin etüdünü yüklenici yapar.", *lines[1:3], "Gecikme cezası binde beştir."])):
+                doc = Document()
+                for s in said:
+                    doc.add_paragraph(s, style="List Number")
+                files.append(Path(d) / f"{name}.docx")
+                doc.save(files[-1])
+            got = dc.compare(*files)
+            self.assertEqual((got["added"], got["removed"], len(got["changed"]), got["same"]), ([("bölüm: başlangıç · 2.", "Zemin etüdünü yüklenici yapar.")], [], 1, 3))
+            self.assertEqual(got["renumbered"], [("2.", "3."), ("3.", "4.")])
+            self.assertIn("2. → 3., 3. → 4.", dc.report(got))
+
+    def test_what_only_looks_like_a_number(self):
+        rows = [("s", "Madde 4 - Süre yüz gündür."), ("s", "3."), ("s", "Zemin kat boş kalır."), ("s", "5 metre bırakılır."), ("s", "a) Kür yapılır.")]
+        self.assertEqual(dc._numbered(rows), [("s · Madde 4 -", "Süre yüz gündür."), ("s · 3.", "Zemin kat boş kalır."), ("s", "5 metre bırakılır."), ("s · a)", "Kür yapılır.")])
 
 
 if __name__ == "__main__":

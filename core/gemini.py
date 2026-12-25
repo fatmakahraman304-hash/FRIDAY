@@ -202,7 +202,38 @@ _LADDERS = {
 LIVE_MODELS = (
     "models/gemini-3.1-flash-live-preview",
     "models/gemini-2.5-flash-native-audio-preview-12-2025",
+    "models/gemini-4-live",
+    "models/gemini-3.8-live",
 )
+# The two newer ones (free as well) stand last on purpose. In December 2026 each had open reports of its own: 4-live writes its own draft
+# down as the user's words, 3.8-live sometimes does not hear at all; 3.1 ends the turn while the user still speaks. Which of
+# them understands this user is measured with his own voice (core/hearing.py), and the winner goes to the front.
+_NEW_EARS = ("gemini-4-live", "gemini-3.8-live")
+WORDS = ("FRIDAY", "Skydive", "Blender", "AutoCAD", "Revit", "SketchUp", "Lumion", "Photoshop", "ArchiCAD", "D5 Render", "WhatsApp", "Spotify", "render", "cephe",
+         "kesit", "vaziyet planı", "ruhsat projesi", "aplikasyon", "merdiven", "parapet", "saçak", "metrekare")
+
+
+def new_ears(model: str) -> bool:
+    """These judge by themselves whether they are spoken to (saying so is an error), take no thinking budget and do not wait for a
+    tool unless told to."""
+    return str(model).split("/")[-1].startswith(_NEW_EARS)
+
+
+def live_tools(model: str, decls: list) -> list:
+    """The declarations as this Live model needs them: a newer one goes on talking before the tool has answered unless it is told to wait."""
+    if not new_ears(model):
+        return decls
+    return [{**d, "behavior": d.get("behavior") or "BLOCKING"} if isinstance(d, dict) else d for d in decls]
+
+
+def ears(model: str):
+    """How the user's words are written down: Turkish first, and for the models that take a word list, the words of his work."""
+    from google.genai import types
+    known = getattr(types.AudioTranscriptionConfig, "model_fields", {})
+    out = {"language_codes": ["tr-TR", "en-US"]} if "language_codes" in known else {}
+    if new_ears(model) and "custom_vocabulary" in known:
+        out["custom_vocabulary"] = list(WORDS)
+    return types.AudioTranscriptionConfig(**out)
 
 # The Live model to use for one-shot calls. main.py owns the real one; this is
 # only the fallback for when this module is imported without it (tests).
@@ -361,10 +392,18 @@ def live_model() -> str:
     """The Live model to open the conversation with: the first rung that is not
     resting. If every one is resting the ladder is used from the top anyway —
     refusing to connect at all is never the better answer."""
-    for m in LIVE_MODELS:
+    order = LIVE_MODELS
+    try:
+        from memory.config_manager import get_plugin_setting
+        mine = get_plugin_setting("hearing", "model", "")
+        if mine in LIVE_MODELS:                           # the one that understood the user best (core/hearing.py)
+            order = (mine, *(m for m in LIVE_MODELS if m != mine))
+    except Exception as exc:
+        _swallowed(exc)
+    for m in order:
         if not _cooling(m):
             return m
-    return LIVE_MODELS[0]
+    return order[0]
 
 
 def note_live_failure(model: str, err: str) -> bool:
@@ -493,28 +532,8 @@ def _is_pil(item) -> bool:
 def to_rgb(img):
     """Any picture → an upright 8-bit RGB picture: phone photos turned by their EXIF tag, transparent PNGs
     on white (not on black), 16-bit and float images scaled to 0–255, CMYK / palette / grey converted."""
-    from PIL import Image, ImageOps
-    try:
-        img = ImageOps.exif_transpose(img)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    mode = img.mode
-    if mode in ("I;16", "I;16B", "I;16L", "I", "F"):
-        import numpy as np
-        a = np.asarray(img, dtype=np.float64)
-        lo, hi = float(np.nanmin(a)), float(np.nanmax(a))
-        a = (a - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(a)
-        img = Image.fromarray(a.clip(0, 255).astype("uint8"), "L")
-        mode = "L"
-    if mode == "P" and "transparency" in img.info:
-        img = img.convert("RGBA")
-        mode = "RGBA"
-    if mode in ("RGBA", "LA", "PA"):
-        rgba = img.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        bg.alpha_composite(rgba)
-        return bg.convert("RGB")
-    return img if mode == "RGB" else img.convert("RGB")
+    from core.pictures import flat
+    return flat(img)
 
 
 def image_part(img):
@@ -1020,6 +1039,107 @@ def text(contents, tier: str = FAST, config=None,
     if resp is None:
         return default
     return (getattr(resp, "text", None) or "").strip() or default
+
+
+_line: tuple = ("", 0, None)              # (key, deadline, client) kept open: a new one costs a handshake before every answer
+
+
+def _open_line(key: str, timeout_ms: int):
+    global _line
+    if _line[:2] != (key, timeout_ms) or _line[2] is None:
+        _line = (key, timeout_ms, client(timeout_ms=timeout_ms, key=key))
+    return _line[2]
+
+
+def warm(timeout_ms: int = DEFAULT_TIMEOUT_MS) -> None:
+    """Open the line to Google before the first question, so that the question itself does not wait for it. Asks no model."""
+    secret = api_key()
+    if secret:
+        try:
+            _open_line(secret, timeout_ms).models.get(model=next(m for m in _LADDERS[FAST] if m != LIVE and not _cooling(m)))
+        except Exception as exc:
+            print(f"[Gemini] line not opened early: {type(exc).__name__}")
+
+
+def _pieces(cl, model, contents, config, first_s: float):
+    """One model's words. TimeoutError when the first has not come within first_s: a healthy one starts within a second or two."""
+    import queue
+    box: queue.Queue = queue.Queue()
+    gone = threading.Event()
+
+    def ask():
+        try:
+            for piece in cl.models.generate_content_stream(model=model, contents=contents, **({"config": config} if config is not None else {})):
+                if gone.is_set():
+                    return
+                if getattr(piece, "text", None):
+                    box.put(piece.text)
+            box.put(None)
+        except Exception as exc:
+            box.put(exc)
+    threading.Thread(target=ask, name="gemini-stream", daemon=True).start()
+    wait = first_s
+    try:
+        while True:
+            try:
+                got = box.get(timeout=wait)
+            except queue.Empty:
+                raise SlowStart(model) from None
+            if got is None:
+                return
+            if isinstance(got, Exception):
+                raise got
+            wait = 20.0
+            yield got
+    finally:
+        gone.set()
+
+
+class SlowStart(Exception):
+    """The model may be fine and only busy: the next one is asked, and this one is not put aside for half an hour."""
+
+
+def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", first_s: float = 6.0):
+    """The reply piece by piece, for a caller that starts on its first words (core/skydive.py).
+
+    Google's REST models are asked in ladder order; a model that fails before its first word hands over to the next one. Once
+    words are out no other model is asked: two halves of two answers would be read as one. When none can stream, `text` answers
+    in one piece. Yields nothing when nobody answered; never raises for a model's failure."""
+    contents = normalize_media(contents)
+    secret = key or api_key()
+    names = [m for m in _LADDERS.get(tier, (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
+    cl = None
+    for model in names:
+        started, said, reason = time.monotonic(), False, ""
+        try:
+            cl = cl or _open_line(secret, timeout_ms)
+            for words in _pieces(cl, model, contents, config, first_s):
+                said = True
+                yield words
+            if said:
+                return
+            reason = "empty"
+        except Exception as exc:
+            msg = str(exc)
+            late = isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower()
+            reason = "slow" if isinstance(exc, SlowStart) else "auth" if is_key_error(msg) else "quota" if is_quota_error(msg) else "gone" if is_gone_error(msg) else "service"
+            print(f"[Gemini] {model}: stream stopped ({reason})")
+            if reason == "auth":
+                break
+            if reason == "quota":
+                _cool(model)
+            elif reason == "gone":
+                _cool(model, _GONE_SECONDS)
+            elif late or is_unavailable_error(msg):
+                _cool(model, _UNAVAILABLE_SECONDS)
+            if said:
+                return
+        finally:
+            with _cool_lock:
+                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
+    whole = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
+    if whole:
+        yield whole
 
 
 def as_json(contents, tier: str = FAST, config=None,

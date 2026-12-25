@@ -39,7 +39,7 @@ def name(provider: str) -> str:
 
 def _load() -> dict:
     from core import statefile
-    return statefile.read(_COOL_FILE, {})
+    return statefile.read(_COOL_FILE, {}, {"*": {"until": statefile.Must(0.0), "why": ""}})
 
 
 def _save(data: dict) -> None:

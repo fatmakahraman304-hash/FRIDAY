@@ -125,6 +125,6 @@ class ConsolePython(unittest.TestCase):
 
     def test_the_run_has_a_valid_stdin(self):
         import inspect
-        src = inspect.getsource(st.run)
+        src = inspect.getsource(st._unittest)
         self.assertIn("stdin=subprocess.DEVNULL", src)
         self.assertIn("console_python()", src)

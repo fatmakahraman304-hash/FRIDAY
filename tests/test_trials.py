@@ -42,6 +42,18 @@ class Runs(unittest.TestCase):
         self.assertEqual(bad, {})
         self.assertGreater(len(self.got), 90)
 
+    def test_everything_there_is_was_tried(self):
+        """A new tool, a new thing a tool can do or a new code file needs a trial (or an honest reason in audit_cover.NOT_HERE)."""
+        from core import audit_cover
+        row = self.got[trials.COVER]
+        got = audit_cover.measure(row)
+        self.assertEqual(got["missing"], [], "no trial uses these")
+        if got["measured"]:
+            self.assertEqual(got["idle"], [], "no trial runs these files")
+            self.assertGreater(got["functions"] / got["functions_all"], 0.5)
+        ok, text = audit_cover.verdict(row)
+        self.assertTrue(ok, text)
+
     def test_the_users_files_are_not_touched(self):
         after = {p: p.stat().st_mtime_ns for d in ("config", "memory") for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
         self.assertEqual(after, self.before)

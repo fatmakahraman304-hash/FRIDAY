@@ -24,7 +24,8 @@ _lock = threading.Lock()
 
 def _read() -> dict:
     from core import statefile
-    return statefile.read(STATE_PATH, {})
+    may = statefile.Maybe
+    return statefile.read(STATE_PATH, {}, {"since": may(0.0), "until": may(0.0), "open": may(False), "reason": may(""), "listen": may(True)})
 
 
 def _write(data: dict) -> None:
@@ -82,13 +83,13 @@ def describe(now: float | None = None) -> str:
     data = state(now)
     if not data:
         return "Quiet mode is off."
-    left = int((float(data["until"]) - now) // 60)
+    left = max(1, round((float(data["until"]) - now) / 60))
     why = f" ({data['reason']})" if data.get("reason") else ""
     if data.get("listen") is False:
         why += ", not listening (asleep; wake word or the WAKE button to talk)"
     if data.get("open"):
         return f"Quiet mode is on until the user ends it{why}; it ends by itself in {left} min at the latest."
-    return f"Quiet mode is on for {left} more min{why}."
+    return f"Quiet mode is on for {left} more min (until {time.strftime('%H:%M', time.localtime(float(data['until'])))}){why}."
 
 
 def ended_instruction(items: list[dict], describe_items) -> str:

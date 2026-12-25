@@ -75,7 +75,7 @@ class Material(unittest.TestCase):
         import zipfile
         with zipfile.ZipFile(self.dir / "odev.docx", "w") as z:          # a minimal Word file, no library needed
             z.writestr("word/document.xml",
-                       '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Konut projesi: 3+1, iki kat.</w:t></w:r></w:p>'
+                       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Konut projesi: 3+1, iki kat.</w:t></w:r></w:p>'
                        '<w:p><w:r><w:t xml:space="preserve">Parsel 20 x 30 m, ön bahçe 5 m, TAKS 0.30.</w:t></w:r></w:p>'
                        '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Salon</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>30 m²'
                        '</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>')
@@ -86,6 +86,24 @@ class Material(unittest.TestCase):
         self.assertIn("iki kat.\nParsel", parts[0])
         with self.assertRaises(ValueError):
             architect.material_parts(self.dir / "yok.png")
+
+    def test_a_brief_in_any_format_and_a_sketch_held_sideways(self):
+        import io
+        import zipfile
+
+        from PIL import Image
+
+        from core import trials
+        with zipfile.ZipFile(Path(trials.__file__).with_name("samples.zip")) as z:
+            z.extractall(self.dir)
+        for name, word in (("sartname.doc", "Salon | 5,20 | 6,40"), ("sartname.rtf", "Salon | 5,20 | 6,40"), ("kesif.xls", "Beton C30"), ("sunum.ppt", "Eğim yüzde on sekiz")):
+            self.assertIn(word, architect.material_parts(self.dir / name)[0][0], name)
+        turned = Image.open(self.sketch()).rotate(90, expand=True)
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        turned.save(self.dir / "yan.jpg", exif=exif)
+        part = architect.material_parts(self.dir / "yan.jpg")[0][0].inline_data.data
+        self.assertEqual(Image.open(io.BytesIO(part)).size, (800, 600))
 
     def test_project_from_a_sketch_keeps_the_sketch_and_says_what_it_assumed(self):
         reply = {"plan": dict(copy.deepcopy(architect.SAMPLE), name="Krokiden Ev", site=SITE),

@@ -181,7 +181,8 @@ def _summarize_with_gemini(transcript: str, video_url: str) -> str:
 def _save_summary(content: str, video_url: str) -> str:
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"youtube_summary_{ts}.txt"
-    desktop  = Path.home() / "Desktop"
+    from core import places
+    desktop  = places.known("desktop")
     desktop.mkdir(parents=True, exist_ok=True)
     filepath = desktop / filename
 
@@ -246,6 +247,8 @@ def _scrape_trending(region: str = "TR", max_results: int = 8) -> list[dict]:
     url = f"https://www.youtube.com/feed/trending?gl={region.upper()}"
     try:
         r    = requests.get(url, headers=HEADERS, timeout=12)
+        if "/feed/trending" not in str(getattr(r, "url", url)) or getattr(r, "status_code", 200) >= 400:
+            return []                                     # sent on to the front page: those are not trending videos
         html = r.text
 
         titles   = re.findall(r'"title":\{"runs":\[\{"text":"([^"]+)"\}\]', html)
@@ -359,9 +362,7 @@ def _handle_get_info(parameters: dict, player, speak) -> str:
         for key in ("title", "channel", "views", "duration", "likes")
         if key in info
     ]
-    result = "\n".join(lines)
-
-    return result
+    return outcome.untrusted("youtube", "\n".join(lines))          # whoever uploaded it wrote the title
 
 
 def _handle_trending(parameters: dict, player, speak) -> str:
@@ -372,13 +373,13 @@ def _handle_trending(parameters: dict, player, speak) -> str:
 
     trending = _scrape_trending(region=region, max_results=8)
     if not trending:
-        return f"Could not fetch trending videos for region {region}."
+        return (f"status=failed No trending list for {region}: YouTube no longer shows one single trending page. "
+                "Do not make up a list. For what is popular now, use web_search (for example 'YouTube music charts "
+                f"{region}') or play something the user names.")
 
     lines  = [f"Top trending videos in {region}:"]
     lines += [f"{v['rank']}. {v['title']} — {v['channel']}" for v in trending]
-    result = "\n".join(lines)
-
-    return result
+    return outcome.untrusted("youtube", "\n".join(lines))
 
 _ACTION_MAP = {
     "play":      _handle_play,

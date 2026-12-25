@@ -45,7 +45,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Hangi mekânın ölçüsü?"
             same = [r for r in rows if _fold(r["room"]) == _fold(room) and (not project or _fold(r["project"]) == _fold(project))]
             old = same[0] if len(same) == 1 else {}
-            sizes = [sv.number(p.get(k, old.get(k)), lo, 100 if k != "height" else 20) for k, lo in (("width", .2), ("length", .2), ("height", 1))]
+            sizes = [sv.length(p.get(k, old.get(k)), lo, 60 if k != "height" else 20) for k, lo in (("width", .2), ("length", .2), ("height", 1))]
             missing = [n for n, v in zip(("en", "boy", "tavan yüksekliği"), sizes, strict=True) if v is None]
             if missing:
                 return f"{room} için {', '.join(missing)} kaç metre?"
@@ -58,7 +58,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action not in ("list", "excel", "dxf", "brief", "remove"):
             return "add, list, excel, dxf, brief ya da remove."
         if project:
-            rows = [r for r in rows if _fold(project) in _fold(r["project"])]
+            from core.turkish import pick
+            rows = pick(project, rows, lambda r: r["project"])
         if not rows:
             return "Kayıtlı ölçü yok. Mekânı, enini, boyunu ve tavan yüksekliğini söyle; yazayım."
         if action == "remove":

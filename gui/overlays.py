@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.turkish import upper
 from gui.theme import (
     C,
     DEFAULT_UI_COLOR,
@@ -41,7 +42,7 @@ from gui.theme import (
     qcol,
 )
 
-from gui.style import hud_font
+from gui.style import at_least, hud_font
 
 
 
@@ -200,7 +201,7 @@ class SetupOverlay(HudFramed, QWidget):
 
         # Gemini is not required. Somebody running a model on their own machine,
         # or out of free quota, has to be able to start without a key.
-        local_btn = QPushButton("ANAHTARSIZ — YEREL MODEL KULLAN")
+        local_btn = QPushButton("ANAHTARSIZ — YEREL MODEL")
         local_btn.setFont(hud_font(9, QFont.Weight.Bold))
         local_btn.setFixedHeight(30)
         local_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -401,8 +402,10 @@ class CustomizeOverlay(HudFramed, QWidget):
         # every locale. Selecting one and applying rebuilds the Live session.
         from memory.config_manager import AVAILABLE_VOICES, DEFAULT_VOICE
         lay.addSpacing(4)
-        lay.addWidget(_lbl("ASİSTAN SESİ — FRIDAY'ın kendi sesi (JARVIS'in sesi Tartışma Odası'nda)", 8, color=C.TEXT_DIM,
-                            align=Qt.AlignmentFlag.AlignLeft))
+        about_voice = _lbl("ASİSTAN SESİ — FRIDAY'ın kendi sesi (JARVIS'in sesi Tartışma Odası'nda)", 8, color=C.TEXT_DIM,
+                           align=Qt.AlignmentFlag.AlignLeft)
+        about_voice.setWordWrap(True)
+        lay.addWidget(about_voice)
         self._sel_voice   = (voice or DEFAULT_VOICE)
         if self._sel_voice not in AVAILABLE_VOICES:
             self._sel_voice = DEFAULT_VOICE
@@ -424,11 +427,10 @@ class CustomizeOverlay(HudFramed, QWidget):
         # ── UI colour — colour wheel ─────────────────────────────────────────
         lay.addSpacing(4)
         clr_hdr = QHBoxLayout()
-        clr_hdr.addWidget(_lbl("ARAYÜZ RENGİ — işaretçiyi sürükleyin", 8,
+        clr_hdr.addWidget(_lbl("ARAYÜZ RENGİ — sürükleyin", 8,
                                color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         clr_hdr.addStretch()
         df_btn = QPushButton("VARSAYILAN")
-        df_btn.setFixedSize(64, 20)
         df_btn.setFont(hud_font(7, QFont.Weight.Bold))
         df_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         df_btn.setStyleSheet(f"""
@@ -438,6 +440,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             }}
             QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
         """)
+        at_least(df_btn, 64, 22)
         df_btn.clicked.connect(lambda: self._set_color(DEFAULT_UI_COLOR))
         clr_hdr.addWidget(df_btn)
         lay.addLayout(clr_hdr)
@@ -464,7 +467,7 @@ class CustomizeOverlay(HudFramed, QWidget):
         lay.addSpacing(6)
         btn_row = QHBoxLayout(); btn_row.setSpacing(8)
 
-        save_btn = QPushButton("▸  DEĞİŞİKLİKLERİ UYGULA")
+        save_btn = QPushButton("▸  UYGULA")
         save_btn.setFixedHeight(34)
         save_btn.setFont(hud_font(9, QFont.Weight.Bold))
         save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -476,7 +479,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             QPushButton:hover {{ background: {C.PRI_GHO}; border: 1px solid {C.PRI}; }}
         """)
         save_btn.clicked.connect(self._save)
-        btn_row.addWidget(save_btn)
+        btn_row.addWidget(save_btn, 3)
 
         cancel_btn = QPushButton("İPTAL")
         cancel_btn.setFixedHeight(34)
@@ -490,7 +493,7 @@ class CustomizeOverlay(HudFramed, QWidget):
             QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
         """)
         cancel_btn.clicked.connect(self._cancel)
-        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(cancel_btn, 2)
         lay.addLayout(btn_row)
 
     # ── voice selection ──────────────────────────────────────────────────────
@@ -1078,10 +1081,10 @@ class AudioDeviceOverlay(HudFramed, _HudOverlay):
             btn_row = QHBoxLayout(); btn_row.setSpacing(6)
             btn_row.addWidget(box, 1)
             test = QPushButton("TEST ET")
-            test.setFixedSize(64, 30)
             test.setFont(hud_font(8, QFont.Weight.Bold))
             test.setCursor(Qt.CursorShape.PointingHandCursor)
             test.setStyleSheet(_test_css)
+            at_least(test, 64, 30)
             btn_row.addWidget(test)
             lay.addLayout(btn_row)
 
@@ -1759,7 +1762,7 @@ class PluginSettingsOverlay(HudFramed, QWidget):
             default = field.get("default")
             stored  = values.get(key, default)
 
-            form.addWidget(self._lbl(label.upper(), 8, color=C.TEXT_DIM))
+            form.addWidget(self._lbl(upper(label), 8, color=C.TEXT_DIM))
 
             if ftype == "choice":
                 w = QComboBox()
@@ -1956,18 +1959,6 @@ class RemoteKeyOverlay(HudFramed, QWidget):
 
         lay.addWidget(_lbl("Hemen bağlanmak için telefonun kamerasıyla tarayın", 8, color=C.TEXT_DIM))
 
-        # THE ONE FAILURE THAT LOOKS LIKE THE SERVER BEING OFF.
-        #
-        # Windows writes a BLOCK rule for an executable when its "Allow access?"
-        # prompt is dismissed, and a block overrides every allow rule there is —
-        # including the port rule this app carefully creates. The phone then
-        # reports "refused to connect" while the server is running perfectly.
-        #
-        # It is invisible from the HUD, which is where the person scanning the
-        # QR code is looking, and it is per-EXECUTABLE: the shortcut runs
-        # pythonw.exe while an editor runs python.exe, so it can block one launch
-        # method and not the other on the same machine. That difference is
-        # unguessable without being told, so it is said here.
         # Whatever is stopping this from working, say it HERE — beside the QR
         # code, where the person about to scan it is looking. A dashboard that
         # cannot be reached and does not explain why is the single most
@@ -1975,20 +1966,11 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         if bind_error:
             lay.addWidget(_lbl("⚠  " + bind_error, 8, color="#f4b942"))
 
-        try:
-            from dashboard.server import blocking_firewall_rules
-            _blocked = blocking_firewall_rules()
-        except Exception:
-            _blocked = []
-        if _blocked:
-            warn = _lbl(
-                "⚠  Windows bu Python uygulamasına gelen bağlantıları engelliyor. "
-                "Bu nedenle telefonun bu sayfaya erişemiyor. FRIDAY’ı yeniden başlatıp "
-                "Windows izin penceresini onayla veya şu engelleme kurallarını kaldır: "
-                + ", ".join(sorted({n for n, _ in _blocked}))
-                + " (Windows Defender Güvenlik Duvarı → Gelen Kuralları).",
-                8, color="#f4b942")
-            lay.addWidget(warn)
+        # The one failure that looks like the server being off: Windows' firewall. Opening this window has started putting it right
+        # (core/phone_door.py); the line shows while something is still in the way and goes when the door is open.
+        self._door_text, self._door_lbl = "", _lbl("", 8, color="#f4b942")
+        self._door_lbl.hide()
+        lay.addWidget(self._door_lbl)
 
         sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
         sep2.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
@@ -2102,12 +2084,31 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         remaining = max(0, int(self._expiry - time.time()))
         m, s = divmod(remaining, 60)
         self._timer_lbl.setText(f"Anahtarın geçerlilik süresi: {m:02d}:{s:02d}")
+        self._show_door()
         if remaining == 0:
             self._do_close()
+
+    def _show_door(self):
+        from core import phone_door
+        text = phone_door.words(phone_door.last) if phone_door.last else ""
+        if text != self._door_text:
+            self._door_text = text
+            self._door_lbl.setText("⚠  " + text)
+            self._door_lbl.setVisible(bool(text))
+            self.place()
+
+    def place(self):
+        """In the middle of the window and as tall as what it says: a warning squeezed into the usual height lies over the code, and the
+        phone cannot read it."""
+        self.layout().activate()
+        w, h = (self.parentWidget().width(), self.parentWidget().height()) if self.parentWidget() else (self._OW, 10_000)
+        tall = min(h, max(self._OH, self.layout().totalHeightForWidth(self._OW)))
+        self.setGeometry((w - self._OW) // 2, max(0, (h - tall) // 2), self._OW, tall)
 
     def mark_connected(self) -> None:
         """Call from any thread when a phone successfully connects."""
         self._ctimer.stop()
+        self._door_lbl.hide()
         self._key_lbl.setText("BAĞLANDI")
         self._key_lbl.setStyleSheet(f"""
             color: {C.GREEN};

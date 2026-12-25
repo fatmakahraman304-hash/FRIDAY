@@ -4,26 +4,30 @@ Ortak yapılacaklar listesi — bilgisayar, telefon, tablet, TV ve saat aynı li
 Liste ortak hafızada (notes / "yapılacak: …") tutulur; sync_hub onu bütün
 cihazlarla eşitler, web uygulamasındaki `todo` aracı da aynı biçimi kullanır
 (web/app.js todoTool). Telefonda "listeye süt ekle" denirse bilgisayar da bilir.
+Adı olan bir listenin maddesi "yapılacak: [alışveriş] süt" diye durur; adsız olan yapılacaklardır.
 """
+import re
 
 PLUGIN = {
     "name": "todo_list",
     "description": (
         "Ortak yapılacaklar listesi (tüm cihazlarla paylaşılır): 'listeye süt ekle', "
-        "'yapılacaklarım ne', 'faturayı ödedim listeden sil', 'biten işleri temizle'. "
-        "action: add | list | done | clear_done | clear (tüm listeyi sil). Zamanlı hatırlatma için bunu değil reminder aracını kullan."
+        "'yapılacaklarım ne', 'faturayı ödedim listeden sil', 'alışveriş listesine süt ekle' (list_name alışveriş), 'okul listesini oku'. "
+        "action: add | list | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, 'bütün listeler' denirse hepsini). Zamanlı hatırlatma için bunu değil reminder aracını kullan."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "add | list | done | clear_done | clear (tüm listeyi sil)"},
+            "action": {"type": "STRING", "description": "add | list | done | clear_done | clear"},
             "item": {"type": "STRING", "description": "eklenecek ya da tamamlanan madde"},
+            "list_name": {"type": "STRING", "description": "hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)"},
         },
         "required": ["action"],
     },
 }
 
 PREFIX = "yapılacak: "
+EVERY = "*"
 
 
 def _items() -> list[str]:
@@ -32,40 +36,92 @@ def _items() -> list[str]:
     return [k for k in notes if isinstance(k, str) and k.startswith(PREFIX)]
 
 
+def split_key(key: str) -> tuple[str, str]:
+    """"yapılacak: [alışveriş] süt" → ("alışveriş", "süt"); a thing to do has no list name."""
+    text = key[len(PREFIX):] if key.startswith(PREFIX) else key
+    m = re.match(r"\[([^\]]{1,40})\] (.+)", text, re.S)
+    return (m[1], m[2]) if m else ("", text)
+
+
+def list_of(said: str, lists) -> str:
+    """The list meant: "alışveriş listeme", "market" → alışveriş; "yapılacaklar", "görevlerim" → ""; "bütün listeler" → EVERY; a new name is a new list."""
+    from core.turkish import find, fold
+    name = " ".join(re.sub(r"[\[\]]", " ", re.sub(r"\bliste\w*$", "", str(said or "").strip(), flags=re.I)).split())
+    t = fold(name)
+    if re.fullmatch(r"(?:butun|tum|her|hepsi\w*|tumu\w*|all)", t):
+        return EVERY
+    if not t or re.fullmatch(r"(?:yapilacak\w*|gorev\w*|is|isler\w*|to ?do|genel|ana)(?: is\w*)?", t):
+        return ""
+    if re.match(r"(?:alisveris|market|bakkal|supermarket|alinacak)", t):
+        return "alışveriş"
+    hits = find(name, [x for x in lists if x])
+    return hits[0] if len(hits) == 1 and len(t.split()) <= len(fold(hits[0]).split()) else name[:40]           # "parti alışverişi" is not the shopping list
+
+
+def _key(name: str, item: str) -> str:
+    return PREFIX + (f"[{name}] " if name else "") + item[:120]
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
+        from core.turkish import find, fold, nth
+        from core.turkish import items as split
         from memory import memory_manager as mm
         p = parameters or {}
         action = str(p.get("action") or "list").strip().lower()
-        item = str(p.get("item") or "").strip()
-        items = _items()
+        action = "done" if action in ("remove", "delete", "sil", "kaldır", "kaldir") else action       # a finished thing leaves the list; so does one that is taken off
+        item, asked_list = str(p.get("item") or "").strip(), str(p.get("list_name") or "").strip()
+        rows = [(*split_key(k), k) for k in _items()]
+        lists = list(dict.fromkeys(name for name, _t, _k in rows))
+        which = list_of(asked_list, lists)
+        called = f"{which[:1].replace('i', 'İ').upper()}{which[1:]} listesi" if which not in ("", EVERY) else "Liste"
         if action == "add":
             if not item:
                 return "Listeye neyi ekleyeyim?"
-            mm.remember(PREFIX + item[:120], "açık", "notes")
-            return f"Listeye eklendi: {item}"
+            which = "" if which == EVERY else which
+            have, new, old = {fold(t) for name, t, _k in rows if name == which}, [], []
+            for one in split(re.sub(r"\s+ve\s+", ", ", item) if which == "alışveriş" else item) or [item]:          # "süt, ekmek ve yumurta": three things to tick off
+                (old if fold(one) in have else new).append(one)
+                have.add(fold(one))
+            for one in new:
+                mm.remember(_key(which, one), "açık", "notes")
+            return ". ".join(t for t in (f"{called + 'ne' if which else 'Listeye'} eklendi: {', '.join(new)}" if new else "", f"Zaten listede: {', '.join(old)}" if old else "") if t)
         if action == "done":
-            def folded(text):
-                return text.translate(str.maketrans("Iİ", "ıi")).casefold()
-            q = folded(item)
-            matches = [k for k in items if q and q in folded(k[len(PREFIX):])]
-            exact = [k for k in matches if folded(k[len(PREFIX):]) == q]
-            matches = exact or matches
-            if len(matches) > 1:
-                return "Hangi maddeyi tamamladın? " + ", ".join(k[len(PREFIX):] for k in matches)
-            if not matches:
-                return "Listede böyle bir madde bulamadım."
-            hit = matches[0]
-            mm.forget(hit, "notes")
-            return f"Tamamlandı, listeden çıktı: {hit[len(PREFIX):]}"
+            # Without a list's name the thing is looked for in every list; "ikinciyi" is the second of the list that is meant.
+            near = [r for r in rows if which == EVERY or not asked_list or r[0] == which]
+            here = [r for r in rows if r[0] == (which if which != EVERY else "")]
+            names, done, asked, lost = {k: t for _n, t, k in near}, [], [], []
+            whole = next((k for k in names if fold(item) in (fold(names[k]), fold(k[len(PREFIX):]))), None)
+            for one in [item] if whole or not item else split(item):
+                place = nth(one, len(here))                         # "2", "ikinciyi", "sonuncuyu"
+                if whole:
+                    hits = [whole]
+                elif place and place <= len(here):
+                    hits = [here[place - 1][2]]
+                else:
+                    texts = find(one, dict.fromkeys(names.values())) or [n for n in names.values() if len(fold(one)) > 2 and fold(one) in fold(n)]
+                    hits = [k for k, t in names.items() if t in texts]
+                (done if len(hits) == 1 else asked if hits else lost).append(hits[0] if len(hits) == 1 else ", ".join(h[len(PREFIX):] for h in hits) if hits else one)
+            for key in dict.fromkeys(done):
+                mm.forget(key, "notes")
+            said = [f"Tamamlandı, listeden çıktı: {', '.join(split_key(k)[1] for k in dict.fromkeys(done))}" if done else "", f"Hangi maddeyi tamamladın? {'; '.join(asked)}" if asked else "",
+                    ("Listede böyle bir madde bulamadım" + (f": {', '.join(x for x in lost if x)}" if any(lost) else "") + ".") if lost else ""]
+            return ". ".join(t for t in said if t)
         if action == "clear_done":
             return "Tamamlanan maddeler zaten listeden çıkarılıyor. Açık görevlerin korunuyor."
-        if action == "clear":
-            for k in items:
+        if action == "clear" and rows:
+            gone = [k for name, _t, k in rows if which in (EVERY, name)]
+            for k in gone:
                 mm.forget(k, "notes")
-            return f"{len(items)} madde silindi."
-        if not items:
-            return "Yapılacaklar listesi boş."
-        return "\n".join(f"{i}. {k[len(PREFIX):]}" for i, k in enumerate(items, 1))
+            left = {name or "yapılacaklar": sum(r[0] == name for r in rows) for name in lists if which not in (EVERY, name)}
+            return f"{len(gone)} madde silindi." + (f" Duruyor: {', '.join(f'{n} ({c})' for n, c in left.items())}." if left else "")
+        shown = [n for n in (lists if not asked_list or which == EVERY else [which] if which in lists else [])]
+        if not shown:
+            return f"{called} boş." + (f" Olan listeler: {', '.join(n or 'yapılacaklar' for n in lists)}." if lists else "") if which not in ("", EVERY) else "Yapılacaklar listesi boş."
+        blocks = []
+        for name in sorted(shown, key=lambda n: n != ""):                  # what is to be done first, then the lists that have a name
+            lines = [f"{i}. {t}" for i, t in enumerate((t for n, t, _k in rows if n == name), 1)]
+            blocks.append("\n".join([f"{name[:1].replace('i', 'İ').upper()}{name[1:]} listesi:"] * bool(name) + lines))
+        return "\n".join(blocks)
     except Exception as exc:
         return f"Yapılacaklar listesine ulaşamadım: {exc}"

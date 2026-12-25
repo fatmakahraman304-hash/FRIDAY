@@ -1,8 +1,8 @@
 """A HUD pulse on every click: two rings and a burst of ticks where the finger landed.
 
-Installed once on the QApplication as an event filter, so every button in every
-window gets it — existing ones and ones written later — without a line of code
-in any of them. The pulse is a short-lived, mouse-transparent child of the
+Installed once; it watches every window that comes to the front, so every button
+in every window gets it — existing ones and ones written later — without a line
+of code in any of them. The pulse is a short-lived, mouse-transparent child of the
 clicked window, drawn on top and gone in half a second. Nothing about the
 button's own behaviour changes; the filter only looks.
 """
@@ -84,24 +84,39 @@ class Pulse(QWidget):
 
 
 class ClickFx(QObject):
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    """Watches the windows, not the widgets: a filter on the whole application was called, in Python, for every event of
+    every object, and PyQt sometimes fell over one that was just being built or taken down (a crash without a traceback)."""
+
+    def __init__(self, app: QApplication):
+        super().__init__(app)
         self.enabled = True
         self.pulses = 0
+        app.focusWindowChanged.connect(self.watch)
+        for window in app.topLevelWindows():
+            self.watch(window)
 
-    def eventFilter(self, obj, event):
-        if (self.enabled and event.type() == QEvent.Type.MouseButtonPress
-                and isinstance(obj, QAbstractButton) and obj.isEnabled() and obj.isVisible()):
+    def watch(self, window) -> None:
+        if window is not None:
+            window.removeEventFilter(self)                 # a window that comes to the front again is watched once
+            window.installEventFilter(self)
+
+    def eventFilter(self, window, event):
+        if self.enabled and event.type() == QEvent.Type.MouseButtonPress:
             try:
-                host = obj.window()
-                if host is not None and host is not obj:
-                    pos = obj.mapTo(host, event.position().toPoint())
-                    colour = C.ACC if obj.property("danger") else C.PRI
-                    Pulse(host, pos, colour)
-                    self.pulses += 1
+                self._pulse(window, event.position().toPoint())
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)  # an effect must never cost a click
         return False
+
+    def _pulse(self, window, pos: QPoint) -> None:
+        host = next((w for w in QApplication.topLevelWidgets() if w.windowHandle() is window), None)
+        button = host.childAt(pos) if host is not None else None
+        while button is not None and not isinstance(button, QAbstractButton):
+            button = button.parentWidget()
+        if button is None or button is host or not button.isEnabled():
+            return
+        Pulse(host, pos, C.ACC if button.property("danger") else C.PRI)
+        self.pulses += 1
 
 
 def install(app: QApplication | None = None) -> ClickFx | None:
@@ -112,7 +127,6 @@ def install(app: QApplication | None = None) -> ClickFx | None:
         return None
     if _installed is None:
         _installed = ClickFx(app)
-        app.installEventFilter(_installed)
     return _installed
 
 

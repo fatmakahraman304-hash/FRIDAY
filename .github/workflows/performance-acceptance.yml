@@ -2,7 +2,7 @@ name: FRIDAY HUD performance comparison
 on:
   push:
     branches: [main]
-    paths: ["gui/hud.py", "core/avatar.py", "gui/android_gl.py", "tools/measure_hud_performance.py", "tests/test_hud_performance.py", ".github/workflows/performance-acceptance.yml"]
+    paths: ["gui/hud.py", "core/avatar.py", "core/friday_face.py", "tools/measure_hud_performance.py", "tests/test_hud_performance.py", ".github/workflows/performance-acceptance.yml"]
   workflow_dispatch:
     inputs:
       baseline_ref:
@@ -13,7 +13,7 @@ on:
     paths:
       - "gui/hud.py"
       - "core/avatar.py"
-      - "gui/android_gl.py"
+      - "core/friday_face.py"
       - "tools/measure_hud_performance.py"
       - "tests/test_hud_performance.py"
       - ".github/workflows/performance-acceptance.yml"
@@ -41,8 +41,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install existing dependencies
-        run: python -m pip install "PyQt6>=6.6,<7" numpy psutil pillow
-      - name: Linux OpenGL runtime
+        run: python -m pip install "PyQt6>=6.6,<7" numpy psutil
+      - name: Linux Qt runtime
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -54,7 +54,7 @@ jobs:
         run: python -m unittest -v tests.test_hud_performance
       # A fixed pre-optimization reference verifies retained savings, not an
       # impossible requirement for every styling PR to halve an optimized HUD.
-      # All strict timer/FBO/image assertions remain unchanged.
+      # The timer assertions are strict.
       - name: Interleaved historical reference and candidate measurements
         shell: python
         run: |
@@ -68,7 +68,7 @@ jobs:
               # Alternate order to reduce warm-cache / execution-order bias.
               names = ("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")
               for name in names:
-                  command = [sys.executable, str(script), "--reference-palette", "--root", str(Path(name).resolve()), "--out", f"performance-results/{name}/{iteration}"]
+                  command = [sys.executable, str(script), "--root", str(Path(name).resolve()), "--out", f"performance-results/{name}/{iteration}"]
                   if sys.platform != "win32":
                       command = ["xvfb-run", "-s", "-screen 0 1280x900x24", *command]
                   subprocess.run(command, check=True, env=env)

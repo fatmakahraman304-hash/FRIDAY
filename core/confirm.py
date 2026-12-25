@@ -105,6 +105,7 @@ class _Pending:
     run:     Callable[[], str]
     at:      float
     decision: Optional[Decision] = None
+    waited:  bool = False         # an agent in the middle of its work asked: its own report comes later
     spoken:  bool = True          # may a spoken "evet" answer it? never for money or secrets (core/action_risk.py)
 
 
@@ -151,7 +152,7 @@ def hear(text: str, said_at: float | None = None) -> str:
             except Exception as exc:
                 _swallowed(exc)
         _log(f"SYS: {'Onayladın' if answer == 'yes' else 'Reddettin'} (söyleyerek) — {p.title}")
-        resolve(answer == "yes", p.token)
+        resolve(answer == "yes", p.token, heard=said_at is not None)
     return answer
 
 
@@ -163,16 +164,33 @@ def _log(msg: str) -> None:
             _swallowed(_swallowed_exc)
 
 
-VOICE_KEYS = ("send_message", "delete-file", "web_agent", "screen_agent", "boundary:")
+# Spoken "evet" is enough for the owner's own notes and for what goes to the recycle bin. Power, programs, packages, outside apps,
+# permissions and money stay a press.
+VOICE_KEYS = ("send_message", "delete-file", "web_agent", "screen_agent", "boundary:", "flashcards", "file_tidy", "memory_delete", "meeting_discard")
 _YES = re.compile(r"^(evet|onayliyorum|onayla|tamam onayliyorum)( (gonder|sil|yap|kaldir|yukle|teslim et|onayliyorum|"
                   r"gonderebilirsin|silebilirsin|yapabilirsin))?( (friday|lutfen))?$|"
                   r"^(gonder|sil) (gitsin|onayliyorum)$|^yes( do it| send it| delete it)?$")
 _NO = re.compile(r"^(hayir|yok|iptal|vazgec|vazgectim|dur|no|cancel)( (gonderme|silme|yapma|yukleme|teslim etme|kalsin|"
                  r"istemiyorum|iptal|iptal et|vazgectim))?( friday)?$|^(gonderme|silme|yapma|iptal et|onaylamiyorum)$")
 
+REFUSED = "NOT DONE: the user pressed no."
 AUTO = "[TAM_YETKI]"
 AUDIT = "[DENETIM]"
 PENDING = "[CONFIRMATION_PENDING]"
+
+
+def told(title: str, result) -> str:
+    """What the conversation is given once a question was answered: enough of the result to answer from, still marked as data."""
+    text = str(result or "")
+    if text == REFUSED:
+        return f"[CONFIRMED_DONE] The user said no on the screen to '{title}'. Nothing was done. Say only that you left it, in two or three words."
+    text = outcome.clip(text, TOLD_MOST)
+    return (f"[CONFIRMED_DONE] The user approved '{title}' and it was carried out. Result:\n{text}\n"
+            "Tell them in one or two natural sentences what came of it. When it holds what they asked for, answer from it; when it was one step of "
+            "a larger request, go on with the rest. Never say it worked when the result says it did not.")
+
+
+TOLD_MOST = 3000
 
 
 def started(answer: str) -> bool:
@@ -180,7 +198,7 @@ def started(answer: str) -> bool:
     return str(answer or "").startswith((PENDING, AUTO))
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None) -> str:
+def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None, waited: bool = False) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
@@ -192,7 +210,8 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
     which is still asked.
 
     `risk` (core.action_risk.Risk): what the move could do, worked out by the asking agent from the move
-    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`."""
+    itself. Tam Yetki and the system audit decide by it, not by the wording of `detail`.
+    `waited`: the asker stands by for the answer and tells the rest itself (ask_and_wait)."""
     global _pending
 
     try:
@@ -256,7 +275,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
         global _last
         _last = Decision(token, key, title, detail)
         _pending = _Pending(token=token, key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok)
+                            run=run, at=time.monotonic(), decision=_last, spoken=risk is None or risk.auto_ok, waited=waited)
         voice = _by_voice(_pending)
 
     try:
@@ -277,8 +296,23 @@ def request(key: str, title: str, detail: str, run: Callable[[], str], risk=None
     )
 
 
-def resolve(accepted: bool, token: str) -> None:
+# These tell the result themselves, or only open a door for a job that will. For everything else the answer went to the
+# log alone: "takvimimde ne var" was approved, the appointments came, and FRIDAY said nothing.
+QUIET_KEYS = ("send_message", "whatsapp", "telegram", "instagram", "messenger", "dev-agent-run", "video-engine", "camera_scan", "realtime_", "chrome-pairing", "monitor_fixture")
+
+
+def _tell(p: "_Pending", result: str) -> None:
+    if _done_cb and not p.waited and not p.key.startswith(QUIET_KEYS):
+        try:
+            _done_cb(p.key, p.title, result)
+        except Exception as exc:
+            _swallowed(exc)
+
+
+def resolve(accepted: bool, token: str, heard: bool = False) -> None:
     """Called by the UI when the user presses CONFIRM or CANCEL.
+
+    `heard`: the no was spoken, so the conversation knows it already.
 
     Runs the stored callable on a worker thread — this is invoked from the Qt
     thread, and shutting the machine down from inside a button handler would
@@ -300,6 +334,8 @@ def resolve(accepted: bool, token: str) -> None:
 
     if not accepted:
         _log(f"SYS: Cancelled — {p.title}")
+        if not heard:
+            _tell(p, REFUSED)
         return
 
     def _worker():
@@ -309,14 +345,30 @@ def resolve(accepted: bool, token: str) -> None:
         except Exception as e:
             result = f"failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
-        if _done_cb and p.key.startswith(("boundary:", "delete-file", "code-run")):      # the others report by themselves
-            try:
-                _done_cb(p.key, p.title, result)
-            except Exception as exc:
-                _swallowed(exc)
+        _tell(p, result)
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
+
+
+def waiting() -> tuple[str, str, str] | None:
+    """(token, title, detail) of the question on the screen, for a second place that shows it (gui/skydive.py)."""
+    with _lock:
+        p = _pending
+    return (p.token, p.title, p.detail) if p is not None and time.monotonic() - p.at <= TIMEOUT_SECONDS else None
+
+
+def press(accepted: bool, token: str) -> None:
+    """The owner pressed the answer in that second place: the banner goes away and the answer counts as his press."""
+    with _lock:
+        if _pending is None or _pending.token != token:
+            return
+    if _hide_cb:
+        try:
+            _hide_cb()
+        except Exception as exc:
+            _swallowed(exc)
+    resolve(accepted, token)
 
 
 def reject() -> bool:
@@ -330,7 +382,7 @@ def reject() -> bool:
             _hide_cb()
         except Exception as exc:
             _swallowed(exc)
-    resolve(False, p.token)
+    resolve(False, p.token, heard=True)                  # 'acil dur' says it itself
     return True
 
 
@@ -346,7 +398,7 @@ def ask_and_wait(key: str, title: str, detail: str, *, timeout: float | None = N
     global _pending
     ran = threading.Event()
     kw = {"risk": risk} if risk is not None else {}
-    out = request(key, title, detail, lambda: (ran.set(), "onaylandı")[1], **kw)
+    out = request(key, title, detail, lambda: (ran.set(), "onaylandı")[1], waited=True, **kw)
     if out.startswith(AUTO):
         return ran.is_set()
     if not out.startswith(PENDING):

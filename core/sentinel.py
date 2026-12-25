@@ -148,26 +148,21 @@ def download_listing(folder: Path | None) -> dict[str, int]:
 
 RECENT_PATH = Path(__file__).resolve().parent.parent / "memory" / "recent_events.json"
 RECENT_MAX = 25
+_HAPPENED = [{"at": 0.0, "kind": "", "text": "", "path": ""}]
 
 
 def remember(kind: str, text: str, path: str = "") -> None:
     """Keep a happening with its path, so a later 'that file' / 'the USB' can be resolved."""
     from core import statefile
     with statefile.changing(RECENT_PATH):
-        items = statefile.read(RECENT_PATH, [])
+        items = statefile.read(RECENT_PATH, [], _HAPPENED)
         items.append({"at": time.time(), "kind": kind, "text": text, "path": path})
         statefile.write(RECENT_PATH, items[-RECENT_MAX:])
 
 
 def recent(kind: str = "", limit: int = 8) -> list[dict]:
-    import json
-    try:
-        items = json.loads(RECENT_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-    if not isinstance(items, list):
-        return []
-    items = [i for i in items if isinstance(i, dict) and (not kind or i.get("kind") == kind)]
+    from core import statefile
+    items = [i for i in statefile.read(RECENT_PATH, [], _HAPPENED) if not kind or i["kind"] == kind]
     return items[-limit:][::-1]
 
 

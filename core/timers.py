@@ -26,8 +26,7 @@ def _path():
 
 def load() -> list[dict]:
     from core import statefile
-    data = statefile.read(_path(), [])
-    return sorted((t for t in data if isinstance(t, dict) and isinstance(t.get("end"), (int, float)) and t.get("name")), key=lambda t: t["end"])
+    return sorted(statefile.read(_path(), [], [{"name": statefile.Must(""), "end": statefile.Must(0.0), "length": 0.0}]), key=lambda t: t["end"])
 
 
 def _save(items: list[dict]) -> None:
@@ -61,10 +60,13 @@ def start(seconds: float, name: str = "", now: float | None = None) -> dict:
 
 
 def cancel(name: str = "") -> list[str]:
+    from core.turkish import find, fold
     with _wake:
-        items, q = load(), name.casefold().strip()
-        exact = [t for t in items if t["name"].casefold() == q]
-        hit = items if not q else exact or [t for t in items if q in t["name"].casefold()]
+        items, q = load(), fold(name)
+        q = "" if q in ("hepsi", "hepsini", "tumu", "tumunu", "all") else q
+        exact = [t for t in items if fold(t["name"]) == q]
+        near = find(name, [t["name"] for t in items]) if q else []
+        hit = items if not q else exact or [t for t in items if q in fold(t["name"])] or [t for t in items if t["name"] in near]
         if hit:
             _save([t for t in items if t not in hit])
             _wake.notify_all()

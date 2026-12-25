@@ -11,6 +11,7 @@ from core.swallowed import note as _swallowed
 
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -51,12 +52,26 @@ def _save(items: list[dict]) -> None:
     os.replace(tmp, PATH)
 
 
+_NOT_THE_CALL = re.compile(r"internet|bağlant|connect|network|unreachable|zaman aşımı|time[d]? ?out|anahtar|api key|onay|reddet|denied|permission|izin|"
+                           r"meşgul|busy|kota|quota|limit|\b(?:401|403|429|5\d\d)\b|kurulu değil|not installed", re.I)
+_NOT_THERE = re.compile(r"bulunamad|bulamad|not found|no such|yok\b", re.I)
+
+
+def _alike(bad: dict, good: dict) -> bool:
+    """"spotfy" and "Spotify": the same thing meant, written wrongly the first time. "Ahmet" and "Ayşe" are two requests."""
+    from difflib import SequenceMatcher
+    other = [k for k in {**bad, **good} if bad.get(k) != good.get(k)]
+    return bool(other) and all(SequenceMatcher(None, str(bad.get(k, "")).lower(), str(good.get(k, "")).lower()).ratio() > 0.6 for k in other)
+
+
 def record(tool: str, args: dict | None, ok: bool, result: str = "", now: float | None = None) -> dict | None:
     """Note one call. Returns the lesson when this success fixes a recent failure."""
     if tool in SKIP:
         return None
     now = now or time.time()
     a = _short(args)
+    if not ok and _NOT_THE_CALL.search(str(result)[:300]):
+        return None                          # nothing wrong with how it was called: another city would not have cured the missing internet
     with _lock:
         if not ok:
             first = next((l for l in str(result).splitlines() if l.strip()), "")[:200]
@@ -64,6 +79,8 @@ def record(tool: str, args: dict | None, ok: bool, result: str = "", now: float 
             return None
         fail = _last_fail.pop(tool, None)
         if not fail or now - fail["t"] > WINDOW or fail["args"] == a:
+            return None
+        if _NOT_THERE.search(fail["error"]) and not _alike(fail["args"], a):
             return None
         lesson = {"tool": tool, "bad": fail["args"], "good": a, "error": fail["error"],
                   "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(now))}

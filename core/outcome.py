@@ -89,12 +89,45 @@ def result_text(action: str, value: Any) -> str:
                           'Inspect the resulting state before deciding whether to retry',
                           verified=False, retry_automatically=False)
     if isinstance(value, str):
-        return value
+        return plain_reason(value)
     try:
         return json.dumps(value, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError):
         return unverified(action, 'the tool returned an unsupported result; inspect state before retrying',
                           verified=False, retry_automatically=False)
+
+
+# What a computer says when something fails, and the same thing for a person. Order matters: the most exact first.
+_FAILED_START = re.compile(r"status=failed|\[?failed|could not|cannot |error|failed|.{0,40}(?:failed|alınamadı|ulaşamadım|ulaşılamadı|çalışmadı|yapılamadı|açılamadı|okunamadı|tamamlanamadı)[:. ]",
+                           re.IGNORECASE)
+_NAMED = r"(?::? ?'(?P<name>[^'\n]{1,260})'(?: -> '[^'\n]{1,260}')?)?"
+_REASONS = tuple((re.compile(rx, re.IGNORECASE), said) for rx, said in (
+    (r"<urlopen error \[Errno (?:-2|-3|11001|11002|11004)\][^>]*>|\[Errno (?:-2|-3|11001|11002|11004)\][^\n\"]*|getaddrinfo failed|HTTPS?ConnectionPool\([^\n]*?(?:NameResolutionError|getaddrinfo)[^\n\"]*",
+     "internete ulaşılamadı (bağlantı yok ya da adres bulunamadı)"),
+    (r"<urlopen error (?:\[(?:Errno|WinError) (?:111|61|10061)\])[^>]*>|\[(?:Errno|WinError) (?:111|61|10061)\][^\n\"]*", "karşı taraf bağlantıyı kabul etmedi (program ya da cihaz kapalı olabilir)"),
+    (r"<urlopen error (?:_ssl\.c[^>]*|The read operation|)\s*timed out>|(?:The read operation |HTTPS?ConnectionPool\([^\n]*?)(?:timed out|Read timed out)[^\n\"]*|\[(?:Errno|WinError) (?:110|10060)\][^\n\"]*",
+     "zamanında cevap gelmedi"),
+    (r"\[WinError (?:32|33)\][^\n]*?" + _NAMED + r"$", "{name} başka bir programda açık; orada kapatıp yeniden dene"),
+    (r"\[(?:Errno 13|WinError 5)\] ?(?:Permission denied|Access is denied|Erişim engellendi)?" + _NAMED, "{name} için izin yok ya da dosya başka bir programda açık"),
+    (r"\[(?:Errno 28|WinError 112)\][^\n\"]*", "disk dolu; yer açıp yeniden dene"),
+    (r"\[(?:Errno 2|WinError [23])\] ?(?:No such file or directory|The system cannot find the (?:file|path) specified|Sistem belirtilen (?:dosyayı|yolu) bulamıyor)?" + _NAMED, "{name} bulunamadı"),
+    (r"\[(?:Errno 21|Errno 20|WinError 267)\] ?(?:Is a directory|Not a directory|The directory name is invalid)?" + _NAMED, "{name} bir dosya değil, klasör"),
+    (r"\[(?:Errno 36|WinError 206)\][^\n\"]*", "dosya adı ya da yolu çok uzun"),
+))
+
+
+def plain_reason(text: str) -> str:
+    """A failure with the computer's own words in it ("[WinError 32] …", "<urlopen error …>") → the cause a person can act
+    on. Only what reports a failure is touched: a log file that was read out keeps every character."""
+    if len(text) > 1500 or not ("rrno" in text or "Error" in text or "urlopen" in text or "getaddrinfo" in text or "timed out" in text) \
+            or not _FAILED_START.match(text):
+        return text
+    for rx, said in _REASONS:
+        def put(m, said=said):
+            name = (m.groupdict().get("name") or "").replace("\\\\", "\\").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            return said.replace("{name}", name or "dosya ya da program")
+        text = rx.sub(put, text)
+    return text
 
 
 def _render(value: Any) -> str:
@@ -151,6 +184,13 @@ def failed(action: str, reason: str, /, **facts: Any) -> str:
         " -- This did NOT happen. Tell the user so in their own language, with "
         "the reason. Do not claim any part of it succeeded."
     )
+
+
+def crashed(action: str, exc: BaseException) -> str:
+    """The tool itself broke. What it had done until then is not known, so neither success nor a clean failure is claimed."""
+    return _line(FAILED, action, {"reason": plain_reason("failed: " + (str(exc) or type(exc).__name__)).removeprefix("failed: ")[:200], "tool": "broke off halfway"}) + (
+        " -- Do NOT say it is done: it stopped in the middle. Tell the user in one plain sentence in their own language, without the "
+        "error's own words, and offer to try again or another way.")
 
 
 def started(action: str, /, **facts: Any) -> str:
@@ -248,6 +288,19 @@ def untrusted(source: str, content: str) -> str:
     text = text.replace("<<<UNTRUSTED", "<<<UNTRUSTED-ESCAPED")
     label = re.sub(r"[^a-z0-9_-]", "", str(source or "external").lower())[:24]
     return f"{_OPEN.format(source=label or 'external')}\n{text}\n{_CLOSE}"
+
+
+def clip(text: str, most: int) -> str:
+    """The first `most` characters; a block of outside text that is cut through is closed again. An open marker would make
+    everything after it look like that text — FRIDAY's own instructions included — and core/provenance.py would not see it."""
+    text = str(text or "")
+    if len(text) <= most:
+        return text
+    kept = text[:most]
+    at = kept.rfind("<<<")                                  # cut in the middle of a marker: the half goes
+    if at >= 0 and ">>>" not in kept[at:] and (_OPEN[:12].startswith(kept[at:at + 12]) or _CLOSE.startswith(kept[at:])):
+        kept = kept[:at]
+    return kept.rstrip() + " …" + (f"\n{_CLOSE}" if kept.count("<<<UNTRUSTED source=") > kept.count(_CLOSE) else "")
 
 
 _WRAP_RE = re.compile(r"<<<UNTRUSTED source=[^>]*>>>\n?(.*?)\n?<<<END UNTRUSTED>>>",

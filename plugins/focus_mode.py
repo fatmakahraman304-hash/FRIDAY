@@ -68,6 +68,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 player.show_hud({"id": "focus", "kind": "info", "title": "ODAK MODU", "icon": "◔",
                                  "value": "BİTTİ", "detail": "kapatıldı", "state": "ok"})
             return "Odak modu kapatıldı." if done else "Zaten açık bir odak yoktu."
+        if act != "start":                                    # a step it does not have starts nothing
+            return "start, status ya da stop."
         kit.cancel(SOURCE, st.get("shared", []))
         task = str(p.get("task") or "").strip()[:80]
         phases = plan(p.get("minutes") or 25, p.get("break_minutes"), p.get("cycles") or 1, now, task)

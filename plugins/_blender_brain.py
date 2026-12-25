@@ -282,7 +282,7 @@ x = width left→right, y = depth, FRONT facade faces -y; rects are [x0, y0, x1,
  "windows": {"width": 1.2–1.6, "height": 1.4–1.6, "sill": 0.9, "spacing": 2.8–3.6, "sides": ["front","back","left","right"]},
  "entrance": {"side": "front", "x": 0.0, "width": 1.2–2.0, "height": 2.3–2.6, "canopy": true},
  "balconies": {"side": "front", "width": 3–4, "depth": 1.2–1.6, "from_floor": 1, "positions": [x, ...], "rail": "glass"|"metal"},
- "stairs": {"rect": [...]},                                  # required when floors > 1; ≥ 1.2 m × 2.6 m
+ "stairs": {"rect": [...]},                                  # required when floors > 1; ≥ 1.2 m × 2.6 m; see "Moving through it"
  "roof": {"type": "gable"|"hip"|"flat", "pitch": 25–40, "overhang": 0.3–0.7},
  "style": {"facade": "plaster"|"brick"|"stone", "facade_color": [r,g,b], "base_color": [r,g,b], "roof_color": [r,g,b],
            "frame_color": [r,g,b], "door_color": [r,g,b]},
@@ -325,6 +325,14 @@ read the photo and turn what you see into these fields):
  (a reference photo that shows them counts as asking).
 Gable and hip roofs need right-angled outlines on the top floor (a curved or angled top floor gets a flat roof).
 Rooms stay rectangles inside the outer walls of their floor.
+Moving through it — inner doors are placed by the engine (near a corner, opening into the room, clear of the stair), from
+the entrance inwards along rooms that touch; so the rooms must touch the right ones:
+ every bedroom, bathroom and WC shares ≥ 1.0 m of wall with a hall, corridor or antre (name them "Hol", "Koridor",
+ "Antre"), never only with a kitchen or another bedroom (an "Ebeveyn banyosu" or "Giyinme odası" beside its bedroom is
+ fine); the stair stands INSIDE a hall that reaches ≥ 1.2 m beyond its first step (it starts at the low-y end, at the
+ low-x end when it is longer in x), on every floor; a flat is named "Daire A …" and has its own hall touching the stair hall.
+ Only when the user speaks of an inner door: "doors": [{"rooms": ["Salon", "Hol"], "kind": "door"|"double"|"sliding"|
+ "opening" (no leaf)|"none" (no door between them), "width": 0.9, "into": "Salon", "floor": 0, "at": 0–1 along the wall}]
 Omit "balconies" entirely when there are none; omit "stairs" only for one floor.
 THE USER DESIGNS. Include ONLY what the user asked for plus what the building structurally needs (outer walls, slabs,
 an entrance, windows, stairs between floors). Never add balconies, pools, gardens, fences, decorations, extra floors or
@@ -556,6 +564,12 @@ def edit_plan(plan: dict, instruction: str) -> dict:
         if not rest:
             return plan
         instruction = rest
+    doors = tr.door_wish(instruction, plan)                  # one inner door: arithmetic too
+    if doors is not None:
+        return _checked(instruction, doors, keep=plan)
+    seen = tr.view_wish(instruction, plan)                   # the same building, pictured another way
+    if seen is not None:
+        return _checked(instruction, seen, keep=plan)
     ask = (f"{PLAN_DOC}\n\nCurrent building plan:\n{json.dumps(plan, ensure_ascii=False)}\n\n"
            f"The user says: {instruction}\n"
            "Apply exactly this change and keep EVERYTHING else identical (same sizes, rooms, names, extras, style). "
@@ -567,6 +581,51 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     if back:
         print("[Mimari] İstenmeyen değişiklik geri alındı: " + ", ".join(back))
     return _checked(instruction, new, keep=plan)
+
+
+INNER_DOOR = re.compile(r"\b(?:kap[ıi]|gecis|geçiş|sürgülü|surgulu)", re.I)
+OTHER_DOOR = re.compile(r"\b(?:giriş|giris|dış|dis|balkon|garaj|bahçe|bahce|bina|sokak|teras)\s*(?:nin|nın|un|ün)?\s*kapı", re.I)
+
+
+def door_rule(plan, request, keep):
+    """New plans get their inner doors planned; a project drawn before that keeps its doors where the user saw them,
+    until the user speaks of them."""
+    if isinstance(plan, dict):
+        if keep is None or keep.get("door_rule") == 2 or (INNER_DOOR.search(request or "") and not OTHER_DOOR.search(request or "")):
+            plan["door_rule"] = 2
+        else:
+            plan.pop("door_rule", None)
+    return plan
+
+
+def door_problems(plan) -> list[str]:
+    """Rooms one can only reach through a bedroom or a kitchen, a stair with no floor before it."""
+    try:
+        from plugins._arch_layout import Building
+        return list(Building(dict(plan, door_rule=2)).door_notes)
+    except Exception as exc:
+        print(f"[Mimari] kapılar denetlenemedi: {exc}")
+        return []
+
+
+def _easier_to_walk(request, plan):
+    """One more look at a new plan whose rooms are awkward to reach; the better of the two is kept."""
+    from core import gemini
+    ways = door_problems(plan)
+    if not ways:
+        return plan
+    try:
+        better = gemini.as_json(f"{PLAN_DOC}\nUser request: {request}\nCurrent plan: {json.dumps(plan, ensure_ascii=False)}\n"
+                                "The sizes are right, but one cannot move through it well:\n- " + "\n- ".join(ways[:10]) +
+                                "\nMove only the walls between the rooms (keep the footprint, the floors, the rooms and their names, the style); "
+                                "add a hall or a corridor where one is missing. Return ONLY the whole plan JSON.", tier=gemini.SMART)
+        if isinstance(better, dict) and len(better.get("rooms") or []) >= len(plan.get("rooms") or []) - 1:
+            better, _fixed = fit_site_limits(door_rule(better, request, None))
+            if not check_plan(better) and len(door_problems(better)) < len(ways):
+                return better
+    except Exception as exc:
+        print(f"[Mimari] oda geçişleri iyileştirilemedi, ilk plan kaldı: {exc}")
+    return plan
 
 
 def fit_site_limits(plan):
@@ -619,21 +678,29 @@ def fit_site_limits(plan):
     return plan, notes
 
 
-def _checked(request, plan, keep=None):
-    from core import gemini
+def _checked(request, plan, keep=None, words=None):
+    """words: the texts whose figures of the parcel count as they are written; the request itself when there is no other material."""
+    from core import gemini, parcel
+    words = [request] if words is None else words
     if isinstance(plan, dict) and keep is not None:           # never lose the user's decisions or extras by accident
         rules = list(dict.fromkeys((keep.get("user_rules") or []) + (plan.get("user_rules") or [])))
         if rules:
             plan["user_rules"] = rules
     for attempt in range(3):
+        for said in words if isinstance(plan, dict) else ():
+            if fixed := parcel.apply(plan, said):
+                print("[Mimari] Arsa, yazıldığı gibi: " + "; ".join(fixed))
+                notes = plan.get("notes") if isinstance(plan.get("notes"), list) else []
+                plan["notes"] = list(dict.fromkeys([*notes, "Arsa, yazıldığı gibi: " + "; ".join(fixed)]))
         plan, fixed = fit_site_limits(plan)
         if fixed:
             print("[Mimari] Arsa sınırına uydurdum: " + "; ".join(fixed))
             if isinstance(plan, dict):
                 plan.setdefault("notes", []).append("Arsa sınırı: " + "; ".join(fixed))
+        plan = door_rule(plan, request, keep)
         bad = check_plan(plan)
         if not bad:
-            return plan
+            return _easier_to_walk(request, plan) if keep is None else plan
         if not isinstance(plan, dict):
             correction = ("Önceki yanıt geçerli bir bina planı JSON NESNESİ değildi. "
                           "Dizi, metin, null veya açıklama döndürme; tek bir {...} nesnesi döndür. "
@@ -644,7 +711,7 @@ def _checked(request, plan, keep=None):
                   f"Previous plan: {json.dumps(plan, ensure_ascii=False)}\n"
                   "Problems:\n- " + "\n- ".join(bad) +
                   "\nReturn ONLY one complete JSON object, not an array or markdown.")
-        plan = gemini.as_json(prompt, tier=gemini.SMART)
+        plan = door_rule(gemini.as_json(prompt, tier=gemini.SMART), request, keep)
     bad = check_plan(plan)
     if bad:
         if not isinstance(plan, dict):

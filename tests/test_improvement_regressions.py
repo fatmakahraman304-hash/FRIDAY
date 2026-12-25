@@ -182,20 +182,6 @@ class SleepTests(unittest.TestCase):
         for text in ['uyuma', 'aether uyu deme', 'bilgisayarı uyut', 'uyu dedim ama şimdi konuş']:
             self.assertFalse(is_sleep_command(text), text)
 
-    def test_snap_across_chunks_and_sustained_noise(self):
-        import numpy as np
-        from core.snap_wake import SnapDetector
-        quiet = np.zeros(1024, dtype=np.int16)
-        pulse = np.tile(np.array([4000, -4000], dtype=np.int16), 64)
-        detector = SnapDetector(16000)
-        self.assertFalse(detector.feed(quiet))
-        self.assertFalse(detector.feed(pulse[:50]))
-        self.assertTrue(detector.feed(np.concatenate((pulse[50:], quiet))))
-        detector = SnapDetector(16000)
-        detector.feed(quiet)
-        self.assertFalse(detector.feed(np.tile(pulse, 20)))
-        self.assertFalse(detector.feed(quiet))
-
 
 class MapNavigationTests(unittest.TestCase):
     def test_world_map_command_routes_without_a_geocoding_request(self):

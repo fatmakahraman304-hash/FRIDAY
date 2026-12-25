@@ -34,7 +34,8 @@ final class Phone {
                 + "Ayarlar → Uygulamalar → FRIDAY Alıcı → İzinler'den aç.";
     }
 
-    /** "annem", "Ahmet", "0532…" → a number to dial, or null. */
+    /** "annem", "Ahmet", "0532…" → {name, number}; null when nobody fits; {null, "Mehmet Kaya, Mehmet Demir"} when several
+     *  people fit equally: the wrong one must not be rung. */
     static String[] resolve(Context c, String who) {
         String w = who == null ? "" : who.trim();
         String digits = w.replaceAll("[^0-9+]", "");
@@ -42,6 +43,7 @@ final class Phone {
         if (w.isEmpty() || !has(c, Manifest.permission.READ_CONTACTS)) return null;
         String[] best = null;
         int bestScore = 0;
+        java.util.LinkedHashSet<String> equal = new java.util.LinkedHashSet<>();
         for (String q : candidates(w)) {
             Uri uri = Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(q));
             try (Cursor cur = c.getContentResolver().query(uri, new String[]{
@@ -53,12 +55,13 @@ final class Phone {
                     String n = name == null ? "" : name.toLowerCase(TR);
                     int score = n.equals(q.toLowerCase(TR)) ? 3 : n.startsWith(q.toLowerCase(TR)) ? 2 : 1;
                     if (cur.getInt(2) == 1) score++;
-                    if (score > bestScore) { bestScore = score; best = new String[]{name, num}; }
+                    if (score > bestScore) { bestScore = score; best = new String[]{name, num}; equal.clear(); }
+                    if (score == bestScore) equal.add(name == null ? num : name);
                 }
             } catch (Exception ignored) { }
             if (best != null) break;
         }
-        return best;
+        return equal.size() > 1 ? new String[]{null, android.text.TextUtils.join(", ", new ArrayList<>(equal).subList(0, Math.min(5, equal.size())))} : best;
     }
 
     /** Turkish endings: "annemi" / "Ahmet'i" / "babamı" → also try "annem", "Ahmet", "babam". */
@@ -82,6 +85,7 @@ final class Phone {
                     ? "Rehberde '" + who + "' bulamadım. Adını rehberdeki gibi söyle ya da numarayı ver."
                     : need("rehber");
         }
+        if (hit[0] == null) return "Hangisini arayayım? " + hit[1] + ". Aramadım.";
         Intent i = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(hit[1]))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         new DeviceOps(c).launcher().startActivity(i);
         return hit[0].equals(hit[1]) ? hit[1] + " aranıyor." : hit[0] + " aranıyor (" + hit[1] + ").";
@@ -132,6 +136,7 @@ final class Phone {
         if (!has(c, Manifest.permission.SEND_SMS)) return need("SMS");
         String[] hit = resolve(c, who);
         if (hit == null) return "Kime göndereceğimi bulamadım: " + who;
+        if (hit[0] == null) return "Hangisine göndereyim? " + hit[1] + ". Göndermedim.";
         try {
             SmsManager sm = SmsManager.getDefault();
             ArrayList<String> parts = sm.divideMessage(text.trim());

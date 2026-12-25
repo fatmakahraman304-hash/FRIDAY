@@ -6,6 +6,7 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 
+from core import outcome
 from core.routines.desktop import engine
 from memory.config_manager import CONFIG_DIR
 
@@ -102,7 +103,7 @@ def show_report(player):
     if player:
         player.show_content("Sabah brifingi", report)
     else:
-        return report
+        return outcome.untrusted("web", report)              # it quotes the pages it found
     return "Son gece mesaisi raporu hazır."
 
 

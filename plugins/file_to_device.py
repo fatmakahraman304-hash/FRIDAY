@@ -26,10 +26,11 @@ SKIP_DIRS = {"node_modules", ".git", "__pycache__", "AppData", ".venv", "venv"}
 
 
 def roots() -> list[Path]:
+    from core import places
     home = Path.home()
     out = []
-    for sub in ("Desktop", "Masaüstü", "Downloads", "İndirilenler", "Documents", "Belgeler", "Pictures", "Resimler", "OneDrive/Desktop", "OneDrive/Masaüstü"):
-        p = home / sub
+    for p in (*(places.known(k) for k in ("desktop", "downloads", "documents", "pictures")),
+              *(home / sub for sub in ("Desktop", "Masaüstü", "Downloads", "İndirilenler", "Documents", "Belgeler", "Pictures", "Resimler", "OneDrive/Desktop", "OneDrive/Masaüstü"))):
         if p.is_dir() and p not in out:
             out.append(p)
     return out
@@ -37,12 +38,16 @@ def roots() -> list[Path]:
 
 def find_file(name: str, where: list[Path], depth: int = 2) -> Path | None:
     """Exact name first, then the newest file whose name contains every word."""
-    q = (name or "").casefold().strip()
+    from core import places
+    from core.turkish import fold
+    q = fold(name)
     if not q:
         return None
-    direct = Path(name).expanduser()
-    if direct.is_file():
-        return direct
+    direct = places.path(name)                    # "masaüstü/plan.pdf" as well as a full path
+    if direct.is_absolute():
+        if direct.is_file():
+            return direct
+        q = fold(direct.name)
     words = [w for w in q.replace("_", " ").replace("-", " ").split() if w]
     exact, partial = [], []
     for root in where:
@@ -52,7 +57,7 @@ def find_file(name: str, where: list[Path], depth: int = 2) -> Path | None:
             if len(Path(dirpath).parts) - base >= depth:
                 dirs[:] = []
             for f in files:
-                fl = f.casefold()
+                fl = fold(f)
                 p = Path(dirpath) / f
                 if fl == q or Path(fl).stem == q:
                     exact.append(p)

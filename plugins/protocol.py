@@ -11,6 +11,7 @@ telefonda kaydedilen bir protokolü bilgisayar da bilir; web uygulamasındaki
 PROTOCOLS). İleride akıllı ampul/priz eklenince adımlara onlar da yazılır.
 """
 from core.swallowed import note as _swallowed
+from core.turkish import upper
 
 PLUGIN = {
     "name": "protocol",
@@ -69,7 +70,7 @@ _ALIASES = {"günaydın": "sabah", "sabah": "sabah", "çalış": "çalışma", "
 
 
 def _norm(name: str) -> str:
-    n = " ".join(str(name or "").casefold().replace("protokolü", "").replace("protokol", "")
+    n = " ".join(str(name or "").replace("İ", "i").replace("I", "ı").casefold().replace("protokolü", "").replace("protokol", "")
                  .replace("moduna", "").replace("modu", "").split())
     return n.strip(" -:")
 
@@ -92,10 +93,12 @@ def find(name: str) -> tuple[str, list[str]] | None:
     saved = _saved()
     if n in saved:
         return n, saved[n]
+    from core import turkish
+    near = turkish.find(n, saved)
     for key, steps in saved.items():
-        if n in key or key in n:
+        if n in key or key in n or near == [key]:
             return key, steps
-    base = _ALIASES.get(n) or next((v for k, v in _ALIASES.items() if k in n), None)
+    base = _ALIASES.get(n) or next((v for k, v in _ALIASES.items() if turkish.fold(k) in turkish.fold(n)), None)
     if base:
         return base, saved.get(base) or DEFAULTS[base]
     return None
@@ -126,6 +129,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 mm.forget(PREFIX + key, "preferences")
                 return f"'{key}' protokolü silindi." + (" Hazır sürümü yine kullanılabilir." if key in DEFAULTS else "")
             return "Böyle kayıtlı bir protokol yok."
+        if action != "run":
+            return "run, list, save ya da delete."
         hit = find(name)
         if not hit:
             return (f"'{name}' diye bir protokol yok. Var olanlar: {', '.join(dict.fromkeys(list(DEFAULTS) + list(_saved())))}. "
@@ -133,11 +138,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         key, steps = hit
         if player:
             try:
-                player.write_log(f"FRIDAY: {key.upper()} PROTOKOLÜ başladı")
+                player.write_log(f"FRIDAY: {upper(key)} PROTOKOLÜ başladı")
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
-        return (f"{key.upper()} PROTOKOLÜ BAŞLADI. Şimdi bu adımları sırayla, kendi araçlarınla yap; "
+        return (f"{upper(key)} PROTOKOLÜ BAŞLADI. Şimdi bu adımları sırayla, kendi araçlarınla yap; "
                 f"yapamadığın adımı atla ve sonunda kullanıcıya ne yaptığını kısaca söyle:\n{numbered}")
     except Exception as exc:
         return f"Protokol çalıştırılamadı: {exc}"

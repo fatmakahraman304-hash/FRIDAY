@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.turkish import upper
 from gui.theme import (
     API_FILE,
     APP_PROTOCOL,
@@ -88,7 +89,7 @@ from gui.providers_panel import (
 )
 
 
-from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
+from gui.style import DISPLAY_CSS, at_least, btn_css, hud_font, px_font, scroll_css
 from gui.location_map import LocationPanel
 from gui.widgets import (ArcLogo, CommandFrame, DataRow, DockBar, DockDivider, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
@@ -129,6 +130,7 @@ class MainWindow(QMainWindow):
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
+    _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
@@ -194,6 +196,7 @@ class MainWindow(QMainWindow):
         self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by FridayLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
+        self.skydive_toggle    = None   # callable: () -> None — Skydive on or off
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
@@ -457,6 +460,7 @@ class MainWindow(QMainWindow):
         self._ar_cmd_sig.connect(self._ar_command)
         self._debate_sig.connect(self._debate_command)
         self._agent_window_sig.connect(self._step_aside)
+        self._skydive_sig.connect(self._skydive_cmd)
         self._agent_overlay_sig.connect(self._agent_overlay_cmd)
         try:
             from gui.click_fx import reveal as _reveal
@@ -523,6 +527,8 @@ class MainWindow(QMainWindow):
         sc_holo = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
         sc_holo.activated.connect(lambda: self._holo_desk_command({"params":{"mode":"open"}}))
 
+        if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
+            QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
         self._studio_shortcut = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
         self._studio_shortcut.activated.connect(self._open_thinking_studio)
 
@@ -1455,8 +1461,8 @@ class MainWindow(QMainWindow):
                 launcher.write_text(
                     "#!/usr/bin/env bash\n"
                     f'cd "{script.parent}"\n'
-                    f'exec "{python}" "{script}"\n'
-                )
+                    f'exec "{python}" "{script}"\n',
+                encoding="utf-8")
                 launcher.chmod(launcher.stat().st_mode
                                | _stat.S_IEXEC | _stat.S_IXGRP | _stat.S_IXOTH)
 
@@ -1472,8 +1478,8 @@ class MainWindow(QMainWindow):
                     '  <key>CFBundleName</key><string>FRIDAY</string>\n'
                     '  <key>CFBundlePackageType</key><string>APPL</string>\n'
                     '  <key>CFBundleVersion</key><string>1.0</string>\n'
-                    '</dict></plist>\n'
-                )
+                    '</dict></plist>\n',
+                encoding="utf-8")
 
                 # Optional: copy icon as .icns (skip silently if Pillow is missing)
                 try:
@@ -1482,14 +1488,14 @@ class MainWindow(QMainWindow):
                     PIL.Image.open(ico_path).save(icns, format="ICNS")
                     # Inject icon reference into plist
                     plist = app / "Contents" / "Info.plist"
-                    txt = plist.read_text()
+                    txt = plist.read_text(encoding="utf-8")
                     plist.write_text(
                         txt.replace(
                             '</dict></plist>',
                             '  <key>CFBundleIconFile</key>'
                             '<string>AppIcon</string>\n</dict></plist>\n',
-                        )
-                    )
+                        ),
+                    encoding="utf-8")
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)  # icon is optional
 
@@ -1516,8 +1522,8 @@ class MainWindow(QMainWindow):
                     "Type=Application\n"
                     "Terminal=false\n"
                     "Categories=Utility;\n"
-                    + icon_line
-                )
+                    + icon_line,
+                encoding="utf-8")
                 desk.chmod(desk.stat().st_mode | 0o755)
 
             self._log.append_log("SYS: Desktop shortcut created.")
@@ -1551,12 +1557,7 @@ class MainWindow(QMainWindow):
         cw = self.centralWidget()
         self._place_setup_overlay()
         if self._remote_overlay and self._remote_overlay.isVisible():
-            ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
-            self._remote_overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
+            self._remote_overlay.place()
         if self._customize_overlay and self._customize_overlay.isVisible():
             ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
             self._customize_overlay.setGeometry(
@@ -1873,7 +1874,7 @@ class MainWindow(QMainWindow):
 
     def _build_rose_navigation(self, central):
         """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo on the
-        left; microphone, stop, controls, Satranç, Denetim, Ayarlar on the right. The
+        left; microphone, stop, Skydive, controls, Satranç, Denetim, Ayarlar on the right. The
         two groups get the same fixed width so the command line is exactly centred."""
         row, s = self._dock_row, self._BAR_BTN
         dock = self._dock
@@ -1917,9 +1918,9 @@ class MainWindow(QMainWindow):
 
         left = group([self._rose_home_btn, self._chat_btn, self._sys_btn, self._cc_btn,
                       self._earth_btn, self._holo_btn], "right")
-        right = group([self._mute_btn, self._interrupt_btn, self._ctrl_btn, self._chess_btn,
+        right = group([self._mute_btn, self._interrupt_btn, self._skydive_btn, self._ctrl_btn, self._chess_btn,
                        self._audit_btn, self._rose_settings_btn], "left")
-        side = 50 + 5 * s + 5 * 6                        # the wider group (it has the round mic)
+        side = 50 + 6 * s + 6 * 6                        # the wider group (it has the round mic)
         for g in (left, right):
             g.setFixedWidth(side)
         self._dock_groups = (left, right)
@@ -1942,7 +1943,7 @@ class MainWindow(QMainWindow):
             g.layout().setSpacing(gap)
             for b in g.findChildren(IconButton):
                 b.setFixedSize(mic if b is self._mute_btn else s, mic if b is self._mute_btn else s)
-        side = mic + 5 * s + 5 * gap
+        side = mic + 6 * s + 6 * gap
         for g in groups:
             g.setFixedWidth(side)
         self._dock_side_w = side
@@ -2255,10 +2256,10 @@ class MainWindow(QMainWindow):
         os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
         self._row_uptime = DataRow("ÇALIŞMA SÜRESİ", "--:--", "GREEN")
         self._row_proc = DataRow("SÜREÇLER", "--")
-        self._row_net = DataRow("AĞ", "--")
+        self._row_net = DataRow("Ağ", "--")
         self._row_os = DataRow("SİSTEM", os_name)
         self._row_engine = DataRow("MOTOR", "--", "PRI")
-        self._row_voice = DataRow("SES", "--")
+        self._row_voice = DataRow("Ses", "--")
         for row in (self._row_uptime, self._row_proc, self._row_net, self._row_os,
                     self._row_engine, self._row_voice):
             stp.body.addWidget(row)
@@ -2342,11 +2343,11 @@ class MainWindow(QMainWindow):
         self._tasks_panel.body.addWidget(self._tasks_stack)
 
         self._panel_switch = QPushButton("Görevler")
-        self._panel_switch.setFixedSize(84, 24)
         self._panel_switch.setFont(px_font(11, QFont.Weight.DemiBold))
         self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
+        at_least(self._panel_switch, 84, 24)
         self._panel_switch.clicked.connect(self._flip_tasks_panel)
         self._tasks_panel.add_header_widget(self._panel_switch)
         lay.addWidget(self._tasks_panel, stretch=1)
@@ -2557,6 +2558,10 @@ class MainWindow(QMainWindow):
         self._ctrl_btn.setCheckable(True)
         self._ctrl_btn.setToolTip("Kontroller — her gün kullanılan anahtarlar")
         self._ctrl_btn.clicked.connect(self._toggle_controls)
+        self._skydive_btn = IconButton("pointer", s, "", "ACC")
+        self._skydive_btn.setToolTip("Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]")
+        self._skydive_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._skydive_btn.clicked.connect(self._open_skydive)
         return dock
 
     def _build_quick_drawer(self) -> QWidget:
@@ -3056,7 +3061,7 @@ class MainWindow(QMainWindow):
         # dash is a search or a name in the user's language, and str.upper()
         # applies English rules to it (Turkish "istanbul" -> "ISTANBUL").
         label, dash, rest = str(title or "").partition(" — ")
-        self._content_title_lbl.setText((label.upper() + dash + rest)[:48])
+        self._content_title_lbl.setText((upper(label) + dash + rest)[:48])
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
         self._content_display.setPlainText(text)
         self._content_display.moveCursor(
@@ -3169,6 +3174,49 @@ class MainWindow(QMainWindow):
             done = data.get("done")
             if done is not None:
                 done.set()                       # the worker may wait for the overlay to be gone
+
+    def _skydive_cmd(self, command: str, data):
+        """Slot — Skydive: its panel, its marks, and this window out of the way while it is open."""
+        data = dict(data) if isinstance(data, dict) else {}
+        done = data.pop("done", None)
+        try:
+            desk = getattr(self, "_skydive", None)
+            if desk is None:
+                if command != "open":
+                    return
+                from gui.skydive import SkyDesk
+                desk = self._skydive = SkyDesk()
+
+                def later(fn, *args):                      # the session writes settings and may ask: never on the Qt thread
+                    threading.Thread(target=fn, args=args, daemon=True, name="skydive-panel").start()
+
+                def session(do):
+                    from core import skydive
+                    s = skydive.current()
+                    if s is not None:
+                        do(s)
+                desk.panel.on_text = lambda text: later(session, lambda s: s.tell(text))
+                desk.panel.on_stop = lambda: later(session, lambda s: s.halt())
+                desk.panel.on_close = lambda: later(session, lambda s: s.close())
+                desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
+                desk.panel.on_mic = self._toggle_mute
+            if command == "open":
+                self._skydive_hid = not self.isMinimized() and self.isVisible()
+                if self._skydive_hid:
+                    self._step_aside(True)
+                desk.panel.set_mic(not self._muted)
+            desk.command(command, data)
+            if command == "close" and getattr(self, "_skydive_hid", False):
+                self._skydive_hid = False
+                self._step_aside(False)
+        finally:
+            if done is not None:
+                done.set()
+
+    def _open_skydive(self):
+        """The dock button and Ctrl+Shift+Space: open it, or close it."""
+        if callable(self.skydive_toggle):
+            threading.Thread(target=self.skydive_toggle, daemon=True, name="skydive-toggle").start()
 
     def _step_aside(self, working: bool):
         """Slot — the screen agent is using the computer: minimise so FRIDAY's
@@ -3529,7 +3577,7 @@ class MainWindow(QMainWindow):
             "results": [],
             "answered": False,
         }
-        self._quiz_title_lbl.setText((topic or "SINAV").upper()[:48])
+        self._quiz_title_lbl.setText(upper(topic or "SINAV")[:48])
         self.hud.glance(0.0, -0.85, hold=1.3)
         self._reveal_below_hud(self._quiz_panel, 250)
         self._quiz_render()
@@ -3738,16 +3786,11 @@ class MainWindow(QMainWindow):
         if self._remote_overlay:
             self._remote_overlay._do_close()
         cw  = self.centralWidget()
-        ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
         ov  = RemoteKeyOverlay(url, key, auto_login_url=auto, manual_url=manual,
                                expiry_secs=600, parent=cw,
                                bind_error=berr)
         ov.set_new_key_callback(self.on_remote_clicked)
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
+        ov.place()
         ov.closed.connect(lambda: setattr(self, '_remote_overlay', None))
         ov.show()
         self._remote_overlay = ov
@@ -3835,8 +3878,8 @@ class MainWindow(QMainWindow):
                         f'    <string>{script}</string>\n'
                         '  </array>\n'
                         '  <key>RunAtLoad</key><true/>\n'
-                        '</dict></plist>\n'
-                    )
+                        '</dict></plist>\n',
+                    encoding="utf-8")
             else:
                 desk_dir = Path.home() / ".config" / "autostart"
                 desk_dir.mkdir(parents=True, exist_ok=True)
@@ -3850,8 +3893,8 @@ class MainWindow(QMainWindow):
                         f"Name={self._assistant_name}\n"
                         f"Exec={sys.executable} {script}\n"
                         "Type=Application\nTerminal=false\n"
-                        "X-GNOME-Autostart-enabled=true\n"
-                    )
+                        "X-GNOME-Autostart-enabled=true\n",
+                    encoding="utf-8")
             enabled = not currently_on
             self._update_autostart_btn(enabled)
             self._log.append_log(
@@ -4113,6 +4156,7 @@ class MainWindow(QMainWindow):
         if self._customize_overlay:
             self._customize_overlay.hide()
         cw = self.centralWidget()
+        self._only_the_last(CustomizeOverlay)
         ov = CustomizeOverlay(
             cfg.get("assistant_name", "FRIDAY") or "FRIDAY",
             cfg.get("user_name", ""),
@@ -4188,6 +4232,13 @@ class MainWindow(QMainWindow):
         if voice_changed and self.on_voice_change:
             self.on_voice_change()
 
+    def _only_the_last(self, kind) -> None:
+        """Panels of this kind closed earlier are let go of, all but the last one, whose own background test may still answer it.
+        Every opening used to leave a whole hidden panel behind until FRIDAY was restarted."""
+        closed = [o for o in self.centralWidget().findChildren(kind, options=Qt.FindChildOption.FindDirectChildrenOnly) if not o.isVisible()]
+        for old in closed[:-1]:
+            old.deleteLater()
+
     def _centre_overlay(self, ov) -> None:
         """Place a floating overlay in the middle of the HUD and show it."""
         cw = self.centralWidget()
@@ -4203,6 +4254,7 @@ class MainWindow(QMainWindow):
     # ── Audio devices ────────────────────────────────────────────────────────
 
     def _open_audio_devices(self):
+        self._only_the_last(AudioDeviceOverlay)
         ov = AudioDeviceOverlay(parent=self.centralWidget())
         ov.picked.connect(self._on_audio_devices_applied)
         self._centre_overlay(ov)
@@ -4223,6 +4275,7 @@ class MainWindow(QMainWindow):
         to that is a line in the log rather than a traceback.
         """
         try:
+            self._only_the_last(ProvidersOverlay)
             ov = ProvidersOverlay(parent=self.centralWidget())
         except ImportError:
             self._log.append_log(
@@ -4286,6 +4339,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_manager(self):
         plugins = self.get_plugins() if self.get_plugins else []
         cw = self.centralWidget()
+        self._only_the_last(PluginManagerOverlay)
         ov = PluginManagerOverlay(plugins, parent=cw)
         ov.setGeometry(cw.rect())
         ov.show()
@@ -4294,6 +4348,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_settings(self):
         sections = self.get_plugin_settings() if self.get_plugin_settings else []
         cw = self.centralWidget()
+        self._only_the_last(PluginSettingsOverlay)
         ov = PluginSettingsOverlay(sections, parent=cw)
         ow = PluginSettingsOverlay._OW
         oh = min(560, cw.height() - 16)
@@ -4351,6 +4406,8 @@ class MainWindow(QMainWindow):
             return
         self._muted = muted
         self.hud.muted = muted
+        if getattr(self, "_skydive", None) is not None:
+            self._skydive.panel.set_mic(not muted)
         self._style_mute_btn()
         if muted:
             self._apply_state("MUTED")

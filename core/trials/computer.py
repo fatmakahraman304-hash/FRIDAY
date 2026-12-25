@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import types
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, approve, patch, picture, use
@@ -217,20 +218,31 @@ def _windows(_tmp):
 @trial("wifi_power", "sahte Windows komutu")
 def _wifi(_tmp):
     from plugins import pc_extra as pc
-    ran = []
+    ran, on, files = [], ["EvAgi"], []
 
     def sh(cmd, timeout=20):
         ran.append(cmd)
+        if "connect" in cmd:
+            if cmd[-1] == "name=Komşu" and not files:
+                return 1, "Belirtilen arabirimde atanmış böyle bir profil yok."
+            on[0] = cmd[-1][5:] if cmd[-1] != "name=Komşu" else ""
+        if "profile" in cmd:
+            path = Path(cmd[4].partition("=")[2])
+            files.append((path, path.read_text(encoding="utf-8")))
+        if cmd == ["shutdown", "/a"]:
+            return (0, "") if any("/s" in c for c in ran) else (pc.NOTHING_WAITING, "")
         if "interfaces" in cmd:
-            return 0, "    SSID                   : EvAgi\n    BSSID : aa\n    Sinyal                 : %91\n"
+            return 0, f"    Ad                     : Wi-Fi\n    SSID                   : {on[0]}\n    AP BSSID : aa:bb\n    Sinyal                 : %91\n"
         if "networks" in cmd:
             return 0, "SSID 1 : EvAgi\nSSID 2 : Ofis\n"
         return 0, ""
-    with patch.object(pc, "WIN", True), patch.object(pc, "_sh", sh):
-        need("EvAgi" in use("pc_extra", {"action": "wifi", "op": "status"}), "bağlı ağ okunamadı")
+    with patch.object(pc, "WIN", True), patch.object(pc, "_sh", sh), patch.object(pc, "JOIN_TRIES", 1):
+        need("EvAgi (%91)" in use("pc_extra", {"action": "wifi", "op": "status"}), "bağlı ağ okunamadı")
         need("Ofis" in use("pc_extra", {"action": "wifi", "op": "list"}), "ağlar listelenmedi")
-        use("pc_extra", {"action": "wifi", "op": "connect", "ssid": "Ofis"})
-        need(["netsh", "wlan", "connect", "name=Ofis"] in ran, "ağa bağlanılmadı")
+        need("bağlandı" in use("pc_extra", {"action": "wifi", "op": "connect", "ssid": "Ofis"}) and ["netsh", "wlan", "connect", "name=Ofis"] in ran, "ağa bağlanılmadı")
+        need("bağlanamadı" in use("pc_extra", {"action": "wifi", "op": "connect", "ssid": "Komşu", "password": "yanlisparola"}), "yanlış parolayla bağlandı dedi")
+        need(files and "yanlisparola" in files[0][1] and not files[0][0].exists(), "parolanın yazıldığı dosya geçici klasörde kaldı")
+        need("yok" in use("pc_extra", {"action": "power", "op": "cancel"}), "olmayan kapatmayı iptal ettim dedi")
         ran.clear()
         with approve(False):
             text = use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
@@ -238,7 +250,8 @@ def _wifi(_tmp):
         with approve():
             use("pc_extra", {"action": "power", "op": "shutdown", "minutes": 10})
         need(any("shutdown" in c and "600" in " ".join(c) for c in ran), f"onaylanan kapatma kurulmadı: {ran}")
-    return True, "ağ durumu, liste, bağlanma; kapatma ancak onayla ve 10 dakika sonraya kuruldu"
+        need("iptal edildi" in use("pc_extra", {"action": "power", "op": "cancel"}), "kurulan kapatma iptal edilmedi")
+    return True, "ağ durumu, liste, bağlanma; yanlış parolada bağlandı demedi, parola dosyada kalmadı; kapatma ancak onayla ve 10 dakika sonraya kuruldu, iptal edildi"
 
 
 @trial("desktop_tidy")
@@ -247,7 +260,7 @@ def _tidy(tmp):
     desk = tmp / "Masaüstü"
     desk.mkdir()
     for n in ("plan.pdf", "cephe.png", "notlar.txt", "maket.stl"):
-        (desk / n).write_text("x")
+        (desk / n).write_text("x", encoding="utf-8")
     wall = picture(tmp / "duvar.png")
     set_to = []
     with patch.object(d, "_get_desktop", lambda: desk), patch.object(d, "_read_current", lambda: str(set_to[-1]) if set_to else ""), \

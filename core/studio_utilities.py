@@ -18,7 +18,11 @@ def number(value):
     try:
         d = Decimal(raw)
     except InvalidOperation as exc:
-        raise ValueError("Geçersiz sayı.") from exc
+        from core.turkish import number as said                    # "1.250,50", "iki yüz elli", "%30"
+        n = said(raw)
+        if n is None:
+            raise ValueError("Geçersiz sayı.") from exc
+        d = Decimal(repr(n))
     if not d.is_finite() or abs(d) > Decimal("1e12") or (d and abs(d) < Decimal("1e-12")):
         raise ValueError("Sayı desteklenen aralık dışında.")
     return d
@@ -38,6 +42,10 @@ def sequence(value, limit=1000):
 
 
 def clean(d):
+    if d and len(d.normalize().as_tuple().digits) > 15:            # 27,777… never ends: twelve digits say it
+        with localcontext() as ctx:
+            ctx.prec = 12
+            d = +d
     return format(d.normalize(), "f") if d else "0"
 
 
@@ -50,19 +58,34 @@ UNITS = {
     "ml": ("volume", "0.001"), "l": ("volume", "1"),
     "s": ("time", "1"), "min": ("time", "60"), "h": ("time", "3600"),
     "day": ("time", "86400"), "m/s": ("speed", "1"), "km/h": ("speed", "0.2777777777777777777777777778"),
+    "m2": ("area", "1"), "cm2": ("area", "0.0001"), "km2": ("area", "1000000"), "ha": ("area", "10000"), "ft2": ("area", "0.09290304"),
+    "donum": ("area", "1000"), "kibris_donumu": ("area", "1337.803776"), "m3": ("volume", "1000"), "ton": ("mass", "1000000"),
+    "n": ("force", "1"), "kn": ("force", "1000"), "kgf": ("force", "9.80665"), "tf": ("force", "9806.65"),
+    "pa": ("pressure", "1"), "kpa": ("pressure", "1000"), "mpa": ("pressure", "1000000"), "kgf/cm2": ("pressure", "98066.5"),
 }
+_SAID = {"milimetre": "mm", "milim": "mm", "santimetre": "cm", "santim": "cm", "metre": "m", "kilometre": "km", "inc": "in", "inch": "in", "fit": "ft", "ayak": "ft", "mil": "mi", "gram": "g", "kilo": "kg",
+         "kilogram": "kg", "litre": "l", "mililitre": "ml", "saniye": "s", "dakika": "min", "saat": "h", "gun": "day", "metrekare": "m2", "santimetrekare": "cm2", "kilometrekare": "km2", "hektar": "ha",
+         "metrekup": "m3", "kibris donumu": "kibris_donumu", "kktc donumu": "kibris_donumu", "kg/cm2": "kgf/cm2", "celsius": "c", "santigrat": "c", "derece": "c", "fahrenheit": "f", "kelvin": "k",
+         "newton": "n", "kilonewton": "kn", "ton kuvvet": "tf"}
+
+
+def unit(name) -> str:
+    """"Metrekare", "m²", "santim" → m2, m2, cm"""
+    from core.turkish import fold
+    said = fold(name)
+    return _SAID.get(said, said)
 
 
 def convert(value, source, target):
     d = number(value)
-    a, b = str(source).strip().lower(), str(target).strip().lower()
+    a, b = unit(source), unit(target)
     if a in ("c", "f", "k") and b in ("c", "f", "k"):
         c = (d - 32) * 5 / 9 if a == "f" else d - Decimal("273.15") if a == "k" else d
         if c < Decimal("-273.15"):
             raise ValueError("Mutlak sıfırın altında sıcaklık.")
         return clean(c * 9 / 5 + 32 if b == "f" else c + Decimal("273.15") if b == "k" else c)
     if a not in UNITS or b not in UNITS or UNITS[a][0] != UNITS[b][0]:
-        raise ValueError("Bilinmeyen veya uyumsuz birim.")
+        raise ValueError(f"Bilinmeyen ya da birbirine çevrilemeyen birim: {source}, {target}.")
     return clean(d * Decimal(UNITS[a][1]) / Decimal(UNITS[b][1]))
 
 

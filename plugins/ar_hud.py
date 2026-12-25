@@ -6,6 +6,8 @@ from core.swallowed import note as _swallowed
 import threading
 import time
 
+from core.turkish import upper
+
 PLUGIN = {
     "name": "ar_hud",
     "description": (
@@ -55,18 +57,14 @@ def news_payload(query: str = "") -> dict:
     items = news.headlines(query, limit=15)
     cards = [{"meta": " · ".join(x for x in (it.get("source"), it.get("published")) if x),
               "title": it["title"], "body": ""} for it in items]
-    return {"title": "HABERLER" if not query else f"HABERLER · {query.upper()}",
+    return {"title": "HABERLER" if not query else f"HABERLER · {upper(query)}",
             "subtitle": f"{'Türkiye gündemi' if not query else 'Konu: ' + query} · {_now()} · {len(cards)} başlık",
             "pages": _pages(cards), "speak": f"{len(cards)} başlık var. İlki: {items[0]['title']}."}
 
 
 def _home_city() -> str:
-    try:
-        from memory.memory_manager import load_memory
-        city = (load_memory().get("identity") or {}).get("city") or {}
-        return str(city.get("value") if isinstance(city, dict) else city or "").strip()
-    except Exception:
-        return ""
+    from core.open_data import home_city
+    return home_city()
 
 
 def weather_payload(city: str = "") -> dict:
@@ -156,7 +154,7 @@ def custom_payload(title: str, items) -> dict:
              for i, t in enumerate(items or [], 1) if str(t).strip()]
     if not cards:
         raise ValueError("Gösterilecek madde yok.")
-    return {"title": (title or "FRIDAY").upper()[:40], "subtitle": f"{len(cards)} madde · {_now()}",
+    return {"title": upper(title or "FRIDAY")[:40], "subtitle": f"{len(cards)} madde · {_now()}",
             "pages": _pages(cards)}
 
 
@@ -188,6 +186,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Hangi kitabı açayım?"
             player.ar_command("pick:" + query[:160])
             return f"'{query}' kitabını açıyorum."
+        if action not in ("show", "open"):
+            return "show, next, prev, close, pick ya da rescan."
         topic = str(p.get("topic") or ("custom" if p.get("items") else "news")).strip().lower()
         if topic not in BUILDERS:
             return f"'{topic}' için HUD yok. Seçenekler: haberler, hava, yapılacaklar, sistem, kitaplık."

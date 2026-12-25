@@ -77,7 +77,7 @@ def _key() -> str:
 
 def _state() -> dict:
     from core import statefile
-    return statefile.read(_STATE, {})
+    return statefile.read(_STATE, {}, {"last": statefile.Maybe(""), "history": statefile.Maybe([{"path": statefile.Must("")}])})
 
 
 def _save_state(data: dict) -> None:

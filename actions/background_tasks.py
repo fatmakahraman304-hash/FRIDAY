@@ -10,26 +10,16 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 
 def _when(at: str) -> float:
     """'YYYY-MM-DD HH:MM', or 'HH:MM' meaning the next time the clock reads it."""
-    text = str(at or "").strip()
-    now = datetime.now()
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"):
-        try:
-            return datetime.strptime(text, fmt).timestamp()
-        except ValueError as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-    try:
-        hm = datetime.strptime(text, "%H:%M")
-    except ValueError:
-        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'") from None
-    when = now.replace(hour=hm.hour, minute=hm.minute, second=0, microsecond=0)
-    if when <= now:
-        when += timedelta(days=1)
-    return when.timestamp()
+    from core import turkish
+    got = turkish.when(at)                                         # also "yarın sabah 9", "yarım saat sonra"
+    if got is None:
+        raise ValueError("'at' must be 'YYYY-MM-DD HH:MM' or 'HH:MM'")
+    return got.timestamp()
 
 
 def _minutes(task: dict) -> str:
@@ -71,7 +61,7 @@ def background_tasks(parameters: dict, player=None) -> str:
             from core.tasks.agenda import agenda
             return agenda(eng, action, a, player)
         except Exception as exc:
-            return outcome.failed(action, f"personal agenda unavailable: {type(exc).__name__}")
+            return outcome.failed(action, f"personal agenda: {str(exc)[:160] if isinstance(exc, ValueError) else type(exc).__name__}")
 
     if action in ("task_checkpoint", "task_checkpoint_limit", "task_checkpoint_history", "task_checkpoint_verify", "task_checkpoint_recover"):
         try:
@@ -124,7 +114,7 @@ def background_tasks(parameters: dict, player=None) -> str:
                    if selected["artifacts_included"] else "Ekler ve üretilen dosyalar dahil değildir.")
                 + " Harici raporlar dahil değildir.", recover)
         except ValueError as e:
-            return outcome.failed("task_checkpoint", str(e) if isinstance(e, secure_checkpoint.SnapshotLimitError) else type(e).__name__)
+            return outcome.failed("task_checkpoint", str(e)[:160] or type(e).__name__)
         except Exception as e:
             return outcome.failed("task_checkpoint", f"checkpoint unavailable: {type(e).__name__}")
 

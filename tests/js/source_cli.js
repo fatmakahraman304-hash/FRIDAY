@@ -6,6 +6,6 @@ if (inp.questions) out.ranks = inp.questions.map(([q, key]) => searchFacts(inp.f
 if (inp.words) out.words = inp.words.map(w => [...sameMeaning(w)].sort());
 if (inp.rows) out.rows = ROWS.trim().split('\n');
 if (inp.steps) { let t = 1e6; out.steps = inp.steps.map(([what, a, b]) => { t += 1000 * (what === 'wait' ? a : 1);
-  if (what === 'said') return Source.userSaid(a, t), null; if (what === 'read') return Source.read(t), null;
+  if (what === 'said') return Source.userSaid(a, t), null; if (what === 'read') return Source.read(t), null; if (what === 'outside') return Source.outside(a, b, t);
   if (what === 'reset') return Source.reset(), null; if (what === 'wait') return null; return Source.judge(a, b, t); }).filter(x => x !== null); }
 console.log(JSON.stringify(out));

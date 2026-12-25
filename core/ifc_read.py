@@ -21,7 +21,19 @@ KINDS = {
     "IFCBEAMSTANDARDCASE": "kiriş", "IFCSTAIR": "merdiven", "IFCRAMP": "rampa", "IFCRAILING": "korkuluk", "IFCCOVERING": "kaplama", "IFCFOOTING": "temel",
     "IFCPILE": "kazık", "IFCFURNISHINGELEMENT": "mobilya", "IFCFURNITURE": "mobilya", "IFCSANITARYTERMINAL": "vitrifiye", "IFCFLOWTERMINAL": "tesisat ucu",
     "IFCTRANSPORTELEMENT": "asansör", "IFCBUILDINGELEMENTPROXY": "türü yazılmamış eleman",
+    "IFCMEMBER": "profil", "IFCMEMBERSTANDARDCASE": "profil", "IFCPLATE": "levha / panel", "IFCPLATESTANDARDCASE": "levha / panel", "IFCSTAIRFLIGHT": "merdiven kolu",
+    "IFCRAMPFLIGHT": "rampa kolu", "IFCELEMENTASSEMBLY": "birleşik eleman", "IFCREINFORCINGBAR": "donatı çubuğu", "IFCREINFORCINGMESH": "hasır donatı",
+    "IFCSHADINGDEVICE": "güneş kırıcı", "IFCCHIMNEY": "baca", "IFCSYSTEMFURNITUREELEMENT": "mobilya", "IFCGEOGRAPHICELEMENT": "arazi elemanı",
+    "IFCFLOWSEGMENT": "boru / kanal", "IFCFLOWFITTING": "tesisat bağlantısı", "IFCDUCTSEGMENT": "hava kanalı", "IFCDUCTFITTING": "kanal bağlantısı", "IFCPIPESEGMENT": "boru",
+    "IFCPIPEFITTING": "boru bağlantısı", "IFCCABLECARRIERSEGMENT": "kablo tavası", "IFCCABLECARRIERFITTING": "kablo tavası bağlantısı", "IFCCABLESEGMENT": "kablo",
+    "IFCAIRTERMINAL": "menfez", "IFCLIGHTFIXTURE": "aydınlatma armatürü", "IFCOUTLET": "priz", "IFCSWITCHINGDEVICE": "anahtar", "IFCFIRESUPPRESSIONTERMINAL": "sprinkler",
+    "IFCFLOWCONTROLLER": "vana / damper", "IFCVALVE": "vana", "IFCDAMPER": "damper", "IFCFLOWMOVINGDEVICE": "pompa / fan", "IFCPUMP": "pompa", "IFCFAN": "fan",
+    "IFCENERGYCONVERSIONDEVICE": "mekanik cihaz", "IFCBOILER": "kazan", "IFCUNITARYEQUIPMENT": "klima cihazı", "IFCFLOWSTORAGEDEVICE": "depo", "IFCTANK": "depo",
+    "IFCFLOWTREATMENTDEVICE": "filtre / arıtma", "IFCELECTRICDISTRIBUTIONBOARD": "elektrik panosu", "IFCDISTRIBUTIONELEMENT": "tesisat elemanı",
+    "IFCDISTRIBUTIONFLOWELEMENT": "tesisat elemanı", "IFCDISTRIBUTIONCONTROLELEMENT": "kontrol cihazı",
 }
+# what the common property sets (Pset_DoorCommon, Pset_WallCommon …) say of an element, and how it is told
+FACTS = {"FireRating": "yangın dayanımı", "IsExternal": "dış eleman", "LoadBearing": "taşıyıcı", "ThermalTransmittance": "U değeri", "AcousticRating": "ses yalıtımı"}
 _WANT = {*KINDS, "IFCPROJECT", "IFCBUILDINGSTOREY", "IFCSPACE", "IFCRELCONTAINEDINSPATIALSTRUCTURE", "IFCRELAGGREGATES", "IFCRELDEFINESBYPROPERTIES",
          "IFCRELDEFINESBYTYPE", "IFCELEMENTQUANTITY", "IFCQUANTITYAREA", "IFCPROPERTYSET", "IFCPROPERTYSINGLEVALUE", "IFCUNITASSIGNMENT", "IFCSIUNIT",
          "IFCCONVERSIONBASEDUNIT", "IFCMEASUREWITHUNIT", "IFCAPPLICATION", "IFCLOCALPLACEMENT", "IFCAXIS2PLACEMENT3D"}
@@ -80,6 +92,22 @@ def text(raw: str) -> str:
 def number(raw: str) -> float | None:
     m = re.fullmatch(r"(?:[A-Z0-9_]+\()?\s*([-+]?\d+(?:\.\d*)?(?:[Ee][-+]?\d+)?)\s*\)?", str(raw or "").strip(), re.I)
     return float(m.group(1)) if m else None
+
+
+def _plain(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def _value(raw: str) -> str:
+    """IFCBOOLEAN(.T.) → evet · IFCLABEL('EI 60') → EI 60 · IFCTHERMALTRANSMITTANCEMEASURE(1.8) → 1,8 · '' when nothing is said."""
+    m = re.match(r"\s*IFC\w+\s*\((.*)\)\s*$", raw, re.S)
+    inner = m.group(1).strip() if m else raw.strip()
+    if inner in (".T.", ".F."):
+        return "evet" if inner == ".T." else "hayır"
+    if inner.startswith("'"):
+        return text(inner)
+    n = number(inner)
+    return f"{n:.3g}".replace(".", ",") if n else ""
 
 
 def refs(raw: str) -> list[int]:
@@ -168,20 +196,42 @@ def read(path: Path) -> dict:
         return None
     typed: dict[int, str] = {}
     type_ids = {_one(at(r, 5)) for r in by["IFCRELDEFINESBYTYPE"]}
-    type_names, points = {}, {}
+    type_names, type_sets, points = {}, {}, {}
     where = {i: _one(at(i, 5)) for k in KINDS for i in by[k]}
     spots = {i: _one(at(_one(at(p, 1)), 0)) for i, p in where.items() if p in rec and _one(at(p, 1)) in rec}
     need_points = set(spots.values())
+    strange, others = {i for r in by["IFCRELCONTAINEDINSPATIALSTRUCTURE"] for i in refs(at(r, 4)) if i not in rec}, Counter()
     for m in _REC.finditer(src):                                   # second pass: only the few records the first one named
         i = int(m.group(1))
         if i in type_ids:
-            type_names[i] = text([*split(m.group(3).rstrip()[:-1]), "", "", ""][2])
+            said = [*split(m.group(3).rstrip()[:-1]), "", "", "", "", "", ""]
+            type_names[i], type_sets[i] = text(said[2]), refs(said[5])
+        elif i in strange:
+            others[m.group(2).upper()] += 1
         elif i in need_points:
             points[i] = tuple(round((number(v) or 0.0) * metre, 3) for v in split(m.group(3).rstrip()[:-1].strip()[1:-1]))
     del src
     for r in by["IFCRELDEFINESBYTYPE"]:
         for i in refs(at(r, 4)):
             typed[i] = type_names.get(_one(at(r, 5)), "")
+
+    facts: dict[int, dict[str, str]] = defaultdict(dict)
+
+    def learn(who, sets):
+        for d in sets:
+            name = text(at(d, 2))
+            if kind(d) != "IFCPROPERTYSET" or not (name.startswith("Pset_") and name.endswith("Common")):
+                continue
+            for q in refs(at(d, 4)):
+                key = text(at(q, 0)) if kind(q) == "IFCPROPERTYSINGLEVALUE" else ""
+                value = _value(at(q, 2)) if key in FACTS else ""
+                if value and _plain(value) != _plain(key):            # Revit writes 'Fire Rating' where nobody filled it in
+                    for i in who:
+                        facts[i].setdefault(key, value)
+    for r in by["IFCRELDEFINESBYPROPERTIES"]:
+        learn([i for i in refs(at(r, 4)) if kind(i) in KINDS], refs(at(r, 5)))
+    for r in by["IFCRELDEFINESBYTYPE"]:                               # what is said of the type holds for each of its kind, unless it says otherwise
+        learn([i for i in refs(at(r, 4)) if kind(i) in KINDS], type_sets.get(_one(at(r, 5)), []))
 
     spaces = set(by["IFCSPACE"])
     areas: dict[int, dict[str, float]] = defaultdict(dict)
@@ -217,11 +267,12 @@ def read(path: Path) -> dict:
         size, said = area(i)
         rooms.append({"guid": text(at(i, 0)), "name": long or short, "no": short if long else "", "storey": floor.get(storey_of(i), ""),
                       "area": None if size is None else round(size, 2), "said": said})
-    items = []
+    items, whole_kinds = [], KINDS.keys() - {"IFCELEMENTASSEMBLY"}            # a stair's flight belongs to the stair, but a beam of a truss is a beam
     for k, word in KINDS.items():
         for i in by[k]:
             it = {"guid": text(at(i, 0)), "kind": word, "name": text(at(i, 2)), "type": typed.get(i, "") or text(at(i, 4)),
-                  "storey": floor.get(storey_of(i), ""), "part": word not in ("kapı", "pencere") and kind(inside.get(i)) in KINDS, "at": points.get(spots.get(i)), "size": None}
+                  "storey": floor.get(storey_of(i), ""), "part": word not in ("kapı", "pencere") and kind(inside.get(i)) in whole_kinds,
+                  "at": points.get(spots.get(i)), "size": None, "facts": facts.get(i, {})}
             if word in ("kapı", "pencere"):
                 h, w = number(at(i, 8)), number(at(i, 9))
                 it["size"] = (round(w * metre, 3), round(h * metre, 3)) if h and w else None
@@ -230,7 +281,7 @@ def read(path: Path) -> dict:
     rooms.sort(key=lambda r: (order.get(r["storey"], 999), r["no"], r["name"]))
     model = {"file": path.name, "name": text(at(by["IFCPROJECT"][0], 2)) if by["IFCPROJECT"] else "", "schema": schema,
              "program": text(at(by["IFCAPPLICATION"][0], 2)) if by["IFCAPPLICATION"] else "", "storeys": [{"name": s["name"], "z": s["z"]} for s in storeys],
-             "rooms": rooms, "items": items}
+             "rooms": rooms, "items": items, "others": dict(others)}
     model["notes"] = ([f"Dosyanın {torn} satırı bozuk, okunamadı; sayılar eksik olabilir."] if torn > 0 else []) + notes(model)
     return model
 
@@ -265,6 +316,9 @@ def notes(m: dict) -> list[str]:
     same = [n for n, c in Counter((r["storey"], r["no"]) for r in rooms if r["no"]).items() if c > 1]
     if same:
         out.append(f"Aynı mahal numarası iki kez: {', '.join(n for _s, n in same[:5])}.")
+    others = {k: n for k, n in m.get("others", {}).items() if k not in ("IFCOPENINGELEMENT", "IFCVIRTUALELEMENT", "IFCANNOTATION", "IFCGRID", "IFCSPACE")}
+    if others:
+        out.append(f"{sum(others.values())} eleman sayılmadı, türünü tanımıyorum: {', '.join(f'{n} {k}' for k, n in sorted(others.items(), key=lambda kv: -kv[1])[:4])}.")
     proxy = sum(i["kind"] == KINDS["IFCBUILDINGELEMENTPROXY"] for i in items)
     if proxy:
         out.append(f"{proxy} elemanın türü yazılmamış (proxy).")
@@ -273,6 +327,21 @@ def notes(m: dict) -> list[str]:
 
 def counted(items: list[dict]) -> str:
     return ", ".join(f"{n} {k}" for k, n in Counter(i["kind"] for i in items if not i["part"]).most_common()) or "eleman yok"
+
+
+def told(items: list[dict]) -> str:
+    """'28 dış, 19 iç; 11 taşıyıcı; yangın dayanımı 42 tanesinde yazılı (M2)': only what the file states."""
+    out, outer = [], Counter(i["facts"].get("IsExternal") for i in items)
+    if outer["evet"] or outer["hayır"]:
+        out.append(", ".join(f"{n} {w}" for n, w in ((outer["evet"], "dış"), (outer["hayır"], "iç"), (outer[None], "tanesinin yeri yazılmamış")) if n))
+    bearing = sum(i["facts"].get("LoadBearing") == "evet" for i in items)
+    if bearing:
+        out.append(f"{bearing} taşıyıcı")
+    for key in ("FireRating", "ThermalTransmittance", "AcousticRating"):
+        seen = Counter(i["facts"][key] for i in items if i["facts"].get(key))
+        if seen:
+            out.append(f"{FACTS[key]} {'hepsinde' if sum(seen.values()) == len(items) else f'{sum(seen.values())} tanesinde'} yazılı ({' · '.join(v for v, _n in seen.most_common(4))}{' …' if len(seen) > 4 else ''})")
+    return "; ".join(out)
 
 
 def report(m: dict, long: bool = False) -> str:
@@ -289,6 +358,9 @@ def report(m: dict, long: bool = False) -> str:
         sizes = Counter(i["size"] for i in m["items"] if i["kind"] == word and i["size"])
         if sizes:
             out.append(f"\n{word.capitalize()} ölçüleri (en×boy): " + ", ".join(f"{n} adet {tr(w)}×{tr(h)}" for (w, h), n in sizes.most_common(None if long else 6)))
+    stated = [(plural, told([i for i in m["items"] if i["kind"] == word])) for word, plural in (("duvar", "Duvarlar"), ("kapı", "Kapılar"), ("pencere", "Pencereler"))]
+    if any(line for _p, line in stated):
+        out.append("\n" + "\n".join(f"{plural}: {line}" for plural, line in stated if line))
     if m["notes"]:
         out.append("\nEksikler:\n" + "\n".join(f"- {n}" for n in m["notes"]))
     return "\n".join(out)
@@ -334,6 +406,9 @@ def compare(old: dict, new: dict) -> tuple[list[str], str]:
     for word, some in (("Eklendi", [b[g] for g in b if g not in a]), ("Kalktı", [a[g] for g in a if g not in b])):
         group = Counter((i["storey"], i["kind"], i["type"] or i["name"]) for i in some if "kind" in i and not i["part"])
         out += [f"{word}: {n} {k} {t}".rstrip() + (f" [{s}]" if s else "") for (s, k, t), n in group.items()]
+    changed = Counter((q["kind"], q["storey"], key, p["facts"].get(key, ""), q["facts"].get(key, "")) for p, q in pairs if "kind" in p and "kind" in q
+                      for key in FACTS if p["facts"].get(key, "") != q["facts"].get(key, ""))
+    out += [f"{n} {word}{f' [{s}]' if s else ''}: {FACTS[key]} {was or 'yazılmamış'} → {now or 'yazılmamış'}" for (word, s, key, was, now), n in changed.items()]
     for p, q in pairs:
         if "kind" not in p:
             continue
@@ -356,10 +431,10 @@ def compare(old: dict, new: dict) -> tuple[list[str], str]:
 def write_xlsx(m: dict, folder: Path) -> Path:
     """Rooms, doors and windows as lists; the total is a formula."""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    from openpyxl.styles import Font
 
     from core.office_text import printable
+    from core.office_text import sheet as finish
     from core.survey import _free
     book = Workbook()
     book.remove(book.active)
@@ -372,20 +447,17 @@ def write_xlsx(m: dict, folder: Path) -> Path:
             for cell in s[n]:
                 if isinstance(cell.value, str):
                     cell.data_type = "s"                           # a name that begins with "=" is text, not a formula
-        for cell in s[1]:
-            cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="D6F3FF")
-        for n, w in enumerate(widths, 1):
-            s.column_dimensions[get_column_letter(n)].width = w
-        s.freeze_panes = "A2"
+        finish(s, widths)
         return s
-    s = sheet("Mahaller", ["Kat", "No", "Mahal", "Alan (m²)", "Dosyadaki adı"], [(r["storey"], r["no"], r["name"], r["area"], r["said"]) for r in m["rooms"]], (18, 10, 30, 12, 20))
+    s = sheet("Mahaller", ["Kat", "No", "Mahal", "Alan (m²)", "Dosyadaki adı"], [(r["storey"], "" if r["no"] == r["name"] else r["no"], r["name"], r["area"], r["said"]) for r in m["rooms"]], (18, 10, 30, 12, 20))
     if m["rooms"]:
         s.append(["Toplam", None, None, f"=SUM(D2:D{len(m['rooms']) + 1})"])
         for cell in s[s.max_row]:
             cell.font = Font(bold=True)
     for title, word in (("Kapılar", "kapı"), ("Pencereler", "pencere")):
-        sheet(title, ["Kat", "Ad", "Tip", "En (m)", "Boy (m)"], [(i["storey"], i["name"], i["type"], *(i["size"] or (None, None))) for i in m["items"] if i["kind"] == word],
-              (18, 34, 30, 10, 10))
+        sheet(title, ["Kat", "Ad", "Tip", "En (m)", "Boy (m)", "Dış", "Yangın dayanımı", "U değeri"],
+              [(i["storey"], i["name"], i["type"], *(i["size"] or (None, None)), *(i["facts"].get(k) for k in ("IsExternal", "FireRating", "ThermalTransmittance")))
+               for i in m["items"] if i["kind"] == word], (18, 34, 30, 10, 10, 8, 18, 10))
     sheet("Eksikler", ["Gönderene sorulacaklar"], [(n,) for n in m["notes"]], (90,))
     folder.mkdir(parents=True, exist_ok=True)
     path = _free(folder, re.sub(r"[^\w -]+", "-", Path(m["file"]).stem)[:60] + " listeler", ".xlsx")

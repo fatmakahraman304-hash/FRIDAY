@@ -1,6 +1,7 @@
 from core.swallowed import note as _swallowed
 import json
 import os
+import re
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import sys
@@ -574,12 +575,18 @@ def _score(query_words: set[str], cat: str, key: str, value: str) -> tuple[int, 
     return coverage, weight
 
 
+_WHO_AM_I = re.compile(r"(?:ben|beni|bana|kendim|kullanıcı|user|me|myself|the user|patron)(?: (?:hakkında|kimim|tanıyor musun|info|bilgileri))*|"
+                       r"(?:benim )?hakkımda(?: her şey| ne biliyorsun)?|her ?şey|hepsi|tümü|everything|all|\*")
+
+
 def search_memory(query: str, limit: int = 8) -> str:
     """Find stored facts matching `query`. Backs the recall_memory tool.
 
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
     memory = load_memory()
+    if _WHO_AM_I.fullmatch(" ".join(re.sub(r"[^\w ]", " ", str(query or "").replace("İ", "i").replace("I", "ı").lower()).split())):
+        query = ""                                   # "beni tanıyor musun" is no word to look for
     words = recall_terms(query or "")
 
     rows: list[tuple[int, int, str, str, str]] = []
@@ -662,6 +669,21 @@ def remember(key: str, value: str, category: str = "notes") -> str:
         category = "notes"
     update_memory({category: {key: {"value": value}}})
     return f"Remembered: {category}/{key} = {value}"
+
+
+def kept(key: str, category: str = "notes") -> tuple[str, str]:
+    """("category/key", value) of the fact meant, also when it was filed under another category; ("", "") when there is none."""
+    memory, archive = load_memory(), _load_archive()
+    rows = {f"{cat}/{k}": _entry_value(e) for store in (archive, memory) for cat, items in store.items()
+            if not cat.startswith("_") and isinstance(items, dict) for k, e in items.items() if _entry_value(e)
+            and (store is memory or f"{cat}/{k}" not in memory.get("_deleted", {}))}
+    for cat in dict.fromkeys((category, *MEMORY_CATEGORIES)):
+        at = f"{cat}/{_known_key(memory, cat, key)}"
+        if at not in rows:
+            at = f"{cat}/{key}"
+        if at in rows:
+            return at, rows[at]
+    return "", ""
 
 
 def forget(key: str, category: str = "notes") -> str:

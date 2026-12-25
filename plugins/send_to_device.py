@@ -10,6 +10,7 @@ from core.swallowed import note as _swallowed
 
 import base64
 import mimetypes
+import re
 from pathlib import Path
 
 PLUGIN = {
@@ -49,6 +50,8 @@ def _image_cmd(path_text: str, title: str) -> tuple[dict | None, str]:
     if entry.get("url"):                       # free painter: the link is enough, and small
         cmd.update(url=entry["url"], mime="image/jpeg")
         return cmd, ""
+    if not str(mimetypes.guess_type(str(path))[0]).startswith("image/"):
+        return None, f"{Path(path).name} bir resim değil; yalnız resim gönderebilirim."
     data = Path(path).read_bytes()
     if len(data) > MAX_IMAGE_BYTES:
         return None, "Resim göndermek için çok büyük (2,5 MB üstü)."
@@ -66,12 +69,18 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         text = str(p.get("text") or "")
         if not device:
             return "Hangi cihaza göndereyim?"
+        url = str(p.get("url") or "").strip()
+        if not url and what == "open" and re.fullmatch(r"(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?", text.strip()):
+            url, text = text.strip(), ""                                  # the address came as the text
+        if url and "://" not in url and "." in url and " " not in url:
+            url = "https://" + url
+        if what == "open" and not url:
+            what = "image" if p.get("image_path") else "text" if text.strip() else what
         if what == "image":
             cmd, err = _image_cmd(str(p.get("image_path") or "").strip(), title)
             if cmd is None:
                 return err
         elif what == "open":
-            url = str(p.get("url") or "").strip()
             if not url.lower().startswith(("http://", "https://")):
                 return "Açmak için geçerli bir adres lazım."
             cmd = {"kind": "open", "url": url, "title": title}

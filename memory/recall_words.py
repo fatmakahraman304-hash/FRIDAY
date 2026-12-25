@@ -39,7 +39,7 @@ musteri client customer
 meslektas colleague coworker
 ad isim ism name called
 soyad surname lastname
-dogum birth birthday
+dogum dogdu dogdug birth birthday born
 yas age
 sehir memleket city town hometown
 ulke country
@@ -130,6 +130,33 @@ kuzey north
 guney south
 dogu east
 bati west
+parsel arsa plot land parcel
+cephe facade
+kolon sutun column columns
+kiris beam beams
+doseme slab
+cati roof
+merdiven stairs staircase
+duvar wall walls
+pencere window windows
+kapi door doors
+malzeme material materials
+ahsap timber wood wooden
+beton concrete
+celik steel
+tugla brick
+juri jury
+maket model
+cekme setback
+bodrum basement
+asansor elevator lift
+otopark garaj parking garage
+mutfak mutfag kitchen
+banyo bathroom
+santiye construction
+ruhsat permit
+muhendis engineer
+muteahhit yuklenici contractor
 """
 
 _ENDINGS = re.compile(

@@ -20,6 +20,7 @@ MARKER = "[FRIDAY INTEGRATED CAPABILITIES]"
 STOP = frozenset(("bir","ve","veya","ile","icin","bu","su","o","da","de","mi","mu",
                   "ne","nasil","bana","benim","yap","et","hazirla","ver","goster",
                   "ister","eder","cikarir","yapar","verir","onerir","anlatir","sunar",
+                  "sonra","once","sonraki","onceki","beste","arasi","karsi","birden","fazla","birlikte","tekrar","gunun","saat","simdi","lutfen","hangi",
                   "farkli","kisa","yeni","kucuk","daha","olarak","kadar","olan",
                   "the","a","an","to","for","of","and","or","please"))
 SUFFIXES = ("larimiz","lerimiz","larinizi","lerinizi","larini","lerini","larimi","lerimi",
@@ -129,6 +130,12 @@ def candidates(value,words):
         ids.update(index.get(word,()))
     return ids
 
+# Work a tool of its own does: "ışıkları kapat", "beşte uyandır", "yarın hava nasıl" need no advice, only a feature called by its name.
+_EVERYDAY = re.compile(
+    r"\b(?:isi[kg]|lamba|priz|klima|perde|supurge|alarm|uyandir|hatirlat|takvim|toplanti(?:m|yi|lari)|etkinli[kg]|randevu|e ?posta|mesaj (?:at|gonder|yaz)|hava (?:nasil|durumu)|yagmur|sicaklik|"
+    r"sarki|muzik (?:cal|ac|dinle|koy)|podcast|radyo|sesi|bilet|taksi|saat kac|gunlerden|haberleri|trafik)\w*|\b(?:sarki\w*|muzi\w*|liste\w*) .*\b(?:cal|oynat|durdur)\b|\b(?:cal|kapat|oynat|durdur|sustur)$|"
+    r"\btoplanti\w* (?:ekle|ayarla|kur|olustur|koy|var|iptal|kac\w*|ne zaman)")
+
 def _resolve_one(query, core_ids=(), limit=4):
     if not isinstance(query,str) or not query.strip() or query.lstrip().startswith("["):
         return ()
@@ -148,6 +155,7 @@ def _resolve_one(query, core_ids=(), limit=4):
     if not words:
         return postings()[1].get(value,())[:limit]
     ranges = tuple(r for n in core_ids for r in AREAS.get(n,()))
+    everyday = bool(_EVERYDAY.search(value))
     hits = []
     for n in candidates(value,words):
         title,tokens,body,aliases = rows[n]
@@ -160,7 +168,7 @@ def _resolve_one(query, core_ids=(), limit=4):
         if n in studio.POLICY or n in studio.APP_FEATURES:
             if not (exact or phrase):
                 continue
-        if not (exact or phrase or len(t)>=2 or (t and b) or len(b)>=3):
+        if not (exact or phrase) and (everyday or not (len(t)>=2 or (t and len(b)>=2) or len(b)>=4)):
             continue
         score = sum(idf.get(w,1)*2 for w in t)+sum(idf.get(w,1)*.55 for w in b)
         if any(a<=n<=z for a,z in ranges):

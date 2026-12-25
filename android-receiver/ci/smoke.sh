@@ -38,10 +38,15 @@ top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mR
 # the phone's Wi-Fi remote path: real commands into the Alıcı over its local HTTP server
 SECRET=$(adb shell run-as "$PKG" cat shared_prefs/alici.xml 2>/dev/null | sed -n 's/.*name="lan_secret">\([a-f0-9]*\)<.*/\1/p' | tr -d '\r')
 if [ -n "$SECRET" ]; then
-  adb forward tcp:18765 tcp:18765
-  cmd() { curl -s -m 15 "http://127.0.0.1:18765/$SECRET/cmd?op=$1&arg=$2&csrf=$SECRET"; echo; }
-  r=$(cmd app ayarlar); echo "app ayarlar → $r" >> "$OUT/results.txt"; sleep 4; shot 07-remote-settings
-  top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+  # A cloud emulator is "offline" for seconds at a time: ask again before calling the Alıcı deaf. One that does not answer in a minute has failed.
+  adb wait-for-device; adb forward tcp:18765 tcp:18765
+  cmd() { curl -s -m 15 --retry 6 --retry-delay 3 --retry-all-errors --retry-max-time 60 "http://127.0.0.1:18765/$SECRET/cmd?op=$1&arg=$2&csrf=$SECRET"; echo; }
+  r=$(cmd app ayarlar); echo "app ayarlar → $r" >> "$OUT/results.txt"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 2; top=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')
+    [[ "$top" == *settings* ]] && break
+  done
+  shot 07-remote-settings
   [[ "$top" == *settings* ]] && result "OK remote opens Settings" || result "FAIL remote opens Settings ($r | $top)"
   r=$(cmd key back); echo "key back → $r" >> "$OUT/results.txt"; sleep 3
   r=$(cmd key volume_up); [[ "$r" == *Ses* ]] && result "OK remote volume ($r)" || result "FAIL remote volume ($r)"

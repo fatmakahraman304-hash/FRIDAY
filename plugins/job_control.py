@@ -63,6 +63,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
             return "Şu an süren işler:\n" + "\n".join(lines) if lines else "Şu an süren bir iş yok."
+        if action != "cancel":                                # a step it does not have stops nothing
+            return "cancel, list ya da hold."
         stopped = jobs.cancel(which)
         if waiting and (not which or "blender" in which.lower() or "sıra" in which.lower()):
             from plugins import blender_studio

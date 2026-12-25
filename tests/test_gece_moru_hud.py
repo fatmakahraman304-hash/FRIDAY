@@ -46,7 +46,7 @@ class GeceMoruHud(unittest.TestCase):
     def test_app_selftest_mode_never_touches_the_saved_profile(self):
         app = (ROOT / "web/app.js").read_text(encoding="utf-8")
         self.assertIn("q.get('selftest') === '1'", app)
-        self.assertIn("if (!SELFTEST) localStorage.setItem('friday_web'", app)
+        self.assertIn("if (!SELFTEST) Kept.put('friday_web'", app)
         self.assertIn("!SELFTEST && 'serviceWorker' in navigator", app)
 
     def test_desktop_palette_is_arc_mavi(self):

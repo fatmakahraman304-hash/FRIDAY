@@ -32,7 +32,7 @@ class Exchange(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         self.assertIn("FILE_SCHEMA(('IFC4'))", text)
         self.assertEqual(text.count("=IFCBUILDINGSTOREY("), 3)                 # ground, first, roof level
-        openings = sum(len(w.openings) for f in ax.Building(plan).levels for w in f.walls)
+        openings = sum(o.leaf != "none" for f in ax.Building(plan).levels for w in f.walls for o in w.openings)
         self.assertEqual(text.count("=IFCWINDOW(") + text.count("=IFCDOOR("), openings)
         self.assertEqual(text.count("=IFCRELFILLSELEMENT("), openings)
         self.assertIn("=IFCSTAIR(", text)

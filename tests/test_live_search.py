@@ -45,6 +45,18 @@ class LivePublicSearchTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(needs_live_lookup(text))
 
+    def test_the_owners_own_day_is_not_asked_of_a_search_engine(self):
+        """25.12.2026: "bu hafta Ayşe ile toplantım var mı" went to a public search as it stood, with the name in it."""
+        for text in ("Bu hafta Ayşe ile toplantım var mı?", "Yaklaşan etkinliklerim neler?", "Bugün alarmım kaçta çalacak?", "Yarın ne yapmam lazım?", "Bugün yapılacaklar listemde ne var?", "Yarın toplantı saat kaçta?",
+                     "En son kimden e-posta aldım?", "Takvimimde bugün ne var?", "Mehmet'le en son ne zaman konuştum?", "Bugün nasılsın?", "Bugün günlerden ne?", "Yarınki uçuşum ne zaman?", "Bugün için tüm etkinlikleri iptal et",
+                     "Google takvimine şimdi hangi etkinliği ekledin?"):
+            with self.subTest(text):
+                self.assertFalse(needs_live_lookup(text))
+        for text in ("Bu hafta Ankara'da hangi konserler var?", "Fenerbahçe maçı ne zaman?", "İnternetten toplantı masası fiyatlarına bak", "Bugün hava nasıl?", "Şu an trafik nasıl?", "Google'da Zumthor'un son yapısına bak",
+                     "Son dakika haberleri neler?", "Dolar bugün kaç lira?"):
+            with self.subTest(text):
+                self.assertTrue(needs_live_lookup(text))
+
     def test_results_include_retrieval_time_sources_and_no_false_freshness(self):
         now = datetime(2026, 11, 23, 13, 0, tzinfo=timezone.utc)
         queries = []

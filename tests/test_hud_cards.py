@@ -49,9 +49,10 @@ class Choosing(unittest.TestCase):
         self.assertEqual((w["kind"], w["value"], w["detail"]), ("info", "4°", "Ankara · parçalı bulutlu"))
         bad = hc.card_for("weather_report", {"city": "Xyz"}, "end", "'Xyz' diye bir yer bulamadım.", "w")
         self.assertEqual((bad["kind"], bad["state"]), ("action", "fail"))
-        r = hc.card_for("reminder", {"date": "2026-12-14", "time": "09:00", "message": "ilaç"}, "end", "ok", "r")
+        r = hc.card_for("reminder", {"date": "2026-12-14", "time": "09:00", "message": "ilaç"}, "end", "Hatırlatma kuruldu: 14 Aralık Pazartesi 09:00 — ilaç.", "r")
         self.assertEqual((r["value"], r["detail"]), ("09:00", "2026-12-14 09:00 · ilaç"))
         self.assertIsNone(hc.card_for("reminder", {"time": "09:00"}, "start"))
+        self.assertIsNone(hc.card_for("reminder", {"time": "09:00", "message": "ilaç"}, "end", "Ne zaman? Günü ve saati söyle."))    # nothing was set
         b = hc.card_for("laptop_battery", {}, "end", "Pil %82, şarj oluyor", "b")
         self.assertEqual((b["kind"], b["value"]), ("gauge", 82))
         self.assertEqual(hc.device_card("new", "Telefonum", "mikrofon")["value"], "BAĞLANDI")
@@ -225,6 +226,7 @@ class HologramPanels(unittest.TestCase):
         banner.show()
         banner.hide()
         self.assertFalse(banner._pulse_timer.isActive())
+        self.app.processEvents()                 # its focus events are over before Python lets go of it
 
     def test_first_run_panel_is_centred_when_the_window_opens(self):
         import tempfile

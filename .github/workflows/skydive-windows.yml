@@ -1,0 +1,44 @@
+name: Skydive gerçek Windows masaüstünde
+
+on:
+  pull_request:
+    paths: ["core/skydive.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/skydive_exam.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", ".github/workflows/skydive-windows.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+      QT_QPA_FONTDIR: C:\Windows\Fonts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v tests.test_skydive tests.test_function_tests
+      - name: Skydive sınavı (gerçek Chrome, gerçek fare; model yerine kontrol listesini okuyan)
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python tools/skydive_bench.py --own-profile --need 12 --few-moves
+      - name: Kısa komutlar gerçek Windows programlarında (model yok)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: windows
+        shell: pwsh
+        timeout-minutes: 5
+        run: |                     # the opened programs stay open and would hold the step's own output: it goes to a file
+          Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string n);'
+          foreach ($c in 'ConsoleWindowClass','CASCADIA_HOSTING_WINDOW_CLASS') { $h=[N.W]::FindWindow($c,$null); if ($h -ne 0) { [N.W]::ShowWindow($h, 6) | Out-Null } }
+          $p = Start-Process python -ArgumentList "tools/skydive_programs.py" -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $null = $p.Handle
+          $p.WaitForExit(200000) | Out-Null
+          Get-Content out.txt -Encoding utf8; Get-Content err.txt -Encoding utf8
+          Get-Process notepad, CalculatorApp, calc -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $p.ExitCode

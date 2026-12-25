@@ -122,8 +122,8 @@
 
     /* sheet (conversation) */
     .sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 78vh; background: #0b0806; border-top: 1px solid var(--line2);
-             border-radius: 20px 20px 0 0; transform: translateY(102%); transition: .25s; z-index: 22; display: flex; flex-direction: column; }
-    body.chat .sheet { transform: none; } body.chat .scrim { opacity: 1; pointer-events: auto; }
+             border-radius: 20px 20px 0 0; transform: translateY(calc(100% + 70px)); visibility: hidden; transition: .25s; z-index: 22; display: flex; flex-direction: column; }
+    body.chat .sheet { transform: none; visibility: visible; } body.chat .scrim { opacity: 1; pointer-events: auto; }
     .sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 8px; font-size: 12px; letter-spacing: 3px; color: #b8d6e6; }
     main#feed { flex: 1; overflow-y: auto; padding: 6px 14px 18px; display: flex; flex-direction: column; gap: 9px; }
     .msg { max-width: 86%; padding: 10px 13px; border-radius: 14px; font-size: 14.5px; line-height: 1.5; }
@@ -143,9 +143,9 @@
     .fc-dl { display: block; margin-top: 5px; font-size: 11px; color: var(--cyan); text-decoration: none; }
 
     /* dialogs */
-    dialog.dlg { color: var(--text); background: #120c08; border: 1px solid var(--line2); border-radius: 18px;
+    dialog.dlg { color: var(--text); background: linear-gradient(180deg, #091e2b, #030c13); border: 1px solid var(--line2); border-radius: 18px;
                  width: min(460px, calc(100% - 28px)); max-height: 86vh; padding: 18px; overflow: auto; margin: auto; }
-    dialog.dlg::backdrop { background: rgba(5,3,2,.78); }
+    dialog.dlg::backdrop { background: rgba(0,6,11,.78); }
     .dlg-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
     .dlg-h h2 { font-size: 19px; letter-spacing: .5px; }
     .dlg p { font-size: 14px; line-height: 1.5; color: #b8d6e6; }
@@ -319,7 +319,7 @@
     const _sessionKey = sessionStorage.getItem('friday_key');
     if (!selfToken) location.replace('/login');
 
-    const _load = (store, k) => { try { return JSON.parse(store.getItem(k) || '{}'); } catch { return {}; } };
+    const _load = (store, k) => { try { const v = JSON.parse(store.getItem(k) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
     const peers   = _load(localStorage, 'friday_peers');      // id -> {url, dev, name}
     const peerTok = _load(sessionStorage, 'friday_peer_tok'); // id -> token
     const _savePeers = () => { localStorage.setItem('friday_peers', JSON.stringify(peers));
@@ -381,7 +381,7 @@
     let curState = 'offline';
     function setState(s) {
       if (!STATES[s]) return;
-      curState = s; core.state = s;
+      curState = s; core.state = s; document.body.dataset.state = s;
       document.body.className = document.body.className.replace(/\bst-\w+/g, '').trim() + ' st-' + s;
       stTitle.textContent = STATES[s][0];
       stSub.textContent = STATES[s][1];

@@ -43,6 +43,18 @@ class CoreModeTests(unittest.TestCase):
         params["goal"] = ""
         self.assertIn("status=failed",plugin.run(params))
 
+    def test_the_same_word_in_another_sense(self):
+        """25.12.2026: "yangın merdiveni" put an architect's drawing into the emergency way of working, "saat beşte" into music."""
+        name = lambda said: [core.MODES[n].name for n in core.decide(said).ids]                         # noqa: E731
+        for said, never in {"yangın merdiveni ekle": "Kriz ve Belirsizlik", "yangın kapısı 90 olsun": "Kriz ve Belirsizlik", "planımı aynala": "Planlama", "kat planını çiz": "Planlama", "sabah beşte uyandır": "Müzik ve Ses",
+                            "teslim tarihini değiştir": "Tarih ve Kültür", "cephe için malzeme öner": "Yemek", "mutfak 4 e 5 olsun": "Yemek", "evdeki ışıkları kapat": "Ev ve Düzen", "müze projesi çiz": "Tarih ve Kültür"}.items():
+            with self.subTest(said):
+                self.assertNotIn(never, name(said))
+        for said, always in {"evde yangın çıktı": "Kriz ve Belirsizlik", "yangın var": "Kriz ve Belirsizlik", "haftalık planımı yap": "Planlama", "bana bir beste yap": "Müzik ve Ses", "osmanlı tarihini anlat": "Tarih ve Kültür",
+                             "malzeme listesi ver çorba için": "Yemek"}.items():
+            with self.subTest(said):
+                self.assertIn(always, name(said))
+
     def test_studio_prompt_includes_core_modes(self):
         from core import thinking_studio
         self.assertIn(core.MARKER,thinking_studio.system_block())

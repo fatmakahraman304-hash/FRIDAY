@@ -1,4 +1,5 @@
 """Presentations: the user's words and pictures as they gave them, nothing off the page, nothing invented, nothing lost."""
+import json
 import tempfile
 import time
 import unittest
@@ -42,6 +43,23 @@ class Plan(Base):
         for s in deck["slides"]:
             self.assertGreaterEqual(sl.fit(s), 18)
             self.assertLessEqual(sl._height(s["points"], sl._room(s)[0], sl.fit(s)), sl._room(s)[1] + .01)
+
+    def test_the_rest_of_a_slide_is_not_one_lone_point(self):
+        long = "Bu madde bilerek uzun yazıldı ki satır kaydırma, punto seçimi ve slayt bölme gerçekten denensin; jüri sunumunda böyle paragraflar olabiliyor."
+        for n in range(6, 15):
+            counts = [len(s["points"]) for s in sl.split([{"title": "a", "points": [long] * n, "pictures": [], "notes": ""}])]
+            self.assertEqual(sum(counts), n)
+            self.assertTrue(len(counts) == 1 or min(counts) >= 3, counts)
+
+    def test_a_drawn_sheet_carries_its_own_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / "07_Sunum"
+            sub.mkdir()
+            names = {"x_20261224_v01_01-zemin-kat-plani.png": "ZEMİN KAT PLANI", "x_20261224_v01_02-1-kat-plani.png": "1. KAT PLANI", "x_20261224_v01_03-a-a-kesiti.png": "A-A KESİTİ", "x_20261224_v01_04-on-gorunus.png": "ÖN GÖRÜNÜŞ"}
+            (Path(tmp) / "cizimler.json").write_text(json.dumps([{"title": t, "file": f"07_Sunum/{n}"} for n, t in names.items()]), encoding="utf-8")
+            self.assertEqual([sl.caption(sub / n) for n in names], ["Zemin kat planı", "1. kat planı", "A-A kesiti", "Ön görünüş"])
+            (Path(tmp) / "cizimler.json").write_text("{bozuk", encoding="utf-8")
+            self.assertEqual(sl.caption(sub / next(iter(names))), "Zemin kat plani")
 
     def test_one_endless_point_is_cut_between_words(self):
         text = " ".join(f"kelime{i}" for i in range(400))

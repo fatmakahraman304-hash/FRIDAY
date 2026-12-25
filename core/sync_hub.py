@@ -23,6 +23,7 @@ Standard library only (urllib); nothing here raises into the caller.
 """
 
 from __future__ import annotations
+from core.statefile import Maybe, Must, fit
 from core.swallowed import note as _swallowed
 from core import testing as _testing
 
@@ -506,16 +507,17 @@ def _empty_memory() -> dict:
 
 def _entry(v) -> dict:
     if isinstance(v, dict):
-        return {"value": str(v.get("value", "")), "updated": str(v.get("updated", ""))}
-    return {"value": str(v), "updated": ""}
+        return {"value": str(v.get("value") if v.get("value") is not None else ""), "updated": str(v.get("updated") or "")}
+    return {"value": str(v if v is not None else ""), "updated": ""}
 
 
 def merge_memory(a: dict, b: dict) -> dict:
     """Union of two memories; for a key in both, the newer `updated` wins
     (ties keep `a`). Unknown categories are kept as they are."""
     out: dict = {}
-    tomb = dict((a or {}).get("_deleted") or {})
-    for k, t in ((b or {}).get("_deleted") or {}).items():
+    gone = [d if isinstance(d, dict) else {} for d in ((a or {}).get("_deleted"), (b or {}).get("_deleted"))]
+    tomb = {k: str(t) for k, t in gone[0].items()}
+    for k, t in gone[1].items():
         if k not in tomb or str(t) > str(tomb[k]):
             tomb[k] = str(t)
     for cat in set(_CATS) | set((a or {}).keys()) | set((b or {}).keys()):
@@ -634,8 +636,9 @@ def merge_reminders(a, b, now_ms: float | None = None) -> list[dict]:
             due = float(r.get("due") or 0)
         except (TypeError, ValueError):
             continue
-        if not due:
+        if not 0 < due < 3.2e13:                             # milliseconds; past the year 2984 no clock can show it
             continue
+        r = {**r, "id": str(r["id"]), "text": str(r.get("text") or "")}
         old = by.get(r["id"])
         merged = {**(old or {}), **r, "due": due}
         merged["cancelled"] = (old or {}).get("cancelled") or r.get("cancelled") or ""
@@ -660,7 +663,7 @@ def _rem_sig(items) -> str:
 
 
 def new_reminder_id() -> str:
-    return f"{device_id()}-{int(time.time() * 1000):x}"
+    return f"{device_id()}-{int(time.time() * 1000):x}{uuid.uuid4().hex[:6]}"     # several set at once (a focus plan) fell on one id, and only the last stayed
 
 
 def add_reminder(text: str, due_ts: float, rid: str = "") -> str:
@@ -775,6 +778,10 @@ def find_device(name: str, devs: list[dict] | None = None) -> dict | None:
     for d in devs:
         if n in str(d.get("name", "")).casefold():
             return d
+    from core.turkish import find
+    called = find(name, [str(d.get("name", "")) for d in devs if d.get("name")])            # "ipadime", "salon televizyonuna"
+    if len(called) == 1:
+        return next(d for d in devs if d.get("name") == called[0])
     kind = next((k for k, words in _KIND_WORDS if any(w in n for w in words)), None)
     if not kind:
         return None
@@ -1029,7 +1036,7 @@ def merge_gallery(a, b) -> list[dict]:
     by = {}
     for g in list(a or []) + list(b or []):
         if isinstance(g, dict) and isinstance(g.get("id"), (str, int)) and g["id"] and str(g.get("url", "")).startswith("https://"):
-            by[g["id"]] = {**by.get(g["id"], {}), **g}
+            by[g["id"]] = {**by.get(g["id"], {}), **g, "prompt": str(g.get("prompt") or "")}
     return sorted(by.values(), key=lambda g: str(g.get("ts", "")))[-GALLERY_MAX:]
 
 
@@ -1161,6 +1168,7 @@ def _push_setup(files: dict, writes: dict) -> None:
         keys = json.loads(files.get("push.json") or "{}")
     except Exception:
         keys = {}
+    keys = keys if isinstance(keys, dict) else {}
     if not (keys.get("publicKey") and keys.get("privateKey")):
         try:
             from core import webpush
@@ -1624,6 +1632,24 @@ def request_diag(dev_id: str) -> str:
     return nonce
 
 
+def _apart(what: str, step, *args, default=None):
+    """One part of the exchange, on its own: what goes wrong in it is written down once, and the commands, the reminders and
+    the heartbeat after it still go through. (One odd line from one device used to stop all of them, at every look.)"""
+    try:
+        return step(*args)
+    except Exception as exc:
+        key = f"{what}: {type(exc).__name__}: {str(exc)[:80]}"
+        if key not in _state.setdefault("apart_told", set()):
+            _state["apart_told"].add(key)
+            _log(f"[Sync] {key}")
+        return default
+
+
+# What another device says about itself, in the form the rest of this file reads it.
+_DEVICE = {"id": Must(""), "name": "Cihaz", "kind": "", "seen": "", "from": Maybe(""), "ver": Maybe(""), "claim": Maybe(""), "battery": Maybe(0.0), "cpu": Maybe(0.0),
+           "ram": Maybe(0.0), "disk": Maybe(0.0), "caps": Maybe([""])}
+
+
 def _collect_diags(files: dict) -> None:
     diags = {}
     for name, text in files.items():
@@ -1793,7 +1819,7 @@ def _loop() -> None:
         # presence keeps beating even when GitHub is slow or rate-limited
         if time.time() - float(_state.get("presence_beat") or 0) > HEARTBEAT_EVERY:
             _state["presence_beat"] = time.time()
-            _presence_send(_presence_msg())
+            _apart("varlık", lambda: _presence_send(_presence_msg()))
         if time.time() >= next_cycle:
             try:
                 _cycle()
@@ -1848,13 +1874,13 @@ def _cycle_locked() -> None:
             try:
                 d = json.loads(text)
                 if isinstance(d, dict) and isinstance(d.get("id"), str) and d["id"]:
-                    others.append(d)
+                    others.append(fit(d, _DEVICE))
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
     _state["devices"] = others
     _update_owner(me)
-    _watch_devices(others, now)
-    _collect_diags(files)
+    _apart("cihazlar", _watch_devices, others, now)
+    _apart("denetim", _collect_diags, files)
 
     # 0b. "update every device" — pressed on another device
     try:
@@ -2005,12 +2031,12 @@ def _cycle_locked() -> None:
                     ids.add(sid)
         writes["recent.json"] = json.dumps(recent[-RECENT_MAX:], ensure_ascii=False)
     _state["recent"] = recent[-RECENT_MAX:]
-    _watch_remote_turns(recent)
+    _apart("son konuşma", _watch_remote_turns, recent)
 
     # 3-. notifications: shared keys and who turned them on
-    _push_setup(files, writes)
+    _apart("bildirim", _push_setup, files, writes)
 
-    _push_inboxes(files, now)
+    _apart("bildirim", _push_inboxes, files, now)
 
     # 3a. things this computer sends to the phone, tablet, TV …
     outgoing = _deliver_out(files, writes)
@@ -2031,7 +2057,7 @@ def _cycle_locked() -> None:
         writes["images.json"] = json.dumps(merged_g, ensure_ascii=False)
 
     # 3b. reminders, shared by every device
-    reminders = _sync_reminders(files, writes, now)
+    reminders = _apart("hatırlatıcı", _sync_reminders, files, writes, now, default=[])
 
     # 4. memory, both ways
     if now - _state["last_memory"] > MEMORY_EVERY:
@@ -2042,14 +2068,14 @@ def _cycle_locked() -> None:
             cloud = None
             _log("[Sync] Geçersiz uzak hafıza korunuyor.")
         if isinstance(cloud, dict):
-            merged = _merge_local_memory(cloud)
-            if merged != cloud:
+            merged = _apart("hafıza", _merge_local_memory, cloud)
+            if merged is not None and merged != cloud:
                 writes["memory.json"] = json.dumps(merged, ensure_ascii=False)
 
     # 4b. this computer's projects, so the phone can tell how they are going
     if _state.get("last_projects", 0.0) + MEMORY_EVERY < now:
         _state["last_projects"] = now
-        summary = json.dumps({"computer": device_name(), "projects": projects_summary()}, ensure_ascii=False)
+        summary = json.dumps({"computer": device_name(), "projects": _apart("projeler", projects_summary, default=[])}, ensure_ascii=False)
         if summary != (files.get(f"projects-{me}.json") or ""):
             writes[f"projects-{me}.json"] = summary
 
@@ -2060,7 +2086,7 @@ def _cycle_locked() -> None:
         _log(f"[Sync] archive: {exc}")
 
     # 4c. a device's battery is running out: the voice says so, once
-    _battery_watch(me)
+    _apart("pil", _battery_watch, me)
 
     # 5. heartbeat
     if now - _state["last_beat"] > HEARTBEAT_EVERY:
@@ -2109,7 +2135,7 @@ def _update_owner(me: str) -> None:
 
 
 # ── things sent to this computer (a picture, code, a link) ───────────────────
-_ITEM_KINDS = ("image", "code", "text", "open", "screenshot")
+_ITEM_KINDS = ("image", "code", "text", "open", "screenshot", "say")
 
 
 def on_item(fn) -> None:
@@ -2163,6 +2189,11 @@ def _receive_item(cid: str, cmd: dict, sender: str) -> None:
             webbrowser.open(url)
             _show("open", url, title or url)
             return _reply(cid, f"Bilgisayarda açıldı: {title or url}")
+        if kind == "say":                                      # said aloud here; never an order: a phone sends its messages back this way
+            body = str(cmd.get("text") or "").strip()[:4000]
+            if body:
+                _show("say", sender, title or f"{sender} cihazından", body)
+            return _reply(cid, "Bilgisayarda söylenecek." if body else "Söylenecek söz yok.")
         if kind in ("code", "text"):
             body = str(cmd.get("text") or "")
             name = _safe_name(cmd.get("filename") or title, "kod.txt" if kind == "code" else "not.txt")

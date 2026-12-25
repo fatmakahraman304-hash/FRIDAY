@@ -1,4 +1,5 @@
 """Deterministic FRIDAY core-mode hints. No model calls, persistence or tool authority."""
+import re
 from dataclasses import dataclass
 from core.voice_commands import normalize_command
 from core.conversation_context import FOLLOWUPS, is_continuation, text_content
@@ -131,6 +132,19 @@ URGENT = ("nefes alamiyorum", "kendime zarar", "acil yardim", "yangin",
 KEYWORDS = {n: frozenset(mode.keywords + EXTRA_KEYWORDS[n] + TASK_CUES[n])
             for n, mode in MODES.items()}
 
+# Words that mean something else beside these: an architect's fire stairs are no emergency, a floor plan is no week plan,
+# "beşte" (at five) and "beste" (a tune) are one word without marks, and the date of a hand-in is no history.
+_OTHER_SENSE = re.compile(
+    r"\byangin (?:merdiven|kacis|kapi|dolab|hol|yonetme|sondur|alarm|tup|duvar|dayan|guvenli|hidrant|algila|perde|proje|bolme|sertifika|cikis|damper)\w*|"
+    r"\b(?:kat|zemin|bodrum|cati|mutfak|banyo|salon|oda|yerlesim|vaziyet|mimari|mobilya|tesisat|elektrik|aydinlatma|tavan|kesit|villa\w*|ev\w*|\d) plan\w*|"
+    r"\bplan\w* (?:(?:\d+ |doksan |kirk bes )?(?:derece )?(?:don|cevir)\w*|aynala\w*|ciz\w*|olcekle\w*|buyut\w*|kucult\w*)|"
+    r"\b(?:sabah|aksam|oglen|gece|saat|gunu|yarin|bugun|ogleden sonra|ogleden once|gelecek|bu) beste\b|\bbeste(?: (?:bir|bana|beni|uyan\w*|toplanti\w*|olsun|bulus\w*|basla\w*|bit\w*|alarm|icin|ve|ile))\b|"
+    r"\b(?:teslim|son|dogum|baslama|baslangic|bitis|bu|o|hangi|gun|gunun|fatura|odeme|imza|sinav|toplanti|bugunun|kisiyle|gecerlilik) tarih\w*|\btarih (?:ve saat|ver|ne|nedir|sec|ekle|koy)\b|"
+    r"\b(?:cephe|duvar|zemin|cati|yapi|insaat|kaplama|yalitim|doku|render|tavan)\w* (?:\w+ ){0,2}malzeme\w*|\bmalzeme\w* (?:ata|kapla|doku)\w*|"
+    r"\b(?:mutfak|yemek (?:oda|masa|salon)\w*)(?: (?:\w+ ){0,2}(?:isig\w*|lamba\w*|olsun|ekle|ciz|metre\w*|dolab\w*|pencere\w*|kapi\w*|tezgah\w*|\d+))|"
+    r"\betkinli\w* (?:hatirlat\w*|ekle|ayarla|sil|iptal\w*|var mi|ne|kur)\b|"
+    r"\bevimi (?:ciz|tasarla|modelle)\w*|\bevdeki (?:\w+ ){0,2}(?:isik|lamba|klima|priz|perde|cihaz)\w*|\b(?:muze|otel|oyun|spor|kultur) (?:salon|proje|bina|yapi|alan|parki)\w*")
+
 def _has(text, phrase):
     return (" " + phrase + " ") in (" " + text + " ")
 
@@ -156,6 +170,8 @@ def decide(text, previous=None):
     # Deduplicate overlapping phrases per mode: a longer phrase already
     # includes its individual tokens. Keep independent cues additive.
     scores = {}
+    if (plain := _OTHER_SENSE.sub(" _ ", value)) != value:
+        value = " ".join(plain.split())
     for n, phrases in KEYWORDS.items():
         matched = {k for k in phrases if _has(value,k)}
         independent = [k for k in matched if not any(k != other and _has(other,k) for other in matched)]

@@ -71,7 +71,10 @@ sayfala sec seg sekillendir sendele ser serbest sergile sev seyret sez sifirla s
 soy soyle sozles sul sula sun sunum sur surdur sus sustur suz tak takip takla tamamla tamir tan tani tanimla tanit tara tart tasarla tasi tasit tat taz tazele tekrarla temizle
 temizlet teslim test tikla titret topla toparla toplat tut tutustur tuz tuzla ucur uc ugra ulas ulastir unut uret us uygula uyandir uyar uyarla uydur uyu uyut uz uzaklastir uzat uzlas
 var vazgec ver vur yak yakala yakinlastir yaklas yaklastir yap yapistir yaptir yar yarat yardim yarat yas yasla yat yatir yavasla yavaslat yay yayinla yaz yazdir ye yedekle yedir yeg yenile
-yerlestir yetis yetistir yik yika yikat yil yirt yogunlastir yoket yokla yolla yont yor yorumla yudum yukle yuksel yukselt yumusat yurut yuru yut yuvarla yuvarlat yuz zenginlestir ziple ziyaret zorla""".split())
+yerlestir yetis yetistir yik yika yikat yil yirt yogunlastir yoket yokla yolla yont yor yorumla yudum yukle yuksel yukselt yumusat yurut yuru yut yuvarla yuvarlat yuz zenginlestir ziple ziyaret zorla
+modelle renderla renderle olculendir olceklendir boyutlandir agaclandir aydinlat animasyonla netlestir keskinlestir bulaniklastir grupla kesitle gorsellestir
+cevapla ayirt rezerve saydamlastir dokula katla ofsetle extrude yuvarla pahla golgelendir isiklandir havalandir dijitallestir vektorlestir
+duraklat yanitla loslastir kostur sina bindir seslendir altyazila etkinlestir planlat ozetlet""".split())
 _ALL_STEMS = set(_STEMS) | _NOUNISH
 _VOICE = ("", "ma", "me", "abil", "ebil", "yabil", "yebil", "il", "ul", "in", "un", "n", "lar", "ler", "ayim", "tir", "dir")
 
@@ -106,12 +109,15 @@ _EXPLAIN = re.compile(r"\b(anlat|anlatsana|acikla|aciklasana|acikliyor|aciklar|a
 _LOOKFIRST = re.compile(r"\b(bak|baksana|arastir|bul|ara|kontrol et|ogren|sor|soyle|goster)\b( \w+){1,}")
 
 _POLITE = re.compile(r"\b\w+(ar|er|ir|ur|abilir|ebilir|iver|uver|r) (misin|musun|misiniz|musunuz)\b|\blutfen\b|"
+                     r"(?<!satin )\b(al|iste|ist|dinle|izle|gor|duy|oku)\w*[ae]bilir (miyim|miyiz)\b|\b(oynaya|dinleye|izleye|baka|aca|baslaya|devam ede)lim mi\b|\boyun\w* ne dersin\b|"
+                     r"\b(?!yap|ol)\w+[ae]bilir miyiz\b|\b\w+m[ae]y[ae] ne ders(in|iniz)\b|"
                      r"\brica (etsem|ediyorum|edecegim)\b|^(can|could|would|will) you\b|\bplease\b")
-_COND_NOT = re.compile(r"^(kasa|masa|kisa|yoksa|mesela|hisse|kose|ise|herkese|firsat\w*|insan\w*|usak|arsa\w*|nese\w*|eksen|lisans\w*|"
+_COND_NOT = re.compile(r"^(doksan\w*|bursa\w*|hadise\w*|insa|insaat\w*|gulsen|bahtisen|converse|karsa|aksa\w*|kasa|masa|kisa|yoksa|mesela|hisse|kose|ise|herkese|firsat\w*|insan\w*|usak|arsa\w*|nese\w*|eksen|lisans\w*|"
                        r"\w+(sana|sene)|\w+iversen|esas\w*|asansor\w*|piyasa\w*|pansiyon|hassas|klasor\w*|kesin|nasilsa|neyse|kimse\w*|"
-                       r"aksam|yuksek\\w*|yasak|aksak|kesek|topsa|adrese?|ayse|hatice\\w*|musa|elbise\w*|adrese|sese|derse|mese|tasa\w*|yasa\w*|kurse|merkese|noktasa|salsa|hepse|sirasa|bolmesa)$")
-_WOULD = re.compile(r"\b(acaba|mumkun|ileride|ilerde|bir gun|bu(ndan)? sonra bir gun|obur gun|ne olurdu|becerebilir)\b"
-                    r"|\b(miydin|muydun|miydi)\b|\b\w+(ken|kesilirse|giderse) (de )?(\w+ )*\w+ (misin|musun|mu|mi)\b"
+                       r"aksam|yuksek\w*|yasak|aksak|kesek|topsa|adrese?|ayse|hatice\w*|musa|elbise\w*|adrese|sese|derse|mese|tasa\w*|yasa\w*|kurse|merkese|noktasa|salsa|hepse|sirasa|bolmesa)$")
+# "bir gün önceden hatırlat" is a day before, "öbür gün" the day after tomorrow, "mümkün olan en kısa sürede" as soon as it can be
+_WOULD = re.compile(r"\b(acaba|mumkun(?! olan| oldug)|ileride|ilerde|(?<!yogun )(?<!guzel )(?<!iyi )(?<!uzun )(?<!zor )bir gun(?! (once\w*|evvel\w*|sonra\w*|kala|var\w*|icin|boyunca|ertele\w*|ileri))|ne olurdu|becerebilir)\b"
+                    r"|\b(miydin|muydun|miydi)\b|\b(?!gereken\b|erken\b)\w+(ken|kesilirse|giderse) (de )?(\w+ )*\w+ (misin|musun|mu|mi)\b"
                     r"|\b(sen|siz)\b.*\b(da|de)\b \w+(abil|ebil)\w* (misin|musun|misiniz|musunuz)\b"
                     r"|\byap(ar|abilir) mi\b|\bif i (asked|said|wanted)\b|\bwould you be able\b|\bcould you ever\b|\bis it possible\b"
                     r"|\b(istesem|desem|dersem)\b.*\b(yapar|yapabilir|kurar|acar|eder)\b")
@@ -163,17 +169,28 @@ def _stem(word: str) -> str:
                       root[:-1] + "t" if root.endswith("d") else root):         # gidiver → git
                 if r in _ALL_STEMS and not (cut in ("in", "un") and r in _NOUNISH):
                     return r
+            if cut in ("yin", "yun", "in", "un", "iniz", "unuz") and len(root) >= 4 and root in _VERBS:
+                return root                              # "yanıtlayın", "bildirin": the polite plural of any verb
     return ""
+
+
+# verbs that are also something else at the end of a sentence ("evet var", "bir yıl")
+_NOT_LAST = {"var", "bit", "son", "on", "ne", "ol", "en", "es", "sol", "cok", "say", "an", "bos", "evet",
+             "bas", "kar", "dil", "tuz", "yas", "yil", "gul", "oy", "sac", "yar", "ot", "mola", "us", "ek", "kac", "kal", "de"}
+
+
+_CARRIED = {"mesaj", "mail", "sms", "posta", "eposta", "email", "ileti", "cevap", "yanit", "haber", "bilgi", "siparis", "izin", "ara"}
 
 
 def _order(words: list[str]) -> bool:
     """Is there an imperative in these words?"""
-    if len(words) > 1 and words[-1] in _VERBS - {"var", "bit", "son", "on", "ne", "ol", "en", "es", "sol", "cok", "say", "an", "bos", "evet",
-                                                "bas", "kar", "dil", "tuz", "yas", "yil", "gul", "oy", "sac", "yar", "ot", "mola", "us", "ek", "kac", "kal", "de"}:
+    if len(words) > 1 and words[-1] in _VERBS - _NOT_LAST:
         return True                                      # Turkish ends an order with the bare verb
     if len(words) >= 4 and words[-1] == "de" and _conditional(words[1]):
         return True                                      # "Ali ararsa meşgul de"
     for i, w in enumerate(words):
+        if i and w in ("at", "ver", "yaz", "cek") and words[i - 1] in _CARRIED:
+            return True                                  # "… için mesaj at yoksa süresi dolacak"
         if _ORDER_FORM.match(w) and w not in ("bakalim", "olalim", "halim", "salim", "zalim", "talim", "selim", "kalim", "bizsene"):
             return True
         root = _stem(w)
@@ -193,12 +210,50 @@ def _order(words: list[str]) -> bool:
     return False
 
 
+# "Ahmet'e yaz geç kalıyorum", "anneme mesaj at akşam geliyorum": who, the order, and then the message in the user's own words.
+# What follows is what is to be written, not something being told to FRIDAY; "Ahmet'e yaz dedim" is.
+_DICTATED = re.compile(r"^(?:\w+ ){0,4}?(?!(?:bana|sana|bize|size|buraya|oraya|suraya|nereye)\b)\w*(?:e|a)(?: \w+(?:tan|ten|dan|den))? (?:(?:bir |bi )?(?:mesaj|mail|sms|ileti|e ?posta|e ?mail|elektronik posta) (?:at|yaz|gonder|cek|yolla)|yaz|soyle|ilet|bildir|haber ver|cevap (?:ver|yaz)|yanit (?:ver|yaz))\b (?!d[ei]|demi|mi\b|mu\b|mis|mus|diye\b|da$|de$|sana$|sene$)\w+")
+
+
+_EMBEDDED = re.compile(r"\b(?:ne|neyi|neler|nere\w*|kac\w*|hangi\w*|kim\w*|nasil|neden)\b.*\b\w+(?:dig|dug|tig|tug|acag|eceg)(?:im|in|imiz|iniz|lar|ler|um|un)?[iu](?:n[iu])?\b")
+
+
+def _wished(words: list[str], conditional: list[str]) -> bool:
+    """One verb with -sen and nothing that follows from it: "ışığı kapatsan". "Kapatsan elektrik gider mi" supposes, "sen olsan" too."""
+    if len(conditional) != 1 or len(words) < 2 or _PARTICLE.search(" ".join(words)) or _ASK.search(" ".join(words)):
+        return False
+    m = re.fullmatch(r"(\w+?)y?s[ae]n(?:iz)?", conditional[0])
+    if not m or m[1] in ("ol", "bil", "gor", "de", "iste", "duy", "sev", "anla") or re.search(r"(?:[aeiu]r|m[ae]z|iyor|uyor|mis|mus|di|du|ti|tu)$", m[1]) and m[1] not in _VERBS:
+        return False
+    after = words[words.index(conditional[0]) + 1:]
+    return not after or (len(after) <= 3 and after[0] in ("su", "bu", "sunu", "bunu", "onu", "suna", "buna", "ona", "ya", "artik", "hadi", "bi", "bir", "lutfen", "bana"))
+
+
+# What the user said NOT to do, and the steps that would do it all the same.
+_NOT_TO = {"sil": "delete|remove|clear|erase|trash|uninstall", "gonder": "send|post|publish|share|tell|message", "at": "send|post|message|trash|delete", "yaz": "send|tell|message|write|type",
+           "paylas": "share|post|publish|send", "ac": "open|launch|play|start|turn_on|^on$|unlock", "kapat": "close|shutdown|sleep|power|turn_off|^off$|quit|restart", "cal": "play",
+           "ara": "call|dial", "baslat": "start|run|launch|develop", "indir": "download|install", "yukle": "upload|install", "kaydet": "save", "tasi": "move", "kilitle": "lock",
+           "yap": "send|delete|remove|buy|order|publish|shutdown|install|develop", "degistir": "edit|rename|replace|change|set", "calistir": "run|start|launch|execute", "yayinla": "publish|release|merge|post"}
+_DONT = re.compile(r"(?:^|\s)(" + "|".join(sorted(_NOT_TO, key=len, reverse=True)) + r")m[ae](?:y[iu]n(?:[iu]z)?)?(?: (?:sakin|lutfen|artik|simdi|daha|onu|bunu|sunu|hic))*$")
+
+
+def forbids(said: str, name: str, args: dict | None) -> bool:
+    """"Sakın silme", "hayır gönderme" — and the call would do just that. Only the last clause counts: "silme, taşı" wants the moving."""
+    clauses = [c.strip() for c in re.split(r"[.,;:!?]+", _norm(said)) if c.strip()]
+    m = _DONT.search(clauses[-1]) if clauses else None
+    if not m or len(clauses[-1].split()) > 7:
+        return False
+    step = " ".join(str(v).lower() for k, v in (args or {}).items() if k in ("action", "mode", "op", "command"))
+    words = f"{name} {step}" if not step or name in ("send_message", "open_app") else step
+    return any(re.search(_NOT_TO[m[1]], w) for w in re.split(r"\s+", words) if w)
+
+
 def _told(t: str) -> bool:
     return any(m.group(0) not in _TOLD_NOT for m in _TOLD.finditer(t))
 
 
 def kind(text: str) -> str:
-    t = _norm(text)
+    t = re.sub(r"\bbir kac(?=\w* )", "birkac", _norm(text))       # "bir kaç radyo bul": a few, not how many
     mark = t.endswith("?")
     parts = [p.strip() for p in re.split(r"[.,;:!?]+", t) if p.strip()]
     t = " ".join(re.findall(r"[\w']+", t))
@@ -211,6 +266,10 @@ def kind(text: str) -> str:
     t2 = " ".join(words)
     if not t2:
         return "chat"
+    if re.search(r"\bnerede kaldi\w* (oradan |ordan )?(devam|basla|surdur)", t2):
+        return "task"                                    # "nerede kaldıysak devam et": a place, not a question
+    if _DICTATED.match(re.sub(r"^(?:friday|jarvis|hey|ya|hadi|lutfen|tamam|evet|simdi) ", "", t.replace("'", ""))):
+        return "task"
     order = _order(words) or bool(_NEED.search(t2)) or bool(_EN_ORDER.search(t2) and not mark)
     particle = bool(_PARTICLE.search(t2))
     asks = particle or bool(_ASK.search(t2)) or mark or bool(_HOW_EN.search(t2))
@@ -220,6 +279,12 @@ def kind(text: str) -> str:
     explain = bool(_EXPLAIN.search(t2)) and not _TELL.search(t2)
     strong = _WOULD.search(t2)
 
+    if not mark and _wished(words, conditional):
+        return "task"                                    # "şunu bir düzeltsen", "bir baksan şu dosyaya": asked for softly
+    if not mark and len(words) >= 3 and words[-2] in ("mi", "mu") and words[-1] in _VERBS and _order(words[-1:]):
+        return "task"                                    # "cv mi güncelle": his CV, written apart; a question never ends with a bare verb
+    if not mark and particle and len(words) >= 4 and words[-1] in _VERBS - _NOT_LAST and not _ASK.search(t2) and _order(words[-2:]):
+        return "task"                                    # "takvime spin kursu mu cumartesi yediye ekle": the particle was misheard, the order was not
     # supposed
     if strong and not (_POLITE.search(t2) and re.search(r"\b(simdi|hemen|lutfen)\b", t2)):
         if not (order and not asks):
@@ -228,13 +293,16 @@ def kind(text: str) -> str:
         wish = re.search(r"\b(iyi olur|guzel olur|sevinirim)\b", t2)
         if wish and not asks:
             return "task"
-        if not order or (asks and not _order(words[-1:])):
+        if not order or (asks and not _order(words[-2:])):
             return "hypothetical" if not _ABILITY.search(t2) else "how"
     # politely ordered
     if _POLITE.search(t2) and not _STATUS.search(t2):
         return "how" if explain else "task"
     if explain and not particle:
         return "how"
+    # asked inside an order: "saat kaçta çıkacağımı yaz Ayşe'ye", "ne varsa kapat", "kaçta kalkacaksam ona göre alarm kur"
+    if order and asks and not particle and not mark and (_EMBEDDED.search(t2) or re.search(r"\bne varsa\b|\bona gore\b", t2)):
+        return "task"
     # asked
     if asks:
         look = _LOOKFIRST.match(t2) or _LOOKFIRST.search(" ".join(words[:3]) + " x x")
@@ -268,7 +336,9 @@ def kind(text: str) -> str:
 def is_statement(text: str) -> bool:
     """The user told something about the world ("o dosyayı ben silmiştim"), nothing to do about it."""
     t = " ".join(re.findall(r"[\w']+", _norm(text)))
-    return kind(text) == "chat" and len(t.split()) >= 3 and _told(t)
+    words = t.split()
+    short = len(words) == 2 and words[0] not in ("evet", "tamam", "olur", "peki", "aynen", "tabii", "tabi", "ok", "tamamdir")       # "evet onayladım" is a yes
+    return kind(text) == "chat" and (len(words) >= 3 or short) and _told(t)
 
 
 ACTS = {"task", "feedback"}
@@ -297,14 +367,36 @@ _LOOK_ACTIONS = {"status", "list", "inspect", "info", "get", "read", "search", "
                  "errors", "logs", "report"}
 
 
+# What each tool only looks up, counts or tells, where its own word for it is not in the list above. Without a row here a
+# question about it ("bu ay ne harcadım", "kaç basamak olur", "günüm nasıl geçti") was answered with NOT EXECUTED.
+# "*": every step of that tool. tests/test_questions_answered.py asks them one by one.
+_LOOKS = {
+    "web_search": "*", "day_report": "*", "site_tools": "*", "native_diagnostics": "*", "capacity_simulation": "*", "window_flash": "*", "plugin_review": "*", "normal_map": "*",
+    "control_center": "*", "expenses": {"summary"}, "project_memory": {"ask", "brief"}, "timers": {"watch"}, "meeting_notes": {"last"}, "doc_compare": {"compare"}, "ifc_model": {"compare"},
+    "file_controller": {"largest", "disk_usage"}, "disk_cleanup": {"scan"}, "youtube_video": {"summarize", "get_info", "trending"}, "pc_extra": {"windows", "processes", "clipboard", "wifi"},
+    "pc_security": {"password_check"}, "smart_home": {"timers"}, "deadlines": {"plan"}, "calendar_days": {"when", "count", "add"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts"},
+    "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
+    "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
+    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
+    "coding_setup": {"metrics", "nvidia"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
+    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*", "core_modes": "*", "thinking_studio": {"resolve"},
+}
+_LOOK_OPS = {"", "list", "top", "read", "status"}
+_APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")
+_APP_ACTS = re.compile(r"(?:^|_)(SEND|CREATE|DELETE|UPDATE|INSERT|ADD|REMOVE|MOVE|TRASH|PATCH|MODIFY|POST|REPLY|WRITE|UPLOAD|SHARE|ARCHIVE|MARK|SET|RUN|EXECUTE|CLEAR|EDIT|INVITE|ACCEPT|CANCEL)(?:_|$)")
+
+
 def is_read_only(name: str, args: dict | None = None) -> bool:
     """A tool call that only looks. An explicit action decides first (todo_list action=add changes
     things, blender_studio action=status only looks); without one, the tool's name does."""
-    if name in ("studio_utilities", "core_modes"):
-        return True
-    if name == "thinking_studio" and (args or {}).get("action") == "resolve":
-        return True
     args = args or {}
+    step = next((v for key in ("action", "mode", "operation") if (v := str(args.get(key) or "").lower().strip())), "")
+    looks = _LOOKS.get(name)
+    if looks and (looks == "*" or step in looks):
+        return str(args.get("op") or "").lower().strip() in _LOOK_OPS
+    if name == "apps" and step == "run":                       # "bugün takvimimde ne var": reading a calendar or a mailbox
+        slug = str(args.get("tool_slug") or "").upper()
+        return bool(_APP_LOOKS.search(slug)) and not _APP_ACTS.search(slug)
     for key in ("action", "mode", "op", "command"):
         v = str(args.get(key) or "").lower().strip()
         if v:
@@ -317,6 +409,8 @@ def guard(name: str, args: dict, said: str) -> str:
     a how-to question or a hypothetical and the tool would change something."""
     if not said or is_read_only(name, args):
         return ""
+    if forbids(said, name, args):
+        return "NOT EXECUTED: the user said NOT to do this. Say in two or three words that you leave it, and do not call it again for this."
     k = kind(said)
     if k in ("status", "how", "hypothetical"):
         return not_a_command(said)
@@ -325,10 +419,13 @@ def guard(name: str, args: dict, said: str) -> str:
     if k == "chat" and _is_question(said) and not _POLITE.search(_norm(said)):
         return not_a_command(said)
     # told, not asked for: nothing is deleted, sent, bought or switched off because of it
-    if _CANNOT_UNDO.search(f"{name} {' '.join(str(v) for k_, v in (args or {}).items() if k_ in ('action', 'mode', 'op', 'command'))}") \
-            and is_statement(said):
+    if cannot_undo(name, args) and is_statement(said):
         return not_a_command(said)
     return ""
+
+
+def cannot_undo(name: str, args: dict | None) -> bool:
+    return bool(_CANNOT_UNDO.search(f"{name} {' '.join(str(v) for k, v in (args or {}).items() if k in ('action', 'mode', 'op', 'command'))}"))
 
 
 _CANNOT_UNDO = re.compile(r"(delete|remove|uninstall|erase|format|clear|send|post|publish|share|buy|order|pay|shutdown|restart|"

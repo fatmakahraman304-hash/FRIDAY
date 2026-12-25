@@ -25,6 +25,23 @@ class Kinds(unittest.TestCase):
         wrong = {t: intent.kind(t) for t, want in CASES.items() if intent.kind(t) != want}
         self.assertEqual(wrong, {})
 
+    def test_an_architects_and_everyday_orders_are_orders(self):
+        """24.12.2026: these were taken for small talk, so the tool was refused although the user had asked."""
+        for said in ("evi modelle", "cepheyi renderla", "planı ölçülendir", "bahçeyi ağaçlandır", "sahneyi aydınlat", "fotoğrafı netleştir", "listeyi grupla",
+                     "müziği duraklat", "maili yanıtla", "ışıkları loşlaştır", "testleri koştur", "nerede kaldıysak devam et"):
+            self.assertTrue(intent.should_act(said), said)
+        for said in ("dün evi modelledim", "bu modelle çalışıyorum", "grupla konuştum", "evi modellesem mi", "o kaldıysa ben de kalırım"):
+            self.assertFalse(intent.should_act(said), said)
+
+    def test_everyday_wishes_are_not_taken_for_questions(self):
+        """25.12.2026: measured on 7.550 recorded Turkish requests; one in forty-five was refused as a question or a supposition."""
+        for said in ("toplantıyı bir gün önceden hatırlat", "öbür gün saat üçe alarm kur", "raporu mümkün olan en kısa sürede gönder", "biraz caz dinleyebilir miyim", "bir kaç haber başlığı oku",
+                     "ışıkları biraz kısabilir miyiz", "hafif bir şeyler çalmaya ne dersin", "dün nerede kaldıysam oradan devam et", "doksan beşe kadar sesi aç", "Bursa'ya otobüs bileti ayırt",
+                     "listeye süt ekleyin", "takvime yüzme kursu mu cumartesi ona ekle", "Ayşe'ye e-posta gönder toplantı ertelendi", "Mehmet'e cevap ver yarın gelirim"):
+            self.assertTrue(intent.should_act(said), said)
+        for said in ("bir gün ev yapsam nasıl olur", "bunu satın alabilir miyim", "bu yapılabilir mi", "mümkün mü", "Bursa nerede", "bu kaç liradır", "beraber çalışabilir miydik", "cevap verdi mi"):
+            self.assertFalse(intent.should_act(said), said)
+
     def test_feedback_with_an_instruction_acts(self):
         self.assertTrue(intent.should_act("beğenmedim, ayakları kalınlaştır"))
         self.assertFalse(intent.should_act("Blender'ı yükledin mi?"))

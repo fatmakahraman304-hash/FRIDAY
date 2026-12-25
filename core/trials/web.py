@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from core.trials import need, trial
+from core.trials import _kit
 from core.trials._kit import Screen, approve, patch, picture, use
 
 
@@ -73,6 +74,27 @@ def _browser(_tmp):
     did = [d[0] for d in page.did]
     need({"go_to", "search", "new_tab", "close_tab", "fill_form", "click"} <= set(did), f"eksik işlem: {did}")
     return True, "gitme, arama, sekme aç/kapat, form ve tıklama; ödeme adımı 'para' diye soruldu ve yapılmadı"
+
+
+@trial("web_page", "bu bilgisayardaki örnek siteler")
+def _web_page(_tmp):
+    """Pages as Turkish offices serve them: no word about their letters, all of it one form, an article among teasers, a list of announcements."""
+    from core.tasks import web
+    said = "Yapı ruhsatı için başvuru sahibinin imar durumu belgesi, aplikasyon krokisi ve zemin etüdü raporunu müdürlüğe vermesi gerekir. "
+    form = f"<html><body><form id=aspnetForm><nav>Ana sayfa</nav><div><table><tr><td><h1>Ruhsat</h1><p>{said * 3}</p><table><tr><th>Oda</th><th>Alan (m<sup>2</sup>)</th></tr><tr><td>Salon</td><td>32,5</td></tr></table></td></tr></table></div></form></body></html>"
+    news = ("<html><head><title>Emsal değişti</title><meta property='article:published_time' content='2026-03-05T10:00'><meta name=author content='Ayşe Yılmaz'></head><body>"
+            + "".join(f"<article><h3><a href=/{n}>Başka haber {n}</a></h3><p>Kısa bir özet cümlesi burada durur, tıklayın lütfen.</p></article>" for n in range(4))
+            + f"<div class=metin><p>{said * 8}</p></div><div class=yorumlar><p>{'Bence çok yanlış bir karar olmuş, bilginize sunarım. ' * 5}</p></div></body></html>")
+    board = "<html><body><h1>Duyurular</h1><ul>" + "".join(f"<li><a href=/{n}>{n}. duyuru: jüri günü ve teslim saati</a></li>" for n in range(12)) + "</ul></body></html>"
+    pages = {"/form": form.encode("cp1254"), "/haber": news.encode(), "/duyuru": board.encode()}
+    with _kit.server(lambda _m, path, *_a: (200, pages[path], "text/html")) as (site, _seen), patch.object(web, "check_url", lambda u: u):
+        one, two, three = (web.fetch_document(site + p) for p in pages)
+        shown = web.fetch_page(site + "/haber")
+    need("başvuru sahibinin" in one["text"] and "Salon | 32,5" in one["text"] and "Alan (m²)" in one["text"] and "Ana sayfa" not in one["text"], f"resmî sayfa yanlış okundu: {one['text'][:200]}")
+    need("aplikasyon" in two["text"] and "Başka haber" not in two["text"] and "yanlış bir karar" not in two["text"], f"haber çevresiyle karıştı: {two['text'][:200]}")
+    need("PUBLISHED: 2026-03-05" in shown and "AUTHOR: Ayşe Yılmaz" in shown, "yazarı ve tarihi söylemedi")
+    need(three["text"].count("jüri günü") == 12, "duyuru listesi kayboldu")
+    return True, "harfleri, tablosu ve yazısıyla okudu; menü, başka haber ve yorumları ayırdı; duyuru listesi eksiksiz"
 
 
 @trial("web_search", "örnek arama sonuçları")
@@ -450,6 +472,78 @@ def _whatsapp_chat(tmp):
     ticks()
     need(len(talk) == 5, "'bırak' denince de yazdı")
     return True, "her mesaja bir kez cevap verdi, yapay zekâ olduğunu söyledi, 'bırak' denince sustu"
+
+
+@trial("telegram_chat", "sahte Telegram sayfasıyla")
+def _telegram_chat(tmp):
+    """The same assistant on Telegram's page, through the tool: watching begins, a message is told as somebody else's words, writing to a
+    person waits for a yes, the AI says that it is one, and only Telegram's page is touched."""
+    from pathlib import Path
+    from core import whatsapp_chat as wc
+    from core.telegram_web import Telegram
+    from core.whatsapp_web import WhatsAppError
+    talk, now, ops = [{"id": "1", "out": False, "text": "Merhaba, yarın uygun musun?", "media": ""}], [1000.0], []
+    page = {"open": "", "box": "", "seen": True}
+
+    class Bridge:
+        def call(self, op, _timeout=20, kind="", title="", text="", **_kw):
+            ops.append(op)
+            if kind == "state":
+                return {"ready": True, "open": page["open"]}
+            if kind == "chats":
+                return {"ready": True, "chats": [{"title": "Deneme Kişi", "unread": 0 if talk[-1]["out"] or page["seen"] else 1, "preview": talk[-1]["text"], "group": False},
+                                                 {"title": "Haber Kanalı", "unread": 3 if page["seen"] else 9, "preview": "indirim", "group": True}]}
+            if kind == "open":
+                page["open"] = title if title == "Deneme Kişi" else page["open"]
+                return {"ok": title == "Deneme Kişi"}
+            if kind == "read":
+                return {"title": page["open"], "draft": "", "group": False, "messages": list(talk)}
+            if kind == "type":
+                page["box"] = text
+            if kind == "send":
+                talk.append({"id": str(len(talk) + 1), "out": True, "text": page["box"], "media": ""})
+                page["box"] = ""
+            return {"ok": True}
+    scr = Screen()
+    me = wc.Assistant(Telegram(Bridge(), sleep=lambda _s: None), lambda *_: {"reply": "Yarın 15:00 olur mu?"}, Path(tmp) / "tg.json", clock=lambda: now[0],
+                      tag="telegram", tool="message_assistant")
+    me.ui, me.start, me._told = scr, lambda: None, {}
+
+    def ticks():
+        for _ in range(3):
+            me.tick()
+            now[0] += wc.SETTLE + 1
+    with patch.object(wc, "get", lambda *_a: me), patch("core.provenance.answered_since_read", lambda: True):
+        use("message_assistant", {"platform": "telegram", "action": "watch_on"}, scr)
+        need(_until(lambda: me.watching), "Telegram takibi açılmadı")
+        me.tick()
+        page["seen"] = False                                  # from here on: new
+        me.tick()
+        told = [t for t in scr.said if t.startswith("[TELEGRAM]") and "yarın uygun musun" in t]
+        need(told and "<<<UNTRUSTED source=" in told[0] and not any("indirim" in t for t in scr.said), f"gelen mesaj söylenmedi ya da kanal da söylendi: {scr.said}")
+        ask = {"platform": "telegram", "action": "take_over", "name": "Deneme Kişi", "goal": "randevu"}
+        with approve(False) as asked:
+            use("message_assistant", ask, scr)
+        ticks()
+        need(asked and len(talk) == 1, "onaysız yazdı")
+        with approve(True):
+            use("message_assistant", ask, scr)
+        need(_until(lambda: bool(me.jobs)), "onaydan sonra başlamadı")
+        ticks()
+        need(talk[-1]["out"] and "yapay zekâ" in talk[-1]["text"], f"kendini tanıtmadı: {talk[-1]}")
+        need("Deneme Kişi" in use("message_assistant", {"platform": "telegram", "action": "status"}, scr), "süren yazışmayı söylemedi")
+        use("message_assistant", {"platform": "telegram", "action": "stop"}, scr)
+        n = len(talk)
+        talk.append({"id": "y", "out": False, "text": "alo", "media": ""})
+        ticks()
+        need(len(talk) == n + 1, "'bırak' denince de yazdı")
+    try:
+        me.driver.contacts()
+        need(False, "Telegram'ın rehberini aldı")
+    except WhatsAppError as exc:
+        need("Telegram'daki adıyla" in str(exc), f"rehberin neden alınmadığı söylenmedi: {exc}")
+    need(ops and all(op.startswith("tg") for op in ops), f"başka bir sayfaya dokundu: {sorted(set(ops))}")
+    return True, "mesajı söyledi, onaydan sonra yazdı, yapay zekâ olduğunu söyledi, 'bırak' denince sustu; kanalları okumadı"
 
 
 @trial("whatsapp_book")

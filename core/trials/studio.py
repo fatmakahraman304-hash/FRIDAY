@@ -6,6 +6,7 @@ import json
 import math
 import struct
 import time
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, patch, use
@@ -39,6 +40,125 @@ def _plans(_tmp):
     x0, _a, x1, _b = ad.site_plan(ad.Building(plan)).bounds()
     need(x1 - x0 >= 40, "vaziyet planında parsel yok")
     return True, f"mobilya, elektrik, tavan, kesit, görünüş, çatı, vaziyet çizildi; toplam {area:.0f} m²"
+
+
+@trial("office_standard")
+def _office(tmp):
+    """The sheets come out as the user's office draws them, and the office's own checks find a chain that does not add up."""
+    from core import arch_office as ao, dxf_read, office_sheets as sheet, office_style as st
+    from plugins import architect as ar
+    plan = _plan()
+    ds = ao.drawing_set(plan)
+    pages = sheet.sheets(plan, ds)
+    need([p.number for p in pages] == ["MO1"] + [f"M:{k}" for k in range(2, len(pages) + 1)], "pafta numaraları kesintili")
+    need(pages[4].titles == ["B-B KESİTİ", "A-A KESİTİ"], "kesitler tek paftada değil")
+    first = next(d for d in ds if d.title == "ZEMİN KAT PLANI")
+    layers = {layer for _k, layer, _d in first.items}
+    need({"duvar", "COLUMN4", "AXIS2", "KESİT", "022", "0.20"} <= layers <= set(st.LAYERS), "ofis katmanları eksik")
+    said = {d[1] for k, _l, d in first.items if k == "text"}
+    need({"GK1", "K1", "P2", "A", "1", "+0.00", "-0.05"} <= said, "aks, kod ya da kot yazılmamış")
+    need(not ao.problems(plan, ds), "; ".join(ao.problems(plan, ds)))
+    k = next(i for i, it in enumerate(first.items) if it[0] == "dim" and it[2][4] == "DIS ÖLCU")
+    first.items.pop(k + 1)
+    need(ao.problems(plan, ds), "eksik ölçü fark edilmedi")
+    d = dxf_read.load(sheet.write_dxf(pages, tmp / "pafta.dxf"))
+    need(d.whole and d.kinds["DIMENSION"] > 100 and d.kinds["HATCH"] > 20, "AutoCAD dosyasında gerçek ölçü ve tarama yok")
+    need("1 birim = 1 cm" in use("architect", {"action": "rules"}) and "10 cm" in ar.brief_with_rules("ev"), "standart söylenmiyor ya da tarife girmiyor")
+    return True, f"{len(pages)} pafta ofis standardında; zincirler tutuyor, bozulan zincir yakalandı"
+
+
+@trial("arch_doors")
+def _doors(_tmp):
+    """Every room of the sample has its door clear of the stair; a door changes by the words said, with no model; a room with none is named."""
+    from plugins import _blender_brain as brain, architect as ar
+    from plugins._arch_layout import Building, doors_of
+    plan = _plan()
+    b = Building(plan)
+    x0, y0, x1, y1 = b.stairs
+    for f in b.levels:
+        met = {n for w in f.walls for o in w.openings for n in o.rooms}
+        need(met == {r["name"] for r in f.rooms}, f"{f.level}. katta kapısız oda: {', '.join({r['name'] for r in f.rooms} - met)}")
+        for w in (w for w in f.walls if not w.side):
+            for o in w.openings:
+                tip = w.point(o.u, o.side * (w.t / 2 + o.width / 2))
+                need(o.leaf == "none" or not (x0 < tip[0] < x1 and y0 < tip[1] < y1), f"kapı merdivene açılıyor: {o.rooms}")
+    need(not b.door_notes, "; ".join(b.door_notes))
+    odd = {**json.loads(json.dumps(plan)), "rooms": [{"name": "Salon", "rect": [-6.75, -4.75, 1.2, 0.5]}, {"name": "Mutfak", "rect": [1.2, -4.75, 6.75, 0.5]},
+                                                     {"name": "Hol", "rect": [-6.75, 0.5, 4.0, 4.75]}, {"name": "Yatak Odası", "rect": [4.0, 0.5, 6.75, 4.75]}],
+           "floor_rooms": {"1": [{"name": "Yatak Odası 1", "rect": [-6.75, -4.75, 0, 0.5]}, {"name": "Koridor", "rect": [-6.75, 0.5, 6.75, 4.75]},
+                                 {"name": "Banyo", "rect": [0, -4.75, 3, -2]}, {"name": "Yatak Odası 2", "rect": [0, -2, 6.75, 0.5]}]}}
+    need(brain.door_problems(plan) == [] and any("içinden" in n for n in brain.door_problems(odd)), f"yalnız başka odadan girilen oda söylenmedi: {brain.door_problems(odd)}")
+    with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
+        slid = brain.edit_plan(plan, "banyo kapısı sürgülü olsun")
+        need(doors_of(slid)[(1, frozenset(("Banyo", "Koridor")))][0] == "slide" and slid["rooms"] == plan["rooms"], "kapı sürgülü olmadı")
+        shut = brain.edit_plan(plan, "WC kapısını kaldır")
+        need(any("WC: kapısız" in n for n in ar.check(shut)), "kapısız kalan oda söylenmedi")
+        try:
+            brain.edit_plan(plan, "salon ile WC arasına kapı koy")
+            need(False, "ortak duvarı olmayan iki oda arasına kapı kondu")
+        except ValueError as exc:
+            need("ortak duvar" in str(exc), f"neden söylenmedi: {exc}")
+    return True, f"{len(doors_of(plan))} iç kapı yerinde; sürgülü yapma, kaldırma sözle oldu, olmayacak kapı nedeniyle söylendi"
+
+
+@trial("arch_views")
+def _views(tmp):
+    """Every room is looked at from where its furniture shows; the view changes by the words said; in real Blender the camera stands in the
+    room asked for and the outer wall is plastered inside."""
+    import subprocess
+    from core import arch_interior as ai
+    from plugins import _arch_templates as templates, _blender_brain as brain, blender_studio as bs
+    from plugins._arch_layout import Building
+    plan = templates.fallback_plan("10x9 metre iki katlı ev")
+    b, rooms = Building(plan), 0
+    for f in b.levels:
+        for room in b.rooms_of(f.level):
+            (x, y), _to = ai.best_view(b, f.level, room)
+            x0, y0, x1, y1 = ai._norm(room["rect"])
+            need(x0 < x < x1 and y0 < y < y1, f"kamera odanın dışında: {room['name']}")
+            need(not any(p.height >= 1.2 and p.rect[0] < x < p.rect[2] and p.rect[1] < y < p.rect[3] for p in ai.furniture(b, f.level)), f"kamera dolabın içinde: {room['name']}")
+            rooms += 1
+    with patch("core.gemini.as_json", side_effect=AssertionError("model soruldu")):
+        inside = brain.edit_plan(plan, "mutfağı içeriden göster")
+        above = brain.edit_plan(inside, "kuş bakışı göster")
+    need(inside["render"] == {"view": "interior", "room": "Mutfak"} and above["render"].get("view") == "aerial" and "room" not in above["render"], "istenen görünüş alınmadı")
+    need(inside["rooms"] == plan["rooms"], "görünüş istenince bina değişti")
+    try:
+        exe = str(bs.executable())
+    except Exception:
+        return True, f"{rooms} odanın bakış yeri doğru, görünüş sözle değişti (Blender yok: üç boyutlusu denenmedi)"
+    look = tmp / "bak.py"
+    look.write_text("import bpy, json, sys\ns = bpy.context.scene\nw = next(o for o in s.objects if o.name.startswith('Dış duvar'))\n"
+                    "json.dump({'cam': list(s.camera.location), 'wall': [m.name for m in w.data.materials], 'used': sorted({p.material_index for p in w.data.polygons})}, open(sys.argv[-1], 'w'))\n", encoding="utf-8")
+    bs.building_project(exe, tmp, "ev", inside)
+    subprocess.run([exe, "-b", str(tmp / "scene.blend"), "--python", str(look), "--", str(tmp / "g.json")], capture_output=True, timeout=180, check=True, env=bs.blender_env())
+    seen = json.loads((tmp / "g.json").read_text(encoding="utf-8"))
+    x0, y0, x1, y1 = ai._norm(next(r for r in plan["rooms"] if r["name"] == "Mutfak")["rect"])
+    need(x0 < seen["cam"][0] < x1 and y0 < seen["cam"][1] < y1, f"kamera mutfakta değil: {seen['cam']}")
+    need(len(seen["wall"]) == 2 and seen["used"] == [0, 1], f"dış duvarın içi sıvanmadı: {seen['wall']}")
+    return True, f"{rooms} odanın bakış yeri doğru; mutfak içeriden, sonra kuş bakışı sözle istendi; gerçek Blender'da kamera mutfakta, dış duvarın içi sıvalı"
+
+
+@trial("arch_own_plan", "cevap vermeyen model")
+def _own_plan(_tmp):
+    """No model answers: the size, floors and rooms said are composed into a plan that passes every check, and the answer says so."""
+    from plugins import _arch_templates as ready, _blender_brain as brain, architect as ar
+    from plugins._arch_layout import Building
+    for text, want in (("6x8 metre küçük ev", (6, 8, 1)), ("12x9 metre dubleks ev 3 yatak odası", (12, 9, 2)), ("4 katlı 3+1 apartman", (26, 12, 4)), ("14'e 10 metre 3 katlı ofis", (14, 10, 3))):
+        p = ready.fallback_plan(text)
+        need((p["width"], p["depth"], p["floors"]) == want, f"“{text}” → {p['width']}×{p['depth']}, {p['floors']} kat")
+        wrong = brain.check_plan(p) + Building(p).door_notes
+        need(not wrong, f"“{text}”: {'; '.join(wrong[:2])}")
+    with patch("core.gemini.as_json", return_value=None):
+        folder, plan, files = ar.new_project("12x9 metre iki katlı 3+1 ev")
+        need("hiçbir model plan veremedi" in ar._summary(folder, plan, files), "planı kendisinin kurduğu söylenmedi")
+        made = None
+        try:
+            made = ar.new_project("ferah bir ev")
+        except ValueError as exc:
+            need("üretilemedi" in str(exc) or "kuramadım" in str(exc), f"neden söylenmedi: {exc}")
+        need(made is None, "ölçüsüz istekten ev uyduruldu")
+    return True, "4 tarif ölçüsüyle kuruldu, kendi planı olduğu söylendi; ölçüsüz istekten ev uydurulmadı"
 
 
 @trial("arch_rules")
@@ -79,8 +199,65 @@ def _brief(tmp):
     with patch("core.gemini.as_json", model):
         folder, _p, files = ar.project_from_material(doc, "sade olsun")
     need("TAKS 0.30" in seen[0], "ödev metni modele gitmedi")
+    import zipfile
+    with zipfile.ZipFile(Path(__file__).with_name("samples.zip")) as z:
+        z.extractall(tmp / "ornek")
+    for name, word in (("sartname.doc", "Salon | 5,20 | 6,40"), ("kesif.xls", "Beton C30"), ("sunum.pptx", "Eğim yüzde on sekiz")):
+        need(word in ar.material_parts(tmp / "ornek" / name)[0][0], f"{name} ödev olarak okunmadı")
     need((folder / "plan.json").is_file() and files, "projeye dönüşmedi")
     return True, "çekme mesafeleri, TAKS ve KAKS metinden okundu; proje klasörü oluştu"
+
+
+@trial("dxf_read", "sahte model")
+def _dxf(tmp):
+    import json as js
+
+    from core import arch_drawings as ad, dxf_read, library, parcel
+    from plugins import architect as ar
+    sheet = ad.Drawing("Vaziyet")
+    land = [(400, 200), (424, 200), (424, 226), (400, 230)]
+    sheet.poly(land, "PARSEL")
+    sheet.poly([(405, 206), (417, 206), (417, 216), (405, 216)], "DUVAR")
+    sheet.text((412, 203), "Ada 112 Parsel 7", 0.4)
+    sheet.text((411, 211), "ÇALIŞMA ODASI → 3 m", 0.3)
+    path = ad.write_dxf([sheet], tmp / "vaziyet.dxf")
+    said = use("file_processor", {"file_path": str(path), "action": "info"})
+    need("Parsel: 672,00 m², 4 köşe" in said and "ÇALIŞMA ODASI → 3 m" in said, f"çizim yanlış okundu: {said[:300]}")
+    need("Saved" in use("file_processor", {"file_path": str(path), "action": "convert", "format": "png"}) and list(tmp.glob("*.png")), "çizimin resmi çıkmadı")
+    full = ad.write_dxf(ad.drawing_set(_plan()), tmp / "takim.dxf")
+    d = dxf_read.load(full)
+    need(d.whole and d.kinds["LINE"] > 100 and "ÖLÇEK 1/100" in dxf_read.words(d), "kendi pafta takımını geri okuyamadı")
+    # A model that reads 20 × 20 out of the picture does not move the measured corners.
+    plan = js.loads(js.dumps(_plan()))
+    plan["site"] = {"boundary": [[-10, -10], [10, -10], [10, 10], [-10, 10]], "north": 0, "road": "front"}
+    seen = []
+
+    def model(parts, *_a, **_k):
+        seen.append(parts)
+        return {"plan": plan, "read": "konut", "assumptions": []}
+    with patch("core.gemini.as_json", model):
+        _f, got, _files = ar.project_from_material(path, "yol güneyde olsun")
+    need("PARCEL CORNERS" in str(seen[0]), "köşeler modele gitmedi")
+    need(parcel._same_shape(got["site"]["boundary"], [[-12, -15], [12, -15], [12, 11], [-12, 15]]), f"arsa çizimdeki gibi değil: {got['site']['boundary']}")
+    need("Ada 112" in dict(library.read(path))["çizimdeki yazılar"], "belgelerde aranamıyor")
+    dwg = tmp / "plan.dwg"
+    dwg.write_bytes(b"AC1032" + bytes(300))
+    need("ODA File Converter" in use("file_processor", {"file_path": str(dwg), "action": "info"}), "DWG için ne yapılacağını söylemedi")
+    return True, "672 m²'lik parsel köşeleriyle okundu, resmi çizildi, projeye ölçüldüğü gibi girdi; kendi pafta takımını geri okudu; DWG'de ne yapılacağını söyledi"
+
+
+@trial("parcel_words")
+def _parcel(_tmp):
+    from core import parcel
+    for said, want in (("Arsa 24 m x 26 m. Çekme: ön 5 m, yan ve arka 3 m. TAKS 0,30, emsal 0,60, Yençok 9,50", {"width": 24, "depth": 26, "setbacks": {"front": 5, "side": 3, "back": 3}, "taks": .3, "kaks": .6, "max_height": 9.5}),
+                       ("yirmi metreye otuz metre bir arsam var, yol güneyde", {"width": 20, "depth": 30, "road_side": "guney"}),
+                       ("Salon 5x6 m, mutfak 3x4 m olsun", {}), ("600 m² arsa", {"area": 600})):
+        need(parcel.read(said) == want, f"{said!r} → {parcel.read(said)}")
+    plan = {"site": {"boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]], "taks": 0.9}}
+    notes = parcel.apply(plan, "Arsa 20 x 30 m, TAKS 0,30")
+    xs, ys = zip(*plan["site"]["boundary"])
+    need((max(xs) - min(xs), max(ys) - min(ys), plan["site"]["taks"]) == (20, 30, .3) and len(notes) == 2, f"yanlış okunan düzeltilmedi: {plan} {notes}")
+    return True, "arsa, çekme, TAKS, emsal ve yükseklik sözden doğru okundu; odanın ölçüsü arsa sanılmadı; modelin yanlışı düzeltildi"
 
 
 @trial("hologram", "sahte pencere")

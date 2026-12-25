@@ -30,6 +30,8 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.turkish import upper        # "Koridor" → "KORİDOR"; str.upper() writes "KORIDOR" on the sheet
+
 # ── layers: name → AutoCAD colour index ──────────────────────────────────────
 LAYERS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI": 7, "KESIT": 1, "CATI": 30,
           "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7,
@@ -147,12 +149,9 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
     d = Drawing(name)
     cx, cy = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2
     plan_shell(b, level, d)
+    taken = _in_the_way(b, level, cuts)
     for r in f.rooms:
-        x0, y0, x1, y1 = (float(v) for v in r["rect"])
-        c = ((x0 + x1) / 2, (y0 + y1) / 2)
-        h = 0.28 if min(abs(x1 - x0), abs(y1 - y0)) > 2.2 else 0.2
-        d.text((c[0], c[1] + h * 0.7), str(r.get("name", "")).upper(), h, "YAZI")
-        d.text((c[0], c[1] - h * 0.8), f"{net_area(r, b, level):.2f} m²", h * 0.8, "YAZI")
+        _room_label(d, b, r, upper(r.get("name", "")), f"{net_area(r, b, level):.2f} m²", taken)
     if level == 0:
         door_ = [(w, o) for w in f.walls for o in w.openings if o.kind == "entrance"]
         if door_:
@@ -164,9 +163,72 @@ def floor_plan(b: Building, level: int, cuts=None) -> Drawing:
     _north(d, (b.x1 + 2.4, b.y1 + 1.2))
     for label, (p, q) in (cuts or {}).items():
         _cut_mark(d, label, p, q)
-    d.text((cx, b.y0 - 3.6), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
+    d.text((cx, b.y0 - _dims_off(b, "front")[1] - 2.1), f"{name}   ÖLÇEK 1/{d.scale}   " + ("±0.00" if level == 0 else f"+{f.z - b.ts:.2f}"),
            0.4, "YAZI")
     return d
+
+
+LETTER = 0.72                    # an upper-case letter's width against its height, as the sheets are lettered
+
+
+def _in_the_way(b, level, cuts=None):
+    """[(box, how much a label on it hurts)]: door swings, the steps, the section lines."""
+    out = []
+    for w in b.levels[level].walls:
+        for o in w.openings:
+            if o.kind == "window" or o.leaf in ("none", "slide"):
+                continue
+            side = -1 if w.side else o.side or 1
+            leaf = o.width / 2 if o.leaf == "double" or (o.kind == "entrance" and o.width > 1.2) else o.width
+            pts = [w.point(o.u + s * o.width / 2, side * off) for s in (-1, 1) for off in (w.t / 2, w.t / 2 + leaf)]
+            out.append(((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)), 3.0))
+    if b.stairs and b.floors > 1:
+        st = b.stair()
+        for start, way, l0, l1, _z, count, going in st["flights"]:
+            r0, r1 = sorted((start - way * 0.42, start + way * count * going))              # with what is written before the first step
+            out.append(((l0, r0, l1, r1) if st["along_y"] else (r0, l0, r1, l1), 2.0))
+    for p, q in (cuts or {}).values():
+        out.append(((min(p[0], q[0]) - 0.06, min(p[1], q[1]) - 0.06, max(p[0], q[0]) + 0.06, max(p[1], q[1]) + 0.06), 1.5))
+    return out
+
+
+def _room_label(d, b, r, name, area, taken):
+    """The room's name and area where nothing is drawn: as near its middle as that allows, smaller or on two lines in a narrow room."""
+    x0, y0, x1, y1 = (float(v) for v in r["rect"][:4])
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    gap = b.ti / 2 + 0.08
+    wide, tall = x1 - x0 - 2 * gap, y1 - y0 - 2 * gap
+    words = name.split()
+    halves = min((max(len(" ".join(words[:k])), len(" ".join(words[k:]))), -k, k) for k in range(1, len(words)))[2] if len(words) > 1 else 0
+    best = None
+    for h in ((0.28, 0.24, 0.2, 0.17, 0.14) if min(x1 - x0, y1 - y0) > 2.2 else (0.2, 0.17, 0.14)):
+        for lines in ([name], [" ".join(words[:halves]), " ".join(words[halves:])] if halves else None):
+            if not lines:
+                continue
+            w = max([len(s) for s in lines] + [len(area) * 0.8]) * h * LETTER
+            rows = [h * 1.45] * len(lines) + [h * 1.25]
+            t = sum(rows)
+            if (w > wide or t > tall) and h > 0.14:
+                continue
+            for i in range(-8, 9):
+                for j in range(-8, 9):
+                    cx = (x0 + x1) / 2 + i / 8 * max(0.0, (wide - w) / 2)
+                    cy = (y0 + y1) / 2 + j / 8 * max(0.0, (tall - t) / 2)
+                    box = (cx - w / 2, cy - t / 2, cx + w / 2, cy + t / 2)
+                    cost = 0.05 * math.hypot(cx - (x0 + x1) / 2, cy - (y0 + y1) / 2) + (0.28 - h) * 4 + 0.15 * (len(lines) - 1)
+                    for z, weight in taken:
+                        over = (min(box[2], z[2]) - max(box[0], z[0]), min(box[3], z[3]) - max(box[1], z[1]))
+                        if over[0] > 0 and over[1] > 0:
+                            cost += weight * (0.4 + over[0] * over[1])
+                    if best is None or cost < best[0] - 1e-9:
+                        best = (cost, cx, cy + t / 2, h, lines, rows)
+        if best and best[0] < 0.6:                                    # room enough at this size: no need to write smaller
+            break
+    _cost, cx, top, h, lines, rows = best
+    for s, size, row in zip(lines + [area], [h] * len(lines) + [h * 0.8], rows):
+        d.text((cx, top - row / 2), s, size, "YAZI")
+        top -= row
 
 
 def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
@@ -187,15 +249,14 @@ def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
                 for off in (-w.t / 2, -0.03, 0.03, w.t / 2):
                     d.line(w.point(u0, off), w.point(u1, off), "PENCERE")
             elif doors:
-                _door(d, w, o, inward=-1 if w.side else 1)
+                _door(d, w, o, inward=-1 if w.side else o.side or 1)
     # outer and inner faces of the facade close the corners
     d.poly(f.poly, "DUVAR")
     d.poly(inset(f.poly, t), "DUVAR")
     for k, below, here in b.terraces():
         if k == level:
             d.poly(below, "BALKON")
-            outside = [q for q in below if not inside(inset(here, -0.05), q)]
-            c = (sum(q[0] for q in outside) / len(outside), sum(q[1] for q in outside) / len(outside)) if outside else None
+            c = _open_middle(below, here)
             if c:
                 d.text(c, "TERAS", 0.25, "YAZI")
     _balconies_plan(b, level, d)
@@ -204,21 +265,50 @@ def plan_shell(b: Building, level: int, d: "Drawing", doors=True, stairs=True):
     return d
 
 
+def _open_middle(below, here):
+    """The point of a terrace farthest from its edges and from the floor standing on it."""
+    xs, ys = [p[0] for p in below], [p[1] for p in below]
+    edges = [(poly[i], poly[(i + 1) % len(poly)]) for poly in (below, here) for i in range(len(poly))]
+
+    def clear(p):
+        out = 1e9
+        for a, b in edges:
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 or 1e-9
+            t = min(1.0, max(0.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2))
+            out = min(out, math.dist(p, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))))
+        return out
+    n = 24
+    spots = [(min(xs) + (max(xs) - min(xs)) * (i + 0.5) / n, min(ys) + (max(ys) - min(ys)) * (j + 0.5) / n) for i in range(n) for j in range(n)]
+    spots = [p for p in spots if inside(below, p) and not inside(here, p)]
+    return max(spots, key=lambda p: (round(clear(p), 2), -abs(p[0] - sum(xs) / len(xs)) - abs(p[1] - sum(ys) / len(ys)))) if spots else None
+
+
 def _same_floor(b, l1, l2):
     return b.rooms_of(l1) == b.rooms_of(l2)
 
 
 def _door(d, w: WallLine, o: Opening, inward=-1):
-    """Leaf and swing: hinged at one jamb, opening into the room."""
+    """Leaf and swing: hinged at one jamb, opening into the room. A passage has no leaf; a sliding one stands beside its opening."""
     u0, u1 = o.u - o.width / 2, o.u + o.width / 2
     side = inward * w.t / 2
+    if o.leaf == "none":                                               # the lintel over an open passage
+        for off in (-w.t / 2, w.t / 2):
+            _dash(d, w.point(u0, off), w.point(u1, off), "KAPI", 0.12, 0.08)
+        return
+    if o.leaf == "slide":                                              # the leaf along the wall, half drawn over the opening
+        far = side + inward * 0.05
+        low, high = (u0 + o.width * 0.5, u1 + o.width * 0.5) if not o.flip else (u0 - o.width * 0.5, u1 - o.width * 0.5)
+        d.poly([w.point(low, side), w.point(high, side), w.point(high, far), w.point(low, far)], "KAPI")
+        _dash(d, w.point(u0, 0), w.point(u1, 0), "KAPI", 0.12, 0.08)
+        return
     dirx, diry = w.dir
     nx, ny = (diry, -dirx)
     if o.flip:                                                         # a mirrored building: the other jamb
         u0, u1, dirx, diry = u1, u0, -dirx, -diry
     hinge = w.point(u0, side)
     nx, ny = nx * inward, ny * inward
-    leaf = o.width if o.kind != "entrance" or o.width <= 1.2 else o.width / 2
+    double = o.leaf == "double" or (o.kind == "entrance" and o.width > 1.2)
+    leaf = o.width / 2 if double else o.width
     tip = (hinge[0] + nx * leaf, hinge[1] + ny * leaf)
     d.line(hinge, tip, "KAPI", 2)
     a0 = math.degrees(math.atan2(ny, nx))
@@ -227,7 +317,7 @@ def _door(d, w: WallLine, o: Opening, inward=-1):
     if hi - lo > 180:
         lo, hi = hi, lo + 360
     d.arc(hinge, leaf, lo, hi, "KAPI")
-    if o.kind == "entrance" and o.width > 1.2:                          # double leaf
+    if double:
         hinge2 = w.point(u1, side)
         tip2 = (hinge2[0] + nx * leaf, hinge2[1] + ny * leaf)
         d.line(hinge2, tip2, "KAPI", 2)
@@ -315,12 +405,27 @@ def _stairs_plan(b, d, up=True):
     ang = math.atan2(bb[1] - a[1], bb[0] - a[0])
     for s_ in (2.6, -2.6):
         d.line(bb, (bb[0] - 0.25 * math.cos(ang + s_ / 4), bb[1] - 0.25 * math.sin(ang + s_ / 4)), "MERDIVEN")
-    d.text(walk[0], ("YUKARI " if up else "AŞAĞI ") + f"{st['steps']}×{st['riser'] * 100:.1f}", 0.12, "YAZI")
+    start, way, l0, l1, *_ = st["flights"][0]
+    before = P(start - way * 0.26, (l0 + l1) / 2)                                             # in front of the first step, where there is floor
+    free = any(min(r["rect"][0], r["rect"][2]) + 0.2 < before[0] < max(r["rect"][0], r["rect"][2]) - 0.2 and
+               min(r["rect"][1], r["rect"][3]) + 0.2 < before[1] < max(r["rect"][1], r["rect"][3]) - 0.2 for r in b.levels[0 if up else -1].rooms)
+    d.text(before if free else walk[0], ("YUKARI " if up else "AŞAĞI ") + f"{st['steps']}×{st['riser'] * 100:.1f}", 0.12, "YAZI", rot=0.0 if ay or not free else 90.0)
+
+
+def _dims_off(b, side):
+    """How far from the facade the two dimension chains run: past a balcony that stands there."""
+    out = 0.0
+    for level in range(b.floors):
+        for rect in _balcony_rects(b, level):
+            out = max(out, b.y0 - min(p[1] for p in rect) if side == "front" else b.x0 - min(p[0] for p in rect))
+    first = max(1.3, out + 0.45)
+    return first, first + 0.9
 
 
 def _plan_dims(b, f, d):
-    d.dim((b.x0, b.y0), (b.x1, b.y0), -2.2)
-    d.dim((b.x0, b.y0), (b.x0, b.y1), 2.2)
+    (front, all_front), (left, all_left) = _dims_off(b, "front"), _dims_off(b, "left")
+    d.dim((b.x0, b.y0), (b.x1, b.y0), -all_front)
+    d.dim((b.x0, b.y0), (b.x0, b.y1), all_left)
     for w in f.walls:                        # every front and left facade: its openings in a chain
         if w.side not in ("front", "left"):
             continue
@@ -335,9 +440,9 @@ def _plan_dims(b, f, d):
         for p, q in zip(marks, marks[1:]):
             if q - p > 0.05:
                 if axis == 0:
-                    d.dim((p, face), (q, face), -(face - b.y0) - 1.3, h=0.15)
+                    d.dim((p, face), (q, face), -(face - b.y0) - front, h=0.15)
                 else:
-                    d.dim((face, p), (face, q), (face - b.x0) + 1.3, h=0.15)
+                    d.dim((face, p), (face, q), (face - b.x0) + left, h=0.15)
 
 
 def _north(d, c):
@@ -348,10 +453,21 @@ def _north(d, c):
 
 
 def _cut_mark(d, label, p, q):
-    d.line(p, q, "KESIT")
-    for s in (p, q):
-        d.circle(s, 0.35, "KESIT")
-        d.text((s[0], s[1] - 0.12), label, 0.3, "KESIT")
+    """A section line: thin dash-dot over the plan, heavy at its ends, the letter outside the dimensions, and an arrow to the side
+    the section looks at (A-A to the back, B-B to the left — as section() draws them)."""
+    L = math.dist(p, q)
+    ux, uy = (q[0] - p[0]) / L, (q[1] - p[1]) / L
+    look = (-uy, ux)
+    _dash(d, p, q, "KESIT", 0.5, 0.14, dot=True)
+    for s, k in ((p, 1), (q, -1)):
+        d.line(s, (s[0] + ux * 0.8 * k, s[1] + uy * 0.8 * k), "KESIT", 3)
+        base, tip = (s[0] + ux * 0.1 * k, s[1] + uy * 0.1 * k), (s[0] + ux * 0.1 * k + look[0] * 0.6, s[1] + uy * 0.1 * k + look[1] * 0.6)
+        d.line(base, tip, "KESIT", 2)
+        d.poly([tip, (tip[0] - look[0] * 0.28 + ux * 0.13, tip[1] - look[1] * 0.28 + uy * 0.13),
+                (tip[0] - look[0] * 0.28 - ux * 0.13, tip[1] - look[1] * 0.28 - uy * 0.13)], "KESIT", fill=True)
+        c = (s[0] - ux * 0.35 * k, s[1] - uy * 0.35 * k)
+        d.circle(c, 0.32, "KESIT")
+        d.text(c, label, 0.3, "KESIT")
 
 
 def section_lines(b: Building):
@@ -359,10 +475,17 @@ def section_lines(b: Building):
     if b.stairs:
         x0, y0, x1, y1 = (float(v) for v in b.stairs)
         cy, cx = (y0 + y1) / 2, (x0 + x1) / 2
+        st = b.stair()
+        if len(st["flights"]) == 2:                                    # through the nearer flight, not down the gap between the two
+            lanes = [(f[2] + f[3]) / 2 for f in st["flights"]]
+            if st["along_y"]:
+                cx = max(lanes)
+            else:
+                cy = min(lanes)
     else:
         cy, cx = (b.y0 + b.y1) / 2, (b.x0 + b.x1) / 2
-    m = 1.8
-    return {"A": ((b.x0 - m, cy), (b.x1 + m, cy)), "B": ((cx, b.y0 - m), (cx, b.y1 + m))}
+    front, left = _dims_off(b, "front")[1] + 0.5, _dims_off(b, "left")[1] + 0.5       # past the dimension chains
+    return {"A": ((b.x0 - left, cy), (b.x1 + 1.2, cy)), "B": ((cx, b.y0 - front), (cx, b.y1 + 1.2))}
 
 
 # ── sections ─────────────────────────────────────────────────────────────────
@@ -436,7 +559,8 @@ def section(b: Building, label: str) -> Drawing:
                 continue
             dir_ = w.dir
             parallel = abs(dir_[1] if along_x else dir_[0]) < 0.3
-            beyond = (w.a[1] > c and w.b[1] > c) if along_x else (w.a[0] > c and w.b[0] > c)
+            # y runs to the right in B-B, so one looks to the left (-x): the facade there, not the one behind one's back
+            beyond = (w.a[1] > c and w.b[1] > c) if along_x else (w.a[0] < c and w.b[0] < c)
             if not (parallel and beyond):
                 continue
             for op in w.openings:
@@ -511,10 +635,11 @@ def _levels(b, d, x):
         marks.append((b.ridge_height(), f"+{b.ridge_height() - base:.2f} MAHYA"))
     else:
         marks.append((b.top + 1.02, f"+{b.top + 1.02 - base:.2f} PARAPET"))
-    for z, s in marks:
-        d.poly([(x, z), (x - 0.18, z + 0.25), (x + 0.18, z + 0.25)], "OLCU", fill=True)
+    for k, (z, s) in enumerate(marks):
+        up = -1 if k + 1 < len(marks) and marks[k + 1][0] - z < 0.6 else 1            # the next one is close: written under its line
+        d.poly([(x, z), (x - 0.18, z + 0.25 * up), (x + 0.18, z + 0.25 * up)], "OLCU", fill=True)
         d.line((x - 0.4, z), (x + 0.6, z), "OLCU")
-        d.text((x - 0.1, z + 0.45), s, 0.18, "OLCU", "right")
+        d.text((x - 0.1, z + 0.45 * up), s, 0.18, "OLCU", "right")
 
 
 # ── elevations ───────────────────────────────────────────────────────────────
@@ -555,6 +680,9 @@ def elevation(b: Building, side: str) -> Drawing:
                 elif op.kind == "entrance" and b.ent.get("canopy", True):
                     d.poly([(h0 - 0.5, z1_ + 0.06), (h1 + 0.5, z1_ + 0.06), (h1 + 0.5, z1_ + 0.18), (h0 - 0.5, z1_ + 0.18)], "GORUNUS", fill=True)
         for rect in _balcony_rects(b, f.level):
+            out = (rect[2][0] - rect[1][0], rect[2][1] - rect[1][1])         # from the facade outwards
+            if out[0] * view[0] + out[1] * view[1] < -0.3 * math.hypot(*out):
+                continue                                                     # it hangs on the other side: the building hides it
             hs = sorted(hmap(*p) for p in rect)
             if hs[-1] - hs[0] < 0.2:
                 continue
@@ -663,7 +791,7 @@ def area_table(b: Building) -> Drawing:
     d.text((5.5, 1.0), "ALAN TABLOSU", 0.45, "YAZI")
     d.line((x0 - 0.2, 0.5), (x2 + 0.2, 0.5), "CERCEVE")
     for label, net, g in totals:
-        d.text((x0, y), label.upper(), 0.25, "YAZI", "left")
+        d.text((x0, y), upper(label), 0.25, "YAZI", "left")
         d.text((x2, y), f"BRÜT {g:.2f} m²", 0.25, "YAZI", "right")
         y -= 0.5
         for lbl, room, a in rows:
@@ -790,7 +918,7 @@ def site_plan(b: Building) -> Drawing:
     sb = sorted(set(round(v, 2) for v in st["setbacks"]))
     rows.append("Çekme mesafeleri: " + ", ".join(f"{v:g} m" for v in sb))
     x_t = max(xs) + 2.5
-    d.text((x_t, min(ys) + 3.0 + 0.6 * len(rows)), (st.get("name") or "PARSEL").upper(), 0.45, "YAZI", "left")
+    d.text((x_t, min(ys) + 3.0 + 0.6 * len(rows)), upper(st.get("name") or "PARSEL"), 0.45, "YAZI", "left")
     for k, row in enumerate(rows):
         d.text((x_t, min(ys) + 2.6 + 0.6 * (len(rows) - k - 1)), row, 0.32, "YAZI", "left")
     low = min(ys) - (11.0 if st["road"] else 4.0)            # below the road, never across it
@@ -914,13 +1042,28 @@ def layout(drawings, gap=6.0, per_row=4):
     return places
 
 
+def _ansi(body: str) -> bytes:
+    """In the letters of Windows Turkish; what they do not have (→, ≤) by its number, as AutoCAD writes it, instead of a "?"."""
+    try:
+        return body.encode("cp1254")
+    except UnicodeEncodeError:
+        out = bytearray()
+        for c in body:
+            try:
+                out += c.encode("cp1254")
+            except UnicodeEncodeError:
+                units = c.encode("utf-16-be")
+                out += "".join(f"\\U+{units[i]:02X}{units[i + 1]:02X}" for i in range(0, len(units), 2)).encode("ascii")
+        return bytes(out)
+
+
 def write_dxf(drawings, path: Path) -> Path:
     path = Path(path)
     body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES")
     for d, (ox, oy) in zip(drawings, layout(drawings)):
         body += _dxf_entities(d, ox, oy)
     body += _g(0, "ENDSEC") + _g(0, "EOF")
-    path.write_bytes(body.encode("cp1254", errors="replace"))
+    path.write_bytes(_ansi(body))
     return path
 
 
@@ -1016,7 +1159,7 @@ def write_dxf_3d(plan: dict, path: Path) -> Path:
         for k, p in enumerate(quad):
             body += _g(10 + k, p[0]) + _g(20 + k, p[1]) + _g(30 + k, p[2])
     body += _g(0, "ENDSEC") + _g(0, "EOF")
-    Path(path).write_bytes(body.encode("cp1254", errors="replace"))
+    Path(path).write_bytes(_ansi(body))
     return Path(path)
 
 
@@ -1133,7 +1276,10 @@ def write_pdf(drawings, path: Path, info: dict) -> Path:
                 scale = s
                 break
         px = 300 / 25.4 * 1000 / scale
-        img = render(d, px, margin=120, title_block={**info, "sheet": f"{k:02d} — {d.title}", "scale": f"1/{scale}"})
+        said = Drawing(d.title, scale)                    # the sheet says the scale it is printed at
+        said.items = [(kind, layer, (data[0], data[1].replace(f"ÖLÇEK 1/{d.scale}", f"ÖLÇEK 1/{scale}"), *data[2:])) if kind == "text" else (kind, layer, data)
+                      for kind, layer, data in d.items]
+        img = render(said, px, margin=120, title_block={**info, "sheet": f"{k:02d} — {d.title}", "scale": f"1/{scale}"})
         page = Image.new("RGB", A3, (255, 255, 255))
         img.thumbnail(A3)
         page.paste(img, ((A3[0] - img.width) // 2, (A3[1] - img.height) // 2))

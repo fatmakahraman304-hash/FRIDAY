@@ -59,6 +59,20 @@ def degrees_now(js: dict) -> int:
     return round(now)
 
 
+def home_city() -> str:
+    """The city the user said they live in; "" when they never did."""
+    try:
+        from memory.memory_manager import load_memory
+        city = (load_memory().get("identity") or {}).get("city") or {}
+        said = str(city.get("value") if isinstance(city, dict) else city or "").strip()
+        if said:
+            return said
+        from memory.config_manager import read_config
+        return str((read_config() or {}).get("city") or "").strip()
+    except Exception:
+        return ""
+
+
 def geocode(name: str) -> dict | None:
     q = urllib.parse.urlencode({"name": name, "count": 1, "language": "tr", "format": "json"})
     js = _get(f"https://geocoding-api.open-meteo.com/v1/search?{q}")
@@ -178,22 +192,52 @@ CURRENCY_WORDS = {"dolar": "USD", "usd": "USD", "euro": "EUR", "avro": "EUR", "e
 
 
 def code(word: str) -> str:
-    w = str(word or "").strip().casefold()
-    return CURRENCY_WORDS.get(w, w.upper()[:3])
+    from core.turkish import alike, fold
+    w = fold(word)
+    return next((c for said, c in CURRENCY_WORDS.items() if alike(w, said)), w.upper()[:3])
+
+
+def _money(n: float) -> str:
+    return f"{n:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".").removesuffix(",00")
+
+
+def _rates_file():
+    from core.identity import data_home
+    return data_home() / "kurlar.json"
 
 
 def currency(base: str = "USD", targets: str = "TRY,EUR", amount: float = 1.0) -> str:
     try:
         b = code(base) or "USD"
-        tg = [code(t) for t in str(targets or "TRY").replace(" ", ",").split(",") if t.strip()]
-        tg = [t for t in tg if t and t != b] or ["TRY"]
+        import re
+
+        from core.turkish import fold
+        if any("altin" in fold(x) or "gumus" in fold(x) for x in (base, targets)):
+            return "status=failed Altın ve gümüş bu kaynakta yok (yalnız para birimleri). Güncel fiyat için web_search kullan; tahmin etme."
+        tg = [code(t) for t in re.split(r"\s*(?:,|;|/|\bve\b)\s*", str(targets or "TRY")) if t.strip()]
+        tg = [t for t in tg if t and t != b] or ["TRY" if b != "TRY" else "USD"]
         q = urllib.parse.urlencode({"base": b, "symbols": ",".join(tg), "amount": amount or 1})
-        js = _get(f"https://api.frankfurter.dev/v1/latest?{q}")
+        from core import statefile
+        try:
+            js = _get(f"https://api.frankfurter.dev/v1/latest?{q}")
+            old = ""
+        except Exception as exc:                                  # no internet: the last rates that were read, with their day
+            kept = statefile.read(_rates_file(), {})
+            kept = kept.get(b) if isinstance(kept, dict) else None
+            if not isinstance(kept, dict) or not all(t in kept.get("rates", {}) for t in tg):
+                raise
+            js = {"amount": amount or 1, "date": kept.get("date", ""), "rates": {t: kept["rates"][t] * float(amount or 1) for t in tg}}
+            old = f" Şu an kura ulaşamadım ({why(exc)}); bunlar son okuduğum kurlar."
         rates = js.get("rates") or {}
+        if rates and not old:
+            each = {t: v / float(js.get("amount") or 1) for t, v in rates.items()}
+            all_kept = statefile.read(_rates_file(), {})
+            same_day = (all_kept.get(b) or {}) if (all_kept.get(b) or {}).get("date") == js.get("date") else {}
+            statefile.write(_rates_file(), {**all_kept, b: {"date": js.get("date", ""), "rates": {**(same_day.get("rates") or {}), **each}}})
         if not rates:
             return "Kur bulunamadı (bu para birimi desteklenmiyor olabilir)."
         amt = js.get("amount", amount or 1)
-        parts = [f"{amt:g} {b} = {v:,.2f} {k}".replace(",", "X").replace(".", ",").replace("X", ".") for k, v in rates.items()]
-        return "; ".join(parts) + f" (Avrupa Merkez Bankası, {js.get('date', '')})."
+        parts = [f"{_money(float(amt))} {b} = {_money(v) if v >= 1 else f'{v:.4f}'.replace('.', ',')} {k}" for k, v in rates.items()]
+        return "; ".join(parts) + f" (Avrupa Merkez Bankası, {js.get('date', '')})." + old
     except Exception as exc:
         return f"Kur alınamadı: {why(exc)}"

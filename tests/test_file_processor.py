@@ -67,12 +67,12 @@ class Files(unittest.TestCase):
         book.write(self.dir / "p.pdf")
         self.assertIn("parolalı", self.do(self.dir / "p.pdf", "summarize"))
         (self.dir / "a.ods").write_bytes(b"PK\x03\x04xx")
-        self.assertIn("okunmuyor", self.do(self.dir / "a.ods", "analyze"))
+        self.assertIn("bozuk", self.do(self.dir / "a.ods", "analyze"))
         self.assertEqual(self.asked, [])
 
     def test_a_long_document_is_kept_whole_and_a_part_is_called_a_part(self):
         p = self.dir / "uzun.pdf"
-        p.write_bytes(b"%PDF")
+        p.write_bytes(b"%PDF-1.4\n%%EOF")
         text = "satır\n" * 60_000 + "SON"
         with mock.patch.object(fp, "_pdf_text", return_value=text):
             self.do(p, "extract_text")
@@ -87,13 +87,13 @@ class Files(unittest.TestCase):
             self.do(self.dir / "a.txt", action, instruction="İngilizceye çevir")
             self.assertIn("İngilizceye çevir", self.asked[-1], action)
         with mock.patch.object(fp, "_pdf_text", return_value="metin"):
-            (self.dir / "a.pdf").write_bytes(b"%PDF")
+            (self.dir / "a.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
             self.assertEqual(self.do(self.dir / "a.pdf", "translate", instruction="çevir").strip(), "cevap")
 
     def test_an_earlier_result_is_never_written_over(self):
         from PIL import Image
         p = self.dir / "cephe.png"
-        Image.new("RGB", (40, 20)).save(p)
+        Image.effect_noise((200, 100), 80).convert("RGB").save(p)       # large enough that a JPEG of it is smaller
         (self.dir / "v.json").write_text("{}")
         (self.dir / "k.py").write_text("x=1")
         for path, action, more in ((p, "resize", {"width": 20}), (p, "convert", {"format": "jpg"}), (p, "compress", {}),

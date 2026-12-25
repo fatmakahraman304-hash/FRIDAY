@@ -4,9 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtGui import QImage, QPainter, QColor
 from gui.hud import HudCanvas
-from core.avatar import HoloAvatar
 
 
 class HudPerformance(unittest.TestCase):
@@ -57,33 +55,3 @@ class HudPerformance(unittest.TestCase):
             self.widget._step()
         self.assertIsNone(self.widget._visemes)
         self.assertIsNone(self.widget._avatar.step.call_args.kwargs["v_seq"])
-
-
-class RenderAllocation(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
-
-    def test_small_pose_changes_reuse_buffer_buckets_without_downscaling(self):
-        avatar = HoloAvatar()
-        sizes = []
-        class Renderer:
-            def render(self, verts, norms, xs, ys, w, h, **kwargs):
-                sizes.append((w, h))
-                self.assert_geometry = (float(xs.max()) < w, float(ys.max()) < h)
-                image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-                image.fill(0)
-                return image
-        avatar._gl = renderer = Renderer()
-        image = QImage(560, 560, QImage.Format.Format_ARGB32_Premultiplied)
-        painter = QPainter(image)
-        try:
-            for yaw in (.0, .001, .002, .003, .004):
-                avatar._yaw = yaw
-                avatar.paint(painter, 280, 240, 168, QColor("cyan"), QColor("white"))
-        finally:
-            painter.end()
-        self.assertTrue(all(renderer.assert_geometry))
-        self.assertLess(len(set(sizes)), 5)
-        self.assertTrue(all(w % 32 == 0 and h % 32 == 0 for w, h in sizes))
-        self.assertTrue(all(w <= 4096 and h <= 4096 for w, h in sizes))

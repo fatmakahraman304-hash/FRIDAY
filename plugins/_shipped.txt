@@ -8,6 +8,7 @@ assistant_help.py
 autocad_live.py
 awareness.py
 blender_studio.py
+calendar_days.py
 camera_scan.py
 capabilities.py
 capacity_simulation.py
@@ -38,6 +39,7 @@ gemini_accounts.py
 generate_image.py
 github_develop.py
 habits.py
+hearing.py
 holo_desk.py
 home_alerts.py
 ifc_model.py
@@ -73,6 +75,7 @@ self_update.py
 send_to_device.py
 show_me.py
 site_diary.py
+skydive.py
 site_tools.py
 smart_home.py
 sources.py
@@ -95,5 +98,6 @@ whatsapp_call.py
 while_away.py
 window_flash.py
 wiz_light.py
+work_plan.py
 work_status.py
 workspace_mode.py

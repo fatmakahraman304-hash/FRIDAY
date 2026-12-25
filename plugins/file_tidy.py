@@ -55,6 +55,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 def go() -> str:
                     import send2trash
                     gone, left = ft.bin_copies(groups, send2trash.send2trash)
+                    if gone:
+                        from core.undo import push_trash
+                        push_trash(f"{len(gone)} kopya geri dönüşüm kutusuna gitti", gone)
                     return f"{len(gone)} kopya geri dönüşüm kutusunda, her birinden bir tane kaldı." + (f" Bırakılanlar: {', '.join(left[:5])}." if left else "")
                 return confirm.request("file_tidy", f"{extra} fazla kopya geri dönüşüm kutusuna gitsin mi?", head + "\n" + rows[:1500], go, risk=Risk(DELETE, "dosya silme"))
             pairs = ft.new_names(folder, text("pattern").strip(), text("find_text"), text("replace_text"), text("kind", 20).strip())

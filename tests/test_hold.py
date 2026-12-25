@@ -97,7 +97,7 @@ class Conversation(Base):
         from tests._main_import import load_main
         main = load_main()
         me = SimpleNamespace(ui=Mock(), _engine_mode=lambda: "live", _session_realtime=False, _last_user_text=said, _last_user_at=time.monotonic(),
-                             ran=[], _hud_card=Mock(), _bring_to_front=Mock())
+                             ran=[], _hud_card=Mock(), _bring_to_front=Mock(), _cleaned_args=lambda _n, a: dict(a or {}), _not_used=lambda *_a: "")
         me._hear_hold = lambda t: main.FridayLive._hear_hold(me, t)
 
         async def inner(fc):

@@ -78,10 +78,13 @@ def _who(name: str):
         return None, outcome.ask("whatsapp", "Which of these people is meant?", options=options)
     if found:
         p = found[0]
-        return {"name": p["name"] or "+" + p["phone"], "phone": p["phone"]}, ""
+        return {"name": p["name"] or "+" + p["phone"], "phone": p["phone"], "guessed": not book.digits(name) and not book.sure(name, p["name"])}, ""
     number = book.digits(name)
     if len(number) >= 10:
         return {"name": "+" + number, "phone": number}, ""
+    groups = book.find_groups(name + " grubu")                    # "proje ekibine": nobody is called that, a group is
+    if len(groups) == 1:
+        return {"name": groups[0], "phone": "", "group": True, "guessed": not book.sure(name, groups[0])}, ""
     return {"name": name, "phone": "", "unknown": True}, ""        # not in the saved list: only an exact chat title will open
 
 
@@ -107,7 +110,7 @@ def _take_over(me, player, name, goal, who=None):
 
     # He already said yes to this person. That yes is for his own orders: a wish that turns up right after a message or a page
     # was read, before he said anything, may have come from in there, and is asked about.
-    if (running is not None or me.may_write(person["name"])) and provenance.answered_since_read():
+    if (running is not None or me.may_write(person["name"])) and not person.get("guessed") and provenance.answered_since_read():
         _background(player, f"{me.app} yazışması",
                     lambda: (go(), f"{person['name']} ile yazışmaya devam ediyorum.")[1])
         return outcome.started(me.tool, person=person["name"], note="already approved; going on, no question needed")
@@ -191,7 +194,7 @@ def conversation(me, player, action, name, goal, message, who) -> str:
         return f"{name} ile süren bir yazışmam yok."
     if action == "stop":
         me.stop(job)
-        return f"{job['name']} ile yazışmayı bıraktım. {job['summary']}".strip()
+        return f"{job['name']} ile yazışmayı bıraktım." + (" " + outcome.untrusted(me.tag, job["summary"]) if job["summary"] else "")
     if not message:
         return "Ne söyleyeyim?"
     from core import provenance

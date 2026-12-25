@@ -27,6 +27,8 @@ NEEDED = "1.8.0"                     # the extension version that knows the chat
 REST_SECONDS = 5 * 3600              # free plans reset in about five hours
 TIME_LIMIT = 900
 
+SIGN_IN = re.compile(r"oturum aç|giriş yap|sign in|log in", re.I)            # page titles that ask for the account
+OUT_OF_ORDER = re.compile(r"ters gitti|went wrong|\b50[0-4]\b|unavailable|kullanılamıyor", re.I)      # the site's own error page
 SITES = {
     "chatgpt":    {"name": "ChatGPT", "home": "https://chatgpt.com/", "login": "https://chatgpt.com/auth/login",
                    "good_for": "sohbet, fikir geliştirme, metin"},
@@ -75,7 +77,7 @@ _slock = threading.Lock()
 
 def _load() -> dict:
     from core import statefile
-    return statefile.read(_STATE, {})
+    return statefile.read(_STATE, {}, {"*": {"last": "", "rest_until": statefile.Maybe(0.0)}})
 
 
 def _save(data: dict) -> None:
@@ -181,7 +183,10 @@ class WebChat:
 
     def state(self) -> dict:
         try:
-            return self.call("chat_state", 20, site=self.site) or {}
+            st = self.call("chat_state", 20, site=self.site) or {}
+            if not st.get("editor") and SIGN_IN.search(str(st.get("title") or "")):
+                st["login"] = True                     # a sign-in page the selectors do not know (Copilot, 23.12.2026)
+            return st
         except Exception as e:
             _swallowed(e)
             return {}

@@ -32,9 +32,20 @@ def out(text: str) -> None:
         _swallowed(_swallowed_exc)
 
 
-def load(name: str, default=None):
+def load(name: str, default=None, like=None):
     from core import statefile
-    return statefile.read(DATA / name, {} if default is None else default)
+    return statefile.read(DATA / name, {} if default is None else default, like or _KEPT.get(name))
+
+
+def _kept() -> dict:
+    from core.statefile import Maybe, Must
+    return {"focus.json": {"phases": Maybe([{"at": Must(0.0), "text": Must("")}]), "shared": Maybe([""]), "task": Maybe(""),
+                           "log": Maybe([{"start": Must(0.0), "end": Must(0.0), "task": ""}])},
+            "pc_extras.json": {"wol": Maybe({"*": ""}), "screen_time": Maybe(False)},
+            "screen_time.json": {"*": {"*": 0.0}}}
+
+
+_KEPT = _kept()
 
 
 def changing(name: str):

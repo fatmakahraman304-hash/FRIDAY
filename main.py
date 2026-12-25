@@ -69,6 +69,7 @@ import time
 import json
 import sys
 import traceback
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -106,7 +107,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import dictation, hold, outcome, provenance
+from core import dictation, hold, outcome, provenance, skydive
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -153,6 +154,7 @@ from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core.action_loader        import discover_actions
+from core import echo as core_echo
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
 from core.wake_word            import (
@@ -674,8 +676,7 @@ class FridayLive:
         self._quiet_slept         = False   # asleep for a meeting/call: wake when the quiet ends
         self._voice_gain          = 1.0     # FRIDAY's own voice level (core/voice_level.py)
         self._gain_checked        = float("-inf")
-        from collections import deque as _deque
-        self._say_queue           = _deque()  # (queued at, text): volunteered sentences waiting for calm
+        self._say_queue           = deque()  # (queued at, text): volunteered sentences waiting for calm
         self._last_said_at        = float("-inf")   # quiet mode was on: tell what it held back once it ends
         self._update_checked      = None    # when GitHub was last asked for a newer FRIDAY
         self._update_offered      = ""      # the version already offered (asked once, not every half hour)
@@ -712,8 +713,11 @@ class FridayLive:
         self._ptt_enabled          = False
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
+        self._sky_key              = None    # Skydive's shortcut, heard in every program
+        self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
+        self._sky_back             = False   # Skydive has just been shut: she may say that she is back
         self._out_level            = 0.0     # level of the audio being played right now
-        self._echo                 = EchoGuard()
+        self._echo                 = core_echo.ACTIVE = EchoGuard()
         # `stream.write()` returns when the buffer accepts the audio, not when the
         # speaker has finished with it, so sound is still in the room after the
         # speaking flag drops. Streaming the microphone during that gap is how an
@@ -838,6 +842,9 @@ class FridayLive:
         # through run_in_executor from its own side.
         self.ui.tool_catalog = self._tool_catalog
         self.ui.run_tool     = self._run_tool_for_plugin
+        self.ui.lend_mic     = self._lend_mic
+        self.ui.friday_talking = lambda: bool(self._is_speaking or self._tail_active())
+        self.ui.hear_again   = lambda: self.request_reconnect(keep_context=False, reason="listening model")
 
         # Background tasks (core/tasks). Attached once request_say exists, so a
         # finished task can speak; attaching is also what resumes any task a
@@ -889,6 +896,15 @@ class FridayLive:
                 self.set_push_to_talk(True)
             except Exception as e:
                 print(f"[FRIDAY] ⚠ Push-to-talk unavailable: {e}")
+        self.ui.skydive_opened, self.ui.skydive_closed = self._sky_opened, self._sky_closed
+        self.ui.skydive_toggle = self._sky_toggle
+        try:
+            from core.hotkey import PushToTalk
+            self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=("ctrl", "shift", "space"))
+            if self._sky_key.start() != "global":
+                self._sky_key = None                         # the window's own shortcut carries it (gui/window.py)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
         self.ui.wake_get_state   = self._wake_state       # () -> dict
@@ -1216,28 +1232,19 @@ class FridayLive:
         if self._quiet():
             return
         try:
-            alerts = await asyncio.to_thread(monitor_check_all)
-            if not alerts:
-                return
-            memory = load_memory()
-            lang_e = memory.get("identity", {}).get("language", {})
-            lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "Turkish"
-            for alert in alerts:
-                if not self.session:
-                    return
-                msg = (
-                    f"{alert}\n\n"
-                    f"Inform the user about this development naturally in {lang}. "
-                    "One brief sentence only."
-                )
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": msg}]},
-                    turn_complete=True,
-                )
-                print("[FRIDAY] Monitor alert sent.")
-                await asyncio.sleep(6)   # gap between consecutive alerts
+            self._tell_news(await asyncio.to_thread(monitor_check_all))
         except Exception as e:
             print(f"[Monitor] ⚠️ Background check error: {e}")
+
+    def _tell_news(self, alerts: list) -> None:
+        """New headlines on followed subjects, one by one at a calm moment; kept while the user is away, and until the
+        connection is back when it is down (a headline is found once and never again)."""
+        if not alerts:
+            return
+        entry = load_memory().get("identity", {}).get("language", {})
+        lang  = (entry.get("value", "") if isinstance(entry, dict) else str(entry)).strip() or "Turkish"
+        for alert in alerts:
+            self.plugin_say(f"{alert}\n\nInform the user about this development naturally in {lang}. One brief sentence only.")
 
     def plugin_say(self, instruction: str) -> None:
         """
@@ -1248,7 +1255,6 @@ class FridayLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
-        provenance.saw(instruction)                   # a finished job may carry a page's words
         if self._hold_for_later(instruction):
             return                                    # nobody would hear it: told when they are back
         loop = getattr(self, "_loop", None)
@@ -1282,7 +1288,7 @@ class FridayLive:
         while True:
             await asyncio.sleep(0.4)
             heartbeat.beat("say_queue")
-            if not self._say_queue or not self.session:
+            if not self._say_queue or not self.session or skydive.on():
                 continue
             now = time.monotonic()
             queued_at, text = self._say_queue[0]
@@ -1605,6 +1611,13 @@ class FridayLive:
             return
         if self._whatsapp_order(text):
             return
+        if skydive.opens(text) or skydive.order(text) == "close":              # "Skydive aç" / "Skydive'ı kapat", written
+            if skydive.on() != skydive.opens(text):
+                self._sky_toggle()
+            return
+        if skydive.on() and not raw.startswith(("[", "/")):
+            skydive.tell(raw)
+            return
         from core import thinking_studio
         selected = thinking_studio.control_command(text)
         if selected is not None:
@@ -1755,6 +1768,49 @@ class FridayLive:
             _swallowed(_swallowed_exc)
         return scope
 
+    def _sky_toggle(self, only_open: bool = False) -> None:
+        """The shortcut or the dock button: Skydive on or off, from any thread."""
+        def go():
+            try:
+                if only_open and skydive.on():
+                    return
+                from core import screenact
+                ok, why = screenact.available()
+                if not ok:
+                    self.ui.write_log(f"SYS: Skydive açılamadı; fare ve klavye kullanılamıyor: {why}")
+                    return
+                from plugins import skydive as plug
+                if plug.toggle(self.ui) and not self._awake:
+                    self.wake(reason="Skydive")
+            except Exception as exc:
+                self.ui.write_log(f"SYS: Skydive açılamadı: {exc}")
+        threading.Thread(target=go, daemon=True, name="skydive-toggle").start()
+
+    _sky_turn = _sky_back = False
+
+    def _sky_opened(self) -> None:
+        """Skydive listens and does; from here to its end she says nothing, the sentence she is in included."""
+        if self._is_speaking or (self.audio_in_queue is not None and not self.audio_in_queue.empty()):
+            self.interrupt()
+
+    def _sky_closed(self) -> None:
+        """Skydive is shut: the conversation is back. Said once the turn that shut it is over, so that nothing is said twice."""
+        self._sky_back = self._awake
+        if not self._sky_turn:
+            self._sky_talk_again()
+
+    def _sky_leave(self) -> None:
+        """Shut because she sleeps or the program ends: nothing to announce."""
+        self._sky_turn = True
+        skydive.stop()
+        self._sky_turn = self._sky_back = False
+
+    def _sky_talk_again(self) -> None:
+        if self._sky_back and not skydive.on():
+            self._sky_back = False
+            self.plugin_say("[SKYDIVE] Skydive kapandı, sohbet yeniden açık. Skydive açıkken söylenenlerin hepsiyle Skydive ilgilendi: onlara cevap verme, "
+                            "onları yapma. Şimdi yalnız çok kısa bir cümleyle yeniden sohbette olduğunu söyle.")
+
     def _on_ptt(self, held: bool) -> None:
         """Chord pressed or released — may arrive on the hotkey thread."""
         self._ptt_held = held
@@ -1841,7 +1897,8 @@ class FridayLive:
     def speak_error(self, tool_name: str, error: str):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"Sir, {tool_name} encountered an error. {short}")
+        self.speak(f"[TOOL_ERROR] The tool {tool_name} broke off with an error ({short}). Say it to the user in one plain sentence in their language, "
+                   "without the tool's name or the error's own words, and offer to try again. Do not claim that anything was done.")
 
     def _build_config(self) -> types.LiveConnectConfig:
         from datetime import datetime
@@ -2000,6 +2057,9 @@ class FridayLive:
             "word, prioritize their correction and explicitly restate the "
             "correct intent before proceeding. Distinguish questions ('yaptın mı') "
             "from commands ('yap'); preserve negation ('yapma', 'kapatma'). "
+            "A pause can split one sentence into two turns: when an utterance stops "
+            "unfinished ('ışığı…', 'şu dosyayı…') wait for the rest without acting, and "
+            "read what follows as the end of that same sentence. "
             "Do not repeat an operation because a partial audio transcript "
             "or trailing speaker echo repeats. Never claim to have understood "
             "a command that was not actually clear."
@@ -2021,7 +2081,7 @@ class FridayLive:
             # validation error, not something the API ignores. A declaration
             # that carries neither comes back as the same object, so what
             # Gemini receives is unchanged from the previous release.
-            tools=[{"function_declarations": strip_meta(_all_decls)}],
+            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, strip_meta(_all_decls))}],
             # Asks the server to issue session-resumption handles. Enabled but
             # NOT yet used: no handle is captured from the resumption update and
             # none is passed back here, so a reconnect starts a fresh session
@@ -2053,7 +2113,7 @@ class FridayLive:
             #  support it, and it never reliably detected tone in practice.
             #  To restore it on a 2.5 native-audio model, add back:
             #  cfg["enable_affective_dialog"] = True )
-            if get_proactive_audio_enabled():
+            if get_proactive_audio_enabled() and not _gemini.new_ears(LIVE_MODEL):       # those do it by themselves
                 cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
 
         if self._tuned_live:
@@ -2092,6 +2152,10 @@ class FridayLive:
             out["realtime_input_config"] = types.RealtimeInputConfig(
                 automatic_activity_detection=detect)
 
+        # Turkish first: without a hint short Turkish sentences were written down in Spanish or
+        # English, and the words FRIDAY's own rules look for were not in them.
+        out["input_audio_transcription"] = _gemini.ears(LIVE_MODEL)
+
         # Screenshots and camera frames are tokenised at this resolution and then
         # stay in the session's context. 'medium' keeps on-screen text legible
         # for a fraction of a full-resolution frame.
@@ -2109,7 +2173,7 @@ class FridayLive:
         # appear to deliberate on the Live path, so pinning the field only adds a
         # way for a future release to behave differently. Set "thinking_enabled"
         # in config/api_keys.json to true to let it reason instead.
-        if get_thinking_enabled():
+        if get_thinking_enabled() and not _gemini.new_ears(LIVE_MODEL):
             out["thinking_config"] = types.ThinkingConfig(thinking_budget=-1)
 
         return out
@@ -2172,12 +2236,15 @@ class FridayLive:
         if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
+        if (skydive.on() or getattr(self, "_sky_turn", False)) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
+                "result": "NOT EXECUTED: Skydive is open and is doing what the user says by itself. Say only '.'."})
         if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
             await asyncio.to_thread(self._hear_hold, self._last_user_text)
-        held = hold.refuse(fc.name, dict(fc.args or {}))
+        args = self._cleaned_args(fc.name, fc.args)      # what the tool gets is also what is held, shown, checked afterwards and remembered
+        held = hold.refuse(fc.name, args)
         if held:
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": held})
-        args = dict(fc.args or {})
         card_id = f"{fc.name}:{getattr(fc, 'id', None) or time.monotonic()}"
         self._hud_card(fc.name, args, "start", "", card_id)
         try:
@@ -2191,6 +2258,8 @@ class FridayLive:
             result = (getattr(resp, "response", None) or {}).get("result", "")
         except Exception:
             result = ""
+        if provenance.marked(result) is not result:            # an order hidden in a file's name, a title
+            result = resp.response["result"] = provenance.marked(result)
         provenance.saw(result)                 # a page or mail it brought back is not the user speaking
         activity.record_tool(fc.name, args, result=result)
         self._hud_card(fc.name, args, "end", result, card_id)
@@ -2206,15 +2275,22 @@ class FridayLive:
                     result = resp.response["result"] = f"{result}\n{seen}"
                     if "FAILED" in seen:
                         self.ui.write_log(f"SYS: Kendi kontrolüm — {fc.name}: istenen sonuç oluşmadı.")
+                unread = self._not_used(fc.name, args)
+                if unread and isinstance(result, str):
+                    result = resp.response["result"] = result + unread
             except Exception as exc:
                 print(f"[SelfCheck] {exc}")
         try:                                   # learning from its own mistakes, with every tool
             from core import tool_lessons
-            ok_now = activity.status_of(result) == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
-            learned = tool_lessons.record(fc.name, args, ok_now, str(result))
+            state = activity.status_of(result)
+            ok_now = state == "ok" and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING"))
+            asked_back = state == "warn" and not str(result).startswith("status=")      # "Hangi gün?", "… bulamadım": nothing was called wrongly
+            learned = None
+            if not asked_back:
+                learned = tool_lessons.record(fc.name, args, ok_now, str(result))
             if learned:
                 print(f"[Lessons] learned: {learned['tool']} {learned['bad']} → {learned['good']}")
-            elif not ok_now and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING")):
+            elif not ok_now and not asked_back and not str(result).startswith(("NOT EXECUTED", "STILL RUNNING")):
                 cure = tool_lessons.hint(fc.name, args)
                 if cure:
                     resp.response["result"] = f"{result}\n{cure}"
@@ -2292,6 +2368,7 @@ class FridayLive:
         return True
 
     _last_user_text = ""
+    _unanswered = ("", 0.0)              # the user's words of a turn that ended without any answer, and when
     _last_user_at = float("-inf")        # never yet
     _last_tool = ("", 0.0)          # the last tool that changed something, and when: what a correction is about
     _in_started = 0.0               # when the sentence being heard began
@@ -2330,7 +2407,7 @@ class FridayLive:
 
     _AWAY_KINDS = (("[TOOL_LATE_RESULT]", "result", ""), ("[UPDATE_AVAILABLE]", "update", "update"),
                    ("[REMINDER", "reminder", ""), ("[HEADS_UP]", "heads_up", ""), ("[DEADLINE_NOTE]", "deadline", "deadline"), ("[YEARLY_NOTE]", "deadline", "yearly"),
-                   ("[PAGE_CHANGED]", "page", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
+                   ("[PAGE_CHANGED]", "page", ""), ("[MONITOR_ALERT]", "news", ""), ("[MEETING_NOTES]", "result", ""), ("[HABIT_SUGGESTION]", "habit", "habit"), ("[CARE_NOTE]", "care", ""))
 
     # Kinds that are only true in the moment: when they cannot be said now they are dropped,
     # not kept — "three hours without a break" told after the break is just wrong.
@@ -2356,7 +2433,7 @@ class FridayLive:
         try:
             from core import quiet
             from core.thinking_studio import active
-            return quiet.is_on() or 27 in active()
+            return skydive.on() or quiet.is_on() or 27 in active()
         except Exception:
             return False
 
@@ -2374,6 +2451,10 @@ class FridayLive:
             hushed = quiet.holds(kind) or (27 in active() and kind not in ("reminder", "heads_up"))
         except Exception:
             hushed = False
+        if skydive.on():                                  # not a word while Skydive is open: told when it is shut
+            hushed = True
+            if kind == "reminder":
+                skydive.note("Bir hatırlatman var; Skydive'ı kapatınca söyleyeceğim.")
         if not hushed and not self._user_away():
             return False
         if kind in self._AWAY_DROP:
@@ -2862,6 +2943,8 @@ class FridayLive:
     async def _flush_outbox(self) -> None:
         """Send what waited while the connection was down, in the order it came."""
         await asyncio.sleep(1.5)                    # let the session settle (greeting, wake state)
+        while skydive.on():
+            await asyncio.sleep(0.5)
         pending, self._outbox = list(self._outbox), []
         for text in pending:
             try:
@@ -2902,8 +2985,29 @@ class FridayLive:
         if time.monotonic() - self._last_user_at > 90:
             return ""                       # a tool the model chose on its own (briefing, follow-up …)
         from core import intent, references
-        return (intent.guard(name, args, self._last_user_text)
-                or references.guard(name, args, self._last_user_text))
+        blocked = intent.guard(name, args, self._last_user_text) or references.guard(name, args, self._last_user_text)
+        return (blocked and self._no_such_step(name, args)) or blocked
+
+    def _not_used(self, name: str, args: dict) -> str:
+        from core.action_loader import not_used
+        return next((not_used(r.handler(name), args, r.schema(name)) for r in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None))
+                     if r is not None and r.has(name)), "")
+
+    def _lost_target(self, name: str, args: dict) -> str:
+        from core import intent
+        from core.action_loader import lost_target
+        if not intent.cannot_undo(name, args):
+            return ""
+        return next((lost_target(name, args, r.schema(name)) for r in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None))
+                     if r is not None and r.has(name)), "")
+
+    def _no_such_step(self, name: str, args: dict) -> str:
+        """A step the tool does not have was answered with "that was a question", and the question then stayed unanswered."""
+        from core.action_loader import unknown_step
+        for registry in (getattr(self, "_action_registry", None), getattr(self, "_plugin_registry", None)):
+            if registry is not None and registry.has(name):
+                return unknown_step(name, args, registry.schema(name))
+        return ""
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
@@ -2920,6 +3024,7 @@ class FridayLive:
 
         # A question, a how-to or a "what if" never changes anything — whatever the tool.
         blocked = self._intent_guard(name, args)
+        blocked = blocked or self._lost_target(name, args)
         if blocked:
             print(f"[FRIDAY] 🛑 {name} not run — {blocked[:80]}")
             if not self.ui.muted:
@@ -2946,11 +3051,13 @@ class FridayLive:
             key      = args.get("key", "")
             value    = args.get("value", "")
             if key and args.get("remove"):
-                from memory.memory_manager import forget
+                from memory.memory_manager import forget, kept
                 from core import confirm
-                result = confirm.request("memory_delete", "Hafıza kaydını sil",
-                                         f"{category}/{key} (diğer günlükler ve yedekler etkilenmez)",
-                                         lambda: forget(key, category))
+                at, value = kept(key, category)
+                result = (confirm.request("memory_delete", "Hafızadan silinsin mi?",
+                                          f"{at.partition('/')[2].replace('_', ' ')}: {value[:200]}\n(Günlükler ve yedekler etkilenmez.)",
+                                          lambda: forget(at.partition("/")[2], at.partition("/")[0]))
+                          if at else f"Nothing is stored as {category}/{key}; nothing was removed. recall_memory shows what is kept and under which name.")
                 if not self.ui.muted:
                     self.ui.set_state("LISTENING")
                 return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
@@ -3145,7 +3252,7 @@ class FridayLive:
                     result = f"Unknown tool: {name}"
 
         except Exception as e:
-            result = f"Tool '{name}' failed: {e}"
+            result = outcome.crashed(name, e)
             traceback.print_exc()
             self.speak_error(name, e)
 
@@ -3230,12 +3337,20 @@ class FridayLive:
                 )
             )
 
+    _mic_tap = None
+
+    def _lend_mic(self, taker) -> None:
+        """The microphone goes to `taker(pcm)` and nowhere else (the hearing test), until None gives it back."""
+        self._mic_tap = taker
+
     async def _listen_audio(self):
         print("[FRIDAY] 🎤 Mic started")
         loop = asyncio.get_event_loop()
         mic_queue = self.out_queue
 
-        speech_blocks: list[bytes] = []
+        # What the microphone just heard while FRIDAY spoke: once it proves to be a person,
+        # the beginning of the sentence is still here to be sent.
+        speech_blocks: deque[bytes] = deque(maxlen=12)      # ~0.8 s
         interruption_pending = False
 
         def cut_in(blocks):
@@ -3262,6 +3377,12 @@ class FridayLive:
         def callback(indata, frames, time_info, status):
             nonlocal interruption_pending
             self._mic_heartbeat = time.monotonic()      # the microphone is alive
+            tap = self._mic_tap
+            if tap is not None:
+                speech_blocks.clear()
+                if not self.ui.muted:
+                    tap(indata.tobytes())
+                return
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
             # streamed, so FRIDAY can't respond to speech not addressed to it and
@@ -3292,20 +3413,19 @@ class FridayLive:
             if interruption_pending:
                 return
             if friday_speaking:
-                if self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
-                    speech_blocks.append(indata.tobytes())
-                    if len(speech_blocks) >= 2 and self._echo.reliable:
-                        # Probably being interrupted: go quiet NOW, stop once it is certain.
-                        self._duck_until = time.monotonic() + 0.4
-                    if len(speech_blocks) >= self._echo.required_blocks:
-                        blocks = tuple(speech_blocks)
-                        speech_blocks.clear()
-                        interruption_pending = True
-                        loop.call_soon_threadsafe(cut_in, blocks)
-                else:
+                speech_blocks.append(indata.tobytes())
+                heard = self._echo.cutting_in(
+                    self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata)))
+                if heard:
+                    # Probably being interrupted: go quiet NOW, stop once it is certain.
+                    # Her softer voice also leaves the person's standing out more clearly.
+                    self._duck_until = time.monotonic() + 0.6
+                if heard == "yes":
+                    blocks = tuple(speech_blocks)
                     speech_blocks.clear()
+                    interruption_pending = True
+                    loop.call_soon_threadsafe(cut_in, blocks)
                 return
-            speech_blocks.clear()
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -3314,15 +3434,20 @@ class FridayLive:
             # stays OPEN — the guard only drops blocks that are our own voice, so
             # replying the instant it stops still works.
             if self._tail_active():
-                try:
-                    if not self._echo.is_user_speech(
-                            indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
-                        return
-                    self._tail_until = 0.0      # a real voice ends the tail early
-                except Exception:
+                speech_blocks.append(indata.tobytes())
+                if not self._echo.cutting_in(
+                        self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, _pcm_level(indata))):
                     return
-            elif self._echo._hist:
+                self._tail_until = 0.0          # a real voice ends the tail early
+                speech_blocks.pop()             # this block is sent below, after the ones before it
+                # It took four blocks of speech to be sure, and a word begins softer than that: with three
+                # sent, a quick answer lost its beginning ("yapma" came through as "ma").
+                for block in tuple(speech_blocks)[-7:]:
+                    loop.call_soon_threadsafe(self._queue_mic_audio, mic_queue,
+                                              {"data": block, "mime_type": "audio/pcm"})
+            elif self._echo.playing:
                 self._echo.reset()
+            speech_blocks.clear()
 
             loop.call_soon_threadsafe(
                 self._queue_mic_audio, mic_queue,
@@ -3433,6 +3558,7 @@ class FridayLive:
         self._pending_vision = None
         b64 = _b64.b64encode(img_b).decode("ascii")
         print(f"[Vision] 📤 {len(img_b):,} bytes (angle={angle}) → main session")
+        provenance.picture(img_b, "kamera" if angle == "camera" else "ekran")        # an order written in it is not the owner's
 
         # Label the source. Without it the image arrives carrying nothing but
         # the user's own sentence, and a screenshot of this app — which has a
@@ -3483,6 +3609,8 @@ class FridayLive:
             self.ui.write_log("SYS: Dikte — " + line)
 
     async def _receive_audio(self):
+        self._sky_turn = False                       # a turn that the old connection never ended must not keep her silent
+        self._sky_talk_again()
         print("[FRIDAY] 👂 Recv started")
         out_buf, in_buf = [], []
 
@@ -3527,8 +3655,10 @@ class FridayLive:
                         out_buf.clear()
 
                     if response.data:
-                        if self._interrupted or not self._awake or dictation.on():
-                            pass  # discard while asleep, interrupted, or only writing down what is said
+                        if skydive.on() and self._sky_turn and in_buf:
+                            skydive.over()                    # she has begun to answer: the sentence is over
+                        if self._interrupted or not self._awake or dictation.on() or skydive.on() or self._sky_turn:
+                            pass  # discard while asleep, interrupted, or only writing down (or doing) what is said
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
@@ -3548,7 +3678,7 @@ class FridayLive:
                             # out_buf had been flushed and emptied, the repeat
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
-                            if txt and not dictation.on() and not _is_repeat_chunk(txt, out_buf):
+                            if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
@@ -3565,12 +3695,19 @@ class FridayLive:
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
                                 if not in_buf:
                                     self._in_started = time.monotonic()
+                                    self._sky_turn = skydive.on()
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
+                                # The server may end a turn while the user is still talking: the rest belongs to its beginning.
+                                begun, at = self._unanswered
                                 self._last_user_text = combined_text(in_buf)
+                                if begun and self._in_started - at < 2.5:
+                                    self._last_user_text = f"{begun} {self._last_user_text}"
                                 self._last_user_at = self._last_user_speech
                                 provenance.user_said(self._last_user_text)
+                                if self._sky_turn and self._awake and not dictation.on():
+                                    skydive.heard(self._last_user_text)      # done while it is being said
 
                         if sc.turn_complete:
                             user_text = " ".join(in_buf).strip()
@@ -3585,6 +3722,30 @@ class FridayLive:
                                 if self._goaway_pending:
                                     self.request_reconnect(keep_context=True, reason="go_away")
                                 continue
+                            was_sky, self._sky_turn = self._sky_turn, False
+                            if was_sky and self._awake and user_text:
+                                in_buf, out_buf = [], []
+                                self._interrupted = False
+                                self._visemes.reset()
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
+                                self.ui.write_log(f"You: {user_text}")
+                                if is_close_command(user_text):
+                                    self._sky_leave()
+                                    self.interrupt()
+                                    self.ui.close_assistant()
+                                    return
+                                if is_sleep_command(user_text):
+                                    self._sky_leave()
+                                    self._sleep_until_snap()
+                                elif not await asyncio.to_thread(self._hear_hold, user_text):
+                                    skydive.turn_over(user_text)
+                                self._sky_talk_again()
+                                if self._goaway_pending:
+                                    self.request_reconnect(keep_context=True, reason="go_away")
+                                continue
+                            if self._awake and skydive.opens(user_text) and not dictation.on():
+                                self._sky_toggle(only_open=True)
                             dictation.turn_over(spoke=bool(out_buf))
                             if self._awake:
                                 await asyncio.to_thread(self._hear_hold, user_text)
@@ -3615,6 +3776,8 @@ class FridayLive:
                                 continue
 
                             full_in = " ".join(in_buf).strip()
+                            if full_in or out_buf:
+                                self._unanswered = ("" if out_buf else full_in, time.monotonic())
                             if full_in:
                                 from core import thinking_studio as studio
                                 explicit_mode = studio.control_command(full_in)
@@ -3682,6 +3845,7 @@ class FridayLive:
                                 self._keep_task(asyncio.create_task(_cam_close()))
 
                     if response.tool_call:
+                        self._unanswered = ("", 0.0)
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
                             print(f"[FRIDAY] 📞 {fc.name}")
@@ -3695,6 +3859,25 @@ class FridayLive:
             print(f"[FRIDAY] ❌ Recv: {e}")
             traceback.print_exc()
             raise
+
+    _room_kept_at = -1e9
+
+    def _begin_with_known_room(self) -> None:
+        """How her voice comes back in this room, as an earlier run learned it, so that even the first sentence can be stopped by talking over it."""
+        try:
+            speaker = get_output_device()
+            room = None if self._echo.calibrated else core_echo.known_room(f"{get_input_device() or '-'}|{speaker or '-'}", audio_devices.get_output_volume(speaker))
+            if room and self._echo.begin_with(room):
+                print("[FRIDAY] 🔊 Oda tanıdık: ilk cümlede de üstüne konuşulabilir")
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
+
+    def _keep_known_room(self) -> None:
+        try:
+            speaker = get_output_device()
+            core_echo.keep_room(f"{get_input_device() or '-'}|{speaker or '-'}", audio_devices.get_output_volume(speaker), self._echo)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
 
     async def _play_audio(self):
         print("[FRIDAY] 🔊 Play started")
@@ -3739,6 +3922,7 @@ class FridayLive:
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
+        await asyncio.to_thread(self._begin_with_known_room)
 
         try:
             heard_epoch = getattr(self, "_playback_epoch", 0)
@@ -3765,6 +3949,9 @@ class FridayLive:
                     ):
                         self.set_speaking(False)
                         self._turn_done_event.clear()
+                        if time.monotonic() - self._room_kept_at > 180 and self._echo.room() is not None:
+                            self._room_kept_at = time.monotonic()
+                            self._keep_task(asyncio.create_task(asyncio.to_thread(self._keep_known_room)))
                     continue
 
                 epoch = getattr(self, "_playback_epoch", 0)
@@ -3821,20 +4008,15 @@ class FridayLive:
                     if frames:
                         frames = self._visemes.frames(frames, hop)
                         self.ui.push_visemes(frames, hop, at, epoch=epoch)
-                        # Barge-in needs to know what we are playing, not just
-                        # how loud: the guard subtracts this from the microphone.
                         self._out_level = max(f[0] for f in frames)
                         if self._dashboard:
                             self._dashboard.level(self._out_level)
-                        self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE,
-                                               self._out_level)
                     else:
                         lvl = _pcm_level(pcm)
                         self.ui.set_audio_level(lvl)
                         self._out_level = lvl
                         if self._dashboard:
                             self._dashboard.level(lvl)
-                        self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
 
@@ -3853,6 +4035,9 @@ class FridayLive:
                         out_bytes = voice_level.apply(out_bytes, gain)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
+                # Barge-in needs to know what really goes to the speaker, at the level it
+                # goes: whatever else the microphone hears is somebody talking.
+                self._echo.note_output(np.frombuffer(out_bytes, dtype=np.int16), RECEIVE_SAMPLE_RATE)
                 try:
                     await asyncio.to_thread(stream.write, out_bytes)
                 except (RuntimeError, asyncio.CancelledError):
@@ -4042,7 +4227,7 @@ class FridayLive:
                                          news_text)
 
                     p2 = (
-                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{news_text}\n\n"
+                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{outcome.untrusted('news', news_text)}\n\n"
                         "Pick ONE headline, summarise it in one sentence, then say the full list "
                         f"is displayed on screen.{no_tools}{extra_clause}{lang_str}"
                     )
@@ -4135,22 +4320,7 @@ class FridayLive:
                 recent_speech = (time.monotonic() - self._last_user_speech) < 30
                 if not speaking and not recent_speech:
                     try:
-                        alerts = await asyncio.to_thread(monitor_check_all)
-                        memory = load_memory()
-                        lang_e = memory.get("identity", {}).get("language", {})
-                        lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
-                        for alert in alerts:
-                            msg = (
-                                f"{alert}\n\n"
-                                f"Inform the user about this development naturally in {lang}. "
-                                "One brief sentence only."
-                            )
-                            await self.session.send_client_content(
-                                turns={"role": "user", "parts": [{"text": msg}]},
-                                turn_complete=True,
-                            )
-                            print("[FRIDAY] Monitor alert sent.")
-                            await asyncio.sleep(6)   # gap between consecutive alerts
+                        self._tell_news(await asyncio.to_thread(monitor_check_all))
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
             await asyncio.sleep(1800)     # check every 30 minutes
@@ -4358,6 +4528,7 @@ class FridayLive:
                     # has no desktop WAKE button — so it wakes FRIDAY if asleep.
                     if not self._awake:
                         self.wake(reason="remote command")
+                    provenance.user_said(text)            # typed on the phone's panel by the owner
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
@@ -4531,7 +4702,7 @@ class FridayLive:
             client = genai.Client(
                 api_key=_get_api_key(),
                 http_options={"api_version":
-                              "v1alpha" if self._enhanced_live else "v1beta"},
+                              "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"},
             )
             async with client.aio.live.connect(model=live_model,
                                                config=config) as session:
@@ -4586,8 +4757,7 @@ class FridayLive:
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
             log  = self.ui.write_log,
-            done = lambda _key, title, result: self.plugin_say(
-                f"[CONFIRMED_DONE] The user approved '{title}'. Result: {str(result)[:300]}"),
+            done = lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)),
         )
         set_trim_notifier(self.ui.write_log)
         # The user's own recorded voice (old voice-clone feature) is removed
@@ -4652,6 +4822,9 @@ class FridayLive:
                     ui.show_image(target, title)
                 elif kind in ("code", "text"):
                     ui.show_content(title, text)
+                elif kind == "say":
+                    self.plugin_say(f"[FROM_DEVICE] The user's other device ({target}) sent this to be told here: "
+                                    f"{outcome.untrusted('device', text)}\nSay it in one or two natural sentences.")
                 ui.write_log(f"SYS: {title or target}")
             sync_hub.on_item(_on_item)
 
@@ -4739,8 +4912,10 @@ class FridayLive:
                 # off a quota limit is skipped; the name is published back to
                 # LIVE_MODEL so plugins follow whatever is actually in use.
                 global LIVE_MODEL
-                LIVE_MODEL = _gemini.live_model()
+                before, LIVE_MODEL = LIVE_MODEL, _gemini.live_model()
                 live_model = LIVE_MODEL
+                if live_model != before:                  # a conversation kept by one model cannot be taken up by another
+                    self._resume_handle = None
                 print(f"[FRIDAY] Live model: {live_model}")
 
                 realtime_mode = self._engine_mode() == "realtime"
@@ -4792,6 +4967,7 @@ class FridayLive:
                     _orig_send = session.send_client_content
 
                     async def _send_and_arm(*a, _orig_send=_orig_send, **kw):
+                        provenance.sent(kw.get("turns") or (a[0] if a else None))    # somebody else's words in it are not the owner's
                         result = await _orig_send(*a, **kw)
                         # context-only turns (turn_complete=False, e.g. words said on
                         # another device) get no answer by design: no stall clock
@@ -5015,6 +5191,8 @@ class FridayLive:
                     or "realtime_input" in err_str.lower()
                     or "media_resolution" in err_str.lower()
                     or "thinking" in err_str.lower()
+                    or "transcription" in err_str.lower()
+                    or "language" in err_str.lower()
                 ):
                     self._tuned_live = False
                     print("[FRIDAY] Live tuning rejected — reconnecting without it.")

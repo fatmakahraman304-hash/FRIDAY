@@ -42,7 +42,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return outcome.done("control_center", actions_this_session=len(events), recent=lines)
         if player is None or not hasattr(player, "show_control_center"):
             return outcome.failed("control_center", "the window is not available")
-        opened = action != "close"
+        if action not in ("open", "close"):
+            return outcome.failed("control_center", "open, close or activity")
+        opened = action == "open"
         player.show_control_center(opened)
         return outcome.done("control_center", opened=opened)
     except Exception as exc:          # a plugin never raises

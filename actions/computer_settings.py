@@ -46,29 +46,6 @@ def _get_api_key() -> str:
     from memory.config_manager import read_config
     return read_config(path)["gemini_api_key"]
 
-def _get_macos_wifi_interface() -> str:
-    try:
-        result = subprocess.run(
-            ["networksetup", "-listallhardwareports"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5
-        )
-        lines = result.stdout.splitlines()
-        for i, line in enumerate(lines):
-            if "Wi-Fi" in line or "AirPort" in line:
-                for j in range(i, min(i + 4, len(lines))):
-                    if lines[j].startswith("Device:"):
-                        return lines[j].split(":", 1)[1].strip()
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    return "en0" 
-
-# ── Volume ───────────────────────────────────────────────────────────────────
-# "Turn it up by 30", "set it to 100", "a bit quieter": the level is read and
-# written as a NUMBER wherever the OS allows it, so the change is the one asked
-# for. The media keys are only the fallback. The old code pressed the volume key
-# five times whatever was asked — two points a press on Windows — which is how
-# "volume up by 50" and, via volume_up, "volume to 100" both became +10.
-
 def _number(value) -> int | None:
     """The whole number in a value: 40, 40.0, "40", "40%", "%40" -> 40.
     None when there is no number in it."""
@@ -77,7 +54,11 @@ def _number(value) -> int | None:
     if isinstance(value, (int, float)):
         return int(round(value))
     m = re.search(r"-?\d+(?:[.,]\d+)?", str(value))
-    return int(round(float(m.group(0).replace(",", ".")))) if m else None
+    if m:
+        return int(round(float(m.group(0).replace(",", "."))))
+    from core import turkish
+    got = turkish.level(value)                                          # "yüzde kırk", "sesi otuz beşe getir", "sonuna kadar"
+    return got[0] if got else None
 
 
 def _volume_step(delta: int) -> None:
@@ -709,66 +690,75 @@ def open_run():
     if _OS == "Windows":
         pyautogui.hotkey("win", "r")
 
-def dark_mode():
-    if _OS == "Darwin":
-        subprocess.run(["osascript", "-e",
-            'tell app "System Events" to tell appearance preferences '
-            'to set dark mode to not dark mode'],
-            capture_output=True)
-    elif _OS == "Windows":
-        try:
+def dark_mode_get() -> bool | None:
+    """Is the computer dark now? None when it does not say."""
+    try:
+        if _OS == "Windows":
             import winreg
-            key_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS)
-            current, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-            winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, 1 - current)
-            winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, 1 - current)
-            winreg.CloseKey(key)
-        except Exception as e:
-            print(f"[Settings] dark_mode registry failed: {e}")
-    else:
-        try:
-            result = subprocess.run(
-                ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace"
-            )
-            current = result.stdout.strip()
-            new_scheme = "'default'" if "dark" in current else "'prefer-dark'"
-            subprocess.run(
-                ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", new_scheme],
-                capture_output=True
-            )
-        except Exception as e:
-            print(f"[Settings] dark_mode Linux failed: {e}")
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+        if _OS == "Darwin":
+            out = subprocess.run(["osascript", "-e", 'tell app "System Events" to tell appearance preferences to get dark mode'],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10).stdout.strip()
+            return {"true": True, "false": False}.get(out)
+        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        return "dark" in out.stdout if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[Settings] theme not read: {e}")
+        return None
 
-def toggle_wifi():
+
+def dark_mode_set(dark: bool) -> None:
     if _OS == "Darwin":
-        iface = _get_macos_wifi_interface()
-        result = subprocess.run(
-            ["networksetup", "-getairportpower", iface],
-            capture_output=True, text=True, encoding="utf-8", errors="replace"
-        )
-        state = "off" if "On" in result.stdout else "on"
-        subprocess.run(["networksetup", "-setairportpower", iface, state],
-            capture_output=True)
+        subprocess.run(["osascript", "-e", f'tell app "System Events" to tell appearance preferences to set dark mode to {str(dark).lower()}'], capture_output=True, timeout=10)
     elif _OS == "Windows":
-        try:
-            subprocess.run(
-                ["powershell", "-Command",
-                 "$adapter = Get-NetAdapter | Where-Object {$_.PhysicalMediaType -eq 'Native 802.11'};"
-                 "if ($adapter.Status -eq 'Up') { Disable-NetAdapter -Name $adapter.Name -Confirm:$false }"
-                 "else { Enable-NetAdapter -Name $adapter.Name -Confirm:$false }"],
-                capture_output=True, timeout=10, **_WIN_HIDE
-            )
-        except Exception as e:
-            print(f"[Settings] toggle_wifi Windows failed: {e}")
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", 0, winreg.KEY_ALL_ACCESS) as key:
+            for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0 if dark else 1)
     else:
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "'prefer-dark'" if dark else "'default'"], capture_output=True, timeout=10)
+
+
+def dark_mode():
+    """The other theme than the one now."""
+    dark_mode_set(not dark_mode_get())
+
+
+def _radio(action: str, value) -> str:
+    """Wi-Fi or Bluetooth on or off, as asked; without a word for which, the other than now. "Wi-Fi'yi aç" while it is on does nothing:
+    a bare toggle would have switched it off, and FRIDAY's own connection with it."""
+    from core import radios
+    kind = radios.BLUETOOTH if "bluetooth" in action else radios.WIFI
+    name, word = radios.NAMES[kind], str(value if value is not None else "").strip().casefold()
+    try:
+        now = radios.get(kind)
+    except Exception as exc:
+        return outcome.failed("computer_settings", str(exc), wanted=action)
+    if word == "status":
+        return outcome.done("computer_settings", wanted=action, **{kind: "on" if now else "off"}, verified=True)
+    want = True if word in ("on", "true", "1", "yes", "aç", "ac", "açık", "acik") else False if word in ("off", "false", "0", "no", "kapat", "kapalı", "kapali") else not now
+    if want == now:
+        return outcome.done("computer_settings", wanted=action, already="on" if now else "off", verified=True)
+
+    def switch() -> str:
         try:
-            result = subprocess.run(["nmcli", "radio", "wifi"], capture_output=True, text=True, encoding="utf-8", errors="replace")
-            state  = "off" if "enabled" in result.stdout else "on"
-            subprocess.run(["nmcli", "radio", "wifi", state], capture_output=True)
-        except Exception as e:
-            print(f"[Settings] toggle_wifi Linux failed: {e}")
+            after = radios.put(kind, want)
+        except Exception as exc:
+            return outcome.failed("computer_settings", str(exc), wanted=action)
+        if after != want:
+            return outcome.failed("computer_settings", f"{name} still reads {'on' if after else 'off'} - Windows did not accept the change", wanted=action)
+        if kind == radios.BLUETOOTH:
+            push_undo(f"{name} {'on' if want else 'off'}", lambda: (radios.put(kind, now), f"{name} back as it was.")[1])
+        return outcome.done("computer_settings", wanted=action, **{kind: "on" if want else "off"}, verified=True)
+    if kind == radios.BLUETOOTH or want:
+        return switch()
+    if confirm.pending_title():
+        return outcome.ask("computer_settings", "there is already a confirmation waiting on screen - the user has to answer that one first", wanted=action)
+    title, detail = _IRREVERSIBLE["toggle_wifi"]
+    return confirm.request(key="toggle_wifi", title=title, detail=detail, run=switch)
+
 
 def restart_computer():
     if _OS == "Windows":
@@ -853,7 +843,6 @@ ACTION_MAP: dict[str, callable] = {
     "file_explorer":       open_file_explorer,
     "open_run":            open_run,
     "dark_mode":           dark_mode,
-    "toggle_wifi":         toggle_wifi,
     "restart":             restart_computer,
     "shutdown":            shutdown_computer,
 }
@@ -874,16 +863,15 @@ ACTION_MAP: dict[str, callable] = {
 # Asking before every action is what makes an assistant unusable, and every
 # question costs a round trip. Undo is both faster and safer than a prompt.
 _IRREVERSIBLE = {
-    "restart":     ("Restart this computer",
-                    "Anything unsaved will be lost. The computer restarts in 10 seconds."),
-    "shutdown":    ("Shut this computer down",
-                    "Anything unsaved will be lost. The computer powers off in 10 seconds."),
+    "restart":     ("Bilgisayar yeniden başlatılsın mı?",
+                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde yeniden başlar."),
+    "shutdown":    ("Bilgisayar kapatılsın mı?",
+                    "Kaydedilmemiş işler kaybolur. Bilgisayar 10 saniye içinde kapanır."),
     # Not obviously destructive, and that is exactly why it was missed: turning
     # the WiFi off cuts the assistant's own connection to the Live API, so it
     # cannot be asked to turn it back on.
-    "toggle_wifi": ("Switch WiFi off or on",
-                    "If this switches WiFi off, FRIDAY loses its connection and "
-                    "cannot switch it back on by voice."),
+    "toggle_wifi": ("Wi-Fi kapatılsın mı?",
+                    "Wi-Fi kapanırsa FRIDAY'in bağlantısı kesilir; yeniden sesle açamaz."),
 }
 
 # Kept so anything still importing the old name keeps working.
@@ -927,7 +915,53 @@ _ALIASES = {
     "media_previous":  ("previous song", "previous track"),
 }
 
-_VALUE_ACTIONS = {"volume_set", "type_text", "press_key", "reload_n",
+# What is said in Turkish: every word-beginning of a row must be there. The first row that fits wins, so the narrower ones come first.
+_TURKISH = (
+    ("toggle_wifi", ("wifi",)), ("toggle_wifi", ("wi-fi",)), ("toggle_bluetooth", ("bluetooth",)), ("toggle_bluetooth", ("blutut",)),
+    ("mute", ("ses", "kapat")), ("mute", ("ses", "kes")), ("mute", ("sustur",)), ("mute", ("sessiz",)),
+    ("volume_down", ("ses", "kis")), ("volume_down", ("ses", "azalt")), ("volume_down", ("ses", "dusur")), ("volume_down", ("ses", "alcalt")),
+    ("volume_up", ("ses", "yukselt")), ("volume_up", ("ses", "artir")), ("volume_up", ("ses", "arttir")), ("unmute", ("ses", "geri")), ("volume_up", ("ses", "ac")),
+    ("brightness_down", ("parlak", "kis")), ("brightness_down", ("parlak", "azalt")), ("brightness_down", ("parlak", "dusur")), ("brightness_down", ("ekran", "karart")),
+    ("brightness_up", ("parlak", "artir")), ("brightness_up", ("parlak", "arttir")), ("brightness_up", ("parlak", "yukselt")), ("brightness_up", ("parlak", "ac")),
+    ("screenshot", ("ekran", "goruntu")), ("full_screen", ("tam", "ekran")), ("lock_screen", ("kilitle",)), ("sleep_display", ("ekran", "kapat")), ("sleep_display", ("ekran", "sondur")),
+    ("restart", ("yeniden", "baslat", "bilgisayar")), ("shutdown", ("bilgisayar", "kapat")), ("show_desktop", ("masaustu",)),
+    ("new_tab", ("yeni", "sekme")), ("close_tab", ("sekme", "kapat")), ("next_tab", ("sonraki", "sekme")), ("prev_tab", ("onceki", "sekme")),
+    ("media_next", ("sonraki", "sark")), ("media_next", ("sonraki", "parca")), ("media_previous", ("onceki", "sark")), ("media_previous", ("onceki", "parca")),
+    ("media_play_pause", ("muzig", "durdur")), ("media_play_pause", ("muzik", "durdur")), ("media_play_pause", ("duraklat",)), ("media_play_pause", ("muzig", "devam")),
+    ("close_window", ("pencere", "kapat")), ("minimize", ("kucult",)), ("snap_left", ("pencere", "sol")), ("snap_right", ("pencere", "sag")), ("maximize", ("pencere", "buyut")),
+    ("zoom_in", ("yakinlas",)), ("zoom_out", ("uzaklas",)), ("zoom_in", ("buyut",)), ("undo", ("geri", "al")), ("redo", ("yinele",)), ("copy", ("kopyala",)), ("paste", ("yapistir",)),
+    ("select_all", ("tumunu", "sec")), ("select_all", ("hepsini", "sec")), ("save", ("kaydet",)), ("dark_mode", ("karanlik", "mod")), ("dark_mode", ("koyu",)), ("dark_mode", ("acik", "tema")),
+    ("dark_mode", ("aydinlik",)), ("task_manager", ("gorev", "yonetici")), ("file_explorer", ("dosya", "gezgin")),
+    ("open_settings", ("ayarlar",)), ("refresh_page", ("sayfa", "yenile")), ("refresh_page", ("yenile",)), ("scroll_bottom", ("en", "alta")), ("scroll_top", ("en", "uste")),
+    ("scroll_down", ("asagi",)), ("scroll_up", ("yukari",)), ("go_back", ("geri",)), ("go_forward", ("ileri", "git")),
+)
+
+
+def _turkish_action(description: str) -> dict | None:
+    from core import turkish
+    words = re.findall(r"[a-z0-9%-]+", turkish.fold(description))
+    if any(re.fullmatch(r"(?:kapat|kis|ac|kilitle|baslat|durdur|yukselt|artir|azalt|sil|kaydet)m[ae](?:yin|sin)?", w) for w in words):
+        return {"action": "", "value": None}                        # "sesi kapatma": the opposite of the word it begins with
+    fits = lambda stems: all(any(w.startswith(s) for w in words) for s in stems)                  # noqa: E731
+    level, action = _number(description), next((a for a, stems in _TURKISH if fits(stems)), "")
+    to = bool((turkish.level(description) or (0, False))[1])                  # "yirmiye kıs" ends at 20, "yirmi kıs" goes down by 20
+    by = not to and any(fits((w,)) for w in ("artir", "arttir", "yukselt"))   # "by 20", not "to 20"
+    if to and level is not None and action in ("volume_down", "brightness_down"):
+        action = ""
+    if fits(("ses",)) and level is not None and action in ("", "volume_up", "unmute") and not by:
+        return {"action": "volume_set", "value": max(0, min(100, level))}                          # "sesi kırk yap", "sesi 40'a aç"
+    if fits(("parlak",)) and level is not None and action in ("", "brightness_up") and not by:
+        return {"action": "brightness_set", "value": max(0, min(100, level))}
+    if action == "dark_mode":
+        return {"action": action, "value": "off" if fits(("acik",)) or fits(("aydinlik",)) or fits(("kapat",)) else "on"}
+    if action in RADIOS:
+        asks = any(re.fullmatch(r"m[iu](?:yd[iu]|ym[iu]s)?", w) for w in words)                     # "wifi açık mı"
+        return {"action": action, "value": "status" if asks else "off" if fits(("kapa",)) or "off" in words else "on" if fits(("ac",)) or "on" in words else None}
+    return {"action": action, "value": level} if action else None
+
+
+RADIOS = {"toggle_wifi", "toggle_bluetooth"}
+_VALUE_ACTIONS = {*RADIOS, "volume_set", "type_text", "press_key", "reload_n",
                   "scroll_up", "scroll_down", "brightness_set",
                   "seek_forward", "seek_backward"}
 
@@ -961,6 +995,11 @@ def _detect_action(description: str) -> dict:
     if norm in known:
         return {"action": norm, "value": None}
 
+    # 1b. Said in Turkish.
+    said = _turkish_action(raw)
+    if said is not None:
+        return said
+
     low = raw.lower()
 
     # 2. "set volume to 30", "sesi 30 yap" — a number next to a volume word.
@@ -970,8 +1009,9 @@ def _detect_action(description: str) -> dict:
 
     # 3. Alias phrases.
     for action, phrases in _ALIASES.items():
-        if any(_normalise(p) == norm or p in low for p in phrases):
-            return {"action": action, "value": None}
+        if any(_normalise(p) == norm or re.search(rf"(?<!\w){re.escape(p)}(?!\w)", low) for p in phrases):          # "dim" is not in "adım"
+            on = re.search(r"\b(on|off)\b", low) if action in RADIOS else None                      # "internet off"
+            return {"action": action, "value": on and on[1]}
 
     # 4. Fuzzy match on the action names — catches "fullscren", "volumeup".
     import difflib
@@ -1013,8 +1053,8 @@ def computer_settings(
             "run: pip install pyautogui")
 
     params      = parameters or {}
-    raw_action  = params.get("action", "").strip()
-    description = params.get("description", "").strip()
+    raw_action  = str(params.get("action") or "").strip()
+    description = str(params.get("description") or "").strip()
     value       = params.get("value", None)
 
     if not raw_action and description:
@@ -1037,6 +1077,8 @@ def computer_settings(
     # write its own permission slip, and the action itself is handed to the UI
     # rather than performed here — so returning early is not "declining", it is
     # "parked until someone says yes".
+    if action in RADIOS:
+        return _radio(action, value)
     if action in _IRREVERSIBLE:
         title, detail = _IRREVERSIBLE[action]
         func = ACTION_MAP.get(action)
@@ -1172,6 +1214,26 @@ def computer_settings(
             f"video_player action='seek' instead, which is exact",
             wanted=action, seconds=seconds)
 
+    if action not in ACTION_MAP and action not in _VALUE_ACTIONS:           # the user's own words where the action's name goes
+        said = _detect_action(raw_action.replace("_", " "))
+        if said["action"]:
+            return computer_settings({**params, "action": said["action"], "value": said["value"] if value is None else value}, response, player, session_memory)
+
+    if action == "dark_mode" and str(value or "").strip():
+        want = str(value).strip().lower() not in ("off", "light", "false", "0", "kapat", "kapali", "açık", "acik")
+        before = dark_mode_get()
+        if before == want:
+            return outcome.done("computer_settings", wanted=action, already="dark" if want else "light", verified=True)
+        try:
+            dark_mode_set(want)
+        except Exception as e:
+            return outcome.failed("computer_settings", f"the theme could not be changed: {e}", wanted=action)
+        now = dark_mode_get()
+        if now != want:
+            return outcome.unverified("computer_settings", "the theme could not be read back" if now is None else "the theme still reads as before", wanted=action)
+        push_undo("theme changed", lambda b=bool(before): (dark_mode_set(b), "Theme back as it was.")[1])
+        return outcome.done("computer_settings", wanted=action, theme="dark" if want else "light", verified=True)
+
     func = ACTION_MAP.get(action)
     if not func:
         return _suggest(raw_action or description)
@@ -1294,7 +1356,7 @@ def computer_settings(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, typing text on screen, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, mute, brightness, media playback (play/pause, next, previous, seek), window management, keyboard shortcuts, typing text on screen, fullscreen, dark mode, WiFi and Bluetooth on or off, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. NUMBERS MATTER: a level the user names is volume_set / brightness_set with value = that level ('volume to 100', 'max' = 100, 'half' = 50); an amount to change by is volume_up / volume_down / brightness_up / brightness_down with value = the amount ('30 louder' = 30; no amount = 10). Never approximate a level with repeated up/down calls. For a key worth repeating (zoom_in, next_tab, go_back, page_down, undo...) pass `times`. Media keys reach music and video apps without focusing them; seek_forward / seek_backward take value = seconds and act on the app in front (for a video on the assistant's own display use video_player instead). restart, shutdown and switching WiFi off put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, mute, brightness and dark mode can be reversed with the `undo` tool.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
@@ -1330,7 +1392,7 @@ TOOL = {
                     "scroll_bottom | page_up | page_down | copy | paste | cut | "
                     "undo | redo | select_all | save | enter | escape | press_key | "
                     "type_text | screenshot | lock_screen | open_settings | "
-                    "file_explorer | open_run | dark_mode | toggle_wifi | "
+                    "file_explorer | open_run | dark_mode | toggle_wifi | toggle_bluetooth | "
                     "restart | shutdown"
                 )
             },
@@ -1346,7 +1408,7 @@ TOOL = {
                 "description": (
                     "volume_set / brightness_set: the level, 0-100. volume_up/down, "
                     "brightness_up/down: how much to change by (default 10). "
-                    "seek_forward/backward: seconds. scroll_up/down: wheel notches. "
+                    "seek_forward/backward: seconds. scroll_up/down: wheel notches. dark_mode: on (dark) | off (light). toggle_wifi / toggle_bluetooth: on | off | status. "
                     "type_text: the text. press_key: the key name."
                 )
             },

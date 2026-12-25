@@ -141,16 +141,16 @@ class LiveVoice:
         if not key:
             raise RuntimeError("Gemini anahtarı yok; aramada konuşamam")
         cl = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
-        cfg = t.LiveConnectConfig(
+        cfg = lambda model: t.LiveConnectConfig(                # noqa: E731
             response_modalities=["AUDIO"], input_audio_transcription={}, output_audio_transcription={},
-            system_instruction=self.system, tools=TOOLS,
+            system_instruction=self.system, tools=[{"function_declarations": gemini.live_tools(model, TOOLS[0]["function_declarations"])}],
             context_window_compression=t.ContextWindowCompressionConfig(sliding_window=t.SlidingWindow()),
             speech_config=t.SpeechConfig(voice_config=t.VoiceConfig(
                 prebuilt_voice_config=t.PrebuiltVoiceConfig(voice_name=get_voice()))))
         last = None
         for model in dict.fromkeys([gemini._live_model(), *gemini.LIVE_MODELS]):
             try:
-                cm = cl.aio.live.connect(model=model, config=cfg)
+                cm = cl.aio.live.connect(model=model, config=cfg(model))
                 self._s = await asyncio.wait_for(cm.__aenter__(), 20)
                 self._cm = cm
                 return self
@@ -368,7 +368,7 @@ class CallDesk:
         self._told = ""
         self._his = False
         self._down = False
-        data = statefile.read(self.file, {})
+        data = statefile.read(self.file, {}, {"on": False, "goal": "", "groups": False, "approved": [""], "listen": ""})
         self.on = bool(data.get("on"))
         self.goal = str(data.get("goal") or "")
         self.groups = bool(data.get("groups"))                 # the owner's yes covers group and video calls too

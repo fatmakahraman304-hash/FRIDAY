@@ -62,6 +62,9 @@ def entries(start: date, end: date) -> list[dict]:
     out = []
     day = start
     while day <= end:
+        if not _file(day).exists():                          # a day on which nothing was noted
+            day += timedelta(days=1)
+            continue
         try:
             with open(_file(day), encoding="utf-8") as f:
                 for raw in f:

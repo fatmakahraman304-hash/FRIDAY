@@ -29,6 +29,9 @@ def _modes(_tmp):
     other = use("core_modes", {"action": "route", "query": "salonum için mobilya yerleşim planı çiz"})
     need(len(use("core_modes", {"action": "list"}).splitlines()) == 30, "30 çalışma alanı yok")
     need(text and other and text != other, "iki ayrı istek aynı yere yönlendi")
+    stairs = use("core_modes", {"action": "route", "query": "yangın merdivenini kuzeye al"})
+    fire = use("core_modes", {"action": "route", "query": "evde yangın çıktı"})
+    need("Kriz" in fire and "Kriz" not in stairs, f"yangın merdiveni acil durum sanıldı: {stairs[:120]}")
     return True, "kod isteği ile çizim isteği farklı alanlara gitti"
 
 
@@ -145,8 +148,13 @@ def _todo(_tmp):
     need("Tamamlandı" in use("todo_list", {"action": "done", "item": "iskan"}), "iş bitirilemedi")
     left = use("todo_list", {"action": "list"})
     need("İskan" not in left and "Cephe" in left, "yanlış iş silindi")
+    use("todo_list", {"action": "add", "item": "süt, ekmek", "list_name": "market listesi"})
+    need("Alışveriş listesi:\n1. süt" in use("todo_list", {"action": "list", "list_name": "alışveriş"}), "alışveriş listesi ayrı tutulmadı")
+    use("todo_list", {"action": "clear", "list_name": "alışveriş"})
+    need("süt" not in use("todo_list", {"action": "list"}), "alışveriş listesi boşalmadı")
+    need("Cephe" in use("todo_list", {"action": "list"}), "alışveriş listesi boşaltılırken işler de silindi")
     use("todo_list", {"action": "clear"})
-    return True, "ekledi, büyük/küçük harf bakmadan buldu, yalnız biteni çıkardı"
+    return True, "ekledi, büyük/küçük harf bakmadan buldu, yalnız biteni çıkardı; alışveriş listesi işlere karışmadı"
 
 
 @trial("agenda")
@@ -303,6 +311,12 @@ def _routines(tmp):
         rows = {r["name"]: r for r in eng.list()}
         need(datetime.fromtimestamp(rows["Haftalık toplantı"]["next_ts"]).weekday() == 0, "haftalık rutin pazartesi değil")
         need(datetime.fromtimestamp(rows["Kira"]["next_ts"]).day == 1, "aylık rutin ayın 1'i değil")
+        for said, name, right in (("iki haftada bir salı", "Çöp", lambda d: d.isoweekday() == 2), ("her ayın ilk pazartesi", "Kasa sayımı", lambda d: d.isoweekday() == 1 and d.day <= 7), ("her yıl 4 mayıs", "Doğum günü", lambda d: (d.month, d.day) == (5, 4)),
+                                  ("üç ayda bir ayın 5'inde", "Vergi", lambda d: d.day == 5)):
+            made = use("routines", {"action": "add", "kind": "say", "name": name, "text": name, "repeat": said, "time": "sabah 9"})
+            row = next((r for r in eng.list() if r["name"] == name), None)
+            need(row and right(datetime.fromtimestamp(row["next_ts"])), f"'{said}' yanlış güne kuruldu: {made[:200]}")
+        need("not understood" in use("routines", {"action": "add", "kind": "say", "name": "x", "text": "x", "repeat": "ara sıra", "time": "09:00"}), "anlaşılmayan tekrar kuruldu")
         use("routines", {"action": "run_now", "name": "Günaydın"})
         for _ in range(40):
             if host.said:
@@ -311,7 +325,7 @@ def _routines(tmp):
         need(any("Günaydın vakti" in s for s in host.said), "şimdi çalıştır denince söylenmedi")
         use("routines", {"action": "quiet_hours", "between": "23:00-07:00"})
         need(eng.quiet_hours(), "sessiz saatler ayarlanmadı")
-    return True, "günlük, haftalık, aylık kuruldu; hemen çalıştı; sessiz saatler ayarlandı"
+    return True, "günlük, haftalık, aylık, iki haftada bir, ayın ilk pazartesisi, üç ayda bir ve yıllık kuruldu; hemen çalıştı; sessiz saatler ayarlandı"
 
 
 @trial("quiet")
@@ -325,6 +339,55 @@ def _quiet(_tmp):
     return True, "30 dakikalığına açıldı, süresinde biter, elle kapanır"
 
 
+@trial("spoken_words")
+def _spoken(_tmp):
+    """The same things as they are said at home: days, sums, places in a list, names with their endings, a file by its name."""
+    from core import places, whatsapp_contacts as book
+    from datetime import datetime
+    from core.turkish import day, moment
+    told = [("todo_list", {"action": "add", "item": "süt, ekmek ve yumurta"}, "süt, ekmek, yumurta"), ("todo_list", {"action": "done", "item": "ikinciyi"}, "ekmek"),
+            ("todo_list", {"action": "sil", "item": "yumurtayı"}, "yumurta"), ("expenses", {"action": "add", "amount": "iki bin beş yüz", "what": "çimento", "project": "Villa"}, "2.500 TL"),
+            ("expenses", {"action": "list", "project": "villanın"}, "çimento"), ("special_days", {"action": "add", "name": "annemin doğum günü", "date": "5 Mart"}, "5 Mart"),
+            ("special_days", {"action": "remove", "name": "annemin"}, "listeden çıktı"), ("deadlines", {"action": "add", "name": "maket", "date": "haftaya cuma"}, "Cuma"),
+            ("deadlines", {"action": "done", "name": "maketi"}, "maket"), ("timers", {"action": "start", "minutes": "yarım saat", "name": "fırın"}, "30 dakika"), ("timers", {"action": "stop", "name": "fırını"}, "fırın"),
+            ("habits", {"action": "add", "name": "su iç"}, "takipte"), ("habits", {"action": "done", "name": "suyu"}, "bugün yapıldı"), ("quiet_mode", {"action": "aç", "minutes": "yarım saat"}, "30 more min"),
+            ("quiet_mode", {"action": "kapat"}, "off"), ("site_tools", {"action": "stairs", "height": "iki metre seksen"}, "16 rıht"), ("studio_utilities", {"operation": "convert", "arguments": '{"value":"iki yüz elli","source":"santim","target":"metre"}'}, "2.5")]
+    wrong = [f"{name} {args}: {said[:80]}" for name, args, word in told if word not in (said := use(name, args, Screen()))]
+    need(not wrong, "; ".join(wrong)[:380])
+    need(day("29 Şubat") and day("bir ara") is None, "gün yanlış okundu")
+    noon = datetime(2026, 12, 25, 12, 0)                       # a Friday
+    need([moment(t, noon) for t in ("yarın akşam sekizde", "15 Ocak 14:30", "pazartesi sabah 9", "yarın")]
+         == ["2026-12-26 20:00", "2027-01-15 14:30", "2026-12-28 09:00", None], "günü ve saati birlikte söylenen an yanlış okundu")
+    folder = places.known("documents") / "Villa Projesi"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "zemin kat planı.pdf").write_text("x", encoding="utf-8")
+    need(places.file("zemin kat planı")[0] == folder / "zemin kat planı.pdf" and places.folder("villa projesi klasörü")[0] == folder, "dosya adıyla bulunamadı")
+    with patch.object(book, "load", lambda: {"people": [{"name": n, "phone": "", "saved": True} for n in ("Ahmet Yılmaz", "Mehmet Kaya", "Mehmet Demir")], "groups": ["Aile"]}):
+        need([p["name"] for p in book.find("Ahmet'e")] == ["Ahmet Yılmaz"] and len(book.find("mehmeti")) == 2 and book.find_groups("aile grubuna") == ["Aile"], "kişi adıyla bulunamadı")
+    with patch.object(book, "load", lambda: {"people": [{"name": n, "phone": "", "saved": True} for n in ("Ali Kaya", "Aliye Demir", "Taşkan Yıldırım", "Yıldır Ak", "Benek Bey", "Annem")], "groups": []}):
+        who = lambda said: sorted(p["name"] for p in book.find(said))                       # noqa: E731
+        need(who("aliye") == ["Ali Kaya", "Aliye Demir"] and who("Ali'ye") == ["Ali Kaya"], f"Ali'ye denince Aliye'ye yazılabilir: {who('aliye')}")
+        need(who("Yıldır Bey'e") == ["Yıldır Ak"] and who("anneme") == ["Annem"] and who("Beyda") == [], "adı benzeyen başka biri seçildi")
+    return True, f"{len(told)} iş evde söylendiği gibi söylendi ve doğru anlaşıldı; dosya, klasör ve kişi adıyla bulundu"
+
+
+@trial("questions")
+def _questions(_tmp):
+    """A question is answered by the step that looks it up; the same question changes, sends and deletes nothing."""
+    from core import intent
+    asked = [("bu ay ne harcadım", "expenses", {"action": "summary"}), ("günüm nasıl geçti", "day_report", {}), ("kaç basamak olur bu merdiven", "site_tools", {"action": "stairs"}),
+             ("yeni sözleşmede ne değişmiş", "doc_compare", {"action": "compare"}), ("bugün haberlerde ne var", "web_search", {"mode": "news"}), ("villa kaç metrekare", "architect", {"action": "areas"}),
+             ("diskte ne kadar yer var", "file_controller", {"action": "disk_usage"}), ("merdiveni neden kuzeye almıştık", "project_memory", {"action": "ask"}),
+             ("bugün takvimimde ne var", "apps", {"action": "run", "tool_slug": "GOOGLECALENDAR_EVENTS_LIST"}), ("kaç dakika oldu", "timers", {"action": "watch"})]
+    refused = [said for said, tool, args in asked if intent.guard(tool, args, said)]
+    need(not refused, f"cevap verilmeyen sorular: {refused}")
+    leaks = [said for said, _t, _a in asked for tool, args in (("send_message", {}), ("file_controller", {"action": "delete"}), ("smart_home", {"action": "off"}), ("apps", {"action": "run", "tool_slug": "GMAIL_SEND_EMAIL"}))
+             if not intent.guard(tool, args, said)]
+    need(not leaks, f"soruyla iş başladı: {leaks[:3]}")
+    need(not intent.guard("send_message", {}, "Ahmet'e yaz geç kalıyorum") and intent.guard("send_message", {}, "Ahmet'e yaz demiştim"), "mesaj isteği yanlış anlaşıldı")
+    return True, f"{len(asked)} soru cevaplandı; aynı sorular hiçbir şey göndermedi, silmedi, kapatmadı"
+
+
 @trial("reminder", "sahte zamanlayıcı")
 def _reminder(_tmp):
     from actions import reminder as r
@@ -335,6 +398,13 @@ def _reminder(_tmp):
             patch.object(r, "_share_with_devices", Mock()) as shared, patch.object(r, "_mirror_to_cloud", Mock()):
         text = use("reminder", {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "message": "Fırını kapat"})
         past = use("reminder", {"date": "2020-01-01", "time": "10:00", "message": "geçmiş"})
+        use("reminder", {"action": "set", "date": "yarın", "time": "akşam 8", "message": "Proje toplantısı"})
+        use("reminder", {"action": "set", "date": "yarın", "time": "gece 12", "message": "Sunucuyu kapat"})
+        listed = use("reminder", {"action": "list"})
+        need(f"{datetime.now() + timedelta(days=2):%d}" in next((x for x in listed.splitlines() if "Sunucuyu" in x), "") and "00:00 — Sunucuyu" in listed, f"'yarın gece 12' yanlış güne kuruldu: {listed}")
+        need("Fırını kapat" in listed and "yarın 20:00 — Proje toplantısı" in listed, f"liste yanlış: {listed}")
+        gone = use("reminder", {"action": "cancel", "message": "toplantıyı"})
+        need("Proje toplantısı" in gone and "Proje" not in use("reminder", {"action": "list"}), f"iptal edilmedi: {gone}")
     from core.routines import desktop
     routines = [x for x in (desktop.engine().list() if desktop.engine() else [])]
     need(made or routines, f"hatırlatma kurulmadı: {text[:140]}")
@@ -354,7 +424,7 @@ def _reminder(_tmp):
     need(said == [("FRIDAY", "Ali'nin çayı")] and not alone.exists(), f"hatırlatma penceresi açılmadı: {said}")
     need("past" in past.lower() or "geç" in past.lower(), "geçmiş tarihe hatırlatma kabul edildi")
     del shared
-    return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; geçmiş tarih reddedildi"
+    return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; yarın gece 12 doğru geceye kuruldu; listelendi, sözle iptal edildi; geçmiş tarih reddedildi"
 
 
 @trial("news", "örnek haber akışı")

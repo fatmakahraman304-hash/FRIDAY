@@ -250,5 +250,19 @@ class CancelReminderTests(unittest.TestCase):
         self.assertTrue(merged[0]["cancelled"])
 
 
+@unittest.skipUnless(os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true", "kiralık bir Windows'ta")
+class RealWindowsAnswers(unittest.TestCase):
+    """What Windows itself answers where there is nothing to do: the numbers and words plugins/pc_extra.py goes by."""
+
+    def test_no_shutdown_was_waiting(self):
+        from plugins import pc_extra
+        self.assertIn("kapatma yok", pc_extra.power("cancel", None))
+
+    def test_a_computer_without_wifi_is_not_called_unconnected(self):
+        from plugins import pc_extra
+        said = pc_extra.wifi("status", "", "")
+        self.assertTrue("söylemedi" in said or "bağlı değil" in said, said)
+
+
 if __name__ == "__main__":
     unittest.main()

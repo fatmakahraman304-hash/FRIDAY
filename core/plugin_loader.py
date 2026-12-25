@@ -135,6 +135,14 @@ class PluginRegistry:
         rec = self._plugins.get(name)
         return coerce_parameters(parameters, rec.parameters) if rec else dict(parameters or {})
 
+    def schema(self, name: str) -> dict | None:
+        rec = self._plugins.get(name)
+        return rec.parameters if rec else None
+
+    def handler(self, name: str):
+        rec = self._plugins.get(name)
+        return rec.run if rec else None
+
     # -- called by main.py from _execute_tool's else branch --
     def run(self, name: str, parameters: dict, player=None, session_memory=None) -> str:
         rec = self._plugins.get(name)
@@ -159,7 +167,7 @@ class PluginRegistry:
             self._logger(f"Plugin '{name}' crashed during run(): {e}")
             self._notify(f"Plugin '{name}' failed — see the console for details.")
             traceback.print_exc()
-            return f"Sir, the '{name}' plugin failed: {e}"
+            return outcome.crashed(name, e)
 
     # -- called by ui.py's settings tab to render per-plugin config forms --
     def settings_schemas(self) -> list[dict]:

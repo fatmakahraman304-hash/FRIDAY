@@ -47,6 +47,7 @@
     return 'Ekranda onay soruyorum; kullanıcı Gönder\'e basmadan gitmez.';
   };
   const info = () => { try { return JSON.parse(A.info() || '{}'); } catch { return {}; } };
+  const theirs = (from, text) => window.FridaySource.Source.outside(from, text);      // web/source.js: somebody else's words
   const run = cmd => { try { return String(A.run(JSON.stringify(cmd))); } catch (e) { return 'Telefonda olmadı: ' + (e && e.message || e); } };
   const STR = { type: 'STRING' }, NUM = { type: 'NUMBER' }, BOOL = { type: 'BOOLEAN' };
   const obj = (properties, required = []) => ({ type: 'OBJECT', properties, required });
@@ -70,10 +71,13 @@
       (off.length ? ` Şu an kapalı izinler: ${off.join(', ')}; bu işler istenirse phone_setup ile nasıl açılacağını söyle.` : '');
   });
 
+  /** "Ahmet'i", "Ayşe Hanım'a" → the name as the contacts have it. */
+  const called = who => String(who || '').replace(/['’]\p{L}+(?=\s|$)/gu, '').trim();
+
   // ── tools ──────────────────────────────────────────────────────────────────
   J.tool({ name: 'phone_call', description: 'Telefondan birini ara (rehberdeki adla ya da numarayla): "annemi ara", "0532… ara".',
     parameters: obj({ who: { type: 'STRING', description: 'rehberdeki ad ya da numara' } }, ['who']) },
-    a => run({ op: 'call', who: String(a.who || '') }));
+    a => run({ op: 'call', who: called(a.who) }));
 
   J.tool({ name: 'phone_call_control', description: 'Çalan aramayı (telefon ya da WhatsApp) yönet: answer (aç) | reject (reddet) | ' +
       'reject_message (reddet ve arayana kullanıcının meşgul mesajını SMS ile gönder) | hangup (süren aramayı kapat). text: reject için özel mesaj.',
@@ -86,17 +90,17 @@
 
   J.tool({ name: 'phone_sms', description: 'SMS gönder. Telefon ekranında kullanıcıya Gönder / İptal sorulur; o basmadan gitmez.',
     parameters: obj({ who: STR, text: STR }, ['who', 'text']) },
-    a => { settle(a); const who = String(a.who || ''), text = String(a.text || '');
+    a => { settle(a); const who = called(a.who), text = String(a.text || '');
            return askThen('SMS gönderilsin mi?', `${who}\n"${text}"`, () => run({ op: 'sms', who, text })); });
 
   J.tool({ name: 'phone_notifications', description: 'Telefondaki son bildirimleri ve gelen mesajları oku. app: whatsapp, gmail, instagram… (boşsa hepsi).',
     parameters: obj({ app: STR, limit: NUM }) },
-    a => run({ op: 'notifications', app: String(a.app || ''), limit: Number(a.limit) || 10 }));
+    a => theirs('notifications', run({ op: 'notifications', app: String(a.app || ''), limit: Number(a.limit) || 10 })));
 
   J.tool({ name: 'phone_reply', description: 'Gelen bir mesaja bildiriminin kendi cevap kutusundan yaz (WhatsApp, Telegram, SMS, Instagram…). ' +
       'Telefon ekranında kullanıcıya Gönder / İptal sorulur. who: mesajı gönderenin adı.',
     parameters: obj({ who: STR, text: STR, app: STR }, ['who', 'text']) },
-    a => { settle(a); const who = String(a.who || ''), text = String(a.text || ''), app = String(a.app || '');
+    a => { settle(a); const who = called(a.who), text = String(a.text || ''), app = String(a.app || '');
            return askThen('Mesaj gönderilsin mi?', `${who}${app ? ' (' + app + ')' : ''}\n"${text}"`,
                           () => run({ op: 'reply', who, text, app })); });
 
@@ -118,7 +122,7 @@
         clearTimeout(t);
         if (ev.error) return resolve(ev.error);
         J.look(ev.data, 'image/jpeg', a.question ? 'şu soruyu yanıtla: ' + a.question : 'ekranda ne olduğunu kısaca anlat');
-        resolve('Ekranın görüntüsü geldi ve sana gösterildi.' + (ev.text ? ' Ekrandaki yazılar:\n' + String(ev.text).slice(0, 2500) : ''));
+        resolve('Ekranın görüntüsü geldi ve sana gösterildi.' + (ev.text ? ' Ekrandaki yazılar:\n' + theirs('screen', String(ev.text).slice(0, 2500)) : ''));
       };
       A.screen(String(a.question || ''), id);
     }));
@@ -147,16 +151,9 @@
   /** minutes / "09:00" / "yarın 09:00" / "2026-12-15 09:00" → epoch ms (0 = now), or null. */
   function whenMillis(a) {
     if (Number(a.minutes) > 0) return Date.now() + Number(a.minutes) * 60000;
-    const t = String(a.at || '').trim().toLocaleLowerCase('tr');
-    if (!t) return 0;
-    const iso = t.match(/(\d{4})-(\d{2})-(\d{2})[ t](\d{1,2})[:.](\d{2})/);
-    if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3], +iso[4], +iso[5]).getTime();
-    const hm = t.match(/(\d{1,2})[:.](\d{2})/) || t.match(/saat\s*(\d{1,2})\b/);
-    if (!hm) return null;
-    const d = new Date(); d.setSeconds(0, 0); d.setHours(+hm[1], hm[2] ? +hm[2] : 0);
-    if (/yarın/.test(t)) d.setDate(d.getDate() + 1);
-    else if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);    // "09:00" already passed today: tomorrow
-    return d.getTime();
+    if (!String(a.at || '').trim()) return 0;
+    const t = window.FridayTurkish.when(a.at);
+    return t === null || t < Date.now() - 60000 ? null : t;
   }
   window.FridayAndroidWhen = whenMillis;        // for the tests
 
@@ -208,7 +205,7 @@
           case 'visible': break;
           case 'screen': { const f = waiting[ev.id]; if (f) { delete waiting[ev.id]; f(ev); } break; }
           case 'agent_step': job.steps = ev.n; J.sys(`📱 ${ev.n}. adım: ${ev.thought}`); break;
-          case 'agent_done': J.sys('📱 ' + ev.text); J.tellBrain(`Telefonda istediğin iş bitti ("${ev.goal}"): ${ev.text}`); break;
+          case 'agent_done': J.sys('📱 ' + ev.text); J.tellBrain(`Telefonda istediğin iş bitti ("${ev.goal}"): ${theirs('screen', ev.text)}`); break;
           case 'call':
             lastCall.number = ev.number || ''; lastCall.from = ev.from || '';
             J.sys(`📞 ${ev.from} ${ev.app === 'WhatsApp' ? 'WhatsApp\'tan ' : ''}arıyor`);
@@ -218,7 +215,7 @@
           case 'call_done': J.sys(`📞 ${ev.from}: ${ev.text}`); break;
           case 'message':
             J.sys(`💬 ${ev.app} · ${ev.from}: ${ev.text}`);
-            if (ev.announce) J.tellBrain(`${ev.app} üzerinden ${ev.from} yazdı: "${ev.text}". Kısaca oku; cevap vermek isterse phone_reply kullan.`);
+            if (ev.announce) J.tellBrain(`${ev.app} üzerinden mesaj geldi: ${theirs('message', `${ev.from}: ${ev.text}`)} Kısaca oku; cevap vermek isterse phone_reply kullan.`);
             break;
           case 'ring_answered': answered(); break;
           case 'ring_declined': J.sys(`📵 FRIDAY'in araması reddedildi: ${ev.reason}`); break;

@@ -76,6 +76,8 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "timers": ("SAYAÇ", "⏱", ("name", "minutes",)),
     "special_days": ("ÖNEMLİ GÜN", "✦", ("name", "date",)),
     "expenses": ("GİDER", "₺", ("what", "amount",)),
+    "calendar_days": ("TAKVİM", "◷", ("name", "action",)),
+    "work_plan": ("İŞ PROGRAMI", "▤", ("name", "task", "action",)),
     "pdf_tools": ("PDF", "▤", ("file", "action",)),
     "presentation": ("SUNUM", "▭", ("title",)),
     "folder_backup": ("KLASÖR YEDEĞİ", "⛁", ("folder", "action",)),
@@ -107,7 +109,7 @@ SPECIAL = frozenset({"computer_settings", "weather_report", "reminder", "laptop_
 NO_CARD = {
     **dict.fromkeys(("assistant_help", "capabilities", "core_modes", "thinking_studio", "studio_utilities",
                      "search_history", "while_away", "work_status", "status_report", "day_report",
-                     "screen_time", "plugin_review", "native_diagnostics"), "answer is text in the content panel"),
+                     "screen_time", "plugin_review", "native_diagnostics", "hearing"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "learned_rules", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
     **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
@@ -115,6 +117,7 @@ NO_CARD = {
     **dict.fromkeys(("coding_setup", "friday_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
     "learn_new_skill": "the coding hologram shows the agent writing the new tool",
+    "skydive": "has its own panel at the top of the screen (gui/skydive.py)",
     "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
     "web_agent": "the browser window itself shows the work; each step is in the log",
     "video_studio": "draws its own VİDEO STÜDYOSU job card (stage and render %, then ✓ / ✕) and plays the MP4",
@@ -157,8 +160,17 @@ def _detail(args: dict, keys: tuple[str, ...]) -> str:
 def _failed(result: str) -> bool:
     text = str(result or "")
     low = text.lower()
-    return (low.startswith(("status=failed", "tool '", "error", "hata", "not executed"))
-            or "status=failed" in low[:80] or " failed:" in low[:120])
+    if (low.startswith(("status=failed", "tool '", "error", "hata", "not executed"))
+            or "status=failed" in low[:80] or " failed:" in low[:120]):
+        return True
+    from core.activity import status_of              # "açılamadı", "… bulamadım": no green tick beside a sentence that says it was not done
+    return status_of(text) == "fail" or (status_of(text) == "warn" and not text.startswith("status=") and not _asks(text))
+
+
+def _asks(result: str) -> bool:
+    from core.activity import status_of
+    text = str(result or "")
+    return status_of(text) == "warn" and bool(re.match(r"[^.!\n]{2,160}\?(?:\s|$)", text))
 
 
 def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id: str = "") -> dict | None:
@@ -198,7 +210,7 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
                 "detail": _detail(args, ("city",)), "state": "fail"}
 
     if tool == "reminder":
-        if phase != "end" or _failed(result):
+        if phase != "end" or not str(result or "").startswith("Hatırlatma kuruldu"):          # a question, a list or a cancellation sets nothing
             return None
         when = " ".join(x for x in (str(args.get("date") or ""), str(args.get("time") or "")) if x)
         return {"id": cid, "kind": "info", "title": "HATIRLATMA KURULDU", "icon": "⏰",
@@ -220,11 +232,13 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
         return None
 
     if tool == "todo_list" and phase == "end" and not _failed(result):
+        from core.turkish import upper
+        title = upper(" ".join(str(args.get("list_name") or "").split())[:24]) or "YAPILACAKLAR"
         if action in ("add", "ekle") and args.get("item"):
-            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "EKLENDİ",
+            return {"id": cid, "kind": "info", "title": title, "icon": "☑", "value": "EKLENDİ",
                     "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
         if action in ("done", "complete", "tamamla", "remove", "sil") and args.get("item"):
-            return {"id": cid, "kind": "info", "title": "YAPILACAKLAR", "icon": "☑", "value": "✓ TAMAM",
+            return {"id": cid, "kind": "info", "title": title, "icon": "☑", "value": "✓ TAMAM",
                     "detail": " ".join(str(args["item"]).split())[:70], "state": "ok"}
         return None
 
@@ -255,7 +269,7 @@ def card_for(tool: str, args: dict | None, phase: str, result: str = "", call_id
     else:
         text = str(result or "")
         card["state"] = ("waiting" if text.startswith(("STILL RUNNING", "[STARTED]", "status=started"))
-                         or "status=ask" in text[:40] or "status=pending" in text[:40]
+                         or "status=ask" in text[:40] or "status=pending" in text[:40] or _asks(text)
                          else "fail" if _failed(text) else "ok")
     return card
 

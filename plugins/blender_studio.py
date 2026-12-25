@@ -26,6 +26,7 @@ PLUGIN = {
                     "'Blender'ın her şeyini öğren' = learn_all (kurulu Blender'ın tüm API'si + resmi kılavuz); ne bildiğini sormak "
                     "= knowledge; 'Blender'da X nasıl yapılır' = guide (kılavuzdan adım adım anlatır). "
                     "Sahne veya render istendiğinde open_app kullanma. new/edit için gösterim isteğini result ile belirt. "
+                    "Bir binanın başka görünüşü ('salonu içeriden göster', 'kuş bakışı', 'akşam ışığında', 'arkadan') da edit'tir: bina değişmez, o görünüşün resmi çıkar. "
                     "Özgün tasarım tarifini eksiksiz aktar. Son tasarıma değişiklik istendiğinde edit kullan. Durum için status kullan. "
                     "Yalnızca araç sonucunu bildir; uygulamanın açık olması sahnenin hazır olduğunu göstermez."),
     "parameters": {"type": "OBJECT", "properties": {
@@ -321,6 +322,14 @@ def script_project(binary, source, folder, request, scene=None, log=print):
 def project_path(value):
     if value:
         path = Path(value).expanduser().resolve()
+        if not path.is_file():                                  # "villa": a .blend by its name in the user's folders
+            from core import places
+            name = str(value).strip()
+            hit, more = places.file(name if name.lower().endswith(".blend") else name + ".blend")
+            more = [p for p in more if p.suffix.lower() == ".blend"]
+            if not hit and len(more) > 1:
+                raise ValueError("Hangi dosya? " + ", ".join(str(p) for p in more) + ".")
+            path = hit or (more[0] if more else path)
     else:
         marker = ROOT / "latest.txt"
         if not marker.exists():
@@ -467,10 +476,10 @@ def building_project(binary, folder, request, plan=None, player=None):
         except Exception as exc:
             # the model could not write a usable plan (quota, a weak free model …): never drop to a free-form
             # script of floating boxes — build FRIDAY's own checked plan from the request's words instead
-            from plugins._arch_templates import fallback_plan
+            from plugins._arch_templates import fallback_plan, said_of
             plan = fallback_plan(request)
-            note = (f"Model bina planı veremedi ({str(exc)[:120]}); isteğindeki sözlerden FRIDAY'ın hazır "
-                    f"planını kurdum: {plan['floors']} kat" + (", havuz" if plan.get("pool") else "")
+            note = (f"Model bina planı veremedi ({str(exc)[:120]}); isteğindeki sözlerden planı "
+                    f"kendim kurdum: {said_of(plan)}" + (", havuz" if plan.get("pool") else "")
                     + (", bahçe" if plan.get("landscape") else ""))
             print(f"[Blender] {note}")
             if player is not None:
@@ -519,7 +528,16 @@ def edit_building(binary, folder, source, instruction, player=None):
     if player is not None:
         player.write_log(f"🟧 Binada değişiklik: {instruction}")
     building_project(binary, folder, instruction, new, player=player)
-    return new
+    return plan, new
+
+
+def _picture_only(old, new) -> str:
+    """What was asked for when nothing of the building changed but the picture of it ("Salon içinden, akşam ışığında"), else ""."""
+    skip = ("render", "notes", "history", "user_rules")
+    if {k: v for k, v in old.items() if k not in skip} != {k: v for k, v in new.items() if k not in skip} or old.get("render") == new.get("render"):
+        return ""
+    from plugins._arch_transform import view_said
+    return view_said(new)
 
 
 def refine(binary, folder, output, request, player=None, rounds=MAX_ROUNDS):
@@ -822,7 +840,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
         names = ", ".join(name for name, _ in report["objects"][:20])
         return f'{report["count"]} nesne. Kamera: {report["camera"] or "yok"}. Nesneler: {names}'
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=ROOT))
-    slow = ""
+    slow = seen = ""
     try:
         if action == "animation":
             done = invoke(binary, source, folder, "animation")
@@ -843,7 +861,7 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                 build_project(binary, source, folder, request)
             output = folder / "scene.blend"
         elif action == "edit" and source and (Path(source).parent / "plan.json").is_file():
-            edit_building(binary, folder, source, request, player)          # buildings: change the plan, rebuild exactly
+            seen = _picture_only(*edit_building(binary, folder, source, request, player))      # buildings: change the plan, rebuild exactly
             output = folder / "scene.blend"
         else:
             try:                                                             # anything else: a script that changes
@@ -870,8 +888,19 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
                     rounds = min(rounds, 1)
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
-            output, score = refine(binary, folder, output, request, player=player, rounds=rounds)
-            if player is not None and hasattr(player, "show_image"):     # show the result in FRIDAY's window
+            picture = None
+            if seen:                                    # another view of the same building: that view is the answer, not four sides of it
+                try:
+                    slow = _CPU if invoke(binary, output, folder, "render").get("cpu") else ""
+                    picture = folder / "render.png"
+                except Exception as exc:
+                    print(f"[Blender] İstenen görünüş alınamadı: {exc}")
+            score = -1.0
+            if picture is None:
+                output, score = refine(binary, folder, output, request, player=player, rounds=rounds)
+            elif player is not None and hasattr(player, "show_image"):
+                player.show_image(str(picture), f"Blender: {seen}")
+            if picture is None and player is not None and hasattr(player, "show_image"):     # show the result in FRIDAY's window
                 try:
                     shot = Path(tempfile.mkdtemp(prefix="sonuc-", dir=folder))
                     png, _ = views_sheet(binary, output, shot)
@@ -888,6 +917,8 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
             snap = undo.Snapshot([ROOT / "latest.txt"])     # every version is its own folder: undo points back
             pointer.replace(ROOT / "latest.txt")
             snap.commit(f"Blender projesi: {request}")
+            if picture is not None and result not in ("open", "both"):
+                return f"{seen[:1].upper()}{seen[1:]} görünüş hazır{slow}. {picture}"
             # Keep the verified project even if a requested preview fails.
             try:
                 if result in ("open", "both"):

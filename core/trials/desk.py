@@ -80,7 +80,7 @@ def _folder_backup(tmp):
     work = tmp / "Villa"
     (work / "çizim").mkdir(parents=True)
     (work / "çizim" / "plan.dxf").write_text("ilk hâli", encoding="utf-8")
-    (work / "not.txt").write_text("a" * 5000)
+    (work / "not.txt").write_text("a" * 5000, encoding="utf-8")
     with patch.object(fb, "home", lambda: tmp / "Y"), patch.object(fb, "_path", lambda: tmp / "y.json"), patch("plugins.my_documents._folder", lambda _t: work), patch("actions.file_controller._SAFE_ROOTS", [tmp]):
         said = use("folder_backup", {"action": "now", "folder": "Villa"})
         need("2 dosya" in said and "aynı diskte" in said, f"yedek almadı ya da aynı diskte olduğunu söylemedi: {said}")
@@ -198,7 +198,7 @@ def _sources(tmp):
         doc = Document(str(next((tmp / "FRIDAY" / "Kaynakça").glob("*.docx"))))
         said = use("sources", {"action": "list", "work": "Tez"})
         need("2 kaynak" in said and said.index("O'Brien") < said.index("Zumthor"), f"liste eksik ya da soyadına göre sıralı değil: {said}")
-        need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres."], "eğik yazılar yanlış")
+        need([r.text for par in doc.paragraphs[1:] for r in par.runs if r.italic] == ["Building and Environment", "178", "Atmospheres"], "eğik yazılar yanlış")
         use("sources", {"action": "remove", "work": "Tez", "title": "Atmospheres"})
         need([s["title"] for s in so.load()["Tez"]] == ["Occupant-centric design"], "kaynak silinmedi ya da yanlışı silindi")
         with patch.object(open_data, "_get", lambda _u, **_k: {"message": {"items": [record["message"]]}}):

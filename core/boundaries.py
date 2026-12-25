@@ -37,6 +37,8 @@ def question(name: str, args: dict | None) -> tuple[str, str] | None:
     if row is None or (name == "disk_cleanup" and not args.get("confirm")):   # it scans until it is told to delete
         return None
     title, keys = row
+    if name == "todo_list" and str(args.get("list_name") or "").strip():
+        title, keys = "Bu listenin tamamı silinsin mi?", ("list_name",)
     return title, _text(args, *keys)
 
 

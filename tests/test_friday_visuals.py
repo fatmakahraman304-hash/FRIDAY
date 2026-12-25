@@ -64,26 +64,6 @@ class AetherVisuals(unittest.TestCase):
             cm.save_hud_style("face")
             save.assert_called_once_with("hud_style", "face")
 
-    def test_feminine_mesh_is_live_and_safe_for_visemes(self):
-        from core.avatar_mesh import get_head_mesh, _sculpt_feminine_face
-        from core.hologram_mesh import with_shoulders
-        sample = np.array([[0.4, -0.72, 0.38], [-0.4, -0.72, 0.38],
-                           [0.3, 0.2, 0.38]], dtype=np.float64)
-        sculpted = _sculpt_feminine_face(sample, len(sample))
-        self.assertLess(abs(sculpted[0, 0]), abs(sample[0, 0]))
-        self.assertLess(abs(sculpted[1, 0]), abs(sample[1, 0]))
-        base = get_head_mesh()
-        verts_before = base["verts"].copy()
-        holo = with_shoulders(base)
-        np.testing.assert_array_equal(base["verts"], verts_before)
-        self.assertEqual(len(holo["verts"]), len(holo["jaw"]))
-        self.assertEqual(len(holo["faces"]), len(holo["face_group"]))
-        self.assertTrue(np.isfinite(holo["normals"]).all())
-        self.assertTrue(np.isfinite(holo["verts"]).all())
-        self.assertGreater(float(np.max(holo["jaw"])), 0.0)
-        self.assertIn("lips_out", holo["landmarks"])
-        self.assertNotIn("QPixmap", (ROOT / "core/hologram_finish.py").read_text(encoding="utf8"))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -100,6 +100,26 @@ class Apa(Base):
                           (web, "Yönetmelik. (t.y.). ornek.org. 23 Aralık 2026 tarihinde https://ornek.org/a adresinden erişildi.", "Yönetmelik. (n.d.). ornek.org. Retrieved December 23, 2026, from https://ornek.org/a")):
             self.assertEqual((so.plain(so.entry(s)), so.plain(so.entry(s, True))), (tr, en))
 
+    def test_against_the_official_style(self):
+        """What the official APA style writes for the same fields (its citeproc output, looked up once on 600 made-up records)."""
+        eds = [{"family": f, "given": g} for f, g in (("Can", "J.R."), ("Kaya", "İrem"), ("Öz", "Ali"))]
+        chap = {"kind": "chapter", "title": "Cephe", "authors": self.person("A B"), "editors": eds, "year": 2001, "journal": "Kitap", "pages": "1-4", "publisher": "YEM"}
+        self.assertEqual(so.plain(so.entry(chap, True)), "B, A. (2001). Cephe. In J. R. Can, İ. Kaya, & A. Öz (Eds.), Kitap (pp. 1–4). YEM.")
+        self.assertEqual(so.plain(so.entry(chap)), "B, A. (2001). Cephe. J. R. Can, İ. Kaya ve A. Öz (Ed.), Kitap içinde (ss. 1–4). YEM.")
+        art = {"kind": "article", "title": "T", "authors": self.person("A B"), "year": 2001, "journal": "Yapı", "issue": "3", "pages": "5"}
+        self.assertEqual(so.plain(so.entry(art, True)), "B, A. (2001). T. Yapı, (3), 5.")
+        book = {"kind": "book", "title": "Thinking", "authors": self.person("A B"), "year": 2001}
+        self.assertEqual(so.entry(book), [("B, A. (2001). ", False), ("Thinking", True), (".", False)])                       # the full stop does not lean
+        own = {"kind": "web", "title": "Rehber", "authors": [so.split_name("Mimarlar Odası")], "year": 2020, "site": "Mimarlar Odası", "url": "https://a.org"}
+        self.assertEqual(so.plain(so.entry(own)), "Mimarlar Odası. (2020). Rehber. https://a.org")
+
+    def test_without_an_author_and_with_namesakes(self):
+        s = {"kind": "article", "title": "The eyes of the skin: Architecture and the senses", "year": 1965}
+        self.assertEqual((so.inline(s), so.inline(s, True)), ("(“The eyes of the”, 1965)", "(“Eyes of the Skin,” 1965)"))
+        self.assertEqual(so.inline({"kind": "book", "title": "Yapı", "year": None}), "(Yapı, t.y.)")
+        a, b = ({"title": t, "year": 2020, "authors": self.person(n)} for t, n in (("x", "Ali Yılmaz"), ("y", "Berk Yılmaz")))
+        self.assertEqual((so.inline(a, among=[a, b]), so.inline(b, among=[a, b]), so.inline(a, among=[a])), ("(A. Yılmaz, 2020)", "(B. Yılmaz, 2020)", "(Yılmaz, 2020)"))
+
     def test_names(self):
         for name, want in (("Ludwig van der Meer", ("van der Meer", "Ludwig")), ("Le Corbusier", ("Le Corbusier", "")), ("Çevre ve Şehircilik Bakanlığı", ("Çevre ve Şehircilik Bakanlığı", "")), ("Zumthor, Peter", ("Zumthor", "Peter")), ("Sinan", ("Sinan", ""))):
             got = so.split_name(name)

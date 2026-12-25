@@ -14,6 +14,7 @@ import io
 import quopri
 import re
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -24,15 +25,24 @@ FILE = Path(__file__).resolve().parent.parent / "config" / "whatsapp_contacts.js
 COUNTRIES = {"90": "Türkiye / KKTC", "49": "Almanya", "44": "İngiltere", "357": "Kıbrıs", "1": "ABD / Kanada", "31": "Hollanda",
              "33": "Fransa", "994": "Azerbaycan", "7": "Rusya / Kazakistan", "43": "Avusturya", "32": "Belçika"}
 
+_TRUNK = "90|49|44|33|31|32|43|41|46|994"        # there a number inside the country begins with a 0 that is not said from abroad
+
 
 def digits(text) -> str:
     """'0533 123 45 67' and '+90 533 …' are the same number: international digits, Turkey when none is given."""
-    raw = str(text or "").strip()
-    d = re.sub(r"\D", "", raw)
-    if raw.startswith("+"):
-        return d
-    if d.startswith("00"):
-        return d[2:]
+    raw = unicodedata.normalize("NFKC", str(text or ""))                # "＋９０" and "٠٥٣٢" are written with other figures
+    raw = "".join(c if c.isascii() or not c.isdigit() else str(unicodedata.digit(c, 0)) for c in raw)
+    raw = re.split(r"(?i)[,;#]|(?<=\d)\s*(?:x|ext|dahili|dah\.|iç hat)", raw.strip(" \t\r\n,;#"))[0]            # the extension is dialled later
+    parts = re.split(r"\s*(?:/|\||\bveya\b|\bve\b)\s*", raw)
+    if len(parts) > 1 and all(len(re.sub(r"\D", "", p)) >= 7 for p in parts[:2]):
+        raw = parts[0]                                                 # two numbers in one line: the first
+    abroad = re.match(r"\D*\+", raw)
+    d = re.sub(r"\D", "", re.sub(r"\(0\)", " ", raw) if abroad or re.match(r"\D*00", raw) else raw)
+    if abroad or d.startswith("00"):
+        d = d if abroad else d[2:]
+        return re.sub(rf"^({_TRUNK})0(?=\d{{6}})", r"\1", d)           # "+90 0532 …": the zero is for calls inside the country
+    if re.fullmatch(r"900[2-58]\d{9}", d):
+        return "90" + d[3:]
     if len(d) == 11 and d.startswith("0"):
         return "90" + d[1:]
     if len(d) == 10 and d.startswith("5"):
@@ -41,17 +51,15 @@ def digits(text) -> str:
 
 
 def load() -> dict:
-    data = statefile.read(FILE, {})
-    data.setdefault("people", [])
-    data.setdefault("groups", [])
-    return data
+    return statefile.read(FILE, {}, {"people": [{"name": "", "phone": "", "saved": False}], "groups": [""], "at": statefile.Maybe(0.0)})
 
 
 def _merge(old: list, new: list) -> list:
     """One entry per number (per name when there is no number); a saved name beats a profile name."""
     out: dict = {}
-    for p in [*old, *new]:
-        name, phone = " ".join(str(p.get("name") or "").split()), digits(p.get("phone"))
+    for i, p in enumerate([*old, *new]):
+        phone = str(p.get("phone") or "")
+        name, phone = " ".join(str(p.get("name") or "").split()), digits("+" + phone if phone and i < len(old) else phone)     # what is in the book has its country already
         if not name and not phone:
             continue
         key = phone or "ad:" + fold(name)
@@ -108,38 +116,60 @@ def _vcf(text: str) -> list:
     text = re.sub(r"=\r?\n", "", text)                        # quoted-printable soft breaks
     people = []
     for card in re.findall(r"(?is)BEGIN:VCARD(.*?)END:VCARD", text):
-        name, phones = "", []
+        full, name, firm, phones = "", "", "", []
         for line in card.splitlines():
             head, _, value = line.partition(":")
-            key = head.split(";")[0].split(".")[-1].upper()
-            if "QUOTED-PRINTABLE" in head.upper():
-                value = quopri.decodestring(value.encode()).decode("utf-8", "replace")
-            value = value.replace("\\,", ",").replace("\\;", ";").strip()
-            if key == "FN" and value:
-                name = value
-            elif key == "N" and not name:
-                parts = value.split(";")
+            key, about = head.split(";")[0].split(".")[-1].strip().upper(), head.upper()
+            if key not in ("FN", "N", "ORG", "TEL"):
+                continue
+            if "QUOTED-PRINTABLE" in about:
+                value = _letters(quopri.decodestring(value.encode()), re.search(r"CHARSET=\"?([\w-]+)", about))
+            parts = [" ".join(re.sub(r"\\([nN,;:\\])", lambda m: " " if m[1] in "nN" else m[1], x).split()) for x in re.split(r"(?<!\\);", value)]
+            if key == "FN":
+                full = " ".join(x for x in parts if x) or full
+            elif key == "N":
                 name = " ".join(x for x in (parts[1:2] + parts[2:3] + parts[0:1]) if x)
-            elif key == "TEL" and value:
+            elif key == "ORG":
+                firm = firm or next((x for x in parts if x), "")
+            elif not re.search(r"\b(?:FAX|PAGER|MODEM)\b", about) and digits(value):
                 phones.append(value)
+        name = full or name or firm
         people += [{"name": name, "phone": t, "saved": True} for t in dict.fromkeys(phones)]
     return people
 
 
+def _letters(raw: bytes, said) -> str:
+    """In the alphabet the card names; an old phone writes Turkish in its own."""
+    for name in (said[1] if said else "utf-8", "utf-8", "cp1254"):
+        try:
+            return raw.decode({"iso-8859-9": "cp1254"}.get(name.lower(), name))
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return raw.decode("utf-8", "replace")
+
+
 def _csv(text: str) -> list:
+    """Google's export, Outlook's in English or Turkish, or a plain list: whichever separator it uses."""
+    head = text.split("\n", 1)[0]
     people = []
-    for row in csv.DictReader(io.StringIO(text)):
-        name = (row.get("Name") or " ".join(x for x in (row.get("First Name"), row.get("Middle Name"), row.get("Last Name")) if x)
-                or "").strip()
+    for row in csv.DictReader(io.StringIO(text), delimiter=max(",;\t", key=head.count)):
+        row = {fold(k or ""): " ".join(v.split()) for k, v in row.items() if isinstance(v, str)}
+        take = lambda *keys: next((row[k] for k in keys if row.get(k)), "")                              # noqa: E731
+        name = take("name", "ad soyad", "adi soyadi", "isim", "tam ad", "display name") or " ".join(
+            x for x in (take("first name", "ad", "adi", "given name"), take("middle name", "ikinci ad", "additional name"), take("last name", "soyad", "soyadi", "family name")) if x)
+        name = name or take("organization name", "organization 1 name", "company", "sirket", "firma")
         for key, value in row.items():
-            if key and value and re.search(r"phone.*(value|\d$)|^(mobile|telefon|phone)", key, re.I):
-                people += [{"name": name, "phone": t, "saved": True} for t in value.split(":::") if digits(t)]
+            if value and re.search(r"phone|telefon|\btel\b|mobil|\bcep\b|\bgsm\b|numara", key) and not re.search(r"\b(?:fax|faks|type|label|etiket|tur)\b|pager|isletmen|radyo|teleks|telex", key):
+                people += [{"name": name, "phone": t, "saved": True} for t in value.split(":::") if len(digits(t)) >= 7]
     return people
 
 
 def import_file(path) -> dict:
     path = Path(str(path)).expanduser()
-    text = path.read_text("utf-8-sig", errors="replace")
+    if not path.is_file():
+        raise ValueError(f"'{path.name}' bir dosya değil ya da yerinde yok")
+    from core import table
+    text = table.decode(path.read_bytes())
     people = _csv(text) if path.suffix.lower() == ".csv" else _vcf(text)
     if not people:
         raise ValueError("bu dosyada numaralı kişi bulamadım (.vcf ya da Google Kişiler .csv olmalı)")
@@ -156,25 +186,87 @@ def find_groups(name: str) -> list:
     exact = [g for g in groups if fold(g) == want]
     if exact:
         return exact
-    words = [w for w in want.split() if w not in ("grup", "grubu", "grubuna", "grubunda", "group")]
+    words = [w for w in want.split() if not re.match(r"(?:grup|grub|group)", w)]
     if not words or words == want.split():             # no word "grup": people are meant first
         return []
-    return [g for g in groups if all(any(t.startswith(w) for t in fold(g).split()) for w in words)]
+    return [g for g in groups if all(any(t.startswith(w) for t in fold(g).split()) for w in words)] or _as_said(" ".join(words), groups, str)
 
 
 def find(name: str) -> list:
-    """Exact name or number first; otherwise everyone whose name holds all the words said."""
+    """Who is meant. A name as it is written and a name with an ending count alike: "aliye" may be Aliye and may be Ali'ye, and
+    whoever fits is returned for the tool to ask. The beginning of a longer name ("Yıldır" for "Yıldırım") counts only when nobody else fits."""
     want, people = fold(name), load()["people"]
     if not want:
         return []
     number = digits(name)
     if len(number) >= 10:
         return [p for p in people if p["phone"] == number]
-    exact = [p for p in people if fold(p["name"]) == want]
-    if exact:
-        return exact
-    words = want.split()
-    return [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]
+    said = _spoken(name)
+    for words in (said, said[:1] + [w for w in said[1:] if w not in _CALLED and not any(_is_it(w, t) for t in _CALLED)]):               # "Ayşe Hanım'ı": the title the book may not have
+        # "Ali'nin Annesi" is not Ali: whose mother she is does not name her
+        fits = [(p, _fit(words, _spoken(re.sub(r"\S+['’]n?[ıiuü]n(?=\s)", " ", p["name"]) if len(words) == 1 else p["name"]))) for p in people]
+        written = [p for p, how in fits if how == 2]
+        written = [p for p in written if len(_spoken(p["name"])) == len(words)] or written                     # "Ahmet" beside "Ahmet Yılmaz"
+        if written or any(how == 1 for _p, how in fits):
+            return written + [p for p, how in fits if how == 1]
+        if hits := [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]:
+            return hits
+    return []
+
+
+def sure(name: str, called: str) -> bool:
+    """Was the name said as it is written ("Ahmet" for "Ahmet Yılmaz")? "Berke" for "Berk" fits too, but may be somebody else, and so may
+    "Yıldır" for "Yıldırım": it is asked about."""
+    plain = _spoken(name)
+    return bool(plain) and _fit(plain, _spoken(called)) == 2
+
+
+_CALLED = {"bey", "hanim", "abi", "abim", "abla", "ablam", "hoca", "hocam", "usta", "amca", "teyze", "dayi", "hala", "kardes"}
+
+
+def _spoken(name: str) -> list[str]:
+    """The words of a name; what stands behind an apostrophe is an ending and not part of it."""
+    return fold(re.sub(r"['’][^\W\d]+", "", str(name or ""))).split()
+
+
+def _is_it(said: str, name: str) -> bool:
+    """Is this the name with an ending, as Turkish puts it: "aliye" Ali, "ahmede" Ahmet, "ablamla" Abla; not "nuri" for Nur (that is "nuru")?"""
+    if len(name) < 2 or not said.startswith(name[:-1]):
+        return False
+    vowels = [c for c in name if c in "aeiou"]
+    high = "u" if vowels and vowels[-1] in "ou" else "i"
+    if name[-1] in "aeiou":
+        ends = rf"y[ae]|y{high}|n{high}n|d[ae]n?|yl[ae]|m(?:{high}z)?(?:[ae]|{high}|{high}n|d[ae]n?|l[ae])" + (rf"|n[ae]|n{high}|nd[ae]n?" if name[-2:] in ("si", "su") else "")        # "annesine"
+        return bool(re.fullmatch(re.escape(name) + f"(?:{ends})", said))
+    ends = rf"(?:{high}m(?:{high}z)?)?(?:[ae]|{high}|{high}n|[dt][ae]n?|l[ae])"
+    soft = {"p": "b", "k": "g", "t": "d"}.get(name[-1])
+    return bool(re.fullmatch(re.escape(name) + ends, said) or soft and re.fullmatch(re.escape(name[:-1] + soft) + rf"(?:{high}m(?:{high}z)?)?(?:[ae]|{high}|{high}n)", said))
+
+
+def _fit(words: list[str], name: list[str]) -> int:
+    """2: every word said stands in the name; 1: some of them with an ending; 0: not this name. An initial stands for its name ("Ahmet Y")."""
+    how, left = 2, list(name)
+    for i, w in enumerate(words):
+        # nobody is called by a title alone: "Beyda" is not every "… Bey"
+        free = [t for k, t in enumerate(name) if t in left and (i or not k or t not in _CALLED)]
+        hit = next((t for t in free if t == w), None) or (next((t for t in free if i and len(w) == 1 and t.startswith(w)), None))
+        if hit is None:
+            hit, how = next((t for t in free if _is_it(w, t)), None), 1
+        if hit is None:
+            return 0
+        left.remove(hit)
+    return how if words else 0
+
+
+def _as_said(name: str, rows: list, called) -> list:
+    """"proje ekibine", "Ahmet'e": the name with its ending, and without the title the book may not have."""
+    from core import turkish
+    words = _spoken(name)
+    for said in (words, words[:1] + [w for w in words[1:] if not any(turkish.alike(w, t) for t in _CALLED)]):
+        hits = [r for r in rows if said and all(any(turkish.alike(w, t) for t in turkish.fold(called(r)).split()) for w in said)]
+        if hits:
+            return hits
+    return []
 
 
 def summary() -> str:

@@ -8,12 +8,12 @@ PLUGIN = {
     "name": "deadlines",
     "description": (
         "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'teslimlerim', 'neye kaç gün kaldı' → list; "
-        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done. "
-        "action: add | list | plan | done. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
+        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done; 'teslimleri telefonumun takvimine ekle' → calendar (.ics dosyası). "
+        "action: add | list | plan | done | calendar. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
         "Saatli tek bir hatırlatma için bunu değil reminder aracını kullan."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "add | list | plan | done"},
+        "action": {"type": "STRING", "description": "add | list | plan | done | calendar"},
         "name": {"type": "STRING", "description": "Neyin teslimi: 'villa projesi', 'ruhsat dosyası'"},
         "date": {"type": "STRING", "description": "add: teslim günü, YYYY-MM-DD"},
     }, "required": ["action"]},
@@ -26,8 +26,12 @@ def _fold(text: str) -> str:
 
 def _pick(items, name):
     """The entries a spoken name means: the exact one, else those containing it, else (no name) all of them."""
+    from core.turkish import find
     q = _fold(name)
     hits = [e for e in items if q and q in _fold(e[0])]
+    if q and not hits:                                            # "villanın", "villayı"
+        near = find(name, [e[0] for e in items])
+        hits = [e for e in items if e[0] in near]
     return [e for e in hits if _fold(e[0]) == q] or hits if q else list(items)
 
 
@@ -36,17 +40,30 @@ def _show(player, title: str, text: str) -> None:
         player.show_content(title, text)
 
 
+def _days_off(today, day) -> str:
+    """What stands between now and the day that is easily forgotten: the working days, and a feast."""
+    from core import workdays as wd
+    if (day - today).days > 730:
+        return ""
+    where = wd.land()
+    lost = [r for y in range(today.year, day.year + 1) for r in wd.spans(y, where) if r[2] >= today and r[1] <= day]
+    text = f"\nArada {wd.count(today, day, where)} iş günü var"
+    return text + (": " + ", ".join(f"{n} {a.day}{f'–{b.day}' if b > a else ''}.{b.month:02d}" for n, a, b in lost[:6]) + " tatil." if lost else ".")
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         from datetime import date
 
         from core import deadlines as dl
+        from core.turkish import day as day_said
+        from core.turkish import upper
         from memory import memory_manager as mm
         p = parameters or {}
         action, name = str(p.get("action") or "list").strip().lower(), " ".join(str(p.get("name") or "").split())[:80]
         today, items = date.today(), dl.entries(mm.load_memory())
         if action == "add":
-            day = dl.parse_day(p.get("date"))
+            day = dl.parse_day(p.get("date")) or day_said(p.get("date"), today)
             if not name:
                 return "Neyin teslimi olduğunu söyle, yazayım."
             if day is None:
@@ -56,10 +73,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             old = next((e[0] for e in items if _fold(e[0]) == _fold(name)), name)     # the same project keeps its one entry
             mm.remember(dl.PREFIX + old, day.isoformat(), "notes")
             return f"Yazıldı: {old} teslimi {dl.say_day(day)}, {dl.left(day, today)}."
-        if action not in ("list", "plan", "done"):
-            return "add, list, plan ya da done."
+        if action not in ("list", "plan", "done", "calendar"):
+            return "add, list, plan, done ya da calendar."
         if not items:
             return "Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim."
+        if action == "calendar":
+            from core import calendar_file as cf
+            return cf.hand_out([cf.Event(f"Teslim: {n}", d, alarm=900) for n, d in items], "Teslimler")
         if action == "list":
             text = "\n".join(f"{n}: {dl.say_day(d)} — {dl.left(d, today)}" for n, d in items)
             _show(player, "TESLİMLER", text)
@@ -76,8 +96,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         steps = dl.plan(day, today)
         if not steps:
             return f"{hit}: {dl.left(day, today)}. Araya aşama koyacak gün yok; önce olmazsa olmaz paftaları bitirmek gerekir."
-        text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim"
-        _show(player, f"{hit.upper()} — ÇALIŞMA PLANI", text)
+        text = "\n".join(f"{dl.say_day(d)}: {stage} biter" for stage, d in steps) + f"\n{dl.say_day(day)}: teslim" + _days_off(today, day)
+        _show(player, f"{upper(hit)} — ÇALIŞMA PLANI", text)
         return f"{hit} için plan ({dl.left(day, today)}):\n{text}"
     except Exception as exc:
         return f"Teslim listesine ulaşamadım: {exc}"

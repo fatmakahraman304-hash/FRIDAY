@@ -9,6 +9,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from core import outcome
+
 
 # ── Blocked categories (never monitor regardless of what user says) ────────────
 
@@ -29,7 +31,17 @@ def _is_blocked(topic: str) -> bool:
 # ── Slug / hash helpers ────────────────────────────────────────────────────────
 
 def _slug(topic: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", topic.lower().strip())[:40].strip("_")
+    """The topic's key. Turkish letters keep their sound; a name with no Latin letter at all gets its fingerprint
+    (every Greek or Arabic topic used to get the same empty key, so the second one was "already monitored")."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", topic.replace("İ", "i").lower().replace("ı", "i").strip())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "_", plain)[:40].strip("_") or _title_hash(topic)
+
+def _key(monitors: dict, topic: str) -> str:
+    """The key this topic is kept under, "" when it is not kept (older ones were made with other rules)."""
+    slug = _slug(topic)
+    return next((k for k, v in monitors.items() if slug in (k, _slug(str(v.get("topic", ""))))), "")
 
 def _title_hash(title: str) -> str:
     return hashlib.md5(title.encode("utf-8", errors="ignore")).hexdigest()[:12]
@@ -67,8 +79,9 @@ def add_monitor(topic: str) -> str:
         return "I don't monitor crypto or financial topics."
     monitors = _load()
     slug = _slug(topic)
-    if slug in monitors:
-        return f"Already monitoring: {monitors[slug]['topic']}"
+    kept = _key(monitors, topic)
+    if kept:
+        return f"Already monitoring: {monitors[kept]['topic']}"
     _change(lambda now: now.setdefault(slug, {
         "topic":      topic,
         "added":      datetime.now().strftime("%Y-%m-%d"),
@@ -80,17 +93,18 @@ def add_monitor(topic: str) -> str:
 
 
 def remove_monitor(topic: str) -> str:
-    topic = topic.strip().lower()
+    topic = topic.strip()
     monitors = _load()
-    # exact slug match first
-    slug = _slug(topic)
-    if slug in monitors:
+    slug_said = _slug(topic) if topic else ""
+    # exact match first
+    slug = _key(monitors, topic)
+    if slug:
         label = monitors[slug]["topic"]
         _change(lambda now: now.pop(slug, None))
         return f"Stopped monitoring: {label}"
     # partial match fallback
     for key, val in list(monitors.items()):
-        if topic in val.get("topic", "").lower():
+        if slug_said and slug_said in _slug(val.get("topic", "")):
             label = val["topic"]
             _change(lambda now: now.pop(key, None))
             return f"Stopped monitoring: {label}"
@@ -144,12 +158,12 @@ def check_all() -> list[str]:
 
             snippet = top.get("snippet", "")[:150]
             source  = top.get("source", "")
-            parts   = [f"[MONITOR_ALERT] {topic}", f"Headline: {title}"]
+            parts   = [f"Headline: {title}"]
             if snippet:
                 parts.append(snippet)
             if source:
                 parts.append(f"Source: {source}")
-            alerts.append("\n".join(parts))
+            alerts.append(f"[MONITOR_ALERT] {topic}\n" + outcome.untrusted("news", "\n".join(parts)))
             print(f"[Monitor] 🔔 New headline for '{topic}': {title[:60]}")
 
         except Exception as e:

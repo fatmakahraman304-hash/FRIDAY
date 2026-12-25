@@ -112,6 +112,9 @@ def _git(*args):
         return ""
 
 
+SITE = ("web", "dashboard/static/reactor.js", ".github/workflows/pages.yml")      # what the published site is made of
+
+
 def wish_web():
     remote = _git("config", "--get", "remote.origin.url")
     head = _git("rev-parse", "HEAD")
@@ -140,10 +143,12 @@ def wish_web():
         return _r(FAIL, f"Web FRIDAY'a ulaşılamadı ({url}): {error}", "GitHub → Settings → Pages açık mı kontrol et.")
     # The site is only republished when web/ changes, so the live version is the
     # last commit that touched the site, not necessarily the newest commit.
-    site = _git("log", "-1", "--format=%H", "--", "web", "dashboard/static/reactor.js",
-                ".github/workflows/pages.yml")
+    site = _git("log", "-1", "--format=%H", "--", *SITE)
     if live and (site.startswith(live) or (head and head.startswith(live))):
         return _r(OK, f"Telefon/tablet/TV/saat için web FRIDAY yayında ve güncel ({live}) · {url}")
+    here = [_git("rev-parse", "--verify", "--quiet", f"HEAD:{p}") for p in SITE]
+    if live and all(here) and here == [_git("rev-parse", "--verify", "--quiet", f"{live}:{p}") for p in SITE]:
+        return _r(OK, f"Telefon/tablet/TV/saat için web FRIDAY yayında; dosyaları bu bilgisayardakiyle aynı ({live}) · {url}")
     if head and live and not head.startswith(live):
         return _r(WARN, f"Web FRIDAY {live}, bu bilgisayar {head[:12]} — sürümler farklı",
                   "Bilgisayarda GÜNCELLE'ye bas ya da web yayınının bitmesini bekle.")
@@ -232,7 +237,7 @@ def wish_projector():
         rx_age = _receiver_age()
         if rx_age is None or rx_age > 180:          # the Alıcı beats every minute; 3 missed = off
             seen = f"Alıcı son görülme {_ago(rx_age)}" if rx_age is not None else "Alıcı'dan haber yok"
-            return _r(WARN, f"{name} şu an kapalı görünüyor ({seen})",
+            return _r(SKIP, f"{name} şu an kapalı görünüyor ({seen})",
                       "Projeksiyonu açınca FRIDAY yeniden bağlanır; adresi değiştiyse kendisi bulur.")
         return _r(FAIL, f"{name} açık (Alıcı bağlı, telefondan kontrol çalışır) ama bilgisayar ADB ile ulaşamadı: {out[:80]}",
                   "Projeksiyonda Alıcı → 'Geliştirici ayarlarını aç' → USB hata ayıklama açık olsun; sonra 'projeksiyonu bul' de.")
@@ -527,7 +532,7 @@ def device_check(d: dict, live: bool = True):
         else:
             parts.append("yetenek bilgisi yok (eski sürüm — güncellenince gelir)")
         missing = [c for c in sync_hub.NEEDS.get(kind, ()) if caps and c not in caps]
-        status = OK if online else WARN
+        status = OK if online else SKIP          # switched off is not broken, and nothing about it was measured
         fix = "" if online else "Cihazda FRIDAY'ı aç; açılınca kendiliğinden bağlanır."
         if missing:
             status, fix = FAIL, f"Bu {sync_hub.KIND_NAMES.get(kind, 'cihaz')} için gerekli: {sync_hub.describe_caps(missing)}."
@@ -630,7 +635,8 @@ def code_tools():
     decls = acts.get_tool_declarations() + plug.get_tool_declarations()
     rows = plug.list_for_ui()
     clash = [r.get("file") for r in rows if not r.get("valid", True) and "çakışıyor" in str(r.get("error") or "")]
-    bad = [r.get("file") for r in rows if not r.get("valid", True) and r.get("file") not in clash]
+    waiting = [r.get("file") for r in rows if not r.get("valid", True) and "onayı yok" in str(r.get("error") or "")]
+    bad = [r.get("file") for r in rows if not r.get("valid", True) and r.get("file") not in clash + waiting]
     errors = []
     for d in decls:
         for convert in (schema.to_gemini, schema.to_openai):
@@ -644,6 +650,8 @@ def code_tools():
         return _r(FAIL, "; ".join(filter(None, [
             bad and "yüklenmeyen eklenti: " + ", ".join(bad), errors and "şema hatası: " + " | ".join(errors[:3]),
             dupes and "aynı adlı araç: " + ", ".join(dupes)])))
+    if waiting:                                  # kept out on purpose until the owner says yes: the gate works
+        return _r(OK, f"{len(decls)} araç yüklendi; senin onayını bekleyen eklenti çalıştırılmadı: {', '.join(waiting)}")
     if clash:
         return _r(WARN, f"{len(decls)} araç yüklendi; kullanıcı eklentileri klasöründe yerleşik araçla aynı adlı eski kopya: "
                         + ", ".join(clash) + " (yerleşik olan çalışıyor, kopya yüklenmedi)",
@@ -866,7 +874,7 @@ _CAT_AREA = {"A": "Ses ve konuşma", "B": "Ses ve konuşma", "C": "Bilgisayar ko
              "P": "Hologram ve Holo Masa", "Q": "Hologram ve Holo Masa", "R": "Tarayıcı ve Gemini",
              "S": "Günlük araçlar", "T": "Blender", "U": "Mimari ve AutoCAD", "V": "Mimari ve AutoCAD",
              "W": "Photoshop", "X": "Kod ajanı", "Y": "Kod ajanı", "Z": "Sistem sağlığı", "AA": "Günlük araçlar",
-             "AB": "Günlük araçlar"}
+             "AB": "Günlük araçlar", "AC": "Sistem sağlığı", "AD": "Arayüz ve HUD"}
 
 
 def catalog_items():

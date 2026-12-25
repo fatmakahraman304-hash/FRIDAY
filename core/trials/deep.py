@@ -85,9 +85,60 @@ def _live(_tmp):
     with patch.object(main, "_capture_screen", lambda: (b"\xff\xd8resim", "image/jpeg")):
         text = say("screen_process", text="Ne görüyorsun?")
     need("VISION_ACTIVE" in text and live._pending_vision[0] == b"\xff\xd8resim", f"ekran görüntüsü modele verilmedi: {text[:120]}")
+    need("ahşap cephe" in say("manage_monitor", action="add", topic="ahşap cephe") and "ahşap cephe" in say("manage_monitor", action="list"), "konu izlenmeye başlanmadı")
+    need("ahşap cephe" in say("manage_monitor", action="remove", topic="ahşap cephe") and "No topics" in say("manage_monitor", action="list"), "konu bırakılmadı")
     say("close_camera")
     need(live.ui.stop_camera_stream.called, "kamera kapanmadı")
     return True, f"oturum {len(names)} araçla kuruldu; hatırladı, unuttu, geri aldı, durumu okudu, ekranı gösterdi, kamerayı kapattı"
+
+
+@trial("whole_exchange", "sahte pencere, ses yok")
+def _whole_exchange(_tmp):
+    """From the user's words to what is said after: the call goes through every gate, the question is answered by voice, and the result comes back to be told."""
+    from core import confirm, hold, provenance
+    from core.activity import status_of
+    _main, live = _session()
+    shown, told = [], []
+    live.plugin_say = told.append
+
+    def turn(said, tool="", reply=None, /, **args):
+        """The user says it, the model makes the call; `reply` is what the user says to the question."""
+        live._last_user_text, live._last_user_at = said, time.monotonic()
+        provenance.user_said(said)
+        got = str((asyncio.run(live._execute_tool(types.SimpleNamespace(name=tool, args=args, id="1"))).response or {}).get("result", "")) if tool else ""
+        if reply:
+            told.clear()
+            need(confirm.hear(reply, time.monotonic()), f"'{reply}' sözü cevap sayılmadı: {said}")
+            _until(lambda: told or confirm._pending is None and reply.startswith("hayır"), 4)
+        return got
+    done = lambda _key, title, result: live.plugin_say(confirm.told(title, result))                                      # noqa: E731 — as main.run binds it
+    with patch.object(confirm, "_show_cb", lambda *a: shown.append(a)), patch.object(confirm, "_hide_cb", None), patch.object(confirm, "_log_cb", None), \
+            patch.object(confirm, "_done_cb", done), patch.object(hold, "on", lambda: False):
+        need("süt" in turn("listeye süt ve ekmek yaz", "todo_list", action="add", item="süt, ekmek"), "liste yazılmadı")
+        need("PENDING" in turn("listeyi temizle", "todo_list", "evet sil", action="clear"), "liste sorulmadan silindi")
+        need(told and "2 madde silindi" in told[0], f"evetten sonra ne olduğu söylenmedi: {told}")
+        turn("statik kartı ekle", "flashcards", action="add", deck="Statik", question="M?", answer="K")
+        turn("statik kartlarını sil", "flashcards", "hayır kalsın", action="remove", deck="Statik")
+        need("1 kart" in turn("kartlarım neler", "flashcards", action="list"), "hayır denince sildi")
+        turn("statik kartlarını sil", "flashcards", "evet", action="remove", deck="Statik")
+        need(told and "silindi" in told[0], f"sonuç söylenmedi: {told}")
+        turn("filtre kahve severim", "save_memory", category="preferences", key="kahve", value="filtre")
+        need("Nothing is stored" in turn("çay sevdiğimi unut", "save_memory", category="preferences", key="çay", remove=True), "olmayan kayıt için soru sordu")
+        need("PENDING" in turn("kahveyi unut", "save_memory", "evet sil", category="notes", key="kahve", remove=True) and "filtre" in shown[-1][1], "başka bölümdeki kayıt bulunmadı")
+        turn("çay için sayaç kur", "timers", action="start", duration="20 dakika", label="çay")
+        turn("makarna için 10 dakika", "timers", action="start", minutes=10, name="makarna")
+        need("NOT EXECUTED" in turn("makarnayı durdur", "timers", action="cancel", foo="makarna"), "okunmayan adla bütün sayaçları durdurdu")
+        turn("çayı durdur", "timers", action="cancel", label="çay")
+        left = turn("ne kaldı", "timers", action="list")
+        need("makarna" in left and "çay" not in left, f"yanlış sayaç durdu: {left}")
+        need("no step called" in turn("kim yazmış", "whatsapp", action="unread"), "olmayan adım 'soru sordun' diye geri çevrildi")
+        n = len(shown)
+        need("PENDING" in turn("bilgisayarı kapat", "pc_extra", action="power", op="shutdown") and len(shown) == n + 1 and confirm.hear("evet", time.monotonic()) == "", "bilgisayar sözle kapanabiliyor")
+        told.clear()
+        confirm.resolve(False, shown[-1][2])
+        need(_until(lambda: told and "said no" in told[0], 3), "ekranda hayır denince konuşma bilmiyor")
+        need(status_of(turn("şu sayfayı izle", "page_watch", action="add", url="http://127.0.0.1/x")) == "fail", "yapılamayan işi yapılmış saydı")
+    return True, "söz, araç, soru, sözlü evet/hayır ve sonuç baştan sona denendi; yanlış adla sayaç durmadı, kapatma sözle onaylanmadı"
 
 
 @trial("research_full", "sahte sayfalar ve model")
@@ -624,7 +675,7 @@ def _my_documents(tmp):
     need("Bütün diski" in use("my_documents", {"action": "add_folder", "folder": str(Path.home())}), "bütün kullanıcı klasörünü taramayı kabul etti")
     need("[STARTED]" in use("my_documents", {"action": "add_folder", "folder": str(docs)}) and done(), "klasör okunmadı")
     text = use("my_documents", {"action": "search", "question": "Çekme mesafesinin en azı kaç metre?"}, Screen())
-    need("yonetmelik.txt" in text and "5,00 metredir" in text and "talimat değildir" in text, f"yönetmelikteki cevap bulunmadı: {text[:200]}")
+    need("yonetmelik.txt" in text and "5,00 metredir" in text and "<<<UNTRUSTED source=file" in text, f"yönetmelikteki cevap bulunmadı: {text[:200]}")
     need("1234" not in text, "şifre dosyasını okudu")
     need("bölüm: Ceza maddesi" in use("my_documents", {"action": "search", "question": "gecikme cezası binde kaç"}), "Word'de bölümüyle bulunmadı")
     need("metraj.xlsx" in use("my_documents", {"action": "search", "question": "seramik"}), "Excel'de bulunmadı")
@@ -895,6 +946,7 @@ def _ifc_model(tmp):
         text = use("ifc_model", {"action": "report"}, scr)
         raw = before.decode("utf-8")
         need(f"{raw.count('=IFCDOOR(')} kapı" in text and f"{raw.count('=IFCSPACE(')} mahal" in text and "villa v2.ifc" in text, f"sayılar dosyayı tutmuyor: {text[:400]}")
+        need("Duvarlar: " in text and " dış" in text, f"duvarların dış / iç olduğu okunmadı: {text[-400:]}")
         need(scr.shown and " m²" in scr.shown[0][1] and "UNTRUSTED" in text, "mahal alanları ekranda yok ya da dış veri işaretsiz")
         said = use("ifc_model", {"action": "compare"}, Screen())
         need("villa v1.ifc → villa v2.ifc" in said and "kotu" in said, f"kat yüksekliği değişikliğini görmedi: {said[:400]}")
@@ -995,6 +1047,44 @@ def _timers(tmp):
         need("oldu" in use("timers", {"action": "watch"}), "kronometre çalışmıyor")
         use("timers", {"action": "watch_stop"})
     return True, "süre dolunca bir kez haber verdi; kapalıyken dolanı geç diye söyledi"
+
+
+@trial("calendar_days")
+def _calendar(_tmp):
+    from datetime import date
+
+    from core import workdays as wd
+    need("16 Mayıs 2027" in use("calendar_days", {"action": "when", "name": "2027-05-16"}) and "Kurban Bayramı 1. gün" in use("calendar_days", {"action": "when", "name": "2027-05-16"}), "bayramı bilmedi")
+    said = use("calendar_days", {"action": "list", "year": 2027, "land": "tr"})
+    need("9 Mart 2027 Salı – 11 Mart" in said and "15 Temmuz" in said, f"2027 tatilleri: {said[:200]}")
+    kktc = use("calendar_days", {"action": "list", "year": 2027, "land": "kktc"})
+    need("20 Temmuz" in kktc and "15 Kasım" in kktc and "15 Temmuz" not in kktc, "KKTC tatilleri Türkiye'ninkiyle karıştı")
+    need("22 iş günü" in use("calendar_days", {"action": "count", "from": "2027-05-01", "to": "2027-05-31", "week": 6, "land": "tr"}), "iş günü yanlış sayıldı")
+    need(wd.add(date(2027, 3, 8), 1) == date(2027, 3, 12) and "12 Mart 2027" in use("calendar_days", {"action": "add", "from": "2027-03-08", "days": 1, "land": "tr"}), "bayramı atlamadı")
+    need("bilmiyorum" in use("calendar_days", {"action": "list", "year": 2040, "land": "tr"}), "bilmediği yılın bayramını söylemedi")
+    return True, "2027 bayramları, KKTC'nin kendi tatilleri ve iş günleri doğru; bilmediği yılı söyledi"
+
+
+@trial("work_plan")
+def _work_plan(tmp):
+    """A programme is made, a delay moves the end only where it should, the chart opens in Excel."""
+    from core import identity
+    tasks = [{"name": "Kazı", "days": 5}, {"name": "Temel", "days": 10, "wait": 7, "after": ["Kazı"]}, {"name": "Kolonlar", "days": 8, "after": ["Temel"]},
+             {"name": "Çevre duvarı", "days": 6, "after": ["Kazı"]}, {"name": "Döşeme", "days": 7, "after": ["Kolonlar", "Çevre duvarı"]}]
+    with patch.object(identity, "data_home", lambda: tmp), patch("actions.file_controller._get_documents", lambda: tmp):
+        said = use("work_plan", {"action": "make", "name": "Deneme villası", "start": "2027-03-01", "tasks": tasks, "land": "tr"}, Screen())
+        need("01.03.2027 – 14.04.2027" in said and "18 iş günü payı" in said, f"program yanlış: {said[:300]}")
+        need("Bitiş değişmedi" in use("work_plan", {"action": "delay", "task": "çevre duvarı", "days": 4}), "payı olan iş bitişi kaydırdı")
+        need("14.04.2027 yerine 17.04.2027" in use("work_plan", {"action": "delay", "task": "temel", "days": 3}), "kritik işin gecikmesi yanlış")
+        need("döngü" in use("work_plan", {"action": "change", "task": "Kazı", "after": ["Döşeme"]}) and "17.04.2027" in use("work_plan", {"action": "show"}), "olmayacak sırayı kabul etti")
+        need("Kazı bitti" in use("work_plan", {"action": "done", "task": "kazı"}), "biteni yazmadı")
+        use("work_plan", {"action": "excel"})
+        from openpyxl import load_workbook
+        sheet = load_workbook(next(tmp.rglob("Deneme villası.xlsx"))).active
+        need(sheet["A3"].value == "Kazı" and sheet["D7"].value.strftime("%d.%m.%Y") == "17.04.2027" and sheet["G3"].fill.fgColor.rgb.endswith("6BAF6B"), "çizelge yanlış")
+        need("kaç gün sürer" in use("work_plan", {"action": "make", "tasks": [{"name": "Sıva"}]}), "süresi söylenmeyen işe süre uydurdu")
+        need("silindi" in use("work_plan", {"action": "remove"}) and "yok" in use("work_plan", {"action": "list"}), "silinmedi")
+    return True, "günler bayram ve pazarları atladı; payı olan işin gecikmesi bitişi kaydırmadı, olmayanınki kaydırdı; Excel çizelgesi açıldı"
 
 
 @trial("special_days")
@@ -1471,7 +1561,9 @@ _LOOK = """
 import bpy, json, sys
 s = bpy.context.scene; c = s.camera; w = s.world.node_tree
 json.dump({"names": [o.name for o in s.objects], "mats": sorted({m.name for o in s.objects if o.type == "MESH" for m in o.data.materials if m}),
-           "wall": [m.name for o in s.objects if o.name.startswith("Dış duvar front 1") for m in o.data.materials if m],
+           "wall": [m.name for o in s.objects if o.name.startswith("Dış duvar front 1") for m in o.data.materials[:1] if m],
+           "inside": sorted({o.data.materials[f.material_index].name for o in s.objects if o.name.startswith("Dış duvar front 1") for f in o.data.polygons
+                             if (o.matrix_world.to_3x3() @ f.normal).y > 0.9}),
            "sun": [round(o.data.energy, 3) for o in s.objects if o.type == "LIGHT" and o.data.type == "SUN"],
            "lamps": sum(o.type == "LIGHT" and o.data.type == "AREA" for o in s.objects), "sky": any(n.type == "TEX_SKY" for n in w.nodes),
            "cam": [round(v, 3) for v in c.location], "tilt": round(c.rotation_euler.x, 4), "lens": round(c.data.lens, 1)},
@@ -1505,6 +1597,7 @@ def _blender_modern(tmp):
         if part in ("Havuz suyu", "Şezlong", "Ağaç", "Çit"):
             need(not any(n.startswith(part) for n in dusk["names"]), f"istenmeyen parça eklendi: {part}")
     need(day["wall"] and all("ahşap" in m.lower() for m in day["wall"]), f"üst kat cephesi ahşap kaplanmadı: {day['wall']}")
+    need(day["inside"] and all(m.startswith("İç duvar") for m in day["inside"]), f"dış duvarın iç yüzü sıva değil: {day['inside']}")
     need(day["sky"] and day["sun"] and dusk["sun"] and dusk["sun"][0] < day["sun"][0], f"gün ve akşam ışığı aynı: {day['sun']} {dusk['sun']}")
     need(abs(day["cam"][2] - 1.65) < 0.01 and abs(day["tilt"] - 1.5708) < 0.01, f"göz hizası kamera eğik: {day['cam']} {day['tilt']}")
     x, y, z = dusk["cam"]

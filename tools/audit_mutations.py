@@ -82,7 +82,7 @@ def {fn}(parameters=None, *a, **k):
 
 def break_own(text: str, tool: str) -> str | None:
     """main.py answers this tool itself: there it now answers nothing."""
-    at = "        args = dict(fc.args or {})\n\n        print(f\"[FRIDAY]"
+    at = "        args = self._cleaned_args(name, fc.args)\n\n        print(f\"[FRIDAY]"
     if f'name == "{tool}"' not in text or text.count(at) != 1:
         return None
     return text.replace(at, at.split("\n", 1)[0] + f"\n        if name == {tool!r}:\n            return types.FunctionResponse("
@@ -140,10 +140,11 @@ def by_checks(repo: Path, names: list[str], env: dict) -> tuple[bool, str]:
 def main(out: str, only: list[str], trials: bool = False):
     from core import feature_catalog as fc
     tools = tool_files()
+    letters = {letter for letter, _s, _f in fc.CATALOG}               # "I" is section I, not every feature with an i in it
     jobs, seen, names = [], {}, {}
     for letter, _section, feats in fc.CATALOG:
         for feature, checks in feats:
-            if only and not any(o == letter or o.lower() in feature.lower() for o in only):
+            if only and not any(o == letter if o in letters else o.lower() in feature.lower() for o in only):
                 continue
             tried = [c[4:] for c in checks if c.startswith("try:")]
             ran = [c[4:] for c in checks if c.startswith("run:")]
@@ -194,7 +195,7 @@ def main(out: str, only: list[str], trials: bool = False):
                 rel, name = "main.py", "_execute_tool_inner"
             text = (ROOT / rel).read_text(encoding="utf-8")
             broken = break_own(text, tool) if own else break_tool(text, name, action) if tool else break_code(text, name)
-            files = candidates(rel, name, tool, action)
+            files = [] if trials else candidates(rel, name, tool, action)
             row["tests"] = files
             if broken is not None and trials:
                 (repo / rel).write_text(broken, encoding="utf-8")

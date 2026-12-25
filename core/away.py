@@ -23,6 +23,9 @@ import threading
 import time
 from pathlib import Path
 
+from core import outcome
+from core.statefile import Maybe, Must
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DIGEST_PATH = BASE_DIR / "memory" / "away_digest.json"
 
@@ -78,10 +81,13 @@ def is_back(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
 
 # ── the digest ────────────────────────────────────────────────────────────────
 
+_ITEM = {"at": 0.0, "kind": "note", "key": "", "text": Must("")}
+
+
 def _load() -> list[dict]:
     from core import statefile
     cutoff = time.time() - KEEP_FOR
-    return [i for i in statefile.read(DIGEST_PATH, []) if isinstance(i, dict) and i.get("text") and float(i.get("at", 0)) >= cutoff]
+    return [i for i in statefile.read(DIGEST_PATH, [], [_ITEM]) if i["at"] >= cutoff]
 
 
 def _save(items: list[dict]) -> None:
@@ -98,7 +104,7 @@ def add(text: str, kind: str = "note", key: str = "") -> None:
         items = _load()
         if key:
             items = [i for i in items if i.get("key") != key]
-        items.append({"at": time.time(), "kind": kind, "key": key, "text": text[:1500]})
+        items.append({"at": time.time(), "kind": kind, "key": key, "text": outcome.clip(text, 1500)})
         _save(items[-MAX_ITEMS:])
 
 
@@ -128,7 +134,7 @@ def _remember_last(items: list[dict]) -> None:
 def last_told() -> dict:
     """The digest told most recently, for 'what did I miss again?'."""
     from core import statefile
-    return statefile.read(_LAST_PATH, {})
+    return statefile.read(_LAST_PATH, {}, {"told_at": Maybe(0.0), "items": Maybe([_ITEM])})
 
 
 def _ago(seconds: float) -> str:
@@ -230,13 +236,13 @@ def phone_note(instruction: str, kind: str) -> tuple[str, str] | None:
         m = re.search(r"The '([^']+)' tool", text)
         tool = (m.group(1) if m else "").replace("_", " ")
         r = re.search(r"Result:\s*(.*)", text, re.S)
-        body = (r.group(1) if r else text).strip()
+        body = outcome.unwrap(r.group(1) if r else text).strip()
         return (f"FRIDAY — {tool} tamamlandı" if tool else "FRIDAY — iş tamamlandı"), body[:300]
     if kind == "heads_up":
         m = re.search(r"In (\d+) minutes: (.*?)\. Give", text, re.S)
         return ("FRIDAY — yaklaşan", f"{m.group(2)} — {m.group(1)} dakika sonra." if m else text[:200])
     if kind == "page":
-        return "FRIDAY — sayfa değişti", re.sub(r"^\[[A-Z_]+\]\s*", "", text).split(" | The page", 1)[0][:300]
+        return "FRIDAY — sayfa değişti", outcome.unwrap(text).replace("\n", " ").strip()[:300]
     if kind == "system":
         body = re.sub(r"^\[[A-Z_]+\]\s*", "", text)
         return "FRIDAY — sistem uyarısı", body[:300]

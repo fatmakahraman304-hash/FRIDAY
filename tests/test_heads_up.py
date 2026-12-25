@@ -16,6 +16,10 @@ class HeadsUpTest(unittest.TestCase):
         self.assertTrue(hu.looks_like_appointment("Ekiple toplantı"))
         self.assertTrue(hu.looks_like_appointment("İstanbul uçuşu"))
         self.assertFalse(hu.looks_like_appointment("ilaç iç"))
+        for said in ("trend raporunu oku", "classical listesini çal", "macerayı bitir"):
+            self.assertFalse(hu.looks_like_appointment(said), said)
+        for said in ("maça git", "dersim var", "trenle dönüş", "sınavı var"):
+            self.assertTrue(hu.looks_like_appointment(said), said)
         self.assertFalse(hu.looks_like_appointment("çamaşırları as"))
 
     def test_window(self):

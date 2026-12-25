@@ -31,8 +31,15 @@ def _path() -> Path:
 
 def load() -> dict:
     from core import statefile
-    data = statefile.read(_path(), {})
-    return data if isinstance(data, dict) else {}
+    may = statefile.Maybe
+    said = {"text": statefile.Must(""), "quote": "", "who": "", "due": ""}
+    data = statefile.read(_path(), {}, {"name": may(""), "start": may(0.0), "lines": may([None]), "done": may(False), "added": may(False), "file": may(""), "result": may(
+        {"title": "", "summary": "", "questions": [""], "decisions": [said], "tasks": [said]})})
+    for task in (data.get("result") or {}).get("tasks") or []:
+        task["due"] = task["due"] if re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])", task["due"]) else ""
+    if "lines" in data:
+        data["lines"] = [[str(x[0]), str(x[1])] for x in data["lines"] if isinstance(x, (list, tuple)) and len(x) == 2 and x[1]]
+    return data
 
 
 def _save(data: dict) -> None:
@@ -114,12 +121,10 @@ def as_text(s: dict) -> str:
 
 
 def write_docx(data: dict, folder: Path) -> Path:
-    from docx import Document
-
     from core.deadlines import parse_day, say_day
-    from core.office_text import printable
+    from core.office_text import columns, printable, word
     data = printable(data)
-    s, doc = data.get("result") or {}, Document()
+    s, doc = data.get("result") or {}, word()
     title = s.get("title") or data.get("name") or "Toplantı"
     start = datetime.fromtimestamp(float(data["start"]))
     doc.core_properties.title, doc.core_properties.author = title, ""
@@ -139,6 +144,7 @@ def write_docx(data: dict, folder: Path) -> Path:
             for t in s["tasks"]:
                 for cell, text in zip(table.add_row().cells, (t["text"], t["who"], say_day(parse_day(t["due"])) if t["due"] else ""), strict=True):
                     cell.text = text
+            columns(table, (8.2, 3.2, 5.0))
         if s["questions"]:
             doc.add_heading("Açık kalanlar", 1)
             for q in s["questions"]:

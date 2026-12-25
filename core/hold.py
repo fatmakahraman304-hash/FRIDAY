@@ -35,7 +35,7 @@ def _load() -> dict:
     with _lock:
         if _state is None:
             from core import statefile
-            _state = statefile.read(_path(), {})
+            _state = statefile.read(_path(), {}, {"on": statefile.Maybe(None), "at": 0.0, "why": ""})
         return _state
 
 
@@ -138,6 +138,15 @@ def engage(why: str = "") -> list[str]:
             talk.end("'acil dur' dedin")
             stopped.append(f"WhatsApp araması ({talk.person})")
 
+    def flying():
+        import sys
+        sky = sys.modules.get("core.skydive")
+        if sky and sky.on():                                     # it stays open; its work stops, and nothing starts while held
+            busy = sky.current().busy
+            sky.current().halt()
+            if busy:
+                stopped.append("Skydive'daki iş")
+
     def projector():
         import sys
         dev = sys.modules.get("plugins.android_device")
@@ -158,7 +167,7 @@ def engage(why: str = "") -> list[str]:
         talk = sys.modules.get("plugins.ai_chat")
         if talk and talk._busy:                                  # web_chats.ask looks at on() before every message
             stopped.append("başka yapay zekâyla yazışma (gelen cevaptan sonra)")
-    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp, call, projector, debate, chats):
+    for part in (watching, jobs, tasks, web, code, question, servers, whatsapp, call, flying, projector, debate, chats):
         try:
             part()
         except Exception as exc:

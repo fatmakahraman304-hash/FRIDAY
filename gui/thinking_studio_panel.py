@@ -16,6 +16,7 @@ class ThinkingStudioDialog(QDialog):
         super().__init__(parent)
         self.send_command = send_command
         self._light = False
+        self._paint()
         self.setWindowTitle("FRIDAY · Yerleşik Yetenekler ve Arşiv")
         self.resize(850, 660)
         root = QVBoxLayout(self)
@@ -144,8 +145,13 @@ class ThinkingStudioDialog(QDialog):
 
     def toggle_theme(self):
         self._light = not self._light
+        self._paint()
+
+    def _paint(self):
+        """FRIDAY's own colours as it opens (it came up as a white window in the middle of the dark ones), light when asked."""
+        from gui.theme import C
         bg, fg, field, border = ("#f2f5f8", "#182533", "#ffffff", "#8b9bab") if self._light else (
-            "#17212b", "#edf5fa", "#202e3a", "#58758a")
+            C.DARK, C.TEXT, C.PANEL2, C.BORDER_B)
         self.setStyleSheet(f"QDialog {{background:{bg};color:{fg};}} QLabel {{color:{fg};}} "
                            f"QLineEdit,QPlainTextEdit,QListWidget,QComboBox,QPushButton "
                            f"{{background:{field};color:{fg};border:1px solid {border};padding:5px;}} "

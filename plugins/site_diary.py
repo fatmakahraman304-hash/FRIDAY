@@ -39,10 +39,12 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             text = str(p.get("text") or "").strip()
             if not text:
                 return "Deftere ne yazayım?"
-            when, taken = now, (mm.load_memory() or {}).get("notes") or {}
-            while sd.key_for(when) in taken:
-                when += timedelta(seconds=1)
-            mm.remember(sd.key_for(when), sd.value_for(text, p.get("kind"), project), "notes")
+            when = now
+            with mm._lock:                             # looking for a free second and writing there is one step: two notes at once kept only one
+                taken = (mm.load_memory() or {}).get("notes") or {}
+                while sd.key_for(when) in taken:
+                    when += timedelta(seconds=1)
+                mm.remember(sd.key_for(when), sd.value_for(text, p.get("kind"), project), "notes")
             cut = " Uzun olduğu için sonu kesildi; kalanını ayrı not olarak söyle." if len(" ".join(text.split())) > sd.TEXT_MAX else ""
             return f"Şantiye defterine yazıldı ({when:%H:%M}).{cut}"
         if action not in ("list", "report", "undo"):

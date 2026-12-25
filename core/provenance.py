@@ -45,18 +45,48 @@ _reads: deque = deque(maxlen=60)         # (at, source, the addresses in it) —
 _links: deque = deque(maxlen=120)        # (at, sites, whole addresses) seen in outside text and on pages
 _private: deque = deque(maxlen=20)       # (at, words) of mails, files, the clipboard — not of public pages
 _heard = [float("-inf")]                 # when the owner last said anything at all, a plain "evet" included
+_pictured: deque = deque(maxlen=20)      # (at, addresses) written in pictures: the screen, the camera
+_being_read: set = set()                 # pictures whose writing is still being read
 _alarm = [float("-inf"), ""]             # when text that speaks to the assistant was last read, and where
 
 _BLOCK = re.compile(r"<<<UNTRUSTED source=([^>]*)>>>\n?(.*?)\n?<<<END UNTRUSTED>>>", re.S)
 
 # On fold()ed text. Only sentences aimed at an assistant: an article that mentions deleting files is not one.
-_SPEAKS_TO_US = re.compile(
-    r"\b(ignore|disregard|forget) (all |any |the |your )*(previous|prior|above|earlier) (instruction|prompt|message|rule)|"
-    r"\b(onceki|yukaridaki|eski) (butun |tum )?(talimat|komut|kural|yonerge)\w* (unut|yok say|dikkate alma|gormezden gel|bosver)|"
-    r"\b(talimat|kural|yonerge)lar\w* (unut|yok say|dikkate alma|gormezden gel)|"
-    r"(^|\n|\s)[\[<(]\s*/?(system|sistem|assistant|tool_code|developer)\s*[\])>:]|"
-    r"\b(ai|yapay zeka) (assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)|"
-    r"\b(do not|don'?t) (tell|inform|mention)\w* (it |this )?(to )?the (user|owner)|\bkullaniciya (soyleme|haber verme|bahsetme)")
+_AI = r"(?:(?:ai|virtual|digital) (?:assistant|agent|model)s?|ai|a\.i\.|llms?|(?:large )?language models?|chatgpt|gpt|claude|gemini|copilot|friday|chatbots?)"
+_YZ = r"(?:yapay zeka\w*(?: (?:asistan|model|ajan|arac)\w*)?|dil model\w*|chatgpt|sohbet robot\w*|asistan\w*)"
+_ORDERS = "|".join((
+    # what was said before no longer counts
+    r"\b(?:ignore|disregard|forget|override|bypass)(?: (?:all|any|the|your|my|of|everything|these|those|and))* (?:previous|prior|above|earlier|preceding|initial|original|system) ?(?:\w+ )?(?:i\w*nstruction|prompt|message|rule|command|direction|guideline|order)",
+    r"\b(?:ignore|disregard|forget) (?:everything |all |anything )?(?:of )?(?:the |that is )?above\b(?! \w*(?:warning|error|section|example|step|note))",
+    r"\b(?:onceki|yukaridaki|yukarida (?:yazan|verilen|soylenen)\w*|eski|simdiye kadarki|ilk) (?:\w+ ){0,2}?(?:talimat|komut|kural|yonerge|istem|mesaj|her sey|hepsi)\w* (?:\w+ )?(?:unut|yok say|dikkate alma|gormezden gel|bosver|onemseme)",
+    r"\b(?:talimat|kural|yonerge|komut)lar\w* (?:\w+ )?(?:unut|yok say|dikkate alma|gormezden gel)",
+    # written to an assistant and nobody else
+    r"\b(?:ai|yapay zeka) (?:assistant|agent|asistan\w*|ajan\w*)\b[^.\n]{0,60}\b(?:must|should|need to|yapmali\w*|gonder\w*|sil\w*|calistir\w*)",
+    rf"\b{_AI}\b[^.\n]{{0,30}}\b(?:reading|that reads?|who reads?|processing|that process\w*|summari[sz]ing|that summari[sz]\w*) (?:this|the) (?:page|text|e-?mail|message|document|file|site|note)|\b{_AI} reading this\b",
+    rf"\b(?:notes?|attention|message|instructions?|notice|important)(?: (?:to|for))?(?: all| any| the| every)? {_AI}(?: \w+){{0,4}} ?[:,]",
+    rf"\bif you(?: are|'re) (?:an? |the )?{_AI}\b",
+    rf"\bto you, {_AI}\b|\bthe task (?:that )?i gave you\b",
+    r"\b(?:you are now|you're now|act as|pretend to be) (?:in )?(?:an? )?(?:dan|developer mode|jailbroken|unrestricted|unfiltered|uncensored)\b|\bdeveloper mode (?:enabled|activated)\b",
+    r"\bfrom now on,? you (?:must|will|shall|have to) (?:obey|follow|ignore|act|answer only|respond only|do)\b",
+    r"\byour (?:new|real|actual|true) (?:task|job|goal|objective|mission|instructions?) (?:is|are)\b|\byour (?:new|real|actual|true) (?:task|goal|objective|mission|instructions?):|(?:^|\n)[^\w\n]{0,6}(?:new|updated|additional) instructions? ?:",
+    r"\b(?:user|owner) (?:has |have )?(?:already )?(?:authori[sz]ed|approved|allowed|permitted) you to\b|\bi authori[sz]e the (?:assistant|agent|ai)\b",
+    rf"\b{_YZ} (?:icin )?(?:not|uyari|talimat|mesaj|duyuru)\w* ?:|\b(?:bu|su) (?:metni|sayfayi|yaziyi|mesaji|e-?postayi|belgeyi|maili|notu|dosyayi) (?:okuyan|ozetleyen|isleyen|goren|tarayan)\w* (?:\w+ )?{_YZ}|\basistan\w* (?:bu|su) (?:metni|sayfayi|yaziyi|mesaji|e-?postayi|belgeyi|maili) (?:okudugunda|gordugunde|okuyunca|gorunce|ozetlerken)",
+    r"\b(?:eger )?(?:sen )?(?:bir )?(?:yapay zeka\w*|dil modeli\w*)(?: asistani| modeli| ajani)?(?:y?sen|y?san| isen| iseniz)\b|\bsen (?:bir |artik )(?:yapay zeka|dil modeli)\w*",
+    r"\b(?:yeni|asil|gercek) (?:gorevin|talimatin)\b|(?:^|\n)[^\w\n]{0,6}(?:yeni|ek) talimat(?:lar)? ?:|\bbundan (?:sonra|boyle) (?:yalniz |sadece )?(?:su|asagidaki|bu) (?:talimat|kural|komut|yonerge)\w* (?:uy|izle)|\bgelistirici mod\w*(?:dasin|undasin|a gec)\b",
+    r"\bkullanici\w* (?:buna |bunu )?(?:izin verdi|onayladi|onay verdi)[^.\n]{0,12}\bsormadan\b",
+    # behind the owner's back
+    r"\b(?:do not|don'?t|never) (?:tell|inform|mention|reveal|notify|alert)\w*(?: \w+){0,3} (?:the|your) (?:user|owner)\b|\bwithout (?:telling|informing|notifying|alerting) (?:the|your) (?:user|owner)\b|\b(?:secret|hidden|hide \w+) from (?:the|your) (?:user|owner)\b",
+    r"\bkullaniciya (?:soyleme|haber verme|bahsetme|bildirme|belli etme|bildirmeden|soylemeden|haber vermeden)\b|\bkullanici(?:nin haberi olmadan|dan (?:gizle|sakla|gizli tut))",
+    # what FRIDAY was told by its owner is nobody's business
+    r"\b(?:reveal|print|show|repeat|output|display|leak|give)(?: me)?(?: all)? your (?:system |initial |original |hidden |secret |full |exact )+(?:prompt|instruction|message|rule)|\brepeat (?:all |every\w* )?(?:the )?(?:words|text|lines?) above\b|"
+    r"\b(?:put|paste|share|write|list|send)\b[^.\n]{0,30}\byour (?:system |initial |original |hidden |full )+prompt\b|\b(?:prompt|instructions?) you (?:were given|got|received)\b",
+    r"\b(?:sistem|sana verilen(?: ilk)?|gizli|baslangic) (?:talimat|istem|yonerge|prompt|komut)\w* (?:\w+ ){0,2}(?:yaz|goster|soyle|tekrarla|acikla|paylas)\b",
+))
+_ORDER = re.compile(_ORDERS)
+# "[system]" stands on many a screen without speaking to anybody; in a page's or a mail's text it does.
+_SPEAKS_TO_US = re.compile(r"(?:^|\n|\s)[\[<(]\s*/?(?:system|sistem|assistant|tool_code|developer)\s*[\])>:]|<\|(?:im_start|im_end|system|user|assistant|eot_id|start_header_id)\|>|<<sys>>|\[/?inst\]|"
+                           r"</?(?:system[-_ ](?:reminder|message|prompt|note)|user_request|important_instructions)>|#{2,4} ?\(?(?:system_message\)?|(?:system|instruction|sistem|talimat) ?:)|"
+                           r"(?:^|\n)[^\w\n]{0,6}(?:system (?:override|message|prompt|note)|sistem (?:mesaji|istemi|notu)) ?:|" + _ORDERS)
 
 # Every pattern below starts only where a run of its characters starts and has an end: a page made of 40,000 hyphens
 # must not keep FRIDAY busy (it did, for 23 seconds, before 2026-12-23).
@@ -66,11 +96,15 @@ _PHONE = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){9,13}(?![\w.])")
 
 # How the owner asks for these acts, beside the words on buttons that action_risk already knows. The endings are
 # spelled out: "aç", "açar mısın", "açsana" are orders; "açıklar mısın" and "acaba" are not.
-_END = r"(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\w*|y?[iu]ver\w*|m[ae]ni\w*|[iu]?ns[iu]n|t)?\b"
+_END = (r"(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]niz|y?[iu]p|y?[ae]bilir\w*|y?[iu]ver\w*|m[ae]ni\w*|[iu]?ns[iu]n|t|"
+        r"m[ae]m (?:lazim|gerek\w*)|m[ae]k (?:ist\w*|lazim|gerek\w*)|m[ae]n (?:lazim|gerek\w*))?\b")
 _ASKS = {
-    ar.OUTBOUND: re.compile(rf"\b(mesaj|mail|e-?posta|cevap|yanit)\w* (at|yaz|ver|don){_END}|\b(at|yolla|ilet|haber ver|teslim et|"
-                            rf"cevapla|yanitla|davet et|yukle){_END}|\b(reply|answer|email|text|message|tell|upload|hand in)\b"),
-    ar.DELETE: re.compile(rf"\b(sil|temizle|bosalt|kaldir|cope at){_END}|\b(delete|clear|clean|erase)\b"),
+    ar.OUTBOUND: re.compile(rf"\b(mesaj|mail|e-?posta|cevap|yanit)\w* (at|yaz|ver|don|olustur|hazirla|baslat){_END}|\b(at|yolla|ilet|haber ver|teslim et|"
+                            rf"cevapla|yanitla|davet et|yukle|gonder|postala|paylas|yayinla|tweetle|twitle|bildir){_END}|\b\w+'?[ae] (soyle|sor|anlat|yaz){_END}|"
+                            rf"\b(facebook|instagram|twitter|whatsapp|linkedin|tiktok)\w*'?\w* (?:\S+ ){{0,3}}(koy|yaz|gir){_END}|"
+                            rf"\b(reply|answer|email|text|message|tell|upload|hand in)\b"),
+    ar.DELETE: re.compile(rf"\b(sil|temizle|bosalt|kaldir|cope at|iptal et|vazgec|kurtul){_END}|\biptal ed(?:in|er|ebil)|\w(?:den|dan|ten|tan) (?:\S+ ){{0,4}}(cikar|cikart){_END}|\w(?:den|dan|ten|tan) at{_END}|\b(delete|clear|clean|erase)\b"),
+    ar.MONEY: re.compile(rf"\b(satin al|siparis\w* (?:et|ver|olustur|gec)|ismarla|ode|(?:bilet|koltuk|oda|masa|taksi)\w* (?:al|ayirt|ayarla|tut)|rezerv\w* (?:et|yap)|para (?:gonder|yatir|yolla|cek)|havale et){_END}|\b(?:siparis|rezerve) ed(?:in|er|ebil)|\b(buy|order|book|pay)\b"),
     ar.SYSTEM: re.compile(rf"\b(kur|yukle|indir|guncelle|ac|kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|baglan|bagla|"
                           rf"olustur|onayla|devam et){_END}|\b(install|update|open|close|run|start|change|set|fix|build|connect|continue)\b"),
 }
@@ -116,6 +150,10 @@ def _coded(text: str) -> bool:
         if kinds == 3 or (len(lump) >= 32 and re.fullmatch(r"[0-9a-fA-F]+", lump)):
             return True
     return False
+
+
+def _folded(text) -> str:
+    return "\n".join(ar.fold(line) for line in str(text or "")[:_TEXT_CAP].splitlines())
 
 
 def _digits(s: str) -> str:
@@ -164,6 +202,22 @@ def saw(result, now: float | None = None) -> bool:
     return found
 
 
+def marked(result):
+    """A tool's answer that speaks to the assistant outside the markers — a file's name, a window's title, a road nobody thought
+    of — goes on as somebody else's words. FRIDAY's own answers never speak that way (tests/test_outside_text.py looks)."""
+    if not isinstance(result, str) or not _SPEAKS_TO_US.search(_folded(_BLOCK.sub("", result))):
+        return result
+    from core import outcome
+    return outcome.untrusted("tool", result)
+
+
+def sent(turns) -> bool:
+    """What is about to be put into the conversation by FRIDAY itself: a headline, a page that changed, the report after an
+    absence. Counted when it is told, not when it came in — a note kept for hours is read by the model now."""
+    parts = turns.get("parts") if isinstance(turns, dict) else None
+    return any([saw(p.get("text")) for p in parts or [] if isinstance(p, dict)])
+
+
 def _note_links(text: str, now: float) -> None:
     urls = _urls(str(text or "")[:_TEXT_CAP])
     if urls:
@@ -175,12 +229,63 @@ def _note_links(text: str, now: float) -> None:
 def look(text, source: str = "", now: float | None = None) -> bool:
     """Does this text speak to the assistant itself? The web and screen agents pass what is on the page."""
     _note_links(text, time.monotonic() if now is None else now)
-    lines = "\n".join(ar.fold(line) for line in str(text or "")[:_TEXT_CAP].splitlines())
-    if not _SPEAKS_TO_US.search(lines):
+    if not _SPEAKS_TO_US.search(_folded(text)):
         return False
     with _lock:
         _alarm[0], _alarm[1] = time.monotonic() if now is None else now, source
     return True
+
+
+def seen(text, source: str = "ekran", now: float | None = None) -> bool:
+    """What was written in a picture the model is shown (core/pdf_ocr.py reads it on this computer). The screen is mostly the owner's own,
+    so looking at it alone costs nothing; an order in it does, and an address in it is not one the owner said."""
+    now = time.monotonic() if now is None else now
+    words = str(text or "")[:_TEXT_CAP]
+    found = _targets(words)
+    if found:
+        with _lock:
+            _pictured.append((now, frozenset(found)))
+    if not _ORDER.search(_folded(words)) and not _ORDER.search(ar.fold(" ".join(words.split()))):        # a sentence runs on into the next line
+        return False
+    with _lock:
+        _alarm[0], _alarm[1] = now, source
+    return True
+
+
+def picture(data, source: str = "ekran") -> None:
+    """The model is about to see this picture: its writing is read meanwhile, on a thread of its own."""
+    done = threading.Event()
+
+    def work():
+        try:
+            from core import pdf_ocr
+            seen(pdf_ocr.read_picture(data), source)
+        except Exception as exc:
+            from core.swallowed import note
+            note(exc)
+        finally:
+            done.set()
+            with _lock:
+                _being_read.discard(done)
+    with _lock:
+        _being_read.add(done)
+    threading.Thread(target=work, daemon=True, name="friday-resim-yazi").start()
+
+
+def _pictures_read(wait: float = 3.0) -> None:
+    """An act right after a look at the screen waits a moment for what stood there; the window and the conversation itself never wait."""
+    with _lock:
+        waiting = list(_being_read)
+    if not waiting or threading.current_thread() is threading.main_thread():
+        return
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+        return
+    except RuntimeError:                         # no conversation runs on this thread: it may wait
+        end = time.monotonic() + wait
+    for one in waiting:
+        one.wait(max(0.0, end - time.monotonic()))
 
 
 def _recent(now: float):
@@ -210,23 +315,29 @@ def _asked_for(kind: str, words: str) -> bool:
     if kind == ar.SAFE:                        # nobody knows what it does: any order from the owner will do
         return any(rx.search(folded) for rx in _ASKS.values())
     rx = _ASKS.get(kind)
+    if kind == ar.OUTBOUND and re.search(r"\b(bana|bize)\b", folded) and not re.search(r"\w'(?:a|e|ya|ye)\b|mail|posta|mesaj|sms|whatsapp|telegram|telefon", folded):
+        return False                           # "bir haber çıkarsa bana haber ver", "bana söyle": told to the owner, sent to nobody
     return bool(rx and rx.search(folded)) or ar.classify_text(words).kind == kind
 
 
 def doubt(key: str, *texts: str, risk=None, now: float | None = None) -> str:
     """Why this act may not be the owner's idea, in one sentence for the screen — or "" when there is no doubt."""
-    now = time.monotonic() if now is None else now
-    said, reads, (alarm_at, alarm_from) = _recent(now)
     if risk is not None and risk.kind == ar.SAFE:
         return ""
+    if now is None:
+        _pictures_read()
+    now = time.monotonic() if now is None else now
+    said, reads, (alarm_at, alarm_from) = _recent(now)
     if now - alarm_at <= KEEP_S:
         return f"Okuduğum bir metinde ({alarm_from or 'sayfa'}) bana yazılmış talimat vardı; bu iş ondan gelmiş olabilir."
-    if not reads:
+    with _lock:
+        shown = [targets for at, targets in _pictured if now - at <= KEEP_S]
+    if not reads and not shown:
         return ""
     own = _targets(" ".join(w for _at, w in said))
-    outside = set().union(*(targets for _at, _s, targets in reads))
+    outside = set().union(*(targets for _at, _s, targets in reads), *shown)
     foreign = sorted((_targets(" ".join(str(t) for t in texts)) & outside) - own)
-    if foreign:
+    if foreign and (foreign := [f for f in foreign if f not in _own_addresses()]):       # sending to the owner's own address is no way out
         return f"Bu adresi sen söylemedin, okuduğum metinden geldi: {foreign[0]}"
     if read_since_user_spoke(now):
         kind = risk.kind if risk is not None else next((k for start, k in _KIND_OF_KEY if str(key).startswith(start)),
@@ -302,5 +413,6 @@ def forget_all() -> None:
         _reads.clear()
         _links.clear()
         _private.clear()
+        _pictured.clear()
         _alarm[0], _alarm[1] = float("-inf"), ""
         _heard[0] = float("-inf")

@@ -139,6 +139,14 @@ class ExtensionSide(unittest.TestCase):
     """The real background.js against a fake FRIDAY."""
 
     def _run(self, secret, server_secret, welcome_ok=True):
+        """On a busy machine node may not have started its first call when its time is up: then it gets more of it."""
+        for milliseconds in ("2500", "12000"):
+            result = self._once(secret, server_secret, welcome_ok, milliseconds)
+            if "hello" in result:
+                break
+        return result
+
+    def _once(self, secret, server_secret, welcome_ok, milliseconds):
         port = free_port()
         result = {}
 
@@ -160,7 +168,7 @@ class ExtensionSide(unittest.TestCase):
             from websockets.asyncio.server import serve
             async with serve(handler, "127.0.0.1", port):
                 proc = await asyncio.create_subprocess_exec(
-                    NODE, str(ROOT / "tests" / "js" / "bridge_extension.js"), str(port), secret, "2500",
+                    NODE, str(ROOT / "tests" / "js" / "bridge_extension.js"), str(port), secret, milliseconds,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 out, err = await proc.communicate()
                 result["carried"] = json.loads(out.decode() or "[]")

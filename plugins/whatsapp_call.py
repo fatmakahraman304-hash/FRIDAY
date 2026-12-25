@@ -88,7 +88,7 @@ def _call(desk, name, goal, join=False):
         return outcome.started("whatsapp_call", person=person["name"], note="ringing; the result will be told after the call")
 
     # The yes given once is for his own orders, not for one that turns up out of a message or a page (as in plugins/whatsapp.py).
-    if action_risk.fold(person["name"]) in desk.approved and provenance.answered_since_read():
+    if action_risk.fold(person["name"]) in desk.approved and not person.get("guessed") and provenance.answered_since_read():
         return go()
     return confirm.request(
         "whatsapp_call", "FRIDAY bu aramaya katılsın mı?" if join else "FRIDAY bu kişiyi arasın mı?",

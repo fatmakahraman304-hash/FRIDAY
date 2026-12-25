@@ -195,8 +195,7 @@
         show('Araştırma: ' + q, `<div class="smart-text">${mdLite(res.text)}</div>${sourcesHtml(res.sources)}` +
              (res.offline ? `<p class="smart-cap">Canlı arama hatası: ${esc(res.offline.slice(0, 400))}</p>` : ''));
         if (res.offline) return `Ekrandaki cevap canlı arama olmadan yazıldı. ŞİMDİ kendi Google arama aracını kullanarak "${q}" için güncel bilgiyi bul ve kullanıcıya kısaca anlat (kaynak adlarıyla).`;
-        window.FridaySource.Source.read();
-        return `Araştırma bitti ve ekranda (${res.sources.length} kaynak). Özeti: ${short(res.text, 900)} — Bunu kullanıcıya doğal ve kısa anlat.`;
+        return `Araştırma bitti ve ekranda (${res.sources.length} kaynak). Özeti: ${window.FridaySource.Source.outside('web', short(res.text, 900))} — Bunu kullanıcıya doğal ve kısa anlat.`;
       })(), 'Araştırıyorum; birkaç saniyede ekrana gelecek. Kullanıcıya kısaca "bakıyorum" de.');
     });
 
@@ -213,8 +212,7 @@
                                  [{ url_context: {} }, { google_search: {} }]);
         show('Sayfa: ' + url.replace(/^https?:\/\//, '').slice(0, 60), `<div class="smart-text">${mdLite(res.text)}</div>` +
              sourcesHtml([{ uri: url, title: url }, ...res.sources.filter(s => s.uri !== url)]));
-        window.FridaySource.Source.read();
-        return `Sayfayı okudum, özet ekranda: ${short(res.text, 900)} — Kullanıcıya kısaca anlat.`;
+        return `Sayfayı okudum, özet ekranda: ${window.FridaySource.Source.outside('web', short(res.text, 900))} — Kullanıcıya kısaca anlat.`;
       })(), 'Sayfayı okuyorum; özet birazdan ekranda.');
     });
 

@@ -32,6 +32,21 @@ class ReminderReliability(unittest.TestCase):
         self.assertEqual(len(names), 2)
         self.assertNotEqual(names[0], names[1])
 
+    def test_said_after_midnight_the_morning_is_named(self):
+        """At one in the morning "yarın sabah 9" may be the morning that comes in eight hours: it is set, and the answer says which one."""
+        class Night(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2027, 1, 14, 1, 0)
+
+        def said(hour: int, day: int) -> str:
+            with patch.object(reminder, "datetime", Night), patch.object(reminder, "_when", return_value=datetime(2027, 1, day, hour, 0)), patch.object(reminder, "_get_os", return_value="windows"), \
+                    patch.object(reminder, "_mirror_to_cloud", return_value=""), patch.object(reminder, "_share_with_devices", return_value=""), patch.object(reminder, "_add_spoken_routine", return_value=""), \
+                    patch.object(reminder, "_write_notify_script", side_effect=lambda name, *a: Path(name)), patch.object(reminder, "_schedule_windows", side_effect=lambda dt, name, *a: name):
+                return reminder.reminder({"date": "x", "time": "x", "message": "İlaç"})
+        self.assertIn("ertesi sabah (15.01)", said(9, 15))
+        self.assertNotIn("Gece yarısını geçtik", said(9, 14) + said(20, 15) + said(9, 16))
+
     def test_windows_xml_escapes_special_characters_in_script_path(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(reminder, "_scripts_dir", return_value=Path(directory)):

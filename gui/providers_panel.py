@@ -45,6 +45,50 @@ from gui.overlays import (
 from gui.style import hud_font
 
 
+class _Card(QPushButton):
+    """A choice with its explanation under it. A button does not break a line: the second half of each explanation was cut off."""
+
+    def __init__(self, title: str, body: str):
+        super().__init__()
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(body)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 9, 12, 9)
+        lay.setSpacing(6)
+        self._words = []
+        for text, size, weight in ((title, 8, QFont.Weight.Bold), (body, 7, QFont.Weight.Normal)):
+            line = QLabel(text)
+            line.setWordWrap(True)
+            line.setFont(hud_font(size, weight))
+            line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            line.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            lay.addWidget(line, len(self._words))
+            self._words.append(line)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return max(84, self.layout().heightForWidth(width))
+
+    def sizeHint(self) -> QSize:
+        return QSize(260, self.heightForWidth(260))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(160, self.heightForWidth(max(160, self.width())))
+
+    def paint_words(self, colour: str) -> None:
+        for line in self._words:
+            line.setStyleSheet(f"color: {colour}; background: transparent; border: 0;")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.updateGeometry()                                    # as tall as its words need at this width
+
+
 class ProvidersOverlay(HudFramed, _HudOverlay):
     """Choose what runs the assistant: Gemini Live, or your own stack.
 
@@ -278,12 +322,9 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
 
     # ── pieces ───────────────────────────────────────────────────────────────
     def _mode_card(self, title: str, body: str, value: str) -> QPushButton:
-        b = QPushButton()
+        b = _Card(title, body)
         b.setCheckable(True)
-        b.setMinimumHeight(84)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setText(f"{title}\n\n{body}")
-        b.setFont(hud_font(7))
         b.clicked.connect(lambda _=0, v=value: self._set_mode(v))
         b.setProperty("modeValue", value)
         return b
@@ -292,6 +333,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         for card in (self._card_gemini, self._card_local, self._card_realtime):
             on = card.property("modeValue") == self._mode
             card.setChecked(on)
+            card.paint_words(C.TEXT if on else C.TEXT_DIM)
             card.setStyleSheet(f"""
                 QPushButton {{
                     text-align: left; padding: 10px 12px;

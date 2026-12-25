@@ -31,7 +31,7 @@ def _wake(tmp):
     root = tmp / "vosk" / w.MODEL_NAME
     for part in ("am/final.mdl", "conf/model.conf", "graph/Gr.fst"):
         (root / part).parent.mkdir(parents=True, exist_ok=True)
-        (root / part).write_text("x")
+        (root / part).write_text("x", encoding="utf-8")
     phrase = list(w.KEYPHRASES)[0]
 
     class Rec:
@@ -87,6 +87,79 @@ def _ptt(_tmp):
     return True, "basınca dinledi, bırakınca sustu, kapanınca açık kalmadı"
 
 
+class Listener:
+    """A Live model that hears in its own way: `hears(sentence)` is (what it writes, what it understood, does it cut in?)."""
+
+    def __init__(self, clips, hears):
+        self.clips, self.hears, self.n, self.got, self.out = clips, hears, 0, 0, None
+
+    async def __aenter__(self):
+        import asyncio
+        self.out = asyncio.Queue()
+        return self
+
+    async def __aexit__(self, *_a):
+        return False
+
+    def _say(self, **kw):
+        from types import SimpleNamespace as S
+        sc = S(input_transcription=S(text=kw.get("wrote", "")), output_transcription=S(text=kw.get("said", "")), turn_complete=kw.get("turn", False))
+        call = [S(id="1", name="gorev", args={"is": kw["took"]})] if kw.get("took") else None
+        self.out.put_nowait(S(server_content=sc, tool_call=S(function_calls=call) if call else None))
+
+    async def send_realtime_input(self, audio):
+        from core import hearing
+        if not any(audio.data):                          # the quiet after a sentence
+            return
+        self.got += len(audio.data)
+        wrote, took, cuts = self.hears(hearing.SENTENCES[self.n])
+        whole = len(self.clips[self.n])
+        if self.got >= (whole // 4 if cuts else whole) and self.got - len(audio.data) < (whole // 4 if cuts else whole):
+            self._say(wrote=wrote)
+            if took:
+                self._say(took=took)
+                self._say(said="tamam")
+            self._say(turn=True)
+        if self.got >= whole:
+            self.n, self.got = self.n + 1, 0
+
+    async def send_tool_response(self, function_responses):
+        pass
+
+    async def receive(self):
+        while True:
+            yield await self.out.get()
+
+
+@trial("hearing", "sahte modeller ve okuma")
+def _hearing(_tmp):
+    """Four stand-in models hear the same reading: one well, one cutting in, one writing other words, one shut."""
+    import types
+    from core import gemini, hearing
+    clips = [b"\x01\x02" * 6000] * len(hearing.SENTENCES)
+    a, b, c, d = gemini.LIVE_MODELS
+    ways = {a: lambda s: (s[:12], s[:12], True), b: lambda s: ("la patata", "bir şey", False), c: lambda s: (s, s, False)}
+
+    def connect(model):
+        if model == d:
+            raise RuntimeError("404 model not found")
+        return Listener(clips, ways[model])
+    seen, again = [], []
+    player = types.SimpleNamespace(lend_mic=lambda _f: None, show_content=lambda _t, text: seen.append(text), write_log=lambda _t: None, hear_again=lambda: again.append(1))
+    need(gemini.live_model() == a, "baştaki model değişmiş")
+    need(hearing.exam(player, clips=clips, connect=connect, wait=True) == "", "sınav başlamadı")
+    need(gemini.live_model() == c and again, f"en iyi anlayana geçmedi: {seen[-1]}")
+    need("sözü kesti" in seen[-1] and "kapalı" in seen[-1], f"sonuç eksik: {seen[-1]}")
+    need("gemini-4-live" in use("hearing", {"action": "status"}), "durum söylemedi")
+    with patch.object(hearing, "read_aloud", lambda _p, stop: stop.wait(5) and []):
+        need("[STARTED]" in use("hearing", {"action": "test"}, player), "araçla başlamadı")
+        need("durdurdum" in use("hearing", {"action": "stop"}), "araçla durmadı")
+        hearing._running["thread"].join(5)
+    use("hearing", {"action": "reset"})
+    need(gemini.live_model() == a, "eski sıraya dönmedi")
+    return True, "dört modelden en iyi anlayanı seçti ve ona geçti; kapalı olanı söyledi"
+
+
 @trial("voice_level")
 def _level(_tmp):
     from core import voice_level
@@ -101,25 +174,119 @@ def _level(_tmp):
     return True, "%100 → %80, gece modu açıldı ve kapandı"
 
 
+def _speech(seed: int, pitch: float, seconds: float, rate: int):
+    """Something that moves like talking: syllables with their own formants, a gliding pitch, short gaps. The same seed gives
+    the same words at any sample rate."""
+    import numpy as np
+    rng, out, done = np.random.default_rng(seed), [], 0.0
+    while done < seconds:
+        length, gap = rng.uniform(0.09, 0.22), rng.uniform(0.02, 0.09) if rng.random() < 0.8 else rng.uniform(0.15, 0.3)
+        formants, f0, glide = (rng.uniform(280, 850), rng.uniform(900, 2400), rng.uniform(2500, 3600)), pitch * rng.uniform(0.85, 1.2), rng.uniform(-0.15, 0.15)
+        t = np.arange(int(length * rate)) / rate
+        phase = 2 * np.pi * f0 * (t + glide * t * t / (2 * length))
+        x = sum(np.sin(k * phase) * sum(a * np.exp(-((k * f0 - f) / (90 + 0.06 * f)) ** 2) for a, f in zip((1, 0.6, 0.3), formants))
+                for k in range(1, int(6000 / f0)))
+        out += [x * np.hanning(len(t)) ** 0.4, np.zeros(int(gap * rate))]
+        done += length + gap
+    x = np.concatenate(out)[:int(seconds * rate)]
+    return x / np.abs(x).max()
+
+
+def talk_over(person_at: float = 0.0, loud: float = 1.0, delay: float = 0.3, seconds: float = 14.0, echo: float = 0.12,
+              quieter_until: float = 0.0, guard=None, start: float = 100.0, typing_at: float = 0.0, turned_up_at: float = 0.0):
+    """FRIDAY speaks for `seconds` out of a speaker into a room; from `person_at` on somebody else talks too, `loud` times as
+    loud as the echo; from `typing_at` somebody types that loud; at `turned_up_at` Windows turns the microphone up tenfold.
+    Returns the moments the guard would have stopped her."""
+    import numpy as np
+    from core.echo import EchoGuard
+    guard, rng = guard or EchoGuard(), np.random.default_rng(4)
+    ours, back = _speech(1, 210, seconds, 24000), _speech(1, 210, seconds, 16000)
+    room = rng.normal(size=4000) * np.exp(-np.arange(4000) / 600) * 0.12
+    room[0] = 1.0
+    back = np.convolve(back, room)[:len(back)] * echo
+    level = float(np.sqrt((back ** 2).mean()))
+    if quieter_until:
+        back[:int(quieter_until * 16000)] = 0.0                  # headphones, until they are pulled out
+    mic = np.concatenate([np.zeros(int(delay * 16000)), back])
+    if person_at:
+        other = _speech(9, 120, 3.0, 16000)
+        at = int(person_at * 16000)
+        other = other[:len(mic) - at]
+        mic[at:at + len(other)] += other * level / float(np.sqrt((other ** 2).mean())) * loud
+    if typing_at:
+        t = typing_at
+        while t < len(mic) / 16000 - 0.2:
+            at, key = int(t * 16000), rng.normal(size=1600) * np.exp(-np.arange(1600) / rng.uniform(60, 160))
+            mic[at:at + 1600] += key * level * loud * 2.5 * rng.uniform(0.6, 1.2)
+            t += rng.uniform(0.09, 0.26)
+    mic += rng.normal(size=len(mic)) * 0.001
+    if turned_up_at:
+        mic *= 0.1
+        mic[int(turned_up_at * 16000):] *= 10
+    out16, mic16 = (ours * 0.5 * 32767).astype(np.int16), (np.clip(mic, -1, 1) * 32767).astype(np.int16)
+    events = [(max(0.0, i / 24000 - 0.2), 0, i) for i in range(0, len(out16), 2400)]         # the device is fed ahead
+    events += [((i + 1024) / 16000 + rng.random() * 0.03, 1, i) for i in range(0, len(mic16) - 1024, 1024)]
+    stops = []
+    for t, kind, i in sorted(events):
+        if kind == 0:
+            guard.note_output(out16[i:i + 2400], 24000, start + t)
+        elif guard.cutting_in(guard.is_user_speech(mic16[i:i + 1024], 16000, 1.0, start + t)) == "yes":
+            stops.append(round(t, 2))
+    return stops
+
+
 @trial("echo", "üretilmiş ses")
-def _echo(_tmp):
-    """FRIDAY's own sentence coming back from the speaker is ignored; another voice on top of it is heard."""
-    from core.echo import EchoGuard, band_energies
-    need(band_energies(_tone((3000.0,)), 16000).argmax() != band_energies(_tone((300.0,)), 16000).argmax(), "ses bantları ayrılmıyor")
-    g, own, other, t = EchoGuard(), 0, 0, 100.0
-    for i in range(60):
-        out = _tone((300.0, 1300.0), start=i * 0.064, rate=24000)
-        g.note_output(out, 24000, 0.5, when=t)
-        mic = _tone((300.0, 1300.0), start=i * 0.064)
-        own += g.is_user_speech(mic, 16000, 0.3, when=t + 0.02)
-        t += 0.064
-    for i in range(12):
-        g.note_output(_tone((300.0, 1300.0), rate=24000), 24000, 0.5, when=t)
-        other += g.is_user_speech(_tone((500.0, 2200.0, 4300.0)), 16000, 0.4, when=t + 0.02)
-        t += 0.064
-    need(own == 0, f"kendi sesini {own} kez kullanıcı sandı")
-    need(other >= 10, f"araya giren sesi duymadı ({other}/12)")
-    return True, "kendi sesi 60/60 yok sayıldı, araya giren ses duyuldu"
+def _echo(tmp):
+    """FRIDAY's own sentence coming back from the speaker is ignored; another voice on top of it stops her."""
+    alone = talk_over()
+    need(not alone, f"kendi sesini kullanıcı sandı ({alone[:3]}. saniyede)")
+    stops = talk_over(person_at=8.0, loud=1.5)
+    need(stops and 8.0 < stops[0] < 9.2, f"üstüne konuşulunca susmadı ({stops[:3] or 'hiç'})")
+    from core import echo
+    from core.echo import EchoGuard
+    learned, fresh = EchoGuard(), EchoGuard()
+    talk_over(guard=learned)
+    with patch.object(echo, "_rooms_file", lambda: tmp / "odalar.json"):            # kept on disk, and only for this microphone, speaker and loudness
+        need(echo.keep_room("mikrofon|hoparlör", 40, learned), "odayı kaydetmedi")
+        need(echo.known_room("mikrofon|hoparlör", 80) is None and echo.known_room("mikrofon|kulaklık", 40) is None, "başka hoparlörü aynı oda sandı")
+        kept = echo.known_room("mikrofon|hoparlör", 42)
+    need(kept and fresh.begin_with(kept), "öğrendiği odayı hatırlamadı")
+    first = talk_over(person_at=1.0, loud=1.5, seconds=6, guard=fresh, start=500.0)
+    need(first and 1.0 < first[0] < 2.0, f"tanıdığı odada ilk cümlesi kesilemedi ({first[:3] or 'hiç'})")
+    typed = talk_over(typing_at=6.0, loud=1.5)
+    need(not typed, f"yanında yazı yazılınca susuyor ({typed[:4]}. saniyede)")
+    up = talk_over(turned_up_at=6.0)
+    need(not up, f"mikrofon kendini açınca kendi sesini kullanıcı sandı ({up[:3]}. saniyede)")
+    return True, (f"14 saniye kendi yankısında susmadı, yanında yazı yazılınca da, mikrofon kendini açınca da; üstüne konuşulunca {stops[0] - 8.0:.1f} saniyede sustu; "
+                  f"yeniden açılınca ilk cümlesi {first[0] - 1.0:.1f} saniyede kesildi")
+
+
+@trial("snap", "kayıtlı şıklatma sesleri")
+def _snap(_tmp):
+    """Asleep, she does not wake for typing or for people talking, and does for every one of four real finger snaps."""
+    from pathlib import Path
+
+    import numpy as np
+
+    from core.snap_wake import SnapDetector
+    rng, snaps = np.random.default_rng(2), np.load(Path(__file__).with_name("snaps.npy")).astype(float) / 20000
+
+    def woken(sound):
+        ear, z = SnapDetector(16000), np.clip(sound, -32768, 32767).astype(np.int16)
+        return sum(ear.feed(z[i:i + 1024]) for i in range(0, len(z), 1024))
+    room = rng.normal(size=160000) * 20
+    typing, t = room.copy(), 0.5
+    while t < 9.5:
+        at, key = int(t * 16000), rng.normal(size=1600) * np.exp(-np.arange(1600) / rng.uniform(60, 160))
+        typing[at:at + len(key)] += (key / np.abs(key).max() * 9000)[:len(typing) - at]
+        t += rng.uniform(0.09, 0.3)
+    need(not woken(typing), "yanında yazı yazılınca uyandı")
+    need(not woken(room + _speech(9, 120, 10.0, 16000) * 12000), "yanında konuşulunca uyandı")
+    for n, snap in enumerate(snaps, 1):
+        sound = room[:48000].copy()
+        sound[16000:16000 + len(snap)] += snap * 6000
+        need(woken(sound) == 1, f"{n}. şıklatma duyulmadı")
+    return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı"
 
 
 @trial("whisper", "sahte ses modeli")

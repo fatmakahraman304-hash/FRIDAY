@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen, QPixmap, QPainterPath
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkDiskCache, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
-from gui.style import px_font
+from gui.style import btn_css, px_font
 from gui.theme import C
 
 USER_AGENT = b"FridayMap/1.0 (+https://github.com/fatmakahraman304-hash/JARV-S)"
@@ -221,9 +221,11 @@ class LocationPanel(QWidget):
         layout.addWidget(self.map, 1)
         self.locate = QPushButton("Konumumu bul")
         self.locate.setFont(px_font(11))
+        self.locate.setStyleSheet(btn_css("dim", align="center"))
+        self.locate.setMinimumHeight(28)                      # a low window squeezed it to a line with no words on it
         self.locate.clicked.connect(self.refresh)
         layout.addWidget(self.locate)
-        self.status = QLabel("Konumumu bul düğmesi IP adresini ipwho.is ile paylaşır ve OpenStreetMap haritasını yükler.")
+        self.status = QLabel("“Bul” IP adresini ipwho.is'e gönderir, haritayı OpenStreetMap'ten alır.")
         self.status.setWordWrap(True)
         self.status.setFont(px_font(10))
         self.status.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")

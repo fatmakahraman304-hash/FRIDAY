@@ -24,8 +24,8 @@ def _day(text) -> date | None:
 
 def load() -> list[dict]:
     from core import statefile
-    return [{**h, "days": sorted({d for d in h.get("days") or [] if _day(d)}), "week": min(7, max(1, int(h.get("week") or 7)))}
-            for h in statefile.read(_path(), []) if isinstance(h, dict) and h.get("name")]
+    return [{**h, "days": sorted({d for d in h["days"] if _day(d)}), "week": min(7, max(1, h["week"] or 7))}
+            for h in statefile.read(_path(), [], [{"name": statefile.Must(""), "week": 7, "days": [""]}])]
 
 
 def save(items: list[dict]) -> None:
@@ -38,6 +38,9 @@ def named(items: list[dict], name: str) -> dict | None:
     q = fold(name).strip()
     exact = [h for h in items if fold(h["name"]) == q]
     near = [h for h in items if q and (q in fold(h["name"]) or fold(h["name"]) in q)]
+    if not near:
+        from core.turkish import pick
+        near = pick(name, items, lambda h: h["name"]) if q else []              # "suyu" for "su iç", "sporu" for "spor yap"
     return exact[0] if exact else near[0] if len(near) == 1 else None
 
 

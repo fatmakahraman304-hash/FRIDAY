@@ -5,11 +5,11 @@ PLUGIN = {
     "name": "special_days",
     "description": (
         "Her yıl tekrarlanan günler (doğum günü, yıldönümü, yenileme günü), bütün cihazlarda aynı liste: 'annemin doğum günü 14 Mart' → add; 'yaklaşan önemli günler', "
-        "'babamın doğum günü ne zaman' → list; 'onu listeden çıkar' → remove. Bir hafta önce, bir gün önce ve o gün kendin hatırlatırsın. date: AA-GG, yıl biliniyorsa YYYY-AA-GG. "
+        "'babamın doğum günü ne zaman' → list; 'onu listeden çıkar' → remove; 'takvimime ekle' → calendar (.ics dosyası). Bir hafta önce, bir gün önce ve o gün kendin hatırlatırsın. date: AA-GG, yıl biliniyorsa YYYY-AA-GG. "
         "Bir kerelik teslim için deadlines, saatli hatırlatma için reminder."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "add | list | remove"},
+        "action": {"type": "STRING", "description": "add | list | remove | calendar"},
         "name": {"type": "STRING", "description": "Kimin / neyin günü: 'annemin doğum günü'"},
         "date": {"type": "STRING", "description": "add: AA-GG ya da YYYY-AA-GG"},
     }, "required": ["action"]},
@@ -40,12 +40,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             mm.remember(yearly.PREFIX + old, yearly.text_of(when), "notes")
             day = yearly.next_day(when, today)
             return f"Yazıldı: {old}, {say_day(day)} ({left(day, today)}). Yaklaşınca söylerim."
-        if action not in ("list", "remove"):
-            return "add, list ya da remove."
+        if action not in ("list", "remove", "calendar"):
+            return "add, list, remove ya da calendar."
         if not items:
             return "Kayıtlı önemli gün yok."
-        hits = [e for e in items if _fold(name) in _fold(e[0])] if name else items
-        hits = [e for e in hits if _fold(e[0]) == _fold(name)] or hits
+        if action == "calendar":
+            from core import calendar_file as cf
+            return cf.hand_out([cf.Event(n, d, repeat="FREQ=YEARLY", alarm=900) for n, d, _y in items], "Önemli günler")
+        from core.turkish import pick
+        hits = pick(name, items, lambda e: e[0])
         if not hits:
             return "Bu adla bir gün bulamadım. Kayıtlı olanlar: " + ", ".join(e[0] for e in items) + "."
         if action == "list":

@@ -31,11 +31,8 @@ def _get_api_key() -> str:
     return read_config(path)["gemini_api_key"]
     
 def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
+    from core import places
+    return places.known("desktop")                 # OneDrive may have moved it
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  REMOVED: the generated-code path
@@ -138,11 +135,8 @@ def _keep_dir() -> Path:
     It lands beside the user's pictures rather than in the project, so it is
     somewhere they would look.
     """
-    pictures = Path.home() / "Pictures"
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_PICTURES_DIR", "")
-        if xdg and Path(xdg).is_dir():
-            pictures = Path(xdg)
+    from core import places
+    pictures = places.known("pictures")
     base = pictures if pictures.is_dir() else _get_base_dir() / "config"
     keep = base / "FRIDAY Wallpapers"
     keep.mkdir(parents=True, exist_ok=True)
@@ -168,16 +162,14 @@ def _prepare(path: Path) -> tuple[Path | None, str]:
     if _OS != "Windows" or path.suffix.lower() in _WIN_NATIVE:
         return path, ""
     try:
-        from PIL import Image
+        target = _keep_dir() / f"{path.stem}.jpg"
+        from core import pictures
+        pictures.save(pictures.flat(pictures.load(path)), target, quality=95)
+        return target, ""
     except ImportError:
         return None, (f"Windows cannot use a {path.suffix} image as a wallpaper "
                       f"and Pillow is not installed to convert it - "
                       f"run: pip install pillow")
-    try:
-        target = _keep_dir() / f"{path.stem}.jpg"
-        with Image.open(path) as img:
-            img.convert("RGB").save(target, "JPEG", quality=95)
-        return target, ""
     except Exception as e:                                  # noqa: BLE001
         return None, f"the {path.suffix} image could not be converted: {e}"
 

@@ -66,7 +66,15 @@ def _smart(_tmp):
         sh.run_due_timers(time.time() + 31 * 60)
         need(house.s["light.salon"][1] == "off", "zamanı gelince kapanmadı")
         need("Cancelled" in use("smart_home", {"action": "cancel_timers"}), "zamanlayıcılar iptal edilemedi")
-    return True, "ışık, parlaklık, klima, priz, perde, sahne yapıldı ve cihazdan okundu; tepkisiz cihaz söylendi"
+        house.s["light.garaj"] = ("Garaj Lambası", "on", {})
+        house.s["light.mutfak"] = ("Mutfak Lambası", "on", {})
+        use("smart_home", {"action": "off", "target": "garajdaki bütün ışıkları"})
+        need((house.s["light.garaj"][1], house.s["light.mutfak"][1]) == ("off", "on"), "garajın ışığı söylendi, bütün ev karardı")
+        use("smart_home", {"action": "off", "target": "mutfağın ışığını"})
+        need(house.s["light.mutfak"][1] == "off", "'mutfağın ışığını' lamba bulunmadı")
+        use("smart_home", {"action": "on", "target": "evdeki ışıkları"})
+        need(all(house.s[k][1] == "on" for k in ("light.garaj", "light.mutfak", "light.salon")), "'evdeki ışıklar' bütün evi açmadı")
+    return True, "ışık, parlaklık, klima, priz, perde, sahne yapıldı ve cihazdan okundu; oda adları söylendiği gibi anlaşıldı; tepkisiz cihaz söylendi"
 
 
 @trial("wiz", "sahte WiZ ampul")
@@ -105,9 +113,18 @@ def _wiz(_tmp):
             done = use("wiz_light", {"action": "brightness", "brightness": 30, "ip": "192.168.1.5"}, Screen())
             need(state["dimming"] == 30 and "doğrulandı" in done, f"parlaklık: {done}")
             need("özel yerel" in use("wiz_light", {"action": "on", "ip": "8.8.8.8"}), "internet adresine komut gönderilebiliyor")
+            use("wiz_light", {"action": "name", "light": "masa lambası"}, Screen())
+            for action, extra, want in (("color", {"color": "maviye", "light": "masayı"}, {"r": 0, "b": 255}), ("dimmer", {}, {"dimming": 10}), ("brighter", {"brightness": 40}, {"dimming": 50}),
+                                        ("work", {}, {"dimming": 100, "temp": 4600}), ("relax", {}, {"dimming": 45})):
+                said = use("wiz_light", {"action": action, **extra}, Screen())
+                need("doğrulandı" in said and all(state.get(k) == v for k, v in want.items()), f"{action}: {said} {state}")
+            need("mutfak" in use("wiz_light", {"action": "off", "light": "mutfak"}, Screen()) and state["state"], "olmayan ampul yerine başkası söndü")
+            from core import undo
+            undo.undo_last()
+            need(state["dimming"] == 100, f"geri al eski ışığı getirmedi: {state}")
     finally:
         bulb.close()
-    return True, "ampul bulundu, %30'a ayarlandı ve geri okundu; ev dışı adres reddedildi"
+    return True, "ampul bulundu, adı verildi; parlaklık, renk ve sahneler ayarlandı, geri okundu, geri alındı; ev dışı adres reddedildi"
 
 
 @trial("home_alerts")
@@ -202,7 +219,10 @@ def _tv(_tmp):
         end = time.monotonic() + 3
         while len(sent) < 3 and time.monotonic() < end:
             time.sleep(0.02)
-        need("internet adresi" in use("tv_screen", {"action": "image", "value": "C:/gizli.jpg"}, Screen()), "yerel dosya TV'ye açıldı")
+        need("bulamadım" in use("tv_screen", {"action": "image", "value": "C:/gizli.jpg"}, Screen()), "olmayan resim TV'ye açıldı")
+        secret = _tmp / "sifreler.txt"
+        secret.write_text("x", encoding="utf-8")
+        need("resim değil" in use("tv_screen", {"action": "image", "value": str(secret)}, Screen()), "resim olmayan dosya TV'ye açıldı")
     need(sent == [("text", "Yemek hazır"), ("image", "https://ornek.test/a.jpg"), ("video", "abcdefghijk", "Boğaz")], f"TV'ye giden: {sent}")
     return True, "yazı, resim ve video TV'ye doğru gitti"
 

@@ -22,7 +22,8 @@ import time
 import traceback
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QWidget
+from PyQt6.QtGui import QFontDatabase
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, QWidget
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 STEP = 0.35                                        # seconds to let an opening/closing settle
@@ -72,6 +73,24 @@ def changes(before, after) -> list[str]:
 
 CLOSE_TEXTS = {"✕", "×", "x", "kapat", "geri", "← geri", "geri dön", "core’a dön", "core'a dön", "ana ekran",
                "vazgeç", "iptal", "close", "back", "← core", "çık", "ana ekrana dön", "kapat ×"}
+
+
+def cut_words(root) -> list[str]:
+    """Buttons narrower or flatter than their words, and texts taller than the place they were given, on this screen with its own
+    letters and scale: "ANA EKRAN" stood as "ANA EKRA" on a laptop. Nothing is said where there are no letters to measure with
+    (an unseen window on Windows)."""
+    if not QFontDatabase.families():
+        return []
+    out = []
+    for b in root.findChildren(QPushButton):
+        if b.isVisibleTo(root) and b.text().strip() and type(b).__name__ != "IconButton" and b.width() > 1:
+            words = max(b.fontMetrics().horizontalAdvance(line) for line in b.text().replace("&", "").split("\n"))
+            if words > b.width() - 2 or b.sizeHint().width() > b.width() + 2 and words > b.width() - 14 or b.height() < b.fontMetrics().height() - 1:
+                out.append(b.text().strip().replace("\n", " ")[:40])
+    for t in root.findChildren(QLabel):
+        if t.isVisibleTo(root) and t.wordWrap() and t.text().strip() and t.width() > 1 and t.heightForWidth(t.width()) > t.height() + t.fontMetrics().height() // 2:
+            out.append(" ".join(t.text().split())[:40])
+    return list(dict.fromkeys(out))
 
 
 def _fold(text: str) -> str:
@@ -146,7 +165,6 @@ def _press_escape(w, before):
     """Esc as a person presses it. While FRIDAY speaks, Esc first silences her (by design) — the audit's own
     voice test made her speak during the tour, so every panel looked as if Esc could not close it
     (21.12.2026, 19 warnings). The tour waits for her to finish; if she is still talking, it presses twice."""
-    from PyQt6.QtTest import QTest
     after = snapshot(w)
     new_windows = [t for t in after[2] - before[2]]
     target = new_windows[0] if new_windows else w
@@ -154,14 +172,37 @@ def _press_escape(w, before):
         if not _speaking(w):
             break
         pump(0.2)
-    target.activateWindow()
-    target.raise_()
-    pump(0.05)
     if _speaking(w) and target is w:
-        QTest.keyClick(target, Qt.Key.Key_Escape)       # 1st: stop speaking
+        _type(target, "Escape")                         # 1st: stop speaking
         pump(0.15)
         ESC_NOTES.append("FRIDAY konuşuyordu: ilk Esc susturdu, ikinci Esc kapattı")
-    QTest.keyClick(target, Qt.Key.Key_Escape)
+    _type(target, "Escape")
+
+
+def _in_front(widget) -> bool:
+    """Bring a window to the front and say whether it really got there: Windows refuses while the owner types elsewhere."""
+    for _ in range(4):
+        if QApplication.activeWindow() is widget:
+            return True
+        widget.activateWindow()
+        widget.raise_()
+        pump(0.05)
+    return QApplication.activeWindow() is widget
+
+
+def _type(widget, sequence: str) -> None:
+    """A shortcut as a person types it. Qt delivers shortcuts only to the window in front; with the owner busy in another
+    program every shortcut looked cut off (23.12.2026: 3 errors and 11 warnings for keys that worked). Then the
+    shortcut that is bound to these keys is set off itself: one that is not there, or switched off, still fails."""
+    from PyQt6.QtGui import QKeySequence, QShortcut
+    from PyQt6.QtTest import QTest
+    keys = QKeySequence(sequence)
+    if not _in_front(widget):
+        bound = [s for s in widget.findChildren(QShortcut) if s.key() == keys and s.isEnabled()]
+        if len(bound) == 1:
+            bound[0].activated.emit()
+            return
+    QTest.keyClick(widget, keys[0].key(), keys[0].keyboardModifiers())
 
 
 def reset(w, base) -> None:
@@ -261,19 +302,14 @@ def _debate_window(w):
 
 
 def _keys(w, sequence: str):
-    from PyQt6.QtGui import QKeySequence
-    from PyQt6.QtTest import QTest
-    w.activateWindow()
-    w.raise_()
     pump(0.1)
-    combo = QKeySequence(sequence)[0]
-    QTest.keyClick(w, combo.key(), combo.keyboardModifiers())
+    _type(w, sequence)
 
 
 # ── the tour ─────────────────────────────────────────────────────────────────
 def try_entry(w, base, title, opener, button, expect_esc=True):
     methods = [M_OWN] + ([M_AGAIN] if button is not None else []) + ([M_ESC] if expect_esc else []) + [M_HOME]
-    results, opened_as, errors, notes = {}, "", [], []
+    results, opened_as, errors, notes, tight = {}, "", [], [], []
     for method in methods:
         reset(w, base)
         with _Errors() as caught:
@@ -281,8 +317,9 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
 
             def watch():
                 m = QApplication.activeModalWidget()
-                if m is None:
+                if m is None or modal:
                     return
+                timer.stop()
                 from PyQt6.QtTest import QTest
                 modal["w"] = m
                 QTest.keyClick(m, Qt.Key.Key_Escape)          # what a person does first
@@ -292,12 +329,15 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
                 if _visible(m):
                     modal["stuck"] = True
                     m.reject() if hasattr(m, "reject") else m.close()
-            QTimer.singleShot(700, watch)                 # a modal window would block the tour
+            timer = QTimer()                                 # a modal window would block the tour: looked for until it is there
+            timer.timeout.connect(watch)                     # (one look after 0.7 s missed a slow one: the audit stood still 109 s)
+            timer.start(500)
             try:
                 opener()
             except Exception as exc:
                 caught.items.append(f"{type(exc).__name__}: {exc}")
             pump(STEP)
+            timer.stop()
             if modal:
                 pump(0.5)
                 errors += caught.items
@@ -316,6 +356,9 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
                 return {"title": title, "status": FAIL, "detail": "Açılmadı: ekranda hiçbir şey değişmedi"
                         + (f" · hata: {caught.items[0][:160]}" if caught.items else ""),
                         "fix": "Bu düğmenin/komutun bağlantısı kopuk; ekran görüntüsünü gönder."}
+            if not opened_as and (tight := cut_words(w)):
+                pump(0.4)                                      # not while it is still growing to its size
+                tight = [t for t in cut_words(w) if t in tight]
             opened_as = opened_as or ", ".join(dict.fromkeys(opened))
             try:
                 if method == M_OWN:
@@ -354,8 +397,10 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
     elif failed or results.get(M_OWN) is None:
         status = WARN
     else:
-        status = OK
-    fix = ""
+        status = WARN if tight else OK
+    if tight:
+        detail += " · sığmayan yazı: " + ", ".join(f"“{t}”" for t in tight[:4])
+    fix = "Pencereyi büyütünce okunur; ekran görüntüsünü gönder." if tight else ""
     if failed:
         fix = "Şimdilik açık kalırsa Ana ekran düğmesi (ev simgesi) her şeyi kapatır. Ekran görüntüsünü gönder; düzeltilecek."
     return {"title": title, "status": status, "detail": detail, "fix": fix}

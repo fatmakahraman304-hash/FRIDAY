@@ -111,9 +111,13 @@ WORKSPACE = BASE_DIR / "workspace"
 # the keyboard) are not "disabled" there, but absent.
 MANIFEST = (
     "core/__init__.py", "core/cloud.py", "core/swallowed.py", "core/action_loader.py", "core/confirm.py",
-    "core/gemini.py", "core/lazyimport.py", "core/outcome.py", "core/plugin_loader.py",
+    "core/gemini.py", "core/pictures.py", "core/archive.py", "core/lazyimport.py", "core/outcome.py", "core/plugin_loader.py", "core/turkish.py", "core/file_health.py",
     "core/identity.py", "core/retired_providers.py", "core/tls.py",
     "core/prompt.txt", "core/undo.py",
+    # what those call while they work: tests/test_cloud_body.py starts this body on its own and uses it
+    "core/one_load.py", "core/statefile.py", "core/shipped_code.py", "core/user_plugin_approval.py", "core/hold.py", "core/intent.py", "core/action_risk.py",
+    "core/provenance.py", "core/redact.py", "core/full_authority.py", "core/audit_mode.py", "core/activity.py", "core/tool_lessons.py", "core/free_models.py",
+    "core/library.py", "core/places.py", "core/office_text.py", "core/pdf_text.py", "core/page_text.py", "core/dxf_read.py", "core/workdays.py", "core/mail_read.py", "core/calendar_file.py", "core/geo_parcel.py", "core/epub_read.py", "core/file_kinds.py", "core/office_read.py", "core/ole_read.py", "core/formula.py", "core/table.py", "core/tasks/encrypted_records.py",
     # the engines both bodies run
     "core/tasks/__init__.py", "core/tasks/agents.py", "core/tasks/brain.py",
     "core/tasks/desktop.py", "core/tasks/engine.py", "core/tasks/research.py",
@@ -491,7 +495,7 @@ def user_now() -> datetime:
 # is still worth having; a daily one from yesterday is not. Handed to the
 # routine engine as its grace_fn, so the server goes on judging lateness by
 # the rule, as it always has, rather than by the kind of routine.
-_RULE_GRACE = {"once": 6 * 3600, "weekly": 2 * 3600, "monthly": 6 * 3600}
+_RULE_GRACE = {"once": 6 * 3600, "weekly": 2 * 3600, "monthly": 6 * 3600, "nth": 6 * 3600, "every": 6 * 3600, "yearly": 6 * 3600}
 _BRIEF_GRACE_MIN = 45
 
 
@@ -1100,6 +1104,7 @@ _DECLS = [
                     "(for example: summarise the news). WHEN, exactly one of: at 'YYYY-MM-DD HH:MM' "
                     "(once) | time 'HH:MM' + optional days (repeats; days are numbers 1=Mon…7=Sun; "
                     "none = every day; weekdays = [1,2,3,4,5]) | monthly_day 1-31 + time | "
+                    "repeat + time (as said: 'iki haftada bir salı', 'her ayın ilk pazartesi', 'her yıl 4 mayıs') | "
                     "every_minutes N + optional between 'HH:MM-HH:MM' + optional days. Times are the "
                     "user's local time. list shows ids and next times; remove by id.",
      "parameters": {"type": "OBJECT", "properties": {
@@ -1107,7 +1112,7 @@ _DECLS = [
          "reminder": {"type": "STRING"}, "task": {"type": "STRING"},
          "at": {"type": "STRING"}, "time": {"type": "STRING"},
          "days": {"type": "ARRAY", "items": {"type": "INTEGER"}},
-         "monthly_day": {"type": "INTEGER"}, "every_minutes": {"type": "INTEGER"},
+         "monthly_day": {"type": "INTEGER"}, "every_minutes": {"type": "INTEGER"}, "repeat": {"type": "STRING"},
          "between": {"type": "STRING"}, "id": {"type": "STRING"}},
          "required": ["action"]}},
     {"name": "briefing",
@@ -2849,7 +2854,7 @@ def install(port: int, host: str) -> None:
                            "or a package from REQUIREMENTS.")
 
     _say("▶ Service")
-    Path(f"/etc/systemd/system/{SERVICE}.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest))
+    Path(f"/etc/systemd/system/{SERVICE}.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest), encoding="utf-8")
     _sh("systemctl", "daemon-reload")
     _sh("systemctl", "enable", SERVICE, capture_output=True)
     _sh("systemctl", "restart", SERVICE)

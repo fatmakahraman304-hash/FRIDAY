@@ -113,7 +113,7 @@ def elements(plan: dict) -> dict:
                 "external": bool(w.side), "line": w, "thickness": w.t, "z": f.z, "height": b.wall_h,
                 "outline": _ccw(outline) if outline else None, "pieces": _wall_pieces(w, b.wall_h),
                 "openings": [{"kind": o.kind, "u": o.u, "width": o.width, "bottom": o.bottom, "height": o.height,
-                              "flip": o.flip}
+                              "flip": o.flip, "leaf": o.leaf, "side": o.side or (-1 if w.side else 1)}
                              for o in w.openings]})
         for r in f.rooms:
             x0, y0, x1, y1 = (float(v) for v in r["rect"])
@@ -147,7 +147,7 @@ def elements(plan: dict) -> dict:
                 if l["kind"] in ("cove", "linear"):
                     continue
                 low = l["kind"] in ("mirror", "wall")
-                point(l["at"], 0.3, 0.3 if not low else 0.1, f.z + (2.1 if low else b.wall_h - (0.6 if l["kind"] == "pendant" else 0.05)),
+                point(l["at"], 0.3, 0.3 if not low else 0.1, f.z + (l.get("z", 2.1) if low else b.wall_h - (0.6 if l["kind"] == "pendant" else 0.05)),
                       0.05 if not low else 0.15, ai.LIGHT_SYMBOL.get(l["kind"], "Armatür"), "light", l["kind"])
             for o in sv["outlets"]:
                 point(o["at"], 0.08, 0.08, f.z + o.get("h", 0.4), 0.08,
@@ -206,6 +206,8 @@ def _glass_and_doors(e):
         for w in st["walls"]:
             line = w["line"]
             for o in w["openings"]:
+                if o["leaf"] == "none":
+                    continue
                 kind = "CAM" if o["kind"] == "window" else "KAPI"
                 thick = 0.04
                 p = [line.point(o["u"] - o["width"] / 2, -thick / 2), line.point(o["u"] + o["width"] / 2, -thick / 2),
@@ -416,6 +418,16 @@ def _f(v):
     return f"{float(v):.6f}"
 
 
+def _door_operation(o) -> str:
+    """How an IFC door opens, seen in the direction it opens to: hinges on the left or on the right."""
+    right = bool(o["flip"]) != (o["side"] > 0)                 # hinged at the start of the wall; seen from its other side that is the right
+    if o["leaf"] == "double" or (o["kind"] == "entrance" and o["width"] > 1.2):
+        return "DOUBLE_DOOR_SINGLE_SWING"
+    if o["leaf"] == "slide":
+        return f"SLIDING_TO_{'LEFT' if right else 'RIGHT'}"
+    return f"SINGLE_SWING_{'RIGHT' if right else 'LEFT'}"
+
+
 def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
     e = elements(plan)
     b = e["b"]
@@ -476,7 +488,7 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
 
     def element(entity, name, pl, items, kind, extra=""):
         style(kind, items)
-        return x.add(f"{entity}('{ifc_guid()}',{hist},{_s(name)},$,$,{pl},{shape(items)},$" + extra + ")")
+        return x.add(f"{entity}('{ifc_guid()}',{hist},{_s(name)},$,{_s(name) if '.USERDEFINED.' in extra else '$'},{pl},{shape(items)},$" + extra + ")")       # a type of its own must be named
 
     def props(obj, pset, values):
         ps = []
@@ -532,6 +544,8 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
                 opening = x.add(f"IFCOPENINGELEMENT('{ifc_guid()}',{hist},'Boşluk',$,$,{op_pl},"
                                 f"{shape([extrusion(_ccw(p), local(w['z']) + o['bottom'], o['height'])])},$,.OPENING.)")
                 x.add(f"IFCRELVOIDSELEMENT('{ifc_guid()}',{hist},$,$,{wall},{opening})")
+                if o["leaf"] == "none":                                    # an open passage: a hole in the wall, no door in it
+                    continue
                 pane = [line.point(o["u"] - o["width"] / 2, -0.03), line.point(o["u"] + o["width"] / 2, -0.03),
                         line.point(o["u"] + o["width"] / 2, 0.03), line.point(o["u"] - o["width"] / 2, 0.03)]
                 fill_pl = placement(op_pl)
@@ -542,7 +556,7 @@ def write_ifc(plan: dict, path: Path, author: str = "") -> Path:
                 else:
                     label = {"entrance": "Giriş kapısı", "balcony": "Balkon kapısı"}.get(o["kind"], "Kapı")
                     fill = element("IFCDOOR", label, fill_pl, [solid], "KAPI",
-                                   f",{_f(o['height'])},{_f(o['width'])},.DOOR.,.SINGLE_SWING_{'RIGHT' if o.get('flip') else 'LEFT'}.,$")
+                                   f",{_f(o['height'])},{_f(o['width'])},.DOOR.,.{_door_operation(o)}.,$")
                 x.add(f"IFCRELFILLSELEMENT('{ifc_guid()}',{hist},$,$,{opening},{fill})")
                 contained.append(fill)
         if st["stairs"]:
@@ -634,12 +648,13 @@ def verify(path: Path) -> tuple[bool, str]:
         if ext == ".dxf":
             text = path.read_bytes().decode("cp1254", errors="replace")
             ents = text.count("\n0\nLINE") + text.count("\n0\nPOLYLINE") + text.count("\n0\n3DFACE") \
-                + text.count("\n0\nTEXT") + text.count("\n0\nSOLID") + text.count("\n0\nLWPOLYLINE")
+                + text.count("\n0\nTEXT") + text.count("\n0\nSOLID") + text.count("\n0\nLWPOLYLINE") + text.count("\n0\nDIMENSION")
             ok = "ENTITIES" in text and text.rstrip().endswith("EOF") and ents > 0
             return ok, f"{path.name}: {ents} çizim nesnesi" + ("" if ok else " — dosya eksik bitmiş")
         if ext == ".pdf":
             data = path.read_bytes()
-            pages = data.count(b"/Type /Page") - data.count(b"/Type /Pages")
+            counts = __import__("re").findall(rb"/Count (\d+)", data)       # each sheet added writes the whole page tree again: the last one stands
+            pages = int(counts[-1]) if counts else 0
             ok = data.startswith(b"%PDF") and b"%%EOF" in data[-1024:] and pages > 0
             return ok, f"{path.name}: {pages} sayfa"
         if ext in (".png", ".jpg", ".jpeg"):

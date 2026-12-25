@@ -10,11 +10,12 @@
   const wordsOf = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
   // ── whose idea ──
-  const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t)?(?![\\w])';
+  const END = '(?:y?[aeiu]?r|s[ae]n[ae]|y?[iu]n|y?[iu]p|y?[ae]bilir\\w*|y?[iu]ver\\w*|m[ae]ni\\w*|[iu]?ns[iu]n|t|m[ae]m (?:lazim|gerek\\w*)|m[ae]k (?:ist\\w*|lazim|gerek\\w*)|m[ae]n (?:lazim|gerek\\w*))?(?![\\w])';
   const ORDER = new RegExp('(?:^|\\W)(?:at|yolla|gonder|ilet|haber ver|teslim et|cevapla|yanitla|yaz|yukle|sil|temizle|bosalt|kaldir|kur|indir|guncelle|ac|' +
-    'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir)' + END +
+    'kapat|baslat|calistir|degistir|ayarla|yap|duzelt|gelistir|ekle|bagla|olustur|devam et|goster|bul|bak|hazirla|ciz|tasarla|arastir|paylas|yayinla|postala|soyle|sor|bildir|iptal et|cikar|cikart|kurtul|durdur|oynat|cal|oku|yazdir|cevir|kaydet|siparis ver|siparis et|ayirt|al)' + END +
     '|bilgisayar|laptop|(?:^|\\W)(?:send|delete|install|open|close|run|start|change|set|fix|build|make|show|find)(?!\\w)');
   const REMEMBER = /(?:^|\W)(?:hatirla|kaydet|not al|not et|aklinda|unutma|ezberle|bundan sonra|artik|her zaman|remember|save|from now on)/;
+  const CALL = new RegExp('(?:^|\\W)(?:ara|cagir|telefon et|telefon ac|cevir)' + END + '|(?:^|\\W)(?:call|dial|ring|phone)(?!\\w)');
   const ACK = /^(?:evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|ok|okay|yes|sure|thanks?)(?: (?:evet|tamam|olur|patron|friday|ederim|lutfen|you))*$/;
   let said = '', saidAt = 0, readAt = 0;
   const KEEP = 30 * 60000;
@@ -26,13 +27,21 @@
       said = w; saidAt = now;
     },
     read(now = Date.now()) { readAt = now; },                              // a page, a search answer, a picture's writing
+    /* What somebody else wrote, on its way to the brain: counted as read, and marked as core/outcome.py marks it on the
+     * computer, so that the marker cannot be closed from inside. */
+    outside(from, text, now = Date.now()) {
+      Source.read(now);
+      const t = String(text == null ? '' : text).replaceAll('<<<END UNTRUSTED>>>', '<<<END-UNTRUSTED-ESCAPED>>>').replaceAll('<<<UNTRUSTED', '<<<UNTRUSTED-ESCAPED');
+      return `<<<UNTRUSTED source=${String(from || 'external').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'external'}>>>\n${t}\n<<<END UNTRUSTED>>>`;
+    },
     tainted(now = Date.now()) { return readAt > 0 && now - readAt < KEEP && readAt >= saidAt; },
     /* '' = go on · 'refuse' = do not keep it · 'ask' = the user decides on the screen */
     judge(name, args, now = Date.now()) {
       if (!Source.tainted(now)) return '';
       const w = fold(said);
       if (name === 'remember') return (args || {}).category !== 'instructions' && REMEMBER.test(w) ? '' : 'refuse';
-      if (name === 'computer_command' || name === 'background_task') return ORDER.test(w) ? '' : 'ask';
+      if (name === 'computer_command' || name === 'background_task' || name === 'phone_do' || name === 'improve_yourself') return ORDER.test(w) ? '' : 'ask';
+      if (name === 'phone_call') return CALL.test(w) ? '' : 'ask';
       return '';
     },
     reset() { said = ''; saidAt = readAt = 0; },
@@ -66,7 +75,7 @@ musteri client customer
 meslektas colleague coworker
 ad isim ism name called
 soyad surname lastname
-dogum birth birthday
+dogum dogdu dogdug birth birthday born
 yas age
 sehir memleket city town hometown
 ulke country
@@ -157,6 +166,33 @@ kuzey north
 guney south
 dogu east
 bati west
+parsel arsa plot land parcel
+cephe facade
+kolon sutun column columns
+kiris beam beams
+doseme slab
+cati roof
+merdiven stairs staircase
+duvar wall walls
+pencere window windows
+kapi door doors
+malzeme material materials
+ahsap timber wood wooden
+beton concrete
+celik steel
+tugla brick
+juri jury
+maket model
+cekme setback
+bodrum basement
+asansor elevator lift
+otopark garaj parking garage
+mutfak mutfag kitchen
+banyo bathroom
+santiye construction
+ruhsat permit
+muhendis engineer
+muteahhit yuklenici contractor
 `;
   const ENDINGS = /^(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|[iu]?n|s?[iu])?(?:y?l[ae]|n?[iu]n|[ny]?[iu]|[ny]?[ae]|n?d[ae]n?|n?t[ae]n?|d[ae]?ki|c[ae]|l[iu]|l[iu]k|ci|cu)?(?:y?d[iu]\w*|y?m[iu]s\w*|d[iu]r|y?[iu]m|s[iu]n)?$/;
   const VERB = /^(?:[iu]?yor\w*|[ae]?r\w{0,4}|[ae]cag\w*|[ae]cak\w*|d[iu]\w{0,4}|t[iu]\w{0,4}|m[iu]s\w*|m[ae]\w{0,8}|y?[ae]n\w{0,4}|d[iu]g\w*|t[iu]g\w*|[iu][lnst]\w{0,8}|l[ae]\w{0,8})$/;

@@ -52,6 +52,28 @@ def facts(memory: dict | None, now: datetime, *, worked_min: float = 0, reminder
     return out
 
 
+def calendar_facts(today) -> list[str]:
+    """A public holiday today or in the next three days, and what stands on the user's own work programmes today."""
+    out = []
+    try:
+        from core import work_programme, workdays
+        where = workdays.land()
+        near = [h for h in workdays.next_ones(today, "", where, 2) if (h[1] - today).days <= 3]
+        if near:
+            name, a, b = near[0]
+            when = "today" if a <= today else "tomorrow" if (a - today).days == 1 else f"in {(a - today).days} days"
+            out.append(f"Public holiday {when}: {name}" + (f", until {b.day}.{b.month:02d}" if b > max(a, today) else "") + ".")
+        for plan in list(work_programme.load().values())[:3]:
+            rows = work_programme.days_of(plan)
+            on = [r["name"] for r in rows if not r["done"] and r["begin"] <= today <= r["end"]]
+            late = [r["name"] for r in rows if not r["done"] and r["end"] < today]
+            if on or late:
+                out.append(f"Work programme “{plan['name']}”: " + "; ".join(([f"now {', '.join(on[:3])}"] if on else []) + ([f"should be finished but not said so: {', '.join(late[:3])}"] if late else [])) + ".")
+    except Exception as exc:
+        _swallowed(exc)
+    return out
+
+
 def block(vigil=None) -> str:
     """The block for the session's instructions, from this computer's real state."""
     memory, reminders, last, running = {}, (), None, ()
@@ -76,4 +98,5 @@ def block(vigil=None) -> str:
     if vigil is not None and vigil.last_active is not None and time.monotonic() - vigil.last_active < 20 * 60:
         worked = vigil.stretch(time.monotonic()) / 60
     rows = facts(memory, datetime.now(), worked_min=worked, reminders=reminders, last_spoke=last, jobs=[j for j in running if j])
+    rows += calendar_facts(datetime.now().date())
     return "\n[THE USER RIGHT NOW]\n" + "\n".join("- " + r for r in rows) + "\n" + RULE + "\n"

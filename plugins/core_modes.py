@@ -21,7 +21,11 @@ def run(parameters, player=None, session_memory=None):
         if action == "list":
             return "\n".join(f"{n}. {m.name}" for n,m in core.MODES.items())
         if action == "guide":
-            return core.turn_hint((int(p.get("number") or 0),)) or "Geçersiz çekirdek mod."
+            from core.turkish import find
+            names = {m.name: n for n, m in core.MODES.items()}
+            hit = [names[x] for x in find(p.get("name") or "", names)]
+            number = int(p.get("number") or 0) or (hit[0] if len(hit) == 1 else 0)
+            return core.turn_hint((number,)) or "Böyle bir çekirdek mod yok. Olanlar: " + ", ".join(names) + "."
         if action == "route":
             return core.explain(core.decide(p.get("query", "")))
         if action == "draft":

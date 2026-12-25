@@ -425,7 +425,7 @@ class ScreenAgent:
             return action_risk.Risk(action_risk.OUTBOUND, "ödev / dosya teslimi")          # Moodle, Teams: handing in
         return action_risk.classify(
             label, action=str(d.get("action") or ""), key=str(d.get("keys") or d.get("text") or "")
-            if d.get("action") == "press" else "", title=self.view_title, context=self.view_context,
+            if d.get("action") == "press" else "", role=str(d.get("_role") or ""), title=self.view_title, context=self.view_context,
             model_risky=d.get("risky"), model_reason=f"{d.get('risk_reason') or ''} {d.get('thought') or ''}")
 
     def _approve(self, what: str, thought: str, d: dict, risk=None) -> bool:
@@ -734,7 +734,9 @@ class ScreenAgent:
                 raise Stopped("Onay verilmedi — durdum.")
             if action == "clear_and_type":
                 if target is not None:
-                    self._act(hands.click, target)
+                    act = self._act(hands.click, target)
+                    if act is not None and not act:      # not in the field: Ctrl+A and the words would go to whatever has the keyboard
+                        return Step(n, action, thought, label, ok=False, note=("alana girilemedi; yazılmadı: " + str(act))[:160])
                 self._act(hands.press, "ctrl+a")
                 act = self._act(hands.type_text, text)
             elif target is not None:
@@ -746,6 +748,7 @@ class ScreenAgent:
                         text=text[:80])
         if target is None:
             return Step(n, action, thought, ok=False, note="hedef bulunamadı")
+        d = {**d, "_role": str(getattr(target, "role", "") or "")}       # from the system's own list, never from the model
         if action == "drag":
             dest, dlabel = self._target(view, d, mapping, key="to_element", xk="to_x", yk="to_y")
             if dest is None:

@@ -36,6 +36,35 @@ class Repeats(unittest.TestCase):
         self.assertEqual(rules.next_fire(rule, at("2026-12-31 09:00")), at("2027-01-31 09:00"))
 
 
+class OtherRhythms(unittest.TestCase):
+    def times(self, repeat, now, n=4, **more):
+        with mock.patch.object(rules, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = at(now)
+            rule, got, t = rules.rule_from_args({"repeat": repeat, "time": "09:00", **more}, TZ), [], at(now)
+        for _ in range(n):
+            t = rules.next_fire(rule, t)
+            got.append(f"{t:%Y-%m-%d}")
+        return got
+
+    def test_as_they_are_said(self):
+        self.assertEqual(self.times("iki günde bir", "2026-12-30 08:00"), ["2026-12-30", "2027-01-01", "2027-01-03", "2027-01-05"])
+        self.assertEqual(self.times("iki haftada bir salı", "2026-12-30 10:00"), ["2027-01-05", "2027-01-19", "2027-02-02", "2027-02-16"])
+        self.assertEqual(self.times("her ayın ilk pazartesi", "2027-01-04 10:00"), ["2027-02-01", "2027-03-01", "2027-04-05", "2027-05-03"])
+        self.assertEqual(self.times("her ayın son cuması", "2026-12-25 10:00"), ["2027-01-29", "2027-02-26", "2027-03-26", "2027-04-30"])
+        self.assertEqual(self.times("her ayın beşinci pazartesi", "2027-01-01 10:00", 2), ["2027-03-29", "2027-05-31"])
+        self.assertEqual(self.times("üç ayda bir ayın 5'inde", "2026-12-25 10:00"), ["2027-01-05", "2027-04-05", "2027-07-05", "2027-10-05"])
+        self.assertEqual(self.times("altı ayda bir", "2026-12-25 10:00", 2), ["2027-06-25", "2027-12-25"])
+        self.assertEqual(self.times("her yıl 4 mayıs", "2026-12-25 10:00", 2), ["2027-05-04", "2028-05-04"])
+        self.assertEqual(self.times("her 29 şubat", "2026-12-25 10:00", 2), ["2027-02-28", "2028-02-29"])
+
+    def test_not_understood_or_without_a_time_is_asked(self):
+        for repeat, time in (("ara sıra", "09:00"), ("iki günde bir", "")):
+            with self.subTest(repeat), self.assertRaises(ValueError):
+                rules.rule_from_args({"repeat": repeat, "time": time}, TZ)
+        with self.assertRaises(ValueError):
+            rules.next_fire({"type": "yearly", "month": 6, "day": 31, "time": "09:00"}, at("2027-01-01 00:00"))
+
+
 class QuietHours(unittest.TestCase):
     def test_a_single_reminder_waits_for_the_end_of_the_quiet_hours(self):
         said, now = [], [at("2026-12-23 23:00").timestamp()]
