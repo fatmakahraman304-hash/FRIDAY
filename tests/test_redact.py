@@ -53,6 +53,34 @@ class Clean(Base):
             with self.subTest(t):
                 self.assertEqual(redact.clean(t), t)
 
+    def test_keys_of_other_services(self):
+        """The shapes come from the public rule list of gitleaks (MIT); made up here piece by piece, so that this file holds none."""
+        r, hexa = "aB3dE5gH7jK9mN1pQ2sT4vW6xY8zA0bC", "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+        made = ["glpat-" + r[:20], "xox" + "p-" + "123456789012-" + r, "xapp" + "-1-" + r, "npm" + "_" + r + r[:4], "pypi" + "-" + r + r, "ntn" + "_" + r + r, "SG." + r[:22] + "." + r + r[:11],
+                "ya29" + "." + r, "GOCSPX" + "-" + r[:28], "sk" + "_live_" + r, "pplx" + "-" + r + r, "r8" + "_" + r + r[:8], "dop" + "_v1_" + hexa * 2, "shpat" + "_" + hexa, "figd" + "_" + r + r,
+                "lin" + "_api_" + r + r[:8], "ASIA" + "ABCDEFGH23456789", "hvs." + r * 3, "xkeysib" + "-" + hexa * 2, "dckr" + "_pat_" + r, "whsec" + "_" + r]
+        for key in made:
+            with self.subTest(key[:8]):
+                self.assertNotIn(key[-12:], redact.clean(f"kurarken {key} yazdım"))
+
+    def test_a_secret_under_its_name(self):
+        for text, secret in (("OPENAI_API_KEY=abcd1234efgh", "abcd1234efgh"), ("export COHERE_API_KEY='q9w8e7r6t5'", "q9w8e7r6t5"), ('{"clientSecret": "zzz999yyy888"}', "zzz999yyy888"),
+                             ("postgres://deniz:cok-gizli@ev.test/db", "cok-gizli"), ("wifi şifresi galata1905", "galata1905"), ("Wifi şifrem: galata1905", "galata1905"),
+                             ("parolam 1234567", "1234567"), ("password is hunter22", "hunter22"), ("Authorization: Basic ZGVuaXo6Z2l6bGk=", "ZGVuaXo6Z2l6bGk")):
+            with self.subTest(text):
+                self.assertNotIn(secret, redact.clean(text))
+        for text in ("şifre 8 karakter olmalı", "şifremi unuttum", "parolayı 3 kez yanlış girdim", "monkey = 'banana12'", "max_tokens=4096000", "Şifreleme: AES-256-GCM", "secretary: Ayşe Yılmaz",
+                     "anahtar teslim 2027", "https://a.test:8080/x@y", "API key nedir?", "klavye: Logitech K380"):
+            with self.subTest(text):
+                self.assertEqual(redact.clean(text), text)
+
+    def test_hostile_text_is_quick(self):
+        import time
+        for piece in ("a-", "eyJ", "_", "0:", "x://", "key", "-----BEGIN ", "şifre "):
+            start = time.monotonic()
+            redact.clean(piece * (120_000 // len(piece)))
+            self.assertLess(time.monotonic() - start, 4, piece)
+
     def test_never_fails(self):
         self.assertIsNone(redact.clean(None))
         with mock.patch("memory.config_manager.read_config", side_effect=RuntimeError):

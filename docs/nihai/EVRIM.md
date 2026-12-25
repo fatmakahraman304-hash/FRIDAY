@@ -668,7 +668,27 @@ hafızası ve mimari proje yazıldı, sonra kendi güncelleyicisiyle bu dala ge�
 **Denetime eklenen.** 280 satır 281 oldu.
 
 **Sınırlar.** Bu bir duvar değil, bir süzgeç: işaretlenen yazının içindeki isteği modelin yine de önermesi mümkündür, ama Tam Yetki açıkken de ekranda sorulur. Resmin
-içindeki yazı (ekran görüntüsü, kamera) işaretlenemiyor.
+içindeki yazı (ekran görüntüsü, kamera) bu döngüde işaretlenemiyordu; sonraki döngüye bakın.
+
+## Döngü 30 — Resimdeki yazı, düğmelerin anlamı, anahtarların biçimi (25.12.2026)
+
+**Resimdeki yazı.** Geçen döngünün açık kalan sınırı kapandı: ekrana ya da kameraya bakılırken görüntüdeki yazıyı aynı anda Windows'un kendi yazı tanıması da okuyor (gerçek
+Windows'ta 3000 × 1500 ekran 0,8 saniye, bütün satırlar doğru). Orada sana değil FRIDAY'e yazılmış bir emir varsa ya da iş ekranda yazan bir adrese gidiyorsa soruluyor. Sıradan ekran
+hiçbir şeyi değiştirmiyor. Yazı tanıma dili kurulu olmayan Windows'ta bu bakış yok. Aynı okuyucu artık internet ya da model yokken fotoğraftaki yazıyı da okuyor ve yanılabileceğini söylüyor.
+
+**Düğmelerin anlamı.** Bir tıklamanın para, silme ya da gönderme olup olmadığına karar veren sözlük, gerçek programların 14.562 İngilizce–Türkçe düğme ve başlık çiftiyle (Firefox,
+bir mağaza yazılımı, Nextcloud) karşılaştırıldı: aynı düğme iki dilde farklı anlaşılıyorsa biri yanlıştır. Sorulmadan geçenler: "Geri Dönüşüm Kutusu'nu Boşalt", "Alışverişi tamamla", "Para yatır",
+"Geçmişi temizle", "Siparişi iptal et", "Yayımla", "Cevapla", "Yetkilendir", "Riski kabul ederek devam et", "K&aldır". Boşuna sorulanlar: "Gönderilenler", "Yeniden yükle", "Tüm seçimi kaldır",
+"Benimle paylaşılanlar", "Dosya biçimi", "Şifreleme", "Koşullu Biçimlendirme". 90 etiketlik bir tablo olarak denemelere girdi.
+
+**Anahtarların biçimi.** Günlükten, rapordan ve geçmişten anahtar silen parça, gitleaks'in açık listesindeki 211 hizmetin biçimleriyle denendi. Kendi anahtarların zaten siliniyordu; başka bir
+hizmetin yapıştırılmış anahtarı çoğu zaman kalıyordu. Kendine özgü biçimi olan 70 kadar tür, `OPENAI_API_KEY=…` gibi adıyla yazılanlar, adres içindeki parola ve "wifi şifresi galata1905" artık siliniyor.
+Yalnız hizmetin adından tanınabilen biçimsiz anahtarlar hâlâ kalabilir. 21 milyon harflik sıradan metinde yeni yanlış silme altı satır.
+
+**Telefon sayfası.** Laptoptan gelen bir raporun içindeki emir gerçek sayfada, sahte beyinle denendi: eski sayfada işaretsiz geliyordu, artık ekranda soruluyor. Döngü 29'da anlatılan sesli okunan mesajlar ve
+bildirimler Aralık'ta bırakılan Android uygulamasına aitti; düzeltildi ama kullandığın yolda değildi.
+
+**Denetime eklenen.** 281 satır 282 oldu.
 
 ## Araştırma
 
