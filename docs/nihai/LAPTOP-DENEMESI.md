@@ -23,3 +23,5 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
     bildiğinizle karşılaştırın. Bir ses kaydı verip "bunu yazıya dök" deyin; Türkçesine bakın.
 13. **(2 dk) Takvim ve iş programı.** "Kurban bayramı ne zaman?" deyin. Sonra "Kazı 5 gün, sonra temel 10 gün, sonra kolonlar 8 gün; 1 Mart'ta başlıyoruz" deyin,
     "temel 3 gün gecikti, bitiş kayar mı?" diye sorun ve "programı Excel yap" deyin.
+14. **(3 dk) Gerçek parsel.** parselsorgu.tkgm.gov.tr'den bir parseli KML ya da GeoJSON indirip panele bırakın, "bu parsel kaç metrekare?" deyin; sitedeki alanla
+    karşılaştırın. Sonra "iş programımı telefonumun takvimine ekle" deyip çıkan dosyayı telefonda açın.

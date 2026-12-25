@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-275 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+280 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -136,6 +136,10 @@
 - Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
 - PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez) — `pdf_tools/merge, pdf_tools/extract, pdf_tools/drop, pdf_tools/rotate, pdf_tools/compress`
 - Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla
+- Dosya olarak saklanan e-posta (.eml, Outlook .msg): kimden, ne zaman, yazı, ekler; şüpheli yerini söyler, programı kaydetmez — `file_processor/extract`
+- Takvim dosyası: gelen daveti okuma; teslimleri, iş programını, tatilleri telefonun takvimine verme (hesap gerekmez) — `work_plan/calendar, deadlines/calendar`
+- E-kitap (.epub): bölümleri, özeti, içinde arama; kilitli kitabı söyler
+- Açamadığı dosyayı tanıma: Revit, SketchUp, ArchiCAD, DWG… sürümü, içindeki küçük resim ve gönderenden ne isteneceği; uydurmaz
 - Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
 - Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
 - Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
@@ -241,6 +245,7 @@
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Arsayı yazıldığı gibi okuma: kenar, çekme, TAKS, KAKS, yükseklik; modelin yanlış okuduğunu düzeltme
 - Başkasının DXF çizimi: parsel köşeleri, alanlar, ölçüler, yazılar, resmi; arsasına tasarım — `architect/brief`
+- Tapu parselini haritadan alma: TKGM ya da Google Earth dosyasından (KML, GeoJSON) metre olarak alan, kenar, köşe; DXF'i ve arsasına tasarım — `architect/brief, file_processor/convert`
 - Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
 - Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
 - Gelen modelde duvar ve kapıların yangın dayanımı, dış / iç, taşıyıcı ve U değeri; tesisat, donatı ve profil sayısı — `ifc_model/report`

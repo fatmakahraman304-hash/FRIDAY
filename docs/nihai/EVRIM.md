@@ -618,6 +618,28 @@ veriyordu. Artık ikisi birden kapanıyor, Windows'un bir an daha tuttuğu dosya
 **Sayı ve para.** Bitişik yazılan sayılar ("binbeşyüz", "5bin") okunmuyordu. 21.451 yazılış bilgisayarda ve telefonda aynı ve doğru. Gider defterinde 63
 söyleyişten 15'i anlaşılmıyordu ("150 lira 50 kuruş", "850 Türk Lirası", "yaklaşık 500 lira"); hepsi okunuyor. "500-600", "100 küsur" gibi belirsiz tutar yine soruluyor.
 
+## Döngü 28 — Başkalarından gelen öteki dosyalar (25.12.2026)
+
+**Uydurma kapatıldı.** Tanımadığı her dosyayı (Revit, SketchUp, bozuk ya da ikili dosya dahil) yazı sanıp modele gönderiyordu; model de içinde ne olduğunu
+uyduruyordu. Üstelik cevabı "dışarıdan gelen metin" diye işaretlenmiyordu. Artık yalnız gerçekten yazı olan dosya modele gidiyor, cevabı işaretleniyor.
+Bilinen 60 kadar dosya türü adıyla söyleniyor: hangi programın, hangi sürümüyle kaydedilmiş, gönderenden ne istenmeli. Revit, SketchUp ve DWG'nin içindeki küçük resim çıkarılıyor (denenen
+8 Revit ve 13 SketchUp dosyasının hepsinde, 168 DWG'nin 126'sında resim bulundu; kalanlarda ya resim yok ya sürüm eski).
+
+**Yeni: tapu parseli haritadan.** TKGM Parsel Sorgu'nun ya da Google Earth'ün KML / GeoJSON dosyasından parsel metre olarak çıkıyor: alan, kenarlar ve baktıkları yön, DXF'i;
+"bu arsaya ev tasarla" denince gerçek köşeleriyle. 3.000 rastgele arsada PROJ kitaplığıyla kenar farkı en çok 0,1 mm, alan farkı milyonda birden az.
+
+**Yeni: e-posta dosyası.** .eml ve Outlook .msg, Outlook olmadan. 51 .msg ve 104 .eml örneğinde iki bilinen kitaplıkla karşılaştırıldı; ayrılan birkaçında harfleri doğru
+okuyan FRIDAY. Ekler kaydediliyor, çalıştırılabilir dosya kaydedilmiyor; cevabın başka adrese gitmesi, doğrulanamayan gönderen ve başka yere giden bağlantı söyleniyor.
+
+**Yeni: takvim dosyası.** Gelen davet okunuyor; teslimler, iş programı, önemli günler ve tatiller hesap bağlamadan telefonun takvimine verilebiliyor. 4.094 kayıt
+`icalendar` kitaplığıyla karşılaştırıldı, 4.000 yineleme kuralı `dateutil` ile aynı.
+
+**Yeni: e-kitap.** 45 örnek .epub'un 39'u okundu; sayfaları resim olan altısı öyle söylendi.
+
+**Denetime eklenen.** 275 satır 280 oldu.
+
+**Sınırlar.** TKGM'nin kendi indirdiği dosyayla denenmedi (site buradan açılmıyor); aynı biçimde elle yazılmış parselle denendi. Outlook'un "winmail.dat" eki açılmıyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
