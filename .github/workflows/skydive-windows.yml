@@ -2,7 +2,7 @@ name: Skydive gerçek Windows masaüstünde
 
 on:
   pull_request:
-    paths: ["core/skydive.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/skydive_exam.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "tools/skydive_bench.py", "tests/test_skydive.py", ".github/workflows/skydive-windows.yml"]
+    paths: ["core/skydive.py", "gui/skydive.py", "core/screenview.py", "core/trials/sky.py", "core/skydive_exam.py", "core/screenact.py", "core/screen_agent.py", "core/screen_stream.py", "tools/skydive_bench.py", "tools/skydive_programs.py", "tests/test_skydive.py", ".github/workflows/skydive-windows.yml"]
 permissions:
   contents: read
 jobs:
@@ -27,3 +27,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: python tools/skydive_bench.py --own-profile --need 10 --few-moves
+      - name: Kısa komutlar gerçek Windows programlarında (model yok)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python tools/skydive_programs.py
