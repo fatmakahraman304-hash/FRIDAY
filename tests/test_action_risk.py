@@ -222,6 +222,12 @@ class SumsThatAreNotMoney(unittest.TestCase):
         for text in ("Toplam", "Toplam: 1.250", "Sepet toplamı 40 TL toplam", "Total due today", "Ara toplam 90", "Toplam alan 200 m² Fiyat 90.000 TL"):
             self.assertEqual(ar.classify("Devam", context=text).kind, ar.MONEY, text)
 
+    def test_saving_is_not_do_not_save(self):
+        from core import action_risk as ar
+        self.assertFalse(ar.classify("Kaydet", model_reason="Kaydetme işlemi"))
+        self.assertEqual(ar.classify("Kaydetme").kind, ar.DELETE)
+        self.assertEqual(ar.classify("Kapat", model_reason="kaydetme").kind, ar.DELETE)
+
     def test_putting_the_cursor_in_a_field_pays_nothing(self):
         from core import action_risk as ar
         self.assertFalse(ar.classify("Adres", context="Tutar 90 TL", role="edit"))

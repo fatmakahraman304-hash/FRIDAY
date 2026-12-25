@@ -201,8 +201,38 @@ class Work(unittest.TestCase):
         self.assertIn("bunları YAPMA): arşive taşır mısın şunu", d.asked[-1])
         self.assertIn("3) kaydet", d.asked[-1])
 
+    def test_save_is_only_pressed_when_he_said_so(self):
+        d = self.desk(["Ad", "Kaydet"], {"actions": [{"action": "click", "element": 1}]}, {"actions": [{"action": "click", "element": 2}]})
+        d.s.tell("adı bir seçiver bakalım")
+        d.idle()
+        self.assertEqual(d.hands.did, [("click", "Ad")])
+        self.assertIn("basayım mı", d.said[-1])
+        d = self.desk(["Ad", "Kaydet"], {"actions": [{"action": "click", "element": 1}]},
+                      {"thought": "Kaydetme işlemi", "actions": [{"action": "click", "element": 2, "risky": True, "risk_reason": "kaydetme"}]}, confirm=lambda *_a, **_k: False)
+        d.s.tell("adı bir seçiver sonra kaydediver, kaydet yani")
+        d.idle()
+        self.assertEqual(d.hands.did, [("click", "Ad"), ("click", "Kaydet")])
+
+    def test_a_named_button_that_answered_is_not_pressed_again(self):
+        press = {"actions": [{"action": "click", "element": 1}]}
+        d = self.desk(["Notu ekle"], press, press)
+        d.s.tell("şu notu bir ekle bakalım")
+        d.idle()
+        self.assertEqual(d.hands.did, [("click", "Notu ekle")])
+
+    def test_a_new_name_replaces_the_old_one(self):
+        def filled(words):
+            d = self.desk(["Ad"], {"actions": [{"action": "type", "element": 1, "text": "Kule"}, {"action": "done"}]})
+            real = d.look
+            d.s.pilot.look = lambda: (lambda got: (got[0].elements.__setitem__(0, dataclasses.replace(got[0].elements[0], role="edit", value="Villa")), got)[1])(real())
+            d.s.tell(words)
+            d.idle()
+            return d.hands.did
+        self.assertIn(("press", "ctrl+a"), filled("adını Kule yap bakalım"))
+        self.assertNotIn(("press", "ctrl+a"), filled("adın sonuna Kule ekle"))
+
     def test_going_round_ends_in_a_question(self):
-        d = self.desk(["Liste"], *[{"actions": [{"action": "click", "element": 1}]}] * 9)
+        d = self.desk(["Renk"], *[{"actions": [{"action": "click", "element": 1}]}] * 9)
         d.s.tell("listeden birini seçer misin")
         d.idle()
         self.assertEqual(len(d.hands.did), 4)

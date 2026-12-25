@@ -194,6 +194,8 @@ def classify(label: str = "", *, action: str = "click", key: str = "", url: str 
             kind, why = _words_kind(label)              # a shortcut: only its target's words can make it risky
             return Risk(kind, why) if kind != SAFE else SAFE_RISK
 
+    if re.match(r"(?:kaydet|save)\b(?!me)", label_f):   # over a Save button the model's "kaydetme işlemi" is the noun (saving), not "don't save"
+        model_reason = re.sub(r"\bkaydetme\b", "kayıt", fold(model_reason))
     kind, why = _words_kind(label)
     pay = payment_context(url, title, context)
     if pay and kind in (SYSTEM, OUTBOUND):           # "Onayla", "Gönder", "Submit" on a payment page pays

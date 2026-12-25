@@ -103,6 +103,12 @@ def address(text: str) -> str:
     return "https://" + t if re.fullmatch(r"(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/[^\s\"'<>|^]*)?", t) and not t.startswith("-") else ""
 
 
+ONE_LINE_PX = 56                                          # a field for one line; a page of writing is never emptied by itself
+_ADDING = re.compile(r"\b(?:ekle|devam|sonuna|yanina|altina|arkasina|basina)\w*")
+_COMMIT = re.compile(r"\b(kaydet|save|uygula|apply|gonder|send|sil|delete|arsiv|yayinla|publish|paylas|share)")
+_MANY = re.compile(r"\b(?:kez|kere|defa|tekrar|yeniden|hepsi|hepsini|butun|tum|sonuna kadar|sona kadar|surekli)\b")
+
+
 def _key(keys: str) -> dict:
     return {"action": "press", "keys": keys}
 
@@ -444,6 +450,12 @@ class Pilot(sa.ScreenAgent):
             over = self.session.covered(el, view) if el is not None else ""
             if over:
                 return sa.Step(n, action, thought, label, ok=False, note=f"üstünü {over} örtüyor; basılmadı, önce görünür bir yere getir")
+        el, label = self._target(view, d, mapping)
+        said = plain(" ".join(self.session.words))
+        if action == "click" and plain(label) in ("kaydet", "save") and re.search(r"\bkaydet", said):
+            d = {k: v for k, v in d.items() if k not in ("risky", "risk_reason")}      # he said "kaydet" himself; the button's own words still count
+        if action == "type" and getattr(el, "role", "") == "edit" and el.height < ONE_LINE_PX and el.value.strip() and not _ADDING.search(said):
+            action = "clear_and_type"                     # "adını Kule yap" over an old name is a new name, not "EskiKule"
         if action in ("select", "check", "uncheck"):
             el, label = self._target(view, d, mapping)
             if el is None or not hasattr(el, "eid"):
@@ -901,6 +913,8 @@ class Session:
             parts.append("KULLANICININ KALICI İSTEKLERİ: " + " | ".join(self.rules))
         if p.showing:
             parts.append("BU İSTEK GÖSTERME: yalnız point, await_user, done ya da fail kullan; tıklama ve yazma kapalı.")
+        if p.history and not p.showing:
+            parts.append("KONTROL ET: istenenlerin hepsi yapıldıysa yalnız done yaz. Söylenmeyen düğmeye (Kaydet dahil) basma, yapılmış hamleyi tekrarlama; eksik kalan varsa yalnız onu yap.")
         dead = p._dead()
         if dead >= 2:
             parts.append(f"UYARI: son {dead} hamle bir şey değiştirmedi; başka yol dene.")
@@ -987,6 +1001,9 @@ class Session:
                         p.history.append(sa.Step(len(p.history) + 1, action, target=so, note="zaten öyle"))
                         did.append(p.history[-1])
                         continue
+                    end = self._not_asked(view, d, mapping, bool(did))
+                    if end is not None:
+                        return self._finish(*end, spoke)
                     if self._going_round(view, d, mapping):
                         return self._finish("ask_user", "Aynı yeri birkaç kez denedim, olmadı. Başka türlü tarif eder misin patron?")
                     if self._pressed_in_vain(view, d, mapping):
@@ -1058,6 +1075,24 @@ class Session:
             mine = role == "radio" and el.value == "selected" or role == "checkbox" and any(s.action in ("click", "check", "uncheck") for s in before)
             return label if mine else ""
         return label if d.get("text") and role == "edit" and el.value.strip() == str(d["text"]).strip() and any(s.text for s in before) else ""
+
+    def _not_asked(self, view, d: dict, mapping: dict, same_answer: bool) -> tuple[str, str] | None:
+        """How to end when the work asked for is done and the model goes on by itself: a button the user named was pressed and has
+        answered, or Save, Send, Delete... that he never spoke of comes next."""
+        if d.get("action") != "click" or d.get("element") is None:
+            return None
+        el, label = self.pilot._target(view, d, mapping)
+        said, name = plain(" ".join(self.words)), plain(label)
+        if getattr(el, "role", "") not in ("button", "menuitem", "link") or not name:
+            return None
+        steps = [s for s in self.pilot.history if s.ok and s.action != "wait" and not s.note.startswith("zaten")]
+        named = all(re.search(rf"\b{re.escape(w[:5])}", said) for w in name.split()[:3])
+        if named and not same_answer and steps and steps[-1].action == "click" and steps[-1].target == label and steps[-1].changed and not _MANY.search(said):
+            return "done", ""
+        verb = _COMMIT.search(name)
+        if verb and steps and not re.search(rf"\b{verb[1][:5]}", said):
+            return "ask_user", f"Dediğini yaptım patron. “{label}” düğmesine de basayım mı?"
+        return None
 
     def _going_round(self, view, d: dict, mapping: dict) -> bool:
         """The same control for the fifth time within a few moves: opening and closing one list is not progress."""
