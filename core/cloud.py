@@ -117,7 +117,7 @@ MANIFEST = (
     # what those call while they work: tests/test_cloud_body.py starts this body on its own and uses it
     "core/one_load.py", "core/statefile.py", "core/shipped_code.py", "core/user_plugin_approval.py", "core/hold.py", "core/intent.py", "core/action_risk.py",
     "core/provenance.py", "core/redact.py", "core/full_authority.py", "core/audit_mode.py", "core/activity.py", "core/tool_lessons.py", "core/free_models.py",
-    "core/library.py", "core/places.py", "core/office_text.py", "core/pdf_text.py", "core/page_text.py", "core/dxf_read.py", "core/office_read.py", "core/ole_read.py", "core/formula.py", "core/table.py", "core/tasks/encrypted_records.py",
+    "core/library.py", "core/places.py", "core/office_text.py", "core/pdf_text.py", "core/page_text.py", "core/dxf_read.py", "core/workdays.py", "core/office_read.py", "core/ole_read.py", "core/formula.py", "core/table.py", "core/tasks/encrypted_records.py",
     # the engines both bodies run
     "core/tasks/__init__.py", "core/tasks/agents.py", "core/tasks/brain.py",
     "core/tasks/desktop.py", "core/tasks/engine.py", "core/tasks/research.py",

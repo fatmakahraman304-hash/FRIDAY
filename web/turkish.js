@@ -85,8 +85,68 @@
   }
   function monthAhead(today, n, d) { const [y, m] = parts(today), k = m - 1 + n; return utc(y + Math.floor(k / 12), mod(k, 12) + 1, d); }
   const MN = MONTHS.join('|'), DN = [...DAYS].sort((a, b) => b.length - a.length).join('|');
+  // The feasts follow the moon; the same table as FEASTS in core/workdays.py (tests/test_turkish.py compares them).
+  const FEASTS = { 2024: [[4, 10], [6, 16]], 2025: [[3, 30], [6, 6]], 2026: [[3, 20], [5, 27]], 2027: [[3, 9], [5, 16]], 2028: [[2, 26], [5, 5]], 2029: [[2, 14], [4, 24]], 2030: [[2, 4], [4, 13]], 2031: [[1, 24], [4, 2]], 2032: [[1, 14], [3, 22]] };
+  const ENDING = '(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?)?', ORDER = ['ilk', 'ikinci', 'ucuncu', 'dorduncu', 'besinci'];
+  const NAMED = { cumhuriyet: '29 ekim', zafer: '30 agustos', cocuk: '23 nisan', genclik: '19 mayis', isci: '1 mayis' };
+  /** "15", "besinde", "on besi" (folded): the day of a month. */
+  function whichDay(said) {
+    const m = new RegExp(`^(.+?)${ENDING}$`).exec(said); if (!m) return null;
+    for (let cut = said.length; cut >= m[1].length; cut--) {
+      const n = number(said.slice(0, cut).replace(/dord$/, 'dort'));
+      if (n !== null && new RegExp(`^${ENDING}$`).test(said.slice(cut))) return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+    }
+    return null;
+  }
+  const pickDay = (days, today, past) => { const d = days.filter(x => x !== null && (past ? x <= today : x >= today)); return d.length ? (past ? Math.max : Math.min)(...d) : null; };
+  function feast(t, today, past) {
+    let name = null, tail = '', m;
+    if ((m = /^(?:(ramazan|seker|kurban) )?(?:bayram(?:i|in)? )?arife(?:si)?(?:nde|ne|de|ye)?$/.exec(t))) { name = m[1] || null; tail = 'arife'; }
+    else if ((m = /^(?:([a-z]+) )?bayram(?:inin|indan|inda|ina|in|i|dan|da|a)?(?: ([a-z0-9 ]+))?$/.exec(t))) {
+      name = m[1] || null; tail = m[2] || '';
+      if (name && has(NAMED, name)) return tail ? null : NAMED[name];
+      if (![null, 'ramazan', 'seker', 'kurban'].includes(name)) return null;
+    } else return null;
+    const after = /^sonra(?:si|sinda|sina|ki|ya)?$/.test(tail);
+    let n = tail === 'arife' ? -1 : !tail ? 0 : after ? null : ['birinci', 'ikinci', 'ucuncu', 'dorduncu'].indexOf(tail === 'ilk' ? 'birinci' : tail);
+    if (n === -1 && tail !== 'arife') n = null;
+    if (n === null && !after) return null;
+    const out = [], y0 = parts(today)[0];
+    for (let y = y0 - 1; y < y0 + 3; y++) (FEASTS[y] || []).forEach(([mo, d], i) => {
+      const length = [3, 4][i];
+      if ([['ramazan', 'seker', null], ['kurban', null]][i].includes(name) && (n || 0) < length) out.push(utc(y, mo, d) + (after ? length : n) * DAY);
+    });
+    return pickDay(out, today, past);
+  }
+  /** What people say besides the forms day() reads itself: a date, or the same day in one of those forms. The same as _said_day in core/turkish.py. */
+  function saidDay(was, today, past) {
+    let t = was.replace(/\b(ocag|aralig)(?=(?:a|i|in)\b)/g, w => w.slice(0, -1) + 'k').replace(new RegExp(`\\b(${MN}) ayi(?:nin|nda|na|n)?\\b`, 'g'), '$1')
+      .replace(/\byil ?basi(?:nda|na|ni)?\b/g, 'yilbasi').replace(/\bsonu(?:nda|na|ni|nu)\b/g, 'sonu'), m;
+    const fixed = { 'yarindan sonra': 'obur gun', 'yarindan sonraki gun': 'obur gun', 'yarindan sonraki': 'obur gun', 'seneye bugun': '1 yil sonra', 'yil sonu': '31 aralik', 'bu yil sonu': '31 aralik', yilbasi: '1 ocak' };
+    if (has(fixed, t)) return fixed[t];
+    if (t !== was) return t;
+    if ((m = /^(.+) (gun|hafta|ay)(?:e|ya|a)$/.exec(t))) return number(m[1]) !== null ? `${m[1]} ${m[2]} sonra` : null;
+    if ((m = new RegExp(`^(.+) hafta sonra(?:ki)? (${DN})(?:ye|ya|a|e|yi|i|si)?$`).exec(t))) {
+      const n = number(m[1]); return n !== null && Number.isInteger(n) && n > 0 && n <= 500 ? today + (7 * n + DAYS.indexOf(m[2]) - parts(today)[3]) * DAY : null;
+    }
+    if ((m = new RegExp(`^ilk (${DN})(?:ye|ya|a|e|yi|i|si)?$`).exec(t))) return m[1];
+    const [y0, m0] = parts(today), month = i => (past ? [-1, 0] : [0, 1]).map(k => [y0 + k, i]);
+    if ((m = new RegExp(`^(${MN})(?:in|un)? sonu$`).exec(t))) { const i = MONTHS.indexOf(m[1]) + 1; return pickDay(month(i).map(([y]) => utc(y + Math.floor(i / 12), i % 12 + 1, 1) - DAY), today, past); }
+    if ((m = new RegExp(`^(?:(${MN})(?:in|un)?|(bu |gelecek |onumuzdeki )?ayin) (ilk|birinci|ikinci|ucuncu|dorduncu|besinci|son) (${DN})(?:si|i)?(?:nde|nda|ne|na|ni)?$`).exec(t))) {
+      const k = y0 * 12 + m0 - 1 + (m[2] && m[2] !== 'bu ' ? 1 : 0), where = m[1] ? month(MONTHS.indexOf(m[1]) + 1) : (m[2] || past ? [k] : [k, k + 1]).map(j => [Math.floor(j / 12), j % 12 + 1]);
+      return pickDay(where.map(([y, mo]) => {
+        const hits = []; for (let i = 1; i < 32; i++) { const d = utc(y, mo, i); if (d !== null && DAYS[parts(d)[3]] === m[4]) hits.push(d); }
+        const i = m[3] === 'son' ? hits.length - 1 : m[3] === 'birinci' ? 0 : ORDER.indexOf(m[3]); return i < hits.length ? hits[i] : null;
+      }), today, past);
+    }
+    let n;
+    if ((m = new RegExp(`^(${MN})(?:in|un)? (.+?)(?: (\\d{4}))?$`).exec(t))) return (n = whichDay(m[2])) ? `${n} ${m[1]}${m[3] ? ' ' + m[3] : ''}` : null;
+    if ((m = new RegExp(`^([a-z ]+?) ((?:${MN}).*)$`).exec(t))) return (n = whichDay(m[1])) && number(m[1]) !== null ? `${n} ${m[2]}` : null;
+    if ((m = /^((?:bu |gelecek |onumuzdeki )?ayin) (.+)$/.exec(t))) return (n = whichDay(m[2])) ? `${m[1]} ${n}` : null;
+    return feast(t, today, past);
+  }
   function day(text, today = here(), past = false) {
-    let t = fold(text).replace(/['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b/g, '').replace(/^[ .]+|[ .]+$/g, '');
+    let t = fold(text).replace(/(\d)['’][a-z]{1,6}\b/g, '$1').replace(/['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b/g, '').replace(/^[ .]+|[ .]+$/g, '');
     t = t.replace(/\b(?:gunu|gunune|gunude|tarihinde|tarihi|tarihine|icin|kadar)\b/g, ' ').split(/\s+/).filter(Boolean).join(' ');
     if (/^bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)$/.test(t)) return today;
     t = t.replace(/(\w) (?:sabahi?|ogleden sonra|oglen|ogle|aksami?|gecesi|gece)$/, '$1');
@@ -121,7 +181,8 @@
       if (how === 'bu hafta') return monday + want * DAY;
       return today + (mod(want - wd, 7) || (how === 'bu' ? 0 : 7)) * DAY;
     }
-    return null;
+    const got = saidDay(t, today, past);
+    return typeof got === 'string' ? (got === t ? null : day(got, today, past)) : got;
   }
   const PARTS = { 'ogleden sonra': 'pm', 'ogleden once': 'am', aksamustu: 'pm', sabahleyin: 'am', ogleyin: 'noon', ikindi: 'pm', sabaha: 'am', sabah: 'am', aksam: 'pm', oglen: 'noon', ogle: 'noon', gece: 'night' };
   function hourWord(w) {

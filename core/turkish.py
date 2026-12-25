@@ -168,13 +168,105 @@ def _month_ahead(today: date, n: int, d: int) -> date | None:
     return _date(today.year + m // 12, m % 12 + 1, d)
 
 
+_ENDING = r"(?:s?[iu](?:n(?:d[ae](?:n|ki)?|[aeiu])?)?|y?[aeiu]|[dt][ae]n?)?"        # 5'i, beşinde, altısına, onu, üçte
+_ORDER = ("ilk", "ikinci", "ucuncu", "dorduncu", "besinci")
+_NAMED = {"cumhuriyet": "29 ekim", "zafer": "30 agustos", "cocuk": "23 nisan", "genclik": "19 mayis", "isci": "1 mayis"}
+
+
+def _which_day(said: str) -> int | None:
+    """"15", "beşinde", "on beşi", "otuz birine" (folded) → the day of a month."""
+    if not (m := re.fullmatch(rf"(.+?){_ENDING}", said)):
+        return None
+    for cut in range(len(said), m.end(1) - 1, -1):                # the longest number first: in "altisi" six, in "yirmi iki" not "yirmi ik"
+        n = number(re.sub(r"dord$", "dort", said[:cut]))
+        if n is not None and re.fullmatch(_ENDING, said[cut:]):
+            return int(n) if n == int(n) and 1 <= n <= 31 else None
+    return None
+
+
+def _pick_day(days: list, today: date, past: bool) -> date | None:
+    """The next of these days, or the last one when it is about the past."""
+    days = [d for d in days if d and (d <= today if past else d >= today)]
+    return (max if past else min)(days) if days else None
+
+
+def _feast(t: str, today: date, past: bool) -> date | str | None:
+    """"kurban bayramı", "bayramdan sonra", "bayramın ikinci günü", "arife": from the table of core/workdays.py; a year that is not in it → None."""
+    if m := re.fullmatch(r"(?:(ramazan|seker|kurban) )?(?:bayram(?:i|in)? )?arife(?:si)?(?:nde|ne|de|ye)?", t):
+        name, tail = m[1], "arife"
+    elif m := re.fullmatch(r"(?:([a-z]+) )?bayram(?:inin|indan|inda|ina|in|i|dan|da|a)?(?: ([a-z0-9 ]+))?", t):
+        name, tail = m[1], m[2] or ""
+        if name in _NAMED:
+            return None if tail else _NAMED[name]
+        if name not in (None, "ramazan", "seker", "kurban"):
+            return None
+    else:
+        return None
+    from core.workdays import FEASTS
+    after = re.fullmatch(r"sonra(?:si|sinda|sina|ki|ya)?", tail)
+    n = -1 if tail == "arife" else 0 if not tail else None if after else next((i for i, w in enumerate(("birinci", *_ORDER[1:4])) if tail == w or w == "birinci" and tail == "ilk"), None)
+    if n is None and not after:
+        return None
+    out = []
+    for year in range(today.year - 1, today.year + 3):
+        for (month, d), length, names in zip(FEASTS.get(year, ()), (3, 4), (("ramazan", "seker", None), ("kurban", None))):
+            if name in names and (n or 0) < length:
+                out.append(date(year, month, d) + timedelta(days=length if after else n))
+    return _pick_day(out, today, past)
+
+
+def _said_day(t: str, today: date, past: bool) -> date | str | None:
+    """What people say besides the forms day() reads itself: the date, or the same day in one of those forms. web/turkish.js does the same."""
+    names, week, was = "|".join(MONTHS), "|".join(sorted(DAYS, key=len, reverse=True)), t
+    t = re.sub(r"\b(ocag|aralig)(?=(?:a|i|in)\b)", lambda m: m[1][:-1] + "k", t)
+    t = re.sub(rf"\b({names}) ayi(?:nin|nda|na|n)?\b", r"\1", t)
+    t = re.sub(r"\bsonu(?:nda|na|ni|nu)\b", "sonu", re.sub(r"\byil ?basi(?:nda|na|ni)?\b", "yilbasi", t))
+    fixed = {"yarindan sonra": "obur gun", "yarindan sonraki gun": "obur gun", "yarindan sonraki": "obur gun", "seneye bugun": "1 yil sonra", "yil sonu": "31 aralik", "bu yil sonu": "31 aralik", "yilbasi": "1 ocak"}
+    if t in fixed or t != was:
+        return fixed.get(t, t)
+    if m := re.fullmatch(r"(.+) (gun|hafta|ay)(?:e|ya|a)", t):               # "iki haftaya"
+        return f"{m[1]} {m[2]} sonra" if number(m[1]) is not None else None
+    if m := re.fullmatch(rf"(.+) hafta sonra(?:ki)? ({week})(?:ye|ya|a|e|yi|i|si)?", t):
+        n = number(m[1])
+        return today + timedelta(days=7 * int(n) + DAYS.index(m[2]) - today.weekday()) if n is not None and n == int(n) and 0 < n <= 500 else None
+    if m := re.fullmatch(rf"ilk ({week})(?:ye|ya|a|e|yi|i|si)?", t):
+        return m[1]
+    month = lambda i: [(today.year + k, i) for k in ((-1, 0) if past else (0, 1))]                         # noqa: E731
+    if m := re.fullmatch(rf"({names})(?:in|un)? sonu", t):
+        i = MONTHS.index(m[1]) + 1
+        return _pick_day([date(y + i // 12, i % 12 + 1, 1) - timedelta(days=1) for y, _m in month(i)], today, past)
+    if m := re.fullmatch(rf"(?:({names})(?:in|un)?|(bu |gelecek |onumuzdeki )?ayin) (ilk|birinci|ikinci|ucuncu|dorduncu|besinci|son) ({week})(?:si|i)?(?:nde|nda|ne|na|ni)?", t):
+        if m[1]:
+            where = month(MONTHS.index(m[1]) + 1)
+        else:
+            k = today.year * 12 + today.month - 1 + (1 if m[2] and m[2] != "bu " else 0)
+            where = [(j // 12, j % 12 + 1) for j in ((k,) if m[2] or past else (k, k + 1))]
+        out = []
+        for y, mo in where:
+            hits = [d for d in (_date(y, mo, i) for i in range(1, 32)) if d and DAYS[d.weekday()] == m[4]]
+            i = -1 if m[3] == "son" else 0 if m[3] == "birinci" else _ORDER.index(m[3])
+            out.append(hits[i] if i < len(hits) else None)
+        return _pick_day(out, today, past)
+    if m := re.fullmatch(rf"({names})(?:in|un)? (.+?)(?: (\d{{4}}))?", t):                 # "martın biri", "mart 1"
+        n = _which_day(m[2])
+        return f"{n} {m[1]}" + (f" {m[3]}" if m[3] else "") if n else None
+    if m := re.fullmatch(rf"([a-z ]+?) ((?:{names}).*)", t):                                # "yirmi üç nisan"
+        n = _which_day(m[1])
+        return f"{n} {m[2]}" if n and number(m[1]) is not None else None
+    if m := re.fullmatch(r"((?:bu |gelecek |onumuzdeki )?ayin) (.+)", t):
+        n = _which_day(m[2])
+        return f"{m[1]} {n}" if n else None
+    return _feast(t, today, past)
+
+
 def day(text, today: date | None = None, past: bool = False) -> date | None:
     """The day meant: ISO, 15.01.2027, 15 Ocak, cuma, haftaya cuma, yarın, 3 gün sonra, gelecek ayın 5'i, ayın 15'i, ay sonu.
 
     past: it is about something that happened ("cuma günü harcadım"): a bare day name or date is the last one, not the next.
     """
     today = today or date.today()
-    t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b", "", fold(text)).strip(" .")
+    t = re.sub(r"(?<=\d)['’][a-z]{1,6}\b", "", fold(text))
+    t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una)\b", "", t).strip(" .")
     t = re.sub(r"\b(gunu|gunune|gunude|tarihinde|tarihi|tarihine|icin|kadar)\b", " ", t)
     t = " ".join(t.split())
     if re.fullmatch(r"bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)", t):
@@ -227,7 +319,8 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
         if how == "bu hafta":
             return monday + timedelta(days=want)
         return today + timedelta(days=(want - today.weekday()) % 7 or (0 if how == "bu" else 7))
-    return None
+    got = _said_day(t, today, past)
+    return day(got, today, past) if isinstance(got, str) and got != t else got if isinstance(got, date) else None
 
 
 def month(text, today: date | None = None) -> str | None:

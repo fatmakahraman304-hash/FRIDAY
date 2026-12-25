@@ -15,8 +15,15 @@ NOW = datetime(2026, 12, 24, 10, 0)                       # a Thursday
 DAYS = {"yarın": "2026-12-25", "dün": "2026-12-23", "bu akşam": "2026-12-24", "bu": None, "haftaya cuma": "2027-01-01", "cuma": "2026-12-25", "perşembe": "2026-12-31", "bu perşembe": "2026-12-24",
         "geçen cuma": "2026-12-18", "15 Ocak": "2027-01-15", "15 Ocak cuma": "2027-01-15", "15 Ocak pazartesi": None, "29 Şubat": "2028-02-29", "ayın 15'i": "2027-01-15",
         "gelecek ayın 5'i": "2027-01-05", "ay sonu": "2026-12-31", "iki hafta sonra": "2027-01-07", "31 Ocak'a kadar": "2027-01-31", "2027-02-30": None, "15.01.2027": "2027-01-15",
-        "hafta sonu": None, "bir ay sonra": "2027-01-24", "cumartesi günü": "2026-12-26", "deneme": None}
-PAST = {"cuma": "2026-12-18", "perşembe": "2026-12-24", "bu perşembe": "2026-12-24", "15 Ocak": "2026-01-15", "ayın 15'i": "2026-12-15"}
+        "hafta sonu": None, "bir ay sonra": "2027-01-24", "cumartesi günü": "2026-12-26", "deneme": None,
+        "yarından sonra": "2026-12-26", "iki haftaya": "2027-01-07", "üç güne": "2026-12-27", "iki hafta sonra salı": "2027-01-05", "seneye bugün": "2027-12-24", "ilk pazartesi": "2026-12-28",
+        "ocağın 15'i": "2027-01-15", "martın biri": "2027-03-01", "martın birinde": "2027-03-01", "mart 1": "2027-03-01", "mart ayının 5'i": "2027-03-05", "şubatın dördünde": "2027-02-04", "mayısın on dokuzunda": "2027-05-19",
+        "yirmi üç nisan": "2027-04-23", "on beş mart": "2027-03-15", "15 ocağa kadar": "2027-01-15", "31 aralığa": "2026-12-31", "ayın 30'unda": "2026-12-30", "ayın beşinde": "2027-01-05", "önümüzdeki ayın 10'unda": "2027-01-10",
+        "ay sonunda": "2026-12-31", "yıl sonu": "2026-12-31", "yılbaşında": "2027-01-01", "martın sonunda": "2027-03-31", "şubat sonu": "2027-02-28", "ocağın ilk pazartesisi": "2027-01-04", "ocak ayının son cuması": "2027-01-29",
+        "ayın ilk pazartesisi": "2027-01-04", "gelecek ayın üçüncü salısı": "2027-01-19", "kurban bayramında": "2027-05-16", "ramazan bayramı": "2027-03-09", "şeker bayramı": "2027-03-09", "kurban bayramından sonra": "2027-05-20",
+        "bayramdan sonra": "2027-03-12", "bayramın ikinci günü": "2027-03-10", "kurban arifesinde": "2027-05-15", "cumhuriyet bayramı": "2027-10-29", "bayramdan önce": None, "paskalya bayramı": None, "şubatın beşinci pazartesisi": None,
+        "32 ocak": None, "otuz iki mart": None, "gelecek ay": None, "iki": None, "20 iş günü sonra": None, "ocak ortası": None}
+PAST = {"cuma": "2026-12-18", "perşembe": "2026-12-24", "bu perşembe": "2026-12-24", "15 Ocak": "2026-01-15", "ayın 15'i": "2026-12-15", "kurban bayramında": "2026-05-27", "martın sonunda": "2026-03-31", "ayın ilk salısı": "2026-12-01", "ekimin son cuması": "2026-10-30"}
 CLOCKS = {"9": "09:00", "09.30": "09:30", "sabah 8": "08:00", "akşam yedi buçuk": "19:30", "gece 12": "00:00", "gece 2": "02:00", "öğlen": "12:00", "öğleden sonra 3": "15:00",
           "dokuzu çeyrek geçe": "09:15", "sekize on var": "07:50", "on ikiye çeyrek kala": "11:45", "yirmi ikiye beş var": "21:55", "on dokuz otuz": "19:30", "saat dokuzda": "09:00",
           "akşam 8'de": "20:00", "dörtte": "04:00", "14:30:00": "14:30", "25": None, "9:75": None, "akşam": None, "yarın 14:30": None,
@@ -25,7 +32,7 @@ MOMENTS = {"yarın sabah 9": "2026-12-25 09:00", "yarın akşam 8": "2026-12-25 
            "cuma günü akşam 8": "2026-12-25 20:00", "3 gün sonra öğleden sonra üçte": "2026-12-27 15:00", "yarın": None, "akşam 8": None, "2027-01-15T09:00:00": "2027-01-15 09:00",
            "pazar akşamı 8'de": "2026-12-27 20:00", "cumartesi gecesi 11'de": "2026-12-26 23:00", "pazartesi sabahı saat 8'de": "2026-12-28 08:00", "yarın saat 10 gibi": "2026-12-25 10:00",
            "ayın 30'unda saat 10'da": "2026-12-30 10:00", "yarın akşama doğru 5'te": "2026-12-25 17:00", "yarın saat ondört otuzda": "2026-12-25 14:30", "yılbaşı günü saat 12": "2027-01-01 12:00",
-           "yarın sabah erkenden 6'da": "2026-12-25 06:00", "öbür gün 14.30 civarında": "2026-12-26 14:30"}
+           "yarın sabah erkenden 6'da": "2026-12-25 06:00", "öbür gün 14.30 civarında": "2026-12-26 14:30", "bayramın ikinci günü saat 10'da": "2027-03-10 10:00", "ayın ilk pazartesisi sabah 9": "2027-01-04 09:00", "martın birinde 14:00": "2027-03-01 14:00"}
 NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 1250.5, "12,500": None, "yarım": 0.5, "bir buçuk milyon": 1500000, "elli bin": 50000, "beş yirmi": None, "3 metre": None}
 SECONDS = {"yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
 METRES = {"4,20 m": 4.2, "420 cm": 4.2, "iki metre seksen": 2.8, "4 metre 20 santim": 4.2, "3 metre 5": None, "1,5": None}
@@ -106,6 +113,15 @@ class SameOnThePhone(unittest.TestCase):
                     self.assertAlmostEqual(a, b, places=6) if isinstance(a, float) and b is not None else self.assertEqual(a, b)
         self.assertEqual(got["F"], [{"at": "20:00"}, {"at": "2026-12-25 09:00"}, {"when": "2026-12-25 20:00"}, {"date": "2027-01-01"}, {"date": "bilmem"}, {"spent": "2026-12-18"}, {"minutes": 30},
                                     {"width": 4.2}, {"days": 3}, {"days": 3}, {"days": 3}, {"days": "3,5"}, {"clip": "9"}, {"name": "yarın"}])
+
+    def test_the_feasts_are_the_same_table(self):
+        from core.workdays import FEASTS
+        said = [[f"{name} bayramı", f"{y}-01-01"] for y in [*FEASTS, max(FEASTS) + 3] for name in ("ramazan", "kurban")]
+        js = "const t=require(process.argv[1]),q=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(q.map(([s,d])=>{const x=t.day(s,Date.parse(d));return x===null?null:t.iso(x)})))"
+        r = subprocess.run([NODE, "-e", js, str(ROOT / "web/turkish.js")], input=json.dumps(said), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        here = [iso(t.day(s, datetime.fromisoformat(d).date())) for s, d in said]
+        self.assertEqual(json.loads(r.stdout), here)
+        self.assertEqual(here[:2], [f"{y}-{m:02d}-{d:02d}" for y in [min(FEASTS)] for m, d in FEASTS[y]])
 
     def test_the_phone_does_not_start_what_was_not_said(self):
         """"hayır" is a full string: the camera guard went on when the brain sent it as text. A step a tool does not have starts nothing."""
