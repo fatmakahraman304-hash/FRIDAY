@@ -5,12 +5,16 @@ from __future__ import annotations
 import os
 
 
-def decode(raw: bytes) -> str:
-    pages = ["utf-8"]
+def _own_page() -> str:
+    """The page this computer's console programs write in."""
     if os.name == "nt":
         import ctypes
-        pages.append(f"cp{ctypes.windll.kernel32.GetOEMCP()}")
-    for page in (*pages, "cp857", "cp1254"):
+        return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+    return "cp857"
+
+
+def decode(raw: bytes) -> str:
+    for page in ("utf-8", _own_page(), "cp857", "cp1254"):
         try:
             return (raw or b"").decode(page)
         except (UnicodeDecodeError, LookupError):

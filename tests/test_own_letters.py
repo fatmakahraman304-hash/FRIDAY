@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,13 +47,14 @@ class OwnLetters(unittest.TestCase):
 
 
 class ConsoleLetters(unittest.TestCase):
-    def test_turkish_is_read_whichever_page_it_was_written_in(self):
-        from core.console_text import decode
+    def test_a_turkish_computers_answer_is_read_whichever_page_it_was_written_in(self):
+        from core import console_text
         said = "Erişim engellendi: ığüşöçİĞ"
         for page in ("utf-8", "cp857"):
-            with self.subTest(page):
-                self.assertEqual(decode(said.encode(page)), said)
-        self.assertEqual(decode(b""), "")
+            with self.subTest(page), unittest.mock.patch.object(console_text, "_own_page", lambda: "cp857"):      # the page is the computer's, not the text's
+                self.assertEqual(console_text.decode(said.encode(page)), said)
+        self.assertEqual(console_text.decode(b""), "")
+        self.assertEqual(b"abc".decode(console_text._own_page()), "abc")
 
     @unittest.skipUnless(os.name == "nt", "gerçek Windows'ta")
     def test_a_real_powershell(self):
