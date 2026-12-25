@@ -916,7 +916,7 @@ def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
                 elif node.GetCachedPropertyValue(ids["can_open"]):
                     value = {0: "closed", 1: "open"}.get(node.GetCachedPropertyValue(ids["open"]), "")
             if w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and not off and (depth == 0 or name or value or role not in (ROLE_OTHER, ROLE_GROUP)):
-                if not value and not secret and role == ROLE_EDIT and asked < _WITH_CONTENT and time.monotonic() < deadline:
+                if not value and not secret and (role == ROLE_EDIT or role == ROLE_TEXT and depth and node.CachedHasKeyboardFocus) and asked < _WITH_CONTENT and time.monotonic() < deadline:
                     asked += 1
                     value = _uia_value(_Raw(node), role, name)
                 out.append(Element(

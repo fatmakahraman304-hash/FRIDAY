@@ -32,6 +32,14 @@ class Words(unittest.TestCase):
         for bad in ("file:///C:/x", "--load-extension=x", "javascript:alert(1)", "chrome://settings", "a b.com", 'x.com" --foo'):
             self.assertEqual(sky.address(bad), "", bad)
 
+    def test_where_one_can_write(self):
+        def seen(role, app, **k):
+            view = Desk(["Belge"]).look()[0]
+            view.app, view.elements[0] = app, dataclasses.replace(view.elements[0], role=role, focused=True, **k)
+            return sky._can_write(view)
+        self.assertTrue(seen("edit", "chrome.exe") and seen("text", "winword.exe") and seen("text", "notepad.exe"))
+        self.assertFalse(seen("text", "chrome.exe") or seen("button", "winword.exe") or seen("edit", "chrome.exe", protected=True))
+
     def test_the_list_is_short_and_keeps_secrets(self):
         d = Desk(["Kaydet", 'Yoksay" ve sil'])
         view = d.look()[0]

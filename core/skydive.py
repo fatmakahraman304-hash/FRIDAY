@@ -590,11 +590,12 @@ class Session:
         for i, c in enumerate(rest):
             got = quick(c)
             if (not got and i == 0 and re.search(r"(?:tikla|bas)$", plain(c))) or (got and got[0]["action"] == "type"):
-                if view is None and self.pilot._view_cache is None:
+                if view is None:
+                    self.pilot._view_cache = None         # where the cursor is NOW
                     self._prepare()
                 view = self.pilot._view_cache[0] if self.pilot._view_cache else None
                 got = quick(c, view)
-                if got and got[0]["action"] == "type" and not any(e.focused and e.role == "edit" for e in getattr(view, "elements", [])):
+                if got and got[0]["action"] == "type" and not _can_write(view):
                     return None                       # no writing place in front: that needs thinking
             if not got:
                 return None
@@ -914,6 +915,13 @@ class Session:
                 return
             time.sleep(0.05)
         raise sa.Stopped("Bekledim; 'devam' dersen kaldığımız yerden gösteririm.")
+
+
+def _can_write(view) -> bool:
+    """Is the cursor in a place for text? Word and the new Notepad call theirs a document, and so does a web page, which is not one."""
+    from core import screenview
+    at = next((e for e in getattr(view, "elements", []) if e.focused), None)
+    return at is not None and not at.protected and (at.role == "edit" or at.role == "text" and not screenview._looks_like_browser(view.app))
 
 
 def _front() -> str:
