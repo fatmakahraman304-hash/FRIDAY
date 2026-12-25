@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-285 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+287 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -39,6 +39,7 @@
 - Pencere öne getirme, kapatma — `computer_control/focus_window, computer_control/close_app`
 - Uygulama açma — `open_app`
 - Ses, parlaklık, medya tuşları — `computer_settings/volume_set, computer_settings/brightness_set`
+- Wi-Fi ve Bluetooth'u açma, kapama, durumunu söyleme (yönetici izni istemez; olduğunu Windows'tan okur) — `computer_settings/toggle_wifi, computer_settings/toggle_bluetooth`
 - Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
 - Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
@@ -189,6 +190,7 @@
 - Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil — `friday_everywhere/revoke_panel`
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
 - Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler
+- Evdeki telefonun bağlanabilmesi: Windows güvenlik duvarının kapattığı kapıyı (Windows hangi dilde olursa olsun) görme, izninle açma
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`

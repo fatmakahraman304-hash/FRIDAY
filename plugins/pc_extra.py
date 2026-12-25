@@ -38,6 +38,8 @@ PLUGIN = {
 }
 
 WIN = sys.platform == "win32"
+JOIN_TRIES = 12                                                  # seconds a network is given to let the computer in
+NOTHING_WAITING = 1116                                           # Windows: "no shutdown was in progress"
 _NOWIN = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if WIN else {}
 
 
@@ -186,36 +188,67 @@ def clipboard(op: str, text: str) -> str:
 
 # ── wi-fi (Windows: netsh) ───────────────────────────────────────────────────
 
+def _on_air() -> tuple[str, str]:
+    """(connected network, signal); raises when Windows does not say. Only the letters SSID are the same in every language."""
+    code, out = _sh(["netsh", "wlan", "show", "interfaces"])
+    if code != 0:
+        raise RuntimeError(out.strip()[:200] or f"netsh {code}")
+    said = [(k.strip(), v.strip()) for k, colon, v in (ln.partition(":") for ln in out.splitlines()) if colon]
+    return next((v for k, v in said if k == "SSID"), ""), next((v for _k, v in said if "%" in v), "")
+
+
+def _with_password(ssid: str, password: str) -> None:
+    """Teach Windows the network. netsh only takes a file, and that file holds the password: it is gone the moment it has been read."""
+    import os
+    import tempfile
+    from xml.sax.saxutils import escape
+    prof = f"""<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+<name>{escape(ssid)}</name><SSIDConfig><SSID><name>{escape(ssid)}</name></SSID></SSIDConfig>
+<connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption>
+<authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption>
+<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{escape(password)}</keyMaterial></sharedKey>
+</security></MSM></WLANProfile>"""
+    fd, path = tempfile.mkstemp(suffix=".xml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(prof)
+        _sh(["netsh", "wlan", "add", "profile", f"filename={path}", "user=current"])
+    finally:
+        os.unlink(path)
+
+
 def wifi(op: str, ssid: str, password: str) -> str:
     if not WIN:
         return "Wi-Fi yönetimi şimdilik yalnızca Windows'ta."
     if op in ("", "status"):
-        code, out = _sh(["netsh", "wlan", "show", "interfaces"])
-        ss = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.strip().startswith("SSID") and "BSSID" not in ln), "")
-        sig = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if "Sinyal" in ln or "Signal" in ln), "")
+        try:
+            ss, sig = _on_air()
+        except RuntimeError as exc:
+            return f"Wi-Fi durumunu Windows söylemedi: {exc}\n(Windows 11'de Ayarlar → Gizlilik ve güvenlik → Konum açık olmalı.)"
         return f"Bağlı ağ: {ss} ({sig})." if ss else "Wi-Fi'ye bağlı değil."
     if op == "list":
         code, out = _sh(["netsh", "wlan", "show", "networks"])
-        names = [ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.strip().startswith("SSID") and ln.split(":", 1)[1].strip()]
+        if code != 0:
+            return f"Çevredeki ağları Windows söylemedi: {out.strip()[:200]}\n(Windows 11'de Ayarlar → Gizlilik ve güvenlik → Konum açık olmalı.)"
+        names = [ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.strip().startswith("SSID") and ":" in ln and ln.split(":", 1)[1].strip()]
         return "Görünen ağlar: " + ", ".join(dict.fromkeys(names)) if names else "Ağ bulunamadı."
     if op == "connect":
         if not ssid:
             return "Hangi ağ?"
         code, out = _sh(["netsh", "wlan", "connect", f"name={ssid}"])
         if code != 0 and password:
-            import tempfile
-            from xml.sax.saxutils import escape
-            prof = f"""<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
-<name>{escape(ssid)}</name><SSIDConfig><SSID><name>{escape(ssid)}</name></SSID></SSIDConfig>
-<connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption>
-<authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption>
-<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{escape(password)}</keyMaterial></sharedKey>
-</security></MSM></WLANProfile>"""
-            with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
-                f.write(prof)
-            _sh(["netsh", "wlan", "add", "profile", f"filename={f.name}", "user=current"])
+            _with_password(ssid, password)
             code, out = _sh(["netsh", "wlan", "connect", f"name={ssid}"])
-        return f"'{ssid}' ağına bağlanıyor." if code == 0 else f"Bağlanamadı: {out.strip()[:200]}"
+        if code != 0:
+            return f"Bağlanamadı: {out.strip()[:200]}"
+        for _ in range(JOIN_TRIES):                              # netsh's "done" is only that it was asked: a wrong password says the same
+            try:
+                if _on_air()[0] == ssid:
+                    return f"'{ssid}' ağına bağlandı."
+            except RuntimeError:
+                return f"'{ssid}' ağına bağlanması istendi; bağlanıp bağlanmadığını Windows söylemedi."
+            time.sleep(1)
+        return f"'{ssid}' ağına bağlanamadı: Windows denedi ama ağa giremedi. Parola yanlış ya da ağ uzakta olabilir."
     return "Bilinmeyen Wi-Fi işlemi."
 
 
@@ -230,11 +263,10 @@ def _ask(title: str, detail: str, do) -> str:
 def power(op: str, minutes) -> str:
     op = str(op or "").lower()
     if op == "cancel":
-        if WIN:
-            _sh(["shutdown", "/a"])
-        else:
-            _sh(["shutdown", "-c"])
-        return "Zamanlı kapatma iptal edildi."
+        code, out = _sh(["shutdown", "/a"] if WIN else ["shutdown", "-c"])
+        if code == NOTHING_WAITING:
+            return "İptal edilecek bir kapatma yok; bilgisayar kapanmak üzere değil."
+        return "Zamanlı kapatma iptal edildi." if code == 0 else f"İptal edilemedi: {out.strip()[:200]}"
     names = {"sleep": "uykuya geçsin", "shutdown": "kapansın", "restart": "yeniden başlasın"}
     if op not in names:
         return "Bilinmeyen güç işlemi."

@@ -20,6 +20,7 @@ from core.trials.computer import Hands, _hands
 def _every_key(_tmp):
     """Each named action presses its own keys on Windows; power and restart happen only after "evet"."""
     from actions import computer_settings as cs
+    from core import radios
     keys = {"close_window": "ctrl+w", "full_screen": "f11", "minimize": "win+down", "maximize": "win+up", "snap_left": "win+left", "snap_right": "win+right",
             "switch_window": "alt+tab", "show_desktop": "win+d", "task_manager": "ctrl+shift+esc", "focus_search": "ctrl+l", "refresh_page": "f5", "close_tab": "ctrl+w",
             "new_tab": "ctrl+t", "next_tab": "ctrl+tab", "prev_tab": "ctrl+shift+tab", "go_back": "alt+left", "go_forward": "alt+right", "zoom_in": "ctrl+equal",
@@ -60,11 +61,29 @@ def _every_key(_tmp):
             use("computer_settings", {"action": "toggle_mute"})
         need(state["m"], "ses açıp kapama çalışmadı")
         lamps = []
-        with patch.dict(cs.ACTION_MAP, {a: (lambda a=a: lamps.append(a)) for a in ("dark_mode", "toggle_wifi", "sleep_display")}):
-            for a in ("dark_mode", "toggle_wifi", "sleep_display"):
+        with patch.dict(cs.ACTION_MAP, {a: (lambda a=a: lamps.append(a)) for a in ("dark_mode", "sleep_display")}):
+            for a in ("dark_mode", "sleep_display"):
                 with approve():
                     use("computer_settings", {"action": a})
-        need(lamps == ["dark_mode", "toggle_wifi", "sleep_display"], f"koyu tema, Wi-Fi ya da ekran kapama çalışmadı: {lamps}")
+        need(lamps == ["dark_mode", "sleep_display"], f"koyu tema ya da ekran kapama çalışmadı: {lamps}")
+        air = {"wifi": True, "bluetooth": False}
+
+        def put(kind, on):
+            air[kind] = on
+            return on
+        with patch.object(radios, "get", air.get), patch.object(radios, "put", put):
+            with approve(False) as asked:
+                use("computer_settings", {"action": "toggle_wifi", "value": "on"})
+                need(air["wifi"] and not asked, "açık Wi-Fi'ye 'aç' denince soru sordu ya da kapattı")
+                use("computer_settings", {"action": "toggle_wifi", "value": "off"})
+                need(air["wifi"] and asked, "Wi-Fi sorulmadan kapandı")
+            with approve():
+                use("computer_settings", {"action": "toggle_wifi", "value": "off"})
+            need(not air["wifi"], "onaylanan Wi-Fi kapatma çalışmadı")
+            use("computer_settings", {"description": "bluetooth'u aç"})
+            need(air["bluetooth"], "Bluetooth açılmadı")
+            with patch.object(radios, "put", lambda _k, on: not on):
+                need("status=failed" in use("computer_settings", {"action": "toggle_bluetooth", "value": "off"}), "Windows kabul etmediği hâlde kapattım dedi")
         ran.clear()
         for a in ("restart", "shutdown"):
             n = len(ran)
@@ -173,7 +192,7 @@ def _desk(tmp):
     home = tmp / "Belgeler"
     home.mkdir()
     (home / "buyuk.bin").write_bytes(b"x" * 90000)
-    (home / "kucuk.txt").write_text("a")
+    (home / "kucuk.txt").write_text("a", encoding="utf-8")
     from actions import file_controller as fc
     with patch.object(fc, "_SAFE_ROOTS", [tmp]):
         need("kucuk.txt" in use("file_controller", {"action": "list", "path": str(home)}), "klasör listelenmedi")
