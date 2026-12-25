@@ -116,7 +116,17 @@ _APPS = {"chrome": "Google Chrome", "google chrome": "Google Chrome", "tarayici"
          "powerpoint": "PowerPoint", "not defteri": "Notepad", "hesap makinesi": "Calculator", "dosya gezgini": "File Explorer", "spotify": "Spotify",
          "whatsapp": "WhatsApp", "autocad": "AutoCAD", "photoshop": "Photoshop", "sketchup": "SketchUp", "revit": "Revit", "paint": "Paint",
          "ayarlar": "Settings"}
-_APP = re.compile(r"(.+?)(?: (?:u|i|yi|yu))? ac")
+_APP = re.compile(r"(.+) ac(?:ar misin)?")
+
+
+def _app(said: str) -> str:
+    """"not defteri ni", "hesap makinesini", "chrome u" → the program's name for open_app, or ''."""
+    for end in ("", " ni", " nu", " yi", " yu", " i", " u", "ni", "nu", "yi", "yu", "i", "u"):
+        if said.endswith(end) and said[:len(said) - len(end)] in _APPS:
+            return _APPS[said[:len(said) - len(end)]]
+    return ""
+
+
 _SCROLL = re.compile(r"(?:(sayfayi|biraz|cok|iyice|daha|biraz daha) )*(asagi|yukari) (?:kaydir|in|cik)(?: (?:biraz|daha))*")
 _JOIN = re.compile(r"(?:\s*,\s*)?\b(?:ve sonra|ondan sonra|daha sonra|sonra|ardından|ve)\b\s*", re.I)
 _HURRIED = ("open_app", "scroll")                     # what may be done before the sentence is over: nothing that is lost if the rest changes it
@@ -142,8 +152,8 @@ def quick(clause: str, view=None) -> list[dict]:
         return [{"action": "scroll", "direction": "down" if m[2] == "asagi" else "up",
                  "amount": 10 if re.search(r"\b(?:cok|iyice)\b", said) else 2 if "biraz" in said else 5}]
     m = _APP.fullmatch(said)
-    if m and m[1] in _APPS:
-        return [{"action": "open_app", "text": _APPS[m[1]]}]
+    if m and _app(m[1]):
+        return [{"action": "open_app", "text": _app(m[1])}]
     m = re.fullmatch(r"(.+?)(?: (?:e|a|ye|ya|dugmesine|butonuna|yazisina|baglantisina))? (?:tikla|bas)", said)
     if m and view is not None:
         name = m[1]
@@ -306,6 +316,8 @@ class Pilot(sa.ScreenAgent):
             over = self.session.covered(el, view) if el is not None else ""
             if over:
                 return sa.Step(n, action, thought, label, ok=False, note=f"üstünü {over} örtüyor; basılmadı, önce görünür bir yere getir")
+        if action in ("press", "type", "clear_and_type", "hold_key") and d.get("element") is None and self.session.in_a_terminal():
+            return sa.Step(n, action, thought, str(d.get("keys") or "yazı"), ok=False, note="önde komut penceresi var; oraya kendiliğimden tuş göndermem")
         if action in ("type", "clear_and_type") and d.get("element") is None and d.get("x") is None:
             if any(e.focused and e.protected for e in getattr(view, "elements", [])):
                 raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
@@ -491,6 +503,12 @@ class Session:
         names = list(SPEEDS)
         i = names.index(self.speed)
         self.set_speed(names[(i + 1) % 3 if by == 0 else max(0, min(2, i + by))])
+
+    def in_a_terminal(self) -> bool:
+        """Keys sent blindly into a command window can run something: only when the user speaks of that window."""
+        from core.dictation import TERMINALS
+        name = str(self.front() or "").lower().removesuffix(".exe")
+        return name in TERMINALS and not re.search(r"\b(?:terminal|komut|powershell|cmd|konsol)", plain(" ".join(self.words)))
 
     def set_speed(self, name: str) -> bool:
         if name not in SPEEDS:

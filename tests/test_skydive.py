@@ -17,7 +17,10 @@ class Words(unittest.TestCase):
         self.assertEqual(sky.quick("Kaydet."), [{"action": "press", "keys": "ctrl+s"}])
         self.assertEqual(sky.quick("sayfayı biraz aşağı kaydır")[0], {"action": "scroll", "direction": "down", "amount": 2})
         self.assertEqual(sky.quick("Friday, lütfen Chrome'u aç")[0], {"action": "open_app", "text": "Google Chrome"})
-        self.assertEqual(sky.quick("Hesap makinesini aç"), [])            # not certain: it is thought about
+        for text, app in (("Not Defteri'ni aç", "Notepad"), ("Hesap makinesini aç", "Calculator"), ("dosya gezginini aç", "File Explorer"), ("Blender'ı aç", "Blender"),
+                          ("Word'ü aç", "Word"), ("Spotify'ı aç", "Spotify"), ("ayarları aç", "Settings"), ("tarayıcıyı aç", "Google Chrome"), ("WhatsApp'ı açar mısın", "WhatsApp")):
+            self.assertEqual(sky.quick(text), [{"action": "open_app", "text": app}], text)
+        self.assertEqual(sky.quick("raporu aç"), [])
         for text in ("raporu kaydet", "dosyayı sil", "Ahmet'e yaz", "geri alma", "kaydetme", "chrome'u açma", "sayfayı aşağı kaydırma"):
             self.assertEqual(sky.quick(text), [], text)
 
@@ -120,6 +123,14 @@ class Work(unittest.TestCase):
         d.s.tell("moodle sayfasını bulup getir")
         d.idle()
         self.assertEqual(d.hands.did, [("page", "https://moodle.org")])
+
+    def test_no_blind_keys_into_a_command_window(self):
+        d = self.desk([], front=lambda: "WindowsTerminal.exe")
+        d.s.tell("hepsini seç")
+        d.idle()
+        self.assertEqual(d.hands.did, [])
+        d.s.tell("terminalde hepsini seç")
+        d.idle()
 
     def test_a_silent_button_is_pressed_once(self):
         press = {"actions": [{"action": "click", "element": 1}]}
