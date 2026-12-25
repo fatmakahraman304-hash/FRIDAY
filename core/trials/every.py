@@ -6,6 +6,7 @@ core/audit_cover.py counts which tool actions the trials really use. These are t
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import types
@@ -68,10 +69,15 @@ def _every_key(_tmp):
         need(lamps == ["dark_mode", "sleep_display"], f"koyu tema ya da ekran kapama çalışmadı: {lamps}")
         air = {"wifi": True, "bluetooth": False}
 
-        def put(kind, on):
-            air[kind] = on
-            return on
-        with patch.object(radios, "get", air.get), patch.object(radios, "put", put):
+        def powershell(cmd, **_k):                                # Windows' own switch, answering as it does
+            kind = "wifi" if "-eq 'WiFi'" in cmd[-1] else "bluetooth"
+            asked = re.search(r"SetStateAsync\('(\w*)'\)", cmd[-1])[1]
+            if asked and stubborn != [kind]:
+                air[kind] = asked == "On"
+            return types.SimpleNamespace(stdout=f"STATE {'On' if air[kind] else 'Off'}\n", stderr="", returncode=0)
+        stubborn = []
+        with patch.object(radios, "get", lambda kind: radios._windows(kind, None)), patch.object(radios, "put", radios._windows), \
+                patch.object(radios, "subprocess", types.SimpleNamespace(run=powershell, DEVNULL=None)):
             with approve(False) as asked:
                 use("computer_settings", {"action": "toggle_wifi", "value": "on"})
                 need(air["wifi"] and not asked, "açık Wi-Fi'ye 'aç' denince soru sordu ya da kapattı")
@@ -82,8 +88,8 @@ def _every_key(_tmp):
             need(not air["wifi"], "onaylanan Wi-Fi kapatma çalışmadı")
             use("computer_settings", {"description": "bluetooth'u aç"})
             need(air["bluetooth"], "Bluetooth açılmadı")
-            with patch.object(radios, "put", lambda _k, on: not on):
-                need("status=failed" in use("computer_settings", {"action": "toggle_bluetooth", "value": "off"}), "Windows kabul etmediği hâlde kapattım dedi")
+            stubborn.append("bluetooth")
+            need("status=failed" in use("computer_settings", {"action": "toggle_bluetooth", "value": "off"}), "Windows kabul etmediği hâlde kapattım dedi")
         ran.clear()
         for a in ("restart", "shutdown"):
             n = len(ran)
