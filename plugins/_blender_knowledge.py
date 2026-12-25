@@ -32,8 +32,7 @@ API = STORE / "api.json.gz"
 MANUAL = STORE / "manual.json.gz"
 MANUAL_URLS = ("https://docs.blender.org/manual/en/{ver}/blender_manual_html.zip",
                "https://docs.blender.org/manual/en/latest/blender_manual_html.zip")
-MANUAL_SOURCES = ("https://projects.blender.org/blender/blender-manual/archive/main.tar.gz",       # the manual's own text
-                  "https://codeload.github.com/blender/blender-manual/tar.gz/refs/heads/main")
+MANUAL_SOURCES = ("https://projects.blender.org/blender/blender-manual/archive/main.tar.gz",)      # the manual's own text; there is no copy on GitHub
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 _cache: dict = {}
 _lock = threading.Lock()
