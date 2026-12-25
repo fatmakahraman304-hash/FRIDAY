@@ -22,6 +22,27 @@ def ms(fn, n=5):
     return round(statistics.median(took)), got
 
 
+def ollama(name: str):
+    """A small open model on this very computer (ollama): slow, and weaker than FRIDAY's own, but it thinks. It reads the list, not the picture."""
+    import urllib.request
+
+    from core import skydive
+
+    def brain(words, view, _jpeg, mapping, history, extra, _heavy):
+        ask = skydive.question(words, view, mapping, history, extra)
+        body = {"model": name, "stream": True, "think": False, "keep_alive": "30m", "messages": [{"role": "user", "content": ask}],
+                "options": {"temperature": 0, "num_ctx": 12288, "num_predict": 400}}
+        req = urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        said, at = "", time.monotonic()
+        with urllib.request.urlopen(req, timeout=600) as r:
+            for line in r:
+                got = json.loads(line)
+                said += got.get("message", {}).get("content", "")
+                yield got.get("message", {}).get("content", "")
+        print(f"    MODEL {time.monotonic() - at:.0f} sn, {got.get('prompt_eval_count')} okudu:", " ".join(said.split())[:600])
+    return brain
+
+
 def main() -> int:
     from core import screen_agent, screenview, skydive, skydive_exam
     own = "--own-profile" in sys.argv
@@ -47,12 +68,13 @@ def main() -> int:
     print(f"model için resim: {took} ms, {len(got[1]) // 1024} KB, liste {len(view.to_model_block())} harf")
 
     def session(show, say):
-        extra = {} if "--model" in sys.argv else {"brain": skydive_exam.reader()}
+        extra = ({"brain": ollama(sys.argv[sys.argv.index("--ollama") + 1])} if "--ollama" in sys.argv else
+                 {} if "--model" in sys.argv else {"brain": skydive_exam.reader()})
         return skydive.Session(show=show, say=say, confirm=lambda title, *_a, **_k: print("    SORDU:", title, _a, _k.get("risk")) or False, recipes=None, rules=[], log=lambda t: print("   ", t), **extra).open()
     page.state, start = {}, time.monotonic()
     page.close = lambda close=page.close: close()
     page.open = lambda: ""
-    result = skydive_exam.run(session, page, on_row=lambda r: print(json.dumps(r.__dict__, ensure_ascii=False)))
+    result = skydive_exam.run(session, page, limit=600 if "--ollama" in sys.argv else 45, on_row=lambda r: print(json.dumps(r.__dict__, ensure_ascii=False)))
     print(result.text(), f"\ntoplam {time.monotonic() - start:.0f} sn")
     need = int(sys.argv[sys.argv.index("--need") + 1]) if "--need" in sys.argv else 0
     extra = [r.name for r in result.rows if r.moves > 4] if "--few-moves" in sys.argv else []

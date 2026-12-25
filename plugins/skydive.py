@@ -95,7 +95,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Ekranda süren bir iş var; önce 'dur' de, sonra Skydive'ı açayım."
         if action == "exam":
             why = skydive.exam(_parts(player), lambda text: (player.write_log("SYS: " + text.split("\n")[0]), player.show_content("Skydive sınavı", text)))
-            return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
+            return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on iki işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
                            "Esc durdurur. Kullanıcıya bunu tek cümlede söyle.")
         open_now(player, str(p.get("goal") or "").strip())
         time.sleep(0.05)

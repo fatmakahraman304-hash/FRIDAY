@@ -1,5 +1,5 @@
 """
-Skydive's exam: a page opened in the user's Chrome, ten jobs said the way he says them, and the page itself as the judge.
+Skydive's exam: a page opened in the user's Chrome, twelve jobs said the way he says them, and the page itself as the judge.
 
 Nothing here believes what the model says about itself. The page reports every change to a small server on this computer, and a job
 counts only when the page shows it. The result is a number that can be compared after a change: how many, and how long from the end
@@ -33,12 +33,16 @@ input[type=text],select,textarea{font:inherit;padding:6px 10px;width:320px}butto
 <div><button id=kaydet>Kaydet</button><button id=onizle>Önizle</button></div>
 <div style="margin:16px 0"><span class=card id=salon role=button aria-label="Salon kartı">Salon kartı</span><span class=box id=zemin role=group aria-label="Zemin kat kutusu">Zemin kat kutusu</span></div>
 <label for=not>Notlar</label><textarea id=not rows=2></textarea><button id=ekle>Notu ekle</button>
+<label for=ara>Malzeme ara</label><input type=text id=ara autocomplete=off><div id=sonuc></div><p id=secilen></p>
 <div style="height:1500px"></div><button id=arsiv>Arşive taşı</button><div style="height:200px"></div>
 <script>const s={clicks:[]},q=i=>document.getElementById(i);let drag=0;
-function tell(){for(const i of["ad","kat","not"])s[i]=q(i).value;s.havuz=q("havuz").checked;s.cephe=document.querySelector("[name=cephe]:checked").value;
+function tell(){for(const i of["ad","kat","not","ara"])s[i]=q(i).value;s.havuz=q("havuz").checked;s.cephe=document.querySelector("[name=cephe]:checked").value;
 const r=q("kaydet").getBoundingClientRect(),d=devicePixelRatio,top=(outerHeight-innerHeight);s.kaydet=[(screenX+(outerWidth-innerWidth)/2+r.x)*d,(screenY+top+r.y)*d,r.width*d,r.height*d];s.y=scrollY;
 fetch("/state",{method:"POST",body:JSON.stringify(s)}).catch(()=>{})}
 document.addEventListener("click",e=>{if(e.isTrusted&&e.detail)s.hits=(s.hits||0)+1},true);for(const b of document.querySelectorAll("button"))b.onclick=()=>{s.clicks.push(b.id);tell()};for(const e of["input","change"])document.addEventListener(e,tell);
+let wait=0;q("ara").oninput=()=>{clearTimeout(wait);q("sonuc").innerHTML="";const w=q("ara").value.toLocaleLowerCase("tr");if(w.length>1)wait=setTimeout(()=>{
+for(const m of["Meşe parke","Meşe kaplama","Mermer","Brüt beton"].filter(m=>m.toLocaleLowerCase("tr").includes(w))){const b=document.createElement("button");b.textContent=m;
+b.onclick=()=>{s.malzeme=m;q("secilen").textContent="Seçilen: "+m;q("sonuc").innerHTML="";tell()};q("sonuc").append(b)}},500)};
 q("salon").onpointerdown=e=>{drag=1;e.preventDefault()};document.addEventListener("pointerup",e=>{const r=q("zemin").getBoundingClientRect();
 if(drag&&e.clientX>r.x&&e.clientX<r.right&&e.clientY>r.y&&e.clientY<r.bottom){s.drop=1;q("zemin").textContent="Salon burada"}drag=0;tell()});
 setInterval(()=>fetch("/beat").then(r=>r.text()).then(t=>{if(t=="top")scrollTo(0,0);if(t=="close")close();tell()}).catch(()=>{}),250);tell()</script></html>"""
@@ -76,6 +80,9 @@ TASKS = (
     Task("bilgi okuma", "Toplam alan kaç metrekare yazıyor", lambda _s, e: "248" in e["said"]),
     Task("gösterme", "Kaydet düğmesi nerede, göster", lambda s, e: _near(e["mark"], s.get("kaydet")) and "kaydet" not in s.get("clicks", ())),
     Task("aşağıda bulma", "Sayfanın altındaki Arşive taşı düğmesini bul ve bas", lambda s, _e: "arsiv" in s.get("clicks", ())),
+    Task("çıkan sonuçtan seçme", "Malzeme aramasına meşe yaz, çıkanlardan parke olanı seç", lambda s, _e: s.get("malzeme") == "Meşe parke"),
+    Task("uzun iş", "Proje adını Kule yap, kat sayısı 4 olsun, cephe taş olsun, havuzu kaldır, sonra kaydet",
+         lambda s, _e: s.get("ad", "").strip() == "Kule" and s.get("kat") == "4" and s.get("cephe") == "tas" and s.get("havuz") is False and "kaydet" in s.get("clicks", ())),
 )
 
 
@@ -248,7 +255,13 @@ def reader(delay: float = 0.0):
         c = lambda *n: {"action": "click", "element": find(view, *n)}      # noqa: E731
         end = {"action": "done", "text": "oldu"}
         say = ""
-        if "Proje adına" in said:
+        if "Kule" in said:
+            acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"}, c("Kat sayısı"), {"action": "press", "keys": "4"},
+                    {"action": "press", "keys": "enter"}, c("Taş"), c("Havuz"), c("Kaydet"), end]
+        elif "Malzeme" in said:
+            there = find(view, "Meşe parke")
+            acts = [c("Meşe parke"), end] if there is not None else [{"action": "clear_and_type", "element": find(view, "Malzeme ara"), "text": "meşe"}]
+        elif "Proje adına" in said:
             acts = [{"action": "type", "element": find(view, "Proje adı"), "text": "Villa Deneme"}, end]
         elif "Kat sayısını" in said:
             acts = [c("Kat sayısı"), {"action": "press", "keys": "3"}, {"action": "press", "keys": "enter"}, end]

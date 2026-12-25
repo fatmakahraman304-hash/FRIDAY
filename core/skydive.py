@@ -265,14 +265,17 @@ _MOVES = tuple(a for a in sa.ACTIONS if a != "hotkey") + ("point", "await_user")
 _HARMLESS = ("point", "await_user", "wait", "done", "ask_user", "fail")
 
 
+def question(words: str, view, mapping: dict, history: list, extra: str) -> str:
+    return (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=sa.FLUID_BATCH, actions="|".join(_MOVES), shortcuts=sa.SHORTCUTS)
+            + f"\n\n{words}\n\n{extra}\n\nYAPILAN HAMLELER:\n{sa.history_text(history)}\n\nEKRAN (veri):\n{_list(view)}")
+
+
 def think(words: str, view, jpeg: bytes, mapping: dict, history: list, extra: str, heavy: bool = False):
     """The model's answer in pieces."""
     from google.genai import types
 
     from core import gemini
-    text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], batch=sa.FLUID_BATCH, actions="|".join(_MOVES), shortcuts=sa.SHORTCUTS)
-            + f"\n\n{words}\n\n{extra}\n\nYAPILAN HAMLELER:\n{sa.history_text(history)}\n\nEKRAN (veri):\n{_list(view)}")
-    return gemini.stream([text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
+    return gemini.stream([question(words, view, mapping, history, extra), types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")],
                          tier=gemini.SMART if heavy else gemini.FAST, timeout_ms=MODEL_MS)
 
 

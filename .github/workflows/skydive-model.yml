@@ -1,0 +1,42 @@
+name: Skydive düşünen bir açık modelle
+
+on:
+  pull_request:
+    paths: [".github/workflows/skydive-model.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: skydive-model-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      OLLAMA_MODELS: D:\ollama
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Açık model (anahtar yok, bu makinede çalışır)
+        shell: pwsh
+        run: |
+          gh release download -R ollama/ollama -p "ollama-windows-amd64.zip" -D D:\ol
+          Expand-Archive D:\ol\ollama-windows-amd64.zip D:\ol\bin
+          Start-Process D:\ol\bin\ollama.exe serve -WindowStyle Hidden -RedirectStandardError D:\ol\log.txt
+          Start-Sleep 5
+          foreach ($m in 'gemma4:e4b','gemma3:4b','qwen3:4b') { D:\ol\bin\ollama.exe pull $m 2>$null; if ($LASTEXITCODE -eq 0) { "MODEL=$m" >> $env:GITHUB_ENV; "model: $m"; break } }
+          exit 0
+      - run: python tools/skydive_bench.py --own-profile --ollama $env:MODEL --need 10
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
