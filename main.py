@@ -2241,7 +2241,7 @@ class FridayLive:
         if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
-        if (skydive.on() or self._sky_turn) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
+        if (skydive.on() or getattr(self, "_sky_turn", False)) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: Skydive is open and is doing what the user says by itself. Say only '.'."})
         if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
