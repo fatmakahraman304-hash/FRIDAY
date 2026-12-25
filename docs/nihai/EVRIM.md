@@ -751,6 +751,26 @@ gidiyordu: takvim sorularının %22'si, alarm sorularının %14'ü. Artık sana 
 
 **Kalıcı kural.** "Bundan sonra bir şarkı çal" iki kez söylenince kalıcı bir düzeltme gibi öğrenilebilirdi; artık öğrenilmiyor.
 
+## Döngü 35 — Türkçe Windows ve zayıf çekim (25.12.2026)
+
+Testler UTF-8 kullanan, İngilizce ve yönetici olan bilgisayarlarda koşuyor; FRIDAY ise büyük ihtimalle Türkçe bir Windows'ta, yönetici olmadan çalışıyor. Bu tur aradaki farka bakıldı.
+
+**Evdeki telefon neden bağlanamıyordu.** Windows'un "erişime izin ver?" sorusu kapatılınca bir engel kuralı yazılıyor. FRIDAY bu kuralı `netsh` çıktısındaki İngilizce sözcüklerden arıyordu; Türkçe Windows'ta hiçbir zaman göremezdi. Gördüğünde de
+silemezdi: silme komutuna kuralın adı yerine ad ve yolun ikisi birden yazılıyordu, sonuç da eski okumadan söyleniyordu. Artık kurallar kayıt defterinden okunuyor (her dilde aynı, yönetici istemez), Windows'un tek sorusuna Evet denince
+açılıyor ve ancak yeniden okununca "açık" deniyor. Yalnız kendi Python'unun kuralına dokunuyor; başka programınkini silmiyor. Karekod penceresindeki uyarı karekodun üstüne biniyordu; pencere artık uyarı kadar uzuyor.
+
+**Wi-Fi ve Bluetooth.** Wi-Fi kapatma yönetici isteyen bir komuttu: Windows reddediyor, FRIDAY "yaptım" diyordu. Artık Windows'un hızlı ayarlarındaki düğmenin kendisi kullanılıyor ve durum geri okunuyor. "Wi-Fi'yi aç" açıkken kapatmıyor. Bluetooth eklendi.
+Bir ağa bağlanırken "bağlanıyor" yerine sonuç söyleniyor; yanlış parola anlaşılıyor. Parolanın yazıldığı geçici dosya artık kalmıyor. Bekleyen kapatma yokken "iptal ettim" denmiyor.
+
+**Zayıf çekim.** Sunucu cevap vermeyince telefon sayfası bir dakikadan uzun boş kalıyordu; artık 3 saniyede eldeki sürümle açılıyor. Yeni sürüm ancak bütün dosyaları gelince gösteriliyor.
+
+**Harfler.** Denetimin denemeleri UTF-8 zorlanarak koşuyordu, programın kendisi öyle koşmuyor. Denemeler artık program gibi koşuyor; Türkçe kod sayfası (cp1254) taklit edilerek 311 denemenin hepsi çalıştırıldı. Düşen üçü yalnız Linux'taki dosya adı
+farkından. Her metin dosyasının harfleri adıyla yazılıyor ve bir test bunu koruyor.
+
+**İlk kurulum.** Sağlam pywin32 için "bozuk" uyarısı veriliyor ve olmayan bir dosya adı öneriliyordu; düzeldi. Birleştirme sırası `BIRLESTIRME.md`'ye yazıldı. Denetimde 284 satır 287 oldu.
+
+Bunlar taklitle ve GitHub'ın gerçek Windows'unda denendi. Gerçek Wi-Fi düğmesi, gerçek Bluetooth ve evdeki telefon ancak sahibinin bilgisayarında denenebilir (`LAPTOP-DENEMESI.md`, 16. adım).
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

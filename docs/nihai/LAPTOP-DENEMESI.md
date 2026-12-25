@@ -27,3 +27,5 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
     karşılaştırın. Sonra "iş programımı telefonumun takvimine ekle" deyip çıkan dosyayı telefonda açın.
 15. **(2 dk) Gündelik cümleler.** "Yarın gece 12'de çöpü hatırlat" deyin; söylediği tarih öbür günün 00:00'ı olmalı. "Alışveriş listesine süt ve ekmek ekle", sonra "alışveriş listesini temizle"
     deyin; işleriniz durmalı. "Sesi yüzde otuz beşe getir", "ışığı maviden sarıya al" ve "her ayın ilk pazartesisi sabah 9'da kasayı hatırlat" deyin.
+16. **(2 dk) Evdeki telefon, Bluetooth.** FRIDAY penceresinde UZAKTAN KONTROL'e basın; Windows sorarsa **Evet** deyin, sarı uyarı birkaç saniyede kaybolmalı. Karekodu aynı Wi-Fi'deki telefonla okutun; sayfa açılmalı.
+    Sonra "Bluetooth'u kapat", "Bluetooth açık mı?" ve "Bluetooth'u aç" deyin; Windows'un hızlı ayarlarında da değişmeli.
