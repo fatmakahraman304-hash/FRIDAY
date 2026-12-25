@@ -54,7 +54,7 @@ _JS_STATE = r"""
                      return r.width > 30 && r.height > 8 &&
                             getComputedStyle(e).visibility !== 'hidden'; };
   const ed = [...document.querySelectorAll(
-      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      'rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].find(vis);
   const stop = [...document.querySelectorAll('button')].some(b =>
       /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
@@ -85,7 +85,7 @@ _JS_EDITOR = r"""
   const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
                      return r.width > 30 && r.height > 8 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   const eds = [...document.querySelectorAll(
-      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      'rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
@@ -103,7 +103,7 @@ _JS_EDITOR = r"""
 
 _JS_EDITOR_TEXT = r"""
 () => {
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')];
   return eds.map(e => e.value || e.innerText || '').join(' ');
 }
@@ -112,7 +112,7 @@ _JS_EDITOR_TEXT = r"""
 _JS_FILL = r"""
 (text) => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox]')].filter(vis);
   const ed = eds[eds.length - 1]; if (!ed) return false;
   ed.focus();

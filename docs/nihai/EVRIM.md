@@ -806,8 +806,9 @@ yönlendirmeyle (yerel sunucu) denendi, GitHub'ın kendisiyle değil.
 **Kırık iki test.** Biri gerçek hataydı: 7-Zip olmayan Türkçe Windows'ta arşivin içindeki adlar bozuk okunuyordu, çünkü Windows'un `tar`'ı adları UTF-8 değil bilgisayarın dilinde yazıyor. Öteki gerçek fareyi ve klavyeyi oynatan bir testti; sahibinin
 ekranında artık hiç koşmuyor. Deneme penceresinin orada neden açılmadığı bilinmiyor.
 
-**Gemini ile resim.** İstek küçültülmüş pencerede gitmiyor. Bekleme sayfanın içindeydi; Chrome küçültülmüş sayfanın saatini yavaşlattığı için FRIDAY cevap alamıyordu. Bekleme dışarı alındı. Gitmezse pencere bir an açılıp yeniden deneniyor, sonra küçülüyor.
-Neden gitmediği (düğme yok, kapalı) artık yazılıyor. **Gerçek Gemini'de denenmedi.**
+**Gemini ile resim.** Neden sahibinin Chrome'unda, gerçek sayfada bulundu: Gemini'nin yazı kutusunun yanında kimsenin görmediği ikinci bir kutu var (yapıştırılanlar için). Küçültülmüş pencerede her şey "görünür" sayıldığı için FRIDAY isteği ona
+yazıyordu; gönder düğmesi hiç çıkmıyordu. Taslak görünmeyen kutudayken düğme yok, asıl kutudayken var (hiçbir şey gönderilmedi, kutu boş bırakıldı). Artık o kutu hiç sayılmıyor. Ayrıca bekleme sayfanın dışına alındı (Chrome küçültülmüş sayfanın
+saatini yavaşlatır), gitmezse pencere bir an açılıp yeniden deneniyor ve neden gitmediği yazılıyor. **Gerçek Gemini'de resim daha çizdirilmedi**; güncellemeden sonra denetimde görülecek.
 
 ## Araştırma
 

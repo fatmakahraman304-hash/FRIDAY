@@ -428,7 +428,7 @@ function opChat(kind, site, text) {
   const pick = sel => { try { return [...document.querySelectorAll(sel)]; } catch (e) { return []; } };
   const all = sel => { const v = pick(sel).filter(vis); return v.length ? v : (hidden ? pick(sel).filter(shown) : v); };
   // A site's own selector first; if its page changed, any text box the page shows (not a search field)
-  const GENERIC = 'textarea:not([type=search]), [contenteditable=true][role=textbox], div[contenteditable=true]';
+  const GENERIC = 'textarea:not([type=search]), [contenteditable=true][role=textbox], div[contenteditable=true]:not(.ql-clipboard)';
   const editor = () => { let eds = all(S.editor);
                          if (!eds.length) eds = all(GENERIC).filter(e => !/search|ara/i.test(
                              (e.getAttribute('aria-label') || '') + (e.getAttribute('placeholder') || '') +
@@ -823,7 +823,7 @@ function opState() {
   const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
                      return (hidden || (r.width > 30 && r.height > 8)) &&
                             cs.visibility !== 'hidden' && cs.display !== 'none'; };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const stop = [...document.querySelectorAll('button')].some(b =>
       /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
@@ -852,7 +852,7 @@ function opState() {
 function opType(text) {
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;      // a minimised window lays nothing out
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
@@ -877,7 +877,7 @@ function opSendStep(press) {
   // minimised window Chrome lets a page's own timers run once a second, later once a minute.
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 4 && r.height > 4); };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   const found = [...document.querySelectorAll('button')].filter(vis).filter(b => {
@@ -934,7 +934,7 @@ function opAttach(name, mime, b64) {
   const dt = new DataTransfer(); dt.items.add(file);
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (ed) {

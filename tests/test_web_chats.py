@@ -124,6 +124,40 @@ class SendingToGemini(unittest.TestCase):
         self.assertIn("boş", self.send(0, text="")["why"])
 
 
+class TheOtherBox(unittest.TestCase):
+    """Gemini's page as it was on 25.12.2026: beside the box there is a second one nobody sees, where the editor puts what is pasted.
+    In a minimised window everything counts as seen, and FRIDAY wrote into that one: the send button never came."""
+
+    PAGE = """<html><body><rich-textarea><div class="ql-editor ql-blank textarea" contenteditable="true" role="textbox" style="width:400px;height:30px"></div>
+<div class="ql-clipboard" contenteditable="true" tabindex="-1" style="position:absolute;left:-9999px;width:108px;height:1px;overflow:hidden"></div></rich-textarea>
+<div id="b"></div><div id="log"></div><script>
+const box = document.querySelector('.ql-editor');
+box.addEventListener('input', () => { const b = document.createElement('button'); b.setAttribute('aria-label', 'Mesaj gönder'); b.style = 'width:30px;height:30px';
+  b.onclick = () => { document.getElementById('log').innerHTML = '<user-query></user-query>'; window.went = box.innerText; box.innerText = ''; }; document.getElementById('b').replaceChildren(b); });
+</script></body></html>"""
+
+    def test_the_request_is_written_where_it_is_sent_from(self):
+        pw, browser = _browser()
+        if browser is None:
+            self.skipTest("Chromium yok (playwright install chromium)")
+        self.addCleanup(pw.stop)
+        self.addCleanup(browser.close)
+        for size in ((900, 700), (120, 90)):
+            with self.subTest(size=size):
+                page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+                page.set_content(self.PAGE)
+                self.assertTrue(page.evaluate(f"t => ({_op_chat_source('function opType(')})(t)", "mavi bir daire çiz")["ok"])
+                got = page.evaluate("async () => { const inPage = async (_tab, fn, args) => fn(...args);\n"
+                                    + _op_chat_source("function opSendStep(") + "\n" + _op_chat_source("async function sendAndSee(") + "\nreturn sendAndSee(1); }")
+                self.assertEqual((got["sent"], page.evaluate("window.went")), (True, "mavi bir daire çiz"))
+                page.close()
+
+    def test_no_code_takes_it(self):
+        for file in ("browser_bridge/background.js", "core/gemini_web.py"):
+            text = (Path(wc.__file__).resolve().parent.parent / file).read_text(encoding="utf-8")
+            self.assertEqual(text.count("rich-textarea [contenteditable=true]"), text.count("rich-textarea [contenteditable=true]:not(.ql-clipboard)"), file)
+
+
 class DriverSending(unittest.TestCase):
     def test_the_driver_stops_at_once_when_it_did_not_go(self):
         import asyncio
