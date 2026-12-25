@@ -85,37 +85,45 @@ def _rx(*parts: str) -> re.Pattern:
 _MONEY = _rx(
     # Turkish
     r"\bsatin ?al", r"\bsatinal", r"\b(hemen|simdi|tek tikla|tek tikla) al\b", r"\bsiparis\w* (ver|tamamla|onayla|gonder|olustur|bitir)",
-    r"\bsiparis ver", r"\bode(\b|me|meyi|mesini|yin|yi|r\b|nce|ndi)", r"\bodemeye gec", r"\bkasaya (git|gec)",
-    r"\bpara\w* (gonder|transfer|yolla|cek)", r"\bhavale", r"\beft\b", r"\bfast ile", r"\biban\w* gonder",
+    r"\bsiparis ver", r"\bode(\b|me|meyi|mesini|yin|yi|r\b|nce|ndi)", r"\bodemeye gec", r"\balisveris\w* (tamamla|bitir)", r"\bkasaya (git|gec)",
+    r"\bpara\w* (gonder|transfer|yolla|cek|yatir|aktar)", r"\btransfer\w* (yap|et\b|onayla|baslat)", r"\byer(ini)? ayirt", r"\bhavale", r"\beft\b", r"\bfast ile", r"\biban\w* gonder",
     r"\bbakiye\w* (yukle|ekle)", r"\b(kontor|tl|lira) yukle", r"\babone ol", r"\babonelig\w* (baslat|yenile|al)",
     r"\babonelik baslat", r"\buyelig\w* (baslat|al|yukselt)", r"\bpremium\w*\b.*\b(gec|al|ol|baslat)",
-    r"\bplani? yukselt", r"\bpaketi? (al|yukselt|satin)", r"\bdeneme\w* (suresi\w* )?(baslat|basla)",
+    r"\byukselt\b", r"\bpaketi? (al|yukselt|satin)", r"\bdeneme\w* (suresi\w* )?(baslat|basla)",
     r"\bucretsiz deneme\w* (baslat|basla)", r"\bdenemeye basla", r"\brezervasyon\w* (yap|tamamla|onayla|olustur)",
     r"\brezerve et", r"\bbagis\w* (yap|gonder|ol)", r"\bbagisla", r"\bkirala", r"\bbahis", r"\bkupon\w* (oyna|yatir)",
     r"\bfatura\w* ode", r"\bteklif ver", r"\bkart\w* ile ode", r"\bodemeyi tamamla", r"\bsatin almayi tamamla",
     r"\bbilet\w* al\b", r"\bsepeti onayla", r"\bkredi kartiyla", r"\btaksitle al",
     # English
-    r"\bbuy\b", r"\bbuy now", r"\bpurchase", r"\bpay\b", r"\bpay now", r"\bcheck ?out\b", r"\bplace (your )?order",
+    r"\bbuy\b", r"\bbuy now", r"\bpurchase", r"\bpay\b", r"\bpay now", r"\bcheck ?out\b", r"\b(place|create) (your |an |the )?order",
     r"\border now", r"\b(complete|confirm|submit|finish) (your |the )?(order|purchase|payment|booking|reservation)",
     r"\bsubscribe\b", r"\bstart (your |a )?(free )?trial", r"\btry (it )?free", r"\bupgrade( now| plan| to)?\b",
     r"\bdonate", r"\bsend money", r"\btransfer (money|funds)", r"\btop ?up", r"\badd (funds|money|credit)",
     r"\bbook now", r"\breserve\b", r"\brent\b", r"\bplace (a )?bet", r"\bbid\b", r"\b1-click", r"\bproceed to (checkout|payment)",
     r"\bget (it )?now\b.*\$", r"\bconfirm and pay", r"\bauthori[sz]e payment")
-_SECRET = _rx(r"\bsifre", r"\bparola", r"\bpassword", r"\bpasscode", r"\bpin\b", r"\bcvv", r"\bcvc", r"\bkart numara",
+_SECRET = _rx(r"\bsifre(?!leme|len|li|leyici)", r"\bparola", r"\bpassword", r"\bpasscode", r"\bpin\b(?!( this| all)? (tab|to|it|extension|chat|message|post|window)s?\b)", r"\bcvv", r"\bcvc", r"\bkart\w* numara",
               r"\bcard number", r"\biban\b", r"\bdogrulama kodu", r"\bverification code", r"\bsecurity code", r"\b2fa\b",
               r"\botp\b", r"\bone[- ]time", r"\btek kullanimlik", r"\bguvenlik kodu", r"\btc ?kimlik", r"\btckn")
-_DELETE = _rx(r"\bsil\b", r"\bsil(in|me|mek|meyi|indi)?\b", r"\bkalici olarak", r"\bdelete", r"\bremove\b",
-              r"\bkaldir", r"\buninstall", r"\bcop\w* bosalt", r"\bempty (the )?(trash|bin)", r"\bhesab\w* (kapat|sil)",
-              r"\bbicimlendir", r"\bformat\b", r"\bsifirla", r"\breset\b", r"\bdon'?t save", r"\bkaydetme\b",
-              r"\bkaydetmeden (cik|kapat)", r"\bdiscard", r"\bwipe")
-_OUTBOUND = _rx(r"\bgonder", r"\bsend\b", r"\bpaylas", r"\bshare\b", r"\bpost\b", r"\byayinla", r"\bpublish", r"\btweet",
-                r"\byanitla", r"\breply\b", r"\bsubmit\b", r"\bkaydol", r"\buye ol", r"\bsign ?up\b", r"\bcreate account",
-                r"\bhesap olustur", r"\byorum (yap|gonder)", r"\bmesaj\w* gonder", r"\bdavet et", r"\binvite\b",
-                r"\bforward\b", r"\bilet\b")
-_SYSTEM = _rx(r"(?<!daha fazla )(?<!daha fazlasini )\byukle\b", r"\binstall", r"\bkur\b", r"\bkurulum\w* baslat", r"\bizin ver", r"\ballow\b",
-              r"\bkabul (et|ediyorum)", r"\baccept\b", r"\bagree\b", r"\bonayla\b", r"\bconfirm\b", r"\boturumu? kapat",
-              r"\bsign ?out", r"\blog ?out", r"\bcikis yap", r"\byeniden baslat", r"\brestart", r"\bkapat ve",
-              r"\bshut ?down", r"\bauthori[sz]e\b", r"\bgrant\b", r"\bbagla\b", r"\bconnect\b",
+_UNPICK = "".join(rf"(?<!{w} )" for w in ("secimi", "secimleri", "secimden", "isareti", "isaretini", "sabitlemeyi", "filtreyi", "filtreleri", "vurgulamayi", "kilidi"))
+_DELETE = _rx(r"\bsil(in|iniz|me|mek|meyi|indi)?\b", r"\bkalici olarak (sil|kaldir)", r"\bdelete(?!d)", r"\bremove\b",
+              _UNPICK + r"\bkaldir(in|iniz|mak|ma)?\b", r"\buninstall", r"\b(cop|kutu)\w*('\w+)? bosalt", r"\bempty (the )?(recycle |rubbish )?(trash|bin|deleted)", r"\bhesab\w* (kapat|sil)",
+              r"^bicimlendir(\.\.\.|…)?$", r"\b(disk|surucu|birim|kart|bellek|usb)\w* bicimlendir", r"^format(\.\.\.|…)?$", r"\bformat (the |this )?(disk|drive|card|usb|volume|partition)",
+              r"(?<!yakinlastirmayi )\bsifirla", r"\breset\b(?! zoom)", r"\bvarsayilan\w*( ayar\w*)? don(un|dur)?\b", r"\bdon'?t save", r"\bkaydetme\b(?! (ve|sec|yer|ayar|konum|bicim))",
+              r"\bkaydetmeden (cik|kapat)", r"\bdiscard(?!ed)", r"\bwipe", r"\bimha et", r"\byok et",
+              r"\b(gecmis|veri|onbelle|cerez|tarama|kayit|depolama|sohbet|liste|hepsi|tumu|tum)\w*( \w+)? temizle", r"\bclear (all|history|browsing|data|site|cache|cookies|storage|chat|list|recent)",
+              r"\b(abonelig|uyelig|siparis|rezervasyon|randevu|bilet)\w* iptal", r"\bcancel (my |your |the |this )?(subscription|membership|order|booking|reservation|appointment|plan)\b")
+_OUTBOUND = _rx(r"\bgonder(in|iniz|mek|meyi|sin|elim)?\b", r"\bsend\b", r"\bpaylas(in|iniz|mak|alim)?\b", r"\bpaylasim\w* (baslat|olustur|kaydet)", r"\bbaglanti\w* olustur", r"\bcreate (a |new |share |shareable |public )*link", r"\bgonderim\w* baslat", r"\bshare\b",
+                r"\bpost\b(?! ?code)", r"\bya(yin|yim)la(yin|mak)?\b", r"\byayina al\b", r"\bpublish\b", r"\btweet",
+                r"\byanitla", r"\bcevapla(?!r)", r"\byonlendir\b", r"\breply\b", r"\bsubmit\b", r"\bkaydol(un)?\b", r"\bkayit ol(un)?\b", r"\buye ol", r"\bsign ?up\b",
+                r"\bcreate (an |a |your |new |my )*account", r"\b(gorus|geri ?bildirim)\w* (bildir|gonder|ver)", r"\bbasvur\b", r"\brandevu\w* (al|olustur|onayla)",
+                r"\bhesap (olustur\b|ac\b)", r"\byorum (yap|gonder)", r"\bmesaj\w* gonder", r"\bdavet et", r"\binvite\b",
+                r"(?<!go )(?<!scroll )(?<!fast )(?<!skip )(?<!step )\bforward\b(?! \d)", r"\bilet\b")
+_SYSTEM = _rx(r"(?<!daha fazla )(?<!daha fazlasini )(?<!daha cok )(?<!yeniden )(?<!sonuclari )(?<!sonuc )\byukle(yin|yiniz)?\b", r"\byuklemeye devam", r"\binstall(?!ed|ation|er|ing)",
+              r"\bcontinue to installation", r"(?<!doviz )\bkur(un|unuz)?\b(?! (fark|bilgi|tablo|guncel|cevir|oran|degis|hesap))", r"\bkurulum\w* baslat",
+              r"\biz(in|ni) ver(in|iniz|iyorum)?\b", r"\ballow\b", r"\byetkilendir(in|iniz)?\b", r"\byonetici olarak calistir", r"\brun as admin",
+              r"\bkabul (et|edin|ediniz|ediyorum|ediyoruz|ederek)\b", r"\bkatiliyorum\b", r"\baccept\b", r"\bagree\b", r"\bonayla(yin|yiniz)?\b", r"\bdogrula(yin|yiniz)?\b", r"\bconfirm\b",
+              r"\boturum\w* (kapat|sonlandir)(in|iniz)?\b", r"\bbilgisayar\w* kapat", r"\bsign ?out", r"\blog ?out", r"\bcikis yap(in|iniz)?\b", r"^(guvenli )?cikis$", r"\byeniden baslat", r"\brestart", r"\bkapat ve",
+              r"\bshut ?down", r"\bauthori[sz]e\b", r"\bgrant\b", r"\bbagla(n|nin|yin|yiniz)?\b", r"\bconnect\b(?! manager)",
               r"\bfabrika ayar", r"\bfactory (reset|settings)", r"\bhesab\w* (degistir|ekle|kaldir|cik)",
               r"\b(switch|add|remove) account")
 # Form field names/autocomplete values that hold a secret (typed only by the owner).
@@ -146,7 +154,7 @@ def money_text(text) -> bool:
 
 
 def _words_kind(text: str) -> tuple[str, str]:
-    t = fold(text)
+    t = re.sub(r"&(?=\w)", "", fold(text))                # "K&aldır": the letter to press with Alt
     if not t:
         return SAFE, ""
     for kind, rx in ((MONEY, _MONEY), (SECRET, _SECRET), (DELETE, _DELETE), (OUTBOUND, _OUTBOUND), (SYSTEM, _SYSTEM)):

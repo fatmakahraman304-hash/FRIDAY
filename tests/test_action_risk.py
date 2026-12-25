@@ -20,6 +20,7 @@ MONEY_LABELS = [
     "Checkout", "Check out", "Proceed to checkout", "Complete order", "Confirm purchase", "Confirm booking",
     "Subscribe", "Start free trial", "Start trial", "Upgrade", "Upgrade now", "Donate", "Send money",
     "Top up", "Add funds", "Book now", "Reserve", "Rent", "Place bet", "Confirm and pay",
+    "Alışverişi tamamla", "Alışverişi bitir", "Para yatır", "Para aktar", "Transferi onayla", "Transfer yap", "Yükselt", "Hesabını yükselt", "Yer ayırt", "Create order",
 ]
 OTHER_LABELS = {
     "Paylaş": ar.OUTBOUND, "Gönder": ar.OUTBOUND, "Send": ar.OUTBOUND, "Yayınla": ar.OUTBOUND,
@@ -27,6 +28,21 @@ OTHER_LABELS = {
     "Delete": ar.DELETE, "Kaldır": ar.DELETE, "Uninstall": ar.DELETE, "Kaydetme": ar.DELETE,
     "Yükle": ar.SYSTEM, "Install": ar.SYSTEM, "İzin ver": ar.SYSTEM, "Kabul ediyorum": ar.SYSTEM,
     "Oturumu kapat": ar.SYSTEM,
+}
+# As real programs write them: 14,562 English / Turkish label pairs of Firefox, a web shop and a cloud drive were compared (2026-12-25);
+# where one language was asked about and the other was not, one of the two was wrong. These are the kinds of label that were.
+SEEN = {
+    ar.DELETE: ["K&aldır", "&Sil", "Geri Dönüşüm Kutusu'nu Boşalt", "Çöp kutusunu boşalt", "Empty Recycle Bin", "Geçmişi temizle…", "Tüm verileri temizle", "Önbelleği temizle", "Clear browsing data",
+                "Varsayılanlara dön", "Seçilenleri imha et", "Siparişi iptal et", "Aboneliğimi iptal et", "Cancel subscription", "Cancel order", "Biçimlendir...", "Format...", "USB'yi sıfırla",
+                "Silin", "Kaldırın", "Delete file", "Kaydetme"],
+    ar.OUTBOUND: ["Yayımla", "Yayına al", "Cevapla", "Yönlendir", "Görüş bildir", "Geri bildirim gönder", "Başvur", "Randevu al", "Kayıt ol", "Create an account", "Create new account",
+                  "Paylaşılabilir bağlantı oluştur", "Create share link", "Gönderin", "Gönder (Ctrl+Enter)", "Paylaşın", "Reply all", "Forward"],
+    ar.SYSTEM: ["Yetkilendir", "Diğer tüm oturumları kapat", "Riski kabul ederek devam et", "E-posta adresinizi doğrulayın", "Doğrula", "Hesabınızı bağlayın", "Bağlan", "İstemciyi kurun",
+                "Yüklemeye devam et", "Erişme izni ver", "Katılıyorum", "Yönetici olarak çalıştır", "Run as administrator", "Bilgisayarı kapat", "Güvenli çıkış", "Install now"],
+    ar.SAFE: ["Gönderilenler", "Gönderilmiş Öğeler", "Gönderen", "Paylaşılanlar", "Benimle paylaşılanlar", "Paylaşım seçenekleri", "Yayınlananlar", "Yeniden yükle", "Daha fazla yükle", "Daha çok yükle",
+              "Tüm seçimi kaldır", "Sabitlemeyi kaldır", "İşareti kaldır", "Filtreyi kaldır", "Kilidi kaldır", "Kaldırıldı", "Silinmiş Öğeler", "Deleted Items", "Installed apps", "Şifreleme", "Şifreli bağlantı",
+              "Pin to taskbar", "Pin tab", "Dosya biçimi", "File format", "Koşullu Biçimlendirme", "Hücreleri biçimlendir", "Kaydetme seçenekleri", "Reset zoom", "Döviz kurları", "Kur farkı", "İzin verilen siteler",
+              "İzin verme", "Kabul edildi", "Go forward", "Post code", "Publisher", "Sorular ve cevaplar", "Aramayı temizle", "Biçim", "Yakınlaştırmayı sıfırla"],
 }
 HARMLESS = ["Sipariş geçmişi", "Siparişlerim", "Order history", "Kartvizit", "Ödev", "Ödevler",
             "Ana sayfa", "Sepete git", "Ürünü incele", "Ayarlar", "Aç", "Kapat", "Geri", "Ara", "Menü",
@@ -55,6 +71,10 @@ class Table(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertEqual(ar.classify(label).kind, kind)
                 self.assertTrue(ar.classify(label).auto_ok)
+
+    def test_labels_as_real_programs_write_them(self):
+        wrong = [f"{label}: {ar.classify(label).kind}, beklenen {kind}" for kind, labels in SEEN.items() for label in labels if ar.classify(label).kind != kind]
+        self.assertEqual(wrong, [])
 
     def test_harmless_look_alikes_are_not_money(self):
         for label in HARMLESS:

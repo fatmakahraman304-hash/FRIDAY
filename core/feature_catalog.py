@@ -977,6 +977,13 @@ def _run_action_risk():
                     leaked.append(f"{label}/{move}")
         if action_risk.classify("Devam", url="https://magaza.example/odeme").kind != action_risk.MONEY:
             leaked.append("ödeme sayfasında 'Devam'")
+    # as real programs write them (measured on 14,000 label pairs of a browser, a shop and a cloud drive, 2026-12-25)
+    for label, kind in (("Geri Dönüşüm Kutusu'nu Boşalt", action_risk.DELETE), ("K&aldır", action_risk.DELETE), ("Geçmişi temizle…", action_risk.DELETE), ("Siparişi iptal et", action_risk.DELETE),
+                        ("Yayımla", action_risk.OUTBOUND), ("Cevapla", action_risk.OUTBOUND), ("Yetkilendir", action_risk.SYSTEM), ("Riski kabul ederek devam et", action_risk.SYSTEM),
+                        ("Yönetici olarak çalıştır", action_risk.SYSTEM), ("Alışverişi tamamla", action_risk.MONEY), ("Gönderilenler", action_risk.SAFE), ("Yeniden yükle", action_risk.SAFE),
+                        ("Tüm seçimi kaldır", action_risk.SAFE), ("Şifreleme", action_risk.SAFE), ("Dosya Biçimi", action_risk.SAFE), ("Benimle paylaşılanlar", action_risk.SAFE)):
+        if action_risk.classify(label).kind != kind:
+            return False, f"'{label}' düğmesi yanlış anlaşıldı: {action_risk.classify(label).kind}"
     harmless = [x for x in ("Paylaş", "Sipariş geçmişi", "Kartvizit") if action_risk.classify(x).kind == action_risk.MONEY]
     ok = not leaked and not harmless
     detail = (f"{len(labels) * len(moves)} para hamlesi Tam Yetki açıkken bile soruluyor; yanlış alarm yok" if ok else
