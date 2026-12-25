@@ -351,6 +351,26 @@ def resolve(accepted: bool, token: str, heard: bool = False) -> None:
                      name=f"confirm-{p.key}").start()
 
 
+def waiting() -> tuple[str, str, str] | None:
+    """(token, title, detail) of the question on the screen, for a second place that shows it (gui/skydive.py)."""
+    with _lock:
+        p = _pending
+    return (p.token, p.title, p.detail) if p is not None and time.monotonic() - p.at <= TIMEOUT_SECONDS else None
+
+
+def press(accepted: bool, token: str) -> None:
+    """The owner pressed the answer in that second place: the banner goes away and the answer counts as his press."""
+    with _lock:
+        if _pending is None or _pending.token != token:
+            return
+    if _hide_cb:
+        try:
+            _hide_cb()
+        except Exception as exc:
+            _swallowed(exc)
+    resolve(accepted, token)
+
+
 def reject() -> bool:
     """Answer a waiting question with no and take it down (core/hold.py). True when there was one."""
     with _lock:

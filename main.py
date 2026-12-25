@@ -107,7 +107,7 @@ from memory.memory_manager import (
 # Only tools that are tied to live-session state stay inline in this file
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
-from core import dictation, hold, outcome, provenance
+from core import dictation, hold, outcome, provenance, skydive
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
@@ -713,6 +713,9 @@ class FridayLive:
         self._ptt_enabled          = False
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
+        self._sky_key              = None    # Skydive's shortcut, heard in every program
+        self._sky_turn             = False   # what is being said began while Skydive was open: it is for Skydive
+        self._sky_back             = False   # Skydive has just been shut: she may say that she is back
         self._out_level            = 0.0     # level of the audio being played right now
         self._echo                 = core_echo.ACTIVE = EchoGuard()
         # `stream.write()` returns when the buffer accepts the audio, not when the
@@ -893,6 +896,15 @@ class FridayLive:
                 self.set_push_to_talk(True)
             except Exception as e:
                 print(f"[FRIDAY] ⚠ Push-to-talk unavailable: {e}")
+        self.ui.skydive_opened, self.ui.skydive_closed = self._sky_opened, self._sky_closed
+        self.ui.skydive_toggle = self._sky_toggle
+        try:
+            from core.hotkey import PushToTalk
+            self._sky_key = PushToTalk(lambda held: held and self._sky_toggle(), chord=("ctrl", "shift", "space"))
+            if self._sky_key.start() != "global":
+                self._sky_key = None                         # the window's own shortcut carries it (gui/window.py)
+        except Exception as _swallowed_exc:
+            _swallowed(_swallowed_exc)
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
         self.ui.wake_get_state   = self._wake_state       # () -> dict
@@ -1276,7 +1288,7 @@ class FridayLive:
         while True:
             await asyncio.sleep(0.4)
             heartbeat.beat("say_queue")
-            if not self._say_queue or not self.session:
+            if not self._say_queue or not self.session or skydive.on():
                 continue
             now = time.monotonic()
             queued_at, text = self._say_queue[0]
@@ -1599,6 +1611,13 @@ class FridayLive:
             return
         if self._whatsapp_order(text):
             return
+        if skydive.opens(text) or skydive.order(text) == "close":              # "Skydive aç" / "Skydive'ı kapat", written
+            if skydive.on() != skydive.opens(text):
+                self._sky_toggle()
+            return
+        if skydive.on() and not raw.startswith(("[", "/")):
+            skydive.tell(raw)
+            return
         from core import thinking_studio
         selected = thinking_studio.control_command(text)
         if selected is not None:
@@ -1748,6 +1767,49 @@ class FridayLive:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         return scope
+
+    def _sky_toggle(self, only_open: bool = False) -> None:
+        """The shortcut or the dock button: Skydive on or off, from any thread."""
+        def go():
+            try:
+                if only_open and skydive.on():
+                    return
+                from core import screenact
+                ok, why = screenact.available()
+                if not ok:
+                    self.ui.write_log(f"SYS: Skydive açılamadı; fare ve klavye kullanılamıyor: {why}")
+                    return
+                from plugins import skydive as plug
+                if plug.toggle(self.ui) and not self._awake:
+                    self.wake(reason="Skydive")
+            except Exception as exc:
+                self.ui.write_log(f"SYS: Skydive açılamadı: {exc}")
+        threading.Thread(target=go, daemon=True, name="skydive-toggle").start()
+
+    _sky_turn = _sky_back = False
+
+    def _sky_opened(self) -> None:
+        """Skydive listens and does; from here to its end she says nothing, the sentence she is in included."""
+        if self._is_speaking or (self.audio_in_queue is not None and not self.audio_in_queue.empty()):
+            self.interrupt()
+
+    def _sky_closed(self) -> None:
+        """Skydive is shut: the conversation is back. Said once the turn that shut it is over, so that nothing is said twice."""
+        self._sky_back = self._awake
+        if not self._sky_turn:
+            self._sky_talk_again()
+
+    def _sky_leave(self) -> None:
+        """Shut because she sleeps or the program ends: nothing to announce."""
+        self._sky_turn = True
+        skydive.stop()
+        self._sky_turn = self._sky_back = False
+
+    def _sky_talk_again(self) -> None:
+        if self._sky_back and not skydive.on():
+            self._sky_back = False
+            self.plugin_say("[SKYDIVE] Skydive kapandı, sohbet yeniden açık. Skydive açıkken söylenenlerin hepsiyle Skydive ilgilendi: onlara cevap verme, "
+                            "onları yapma. Şimdi yalnız çok kısa bir cümleyle yeniden sohbette olduğunu söyle.")
 
     def _on_ptt(self, held: bool) -> None:
         """Chord pressed or released — may arrive on the hotkey thread."""
@@ -2174,6 +2236,9 @@ class FridayLive:
         if dictation.on() and fc.name not in ("dictation", "meeting_notes"):        # a dictated sentence is not an order, whatever it sounds like
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: the user is dictating a text; this was a sentence to write down, not a request. Say only '.'."})
+        if (skydive.on() or getattr(self, "_sky_turn", False)) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
+                "result": "NOT EXECUTED: Skydive is open and is doing what the user says by itself. Say only '.'."})
         if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
             await asyncio.to_thread(self._hear_hold, self._last_user_text)
         args = self._cleaned_args(fc.name, fc.args)      # what the tool gets is also what is held, shown, checked afterwards and remembered
@@ -2368,7 +2433,7 @@ class FridayLive:
         try:
             from core import quiet
             from core.thinking_studio import active
-            return quiet.is_on() or 27 in active()
+            return skydive.on() or quiet.is_on() or 27 in active()
         except Exception:
             return False
 
@@ -2386,6 +2451,10 @@ class FridayLive:
             hushed = quiet.holds(kind) or (27 in active() and kind not in ("reminder", "heads_up"))
         except Exception:
             hushed = False
+        if skydive.on():                                  # not a word while Skydive is open: told when it is shut
+            hushed = True
+            if kind == "reminder":
+                skydive.note("Bir hatırlatman var; Skydive'ı kapatınca söyleyeceğim.")
         if not hushed and not self._user_away():
             return False
         if kind in self._AWAY_DROP:
@@ -2874,6 +2943,8 @@ class FridayLive:
     async def _flush_outbox(self) -> None:
         """Send what waited while the connection was down, in the order it came."""
         await asyncio.sleep(1.5)                    # let the session settle (greeting, wake state)
+        while skydive.on():
+            await asyncio.sleep(0.5)
         pending, self._outbox = list(self._outbox), []
         for text in pending:
             try:
@@ -3538,6 +3609,8 @@ class FridayLive:
             self.ui.write_log("SYS: Dikte — " + line)
 
     async def _receive_audio(self):
+        self._sky_turn = False                       # a turn that the old connection never ended must not keep her silent
+        self._sky_talk_again()
         print("[FRIDAY] 👂 Recv started")
         out_buf, in_buf = [], []
 
@@ -3582,8 +3655,10 @@ class FridayLive:
                         out_buf.clear()
 
                     if response.data:
-                        if self._interrupted or not self._awake or dictation.on():
-                            pass  # discard while asleep, interrupted, or only writing down what is said
+                        if skydive.on() and self._sky_turn and in_buf:
+                            skydive.over()                    # she has begun to answer: the sentence is over
+                        if self._interrupted or not self._awake or dictation.on() or skydive.on() or self._sky_turn:
+                            pass  # discard while asleep, interrupted, or only writing down (or doing) what is said
                         else:
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
@@ -3603,7 +3678,7 @@ class FridayLive:
                             # out_buf had been flushed and emptied, the repeat
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
-                            if txt and not dictation.on() and not _is_repeat_chunk(txt, out_buf):
+                            if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
@@ -3620,6 +3695,7 @@ class FridayLive:
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
                                 if not in_buf:
                                     self._in_started = time.monotonic()
+                                    self._sky_turn = skydive.on()
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
                                 # Niyet koruması, tekrarsız konuşma metnini kullanır.
@@ -3630,6 +3706,8 @@ class FridayLive:
                                     self._last_user_text = f"{begun} {self._last_user_text}"
                                 self._last_user_at = self._last_user_speech
                                 provenance.user_said(self._last_user_text)
+                                if self._sky_turn and self._awake and not dictation.on():
+                                    skydive.heard(self._last_user_text)      # done while it is being said
 
                         if sc.turn_complete:
                             user_text = " ".join(in_buf).strip()
@@ -3644,6 +3722,30 @@ class FridayLive:
                                 if self._goaway_pending:
                                     self.request_reconnect(keep_context=True, reason="go_away")
                                 continue
+                            was_sky, self._sky_turn = self._sky_turn, False
+                            if was_sky and self._awake and user_text:
+                                in_buf, out_buf = [], []
+                                self._interrupted = False
+                                self._visemes.reset()
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
+                                self.ui.write_log(f"You: {user_text}")
+                                if is_close_command(user_text):
+                                    self._sky_leave()
+                                    self.interrupt()
+                                    self.ui.close_assistant()
+                                    return
+                                if is_sleep_command(user_text):
+                                    self._sky_leave()
+                                    self._sleep_until_snap()
+                                elif not await asyncio.to_thread(self._hear_hold, user_text):
+                                    skydive.turn_over(user_text)
+                                self._sky_talk_again()
+                                if self._goaway_pending:
+                                    self.request_reconnect(keep_context=True, reason="go_away")
+                                continue
+                            if self._awake and skydive.opens(user_text) and not dictation.on():
+                                self._sky_toggle(only_open=True)
                             dictation.turn_over(spoke=bool(out_buf))
                             if self._awake:
                                 await asyncio.to_thread(self._hear_hold, user_text)

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-283 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+266 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -64,11 +64,15 @@
 - Önemli adımda onay, parola yazmama
 - Göstererek öğretme: 'izle ve öğren'; tuşları ve parolayı kaydetmez, sonra kendisi yapar — `show_me/start, show_me/stop, show_me/list, show_me/show, show_me/forget, show_me/run`
 - Öğrendiği iş tariflerini hatırlama
+- Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
+- Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
+- Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
+- Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
 ## F. İnternet ve tarayıcı
 - Siteye gitme, arama, tıklama, yazma, form doldurma — `browser_control/go_to, browser_control/fill_form`
 - Sekme yönetimi — `browser_control/new_tab, browser_control/close_tab`
-- Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
 - Çok adımlı web ajanı — `web_agent/start`
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
@@ -110,7 +114,6 @@
 
 ## J. Hatırlatıcılar ve rutinler
 - Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
-- Resmî tatil, bayram ve iş günü hesabı (Türkiye ve KKTC) — `calendar_days/when, calendar_days/list, calendar_days/count, calendar_days/add`
 - Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün — `special_days/add, special_days/list, special_days/remove`
 - Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda) — `expenses/add, expenses/summary, expenses/list, expenses/remove, expenses/limit, expenses/excel`
 - Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
@@ -130,31 +133,18 @@
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
 - Silinen dosyayı 'geri al' ile kutudan yerine getirme, yeniden açıldıktan sonra da
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
-- PDF okuma: iki sütunlu sayfa sırasıyla, formda doldurulanlar ve sayfaya eklenen notlarla
-- PDF'teki tablolar: Excel'e sayı olarak, Word'e tablo olarak (sayfayı aşan ve çizgisiz tablolar dahil) — `file_processor/to_excel`
 - Word okuma ve düzenleme
 - Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
 - PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez) — `pdf_tools/merge, pdf_tools/extract, pdf_tools/drop, pdf_tools/rotate, pdf_tools/compress`
 - Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla
-- Dosya olarak saklanan e-posta (.eml, Outlook .msg): kimden, ne zaman, yazı, ekler; şüpheli yerini söyler, programı kaydetmez — `file_processor/extract`
-- Takvim dosyası: gelen daveti okuma; teslimleri, iş programını, tatilleri telefonun takvimine verme (hesap gerekmez) — `work_plan/calendar, deadlines/calendar`
-- E-kitap (.epub): bölümleri, özeti, içinde arama; kilitli kitabı söyler
-- Açamadığı dosyayı tanıma: Revit, SketchUp, ArchiCAD, DWG… sürümü, içindeki küçük resim ve gönderenden ne isteneceği; uydurmaz
 - Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
 - Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
 - Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
-- Arşivler: zip, tar, 7z, rar — Türkçe dosya adları, parola, kendi klasörüne; dışarı kaçmak isteyen açılmaz — `file_processor/extract`
-- Eski ve yabancı Office dosyaları: .doc .xls .ppt, .odt .ods .odp, .rtf — Office kurulu olmadan
-- Word'de otomatik madde numarası, dipnot, yorum ve metin kutusu; sunumda grafik sayıları ve konuşmacı notu
-- Tabloyu göründüğü gibi okuma: üstündeki başlık, toplam satırı, öbür sayfalar; sonucu dosyada olmayan formülleri hesaplama
 - Sunum hazırlama: söylediğin maddeler, klasördeki resimler ya da bir belgeden PowerPoint; konuşmacı notlu — `presentation`
 - PowerPoint okuma
 - Görsel: boyutlandırma, sıkıştırma, dönüştürme — `file_processor/resize`
-- Fotoğraf ve taramalar: yan çekilen dik durur, renkleri ve ölçeği korunur, ne zaman ve nerede çekildiği okunur; yarım resim ve HEIC söylenir
 - Ses / video kırpma ve dönüştürme
-- Videoyu söylenen boyuta sığdırma (“WhatsApp'a sığsın”), tam söylenen yerden kesme, GIF, kareden resim
-- Toplantı ve ders kaydını yazıya dökme: uzunsa parça parça, saatiyle; dökülemeyen bölüm söylenir — `file_processor`
 
 ## L. Mesajlaşma, e-posta, uygulamalar
 - WhatsApp / Telegram mesajı ve okundu kontrolü — `send_message`
@@ -235,8 +225,7 @@
 ## U. Mimari proje ve çizimler
 - Kat planı, mobilya, tavan, elektrik / aydınlatma planı — `architect/design`
 - Kesit, görünüş, çatı planı, alan tablosu, vaziyet
-- DXF (2D / 3D), ölçekli PDF pafta
-- Ofisin kendi çizim standardı: her proje senin ruhsat paftaların gibi (aks, kolon, zincir, kod, kot, antet, MO1 / M:2…) — `architect/rules`
+- DXF (2D / 3D), A3 PDF pafta
 - IFC4 BIM, SketchUp Ruby, OBJ
 - Döndürme, aynalama, girişi yöne / yola çevirme (ölçüler korunur)
 - Yalnız söyleneni değiştirme (gerisi aynen kalır)
@@ -244,15 +233,11 @@
 - Oda geçişleri: yalnız başka odadan girilen, kapısız kalan oda söylenir — `architect/check`
 - Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
-- Arsayı yazıldığı gibi okuma: kenar, çekme, TAKS, KAKS, yükseklik; modelin yanlış okuduğunu düzeltme
-- Başkasının DXF çizimi: parsel köşeleri, alanlar, ölçüler, yazılar, resmi; arsasına tasarım — `architect/brief`
-- Tapu parselini haritadan alma: TKGM ya da Google Earth dosyasından (KML, GeoJSON) metre olarak alan, kenar, köşe; DXF'i ve arsasına tasarım — `architect/brief, file_processor/convert`
 - Şantiye hesapları: merdiven, imar, metraj, eğim, ölçek (telefonda da) — `site_tools/stairs, site_tools/zoning, site_tools/takeoff, site_tools/slope, site_tools/scale`
 - Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
 - Gelen modelde duvar ve kapıların yangın dayanımı, dış / iç, taşıyıcı ve U değeri; tesisat, donatı ve profil sayısı — `ifc_model/report`
 - Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
-- İş programı: tatilleri atlayan günler, hangi gecikme bitişi kaydırır, Excel çubuk çizelgesi — `work_plan/make, work_plan/delay, work_plan/excel`
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
@@ -291,8 +276,6 @@
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
-- Dışarıdan gelen her sözü işaretleme: belge, sayfa, haber, yazışma, toplantı dökümü, video başlığı, dosya adı… içine gizlenmiş emir senin emrin sayılmaz
-- Ekranda ya da kameranın önünde yazan emri ve adresi senin sözün saymama; bunu anlamak için yazıyı bu bilgisayar kendisi okur
 - Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)
 - Bozuk ya da eski biçimdeki kayıtta sağlam satırları okuma; bir cihazın bozuk satırı ötekilerin komutunu durdurmaz
 - Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama

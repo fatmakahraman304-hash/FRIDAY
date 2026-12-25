@@ -93,6 +93,7 @@ _TOOL_NODE = {
     "habits": "tasks",
     "pc_security": "computer",
     "show_me": "computer",
+    "skydive": "computer",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
 }
 
@@ -115,6 +116,7 @@ _TOOL_TEXT = {
     "my_documents": "Belgelerde arama",
     "page_watch": "Sayfa takibi",
     "dictation": "Dikte",
+    "skydive": "Skydive",
     "meeting_notes": "Toplantı notu",
     "mcp_servers": "MCP bağlantıları",
     "ifc_model": "Gelen IFC modeli",

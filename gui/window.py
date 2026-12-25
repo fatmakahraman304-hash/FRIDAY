@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
     _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
     _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
+    _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
@@ -195,6 +196,7 @@ class MainWindow(QMainWindow):
         self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by FridayLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
+        self.skydive_toggle    = None   # callable: () -> None — Skydive on or off
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
@@ -458,6 +460,7 @@ class MainWindow(QMainWindow):
         self._ar_cmd_sig.connect(self._ar_command)
         self._debate_sig.connect(self._debate_command)
         self._agent_window_sig.connect(self._step_aside)
+        self._skydive_sig.connect(self._skydive_cmd)
         self._agent_overlay_sig.connect(self._agent_overlay_cmd)
         try:
             from gui.click_fx import reveal as _reveal
@@ -524,6 +527,8 @@ class MainWindow(QMainWindow):
         sc_holo = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
         sc_holo.activated.connect(lambda: self._holo_desk_command({"params":{"mode":"open"}}))
 
+        if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
+            QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
         self._studio_shortcut = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
         self._studio_shortcut.activated.connect(self._open_thinking_studio)
 
@@ -1869,7 +1874,7 @@ class MainWindow(QMainWindow):
 
     def _build_rose_navigation(self, central):
         """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo on the
-        left; microphone, stop, controls, Satranç, Denetim, Ayarlar on the right. The
+        left; microphone, stop, Skydive, controls, Satranç, Denetim, Ayarlar on the right. The
         two groups get the same fixed width so the command line is exactly centred."""
         row, s = self._dock_row, self._BAR_BTN
         dock = self._dock
@@ -1913,9 +1918,9 @@ class MainWindow(QMainWindow):
 
         left = group([self._rose_home_btn, self._chat_btn, self._sys_btn, self._cc_btn,
                       self._earth_btn, self._holo_btn], "right")
-        right = group([self._mute_btn, self._interrupt_btn, self._ctrl_btn, self._chess_btn,
+        right = group([self._mute_btn, self._interrupt_btn, self._skydive_btn, self._ctrl_btn, self._chess_btn,
                        self._audit_btn, self._rose_settings_btn], "left")
-        side = 50 + 5 * s + 5 * 6                        # the wider group (it has the round mic)
+        side = 50 + 6 * s + 6 * 6                        # the wider group (it has the round mic)
         for g in (left, right):
             g.setFixedWidth(side)
         self._dock_groups = (left, right)
@@ -1938,7 +1943,7 @@ class MainWindow(QMainWindow):
             g.layout().setSpacing(gap)
             for b in g.findChildren(IconButton):
                 b.setFixedSize(mic if b is self._mute_btn else s, mic if b is self._mute_btn else s)
-        side = mic + 5 * s + 5 * gap
+        side = mic + 6 * s + 6 * gap
         for g in groups:
             g.setFixedWidth(side)
         self._dock_side_w = side
@@ -2553,6 +2558,10 @@ class MainWindow(QMainWindow):
         self._ctrl_btn.setCheckable(True)
         self._ctrl_btn.setToolTip("Kontroller — her gün kullanılan anahtarlar")
         self._ctrl_btn.clicked.connect(self._toggle_controls)
+        self._skydive_btn = IconButton("pointer", s, "", "ACC")
+        self._skydive_btn.setToolTip("Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]")
+        self._skydive_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._skydive_btn.clicked.connect(self._open_skydive)
         return dock
 
     def _build_quick_drawer(self) -> QWidget:
@@ -3165,6 +3174,49 @@ class MainWindow(QMainWindow):
             done = data.get("done")
             if done is not None:
                 done.set()                       # the worker may wait for the overlay to be gone
+
+    def _skydive_cmd(self, command: str, data):
+        """Slot — Skydive: its panel, its marks, and this window out of the way while it is open."""
+        data = dict(data) if isinstance(data, dict) else {}
+        done = data.pop("done", None)
+        try:
+            desk = getattr(self, "_skydive", None)
+            if desk is None:
+                if command != "open":
+                    return
+                from gui.skydive import SkyDesk
+                desk = self._skydive = SkyDesk()
+
+                def later(fn, *args):                      # the session writes settings and may ask: never on the Qt thread
+                    threading.Thread(target=fn, args=args, daemon=True, name="skydive-panel").start()
+
+                def session(do):
+                    from core import skydive
+                    s = skydive.current()
+                    if s is not None:
+                        do(s)
+                desk.panel.on_text = lambda text: later(session, lambda s: s.tell(text))
+                desk.panel.on_stop = lambda: later(session, lambda s: s.halt())
+                desk.panel.on_close = lambda: later(session, lambda s: s.close())
+                desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
+                desk.panel.on_mic = self._toggle_mute
+            if command == "open":
+                self._skydive_hid = not self.isMinimized() and self.isVisible()
+                if self._skydive_hid:
+                    self._step_aside(True)
+                desk.panel.set_mic(not self._muted)
+            desk.command(command, data)
+            if command == "close" and getattr(self, "_skydive_hid", False):
+                self._skydive_hid = False
+                self._step_aside(False)
+        finally:
+            if done is not None:
+                done.set()
+
+    def _open_skydive(self):
+        """The dock button and Ctrl+Shift+Space: open it, or close it."""
+        if callable(self.skydive_toggle):
+            threading.Thread(target=self.skydive_toggle, daemon=True, name="skydive-toggle").start()
 
     def _step_aside(self, working: bool):
         """Slot — the screen agent is using the computer: minimise so FRIDAY's
@@ -4354,6 +4406,8 @@ class MainWindow(QMainWindow):
             return
         self._muted = muted
         self.hud.muted = muted
+        if getattr(self, "_skydive", None) is not None:
+            self._skydive.panel.set_mic(not muted)
         self._style_mute_btn()
         if muted:
             self._apply_state("MUTED")

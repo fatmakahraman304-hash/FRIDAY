@@ -234,5 +234,26 @@ class Agents(unittest.TestCase):
                 self.assertNotIn(old, (root / f).read_text(encoding="utf-8"))
 
 
+class SumsThatAreNotMoney(unittest.TestCase):
+    def test_an_area_is_not_a_bill(self):
+        from core import action_risk as ar
+        for text in ("Toplam alan: 248 m²", "Toplam 12 öğe", "Toplam: 3 kat", "Total 14 files"):
+            self.assertFalse(ar.classify("Önizle", context=text), text)
+        for text in ("Toplam", "Toplam: 1.250", "Sepet toplamı 40 TL toplam", "Total due today", "Ara toplam 90", "Toplam alan 200 m² Fiyat 90.000 TL"):
+            self.assertEqual(ar.classify("Devam", context=text).kind, ar.MONEY, text)
+
+    def test_saving_is_not_do_not_save(self):
+        from core import action_risk as ar
+        self.assertFalse(ar.classify("Kaydet", model_reason="Kaydetme işlemi"))
+        self.assertEqual(ar.classify("Kaydetme").kind, ar.DELETE)
+        self.assertEqual(ar.classify("Kapat", model_reason="kaydetme").kind, ar.DELETE)
+
+    def test_putting_the_cursor_in_a_field_pays_nothing(self):
+        from core import action_risk as ar
+        self.assertFalse(ar.classify("Adres", context="Tutar 90 TL", role="edit"))
+        self.assertEqual(ar.classify("Devam", context="Tutar 90 TL", role="button").kind, ar.MONEY)
+        self.assertEqual(ar.classify("Şimdi al", context="", role="edit").kind, ar.MONEY)
+
+
 if __name__ == "__main__":
     unittest.main()

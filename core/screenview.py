@@ -430,6 +430,9 @@ class View:
     # tree is believable. (0, 0, 0, 0) when the platform would not say.
     window_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
     elements: list[Element] = field(default_factory=list)
+    # Named controls and texts of this window that are scrolled out of sight. Nobody may click them where they are; core/skydive.py
+    # brings one into sight first.
+    away: list[Element] = field(default_factory=list)
     # Every visible top-level window on the desktop, as (process, title).
     #
     # WHY A VIEW IS NOT ONLY THE FRONT WINDOW
@@ -861,7 +864,129 @@ def _foreground_linux() -> tuple[str, str, int, Any]:
 # gone. We walk UIAElementInfo ourselves, which is the layer underneath, and
 # check the clock at every node.
 # ---------------------------------------------------------------------------
+MAX_DEPTH_AT_ONCE = 70       # a web page nests deeper than a program does, and depth costs nothing when all comes at once
+_WITH_CONTENT = 12           # fields asked one by one for a text they do not give with the rest
+
+
+AWAY_ID = 7000
+
+
+class _Found(list):
+    """What is in sight, and beside it what is not."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.away: list = []
+
+
+def _scan_at_once(hwnd: Any, scale: float, deadline: float) -> list[Element]:
+    """The whole window in ONE question to it, instead of six or more for every control.
+
+    The walk below asks the other program for each control's children, rectangle, name, type and state one after another; a page with
+    a few hundred controls ran out of its time and was then read as a picture only. UI Automation can hand over the subtree with
+    these properties filled in (a cache request); what follows is reading our own memory.
+    """
+    from comtypes import COMError
+    from pywinauto.uia_defines import IUIA
+    ids = {"rect": 30001, "type": 30003, "name": 30005, "focus": 30008, "enabled": 30010, "secret": 30019, "off": 30022, "value": 30045,
+           "can_toggle": 30041, "toggle": 30086, "can_select": 30036, "selected": 30079, "can_open": 30028, "open": 30070}
+    uia = _patient_uia(max(200, int((deadline - time.monotonic()) * 1000)))
+    ask = uia.CreateCacheRequest()
+    for i in ids.values():
+        ask.AddProperty(i)
+    ask.TreeScope = 7                                          # itself, its children and everything below
+    try:
+        root = uia.ElementFromHandleBuildCache(hwnd, ask)
+    except COMError as exc:
+        if time.monotonic() >= deadline - 0.05:
+            raise TimeoutError("accessibility scan exceeded its budget") from exc
+        raise
+    types_ = {v: k for k, v in IUIA().known_control_types.items()}
+    out = _Found()
+    frontier: list[tuple[Any, int]] = [(root, 0)]
+    asked = at = 0
+    while at < len(frontier) and len(out) < MAX_ELEMENTS:
+        node, depth = frontier[at]
+        at += 1
+        if at % 200 == 0:
+            time.sleep(0.001)
+            if time.monotonic() > deadline + 0.3:
+                break                                          # what was read is right; the rest is only deeper
+        try:
+            r = node.CachedBoundingRectangle
+            w, h = r.right - r.left, r.bottom - r.top
+            off = bool(node.CachedIsOffscreen)
+            name = str(node.CachedName or "")
+            role = _UIA_ROLES.get(str(types_.get(node.CachedControlType, "")).lower(), ROLE_OTHER)
+            secret = bool(node.CachedIsPassword)
+            value = ""
+            if not secret and role in _TEXTUAL_ROLES:
+                value = str(node.GetCachedPropertyValue(ids["value"]) or "").replace("\ufffc", "")[:_UIA_TEXT_LIMIT]
+            if off and name and w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and len(out.away) < 300 and role not in (ROLE_OTHER, ROLE_GROUP, ROLE_WINDOW):
+                out.away.append(Element(eid=AWAY_ID + len(out.away), role=role, name=name, value=value, left=int(round(r.left * scale)), top=int(round(r.top * scale)),
+                                        width=int(round(w * scale)), height=int(round(h * scale)), enabled=bool(node.CachedIsEnabled), depth=depth, protected=secret))
+            if name and not value and not secret:              # ticked or not, open or not: without it a tick looks like "nothing happened"
+                if node.GetCachedPropertyValue(ids["can_toggle"]):
+                    value = {0: "off", 1: "on"}.get(node.GetCachedPropertyValue(ids["toggle"]), "mixed")
+                elif node.GetCachedPropertyValue(ids["can_select"]):
+                    value = "selected" if node.GetCachedPropertyValue(ids["selected"]) else ""
+                elif node.GetCachedPropertyValue(ids["can_open"]):
+                    value = {0: "closed", 1: "open"}.get(node.GetCachedPropertyValue(ids["open"]), "")
+            if w >= MIN_SIZE_PX and h >= MIN_SIZE_PX and not off and (depth == 0 or name or value or role not in (ROLE_OTHER, ROLE_GROUP)):
+                if not value and not secret and (role == ROLE_EDIT or role == ROLE_TEXT and depth and node.CachedHasKeyboardFocus) and asked < _WITH_CONTENT and time.monotonic() < deadline:
+                    asked += 1
+                    value = _uia_value(_Raw(node), role, name)
+                out.append(Element(
+                    eid=len(out), role=role, name=name, value=value, left=int(round(r.left * scale)), top=int(round(r.top * scale)),
+                    width=int(round(w * scale)), height=int(round(h * scale)), enabled=bool(node.CachedIsEnabled), focused=bool(node.CachedHasKeyboardFocus),
+                    scrollable=role in (ROLE_LIST, ROLE_TABLE, ROLE_TREE, ROLE_GROUP), depth=depth, protected=secret))
+            if depth < MAX_DEPTH_AT_ONCE:
+                kids = node.GetCachedChildren()
+                if kids:
+                    frontier += [(kids.GetElement(i), depth + 1) for i in range(kids.Length)]
+        except (COMError, ValueError):
+            continue
+    return out
+
+
+_uia8: list = []                                               # [the object that knows deadlines] or [None], once asked
+
+
+def _patient_uia(ms: int) -> Any:
+    """UI Automation that gives up on a program that hangs (Windows 8 and later); without that, the ordinary one."""
+    from pywinauto.uia_defines import IUIA
+    if not _uia8:
+        try:
+            import comtypes.client
+            mod = IUIA().UIA_dll
+            _uia8.append(comtypes.client.CreateObject(mod.CUIAutomation8, interface=mod.IUIAutomation2))
+        except Exception as exc:
+            _swallowed(exc)
+            _uia8.append(None)
+    if _uia8[0] is None:
+        return IUIA().iuia
+    _uia8[0].TransactionTimeout = ms
+    return _uia8[0]
+
+
+class _Raw:
+    """A COM element where _uia_value expects pywinauto's wrapper."""
+
+    def __init__(self, element):
+        self.element = element
+
+
 def _scan_windows(hwnd: Any, scale: float, deadline: float) -> list[Element]:
+    try:
+        return _scan_at_once(hwnd, scale, deadline)
+    except TimeoutError:
+        raise
+    except Exception as exc:
+        _swallowed(exc)                                        # an old Windows or an odd program: the careful walk still works
+    return _walk_windows(hwnd, scale, deadline)
+
+
+def _walk_windows(hwnd: Any, scale: float, deadline: float) -> list[Element]:
     from pywinauto.uia_element_info import UIAElementInfo
 
     root = UIAElementInfo(hwnd)
@@ -1758,6 +1883,15 @@ def window_pid_at(x: int, y: int) -> int:
                 return 0
             pid = wintypes.DWORD(0)
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if int(pid.value) == os.getpid():
+                # A drawing layer of ours that lets clicks through (gui/skydive.py) is not what a click lands on:
+                # ask again without the see-through windows.
+                user32.GetDesktopWindow.restype = wintypes.HWND
+                user32.ChildWindowFromPointEx.argtypes = [wintypes.HWND, wintypes.POINT, wintypes.UINT]
+                user32.ChildWindowFromPointEx.restype = wintypes.HWND
+                below = user32.ChildWindowFromPointEx(user32.GetDesktopWindow(), wintypes.POINT(int(x), int(y)), 0x0001 | 0x0002 | 0x0004)
+                if below:
+                    user32.GetWindowThreadProcessId(below, ctypes.byref(pid))
             return int(pid.value)
         if _OS == "mac":
             for pid, (left, top, width, height) in _quartz_windows(False):
@@ -1920,6 +2054,7 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
             elements: list[Element] = []
             if _OS == "windows" and _HAS_PYWINAUTO and handle:
                 elements = _scan_windows(handle, scale, deadline)
+                view.away = getattr(elements, "away", [])
                 view.source = "uia"
             elif _OS == "mac" and _HAS_PYOBJC and pid:
                 elements, ax_title = _scan_mac(pid, deadline)
