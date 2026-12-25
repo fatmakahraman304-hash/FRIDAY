@@ -66,6 +66,15 @@ def _check_assets() -> None:
         )
 
 
+def _pywin32_works() -> bool:
+    """Asked in a new Python: the one running here started before pywin32 was installed and cannot see it yet, so a first
+    installation always warned although everything was in order (seen on a real Windows, 25.12.2026)."""
+    try:
+        return subprocess.run([sys.executable, "-c", "import win32com.client, pythoncom"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def main() -> None:
     print(f"⚙  FRIDAY setup — detected OS: {OS or 'unknown'}, "
           f"Python {sys.version_info[0]}.{sys.version_info[1]}")
@@ -104,13 +113,12 @@ def main() -> None:
 
     # ── OS-specific post-install notes ────────────────────────────────────────
     if OS == "Windows":
-        try:
-            import win32com.client  # noqa: F401
-        except ImportError:
-            postinstall = Path(sys.executable).parent / "Scripts" / "pywin32_postinstall.py"
+        if not _pywin32_works():
+            here = Path(sys.executable).parent                      # in a .venv python.exe stands in Scripts itself
+            postinstall = next((p for p in (here / "pywin32_postinstall.py", here / "Scripts" / "pywin32_postinstall.py") if p.exists()), here / "pywin32_postinstall.py")
             print(
-                "\n⚠️  pywin32 did not register correctly — desktop-shortcut "
-                "creation will use a slower fallback. To fix it, run:\n"
+                "\n⚠️  pywin32 did not register correctly — FRIDAY cannot work inside AutoCAD "
+                "and Photoshop, and makes the desktop shortcut a slower way. To fix it, run:\n"
                 f'    "{sys.executable}" -m pip install --force-reinstall pywin32\n'
                 f'    "{sys.executable}" "{postinstall}" -install'
             )

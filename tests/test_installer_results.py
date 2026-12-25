@@ -81,3 +81,46 @@ class PipDeadline(unittest.TestCase):
             self.assertFalse(installer._pip('pillow', logs.append))
         self.assertEqual(run.call_args.kwargs['timeout'], 300)
         self.assertTrue(any('ERR:' in line for line in logs))
+
+
+class FirstInstallation(unittest.TestCase):
+    """setup.py on a real Windows, 25.12.2026: everything was installed, and it said pywin32 was broken and named a file that was not there."""
+
+    def said(self, works: bool) -> tuple[str, list]:
+        import contextlib
+        import importlib.util
+        import io
+        import tempfile
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location("friday_setup", Path(__file__).resolve().parents[1] / "setup.py")
+        setup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(setup)
+        asked = []
+
+        def run(cmd, **_k):
+            asked.append(cmd)
+            return SimpleNamespace(returncode=0 if works else 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / "Scripts"
+            scripts.mkdir()
+            (scripts / "pywin32_postinstall.py").touch()
+            with patch.object(setup, "OS", "Windows"), patch.object(setup, "_run"), patch.object(setup.subprocess, "run", run), patch.object(setup.sys, "executable", str(scripts / "python.exe")), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                setup.main()
+            text = out.getvalue()
+            self.assertNotIn(str(Path("Scripts") / "Scripts"), text)
+        return text, asked
+
+    def test_a_new_python_is_asked_and_all_is_well(self):
+        text, asked = self.said(True)
+        self.assertNotIn("pywin32", text)
+        self.assertTrue(any("win32com.client" in " ".join(cmd) for cmd in asked))
+
+    def test_when_it_is_broken_the_right_file_is_named(self):
+        text, _asked = self.said(False)
+        self.assertIn("AutoCAD", text)
+        self.assertIn("pywin32_postinstall.py", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
