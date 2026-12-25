@@ -34,6 +34,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |                     # the opened programs stay open and would hold the step's own output: it goes to a file
+          Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string n);'
+          foreach ($c in 'ConsoleWindowClass','CASCADIA_HOSTING_WINDOW_CLASS') { $h=[N.W]::FindWindow($c,$null); if ($h -ne 0) { [N.W]::ShowWindow($h, 6) | Out-Null } }
           $p = Start-Process python -ArgumentList "tools/skydive_programs.py" -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           $null = $p.Handle
           $p.WaitForExit(200000) | Out-Null

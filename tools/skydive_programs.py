@@ -53,6 +53,11 @@ def main() -> int:
         return pyperclip.paste().strip() == text
     pyperclip.copy("")
     say("Not Defteri'ni aç", lambda: front("notepad"))
+    print("pencereler:", screenview.all_windows())
+    print("öğeler:", [(e.role, e.name[:30], e.value[:30], e.focused) for e in screenview.look().elements][:25])
+    if not front("notepad"):                                   # the next keys would go to whatever is in front
+        s.close()
+        return 1
     say("buraya Çatı eğimi ölçüsü yaz", lambda: "Çatı eğimi ölçüsü" in field())
     say("hepsini seç ve kopyala", lambda: copied("Çatı eğimi ölçüsü"))
     say("geri al", lambda: "Çatı" not in field())
