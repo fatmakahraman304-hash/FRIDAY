@@ -391,7 +391,7 @@ class HudCanvas(QWidget):
         # starts talking. Same lesson the head's sway taught.
         self._core_phase += min(0.10, max(0.0, dt))
 
-        if self._avatar is not None and self.hud_style == "face":
+        if self._face_shown():
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state,
                               v_open=v_open, v_wide=v_wide or 0.0,
@@ -444,6 +444,11 @@ class HudCanvas(QWidget):
             return not (win.isMinimized() or win.isHidden())
         except Exception:
             return True      # never let a visibility check stop the HUD drawing
+
+    def _face_shown(self) -> bool:
+        """FRIDAY's face, unless the core is chosen or the artwork cannot be read."""
+        return (self._avatar is not None and self.hud_style == "face"
+                and getattr(self._avatar, "broken", False) is not True)
 
     # ── reactor core ─────────────────────────────────────────────────────────
     # The centrepiece for anyone who did not want a face looking back at them.
@@ -576,7 +581,7 @@ class HudCanvas(QWidget):
         band_t = 30.0
         band_h = max(60.0, sy - 14.0 - band_t)
 
-        if self._avatar is not None and self.hud_style == "face":
+        if self._face_shown():
             r_head = min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
             head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
             if self.muted:

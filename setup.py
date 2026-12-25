@@ -56,13 +56,13 @@ def _check_python() -> None:
 
 
 def _check_assets() -> None:
-    """The avatar's face is a shipped file; a truncated clone should say so."""
-    face = HERE / "core" / "face_model.obj"
-    if not face.exists() or face.stat().st_size < 4096:
+    """FRIDAY's face is a set of shipped files; a truncated clone should say so."""
+    art = HERE / "core" / "friday_face_art"
+    if not (art / "face.json").exists() or len(list(art.glob("turn*.webp"))) < 11:
         print(
-            "\n⚠️  core/face_model.obj is missing or truncated — the avatar will "
+            "\n⚠️  core/friday_face_art is incomplete — the face will "
             "fall back to the plain glowing core.\n"
-            "    Re-clone the repository, or fetch that one file again."
+            "    Re-clone the repository, or fetch that folder again."
         )
 
 

@@ -124,11 +124,9 @@ def _devices():
 
 
 def _interface():
-    import numpy as np
-    from core.avatar import get_head_mesh
-    mesh = get_head_mesh()
-    _expect(len(mesh['verts']) > 100 and len(mesh['faces']) > 100, 'Yüz geometrisi eksik.')
-    _expect(np.isfinite(mesh['verts']).all(), 'Yüz geometrisinde geçersiz koordinat var.')
+    from core.friday_face import Art
+    art = Art()
+    _expect(len(art.sheets) == len(art.meta['eyes']) > 1, "FRIDAY'in yüz görselleri eksik.")
 
 
 def _research():
@@ -237,8 +235,7 @@ def _sources(root):
     for file in sorted((root / 'memory').glob('*.py')):
         if _safe_source(file, root):
             yield file
-    for name in ('config/__init__.py', 'core/face_model.obj'):
-        file = root / name
+    for file in (root / 'config/__init__.py', *sorted((root / 'core/friday_face_art').glob('*'))):
         if _safe_source(file, root):
             yield file
 
