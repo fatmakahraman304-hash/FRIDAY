@@ -31,7 +31,7 @@ def _wake(tmp):
     root = tmp / "vosk" / w.MODEL_NAME
     for part in ("am/final.mdl", "conf/model.conf", "graph/Gr.fst"):
         (root / part).parent.mkdir(parents=True, exist_ok=True)
-        (root / part).write_text("x")
+        (root / part).write_text("x", encoding="utf-8")
     phrase = list(w.KEYPHRASES)[0]
 
     class Rec:

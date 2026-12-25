@@ -92,8 +92,8 @@ def measure(root: Path, out: Path, no_render=False, reference_palette=False):
 def compare(base: Path, candidate: Path, output: Path):
     import numpy as np
     from PIL import Image
-    before = [json.loads(p.read_text()) for p in sorted(base.glob("*/metrics.json"))]
-    after = [json.loads(p.read_text()) for p in sorted(candidate.glob("*/metrics.json"))]
+    before = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(base.glob("*/metrics.json"))]
+    after = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(candidate.glob("*/metrics.json"))]
     if len(before) != 3 or len(after) != 3 or not all(r["render_verified"] for r in before + after):
         raise AssertionError("Three real-render runs per checkout are required")
     keys = ("import_ms", "hud_construct_ms", "hidden_timer_callbacks", "hidden_animation_steps",

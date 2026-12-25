@@ -97,7 +97,7 @@ def ensure_runtime() -> Path:
                        capture_output=True, text=True, errors="replace", timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise OSError("sandbox runtime permissions: " + (r.stderr or r.stdout)[:200])
-    done.write_text("1")
+    done.write_text("1", encoding="utf-8")
     return dest
 
 

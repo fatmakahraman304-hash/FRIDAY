@@ -235,7 +235,7 @@ def _kept(tmp):
     from memory import secret_storage as ss
     from memory.process_lock import FileRLock
     f = tmp / "sayac.json"
-    f.write_text("0")
+    f.write_text("0", encoding="utf-8")
 
     lock = tmp / "sayac.lock"
 
@@ -243,20 +243,20 @@ def _kept(tmp):
         guard = FileRLock(lambda: lock)                           # each its own handle, like two programs
         for _ in range(25):
             with guard:
-                f.write_text(str(int(f.read_text()) + 1))
+                f.write_text(str(int(f.read_text(encoding="utf-8")) + 1), encoding="utf-8")
     ts = [threading.Thread(target=add) for _ in range(4)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    need(f.read_text() == "100", f"aynı anda yazınca kayboldu: {f.read_text()}")
+    need(f.read_text(encoding="utf-8") == "100", f"aynı anda yazınca kayboldu: {f.read_text(encoding="utf-8")}")
     data = {ss.MARKER: dict(ss.POLICY), "gemini_api_key": "gizli-anahtar", "voice": "Kore"}
     if ss.available():
         kept = json.dumps(ss.encode(data))
         need("gizli-anahtar" not in kept and "Kore" in kept and ss.decode(ss.encode(data))["gemini_api_key"] == "gizli-anahtar", "anahtar düz yazı duruyor ya da geri açılmıyor")
     plain = {"gemini_api_key": "x"}
     need(ss.decode(dict(plain)) == plain and ss.encode(dict(plain)) == plain, "eski düz kayıt okunamadı")
-    (tmp / "_shipped.txt").write_text("iyi.py\n")
+    (tmp / "_shipped.txt").write_text("iyi.py\n", encoding="utf-8")
     for n in ("iyi.py", "yabanci.py"):
-        (tmp / n).write_text("")
+        (tmp / n).write_text("", encoding="utf-8")
     need([p.name for p in sc.strays(tmp)] == ["yabanci.py"], "dışarıdan gelen araç dosyası fark edilmedi")
     need(rp.is_retired_provider("x", {"base_url": "https://api.abacus.ai/v1"}) and not rp.is_retired_provider("openai"), "kaldırılan servis ayrılmadı")
     need(office_text.printable({"a": "ka\x0cpı"}) == {"a": "kapı"}, "görünmeyen karakter Word'e gidecekti")

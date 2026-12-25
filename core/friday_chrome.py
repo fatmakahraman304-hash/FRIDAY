@@ -84,7 +84,7 @@ def _free_port() -> int:
 
 def _saved_port() -> int | None:
     try:
-        return int(_PORT_FILE.read_text().strip())
+        return int(_PORT_FILE.read_text(encoding="utf-8").strip())
     except Exception:
         return None
 
@@ -143,7 +143,7 @@ def ensure(start_url: str = "") -> str:
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             if _alive(port):
-                _PORT_FILE.write_text(str(port))
+                _PORT_FILE.write_text(str(port), encoding="utf-8")
                 _fresh = True
                 return f"http://127.0.0.1:{port}"
             time.sleep(0.4)

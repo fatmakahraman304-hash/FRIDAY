@@ -96,7 +96,8 @@ def run(names=(), timeout: float = 900.0) -> dict:
         env = clean_env(dict(os.environ))
         env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"),
                    XDG_CONFIG_HOME=str(home / ".config"), TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), QT_QPA_PLATFORM="offscreen",
-                   PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1", FRIDAY_TRIAL="1", FRIDAY_SELF_TEST="1")
+                   PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="0", FRIDAY_TRIAL="1", FRIDAY_SELF_TEST="1")
+        # PYTHONUTF8 off, as FRIDAY itself runs: with it on, a file read in the computer's own letters (Turkish Windows: cp1254) looks fine here only
         for key in ("PYTHONPATH", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
             env.pop(key, None)
         if os.name == "nt":                                  # an unseen window has no letters of its own there, and nothing drawn in it can be measured

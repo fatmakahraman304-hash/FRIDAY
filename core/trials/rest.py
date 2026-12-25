@@ -157,13 +157,13 @@ def _blender(tmp):
             need(_until(lambda: not bs._lock.locked(), 30), f"{action} bitmedi: {said}")
             return bs._status
         need("hazır" in go("new", "ahşap masa modelle"), f"yeni sahne: {bs._status}")
-        first = (bs.ROOT / "latest.txt").read_text()
+        first = (bs.ROOT / "latest.txt").read_text(encoding="utf-8")
         need("hazır" in go("edit", "masayı büyüt") and "Change ONLY" in asked[-1], f"değişiklik: {bs._status}")
-        second = (bs.ROOT / "latest.txt").read_text()
+        second = (bs.ROOT / "latest.txt").read_text(encoding="utf-8")
         need(first != second and (bs.ROOT / first / "scene.blend").is_file(), "değişiklik eski hâlin üstüne yazdı")
         need("hazır" in go("script", "masaya kamera ekle"), f"betik: {bs._status}")
-        now, before = (bs.ROOT / "latest.txt").read_text(), len(list(bs.ROOT.glob("proje-*")))
+        now, before = (bs.ROOT / "latest.txt").read_text(encoding="utf-8"), len(list(bs.ROOT.glob("proje-*")))
         broken.append(1)
         told = go("new", "sandalye modelle")
-        need("hazır" not in bs._status and (bs.ROOT / "latest.txt").read_text() == now and len(list(bs.ROOT.glob("proje-*"))) == before, f"olmayan iş 'hazır' dendi ya da yarım kaldı: {told[:150]} {broken} {asked[-1][:80]} {before}→{len(list(bs.ROOT.glob('proje-*')))}")
+        need("hazır" not in bs._status and (bs.ROOT / "latest.txt").read_text(encoding="utf-8") == now and len(list(bs.ROOT.glob("proje-*"))) == before, f"olmayan iş 'hazır' dendi ya da yarım kaldı: {told[:150]} {broken} {asked[-1][:80]} {before}→{len(list(bs.ROOT.glob('proje-*')))}")
     return True, "yeni sahne, değişiklik ve betik ayrı sürümler; olmayan iş iz bırakmadı"

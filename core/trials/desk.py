@@ -80,7 +80,7 @@ def _folder_backup(tmp):
     work = tmp / "Villa"
     (work / "çizim").mkdir(parents=True)
     (work / "çizim" / "plan.dxf").write_text("ilk hâli", encoding="utf-8")
-    (work / "not.txt").write_text("a" * 5000)
+    (work / "not.txt").write_text("a" * 5000, encoding="utf-8")
     with patch.object(fb, "home", lambda: tmp / "Y"), patch.object(fb, "_path", lambda: tmp / "y.json"), patch("plugins.my_documents._folder", lambda _t: work), patch("actions.file_controller._SAFE_ROOTS", [tmp]):
         said = use("folder_backup", {"action": "now", "folder": "Villa"})
         need("2 dosya" in said and "aynı diskte" in said, f"yedek almadı ya da aynı diskte olduğunu söylemedi: {said}")

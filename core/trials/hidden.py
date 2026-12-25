@@ -419,16 +419,16 @@ def _code(tmp):
     need(time.monotonic() - t0 < 12, "takılan testi durdurmadı")
     root = tmp / "proje"
     root.mkdir()
-    (root / "a.py").write_text("eski")
-    (root / "b.py").write_text("benim")
+    (root / "a.py").write_text("eski", encoding="utf-8")
+    (root / "b.py").write_text("benim", encoding="utf-8")
     before = ac.snapshot(root)
-    (root / "a.py").write_text("ajanın")
-    (root / "yeni.py").write_text("x = (")
+    (root / "a.py").write_text("ajanın", encoding="utf-8")
+    (root / "yeni.py").write_text("x = (", encoding="utf-8")
     after = ac.snapshot(root)
     need(ac.diff(before, after) == (["a.py"], ["yeni.py"], []), "değişiklikleri yanlış saydı")
     need(ck.syntax_problems(root, {"yeni.py": "x = ("}) and not ck.syntax_problems(root, {"b.py": "x = 1"}), "bozuk kodu görmedi")
-    (root / "b.py").write_text("sonradan ben değiştirdim")
-    need(not ac.restore_checked(root, before, after) and (root / "a.py").read_text() == "eski" and "sonradan" in (root / "b.py").read_text() and not (root / "yeni.py").exists(), "geri alma yanlış dosyaya dokundu")
+    (root / "b.py").write_text("sonradan ben değiştirdim", encoding="utf-8")
+    need(not ac.restore_checked(root, before, after) and (root / "a.py").read_text(encoding="utf-8") == "eski" and "sonradan" in (root / "b.py").read_text(encoding="utf-8") and not (root / "yeni.py").exists(), "geri alma yanlış dosyaya dokundu")
     need(isinstance(ck.detect_stack(root), dict) and ck.fingerprint(root), "proje tanınmadı")
 
     def shut(*_a, **_k):

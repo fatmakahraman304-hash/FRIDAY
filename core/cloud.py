@@ -2854,7 +2854,7 @@ def install(port: int, host: str) -> None:
                            "or a package from REQUIREMENTS.")
 
     _say("▶ Service")
-    Path(f"/etc/systemd/system/{SERVICE}.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest))
+    Path(f"/etc/systemd/system/{SERVICE}.service").write_text(_UNIT.format(user=SERVICE_USER, dest=dest), encoding="utf-8")
     _sh("systemctl", "daemon-reload")
     _sh("systemctl", "enable", SERVICE, capture_output=True)
     _sh("systemctl", "restart", SERVICE)
