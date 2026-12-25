@@ -682,7 +682,7 @@ bir mağaza yazılımı, Nextcloud) karşılaştırıldı: aynı düğme iki dil
 "Benimle paylaşılanlar", "Dosya biçimi", "Şifreleme", "Koşullu Biçimlendirme". 90 etiketlik bir tablo olarak denemelere girdi.
 
 **Anahtarların biçimi.** Günlükten, rapordan ve geçmişten anahtar silen parça, gitleaks'in açık listesindeki 211 hizmetin biçimleriyle denendi. Kendi anahtarların zaten siliniyordu; başka bir
-hizmetin yapıştırılmış anahtarı çoğu zaman kalıyordu. Kendine özgü biçimi olan 70 kadar tür, `OPENAI_API_KEY=…` gibi adıyla yazılanlar, adres içindeki parola ve "wifi şifresi galata1905" artık siliniyor.
+hizmetin yapıştırılmış anahtarı çoğu zaman kalıyordu. Kendine özgü biçimi olan 65 tür, `OPENAI_API_KEY=…` gibi adıyla yazılanlar, adres içindeki parola ve "wifi şifresi galata1905" artık siliniyor.
 Yalnız hizmetin adından tanınabilen biçimsiz anahtarlar hâlâ kalabilir. 21 milyon harflik sıradan metinde yeni yanlış silme altı satır.
 
 **Telefon sayfası.** Laptoptan gelen bir raporun içindeki emir gerçek sayfada, sahte beyinle denendi: eski sayfada işaretsiz geliyordu, artık ekranda soruluyor. Döngü 29'da anlatılan sesli okunan mesajlar ve
