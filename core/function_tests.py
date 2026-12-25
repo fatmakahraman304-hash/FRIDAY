@@ -670,6 +670,15 @@ def t_agenda():
     return judge(call("background_tasks", {"action": "agenda_day"}), "Günlük ajanda")
 
 
+def t_work_status():
+    """The list tells how earlier work went, "hata" and "olmadı" among it: that is what it is for, not a fault of the list."""
+    text = call("work_status")
+    if "SON YAPILANLAR:" not in text:
+        return _r(FAIL, f"İş durumu okunamadı: {text[:140]}")
+    lines = [ln for ln in text.split("(Bu çıktılar")[0].splitlines() if ln.startswith("- ")]
+    return _r(OK, f"İş durumu okundu: {len(lines)} satır (arka plandaki ve son yapılan işler)")
+
+
 def simple(tool, args, what, need=""):
     return lambda: judge(call(tool, args), what, need=need)
 
@@ -913,7 +922,7 @@ def tests():
          simple("friday_everywhere", {"action": "status"}, "Cihaz ağı durumu")),
         ("Ortak galeri", "Tek beyin ve cihazlar", simple("gallery", {"action": "list"}, "Galeri listesi")),
         ("Sen yokken olanlar", "Tek beyin ve cihazlar", simple("while_away", {"action": "report"}, "Sen-yokken raporu")),
-        ("Son yapılan işler", "Arka plan görevleri", simple("work_status", {}, "İş durumu")),
+        ("Son yapılan işler", "Arka plan görevleri", t_work_status),
         ("Holo Masa durumu", "Hologram ve Holo Masa", simple("holo_desk", {"mode": "status"}, "Holo Masa durumu")),
         ("Blender bilgi bankası", "Blender", simple("blender_studio", {"action": "knowledge"}, "Blender bilgi bankası")),
         ("Gemini hesapları durumu", "Tarayıcı ve Gemini", simple("gemini_accounts", {"action": "status"}, "Gemini hesapları durumu")),

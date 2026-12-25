@@ -27,6 +27,10 @@ PLUGIN = {
 ROOT = Path(__file__).resolve().parent.parent
 
 
+_SAID = {"queued": "sırada", "scheduled": "saatini bekliyor", "running": "sürüyor", "waiting_quota": "model sınırının açılmasını bekliyor",
+         "done": "bitti", "failed": "olmadı", "cancelled": "durduruldu", "needs_review": "bakılması gerekiyor"}
+
+
 def _ago(ts: float) -> str:
     s = max(0, int(time.time() - ts))
     return f"{s} sn önce" if s < 60 else f"{s // 60} dk önce" if s < 3600 else f"{s // 3600} sa önce"
@@ -70,7 +74,7 @@ def _background() -> list[str]:
             except Exception:
                 continue
             if isinstance(t, dict) and t.get("title"):
-                tasks.append(f"- Görev '{t.get('title')}': {t.get('status', '?')}"
+                tasks.append(f"- Görev '{t.get('title')}': {_SAID.get(str(t.get('status')), t.get('status', '?'))}"
                              + (f" ({_ago(f.stat().st_mtime)})" if f.stat().st_mtime else ""))
         out += tasks
     except Exception as _swallowed_exc:

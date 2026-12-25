@@ -97,6 +97,22 @@ class WorkStatus(unittest.TestCase):
         self.assertIn("Blender:", out)
         self.assertTrue(intent.is_read_only("work_status", {}))
 
+    def test_old_work_that_failed_is_told_and_is_not_a_fault_of_the_list(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from core import function_tests as ft
+        from plugins import work_status
+        with tempfile.TemporaryDirectory() as d, patch("core.tasks.desktop.tasks_dir", return_value=d):
+            (Path(d) / "a.json").write_text(json.dumps({"title": "çatı", "status": "failed"}), encoding="utf-8")
+            (Path(d) / "b.json").write_text(json.dumps({"title": "error: comfy failed: hata: x", "status": "done"}), encoding="utf-8")
+            out = work_status.run({})
+            self.assertIn("Görev 'çatı': olmadı", out)
+            with patch.object(ft, "call", return_value=out):
+                self.assertEqual(ft.t_work_status()["status"] if isinstance(ft.t_work_status(), dict) else ft.t_work_status()[0], "ok")
+        with patch.object(ft, "call", return_value="Durum okunamadı: disk"):
+            self.assertEqual(ft.t_work_status()[0], "fail")
+
 
 class JobControl(unittest.TestCase):
     def test_stop_words_are_commands(self):
