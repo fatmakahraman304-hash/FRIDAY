@@ -108,7 +108,7 @@ def _letters(raw: bytes) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        codes = ("mbcs", "oem", "cp1254") if os.name == "nt" else ("cp1254", "cp857")
+        codes = (*(("mbcs", "oem") if os.name == "nt" else ()), "cp1254", "cp857")
         return max((raw.decode(c, "replace") for c in codes), key=_reads_well)
 
 
