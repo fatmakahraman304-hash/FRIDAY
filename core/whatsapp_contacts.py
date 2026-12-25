@@ -203,14 +203,15 @@ def find(name: str) -> list:
         return [p for p in people if p["phone"] == number]
     said = _spoken(name)
     for words in (said, said[:1] + [w for w in said[1:] if w not in _CALLED and not any(_is_it(w, t) for t in _CALLED)]):               # "Ayşe Hanım'ı": the title the book may not have
-        fits = [(p, _fit(words, _spoken(p["name"]))) for p in people]
+        # "Ali'nin Annesi" is not Ali: whose mother she is does not name her
+        fits = [(p, _fit(words, _spoken(re.sub(r"\S+['’]n?[ıiuü]n(?=\s)", " ", p["name"]) if len(words) == 1 else p["name"]))) for p in people]
         written = [p for p, how in fits if how == 2]
         written = [p for p in written if len(_spoken(p["name"])) == len(words)] or written                     # "Ahmet" beside "Ahmet Yılmaz"
         if written or any(how == 1 for _p, how in fits):
             return written + [p for p, how in fits if how == 1]
         if hits := [p for p in people if all(any(t.startswith(w) for t in fold(p["name"]).split()) for w in words)]:
             return hits
-    return _as_said(name, people, lambda p: p["name"])
+    return []
 
 
 def sure(name: str, called: str) -> bool:
