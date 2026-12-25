@@ -202,7 +202,38 @@ _LADDERS = {
 LIVE_MODELS = (
     "models/gemini-3.1-flash-live-preview",
     "models/gemini-2.5-flash-native-audio-preview-12-2025",
+    "models/gemini-4-live",
+    "models/gemini-3.8-live",
 )
+# The two newer ones (free as well) stand last on purpose. In December 2026 each had open reports of its own: 4-live writes its own draft
+# down as the user's words, 3.8-live sometimes does not hear at all; 3.1 ends the turn while the user still speaks. Which of
+# them understands this user is measured with his own voice (core/hearing.py), and the winner goes to the front.
+_NEW_EARS = ("gemini-4-live", "gemini-3.8-live")
+WORDS = ("FRIDAY", "Skydive", "Blender", "AutoCAD", "Revit", "SketchUp", "Lumion", "Photoshop", "ArchiCAD", "D5 Render", "WhatsApp", "Spotify", "render", "cephe",
+         "kesit", "vaziyet planı", "ruhsat projesi", "aplikasyon", "merdiven", "parapet", "saçak", "metrekare")
+
+
+def new_ears(model: str) -> bool:
+    """These judge by themselves whether they are spoken to (saying so is an error), take no thinking budget and do not wait for a
+    tool unless told to."""
+    return str(model).split("/")[-1].startswith(_NEW_EARS)
+
+
+def live_tools(model: str, decls: list) -> list:
+    """The declarations as this Live model needs them: a newer one goes on talking before the tool has answered unless it is told to wait."""
+    if not new_ears(model):
+        return decls
+    return [{**d, "behavior": d.get("behavior") or "BLOCKING"} if isinstance(d, dict) else d for d in decls]
+
+
+def ears(model: str):
+    """How the user's words are written down: Turkish first, and for the models that take a word list, the words of his work."""
+    from google.genai import types
+    known = getattr(types.AudioTranscriptionConfig, "model_fields", {})
+    out = {"language_codes": ["tr-TR", "en-US"]} if "language_codes" in known else {}
+    if new_ears(model) and "custom_vocabulary" in known:
+        out["custom_vocabulary"] = list(WORDS)
+    return types.AudioTranscriptionConfig(**out)
 
 # The Live model to use for one-shot calls. main.py owns the real one; this is
 # only the fallback for when this module is imported without it (tests).
@@ -361,10 +392,18 @@ def live_model() -> str:
     """The Live model to open the conversation with: the first rung that is not
     resting. If every one is resting the ladder is used from the top anyway —
     refusing to connect at all is never the better answer."""
-    for m in LIVE_MODELS:
+    order = LIVE_MODELS
+    try:
+        from memory.config_manager import get_plugin_setting
+        mine = get_plugin_setting("hearing", "model", "")
+        if mine in LIVE_MODELS:                           # the one that understood the user best (core/hearing.py)
+            order = (mine, *(m for m in LIVE_MODELS if m != mine))
+    except Exception as exc:
+        _swallowed(exc)
+    for m in order:
         if not _cooling(m):
             return m
-    return LIVE_MODELS[0]
+    return order[0]
 
 
 def note_live_failure(model: str, err: str) -> bool:

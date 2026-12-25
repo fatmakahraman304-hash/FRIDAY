@@ -823,6 +823,7 @@ def tests():
         ("Protokoller", "Günlük araçlar", simple("protocol", {"action": "list"}, "Protokol listesi")),
         ("Sessiz mod durumu", "Günlük araçlar", simple("quiet_mode", {"action": "status"}, "Sessiz mod")),
         ("FRIDAY'ın ses düzeyi", "Ses ve konuşma", simple("voice_volume", {"action": "status"}, "Ses düzeyi")),
+        ("Dinleyen model", "Ses ve konuşma", simple("hearing", {"action": "status"}, "Dinleyen model")),
         ("Hoparlör", "Ses ve konuşma", t_voice_out),
         ("Yapay zekâ yanıtı", "Ses ve konuşma", t_model),
         ("Hafıza", "Tek beyin ve cihazlar", t_memory),
