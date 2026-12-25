@@ -45,13 +45,22 @@ class Sums(unittest.TestCase):
         self.assertAlmostEqual(alt, 25.6, delta=0.2)
         self.assertAlmostEqual(az, 180, delta=1.5)
 
+    def test_sunrise_to_the_minute(self):
+        """Istanbul, four days of 2027 as NREL's algorithm (pvlib) gives them."""
+        zone = timezone(timedelta(hours=3))
+        for day, rise, down in (((3, 21), "07:07", "19:16"), ((6, 21), "05:32", "20:39"), ((9, 23), "06:52", "19:00")):
+            d = st.sun_day(41.0, 29.0, datetime(2027, *day, tzinfo=zone))
+            for got, want in ((d["rise"], rise), (d["set"], down)):
+                h, m = map(int, want.split(":"))
+                self.assertLessEqual(abs(got.hour * 60 + got.minute - 60 * h - m), 1, (day, got))
+
     @unittest.skipUnless(NODE, "node not installed")
     def test_the_phone_gets_the_same_answers(self):
         js = ("const s=require(process.argv[1]);const o=[];"
               "for(const [la,lo,t] of [[35.185,33.382,1782000000000],[41,29,1766390000000],[-33.9,151.2,1774000000000],[60,25,1790000000000]])o.push(s.sunAt(la,lo,t));"
               "const a=s.stairs(3.2),d=s.sunDay(35.185,33.382,1781989200000,135);"
               "console.log(JSON.stringify({sun:o,stairs:[a.risers,a.riser,a.tread,a.run],walls:d.walls.map(w=>[w.az,w.minutes,w.spans.length]),"
-              "level:[s.level(0,0),s.level(3,4),s.level(-90,2),s.level(0,88),s.level(85,90)]}))")
+              "edge:[d.rise,d.set],level:[s.level(0,0),s.level(3,4),s.level(-90,2),s.level(0,88),s.level(85,90)]}))")
         r = subprocess.run([NODE, "-e", js, str(ROOT / "web" / "site.js")], capture_output=True, text=True, encoding="utf-8", timeout=30)
         got = json.loads(r.stdout or "{}")
         self.assertTrue(got, r.stderr)
@@ -63,6 +72,7 @@ class Sums(unittest.TestCase):
         self.assertEqual([round(x, 6) for x in got["stairs"]], [round(s[k], 6) for k in ("risers", "riser", "tread", "run")])
         d = st.sun_day(35.185, 33.382, datetime.fromtimestamp(1781989200, timezone.utc), 135)
         self.assertEqual(got["walls"], [[w["az"], w["minutes"], len(w["spans"])] for w in d["walls"].values()])
+        self.assertEqual(got["edge"], [d[k].timestamp() * 1000 for k in ("rise", "set")])
         flat, tilted, wall, side, rolled = got["level"]
         self.assertAlmostEqual(flat["angle"], 0, places=5)
         self.assertAlmostEqual(tilted["angle"], 5.0, delta=0.01)

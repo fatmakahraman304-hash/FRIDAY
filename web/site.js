@@ -40,6 +40,8 @@
       }
       if (i % 12 === 0 && alt > 3) hours.push([t, alt, az]);
     }
+    const edge = (t, way) => { for (let k = 5; k > 0; k--) if (sunAt(lat, lon, t + way * k * 6e4)[0] > -0.833) return t + way * k * 6e4; return t; };
+    if (rise !== null) { rise = edge(rise, -1); set = edge(set, 1); }    // to the minute
     return { rise, set, top, walls, hours };
   }
   /** Tilt of a surface from the phone's angles: lying flat → a bubble in two directions; on its edge → one angle. */

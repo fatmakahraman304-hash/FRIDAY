@@ -72,7 +72,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 if not new:
                     return f"Bu kaynak {name} listesinde zaten var."
                 lack = so.missing(s)
-                return f"{name} listesine eklendi: {so.plain(so.entry(s, english))} Metin içinde: {so.inline(s, english)}." + (f" Kayıtta yok: {', '.join(lack)}; biliyorsan söyle." if lack else "")
+                return f"{name} listesine eklendi: {so.plain(so.entry(s, english))} Metin içinde: {so.inline(s, english, among=so.load().get(name, []))}." + (f" Kayıtta yok: {', '.join(lack)}; biliyorsan söyle." if lack else "")
             from core.turkish import pick
             fits = pick(work, data) if work or len(data) == 1 else []
             if len(fits) > 1:
@@ -96,7 +96,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if action == "word":
                 from actions.file_controller import _get_documents
                 return f"{len(items)} kaynak APA 7 düzeninde yazıldı. Teslimden önce bir gözden geçir. Dosya: {so.write_docx(name, items, _get_documents() / 'FRIDAY' / 'Kaynakça', english)}"
-            rows = "\n".join(f"{so.plain(so.entry(s, english, letter))}\n   metin içinde: {so.inline(s, english, letter)}" for s, letter in so.ordered(items))
+            rows = "\n".join(f"{so.plain(so.entry(s, english, letter))}\n   metin içinde: {so.inline(s, english, letter, items)}" for s, letter in so.ordered(items))
             if player is not None and hasattr(player, "show_content"):
                 player.show_content(f"KAYNAKÇA — {name}", rows)
             return f"{name}: {len(items)} kaynak.\n{rows[:6000]}"

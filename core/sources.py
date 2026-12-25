@@ -168,7 +168,7 @@ def search(words: str) -> list[dict]:
 # ── APA 7 ─────────────────────────────────────────────────────────────────────
 def initials(given: str) -> str:
     out = []
-    for word in given.split():
+    for word in re.sub(r"(?<=\w)\.(?=[^\W\d_])", ". ", given).split():       # "J.R." are two names
         bits = [b for b in re.split(r"[-‐]", word) if b]
         out.append("-".join(("İ" if b[0] == "i" else b[0].upper()) + "." for b in bits))
     return " ".join(x for x in out if x)
@@ -187,6 +187,11 @@ def _stop(text: str) -> str:
     return text if text.endswith((".", "?", "!")) else text + "."
 
 
+def _titled(title: str, slanted: bool) -> list[tuple[str, bool]]:
+    """The title and its full stop, which does not lean with it."""
+    return [(title, slanted), (_stop(title)[len(title):], False)]
+
+
 def _year(s: dict, english: bool, letter: str = "") -> str:
     return f"{s['year']}{letter}" if s.get("year") else ("n.d." if english else "t.y.") + (f"-{letter}" if letter else "")
 
@@ -199,21 +204,23 @@ def entry(s: dict, english: bool = False, letter: str = "") -> list[tuple[str, b
     title = s["title"].rstrip(".") if not s["title"].endswith("...") else s["title"]
     slanted = kind in ("book", "web")
     if who:
-        out += [(f"{_stop(who)} ({year}). ", False), (_stop(title), slanted)]
+        out += [(f"{_stop(who)} ({year}). ", False), *_titled(title, slanted)]
     else:                                                      # without an author the title takes its place
-        out += [(_stop(title), slanted), (f" ({year}).", False)]
+        out += [*_titled(title, slanted), (f" ({year}).", False)]
     if kind == "article" and s.get("journal"):
         out += [(" ", False), (s["journal"], True)]
         if s.get("volume"):
             out += [(", ", False), (s["volume"], True)]
-        out.append(((f"({s['issue']})" if s.get("issue") else "") + (f", {s['pages'].replace('-', '–')}" if s.get("pages") else "") + ".", False))
+        out.append((((f"({s['issue']})" if s.get("volume") else f", ({s['issue']})") if s.get("issue") else "") + (f", {s['pages'].replace('-', '–')}" if s.get("pages") else "") + ".", False))
     elif kind == "chapter":
         eds = s.get("editors") or []
-        named = "" if not eds else ((", " if len(eds) > 2 else f" {last} ").join(f"{initials(e['given'])} {e['family']}".strip() for e in eds) + ((" (Eds.), " if len(eds) > 1 else " (Ed.), ") if english else " (Ed.), "))
+        names = [f"{initials(e['given'])} {e['family']}".strip() for e in eds]
+        both = names[0] if len(names) == 1 else (", ".join(names[:-1]) + ("," if english and len(names) > 2 else "") + f" {last} {names[-1]}") if names else ""
+        named = "" if not eds else (both + ((" (Eds.), " if len(eds) > 1 else " (Ed.), ") if english else " (Ed.), "))
         out += [(" In " if english else " ", False), (named, False), (s.get("journal") or "", True)]
         out.append((("" if english else " içinde") + (f" ({'pp.' if english else 'ss.'} {s['pages'].replace('-', '–')})" if s.get("pages") else "") + "." + (f" {s['publisher']}." if s.get("publisher") else ""), False))
     elif kind == "web":
-        if s.get("site"):
+        if s.get("site") and fold(s["site"]) != fold(who.rstrip(".")):   # an office writing on its own page is not named twice
             out.append((f" {s['site']}.", False))
         d = date.fromisoformat(s["seen"]) if s.get("seen") else None
         if d and not s.get("year"):
@@ -231,12 +238,32 @@ def plain(parts: list[tuple[str, bool]]) -> str:
     return re.sub(r"\s+", " ", "".join(t for t, _ in parts)).strip()
 
 
-def inline(s: dict, english: bool = False, letter: str = "") -> str:
-    """The one inside the text: (Zumthor, 2006), (Yılmaz ve Kaya, 2020), (Yılmaz vd., 2020)."""
+_SMALL = {"a", "an", "the", "and", "or", "but", "nor", "for", "of", "in", "on", "at", "to", "by", "as", "up", "off", "per", "via"}
+
+
+def _short(s: dict, english: bool) -> str:
+    """The title standing for a missing author: its first words; that of an article, a chapter or a page part in quotation marks."""
+    words = re.split(r"[:?!.]\s", s["title"].rstrip("."))[0].split()
+    if english and words[1:] and words[0].lower() in ("the", "a", "an"):
+        words = words[1:]
+    text = " ".join(w if not english or i and w.lower() in _SMALL else w[:1].upper() + w[1:] for i, w in enumerate(words[:4]))
+    return text if s.get("kind") in ("book", "web") else f"“{text},”" if english else f"“{text}”"
+
+
+def inline(s: dict, english: bool = False, letter: str = "", among: list[dict] | tuple = ()) -> str:
+    """The one inside the text: (Zumthor, 2006), (Yılmaz ve Kaya, 2020), (Yılmaz vd., 2020). Two first authors of one surname `among` the list are told
+    apart by their initials: (A. Yılmaz, 2020)."""
     names = [a["family"] for a in s.get("authors") or []]
+    if names and s["authors"][0].get("given"):
+        mine = s["authors"][0]
+        for x in among:
+            other = (x.get("authors") or [{}])[0]
+            if other.get("given") and fold(other["family"]) == fold(mine["family"]) and fold(initials(other["given"])) != fold(initials(mine["given"])):
+                names[0] = f"{initials(mine['given'])} {names[0]}"
+                break
     who = names[0] if len(names) == 1 else f"{names[0]} {'&' if english else 've'} {names[1]}" if len(names) == 2 else f"{names[0]} {'et al.' if english else 'vd.'}" if names else \
-        " ".join(s["title"].split()[:4]) + ("…" if len(s["title"].split()) > 4 else "")
-    return f"({who}, {_year(s, english, letter)})"
+        _short(s, english)
+    return f"({who}{'' if who.endswith(',”') else ','} {_year(s, english, letter)})"
 
 
 def _order(text: str):

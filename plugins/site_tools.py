@@ -132,6 +132,14 @@ def side_of(az: float) -> str:
     return SIDES[int((az % 360 + 22.5) // 45) % 8]
 
 
+def _edge(lat: float, lon: float, t: datetime, way: int) -> datetime:
+    """The last minute near `t`, going back (-1) or on (1), at which the sun's rim is still over the horizon."""
+    for k in range(5, 0, -1):
+        if sun_at(lat, lon, t + timedelta(minutes=way * k))[0] > -0.833:
+            return t + timedelta(minutes=way * k)
+    return t
+
+
 def sun_day(lat: float, lon: float, start: datetime, facade: float = 180) -> dict:
     """The day in five-minute steps from local midnight: rise, set, highest, and when each of the four facades has sun."""
     walls = {name: {"az": (facade + turn) % 360, "minutes": 0, "spans": []} for name, turn in (("ön", 0), ("sağ", -90), ("arka", 180), ("sol", 90))}
@@ -155,6 +163,8 @@ def sun_day(lat: float, lon: float, start: datetime, facade: float = 180) -> dic
                     w["spans"].append([t, t])
         if i % 12 == 0 and alt > 3:
             hours.append((t, alt, az))
+    if rise:                                                           # between two steps: to the minute, as the almanac gives it
+        rise, down = _edge(lat, lon, rise, -1), _edge(lat, lon, down, 1)
     return {"rise": rise, "set": down, "top": top, "walls": walls, "hours": hours}
 
 
