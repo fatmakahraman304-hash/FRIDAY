@@ -37,8 +37,23 @@ def _calendar(tmp):
         use("work_plan", {"action": "make", "name": "Deneme", "start": "2027-03-01", "tasks": [{"name": "Kazı", "days": 5}, {"name": "Temel", "days": 9}]})
         use("work_plan", {"action": "calendar"})
     days = [(e.title, e.start, e.end) for e in cf.read(next((tmp / "FRIDAY" / "Takvim").glob("*.ics")))]
+    from memory import memory_manager as mm
+    from core import deadlines as dl, yearly
+    due, born = dl.PREFIX + "deneme teslimi", yearly.PREFIX + "deneme günü"
+    try:
+        mm.remember(due, "2027-05-20", "notes")
+        mm.remember(born, "03-14", "notes")
+        with patch("actions.file_controller._get_documents", lambda: tmp / "b"):
+            for tool, more in (("deadlines", {}), ("special_days", {}), ("calendar_days", {"year": 2027, "land": "tr"})):
+                need("takvim dosyasına yazıldı" in use(tool, {"action": "calendar", **more}), f"{tool} takvim dosyası vermedi")
+        made = [e for p in (tmp / "b").rglob("*.ics") for e in cf.read(p)]
+    finally:
+        mm.forget(due, "notes")
+        mm.forget(born, "notes")
+    need(any(e.title == "Teslim: deneme teslimi" and e.start == date(2027, 5, 20) for e in made) and any(e.title == "deneme günü" and e.repeat == "FREQ=YEARLY" for e in made)
+         and any(e.title == "Kurban Bayramı" and e.end == date(2027, 5, 19) for e in made), f"teslim, önemli gün ya da tatil eksik: {[(e.title, e.start) for e in made][:12]}")
     need(days == [("Kazı", date(2027, 3, 1), date(2027, 3, 5)), ("Temel", date(2027, 3, 6), date(2027, 3, 19))], f"takvim dosyası yanlış: {days}")
-    return True, "davetin saatini ve yinelemesini doğru okudu; iş programını takvim dosyası yaptı, geri okuyunca günler aynı"
+    return True, "davetin saatini ve yinelemesini doğru okudu; iş programını, teslimi, önemli günü ve tatilleri takvim dosyası yaptı, geri okuyunca günler aynı"
 
 
 @trial("parcel_map", "sahte model")

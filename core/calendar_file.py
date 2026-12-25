@@ -434,7 +434,7 @@ def hand_out(events: list[Event], name: str) -> str:
     stem = re.sub(r'[\\/:*?"<>|]+', " ", name).strip(" .")[:60] or "Takvim"
     folder = _get_documents() / "FRIDAY" / "Takvim"
     path = write(events, _free(folder, stem, ".ics"), name)
-    return (f"{len(events)} kayıt takvim dosyasına yazıldı: {path}\nTelefonda ya da Outlook'ta açınca ekler; Google Takvim'de Ayarlar → İçe aktar. "
+    return (f"{len(events)} kayıt takvim dosyasına yazıldı: {path}\nTelefonda ya da Outlook'ta açınca ekler; Google Takvim'e bilgisayardan, içe aktarma bölümünden eklenir. "
             "Sonradan değişirse dosyayı yeniden ver; aynı kayıtlar yenilenir.")
 
 
