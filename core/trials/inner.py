@@ -103,6 +103,7 @@ def _orders(_tmp):
     need(vc.whatsapp_call_command("whatsapp aramalarına bakma") == "calls_off" and not vc.whatsapp_call_command("aramalarda ne buldun"), "arama sözü yanlış anlaşıldı")
     need(bc.scene_command("blender'da masa modelle")["action"] == "new" and bc.scene_command("blender nedir?") is None, "Blender isteği yanlış ayrıldı")
     need(lf.needs_fixture_lookup("Fenerin maçı ne zaman?") and not lf.needs_fixture_lookup("maç atmosferini anlat"), "canlı bilgi gereken soru ayrılmadı")
+    need(lf.needs_live_lookup("Dolar bugün kaç lira?") and not any(lf.needs_live_lookup(t) for t in ("Bu hafta Ayşe ile toplantım var mı?", "En son kimden e-posta aldım?")), "sana ait soru arama motoruna gidecekti")
     import numpy as np
     ear = sw.SnapDetector(16000)
     ear.feed(np.zeros(16000, np.int16))

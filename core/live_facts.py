@@ -112,8 +112,8 @@ _LIVE_EXPLICIT = re.compile(
     re.IGNORECASE,
 )
 _PUBLIC_SEARCH = re.compile(
-    r"\b(?:internetten|internette|interneti|webde|webden|"
-    r"google(?:'da|da)?|arama\s*yap|internette\s*araştır|"
+    r"\b(?:internetten|internette|internete\s*bak|webde|webden|"
+    r"google\s*(?:'?da\b|'?dan\b|'?la\b|'?a\s+(?:bak|sor))|internette\s*araştır|"
     r"internetten\s*ara|araştır|search\s*(?:the\s*)?web|"
     r"look\s*up|browse\s*(?:the\s*)?web)\b",
     re.IGNORECASE,
@@ -154,6 +154,24 @@ _LOCAL_REQUEST = re.compile(
 )
 
 
+# The owner's own day, people and things: nobody on the internet knows them, and the question would tell a search engine about them.
+_MY = r"(?:im|um|lerim|larim|imiz|umuz|lerimiz|larimiz|m|miz|muz)(?:i|u|yi|yu|a|e|ya|ye|in|un|da|de|dan|den|daki|deki|la|le|yla|yle)?"
+_OWN = re.compile(
+    rf"\b(?:toplanti|randevu|etkinli[kg]|etkinlik|alarm|hatirlat\w*|liste|gorev|mesaj|mail|e ?posta|email|not|program|gorusme|ders|sinav|odev|teslim|rehber|fatura|siparis|rezervasyon|ucus|bilet|is|gun|hafta|sabah|aksam|okul|proje|"
+    rf"dosya|fotograf|resim|video|ev|oda|araba|telefon|patron|mudur|hoca|anne|baba|kardes|abla|abi|es|koca|kari|arkadas|sevgili|muzik|sarki|calma listesi|plan|mac|konser|tatil|seyahat|maas|para|hesap|kart){_MY}\b|"
+    r"\b(?:takvim|ajanda)\w*|\balarm\w*|\bhatirlat\w*|\byapilacak\w*|\bgelen kutu\w*|\brandevu\w*|"
+    r"\b(?:toplanti|gorusme|ders|sinav)\w* (?:var mi|ne zaman|kacta|saat kac\w*|nerede|kimle|iptal)|"
+    r"\b(?:mesaj|mail|e ?posta|email)\w* (?:\w+ ){0,3}(?:geldi|gelmis|gelen|gonder\w*|at|atti\w*|yaz\w*|var mi|aldi\w*|okun\w*|oku|kimden|ne)\b|\bkimden (?:\w+ ){0,2}(?:mesaj|mail|e ?posta|email)|"
+    r"\b(?:e ?posta|email)\w*|\betkinli\w* (?:\w+ ){0,3}(?:kaldir|sil|iptal|ekle|hatirlat)\w*|\b(?:konustum|gorustum|aradim|yazdim|gordum|aldim|yaptim|dinledigim|aldigim|yazdigim|uyaniyorum)\b|"
+    r"\bbenim (?:icin|gun\w*|hafta\w*)\b|\b\w{2,}(?:acagim|ecegim|mam lazim|mem lazim|mam gerek\w*|mem gerek\w*|maliyim|meliyim)\b|"
+    r"\bnasilsin\w*|\bne haber\b$|\bnasil hissed\w*|\bgunlerden ne|\bsaat(?:in)? kac\w*$|\bayin kaci|\bbugunun tarihi|\bbugun ne oldugu|\bcalan (?:sarki|parca|muzik)\w*|\b(?:facebook|instagram|twitter|whatsapp)\w*")
+
+
+def _own(text: str) -> bool:
+    from core.turkish import fold
+    return bool(_OWN.search(" ".join(re.sub(r"['’]", "", re.sub(r"[-.,!?;:]", " ", fold(text))).split())))
+
+
 def needs_live_lookup(question: str) -> bool:
     """Does this user turn need current public sources before a model answers?
 
@@ -166,9 +184,11 @@ def needs_live_lookup(question: str) -> bool:
     text = question.strip()
     if _LOCAL_REQUEST.search(text) and not _PUBLIC_SEARCH.search(text):
         return False
-    if needs_fixture_lookup(text):
-        return True
     if _PUBLIC_SEARCH.search(text):
+        return True
+    if _own(text):
+        return False
+    if needs_fixture_lookup(text):
         return True
     if _PUBLIC_DYNAMIC.search(text) and (
         _PUBLIC_QUESTION.search(text) or _LIVE_EXPLICIT.search(text)):
@@ -189,7 +209,7 @@ def lookup_live_evidence(question: str, *, search=None, now=None) -> str:
     """
     if not needs_live_lookup(question):
         return ""
-    if needs_fixture_lookup(question):
+    if needs_fixture_lookup(question) and not _own(question):
         return lookup_fixture_evidence(question, search=search, now=now)
 
     if search is None:
