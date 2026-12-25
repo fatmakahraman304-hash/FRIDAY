@@ -554,7 +554,7 @@ açılamıyor; nedeni ve ne yapılacağı söyleniyor.
 **Arşivler.** Windows'un Türkçe zip'lerinde dosya adları eski DOS harfleriyle yazılır; "Ödev çizimi" açılınca "ôdev ‡izimi" oluyordu. Artık doğru okunuyor
 (adı yanında yazan, UTF-8 ve Windows-1254 yazan zip'ler de). Parolalı zip'te parola soruluyor, yanlışsa söyleniyor. .7z ve .rar; 7-Zip, WinRAR ya da Windows'un
 kendi tar'ı hangisi varsa onunla açılıyor, hiçbiri yoksa kurulum komutu veriliyor (denetimdeki "kurulacaklar"a da eklendi). Yarım ya da bozuk arşivden yarım
-klasör bırakılmıyor. Klasörün dışına çıkmak isteyen tek bir ad varsa hiçbiri açılmıyor (önceden o dosya sessizce atlanıyordu). libarchive'ın 480 kadar
+klasör bırakılmıyor. Klasörün dışına çıkmak isteyen tek bir ad varsa hiçbiri açılmıyor (önceden o dosya sessizce atlanıyordu). libarchive'ın 410 kadar
 deneme arşivi denendi: dışarı çıkan dosya ve çevrilmemiş hata yok; bu bilgisayardaki 7-Zip RAR açmadığı için .rar yalnız listelemeyle denendi.
 
 **Söylenen saat.** 79 farklı söyleyiş denendi, 16'sı anlaşılmıyordu; ikisi yanlış anlaşılıyordu: "pazar akşamı 8'de" sabah 8, "cumartesi gecesi 11'de" sabah 11
