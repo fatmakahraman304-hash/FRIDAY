@@ -305,6 +305,22 @@ class Pilot(sa.ScreenAgent):
                 raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
         return super()._do(n, action, d, view, mapping, thought)
 
+    def _fluid_settle(self, stop=None):
+        """Settled for the eye is not settled for a click: a page glides on by a few pixels long after it looks still. Its controls
+        are read again until they stand where they stood."""
+        view = super()._fluid_settle(stop)
+        end = time.monotonic() + 1.2
+        while view is not None and view.elements and view.scan_ms < 200 and time.monotonic() < end and not (stop is not None and stop.is_set()):
+            from core import screenview
+            time.sleep(0.05)
+            at = time.monotonic()
+            again = screenview.look()
+            still = [e.rect for e in again.elements] == [e.rect for e in view.elements]
+            view, self._view_cache = again, (again, at)
+            if still:
+                break
+        return view
+
     def _start_fluid(self):
         restore = super()._start_fluid()
         if self.hands is not None:
