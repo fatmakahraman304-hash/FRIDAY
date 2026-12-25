@@ -271,11 +271,22 @@ def _media(tmp):
     import wave
     with wave.open(str(next(q for q in made if q.suffix == ".wav"))) as w:
         need(abs(w.getnframes() / w.getframerate() - 2.0) < 0.1, "kırpılan süre 2 saniye değil")
+    film = tmp / "gezi.avi"
+    subprocess.run([exe, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=641x361:r=25:d=6", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "mpeg4", "-q:v", "2", "-c:a", "pcm_s16le", str(film)], check=True, timeout=120)
+    from core import media
+    use("file_processor", {"file_path": str(film), "action": "trim", "start": "1,5 saniye", "end": "0:04"}, Screen())
+    got = media.probe(tmp / "gezi_trim.mp4")
+    need(abs(got.seconds - 2.5) < 0.15 and got.codec == "h264" and got.sound, f"video tam yerinden kesilmedi: {got}")
+    said = use("file_processor", {"file_path": str(film), "action": "compress", "target_mb": 0.4}, Screen())
+    small = tmp / "gezi_compressed.mp4"
+    need("Saved" in said and small.stat().st_size <= 0.4 * 1024 * 1024 and abs(media.probe(small).seconds - 6) < 0.2, f"0,4 MB'a sığmadı: {said}")
+    said = use("file_processor", {"file_path": str(film), "action": "trim", "start": "0:40"}, Screen())
+    need("0:40 sonrası yok" in said and len(list(tmp.glob("gezi*"))) == 3, f"videonun dışındaki yeri kesti: {said}")
     broken = tmp / "bozuk.mp4"
     broken.write_bytes(b"bu bir video degil")
     text = use("file_processor", {"file_path": str(broken), "action": "trim", "start": "1", "end": "2"}, Screen())
     need("failed" in text, f"bozuk videoda 'oldu' dedi: {text}")
-    return True, "ses 2 saniyeye kırpıldı, MP3 oldu; bozuk dosyada 'olmadı' dendi"
+    return True, "ses ve video tam söylenen yerden kesildi, video istenen boyuta sığdı; olmayan yer ve bozuk dosya söylendi"
 
 
 @trial("photo_dark", "sahte model")

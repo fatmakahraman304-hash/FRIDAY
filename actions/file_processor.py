@@ -17,12 +17,11 @@ Supported types:
 """
 
 from core.swallowed import note as _swallowed
-import os
 import re
 import json
 import shutil
-import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 # Model choice, timeout and fallback ladder all live in core/gemini.py.
@@ -51,8 +50,8 @@ def _detect_type(path: Path) -> str:
     ext = path.suffix.lower().lstrip(".")
     from core.pictures import KINDS
     image_exts = {k[1:] for k in KINDS}
-    video_exts = {"mp4", "avi", "mov", "mkv", "wmv", "flv", "webm", "m4v", "3gp"}
-    audio_exts = {"mp3", "wav", "ogg", "m4a", "aac", "flac", "wma", "opus"}
+    video_exts = {"mp4", "avi", "mov", "mkv", "wmv", "flv", "webm", "m4v", "3gp", "3g2", "mpg", "mpeg", "mts", "m2ts", "vob", "ogv"}
+    audio_exts = {"mp3", "wav", "ogg", "oga", "m4a", "m4b", "aac", "flac", "wma", "opus", "amr", "aif", "aiff", "caf", "weba", "mka"}
     code_exts  = {"py", "js", "ts", "jsx", "tsx", "html", "css", "java", "c",
                   "cpp", "cs", "go", "rs", "rb", "php", "swift", "kt", "sh",
                   "bash", "ps1", "lua", "r", "m", "sql", "yaml", "toml"}
@@ -567,31 +566,6 @@ def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
     except Exception as e:
         return f"AI processing failed: {e}"
 
-def _ffmpeg(before: list, src: Path, after: list, out: Path, timeout: int) -> str:
-    """Run ffmpeg into `out` and look at what came of it: "" when the file is there, else the reason. A result is
-    announced only when it exists (it used to be announced whether ffmpeg had worked or not), and a half-written file
-    of a failed run is removed."""
-    exe = shutil.which("ffmpeg")
-    if not exe:
-        return "ffmpeg is not installed (winget install --id Gyan.FFmpeg -e)"
-    part = out.with_name(f"{out.stem}.part{out.suffix}")
-    try:
-        r = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-y", *before, "-i", str(src), *after, str(part)],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
-        if r.returncode != 0 or not part.is_file() or part.stat().st_size == 0:
-            lines = [ln for ln in (r.stderr or "").strip().splitlines() if ln.strip()]
-            return lines[-1][:200] if lines else "ffmpeg produced no file"
-        part.replace(out)
-        return ""
-    except subprocess.TimeoutExpired:
-        return f"it took longer than {timeout} seconds"
-    except OSError as e:
-        return str(e)[:200]
-    finally:
-        part.unlink(missing_ok=True)
-
-
 def _free_path(out: Path) -> Path:
     """`out`, or the same name with a number when an earlier result is already there."""
     n, cand = 2, out
@@ -601,131 +575,134 @@ def _free_path(out: Path) -> Path:
     return cand
 
 
-def _span(params: dict) -> list:
-    """ffmpeg's own words for start / end, given as seconds or minutes:seconds."""
-    start, end = str(params.get("start") or "0").strip(), str(params.get("end") or "").strip()
-    return ["-ss", start] + (["-to", end] if end and end != "0" else [])
+_MIME = {"mp3": "audio/mp3", "wav": "audio/wav", "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "m4a": "audio/mp4", "aac": "audio/aac", "flac": "audio/flac"}
+_WRITE_DOWN = ("Write down everything that is said in this recording, word for word, in the language it is spoken in (mostly Turkish). When more than one person speaks, start a new "
+               "line for each and name them 'Konuşan 1:', 'Konuşan 2:' unless they are called by name. No summary, no comment. If nothing is said, answer with an empty line.")
+
+
+def _transcript(path: Path) -> tuple[str, str]:
+    """(what is said, a remark). A long recording goes to the model in pieces, each under the moment it begins at; a piece that failed is named."""
+    from core import jobs, media
+    try:
+        media.probe(path)
+    except media.MediaError as exc:
+        kind = _MIME.get(path.suffix.lstrip(".").lower())
+        if shutil.which("ffmpeg") or not kind or path.stat().st_size > 15_000_000:
+            raise
+        _swallowed(exc)                                                # no ffmpeg here: a short recording is sent as it is
+        return (_gemini_client().generate_content([_WRITE_DOWN, {"mime_type": kind, "data": path.read_bytes()}]).text or "").strip(), ""
+    stopped = threading.Event()
+    with tempfile.TemporaryDirectory(prefix="friday-ses-") as tmp, jobs.running(f"Yazıya dökülüyor: {path.name}", cancel=stopped.set):
+        pieces = media.speech(path, tmp)
+        texts, missing = [], []
+        for at, piece in pieces:
+            if stopped.is_set():
+                raise media.MediaError("durduruldu")
+            try:
+                said = (_gemini_client().generate_content([_WRITE_DOWN, {"mime_type": "audio/mp3", "data": piece.read_bytes()}]).text or "").strip()
+            except Exception as exc:
+                _swallowed(exc)
+                missing.append(media.clock(at))
+                said = "(bu bölüm yazıya dökülemedi)"
+            texts.append(f"[{media.clock(at)}]\n{said}" if len(pieces) > 1 and said else said)
+    if missing and len(missing) == len(pieces):
+        raise media.MediaError("konuşmayı yazıya döken model cevap vermedi")
+    return "\n\n".join(t for t in texts if t).strip(), f"NOT complete: the parts beginning at {', '.join(missing)} could not be written down." if missing else ""
+
+
+def _write_down(path: Path, params: dict) -> str:
+    from core.media import MediaError
+    try:
+        text, remark = _transcript(path)
+    except Exception as e:
+        return f"Transcription failed: {e if isinstance(e, MediaError) else str(e)[:300]}"
+    if not text:
+        return "Transcription failed: no speech was heard in the recording"
+    remark = f"\n{remark}" if remark else ""
+    if not params.get("save", True):
+        return text + remark
+    out = _output_path(path, "transcript", ".txt")
+    out.write_text(text, encoding="utf-8")
+    return f"Transcription saved: {out.name}{remark}\n\nPreview: {text[:300]}"
 
 
 def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import media
     action = action or "transcribe"
+    try:
+        if action == "info":
+            try:
+                return media.about(media.probe(path), _file_size_str(path))
+            except media.MediaError as e:
+                return f"Audio file: {_file_size_str(path)}; {e}"
 
-    if action == "info":
-        try:
-            r = subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
-            data = json.loads(r.stdout)
-            st = next((x for x in data.get("streams", []) if x.get("codec_type") == "audio"), {})
-            mins, secs = divmod(int(float(data["format"]["duration"])), 60)
-            return f"Audio: {mins}m {secs}s, {st.get('channels', '?')} ch, {st.get('sample_rate', '?')}Hz, {_file_size_str(path)}"
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            return f"Audio file: {_file_size_str(path)} (ffmpeg is needed for its length)"
+        if action == "transcribe":
+            return _write_down(path, params)
 
-    if action == "transcribe":
-        try:
-            model   = _gemini_client()
-            content = path.read_bytes()
-            mime    = {
-                "mp3": "audio/mp3", "wav": "audio/wav",
-                "ogg": "audio/ogg", "m4a": "audio/mp4",
-                "aac": "audio/aac", "flac": "audio/flac",
-            }.get(path.suffix.lstrip(".").lower(), "audio/mpeg")
-            response = model.generate_content([
-                "Transcribe all speech in this audio file accurately.",
-                {"mime_type": mime, "data": content}
-            ])
-            result = (response.text or "").strip()
-            if not result:
-                return "Transcription failed: no speech was heard in the recording"
-            if params.get("save", True):
-                out = _output_path(path, "transcript", ".txt")
-                out.write_text(result, encoding="utf-8")
-                return f"Transcription saved: {out.name}\n\nPreview: {result[:300]}"
-            return result
-        except Exception as e:
-            return f"Transcription failed: {e}"
+        if action == "convert":
+            fmt = re.sub(r"[^a-z0-9]", "", str(params.get("format") or "mp3").lower()) or "mp3"
+            out, _m = media.convert(path, _output_path(path, "converted", f".{fmt}"))
+            return f"Converted to {fmt.upper()}. Saved: {out.name}"
 
-    if action == "convert":
-        fmt = str(params.get("format") or "mp3").lstrip(".").lower()
-        out = _free_path(_output_path(path, "converted", f".{fmt}"))
-        err = _ffmpeg([], path, ["-vn"], out, 600)
-        return f"Convert failed: {err}" if err else f"Converted to {fmt.upper()}. Saved: {out.name}"
-
-    if action == "trim":
-        out = _free_path(_output_path(path, "trim"))
-        err = _ffmpeg([], path, [*_span(params), "-vn"], out, 600)
-        return f"Trim failed: {err}" if err else \
-            f"Trimmed audio ({params.get('start') or 0}–{params.get('end') or 'end'}). Saved: {out.name}"
+        if action == "trim":
+            out, m, _r = media.trim(path, _output_path(path, "trim"), params.get("start"), params.get("end"))
+            return f"Trimmed audio: {media.clock(m.seconds)} long. Saved: {out.name}"
+    except media.MediaError as e:
+        return f"{action.capitalize()} failed: {e}"
 
     return f"Unknown audio action: '{action}'. Try: transcribe, info, convert, trim"
 
+
 def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import media
     action = action or "info"
+    try:
+        if action == "info":
+            try:
+                return media.about(media.probe(path), _file_size_str(path))
+            except media.MediaError as e:
+                return f"Video file: {_file_size_str(path)}; {e}"
 
+        if action == "extract_audio":
+            fmt = re.sub(r"[^a-z0-9]", "", str(params.get("format") or "mp3").lower()) or "mp3"
+            out, _m = media.convert(path, _output_path(path, "audio", f".{fmt if fmt in _MIME else 'mp3'}"))
+            return f"Audio extracted. Saved: {out.name}"
 
-    if action == "info":
-        try:
-            result = subprocess.run(
-                ["ffprobe", "-v", "quiet", "-print_format", "json",
-                 "-show_format", "-show_streams", str(path)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
-            )
-            data     = json.loads(result.stdout)
-            fmt      = data.get("format", {})
-            duration = float(fmt.get("duration", 0))
-            mins, secs = divmod(int(duration), 60)
-            size     = _file_size_str(path)
-            streams  = data.get("streams", [])
-            video_s  = next((s for s in streams if s["codec_type"] == "video"), {})
-            w        = video_s.get("width", "?")
-            h        = video_s.get("height", "?")
-            fps      = video_s.get("r_frame_rate", "?")
-            return f"Video: {mins}m {secs}s, {w}x{h}, {fps} fps, {size}"
-        except Exception:
-            return f"Video file: {_file_size_str(path)}"
+        if action == "trim":
+            out, m, remark = media.trim(path, _output_path(path, "trim", path.suffix if path.suffix.lower() in (".mp4", ".mov", ".m4v", ".mkv") else ".mp4"), params.get("start"), params.get("end"))
+            return f"Trimmed video: {media.clock(m.seconds)} long. Saved: {out.name}" + (f"\n{remark}" if remark else "")
 
-    if action == "extract_audio":
-        out = _free_path(_output_path(path, "audio", ".mp3"))
-        err = _ffmpeg([], path, ["-vn", "-q:a", "0"], out, 300)
-        return f"Extract audio failed: {err}" if err else f"Audio extracted. Saved: {out.name}"
+        if action == "extract_frame":
+            out = _output_path(path, "frame", ".jpg")
+            at = media.frame(path, out, params.get("timestamp"))
+            return f"Frame at {media.clock(at)}. Saved: {out.name}"
 
-    if action == "trim":
-        out = _free_path(_output_path(path, "trim", path.suffix))
-        err = _ffmpeg([], path, [*_span(params), "-c", "copy"], out, 600)
-        return f"Trim failed: {err}" if err else f"Trimmed video saved: {out.name}"
+        if action == "compress":
+            size = _number_of(params.get("target_mb"))
+            crf = max(18, min(40, int(_number_of(params.get("quality")) or 28)))
+            out, m = media.shrink(path, _output_path(path, "compressed", ".mp4"), crf, size)
+            return f"Compressed: {_file_size_str(path)} → {_file_size_str(out)}, {m.wide}x{m.high}. Saved: {out.name}"
 
-    if action == "extract_frame":
-        timestamp = str(params.get("timestamp") or "00:00:01")
-        out = _free_path(_output_path(path, "frame_" + re.sub(r"[^0-9]+", "", timestamp), ".jpg"))
-        err = _ffmpeg(["-ss", timestamp], path, ["-frames:v", "1"], out, 60)
-        return f"Extract frame failed: {err}" if err else f"Frame extracted at {timestamp}. Saved: {out.name}"
+        if action == "transcribe":
+            return _write_down(path, params)
 
-    if action == "compress":
-        crf = max(18, min(40, int(params.get("quality") or 28)))
-        out = _free_path(_output_path(path, f"compressed_crf{crf}", ".mp4"))
-        err = _ffmpeg([], path, ["-c:v", "libx264", "-crf", str(crf), "-preset", "medium", "-c:a", "copy"], out, 1800)
-        return f"Compress failed: {err}" if err else f"Compressed: {_file_size_str(path)} → {_file_size_str(out)}. Saved: {out.name}"
-
-    if action == "transcribe":
-        with tempfile.TemporaryDirectory(prefix="friday-ses-") as tmp:
-            audio = Path(tmp) / (path.stem + ".mp3")
-            err = _ffmpeg([], path, ["-vn", "-q:a", "0"], audio, 300)
-            if err:
-                return f"Video transcription failed: {err}"
-            text = _process_audio(audio, "transcribe", {**params, "save": False}, speak)
-        if text.startswith("Transcription failed") or not params.get("save", True):
-            return text
-        out = _free_path(_output_path(path, "transcript", ".txt"))        # beside the video, not in the temporary folder
-        out.write_text(text, encoding="utf-8")
-        return f"Transcription saved: {out.name}\n\nPreview: {text[:300]}"
-
-    if action == "convert":
-        fmt = str(params.get("format") or "mp4").lstrip(".").lower()
-        out = _free_path(_output_path(path, "converted", f".{fmt}"))
-        err = _ffmpeg([], path, [], out, 1800)
-        return f"Convert failed: {err}" if err else f"Converted to {fmt.upper()}. Saved: {out.name}"
+        if action == "convert":
+            fmt = re.sub(r"[^a-z0-9]", "", str(params.get("format") or "mp4").lower()) or "mp4"
+            out, _m = media.convert(path, _output_path(path, "converted", f".{fmt}"))
+            return f"Converted to {fmt.upper()}. Saved: {out.name}"
+    except media.NoSmaller as e:
+        return f"Not compressed, no file was written: {e}"
+    except media.MediaError as e:
+        return f"{action.replace('_', ' ').capitalize()} failed: {e}"
 
     return f"Unknown video action: '{action}'. Try: info, trim, extract_audio, extract_frame, compress, transcribe, convert"
+
+
+def _number_of(value) -> float:
+    """"16", "16 MB", 16 → 16.0; nothing said → 0."""
+    m = re.search(r"\d+(?:[.,]\d+)?", str(value if value is not None else ""))
+    return float(m[0].replace(",", ".")) if m else 0.0
+
 
 def _unpack(path: Path, params: dict) -> str:
     """Into a folder of its own: nothing that is already there is written over, and nothing lands outside it."""
@@ -897,7 +874,7 @@ TOOL = {
             },
             "action": {
                 "type": "STRING",
-                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\ndxf: info | analyze | convert (png)\npptx: summarize | extract_text | analyze"
+                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | to_excel (tables) | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress (target_mb) | transcribe | info | convert (mp4, gif, mp3)\narchive: list | extract\ndxf: info | analyze | convert (png)\npptx: summarize | extract_text | analyze"
             },
             "instruction": {
                 "type": "STRING",
@@ -921,19 +898,23 @@ TOOL = {
             },
             "quality": {
                 "type": "INTEGER",
-                "description": "Quality 1-100 for image/video compress"
+                "description": "Quality for compress: image 1-100 (higher is better); video 18-40 (higher is SMALLER)"
             },
             "start": {
                 "type": "STRING",
-                "description": "Start time for trim: seconds or HH:MM:SS"
+                "description": "Start of a trim: seconds, 1:20 or HH:MM:SS; -10 = ten seconds before the end"
             },
             "end": {
                 "type": "STRING",
-                "description": "End time for trim: seconds or HH:MM:SS"
+                "description": "End of a trim, said the same way; empty = to the end"
             },
             "timestamp": {
                 "type": "STRING",
-                "description": "Timestamp for video frame extraction HH:MM:SS"
+                "description": "The moment of a video frame: seconds, 1:20 or HH:MM:SS"
+            },
+            "target_mb": {
+                "type": "NUMBER",
+                "description": "Video compress: the result must be under this many MB ('WhatsApp'a sığsın' = 16)"
             },
             "sheet": {
                 "type": "STRING",

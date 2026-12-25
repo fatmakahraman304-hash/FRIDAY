@@ -90,7 +90,7 @@ def _transcripts(tmp):
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(16000)
-        w.writeframes(b"\0\0" * 16000)
+        w.writeframes((b"\x00\x20" * 20 + b"\x00\xe0" * 20) * 800)     # a tone: a silent file is not even sent to the model
     said = ["Avluyu büyütelim."]
     with patch("core.gemini.call", lambda *_a, **_k: types.SimpleNamespace(text=said[0])):
         out = use("file_processor", {"file_path": str(sound), "action": "transcribe"})
@@ -104,9 +104,31 @@ def _transcripts(tmp):
         film = tmp / "gezi.mp4"
         subprocess.run(["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "color=s=64x64:d=1", "-i", str(sound), "-shortest", "-y", str(film)], stdin=subprocess.DEVNULL, timeout=60)
         need(film.is_file(), "deneme videosu yapılamadı")
+        # A long recording goes in pieces, each under its own time; the one the model could not do is named, not passed over.
+        from core import media
+        calls = []
+
+        def model(*_a, **_k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("503")
+            return types.SimpleNamespace(text=f"Bölüm {len(calls)}")
+        with patch("core.gemini.call", model), patch.object(media, "PIECE", 0.6):
+            out = use("file_processor", {"file_path": str(sound), "action": "transcribe"})
+        text = sorted(tmp.glob("toplanti*.txt"), key=lambda p: p.stat().st_mtime)[-1].read_text(encoding="utf-8")
+        need(len(calls) == 3 and "Bölüm 3" in text and "dökülemedi" in text and "NOT complete" in out, f"uzun kayıt: {len(calls)} parça, {out[:200]}")
+        hush = tmp / "sessiz.wav"
+        with wave.open(str(hush), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\0\0" * 16000)
+        said[0] = "Uydurulmuş söz."
+        need("no speech" in use("file_processor", {"file_path": str(hush), "action": "transcribe"}), "sessiz kayıttan söz çıkardı")
+        said[0] = "Videodaki söz."
         use("file_processor", {"file_path": str(film), "action": "transcribe"})
         need(any("Videodaki" in p.read_text(encoding="utf-8") for p in tmp.glob("gezi*.txt")), "videonun yazısı yanına konmadı")
-    return True, "ses ve video yazıya döküldü; sessiz kayıt için 'söz yok' dedi"
+    return True, "ses ve video yazıya döküldü; uzun kayıt parça parça, olmayan bölümü söyleyerek; sessiz kayıt için 'söz yok' dedi"
 
 
 @trial("blender_make", "sahte Blender programı ve model")
