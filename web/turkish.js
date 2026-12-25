@@ -302,7 +302,7 @@
     if (a.length > 1) a.splice(-1, 1, ...a[a.length - 1].replace(/^(?:ve|bir de)\s+/, '').split(/\s+(?:ve|ile|bir de|&)\s+/).map(s => s.replace(/^[ .]+|[ .]+$/g, '')));
     return a.filter(Boolean);
   }
-  const ENDS = /^(?:lar|ler)?(?:im|um|in|un|imiz|umuz)?(?:i|u|si|su|yi|yu|ni|nu|a|e|ya|ye|na|ne|da|de|ta|te|nda|nde|dan|den|tan|ten|nin|nun|in|un)?$/;
+  const ENDS = /^(?:lar|ler)?(?:im|um|in|un|imiz|umuz)?(?:i|u|si|su|yi|yu|ni|nu|a|e|ya|ye|na|ne|da|de|ta|te|nda|nde|dan|den|tan|ten|nin|nun|in|un|yla|yle|la|le|s[iu]n(?:[iuae]|[iu]n|d[ae]n?))?$/;
   function alike(said, name) {
     const a = fold(said), b = fold(name); if (!a || !b) return false; if (a === b) return true;
     const [long, short] = a.length > b.length ? [a, b] : [b, a], rest = long.slice(short.length);

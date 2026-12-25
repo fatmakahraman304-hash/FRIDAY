@@ -99,5 +99,30 @@ class Code(unittest.TestCase):
         self.assertIn("geri al", self.ch.code_helper({"action": "edit", "file_path": str(f), "description": "2 yap"}))
 
 
+class AsItIsAskedFor(unittest.TestCase):
+    """25.12.2026: "villa projesindeki zemin kat planını" found nothing, although the file stood in the folder "Villa Projesi"."""
+
+    def test_folder_ending_and_newest(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for i, f in enumerate(("Villa Projesi/zemin kat planı.pdf", "Villa Projesi/1. kat planı.pdf", "Villa Projesi/A-A kesiti.pdf", "Kafe/zemin kat planı.pdf", "Kafe/render_son.png", "Okul/2027_Bahar/Yapı Fiziği ödevi.docx", "fatura-ocak.pdf",
+                                   "CV Türkçe.docx", "sözleşme taslağı v2.docx", "sözleşme taslağı.docx")):
+                p = home / f
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("x", encoding="utf-8")
+                os.utime(p, (1e9 + (900 if "v2" in f else i),) * 2)
+            with mock.patch.object(places, "_bases", lambda: [home]):
+                for said, want in {"villa projesindeki zemin kat planını": "Villa Projesi/zemin kat planı.pdf", "kafenin zemin kat planı": "Kafe/zemin kat planı.pdf", "birinci kat planı": "Villa Projesi/1. kat planı.pdf",
+                                   "yapı fiziği ödevimi": "Okul/2027_Bahar/Yapı Fiziği ödevi.docx", "ocak faturasını": "fatura-ocak.pdf", "cv'mi": "CV Türkçe.docx", "sözleşmenin son hali": "sözleşme taslağı v2.docx",
+                                   "kafe render'ı": "Kafe/render_son.png", "villanın kesitini": "Villa Projesi/A-A kesiti.pdf"}.items():
+                    with self.subTest(said):
+                        self.assertEqual(places.file(said), (home / want, []))
+                self.assertEqual(len(places.file("zemin kat planını")[1]), 2)                        # two of them: asked
+                for said in ("tatil fotoğrafı", "dosya", "villa"):
+                    with self.subTest(said):
+                        self.assertEqual(places.file(said), (None, []))
+
+
 if __name__ == "__main__":
     unittest.main()

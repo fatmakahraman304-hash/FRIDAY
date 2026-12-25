@@ -231,7 +231,7 @@ def _spoken(name: str) -> list[str]:
 
 def _is_it(said: str, name: str) -> bool:
     """Is this the name with an ending, as Turkish puts it: "aliye" Ali, "ahmede" Ahmet, "ablamla" Abla; not "nuri" for Nur (that is "nuru")?"""
-    if len(name) < 2:
+    if len(name) < 2 or not said.startswith(name[:-1]):
         return False
     vowels = [c for c in name if c in "aeiou"]
     high = "u" if vowels and vowels[-1] in "ou" else "i"

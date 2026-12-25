@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -159,6 +160,23 @@ def folder(name: str, depth: int = 3, seconds: float = 4.0) -> tuple[Path | None
     return (None, pool[:6])
 
 
+_NO_NAME = {"dosya", "belge", "evrak", "olan", "bir", "su", "bu", "o", "benim", "bizim", "adli", "isimli", "icindeki", "klasoru", "klasorundeki", "klasorundaki", "ve", "ile"}
+_ORDER = {"birinci": "1", "ikinci": "2", "ucuncu": "3", "dorduncu": "4", "besinci": "5", "altinci": "6"}
+
+
+def _tokens(text: str) -> list[str]:
+    return [t for t in re.split(r"[\s_\-.,()\[\]]+", turkish.fold(text)) if t]
+
+
+def _asked(name: str) -> tuple[list[str], bool]:
+    """(the words that name it without their endings, was the newest one meant?): "villa projesindeki planın son hali" → villa, projesi, plani + newest."""
+    t = re.sub(r"['’][^\W\d]+", "", turkish.fold(name))
+    newest = bool(re.search(r"\b(?:en son|son hali\w*|en (?:yeni|guncel)\w*(?: hal\w*| surum\w*)?|son indir\w*|son kaydet\w*)\b", t))
+    t = re.sub(r"\b(?:en son|son hali\w*|en (?:yeni|guncel)\w*(?: hal\w*| surum\w*)?|(?:son )?(?:indir|kaydet)dig\w*)\b", " ", t)
+    words = [_ORDER.get(w, w) for w in (re.sub(r"(?<=\w{3})n?d[ae]ki$", "", w) for w in _tokens(t))]
+    return [w for w in words if w not in _NO_NAME and not any(turkish.alike(w, x) for x in ("dosya", "belge", "klasor"))], newest
+
+
 def file(name: str, where: Path | None = None, depth: int = 4, seconds: float = 5.0) -> tuple[Path | None, list[Path]]:
     """(the file meant, []) or (None, the ones it could be). The ending may be left out; every said word must be in the name
     or in the folders it stands in."""
@@ -185,6 +203,14 @@ def file(name: str, where: Path | None = None, depth: int = 4, seconds: float = 
         if exact:
             break
     pool = exact or stem or near
+    if not pool:                                          # with its endings, or with the folder it stands in: "villa projesindeki kesiti"
+        bases, (words, newest) = [where] if where else _bases(), _asked(name)
+        fits = lambda ws, ts: bool(ws) and all(any(turkish.alike(w, t) for t in ts) for w in ws)                       # noqa: E731
+        for at, _dirs, files in _tree(bases, depth, seconds) if words else ():
+            above = _tokens(" ".join(next((at.relative_to(b).parts for b in bases if at.is_relative_to(b)), ())))
+            pool += [at / f for f in files if fits(words, _tokens(f) + above) and any(turkish.alike(w, t) for w in words for t in _tokens(f))]
+        if newest and pool:
+            pool = [max(pool, key=lambda q: q.stat().st_mtime if q.exists() else 0)]
     if len(pool) == 1:
         return pool[0], []
     return None, sorted(pool, key=lambda q: -q.stat().st_mtime if q.exists() else 0)[:6]

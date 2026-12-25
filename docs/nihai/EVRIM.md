@@ -728,6 +728,15 @@ Fark edilmeyen bir emir de tek başına iş yaptıramaz: senin istemediğin gön
 
 **Güncelleme provası.** Main'deki sürüm içi dolu verilerle bu sürüme güncellendi: 23 okumanın 21'i harfi harfine aynı, ikisi daha fazlasını söylüyor; pencere açıldı.
 
+## Döngü 33 — Doğru kişi, doğru dosya (25.12.2026)
+
+**Doğru kişi.** Herkese açık bir ad listesiyle (Faker, 1.497 ad) 60 uydurma rehber kuruldu ve her ad ekleriyle söylendi; 38.000 dolayında deneme. "Ali'ye" ile "Aliye" ayırt edilmiyordu: ikisi de rehberdeyse
+yalnız Aliye seçiliyordu, artık soruluyor. "Göke" Göken'i, "Yıldır" Yıldırım'ı kesin sanıyordu; artık önce adın kendisi. "Annemle", "Ahmet'le" bulunmuyordu (2.362 deneme), şimdi bulunuyor. "Ali'nin Annesi" Ali sayılmıyor.
+Rehberde hem "Ahmet" hem "Ahmet Yılmaz" varsa yalnız "Ahmet" denince adı yalnız Ahmet olan seçiliyor; ilk mesajdan önce adı ekranda gösteriliyor.
+
+**Doğru dosya.** "Villa projesindeki zemin kat planını", "ocak faturasını", "yapı fiziği ödevimi", "sözleşmenin son hali", "birinci kat planı" bulunamıyordu. Dosya artık durduğu klasörün adıyla, ekiyle ve "son hali"
+denince en yeni kopyasıyla bulunuyor. Birden çok dosya uyarsa soruluyor.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

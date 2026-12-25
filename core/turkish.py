@@ -646,7 +646,7 @@ def items(text) -> list[str]:
     return [p for p in parts if p]
 
 
-_ENDINGS = re.compile(r"(?:lar|ler)?(?:im|um|in|un|imiz|umuz)?(?:i|u|si|su|yi|yu|ni|nu|a|e|ya|ye|na|ne|da|de|ta|te|nda|nde|dan|den|tan|ten|nin|nun|in|un)?$")
+_ENDINGS = re.compile(r"(?:lar|ler)?(?:im|um|in|un|imiz|umuz)?(?:i|u|si|su|yi|yu|ni|nu|a|e|ya|ye|na|ne|da|de|ta|te|nda|nde|dan|den|tan|ten|nin|nun|in|un|yla|yle|la|le|s[iu]n(?:[iuae]|[iu]n|d[ae]n?))?$")
 
 
 def alike(said, name) -> bool:
