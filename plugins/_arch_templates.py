@@ -50,7 +50,7 @@ def _count(word):
 
 
 def _small(text) -> str:
-    """Small letters as in Turkish: "İki katlı" at the start of a sentence is not found by re.I ("İ" is no capital of "i" to it)."""
+    """Small letters as in Turkish: "İki" becomes "iki" (lower() makes two letters of the "İ", and the number's name is not found)."""
     return str(text or "").replace("İ", "i").replace("I", "ı").lower()
 
 
