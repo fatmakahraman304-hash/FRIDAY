@@ -537,3 +537,41 @@ def _phone_wall(_tmp):
         ctx.close()
     need(not errors, f"sayfada betik hatası: {errors[:2]}")
     return True, "rapordaki emir başkasının sözü olarak geldi, istediği komut sana soruldu, kalıcı talimat yazılmadı; senin istediğin gitti"
+
+
+@trial("phone_door", "taklit kurallarla")
+def _phone_door(_tmp):
+    """Windows' firewall shut the phone out: seen whatever language Windows speaks, put right after one yes, and said to be open only then."""
+    from core import phone_door as pd
+    exe, other = r"C:\Users\Çağrı\Python313\pythonw.exe", r"C:\Program Files\Başka\python.exe"
+    store = {"1": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|Profile=Private|App={exe}|Name=Python Uygulaması|Defer=User|",
+             "2": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|App={other}|Name=Python Uygulaması|",
+             "3": r"v2.31|Action=Allow|Active=TRUE|Dir=Out|Protocol=6|RPort=443|Name=Giden|"}
+
+    def look(_ports=()):
+        return pd.judge([r for r in map(pd.parse, store.values()) if r], [exe], exe, (8000, 8001), {"private"})
+
+    def netsh(lines):                                           # does to the pretend registry what Windows would
+        for line in lines:
+            name = re.search(r'name="([^"]*)"', line)[1]
+            program = (re.search(r'program="([^"]*)"', line) or ["", ""])[1]
+            if " delete " in line:
+                for key in [k for k, v in store.items() if f"|Name={name}|" in v and (not program or f"|app={program}|".lower() in v.lower())]:
+                    del store[key]
+            else:
+                port = re.search(r"localport=(\d+)", line)
+                store[str(len(store) + 100)] = ("v2.31|Action=Allow|Active=TRUE|Dir=In|" + (f"Protocol=6|LPort={port[1]}|" if port else f"App={program}|") + f"Name={name}|")
+        return True
+    first = look()
+    need(first.kind == pd.BLOCKED and first.blocks == (("Python Uygulaması", exe),), f"engeli görmedi: {first}")
+    need("Python Uygulaması" in pd.words(first), "hangi kural olduğunu söylemedi")
+    real = pd.look, pd.programs, pd.last
+    pd.look, pd.programs = look, lambda: [exe]
+    try:
+        need(pd.open_door((8000, 8001), ask=lambda _lines: False).kind == pd.BLOCKED, "hayır denince açıldı dedi")
+        need(pd.open_door((8000, 8001), ask=netsh).kind == pd.OPEN and pd.words(pd.last) == "", f"evet denince açılmadı: {pd.last}")
+        need(pd.open_door((8000, 8001), ask=lambda _lines: need(False, "kapı açıkken yine sordu")).kind == pd.OPEN, "ikinci bakışta kapandı")
+    finally:
+        pd.look, pd.programs, pd.last = real
+    need("2" in store, "başka programın kuralını da sildi")
+    return True, "Türkçe Windows'taki engeli gördü; hayırda açık demedi, evette açtı ve bir daha sormadı; başka programın kuralına dokunmadı"

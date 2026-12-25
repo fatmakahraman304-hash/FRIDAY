@@ -185,105 +185,32 @@ def _decrypt(aes_key: bytes, enc_b64: str) -> str:
     return AESGCM(aes_key).decrypt(nonce, payload, None).decode("utf-8")
 
 
-_BLOCK_CACHE = None
+def report_network_access(*ports: int) -> bool:
+    """At startup: can a phone reach the dashboard? Read-only, never elevated; prints why not.
 
-
-def blocking_firewall_rules() -> list:
-    """Inbound Windows BLOCK rules aimed at the interpreter running this app.
-
-    Public, read-only and never elevated, so the interface can warn about the
-    one failure that is invisible from inside the app: a block rule overrides
-    every allow rule, so the server listens correctly and the phone still
-    cannot reach it. Empty on every other platform and whenever nothing is
-    blocked.
-
-    -> [(rule name, program path), ...]
-    """
-    import sys
-    if sys.platform != "win32":
-        return []
-
-    # Cached for the process. Reading every inbound rule costs about a second,
-    # and this is called from the Qt thread when the Remote Control panel
-    # opens — a second of frozen interface every time, for an answer that only
-    # changes when somebody edits their firewall.
-    global _BLOCK_CACHE
-    if _BLOCK_CACHE is not None:
-        return _BLOCK_CACHE
-    import os
-    import subprocess
-
-    py_exe = sys.executable
-    sibling = os.path.join(
-        os.path.dirname(py_exe),
-        "pythonw.exe" if py_exe.lower().endswith("python.exe") else "python.exe")
-    wanted = {py_exe.lower()}
-    if os.path.exists(sibling):
-        wanted.add(sibling.lower())
-
-    found: list = []
-    try:
-        r = subprocess.run(
-            ["netsh", "advfirewall", "firewall", "show", "rule",
-             "name=all", "dir=in", "verbose"],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=20,
-        )
-        name = program = None
-        for line in r.stdout.splitlines():
-            if line.startswith("Rule Name:"):
-                name = line.split(":", 1)[1].strip()
-                program = None
-            elif line.startswith("Program:"):
-                program = line.split(":", 1)[1].strip().lower()
-            elif line.startswith("Action:"):
-                if (name and program and program in wanted
-                        and line.split(":", 1)[1].strip().lower() == "block"
-                        and (name, program) not in found):
-                    found.append((name, program))
-    except Exception as exc:
-        print(f"[Dashboard] could not read the firewall rules: {exc}")
-    _BLOCK_CACHE = found
-    return found
+    Startup does not repair: that needs administrator rights, and "allow this app to make changes to your device?" before FRIDAY has done
+    anything is an unexplained question. It is asked when somebody opens the phone's window, where the reason is on the screen."""
+    from core import phone_door
+    state = phone_door.look(ports)
+    if state.kind == phone_door.BLOCKED:
+        print("[Dashboard] Windows Firewall is blocking this Python from the network — the phone dashboard will not connect until "
+              "that is fixed. Open REMOTE CONTROL to fix it (Windows will ask once).")
+        return False
+    return True
 
 
 _ACCESS_ASKED = False
 
 
-def report_network_access(*ports: int) -> bool:
-    """Read-only, never elevated: can a phone reach the dashboard? Prints why
-    not. Called at startup instead of fixing anything.
-
-    WHY STARTUP NO LONGER FIXES IT
-        It used to repair the firewall on every launch, and repairing it needs
-        administrator rights — so the app greeted people with Windows' "allow
-        this app to make changes to your device?" dialog before it had done
-        anything. On a machine where a Windows firewall popup had once been
-        cancelled, that block rule came back and so did the dialog, every
-        single start. For an open-source app that is the worst first
-        impression available: an unexplained request for admin. The repair now
-        happens only when somebody opens REMOTE CONTROL — the one feature that
-        needs it — where the dialog has an obvious reason.
-    """
-    import sys
-    if sys.platform != "win32":
-        return True
-    try:
-        blocked = blocking_firewall_rules()
-    except Exception:
-        return True
-    if blocked:
-        print("[Dashboard] Windows Firewall is blocking this Python from the "
-              "network — the phone dashboard will not connect until that is "
-              "fixed. Open REMOTE CONTROL to fix it (Windows will ask once).")
-        return False
-    return True
-
-
 def fix_network_access(*ports: int) -> None:
-    """Make the dashboard reachable from the phone — at most once per run,
-    and only because the user asked for the phone dashboard."""
+    """Make the dashboard reachable from the phone, only because the user opened its window. On Windows nothing is asked while the door is
+    open (core/phone_door.py); elsewhere at most once per run."""
     global _ACCESS_ASKED
+    import sys
+    if sys.platform == "win32":
+        from core import phone_door
+        phone_door.open_door(ports)
+        return
     if _ACCESS_ASKED:
         return
     _ACCESS_ASKED = True
@@ -291,223 +218,16 @@ def fix_network_access(*ports: int) -> None:
 
 
 def _ensure_network_access(*ports: int) -> None:
-    """Cross-platform, best-effort: open port in the OS firewall for LAN access.
+    """Best-effort: open port in the OS firewall for LAN access. (Windows: core/phone_door.py)
 
     Runs in a background thread. Only ever reached through fix_network_access,
     i.e. from the user opening REMOTE CONTROL — never at startup.
 
-    Windows : writes a .bat file, runs it elevated via Windows ShellExecuteW
-              (native UAC dialog, guaranteed to appear). One-time setup.
     macOS   : osascript admin dialog if the Application Firewall is on.
     Linux   : pkexec GUI → sudo -n → prints manual command as fallback.
     """
-    import sys, subprocess, os, tempfile, threading
-
-    # ── Windows ──────────────────────────────────────────────────────────────
-    if sys.platform == "win32":
-        import ctypes, time
-
-        # Every port in one pass. Called once per port, this asked for
-        # elevation once per port — two UAC dialogs for one dashboard, and two
-        # racing .bat files whose output interleaved into contradictory
-        # messages on the console.
-        port_rules = {pt: f"FRIDAY Dashboard Port {pt}" for pt in ports}
-        prog_rule  = "FRIDAY Dashboard Python"
-
-        # BOTH interpreters, because the app runs under either one.
-        #
-        # THIS IS THE BUG THAT MADE THE PHONE UNREACHABLE FROM THE SHORTCUT.
-        #     Started from an editor the app runs under `python.exe`. The
-        #     desktop shortcut targets `pythonw.exe`, so that there is no
-        #     console window — a different executable, and Windows Firewall
-        #     rules are per-executable. Allowing one said nothing about the
-        #     other, and the symptom was a dashboard that worked when launched
-        #     one way and "refused to connect" when launched the other, on the
-        #     same machine and the same network.
-        py_exe = sys.executable
-        _sibling = os.path.join(os.path.dirname(py_exe),
-                                "pythonw.exe" if py_exe.lower().endswith("python.exe")
-                                else "python.exe")
-        py_exes = [py_exe] + ([_sibling] if os.path.exists(_sibling) else [])
-
-        def _netsh_rule_exists(name: str) -> bool:
-            try:
-                r = subprocess.run(
-                    ["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
-                )
-                return r.returncode == 0 and "No rules match" not in r.stdout
-            except Exception:
-                return False
-
-        def _network_is_public() -> bool:
-            try:
-                r = subprocess.run(
-                    ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                     "(Get-NetConnectionProfile | "
-                     "Where-Object {$_.NetworkCategory -eq 'Public'} | "
-                     "Measure-Object).Count"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=6,
-                )
-                return r.stdout.strip() not in ("", "0")
-            except Exception:
-                return False
-
-        # One implementation, at module scope — see blocking_firewall_rules().
-        # There were briefly two, and they disagreed about their return type,
-        # which surfaced as 'too many values to unpack' in the error path.
-        blocked      = blocking_firewall_rules()
-        missing_ports = [pt for pt, nm in port_rules.items()
-                         if not _netsh_rule_exists(nm)]
-        need_prog    = not _netsh_rule_exists(prog_rule)
-        if _network_is_public():
-            print("[Dashboard] This network is set to Public in Windows, which "
-                  "blocks phones on it. If it is your own network, set it to "
-                  "Private in Settings > Network & internet. FRIDAY will not "
-                  "change that for you — on public Wi-Fi it would expose this "
-                  "computer.")
-        need_private = False
-
-        if blocked:
-            print(f"[Dashboard] Windows is BLOCKING inbound connections to "
-                  f"{', '.join(sorted(set(os.path.basename(e) for e in py_exes)))} "
-                  f"({len(blocked)} block rule(s)). Your phone cannot reach the "
-                  f"dashboard until those are removed — asking for permission "
-                  f"to do that now.")
-
-        if not missing_ports and not need_prog and not need_private and not blocked:
-            return  # already fully configured
-
-        # Build a .bat file — netsh + powershell, runs fast when elevated
-        bat_lines = ["@echo off"]
-        if need_private:
-            bat_lines.append(
-                'powershell -NoProfile -NonInteractive -Command "'
-                'Get-NetConnectionProfile | '
-                "Where-Object {$_.NetworkCategory -eq 'Public'} | "
-                'Set-NetConnectionProfile -NetworkCategory Private"'
-            )
-        for pt in missing_ports:
-            bat_lines.append(
-                f'netsh advfirewall firewall add rule '
-                f'name="{port_rules[pt]}" protocol=TCP dir=in '
-                f'localport={pt} action=allow'
-            )
-        # Remove the blocks FIRST. Adding an allow rule beside a block rule
-        # changes nothing at all — Windows resolves the conflict in the block's
-        # favour — so this is the line that actually fixes the connection.
-        for rule_name in blocked:
-            bat_lines.append(
-                f'netsh advfirewall firewall delete rule '
-                f'name="{rule_name}" dir=in'
-            )
-
-        if need_prog or blocked:
-            # One allow rule per interpreter. `add rule` with an existing name
-            # appends rather than replacing, so deleting first keeps this from
-            # accumulating a new copy on every launch.
-            bat_lines.append(
-                f'netsh advfirewall firewall delete rule name="{prog_rule}" dir=in'
-            )
-            for exe in py_exes:
-                bat_lines.append(
-                    f'netsh advfirewall firewall add rule '
-                    f'name="{prog_rule}" dir=in action=allow '
-                    f'program="{exe}" enable=yes'
-                )
-
-        # Say what will be attempted, so a UAC prompt nobody expected has a
-        # reason attached to it in the terminal.
-        if blocked:
-            print("[Dashboard] The Windows prompt about to appear is FRIDAY "
-                  "removing those block rules. Declining it leaves the phone "
-                  "dashboard unreachable, and nothing else is affected.")
-
-        bat_body = "\r\n".join(bat_lines) + "\r\n"
-        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="friday_fw_")
-        try:
-            os.write(fd, bat_body.encode("mbcs"))   # Windows cmd.exe expects ANSI
-            os.close(fd)
-        except Exception:
-            try:
-                os.close(fd)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            return
-
-        # ── Try running directly (succeeds when already admin) ────────────────
-        try:
-            r = subprocess.run(
-                [bat_path], capture_output=True, timeout=8, shell=True
-            )
-            if r.returncode == 0:
-                print(f"[Dashboard] Firewall configured for {', '.join(str(pt) for pt in ports)}.")
-                try:
-                    os.unlink(bat_path)
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-                return
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-        # ── ShellExecuteW: native UAC elevation (most reliable on Windows) ────
-        # ShellExecuteW with verb "runas" always shows the UAC dialog regardless
-        # of UAC level settings. Non-blocking — uvicorn is already running.
-        print("[Dashboard] One-time network setup required.")
-        print("[Dashboard] >>> A Windows security dialog will appear — click 'Yes' <<<")
-        try:
-            ret = ctypes.windll.shell32.ShellExecuteW(
-                None,       # hwnd  (no parent window)
-                "runas",    # verb  (request elevation)
-                bat_path,   # file  (our .bat)
-                None,       # params
-                None,       # working dir
-                0,          # SW_HIDE (run without a visible cmd window)
-            )
-            if int(ret) > 32:
-                # ShellExecuteW returns immediately; bat finishes in ~1 second.
-                # Sleep briefly so the rules are in place before the first retry.
-                time.sleep(2)
-                # CHECK, DO NOT ASSUME. ShellExecuteW succeeding means the
-                # dialog was accepted, not that netsh did what was asked — and
-                # the whole point of this release is not to report an outcome
-                # nobody looked at.
-                still = blocking_firewall_rules()
-                if still:
-                    print("[Dashboard] ⚠️  Windows is STILL blocking inbound "
-                          "connections to this interpreter.")
-                    print("[Dashboard] ⚠️  Remove these by hand in Windows "
-                          "Defender Firewall > Inbound Rules: "
-                          + ", ".join(sorted({n for n, _ in still})))
-                else:
-                    print(f"[Dashboard] Network setup complete — "
-                          f"{', '.join(str(pt) for pt in ports)} open.")
-                    print("[Dashboard] Refresh your phone browser to connect.")
-            else:
-                print("[Dashboard] Setup was not allowed.")
-                if blocked:
-                    print("[Dashboard] Your phone CANNOT reach the dashboard "
-                          "until this is done: Windows has block rules for "
-                          + ", ".join(sorted({n for n, _ in blocked}))
-                          + " which override every allow rule.")
-                    print("[Dashboard] Either restart FRIDAY and accept the "
-                          "prompt, or delete those rules in Windows Defender "
-                          "Firewall > Inbound Rules.")
-                else:
-                    print("[Dashboard] Phone connections may fail until FRIDAY "
-                          "is run as Administrator.")
-        except Exception as e:
-            print(f"[Dashboard] Firewall setup error: {e}")
-        finally:
-            # Cleanup after the bat has had time to run
-            def _cleanup(path: str) -> None:
-                time.sleep(5)
-                try:
-                    os.unlink(path)
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-            threading.Thread(target=_cleanup, args=(bat_path,), daemon=True).start()
-        return
+    import subprocess
+    import sys
 
     # ── macOS ─────────────────────────────────────────────────────────────────
     if sys.platform == "darwin":
@@ -1205,8 +925,12 @@ class DashboardServer:
         if kind not in _SCREEN_KINDS:
             return "Ekrana bu tür içerik gönderilemiyor."
         if not self._screen_ws:
-            return ("Bağlı bir TV ekranı yok. Televizyonun tarayıcısında "
-                    f"{self.get_manual_url()}/tv adresini aç ve kodu telefondan gir.")
+            from core import phone_door
+            shut = phone_door.look((PORT, SECURE_PORT)).kind in (phone_door.BLOCKED, phone_door.CLOSED)
+            return ("Bağlı bir TV ekranı yok. "
+                    + ("Önce FRIDAY penceresinde UZAKTAN KONTROL'e bas ve çıkan Windows sorusuna Evet de: güvenlik duvarı şimdi evdeki cihazları içeri almıyor. Sonra televizyonun"
+                       if shut else "Televizyonun")
+                    + f" tarayıcısında {self.get_manual_url()}/tv adresini aç ve kodu telefondan gir.")
         self.notify({"type": "screen", "target": screen or "all", "kind": kind,
                      "value": str(value)[:2000], "title": str(title)[:200]})
         return "Televizyona gönderildi."
@@ -1958,8 +1682,7 @@ class DashboardServer:
             return
 
         # Startup only CHECKS — see report_network_access for why it never
-        # asks for administrator rights here. In a thread: reading the
-        # firewall rules takes about a second.
+        # asks for administrator rights here.
         asyncio.get_running_loop().run_in_executor(
             None, report_network_access, PORT, SECURE_PORT)
 

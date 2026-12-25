@@ -1959,18 +1959,6 @@ class RemoteKeyOverlay(HudFramed, QWidget):
 
         lay.addWidget(_lbl("Hemen bağlanmak için telefonun kamerasıyla tarayın", 8, color=C.TEXT_DIM))
 
-        # THE ONE FAILURE THAT LOOKS LIKE THE SERVER BEING OFF.
-        #
-        # Windows writes a BLOCK rule for an executable when its "Allow access?"
-        # prompt is dismissed, and a block overrides every allow rule there is —
-        # including the port rule this app carefully creates. The phone then
-        # reports "refused to connect" while the server is running perfectly.
-        #
-        # It is invisible from the HUD, which is where the person scanning the
-        # QR code is looking, and it is per-EXECUTABLE: the shortcut runs
-        # pythonw.exe while an editor runs python.exe, so it can block one launch
-        # method and not the other on the same machine. That difference is
-        # unguessable without being told, so it is said here.
         # Whatever is stopping this from working, say it HERE — beside the QR
         # code, where the person about to scan it is looking. A dashboard that
         # cannot be reached and does not explain why is the single most
@@ -1978,20 +1966,11 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         if bind_error:
             lay.addWidget(_lbl("⚠  " + bind_error, 8, color="#f4b942"))
 
-        try:
-            from dashboard.server import blocking_firewall_rules
-            _blocked = blocking_firewall_rules()
-        except Exception:
-            _blocked = []
-        if _blocked:
-            warn = _lbl(
-                "⚠  Windows bu Python uygulamasına gelen bağlantıları engelliyor. "
-                "Bu nedenle telefonun bu sayfaya erişemiyor. FRIDAY’ı yeniden başlatıp "
-                "Windows izin penceresini onayla veya şu engelleme kurallarını kaldır: "
-                + ", ".join(sorted({n for n, _ in _blocked}))
-                + " (Windows Defender Güvenlik Duvarı → Gelen Kuralları).",
-                8, color="#f4b942")
-            lay.addWidget(warn)
+        # The one failure that looks like the server being off: Windows' firewall. Opening this window has started putting it right
+        # (core/phone_door.py); the line shows while something is still in the way and goes when the door is open.
+        self._door_text, self._door_lbl = "", _lbl("", 8, color="#f4b942")
+        self._door_lbl.hide()
+        lay.addWidget(self._door_lbl)
 
         sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
         sep2.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
@@ -2105,12 +2084,31 @@ class RemoteKeyOverlay(HudFramed, QWidget):
         remaining = max(0, int(self._expiry - time.time()))
         m, s = divmod(remaining, 60)
         self._timer_lbl.setText(f"Anahtarın geçerlilik süresi: {m:02d}:{s:02d}")
+        self._show_door()
         if remaining == 0:
             self._do_close()
+
+    def _show_door(self):
+        from core import phone_door
+        text = phone_door.words(phone_door.last) if phone_door.last else ""
+        if text != self._door_text:
+            self._door_text = text
+            self._door_lbl.setText("⚠  " + text)
+            self._door_lbl.setVisible(bool(text))
+            self.place()
+
+    def place(self):
+        """In the middle of the window and as tall as what it says: a warning squeezed into the usual height lies over the code, and the
+        phone cannot read it."""
+        self.layout().activate()
+        w, h = (self.parentWidget().width(), self.parentWidget().height()) if self.parentWidget() else (self._OW, 10_000)
+        tall = min(h, max(self._OH, self.layout().totalHeightForWidth(self._OW)))
+        self.setGeometry((w - self._OW) // 2, max(0, (h - tall) // 2), self._OW, tall)
 
     def mark_connected(self) -> None:
         """Call from any thread when a phone successfully connects."""
         self._ctimer.stop()
+        self._door_lbl.hide()
         self._key_lbl.setText("BAĞLANDI")
         self._key_lbl.setStyleSheet(f"""
             color: {C.GREEN};
