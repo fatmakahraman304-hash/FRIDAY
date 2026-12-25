@@ -12,7 +12,7 @@ from core.action_loader import coerce_parameters
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
 NOW = datetime(2026, 12, 24, 10, 0)                       # a Thursday
-DAYS = {"yarın": "2026-12-25", "dün": "2026-12-23", "bu akşam": "2026-12-24", "bu": None, "haftaya cuma": "2027-01-01", "cuma": "2026-12-25", "perşembe": "2026-12-31", "bu perşembe": "2026-12-24",
+DAYS = {"bundan iki gün sonra": "2026-12-26", "bugünden itibaren üç gün sonra": "2026-12-27", "bundan sonra": None, "bugünden itibaren": None, "yarın": "2026-12-25", "dün": "2026-12-23", "bu akşam": "2026-12-24", "bu": None, "haftaya cuma": "2027-01-01", "cuma": "2026-12-25", "perşembe": "2026-12-31", "bu perşembe": "2026-12-24",
         "geçen cuma": "2026-12-18", "15 Ocak": "2027-01-15", "15 Ocak cuma": "2027-01-15", "15 Ocak pazartesi": None, "29 Şubat": "2028-02-29", "ayın 15'i": "2027-01-15",
         "gelecek ayın 5'i": "2027-01-05", "ay sonu": "2026-12-31", "iki hafta sonra": "2027-01-07", "31 Ocak'a kadar": "2027-01-31", "2027-02-30": None, "15.01.2027": "2027-01-15",
         "hafta sonu": None, "bir ay sonra": "2027-01-24", "cumartesi günü": "2026-12-26", "deneme": None,
@@ -47,7 +47,7 @@ NUMBERS = {"iki bin beş yüz": 2500, "%30": 30, "yüzde otuz": 30, "1.250,50": 
            "sekizyüzelli": 850, "binbeşyüz": 1500, "onüç": 13, "5bin": 5000, "ikibin beşyüz": 2500, "yarım milyon": 500000, "birbir": None, "onur": None, "binbir gece": None}
 LEVELS = {"yüzde otuz beşe": (35, True), "%40'a": (40, True), "yirmi": (20, False), "yirmiye": (20, True), "dörde": (4, True), "ona": (10, True), "yüze": (100, True), "yüzde yetmişte": (70, True), "yarıya": (50, True), "sonuna kadar": (100, True),
           "maksimuma": (100, True), "en yükseğe": (100, True), "tam güce": (100, True), "biraz": None, "bir tık": None, "iki kademe": None, "tam ekran": None, "ortalama": None, "yüzde": None, "sesi elli beşe getir": (55, True)}
-SECONDS = {"yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
+SECONDS = {"yirmi dakikalığına": 1200, "on beş dakikalık": 900, "bir saatliğine": 3600, "iki günlüğüne": 172800, "günlük": None, "aylık": None, "yarım saat": 1800, "1 saat 20 dakika": 4800, "bir saat yirmi": 4800, "bir buçuk saat": 5400, "çeyrek saat": 900, "5": None}
 METRES = {"4,20 m": 4.2, "420 cm": 4.2, "iki metre seksen": 2.8, "4 metre 20 santim": 4.2, "3 metre 5": None, "1,5": None}
 ITEMS = {"süt, ekmek ve yumurta": ["süt", "ekmek", "yumurta"], "kapı ve pencere detayı": ["kapı ve pencere detayı"], "": []}
 ALIKE = {("maketi", "maket"): True, ("OFİS", "ofis"): True, ("kitabı", "kitap"): True, ("toplantıyı", "toplantısı"): True, ("suyu", "su"): True, ("süt", "süs"): False, ("masa", "masaj"): False,

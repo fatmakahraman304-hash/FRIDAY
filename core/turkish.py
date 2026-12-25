@@ -158,6 +158,7 @@ def _measured(text, units: dict) -> float | None:
     t = re.sub(r"(\d)([a-z])", r"\1 \2", fold(text).replace("'", " "))
     out, words, any_unit, last = 0.0, [], False, 0.0
     for w in t.split():
+        w = re.sub(r"(?<=\w{2})l[iu][kg](?:[iu](?:n[ae])?|[ae]|t[ae]n?)?$", "", w)                      # "on dakikalık", "bir saatliğine"
         base = next((u for u in (w, *(w[:-n] for n in (2, 3, 4) if len(w) > n + 1)) if u in units), None) if w not in units else w
         if base is None:
             words.append(w)
@@ -340,6 +341,7 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
     t = re.sub(r"(?<=\d)['’][a-z]{1,6}\b", "", t)
     t = re.sub(r"['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una|daki|deki|taki|teki)\b", "", t).strip(" .")
     t = re.sub(r"\bbugun(?:ku|ki|un|u|e|den)\b", "bugun", re.sub(r"\bdun(?:ku|ki|un|u|e|den)\b", "dun", re.sub(r"\byarin(?:ki|in|i|a|dan(?! sonra))\b", "yarin", t)))
+    t = re.sub(r"^(?:bundan|bugun(?:den)?|su andan|simdiden)(?: itibaren| baslayarak)? (?=.+ (?:sonra|sonraki|sonrasi)\w*$)", "", t)         # "bugünden itibaren üç gün sonra"
     t = re.sub(r"\b(ertesi|obur|onceki|evvelsi) gun(?:un|e|ku|u|den)\b", r"\1 gun", t)
     t = re.sub(r"\b(gunu|gunune|gunude|gununde|gununu|gununun|gunundeki|gunku|gunki|tarihinde|tarihi|tarihine|icin|kadar)\b", " ", t)
     t = " ".join(t.split())
@@ -356,7 +358,7 @@ def day(text, today: date | None = None, past: bool = False) -> date | None:
     for said, n in (("evvelsi gun", -2), ("onceki gun", -2), ("dun", -1), ("bugun", 0), ("obur gun", 2), ("ertesi gun", 2), ("yarin", 1)):
         if t == said:
             return today + timedelta(days=n)
-    if m := re.fullmatch(r"(.+?) (gun|hafta|ay|yil) (sonra|sonraya|sonrasi|once|onceki|icinde)", t):
+    if m := re.fullmatch(r"(.+?) (gun|hafta|ay|yil) (sonra|sonraya|sonrasi|sonrasina|sonraki|once|onceki|icinde)", t):
         n = number(m[1])
         if n is None or n != int(n) or n > 3000:
             return None
@@ -630,7 +632,7 @@ def when(text, now: datetime | None = None) -> datetime | None:
     if at := clock(said):
         t = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
         return t if t > now else t + timedelta(days=1)
-    wait = duration(re.sub(r"\s+(?:sonra|sonraya|içinde|icinde|kadar)$", "", said))
+    wait = duration(re.sub(r"^(?:bundan|su andan|simdiden)(?: itibaren)? |\s+(?:sonra(?:ya|sina|si)?|icinde|kadar|daha)$", "", fold(said)))
     return now + timedelta(seconds=wait) if wait else None
 
 

@@ -75,7 +75,8 @@
   const LEN = { mm: .001, milim: .001, milimetre: .001, cm: .01, santim: .01, santimetre: .01, m: 1, metre: 1, mt: 1, km: 1000, kilometre: 1000 };
   function measured(text, units) {
     const t = fold(String(text).replace(/'/g, ' ')).replace(/(\d)([a-z])/g, '$1 $2'); let out = 0, said = [], any = false, last = 0;
-    for (const w of t.split(' ')) {
+    for (const full of t.split(' ')) {
+      const w = full.replace(/(\w{2})l[iu][kg](?:[iu](?:n[ae])?|[ae]|t[ae]n?)?$/, '$1');                      // "on dakikalık", "bir saatliğine"
       let base = has(units, w) ? w : null;
       if (!base) for (const n of [2, 3, 4]) if (w.length > n + 1 && has(units, w.slice(0, -n))) { base = w.slice(0, -n); break; }
       if (!base) { said.push(w); continue; }
@@ -190,7 +191,7 @@
   function day(text, today = here(), past = false) {
     const own = /^(\d{1,2})['’]?(?:s?[iu]|s?[iu]n(?:d[ae](?:n|ki)?|[ae]))$/.exec(fold(text)); if (own) return day(`ayin ${own[1]}`, today, past);
     let t = fold(text).replace(/(\d)['’][a-z]{1,6}\b/g, '$1').replace(/['’](?:i|si|u|un|in|nin|unun|sinin|e|a|ye|ya|de|da|te|ta|den|dan|ine|una|daki|deki|taki|teki)\b/g, '').replace(/^[ .]+|[ .]+$/g, '')
-      .replace(/\byarin(?:ki|in|i|a|dan(?! sonra))\b/g, 'yarin').replace(/\bdun(?:ku|ki|un|u|e|den)\b/g, 'dun').replace(/\bbugun(?:ku|ki|un|u|e|den)\b/g, 'bugun').replace(/\b(ertesi|obur|onceki|evvelsi) gun(?:un|e|ku|u|den)\b/g, '$1 gun');
+      .replace(/\byarin(?:ki|in|i|a|dan(?! sonra))\b/g, 'yarin').replace(/\bdun(?:ku|ki|un|u|e|den)\b/g, 'dun').replace(/\bbugun(?:ku|ki|un|u|e|den)\b/g, 'bugun').replace(/^(?:bundan|bugun(?:den)?|su andan|simdiden)(?: itibaren| baslayarak)? (?=.+ (?:sonra|sonraki|sonrasi)\w*$)/, '').replace(/\b(ertesi|obur|onceki|evvelsi) gun(?:un|e|ku|u|den)\b/g, '$1 gun');
     t = t.replace(/\b(?:gunu|gunune|gunude|gununde|gununu|gununun|gunundeki|gunku|gunki|tarihinde|tarihi|tarihine|icin|kadar)\b/g, ' ').split(/\s+/).filter(Boolean).join(' ');
     if (/^bu (?:sabah|ogle|oglen|ogleden sonra|aksam|gece)$/.test(t)) return today;
     t = t.replace(/(\w) (?:sabahi?|ogleden sonra|oglen|ogle|aksami?|gecesi|gece)$/, '$1');
@@ -200,7 +201,7 @@
     if ((m = /^(\d{1,2})[./](\d{1,2})$/.exec(t))) return coming(+m[2], +m[1], today, past);
     const near = { 'evvelsi gun': -2, 'onceki gun': -2, dun: -1, bugun: 0, 'obur gun': 2, 'ertesi gun': 2, yarin: 1 };
     if (has(near, t)) return today + near[t] * DAY;
-    if ((m = /^(.+?) (gun|hafta|ay|yil) (sonra|sonraya|sonrasi|once|onceki|icinde)$/.exec(t))) {
+    if ((m = /^(.+?) (gun|hafta|ay|yil) (sonra|sonraya|sonrasi|sonrasina|sonraki|once|onceki|icinde)$/.exec(t))) {
       let n = number(m[1]); if (n === null || !Number.isInteger(n) || n > 3000) return null;
       if (m[3].startsWith('once')) n = -n;
       if (m[2] === 'gun' || m[2] === 'hafta') return today + n * (m[2] === 'hafta' ? 7 : 1) * DAY;
@@ -326,7 +327,7 @@
     const s = String(text ?? '').trim().replace(/(?:bu|aynı|ayni) saat(?:te|lerde|ler)(?=\s|$)/g, `${p2(now.getHours())}:${p2(now.getMinutes())}`), base = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), local = m => new Date(m.replace(' ', 'T') + ':00').getTime();
     const m = moment(s, base, `${p2(now.getHours())}:${p2(now.getMinutes())}`); if (m) return local(m);
     const c = clock(s); if (c) { const t = local(`${iso(base)} ${c}`); return t > now.getTime() ? t : local(`${iso(base + DAY)} ${c}`); }
-    const d = duration(fold(s).replace(/\s+(?:sonra|sonraya|icinde|kadar)$/, '')); return d ? now.getTime() + d * 1000 : null;
+    const d = duration(fold(s).replace(/^(?:bundan|su andan|simdiden)(?: itibaren)? /, '').replace(/\s+(?:sonra(?:ya|sina|si)?|icinde|kadar|daha)$/, '')); return d ? now.getTime() + d * 1000 : null;
   }
 
   // Words for one and the same step; only when a tool has exactly one of them is another taken for it (as in core/action_loader.py).
