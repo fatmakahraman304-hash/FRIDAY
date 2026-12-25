@@ -121,6 +121,13 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual(d.hands.did, [("page", "https://moodle.org")])
 
+    def test_a_covered_button_is_not_pressed(self):
+        d = self.desk(["Bas"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "fail", "text": "örtülü"}]},
+                      covered=lambda el, _view: "görev çubuğu" if el.name == "Bas" else "")
+        d.s.tell("şuna basar mısın")
+        d.idle()
+        self.assertEqual((d.hands.did, d.said), ([], ["örtülü"]))
+
     def test_passwords_are_left_to_the_user(self):
         d = self.desk(["Şifre"], {"actions": [{"action": "type", "element": 1, "text": "123"}]})
         d.s.tell("giriş kısmını doldur bakalım")

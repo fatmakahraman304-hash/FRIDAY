@@ -300,6 +300,11 @@ class Pilot(sa.ScreenAgent):
                 self._acted_at = time.monotonic()
                 return sa.Step(n, action, thought, url, ok=ok, note="" if ok else "Google Chrome bulunamadı", text=url)
             d = {**d, "text": url}
+        if d.get("element") is not None and action not in ("scroll", "wait"):
+            el, label = self._target(view, d, mapping)
+            over = self.session.covered(el, view) if el is not None else ""
+            if over:
+                return sa.Step(n, action, thought, label, ok=False, note=f"üstünü {over} örtüyor; basılmadı, önce görünür bir yere getir")
         if action in ("type", "clear_and_type") and d.get("element") is None and d.get("x") is None:
             if any(e.focused and e.protected for e in getattr(view, "elements", [])):
                 raise sa.Stopped("Burası şifre alanı; onu sen yaz.")
@@ -346,12 +351,13 @@ class Session:
 
     def __init__(self, *, show=None, say=None, log=None, confirm=None, open_app=None, brain=None, look=None, hands=None, mouse=None,
                  settle=None, stream=None, on_close=None, speed: str | None = None, rules: list | None = None,
-                 recipes=sa.RECIPES, front=None, open_page=None, clock=time.monotonic):
+                 recipes=sa.RECIPES, front=None, open_page=None, covered=None, clock=time.monotonic):
         conf = _config()
         self._show, self._say, self.log = show or (lambda *_a, **_k: None), say or (lambda _t: None), log or (lambda _t: None)
         self.speed = speed if speed in SPEEDS else conf.get("speed") if conf.get("speed") in SPEEDS else "balanced"
         self.rules = list(rules if rules is not None else conf.get("rules") or [])
         self.brain = brain or think
+        self.covered = covered or (_covered if look is None else lambda *_a: "")
         self.front, self.open_page = front or _front, open_page or _open_page
         self.on_close = on_close or (lambda: None)
         self.clock = clock
@@ -883,6 +889,25 @@ class Session:
 def _front() -> str:
     from core import screenview
     return screenview._foreground()[0]
+
+
+def _covered(el, view) -> str:
+    """What lies over this control ('' when nothing does): the click would go to that, and be told as done."""
+    from core import screenview
+    if not getattr(view, "pid", 0) or str(view.app).lower().startswith("applicationframehost"):     # a store app's window belongs to another process
+        return ""
+    pid = screenview.window_pid_at(*el.center)
+    if not pid or pid == view.pid or screenview.is_own_pid(pid):
+        return ""
+    try:
+        import psutil
+        name = psutil.Process(pid).name()
+    except Exception as exc:
+        _swallowed(exc)
+        return ""
+    if name.lower() == str(view.app).lower():
+        return ""
+    return "görev çubuğu" if name.lower() == "explorer.exe" else name
 
 
 def _open_page(url: str) -> bool:
