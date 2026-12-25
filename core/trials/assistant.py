@@ -29,6 +29,9 @@ def _modes(_tmp):
     other = use("core_modes", {"action": "route", "query": "salonum için mobilya yerleşim planı çiz"})
     need(len(use("core_modes", {"action": "list"}).splitlines()) == 30, "30 çalışma alanı yok")
     need(text and other and text != other, "iki ayrı istek aynı yere yönlendi")
+    stairs = use("core_modes", {"action": "route", "query": "yangın merdivenini kuzeye al"})
+    fire = use("core_modes", {"action": "route", "query": "evde yangın çıktı"})
+    need("Kriz" in fire and "Kriz" not in stairs, f"yangın merdiveni acil durum sanıldı: {stairs[:120]}")
     return True, "kod isteği ile çizim isteği farklı alanlara gitti"
 
 
