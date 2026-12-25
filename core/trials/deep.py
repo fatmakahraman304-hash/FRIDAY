@@ -253,7 +253,7 @@ def _code_chat(tmp):
     from PyQt6.QtWidgets import QApplication
 
     from code_chat import engine, extras, hub, wire
-    from code_chat.panels import ExtrasWindow
+    from code_chat.settings_page import SECTIONS
     from code_chat.view import CodeChatView
     app = QApplication.instance() or QApplication(["friday-deneme"])
     proj = tmp / "site"
@@ -314,13 +314,33 @@ def _code_chat(tmp):
         view.undo(end["id"])
         need(not (proj / "img" / "taslak.png").exists(), "geri alınmadı")
         app.processEvents()
-        window = ExtrasWindow(view, s.skills, proj)
-        window.show()
-        window.key.setText("yanlış")
-        window._save_key()
-        app.processEvents()
-        need("benzemiyor" in window.ladder.text(), "yanlış anahtar kaydedildi")
-        window.close()
+        from code_chat import github
+        with patch.object(github, "state", lambda: {"gh": True, "git": True, "user": "deneme", "why": ""}), patch.object(github, "identity", lambda: ("A", "a@b.c")), \
+                patch.object(github, "repos", lambda: [{"name": "deneme/ev", "private": True, "about": "", "updated": ""}]):
+            view.show_settings()
+            for key, _name in SECTIONS:
+                view.page.show_section(key)
+                app.processEvents()
+                need(view.page.lay.count() > 3, f"ayarların {key} bölümü boş")
+                if key == "github":
+                    need(until(lambda: getattr(view.page, "repo_box", None) and view.page.repo_box.count()), "GitHub depoları gösterilmedi")
+        view.page.show_section("modeller")
+        view.page.key.setText("yanlış")
+        view.page.save.click()
+        need("benzemiyor" in view.page.key_note.text(), "yanlış anahtar kaydedildi")
+        view.settings.set(theme="acik", day_limit=1)
+        view.rebuild()
+        view.page.close_page()
+        view.settings.set(theme="koyu")
+        view.rebuild()
+        need(github.program() is not None and view.usage.today() >= 1, "kullanım sayılmadı")
+        s.send("bir daha")
+        need(until(lambda: not s.busy) and "sınırı doldu" in s.items[-1].get("text", ""), "günlük sınır durdurmadı")
+        try:
+            github.clone("../kotu", proj)
+            need(False, "yanlış depo adı kabul edildi")
+        except github.GitHubError as exc:
+            need("sahip/depo" in str(exc), "yanlış depo adı")
         from core import nvidia_account
         need("NVIDIA" in nvidia_account.status_text(), "NVIDIA modellerinin durumu boş")
         need(engine.git_problem(["git", "push", "--force"]) and not engine.git_problem(["git", "status"]), "zorla gönderme kapalı değil")

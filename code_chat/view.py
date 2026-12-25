@@ -5,8 +5,10 @@ reports arrives through one signal, on the Qt thread. How it looks is in look.py
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -14,12 +16,13 @@ from pathlib import Path
 from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut, QTextBlockFormat, QTextCursor, QTextDocument,
                          QTextOption)
-from PyQt6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
+from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from code_chat import engine, extras, hub
+from code_chat.settings import Settings, Usage
 from code_chat.look import (MONO_CSS, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
-                            plain_scroll, round_css, scroll_css, shorten)
+                            plain_scroll, round_css, scroll_css, shorten, wear)
 
 SHOWN = 250                       # rows of a long conversation drawn at once
 READ_WIDTH = 760
@@ -30,6 +33,7 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "run": ("çalıştırıyor", "Çalıştırdı", "{} komut çalıştırdı", "terminal"), "review_changes": ("farkı okuyor", "Farkı okudu", "farkı okudu", "file"),
          "use_skill": ("eklentiyi okuyor", "Eklentiyi okudu", "{} eklenti okudu", "file"), "read_attachment": ("eki okuyor", "Eki okudu", "{} ek okudu", "file"),
          "save_attachment": ("eki projeye koyuyor", "Eki projeye koydu", "{} eki projeye koydu", "file"),
+         "remember": ("not alıyor", "Hatırlayacak", "{} şeyi hatırlayacak", "check"),
          "find_connected_tools": ("bağlantılara bakıyor", "Bağlantılara baktı", "bağlantılara baktı", "link"),
          "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
 ENDS = {"fail": " · olmadı", "no": " · izin vermedin", "stop": " · durduruldu"}
@@ -425,6 +429,7 @@ class Composer(QPlainTextEdit):
     given = pyqtSignal(object)                        # QImage, or a list of file paths: pasted or dropped
     key = pyqtSignal(int)                             # arrows, Enter and Tab while the little menu is open
     menu_open = False
+    enter_sends = True
 
     def insertFromMimeData(self, source):
         paths = [u.toLocalFile() for u in source.urls() if u.isLocalFile()]
@@ -460,7 +465,8 @@ class Composer(QPlainTextEdit):
         if self.menu_open and e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab, Qt.Key.Key_Escape):
             self.key.emit(e.key())
             return
-        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+        ctrl, shift = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier), bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (ctrl or self.enter_sends and not shift):
             self.sent.emit()
             return
         super().keyPressEvent(e)
@@ -474,6 +480,14 @@ class OneLine(QLabel):
         p.setFont(self.font())
         p.setPen(QColor(P.TEXT))
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, shorten(self.text(), self.font(), self.width()))
+
+
+def _says(path: Path, want: str) -> bool:
+    """Was this said in the conversation?"""
+    try:
+        return any(want in str(i.get("text", "")).casefold() for i in json.loads(path.read_text(encoding="utf-8"))["items"] if i["kind"] in ("user", "assistant"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def model_name(name: str) -> tuple[str, str]:
@@ -496,16 +510,19 @@ class CodeChatView(QWidget):
         self.store = Path(store) if store else engine.data_dir() / "sohbetler"
         self._brains = brains
         self.session: engine.Session | None = None
-        self.inside = inside
+        self.settings, self.usage = Settings(self.store.parent), Usage(self.store.parent)
+        self.inside, self.page = inside, None
         self.ready: list[dict] = []                   # attachments waiting for the next message
         self.rows: dict[str, Row] = {}
         self.names: list[str] = []                    # the models there are, best first
-        self._mode, self._model = engine.EDITS, ""    # for the next conversation
+        self._mode, self._model, self._temporary = self.settings["mode"], self.settings["model"], False      # for the next conversation
         self._made: Path | None = None                # a project folder this window made and nothing has used yet
         self._busy_since, self._what = 0.0, ""
         self.setObjectName("chat")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setStyleSheet(f"#chat {{ background: {P.PAGE}; }} #chat .QWidget, #chat QLabel {{ background: transparent; }} QToolTip {{ background: {P.RAISED}; color: {P.TEXT}; border: 1px solid {P.LINE}; padding: 4px 6px; }}")
+        self.outer = QHBoxLayout(self)
+        self.outer.setContentsMargins(0, 0, 0, 0)
+        self._wear()
         self.event_sig.connect(self._on_event)
         self.models_sig.connect(self._on_models)
         self.taken_sig.connect(self._taken)
@@ -513,24 +530,50 @@ class CodeChatView(QWidget):
         hub.listen(self._listener)
         self.destroyed.connect(lambda *_a, f=self._listener: hub.unlisten(f))
         self.setAcceptDrops(True)
-        self._build()
         self._clock = QTimer(self)
         self._clock.setInterval(500)
         self._clock.timeout.connect(self._tick)
-        QShortcut(QKeySequence("Escape"), self, self.stop, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        QShortcut(QKeySequence("Ctrl+N"), self, self.new, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._build()
+        for keys, fn in (("Escape", self._escape), ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", lambda: self.search.setFocus())):
+            QShortcut(QKeySequence(keys), self, fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        from code_chat.settings_page import tidy
+        tidy(self.store, self.settings["keep_days"])
         self.refresh_list()
         self._show(None)
+        last = engine.sessions(self.store)[:1] if self.settings["reopen"] else []
+        if last:
+            self.open_path(last[0]["path"])
         threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start()
+
+    def _wear(self):
+        wear(self.settings["theme"], self.settings["text_size"])
+        self.setStyleSheet(f"#chat {{ background: {P.PAGE}; }} #chat .QWidget, #chat QLabel {{ background: transparent; }} QToolTip {{ background: {P.RAISED}; color: {P.TEXT}; border: 1px solid {P.LINE}; padding: 4px 6px; }}")
+
+    def rebuild(self):
+        """Theme or text size changed: draw everything again, with what was being written."""
+        words, ready, page = self.entry.toPlainText(), list(self.ready), self.page
+        self.page = None
+        self._wear()
+        while self.outer.count():
+            w = self.outer.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        self._build()
+        self._show(self.session)
+        self.entry.setPlainText(words)
+        self.ready[:] = ready
+        self._draw_chips()
+        if page is not None:
+            self.show_settings(page.section)
+            page.deleteLater()
 
     # ── building ──────────────────────────────────────────────────────────
     def _build(self):
         split = QSplitter(Qt.Orientation.Horizontal, self)
         split.setHandleWidth(1)
         split.setStyleSheet(f"QSplitter {{ background: transparent; }} QSplitter::handle {{ background: {P.LINE}; }}")
-        outer = QHBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(split)
+        self.outer.addWidget(split)
+        self.split = split
         split.addWidget(self._build_side())
         split.addWidget(self._build_middle())
         split.addWidget(self._build_panel())
@@ -561,10 +604,21 @@ class CodeChatView(QWidget):
         new.setStyleSheet(new.styleSheet() + left + f"QPushButton {{ color: {P.TEXT}; }}")
         new.clicked.connect(self.new)
         lay.addWidget(new)
-        more = button(" Modeller ve eklentiler", "quiet", 14, 36, "sliders")
-        more.setStyleSheet(more.styleSheet() + left)
-        more.clicked.connect(self.show_extras)
-        lay.addWidget(more)
+        find = QHBoxLayout()
+        find.setContentsMargins(8, 2, 4, 2)
+        find.setSpacing(6)
+        mark = QLabel()
+        mark.setPixmap(icon("search", P.SOFT, 18).pixmap(18, 18))
+        find.addWidget(mark)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Sohbetlerde ara")
+        self.search.setFont(font(14))
+        self.search.setFixedHeight(34)
+        self.search.setClearButtonEnabled(True)
+        self.search.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {P.TEXT}; }}")
+        self.search.textChanged.connect(self.refresh_list)
+        find.addWidget(self.search, 1)
+        lay.addLayout(find)
         self.recent = label("Sohbetler", 12, P.DIM)
         self.recent.setContentsMargins(8, 18, 0, 4)
         lay.addWidget(self.recent)
@@ -581,6 +635,11 @@ class CodeChatView(QWidget):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         lay.addWidget(self.list, 1)
+        gear = button(" Ayarlar", "quiet", 14, 36, "gear")
+        gear.setToolTip("Ctrl+,")
+        gear.setStyleSheet(gear.styleSheet() + left)
+        gear.clicked.connect(lambda: self.show_settings())
+        lay.addWidget(gear)
         return side
 
     def _build_middle(self):
@@ -596,6 +655,12 @@ class CodeChatView(QWidget):
         self.title.setFont(font(14, 500))
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         bar.addWidget(self.title, 1)
+        self.temp_btn = button("Geçici sohbet", "quiet", 13, 30)
+        self.temp_btn.setCheckable(True)
+        self.temp_btn.setToolTip("Bilgisayara kaydedilmez, hafızaya yazılmaz; ayrılınca silinir. Dosya değişiklikleri kalır")
+        self.temp_btn.setStyleSheet(self.temp_btn.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
+        self.temp_btn.toggled.connect(self._set_temporary)
+        bar.addWidget(self.temp_btn)
         self.changes_btn = button("", "quiet", 13, 30)
         self.changes_btn.clicked.connect(lambda: self.panel.setVisible(self.panel.isHidden()))
         bar.addWidget(self.changes_btn)
@@ -790,8 +855,12 @@ class CodeChatView(QWidget):
             what, who = model_name(n)
             m.addAction(f"{what}\t{'✓' if n == self._model else who}", lambda n=n: self._set_model(n))
         m.addSeparator()
-        m.addAction("Anahtar ekle…", self.show_extras)
+        m.addAction("Model ayarları…", lambda: self.show_settings("modeller"))
         self._popup_at(m, b)
+
+    def fresh(self) -> bool:
+        """Is nothing said on this page yet? Then a new default counts for it too."""
+        return not (self.session and self.session.items)
 
     def _set_mode(self, mode):
         self._mode = mode
@@ -822,14 +891,18 @@ class CodeChatView(QWidget):
 
     def _on_models(self, names, problem):
         self.names = names
-        self.note.setText("" if names else problem or "Henüz bir model yok. Soldaki Modeller ve eklentiler'den ücretsiz bir anahtar ekle.")
+        self.note.setText("" if names else problem or "Henüz bir model yok. Ayarlar → Modeller'den ücretsiz bir anahtar ekle.")
         self._draw_choices()
+        if self.page is not None and self.page.section == "modeller":
+            self.page.show_section("modeller")
 
     # ── conversations ─────────────────────────────────────────────────────
     def refresh_list(self):
         self.list.clear()
-        rows = engine.sessions(self.store)
-        self.recent.setVisible(bool(rows))
+        want = self.search.text().strip().casefold()
+        rows = [s for s in engine.sessions(self.store) if not want or want in f"{s['title']} {Path(s['folder']).name}".casefold() or len(want) > 2 and _says(s["path"], want)]
+        self.recent.setText("Bulunanlar" if want and rows else "Bulunamadı" if want else "Sohbetler")
+        self.recent.setVisible(bool(rows or want))
         for s in rows:
             live = hub.get(s["id"])
             item = QListWidgetItem(("●  " if live and live.busy else "") + " ".join(s["title"].split()))
@@ -845,8 +918,49 @@ class CodeChatView(QWidget):
             return
         path = Path(item.data(Qt.ItemDataRole.UserRole))
         m = menu(self)
+        m.addAction("Adını değiştir…", lambda: self._rename(path))
+        m.addAction("Yazı olarak kaydet…", lambda: self._write_out(path))
+        m.addSeparator()
         m.addAction("Sil", lambda: self._delete(path))
         m.popup(self.list.mapToGlobal(pos))
+
+    def _rename(self, path: Path):
+        try:
+            s = hub.get(path.stem) or engine.Session.load(path)
+        except (OSError, ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Kod Ajanı", f"Bu sohbet açılamadı: {exc}")
+            return
+        name, ok = QInputDialog.getText(self, "Adını değiştir", "Yeni ad", text=s.title)
+        if ok and name.strip():
+            s.title = " ".join(name.split())[:200]
+            s.save()
+            if s is self.session:
+                self.title.setText(s.title)
+            self.refresh_list()
+
+    def _write_out(self, path: Path):
+        from code_chat.settings_page import written
+        to = QFileDialog.getSaveFileName(self, "Kaydet", str(Path.home() / "sohbet.md"), "Yazı (*.md)")[0]
+        if to:
+            try:
+                Path(to).write_text(written(json.loads(path.read_text(encoding="utf-8"))), encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Kod Ajanı", f"Kaydedilemedi: {exc}")
+
+    def forget_all(self):
+        """Every conversation goes, with its copies and attachments. The page asked first."""
+        self._show(None)
+        for row in engine.sessions(self.store):
+            hub.forget(row["id"])
+            row["path"].unlink(missing_ok=True)
+            for tail in (".geri", ".ekler"):
+                shutil.rmtree(self.store / (row["id"] + tail), ignore_errors=True)
+        self.refresh_list()
+
+    def _set_temporary(self, on):
+        self._temporary = on
+        if self.session and not self.session.items:
+            self.session.temporary = on
 
     def _delete(self, path: Path):
         live = hub.get(path.stem)
@@ -897,7 +1011,7 @@ class CodeChatView(QWidget):
 
     def _start(self, folder):
         s = hub.start(folder, self.store, self._brains)
-        s.mode, s.model = self._mode, self._model
+        s.mode, s.model, s.temporary = self._mode, self._model, self._temporary
         return s
 
     def _begin(self):
@@ -946,10 +1060,15 @@ class CodeChatView(QWidget):
         if s is not self.session and self.session is not None and not self.session.items and not self.session.busy:
             self._unmake()
             hub.forget(self.session.id)
+        elif s is not self.session and self.session is not None and self.session.temporary and not self.session.busy:
+            self.session.delete()
+            hub.forget(self.session.id)
         self.session = s
         hub.current["id"] = s.id if s else ""
-        if s:
-            self._mode, self._model = s.mode, s.model
+        self._mode, self._model = (s.mode, s.model) if s else (self.settings["mode"], self.settings["model"])
+        self._temporary = bool(s and s.temporary)
+        self.temp_btn.setChecked(self._temporary)
+        self.entry.enter_sends = self.settings["enter_sends"]
         self.ready.clear()
         self._draw_chips()
         self.popup.hide()
@@ -988,6 +1107,8 @@ class CodeChatView(QWidget):
             w.setVisible(fresh)
         self.area.setVisible(not fresh)
         self.reveal_btn.setVisible(not fresh)
+        self.temp_btn.setVisible(fresh or bool(self.session and self.session.temporary))
+        self.temp_btn.setEnabled(fresh)
         self.entry.setPlaceholderText("Ne yapmak istiyorsun?" if fresh else "Yanıtla…")
 
     # ── talking ───────────────────────────────────────────────────────────
@@ -1164,17 +1285,53 @@ class CodeChatView(QWidget):
     def _skills(self):
         return self.session.skills if self.session else extras.Skills(self.store.parent / "eklentiler")
 
-    def show_extras(self):
-        from code_chat.panels import ExtrasWindow
-        window = ExtrasWindow(self, self._skills(), self.session.folder if self.session else None, self.names)
-        window.changed.connect(lambda: threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start())
-        window.exec()
+    def show_settings(self, section: str = "genel"):
+        from code_chat.settings_page import SettingsPage
+        if self.page is not None:
+            self.page.show_section(section)
+            return
+        self.page = page = SettingsPage(self, self, section)
+        page.closed.connect(self._settings_closed)
+        page.relook.connect(self.rebuild, Qt.ConnectionType.QueuedConnection)
+        page.opened.connect(self.open_folder)
+        page.models_changed.connect(lambda: threading.Thread(target=self._find_models, daemon=True, name="kod-modelleri").start())
+        self.split.hide()
+        self.outer.addWidget(page)
+
+    def _settings_closed(self):
+        if self.page is not None:
+            self.page.hide()
+            self.page.deleteLater()
+            self.page = None
+        self.entry.enter_sends = self.settings["enter_sends"]
+        self.split.show()
+        self.refresh_list()
+        self.entry.setFocus()
+
+    def _escape(self):
+        if self.page is not None:
+            self.page.close_page()
+        elif self.session and self.session.busy:
+            self.stop()
+        elif self.inside:
+            self.closed.emit()
+
+    def _call_out(self):
+        """Work ended or waits for a yes while the user looks elsewhere."""
+        window = self.window()
+        if self.settings["notify"] and not window.isActiveWindow():
+            QApplication.alert(window)
 
     # ── what the engine reports ───────────────────────────────────────────
     def _on_event(self, s, kind, data):
         if kind == "state" and not data["busy"] or kind == "title":
             QTimer.singleShot(0, self.refresh_list)
+        if kind == "state" and not data["busy"] or kind == "item" and data.get("status") == "ask":
+            self._call_out()
         if s is not self.session:
+            if kind == "state" and not data["busy"] and s.temporary:      # left while it worked: nothing of it stays
+                s.delete()
+                hub.forget(s.id)
             return
         if kind == "item":
             self._put(data)

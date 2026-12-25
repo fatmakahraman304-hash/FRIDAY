@@ -180,6 +180,7 @@ def _claude(events, say) -> dict:
                 b["signature"] = d["signature"]
         elif kind == "message_delta":
             msg.update(e.get("delta") or {})
+            msg["usage"] = {**(msg.get("usage") or {}), **(e.get("usage") or {})}
         elif kind == "message_stop":
             done = True
         elif kind == "error":
@@ -205,11 +206,18 @@ def _responses(events, say) -> dict:
     raise Broken("yanıt yarıda kesildi")
 
 
-def attach(agent, look, say, stopped) -> None:
-    """From now on this copy of the agent talks through here. look(id) → (mime, bytes) | words | None; say(piece); stopped() may raise."""
+def attach(agent, look, say, stopped, count=lambda _told: None) -> None:
+    """From now on this copy of the agent talks through here. look(id) → (mime, bytes) | words | None; say(piece); stopped() may raise;
+    count(what the server says the answer cost)."""
     plain = agent._http_json
 
     def ask(url, body, headers, timeout=180):
+        got = talk(url, body, headers, timeout)
+        if body is not None:
+            count(got.get("usage") or got.get("usageMetadata"))
+        return got
+
+    def talk(url, body, headers, timeout=180):
         if body is None:
             return plain(url, body, headers, timeout)
         body = with_pictures(url, body, look)

@@ -1,0 +1,698 @@
+"""Ayarlar: the whole page over the conversation. Every row here changes something the agent really does."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QColor, QDesktopServices, QPainter
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                             QVBoxLayout, QWidget)
+
+from code_chat import engine, extras, github, hub
+from code_chat.look import P, Switch, button, clear, field_css, font, icon, label, menu, plain_scroll, shorten
+from code_chat.settings import CONTEXTS, STYLES
+
+SECTIONS = (("genel", "Genel"), ("kisisel", "Kişiselleştirme"), ("modeller", "Modeller"), ("limitler", "Kullanım ve limitler"), ("baglam", "Bağlam"),
+            ("izinler", "İzinler"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
+            ("kisayollar", "Kısayollar"), ("hakkinda", "Hakkında"))
+PAID = ("OpenAI", "Anthropic")
+
+
+def number(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+class Bars(QWidget):
+    """Requests a day, the last two weeks."""
+
+    def __init__(self, days: list):
+        super().__init__()
+        self.days = days
+        self.setFixedHeight(120)
+        self.setAccessibleName("Günlük istekler: " + ", ".join(f"{d} {n}" for d, n in days if n))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        most, step, floor = max([n for _d, n in self.days] + [1]), self.width() / len(self.days), self.height() - 22
+        p.setFont(font(11))
+        for i, (day, n) in enumerate(self.days):
+            high = max(2, (floor - 20) * n / most)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(P.ACCENT if n else P.LINE))
+            x, wide = int(i * step + step * 0.2), int(step * 0.6)
+            p.drawRoundedRect(x, int(floor - high), wide, int(high), 3, 3)
+            p.setPen(QColor(P.DIM))
+            p.drawText(int(i * step), int(floor + 4), int(step), 16, Qt.AlignmentFlag.AlignCenter, str(int(day[-2:])))
+            if n:
+                p.drawText(int(i * step), int(floor - high - 17), int(step), 15, Qt.AlignmentFlag.AlignCenter, str(n))
+
+
+class SettingsPage(QWidget):
+    closed = pyqtSignal()
+    relook = pyqtSignal()                                    # theme or text size: the screen is built again
+    models_changed = pyqtSignal()
+    opened = pyqtSignal(str)                                 # a folder that was brought from GitHub
+    done = pyqtSignal(object, object)                        # work beside the window: function for the Qt thread, its result
+
+    def __init__(self, parent, view, section: str = "genel"):
+        super().__init__(parent)
+        self.view, self.settings, self.usage = view, view.settings, view.usage
+        self._stop = threading.Event()
+        self._gone = False
+        self.setObjectName("settings")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(f"#settings {{ background: {P.PAGE}; }} #settings .QWidget {{ background: transparent; }}")
+        self.done.connect(lambda fn, got: None if self._gone else fn(got))
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        side = QWidget()
+        side.setObjectName("menu")
+        side.setStyleSheet(f"#menu {{ background: {P.SIDE}; border-right: 1px solid {P.LINE}; }}")
+        side.setFixedWidth(248)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(8, 12, 8, 10)
+        lay.setSpacing(2)
+        back = button(" Sohbete dön", "quiet", 14, 36, "back")
+        back.setStyleSheet(back.styleSheet() + "QPushButton { text-align: left; padding: 0 8px; }")
+        back.clicked.connect(self.close_page)
+        lay.addWidget(back)
+        head = label("Ayarlar", 12, P.DIM)
+        head.setContentsMargins(8, 16, 0, 4)
+        lay.addWidget(head)
+        self.buttons, group = {}, QButtonGroup(self)
+        for key, name in SECTIONS:
+            b = button(name, "quiet", 14, 34)
+            b.setCheckable(True)
+            b.setStyleSheet(b.styleSheet() + f"QPushButton {{ text-align: left; padding: 0 10px; }} QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
+            b.clicked.connect(lambda _c, k=key: self.show_section(k))
+            group.addButton(b)
+            self.buttons[key] = b
+            lay.addWidget(b)
+        lay.addStretch(1)
+        outer.addWidget(side)
+        body = QWidget()
+        wide = QHBoxLayout(body)
+        wide.setContentsMargins(28, 0, 28, 40)
+        column = QWidget()
+        column.setMaximumWidth(700)
+        self.lay = QVBoxLayout(column)
+        self.lay.setContentsMargins(0, 26, 0, 0)
+        self.lay.setSpacing(0)
+        wide.addStretch(1)
+        wide.addWidget(column, 1000)
+        wide.addStretch(1)
+        self.area = plain_scroll(body)
+        outer.addWidget(self.area, 1)
+        self.show_section(section)
+
+    def close_page(self):
+        self._gone = True
+        self._stop.set()
+        self.closed.emit()
+
+    def show_section(self, key: str) -> None:
+        self._stop.set()
+        self._stop = threading.Event()
+        self.section = key
+        self.buttons[key].setChecked(True)
+        clear(self.lay)
+        self.lay.addWidget(label(dict(SECTIONS)[key], 24, P.TEXT))
+        self.lay.addSpacing(14)
+        getattr(self, "_" + key)()
+        self.lay.addStretch(1)
+        self.area.verticalScrollBar().setValue(0)
+
+    # ── pieces ────────────────────────────────────────────────────────────
+    def beside(self, work, then) -> None:
+        """Do `work` off the window's thread; then(result) back on it, if the page is still there. A failure arrives as the exception."""
+        here = self.section
+
+        def go():
+            try:
+                got = work()
+            except Exception as exc:                         # noqa: BLE001 - shown on the page
+                got = exc
+            try:
+                self.done.emit(lambda g: then(g) if self.section == here else None, got)
+            except RuntimeError:                             # the page was closed meanwhile
+                print("[KodAjani] ayarlar sayfası kapandı")
+        threading.Thread(target=go, daemon=True, name="kod-ayar").start()
+
+    def row(self, name: str, about: str, control=None, line: bool = True):
+        w = QFrame()
+        w.setObjectName("row")
+        w.setStyleSheet(f"#row {{ background: transparent; border: none; border-bottom: {'1px solid ' + P.LINE if line else 'none'}; }}")
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(0, 13, 0, 13)
+        lay.setSpacing(20)
+        words = QVBoxLayout()
+        words.setSpacing(3)
+        words.addWidget(label(name, 15, P.TEXT, wrap=True))
+        note = label(about, 13, P.DIM, wrap=True)
+        note.setVisible(bool(about))
+        words.addWidget(note)
+        lay.addLayout(words, 1)
+        for c in control if isinstance(control, (list, tuple)) else [control] if control is not None else []:
+            lay.addWidget(c, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.lay.addWidget(w)
+        return note
+
+    def head(self, text: str) -> None:
+        w = label(text, 16, P.TEXT, 500)
+        w.setContentsMargins(0, 24, 0, 2)
+        self.lay.addWidget(w)
+
+    def say(self, text: str, colour=None):
+        w = label(text, 13, colour or P.DIM, wrap=True)
+        w.setContentsMargins(0, 8, 0, 4)
+        self.lay.addWidget(w)
+        return w
+
+    def switch(self, key: str, name: str, about: str) -> None:
+        s = Switch(self.settings[key], name)
+        s.toggled.connect(lambda on: self.settings.set(**{key: on}))
+        self.row(name, about, s)
+
+    def choice(self, key: str, name: str, about: str, options: dict, then=None) -> None:
+        """A row whose value is picked from a small menu."""
+        b = button(" ", "plain", 14, 34)
+        b.setIcon(icon("down", P.DIM, 13))
+        b.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        now = self.settings[key]
+        b.setText(options.get(now, str(now)) + " ")
+
+        def pick(value):
+            self.settings.set(**{key: value})
+            b.setText(options[value] + " ")
+            if then:
+                then(value)
+
+        def drop():
+            m = menu(self)
+            for value, text in options.items():
+                m.addAction(text + ("\t✓" if value == self.settings[key] else ""), lambda v=value: pick(v))
+            m.popup(b.mapToGlobal(b.rect().bottomLeft()))
+        b.clicked.connect(drop)
+        self.row(name, about, b)
+
+    @staticmethod
+    def field(hint: str, text: str = "", secret: bool = False) -> QLineEdit:
+        w = QLineEdit(text)
+        w.setPlaceholderText(hint)
+        w.setFont(font(14))
+        w.setFixedHeight(38)
+        w.setStyleSheet(field_css())
+        if secret:
+            w.setEchoMode(QLineEdit.EchoMode.Password)
+        return w
+
+    def line(self, *widgets, stretch: int = 0) -> None:
+        holder = QWidget()
+        lay = QHBoxLayout(holder)
+        lay.setContentsMargins(0, 8, 0, 4)
+        lay.setSpacing(8)
+        for i, w in enumerate(widgets):
+            lay.addWidget(w, 1 if i == stretch else 0)
+        self.lay.addWidget(holder)
+
+    def press(self, text, fn, kind="plain") -> QPushButton:
+        b = button(text, kind, 14, 34)
+        b.clicked.connect(lambda: fn())
+        return b
+
+    def sure(self, title: str, text: str) -> bool:
+        return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    # ── Genel ─────────────────────────────────────────────────────────────
+    def _genel(self):
+        self.choice("theme", "Tema", "", {"koyu": "Koyu", "acik": "Açık", "sistem": "Bilgisayarınki"}, lambda _v: self.relook.emit())
+        self.choice("text_size", "Yazı boyutu", "", {90: "Küçük", 100: "Normal", 115: "Büyük", 130: "Çok büyük"}, lambda _v: self.relook.emit())
+        self.switch("enter_sends", "Enter ile gönder", "Kapalıyken Enter alt satıra geçer, Ctrl+Enter gönderir.")
+        self.switch("notify", "İş bitince haber ver", "Pencere arkadayken görev çubuğunda yanıp söner; izin beklediğinde de.")
+        self.switch("reopen", "Açılışta son sohbetten sürdür", "Kapalıyken boş bir sayfayla başlar.")
+
+    # ── Kişiselleştirme ───────────────────────────────────────────────────
+    def _kisisel(self):
+        for key, name, hint in (("about_me", "Ajan senin hakkında ne bilsin?", "Örn. Mimarım, kod bilmem. Projelerim çoğunlukla metraj ve web sayfası."),
+                                ("how", "Nasıl çalışsın?", "Örn. Hep Türkçe yorum yaz. Python kullan. Bitince nasıl açacağımı söyle.")):
+            self.head(name)
+            box = QPlainTextEdit(self.settings[key])
+            box.setPlaceholderText(hint)
+            box.setFont(font(14))
+            box.setFixedHeight(96)
+            box.setTabChangesFocus(True)
+            box.setStyleSheet(field_css("QPlainTextEdit"))
+            box.textChanged.connect(lambda k=key, b=box: self.settings.set(**{k: b.toPlainText()[:4000]}))
+            self.lay.addSpacing(6)
+            self.lay.addWidget(box)
+        self.lay.addSpacing(10)
+        self.choice("style", "Yanıt tarzı", "", {k: v[0] for k, v in STYLES.items()})
+        self.switch("memory", "Hafıza", "“Bunu hatırla” dediğin şeyler sonraki sohbetlerde de geçerli olur.")
+        notes = self.settings["notes"]
+        self.head("Hatırladıkları")
+        if not notes:
+            self.say("Henüz bir şey yok.")
+        for n in notes:
+            self.row(n, "", self.press("Unut", lambda n=n: (self.settings.set(notes=[x for x in self.settings["notes"] if x != n]), self.show_section("kisisel")), "quiet"))
+        add = self.field("Sen de ekleyebilirsin")
+        keep = lambda: add.text().strip() and (self.settings.remember(add.text()), self.show_section("kisisel"))      # noqa: E731
+        add.returnPressed.connect(keep)
+        self.line(add, self.press("Ekle", keep))
+
+    # ── Modeller ──────────────────────────────────────────────────────────
+    def _modeller(self):
+        from code_chat.view import model_name
+        names, resting, off = self.view.names, self.usage.resting(), set(self.settings["off"])
+        options = {"": "Otomatik", **{n: model_name(n)[0] for n in names}}
+        self.choice("model", "Yeni sohbetlerin modeli", "Otomatikte aşağıdaki sırayla en iyisi denenir; yanıt vermezse sıradaki sürdürür.", options, lambda v: self.view.fresh() and self.view._set_model(v))
+        self.switch("second_look", "İkinci göz", "Büyük değişiklikleri başka bir model de okur. Biraz yavaşlatır, bir istek daha harcar.")
+        self.head("Kullanılabilir modeller")
+        if not names:
+            self.say("Henüz yok. Aşağıya ücretsiz bir anahtar ekle.")
+        for n in names:
+            what, who = model_name(n)
+            r = resting.get(n)
+            about = who + (" · ücretli" if n.startswith(PAID) else "") + (" · resim görür" if engine.wire.sees(n) else "") + \
+                (f" · sınırda, {max(1, int((r['until'] - time.time()) / 60))} dk sonra yeniden öne geçer" if r else "")
+            s = Switch(n not in off, what)
+            s.toggled.connect(lambda on, n=n: self.settings.set(off=sorted(set(self.settings["off"]) - {n} if on else set(self.settings["off"]) | {n})))
+            holder = []
+            t = self.press("Dene", lambda n=n, h=holder: self._try(n, *h), "quiet")
+            holder += [self.row(what, about, [t, s]), t, about]
+        self.head("Anahtarlar")
+        self.say("FRIDAY'in korumalı ayarlarında saklanır, modellere ve kayıtlara yazılmaz.")
+        have = self._keys()
+        for key, name, start, about in (("nvidia_key", "NVIDIA Build", "nvapi-", "Ücretsiz. build.nvidia.com adresinden alınır."), ("openai_api_key", "OpenAI", "sk-", "Ücretli, kullandıkça OpenAI hesabından ödenir."),
+                                        ("anthropic_api_key", "Anthropic", "sk-ant-", "Ücretli, kullandıkça Anthropic hesabından ödenir.")):
+            box = self.field(f"{start}…", secret=True)
+            box.setFixedWidth(230)
+            note = self.row(name + ("  ✓" if have.get(key) else ""), about, [box, *([self.press("Sil", lambda k=key: self._save_key(k, ""), "quiet")] if have.get(key) else [])])
+            save = self.press("Kaydet", lambda k=key, b=box, s=start, n=note: self._save_key(k, b.text().strip(), s, n))
+            note.parentWidget().layout().addWidget(save)
+            box.returnPressed.connect(save.click)
+            if key == "nvidia_key":
+                self.key, self.save, self.key_note = box, save, note
+        self.say("Gemini, FreeLLMAPI, Groq ve diğer anahtarlar FRIDAY → Ayarlar'da girilir; oradakiler burada kendiliğinden görünür.")
+        self.choice_effort(have)
+
+    def choice_effort(self, have):
+        if not (have.get("openai_api_key") or have.get("anthropic_api_key")):
+            return
+        from memory.config_manager import get_plugin_config, save_plugin_config
+        names = {"low": "Az", "medium": "Orta", "high": "Çok", "max": "En çok"}
+        now = str(get_plugin_config("coding").get("frontier_effort") or "high")
+        b = button(names.get(now, now), "plain", 14, 34)
+
+        def drop():
+            m = menu(self)
+            for v, t in names.items():
+                m.addAction(t, lambda v=v, t=t: (save_plugin_config("coding", {"frontier_effort": v}), b.setText(t), self.models_changed.emit()))
+            m.popup(b.mapToGlobal(b.rect().bottomLeft()))
+        b.clicked.connect(drop)
+        self.row("Düşünme gücü", "Ücretli modeller ne kadar düşünsün. Çoğu daha iyi, daha yavaş ve daha pahalıdır.", b)
+
+    @staticmethod
+    def _keys() -> dict:
+        try:
+            from core import nvidia_account
+            from memory.config_manager import get_plugin_config
+            return {**{k: bool(v) for k, v in get_plugin_config("coding").items()}, "nvidia_key": bool(nvidia_account.api_key())}
+        except Exception as exc:                             # noqa: BLE001 - a locked settings file: said by the save that follows
+            print(f"[KodAjani] anahtarlar okunamadı: {type(exc).__name__}")
+            return {}
+
+    def _save_key(self, key, value, start="", note=None):
+        if start and (not value.startswith(start) or len(value) < 20):
+            note.setText(f"Bu bir anahtara benzemiyor; {start} ile başlar.")
+            return
+        if not value and not self.sure("Anahtar", "Bu anahtar silinsin mi? FRIDAY de kullanamaz."):
+            return
+        try:
+            from memory.config_manager import save_plugin_config
+            save_plugin_config("coding", {key: value})
+        except Exception as exc:                             # noqa: BLE001 - said on the page
+            QMessageBox.warning(self, "Anahtar", f"Kaydedilemedi: {str(exc)[:200]}")
+            return
+        self.models_changed.emit()
+        self.show_section("modeller")
+
+    def _try(self, name, note, b, about):
+        b.setEnabled(False)
+        note.setText("Deneniyor…")
+        began = time.monotonic()
+
+        def work():
+            agent = engine.load_agent()
+            brain = next(x for x in (self.view._brains() if self.view._brains else agent.brains()) if x.name == name)
+            return brain.turn([{"role": "user", "text": "Araç çağırma. Yalnız 'hazır' yaz."}])
+
+        def then(got):
+            b.setEnabled(True)
+            if isinstance(got, Exception):
+                note.setText(f"{about} · yanıt vermedi: {str(got)[:160]}")
+            else:
+                self.usage.wake(name)
+                note.setText(f"{about} · çalışıyor, {time.monotonic() - began:.1f} sn")
+        self.beside(work, then)
+
+    # ── Kullanım ve limitler ──────────────────────────────────────────────
+    def _limitler(self):
+        limit, today = self.settings["day_limit"], self.usage.today()
+        self.row("Bugün", f"{number(today)} istek" + (f", sınırın {number(limit)}" if limit else ""), None)
+        self.lay.addSpacing(8)
+        self.lay.addWidget(Bars(self.usage.by_day()))
+        resting = self.usage.resting()
+        if resting:
+            self.head("Sınırına gelen modeller")
+            for m, r in resting.items():
+                self.row(m, f"{max(1, int((r['until'] - time.time()) / 60))} dk sonra yeniden öne geçer. Sağlayıcının dediği: {r['why'][:120]}",
+                         self.press("Şimdi dene", lambda m=m: (self.usage.wake(m), self.show_section("limitler")), "quiet"))
+        self.head("Son 7 gün")
+        rows = self.usage.table(7)
+        if not rows:
+            self.say("Henüz kullanım yok.")
+        for m, n, i, o, about in rows:
+            self.row(m, f"{number(n)} istek · {'yaklaşık ' if about else ''}{number(i)} giren, {number(o)} çıkan token")
+        self.say("Bu sayılar bu bilgisayarda tutulur. Ücretsiz sağlayıcılar kalan hakkını bildirmiyor; o yüzden burada kalan hak yazmaz, sınıra gelince model kendisi söyler.")
+        self.head("Senin sınırların")
+        self.choice("day_limit", "Günlük istek sınırı", "Dolunca ajan durur ve söyler.", {0: "Sınırsız", 50: "50", 100: "100", 250: "250", 500: "500", 1000: "1.000"})
+        self.choice("max_steps", "Bir işte en çok adım", "Dolunca “devam et” dersen sürer.", {30: "30", 80: "80", 150: "150", 300: "300"})
+        self.choice("command_seconds", "Bir komut en çok ne kadar sürsün", "", {60: "1 dakika", 120: "2 dakika", 300: "5 dakika", 600: "10 dakika"})
+
+    # ── Bağlam ────────────────────────────────────────────────────────────
+    def _baglam(self):
+        self.say("Bağlam, modelin bu sohbetten aklında tuttuğu her şeydir: mesajların, okuduğu dosyalar, komut çıktıları.")
+        s = self.view.session
+        if s and s.history:
+            note = self.row("Bu sohbet", f"%{s.context()} dolu", None)
+            note.parentWidget().layout().addWidget(self.press("Şimdi özetle", lambda: note.setText(s.compact())))
+        self.choice("context", "Bağlam boyu", "Büyüdükçe daha çoğunu hatırlar, daha yavaş ve daha çok token harcar. Küçük modeller büyük bağlamı almayabilir.", CONTEXTS)
+        self.switch("rules", "Projenin kurallarını oku", "Klasördeki AGENTS.md, CLAUDE.md gibi dosyaları her işte dikkate alır.")
+        self.row("Dolunca", "En eski adımlar kendiliğinden özetlenir; ilk isteğin ve son adımlar olduğu gibi kalır.", None)
+        self.row("Dosya göstermek", "Yazı kutusunda @ yaz, projedeki dosyayı seç.", None, line=False)
+
+    # ── İzinler ───────────────────────────────────────────────────────────
+    def _izinler(self):
+        self.choice("mode", "Yeni sohbetlerin izni", "Tam yetki yalnız sohbetin içinde açılır ve o sohbetle biter.",
+                    {k: engine.MODES[k] for k in (engine.EDITS, engine.ASK, engine.PLAN)}, lambda v: self.view.fresh() and self.view._set_mode(v))
+        self.head("Sormadan çalışsın")
+        self.say("Buradaki programlar hiçbir sohbette sorulmaz. Örn. python, npm test, git commit.")
+        for a in self.settings["allowed"]:
+            self.row(a, "", self.press("Kaldır", lambda a=a: (self.settings.set(allowed=[x for x in self.settings["allowed"] if x != a]), self.show_section("izinler")), "quiet"))
+        add = self.field("Program adı")
+        note = self.say("")
+        self.lay.removeWidget(note)
+
+        def keep():
+            a = " ".join(add.text().lower().split())
+            if not a:
+                return
+            words = a.split()
+            if a == "git push" or words[0] == "gh":
+                note.setText("GitHub'a gönderen işler her seferinde sorulur.")
+            elif len(words) > 2 or not engine.allowed_name(words):
+                note.setText("Bu ad listeye alınamaz; yalnız bilinen derleme, test ve çalıştırma programları olur.")
+            else:
+                self.settings.set(allowed=sorted({*self.settings["allowed"], a}))
+                self.show_section("izinler")
+        add.returnPressed.connect(keep)
+        self.line(add, self.press("Ekle", keep))
+        self.lay.addWidget(note)
+        self.head("Hiç değişmeyenler")
+        for a, b in (("GitHub'a gönderme ve bağlantılar", "Tam yetkide de her seferinde sorulur."), ("Gizli dosyalar", ".env, anahtar ve şifre dosyaları okunmaz, modele gitmez."),
+                     ("Klasörün dışı", "Yalnız seçtiğin proje klasöründe çalışır."), ("Geri dönüşü olmayan git komutları", "Zorla gönderme, reset, dal silme kapalıdır.")):
+            self.row(a, b, None)
+
+    # ── GitHub ────────────────────────────────────────────────────────────
+    def _github(self):
+        self.note = self.say("Bakılıyor…")
+        self.beside(lambda: (github.state(), github.identity()), self._github_known)
+
+    def _github_known(self, got):
+        self.lay.removeWidget(self.note)
+        self.note.deleteLater()
+        at = self.lay.takeAt(self.lay.count() - 1)                       # the stretch goes back to the end below
+        del at
+        if isinstance(got, Exception):
+            self.say(f"GitHub durumu okunamadı: {got}")
+            self.lay.addStretch(1)
+            return
+        state, who = got
+        if not state["git"] or not state["gh"]:
+            command = " ; ".join(c for c, there in (("winget install --id Git.Git", state["git"]), (github.INSTALL, state["gh"])) if not there)
+            copy = self.press("Komutu kopyala", lambda: QApplication.clipboard().setText(command))
+            self.row("Önce kurulacak", f"PowerShell'e yapıştır: {command}\nKurulunca bu sayfayı yeniden aç.", copy)
+        elif not state["user"]:
+            self.connect_btn = self.press("Bağlan", self._connect, "main")
+            self.link_note = self.row("GitHub hesabı", "Bağlı değil. Giriş GitHub'ın kendi sayfasında yapılır; şifren buraya yazılmaz.", self.connect_btn)
+        else:
+            self.row("GitHub hesabı", f"{state['user']} olarak bağlı", self.press("Bağlantıyı kes", lambda: self._disconnect(state["user"]), "quiet"))
+            self.row("Ajan neler yapabilir", "Kaydet (commit), yeni dal aç, gönder (push), çekme isteği aç, sorunları ve kontrolleri oku. Göndermeden önce her seferinde sorar.", None)
+            self.repo_row = self.row("Depoyu aç", "Bilgisayara indirir ve bir sohbette açar.", None)
+            find = self.field("Depolarında ara")
+            self.line(find)
+            self.repo_box = QVBoxLayout()
+            holder = QWidget()
+            holder.setLayout(self.repo_box)
+            self.repo_box.setContentsMargins(0, 0, 0, 0)
+            self.repo_box.setSpacing(0)
+            self.lay.addWidget(holder)
+            self.repos = []
+            find.textChanged.connect(self._repos_shown)
+            self.find = find
+            self.repo_row.setText("Depoların okunuyor…")
+            self.beside(github.repos, self._repos_known)
+        if state["git"]:
+            self.head("Kayıtlarda görünen ad")
+            self.say("Git her kaydın yanına bu adı ve e-postayı yazar; herkese açık depolarda görünür.")
+            name, mail = self.field("Ad", who[0]), self.field("E-posta", who[1])
+            note = self.say("")
+            self.lay.removeWidget(note)
+
+            def keep():
+                self.beside(lambda: github.set_identity(name.text(), mail.text()), lambda g: note.setText(str(g) if isinstance(g, Exception) else "Kaydedildi."))
+            self.line(name, mail, self.press("Kaydet", keep), stretch=1)
+            self.lay.addWidget(note)
+        self.lay.addStretch(1)
+
+    def _connect(self):
+        stop = self._stop
+
+        def tell(code, address):
+            self.done.emit(lambda _g: self._code(code, address), None)
+        self.connect_btn.setEnabled(False)
+        self.link_note.setText("GitHub'dan kod isteniyor…")
+        self.beside(lambda: github.connect(tell, stop), self._connected)
+
+    def _code(self, code, address):
+        if self.section != "github":
+            return
+        QApplication.clipboard().setText(code)
+        self.link_note.setText(f"Açılan GitHub sayfasına şu kodu yaz: {code}\nKod kopyalandı, yapıştırman yeter. Onaylayınca burası kendiliğinden bağlanır.")
+        QDesktopServices.openUrl(QUrl(address))
+
+    def _connected(self, got):
+        if isinstance(got, Exception):
+            self.connect_btn.setEnabled(True)
+            self.link_note.setText(f"Bağlanamadı: {got}")
+        else:
+            self.show_section("github")
+
+    def _disconnect(self, user):
+        if self.sure("GitHub", f"{user} hesabının bağlantısı kesilsin mi? FRIDAY'in GitHub işleri de durur."):
+            self.beside(lambda: github.disconnect(user), lambda g: QMessageBox.warning(self, "GitHub", str(g)) if isinstance(g, Exception) else self.show_section("github"))
+
+    def _repos_known(self, got):
+        if isinstance(got, Exception):
+            self.repo_row.setText(f"Depolar okunamadı: {got}")
+            return
+        self.repos = got
+        self.repo_row.setText("Bilgisayara indirir ve bir sohbette açar." if got else "Bu hesapta depo yok.")
+        self._repos_shown()
+
+    def _repos_shown(self, *_a):
+        clear(self.repo_box)
+        want = self.find.text().lower()
+        for r in [r for r in self.repos if want in r["name"].lower()][:12]:
+            b = self.press("Aç", lambda n=r["name"]: self._bring(n))
+            keep, self.lay = self.lay, self.repo_box
+            self.row(r["name"], ("Gizli" if r["private"] else "Herkese açık") + (" · " + shorten(r["about"], font(13), 420) if r["about"] else ""), b)
+            self.lay = keep
+
+    def _bring(self, name):
+        from core.identity import projects_home
+        self.repo_row.setText(f"{name} indiriliyor…")
+        self.beside(lambda: github.clone(name, projects_home()),
+                    lambda g: self.repo_row.setText(f"İndirilemedi: {g}") if isinstance(g, Exception) else (self.opened.emit(str(g)), self.close_page()))
+
+    # ── Eklentiler ────────────────────────────────────────────────────────
+    def _eklentiler(self):
+        skills, project = self.view._skills(), self.view.session.folder if self.view.session else None
+        self.say("Ajana bir işi nasıl yapacağını öğreten yönergeler. SKILL.md biçimindeki eklentiler de olur. Yazı kutusunda / ile seçilir; ajan uygun gördüğünü kendisi de okur.")
+
+        def add(source):
+            if source:
+                try:
+                    skills.add(source)
+                except (extras.CannotRead, OSError) as exc:
+                    QMessageBox.information(self, "Eklenti", str(exc))
+                self.show_section("eklentiler")
+
+        def gone(name):
+            if self.sure("Eklenti", f"/{name} silinsin mi?"):
+                skills.remove(name)
+                self.show_section("eklentiler")
+        self.row("Eklenti ekle", "Klasör, .md, .zip ya da .skill", [
+            self.press("Dosyadan", lambda: add(QFileDialog.getOpenFileName(self, "Eklenti seç", "", "Eklenti (*.md *.zip *.skill)")[0])),
+            self.press("Klasörden", lambda: add(QFileDialog.getExistingDirectory(self, "İçinde SKILL.md olan klasör")))])
+        for s in skills.all(project):
+            sw = Switch(s["on"], s["name"])
+            sw.toggled.connect(lambda on, n=s["name"]: skills.switch(n, on))
+            self.row("/" + s["name"], s["about"] + (" · projeden" if s["where"] == "proje" else ""), [*([self.press("Sil", lambda n=s["name"]: gone(n), "quiet")] if s["where"] == "senin" else []), sw])
+
+    # ── Bağlantılar ───────────────────────────────────────────────────────
+    def _baglantilar(self):
+        self.say("Ajanın kullanabildiği uygulamalar ve MCP sunucuları; FRIDAY'inkiyle aynı liste. Bir şey gönderen ya da değiştiren her araçtan önce sorulur.")
+        rows = extras.connections()
+
+        def gone(name):
+            if self.sure("Bağlantı", f"{name} kaldırılsın mı? FRIDAY de kullanamaz."):
+                from core import mcp_client
+                mcp_client.remove(name)
+                self.show_section("baglantilar")
+        for c in rows:
+            if c["kind"] == "mcp":
+                self.row(c["name"], f"MCP · {c['tools']} araç", self.press("Kaldır", lambda n=c["name"]: gone(n), "quiet"))
+            else:
+                self.row(c["name"], "Bağlı", None)
+        if not any(c["kind"] == "app" for c in rows):
+            self.row("Gmail, Notion, Takvim ve diğer uygulamalar", "FRIDAY → Ayarlar'a Composio anahtarını ekleyince burada görünür.", None)
+        self.head("MCP sunucusu ekle")
+        name, where = self.field("Kısa ad"), self.field("Komut ya da https adresi, örn. npx -y paket@1.2.3")
+        name.setFixedWidth(170)
+        go = self.press("Bağla", lambda: self._link(name.text(), where.text().strip(), go, note), "main")
+        self.line(name, where, go, stretch=1)
+        note = self.say("")
+
+    def _link(self, name, where, go, note):
+        from core import mcp_client
+        name = re.sub(r"[^\w-]+", "-", name.strip().lower()).strip("-")[:40]
+        if not name or not where:
+            note.setText("Bir ad ve komut ya da adres yaz.")
+            return
+        try:
+            words = where.split()
+            s = mcp_client.spec(url=where) if where.startswith(("http://", "https://")) else mcp_client.spec(words[0], words[1:])
+        except mcp_client.McpError as exc:
+            note.setText(f"Eklenemedi: {exc}.")
+            return
+        ask = QMessageBox(QMessageBox.Icon.Warning, "Bağlantı onayı", f"'{name}' eklensin mi?\n\n{mcp_client.shown(s)}\n\n"
+                          "Bu, başka birinin yazdığı bir program ya da sitedir; senin yetkilerinle çalışır. Kaynağına güveniyorsan ekle.",
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        ask.setTextFormat(Qt.TextFormat.PlainText)
+        ask.setDefaultButton(QMessageBox.StandardButton.No)
+        if ask.exec() != QMessageBox.StandardButton.Yes:
+            return
+        go.setEnabled(False)
+        note.setText("Bağlanıyor… İlk seferde indirme sürebilir.")
+
+        def then(got):
+            go.setEnabled(True)
+            if isinstance(got, Exception):
+                note.setText(f"{name} bağlanamadı: {str(got)[:300]}")
+            else:
+                self.show_section("baglantilar")
+        self.beside(lambda: mcp_client.approve(name, s), then)
+
+    # ── Veri ve gizlilik ──────────────────────────────────────────────────
+    def _veri(self):
+        store = self.view.store
+        rows = engine.sessions(store)
+        size = sum(f.stat().st_size for f in store.rglob("*") if f.is_file()) if store.is_dir() else 0
+        self.row("Sohbetlerin", f"{len(rows)} sohbet, {size / 1_000_000:.1f} MB. Yalnız bu bilgisayarda durur.", self.press("Klasörü aç", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(store)))))
+        self.row("Dışa aktar", "Bütün sohbetleri okunur yazı olarak bir zip dosyasına koyar.", self.press("Dışa aktar", self._export))
+        self.choice("keep_days", "Eski sohbetleri kendiliğinden sil", "Proje dosyalarına dokunulmaz.", {0: "Silme", 30: "30 gün sonra", 90: "90 gün sonra", 365: "1 yıl sonra"})
+        self.row("Bütün sohbetleri sil", "Geri alma kopyaları ve ekler de gider. Proje dosyaların kalır.", self.press("Hepsini sil", self._delete_all))
+        self.row("Kullanım sayaçlarını sıfırla", "", self.press("Sıfırla", lambda: (self.usage.path.unlink(missing_ok=True), self.show_section("veri"))))
+        self.head("Modellere ne gider?")
+        self.say("Mesajların, eklediğin dosyalar ve ajanın okuduğu proje dosyaları seçili modelin sahibine (NVIDIA, Google gibi) gider. Ücretsiz sağlayıcılar bunları kendi modellerini "
+                 "geliştirmek için kullanabilir. Müşteriye ait gizli bir projeyi bunlarla çalışma. Geçici sohbet bilgisayara kaydedilmez ama modele yine gider.")
+
+    def _export(self):
+        to = QFileDialog.getSaveFileName(self, "Dışa aktar", str(Path.home() / "kod-ajani-sohbetler.zip"), "Zip (*.zip)")[0]
+        if to:
+            self.beside(lambda: export(self.view.store, Path(to)), lambda g: QMessageBox.information(self, "Dışa aktar", f"Yapılamadı: {g}" if isinstance(g, Exception) else f"{g} sohbet kaydedildi."))
+
+    def _delete_all(self):
+        if hub.busy():
+            QMessageBox.information(self, "Kod Ajanı", "Çalışan bir iş var; önce durdur.")
+            return
+        if not self.sure("Bütün sohbetleri sil", f"{len(engine.sessions(self.view.store))} sohbet kalıcı olarak silinsin mi? Bu geri alınamaz."):
+            return
+        self.view.forget_all()
+        self.show_section("veri")
+
+    # ── Kısayollar, Hakkında ──────────────────────────────────────────────
+    def _kisayollar(self):
+        enter = self.settings["enter_sends"]
+        for name, keys in (("Gönder", "Enter" if enter else "Ctrl + Enter"), ("Alt satır", "Shift + Enter" if enter else "Enter"), ("Durdur", "Esc"), ("Yeni sohbet", "Ctrl + N"),
+                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Eklenti seç", "/"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V")):
+            self.row(name, "", label(keys, 14, P.SOFT, mono=True))
+
+    def _hakkinda(self):
+        self.row("Kod Ajanı", "FRIDAY'in kod yazan parçası. Açık modellerle çalışır; bir hesabı ve aboneliği yoktur.", None)
+        folder = engine.data_dir()
+        self.row("Ayar ve kayıt klasörü", str(folder), self.press("Aç", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))))
+        log = folder / "hata.log"
+        text = log.read_text(encoding="utf-8", errors="replace")[-20_000:] if log.is_file() else ""
+        self.row("Hata kaydı", "Bir şey bozulursa bunu kopyalayıp gönderebilirsin." if text else "Kayıtlı hata yok.",
+                 self.press("Kopyala", lambda: QApplication.clipboard().setText(text)) if text else None)
+
+
+def written(data: dict) -> str:
+    """One conversation as words to read."""
+    out = [f"# {data.get('title') or 'Sohbet'}", "", f"Klasör: {data.get('folder', '')}", ""]
+    for i in data.get("items") or []:
+        if i["kind"] == "user":
+            out += ["## Sen", "", i.get("text", ""), *(f"(ek: {f['name']})" for f in i.get("files") or []), ""]
+        elif i["kind"] in ("assistant", "error", "notice"):
+            out += ["## Kod Ajanı" if i["kind"] == "assistant" else "## Not", "", i.get("text", ""), ""]
+        elif i["kind"] == "tool":
+            out += [f"- {i['tool']}: {i.get('target', '')}", ""]
+    return "\n".join(out)
+
+
+def export(store: Path, to: Path) -> int:
+    n, temp = 0, to.with_name(to.name + ".yaziliyor")
+    try:
+        with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
+            for s in engine.sessions(store):
+                data = json.loads(s["path"].read_text(encoding="utf-8"))
+                name = re.sub(r"[^\w -]+", "", s["title"])[:50].strip() or "sohbet"
+                z.writestr(f"{time.strftime('%Y-%m-%d', time.localtime(s['updated']))} {name} {s['id'][:4]}.md", written(data))
+                n += 1
+        os.replace(temp, to)
+    finally:
+        temp.unlink(missing_ok=True)
+    return n
+
+
+def tidy(store: Path, days: int) -> int:
+    """Take away conversations nobody touched for so long. 0 keeps everything."""
+    n = 0
+    for s in engine.sessions(store) if days > 0 else ():
+        if time.time() - s["updated"] > days * 86400 and not hub.get(s["id"]):
+            s["path"].unlink(missing_ok=True)
+            for tail in (".geri", ".ekler"):
+                shutil.rmtree(store / (s["id"] + tail), ignore_errors=True)
+            n += 1
+    return n

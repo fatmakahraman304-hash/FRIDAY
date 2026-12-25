@@ -28,6 +28,25 @@ class P:
     RED = "#e5847c"
     ADD = "#20352a"
     CUT = "#3d2526"
+    STRONG = "#ffffff"            # the main button under the pointer
+    WORD = "#b79ae0"
+    NUMBER = "#d9a86c"
+
+
+_DARK = {k: v for k, v in vars(P).items() if k.isupper()}
+_LIGHT = dict(PAGE="#fbfbfa", SIDE="#f2f2f0", RAISED="#ffffff", HOVER="#e8e8e5", LINE="#dcdcd8", CODE="#f3f3f1", TEXT="#232325", SOFT="#4d4d52", DIM="#75757c",
+              ACCENT="#22769c", GREEN="#23794a", RED="#b53b32", ADD="#ddf2e3", CUT="#fae0dd", STRONG="#000000", WORD="#7340b0", NUMBER="#96590c")
+_scale = [1.0]
+
+
+def wear(theme: str, percent: int = 100) -> None:
+    """Take these colours ("koyu", "acik" or "sistem") and this text size. What is drawn already keeps the old ones: the screen is built again."""
+    if theme == "sistem":
+        from PyQt6.QtGui import QGuiApplication
+        theme = "acik" if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light else "koyu"
+    for k, v in (_LIGHT if theme == "acik" else _DARK).items():
+        setattr(P, k, v)
+    _scale[0] = max(0.8, min(1.5, percent / 100))
 
 
 SANS = ["Segoe UI Variable Text", "Segoe UI", "Inter", "SF Pro Text", "Helvetica Neue", "Noto Sans", "DejaVu Sans"]
@@ -38,17 +57,17 @@ MONO_CSS = ", ".join(f"'{f}'" for f in MONO) + ", monospace"
 def font(px: float = 15, weight: int = 400, mono: bool = False) -> QFont:
     f = QFont()
     f.setFamilies(MONO if mono else SANS)
-    f.setPixelSize(round(px))
+    f.setPixelSize(round(px * _scale[0]))
     f.setWeight(QFont.Weight(weight))
     f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return f
 
 
-def label(text="", px=14, colour=P.TEXT, weight=400, mono=False, wrap=False) -> QLabel:
+def label(text="", px=14, colour=None, weight=400, mono=False, wrap=False) -> QLabel:
     w = QLabel(text)
     w.setTextFormat(Qt.TextFormat.PlainText)
     w.setFont(font(px, weight, mono))
-    w.setStyleSheet(f"color: {colour}; background: transparent; border: none;")
+    w.setStyleSheet(f"color: {colour or P.TEXT}; background: transparent; border: none;")
     w.setWordWrap(wrap)
     return w
 
@@ -71,17 +90,20 @@ _LINES = {                        # on a 24 × 24 sheet; each list is one stroke
     "undo": [[(8, 5), (4, 9), (8, 13)], [(4, 9), (15, 9), (19, 12), (19, 16), (15, 19), (10, 19)]],
     "terminal": [[(5, 7), (10, 12), (5, 17)], [(12.5, 17), (19, 17)]],
     "back": [[(19, 12), (5, 12)], [(11, 6), (5, 12), (11, 18)]],
+    "gear": [[(12, 2.8), (13.4, 5.6), (16.4, 4.8), (17.2, 7.8), (20.2, 9), (18.9, 12), (20.2, 15), (17.2, 16.2), (16.4, 19.2), (13.4, 18.4), (12, 21.2), (10.6, 18.4), (7.6, 19.2),
+              (6.8, 16.2), (3.8, 15), (5.1, 12), (3.8, 9), (6.8, 7.8), (7.6, 4.8), (10.6, 5.6), (12, 2.8)]],
     "sliders": [[(4, 8), (20, 8)], [(4, 16), (20, 16)], [(9, 5.5), (9, 10.5)], [(15, 13.5), (15, 18.5)]],
 }
 
 
-def icon(name: str, colour: str = P.SOFT, px: int = 18) -> QIcon:
+def icon(name: str, colour: str = "", px: int = 18) -> QIcon:
     scale = 3
     pic = QPixmap(px * scale, px * scale)
     pic.fill(Qt.GlobalColor.transparent)
     p = QPainter(pic)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(px * scale / 24, px * scale / 24)
+    colour = colour or P.SOFT
     p.setPen(QPen(QColor(colour), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     if name == "stop":
         p.setPen(Qt.PenStyle.NoPen)
@@ -93,6 +115,9 @@ def icon(name: str, colour: str = P.SOFT, px: int = 18) -> QIcon:
         for x, y in ((15, 4), (4, 4), (4, 15), (6.5, 15)):
             path.lineTo(x, y)
         p.drawPath(path)
+    elif name == "gear":
+        p.drawPolyline([QPointF(x, y) for x, y in _LINES["gear"][0]])
+        p.drawEllipse(QPointF(12, 12), 3, 3)
     elif name == "search":
         p.drawEllipse(QRectF(4, 4, 12, 12))
         p.drawLine(QPointF(14.5, 14.5), QPointF(20, 20))
@@ -115,7 +140,7 @@ def button(text="", kind="quiet", px=14, height=34, glyph="") -> QPushButton:
     b.setFont(font(px, 500 if kind == "main" else 400))
     b.setFixedHeight(height)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
-    back, fore, over = {"main": (P.TEXT, P.SIDE, "#ffffff"), "plain": (P.HOVER, P.TEXT, P.LINE)}.get(kind, ("transparent", P.SOFT, P.HOVER))
+    back, fore, over = {"main": (P.TEXT, P.SIDE, P.STRONG), "plain": (P.HOVER, P.TEXT, P.LINE)}.get(kind, ("transparent", P.SOFT, P.HOVER))
     if glyph:
         b.setIcon(icon(glyph, fore))
         b.setIconSize(QSize(18, 18))
@@ -125,7 +150,7 @@ def button(text="", kind="quiet", px=14, height=34, glyph="") -> QPushButton:
     return b
 
 
-def glyph_button(name: str, tip: str, size: int = 32, colour: str = P.SOFT) -> QPushButton:
+def glyph_button(name: str, tip: str, size: int = 32, colour: str = "") -> QPushButton:
     b = button("", "quiet", height=size, glyph=name)
     b.setIcon(icon(name, colour))
     b.setFixedSize(size, size)
@@ -136,7 +161,7 @@ def glyph_button(name: str, tip: str, size: int = 32, colour: str = P.SOFT) -> Q
 
 def round_css(on: bool = True) -> str:
     return (f"QPushButton {{ background: {P.TEXT if on else P.HOVER}; border: none; border-radius: 17px; }}"
-            f"QPushButton:hover {{ background: {'#ffffff' if on else P.LINE}; }}")
+            f"QPushButton:hover {{ background: {P.STRONG if on else P.LINE}; }}")
 
 
 def menu(parent) -> QMenu:
@@ -155,6 +180,34 @@ def scroll_css() -> str:
             f"QScrollBar::handle:vertical:hover {{ background: {P.DIM}; }} QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 1px 8px; }}"
             f"QScrollBar::handle:horizontal {{ background: {P.LINE}; min-width: 30px; border-radius: 3px; }}"
             "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; } QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
+
+
+def field_css(kind: str = "QLineEdit") -> str:
+    return (f"{kind} {{ background: {P.RAISED}; color: {P.TEXT}; border: 1px solid {P.LINE}; border-radius: 9px; padding: {'0 11px' if kind == 'QLineEdit' else '7px 9px'}; }}"
+            f"{kind}:focus {{ border-color: {P.ACCENT}; }}")
+
+
+class Switch(QPushButton):
+    """On or off."""
+
+    def __init__(self, on: bool, tip: str = ""):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(on)
+        self.setFixedSize(40, 24)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(tip)
+        self.setStyleSheet("QPushButton { background: transparent; border: none; }")
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(P.ACCENT), 1.5) if self.hasFocus() else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(P.ACCENT if self.isChecked() else P.LINE))
+        p.drawRoundedRect(QRectF(2, 2, 36, 20), 10, 10)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QPointF(28 if self.isChecked() else 12, 12), 7, 7)
 
 
 def clear(layout) -> None:
@@ -179,9 +232,9 @@ def _colour(token: str) -> str:
     if token[:1] in "\"'`":
         return P.GREEN
     if token[:1].isdigit():
-        return "#d9a86c"
+        return P.NUMBER
     if token in _KEYWORDS:
-        return "#b79ae0"
+        return P.WORD
     return P.ACCENT if token[:1].isupper() and token.isidentifier() else P.TEXT
 
 

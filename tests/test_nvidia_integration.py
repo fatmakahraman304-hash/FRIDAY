@@ -144,8 +144,8 @@ class NvidiaRoutingTests(unittest.TestCase):
         from pathlib import Path
         panel = (Path(__file__).resolve().parents[1] / "gui/providers_panel.py").read_text(
             encoding="utf-8")
-        window = (Path(__file__).resolve().parents[1] / "code_chat/panels.py").read_text(encoding="utf-8")
-        self.assertIn("NVIDIA Build anahtarı", window)             # the coding key is entered where the coding is done
+        window = (Path(__file__).resolve().parents[1] / "code_chat/settings_page.py").read_text(encoding="utf-8")
+        self.assertIn("NVIDIA Build", window)             # the coding key is entered where the coding is done
         self.assertIn("working_model", panel)
         self.assertIn("box.setCurrentIndex(index)", panel)
 

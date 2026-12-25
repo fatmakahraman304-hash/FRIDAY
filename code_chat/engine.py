@@ -25,12 +25,12 @@ import uuid
 from pathlib import Path
 
 from code_chat import extras, wire
+from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
 ASK, EDITS, FULL, PLAN = "ask", "edits", "full", "plan"
 MODES = {ASK: "Her adımda sor", EDITS: "Düzenlemeleri kabul et", FULL: "Tam yetki", PLAN: "Yalnız plan"}
-READ_TOOLS = {"list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"}
-MAX_STEPS = 80
+READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"}
 MAX_NUDGES = 1
 CODE = {".py", ".pyi", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".c", ".cpp", ".cs", ".php",
         ".rb", ".dart", ".sh"}
@@ -62,6 +62,8 @@ PLAN_SYSTEM = ("\n\nŞU AN YALNIZ PLAN KİPİNDESİN: dosya değiştiremez, komu
 
 
 MORE_TOOLS = [
+    {"name": "remember", "description": "Kullanıcı açıkça 'bunu hatırla', 'bundan sonra hep…' derse tek cümlelik not al; sonraki sohbetlerde de geçerli olur. Şifre, anahtar yazma.",
+     "parameters": {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}},
     {"name": "use_skill", "description": "Bir eklentinin yönergesini oku; iş onun konusuna giriyorsa başlamadan önce çağır. file: yan dosyası.",
      "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "file": {"type": "string"}}, "required": ["name"]}},
     {"name": "read_attachment", "description": "Kullanıcının eklediği uzun dosyanın devamını oku.",
@@ -80,6 +82,8 @@ GIT_ASKED = {"add", "commit", "push", "switch", "checkout", "branch", "pull", "f
 GIT_LOOKS = {"status", "diff", "log", "show"}
 _GIT_NEVER = re.compile(r"^(--upload-pack|--receive-pack|--exec|--ext-diff|--textconv|--output|--force|--mirror|--delete|--hard|--prune|--config|--template|"
                         r"-c$|-C$|-f$|-d$|-D$|-M$|-x$|\+|:)")
+GH_LOOKS = {("pr", "view"), ("pr", "list"), ("pr", "status"), ("pr", "checks"), ("pr", "diff"), ("issue", "list"), ("issue", "view"), ("run", "list"), ("run", "view"), ("repo", "view")}
+GH_SENDS = {("pr", "create"), ("issue", "create"), ("repo", "create")}         # leaves this computer: asked every time
 INLINE = 12_000                   # characters of an attached file sent with the message; the rest is read when needed
 
 
@@ -98,6 +102,14 @@ def git_problem(tokens: list[str]) -> str:
     if tokens[1] == "stash" and tokens[2:3] and tokens[2] in ("drop", "clear"):
         return "saklanan değişiklikler silinemez"
     return ""
+
+
+def allowed_name(words: list[str]) -> bool:
+    """May this program stand on the owner's list of what is never asked? Only what the agent can run at all, and nothing that sends."""
+    if words[0] == "git":
+        return len(words) == 2 and words[1] in GIT_ASKED - {"push"}
+    from core.friday_agent import Workspace
+    return bool(Workspace._commands(" ".join(words)))
 
 
 class Stopped(RuntimeError):
@@ -172,7 +184,12 @@ def _workspace(agent, folder: Path):
             """The agent's own list, and git add / commit / push … in their harmless forms."""
             out = []
             for part in str(command or "").split("&&"):
-                if part.strip().startswith("git "):
+                if part.strip().startswith("gh "):
+                    got = agent.Workspace._commands(re.sub(r"^\s*gh\s+", "echo ", part))       # the same reader: no shell signs
+                    got = [["gh", *t[1:]] for t in got]
+                    if not got or tuple(got[0][1:3]) not in GH_LOOKS | GH_SENDS:
+                        return []
+                elif part.strip().startswith("git "):
                     # the same reader (no shell signs, quotes undone), with a git word it knows
                     got = agent.Workspace._commands(re.sub(r"^\s*git\s+\S+", "git status", part))
                     word = part.split()[1] if len(part.split()) > 1 else ""
@@ -209,6 +226,9 @@ def _workspace(agent, folder: Path):
             super()._atomic_write(path, content)
 
         def _resolve_python(self, executable):
+            if executable == "gh":
+                from code_chat import github
+                return github.program() or "gh"
             found = super()._resolve_python(executable)
             return shutil.which(found) or found              # Windows: npm is npm.cmd
 
@@ -241,12 +261,16 @@ class Session:
         self.id = uuid.uuid4().hex[:12]
         self.folder = Path(folder).resolve()
         self.title = ""
-        self.mode, self.model = EDITS, ""                    # model "" = the ladder, best first
         self.items: list[dict] = []                          # what the screen shows
         self.history: list[dict] = []                        # what the model sees
         self.created = self.updated = time.time()
         self.on_event = on_event or (lambda kind, data: None)
         self.store = Path(store) if store else data_dir() / "sohbetler"
+        self.settings, self.usage = Settings(self.store.parent), Usage(self.store.parent)
+        chosen = self.settings.all()
+        self.mode = chosen["mode"] if chosen["mode"] in (ASK, EDITS, PLAN) else EDITS
+        self.model = chosen["model"]                         # "" = the ladder, best first
+        self.temporary = False                               # not written down; gone when it is left
         self._brains = brains
         self._last_brain = ""
         self._guide = ""
@@ -365,6 +389,8 @@ class Session:
         return self.store / (self.id + ".geri") / item_id
 
     def save(self) -> None:
+        if self.temporary:
+            return
         with self._lock:
             data = {"v": 1, "id": self.id, "folder": str(self.folder), "title": self.title, "mode": self.mode,
                     "model": self.model, "created": self.created, "updated": self.updated,
@@ -529,6 +555,9 @@ class Session:
                  f"Tarih: {time.strftime('%Y-%m-%d')}."]
         if self._guide:
             parts.append(self._guide)
+        mine = self.settings.words()
+        if mine:
+            parts.append(mine)
         skills = [s for s in self.skills.all(self.folder) if s["on"]]
         if skills:
             parts.append("Eklentiler (use_skill ile okunur):\n" + "\n".join(f"- {s['name']}: {s['about'][:200]}" for s in skills[:40]))
@@ -537,12 +566,28 @@ class Session:
     def context(self) -> int:
         """How full the model's memory of this conversation is, in percent; at 100 the oldest steps are summed up."""
         size = sum(len(json.dumps({k: v for k, v in h.items() if not k.startswith("raw_")}, ensure_ascii=False, default=str)) for h in list(self.history))
-        return min(100, round(100 * size / 350_000))
+        return min(100, round(100 * size / self.settings["context"]))
+
+    def compact(self) -> str:
+        """Sum up the older steps now instead of when the memory is full."""
+        with self._lock:
+            if self.busy:
+                return "Ajan çalışırken özetlenemez."
+            agent = self._agent or load_agent()
+            before, budget = self.context(), agent.CONTEXT_BUDGET
+            agent.CONTEXT_BUDGET = 0
+            try:
+                agent._shrink(self.history)
+            finally:
+                agent.CONTEXT_BUDGET = budget
+            self.save()
+        return f"Bağlam %{before} doluydu, şimdi %{self.context()}."
 
     def _pool(self) -> list:
         pool = list(self._brains() if self._brains else self._agent.brains())
-        if self.model:
-            pool.sort(key=lambda b: b.name != self.model)    # the chosen one first, the others stay as its reserve
+        off, tired = set(self.settings["off"]), self.usage.resting()
+        pool = [b for b in pool if b.name not in off or b.name == self.model]
+        pool.sort(key=lambda b: (b.name != self.model, b.name in tired))      # the chosen one first, those at their limit last
         return pool
 
     def _think(self, brain, history, quiet: bool = False):
@@ -600,12 +645,12 @@ class Session:
             raise RuntimeError(why)
         if self._agent is None:
             self._agent = load_agent()
-            wire.attach(self._agent, self._look, lambda piece: self._hear(piece), lambda: self._hush())
+            wire.attach(self._agent, self._look, lambda piece: self._hear(piece), lambda: self._hush(), lambda told: setattr(self, "told", told))
         agent = self._agent
         agent.reset_cancel()
         try:
             from core.code_checks import project_guide
-            self._guide = project_guide(self.folder)[:24_000]             # the project's own rules, how it is run and tested
+            self._guide = project_guide(self.folder)[:24_000] if self.settings["rules"] else ""      # its own rules, how it is run and tested
         except (OSError, ValueError) as exc:
             _swallowed(exc)
         ws = _workspace(agent, self.folder)
@@ -626,11 +671,16 @@ class Session:
         self._state("Modeller hazırlanıyor")
         pool = self._pool()
         if not pool:
-            raise RuntimeError("Kullanılabilir bir kod modeli yok. Soldaki 'Modeller ve eklentiler' penceresine ücretsiz bir "
+            raise RuntimeError("Kullanılabilir bir kod modeli yok. Ayarlar → Modeller'e ücretsiz bir "
                                "NVIDIA anahtarı ya da FRIDAY → Ayarlar'a Gemini anahtarı ekle.")
         brain, waited, nudges, refused, repeat, last, looked = pool.pop(0), False, 0, False, 0, "", False
-        for _step in range(MAX_STEPS):
+        steps = max(5, min(400, self.settings["max_steps"]))
+        for _step in range(steps):
             self._check()
+            limit = self.settings["day_limit"]
+            if limit and self.usage.today() >= limit:
+                raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
+            agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
             agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
@@ -643,6 +693,8 @@ class Session:
                 said, calls, raw = self._think(brain, [dict(h) for h in self.history])
             except agent.BrainError as exc:
                 wait = agent._retry_after(str(exc))
+                if "429" in str(exc) and (waited or not 0 < wait <= 20):
+                    self.usage.rest(brain.name, str(exc), min(max(wait, 600), 6 * 3600))
                 if "429" in str(exc) and 0 < wait <= 20 and not waited:
                     waited = True
                     self._state(f"{brain.name} kota bekliyor")
@@ -655,6 +707,7 @@ class Session:
                 self._item("notice", text=f"{old.name} yanıt vermedi ({str(exc)[:90]}). {brain.name} ile sürüyor.")
                 continue
             self._last_brain = brain.name
+            self._count(brain, said, calls)
             row = {"role": "assistant", "text": said, "calls": calls}
             key = {"GeminiBrain": "raw_gemini", "AstraBrain": "raw_openai", "ClaudeBrain": "raw_claude"}.get(type(brain).__name__)
             if key and raw:
@@ -689,7 +742,7 @@ class Session:
                 nudges += 1
                 self.history.append({"role": "user", "text": problem})
                 continue
-            if not looked and not refused:
+            if not looked and not refused and self.settings["second_look"]:
                 looked = True
                 found = self._second_look(ws, brain, pool)
                 if found:
@@ -698,7 +751,12 @@ class Session:
                                          + "\nGerçek olanları düzelt ve dene, yanlış olanı geç. Sonra sonucu kısaca yaz."})
                     continue
             return brain.name
-        raise RuntimeError(f"{MAX_STEPS} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
+        raise RuntimeError(f"{steps} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
+
+    def _count(self, brain, said, calls) -> None:
+        told, self.told = getattr(self, "told", None), None
+        self.usage.add(brain.name, told, sum(len(str(h.get("text") or h.get("result") or "")) for h in self.history) + len(self._agent.SYSTEM),
+                       len(str(said)) + len(json.dumps([c["args"] for c in calls], default=str)))
 
     def _second_look(self, ws, brain, pool) -> str:
         """Another model reads a larger change cold. "" when it found nothing or could not answer: its trouble never holds up the work."""
@@ -710,13 +768,14 @@ class Session:
         wish = next((i["text"] for i in reversed(self.items) if i["kind"] == "user"), "")
         try:
             said = str(self._think(other, [{"role": "user", "text": REVIEW.format(wish=wish[:4000], diff=diff)}], quiet=True)[0] or "").strip()
+            self._count(other, said, [])
         except self._agent.BrainError:
             return ""
         return "" if not said or re.match(r"\W*SORUN YOK", said.upper()) else said[:4000]
 
     def _more(self) -> list:
         """The chat's own tools, only those that have something to work with now."""
-        have = {"use_skill"} | ({"save_attachment"} if self.files else set()) | ({"read_attachment"} if any(f["kind"] == "file" for f in self.files.values()) else set())
+        have = {"use_skill"} | ({"remember"} if self.settings["memory"] and not self.temporary else set()) | ({"save_attachment"} if self.files else set()) | ({"read_attachment"} if any(f["kind"] == "file" for f in self.files.values()) else set())
         if extras.connections():
             have |= {"find_connected_tools", "use_connected_tool"}
         return [t for t in MORE_TOOLS if t["name"] in have]
@@ -782,6 +841,10 @@ class Session:
             body = self.skills.side_file(skill, side) if side else self.skills.body(skill, self.folder)
             self._item("tool", tool=name, target=skill + (f" · {side}" if side else ""), status="ok" if body else "fail", output="", diff="", add=0)
             return body or "Böyle bir eklenti yok ya da kapalı.", True
+        if name == "remember":
+            result = self.settings.remember(args.get("note"))
+            self._item("tool", tool=name, target=str(args.get("note") or "")[:200], status="ok", output="", diff="", add=0)
+            return result, True
         if name == "read_attachment":
             body, start = self._file_text(str(args.get("id") or "")), max(0, int(args.get("start") or 0))
             f = self.files.get(str(args.get("id") or "")) or {}
@@ -831,11 +894,16 @@ class Session:
                         for t in ws._commands(command)}
             changes_git = {f"git {t[1]}" for t in ws._commands(command) if t[0].lower() == "git" and t[1] in GIT_ASKED}
             harmless = not changes_git and all(p in ("git", "ls", "dir", "where", "which", "echo") for p in programs)
-            sends = "git push" in changes_git                # leaves this computer: asked every time, in every mode
-            if sends or self.mode != FULL and not harmless and not (programs | changes_git) - {"git"} <= self._always:
-                if not self._allowed(item, "send" if sends else "run", (programs | changes_git) - {"git", "git push"}):
+            sends = "git push" in changes_git or any(t[0] == "gh" and tuple(t[1:3]) in GH_SENDS for t in ws._commands(command))
+            asked_for = (programs | changes_git) - {"git"}
+            known = self._always | {" ".join(a.lower().split()) for a in self.settings["allowed"]}
+            # what leaves this computer is asked every time, in every mode
+            if sends or self.mode != FULL and not harmless and not asked_for <= known:
+                if not self._allowed(item, "send" if sends else "run", asked_for - {"git push"}):
                     return "Kullanıcı bu komutu çalıştırmayı reddetti.", False
         self._update(item, status="run")
+        if name == "run":
+            args = {**args, "timeout": args.get("timeout") or self.settings["command_seconds"]}
         result = ws.call(name, args)
         ok = not result.startswith(("Hata:", "Reddedildi", "Dosya bulunamadı", "Eski metin", "`old`", "Bilinmeyen", f"{name} için"))
         if name == "run":
