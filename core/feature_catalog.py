@@ -672,7 +672,7 @@ TRIED_BY = {
     "Disk dolunca ya da yazarken kapanınca eski dosya yerinde kalır (kendi dosyaların, projeler, hafıza)": ["try:whole_files"],
     "Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)": ["try:cut_update"],
     "Tam Yetki ve onay sistemi": ["try:authority"],
-    "Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma": ["try:whose_idea"],
+    "Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma": ["try:whose_idea", "try:phone_wall"],
     "Dışarıdan gelen her sözü işaretleme: belge, sayfa, haber, yazışma, toplantı dökümü, video başlığı, dosya adı… içine gizlenmiş emir senin emrin sayılmaz": ["try:strangers_words"],
     "Ekranda ya da kameranın önünde yazan emri ve adresi senin sözün saymama; bunu anlamak için yazıyı bu bilgisayar kendisi okur": ["try:picture_words"],
     "Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme": ["try:memory_past"],

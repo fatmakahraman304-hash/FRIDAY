@@ -650,7 +650,8 @@ Kimsenin aklına gelmeyen yol için (dosya adı, pencere başlığı) her aracı
 sonu kayboluyordu; artık kesilen yazı da kapanıyor ve söylendiği anda sayılıyor.
 
 **Telefonda.** Sesli okunan WhatsApp mesajı, bildirimler ve telefon ekranının yazısı işaretsizdi ve "okundu" sayılmıyordu: içindeki bir emir laptopa komut olarak
-gidebilirdi. Kapandı; sen istemeden arama yapmak ve telefonu kullanmak da soruluyor. Telefonun laptopa söylenmek üzere gönderdiği söz laptopta senin komutun gibi
+gidebilirdi. (Bu ikisi Aralık'ta bırakılan Android uygulamasındaydı; tarayıcıdaki telefon sayfasında açık olan yol laptoptan gelen raporlardı.) Kapandı; sen istemeden
+arama yapmak ve telefonu kullanmak da soruluyor. Telefonun laptopa söylenmek üzere gönderdiği söz laptopta senin komutun gibi
 çalışıyordu; artık yalnız söyleniyor.
 
 **Haberler.** İzlenen konunun yeni başlığı konuşmanın ortasına giriyor, bağlantı o an kopuksa hiç söylenmeden kayboluyordu. Sırasını bekliyor, sen yokken saklanıyor.
