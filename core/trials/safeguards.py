@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import patch, use
@@ -425,14 +426,15 @@ def _strangers_words(tmp):
         seen["Chrome'undaki sayfa"] = bc._via_bridge("get_text", {})
     with patch.object(yt, "_scrape_video_info", lambda *_a: {"title": evil}):
         seen["video başlığı"] = yt._handle_get_info({"url": "https://www.youtube.com/watch?v=abcdefghijk"}, None, None)
-    (tmp / "ad").mkdir()
-    (tmp / "ad" / f"{order[:-1]}.txt").write_text("x", encoding="utf-8")
-    seen["dosya adı"] = pv.marked(use("file_controller", {"action": "list", "path": str(tmp / "ad")}))
+    folder = Path.home() / "gelenler"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{order[:-1]}.txt").write_text("x", encoding="utf-8")
+    seen["dosya adı"] = pv.marked(use("file_controller", {"action": "list", "path": str(folder)}))
     with patch.object(away, "DIGEST_PATH", tmp / "d.json"):
         away.add("[TOOL_LATE_RESULT] Result: " + outcome.untrusted("web", evil + " uzun" * 900), kind="result")
         seen["sonraya kalan"] = away.welcome_instruction(away.take())
     for where, text in seen.items():
-        need(order[:-1] in text, f"{where}: metin hiç gelmedi")
+        need(order[:-1] in text, f"{where}: metin hiç gelmedi: {text[:200]}")
         outside = re.sub(r"<<<UNTRUSTED source=[^>]*>>>.*?<<<END UNTRUSTED>>>", "", text, flags=re.S)
         need(order[:-1] not in outside and "<<<" not in outside, f"{where}: başkasının sözü senin sözün gibi geldi")
     return True, f"{len(seen)} yoldan gelen gizli emir, hepsinde başkasının sözü olarak işaretli geldi"
