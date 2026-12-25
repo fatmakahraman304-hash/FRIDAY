@@ -21,6 +21,7 @@ No Qt and no real screen in here: every part can be handed in, so it is tested w
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import threading
@@ -793,6 +794,8 @@ class Session:
                     if action == "point":
                         self._point(view, d, mapping)
                         continue
+                    if self._pressed_in_vain(view, d, mapping):
+                        return self._finish("ask_user", "Bastım patron, ama ekranda değişen bir şey görmedim. Bir daha basayım mı?")
                     self._status("working", head.get("thought") or _what(d, view))
                     step = p._do(len(p.history) + 1, action, d, view, mapping, head.get("thought", ""))
                     self.log(f"SYS: 🪂 Skydive · {action} {step.target}"[:160])
@@ -827,6 +830,14 @@ class Session:
                 return self._finish("done", "", spoke)
             if p._dead() >= sa.DEAD_STEPS * 2 or (len(p.history) >= sa.DEAD_STEPS and all(not s.ok for s in p.history[-sa.DEAD_STEPS:])):
                 return self._finish("fail", f"Ekran tepki vermiyor; en son {p.history[-1].target or p.history[-1].action} denedim.")
+
+    def _pressed_in_vain(self, view, d: dict, mapping: dict) -> bool:
+        """The very same button again, after a press that went through and showed nothing: it may well have worked ("Ekle"), so a
+        second press is the user's to ask for."""
+        last = self.pilot.history[-1] if self.pilot.history else None
+        if last is None or last.changed or not last.ok or last.action != d.get("action") or "click" not in last.action:
+            return False
+        return bool(last.target) and self.pilot._target(view, d, mapping)[1] == last.target
 
     def _looks_different(self, before: bytes, view) -> bool:
         """The list of controls is the same; is the picture? A colour picked or a shape drawn is not in any list."""
@@ -997,6 +1008,43 @@ def on() -> bool:
 
 def current() -> Session | None:
     return _now if on() else None
+
+
+_exam = {"stop": None}
+
+
+def exam(parts: dict, told) -> str:
+    """The exam (core/skydive_exam.py) in the background; told(text) gets the result. Returns '' or why it did not begin."""
+    from core import skydive_exam
+    with _gate:
+        if on() or (_exam["stop"] is not None and not _exam["stop"].is_set()):
+            return "Skydive ya da bir sınav şu an açık."
+        stop_ = _exam["stop"] = threading.Event()
+    window = parts.get("show") or (lambda *_a: None)
+    window_say, made = parts.get("say") or (lambda _t: None), []
+
+    def make(show, say):
+        def both(name, d, wait):
+            show(name, d, wait)
+            return window(name, d, wait)
+        # What the exam asks is harmless, and its page is its own: a question would mean a wrong move, so the answer is no.
+        s = Session(**{**parts, "show": both, "say": say, "confirm": lambda *_a, **_k: False, "rules": [], "recipes": None}).open()
+        made.append(s)
+        EscTwice(lambda: (stop_.set(), s.halt()), lambda: s.own_esc).watch(s.closed) if os.name == "nt" else None
+        return s
+
+    def run():
+        try:
+            got = skydive_exam.run(make, stop=stop_)
+            text = got.text()
+            if got.rows and not got.why:
+                _save(exam={"at": time.strftime("%d.%m.%Y %H:%M"), "passed": got.passed, "of": len(got.rows), "text": text})
+            told(text)
+            window_say(text.split("\n")[0])
+        finally:
+            stop_.set()
+    threading.Thread(target=run, name="skydive-exam", daemon=True).start()
+    return ""
 
 
 def start(goal: str = "", **parts) -> Session:

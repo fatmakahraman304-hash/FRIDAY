@@ -251,3 +251,33 @@ def _window(_tmp):
     finally:
         confirm.bind(None, None)
     return True, "panel, işaretler, yazma, onay ve kenara çekilme çalıştı"
+
+
+@trial("skydive_exam", "sahte sayfa ve model")
+def _exam(_tmp):
+    """The judge is the page: a job the model only says it did does not count, and one that was done does."""
+    import urllib.request
+
+    from core import friday_chrome, screenact, skydive
+    from core import skydive_exam as ex
+    page = ex.Page()
+
+    def post(**state):
+        urllib.request.urlopen(urllib.request.Request(page.url + "state", json.dumps(state).encode(), method="POST"), timeout=5).read()
+    need("Proje formu" in urllib.request.urlopen(page.url, timeout=5).read().decode("utf-8"), "sınav sayfası gelmedi")
+    post(clicks=[])
+    page.open = lambda: ""
+    d = Desk(["Önizle", "Havuz"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "done", "text": "işaretledim"}]})
+    d.hands.each = lambda: post(clicks=["onizle"])
+
+    def make(show, say):
+        d.s._show, d.s._say = show, say
+        return d.s.open()
+    got = ex.run(make, page, tasks=[t for t in ex.TASKS if t.name in ("adıyla düğme", "kutu işaretleme")][::-1], limit=8)
+    need([r.ok for r in got.rows] == [True, False] and got.text().startswith("Skydive sınavı: 1/2"), got.text())
+    screen = Screen()
+    with patch.object(screenact, "available", lambda: (True, "")), patch.object(friday_chrome, "chrome_exe", lambda: None):
+        need("[STARTED]" in use("skydive", {"action": "exam"}, screen), "sınav sesle başlamadı")
+        need(d.until(lambda: screen.shown), "sonuç gösterilmedi")
+    need("Chrome bulunamadı" in screen.shown[0][1] and not skydive.on(), f"neden olmadığını söylemedi: {screen.shown}")
+    return True, "yapılanı saydı, yalnız 'yaptım' denileni saymadı; Chrome yoksa söyledi"

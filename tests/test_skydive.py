@@ -121,6 +121,17 @@ class Work(unittest.TestCase):
         d.idle()
         self.assertEqual(d.hands.did, [("page", "https://moodle.org")])
 
+    def test_a_silent_button_is_pressed_once(self):
+        press = {"actions": [{"action": "click", "element": 1}]}
+        d = self.desk(["Listeye ekle"], press, press, press)
+        d.s.pilot.settle = lambda _stop=None: type("V", (), {"digest": "0"})()
+        look = d.s.pilot.look
+        d.s.pilot.look = lambda: (setattr((got := look())[0], "digest", "0"), got)[1]
+        d.s.tell("bunu listeme koyar mısın")
+        d.idle()
+        self.assertEqual(len(d.hands.did), 1)
+        self.assertIn("Bir daha basayım mı", d.said[0])
+
     def test_a_covered_button_is_not_pressed(self):
         d = self.desk(["Bas"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, {"actions": [{"action": "fail", "text": "örtülü"}]},
                       covered=lambda el, _view: "görev çubuğu" if el.name == "Bas" else "")

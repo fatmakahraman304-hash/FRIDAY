@@ -9,10 +9,10 @@ PLUGIN = {
         "SKYDIVE: kullanıcı konuşurken FRIDAY aynı anda onun bilgisayarını kullanır; cümle cümle yönlendirilir, gerektiğinde düğmeyi ekranda daire içine "
         "alıp gösterir. 'Skydive aç', 'Skydive moduna geç', 'ben konuşayım sen yap' → start (aynı cümlede iş de varsa goal). 'Şunu nasıl yapacağımı ekranda "
         "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Hız: speed (careful | balanced | fast). "
-        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. Tek seferlik uzun bir iş için screen_agent kalır."
+        "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Tek seferlik uzun bir iş için screen_agent kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "start | stop | status | speed | rule | forget_rule"},
+        "action": {"type": "STRING", "description": "start | stop | status | speed | rule | forget_rule | exam"},
         "goal": {"type": "STRING", "description": "start: varsa ilk iş, kullanıcının sözleriyle"},
         "value": {"type": "STRING", "description": "speed: careful, balanced ya da fast. rule / forget_rule: isteğin kendisi"}},
         "required": ["action"]},
@@ -64,6 +64,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             s = skydive.current()
             rules = skydive._config().get("rules") or []
             took = f" Söz bittikten sonra ilk hamle ortalama {sum(s.timings) / len(s.timings):.1f} saniye." if s and s.timings else ""
+            last = skydive._config().get("exam") or {}
+            took += f" Son sınav ({last['at']}): {last['text'].splitlines()[0]}." if last.get("text") else ""
             return ("Skydive açık." if s else "Skydive kapalı.") + took + (" Kalıcı istekler: " + "; ".join(rules) if rules else "")
         if action == "speed":
             name = {"dikkatli": "careful", "yavaş": "careful", "dengeli": "balanced", "normal": "balanced", "hızlı": "fast"}.get(value.lower(), value.lower())
@@ -79,8 +81,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return f"Her Skydive'da geçerli: {value}"
         if action == "forget_rule":
             return "Kaldırdım." if skydive.drop_rule(value) else "Böyle bir kalıcı istek yok."
-        if action != "start":
-            return "start, stop, status, speed, rule ya da forget_rule."
+        if action not in ("start", "exam"):
+            return "start, stop, status, speed, rule, forget_rule ya da exam."
         if player is None:
             return "Skydive bilgisayardaki FRIDAY'da çalışır."
         from core import screenact
@@ -91,6 +93,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         busy = screen_agent._current["thread"]
         if busy is not None and busy.is_alive():
             return "Ekranda süren bir iş var; önce 'dur' de, sonra Skydive'ı açayım."
+        if action == "exam":
+            why = skydive.exam(_parts(player), lambda text: (player.write_log("SYS: " + text.split("\n")[0]), player.show_content("Skydive sınavı", text)))
+            return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
+                           "Esc durdurur. Kullanıcıya bunu tek cümlede söyle.")
         open_now(player, str(p.get("goal") or "").strip())
         time.sleep(0.05)
         return ("[STARTED] Skydive açıldı; kullanıcının bundan sonraki sözlerini Skydive kendisi alır ve yapar. Sen cevap verme, araç çağırma; yalnız '.' de."
