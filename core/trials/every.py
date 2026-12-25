@@ -9,6 +9,7 @@ import json
 import sys
 import time
 import types
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import Mock, Screen, approve, patch, picture, use

@@ -549,6 +549,21 @@ açılamıyor; nedeni ve ne yapılacağı söyleniyor.
 
 **Sınırlar.** Uzun yorum listeleri ve foto galerileri bazen yazıya karışıyor. Betikle kurulan sayfalar, yazıyı veri olarak taşımıyorsa tarayıcı ister.
 
+## Döngü 24 — Arşivler ve söylenen saat (25.12.2026)
+
+**Arşivler.** Windows'un Türkçe zip'lerinde dosya adları eski DOS harfleriyle yazılır; "Ödev çizimi" açılınca "ôdev ‡izimi" oluyordu. Artık doğru okunuyor
+(adı yanında yazan, UTF-8 ve Windows-1254 yazan zip'ler de). Parolalı zip'te parola soruluyor, yanlışsa söyleniyor. .7z ve .rar; 7-Zip, WinRAR ya da Windows'un
+kendi tar'ı hangisi varsa onunla açılıyor, hiçbiri yoksa kurulum komutu veriliyor (denetimdeki "kurulacaklar"a da eklendi). Yarım ya da bozuk arşivden yarım
+klasör bırakılmıyor. Klasörün dışına çıkmak isteyen tek bir ad varsa hiçbiri açılmıyor (önceden o dosya sessizce atlanıyordu). libarchive'ın 480 kadar
+deneme arşivi denendi: dışarı çıkan dosya ve çevrilmemiş hata yok; bu bilgisayardaki 7-Zip RAR açmadığı için .rar yalnız listelemeyle denendi.
+
+**Söylenen saat.** 79 farklı söyleyiş denendi, 16'sı anlaşılmıyordu; ikisi yanlış anlaşılıyordu: "pazar akşamı 8'de" sabah 8, "cumartesi gecesi 11'de" sabah 11
+kuruluyordu. Hepsi düzeldi; "yarın 10 gibi", "ayın 30'unda", "yarın bu saatte", "ondört otuzda" da anlaşılıyor. Telefon aynı kuralları kullanıyor.
+
+**Küçükler.** IFC olmayan dosyada araç "error" yerine neden okuyamadığını söylüyor.
+
+**Denetime eklenen.** 268 satır 269 oldu.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.
