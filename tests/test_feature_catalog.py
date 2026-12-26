@@ -37,7 +37,7 @@ class Catalog(unittest.TestCase):
         status, detail, _ = fc.check_feature(["tool:there_is_no_such_tool"])
         self.assertEqual(status, fc.FAIL)
         self.assertIn("KOPUK", detail)
-        status, detail, _ = fc.check_feature(["tool:chess/fly_to_the_moon"])
+        status, detail, _ = fc.check_feature(["tool:normal_map/fly_to_the_moon"])
         self.assertEqual(status, fc.FAIL)
 
     def test_missing_package_gives_the_install_line(self):
