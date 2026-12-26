@@ -197,6 +197,32 @@ def choose(items: list[Path], day: str = "") -> Path | None:
     return next((p for p in items if p.name[:10] <= day), None)
 
 
+def changes(folder: Path, backup: Path) -> dict:
+    """What the folder has now against that backup: {"new", "gone", "changed"}, names inside the folder. Same size and day = not read again."""
+    import zlib
+    files, missed = files_of(folder, (home(), backup.parent.parent))
+    now = {rel: (p, st) for rel, p, st in files}
+    with zipfile.ZipFile(backup) as z:
+        then = {i.filename: i for i in z.infolist() if not i.is_dir()}
+    changed = []
+    for rel in sorted(now.keys() & then.keys()):
+        (p, st), old = now[rel], then[rel]
+        if st.st_size == old.file_size:
+            try:
+                if abs(time.mktime((*old.date_time, 0, 0, -1)) - st.st_mtime) <= 2:      # a zip keeps every second second
+                    continue
+                crc = 0
+                with p.open("rb") as f:
+                    while part := f.read(1 << 20):
+                        crc = zlib.crc32(part, crc)
+                if crc == old.CRC:
+                    continue
+            except (OSError, ValueError, OverflowError) as exc:
+                _swallowed(exc)
+        changed.append(rel)
+    return {"new": sorted(now.keys() - then.keys()), "gone": sorted(r for r in then.keys() - now.keys() if r.rsplit("/", 1)[-1] not in missed), "changed": changed}
+
+
 def restore(folder: Path, backup: Path, only: str = "") -> tuple[Path, int]:
     """Beside the folder, never into it. `only`: a file (or part of its name) instead of everything."""
     from core.library import fold

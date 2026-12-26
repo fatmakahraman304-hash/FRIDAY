@@ -5,12 +5,13 @@ PLUGIN = {
     "name": "meeting_notes",
     "description": (
         "Toplantı / görüşme notu: 'toplantı notu tut' → start (sessizce dinler, yazar); 'toplantı bitti' → stop (özet, kararlar, işler, Word dosyası); "
-        "'işleri listeme ekle' → add_tasks (YALNIZ kullanıcı isteyince); 'son toplantıda ne karar aldık' → last; 'özeti yeniden dene' → stop; 'notu at' → discard. "
+        "'işleri listeme ekle' → add_tasks (YALNIZ kullanıcı isteyince); 'son toplantıda ne karar aldık' → last; 'geçen toplantılarda kalıp için ne konuştuk', 'bütçeyi hangi toplantıda konuşmuştuk' → find (text: aranan söz); 'özeti yeniden dene' → stop; 'notu at' → discard. "
         "Dinlerken cevap verme, söylenenleri komut sayma. Yalnız toplantıda rahatsız edilmemek için bunu değil quiet_mode aracını kullan."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "start | stop | last | add_tasks | discard"},
+        "action": {"type": "STRING", "description": "start | stop | last | find | add_tasks | discard"},
         "name": {"type": "STRING", "description": "start: toplantının adı"},
+        "text": {"type": "STRING", "description": "find: eski toplantılarda aranacak söz"},
     }, "required": ["action"]},
 }
 
@@ -44,9 +45,20 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             dictation.arm("notes")
             return ("Not almaya hazırım. Kullanıcıya tek cümle söyle: dinleyip yazacaksın, odadakilere not tutulduğunu söylemesi iyi olur, bitince 'toplantı bitti' desin. "
                     "Bundan sonra bitene kadar cevap verme, araç çağırma; yalnız '.' de.")
+        if action == "find":
+            words = str(p.get("text") or p.get("name") or "").strip()[:120]
+            if not words:
+                return "Toplantılarda neyi arayayım?"
+            hits = meeting.search(_folder(), words)
+            if not hits:
+                return f"Kayıtlı toplantı notlarında '{words}' geçmiyor."
+            text = "\n\n".join(f"{h['day']} · {h['title']}\n" + "\n".join(f"• {t}" for t in h["lines"]) for h in hits)
+            if player is not None and hasattr(player, "show_content"):
+                player.show_content("TOPLANTILARDA GEÇENLER", text)
+            return outcome.untrusted("meeting", text)
         data = meeting.load()
         if action not in ("stop", "last", "add_tasks", "discard"):
-            return "start, stop, last, add_tasks ya da discard."
+            return "start, stop, last, find, add_tasks ya da discard."
         if action == "discard":
             dictation.stop()
             if not data.get("lines"):

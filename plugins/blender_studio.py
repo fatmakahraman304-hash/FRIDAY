@@ -1,6 +1,7 @@
 """Build versioned Blender projects from spoken directions."""
 from core.swallowed import note as _swallowed
 import json
+import math
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ PLUGIN = {
     "name": "blender_studio",
     "description": ("Masaüstü Blender'da Türkçe tarifle proje oluştur (new), son projeyi veya verilen "
                     ".blend dosyasının kopyasını düzenle (edit; binada döndür, aynala, girişi yöne çevir de budur), sahneyi incele (inspect), görüntü al "
-                    "(render), zaman çizelgesini PNG kare dizisi olarak işle (animation), GLB dışa aktar (glb), Blender'da göster (open), son işlemi bildir (status). Blender araçlarını öğretmek için guide kullan. "
+                    "(render), binanın gölgesini gerçek güneşle göster (shadows: '21 Aralık'ta saat 10'da gölge nereye düşüyor', 'yazın öğlen teras gölgede mi'; city, day, hours), zaman çizelgesini PNG kare dizisi olarak işle (animation), GLB dışa aktar (glb), Blender'da göster (open), son işlemi bildir (status). Blender araçlarını öğretmek için guide kullan. "
                     "Her şeyi Python ile yapmak için script (FRIDAY bpy betiği yazar, hata çıkarsa kendisi düzeltir ve öğrenir). "
                     "Kullanıcı Blender hakkında bir şey öğretirse teach; FRIDAY'ın bir konuyu kendi kendine öğrenmesi için study "
                     "(notlar çıkarır, Blender'da deneyip doğrular); öğrendiklerini sormak için lessons. "
@@ -30,11 +31,14 @@ PLUGIN = {
                     "Özgün tasarım tarifini eksiksiz aktar. Son tasarıma değişiklik istendiğinde edit kullan. Durum için status kullan. "
                     "Yalnızca araç sonucunu bildir; uygulamanın açık olması sahnenin hazır olduğunu göstermez."),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "new | edit | script | preview | undo | redo | learn_all | knowledge | inspect | render | animation | glb | open | guide | teach | study | lessons | install | status"},
+        "action": {"type": "STRING", "description": "new | edit | script | preview | undo | redo | learn_all | knowledge | inspect | render | shadows | animation | glb | open | guide | teach | study | lessons | install | status"},
         "request": {"type": "STRING", "description": "Kullanıcının eksiksiz Blender tarifi"},
         "result": {"type": "STRING", "description": "new/edit sonrası: save (varsayılan), open (projeyi göster), render (PNG göster), both (projeyi ve PNG göster)"},
         "topic": {"type": "STRING", "description": "guide için İngilizce Blender operatör araması, örneğin uv.unwrap, sculpt veya armature"},
         "project": {"type": "STRING", "description": "İsteğe bağlı mevcut .blend dosyasının tam yolu"},
+        "city": {"type": "STRING", "description": "shadows: şehir (boş: kullanıcının şehri)"},
+        "day": {"type": "STRING", "description": "shadows: YYYY-AA-GG (boş: bugün); '21 Aralık' = en uzun gölgeler"},
+        "hours": {"type": "STRING", "description": "shadows: saatler, '9, 12, 15'"},
     }, "required": ["action"]},
 }
 
@@ -467,6 +471,59 @@ def views_sheet(binary, blend, folder):
     return buf.getvalue(), report.get("issues", [])
 
 
+def scene_north(blend) -> float:
+    """Degrees the site's north is turned clockwise from the scene's +y; 0 when the project says nothing."""
+    try:
+        plan = json.loads((Path(blend).parent / "plan.json").read_text(encoding="utf8"))
+        return float((plan.get("site") or {}).get("north") or 0) % 360
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def shadow_study(binary, source, folder, p) -> tuple[Path, str]:
+    """The scene's shadows at the asked hours of a day under the sun of that place: (sheet, what it shows)."""
+    from datetime import date, datetime
+
+    from PIL import Image, ImageDraw
+
+    from core.arch_drawings import _font
+    from plugins import site_tools as st
+    lat, lon, place = st._place(p)
+    day = date.fromisoformat(str(p["day"])) if p.get("day") else date.today()
+    zone, north = st._zone(place), scene_north(source)
+    asked = re.findall(r"\d{1,2}(?:[:.]\d{2})?", str(p.get("hours") or "")) or ["9", "12", "15"]
+    suns, dark = [], []
+    for word in dict.fromkeys(asked[:6]):
+        h, _, m = word.replace(".", ":").partition(":")
+        if int(h) > 23 or int(m or 0) > 59:
+            raise ValueError(f"'{word}' bir saat değil.")
+        when = datetime(day.year, day.month, day.day, int(h), int(m or 0), tzinfo=zone)
+        height, compass = st.sun_at(lat, lon, when if zone else when.astimezone())
+        label = f"{int(h):02d}:{int(m or 0):02d}"
+        if height < 1.0:
+            dark.append(label)
+        else:
+            suns.append((label, height, compass))
+    if not suns:
+        raise ValueError(f"{place} için {day:%d.%m.%Y} günü {', '.join(dark)} saatinde güneş ufkun altında; gündüz bir saat söyle.")
+    report = invoke(binary, source, folder, "shadows", suns=[(n, h, (c + north) % 360) for n, h, c in suns])
+    shots = {(label, view): path for label, view, path in report["shadows"]}
+    size, bar = 480, 34
+    sheet = Image.new("RGB", (size * len(suns), 2 * size + 2 * bar), (18, 22, 28))
+    draw, font = ImageDraw.Draw(sheet), _font(17)
+    draw.text((10, 7), f"{place.title() if place.islower() else place} · {day:%d.%m.%Y}" + (f" · kuzey yukarıdan {st.tr(north, 0)}° sağda" if north else " · kuzey yukarıda"), fill=(235, 240, 245), font=font)
+    for n, (label, height, compass) in enumerate(suns):
+        for row, view in enumerate(("top", "side")):
+            with Image.open(shots[(label, view)]) as im:
+                sheet.paste(im.convert("RGB").resize((size, size)), (n * size, bar + row * size))
+        draw.text((n * size + 10, bar + 2 * size + 7), f"{label}  güneş {st.tr(height, 0)}° yüksekte, {st.side_of(compass)}", fill=(235, 240, 245), font=font)
+    path = folder / "golge.png"
+    sheet.save(path)
+    said = "; ".join(f"{label}: güneş {st.side_of(c)} yönünde {st.tr(h, 0)}° yüksekte, gölge yüksekliğin {st.tr(1 / math.tan(math.radians(h)), 1)} katı" for label, h, c in suns)
+    note = "" if (Path(source).parent / "plan.json").is_file() and north else " Kuzeyi sahnenin +Y yönü saydım."
+    return path, f"{place}, {day:%d.%m.%Y} gölgeleri: {said}." + (f" {', '.join(dark)} saatinde güneş yok." if dark else "") + note
+
+
 def building_project(binary, folder, request, plan=None, player=None):
     """A building from a checked plan, built by the architecture engine (exact geometry, no guessed coordinates)."""
     from plugins import _blender_brain as brain
@@ -744,7 +801,7 @@ def ensure_live(binary):
         print(f"[Blender] Canlı bağlantı kurulamadı: {exc}")
 
 
-def process(action, request, project, topic="", *, binary=None, result="save", player=None):
+def process(action, request, project, topic="", *, binary=None, result="save", player=None, extra=None):
     if action == "install":
         try:
             return f"Blender zaten kurulu: {executable()}"
@@ -842,6 +899,11 @@ def process(action, request, project, topic="", *, binary=None, result="save", p
     folder = Path(tempfile.mkdtemp(prefix="proje-", dir=ROOT))
     slow = seen = ""
     try:
+        if action == "shadows":
+            path, said = shadow_study(binary, source, folder, extra or {})
+            if player is not None and hasattr(player, "show_image"):
+                player.show_image(str(path), "Gölge çalışması")
+            return f"{said} {path}"
         if action == "animation":
             done = invoke(binary, source, folder, "animation")
             return f"Animasyon kareleri hazır{_CPU if done.get('cpu') else ''}. {folder / 'frames'}"
@@ -943,7 +1005,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     if action == "status":
         return _status
     if action not in ("new", "edit", "script", "inspect", "open", "render", "animation", "glb", "guide", "teach", "study",
-                      "lessons", "install", "undo", "redo", "learn_all", "knowledge", "preview"):
+                      "lessons", "install", "undo", "redo", "learn_all", "knowledge", "preview", "shadows"):
         return "Hangi Blender işlemini yapayım?"
     request = str(p.get("request") or "").strip()
     if action in ("new", "edit", "guide", "script", "teach") and not request:
@@ -998,7 +1060,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         try:
             with jobs.running(f"Blender: {action} {request[:60]}".strip(), cancel=stop_all):
                 _status = process(action, request, p.get("project"), p.get("topic") or "",
-                                  binary=binary, result=p.get("result") or "save", player=player)
+                                  binary=binary, result=p.get("result") or "save", player=player, extra=p)
         except jobs.Cancelled:
             _status = "Blender işini senin isteğinle durdurdum; yarım kalan sahne kaydedilmedi."
         except Exception as exc:

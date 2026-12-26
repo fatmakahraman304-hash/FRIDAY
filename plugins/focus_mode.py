@@ -10,12 +10,12 @@ PLUGIN = {
     "name": "focus_mode",
     "description": (
         "Odak modu / pomodoro: 'odak modunu aç', '25 dakika çalışacağım', '50 dakika odaklan 10 dakika mola', "
-        "'odak ne durumda', 'odağı bitir'. action: start | status | stop. minutes: çalışma (varsayılan 25), "
+        "'odak ne durumda', 'odağı bitir', 'bu hafta kaç saat odaklandım' → stats. action: start | status | stop | stats. minutes: çalışma (varsayılan 25), "
         "break_minutes: mola (varsayılan 5), cycles: kaç tur (varsayılan 1), task: ne üzerinde çalışılıyor. "
         "Çalışma ve mola bitince sesli söylenir; telefon ve saat de haber verir."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "start | status | stop"},
+        "action": {"type": "STRING", "description": "start | status | stop | stats"},
         "minutes": {"type": "NUMBER"}, "break_minutes": {"type": "NUMBER"},
         "cycles": {"type": "NUMBER"}, "task": {"type": "STRING"},
     }, "required": ["action"]},
@@ -44,6 +44,35 @@ def plan(minutes: float, brk: float, cycles: int, start: float, task: str = "") 
     return out
 
 
+def _spans(minutes: float, phases: list[dict]) -> list[list[float]]:
+    """The working stretches of a plan, without the breaks: every phase that ends work."""
+    work = max(1, min(240, float(minutes or 25))) * 60
+    return [[p["at"] - work, p["at"]] for p in phases if p["text"].startswith("Odak ")]
+
+
+def stats_text(log: list, now: float) -> str:
+    """Today, this week (from Monday) and by task; a stretch still running counts as far as it has come."""
+    from datetime import datetime, timedelta
+    day = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    monday = (day - timedelta(days=day.weekday())).timestamp()
+    today = week = 0.0
+    tasks: dict[str, float] = {}
+    for e in log:
+        if not isinstance(e, dict):
+            continue
+        for a, b in e.get("spans") or [[e.get("start", 0), e.get("end", 0)]]:
+            got = max(0.0, min(float(b), now) - max(float(a), monday))
+            week += got
+            today += max(0.0, min(float(b), now) - max(float(a), day.timestamp()))
+            if got:
+                tasks[e.get("task") or "adsız"] = tasks.get(e.get("task") or "adsız", 0) + got
+    if week < 60:
+        return "Bu hafta odak modunda geçen süre yok."
+    top = sorted(tasks.items(), key=lambda kv: -kv[1])[:6]
+    named = "; işler: " + ", ".join(f"{t} {kit.fmt_minutes(s / 60)}" for t, s in top) if set(tasks) != {"adsız"} else ""
+    return f"Bu hafta odak modunda {kit.fmt_minutes(week / 60)} çalıştın; bugün {kit.fmt_minutes(today / 60) if today >= 60 else 'henüz yok'}{named}. Molalar sayılmadı."
+
+
 def status_text(st: dict, now: float) -> str:
     phases = [p for p in st.get("phases", []) if p["at"] > now]
     if not phases:
@@ -60,21 +89,27 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         st, now = kit.load(STATE), time.time()
         if act == "status":
             return status_text(st, now)
+        if act == "stats":
+            return stats_text(st.get("log") or [], now)
         if act == "stop":
             kit.cancel(SOURCE, st.get("shared", []))
             done = st.get("phases") and st["phases"][-1]["at"] > now
-            kit.save(STATE, {"log": st.get("log", [])})
+            log = st.get("log", [])
+            if done and log and isinstance(log[-1], dict):          # stopped early: only what was worked counts
+                log[-1]["end"] = now
+                log[-1]["spans"] = [[a, min(b, now)] for a, b in log[-1].get("spans") or [] if a < now]
+            kit.save(STATE, {"log": log})
             if player is not None and callable(getattr(player, "show_hud", None)):
                 player.show_hud({"id": "focus", "kind": "info", "title": "ODAK MODU", "icon": "◔",
                                  "value": "BİTTİ", "detail": "kapatıldı", "state": "ok"})
             return "Odak modu kapatıldı." if done else "Zaten açık bir odak yoktu."
         if act != "start":                                    # a step it does not have starts nothing
-            return "start, status ya da stop."
+            return "start, status, stop ya da stats."
         kit.cancel(SOURCE, st.get("shared", []))
         task = str(p.get("task") or "").strip()[:80]
         phases = plan(p.get("minutes") or 25, p.get("break_minutes"), p.get("cycles") or 1, now, task)
         shared = [x for x in (kit.say_at(ph["at"], ph["text"], SOURCE) for ph in phases) if x]
-        log = (st.get("log") or [])[-200:] + [{"start": now, "end": phases[-1]["at"], "task": task}]
+        log = (st.get("log") or [])[-200:] + [{"start": now, "end": phases[-1]["at"], "task": task, "spans": _spans(p.get("minutes") or 25, phases)}]
         kit.save(STATE, {"phases": phases, "shared": shared, "task": task, "log": log})
         kit.log(player, f"Odak modu: {len(phases)} aşama, bitiş {time.strftime('%H:%M', time.localtime(phases[-1]['at']))}")
         mins = round((phases[0]["at"] - now) / 60)

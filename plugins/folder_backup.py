@@ -5,14 +5,14 @@ PLUGIN = {
     "name": "folder_backup",
     "description": (
         "Proje klasörünün o anki hâlini tarihli yedek olarak saklar: 'villa klasörünü yedekle' → now; 'her gün yedekle' → daily; 'günlük yedeği bırak' → daily_off; "
-        "'hangi yedekler var' → list; 'dünkü hâlini geri getir', 'silinen planı yedekten çıkar' → restore (date, file). Geri getirme klasörün üstüne yazmaz, yanına koyar. "
+        "'hangi yedekler var' → list; 'dünden beri klasörde ne değişti', 'hangi dosya silinmiş' → changes (date); 'dünkü hâlini geri getir', 'silinen planı yedekten çıkar' → restore (date, file). Geri getirme klasörün üstüne yazmaz, yanına koyar. "
         "to: başka disk ya da klasör (USB, OneDrive). Tek bir işlemi geri almak için undo."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "now | daily | daily_off | list | restore"},
+        "action": {"type": "STRING", "description": "now | daily | daily_off | list | changes | restore"},
         "folder": {"type": "STRING", "description": "Klasörün adı ya da yolu"},
         "to": {"type": "STRING", "description": "now / daily: yedeğin konacağı disk ya da klasör (boş: Belgeler)"},
-        "date": {"type": "STRING", "description": "restore: hangi günün hâli, YYYY-AA-GG (boş: en yenisi)"},
+        "date": {"type": "STRING", "description": "restore / changes: hangi günün hâli, YYYY-AA-GG (boş: en yenisi)"},
         "file": {"type": "STRING", "description": "restore: yalnız bu dosya"},
     }, "required": ["action"]},
 }
@@ -35,8 +35,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         def text(key):
             return str(p.get(key) if p.get(key) is not None else "").strip().replace("\x00", "")[:300]
         action = text("action").lower() or "list"
-        if action not in ("now", "daily", "daily_off", "list", "restore"):
-            return "now, daily, daily_off, list ya da restore."
+        if action not in ("now", "daily", "daily_off", "list", "changes", "restore"):
+            return "now, daily, daily_off, list, changes ya da restore."
         every = fb.watched()
         if action == "list" and not text("folder"):
             lines = [f"{Path(w['folder']).name}: her gün" + (f", son deneme olmadı ({w['failed']})" if w.get("failed") else "")
@@ -62,7 +62,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 found = False
             if not found:
                 return "Yedeğin konacağı yeri bulamadım; disk takılı mı? Tam yolunu söyle (örneğin E:\\Yedek)."
-        if action in ("list", "restore"):
+        if action in ("list", "changes", "restore"):
             items = fb.backups(folder, to)
             if not items:
                 return f"{folder.name} için yedek yok."
@@ -74,6 +74,22 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             chosen = fb.choose(items, day.isoformat() if isinstance(day, date) else "")
             if chosen is None:
                 return f"O günden önce yedek yok; en eskisi {fb.when(items[-1])}."
+            if action == "changes":
+                if not folder.is_dir():
+                    return f"{folder.name} klasörü artık yok; istersen {fb.when(chosen)} yedeğini geri getireyim."
+                try:
+                    diff = fb.changes(folder, chosen)
+                except fb.BackupError as exc:
+                    return f"Karşılaştıramadım: {exc}."
+                except (OSError, zipfile.BadZipFile):
+                    return f"{fb.when(chosen)} yedeği açılamadı; başka bir günü deneyebilirim."
+                rows = [f"{word}: {len(diff[k])} — " + ", ".join(diff[k][:12]) + (f" ve {len(diff[k]) - 12} dosya daha" if len(diff[k]) > 12 else "") for k, word in (("changed", "Değişen"), ("new", "Yeni"), ("gone", "Artık olmayan")) if diff[k]]
+                if not rows:
+                    return f"{folder.name} klasöründe {fb.when(chosen)} yedeğinden beri değişen bir şey yok."
+                said = f"{folder.name}, {fb.when(chosen)} yedeğine göre:\n" + "\n".join(rows)
+                if player and hasattr(player, "show_content"):
+                    player.show_content("KLASÖRDE DEĞİŞENLER", said)
+                return said
             try:
                 target, n = fb.restore(folder, chosen, text("file"))
             except fb.BackupError as exc:

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-315 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+322 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -39,6 +39,7 @@
 - Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
 - Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
+- Eski toplantılarda arama: hangi gün, ne konuşulmuş — `meeting_notes/find`
 - MCP bağlantıları: başka programların araçları, ekranda onayla — `mcp_servers/add, mcp_servers/list, mcp_servers/call, mcp_servers/trust, mcp_servers/remove`
 - Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
@@ -106,6 +107,7 @@
 - Yapılacağa gün ve önem: önemli ve günü yakın olan üstte (telefonda da) — `todo_list/mark`
 - Adı olan ayrı listeler (alışveriş, okul…): işlere karışmaz, telefonda da aynı — `todo_list/clear`
 - Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
+- Teslimi erteleme, öne alma, listeden çıkarma (telefonda da) — `deadlines/move, deadlines/remove`
 - Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
 - Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider
 - Ajanda: gün, hafta, erteleme — `background_tasks/agenda_day, background_tasks/agenda_reschedule`
@@ -158,6 +160,7 @@
 - Açamadığı dosyayı tanıma: Revit, SketchUp, ArchiCAD, DWG… sürümü, içindeki küçük resim ve gönderenden ne isteneceği; uydurmaz
 - Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
 - Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
+- Yedeğe göre klasörde ne değişti: değişen, yeni, silinen dosya — `folder_backup/changes`
 - Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
 - Arşivler: zip, tar, 7z, rar — Türkçe dosya adları, parola, kendi klasörüne; dışarı kaçmak isteyen açılmaz — `file_processor/extract`
@@ -188,6 +191,7 @@
 
 ## M. Akıllı ev
 - Home Assistant: ışık, priz, klima, perde, sahne — `smart_home/scene, smart_home/set`
+- Evden çıkarken ve yatarken kontrol: açık kalan, kilitsiz, cevap vermeyen — `smart_home/check`
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
 - WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
@@ -239,6 +243,7 @@
 
 ## T. Blender ile 3D
 - Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
+- Gölge çalışması: istenen gün ve saatte, o şehrin güneşiyle, arsanın kuzeyine göre — `blender_studio/shadows`
 - Geri al / yinele, canlı Blender — `blender_studio/undo, blender_studio/redo`
 - Blender kılavuzunu öğrenme, öğrendiğini anlatma — `blender_studio/learn_all, blender_studio/lessons`
 - GLB dışa aktarma, animasyon — `blender_studio/glb, blender_studio/animation`
@@ -268,6 +273,7 @@
 - Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
 - Gelen modelde duvar ve kapıların yangın dayanımı, dış / iç, taşıyıcı ve U değeri; tesisat, donatı ve profil sayısı — `ifc_model/report`
 - Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
+- Ölçülen mekânların boyası, zemin kaplaması ve süpürgeliği (telefonda da) — `survey/materials`
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
 - Şantiye raporunda her günün ölçülmüş havası — `site_diary/report`
 - İş programı: tatilleri atlayan günler, hangi gecikme bitişi kaydırır, Excel çubuk çizelgesi — `work_plan/make, work_plan/delay, work_plan/excel`
@@ -332,6 +338,7 @@
 ## AA. Medya ve eğlence
 - Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
+- Haftanın odak süresi, işlere göre — `focus_mode/stats`
 
 ## AB. Diğer araçlar
 - Uçuş arama — `flight_finder`

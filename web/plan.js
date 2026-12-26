@@ -126,9 +126,14 @@
     count.tic = Math.max(...opens.map(o => opens.filter(x => x === o).length));
     return Object.keys(HABITS).filter(k => count[k] >= Math.max(k === 'tic' ? 3 : 2, last.length * ({ offer: .6, tic: .35 }[k] || .2)));
   }
+  // paint, floor and skirting for the measured rooms: core/survey.py materials, same sums
+  function materials(rows, cover = 10, coats = 2, waste = 10) {
+    const sum = k => rows.reduce((t, r) => t + r[k], 0), area = sum('area'), walls = sum('walls'), half = n => Math.ceil(n * 2 - 1e-9) / 2;
+    return { walls, ceilings: area, wall_paint: half(walls * coats / cover), ceiling_paint: half(area * coats / cover), floor: Math.ceil(area * (1 + waste / 100) * 10 - 1e-6) / 10, skirting: Math.ceil(sum('around') * 1.05 - 1e-6) };
+  }
   const RULE = 'Use this silently to shape what you say: the length, the tone, what you offer, what you leave out. Bring up at most one ' +
     'of these, only when it helps right now, in your own words; never read it out as a list, never mention that you were given it.';
-  const api = { parseDay, left, sayDay, dues, dueWarning, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, habits, review, nowFacts, RULE };
+  const api = { parseDay, left, sayDay, dues, dueWarning, planOf, siteKey, siteValue, siteRows, siteText, num, roomKey, roomValue, rooms, roomText, materials, habits, review, nowFacts, RULE };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const F = root.FRIDAY; if (!F) return;
@@ -155,13 +160,22 @@
       const old = (items.find(e => fold(e[0]) === fold(name)) || [name])[0];
       await put(DUE + old, iso(day)); F.renderHud(); return `Yazıldı: ${old} teslimi ${sayDay(day)}, ${left(day, today)}.`;
     }
-    if (!['list', 'plan', 'done'].includes(act)) return 'add, list, plan ya da done.';
+    if (!['list', 'plan', 'move', 'done', 'remove'].includes(act)) return 'add, list, plan, move, done ya da remove.';
     if (!items.length) return 'Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim.';
     if (act === 'list') { open('due'); return items.map(([n, d]) => `${n}: ${sayDay(d)} — ${left(d, today)}`).join('\n'); }
     const names = root.FridayTurkish.find(name, items.map(e => e[0])), hits = fold(name) ? items.filter(e => names.includes(e[0])) : items;
     if (!hits.length) return `Bu adla bir teslim bulamadım. Kayıtlı olanlar: ${items.map(e => e[0]).join(', ')}.`;
     if (hits.length > 1) return `Hangisi? ${hits.map(e => e[0]).join(', ')}.`;
     const [hit, day] = hits[0];
+    if (act === 'move') {
+      const by = parseInt(a.days, 10) || 0, to = parseDay(a.date) ?? (by && Math.abs(by) <= 1500 ? day + by * DAY : null);
+      if (to == null) return `${hit} teslimi ${sayDay(day)}. Hangi güne alayım, ya da kaç gün kaydı?`;
+      if (to < today) return `${sayDay(to)} geçmiş bir gün; ${hit} teslimi ${sayDay(day)} olarak kaldı.`;
+      if (to === day) return `${hit} teslimi zaten ${sayDay(day)}.`;
+      await put(DUE + hit, iso(to)); F.renderHud(); const gap = Math.round((to - day) / DAY);
+      return `${hit} teslimi ${sayDay(day)} yerine ${sayDay(to)}: ${Math.abs(gap)} gün ${gap > 0 ? 'ertelendi' : 'öne alındı'}, ${left(to, today)}.`;
+    }
+    if (act === 'remove') { await drop(DUE + hit); F.renderHud(); return `${hit} teslimi (${sayDay(day)}) listeden çıktı.`; }
     if (act === 'done') { await drop(DUE + hit); F.renderHud(); return `${hit} teslim edildi olarak listeden çıktı.`; }
     const steps = planOf(day, today);
     if (!steps.length) return `${hit}: ${left(day, today)}. Araya aşama koyacak gün yok; önce olmazsa olmaz paftaları bitirmek gerekir.`;
@@ -197,23 +211,30 @@
       await put(roomKey(head, old.room || room), roomValue(w, l, h, gap, a.note || old.note));
       return `${room} yazıldı: ${m2(w)} × ${m2(l)} m, h ${m2(h)}; ${m2(w * l)} m².`;
     }
-    if (!['list', 'excel', 'dxf', 'plan', 'remove'].includes(act)) return 'add, list, excel, dxf, plan ya da remove.';
+    if (!['list', 'materials', 'excel', 'dxf', 'plan', 'remove'].includes(act)) return 'add, list, materials, excel, dxf, plan ya da remove.';
     if (project) rows = rows.filter(r => fold(r.project).includes(fold(project)));
     if (!rows.length) return 'Kayıtlı ölçü yok. Mekânı, enini, boyunu ve tavan yüksekliğini söyle; yazayım.';
     if (act === 'remove') { const hits = rows.filter(r => room && fold(r.room) === fold(room));
       if (hits.length !== 1) return `Hangisi? ${(hits.length ? hits : rows).map(r => r.project + ' / ' + r.room).join(', ')}.`;
       await drop(roomKey(hits[0].project, hits[0].room)); return `${hits[0].room} ölçüsü silindi.`; }
     if (act === 'list') { open('room'); return roomText(rows); }
+    if (act === 'materials') {
+      const some = room ? rows.filter(r => fold(r.room) === fold(room)) : rows; if (!some.length) return `'${room}' ölçülmemiş; ölçüsünü söylersen hesaplarım.`;
+      const m = materials(some), bare = some.filter(r => !r.openings).map(r => r.room);
+      return `${some.length === 1 ? some[0].room : some.length + ' mekân'} için malzeme:\nDuvar boyası: ${m2(m.walls)} m², 2 kat → ${m2(m.wall_paint)} litre\nTavan boyası: ${m2(m.ceilings)} m² → ${m2(m.ceiling_paint)} litre\n`
+        + `Zemin kaplaması: %10 fireyle ${m2(m.floor)} m²\nSüpürgelik: %5 fireyle ${m.skirting} m (kapı boşlukları düşülmedi)\n1 litre boya tek katta 10 m² sayıldı.`
+        + (bare.length ? `\n${bare.slice(0, 4).join(', ')} için kapı ve pencere alanı girilmemiş; duvar boyası bu yüzden fazla çıkar.` : '');
+    }
     const heads = [...new Set(rows.map(r => r.project))]; if (heads.length > 1) return `Hangi proje? ${heads.join(', ')}.`;
     return await F.queueToPc({ excel: `${heads[0]} rölöve ölçülerinin metrajını Excel yap`, dxf: `${heads[0]} rölöve ölçülerini DXF yap`, plan: `${heads[0]} rölöve ölçülerinden plan çiz` }[act]);
   }
   const props = o => ({ type: 'OBJECT', properties: Object.fromEntries(Object.entries(o).map(([k, d]) => [k, { type: k === 'days' ? 'INTEGER' : ['width', 'length', 'height', 'openings'].includes(k) ? 'NUMBER' : 'STRING', description: d }])), required: ['action'] });
-  F.tool({ name: 'deadlines', description: "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'neye kaç gün kaldı' → list; 'plan çıkar' → plan; 'villayı teslim ettim' → done.",
-    parameters: props({ action: 'add | list | plan | done', name: 'neyin teslimi', date: "add: YYYY-MM-DD ('haftaya cuma' gibi sözü sen hesapla)" }) }, deadlineTool);
+  F.tool({ name: 'deadlines', description: "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'neye kaç gün kaldı' → list; 'plan çıkar' → plan; 'bir hafta ertelendi' → move (days, öne alındıysa eksi; ya da date); 'villayı teslim ettim' → done; 'o iş iptal' → remove.",
+    parameters: props({ action: 'add | list | plan | move | done | remove', name: 'neyin teslimi', date: "add / move: YYYY-MM-DD ('haftaya cuma' gibi sözü sen hesapla)", days: 'move: kaç gün' }) }, deadlineTool);
   F.tool({ name: 'site_diary', description: "Şantiye defteri: 'şantiye notu: …' → add; 'şantiyede ne oldu' → list; 'şantiye raporu / Word yap' → report (laptop yazar); 'son notu sil' → undo. Notta kullanıcının sözlerini koru.",
     parameters: props({ action: 'add | list | report | undo', text: 'add: not', kind: 'iş | sorun | karar | ölçü | teslimat', project: 'hangi proje', days: 'list/report: son kaç gün, varsayılan 7' }) }, siteTool);
-  F.tool({ name: 'survey', description: "Rölöve / mekân ölçüleri: 'salon 4,20'ye 3,60, tavan 2,80' → add; 'toplam kaç metrekare' → list; 'metrajı Excel yap' → excel, 'DXF yap' → dxf, 'plan çiz' → plan (laptop yapar); remove. Söylenmeyen ölçüyü sor, uydurma.",
-    parameters: props({ action: 'add | list | excel | dxf | plan | remove', room: 'mekân', project: 'hangi yapı', width: 'en, m', length: 'boy, m', height: 'tavan, m', openings: 'kapı+pencere alanı, m²', note: 'kısa not' }) }, surveyTool);
+  F.tool({ name: 'survey', description: "Rölöve / mekân ölçüleri: 'salon 4,20'ye 3,60, tavan 2,80' → add; 'toplam kaç metrekare' → list; 'boya, seramik ne kadar gider' → materials; 'metrajı Excel yap' → excel, 'DXF yap' → dxf, 'plan çiz' → plan (laptop yapar); remove. Söylenmeyen ölçüyü sor, uydurma.",
+    parameters: props({ action: 'add | list | materials | excel | dxf | plan | remove', room: 'mekân', project: 'hangi yapı', width: 'en, m', length: 'boy, m', height: 'tavan, m', openings: 'kapı+pencere alanı, m²', note: 'kısa not' }) }, surveyTool);
 
   let shown = '', open = () => {};
   if (F.selftest || F.kind === 'watch') return;

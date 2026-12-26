@@ -87,6 +87,16 @@ def brief(rows: list[dict]) -> str:
             + f". Toplam {tr(sum(r['area'] for r in rows))} m². Mekânların birbirine göre yeri ölçülmedi.")
 
 
+COVER, COATS, TILE_WASTE, SKIRT_WASTE = 10.0, 2, 10.0, 5.0            # m² of one coat from a litre; coats; per cent
+
+
+def materials(rows: list[dict], cover: float = COVER, coats: int = COATS, waste: float = TILE_WASTE) -> dict:
+    """What the measured rooms need: paint for the net walls and the ceilings, floor covering and skirting with waste."""
+    area, walls, around = (sum(r[k] for r in rows) for k in ("area", "walls", "around"))
+    return {"walls": round(walls, 2), "ceilings": round(area, 2), "wall_paint": math.ceil(walls * coats / cover * 2 - 1e-9) / 2, "ceiling_paint": math.ceil(area * coats / cover * 2 - 1e-9) / 2,
+            "floor": math.ceil(area * (1 + waste / 100) * 10 - 1e-6) / 10, "skirting": math.ceil(around * (1 + SKIRT_WASTE / 100) - 1e-6)}
+
+
 def _free(folder: Path, stem: str, ext: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path, n = folder / f"{stem}{ext}", 2
