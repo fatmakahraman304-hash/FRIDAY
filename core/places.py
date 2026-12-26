@@ -1,256 +1,131 @@
-"""Where the user's own folders really are, and which folder or file a spoken name means.
+"""What is around a place, how high it lies and which way the ground falls. OpenStreetMap (Overpass) and Open-Meteo's height service; free, no key.
 
-On Windows OneDrive often moves Desktop and Documents ("OneDrive\\Masaüstü"); the old "C:\\Users\\x\\Desktop" then stands
-empty, and looking there finds nothing. And people say "masaüstü", "indirilenler", "villa projesi klasörü", "kat planı":
-one reading of these for every tool.
+"Mağusa'da eczane", "ofisin yakınında nalbur", "arsanın eğimi ne tarafa". What nobody has drawn into OpenStreetMap is not found; that is said.
 """
 from __future__ import annotations
 
-import os
-import platform
-import re
-import time
-from functools import lru_cache
-from pathlib import Path
+import json
+import math
+import threading
+import urllib.parse
+import urllib.request
 
-from core import turkish
+from core.world_live import km
 
-# kind: (English name on disk, Windows' own id, XDG name, what people call it)
-_KINDS = {
-    "desktop": ("Desktop", "B4BFCC3A-DB2C-424C-B029-7FE99A87C641", "XDG_DESKTOP_DIR", ("desktop", "masaustu", "masa ustu")),
-    "documents": ("Documents", "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "XDG_DOCUMENTS_DIR", ("documents", "belgeler", "belgelerim", "dokumanlar", "my documents")),
-    "downloads": ("Downloads", "374DE290-123F-4565-9164-39C4925E467B", "XDG_DOWNLOAD_DIR", ("downloads", "indirilenler", "indirmeler", "indirilen dosyalar")),
-    "pictures": ("Pictures", "33E28130-4E1E-4676-835A-98395C3BC3BB", "XDG_PICTURES_DIR", ("pictures", "resimler", "resimlerim", "fotograflar", "gorseller")),
-    "music": ("Music", "4BD8D571-6D19-48D3-BE97-422220080E43", "XDG_MUSIC_DIR", ("music", "muzik", "muzikler", "muziklerim")),
-    "videos": ("Videos", "18989B1D-99B5-455B-841C-AB7C74E4DDFC", "XDG_VIDEOS_DIR", ("videos", "videolar", "videolarim")),
+# word: (its name, OSM tags; any of them)
+KINDS = {
+    "eczane": ("eczane", ("amenity=pharmacy",)), "hastane": ("hastane", ("amenity=hospital", "amenity=clinic")), "doktor": ("doktor", ("amenity=doctors", "amenity=clinic")), "dis": ("diş hekimi", ("amenity=dentist",)),
+    "veteriner": ("veteriner", ("amenity=veterinary",)), "benzin": ("benzin istasyonu", ("amenity=fuel",)), "sarj": ("elektrikli araç şarjı", ("amenity=charging_station",)), "otopark": ("otopark", ("amenity=parking",)),
+    "market": ("market", ("shop=supermarket", "shop=convenience")), "firin": ("fırın", ("shop=bakery",)), "atm": ("ATM", ("amenity=atm", "amenity=bank")), "banka": ("banka", ("amenity=bank",)),
+    "kafe": ("kafe", ("amenity=cafe",)), "restoran": ("restoran", ("amenity=restaurant",)), "yemek": ("yemek yeri", ("amenity=restaurant", "amenity=fast_food")), "otel": ("otel", ("tourism=hotel", "tourism=guest_house")),
+    "nalbur": ("nalbur / yapı market", ("shop=hardware", "shop=doityourself", "shop=trade")), "kirtasiye": ("kırtasiye", ("shop=stationery",)), "baski": ("baskı ve ozalit", ("shop=copyshop", "craft=printer")),
+    "polis": ("polis", ("amenity=police",)), "itfaiye": ("itfaiye", ("amenity=fire_station",)), "okul": ("okul", ("amenity=school",)), "universite": ("üniversite", ("amenity=university",)), "park": ("park", ("leisure=park",)),
+    "cami": ("cami", ("amenity=place_of_worship",)), "durak": ("otobüs durağı", ("highway=bus_stop",)), "posta": ("postane", ("amenity=post_office",)), "kargo": ("kargo", ("amenity=post_office", "office=courier")),
+    "spor": ("spor salonu", ("leisure=fitness_centre", "leisure=sports_centre")), "berber": ("berber / kuaför", ("shop=hairdresser",)), "belediye": ("belediye", ("amenity=townhall",)), "noter": ("noter", ("office=notary",)),
+    "lastik": ("lastikçi", ("shop=tyres",)), "tamir": ("oto tamir", ("shop=car_repair",)), "muze": ("müze", ("tourism=museum",)), "plaj": ("plaj", ("natural=beach",)),
 }
-_PROFILE = "5E6C858F-0E22-4760-9AFE-EA3317B67173"
-_NOT_THE_USERS = {"node_modules", "appdata", "__pycache__", "$recycle.bin", "windows", "programdata", "site-packages", "venv"}
+_ALIAS = {"petrol": "benzin", "akaryakit": "benzin", "bankamatik": "atm", "yapi market": "nalbur", "hirdavat": "nalbur", "ozalit": "baski", "fotokopi": "baski", "kuafor": "berber", "lokanta": "restoran", "supermarket": "market",
+          "bakkal": "market", "klinik": "hastane", "saglik ocagi": "hastane", "ptt": "posta", "kahve": "kafe", "acil": "hastane", "sanayi": "tamir", "gym": "spor", "bus": "durak", "otobus": "durak", "pharmacy": "eczane"}
+SERVERS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+_found: list[dict] = []
+_lock = threading.Lock()
 
 
-@lru_cache(maxsize=16)
-def _windows(folder_id: str) -> str:
-    """Windows' own answer (it follows OneDrive and a move to another disk); "" when it gives none."""
-    if platform.system() != "Windows":
-        return ""
-    try:
-        import ctypes
-        import uuid
-        raw = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(folder_id).bytes_le)
-        out = ctypes.c_wchar_p()
-        ask = ctypes.windll.shell32.SHGetKnownFolderPath
-        ask.argtypes, ask.restype = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)], ctypes.c_long
-        got = str(out.value or "") if ask(ctypes.byref(raw), 0, None, ctypes.byref(out)) == 0 else ""
-        ctypes.windll.ole32.CoTaskMemFree(out)
-        return got
-    except (AttributeError, OSError, ValueError, TypeError):
-        return ""
+def kind_of(said: str) -> str:
+    from core.turkish import alike, fold
+    t = fold(said)
+    for w in sorted([*KINDS, *_ALIAS], key=len, reverse=True):
+        if any(p == w or p.startswith(w) and len(w) > 3 or alike(p, w) for p in t.split()) or " " in w and w in t:
+            return _ALIAS.get(w, w)
+    return ""
 
 
-def known(kind: str) -> Path:
-    """The real Desktop, Documents, Downloads, Pictures, Music or Videos folder."""
-    name, folder_id, xdg, _said = _KINDS[kind]
-    home, system = Path.home(), platform.system()
-    if system == "Windows" and _same(_windows(_PROFILE), home):           # another home (a trial's own folder) has its own Desktop
-        got = _windows(folder_id)
-        if got and Path(got).is_dir():
-            return Path(got)
-    if system == "Linux":
-        got = os.environ.get(xdg, "")
-        if got and Path(got).is_dir():
-            return Path(got)
-    if not (home / name).is_dir() and system == "Windows":
-        for other in (home / "OneDrive" / name,):
-            if other.is_dir():
-                return other
-    return home / name
+def last() -> list[dict]:
+    with _lock:
+        return [dict(r) for r in _found]
 
 
-def all_known() -> list[Path]:
-    return [known(kind) for kind in _KINDS]
+def _ask(query: str) -> dict:
+    from core import tls
+    problem = None
+    for url in SERVERS:
+        try:
+            req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": query}).encode(), headers={"User-Agent": "FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/FRIDAY)"})
+            with urllib.request.urlopen(req, timeout=25, context=tls.context()) as r:
+                js = json.loads(r.read(6_000_000))
+            if isinstance(js, dict) and isinstance(js.get("elements"), list):
+                return js
+        except Exception as exc:                            # noqa: BLE001 - the second server may answer
+            problem = exc
+    raise problem or OSError("Overpass")
 
 
-def _same(a, b) -> bool:
-    try:
-        return bool(a) and Path(a).resolve() == Path(b).resolve()
-    except OSError:
-        return False
-
-
-def kind_of(text: str) -> str:
-    """"masaüstü" → desktop, "indirilenler klasörü" → downloads, "home" → home; "" for any other word."""
-    said = turkish.fold(text).strip(" .\"'")
-    for tail in (" klasoru", " klasorum", " klasorunde", " klasorune", " klasorundeki", " folder"):
-        said = said.removesuffix(tail)
-    if said in ("home", "ev", "kullanici", "kullanici klasoru", "~"):
-        return "home"
-    return next((kind for kind, (_n, _i, _x, words) in _KINDS.items() if said in words or any(turkish.alike(said, w) for w in words)), "")
-
-
-def shortcut(text: str) -> Path | None:
-    kind = kind_of(text)
-    return Path.home() if kind == "home" else known(kind) if kind else None
-
-
-def path(text: str) -> Path:
-    """A path the way it was given: absolute, "masaüstü/teslim/plan.pdf", or a shortcut."""
-    raw = str(text or "").replace("\x00", "").strip().strip("\"'")
-    whole = shortcut(raw)
-    if whole:
-        return whole
-    head, sep, rest = raw.replace("\\", "/").partition("/")
-    base = shortcut(head) if sep and head else None
-    if base:
-        return base / rest.strip("/") if rest.strip("/") else base
-    return Path(raw).expanduser()
-
-
-def _bases() -> list[Path]:
-    out = []
-    for kind in ("documents", "desktop", "downloads", "pictures"):
-        p = known(kind)
-        if p.is_dir() and p not in out:
-            out.append(p)
-    return out
-
-
-def _tree(bases, depth: int, seconds: float):
-    """(folder, its folders, its files), nearest first, until the time is up."""
-    ends = time.monotonic() + seconds
-    level = [Path(b) for b in bases]
-    for _ in range(depth + 1):
-        below = []
-        for folder in level:
-            if time.monotonic() > ends:
-                return
+def nearby(kind: str, lat: float, lon: float, within: float = 3.0) -> list[dict]:
+    """The nearest first, each with name, km, and what is known of it. Widens once when there is nothing close."""
+    name, tags = KINDS[kind]
+    for reach in (within, within * 5):
+        parts = "".join(f'nwr[{t.split("=")[0]}="{t.split("=")[1]}"](around:{int(reach * 1000)},{lat:.6f},{lon:.6f});' for t in tags)
+        js = _ask(f"[out:json][timeout:20];({parts});out center tags 200;")
+        rows, seen = [], set()
+        for e in js["elements"]:
+            at, t = (e.get("center") or e), e.get("tags") or {}
             try:
-                with os.scandir(folder) as it:
-                    rows = [(e.name, e.is_dir(follow_symlinks=False)) for e in it]
-            except OSError:
+                y, x = float(at["lat"]), float(at["lon"])
+            except (KeyError, TypeError, ValueError):
                 continue
-            dirs = sorted(n for n, d in rows if d and n.lower() not in _NOT_THE_USERS and not n.startswith((".", "$")))
-            yield folder, dirs, sorted(n for n, d in rows if not d)
-            below += [folder / d for d in dirs]
-        level = below
+            title = str(t.get("name:tr") or t.get("name") or t.get("brand") or t.get("operator") or name.capitalize())[:80]
+            key = (title, round(y, 3), round(x, 3))
+            if key in seen or not (abs(y) <= 90 and abs(x) <= 180) or kind == "cami" and t.get("religion") not in (None, "muslim"):
+                continue
+            seen.add(key)
+            d = km(lat, lon, y, x)
+            street = " ".join(v for v in (t.get("addr:street"), t.get("addr:housenumber")) if v)
+            lines = [f"{far(d)} uzakta"] + [f"{label}{v}"[:120] for label, v in (("", street), ("saat: ", t.get("opening_hours")), ("tel: ", t.get("phone") or t.get("contact:phone"))) if v]
+            rows.append({"id": f"{e.get('type', 'n')}{e.get('id')}", "lat": y, "lon": x, "title": title, "km": d, "lines": lines})
+        if rows:
+            rows.sort(key=lambda r: r["km"])
+            with _lock:
+                _found[:] = rows[:40]
+            return rows
+    return []
 
 
-def folder(name: str, depth: int = 3, seconds: float = 4.0) -> tuple[Path | None, list[Path]]:
-    """(the folder meant, []) or (None, the ones it could be). "villa projesi" is found inside Documents, Desktop, Downloads."""
-    p = path(name)
-    if p.is_absolute():
-        return (p, []) if p.is_dir() else (None, [])
-    said = turkish.fold(name)
-    for tail in (" klasoru", " klasorunde", " klasorune", " klasor", " folder"):
-        said = said.removesuffix(tail)
-    if not said or said == "." or "/" in said or "\\" in said:
-        hit = next((b / p for b in (*_bases(), Path.home()) if str(p) not in (".", "") and (b / p).is_dir()), None)
-        return hit, []
-    exact, near = [], []
-    for at, dirs, _files in _tree(_bases(), depth, seconds):
-        for d in dirs:
-            if turkish.fold(d) == said:
-                exact.append(at / d)
-            elif turkish.find(said, [d]):
-                near.append(at / d)
-        if exact:
-            break
-    pool = exact or near
-    if len(pool) == 1:
-        return pool[0], []
-    return (None, pool[:6])
+def far(d: float) -> str:
+    return f"{round(d * 100) * 10} m" if d < 1 else f"{d:.1f} km".replace(".", ",")
 
 
-_NO_NAME = {"dosya", "belge", "evrak", "olan", "bir", "su", "bu", "o", "benim", "bizim", "adli", "isimli", "icindeki", "klasoru", "klasorundeki", "klasorundaki", "ve", "ile"}
-_ORDER = {"birinci": "1", "ikinci": "2", "ucuncu": "3", "dorduncu": "4", "besinci": "5", "altinci": "6"}
+def told(kind: str, rows: list[dict], place: str) -> str:
+    name = KINDS[kind][0]
+    if not rows:
+        return f"{place} çevresinde haritada kayıtlı {name} yok. OpenStreetMap'te eksik olabilir; web'de aramayı öner."
+    return f"{place} çevresinde en yakın {name}:\n" + "\n".join(f"- {r['title']}, {', '.join(r['lines'])}" for r in rows[:6]) + (
+        "\nNöbetçi eczane bilgisi haritada yok; o gün için web'de ara." if kind == "eczane" else "") + "\nUzaklık kuş uçuşu."
 
 
-def _tokens(text: str) -> list[str]:
-    return [t for t in re.split(r"[\s_\-.,()\[\]]+", turkish.fold(text)) if t]
+SIDES = ("kuzeye", "kuzeydoğuya", "doğuya", "güneydoğuya", "güneye", "güneybatıya", "batıya", "kuzeybatıya")
 
 
-def _asked(name: str) -> tuple[list[str], bool]:
-    """(the words that name it without their endings, was the newest one meant?): "villa projesindeki planın son hali" → villa, projesi, plani + newest."""
-    t = re.sub(r"['’][^\W\d]+", "", turkish.fold(name))
-    newest = bool(re.search(r"\b(?:en son|son hali\w*|en (?:yeni|guncel)\w*(?: hal\w*| surum\w*)?|son indir\w*|son kaydet\w*)\b", t))
-    t = re.sub(r"\b(?:en son|son hali\w*|en (?:yeni|guncel)\w*(?: hal\w*| surum\w*)?|(?:son )?(?:indir|kaydet)dig\w*)\b", " ", t)
-    words = [_ORDER.get(w, w) for w in (re.sub(r"(?<=\w{3})n?d[ae]ki$", "", w) for w in _tokens(t))]
-    return [w for w in words if w not in _NO_NAME and not any(turkish.alike(w, x) for x in ("dosya", "belge", "klasor"))], newest
+def ground(lat: float, lon: float, reach: float = 100.0) -> dict:
+    """Height of the point, and the plane through nine heights around it: how steep, falling which way. The service's own grid is about 90 m."""
+    from core import open_data
+    dy, dx = reach / 111_200, reach / (111_200 * max(.05, math.cos(math.radians(lat))))
+    grid = [(j, i) for j in (-1, 0, 1) for i in (-1, 0, 1)]
+    js = open_data._get("https://api.open-meteo.com/v1/elevation?" + urllib.parse.urlencode({"latitude": ",".join(f"{lat + j * dy:.6f}" for j, _i in grid), "longitude": ",".join(f"{lon + i * dx:.6f}" for _j, i in grid)}))
+    z = [float(v) for v in js["elevation"]]
+    if len(z) != 9 or not all(math.isfinite(v) for v in z):
+        raise open_data.BadAnswer(open_data.BadAnswer.TEXT)
+    east = sum(v * i for v, (_j, i) in zip(z, grid)) / 6 / reach
+    north = sum(v * j for v, (j, _i) in zip(z, grid)) / 6 / reach
+    slope = math.hypot(east, north) * 100
+    return {"height": z[4], "slope": slope, "falls": math.degrees(math.atan2(-east, -north)) % 360, "low": min(z), "high": max(z), "reach": reach}
 
 
-def file(name: str, where: Path | None = None, depth: int = 4, seconds: float = 5.0) -> tuple[Path | None, list[Path]]:
-    """(the file meant, []) or (None, the ones it could be). The ending may be left out; every said word must be in the name
-    or in the folders it stands in."""
-    p = path(name)
-    if p.is_absolute():
-        if p.is_file():
-            return p, []
-        where, name = where or (p.parent if p.parent.is_dir() else None), p.name
-        depth = 0 if where == p.parent else depth
-    said = turkish.fold(name)
-    words = said.replace("_", " ").replace("-", " ").split()
-    if not words:
-        return None, []
-    exact, stem, near = [], [], []
-    for at, _dirs, files in _tree([where] if where else _bases(), depth, seconds):
-        for f in files:
-            low = turkish.fold(f)
-            if low == said:
-                exact.append(at / f)
-            elif turkish.fold(Path(f).stem) == said:
-                stem.append(at / f)
-            elif all(w in low.replace("_", " ").replace("-", " ") for w in words):
-                near.append(at / f)
-        if exact:
-            break
-    pool = exact or stem or near
-    if not pool:                                          # with its endings, or with the folder it stands in: "villa projesindeki kesiti"
-        bases, (words, newest) = [where] if where else _bases(), _asked(name)
-        fits = lambda ws, ts: bool(ws) and all(any(turkish.alike(w, t) for t in ts) for w in ws)                       # noqa: E731
-        for at, _dirs, files in _tree(bases, depth, seconds) if words else ():
-            above = _tokens(" ".join(next((at.relative_to(b).parts for b in bases if at.is_relative_to(b)), ())))
-            pool += [at / f for f in files if fits(words, _tokens(f) + above) and any(turkish.alike(w, t) for w in words for t in _tokens(f))]
-        if newest and pool:
-            pool = [max(pool, key=lambda q: q.stat().st_mtime if q.exists() else 0)]
-    if len(pool) == 1:
-        return pool[0], []
-    return None, sorted(pool, key=lambda q: -q.stat().st_mtime if q.exists() else 0)[:6]
-
-
-def ours() -> Path:
-    """The folder FRIDAY's own results go into ("Belgeler/FRIDAY"): the one already in use, else in the real Documents."""
-    old = Path.home() / "Documents"
-    return (old if (old / "FRIDAY").is_dir() else known("documents")) / "FRIDAY"
-
-
-def read_text(p: Path) -> str:
-    """A text file's words, also when an older Turkish program wrote it (Windows-1254): letters are not dropped."""
-    raw = Path(p).read_bytes()
-    kind = encoding_of(raw)
-    return raw.decode("utf-8-sig" if kind == "utf-8" else kind, errors="replace")
-
-
-def encoding_of(raw: bytes) -> str:
-    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return "utf-16"
-    try:
-        raw.decode("utf-8")
-        return "utf-8"
-    except UnicodeDecodeError:
-        return "cp1254"
-
-
-def add_text(p: Path, content: str) -> None:
-    """Words on their own new line at the end of a text file, in the file's own encoding; two encodings in one file
-    are unreadable. A letter the old encoding does not have turns the whole file into UTF-8."""
-    from core.statefile import put_text
-    raw = Path(p).read_bytes()
-    kind, text = encoding_of(raw), read_text(p)
-    if text and not text.endswith("\n") and content[:1].strip():                        # a space in front: the last line goes on
-        content = "\n" + content
-    if "\r\n" in text:
-        content = content.replace("\r\n", "\n").replace("\n", "\r\n")
-    try:
-        content.encode(kind)
-    except UnicodeEncodeError:
-        kind = "utf-8"
-    put_text(p, text + content, encoding="utf-8-sig" if raw[:3] == b"\xef\xbb\xbf" else kind, newline="\n")
+def ground_told(g: dict, place: str) -> str:
+    text = f"{place}: denizden yaklaşık {round(g['height'])} m yüksekte. "
+    if g["slope"] < 1:
+        text += "Çevresi neredeyse düz."
+    else:
+        text += f"Arazi {SIDES[int((g['falls'] + 22.5) // 45) % 8]} doğru alçalıyor, ortalama %{g['slope']:.0f} eğimle"
+        text += f"; {round(2 * g['reach'])} m içinde {round(g['high'] - g['low'])} m kot farkı var."
+        text += " Güneşe bakan yamaç." if 112 <= g["falls"] <= 248 and g["slope"] >= 5 else ""
+    return text + " Bu 90 metrelik uydu ızgarasından; projede haritacının kotlarını kullan."

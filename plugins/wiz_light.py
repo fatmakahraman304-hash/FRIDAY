@@ -17,19 +17,23 @@ WHITES = {"sıcak beyaz": 2700, "sıcak": 2700, "gün ışığı": 5500, "günd�
 PRESETS = {"film": {"state": True, "dimming": 20, "temp": 2700}, "game": {"state": True, "dimming": 50, "r": 0, "g": 0, "b": 255}, "sleep": {"state": True, "dimming": 10, "temp": 2700},
            "work": {"state": True, "dimming": 100, "temp": 4600}, "relax": {"state": True, "dimming": 45, "temp": 2700}}
 DONE = {"on": "açıldı", "off": "kapandı", "brightness": "parlaklık %{dimming}", "brighter": "parlaklık %{dimming}", "dimmer": "parlaklık %{dimming}", "film": "film ışığı", "game": "oyun ışığı",
-        "sleep": "uyku ışığı", "work": "çalışma ışığı", "relax": "dinlenme ışığı", "rgb": "rengi değişti", "color": "rengi değişti", "white": "beyaz ışık, {temp} K"}
+        "sleep": "uyku ışığı", "work": "çalışma ışığı", "relax": "dinlenme ışığı", "rgb": "rengi değişti", "color": "rengi değişti", "white": "beyaz ışık, {temp} K", "scene": "sahne açıldı"}
 STEP = 25
+# The bulb's own moving lights, by the number it knows them under
+SCENES = {"okyanus": 1, "romantik": 2, "gün batımı": 3, "parti": 4, "şömine": 5, "sıcacık": 6, "orman": 7, "pastel": 8, "uyanma": 9, "yatma": 10, "sıcak beyaz": 11, "gün ışığı": 12, "soğuk beyaz": 13, "gece lambası": 14, "odak": 15,
+          "dinlenme": 16, "gerçek renkler": 17, "televizyon": 18, "bitki": 19, "bahar": 20, "yaz": 21, "sonbahar": 22, "derin deniz": 23, "yılbaşı": 27, "cadılar": 28, "mum": 29, "altın": 30, "nabız": 31}
 
 PLUGIN = {
     "name": "wiz_light",
     "description": "The user's WiZ bulbs (ampul, oda ışığı, masa lambası): 'ışığı aç/kapat' on, off; 'yüzde 30 yap' brightness; 'biraz kıs / biraz aç' dimmer, brighter; 'ışığı mavi yap', 'sıcak beyaz' "
-                   "color; film, game, sleep, work (çizim/çalışma), relax presets; discover, status; 'bu ampulün adı masa olsun' name. No light = every bulb. Only when the user asks for the light.",
+                   "color; film, game, sleep, work (çizim/çalışma), relax presets; 'şömine gibi yap', 'gün batımı', 'mum ışığı', 'parti' scene; discover, status; 'bu ampulün adı masa olsun' name. No light = every bulb. Only when the user asks for the light.",
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "enum": ["discover", "status", "on", "off", "brightness", "brighter", "dimmer", "color", "rgb", "white", "film", "game", "sleep", "work", "relax", "name"]},
+        "action": {"type": "STRING", "enum": ["discover", "status", "on", "off", "brightness", "brighter", "dimmer", "color", "rgb", "white", "scene", "film", "game", "sleep", "work", "relax", "name"]},
         "light": {"type": "STRING", "description": "Which bulb, by the name the user gave it; empty = all. For name: the new name"},
         "ip": {"type": "STRING", "description": "Local IPv4 address of one bulb; only needed to name one of several"},
         "brightness": {"type": "INTEGER", "description": "brightness: 0-100; brighter/dimmer: by how much, default 25"},
         "color": {"type": "STRING", "description": "color: its name (kırmızı, mavi, turuncu, sıcak beyaz, gün ışığı …) or #RRGGBB"},
+        "scene": {"type": "STRING", "description": "scene: şömine | gün batımı | mum | okyanus | orman | parti | romantik | odak | gece lambası | yılbaşı …"},
         "red": {"type": "INTEGER"}, "green": {"type": "INTEGER"}, "blue": {"type": "INTEGER"},
         "kelvin": {"type": "INTEGER", "description": "white: 2200 (warm) - 6500 (cold)"}
     }, "required": ["action"]}
@@ -167,6 +171,12 @@ def _values(action: str, p: dict, now: dict) -> dict:
         return {"state": True, "dimming": min(100, max(10, was + (by if action == "brighter" else -by)))}
     if action == "rgb":
         return {"state": True, **{k: _number(p, name, 0, 255) for k, name in zip("rgb", ("red", "green", "blue"))}}
+    if action == "scene":
+        from core.turkish import find
+        hits = find(str(p.get("scene") or ""), SCENES)
+        if not hits:
+            raise ValueError("Bu sahneyi bilmiyorum. Olanlar: " + ", ".join(list(SCENES)[:16]) + "…")
+        return {"state": True, "sceneId": SCENES[hits[0]], "speed": 100}
     if action == "color":
         return {"state": True, **_colour(p.get("color"))}
     return {"state": True, "temp": _number(p, "kelvin", 2200, 6500)}
@@ -175,7 +185,7 @@ def _values(action: str, p: dict, now: dict) -> dict:
 def _same(actual: dict, values: dict) -> bool:
     """A bulb rounds: 4200 K may come back as 4201, 30 % as 31."""
     near = {"temp": 100, "dimming": 2, "r": 3, "g": 3, "b": 3}
-    return all(actual.get(k) == v or k in near and isinstance(actual.get(k), (int, float)) and abs(actual[k] - v) <= near[k] for k, v in values.items())
+    return all(k == "speed" or actual.get(k) == v or k in near and isinstance(actual.get(k), (int, float)) and abs(actual[k] - v) <= near[k] for k, v in values.items())
 
 
 def _set(ip: str, values: dict) -> bool:

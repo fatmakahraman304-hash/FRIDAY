@@ -1,95 +1,106 @@
-"""The user's own folders and files by the words people use, and never losing what already stands in a file."""
-import os
-import tempfile
+"""core/places.py, the way with stops, a watched price's past, the bulb's own scenes."""
+import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
-from core import places
+from core import open_data, page_watch, places
+from plugins import _map_route as mr
+from plugins import normal_map, wiz_light
 
 
-class Folders(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
-        for name in ("Desktop/Teslim", "Documents/Villa Projesi/pafta", "Downloads"):
-            (self.home / name).mkdir(parents=True)
-        for patch in (mock.patch.object(Path, "home", lambda: self.home), mock.patch.object(places, "_windows", lambda _id: ""),
-                      mock.patch.dict(os.environ, {v[2]: "" for v in places._KINDS.values()})):
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def test_the_words_for_a_folder(self):
-        for said, want in {"masaüstü": "Desktop", "Masaüstüne": "Desktop", "belgeler": "Documents", "indirilenler klasörü": "Downloads", "masaüstü/Teslim": "Desktop/Teslim"}.items():
-            with self.subTest(said):
-                self.assertEqual(places.path(said), self.home / want)
-        self.assertEqual(places.folder("villa projesi klasörü"), (self.home / "Documents/Villa Projesi", []))
-        self.assertEqual(places.folder("olmayan"), (None, []))
-
-    def test_a_file_by_its_name(self):
-        for name in ("Documents/Villa Projesi/pafta/zemin kat planı.pdf", "Documents/kat planı eski.pdf", "Desktop/bütçe.xlsx"):
-            (self.home / name).write_text("x", encoding="utf-8")
-        self.assertEqual(places.file("butce")[0], self.home / "Desktop/bütçe.xlsx")
-        hit, more = places.file("kat planı")
-        self.assertIsNone(hit)                                    # two fit: the tool asks
-        self.assertEqual(len(more), 2)
-        self.assertEqual(places.file("zemin kat planı.pdf")[0].name, "zemin kat planı.pdf")
-
-    def test_onedrive_moved_the_desktop(self):
-        real = self.home / "OneDrive" / "Masaüstü"
-        real.mkdir(parents=True)
-        ids = {places._PROFILE: str(self.home), places._KINDS["desktop"][1]: str(real)}
-        with mock.patch.object(places.platform, "system", lambda: "Windows"), mock.patch.object(places, "_windows", lambda i: ids.get(i, "")):
-            self.assertEqual(places.known("desktop"), real)
-            self.assertEqual(places.path("masaüstü/a.txt"), real / "a.txt")
-        ids[places._PROFILE] = str(self.home / "baskasi")          # a trial's own home never reaches the user's real desktop
-        with mock.patch.object(places.platform, "system", lambda: "Windows"), mock.patch.object(places, "_windows", lambda i: ids.get(i, "")):
-            self.assertEqual(places.known("desktop"), self.home / "Desktop")
-
-    def test_an_addition_keeps_the_files_own_letters(self):
-        f = self.home / "eski.txt"
-        f.write_bytes("çay, şeker".encode("cp1254"))
-        places.add_text(f, "ığdır")
-        self.assertEqual(f.read_bytes().decode("cp1254"), "çay, şeker\nığdır")
-        places.add_text(f, "🙂")                                  # not in the old alphabet: the whole file becomes UTF-8
-        self.assertEqual(f.read_text(encoding="utf-8"), "çay, şeker\nığdır\n🙂")
-        f.write_bytes("bir\r\niki".encode("utf-16"))
-        places.add_text(f, "üç")
-        self.assertEqual(f.read_bytes().decode("utf-16"), "bir\r\niki\r\nüç")
-
-    def test_words_are_not_written_into_a_drawing(self):
-        from actions import file_controller as fc
-        f = self.home / "Desktop/plan.docx"
-        f.write_bytes(b"PK\x03\x04")
-        with mock.patch.object(fc, "_is_safe_path", lambda _p: True):
-            self.assertIn("düz yazı dosyası değil", fc.write_file(str(f), "", "not", append=True))
-        self.assertEqual(f.read_bytes(), b"PK\x03\x04")
+def node(i, lat, lon, **tags):
+    return {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": tags}
 
 
-class AsItIsAskedFor(unittest.TestCase):
-    """25.12.2026: "villa projesindeki zemin kat planını" found nothing, although the file stood in the folder "Villa Projesi"."""
+class Places(unittest.TestCase):
+    def test_words(self):
+        for said, want in {"eczane": "eczane", "en yakın eczaneye": "eczane", "benzinci": "benzin", "petrol": "benzin", "yapı market": "nalbur", "hırdavatçı": "nalbur", "ATM": "atm", "diş hekimi": "dis", "ozalitçi": "baski",
+                           "kahve içecek yer": "kafe", "uzay üssü": ""}.items():
+            self.assertEqual(places.kind_of(said), want, said)
 
-    def test_folder_ending_and_newest(self):
-        import os
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            for i, f in enumerate(("Villa Projesi/zemin kat planı.pdf", "Villa Projesi/1. kat planı.pdf", "Villa Projesi/A-A kesiti.pdf", "Kafe/zemin kat planı.pdf", "Kafe/render_son.png", "Okul/2027_Bahar/Yapı Fiziği ödevi.docx", "fatura-ocak.pdf",
-                                   "CV Türkçe.docx", "sözleşme taslağı v2.docx", "sözleşme taslağı.docx")):
-                p = home / f
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("x", encoding="utf-8")
-                os.utime(p, (1e9 + (900 if "v2" in f else i),) * 2)
-            with mock.patch.object(places, "_bases", lambda: [home]):
-                for said, want in {"villa projesindeki zemin kat planını": "Villa Projesi/zemin kat planı.pdf", "kafenin zemin kat planı": "Kafe/zemin kat planı.pdf", "birinci kat planı": "Villa Projesi/1. kat planı.pdf",
-                                   "yapı fiziği ödevimi": "Okul/2027_Bahar/Yapı Fiziği ödevi.docx", "ocak faturasını": "fatura-ocak.pdf", "cv'mi": "CV Türkçe.docx", "sözleşmenin son hali": "sözleşme taslağı v2.docx",
-                                   "kafe render'ı": "Kafe/render_son.png", "villanın kesitini": "Villa Projesi/A-A kesiti.pdf"}.items():
-                    with self.subTest(said):
-                        self.assertEqual(places.file(said), (home / want, []))
-                self.assertEqual(len(places.file("zemin kat planını")[1]), 2)                        # two of them: asked
-                for said in ("tatil fotoğrafı", "dosya", "villa"):
-                    with self.subTest(said):
-                        self.assertEqual(places.file(said), (None, []))
+    def test_nearest_first_once_each_and_wider_when_empty(self):
+        asked = []
+
+        def ask(query):
+            asked.append(query)
+            return {"elements": [] if len(asked) == 1 else [node(1, 35.13, 33.95, name="Uzak"), node(2, 35.121, 33.941, name="Yakın", opening_hours="08:00-19:00", phone="0392 1"), node(3, 35.121, 33.941, name="Yakın"), {"type": "way", "id": 4}]}
+        with mock.patch.object(places, "_ask", ask):
+            rows = places.nearby("eczane", 35.12, 33.94)
+        self.assertEqual([r["title"] for r in rows], ["Yakın", "Uzak"])
+        self.assertIn("around:15000", asked[1])
+        self.assertEqual(places.last()[0]["title"], "Yakın")
+        said = places.told("eczane", rows, "Mağusa")
+        for part in ("saat: 08:00-19:00", "tel: 0392 1", "Nöbetçi", "kuş uçuşu"):
+            self.assertIn(part, said)
+        self.assertIn("kayıtlı eczane yok", places.told("eczane", [], "Mağusa"))
+
+    def test_through_the_tool(self):
+        shown = []
+        player = mock.Mock(show_world_layer=lambda n, s: shown.append((n, round(s["lat"], 3))))
+        with mock.patch.object(normal_map, "find", lambda p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), mock.patch.object(places, "_ask", lambda _q: {"elements": [node(2, 35.121, 33.941, name="Yakın")]}):
+            said = normal_map.run({"action": "near", "what": "benzinci", "place": "Mağusa"}, player)
+        self.assertIn("en yakın benzin istasyonu", said)
+        self.assertEqual(shown, [("found", 35.121)])
+        self.assertIn("Neyi arayayım", normal_map.run({"action": "near", "what": "uzay üssü", "place": "Mağusa"}))
+        self.assertIn("status=ask", normal_map.run({"action": "ground"}))
+
+    def test_ground_falls_the_right_way(self):
+        def heights(url, timeout=12):
+            # nine points, south to north then west to east: rises 10 m per 100 m to the north
+            return {"elevation": [90, 90, 90, 100, 100, 100, 110, 110, 110]}
+        with mock.patch.object(open_data, "_get", heights):
+            g = places.ground(35, 33)
+        self.assertAlmostEqual(g["slope"], 10)
+        self.assertAlmostEqual(g["falls"], 180)
+        said = places.ground_told(g, "Arsa")
+        self.assertIn("güneye doğru alçalıyor, ortalama %10", said)
+        self.assertIn("Güneşe bakan", said)
+        with mock.patch.object(open_data, "_get", lambda *_a, **_k: {"elevation": [5] * 9}):
+            self.assertIn("neredeyse düz", places.ground_told(places.ground(35, 33), "Arsa"))
+
+
+class Trip(unittest.TestCase):
+    def test_stops_hour_and_petrol(self):
+        at = {"Mağusa": (35.12, 33.94), "Lefkoşa": (35.18, 33.36), "Girne": (35.34, 33.32)}
+        seen = []
+
+        def route(a, b, way="car", stops=None):
+            seen.append([s["name"] for s in stops or []])
+            return {"start": a["name"], "end": b["name"], "words": "85 km, arabayla 1 saat 20 dakika", "distance": 85000.0, "duration": 4800.0, "legs": [(60000.0, 3300.0), (25000.0, 1500.0)], "points": []}
+        with mock.patch.object(normal_map, "find", lambda p: [{"name": p, "lat": at[p][0], "lon": at[p][1]}]), mock.patch.object(mr, "route", route):
+            said = mr.start({"origin": "Mağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 40})
+            self.assertEqual(seen, [["Lefkoşa"]])
+            for part in ("Mağusa → Lefkoşa → Girne", "Mağusa – Lefkoşa 60 km, 55 dakika", "08:30 gibi çık (10 dakika pay", "6,0 litre yakar", "yaklaşık 238 tutar"):
+                self.assertIn(part, said)
+            plain = mr.start({"origin": "Mağusa", "destination": "Girne"})
+            self.assertNotIn("litre", plain)
+            self.assertNotIn("çık", plain.split("Yol")[0])
+
+
+class Price(unittest.TestCase):
+    def test_past(self):
+        w = {"about": "Saat", "last": [], "seen": []}
+        for v in (2400, 2400, 1999.9, 2100):
+            page_watch._note_price(w, v)
+        self.assertEqual([r[1] for r in w["prices"]], [2400, 1999.9, 2100])
+        said = page_watch.history(w)
+        today = time.strftime("%d.%m")
+        self.assertEqual(said, f"{today} 2.400 → şimdi 2.100; en düşük 1.999,90 ({today}), 2 kez değişti")
+        self.assertEqual(page_watch.history({}), "")
+
+    def test_the_first_look_notes_the_price_too(self):
+        w = {"url": "u", "about": "saat", "below": 2000}
+        page_watch.compare(w, "Güzel saat 2.500 TL")
+        page_watch.compare(w, "Güzel saat 1.900 TL")
+        self.assertEqual([r[1] for r in w["prices"]], [2500.0, 1900.0])
+
+
+class Light(unittest.TestCase):
+    def test_scene(self):
+        self.assertEqual(wiz_light._values("scene", {"scene": "şömine gibi"}, {}), {"state": True, "sceneId": 5, "speed": 100})
+        self.assertTrue(wiz_light._same({"state": True, "sceneId": 5}, {"state": True, "sceneId": 5, "speed": 100}))
+        with self.assertRaises(ValueError):
+            wiz_light._values("scene", {"scene": "kara delik"}, {})
 
 
 if __name__ == "__main__":

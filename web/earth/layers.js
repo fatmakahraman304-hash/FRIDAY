@@ -64,6 +64,13 @@ window.fridayLayers = (viewer, state) => {
         scene.requestRender();
       }, 1000);
     },
+    found(list) {
+      const c = fresh("found", new C.PointPrimitiveCollection()), names = fresh("found-names", new C.LabelCollection());
+      list.forEach((p, i) => { const id = {name: "found", row: p};
+        c.add({position: at(p, 20), pixelSize: i ? 12 : 16, color: colour(i ? "#ff7a1f" : "#ff2f3f"), outlineColor: colour("#14060a"), outlineWidth: 3, disableDepthTestDistance: 4e6, id});
+        if (i < 8) names.add({position: at(p, 20), text: p.title, font: "600 15px 'Bahnschrift','Segoe UI',sans-serif", fillColor: colour("#ffffff"), showBackground: true, backgroundColor: colour("#14060a", .85),
+          backgroundPadding: new C.Cartesian2(7, 5), pixelOffset: new C.Cartesian2(0, -22), horizontalOrigin: C.HorizontalOrigin.CENTER, disableDepthTestDistance: 4e6, distanceDisplayCondition: new C.DistanceDisplayCondition(0, 3e4), id}); });
+    },
     events(list) {
       const c = fresh("events", new C.BillboardCollection());
       list.forEach(e => { const kind = EVENT[e.kind] ? e.kind : "other";
@@ -99,6 +106,7 @@ window.fridayLayers = (viewer, state) => {
     hide(name) {
       if (name === "planes") clearInterval(glide);
       if (made[name]) { scene.primitives.remove(made[name]); delete made[name]; }
+      if (name === "found" && made["found-names"]) { scene.primitives.remove(made["found-names"]); delete made["found-names"]; }
       delete rows[name]; card(null); scene.requestRender();
     },
     route(r) {

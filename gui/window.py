@@ -2642,7 +2642,7 @@ class MainWindow(QMainWindow):
             return
         self._show_world_map(True)
         if spot:
-            self._earth_explorer.go_to(spot["lat"], spot["lon"], 7 if name == "planes" else 6)
+            self._earth_explorer.go_to(spot["lat"], spot["lon"], 7 if name == "planes" else 14 if name == "found" else 6)
         self._earth_explorer.set_layer(name, True)
 
     def _holo_desk_command(self, request):

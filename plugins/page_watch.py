@@ -5,7 +5,7 @@ PLUGIN = {
     "name": "page_watch",
     "description": (
         "Bir web sayfasını izler, değişince kendiliğinden haber verir: 'bu sayfa değişince haber ver' → add (url); 'şu ürünün fiyatı 2000'in altına "
-        "inince söyle' → add + about (sayfadaki ad) + below; 'ne izliyorsun' → list; 'onu izleme' → remove; 'şimdi bak' → check. "
+        "inince söyle' → add + about (sayfadaki ad) + below; 'ne izliyorsun', 'fiyat ne kadar değişti' → list (geçmişiyle); 'onu izleme' → remove; 'şimdi bak' → check. "
         "Giriş isteyen sayfaları okuyamaz. Bir KONUNUN haberlerini izlemek için bunu değil manage_monitor aracını kullan. url bilinmiyorsa önce bul ya da sor."
     ),
     "parameters": {"type": "OBJECT", "properties": {
@@ -48,7 +48,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             told = pw.check(force=True)
             return outcome.untrusted("page", "\n".join(f"{w['name']}: {what}" for w, what in told)) if told else f"{len(items)} sayfaya baktım, yeni bir şey yok."
         text = "\n".join(f"{w['name']}" + (f" ({w['about']}" + (f", {w['below']:g} altı" if w.get("below") is not None else "") + ")" if w.get("about") else "")
-                         + f" — {w['hours']:g} saatte bir" + (", son denemede okunamadı" if w.get("fails") else "") for w in items)
+                         + f" — {w['hours']:g} saatte bir" + (f" ({pw.history(w)})" if pw.history(w) else "") + (", son denemede okunamadı" if w.get("fails") else "") for w in items)
         if player is not None and hasattr(player, "show_content"):
             player.show_content("İZLENEN SAYFALAR", text)
         return text

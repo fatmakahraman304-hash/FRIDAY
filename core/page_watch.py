@@ -36,7 +36,7 @@ def load() -> list[dict]:
     from core import statefile
     may = statefile.Maybe
     items = statefile.read(_path(), [], [{"url": statefile.Must(""), "name": "", "about": "", "hours": 3.0, "below": may(None), "fails": 0, "checked": 0.0,
-                                          "shapes": may([""]), "seen": may([""]), "last": may([""])}])
+                                          "shapes": may([""]), "seen": may([""]), "last": may([""]), "prices": may([[0.0]])}])
     return [{**w, "name": w["name"] or w["url"], "hours": w["hours"] if w["hours"] > 0 else 3.0, "below": w.get("below") if isinstance(w.get("below"), (int, float)) else None}
             for w in items]
 
@@ -116,6 +116,8 @@ def compare(watch: dict, text: str) -> str:
     watch["seen"] = list(dict.fromkeys([*seen, *map(_mark, now)]))[-KEEP_SEEN:]
     watch["last"] = [r[:200] for r in now[:20]]
     if first:
+        if about and now:
+            _note_price(watch, number(now[0]))
         return ""
     if about:
         if not now:
@@ -124,12 +126,36 @@ def compare(watch: dict, text: str) -> str:
             return f"'{about}' sayfada göründü: {now[0]}"
         old_n, new_n = number(last[0]), number(now[0])
         limit = watch.get("below")
+        _note_price(watch, new_n)
         if limit is not None:                            # "2000 liranın altına düşünce": only the crossing is worth a word
             crossed = new_n is not None and new_n <= limit and (old_n is None or old_n > limit)
             return f"'{about}' {limit:g} sınırının altına indi: {now[0]}" if crossed else ""
         if last[0] != now[0]:
             return f"'{about}' değişti: {last[0]} → {now[0]}"
     return ("Yeni yazılanlar: " + " / ".join(new[:4]))[:900] if new else ""
+
+
+def _note_price(watch: dict, value: float | None) -> None:
+    """Each time the figure is another one: the moment and the figure, the last sixty."""
+    rows = [r for r in watch.get("prices") or [] if isinstance(r, list) and len(r) == 2]
+    if value is not None and (not rows or rows[-1][1] != value):
+        rows.append([time.time(), value])
+    watch["prices"] = rows[-60:]
+
+
+def history(watch: dict) -> str:
+    """How the watched figure has moved; "" when it never did."""
+    rows = [r for r in watch.get("prices") or [] if isinstance(r, list) and len(r) == 2]
+    if len(rows) < 2:
+        return ""
+
+    def say(v):
+        return f"{v:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".").removesuffix(",00")
+
+    def day(t):
+        return time.strftime("%d.%m", time.localtime(t))
+    low = min(rows, key=lambda r: r[1])
+    return f"{day(rows[0][0])} {say(rows[0][1])} → şimdi {say(rows[-1][1])}; en düşük {say(low[1])} ({day(low[0])}), {len(rows) - 1} kez değişti"
 
 
 def add(url: str, name: str = "", about: str = "", hours: float | None = None, below: float | None = None) -> dict:

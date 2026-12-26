@@ -13,14 +13,20 @@ PLUGIN = {
     'description': (
         "FRIDAY's own globe (Dünya): show places, the way between two places with its length and time, earthquakes, aircraft and fires on it. "
         "route: 'Mağusa'dan Lefkoşa ne kadar', 'kaç saat sürer', 'yol tarifi' → origin and destination (ask for the missing one; never guess the start from the IP), "
-        "way=car|foot|bike; it answers with kilometres and hours. quakes: 'son depremler', 'Kıbrıs'ta deprem oldu mu' (place optional). "
+        "way=car|foot|bike; it answers with kilometres and hours. 'Lefkoşa'ya uğrayıp Girne'ye' → stops; 'saat 10'da orada olayım, kaçta çıkayım' → arrive; 'yakıt ne tutar' → litres_100 and fuel_price as the user says them. "
+        "near: 'Mağusa'da eczane', 'şantiyenin yakınında nalbur, benzinci, ATM' → what, place. ground: 'arsanın rakımı', 'arazi ne tarafa eğimli' → place. quakes: 'son depremler', 'Kıbrıs'ta deprem oldu mu' (place optional). "
         "planes: 'üstümüzden hangi uçaklar geçiyor', 'uçakları göster' (place optional). events: fires, storms, volcanoes. "
         "place: show a city, address or landmark, or a place saved on the phone (araba, şantiye). open / close the globe; clear: take the layers and the route off."),
     'parameters': {'type': 'OBJECT', 'properties': {
-        'action': {'type': 'STRING', 'enum': ['open', 'close', 'place', 'route', 'quakes', 'planes', 'events', 'clear']},
+        'action': {'type': 'STRING', 'enum': ['open', 'close', 'place', 'route', 'quakes', 'planes', 'events', 'near', 'ground', 'clear']},
         'origin': {'type': 'STRING', 'description': 'route: start place, with the country when known'},
         'destination': {'type': 'STRING', 'description': 'route: where to'},
         'way': {'type': 'STRING', 'description': 'route: car (default) | foot | bike'},
+        'stops': {'type': 'STRING', 'description': 'route: places on the way, in order, separated by ;'},
+        'arrive': {'type': 'STRING', 'description': 'route: HH:MM to be there'},
+        'litres_100': {'type': 'NUMBER', 'description': 'route: litres per 100 km (default 7)'},
+        'fuel_price': {'type': 'NUMBER', 'description': 'route: price of a litre, only when the user says it'},
+        'what': {'type': 'STRING', 'description': 'near: eczane, benzin, market, nalbur, ATM, hastane, otopark, kafe …'},
         'place': {'type': 'STRING', 'description': 'Place or full address, with city or country if known.'},
     }}}
 _lock = threading.Lock()
@@ -132,6 +138,34 @@ def _live(action, parameters, player):
     return said
 
 
+def _around(action, parameters, player):
+    from core import places
+    asked = str(parameters.get('place') or '').strip()
+    kind = places.kind_of(str(parameters.get('what') or '')) if action == 'near' else ''
+    if action == 'near' and not kind:
+        return 'Neyi arayayım? Örneğin: ' + ', '.join(v[0] for v in list(places.KINDS.values())[:14]) + '.'
+    if not asked:
+        from core.open_data import home_city
+        asked = home_city() if action == 'near' else ''
+        if not asked:
+            return 'status=ask Neresinin çevresi? Bir adres, semt ya da kayıtlı yer söyle; konumu tahmin etme.'
+    found = find(asked)
+    if not found:
+        return f"'{asked}' haritada bulunamadı; şehri de söyle."
+    spot = found[0]
+    name = spot['name'].split(',')[0]
+    if action == 'ground':
+        if callable(getattr(player, 'show_map_places', None)):
+            player.show_map_places([spot])
+        return places.ground_told(places.ground(spot['lat'], spot['lon']), name)
+    from core import outcome
+    rows = places.nearby(kind, spot['lat'], spot['lon'])
+    show = getattr(player, 'show_world_layer', None)
+    if rows and callable(show):
+        show('found', {**spot, 'lat': rows[0]['lat'], 'lon': rows[0]['lon']})
+    return outcome.untrusted('map', places.told(kind, rows, name)) if rows else places.told(kind, rows, name)
+
+
 def run(parameters, player=None, session_memory=None):
     parameters = parameters or {}
     action = str(parameters.get('action') or '').strip().lower()
@@ -147,9 +181,9 @@ def run(parameters, player=None, session_memory=None):
             return 'Haritayı temizledim.'
         show(action == 'open')
         return 'Dünya açılıyor.' if action == 'open' else 'Dünya kapatılıyor.'
-    if action in ('quakes', 'planes', 'events'):
+    if action in ('quakes', 'planes', 'events', 'near', 'ground'):
         try:
-            return _live(action, parameters, player)
+            return (_around if action in ('near', 'ground') else _live)(action, parameters, player)
         except Exception as exc:
             return f'status=failed Canlı veriye ulaşılamadı ({type(exc).__name__}). Birazdan yeniden dene.'
     place = str(parameters.get('place') or '').strip()

@@ -22,7 +22,8 @@ EARTH_ROOT = Path(__file__).resolve().parent.parent / "web" / "earth"
 # layer: (its button, what it shows, seconds between two looks, the word for its number)
 LAYERS = {"quakes": ("Depremler", "Son 24 saatin depremleri: ne kadar büyükse daire o kadar büyük, son bir saattekiler kırmızı", 300, "deprem (24 saat)"),
           "planes": ("Uçaklar", "Şu an havada olan uçaklar; üstüne tıklayınca uçuşu, yüksekliği ve hızı görünür", 10, "uçak"),
-          "events": ("Yangın ve fırtına", "Süren orman yangınları, fırtınalar, yanardağlar ve seller (NASA)", 1800, "doğa olayı")}
+          "events": ("Yangın ve fırtına", "Süren orman yangınları, fırtınalar, yanardağlar ve seller (NASA)", 1800, "doğa olayı"),
+          "found": ("Yakındakiler", "Sesle son aranan yerler: “Mağusa'da eczane”, “yakınımdaki nalbur”", 3600, "yer")}
 FAR_UP = 3_000_000          # metres: above this the aircraft of the whole Earth are shown, and asked for seldom
 NO_GLOBE = "3D dünya için PyQt6-WebEngine gerekiyor. “Düz harita” çalışır."
 REMOTE_HOSTS = frozenset({"cesium.com", "services.arcgisonline.com"})
@@ -273,9 +274,9 @@ class EarthPanel(QWidget):
         state["due"] = time.monotonic() + (240 if wide else LAYERS[name][2])
 
         def work():
-            from core import world_live as live
+            from core import places, world_live as live
             try:
-                rows = live.quakes() if name == "quakes" else live.events() if name == "events" else live.planes(spot["lat"], spot["lon"], wide)
+                rows = live.quakes() if name == "quakes" else live.events() if name == "events" else places.last() if name == "found" else live.planes(spot["lat"], spot["lon"], wide)
                 error = ""
             except Exception as exc:            # noqa: BLE001 - said on the page
                 rows, error = None, str(exc) if isinstance(exc, ConnectionError) else "Canlı veriye ulaşılamadı."

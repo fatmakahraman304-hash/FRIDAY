@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-301 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+305 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -84,6 +84,7 @@
 ## G. Derin araştırma ve arka plan ajanları
 - Planlı, kaynaklı araştırma raporu — `web_search/research`
 - Sayfa takibi: değişince ya da fiyat düşünce haber verme — `page_watch/add, page_watch/check, page_watch/remove, page_watch/list`
+- İzlenen fiyatın geçmişi: ilk, en düşük, şimdi — `page_watch/list`
 - Kaynakça: DOI, ISBN ya da sayfadan APA 7 künye, metin içi gösterim, Word (bilgi uydurmaz) — `sources/add, sources/find, sources/list, sources/word, sources/remove`
 - Alıntıyı kaynağın gerçek metniyle doğrulama
 - Arka plan görevi: başlat, durum, yönlendir, bitir, iptal — `background_tasks/start, background_tasks/steer, background_tasks/finish, background_tasks/cancel`
@@ -185,6 +186,7 @@
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
 - WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
+- Ampulün kendi sahneleri: şömine, gün batımı, mum, parti — `wiz_light/scene`
 - Ev uyarıları — `home_alerts/on`
 - Cihaz hesabı
 
@@ -215,6 +217,8 @@
 ## Q. Dünya ve harita
 - Küre: hologram, uydu, sokak haritası; yer arama ve kayıtlı yerler — `normal_map/open, normal_map/place`
 - İki yer arasındaki yol: kaç km, kaç saat; araba, yürüyüş, bisiklet — `normal_map/route`
+- Yakındaki eczane, benzinci, nalbur, ATM… uzaklığı, saati, telefonuyla; arsanın rakımı ve eğim yönü — `normal_map/near, normal_map/ground`
+- Yolculuk planı: uğrak yerleri, kaçta çıkmalı, yakıt — `normal_map/route`
 - Depremler, uçaklar, yangın ve fırtınalar canlı — `normal_map/quakes, normal_map/planes, normal_map/events`
 
 ## R. Görsel üretme ve düzenleme

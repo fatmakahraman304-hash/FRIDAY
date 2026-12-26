@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from urllib.request import Request, urlopen
 
 from core.world_live import km
@@ -27,8 +28,8 @@ def distance(metres: float) -> str:
     return f"{metres / 1000:.0f} km" if metres >= 10_000 else f"{metres / 1000:.1f} km".replace(".", ",") if metres >= 1000 else f"{metres:.0f} metre"
 
 
-def route(start: dict, end: dict, way: str = "car") -> dict:
-    coords = f"{start['lon']},{start['lat']};{end['lon']},{end['lat']}"
+def route(start: dict, end: dict, way: str = "car", stops: list[dict] | None = None) -> dict:
+    coords = ";".join(f"{p['lon']},{p['lat']}" for p in (start, *(stops or []), end))
     own = (os.environ.get("FRIDAY_ROUTER_URL") or "").rstrip("/")
     bases = [own] if own else [f"https://routing.openstreetmap.de/{WAYS[way][1]}"] + (["https://router.project-osrm.org"] if way == "car" else [])
     data, last = None, None
@@ -56,7 +57,8 @@ def route(start: dict, end: dict, way: str = "car") -> dict:
     if len(points) > 4000:                                  # enough for the eye, light for the page
         step = len(points) // 4000 + 1
         points = points[::step] + [points[-1]]
-    return {"points": points, "distance": length, "duration": seconds, "start": _short(start["name"]), "end": _short(end["name"]), "way": way,
+    legs = [(float(x.get("distance") or 0), float(x.get("duration") or 0)) for x in got.get("legs") or [] if isinstance(x, dict)]
+    return {"points": points, "legs": legs, "distance": length, "duration": seconds, "start": _short(start["name"]), "end": _short(end["name"]), "way": way,
             "words": f"{distance(length)}, {WAYS[way][0]} {duration(seconds)}"}
 
 
@@ -87,8 +89,19 @@ def start(parameters: dict, player=None) -> str:
     if not starts or not ends:
         return f"'{origin if not starts else target}' haritada bulunamadı; şehri ya da ülkeyi de söyle."
     a, b = pair(starts, ends)
+    named = [s.strip() for s in re.split(r"\s*;\s*", str(parameters.get("stops") or "")) if s.strip()][:8]
+    stops = []
     try:
-        got = route(a, b, way)
+        for name in named:
+            hits = find(name)
+            if not hits:
+                return f"'{name}' haritada bulunamadı; şehri ya da ülkeyi de söyle."
+            # the one that lies best on the way
+            stops.append(min(hits, key=lambda h: km(a["lat"], a["lon"], h["lat"], h["lon"]) + km(h["lat"], h["lon"], b["lat"], b["lon"])))
+    except Exception as exc:                                # noqa: BLE001
+        return f"status=failed Yer arama servisine ulaşılamadı ({type(exc).__name__}). Birazdan yeniden dene."
+    try:
+        got = route(a, b, way, stops) if stops else route(a, b, way)
     except ValueError as exc:
         air = km(a["lat"], a["lon"], b["lat"], b["lon"])
         return f"{exc} Kuş uçuşu {air:.0f} km." + (" Arada deniz olabilir." if air > 30 else "")
@@ -96,5 +109,36 @@ def start(parameters: dict, player=None) -> str:
         return f"status=failed Yol servisine ulaşılamadı ({type(exc).__name__}). Birazdan yeniden dene."
     if callable(getattr(player, "show_route", None)):
         player.show_route(got)
-    return (f"{got['start']} → {got['end']}: {got['words']}. Yol dünya ekranında çizildi. Mesafeyi ve süreyi söyle; "
+    return (f"{' → '.join([got['start'], *(_short(s['name']) for s in stops), got['end']])}: {got['words']}.{_parts(got, a, stops, b)}{_plan(got, parameters, way)} Yol dünya ekranında çizildi. Mesafeyi ve süreyi söyle; "
             "sürenin canlı trafiği içermediğini yalnız sorarsa ya da yola çıkacaksa belirt.")
+
+
+def _parts(got: dict, a: dict, stops: list[dict], b: dict) -> str:
+    names = [_short(p["name"]) for p in (a, *stops, b)]
+    legs = got.get("legs") or []
+    return "" if not stops or len(legs) != len(names) - 1 else " Arası: " + "; ".join(f"{x} – {y} {distance(m)}, {duration(s)}" for x, y, (m, s) in zip(names, names[1:], legs)) + "."
+
+
+def _plan(got: dict, p: dict, way: str) -> str:
+    """When to leave, and what the petrol comes to; only when asked."""
+    from datetime import datetime, timedelta
+
+    from core import turkish as tr
+    out = ""
+    if p.get("arrive"):
+        clock = tr.clock(str(p["arrive"]))
+        if clock:
+            there = datetime.combine(datetime.now().date(), datetime.strptime(clock, "%H:%M").time())
+            margin = max(5, round(got["duration"] / 60 * .15 / 5) * 5) if way == "car" else 5
+            go = there - timedelta(seconds=got["duration"]) - timedelta(minutes=margin)
+            go -= timedelta(minutes=go.minute % 5)
+            out += f" {tr.at(clock)} orada olmak için {go:%H:%M} gibi çık ({margin} dakika pay koydum)."
+    if way == "car" and (p.get("fuel_price") or p.get("litres_100")):
+        try:
+            per, price = float(p.get("litres_100") or 7), float(p.get("fuel_price") or 0)
+        except (TypeError, ValueError):
+            return out
+        if 1 <= per <= 60 and 0 <= price < 10_000:
+            litres = got["distance"] / 1000 * per / 100
+            out += f" 100 km'de {per:g} litreyle {litres:.1f} litre yakar".replace(".", ",") + (", yaklaşık " + f"{round(litres * price):,}".replace(",", ".") + " tutar" if price else "") + "."
+    return out

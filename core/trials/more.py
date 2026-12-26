@@ -191,3 +191,67 @@ def _site_more(_tmp):
         said = use("site_tools", args)
         need(want in said, f"{args['action']}: {said[:160]}")
     return True, "rampa, otopark, yalıtım, çatı, gün ışığı ve havuz elle yapılan hesapla aynı çıktı"
+
+
+@trial("places", "örnek harita yanıtları")
+def _places(_tmp):
+    from core import open_data, places
+    from plugins import normal_map as nm
+    shown = []
+
+    class W:
+        def show_world_layer(self, name, spot):
+            shown.append(name)
+
+        def show_map_places(self, rows):
+            shown.append(rows[0]["name"])
+    elements = [{"type": "node", "id": 1, "lat": 35.13, "lon": 33.95, "tags": {"name": "Uzak Nalbur"}}, {"type": "node", "id": 2, "lat": 35.121, "lon": 33.941, "tags": {"name": "Yakın Nalbur", "phone": "0392"}}]
+    with patch.object(nm, "find", lambda _p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), patch.object(places, "_ask", lambda _q: {"elements": elements}), \
+            patch.object(open_data, "_get", lambda *_a, **_k: {"elevation": [90, 90, 90, 100, 100, 100, 110, 110, 110]}):
+        said = use("normal_map", {"action": "near", "what": "nalbur", "place": "Mağusa"}, W())
+        need(said.index("Yakın Nalbur") < said.index("Uzak Nalbur") and "found" in shown, f"yakındaki başta değil: {said}")
+        need("güneye doğru alçalıyor" in use("normal_map", {"action": "ground", "place": "arsa"}, W()), "eğimin yönü yanlış")
+    need(len(places.last()) == 2, "küreye gidecek yerler saklanmadı")
+    return True, "en yakın nalburu buldu ve küreye koydu; arsanın yüksekliğini ve eğim yönünü söyledi"
+
+
+@trial("trip_plan", "örnek yol")
+def _trip(_tmp):
+    from plugins import _map_route as mr, normal_map as nm
+    at = {"Mağusa": (35.12, 33.94), "Lefkoşa": (35.18, 33.36), "Girne": (35.34, 33.32)}
+    way = {"start": "Mağusa", "end": "Girne", "words": "85 km, arabayla 1 saat 20 dakika", "distance": 85000.0, "duration": 4800.0, "legs": [(60000.0, 3300.0), (25000.0, 1500.0)], "points": []}
+    with patch.object(nm, "find", lambda p: [{"name": p, "lat": at[p][0], "lon": at[p][1]}]), patch.object(mr, "route", lambda *_a: dict(way)):
+        said = use("normal_map", {"action": "route", "origin": "Mağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 40})
+    need("Mağusa → Lefkoşa → Girne" in said and "08:30 gibi çık" in said and "238 tutar" in said, f"yolculuk planı yanlış: {said}")
+    return True, "uğrak yeri, ne zaman çıkılacağı ve yakıt söylendi"
+
+
+@trial("price_past")
+def _past(_tmp):
+    from core import page_watch as pw
+    w = {"url": "u", "about": "saat", "below": 2000}
+    for text in ("Güzel saat 2.500 TL", "Güzel saat 1.900 TL"):
+        pw.compare(w, text)
+    said = pw.history(w)
+    need("2.500" in said and "1.900" in said and "1 kez" in said, f"fiyatın geçmişi yok: {said}")
+    with patch.object(pw, "load", lambda: [{**w, "name": "Saat", "hours": 3.0}]):
+        need("en düşük 1.900" in use("page_watch", {"action": "list"}), "listede söylemedi")
+    return True, "izlenen fiyatın ilk, en düşük ve şimdiki hâlini söyledi"
+
+
+@trial("wiz_scene", "sahte ampul")
+def _scene(_tmp):
+    from plugins import wiz_light as w
+    sent = []
+    now = {"mac": "a", "state": True, "dimming": 50}
+
+    def query(_ip, method, params=None):
+        if method == "setPilot":
+            sent.append(params)
+            now.update(params)
+            return {"success": True}
+        return dict(now)
+    with patch.object(w, "_query", query), patch.object(w, "_bulbs", lambda: {"192.168.1.5": dict(now)}), patch.object(w, "_known", lambda: {}), patch.object(w.time, "sleep", lambda _s: None):
+        need("doğrulandı" in use("wiz_light", {"action": "scene", "scene": "şömine"}) and sent[0]["sceneId"] == 5, f"sahne açılmadı: {sent}")
+        need("bilmiyorum" in use("wiz_light", {"action": "scene", "scene": "kara delik"}), "olmayan sahneyi açtı")
+    return True, "ampulün şömine sahnesi açıldı ve geri okundu"
