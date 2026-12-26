@@ -41,9 +41,17 @@ class Gate(unittest.TestCase):
                 self.assertIn("workflow_call", on)
 
     def test_called_workflows_still_guard_main(self):
-        for name in ("windows-full.yml", "stability-security.yml", "dependency-lock.yml"):
+        for name in ("stability-security.yml", "dependency-lock.yml"):
             _doc, on = load(name)
             self.assertIn("push", on, name)
+        self.assertEqual(load("release-sign.yml")[1]["push"], {"branches": ["main"]})      # it calls windows-full on every push: once is enough
+
+    def test_every_part_of_the_windows_tests_runs_and_counts(self):
+        job = load("windows-full.yml")[0]["jobs"]["windows"]
+        parts = job["strategy"]["matrix"]["part"]
+        self.assertEqual(parts, list(range(1, len(parts) + 1)))
+        self.assertNotIn("continue-on-error", str(job))
+        self.assertIn("run_tests.py --part ${{ matrix.part }} --of ${{ strategy.job-total }}", str(job))
 
 
 class UpdateScreen(unittest.TestCase):

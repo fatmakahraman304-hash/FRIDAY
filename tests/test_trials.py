@@ -35,7 +35,7 @@ class Runs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.before = {p: p.stat().st_mtime_ns for d in ("config", "memory") for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
-        cls.got = trials.run()
+        cls.got = trials.outcomes()          # the way the audit runs them: side by side, and once for everyone who asks
 
     def test_all_pass(self):
         bad = {n: r["detail"] for n, r in self.got.items() if r["ok"] is False}
