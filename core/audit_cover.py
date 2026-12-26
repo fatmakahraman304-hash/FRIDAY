@@ -25,11 +25,9 @@ IN_SESSION = {"save_memory": "live_session", "recall_memory": "live_session", "s
 # {tool or "tool action" or file: why no trial can reach it}: said in the audit as it is
 _BLENDER = "Blender'ın kendi içinde çalışır; Blender kuruluysa Blender denemeleri kullanır"
 _AUDIT = "denetimin kendi parçası; denetim çalışırken çalışır"
-_GPU = "ekran kartıyla çizer; açık pencerede denetlenir"
 NOT_HERE: dict[str, str] = {
     "core/audit_cover.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
-    **{name: _GPU for name in ("core/android_render.py", "gui/android_gl.py") if (ROOT / name).is_file()},           # the newer face (#443) does without them
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",
     **({"core/sandbox/posix.py": "yalnız Linux ve macOS'ta çalışır"} if sys.platform == "win32" else {}), "core/sandbox/worker.py": "yalıtılmış ayrı süreçte çalışır",
     "plugins/_blender_arch.py": _BLENDER, "plugins/_blender_kit.py": _BLENDER, "plugins/_blender_live_addon.py": _BLENDER,

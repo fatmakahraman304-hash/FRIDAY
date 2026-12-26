@@ -242,7 +242,10 @@ class MemoryView(QWidget):
                 return
             b.setText(again)
             b.setStyleSheet(f"QPushButton{{color:{C.RED};border-color:{C.RED};}}")
-            QTimer.singleShot(5000, b, lambda: (b.setText(text), b.setStyleSheet("")))
+            calm.start(5000)
+        calm = QTimer(b)                                    # goes with the button, should the page be drawn anew
+        calm.setSingleShot(True)
+        calm.timeout.connect(lambda: (b.setText(text), b.setStyleSheet("")))
         b.clicked.connect(press)
         return b
 

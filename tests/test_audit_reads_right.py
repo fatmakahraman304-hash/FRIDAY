@@ -7,7 +7,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import action_loader, free_models, function_tests as ft, self_tests as st, session_record, system_audit as sa
+from core import action_loader, freellmapi, function_tests as ft, self_tests as st, session_record, system_audit as sa
 
 
 class Judging(unittest.TestCase):
@@ -84,18 +84,18 @@ class StoreProgram(unittest.TestCase):
             exe = str(root / "app" / "FreeLLMAPI.exe")
             with mock.patch("pathlib.PureWindowsPath.parts", new_callable=mock.PropertyMock,
                             return_value=tuple(exe.replace("\\", "/").split("/"))) if os.name != "nt" else mock.MagicMock():
-                self.assertEqual(free_models._store_app_id(exe), "Acme.FreeLLMAPI_8wekyb3d8bbwe!Router")
-        self.assertEqual(free_models._store_app_id(r"C:\Program Files\WindowsApps\A_1.0.0.0_x64__8wekyb3d8bbwe\a.exe"), "A_8wekyb3d8bbwe!App")
-        self.assertEqual(free_models._store_app_id(r"C:\Program Files\FreeLLMAPI\a.exe"), "")
+                self.assertEqual(freellmapi._store_app_id(exe), "Acme.FreeLLMAPI_8wekyb3d8bbwe!Router")
+        self.assertEqual(freellmapi._store_app_id(r"C:\Program Files\WindowsApps\A_1.0.0.0_x64__8wekyb3d8bbwe\a.exe"), "A_8wekyb3d8bbwe!App")
+        self.assertEqual(freellmapi._store_app_id(r"C:\Program Files\FreeLLMAPI\a.exe"), "")
 
     def test_it_is_opened_like_from_the_start_menu(self):
         opened = []
         exe = r"C:\Program Files\WindowsApps\A_1.0.0.0_x64__8wekyb3d8bbwe\a.exe"
-        with mock.patch.object(free_models, "running_freellmapi", return_value=False), \
-                mock.patch.object(free_models, "_started", [0.0]), \
-                mock.patch.object(free_models, "_freellmapi_launcher", return_value=exe), \
+        with mock.patch.object(freellmapi, "running", return_value=False), \
+                mock.patch.object(freellmapi, "_started", [0.0]), \
+                mock.patch.object(freellmapi, "_launcher", return_value=exe), \
                 mock.patch.object(os, "startfile", opened.append, create=True):
-            self.assertEqual(free_models.start_freellmapi(), "başlatıldı")
+            self.assertEqual(freellmapi.start(), "başlatıldı")
         self.assertEqual(opened, [r"shell:AppsFolder\A_8wekyb3d8bbwe!App"])
 
 

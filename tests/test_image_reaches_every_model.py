@@ -11,7 +11,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from core import gemini
-from providers.llm_openai import parts_to_openai
+from core.brains import to_content
 
 
 def photo(mode="RGB"):
@@ -34,7 +34,7 @@ def decoded(part):
 
 class EveryRung(unittest.TestCase):
     def test_openai_shaped_providers_get_the_picture(self):
-        content = parts_to_openai(["Bu resmi anlat", photo()])
+        content = to_content(["Bu resmi anlat", photo()])
         self.assertIsInstance(content, list)
         self.assertTrue(any(c.get("type") == "image_url" for c in content))
 

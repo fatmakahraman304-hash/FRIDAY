@@ -121,7 +121,7 @@ class NewJobs(unittest.TestCase):
             self.assertEqual(s.t_own_chrome()[0], "warn")
             self.assertEqual(s.t_gemini_own()[0], "warn")
             self.assertEqual(s.t_arena()[0], "warn")
-        with mock.patch("core.free_models.freellmapi_base", return_value="http://127.0.0.1:9/v1"):
+        with mock.patch("core.freellmapi.base_url", return_value="http://127.0.0.1:9/v1"):
             self.assertEqual(s.t_freellmapi()[0], "warn")
         self.assertEqual(s.t_full_authority()[0], "ok")
         with mock.patch("core.release_approval.token", return_value=""):

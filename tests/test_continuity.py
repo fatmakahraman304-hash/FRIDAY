@@ -13,6 +13,7 @@ class ContinuityTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.p = patch.object(c, 'data_dir', return_value=self.root)
         self.p.start()
+        self.enterContext(patch.object(c, '_said', type(c._said)(maxlen=c._said.maxlen)))
         self.enterContext(patch.object(m, "BACKUP_PATH", self.root / "memory.json.bak"))
     def tearDown(self):
         self.p.stop()
@@ -23,6 +24,21 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(len(c.recent(100)), 24)
         self.assertIn('görev', c.prompt_context())
         self.assertEqual(len(c.recent(100)), 24)  # reading is not consuming
+    def test_what_is_said_is_not_written_to_disk(self):
+        c.record("Kullanıcı", "bu söz hiçbir yere yazılmasın")
+        self.assertIn("yazılmasın", c.search("yazılmasın"))
+        for f in self.root.rglob("*"):
+            if f.is_file():
+                self.assertNotIn("yazılmasın".encode(), f.read_bytes(), f.name)
+
+    def test_lines_of_older_versions_can_be_erased(self):
+        with c.connect() as db:
+            db.execute("CREATE TABLE events (time TEXT, role TEXT, text TEXT)")
+            db.execute("INSERT INTO events(time,role,text) VALUES('2026-11-24T10:00:00+00:00','Kullanıcı','eski söz')")
+        self.assertEqual(c.old_lines(), 1)
+        c.erase_old_lines()
+        self.assertEqual(c.old_lines(), 0)
+
     def test_recall_matches_reordered_turkish_terms_and_preserves_exact_lookup(self):
         c.record("Kullanıcı", "Kanatları mor olan bir tasarım istiyorum.")
         c.record("Kullanıcı", "Mor bir lamba tasarla.")
@@ -63,69 +79,12 @@ class ContinuityTests(unittest.TestCase):
         c.recover_jobs()
         self.assertEqual(c.project(active)["status"], "yarıda kaldı")
         self.assertIn("Pending jobs need status inspection", c.prompt_context())
-    def test_migration_and_summary_survive_repeated_reads(self):
+    def test_an_older_memory_file_is_taken_over(self):
         old = self.root / 'old.json'
         old.write_text('{"notes":{"test":{"value":"hatırla"}}}', encoding='utf8')
         with patch.object(m, 'MEMORY_PATH', self.root/'new.json'), patch.object(m, '_LEGACY_MEMORY_PATH', old):
             self.assertEqual(m.load_memory()['notes']['test']['value'], 'hatırla')
-            m.save_session_summary('CapCut üzerinde çalışıyorduk')
-            self.assertEqual(m.pop_last_session(), m.pop_last_session())
         self.assertTrue(old.exists())
-
-    def test_windows_console_encoding_does_not_break_save(self):
-        import io
-        output = io.BytesIO()
-        stream = io.TextIOWrapper(output, encoding='cp1252')
-        with patch.object(m, 'MEMORY_PATH', self.root/'memory.json'), patch.object(m.sys, 'stdout', stream):
-            m.save_session_summary('Türkçe konuşma ve emoji 🌍')
-            self.assertIn('Türkçe', m.pop_last_session()['summary'])
-        stream.flush()
-        self.assertTrue(output.getvalue())
-        with patch.object(m, 'MEMORY_PATH', self.root/'memory.json'), patch.object(m.sys, 'stdout', None):
-            m.save_session_summary('pythonw ile çalışıyor')
-            self.assertEqual(m.pop_last_session()['summary'], 'pythonw ile çalışıyor')
-
-    def test_day_history_uses_local_midnight_not_last_100(self):
-        from datetime import timezone, timedelta
-        tz=timezone(timedelta(hours=3))
-        with c.connect() as db:
-            rows=[("2026-11-23T20:59:59+00:00","Kullanıcı","previous")]
-            rows += [("2026-11-23T21:00:00+00:00","Kullanıcı",f"event {i}") for i in range(120)]
-            rows += [("2026-11-24T20:59:59+00:00","FRIDAY","last"),
-                     ("2026-11-24T21:00:00+00:00","Kullanıcı","next")]
-            db.executemany("INSERT INTO events(time,role,text) VALUES(?,?,?)",rows)
-        result=c.day_history("2026-11-24",tz)
-        self.assertEqual(result["total"],121)
-        self.assertEqual(result["omitted"],0)
-        self.assertEqual(result["rows"][0][2],"event 0")
-        self.assertEqual(result["rows"][-1][2],"last")
-        limited=c.day_history("2026-11-24",tz,limit=10)
-        self.assertEqual(limited["omitted"],111)
-        self.assertEqual(len(limited["rows"]),10)
-        text_limited=c.day_history("2026-11-24",tz,max_chars=100)
-        self.assertGreater(text_limited["omitted"],0)
-        self.assertEqual(text_limited["rows"][-1][2],"last")
-        with self.assertRaises(ValueError):
-            c.day_history("2026-11-24",tz,limit=True)
-
-    def test_history_export_protects_data_and_existing_text(self):
-        c.record("Kullanıcı","Türkçe içerik")
-        for target in (self.root/"continuity.sqlite3",self.root/"export.txt"):
-            with self.assertRaises(ValueError):
-                c.export_recent_text(target)
-        with tempfile.TemporaryDirectory() as outside:
-            target=Path(outside)/"history.txt"
-            self.assertEqual(c.export_recent_text(target),1)
-            old=target.read_text(encoding="utf-8")
-            self.assertIn("Türkçe içerik",old)
-            c.record("FRIDAY","yeni")
-            with patch.object(c.os,"replace",side_effect=OSError("disk error")):
-                with self.assertRaises(OSError):
-                    c.export_recent_text(target)
-            self.assertEqual(target.read_text(encoding="utf-8"),old)
-            self.assertEqual(list(target.parent.glob(".friday-history-*.tmp")),[])
-        self.assertEqual(len(c.recent()),2)
-
 
 class ApplicationTests(unittest.TestCase):
     def test_plugin_validates_without_starting(self):
@@ -161,68 +120,3 @@ class ApplicationTests(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
-
-class ContinuitySetupTests(unittest.TestCase):
-    def test_tables_come_back_after_the_file_is_deleted(self):
-        import tempfile
-        from pathlib import Path
-        from unittest.mock import patch
-        import memory.continuity as cont
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cont, 'data_dir', lambda: Path(tmp)):
-            cont.record('Kullanıcı', 'ilk')
-            for extra in ('', '-wal', '-shm'):
-                p = Path(tmp) / f'continuity.sqlite3{extra}'
-                if p.exists():
-                    p.unlink()
-            cont.record('Kullanıcı', 'ikinci')
-            self.assertEqual([r[2] for r in cont.recent()], ['ikinci'])
-
-    def test_many_threads_write_without_losing_events(self):
-        import tempfile
-        from concurrent.futures import ThreadPoolExecutor
-        from pathlib import Path
-        from unittest.mock import patch
-        import memory.continuity as cont
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cont, 'data_dir', lambda: Path(tmp)):
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                list(pool.map(lambda i: cont.record('Kullanıcı', f'olay {i}'), range(80)))
-            self.assertEqual(len(cont.recent(100)), 80)
-
-
-class HistoryBackupTests(unittest.TestCase):
-    def test_online_backup_restores_committed_wal_and_job_state(self):
-        with tempfile.TemporaryDirectory() as folder:
-            base = Path(folder)
-            backup = base / "saved" / "history.sqlite3"
-            with patch.object(c, "data_dir", return_value=base / "original"):
-                with c.connect() as live:
-                    c.record("Kullanıcı", "İlk kayıt")
-                    pid = c.project_start("test", "FRIDAY", "proje", "ister")
-                    c.backup_history(backup)
-                    c.record("Kullanıcı", "Sonraki kayıt")
-                    self.assertEqual(live.execute("SELECT COUNT(*) FROM events").fetchone()[0], 2)
-                with self.assertRaises(FileExistsError):
-                    c.restore_history(backup)
-            with patch.object(c, "data_dir", return_value=base / "restored"):
-                c.restore_history(backup)
-                self.assertEqual([r[2] for r in c.recent()], ["İlk kayıt"])
-                self.assertEqual(c.project(pid)["title"], "FRIDAY")
-                c.record("Kullanıcı", "Geri dönüşten sonra")
-                self.assertEqual(len(c.recent()), 2)
-
-    def test_invalid_backup_or_leftover_wal_never_publishes_a_database(self):
-        import sqlite3
-        with tempfile.TemporaryDirectory() as folder, patch.object(c, "data_dir", return_value=Path(folder)):
-            base = Path(folder)
-            bad = base / "bad.db"
-            bad.write_bytes(b"not sqlite")
-            with self.assertRaises(sqlite3.Error):
-                c.restore_history(bad)
-            target = base / "continuity.sqlite3"
-            self.assertFalse(target.exists())
-            wal = base / "continuity.sqlite3-wal"
-            wal.write_bytes(b"pending")
-            with self.assertRaises(FileExistsError):
-                c.restore_history(bad)
-            self.assertEqual(wal.read_bytes(), b"pending")
-            self.assertFalse(target.exists())

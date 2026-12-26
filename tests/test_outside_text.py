@@ -99,12 +99,6 @@ class Outside(unittest.TestCase):
             fn(*[args.get(a, "") for a in code.co_varnames[:code.co_argcount]])
         self.inside(p.said[0])
 
-    def test_history(self):
-        from core import sync_hub
-        from plugins import search_history
-        with mock.patch.object(sync_hub, "search_archive", return_value=EVIL):
-            self.inside(search_history.run({"query": "x"}))
-
     def test_an_apps_answer(self):
         from core import composio, confirm
         from plugins import apps

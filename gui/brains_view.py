@@ -220,6 +220,8 @@ class ServiceNode(Node):
         self.sync()
 
     def forget(self) -> None:
+        if self.key_edit is None:                           # Ollama has none
+            return
         brains.save(self.service.id, api_key="")
         self.key_edit.clear()
         self._tell("Anahtar silindi.")

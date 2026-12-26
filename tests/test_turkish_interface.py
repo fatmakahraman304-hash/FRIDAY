@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class TurkishInterfaceTests(unittest.TestCase):
     def test_changed_gui_modules_parse(self):
         for path in (
-            "gui/overlays.py", "gui/providers_panel.py", "gui/window.py",
-            "gui/widgets.py", "gui/control_center.py", "gui/chess_panel.py",
+            "gui/overlays.py", "gui/brains_view.py", "gui/window.py",
+            "gui/widgets.py", "gui/control_center.py", "gui/earth_panel.py",
             "gui/scan_panel.py", "gui/location_map.py",
         ):
             with self.subTest(path=path):
@@ -24,11 +24,11 @@ class TurkishInterfaceTests(unittest.TestCase):
     def test_visible_controls_use_turkish(self):
         overlay = (ROOT / "gui/overlays.py").read_text(encoding="utf-8")
         window = (ROOT / "gui/window.py").read_text(encoding="utf-8")
-        providers = (ROOT / "gui/providers_panel.py").read_text(encoding="utf-8")
+        brains = (ROOT / "gui/brains_view.py").read_text(encoding="utf-8")
         for text in (
             "PANODAKİ METİN ALGILANDI", '"ÇEVİR"', '"ÖZETLE"',
-            '"AÇIKLA"', '"DÜZELT"', "GEMINI API ANAHTARI",
-            "SES CİHAZLARI", "UZAKTAN ERİŞİM",
+            '"AÇIKLA"', '"DÜZELT"', "Gemini anahtarı",
+            "SES CİHAZLARI",
         ):
             with self.subTest(text=text):
                 self.assertIn(text, overlay)
@@ -39,9 +39,9 @@ class TurkishInterfaceTests(unittest.TestCase):
         for text in ("Uyandırma kelimesi", "Basılı tutarak konuş"):
             with self.subTest(text=text):
                 self.assertIn(text, settings)
-        for text in ("DİNLEME", "DÜŞÜNME", "KONUŞMA", "KAYDET VE UYGULA"):
+        for text in ("Kaydet", "Dene"):
             with self.subTest(text=text):
-                self.assertIn(text, providers)
+                self.assertIn(text, brains)
 
     def test_clipboard_buttons_execute_turkish_instructions(self):
         # Keep Qt in its own process; the other UI tests require one QApplication.

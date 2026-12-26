@@ -91,8 +91,8 @@ class FreeLLMAPIProgram(unittest.TestCase):
     def test_saved_program_is_used_first(self):
         import tempfile
         from pathlib import Path
-        from core import free_models
+        from core import freellmapi
         exe = Path(tempfile.mkdtemp()) / "FreeLLMAPI.exe"
         exe.write_bytes(b"x")
         with mock.patch("memory.config_manager.get_plugin_setting", return_value=str(exe)):
-            self.assertEqual(free_models._freellmapi_launcher(), str(exe))
+            self.assertEqual(freellmapi._launcher(), str(exe))
