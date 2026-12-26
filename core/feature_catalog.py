@@ -450,6 +450,7 @@ CATALOG = [
         ("Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer", ["code:core/look.py:known", "code:gui/theme.py:wear_core"]),
         ("Açılış: “FRIDAY açılıyor”; bir tıklama geçer, ayardan kapanır", ["code:gui/hud.py:HudCanvas"]),
         ("Çizimler paneli: çizilen projeler, son sürümün paftaları, PDF ve AutoCAD dosyaları", ["code:gui/drawings_page.py:DrawingsPage"]),
+        ("Çizime ya da gösterilen resme tıklayınca bütün ekranda büyür; tekerlekle yaklaşır, oklarla sayfa değişir", ["code:gui/picture_overlay.py:enlarge"]),
         ("Ayarlar → Paneller: açılabilen her şey tek listede", ["code:gui/settings_page.py:SettingsPage"]),
         ("Sohbette yalnız insan dili (program satırı görünmez)", ["code:core/chat_text.py:humanize"]),
         ("Ayarlar: her biri değişir, kalır, geri alınır", ["code:memory/config_manager.py:save_plugin_config"]),
@@ -462,7 +463,7 @@ CATALOG = [
 # accounts); "live:" = the audit's own row that tries it on this computer (core/function_tests_real.py).
 TRIED_BY = {
     "Doğal dilde konuşma (Türkçe / İngilizce)": ["try:brain_text", "try:live_session"],
-    "Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)": ["try:brain_text", "try:brains_line"],
+    "Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)": ["try:brain_text", "try:brains_line", "try:freellmapi"],
     "Ne yapabildiğini anlatma": ["try:capabilities", "try:quick_answers"],
     "Gerçek zamanlı sesli konuşma (Gemini Live)": ["try:voice_session", "live:Ses oturumu bağlı", "try:live_session"],
     "'Hey FRIDAY' uyandırma kelimesi": ["try:wake"],
@@ -729,6 +730,7 @@ TRIED_BY = {
     "Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer": ["try:looks", "try:same_core"],
     "Açılış: “FRIDAY açılıyor”; bir tıklama geçer, ayardan kapanır": ["try:looks"],
     "Çizimler paneli: çizilen projeler, son sürümün paftaları, PDF ve AutoCAD dosyaları": ["try:drawings_panel"],
+    "Çizime ya da gösterilen resme tıklayınca bütün ekranda büyür; tekerlekle yaklaşır, oklarla sayfa değişir": ["try:picture_zoom"],
     "Ayarlar → Paneller: açılabilen her şey tek listede": ["try:looks"],
     "Sohbette yalnız insan dili (program satırı görünmez)": ["try:own_chat_words"],
     "Ayarlar: her biri değişir, kalır, geri alınır": ["try:settings_kept"],

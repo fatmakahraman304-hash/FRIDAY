@@ -100,6 +100,66 @@ def _pages(tmp):
     return True, f"{n} düğme ve sesli komut açıldı, hata vermedi, yazıları sığdı, kapandı"
 
 
+@trial("picture_zoom", "ekransız pencere")
+def _zoom(tmp):
+    """A drawing clicked in Çizimler fills the window: closer with the wheel and staying under the pointer, the next sheet, back again."""
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from gui import ui_tour
+    from gui.picture_overlay import enlarge
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    host = QWidget()
+    host.resize(1000, 700)
+    host.show()
+    with ui_tour._Errors() as caught:
+        pages = [(picture(tmp / "a.png"), "Zemin kat"), (picture(tmp / "b.png"), "Kesit"), (tmp / "yok.png", "Kayıp")]
+        view = enlarge(host, pages, 1)
+        ui_tour.pump(0.1)
+        need("Kesit" in view.name.text() and view.geometry() == host.rect(), "resim pencereyi kaplamadı")
+        whole, at = view.box(), QPointF(300, 300)
+        inside = ((at.x() - whole.x()) / whole.width(), (at.y() - whole.y()) / whole.height())
+        view.closer(3.0, at)
+        near = view.box()
+        need(near.width() > whole.width() * 2.9, "yakınlaşmadı")
+        need(abs((at.x() - near.x()) / near.width() - inside[0]) < .02 or near.width() < host.width(), "fare altındaki yer kaydı")
+        ui_tour.pump(0.05)
+        QTest.keyClick(view, Qt.Key.Key_Right)
+        need("Kayıp" in view.name.text() and view.zoom == 1.0, "sonraki paftaya geçmedi")
+        ui_tour.pump(0.05)
+        view.turn(-2)
+        QTest.mouseDClick(view, Qt.MouseButton.LeftButton, pos=host.rect().center())
+        need("Zemin" in view.name.text() and view.zoom > 1, "çift tıklama yaklaştırmadı")
+        view.whole()
+        view.close_btn.click()
+        ui_tour.pump(0.05)
+    need(app and not caught.items, "; ".join(caught.items)[:300])
+    host.close()
+    return True, "pencereyi kapladı, yaklaştı, sayfa çevirdi, açılmayan resmi söyledi, kapandı"
+
+
+@trial("freellmapi", "sahte yönlendirici")
+def _router(tmp):
+    """The one address in front of many free models: found on its port, told running from closed, its program opened when it is closed."""
+    import os
+
+    from core import freellmapi as fl
+    with server(lambda *_a: (200, {"data": []})) as (url, _seen):
+        need(fl.base_url(url) == url + "/v1" and fl.running(url + "/v1"), "çalışan programı bulamadı")
+    need(not fl.running(url + "/v1"), "kapalıyken çalışıyor dedi")
+    need(fl.base_url("http://baska.test/v1") == "", "başka bilgisayarın adresini kabul etti")
+    exe, opened = tmp / "FreeLLMAPI.exe", []
+    exe.write_bytes(b"x")
+    with patch.object(fl, "running", lambda *_a: False), patch.object(fl, "_started", [0.0]), patch.object(os, "startfile", opened.append, create=True):
+        with patch.object(fl, "_launcher", lambda: ""):
+            need(fl.start() == "bu bilgisayarda bulunamadı", "olmayan programı açtı")
+        with patch.object(fl, "_launcher", lambda: str(exe)):
+            need(fl.start() == "başlatıldı" and opened == [str(exe)], f"açmadı: {opened}")
+            need("bekleniyor" in fl.start() and len(opened) == 1, "aynı programı iki kez açtı")
+    return True, "adresini buldu, açık mı kapalı mı bildi, kapalıysa bir kez açtı"
+
+
 @trial("side_panels", "ekransız pencere")
 def _side(tmp):
     """The panels that open on their own: the read book, the scan result, a tool waiting for a yes, a web page."""
