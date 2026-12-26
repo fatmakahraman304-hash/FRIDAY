@@ -183,8 +183,8 @@ CATALOG = [
     ("K", "Dosya ve belge yönetimi", [
         ("Dosyayı ve klasörü adıyla bulma; Masaüstü OneDrive'da olsa da", ["code:core/places.py:file", "code:core/places.py:known"]),
         ("Dosya bul, oku, yaz, taşı, adlandır, kopyala", ["tool:file_controller/find", "tool:file_controller/move",
-        ("Zamanıyla dosya bulma: dün indirilen, son kaydedilen, bu hafta çalışılan", ["tool:file_controller/recent"]),
                                                          "tool:file_controller/rename", "run:files"]),
+        ("Zamanıyla dosya bulma: dün indirilen, son kaydedilen, bu hafta çalışılan", ["tool:file_controller/recent"]),
         ("Geri dönüşüm kutusuna silme", ["tool:file_controller/delete", "pkg:send2trash"]),
         ("Silinen dosyayı 'geri al' ile kutudan yerine getirme, yeniden açıldıktan sonra da", ["code:core/trash.py:restore", "code:core/undo.py:push_trash"]),
         ("PDF: metin, özet, Word'e çevirme", ["tool:file_processor/to_word", "pkg:pdfplumber", "pkg:pypdf"]),
