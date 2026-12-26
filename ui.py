@@ -478,6 +478,10 @@ class FridayUI:
     def video_is_playing(self) -> bool:
         return bool(self._win.video_is_playing())
 
+    def video_speed(self, rate: float) -> None:
+        """The video on the display plays at this rate (1.0 = as it was made)."""
+        self._win._video_speed_sig.emit(float(rate))
+
     def seek_video(self, seconds: float, relative: bool = True) -> None:
         """Thread-safe: move the video on the display — by `seconds` (negative is
         back) when relative, or to `seconds` from the start."""

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-311 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+315 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -79,6 +79,7 @@
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
 - YouTube videosunu altyazısından özetleme — `youtube_video/summarize`
+- Videoda bir şeyin ne zaman anlatıldığını bulma; o saniyenin bağlantısıyla — `youtube_video/find`
 - Tarayıcı motoru
 
 ## G. Derin araştırma ve arka plan ajanları
@@ -127,6 +128,7 @@
 - Alışkanlığın son otuz günü ve en uzun serisi — `habits/list`
 - Tek seferlik hatırlatma — `reminder`
 - Hatırlatmaları listeleme, sözle her yerden iptal etme — `reminder/list, reminder/cancel`
+- Hatırlatmayı başka saate alma ya da erteleme; yenisi kurulmadan eskisi kalkmaz — `reminder/move`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
 - Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
@@ -233,6 +235,7 @@
 ## S. Video ve medya
 - Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
+- Videonun hızını değiştirme — `video_player/speed`
 
 ## T. Blender ile 3D
 - Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
@@ -266,6 +269,7 @@
 - Gelen modelde duvar ve kapıların yangın dayanımı, dış / iç, taşıyıcı ve U değeri; tesisat, donatı ve profil sayısı — `ifc_model/report`
 - Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
+- Şantiye raporunda her günün ölçülmüş havası — `site_diary/report`
 - İş programı: tatilleri atlayan günler, hangi gecikme bitişi kaydırır, Excel çubuk çizelgesi — `work_plan/make, work_plan/delay, work_plan/excel`
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
 - Engelli rampası, gereken otopark, duvarın U değeri ve yalıtım kalınlığı, çatı, gün ışığı, havuz (rampa telefonda da) — `site_tools/ramp, site_tools/parking, site_tools/insulation, site_tools/roof, site_tools/daylight, site_tools/pool`

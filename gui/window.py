@@ -127,6 +127,7 @@ class MainWindow(QMainWindow):
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
     _video_seek_sig  = pyqtSignal(float, bool)          # seconds, relative
+    _video_speed_sig = pyqtSignal(float)                # 1.0 = as it was made
     _video_pause_sig = pyqtSignal(bool)
     _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
     _confirm_sig    = pyqtSignal(str, str, str)   # (title, detail) — irreversible-action gate
@@ -454,6 +455,7 @@ class MainWindow(QMainWindow):
         self._video_close_sig.connect(self._on_video_close)
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
+        self._video_speed_sig.connect(self._on_video_speed)
         self._video_pause_sig.connect(self._on_video_pause)
         self._clipboard_sig.connect(self._show_clipboard_panel)
         self._wake_dl_sig.connect(self._on_wake_install_done)
@@ -848,6 +850,7 @@ class MainWindow(QMainWindow):
         # Re-run now that the video counts as playing: _set_video_muted ran
         # before this line and saw no video, so its mic check was a no-op.
         self._sync_mic_for_video()
+        self._on_video_speed(1.0)                             # a new video begins at its own pace
         self._video_player.play()
         if self._video_split:
             self._video_sound.play()
@@ -1058,6 +1061,13 @@ class MainWindow(QMainWindow):
             self._video_sound.setPosition(target)
         self._video_pos_ms = target
 
+    def _on_video_speed(self, rate: float) -> None:
+        if not (HAVE_VIDEO and self._video_player and self._video_on and getattr(self, "_video_kind", "") == "video"):
+            return
+        for player in [self._video_player] + ([self._video_sound] if self._video_split and self._video_sound else []):
+            player.setPlaybackRate(rate)
+        self._video_rate = rate
+
     def _on_video_pause(self, paused: bool) -> None:
         if not (HAVE_VIDEO and self._video_player and self._video_on
                 and getattr(self, "_video_kind", "") == "video"):
@@ -1078,6 +1088,7 @@ class MainWindow(QMainWindow):
         return {"kind": kind,
                 "position": getattr(self, "_video_pos_ms", 0) / 1000.0,
                 "duration": getattr(self, "_video_dur_ms", 0) / 1000.0,
+                "speed": getattr(self, "_video_rate", 1.0),
                 "paused": bool(getattr(self, "_video_paused", False))}
 
     # ------------------------------------------------------------------

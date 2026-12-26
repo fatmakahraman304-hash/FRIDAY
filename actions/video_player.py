@@ -284,7 +284,7 @@ def video_player(parameters: dict = None, response=None, player=None,
     # ---- position and pause -----------------------------------------------
     # Exact, because the display's own player knows where it is. Checked after:
     # the answer is the position the player reports, not the one that was asked.
-    if action in ("seek", "forward", "back", "rewind", "seek_to", "pause", "resume"):
+    if action in ("seek", "forward", "back", "rewind", "seek_to", "pause", "resume", "speed"):
         state = player.video_state() if callable(getattr(player, "video_state", None)) else {}
         state = state if isinstance(state, dict) else {}
         if state.get("kind") != "video":
@@ -293,6 +293,21 @@ def video_player(parameters: dict = None, response=None, player=None,
                 "no video is playing on the assistant's display - for a video in another "
                 "app or the browser, use computer_settings (seek_forward, seek_backward, "
                 "media_play_pause)", wanted=action)
+
+        if action == "speed":
+            try:
+                rate = float(str(params.get("speed") or "").replace(",", ".").rstrip("xX ") or 0)
+            except ValueError:
+                rate = 0
+            if not 0.25 <= rate <= 3:
+                return outcome.ask("video_player", "at what speed (0.25 to 3; 1 = normal)?")
+            if not callable(getattr(player, "video_speed", None)):
+                return outcome.failed("video_player", "this display cannot change the speed", wanted=action)
+            player.video_speed(rate)
+            time.sleep(0.3)
+            now = float(player.video_state().get("speed") or 0)
+            return (outcome.done("video_player", wanted=action, speed=now, verified=True) if abs(now - rate) < 0.01 else
+                    outcome.unverified("video_player", "the player has not reported the new speed", wanted=action))
 
         if action in ("pause", "resume"):
             player.pause_video(action == "pause")
@@ -452,7 +467,8 @@ TOOL = {
         "actually asks to hear it. action='stop' closes a picture as well. "
         "While a video is on the display: 'forward' / 'back' with seconds "
         "('skip 30 seconds' -> forward, seconds=30; no amount = 10), 'seek_to' "
-        "with position ('go to 1:20' -> position='1:20'), 'pause', 'resume'. "
+        "with position ('go to 1:20' -> position='1:20'), 'pause', 'resume', 'speed' "
+        "('1,5 hızla oynat' -> speed=1.5; 'normal hız' -> 1). "
         "When it answers 'status=opening', say in one short sentence that you "
         "are putting it on the display, and do not wait or call it again. "
         "If it fails, report why; never open a browser instead unless the user "
@@ -467,13 +483,17 @@ TOOL = {
                 "description": ("'play' (default; also shows pictures), 'stop' "
                                 "to close it, 'unmute' to turn the sound on, "
                                 "'mute' to silence it, 'forward' / 'back' by "
-                                "seconds, 'seek_to' a position, 'pause', 'resume'."),
+                                "seconds, 'seek_to' a position, 'pause', 'resume', 'speed'."),
                 "enum": ["play", "stop", "mute", "unmute", "forward", "back",
-                         "seek_to", "pause", "resume"],
+                         "seek_to", "pause", "resume", "speed"],
             },
             "seconds": {
                 "type": "NUMBER",
                 "description": "For forward / back: how many seconds (default 10).",
+            },
+            "speed": {
+                "type": "NUMBER",
+                "description": "For speed: 0.25 - 3 (1 = normal).",
             },
             "position": {
                 "type": "STRING",

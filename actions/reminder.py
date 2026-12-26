@@ -280,8 +280,10 @@ def reminder(
     action = said("action").lower() or "set"
     if action in ("list", "cancel"):
         return _list_or_cancel(action, said("message"))
+    if action == "move":
+        return _move(said("message"), said("date"), said("time"), player)
     if action != "set":
-        return "set, list ya da cancel."
+        return "set, list, move ya da cancel."
     date_str, time_str, message = said("date"), said("time"), said("message")
     if not message:
         return "Neyi hatırlatayım?"
@@ -432,6 +434,48 @@ def cancel(rows: list[dict]) -> None:
                 _engine().remove(rid)
 
 
+def _meant(which: str, rows: list[dict]) -> list[dict]:
+    """The reminders a spoken word means: a number, words of its text, or the clock it stands at."""
+    from core import turkish
+    place = turkish.nth(which, len(rows)) if which else None
+    if place and place <= len(rows):
+        return [rows[place - 1]]
+    names = turkish.find(which, [r["text"] for r in rows]) if which else [r["text"] for r in rows]
+    at = turkish.clock(which) if which and not names else None
+    same = {at, f"{(int(at[:2]) + 12) % 24:02d}{at[2:]}"} if at else set()
+    return [r for r in rows if r["text"] in names or datetime.fromtimestamp(r["due"]).strftime("%H:%M") in same]
+
+
+def _move(which: str, day: str, clock: str, player=None) -> str:
+    """"Toplantı hatırlatmasını beşe al", "onu yarına ertele", "yarım saat ertele": the new one is set first, then the old one goes."""
+    from core import turkish
+    rows = waiting()
+    if not rows:
+        return "Bekleyen hatırlatma yok; az önce çaldıysa yenisini kurayım: neyi, ne zaman?"
+    hits = _meant(which, rows)
+    if len(hits) != 1:
+        return ("Böyle bir hatırlatma bulamadım. Bekleyenler:\n" if not hits else "Hangisi?\n") + "\n".join(f"{i}. {_say(datetime.fromtimestamp(r['due']))} — {r['text']}" for i, r in enumerate(rows, 1) if not hits or r in hits)
+    old = datetime.fromtimestamp(hits[0]["due"])
+    later = turkish.duration(re.sub(r"\b(?:sonraya|sonra|erteleme|ertele|daha|ileri)\b", " ", turkish.fold(clock)).strip()) if clock and not re.search(r"\d[:.]\d\d", clock) else None
+    if later:
+        target = old + timedelta(seconds=later)                       # half an hour later than it was, not than now
+    elif day or clock:
+        target = _when(day or f"{old:%Y-%m-%d}", clock or f"{old:%H:%M}")
+        if target and not day and target <= datetime.now():
+            target = _when("", clock)
+    else:
+        return "Ne zamana alayım?"
+    if target is None:
+        return "Yeni zamanı anlayamadım; günü ya da saati söyle."
+    if target <= datetime.now():
+        return f"{_say(target)} geçti; başka bir zaman söyle."
+    done = reminder({"action": "set", "date": f"{target:%Y-%m-%d}", "time": f"{target:%H:%M}", "message": hits[0]["text"]}, player=player)
+    if done.startswith("status=failed"):
+        return done + " Eskisi yerinde duruyor."
+    cancel(hits)
+    return f"{hits[0]['text']}: {_say(old)} yerine {_say(target)}."
+
+
 def _list_or_cancel(action: str, which: str) -> str:
     from core import turkish
     rows = waiting()
@@ -525,7 +569,7 @@ def _add_spoken_routine(message: str, target_dt: datetime, source: str = "remind
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
-    "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'ilaç hatırlatmasını iptal et' → cancel "
+    "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'toplantı hatırlatmasını beşe al', 'yarına ertele', 'yarım saat ertele' → move (message = hangisi, yeni date/time; süre de olur); 'ilaç hatırlatmasını iptal et' → cancel "
                    "(message = hangisi, numarası ya da 'hepsi'; burada, telefonda ve sesli olanı birlikte kalkar). FRIDAY kapalıyken de ekranda çıkar. "
                    "Tekrarlayan işler için routines, geri sayım için timers.",
     "parameters": {
@@ -533,7 +577,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "set (varsayılan) | list | cancel"
+                "description": "set (varsayılan) | list | move | cancel"
             },
             "date": {
                 "type": "STRING",

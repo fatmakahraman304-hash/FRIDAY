@@ -329,3 +329,64 @@ def _schedule(tmp):
     book = load_workbook(next(folder.glob("Cizelgeler*.xlsx")))
     need(book.sheetnames == ["Mahal listesi", "Kapı ve pencere", "Metraj"] and book["Kapı ve pencere"]["A2"].value == "K1", "Excel eksik")
     return True, "kapı, pencere ve mahalleri çizimden saydı; metrajı Excel'e formülle yazdı"
+
+
+@trial("reminder_move", "sahte zamanlayıcı")
+def _move(_tmp):
+    from actions import reminder as rm
+    at = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=2)
+    rows = [{"text": "Toplantı", "due": at.timestamp(), "jobs": [], "spoken": [], "shared": ""}]
+    gone = []
+    with patch.object(rm, "waiting", lambda: list(rows)), patch.object(rm, "cancel", lambda r: gone.extend(x["text"] for x in r)), patch.object(rm, "_schedule_linux", lambda *_a: "1"), patch.object(rm, "_schedule_windows", lambda *_a: "1"), \
+            patch.object(rm, "_schedule_mac", lambda *_a: "1"), patch.object(rm, "_share_with_devices", lambda *_a: ""), patch.object(rm, "_add_spoken_routine", lambda *_a, **_k: ""), patch.object(rm, "_scripts_dir", lambda: _tmp):
+        said = use("reminder", {"action": "move", "message": "toplantıyı", "time": "yarım saat"})
+    need("09:30" in said and gone == ["Toplantı"], f"yarım saat ertelemedi: {said} {gone}")
+    return True, "toplantı yarım saat sonraya alındı; eskisi ancak yenisi kurulunca kalktı"
+
+
+@trial("video_find", "örnek altyazı")
+def _find(_tmp):
+    from actions import youtube_video as yt
+    lines = [("merhaba", 0), ("önce kolonlar", 65), ("şimdi duvar metrajına geçelim", 130)]
+    with patch.object(yt, "_get_transcript", lambda _v, timed=False: lines):
+        said = use("youtube_video", {"action": "find", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "query": "duvar metrajı"})
+        need("2:10" in said and "t=130" in said and "0:00" not in said, f"yanlış yer: {said}")
+        need("Nothing" in use("youtube_video", {"action": "find", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "query": "tesisat"}), "olmayanı bulduğunu söyledi")
+    return True, "videoda duvar metrajının anlatıldığı saniyeyi buldu"
+
+
+@trial("video_speed", "sahte oynatıcı")
+def _video_speed(_tmp):
+    state = {"kind": "video", "position": 1, "duration": 9, "speed": 1.0}
+
+    class P:
+        def video_state(self):
+            return dict(state)
+
+        def video_speed(self, r):
+            state["speed"] = r
+
+        def write_log(self, _t):
+            pass
+    said = use("video_player", {"action": "speed", "speed": 1.5}, P())
+    need(state["speed"] == 1.5 and "done" in said, f"hız değişmedi: {said}")
+    need("what speed" in use("video_player", {"action": "speed", "speed": 9}, P()) and state["speed"] == 1.5, "olmayacak hızı kabul etti")
+    return True, "video 1,5 hızla oynadı, oynatıcıdan okundu"
+
+
+@trial("diary_weather", "örnek hava kaydı")
+def _diary_weather(tmp):
+    from docx import Document
+
+    from core import open_data
+    from plugins import site_diary as sd
+    today = date.today().isoformat()
+    use("site_diary", {"action": "add", "text": "Kalıp söküldü", "project": "Hava denemesi"})
+    try:
+        with patch.object(sd, "_folder", lambda: tmp), patch.object(open_data, "geocode", lambda c: {"lat": 35, "lon": 33, "name": c}), \
+                patch.object(open_data, "_get", lambda *_a, **_k: {"daily": {"time": [today], "temperature_2m_min": [9], "temperature_2m_max": [17], "weather_code": [63], "precipitation_sum": [6.2], "wind_gusts_10m_max": [52]}}):
+            said = use("site_diary", {"action": "report", "project": "Hava denemesi", "city": "Girne", "days": 1})
+        need("havasıyla" in said and any("Hava: 9–17°C, yağmurlu, 6,2 mm" in p.text for p in Document(str(next(tmp.glob("*.docx")))).paragraphs), f"rapora hava girmedi: {said}")
+    finally:
+        use("site_diary", {"action": "undo"})
+    return True, "şantiye raporuna günün havası, yağışı ve rüzgârı yazıldı"

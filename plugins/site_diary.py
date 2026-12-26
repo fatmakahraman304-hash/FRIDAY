@@ -8,7 +8,7 @@ PLUGIN = {
     "name": "site_diary",
     "description": (
         "Şantiye defteri (telefon ve laptop aynı defteri tutar): 'şantiye notu: …', 'şantiyede şunu yaz' → add; 'şantiyede ne oldu' → list; "
-        "'şantiye raporu çıkar / Word yap' → report (tarihli Word dosyası); 'son şantiye notunu sil' → undo. action: add | list | report | undo. "
+        "'şantiye raporu çıkar / Word yap' → report (tarihli Word dosyası; her günün havasıyla: city şantiyenin yeri, boşsa kullanıcının şehri); 'son şantiye notunu sil' → undo. action: add | list | report | undo. "
         "kind: iş | sorun | karar | ölçü | teslimat."
     ),
     "parameters": {"type": "OBJECT", "properties": {
@@ -16,6 +16,7 @@ PLUGIN = {
         "text": {"type": "STRING", "description": "add: not, kullanıcının sözleriyle"},
         "kind": {"type": "STRING", "description": "iş | sorun | karar | ölçü | teslimat"},
         "project": {"type": "STRING", "description": "Hangi proje ya da şantiye"},
+        "city": {"type": "STRING", "description": "report: şantiyenin olduğu şehir"},
         "days": {"type": "INTEGER", "description": "list/report: son kaç gün (varsayılan 7)"},
     }, "required": ["action"]},
 }
@@ -67,7 +68,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             player.show_content("ŞANTİYE DEFTERİ", text)
         if action == "list":
             return text
-        path = sd.write_report(rows, _folder(), project)
-        return f"Şantiye raporu hazır: {len(rows)} kayıt. Dosya: {path}"
+        from core.open_data import home_city
+        weather = sd.weather_of(rows, " ".join(str(p.get("city") or "").split())[:60] or home_city())
+        path = sd.write_report(rows, _folder(), project, weather)
+        return f"Şantiye raporu hazır: {len(rows)} kayıt{', günlerin havasıyla' if weather else ''}. Dosya: {path}"
     except Exception as exc:
         return f"Şantiye defterine ulaşamadım: {exc}"
