@@ -1,6 +1,5 @@
 """Tam Yetki: questions are answered yes at once — except money, and never during the self-audit."""
 import os
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock

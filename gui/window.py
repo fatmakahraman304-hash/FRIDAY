@@ -103,7 +103,6 @@ class MainWindow(QMainWindow):
     _world_layer_sig = pyqtSignal(str, object)
     _route_result_sig = pyqtSignal(object)
     _map_places_sig = pyqtSignal(object)
-    _prototype_sig = pyqtSignal(str)
     _holo_desk_sig = pyqtSignal(object)
     _scan_research_sig = pyqtSignal(str, bool)
     _scan_research_result_sig = pyqtSignal(int, str, object)
@@ -420,7 +419,6 @@ class MainWindow(QMainWindow):
         self._content_sig.connect(self._show_content)
         self._tool_approval_sig.connect(self._ask_tool_approval)
         self._audit_sig.connect(lambda run: (self._open_audit_page(), run and self._audit_page.start()))
-        self._prototype_sig.connect(self._open_prototype)
         self._holo_desk_sig.connect(self._holo_desk_command)
         self._map_places_sig.connect(self._show_map_places)
         self._world_layer_sig.connect(self._show_world_layer)
@@ -492,17 +490,6 @@ class MainWindow(QMainWindow):
 
         if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
             QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
-
-    def _open_prototype(self, text: str) -> None:
-        from gui.prototype_panel import PrototypePanel
-
-        panel = getattr(self, "_prototype_panel", None)
-        if panel is None:
-            panel = self._prototype_panel = PrototypePanel(self._hud_cam_stack)
-            panel.back_requested.connect(lambda: self._hud_cam_stack.setCurrentWidget(self.hud))
-            self._hud_cam_stack.addWidget(panel)
-        self._hud_cam_stack.setCurrentWidget(panel)
-        panel.show_html(text)
 
     def _open_web(self, url: str, title: str) -> None:
         """A live site on the HUD (sites FRIDAY built). Back / stop closes it."""
@@ -1849,10 +1836,6 @@ class MainWindow(QMainWindow):
     def _wordmark(display: str) -> str:
         return "FRIDAY"
 
-    @staticmethod
-    def _subtitle(display: str) -> str:
-        return "Kişisel yapay zekâ asistanı"
-
     # ── The buttons: five, the microphone, five. Icons only; the names live in the tooltips. ──
     _BAR_BTN, _BAR_MIC = 52, 74
 
@@ -3153,7 +3136,7 @@ class MainWindow(QMainWindow):
         for f in (findings or []):
             key, mark = self._REVIEW_MARKS.get(f.get("severity"), ("PRI_DIM", "·"))
             colour = getattr(C, key)
-            parts.append(f'<div style="margin-bottom:11px;">')
+            parts.append('<div style="margin-bottom:11px;">')
             parts.append(
                 f'<span style="color:{colour}; font-weight:bold;">{mark}</span> '
                 f'<span style="color:{C.WHITE}; font-weight:bold;">'

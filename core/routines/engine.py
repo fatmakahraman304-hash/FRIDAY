@@ -34,9 +34,6 @@ The engine knows nothing about Qt, main.py or the Live API. It talks to a host:
     start_task(text, agent, minutes, deliver)
     log(text)                a line for the activity log
 
-A host that needs more than the text — which chat a reminder belongs to, say —
-reads engine.firing(): the routine being carried out on this thread.
-
 TWO OPTIONAL HOOKS, for a host whose clock is not this machine's
     tz_fn()       the timezone rules are read in. Default: this machine's. The
                   cloud body runs on a UTC server for a user who is not in UTC.
@@ -74,7 +71,6 @@ class RoutineEngine:
         self.path = Path(path)
         self.host = host
         self._tz_fn, self._grace_fn = tz_fn, grace_fn
-        self._firing = threading.local()
         self._clock, self._mono, self._tick, self._log = clock, mono, tick, log
         self._lock = threading.RLock()
         self._doc = self._load()
@@ -105,11 +101,6 @@ class RoutineEngine:
             except Exception as e:
                 self._log(f"[Routines] grace_fn failed: {e}")
         return GRACE[r["kind"]]
-
-    def firing(self) -> dict | None:
-        """The routine being carried out on this thread, while the host runs it."""
-        r = getattr(self._firing, "routine", None)
-        return dict(r) if r else None
 
     # ── storage ──────────────────────────────────────────────────────────────
     def _load(self) -> dict:
@@ -448,7 +439,6 @@ class RoutineEngine:
 
     def _fire(self, r: dict, manual: bool = False) -> str:
         kind = r["kind"]
-        self._firing.routine = r
         try:
             # Called directly rather than through _host: a failure here is the
             # routine's result, and run_now has to be able to say so.
@@ -468,8 +458,6 @@ class RoutineEngine:
         except Exception as e:
             result = f"failed: {type(e).__name__}: {e}"
             self._log(f"[Routines] '{r['name']}' {result}")
-        finally:
-            self._firing.routine = None
         if not r.get("system") or manual:
             self._host("log", f"SYS: Routine — {r['name']}")
         with self._lock:

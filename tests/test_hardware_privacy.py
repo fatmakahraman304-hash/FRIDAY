@@ -1,6 +1,5 @@
 import ast
 import asyncio
-import json
 from pathlib import Path
 import threading
 import unittest

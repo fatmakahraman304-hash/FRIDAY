@@ -1,7 +1,6 @@
 """Qt lifecycle tests without loading WebGL or a remote map service."""
 import os
 import sys
-import threading
 import time
 import unittest
 from unittest.mock import Mock, patch

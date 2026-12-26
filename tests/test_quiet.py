@@ -104,7 +104,6 @@ class MeetingTest(unittest.TestCase):
         out = quiet_mode.run({"action": "on", "minutes": 60, "reason": "toplantı", "listen": False}, player=player)
         player.request_sleep.assert_called_once()
         self.assertIn("not listening", out)
-        self.assertTrue(quiet.last_listen_off())
         quiet.listening_again()                               # woken by hand: still quiet, and not "TOPLANTI" any more
         self.assertTrue(quiet.is_on())
         self.assertEqual(quiet.chip_note(), "SESSİZ MOD")
@@ -124,7 +123,6 @@ class MeetingTest(unittest.TestCase):
         player = mock.Mock()
         quiet_mode.run({"action": "on", "minutes": 120, "reason": "film"}, player=player)
         player.request_sleep.assert_not_called()
-        self.assertFalse(quiet.last_listen_off())
 
 
 class ChipTest(unittest.TestCase):

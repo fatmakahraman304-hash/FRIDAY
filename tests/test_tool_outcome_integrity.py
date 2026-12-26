@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import tempfile
 import threading
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 

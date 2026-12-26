@@ -1,7 +1,6 @@
 """Tartışma Odası (core/debate.py, gui/debate_room.py, plugins/debate_room.py)."""
 import os
 import threading
-import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

@@ -72,31 +72,6 @@ class NvidiaAccountTests(unittest.TestCase):
             nvidia.available_models("test", refresh=True)
             self.assertEqual(req.call_count, 2)
 
-    def test_complete_request_and_secret_never_in_error(self):
-        models = ["z-ai/glm-5.3-flash"]
-        with mock.patch.object(nvidia, "api_key", return_value="private-key"), \
-             mock.patch.object(nvidia, "available_models", return_value=models), \
-             mock.patch.object(nvidia.urllib.request, "urlopen",
-                               return_value=_Reply({"choices": [
-                                   {"message": {"content": "Kod hazır."}}]})) as req:
-            self.assertEqual(nvidia.complete_text("kod yaz"), "Kod hazır.")
-        request = req.call_args.args[0]
-        self.assertEqual(request.full_url,
-                         "https://integrate.api.nvidia.com/v1/chat/completions")
-        sent = json.loads(request.data)
-        self.assertEqual(sent["model"], "z-ai/glm-5.3-flash")
-        self.assertEqual(request.headers.get("Authorization"), "Bearer private-key")
-        self.assertNotIn("private-key", repr(sent))
-        err = urllib.error.HTTPError(request.full_url, 429, "rate limited", {},
-                                     None)
-        with mock.patch.object(nvidia, "api_key", return_value="private-key"), \
-             mock.patch.object(nvidia, "available_models", return_value=models), \
-             mock.patch.object(nvidia.urllib.request, "urlopen", side_effect=err):
-            with self.assertRaisesRegex(RuntimeError, "NVIDIA 429") as failure:
-                nvidia.complete_text("iş")
-        self.assertNotIn("private-key", str(failure.exception))
-
-
 class NvidiaRoutingTests(unittest.TestCase):
     def test_nvidia_then_gemini(self):
         with mock.patch.object(nvidia, "api_key", return_value="nvapi-secret"), \
@@ -131,15 +106,11 @@ class ModelAttemptTests(unittest.TestCase):
         from core import brains, gemini
         client = mock.Mock()
         client.models.generate_content.side_effect = RuntimeError("401 UNAUTHENTICATED")
-        provider = gemini.PROVIDER_PREFIX + "groq:fallback"
         with mock.patch.dict(gemini._LADDERS, {gemini.FAST: ("one", "two")}), mock.patch.object(
                 brains, "words_only", return_value=False), mock.patch.object(
                 brains, "seeing", return_value=[("groq", "fallback", "x", "k")]), mock.patch.object(
                 gemini, "client", return_value=client), mock.patch.object(
-                gemini, "_provider_call", return_value="ok"), mock.patch.object(gemini, "_recent_attempts", []):
+                gemini, "_provider_call", return_value="ok"):
             self.assertEqual(gemini.call("selam", key="test"), "ok")
-            stats = gemini.model_report()
         client.models.generate_content.assert_called_once()
-        self.assertEqual(stats["one"]["last_error"], "auth")
-        self.assertEqual(stats[provider]["errors"], 0)
-        self.assertNotIn("two", stats)
+

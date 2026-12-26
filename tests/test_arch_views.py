@@ -14,7 +14,6 @@ from core import verify
 from plugins import _arch_templates as templates
 from plugins import _arch_transform as tr
 from plugins import _blender_brain as brain
-from plugins import architect
 from plugins import blender_studio as studio
 from plugins._arch_layout import Building
 

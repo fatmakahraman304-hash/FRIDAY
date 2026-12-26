@@ -26,9 +26,6 @@ class AwayTest(unittest.TestCase):
         self.assertTrue(away.is_away(True, 1000, 1000))
         self.assertFalse(away.is_away(True, 1000, None))         # unknown input: silence alone, longer
         self.assertTrue(away.is_away(True, 2000, None))
-        self.assertTrue(away.is_back(True, 2, None))
-        self.assertTrue(away.is_back(True, 900, 3))
-        self.assertFalse(away.is_back(False, 0, 0))
 
     def test_ready_to_tell(self):
         self.assertFalse(away.ready_to_tell(True, True, False, 30, 1))   # mid-sentence

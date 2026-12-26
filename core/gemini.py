@@ -65,7 +65,6 @@ THE LADDER, MEASURED
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-from collections import deque
 import asyncio
 import json
 import re
@@ -289,25 +288,6 @@ _cooldown: dict[str, float] = {}
 # retired model back in front of a call.
 _gone: set[str] = set()
 _cool_lock = threading.Lock()
-_recent_attempts = deque(maxlen=256)
-
-
-def model_report() -> dict:
-    """Per-rung metrics for the last 256 one-shot attempts in this process."""
-    with _cool_lock:
-        attempts = list(_recent_attempts)
-    report = {}
-    for model, elapsed, reason in attempts:
-        row = report.setdefault(model, {"attempts": 0, "errors": 0, "total_ms": 0, "last_error": ""})
-        row["attempts"] += 1
-        row["total_ms"] += elapsed
-        if reason:
-            row["errors"] += 1
-            row["last_error"] = reason
-    for row in report.values():
-        row["mean_ms"] = round(row.pop("total_ms") / row["attempts"])
-        row["error_rate"] = row["errors"] / row["attempts"]
-    return report
 
 
 def _cool(model: str, seconds: float = _COOLDOWN_SECONDS) -> None:
@@ -832,8 +812,6 @@ def call(contents, tier: str = FAST, config=None,
     for model in tried:
         if key_refused and not model.startswith(PROVIDER_PREFIX):
             continue                     # same key, same answer — a provider does not use it
-        started = time.monotonic()
-        reason = ""
         try:
             if model == LIVE:
                 reply = _live_call(contents, config, timeout_ms, resolved_key)
@@ -852,45 +830,36 @@ def call(contents, tier: str = FAST, config=None,
                 # A blocked or cut-off turn comes back with no parts at all.
                 # Returning it ended the ladder on nothing while the next model
                 # could have answered; try that one instead.
-                reason = "empty"
                 print(f"[Gemini] {model}: empty reply — trying the next model")
                 continue
             return resp
         except Exception as e:
             msg = str(e)
             if is_key_error(msg):
-                reason = "auth"
                 if model.startswith(PROVIDER_PREFIX):
                     _cool(model, _UNAVAILABLE_SECONDS)
                 else:
                     key_refused = True        # the GEMINI key; other services use their own
                 print(f"[Gemini] {model}: authentication failed")
             elif is_quota_error(msg):
-                reason = "quota"
                 _cool(model)
                 print(f"[Gemini] {model}: out of quota — skipping it for "
                       f"{_COOLDOWN_SECONDS // 60} minutes")
             elif is_gone_error(msg):
-                reason = "unavailable_model"
                 _cool(model, _GONE_SECONDS)
                 print(f"[Gemini] {model}: unavailable to this key — set aside")
             elif isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() or is_unavailable_error(msg):
-                reason = "timeout" if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() else "service"
                 _cool(model, _UNAVAILABLE_SECONDS)
                 print(f"[Gemini] {model}: not answering — resting it for "
                       f"{_UNAVAILABLE_SECONDS // 60} minutes")
             else:
                 connect = isinstance(e, ConnectionError) or "connect" in type(e).__name__.lower()
-                reason = "connection" if connect else "other"
                 if connect and model.startswith(PROVIDER_PREFIX):
                     _cool(model, _UNAVAILABLE_SECONDS)    # nothing listening there (FreeLLMAPI closed): rest it
                     print(f"[Gemini] {model}: {type(e).__name__} — resting it for "
                           f"{_UNAVAILABLE_SECONDS // 60} minutes")
                 else:
                     print(f"[Gemini] {model}: {type(e).__name__}")
-        finally:
-            with _cool_lock:
-                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
     return None
 
 
@@ -989,7 +958,7 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
     names = [m for m in _LADDERS.get(tier, (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
     cl = None
     for model in names:
-        started, said, reason = time.monotonic(), False, ""
+        said, reason = False, ""
         try:
             cl = cl or _open_line(secret, timeout_ms)
             for words in _pieces(cl, model, contents, config, first_s):
@@ -1013,9 +982,6 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
                 _cool(model, _UNAVAILABLE_SECONDS)
             if said:
                 return
-        finally:
-            with _cool_lock:
-                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
     whole = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
     if whole:
         yield whole

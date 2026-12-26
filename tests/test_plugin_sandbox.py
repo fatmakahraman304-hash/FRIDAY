@@ -7,10 +7,8 @@ Windows and macOS), where a missing sandbox is a failure, so 'skipped' can never
 import json
 import os
 import socket
-import sys
 import tempfile
 import textwrap
-import threading
 import time
 import unittest
 from pathlib import Path

@@ -70,15 +70,6 @@ def is_away(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
     return speech_quiet >= AWAY_AFTER and input_idle >= AWAY_AFTER
 
 
-def is_back(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
-    """Someone is here again: awake, and they spoke or touched the computer just now."""
-    if not awake:
-        return False
-    if speech_quiet < BACK_INPUT:
-        return True
-    return input_idle is not None and input_idle < BACK_INPUT
-
-
 # ── the digest ────────────────────────────────────────────────────────────────
 
 _ITEM = {"at": 0.0, "kind": "note", "key": "", "text": Must("")}

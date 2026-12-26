@@ -14,7 +14,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import boundaries, confirm, corrections, initiative, project_memory as pm, references, undo, verify
+from core import confirm, corrections, initiative, project_memory as pm, references, undo, verify
 from plugins import architect, learned_rules, project_memory
 
 

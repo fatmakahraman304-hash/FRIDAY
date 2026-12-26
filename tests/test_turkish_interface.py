@@ -16,7 +16,7 @@ class TurkishInterfaceTests(unittest.TestCase):
         for path in (
             "gui/overlays.py", "gui/providers_panel.py", "gui/window.py",
             "gui/widgets.py", "gui/control_center.py", "gui/chess_panel.py",
-            "gui/scan_panel.py", "gui/prototype_panel.py", "gui/location_map.py",
+            "gui/scan_panel.py", "gui/location_map.py",
         ):
             with self.subTest(path=path):
                 ast.parse((ROOT / path).read_text(encoding="utf-8"), filename=path)

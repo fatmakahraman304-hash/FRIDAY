@@ -3,8 +3,6 @@ import base64
 import json
 import hashlib
 from unittest.mock import patch
-from pathlib import Path
-import tempfile
 import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

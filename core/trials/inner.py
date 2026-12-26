@@ -96,7 +96,7 @@ def _only_when_asked(_tmp):
 @trial("plain_orders")
 def _orders(_tmp):
     """Orders that must work even when the model does not: close, sleep, WhatsApp, calls, Blender; ordinary sentences are left alone."""
-    from core import blender_commands as bc, live_facts as lf, snap_wake as sw, voice_commands as vc
+    from core import blender_commands as bc, snap_wake as sw, voice_commands as vc
     need(vc.is_close_command("Friday kapan") or vc.is_close_command("FRIDAY'i kapat") or vc.is_close_command("kendini kapat"), "kapanma sözü anlaşılmadı")
     need(not vc.is_close_command("kapıyı kapat") and not vc.is_close_command("Friday ışığı kapat"), "başka bir şeyi kapatma sözünde kendini kapatacaktı")
     need(sw.is_sleep_command("Friday, uyku moduna geç") and not sw.is_sleep_command("ben uyuyorum, sen çalış"), "uyku sözü yanlış anlaşıldı")
@@ -104,8 +104,6 @@ def _orders(_tmp):
     need(vc.other_message_command("telegram takibini aç")[0] == "telegram", "Telegram sözü anlaşılmadı")
     need(vc.whatsapp_call_command("whatsapp aramalarına bakma") == "calls_off" and not vc.whatsapp_call_command("aramalarda ne buldun"), "arama sözü yanlış anlaşıldı")
     need(bc.scene_command("blender'da masa modelle")["action"] == "new" and bc.scene_command("blender nedir?") is None, "Blender isteği yanlış ayrıldı")
-    need(lf.needs_fixture_lookup("Fenerin maçı ne zaman?") and not lf.needs_fixture_lookup("maç atmosferini anlat"), "canlı bilgi gereken soru ayrılmadı")
-    need(lf.needs_live_lookup("Dolar bugün kaç lira?") and not any(lf.needs_live_lookup(t) for t in ("Bu hafta Ayşe ile toplantım var mı?", "En son kimden e-posta aldım?")), "sana ait soru arama motoruna gidecekti")
     import numpy as np
     ear = sw.SnapDetector(16000)
     ear.feed(np.zeros(16000, np.int16))
@@ -344,7 +342,7 @@ def _shown(tmp):
              ("show_world_map", (True,)),
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
              ("show_review", ("İnceleme", "özet", [{"heading": "Not", "detail": "x", "severity": "note", "quote": "", "suggestion": ""}])),
-             ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)), ("show_prototype", ("<p>deneme</p>",)),
+             ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)),
              ("code_chat", ("open",)),
              ("show_hud", ({"id": "1", "kind": "action", "title": "DENEME", "state": "running", "icon": "◎", "detail": "x"},)),
              ("agent_overlay", ("status", {"text": "çalışıyorum"})), ("agent_overlay", ("hide",)))

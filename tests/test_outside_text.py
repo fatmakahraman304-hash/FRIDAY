@@ -157,14 +157,6 @@ class Outside(unittest.TestCase):
                 mock.patch.object(ff, "_format_spoken", return_value=EVIL):
             self.inside(ff.flight_finder({"origin": "IST", "destination": "ESB", "date": "2099-01-01"}))
 
-    def test_live_evidence_stays_out_of_the_system_prompt(self):
-        """Another engine looks a question up before answering: the strangers' words stand beside the question, marked."""
-        from core.live_facts import lookup_live_evidence
-        found = [{"title": "Kur", "snippet": EVIL, "url": "https://a.test/x"}]
-        self.inside(lookup_live_evidence("Dolar kuru ne kadar?", search=lambda q, max_results: found))
-        source = (Path(__file__).resolve().parent.parent / "providers" / "engine_pipeline.py").read_text(encoding="utf-8")
-        self.assertNotIn('"system",\n                                "content": "[CURRENT WEB', source)
-
     def test_his_own_chrome_and_youtube(self):
         from actions import browser_control as bc, youtube_video as yt
         from core import chrome_bridge

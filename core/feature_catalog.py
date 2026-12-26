@@ -39,7 +39,6 @@ CATALOG = [
         ("Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle", ["code:web/reactor.js:__file__", "code:gui/reactor.py:ArcReactor"]),
         ("Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde", ["code:core/vigil.py:instruction", "code:core/heads_up.py:instruction",
                                                                          "code:core/home_watch.py:instruction"]),
-        ("Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama", ["code:core/conversation_context.py:is_continuation"]),
         ("Görev mi sohbet mi ayırma", ["code:core/intent.py:kind", "run:intent"]),
         ("Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez", ["code:core/intent.py:is_read_only"]),
         ("Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)", ["code:core/turkish.py:moment", "code:web/turkish.js:__file__"]),
@@ -173,7 +172,7 @@ CATALOG = [
         ("Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl", ["code:core/turkish.py:repeat", "code:core/routines/rules.py:next_fire"]),
         ("Sessiz saatler", ["tool:routines/quiet_hours", "tool:quiet_mode/on"]),
         ("Hava kalitesi, çöl tozu ve UV", ["tool:weather_report", "code:core/open_data.py:air", "code:core/open_data.py:air_text"]),
-        ("Sabah özeti, hava durumu, haber", ["tool:weather_report", "tool:day_report", "code:core/news.py:headlines"]),
+        ("Sabah özeti, hava durumu, haber", ["tool:weather_report", "tool:day_report", "tool:web_search"]),
         ("Yokken olanlar raporu", ["tool:while_away/report"]),
         ("Teslim yaklaşınca eksikleri kendiliğinden söyleme", ["code:core/initiative.py:due", "run:initiative"]),
     ]),
@@ -464,7 +463,6 @@ CATALOG = [
 # accounts); "live:" = the audit's own row that tries it on this computer (core/function_tests_real.py).
 TRIED_BY = {
     "Doğal dilde konuşma (Türkçe / İngilizce)": ["try:brain_text", "try:live_session"],
-    "Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama": ["try:context"],
     "Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)": ["try:brain_text", "try:brains_line"],
     "Ne yapabildiğini anlatma": ["try:capabilities", "try:quick_answers"],
     "Gerçek zamanlı sesli konuşma (Gemini Live)": ["try:voice_session", "live:Ses oturumu bağlı", "try:live_session"],
@@ -534,7 +532,7 @@ TRIED_BY = {
     "Günlük / haftalık / aylık rutin, şimdi çalıştır": ["try:routines", "try:routines_rest"],
     "Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl": ["try:routines"],
     "Sessiz saatler": ["try:quiet", "try:routines"],
-    "Sabah özeti, hava durumu, haber": ["try:day_report", "try:weather", "try:news"],
+    "Sabah özeti, hava durumu, haber": ["try:day_report", "try:weather"],
     "Yokken olanlar raporu": ["try:while_away"],
     "Dosya bul, oku, yaz, taşı, adlandır, kopyala": ["try:files"],
     "Geri dönüşüm kutusuna silme": ["try:files"],

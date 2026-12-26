@@ -1,10 +1,8 @@
 """23.12.2026, the owner's audit: what it called broken and was not, and what it called working and was not."""
-import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

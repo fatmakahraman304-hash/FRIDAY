@@ -306,9 +306,6 @@ class FridayUI:
     def research_scan(self, subject: str, book: bool):
         self._win._scan_research_sig.emit(subject, book)
 
-    def show_camera_scan(self, jpeg: bytes, report: dict):
-        self._win._scan_result_sig.emit(jpeg, report)
-
     def show_control_center(self, opened: bool = True) -> None:
         """Thread-safe: open (or close) the Control Centre — FRIDAY's network
         of capabilities and the live activity feed."""
@@ -331,10 +328,6 @@ class FridayUI:
         """Thread-safe: open the SİSTEM DENETİMİ page; run=True starts the full audit."""
         self._win._audit_sig.emit(bool(run))
 
-    def show_prototype(self, html: str) -> None:
-        """Queue an offline HTML preview on the UI thread."""
-        self._win._prototype_sig.emit(html)
-
     def show_world_map(self, visible: bool) -> None:
         """Thread-safe: show the native world map or close it."""
         self._win._world_map_sig.emit(visible)
@@ -346,10 +339,6 @@ class FridayUI:
         if not request["event"].wait(1.0):
             return {"status":"unverified","reason":"Qt işlem sonucu zamanında alınamadı."}
         return request["result"]
-
-    def show_holo_object(self, text: str) -> dict:
-        return self.holo_desk_command({"mode":"object","text":text})
-
 
     @property
     def skydive_toggle(self):
@@ -526,14 +515,6 @@ class FridayUI:
     @property
     def assistant_name(self) -> str:
         return self._win._assistant_name
-
-    def start_speaking(self):
-        self.set_state("SPEAKING")
-
-    def stop_speaking(self):
-        if not self.muted:
-            self.set_state("LISTENING")
-
 
 # Compatibility with installed third-party plugins.
 def __getattr__(name):

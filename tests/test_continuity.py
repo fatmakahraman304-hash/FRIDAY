@@ -86,7 +86,7 @@ class ContinuityTests(unittest.TestCase):
             self.assertEqual(m.pop_last_session()['summary'], 'pythonw ile çalışıyor')
 
     def test_day_history_uses_local_midnight_not_last_100(self):
-        from datetime import datetime, timezone, timedelta
+        from datetime import timezone, timedelta
         tz=timezone(timedelta(hours=3))
         with c.connect() as db:
             rows=[("2026-11-23T20:59:59+00:00","Kullanıcı","previous")]

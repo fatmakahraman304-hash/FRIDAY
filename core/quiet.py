@@ -54,12 +54,6 @@ def listening_again() -> None:
             _write({**data, "listen": True})
 
 
-def last_listen_off(now: float | None = None) -> bool:
-    """The quiet on record (even if just expired) had listening off — for waking up when it ends."""
-    data = _read()
-    return bool(data.get("until")) and data.get("listen") is False
-
-
 def stop() -> dict:
     """End it; returns what it was (empty if it was not on)."""
     with _lock:

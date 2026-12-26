@@ -13,16 +13,6 @@ from core.trials import need, trial
 from core.trials._kit import Mock, Screen, patch, server, use
 
 
-@trial("context")
-def _context(_tmp):
-    from core.conversation_context import is_continuation
-    short = ["devam et", "daha kısa yap", "3 kişi için", "250", "bunu da ekle", "sonucu kontrol et"]
-    new = ["yarın hava nasıl", "Blender'da ev yap", "[SYSTEM] devam et", ""]
-    need(all(is_continuation(t) for t in short), "kısa cevap önceki konuya bağlanmadı")
-    need(not any(is_continuation(t) for t in new), "yeni istek önceki konunun devamı sanıldı")
-    return True, f"{len(short)} kısa cevap bağlandı, {len(new)} yeni istek ayrı tutuldu"
-
-
 @trial("capabilities")
 def _capabilities(_tmp):
     scr = Screen()
@@ -436,18 +426,6 @@ def _reminder(_tmp):
     need("past" in past.lower() or "geç" in past.lower(), "geçmiş tarihe hatırlatma kabul edildi")
     del shared
     return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; yarın gece 12 doğru geceye kuruldu; listelendi, sözle iptal edildi; geçmiş tarih reddedildi"
-
-
-@trial("news", "örnek haber akışı")
-def _news(_tmp):
-    from core import news
-    rss = ("<rss><channel><item><title>Köprü açıldı - Gazete A</title><source>Gazete A</source><link>https://a</link>"
-           "<pubDate>Mon, 21 Dec 2026 08:00:00 GMT</pubDate></item><item><title>Köprü açıldı - Gazete A</title><source>Gazete A</source></item>"
-           "<item><title>Yağış geliyor - Gazete B</title></item></channel></rss>").encode()
-    with patch.object(news, "_fetch", lambda _u: rss):
-        items = news.headlines("köprü")
-    need([i["title"] for i in items] == ["Köprü açıldı", "Yağış geliyor"] and items[1]["source"] == "Gazete B", f"haberler yanlış okundu: {items}")
-    return True, "başlık ve kaynak ayrıldı, tekrar eden haber atıldı"
 
 
 @trial("weather", "örnek hava verisi")

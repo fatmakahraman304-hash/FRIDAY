@@ -1,6 +1,5 @@
 """İNDİRİLMESİ GEREKENLER: what is missing is found by looking, shown with its exact cmd line or link,
 gathered into one .cmd the user may run — and nothing is installed by the audit itself."""
-import os
 import sys
 import tempfile
 import unittest

@@ -214,7 +214,7 @@ class HologramPanels(unittest.TestCase):
     def test_every_floating_panel_is_drawn_as_a_hologram(self):
         from gui import overlays
         for cls in (overlays.SetupOverlay, overlays.PluginManagerOverlay,
-                    overlays.AudioDeviceOverlay, overlays.MemoryOverlay, overlays.PluginSettingsOverlay):
+                    overlays.AudioDeviceOverlay, overlays.PluginSettingsOverlay):
             self.assertIs(cls.__mro__[1], overlays.HudFramed, cls.__name__)
         banner = overlays.ConfirmBanner("Yeniden başlatılsın mı?", "Açık programlar kapanacak.")
         banner.resize(430, 200)
