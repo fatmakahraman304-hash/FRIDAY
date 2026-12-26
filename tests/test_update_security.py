@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import struct
 import tempfile
 import time
@@ -454,6 +455,31 @@ class UpdaterIntegration(Trust):
             self.assertIn("dondurma", app_updater._freshness(sha))
         with patch.object(app_updater, "_get", side_effect=[self.keyring_bytes, self.manifest(commit="d" * 40)]):
             self.assertIn("başka bir commit", app_updater._freshness(sha))
+
+    def test_38b_the_laptop_takes_the_receiver_as_the_workflow_signs_it(self):
+        """The very command of android-receiver.yml, and the check before the APK goes onto the projector."""
+        import re
+        import shlex
+        from cryptography.hazmat.primitives import serialization as ser
+        from core import adb_control as ac
+        wf = (Path(__file__).resolve().parents[1] / ".github/workflows/android-receiver.yml").read_text("utf-8")
+        words = shlex.split(re.search(r"publisher_keys\.py (sign-release .*?--out \S+)", wf, re.S)[1].replace("\\\n", " "))
+        out, apk, cert = Path(self.tmp.name), b"PK made up receiver", hashlib.sha256(b"owner-cert").hexdigest()
+        (out / "a.apk").write_bytes(apk)
+        real = {"out/friday-alici.apk": str(out / "a.apk"), "$(cat out/alici-version.txt)": "50", "$GITHUB_SHA": "c" * 40, "$cert": cert,
+                "out/friday-alici.signed.json": str(out / "m.json")}
+        pem = self.release.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption()).decode()
+        with patch.dict(os.environ, {"FRIDAY_RELEASE_KEY": pem}):
+            pk.main([real.get(w, w) for w in words])
+
+        def verify(blob, signer=cert, installed=45):
+            with patch.object(ac, "_download", lambda url, _limit: self.keyring_bytes if url == ac.ALICI_KEYRING else (out / "m.json").read_bytes()), \
+                    patch.object(us, "apk_signer_certs", return_value=[signer]):
+                return ac._verify_alici(blob, installed)
+        self.assertTrue(verify(apk)[0])
+        self.refused(verify, apk + b"!")
+        self.refused(verify, apk, "0" * 64)
+        self.refused(verify, apk, cert, 51)                                        # never an older one
 
     def test_39_unenrolled_update_is_labelled_unverified(self):
         from core import app_updater

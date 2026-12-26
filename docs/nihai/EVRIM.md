@@ -820,6 +820,16 @@ Eski adla kurulmuş bir FRIDAY hâlâ FRIDAY sayılıyor (`app_updater.FORMER`).
 
 **Telefon** eski adresteki simgeyi silip yeni karekodu bir kez okutur. Gerçek projeksiyonda ve telefonda denenmedi.
 
+## Döngü 39 — Alıcı'nın imza kilidi (26.12.2026)
+
+Alıcı 50 imzalanırken iki şey çıktı.
+
+**Kilit yoktu.** `android-release` ortamında onaylayacak kimse tanımlı değilmiş: imza işi sahibine sormadan APK'yı imzalayıp yayınladı (15.12.2026'daki yayınlar da öyle geçmiş). Yayınlanan APK sahibinin kendi anahtarıyla imzalı ve main'deki koddan.
+İmza işi artık anahtara dokunmadan önce bu koşunun gerçekten onaylandığına GitHub'dan bakıyor; onay yoksa duruyor. Onayın sorulması için ortama "Required reviewers" eklemek sahibinin işi.
+
+**Künye imzalanamadı.** Kilitli paketler Python 3.13 için; iş 3.14 ile koşuyordu. APK künyeden önce yayınlandığı için bilgisayarların reddedeceği yarım bir yayın kaldı. Şimdi sıra: APK imzası, künye, ikisi birlikte yayın, en son sürüm numarası.
+İş akışındaki komutun ürettiği künyeyi bilgisayarın kabul ettiği deneme anahtarlarıyla sınandı (`test_38b`); değişmiş APK, başka imzacı ve eski sürüm reddediliyor. GitHub'daki gerçek koşu, onay kilidi eklendikten sonra yapılacak.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

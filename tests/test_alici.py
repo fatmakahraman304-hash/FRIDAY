@@ -46,6 +46,26 @@ class AliciTest(unittest.TestCase):
         self.assertLess(sign.index('tools/android_signing.py'), sign.index('gh release upload alici'))
         self.assertIn('aether-alici.apk', sign)
 
+    def test_nothing_is_signed_before_the_owner_said_so(self):
+        """The environment had no reviewer on it: on 26.12.2026 a receiver was signed and published with nobody asked."""
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML yok")
+        steps = yaml.safe_load((ROOT / ".github/workflows/android-receiver.yml").read_text(encoding="utf-8"))["jobs"]["sign"]["steps"]
+        first = steps[0]["run"]
+        self.assertIn("actions/runs/$GITHUB_RUN_ID/approvals", first)
+        self.assertIn('select(.state == "approved")', first)
+        self.assertIn("exit 1", first)
+        self.assertFalse(any("secrets." in str(steps[0].get(k)) for k in ("env", "run")))
+        names = [s.get("name") or s["uses"].split("@")[0] for s in steps]
+        order = ["actions/setup-python", "Sign and verify with external release key", "Sign the Alıcı manifest", "Publish to the Alıcı download link"]
+        self.assertEqual([n for n in names if n in order], order)                  # a half-made release is never put out
+        self.assertEqual(steps[-1]["run"].strip().splitlines()[-1].split()[:5], ["gh", "release", "upload", "alici", "out/alici-version.txt"])
+        source = yaml.safe_load((ROOT / ".github/workflows/release-sign.yml").read_text(encoding="utf-8"))["jobs"]["sign"]["steps"]
+        python = [s["with"]["python-version"] for job in (steps, source) for s in job if "setup-python" in s.get("uses", "")]
+        self.assertEqual(python, ["3.13", "3.13"])                                 # the locked packages are for this one
+
 
 if __name__ == "__main__":
     unittest.main()

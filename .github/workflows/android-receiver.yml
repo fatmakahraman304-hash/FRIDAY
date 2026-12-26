@@ -145,10 +145,27 @@ jobs:
     # matched the reviewed fingerprint (tools/android_signing.py refuses otherwise).
     permissions:
       contents: write
+      actions: read
     steps:
+      # The environment is the lock, but only while a reviewer is set on it: without one it lets everybody through, and
+      # until 26.12.2026 it did, unseen. So the owner's approval of this very run is looked for before a key is touched.
+      - name: Only with the owner's approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          given=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '[.[] | select(.state == "approved") | .environments[] | select(.name == "android-release")] | length')
+          if [ "${given:-0}" -lt 1 ]; then
+            echo "::error::Bu imza onaylanmadı. Settings → Environments → android-release → Required reviewers: sahibini ekle, sonra yeniden başlat."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # security/sign-requirements.txt holds the hashes for this Python only
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: friday-receiver-unsigned-candidate
@@ -165,34 +182,21 @@ jobs:
         with:
           name: friday-receiver-signed-candidate
           path: out/friday-receiver-signed-candidate.apk
-      # Key rotation chosen by the owner (2026-12-13): the new key replaces the exposed one.
-      # Devices with the old Alıcı uninstall it once and install this; later updates go on top.
-      - name: Publish to the Alıcı download link
+      # Manifest v2 for the laptop's ADB install (core/adb_control.py): size, SHA-256 and the
+      # signing-certificate fingerprint, signed with the FRIDAY release key. It comes before the
+      # publishing: on 26.12.2026 it failed after it, and an APK stood there that laptops refuse.
+      - name: Sign the Alıcı manifest
         env:
-          GH_TOKEN: ${{ github.token }}
+          FRIDAY_RELEASE_KEY: ${{ secrets.FRIDAY_RELEASE_KEY }}
+          FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 || secrets.FRIDAY_ANDROID_CERT_SHA256 }}
         run: |
+          if [ -z "$FRIDAY_RELEASE_KEY" ] || [ ! -s security/friday-keyring.json ]; then
+            echo "::error::Yayın anahtarı ya da anahtar listesi yok; Alıcı yayınlanmadı."; exit 1; fi
           cp out/friday-receiver-signed-candidate.apk out/friday-alici.apk
-          # the same file under its old name too: apps installed before the rename update from it
-          cp out/friday-receiver-signed-candidate.apk out/aether-alici.apk
-          gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
-              --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
           # The version number travels beside the APK, so the laptop and the Alıcı itself
           # can tell that a newer one is out and update without the user hunting for it.
           sed -n "s/^ *versionCode \([0-9]*\).*/\1/p" android-receiver/app/build.gradle | head -1 > out/alici-version.txt
           test -s out/alici-version.txt
-          gh release upload alici out/friday-alici.apk out/aether-alici.apk out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber
-      # Manifest v2 for the laptop's ADB install (core/adb_control.py): size, SHA-256 and the
-      # signing-certificate fingerprint, signed with the FRIDAY release key. Without that key
-      # (before the bootstrap) nothing is signed and laptops with a pinned root refuse the APK.
-      - name: Sign the Alıcı manifest (when the release key is set)
-        env:
-          FRIDAY_RELEASE_KEY: ${{ secrets.FRIDAY_RELEASE_KEY }}
-          FRIDAY_ANDROID_CERT_SHA256: ${{ vars.FRIDAY_ANDROID_CERT_SHA256 || secrets.FRIDAY_ANDROID_CERT_SHA256 }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$FRIDAY_RELEASE_KEY" ] || [ ! -s security/friday-keyring.json ]; then
-            echo "Yayın anahtarı ya da anahtar listesi yok: Alıcı manifesti imzalanmadı."; exit 0; fi
           python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r security/sign-requirements.txt
           cert=$(echo "$FRIDAY_ANDROID_CERT_SHA256" | tr -d ' :\n' | tr 'A-F' 'a-f')
           python tools/publisher_keys.py sign-release --key-env FRIDAY_RELEASE_KEY \
@@ -200,4 +204,18 @@ jobs:
             --commit "$GITHUB_SHA" --channel alici --platform android --android-cert "$cert" \
             --expires-days 365 --out out/friday-alici.signed.json
           cp security/friday-keyring.json out/friday-keyring.json
-          gh release upload alici out/friday-alici.signed.json out/friday-keyring.json --repo "$GITHUB_REPOSITORY" --clobber
+      # Key rotation chosen by the owner (2026-12-13): the new key replaces the exposed one.
+      # Devices with the old Alıcı uninstall it once and install this; later updates go on top.
+      - name: Publish to the Alıcı download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the same file under its old name too: apps installed before the rename update from it
+          cp out/friday-receiver-signed-candidate.apk out/aether-alici.apk
+          gh release view alici --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create alici --repo "$GITHUB_REPOSITORY" --title "FRIDAY Alıcı" \
+              --notes "Projeksiyon / Android TV alıcı uygulaması. İmzalı sürüm."
+          # The number goes last: whoever reads it finds the APK and its manifest already there.
+          gh release upload alici out/friday-alici.apk out/aether-alici.apk out/friday-alici.signed.json out/friday-keyring.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload alici out/alici-version.txt --repo "$GITHUB_REPOSITORY" --clobber
