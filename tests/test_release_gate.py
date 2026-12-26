@@ -51,7 +51,7 @@ class Gate(unittest.TestCase):
         parts = job["strategy"]["matrix"]["part"]
         self.assertEqual(parts, list(range(1, len(parts) + 1)))
         self.assertNotIn("continue-on-error", str(job))
-        self.assertIn("run_tests.py --part ${{ matrix.part }} --of ${{ strategy.job-total }}", str(job))
+        self.assertIn("run_parts.py --part ${{ matrix.part }} --of ${{ strategy.job-total }}", str(job))
 
 
 class UpdateScreen(unittest.TestCase):

@@ -162,12 +162,12 @@ def _joined(results: list[dict]) -> dict:
     return out
 
 
-def outcomes(refresh: bool = False) -> dict:
+def outcomes(refresh: bool = False, parts: int | None = None) -> dict:
     global _cache
     with _lock:
         at, got = _cache
         if refresh or not got or time.monotonic() - at > KEEP_S:
-            got = run_side_by_side()
+            got = run_side_by_side(parts)
             _cache = (time.monotonic(), got)
         return got
 

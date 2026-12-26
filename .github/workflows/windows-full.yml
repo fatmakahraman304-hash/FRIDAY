@@ -6,7 +6,7 @@ name: FRIDAY gerçek Windows testi (bütün testler + gerçek Blender)
 # whole way from request to plan to scene. The renders are attached to the run.
 #
 # One computer needed 37 minutes for the tests, so they are shared out over several that work at the same time
-# (tools/run_tests.py: every test is in exactly one part). All parts must be green.
+# (tests/run_parts.py: every test is in exactly one part). All parts must be green.
 on:
   workflow_call:        # release-sign.yml runs this on the exact commit it signs, for every push to main
   schedule:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -89,7 +89,7 @@ jobs:
         env:
           BLENDER_RENDER_DIR: ${{ runner.temp }}\renders
         run: |
-          .\.venv\Scripts\python.exe tools/run_tests.py --part ${{ matrix.part }} --of ${{ strategy.job-total }} 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\tests.log"
+          .\.venv\Scripts\python.exe tests/run_parts.py --part ${{ matrix.part }} --of ${{ strategy.job-total }} 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\tests.log"
           $code = $LASTEXITCODE
           Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern "^(FAIL|ERROR):|^Ran |^OK|^FAILED|^Part |^  TIME " | ForEach-Object { $_.Line }
           exit $code
