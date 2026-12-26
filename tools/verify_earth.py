@@ -10,6 +10,39 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def live(panel, js, wait, capture):
+    """The free services as they answer today: earthquakes, aircraft, events and the way from one town to the next."""
+    from core import world_live
+    from plugins import _map_route
+    quakes, events = world_live.quakes(), world_live.events()
+    planes = world_live.planes(50.0, 8.6)                   # over Frankfurt there is always somebody
+    print("Live:", len(quakes), "earthquakes,", len(events), "events,", len(planes), "aircraft;", quakes[0]["title"], quakes[0]["lines"], planes[0]["title"], planes[0]["lines"])
+    try:
+        print("Whole Earth:", len(world_live.planes(wide=True)), "aircraft")
+    except ConnectionError as exc:                          # OpenSky turns some data centres away
+        print("Whole Earth:", exc)
+    found = []
+
+    class Here:
+        show_route = staticmethod(found.append)
+    said = _map_route.start({"origin": "Mağusa", "destination": "Lefkoşa"}, Here)
+    print("Route:", said)
+    assert found and 45_000 < found[0]["distance"] < 95_000, said
+    panel._js("draw", "show", "quakes", quakes)
+    panel._js("draw", "show", "events", events)
+    js("fridayEarth.goTo({lat:36,lon:33,height:9000000})")
+    wait("earthState.layers.quakes > 0 && earthState.layers.events > 0 && earthState.tiles===0 && earthState.height>8000000")
+    capture("5-quakes")
+    panel.show_route(found[0])
+    wait("earthState.trip && earthState.tiles===0 && earthState.height<400000")
+    capture("6-route")
+    panel.go_to(50.0, 8.6, 7)
+    panel._js("draw", "show", "planes", planes)
+    wait("earthState.layers.planes > 0 && earthState.tiles===0 && Math.abs(fridayEarth.centre().lat-50)<.1")
+    capture("7-aircraft")
+    panel.clear()
+
+
 def main():
     from PyQt6.QtCore import QCoreApplication, Qt
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -89,6 +122,7 @@ def main():
         js("document.querySelector('[data-mode=natural]').click()")
         wait("earthState.mode==='natural' && earthState.images>0 && earthState.tiles===0 && earthState.height<150")
         capture("4-satellite-detail")
+        live(panel, js, wait, capture)
         js("document.getElementById('dimension').click()")
         # Wait for morph to finish before testing the same native page again.
         wait("earthState.sceneMode === 2")
