@@ -142,9 +142,11 @@ def _zoom(tmp):
 @trial("freellmapi", "sahte yönlendirici")
 def _router(tmp):
     """The one address in front of many free models: found on its port, told running from closed, its program opened when it is closed."""
+    import importlib
     import os
 
-    from core import freellmapi as fl
+    from core import freellmapi
+    fl = importlib.reload(freellmapi)                       # the trials before this one put their own address in it
     with server(lambda *_a: (200, {"data": []})) as (url, _seen):
         need(fl.base_url(url) == url + "/v1" and fl.running(url + "/v1"), "çalışan programı bulamadı")
     need(not fl.running(url + "/v1"), "kapalıyken çalışıyor dedi")
