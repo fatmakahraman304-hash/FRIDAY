@@ -249,7 +249,7 @@ class HoloDesk(QWidget):
         self.setStyleSheet(f"""
             QWidget {{background:{C.BG};color:{C.TEXT};}}
             QLabel {{background:transparent;color:{C.TEXT};}}
-            QPushButton {{background:{C.PANEL2};color:{C.PRI};border:1px solid {C.BORDER};border-radius:6px;padding:7px 10px;}}
+            QPushButton {{background:{C.PANEL2};color:{C.PRI};border:1px solid {C.BORDER};border-radius: 3px;padding:7px 10px;}}
             QPushButton:hover, QPushButton:checked {{border-color:{C.PRI};background:{C.PANEL};}}
             QComboBox, QPlainTextEdit, QListWidget {{background:{C.PANEL2};color:{C.WHITE};border:1px solid {C.BORDER};padding:6px;}}
         """)

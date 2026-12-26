@@ -63,7 +63,6 @@ class SettingsButtons(unittest.TestCase):
                 w.deleteLater()
                 self.pump(30)
             self.addCleanup(_dispose)
-            w._close_setup()
             w._ready = True
             w.show()
             self.pump()
@@ -98,7 +97,7 @@ class SettingsButtons(unittest.TestCase):
             # Rows that open a web view (workspace, world map) have their own
             # tests; a QWebEngine page left behind here crashes the process
             # at exit.
-            web_rows = ("Çalışma Merkezi", "Dünya Haritası")
+            web_rows = ("Dünya", "Dünya Haritası", "Kamera", "Kamera ile tara", "Skydive", "Tartışma odası")   # and these take a real camera, mouse or models
             # A click may redraw a row, and its buttons are then new objects: look again after every click, until each
             # button (by its name and which one of that name it is) has been pressed once.
             pressed = set()

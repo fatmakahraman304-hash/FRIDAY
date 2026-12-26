@@ -25,7 +25,7 @@ from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPen,
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import activity
-from gui.style import at_least, btn_css, px_font, with_alpha
+from gui.style import at_least, btn_css, chamfer, px_font, with_alpha
 from gui.theme import C, qcol
 from gui.widgets import paint_icon
 
@@ -117,7 +117,7 @@ class NetworkCanvas(QWidget):
         self.app_nodes = activity.APP_NODES if nodes is None else set()
         self.custom_nodes = nodes is not None
         self.heading = "SİNİR AĞI"
-        self.footer = "Konuşmak için çekirdeğe dokun ya da aşağıya bir görev yaz"
+        self.footer = "Konuşmak için çekirdeğe dokun ya da Konuşmalar’a bir görev yaz"
         self.core_label = ""
         self.setMouseTracking(True)
         self.setMinimumSize(520, 420)
@@ -249,7 +249,7 @@ class NetworkCanvas(QWidget):
         rect = QRectF(0.5, 0.5, W - 1, H - 1)
         p.setPen(QPen(with_alpha(C.PRI, 0.18), 1))
         p.setBrush(QBrush(with_alpha(C.DARK, 0.92)))
-        p.drawRoundedRect(rect, 22, 22)
+        p.drawPolygon(chamfer(rect, 16))
         p.setPen(Qt.PenStyle.NoPen)
         step = 28.0
         y = 20.0
@@ -368,7 +368,7 @@ class NetworkCanvas(QWidget):
                 br = QRectF(c.x() + r * 0.45, c.y() - r - 4, bw, 18)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QBrush(with_alpha(base, alpha)))
-                p.drawRoundedRect(br, 9, 9)
+                p.drawPolygon(chamfer(br, 5))
                 p.setPen(QPen(qcol(C.DARK)))
                 p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
 
@@ -437,7 +437,7 @@ class ActivityFeed(QWidget):
         W, H = self.width(), self.height()
         p.setPen(QPen(with_alpha(C.PRI, 0.18), 1))
         p.setBrush(QBrush(with_alpha(C.DARK, 0.92)))
-        p.drawRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), 22, 22)
+        p.drawPolygon(chamfer(QRectF(0.5, 0.5, W - 1, H - 1), 16))
 
         title = "Canlı etkinlik"
         if self._filter:
@@ -469,7 +469,7 @@ class ActivityFeed(QWidget):
                 col = qcol(getattr(C, _STATUS_COL.get(e.status, "TEXT")))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QBrush(with_alpha(C.PRI, 0.12)))
-                p.drawRoundedRect(ic, 9, 9)
+                p.drawPolygon(chamfer(ic, 6))
                 paint_icon(p, _ICON_OF.get(e.node, "grid"), ic.adjusted(8, 8, -8, -8), qcol(C.PRI))
                 p.setFont(px_font(12, QFont.Weight.Medium))
                 fm = p.fontMetrics()
@@ -520,7 +520,7 @@ class ControlCenter(QWidget):
         self._live.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
         self._live.setStyleSheet(
             f"QPushButton {{ color: {C.PRI}; background: {C.PRI_GHO}; "
-            f"border: 1px solid {C.BORDER_B}; border-radius: 16px; }}")
+            f"border: 1px solid {C.BORDER_B}; border-radius: 3px; }}")
         at_least(self._live, 96, 32)
         bar.addWidget(self._live)
         self._feed_btn = QPushButton("Etkinliği gizle")

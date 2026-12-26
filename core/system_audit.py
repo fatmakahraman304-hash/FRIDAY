@@ -209,14 +209,14 @@ def wish_coding():
     from core import nvidia_account, friday_agent
     names = [b.name for b in friday_agent.brains()]
     if not names:
-        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
+        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ → Motor ve sağlayıcılar'a ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
     order = " → ".join(names[:4]) + (f" ve {len(names) - 4} yedek" if len(names) > 4 else "")
     top = [b.model for b in friday_agent.frontier_brains()]
     if top:
         return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
         return _r(OK, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok",
-                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a gir.")
+                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir.")
     return _r(OK, f"Kod yazma sırası: {order} (tamamen ücretsiz)")
 
 
@@ -367,7 +367,7 @@ def wish_debate():
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
         return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
-                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ ve hafıza → Motor ve sağlayıcılar'a gir: JARVIS farklı bir modelle tartışır.")
+                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir: JARVIS farklı bir modelle tartışır.")
     return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
 
 
@@ -696,14 +696,13 @@ def chat_lines():
 
 
 def _settings_places() -> set:
-    """Every name a fix may send the user to: the Settings pages and the drawer's buttons."""
+    """Every name a fix may send the user to: the Settings pages, their rows and the panels they open."""
     import re as _re
     names = set()
     src = (ROOT / "gui" / "settings_page.py").read_text(encoding="utf-8")
     names |= set(_re.findall(r"page\('([^']+)'", src))
     names |= set(_re.findall(r"(?:action|switch|card)\(\w+, '([^']+)'", src))
-    win = (ROOT / "gui" / "window.py").read_text(encoding="utf-8")
-    names |= {label.strip() for label in _re.findall(r'_btn\("[^A-Za-zÇĞİÖŞÜ]*([A-ZÇĞİÖŞÜ][^"]+)"', win)}
+    names |= set(_re.findall(r"^ +(?:for title_[^(]*\()?\(?'([^']+)', '", src, _re.M))              # the rows of Paneller
     return {_tr_lower(n) for n in names}
 
 

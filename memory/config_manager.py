@@ -353,6 +353,35 @@ def save_hud_style(style: str) -> None:
     _save_flag("hud_style", s if s in HUD_STYLES else "core")
 
 
+def get_core_style() -> str:
+    """Which of the three cores FRIDAY wears: kor, buz (Fırtına) or mor (Kristal). Its colours are the window's too (core/look.py)."""
+    from core import look
+    return look.known(load_api_keys().get("core_style"))
+
+
+def save_core_style(kind: str) -> None:
+    from core import look
+    _save_flag("core_style", look.known(kind))
+
+
+def get_opening_enabled() -> bool:
+    """Show FRIDAY gathering herself ("FRIDAY açılıyor") when the program starts."""
+    return load_api_keys().get("opening_enabled", True) is not False
+
+
+def save_opening_enabled(enabled: bool) -> None:
+    _save_flag("opening_enabled", bool(enabled))
+
+
+def get_caption_enabled() -> bool:
+    """Write what FRIDAY is saying beside the core while she says it."""
+    return load_api_keys().get("caption_enabled", True) is not False
+
+
+def save_caption_enabled(enabled: bool) -> None:
+    _save_flag("caption_enabled", bool(enabled))
+
+
 def get_ui_scale() -> float:
     """How much larger than designed the whole interface is drawn, or 0 for
     'work it out from the screen'.
@@ -364,6 +393,11 @@ def get_ui_scale() -> float:
     except (TypeError, ValueError):
         return 0.0
     return min(v, 3.0) if v >= 0.5 else 0.0
+
+
+def save_ui_scale(scale: float) -> None:
+    """0 = work it out from the screen."""
+    _save_flag("ui_scale", float(scale))
 
 
 # ── Live-session tuning ──────────────────────────────────────────────────────

@@ -58,7 +58,7 @@ def _check_python() -> None:
 def _check_assets() -> None:
     """FRIDAY's face is a set of shipped files; a truncated clone should say so."""
     art = HERE / "core" / "friday_face_art"
-    if not (art / "face.json").exists() or len(list(art.glob("turn*.webp"))) < 11:
+    if not all((art / name).exists() for name in ("face.json", "face.webp", "eye.webp")):
         print(
             "\n⚠️  core/friday_face_art is incomplete — the face will "
             "fall back to the plain glowing core.\n"

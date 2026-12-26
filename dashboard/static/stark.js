@@ -1,5 +1,5 @@
 /* FRIDAY's shell. Rearranges the live controls of every FRIDAY page
- * into a holographic heads-up display: corner brackets, a telemetry column,
+ * into a holographic heads-up display: the chosen core and its colours, a telemetry column,
  * the holographic core in the centre and a command deck at the bottom.
  * It only moves existing elements, so every id app.js relies on keeps working. */
 (() => {
@@ -7,7 +7,7 @@
  if(!app)return;
  const body=document.body;
  body.classList.add('friday-stark');
- const icon=(path)=>`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
+ const icon=(path)=>`<svg viewBox="0 0 24 24" fill="none" width="22" height="22" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
  const el=(tag,cls,html)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(html!=null)n.innerHTML=html;return n;};
 
  // viewport frame: four brackets and a scan line, purely decorative
@@ -37,6 +37,30 @@
   if(main===app)document.querySelector('.top').after(stage);else main.prepend(stage);
   stage.querySelector('.stark-reticle').append(core);
   stage.querySelector('.stark-caption').append(title);if(sub)stage.querySelector('.stark-caption').append(sub);
+ }
+
+ // which core, and core or face: on every screen but the watch, kept on this device
+ const stageEl=document.querySelector('.stark-reticle'),Look=window.FridayLook;
+ if(stageEl&&Look){
+  const row=el('div','fr-look');row.setAttribute('role','radiogroup');row.setAttribute('aria-label','Çekirdek');
+  const tones={kor:'#ff8a42',buz:'#4fb4ff',mor:'#c878ff'};
+  row.innerHTML='<button type="button" class="swap"></button>'+Object.entries(Look.names).map(([k,n])=>`<button type="button" role="radio" data-kind="${k}" aria-label="${n}" title="${n}"><i style="--c:${tones[k]}"></i></button>`).join('');
+  const swap=row.querySelector('.swap');swap.innerHTML=icon('M4 7.5a9.5 9.5 0 0 1 16 0M4 16.5a9.5 9.5 0 0 0 16 0M12 7c4 0 4 3 3.4 5.5-.6 2.3-2 3.5-3.4 3.5s-2.8-1.2-3.4-3.5C8 10 8 7 12 7');
+  const show=()=>{const say=Look.face?'Çekirdeğe geç':'Holograma geç';swap.title=say;swap.setAttribute('aria-label',say);row.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.kind===Look.kind)));};
+  swap.onclick=()=>{Look.set({face:!Look.face});show();};
+  row.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{Look.set({kind:b.dataset.kind});show();});
+  show();stageEl.append(row);
+ }
+ // FRIDAY açılıyor: once per opening of the app, over in four seconds; a touch or a key ends it at once. It hides nothing from the page's own work.
+ const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches||/[?&]selftest=1/.test(location.search)||navigator.webdriver;
+ let opened=true;try{opened=sessionStorage.getItem('friday_opened')==='1';sessionStorage.setItem('friday_opened','1');}catch(_){/* private window: no opening */}
+ if(stageEl&&!opened&&!quiet&&!document.hidden){
+  body.classList.add('fr-opening');
+  const word=el('div','fr-word','FRIDAY açılıyor<small></small>'),steps=['Sesini dinlemeye hazırlanıyorum','Hafızamı açıyorum','Bilgisayarına bağlanıyorum','Geldim'],from=performance.now();
+  word.setAttribute('aria-hidden','true');body.append(word);
+  const end=()=>{clearInterval(run);body.classList.remove('fr-opening');word.remove();removeEventListener('pointerdown',end,true);removeEventListener('keydown',end,true);};
+  const run=setInterval(()=>{const k=(performance.now()-from)/4200;if(k>=1||body.dataset.state==='setup'){end();return;}word.lastChild.textContent=steps[Math.min(3,k*4|0)];},120);
+  addEventListener('pointerdown',end,true);addEventListener('keydown',end,true);
  }
 
  // command deck: tools become a module drawer, plus section navigation

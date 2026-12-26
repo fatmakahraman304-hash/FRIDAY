@@ -32,9 +32,13 @@ class TurkishInterfaceTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIn(text, overlay)
-        for text in ("GÖREVLER", "RUTİNLER", "UYANDIRMA", "BASILI TUT KONUŞ"):
+        for text in ("GÖREVLER", "RUTİNLER"):
             with self.subTest(text=text):
                 self.assertIn(text, window)
+        settings = (ROOT / "gui/settings_page.py").read_text(encoding="utf-8")
+        for text in ("Uyandırma kelimesi", "Basılı tutarak konuş"):
+            with self.subTest(text=text):
+                self.assertIn(text, settings)
         for text in ("DİNLEME", "DÜŞÜNME", "KONUŞMA", "KAYDET VE UYGULA"):
             with self.subTest(text=text):
                 self.assertIn(text, providers)

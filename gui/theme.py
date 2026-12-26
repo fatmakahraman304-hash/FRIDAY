@@ -4,18 +4,15 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
-import math
 import os
 import platform
-import random
+import re
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
-import psutil
+
+from core import look
 
 if platform.system() == "Windows":
     _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
@@ -30,15 +27,8 @@ else:
 # An explicit setting from the user is left alone.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 
-from PyQt6.QtCore import (
-    QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
-    QUrl, pyqtSignal,
-)
 from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
+    QColor,
 )
 # Video playback for the HUD. Part of PyQt6, so it costs no new dependency —
 # but the multimedia plugins are a separate piece of the Qt install and can be
@@ -54,10 +44,7 @@ except Exception as _e:            # noqa: BLE001 - reported, never fatal
     print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
 
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-    QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
+    QApplication,
 )
 
 try:
@@ -99,111 +86,51 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    # FRIDAY · ARC MAVİ: deep space black-blue, cyan light, a warm amber
-    # second channel — the arc-reactor look (gui/reactor.py), with a hex mesh
-    # and live data streams behind it. Stylesheets use exactly these hex
-    # strings so the live accent picker can still re-tint them.
-    BG        = "#02070d"
-    PANEL     = "#061620"
-    PANEL2    = "#0b2433"
-    BORDER    = "#12405a"
-    BORDER_B  = "#1fb6e8"
-    BORDER_A  = "#157aa0"
-    PRI       = "#35d4ff"
-    PRI_DIM   = "#7fe3ff"
-    PRI_GHO   = "#0b3a52"
-    ACC       = "#ffb341"
-    ACC2      = "#eaf8ff"
-    GREEN     = "#4dffb5"
-    GREEN_D   = "#1b6e52"
-    RED       = "#ff5a5a"
-    MUTED_C   = "#6f8a9c"
-    TEXT      = "#e6f7ff"
-    TEXT_DIM  = "#7fa6bd"
-    TEXT_MED  = "#b8d6e6"
-    WHITE     = "#ffffff"
-    DARK      = "#01040a"
-    BAR_BG    = "#0a1c2a"
+    """The window's colours. They belong to the chosen core — Kor, Fırtına or Kristal (core/look.py) — and
+    change with it while the window is open (`wear_core`). Stylesheets use exactly these hex strings, which
+    is what lets the change reach every panel already on screen."""
+    BG = PANEL = PANEL2 = BORDER = BORDER_B = BORDER_A = PRI = PRI_DIM = PRI_GHO = ACC = ACC2 = ""
+    GREEN = GREEN_D = RED = MUTED_C = TEXT = TEXT_DIM = TEXT_MED = WHITE = DARK = BAR_BG = ""
 
 
-# Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed
-_HUE_LINKED = (
-    "BG", "PANEL", "PANEL2", "BORDER", "BORDER_B", "BORDER_A",
-    "PRI", "PRI_DIM", "PRI_GHO", "TEXT", "TEXT_DIM", "TEXT_MED",
-    "WHITE", "DARK", "BAR_BG",
-)
-_PALETTE_DEFAULTS: dict[str, str] = {k: getattr(C, k) for k in _HUE_LINKED}
-
-DEFAULT_UI_COLOR = _PALETTE_DEFAULTS["PRI"]
-
-
-def apply_ui_accent(accent_hex: str) -> bool:
-    """
-    Re-derives the whole teal-family palette from the chosen accent colour
-    (hue shift — brightness/saturation ratios are preserved, design stays intact).
-    Painted elements (HUD, waveform, metrics) pick up the new colour on the next
-    frame; stylesheet-based panels pick it up when they are rebuilt.
-    """
-    import colorsys
-
-    accent_hex = (accent_hex or "").strip().lower()
-    if not (accent_hex.startswith("#") and len(accent_hex) == 7):
-        return False
-    try:
-        int(accent_hex[1:], 16)
-    except ValueError:
-        return False
-
-    def _hsv(h: str) -> tuple[float, float, float]:
-        r = int(h[1:3], 16) / 255
-        g = int(h[3:5], 16) / 255
-        b = int(h[5:7], 16) / 255
-        return colorsys.rgb_to_hsv(r, g, b)
-
-    base_h            = _hsv(_PALETTE_DEFAULTS["PRI"])[0]
-    acc_h, acc_s, _av = _hsv(accent_hex)
-    dh   = acc_h - base_h
-    grey = acc_s < 0.08   # near-grey accent → the whole theme is desaturated
-
-    for key, hex0 in _PALETTE_DEFAULTS.items():
-        h, s, v = _hsv(hex0)
-        if grey:
-            s *= 0.15
-        r, g, b = colorsys.hsv_to_rgb((h + dh) % 1.0, s, v)
-        setattr(C, key, "#{:02x}{:02x}{:02x}".format(
-            int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5)))
-    return True
+_PALETTE_KEYS = tuple(look.WINDOW[look.DEFAULT])
+_core = [look.DEFAULT]
 
 
 def current_palette() -> dict[str, str]:
-    """A snapshot of the accent-linked colours currently on class C."""
-    return {k: getattr(C, k) for k in _HUE_LINKED}
+    """A snapshot of the colours currently on class C."""
+    return {k: getattr(C, k) for k in _PALETTE_KEYS}
+
+
+def core_kind() -> str:
+    """The core whose colours the window wears."""
+    return _core[0]
+
+
+def wear_core(kind: str) -> None:
+    """Put this core's colours on C. Panels built afterwards use them; `retheme_all_widgets` brings the built ones along."""
+    _core[0] = look.known(kind)
+    for key, value in look.WINDOW[_core[0]].items():
+        setattr(C, key, value)
+
+
+wear_core(look.DEFAULT)
 
 
 def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
-    """
-    LIVE full theme change. Replaces the old palette colours with the new ones
-    in EVERY widget's stylesheet across the app and repaints them. This way the
-    colour change applies INSTANTLY across the whole interface — panels, buttons,
-    borders included — not just the painted elements. No restart needed.
-    """
-    mapping = {old[k].lower(): new[k].lower()
-               for k in old if old[k].lower() != new.get(k, old[k]).lower()}
-    if not mapping:
-        return
+    """Replace the old palette's colours with the new ones in every widget's stylesheet and repaint. Each colour is
+    replaced once, so a new colour that happens to equal another old one is not changed again."""
+    mapping = {old[k].lower(): new[k].lower() for k in old if old[k].lower() != new.get(k, old[k]).lower()}
     app = QApplication.instance()
-    if app is None:
+    if not mapping or app is None:
         return
+    find = re.compile("|".join(map(re.escape, mapping)), re.IGNORECASE)
     for w in app.allWidgets():
         try:
             ss = w.styleSheet()
-            if ss:
-                s2 = ss
-                for o, n in mapping.items():
-                    if o in s2:
-                        s2 = s2.replace(o, n)
-                if s2 != ss:
-                    w.setStyleSheet(s2)
+            s2 = find.sub(lambda m: mapping[m.group(0).lower()], ss) if ss else ss
+            if s2 != ss:
+                w.setStyleSheet(s2)
             w.update()
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)

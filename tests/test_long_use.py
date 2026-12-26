@@ -23,7 +23,7 @@ class LongUse(unittest.TestCase):
             window.resize(1366, 728)
             window.show()
             ui_tour.pump(0.3)
-            for opener in (window._open_audio_devices, window._open_providers, window._open_customize, window._open_plugin_manager, window._open_plugin_settings):
+            for opener in (window._open_audio_devices, window._open_providers, window._open_plugin_manager, window._open_plugin_settings):
                 counts = []
                 for _ in range(8):
                     opener()

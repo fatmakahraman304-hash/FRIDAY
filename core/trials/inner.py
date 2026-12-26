@@ -11,6 +11,7 @@ import json
 import threading
 import time
 import types
+from pathlib import Path
 
 from core.trials import need, trial
 from core.trials._kit import Screen, patch, picture, use
@@ -162,6 +163,71 @@ def _face(_tmp):
     need(app and (shots[0] > 60).sum() > 4000, "yüz boş çizildi")
     need((shots[0] != shots[1]).sum() > 50, "konuşurken ağız oynamadı")
     return True, "yüz ekran kartı olmadan dolu çizildi, ağız açılınca resim değişti"
+
+
+@trial("looks")
+def _looks(_tmp):
+    """Each core recolours the open window, the opening ends by itself at a touch, and the settings list the panels."""
+    from PyQt6.QtWidgets import QAbstractButton, QApplication
+
+    from core import look
+    from gui import theme, ui_tour
+    from gui.window import MainWindow
+    from memory import config_manager as cm
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    was = cm.get_core_style()
+    with patch("core.wake_word.is_ready", return_value=False), patch.object(MainWindow, "_check_config", lambda self: True):
+        w = MainWindow("")
+        w.resize(1366, 768)
+        w.show()
+        w._open_settings_page()
+        page, wrong = w._settings_page, []
+        for kind in look.NAMES:
+            w._set_core(kind)
+            ui_tour.pump(0.1)
+            if look.WINDOW[kind]["PRI"].lower() not in page.styleSheet().lower() or w.hud._reactor.kind != kind or cm.get_core_style() != kind:
+                wrong.append(look.NAMES[kind])
+        w._set_core(was)
+        names = {b.accessibleName() for b in page.findChildren(QAbstractButton)}
+        missing = {"Çizimler", "Kod Ajanı", "Tartışma odası", "Sistem kartı", "Holo masa", "Skydive", "Kamera"} - names
+        w._play_opening()
+        began = w.hud.opening() and not w._dock.isVisible()
+        w.hud.end_opening()
+        ended = w._dock.isVisible()
+        w.close()
+        w.deleteLater()
+        ui_tour.pump(0.1)
+    theme.wear_core(was)
+    need(app and not wrong, f"renk geçmedi: {', '.join(wrong)}")
+    need(not missing, f"ayarlarda eksik: {', '.join(sorted(missing))}")
+    need(began and ended, "açılış başlamadı ya da bitince düğmeler gelmedi")
+    return True, "üç çekirdek de açık pencereyi boyadı ve kaydedildi; açılış başladı, bitti; paneller ayarlarda"
+
+
+@trial("drawings_panel")
+def _drawings(tmp):
+    """The panel lists a project and shows its latest sheets."""
+    from PyQt6.QtGui import QImage
+    from PyQt6.QtWidgets import QApplication
+
+    from gui.drawings_page import DrawingsPage
+    from plugins import architect
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    home = Path(tmp) / "Mimari"
+    folder = home / "20261226-1200-deneme"
+    (folder / "07_Sunum").mkdir(parents=True)
+    (folder / "plan.json").write_text(json.dumps({"name": "Deneme evi"}), encoding="utf-8")
+    for version in (1, 2):
+        img = QImage(200, 140, QImage.Format.Format_RGB32)
+        img.fill(0xFFFFFF)
+        img.save(str(folder / "07_Sunum" / f"deneme_20261226_v{version:02d}_01-zemin-kat.png"))
+    with patch.object(architect, "ROOT", home):
+        page = DrawingsPage()
+        page.refresh()
+        got = page.projects.count(), page.strip.count(), page.heading.text()
+        page.deleteLater()
+    need(app and got == (1, 1, "Deneme evi"), f"liste yanlış: {got}")
+    return True, "proje adıyla listelendi, yalnız son sürümün paftası gösterildi"
 
 
 @trial("cards")

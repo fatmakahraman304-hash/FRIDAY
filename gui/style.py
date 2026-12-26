@@ -1,4 +1,4 @@
-"""gui/style.py — the Gece Moru look: type, colour mixing, shapes, button styles.
+"""gui/style.py — the window's look: type, colour mixing, shapes, button styles.
 
 Everything visual that more than one panel needs lives here, so the HUD has
 one voice instead of forty slightly different ones.
@@ -21,11 +21,11 @@ from PyQt6.QtGui import QColor, QFont, QPolygonF
 
 from gui.theme import C
 
-DISPLAY_FAMILIES = ["Segoe UI Variable Display", "Segoe UI", "Inter", "Bahnschrift", "SF Pro Display", "Helvetica Neue",
+DISPLAY_FAMILIES = ["Bahnschrift", "Segoe UI Variable Display", "Segoe UI", "Inter", "SF Pro Display", "Helvetica Neue",
                     "Noto Sans", "DejaVu Sans"]
 MONO_FAMILIES = ["Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono",
                  "Courier New"]
-DISPLAY_CSS = ("'Segoe UI Variable Display', 'Segoe UI', 'Inter', 'Bahnschrift', 'SF Pro Display', 'Helvetica Neue', "
+DISPLAY_CSS = ("'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', 'Inter', 'SF Pro Display', 'Helvetica Neue', "
                "'Noto Sans', 'DejaVu Sans', sans-serif")
 MONO_CSS = "'Cascadia Mono', 'Consolas', 'SF Mono', 'Menlo', 'DejaVu Sans Mono', monospace"
 
@@ -108,19 +108,18 @@ def chamfer(r: QRectF, cut: float, corners=("tl", "br")) -> QPolygonF:
 
 
 def btn_css(kind: str = "dim", align: str = "left") -> str:
-    """Stylesheet for a drawer/panel button: a soft glass capsule (Gece Moru).
+    """Stylesheet for a drawer/panel button: a plain dark plate with a thin edge.
 
     kind: "primary" (the main action), "dim" (ordinary), "on" / "off" (a switch),
     "choice" (one of two equal options — neither reads as disabled)."""
     pad = "padding: 0 16px;" if align == "left" else "padding: 0 10px;"
-    base = f"text-align: {align}; {pad} border-radius: 14px; font-weight: 600;"
+    base = f"text-align: {align}; {pad} border-radius: 3px; font-weight: 600;"
     if kind == "primary":
         return f"""
-            QPushButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {C.BORDER_A}, stop:1 {C.ACC});
-                color: {C.WHITE}; border: 1px solid {C.BORDER_B}; {base} }}
-            QPushButton:hover {{ border-color: {C.ACC2}; background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                stop:0 {C.BORDER_B}, stop:1 {C.ACC}); }}
-            QPushButton:pressed {{ background: {C.BORDER_A}; }}
+            QPushButton {{ background: {C.PRI};
+                color: {C.DARK}; border: 1px solid {C.PRI}; {base} }}
+            QPushButton:hover {{ border-color: {C.PRI_DIM}; background: {C.PRI_DIM}; }}
+            QPushButton:pressed {{ background: {C.BORDER_B}; }}
             QPushButton:disabled {{ color: {C.TEXT_DIM}; background: {C.PANEL2}; border-color: {C.BORDER}; }}"""
     if kind == "on":
         return f"""

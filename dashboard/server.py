@@ -1290,7 +1290,7 @@ class DashboardServer:
             return JSONResponse({"ok": ok, "message": message, **extra})
 
         _ASSETS = {"reactor.js": "application/javascript", "stark.js": "application/javascript", "friday-theme.css": "text/css",
-                   "denetim.html": "text/html; charset=utf-8"}
+                   "denetim.html": "text/html; charset=utf-8", "face.webp": "image/webp", "eye.webp": "image/webp"}
 
         @app.post("/api/selftest")
         async def selftest_ep(req: Request):
@@ -1324,6 +1324,8 @@ class DashboardServer:
             if name not in _ASSETS:
                 return JSONResponse({"error": "Not found"}, status_code=404)
             from fastapi.responses import Response
+            if name.endswith(".webp"):
+                return Response((STATIC_DIR / name).read_bytes(), media_type=_ASSETS[name], headers={"Cache-Control": "max-age=86400"})
             return Response(_read(name), media_type=_ASSETS[name],
                             headers={"Cache-Control": "no-cache"})
 

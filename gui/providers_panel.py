@@ -199,7 +199,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
             ProvidersOverlay {{
                 background: transparent;
                 border: none;
-                border-radius: 8px;
+                border-radius: 3px;
             }}
         """)
         self.setFixedWidth(self._OW)
@@ -337,7 +337,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
                     background: {C.PRI_GHO if on else 'transparent'};
                     color: {C.TEXT if on else C.TEXT_DIM};
                     border: 1px solid {C.PRI_DIM if on else C.BORDER};
-                    border-radius: 5px;
+                    border-radius: 3px;
                 }}
                 QPushButton:hover {{ border-color: {C.BORDER_B}; }}
             """)
@@ -467,7 +467,7 @@ class ProvidersOverlay(HudFramed, _HudOverlay):
         decisions and eleven controls."""
         w = QWidget()
         w.setStyleSheet(f"background: {C.PANEL}; border: 1px solid {C.BORDER}; "
-                        f"border-radius: 5px;")
+                        f"border-radius: 3px;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(12, 10, 12, 11)
         lay.setSpacing(5)

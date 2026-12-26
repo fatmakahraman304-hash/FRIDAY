@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QPushButton, QScrollAre
                              QWidget)
 
 from core.chess_game import LEVEL_NAMES, get_game
-from gui.style import at_least, btn_css, px_font, with_alpha
+from gui.style import at_least, btn_css, chamfer, px_font, with_alpha
 from gui.theme import C, qcol
 
 GLYPH = {"k": "♚", "q": "♛", "r": "♜", "b": "♝", "n": "♞", "p": "♟"}
@@ -199,7 +199,7 @@ class BoardWidget(QWidget):
         frame = br.adjusted(-10, -10, 10, 10)
         p.setBrush(QBrush(qcol(C.PANEL2)))
         p.setPen(QPen(with_alpha(C.PRI, 0.45), 1.2))
-        p.drawRoundedRect(frame, 10, 10)
+        p.drawPolygon(chamfer(frame, 12))
 
         squares = snap["squares"]
         last = snap.get("last_move")

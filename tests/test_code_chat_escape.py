@@ -18,7 +18,6 @@ class EscapeInsideFriday(unittest.TestCase):
             from gui.window import MainWindow
             w = MainWindow("")
             try:
-                w._close_setup()
                 w._ready = True
                 w.show()
                 w.activateWindow()

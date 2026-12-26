@@ -7,19 +7,17 @@
   <title>FRIDAY · Ekran</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root { --line: rgba(38,217,255,.18); --line2: rgba(38,217,255,.35); --blue: #26d9ff; --cyan: #a3efff;
-            --text: #e6f7ff; --muted: #7fa6bd; --green: #3ddc97; --card: rgba(13,28,49,.6); }
     html, body { height: 100%; overflow: hidden; }
-    body { background: radial-gradient(90% 80% at 50% 45%, #0b2433 0%, #04101a 45%, #02070d 85%); color: var(--text);
+    body { background: radial-gradient(90% 80% at 50% 45%, var(--bg2) 0%, var(--bg2) 45%, var(--bg) 85%); color: var(--text);
            font-family: 'Rajdhani', 'Segoe UI', system-ui, sans-serif; }
     [hidden] { display: none !important; }
     .vw { font-size: 1vw; }
     /* pairing */
     #pair { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; }
-    #pair h1 { font-size: 3vw; letter-spacing: 1.2vw; padding-left: 1.2vw; text-shadow: 0 0 2vw rgba(38,217,255,.7); }
+    #pair h1 { font-size: 3vw; letter-spacing: 1.2vw; padding-left: 1.2vw; text-shadow: 0 0 2vw rgba(var(--pri-c),.7); }
     #pair p { color: #b8d6e6; font-size: 1.6vw; margin-top: 1.2vw; line-height: 1.5; }
     #code { font-size: 9vw; letter-spacing: 2.2vw; padding-left: 2.2vw; font-weight: 700; color: #fff; margin-top: 2vw;
-            text-shadow: 0 0 3vw rgba(38,217,255,.8); font-variant-numeric: tabular-nums; }
+            text-shadow: 0 0 3vw rgba(var(--pri-c),.8); font-variant-numeric: tabular-nums; }
     #pair small { display: block; margin-top: 2vw; color: var(--muted); font-size: 1.2vw; }
     /* dashboard */
     #dash { position: fixed; inset: 0; display: grid; grid-template-columns: 22vw 1fr 24vw; grid-template-rows: auto 1fr;
@@ -32,7 +30,7 @@
     .sys b { display: block; font-size: .8vw; letter-spacing: .3vw; color: var(--muted); }
     .sys span { font-size: 1.3vw; color: var(--green); font-weight: 700; }
     .brand { grid-column: 2; text-align: center; }
-    .brand b { font-size: 2.2vw; letter-spacing: 1vw; padding-left: 1vw; text-shadow: 0 0 1.2vw rgba(38,217,255,.8); }
+    .brand b { font-size: 2.2vw; letter-spacing: 1vw; padding-left: 1vw; text-shadow: 0 0 1.2vw rgba(var(--pri-c),.8); }
     .brand small { display: block; font-size: .8vw; letter-spacing: .5vw; color: var(--muted); }
     .center { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
     #st-title { margin-top: 1.6vw; font-size: 2vw; font-weight: 700; }
@@ -47,7 +45,7 @@
     .card h3 i { font-style: normal; color: var(--cyan); }
     .rule { height: .15vw; margin: .6vw 0 .8vw; background: linear-gradient(90deg, var(--blue), transparent 60%); }
     .dev { display: flex; gap: .8vw; align-items: center; padding: .6vw 0; }
-    .dev .ic { width: 2.6vw; height: 2.6vw; border-radius: .7vw; display: grid; place-items: center; font-size: 1.3vw; background: rgba(38,217,255,.12); border: 1px solid var(--line2); }
+    .dev .ic { width: 2.6vw; height: 2.6vw; border-radius: .7vw; display: grid; place-items: center; font-size: 1.3vw; background: rgba(var(--pri-c),.12); border: 1px solid var(--line2); }
     .dev .nm { font-size: 1.1vw; font-weight: 700; } .dev .sb { font-size: .8vw; color: var(--muted); }
     .dev .dt { margin-left: auto; width: .6vw; height: .6vw; border-radius: 50%; background: var(--muted); }
     .dev .dt.on { background: var(--green); box-shadow: 0 0 .6vw var(--green); }
@@ -95,7 +93,7 @@
     </aside>
   </section>
 
-  <button id="tv-update" type="button" style="position:fixed;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#b8d6e6;border:1px solid rgba(38,217,255,.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
+  <button id="tv-update" type="button" style="position:fixed;bottom:2vw;z-index:4;background:rgba(13,28,49,.6);color:#b8d6e6;border:1px solid rgba(var(--pri-c),.25);border-radius:.6vw;padding:.5vw 1vw;font:inherit;font-size:.9vw;cursor:pointer">⬆ Güncelle</button>
   <div id="stage" hidden></div>
   <div id="stage-title" hidden></div>
 
@@ -142,7 +140,7 @@
         const x = i / (n - 1), env = Math.sin(Math.PI * x);
         const nz = .55 + .45 * Math.sin(t / 90 + i * 1.7) * Math.sin(t / 53 + i * .6);
         const h = Math.max(2, H * .92 * env * (sp ? level * nz + .04 : level * .6 + .02));
-        wc.fillStyle = '#ffb648'; wc.globalAlpha = cur === 'offline' ? .25 : .9;
+        wc.fillStyle = FridayLook.light; wc.globalAlpha = cur === 'offline' ? .25 : .9;
         wc.fillRect(i * bw + bw * .25, (H - h) / 2, bw * .5, h);
       }
       core.level = level;

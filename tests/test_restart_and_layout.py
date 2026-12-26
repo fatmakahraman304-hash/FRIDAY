@@ -104,32 +104,6 @@ class LayoutContractTests(unittest.TestCase):
         for item in ("self._dock.setGeometry", "self._left_panel.setGeometry", "self._right_panel.setGeometry", "self._body_lay.setContentsMargins"):
             self.assertIn(item, fit)
 
-    def test_dock_holds_command_line_and_voice_controls(self):
-        text = self.source
-        dock = text[text.index("    def _build_dock(self)"):
-                    text.index("    def _build_quick_drawer(self)")]
-        for item in ("self._mute_btn = IconButton", "self._interrupt_btn = IconButton",
-                     "self._ctrl_btn = IconButton", "self._sys_btn", "self._chat_btn"):
-            self.assertIn(item, dock)
-        nav = text[text.index("    def _build_rose_navigation(self"):
-                   text.index("    def _size_dock_buttons(self")]
-        for item in ("row.addWidget(self._build_input_row(), stretch=1)", "g.setFixedWidth(side)",
-                     "self._audit_btn", "self._rose_settings_btn"):
-            self.assertIn(item, nav)           # both sides equal width, command line in the middle
-
-    def test_header_has_settings_state_and_clock_only(self):
-        text = self.source
-        beginning = text.index("    def _build_header(self)")
-        end = text.index("    def _build_update_button(self)", beginning)
-        header = text[beginning:end]
-        self.assertIn("self._drawer_btn.hide()", header)
-        for item in ("_update_btn", "_fs_btn", "ÖZELLEŞTİR", "_ctrl_btn"):
-            self.assertNotIn(item, header)
-        self.assertIn("lay.addWidget(self._state_chip)", header)       # status island on the right
-        self.assertIn("grid.addWidget(island, 0, 0", header)          # centred at the top
-        for gone in ("_greet_lbl", "_clock_lbl", "_date_lbl"):        # no greeting, clock or date
-            self.assertNotIn(gone, header)
-
     def test_update_auto_schedules_restart(self):
         text = self.source
         beginning = text.index("    def _update_done(self, changed, message)")

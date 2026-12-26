@@ -1,18 +1,21 @@
-"""Categorised settings with accessible, draggable switches."""
+"""Ayarlar: every switch FRIDAY has and every panel that can be opened, by category."""
 from core.swallowed import note as _swallowed
-from PyQt6.QtCore import Qt, QTimer, QRectF
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import (QAbstractButton, QDialog, QVBoxLayout, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QCheckBox, QPlainTextEdit, QFormLayout, QScrollArea, QWidget, QStackedWidget, QFrame)
-from gui.theme import C
-from gui.style import px_font
+from PyQt6.QtCore import Qt, QTimer, QRectF, pyqtSignal
+from PyQt6.QtGui import QFont, QPainter, QPen, QPixmap
+from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QVBoxLayout, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QScrollArea, QWidget, QStackedWidget, QFrame)
+from core import look
+from gui.theme import C, core_kind, qcol
+from gui.style import chamfer, px_font, with_alpha
 
 
 class Toggle(QAbstractButton):
+    """A switch in the window's own shape: a cut plate with a cut thumb. Click it or drag it."""
+
     def __init__(self, title):
         super().__init__()
         self.setCheckable(True)
-        self.setFixedSize(54, 30)
+        self.setFixedSize(52, 28)
         self.setAccessibleName(title)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -21,15 +24,13 @@ class Toggle(QAbstractButton):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on = self.isChecked()
+        p.setPen(QPen(qcol(C.WHITE if self.hasFocus() else C.PRI if on else C.BORDER_B), 1.2))
+        p.setBrush(with_alpha(C.PRI, .22) if on else qcol(C.DARK))
+        p.drawPolygon(chamfer(QRectF(1, 2, 50, 24), 7))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C.PRI if self.isChecked() else C.BORDER))
-        p.drawRoundedRect(QRectF(1, 2, 52, 26), 13, 13)
-        p.setBrush(QColor(C.BG if self.isChecked() else C.WHITE))
-        p.drawEllipse(QRectF(29 if self.isChecked() else 5, 6, 18, 18))
-        if self.hasFocus():
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QColor(C.WHITE))
-            p.drawRoundedRect(QRectF(0.5, .5, 53, 29), 14, 14)
+        p.setBrush(qcol(C.PRI if on else C.TEXT_DIM))
+        p.drawPolygon(chamfer(QRectF(28 if on else 6, 7, 18, 14), 4))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -46,71 +47,107 @@ class Toggle(QAbstractButton):
         self._start = None
 
 
-class SettingsPage(QDialog):
+class CoreTile(QAbstractButton):
+    """One of the three cores to choose from, drawn by the core's own painter in its own colours."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind, self._picture = kind, None
+        self.setCheckable(True)
+        self.setAccessibleName(f'Çekirdek: {look.NAMES[kind]}')
+        self.setToolTip(look.ABOUT[kind])
+        self.setMinimumSize(120, 176)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        from gui.reactor import FRAME, ArcReactor
+        W, H = self.width(), self.height()
+        own = look.WINDOW[self.kind]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        lit = self.isChecked()
+        p.setPen(QPen(qcol(own['PRI'] if lit or self.hasFocus() or self.underMouse() else C.BORDER), 2 if lit else 1.2))
+        p.setBrush(qcol(own['BG']))
+        p.drawPolygon(chamfer(QRectF(1, 1, W - 2, H - 2), 16))
+        side = min(W - 20, H - 44)
+        if self._picture is None or self._picture.width() != round(side * self.devicePixelRatioF()):
+            dpr = self.devicePixelRatioF()
+            self._picture = QPixmap(round(side * dpr), round(side * dpr))
+            self._picture.setDevicePixelRatio(dpr)
+            self._picture.fill(Qt.GlobalColor.transparent)
+            core = ArcReactor(self.kind)
+            core.born, core.cpu, core.ram = 1.0, .4, .6
+            core.step(.05, False, False, False, state='IDLE')
+            q = QPainter(self._picture)
+            core.paint(q, side / 2, side / 2, side / 2 / FRAME)
+            q.end()
+        p.drawPixmap(round((W - side) / 2), 8, self._picture)
+        p.setFont(px_font(14, QFont.Weight.DemiBold))
+        p.setPen(qcol(own['PRI'] if lit else C.TEXT))
+        p.drawText(QRectF(0, H - 34, W, 24), Qt.AlignmentFlag.AlignCenter, look.NAMES[self.kind])
+
+
+class SettingsPage(QWidget):
+    """Ayarlar: the categories in a column at the left, the chosen one at the right. A page of the window like
+    every other one, so it stands on the same plate and the core stays in sight while its colours change."""
+
+    back_requested = pyqtSignal()
+
     def __init__(self, owner):
         super().__init__(owner)
         from memory import config_manager as cfg
-        self.setWindowTitle('FRIDAY — Ayarlar')
-        available = self.screen().availableGeometry()
-        self.resize(min(980, available.width()-80), min(650, available.height()-100))
-        self.setFont(px_font(13))
+        self.setFont(px_font(14))
+        self.setObjectName('settings')
         self.setStyleSheet(f'''
-            QDialog {{ background: {C.BG}; }}
-            QLineEdit, QPlainTextEdit {{ background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 8px; }}
+            QLineEdit, QPlainTextEdit {{ background: {C.DARK}; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 8px; }}
+            QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {C.PRI}; }}
             QCheckBox {{ color: {C.TEXT}; }}
             QLabel {{ color: {C.TEXT}; background: transparent; }}
-            QWidget#page, QWidget#body {{ background: {C.BG}; }}
-            QFrame#card {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-radius: 12px; }}
-            QFrame#nav {{ background: {C.PANEL}; border-radius: 14px; }}
-            QPushButton {{ color: {C.TEXT}; background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 8px; padding: 9px 14px; }}
-            QPushButton:hover {{ border-color: {C.PRI}; color: {C.WHITE}; }}
-            QPushButton#category {{ text-align: center; border: none; background: transparent; padding: 13px; }}
-            QPushButton#category:checked {{ background: {C.PRI_GHO}; color: {C.PRI}; }}
-            QScrollArea {{ border: none; background: transparent; }}
+            QWidget#body, QScrollArea, QStackedWidget {{ background: transparent; border: none; }}
+            QFrame#card {{ background: transparent; border: none; border-top: 1px solid {C.BORDER}; }}
+            QPushButton {{ color: {C.TEXT}; background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 8px 14px; }}
+            QPushButton:hover, QPushButton:focus {{ border-color: {C.PRI}; color: {C.WHITE}; }}
+            QPushButton#category {{ text-align: left; border: none; border-left: 2px solid transparent; border-radius: 0; background: transparent; padding: 11px 14px; color: {C.TEXT_MED}; }}
+            QPushButton#category:hover {{ color: {C.WHITE}; background: {C.PANEL2}; }}
+            QPushButton#category:checked {{ background: {C.PRI_GHO}; color: {C.WHITE}; border-left: 2px solid {C.PRI}; }}
+            QComboBox {{ color: {C.TEXT}; background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 7px 12px; }}
+            QComboBox QAbstractItemView {{ color: {C.TEXT}; background: {C.PANEL2}; selection-background-color: {C.PRI_GHO}; }}
             QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px; }}
             QScrollBar::handle:vertical {{ background: {C.BORDER_B}; border-radius: 3px; min-height: 25px; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
         ''')
         root = QVBoxLayout(self)
-        root.setContentsMargins(26, 22, 26, 20)
-        root.setSpacing(22)
+        root.setContentsMargins(14, 8, 14, 8)
+        root.setSpacing(14)
         top = QHBoxLayout()
-        heading = QVBoxLayout()
-        brand = QLabel('KENDİNE GÖRE DÜZENLE')
-        brand.setFont(px_font(10, spacing=2))
-        brand.setStyleSheet(f'color: {C.PRI};')
-        heading.addWidget(brand)
-        title = QLabel('Sana özel FRIDAY')
-        title.setFont(px_font(30))
-        heading.addWidget(title)
-        top.addLayout(heading)
+        title = QLabel('Ayarlar')
+        title.setFont(px_font(26, QFont.Weight.Light))
+        top.addWidget(title)
         top.addStretch()
-        close = QPushButton('Kapat  ×')
-        close.clicked.connect(self.close)
-        top.addWidget(close, alignment=Qt.AlignmentFlag.AlignTop)
+        close = QPushButton('Kapat')
+        close.clicked.connect(self.back_requested)
+        top.addWidget(close)
         root.addLayout(top)
-        content = QVBoxLayout()
-        content.setSpacing(24)
-        nav = QFrame()
-        nav.setObjectName('nav')
-        nav.setMinimumHeight(64)
-        navigation = QHBoxLayout(nav)
-        navigation.setContentsMargins(8, 8, 8, 8)
-        navigation.setSpacing(6)
+        content = QHBoxLayout()
+        content.setSpacing(22)
+        nav = QWidget()
+        nav.setFixedWidth(180)
+        navigation = QVBoxLayout(nav)
+        navigation.setContentsMargins(0, 0, 0, 0)
+        navigation.setSpacing(2)
         content.addWidget(nav)
         self.stack = QStackedWidget()
         content.addWidget(self.stack, 1)
         root.addLayout(content, 1)
-        note = QLabel('Değişiklikler anında uygulanır.  •  Sürgü sağda: açık, solda: kapalı')
-        note.setFont(px_font(11))
-        note.setStyleSheet(f'color: {C.TEXT_DIM};')
-        root.addWidget(note)
         self.syncs, self.categories = [], []
+
         def page(name, subtitle):
             index = self.stack.count()
             button = QPushButton(name)
             button.setObjectName('category')
             button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.categories.append(button)
             navigation.addWidget(button)
             def select():
@@ -124,44 +161,44 @@ class SettingsPage(QDialog):
             body = QWidget()
             body.setObjectName('body')
             rows = QVBoxLayout(body)
-            rows.setContentsMargins(0, 0, 8, 0)
-            rows.setSpacing(12)
-            label = QLabel(name)
-            label.setFont(px_font(22))
-            rows.addWidget(label)
+            rows.setContentsMargins(0, 0, 12, 12)
+            rows.setSpacing(0)
             sub = QLabel(subtitle)
             sub.setWordWrap(True)
-            sub.setStyleSheet(f'color: {C.TEXT_DIM}; margin-bottom: 8px;')
+            sub.setFont(px_font(14))
+            sub.setStyleSheet(f'color: {C.TEXT_MED}; padding: 8px 0 16px 0;')
             rows.addWidget(sub)
             rows.addStretch()
             scroll.setWidget(body)
+            scroll.viewport().setAutoFillBackground(False)
             self.stack.addWidget(scroll)
             return rows
+
         def card(rows, title, detail, stacked=False):
             frame = QFrame()
             frame.setObjectName('card')
             row = QVBoxLayout(frame) if stacked else QHBoxLayout(frame)
-            row.setContentsMargins(18, 17, 18, 17)
-            row.setSpacing(18)
+            row.setContentsMargins(0, 14, 0, 14)
+            row.setSpacing(14)
             text = QVBoxLayout()
-            text.setSpacing(6)
+            text.setSpacing(4)
             title_lbl = QLabel(title)
-            title_lbl.setFont(px_font(14))
+            title_lbl.setFont(px_font(15, QFont.Weight.Medium))
             text.addWidget(title_lbl)
             description = QLabel(detail)
             description.setWordWrap(True)
-            description.setFont(px_font(11))
+            description.setFont(px_font(13))
             description.setStyleSheet(f'color: {C.TEXT_DIM};')
             text.addWidget(description)
             row.addLayout(text, 1)
             rows.insertWidget(rows.count()-1, frame)
             return row
+
         def switch(rows, title, detail, getter, action, feedback=None):
             row = card(rows, title, detail)
             control = Toggle(title)
             state = QLabel()
-            state.setFont(px_font(10))
-            state.setMinimumWidth(38)
+            state.setFont(px_font(12))
             row.addWidget(state)
             row.addWidget(control)
             def sync():
@@ -185,40 +222,86 @@ class SettingsPage(QDialog):
             control.clicked.connect(change)
             self.syncs.append(sync)
             sync()
-        def action(rows, title, detail, callback):
-            button = QPushButton('Aç  →')
+
+        def action(rows, title, detail, callback, label='Aç'):
+            button = QPushButton(label)
             button.setAccessibleName(title)
-            def open_panel():
-                self.hide()
-                callback()
-            button.clicked.connect(open_panel)
+            button.setMinimumWidth(84)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda: callback())
             card(rows, title, detail).addWidget(button)
+
         general = page('Genel', 'Başlangıç ve günlük kullanım tercihlerin.')
         update_row = card(general, 'FRIDAY güncellemesi', 'GitHub’daki yeni sürümü kontrol et ve yükle.')
         update_row.addWidget(owner._build_update_button())
-        from core import full_authority as _fa
-        switch(general, 'Tam Yetki', 'Açıkken FRIDAY hiçbir şey için onay sormaz; her şeyi onaylamışsın gibi yapar. '
-               'Para ödeme/satın alma, şifre yazma ve sürüm onayı yine sana kalır. Sesle kapatılabilir, yalnız buradan açılır.',
-               _fa.enabled, owner._toggle_full_authority)
+        name_row = card(general, 'Sana nasıl hitap edeyim?', 'Boş bırakırsan “patron” derim.')
+        name_edit = QLineEdit(cfg.get_user_name())
+        name_edit.setPlaceholderText('patron')
+        name_edit.setAccessibleName('Hitap')
+        name_edit.setMaximumWidth(180)
+        name_edit.editingFinished.connect(
+            lambda: name_edit.text().strip() != cfg.get_user_name() and owner._save_user_name(name_edit.text()))
+        name_row.addWidget(name_edit)
         switch(general, 'Windows ile başlat', 'Bilgisayar açıldığında FRIDAY hazır olsun.', owner._check_autostart, owner._toggle_autostart)
         switch(general, 'Günlük özet', 'Günlük bilgilendirme rutinini etkinleştir.', cfg.get_brief_enabled, owner._toggle_brief)
-        action(general, 'Masaüstü kısayolu', 'FRIDAY’a masaüstünden hızlı eriş.', owner._create_desktop_shortcut)
+        action(general, 'Masaüstü kısayolu', 'FRIDAY’a masaüstünden hızlı eriş.', owner._create_desktop_shortcut, 'Oluştur')
+        action(general, 'İlk kurulum', 'Gemini anahtarını ve bilgisayar türünü yeniden gir; diğer ayarlar yerinde kalır.', owner._show_setup)
         voice = page('Ses ve mikrofon', 'Dinleme şeklini ve ses cihazlarını yönet.')
         switch(voice, 'Uyandırma kelimesi', '“Hey FRIDAY” diyerek uyandır. İlk kullanımda çevrimdışı ses modeli indirilir.', lambda: owner._wake_state().get('enabled', False), owner._toggle_wake_word,
                feedback=lambda: (owner._wake_busy, owner._wake_feedback))
         switch(voice, 'Basılı tutarak konuş', 'Yalnızca konuşma tuşunu basılı tutarken dinle.', cfg.get_push_to_talk_enabled, owner._toggle_ptt)
         action(voice, 'Ses cihazları', 'Mikrofon ve hoparlör seçimini değiştir.', owner._open_audio_devices)
-        action(voice, 'Uyut / uyandır', 'Geçerli dinleme durumunu değiştir.', owner._tap_wake_manual)
-        look = page('Görünüm', 'FRIDAY’ın görünümünü kendine göre düzenle.')
-        switch(look, 'Tam ekran', 'Arayüzü ekranın tamamında göster.', owner.isFullScreen, owner._toggle_fullscreen)
-        action(look, 'Merkez görünümü', 'CORE ile animasyonlu yüz arasında geçiş yap.', owner._toggle_hud_style)
+        action(voice, 'Uyut / uyandır', 'Geçerli dinleme durumunu değiştir.', owner._tap_wake_manual, 'Değiştir')
+        action(voice, 'Mikrofon', 'Mikrofonu aç ya da kapat. Kısayolu: F4.', owner._toggle_mute, 'Değiştir')
+        looks = page('Görünüm', 'Hangi çekirdeği seçersen düğmeler, paneller ve hologram onun rengine geçer.')
+        tiles = QWidget()
+        tile_row = QHBoxLayout(tiles)
+        tile_row.setContentsMargins(0, 0, 0, 18)
+        tile_row.setSpacing(12)
+        self.core_tiles = [CoreTile(kind) for kind in look.NAMES]
+        def pick(kind):
+            if kind != core_kind():
+                owner._set_core(kind)
+            mark()
+        def mark():
+            for tile in self.core_tiles:
+                tile.setChecked(tile.kind == core_kind())
+        for tile in self.core_tiles:
+            tile.clicked.connect(lambda _=False, kind=tile.kind: pick(kind))
+            tile_row.addWidget(tile, 1)
+        looks.insertWidget(looks.count()-1, tiles)
+        self.syncs.append(mark)
+        mark()
+        switch(looks, 'Hologramla başla', 'Ortada çekirdek yerine FRIDAY’in yüzü durur. Sağ üstteki düğme de ikisini değiştirir.',
+               lambda: cfg.get_hud_style() == 'face', owner._toggle_hud_style)
+        def flip(getter, saver, then=lambda on: None):
+            def run():
+                saver(not getter())
+                then(getter())
+            return run
+        switch(looks, 'Söylediğini yaz', 'FRIDAY konuşurken sözleri çekirdeğin yanında yazar.', cfg.get_caption_enabled,
+               flip(cfg.get_caption_enabled, cfg.save_caption_enabled, lambda on: setattr(owner.hud, 'show_caption', on)))
+        switch(looks, 'Açılış', 'Program açılırken “FRIDAY açılıyor” girişi oynar.', cfg.get_opening_enabled,
+               flip(cfg.get_opening_enabled, cfg.save_opening_enabled))
+        action(looks, 'Açılışı yeniden izle', 'Bir tıklama ya da tuş geçer.', owner._play_opening, 'İzle')
+        switch(looks, 'Tam ekran', 'Kısayolu: F11.', owner.isFullScreen, owner._toggle_fullscreen)
+        size_row = card(looks, 'Arayüz boyutu', 'Yazılar ve düğmeler birlikte büyür. FRIDAY yeniden açılınca geçerli olur.')
+        size_box = QComboBox()
+        size_box.setAccessibleName('Arayüz boyutu')
+        sizes = (0.0, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0)
+        for value in sizes:
+            size_box.addItem('Ekrana göre' if not value else f'%{value * 100:.0f}', value)
+        now = cfg.get_ui_scale()
+        size_box.setCurrentIndex(min(range(len(sizes)), key=lambda i: abs(sizes[i] - now)))
+        size_box.activated.connect(lambda i: cfg.save_ui_scale(sizes[i]))
+        size_row.addWidget(size_box)
         memory_rows = page('Hafıza', 'FRIDAY’in senin hakkında kaydettiği her şey: bilgiler, '
                                      'üzerinde çalıştığı işler ve son konuşmalar. İstemediğini sil, '
                                      'istediğini kendin ekle.')
         from gui.memory_view import MemoryView
         self.memory_view = MemoryView()
         memory_rows.insertWidget(memory_rows.count()-1, self.memory_view)
-        brain = page('Zekâ ve hafıza', 'Modellerini ve asistanın hatırladıklarını yönet.')
+        brain = page('Zekâ', 'Hangi modellerle düşündüğü ve konuştuğu.')
         action(brain, 'Motor ve sağlayıcılar', 'Konuşma ve arka plan modellerini seç.', owner._open_providers)
         # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
         # and for hard questions. Keys are stored by config_manager (encrypted).
@@ -291,19 +374,6 @@ class SettingsPage(QDialog):
                lambda: _agent._settings().get('frontier_for_thinking', True) is not False,
                lambda: cfg.save_plugin_config('coding', {'frontier_for_thinking':
                    _agent._settings().get('frontier_for_thinking', True) is False}))
-        switch(brain, 'Yerel teşhis ölçümlerini modelle paylaş',
-               'Varsayılan kapalıdır. Açılırsa CPU, RAM, disk ve pilin sınırlı ölçümleri '
-               'yapılandırılan model sağlayıcısına gönderilebilir; donanım kimlikleri ve ağ adları gönderilmez. '
-               'Teşhis, sistem durumu ve uyarılar yerel panelde kalır. Açıkken modele genel bir '
-               'uyarı da gönderilebilir. Bu ayar diğer veri ve cihaz eşitleme yollarını kapsamaz.',
-               cfg.get_hardware_model_sharing,
-               lambda: cfg.save_hardware_model_sharing(not cfg.get_hardware_model_sharing()))
-        switch(brain, 'Görev sonucunu modelle incele',
-               'Varsayılan kapalıdır. Açıldığında istenen ayrı inceleme, seçili görevin metnini ve '
-               'sonucunu yapılandırılan veya yedek model sağlayıcısına gönderebilir; özel bilgiler '
-               'içerebilir. Özel hafıza ve donanım araçlarını kullanan görevler bu incelemede engellenir.',
-               cfg.get_cognitive_review_sharing,
-               lambda: cfg.save_cognitive_review_sharing(not cfg.get_cognitive_review_sharing()))
         # The 'Uygulamalar' tab (learn an app by name) was removed at the user's
         # request; FRIDAY still learns an app when asked by voice (application_learning).
         def show_history():
@@ -312,7 +382,7 @@ class SettingsPage(QDialog):
             if player:
                 player.show_content('Nerede kaldık', resume_text())
         action(brain, 'Nerede kaldık', 'Son konuşmalar ve işlem sonuçları; yeniden başlatınca korunur.', show_history)
-        extras = page('Bağlantılar', 'Ek yetenekler ve uzaktan erişim.')
+        extras = page('Bağlantılar', 'Uygulamaların, evin, telefonun ve eklentilerin.')
         # Composio: 1000+ apps (Gmail, Google Takvim/Drive/Docs/Sheets, Notion…)
         apps_row = card(extras, 'Uygulamalar (Composio)',
                         'Gmail, Google Takvim, Drive, Docs, Sheets, Notion ve 1000+ uygulama. '
@@ -330,9 +400,7 @@ class SettingsPage(QDialog):
         key_state = QLabel('Kayıtlı' if _composio.is_configured() else '')
         key_state.setFont(px_font(10))
         key_state.setStyleSheet(f'color: {C.PRI};')
-        apps_row.addWidget(key_state)
         key_state.setWordWrap(True)
-        key_state.setMaximumWidth(260)
         test_result = {}
         def show_result():
             if 'msg' not in test_result:
@@ -367,18 +435,21 @@ class SettingsPage(QDialog):
         save_btn = QPushButton('Kaydet')
         save_btn.setAccessibleName('Composio anahtarını kaydet')
         save_btn.clicked.connect(save_key)
-        apps_row.addWidget(save_btn)
+        key_buttons = QHBoxLayout()
+        key_buttons.addWidget(save_btn)
         test_btn = QPushButton('Test et')
         test_btn.setAccessibleName('Composio anahtarını dene')
         test_btn.clicked.connect(test_key)
-        apps_row.addWidget(test_btn)
+        key_buttons.addWidget(test_btn)
         get_btn = QPushButton('Anahtar al')
         get_btn.setAccessibleName('Composio sitesini aç')
         def open_composio():
             import webbrowser
             webbrowser.open('https://dashboard.composio.dev')
         get_btn.clicked.connect(open_composio)
-        apps_row.addWidget(get_btn)
+        key_buttons.addWidget(get_btn)
+        key_buttons.addWidget(key_state, 1)
+        apps_row.addLayout(key_buttons)
         # Home Assistant: lights, AC, blinds, locks, sensors (plugins/smart_home.py)
         ha_row = card(extras, 'Akıllı ev (Home Assistant)',
                       'Işıklar, klima, perde, kilit ve sensörler. Home Assistant’ta Profil → Güvenlik → '
@@ -400,9 +471,7 @@ class SettingsPage(QDialog):
         ha_state = QLabel('Bağlı' if _ha.get('token') else '')
         ha_state.setFont(px_font(10))
         ha_state.setWordWrap(True)
-        ha_state.setMaximumWidth(220)
         ha_state.setStyleSheet(f'color: {C.PRI};')
-        ha_row.addWidget(ha_state)
         ha_result = {}
         def ha_show():
             if 'msg' not in ha_result:
@@ -428,13 +497,52 @@ class SettingsPage(QDialog):
         ha_btn = QPushButton('Bağlan')
         ha_btn.setAccessibleName('Home Assistant’a bağlan')
         ha_btn.clicked.connect(ha_connect)
-        ha_row.addWidget(ha_btn)
-        action(extras, "Dünya Haritası", "Yer ara, haritayı gez veya rota görüntüle.",
-               lambda: owner._show_world_map(True))
+        ha_buttons = QHBoxLayout()
+        ha_buttons.addWidget(ha_btn)
+        ha_buttons.addWidget(ha_state, 1)
+        ha_row.addLayout(ha_buttons)
         action(extras, 'Eklentiler', 'Kullanılabilir yetenekleri yönet.', owner._open_plugin_manager)
         action(extras, 'Eklenti ayarları', 'Eklentilere özel seçenekleri düzenle.', owner._open_plugin_settings)
         action(extras, 'Uzaktan kontrol', 'Uzaktan erişim seçeneklerini aç.', owner._open_remote)
-        navigation.addStretch(0)
+        trust = page('Yetki ve gizlilik', 'Neyi sormadan yapabileceği ve neyin modele gidebileceği.')
+        from core import full_authority as _fa
+        switch(trust, 'Tam Yetki', 'Açıkken FRIDAY hiçbir şey için onay sormaz; her şeyi onaylamışsın gibi yapar. '
+               'Para ödeme/satın alma, şifre yazma ve sürüm onayı yine sana kalır. Sesle kapatılabilir, yalnız buradan açılır.',
+               _fa.enabled, owner._toggle_full_authority)
+        switch(trust, 'Yerel teşhis ölçümlerini modelle paylaş',
+               'Varsayılan kapalıdır. Açılırsa CPU, RAM, disk ve pilin sınırlı ölçümleri '
+               'yapılandırılan model sağlayıcısına gönderilebilir; donanım kimlikleri ve ağ adları gönderilmez. '
+               'Teşhis, sistem durumu ve uyarılar yerel panelde kalır. Açıkken modele genel bir '
+               'uyarı da gönderilebilir. Bu ayar diğer veri ve cihaz eşitleme yollarını kapsamaz.',
+               cfg.get_hardware_model_sharing,
+               lambda: cfg.save_hardware_model_sharing(not cfg.get_hardware_model_sharing()))
+        switch(trust, 'Görev sonucunu modelle incele',
+               'Varsayılan kapalıdır. Açıldığında istenen ayrı inceleme, seçili görevin metnini ve '
+               'sonucunu yapılandırılan veya yedek model sağlayıcısına gönderebilir; özel bilgiler '
+               'içerebilir. Özel hafıza ve donanım araçlarını kullanan görevler bu incelemede engellenir.',
+               cfg.get_cognitive_review_sharing,
+               lambda: cfg.save_cognitive_review_sharing(not cfg.get_cognitive_review_sharing()))
+        panels = page('Paneller', 'FRIDAY’da açılabilen her şey bir arada.')
+        for title_, detail, opener in (
+                ('Konuşmalar', 'Yaz, dosya bırak, geçmişi oku.', lambda: owner._set_card_open(owner._right_panel, True)),
+                ('Çizimler', 'Çizdiği projeler ve paftaları.', lambda: owner._set_drawings(True)),
+                ('Sistem kartı', 'İşlemci, bellek, ağ, konum, görevler ve rutinler.', lambda: owner._set_card_open(owner._left_panel, True)),
+                ('Kontrol Merkezi', 'Bağlı uygulamalar, cihazlar ve canlı etkinlik.', lambda: owner._set_control_center(True)),
+                ('Kod Ajanı', 'Bütün kodlama burada.', lambda: owner._code_chat_command('open', {})),
+                ('Kod Ajanı ayarları', 'Modelleri, izinleri, görünümü ve eklentileri.', lambda: owner._open_code_settings()),
+                ('Dünya', '3D küre ve uydu görüntüsü.', lambda: owner._show_world_map(True)),
+                ('Dünya Haritası', 'Yer ara, sokak haritasını gez, rota gör.', lambda: owner._explore_city_map(world=True)),
+                ('Holo masa', 'El hareketleriyle 3D nesneler.', lambda: owner._holo_desk_command({'params': {'mode': 'open'}})),
+                ('AR ekranı', 'Haber, hava, yapılacaklar ve kitaplık kartları.', lambda: owner._ar_topic('system')),
+                ('Skydive', 'Sen konuş, FRIDAY bilgisayarı kullansın.', lambda: owner._open_skydive()),
+                ('Satranç', 'FRIDAY ile oyna.', lambda: owner._set_chess(True)),
+                ('Tartışma odası', 'FRIDAY ile JARVIS bir konuyu senin için tartışır.', lambda: owner._debate_command('open', {})),
+                ('Kamera', 'Canlı kamera görüntüsü.', lambda: owner.start_camera_stream()),
+                ('Kamera ile tara', 'Kitabı, ürünü ya da belgeyi göster; ne olduğunu bulsun.', lambda: owner._start_camera_scan()),
+                ('Yetenekler ve arşiv', 'Düşünme modları, yapabildikleri ve eski işler.', lambda: owner._open_thinking_studio()),
+                ('Sistem denetimi', 'FRIDAY her özelliğini kendisi dener.', lambda: owner._open_audit_page(run=False))):
+            action(panels, title_, detail, opener)
+        navigation.addStretch(1)
         self.categories[0].setChecked(True)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)

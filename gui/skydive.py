@@ -18,7 +18,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainte
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.swallowed import note as _swallowed
-from gui.style import btn_css, px_font
+from gui.style import btn_css, chamfer, px_font
 from gui.theme import C
 
 STATE_TR = {"listening": "Seni dinliyorum", "looking": "Ekrana bakıyorum", "working": "Yapıyorum", "asking": "Onayın gerekiyor",
@@ -140,7 +140,7 @@ class SkyLayer(QWidget):
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             if shape == "box":
-                p.drawRoundedRect(out, 10, 10)
+                p.drawPolygon(chamfer(out, 8))
             elif shape == "arrow":
                 tip = QPointF(r.left() - 8, r.center().y()) if r.left() > 170 else QPointF(r.right() + 8, r.center().y())
                 side = -1 if r.left() > 170 else 1
@@ -246,7 +246,7 @@ class SkyPanel(QWidget):
         self.edit.setPlaceholderText("Ne yapayım? Yaz, Enter'a bas")
         self.edit.setFont(px_font(14))
         self.edit.setFixedHeight(34)
-        self.edit.setStyleSheet(f"QLineEdit {{ background: {C.BAR_BG}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 10px; padding: 0 12px; }}")
+        self.edit.setStyleSheet(f"QLineEdit {{ background: {C.BAR_BG}; color: {C.TEXT}; border: 1px solid {C.BORDER_A}; border-radius: 3px; padding: 0 12px; }}")
         self.edit.returnPressed.connect(self._sent)
         self.edit.hide()
         whole.addWidget(self.edit)
@@ -396,7 +396,7 @@ class SkyPanel(QWidget):
         bg.setAlpha(240)
         p.setBrush(bg)
         p.setPen(QPen(QColor(C.ACC if self.token else C.BORDER_B), 1.5))
-        p.drawRoundedRect(r, 20, 20)
+        p.drawPolygon(chamfer(r, 16))
         p.end()
 
 

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-297 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+301 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -355,6 +355,10 @@
 - FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web
 - İş kartları: başladı, bitti, olmadı
 - Hologram yüz ve konuşan ağız
+- Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer
+- Açılış: “FRIDAY açılıyor”; bir tıklama geçer, ayardan kapanır
+- Çizimler paneli: çizilen projeler, son sürümün paftaları, PDF ve AutoCAD dosyaları
+- Ayarlar → Paneller: açılabilen her şey tek listede
 - Sohbette yalnız insan dili (program satırı görünmez)
 - Ayarlar: her biri değişir, kalır, geri alınır
 - Denetimin kapsamı: hangi araç işlemi ve kod dosyası gerçekten denendi

@@ -22,7 +22,7 @@
   J.css(`
     body.big .app { padding: calc(2.2vw + var(--os, 0vh)) calc(2.6vw + var(--os, 0vh)); }
     body.big :focus { outline: none; }
-    body.big :focus-visible, body.big .tvfocus { outline: .32vw solid var(--hot) !important; outline-offset: .25vw; box-shadow: 0 0 2.2vw rgba(53,212,255,.7) !important;
+    body.big :focus-visible, body.big .tvfocus { outline: .32vw solid var(--hot) !important; outline-offset: .25vw; box-shadow: 0 0 2.2vw rgba(var(--pri-c),.7) !important;
                                                   transform: scale(1.06); transition: transform .12s, box-shadow .12s; position: relative; z-index: 2; }
     .qbar { display: flex; gap: .7vw; justify-content: center; flex-wrap: wrap; margin-top: .3vw; }
     .qbar .chip { border-color: var(--line2); }

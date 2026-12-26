@@ -15,7 +15,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from gui.style import px_font
+from gui.style import chamfer, px_font
 from gui.theme import C
 
 RING_S = 0.6
@@ -99,7 +99,7 @@ class AgentOverlay(QWidget):
             bg.setAlpha(215)
             p.setPen(QPen(QColor(C.PRI), 1.4))
             p.setBrush(bg)
-            p.drawRoundedRect(r, 14, 14)
+            p.drawPolygon(chamfer(r, 12))
             p.setBrush(Qt.BrushStyle.NoBrush)
             pulse = 0.5 + 0.5 * abs(((time.monotonic() * 1.6) % 2) - 1)
             dot = QColor(C.ACC)

@@ -14,7 +14,7 @@ girdiğinde dünyanın en güçlü iki modelini önce kullanır:
 | `gpt-6-astra` | OpenAI | `/v1/responses` (araç çağrısı yalnız Responses'ta) | `reasoning.effort` (varsayılan `high`) |
 | `claude-opus-5-5` | Anthropic | `/v1/messages` | `thinking: adaptive` + `output_config.effort` |
 
-**Ayar:** Ayarlar → Zekâ ve hafıza → *Üst düzey zekâ*. Anahtarlar
+**Ayar:** Ayarlar → Zekâ → *Üst düzey zekâ*. Anahtarlar
 `plugin_config.coding.openai_api_key` / `anthropic_api_key` olarak saklanır ve
 `secret_storage` tarafından şifrelenir.
 

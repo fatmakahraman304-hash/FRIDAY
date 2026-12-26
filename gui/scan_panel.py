@@ -62,7 +62,7 @@ class ScanPanel(QWidget):
         self.photo = ScanPreview()
         self.photo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.photo.setStyleSheet(
-            f"background: {C.BG}; border: 1px solid {C.PRI}; border-radius: 10px;"
+            f"background: {C.BG}; border: 1px solid {C.PRI}; border-radius: 3px;"
         )
         layout.addWidget(self.photo)
         self.details = QTextEdit()
@@ -70,7 +70,7 @@ class ScanPanel(QWidget):
         self.details.setFont(px_font(15))
         self.details.setStyleSheet(
             f"background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER};"
-            "border-radius: 10px; padding: 12px;"
+            "border-radius: 3px; padding: 12px;"
         )
         layout.addWidget(self.details, 1)
         selection = QHBoxLayout()

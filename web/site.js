@@ -61,7 +61,7 @@
   F.css(`
     #s-site .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:14px}
     #lv{position:relative;width:min(70vw,38vh,300px);aspect-ratio:1;margin:6px auto 0;border-radius:50%;border:1px solid var(--line2);
-        background:radial-gradient(circle,rgba(53,212,255,.10),transparent 70%)}
+        background:radial-gradient(circle,rgba(var(--pri-c),.10),transparent 70%)}
     #lv::before,#lv::after{content:"";position:absolute;background:var(--line2)}
     #lv::before{left:50%;top:4%;bottom:4%;width:1px}#lv::after{top:50%;left:4%;right:4%;height:1px}
     #lv i{position:absolute;left:50%;top:50%;width:24%;height:24%;margin:-12%;border-radius:50%;border:1px solid var(--line2)}
@@ -72,7 +72,7 @@
     #s-site .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
     #s-site .res{margin-top:14px;font-size:15px;line-height:1.6}#s-site .res b{color:var(--hot)}
     #s-site .wall{display:grid;grid-template-columns:7.5em 1fr;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
-    #s-site .bar{position:relative;height:10px;border-radius:5px;background:rgba(53,212,255,.10);overflow:hidden}
+    #s-site .bar{position:relative;height:10px;border-radius:5px;background:rgba(var(--pri-c),.10);overflow:hidden}
     #s-site .bar i{position:absolute;top:0;bottom:0;background:var(--amber);border-radius:5px}
     #s-site .wall small{grid-column:2;color:var(--dim)}`);
   const sheet = document.createElement('section'); sheet.className = 'sheet'; sheet.id = 's-site'; sheet.hidden = true;

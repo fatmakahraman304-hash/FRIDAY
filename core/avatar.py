@@ -68,17 +68,12 @@ class HoloAvatar:
         av.paint(painter, cx, cy, r, primary, accent, bg)  # once per frame
     """
 
-    # Height of the figure in units of the `r` given to paint(). Callers size
-    # her to the room they have with this.
-    SPAN = 2.45
-
     def __init__(self) -> None:
         self._face = friday_face.Face()
         self._muted = False
 
         self._t = 0.0
         self._sway = 0.0           # integrated sway phase — see step()
-        self._yaw = 0.0
         self._pitch = 0.0
         self._mouth = 0.0          # 0..1 smoothed jaw opening
         self._glow = 0.0           # 0..1 smoothed overall energy
@@ -195,7 +190,6 @@ class HoloAvatar:
         speed = (1.0 if not muted else 0.55) * (1.25 if live else 1.0)
         self._sway += dt * speed
         s = self._sway
-        self._yaw = 0.26 * math.sin(s * 0.31) + 0.09 * math.sin(s * 0.73 + 1.3)
         self._pitch = (0.060 * math.sin(s * 0.23 + 0.7)
                        + 0.024 * math.sin(s * 0.61))
 
@@ -237,7 +231,6 @@ class HoloAvatar:
         self._emph += (self._mouth - self._emph) * _rate(
             dt, 0.055 if self._mouth > self._emph else 0.32)
         self._pitch -= self._emph * 0.028
-        self._yaw += 0.018 * math.sin(t * 1.7) * self._emph
 
         # Loudness envelope, deliberately lazier than the mouth: brows track the
         # shape of a phrase, not individual syllables.
@@ -350,13 +343,14 @@ class HoloAvatar:
         return self._face.broken
 
     def paint(self, p: QPainter, cx: float, cy: float, r: float,
-              primary: QColor, accent: QColor, bg: QColor | None = None) -> None:
-        """Draw her with the top of the head at `cy - r`, `SPAN * r` tall.
+              primary: QColor | None = None, accent: QColor | None = None, bg: QColor | None = None,
+              kind: str = "kor") -> None:
+        """Draw her round (cx, cy) in a picture `2 r` wide.
 
-        She has her own light, blue on one side and amber on the other, so the
-        theme colours in the signature are not used.
+        The chosen core gives her her light (core/look.py), so the theme colours
+        in the signature are not used.
         """
-        self._face.paint(p, cx, cy - r, self.SPAN * r, turn=self._yaw / 0.35,
+        self._face.paint(p, cx, cy, 2 * r, kind=kind,
                          nod=self._pitch, mouth=self._mouth, wide=self._wide,
                          open_=(1.0 - self._blink) * self._lids,
                          gaze=tuple(self._gaze), t=self._t,
