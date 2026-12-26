@@ -168,13 +168,17 @@ def _targets(text: str) -> set[str]:
     return out | {_digits(m)[-10:] for m in _PHONE.findall(s)}
 
 
+def is_ack(words: str) -> bool:
+    return bool(_ACK.match(" ".join(re.sub(r"[.,!?…]+", " ", ar.fold(words)).split())))
+
+
 def user_said(text: str, now: float | None = None) -> None:
     """The owner's own words, typed or spoken. Internal notes ("[…]") are not. A sentence that is still
     being heard arrives again and again, longer each time: it replaces itself."""
     words = str(text or "").strip()
     if words and not words.startswith("["):
         _heard[0] = max(_heard[0], time.monotonic() if now is None else now)
-    if not words or words.startswith("[") or _ACK.match(" ".join(re.sub(r"[.,!?…]+", " ", ar.fold(words)).split())):
+    if not words or words.startswith("[") or is_ack(words):
         return
     now = time.monotonic() if now is None else now
     with _lock:

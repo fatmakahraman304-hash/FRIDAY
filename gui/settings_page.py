@@ -295,9 +295,7 @@ class SettingsPage(QWidget):
         size_box.setCurrentIndex(min(range(len(sizes)), key=lambda i: abs(sizes[i] - now)))
         size_box.activated.connect(lambda i: cfg.save_ui_scale(sizes[i]))
         size_row.addWidget(size_box)
-        memory_rows = page('Hafıza', 'FRIDAY’in senin hakkında kaydettiği her şey: bilgiler, '
-                                     'üzerinde çalıştığı işler ve son konuşmalar. İstemediğini sil, '
-                                     'istediğini kendin ekle.')
+        memory_rows = page('Hafıza', 'FRIDAY’in sakladığı her şey burada. İstemediğini sil, istediğini kendin ekle.')
         from gui.memory_view import MemoryView
         self.memory_view = MemoryView()
         memory_rows.insertWidget(memory_rows.count()-1, self.memory_view)

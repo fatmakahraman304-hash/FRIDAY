@@ -35,7 +35,6 @@ class Cloud:
             "memory.json": "{}", "recent.json": "[]",
             "images.json": json.dumps([{"id": "g1", "prompt": "taş duvarlı ev", "url": "https://img.test/ev.png", "from": "Laptop", "ts": _now(5)}]),
             "projects-pcX.json": json.dumps({"computer": "Laptop", "projects": [{"id": 1, "title": "Kafe sitesi", "status": "devam ediyor", "updated": _now(1)}]}),
-            "archive.json": json.dumps({"gist": "arsiv"}),
             "device-pcX.json": json.dumps({"id": "pcX", "name": "Laptop", "kind": "pc", "seen": _now(), "active": True, "commands": True, "cpu": 12, "ram": 40}),
             "device-tvX.json": json.dumps({"id": "tvX", "name": "Salon TV", "kind": "tv", "seen": _now(), "active": True}),
         }
@@ -69,13 +68,8 @@ def _answers(cloud: Cloud):
 
     def gist(req):
         if req.method == "PATCH":
-            if "/arsiv" in req.url:
-                return {}
             cloud.write(json.loads(req.post_data or "{}").get("files", {}))
             return {}
-        if req.url.split("?")[0].endswith("/arsiv"):
-            day = _now(24)
-            return {"files": {f"history-{day[:7]}.json": {"content": json.dumps([{"ts": day, "role": "user", "text": "ahşap cephe istiyorum", "device": "Laptop"}])}}}
         return {"files": {k: {"content": v} for k, v in cloud.files.items()}}
 
     def model(req):
@@ -186,7 +180,7 @@ ASKS = [
     ("currency", {"base": "gram altın"}, "Altın ve gümüş bu kaynakta yok"),
     ("protocol", {"action": "list"}, "sabah"), ("protocol", {"action": "run", "name": "çalışma"}, ""), ("gallery", {"action": "list"}, "taş duvarlı"), ("gallery", {"action": "show", "query": "taş"}, "Ekranda"),
     ("gallery", {"action": "send", "query": "taş", "device": "tv"}, "gönderildi"), ("place", {"action": "save", "name": "araba"}, "kaydedildi"), ("place", {"action": "list"}, "araba"),
-    ("place", {"action": "find", "name": "arabayı"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"), ("search_history", {"query": "cephe"}, "ahşap cephe"),
+    ("place", {"action": "find", "name": "arabayı"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"),
     ("notifications", {}, "Ayarlar"),
     ("coffee_fortune", {}, "Fal ekranı"), ("projector", {}, "op gerekli"), ("send_to_device", {"device": "tv", "what": "open", "url": "https://ornek.test/video"}, "gönderildi"),
     ("send_to_device", {"device": "buzdolabı", "what": "say", "text": "x"}, "bulamadım"), ("find_device", {"device": "tv"}, "çal"), ("image_search", {"query": "taş ev"}, "1 fotoğraf"),

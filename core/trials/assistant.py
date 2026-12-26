@@ -79,6 +79,7 @@ def _brains_line(_tmp):
         call = [{"id": "1", "function": {"name": "ara", "arguments": '{"q": "beton"}'}}] if said.get("tools") else None
         return 200, {"choices": [{"message": {"content": "tamam", "tool_calls": call}}], "usage": {"total_tokens": 5}}
     with server(answer) as (url, _seen), patch.object(brains, "base", lambda s: url), patch.object(gemini, "_cooldown", {}):
+        brains.save("freellmapi", api_key="")
         brains.save("groq", api_key="dolu")
         brains.save("openrouter", api_key="iyi")
         need([s[0] for s in brains.specs("fast")][-1] == "openrouter", f"sıra yanlış: {brains.specs('fast')}")
@@ -141,28 +142,13 @@ def _memory_ui(_tmp):
 @trial("continuity")
 def _continuity(_tmp):
     from memory import continuity as c
-    c.record("Kullanıcı", "salonun tavan yüksekliği üç metre yirmi olsun")
-    c.record("FRIDAY", "Tavanı 3,20 yaptım")
-    need("üç metre yirmi" in c.resume_text(), "son konuşma özeti boş")
-    need("üç metre yirmi" in c.prompt_context(), "yeni oturuma taşınmıyor")
     pid = c.project_start("web", "Kafe sitesi", "/tmp/kafe", "kafe için site", [])
-    need(any(p["id"] == pid for p in c.projects(unfinished_only=True)), "yarım kalan iş hatırlanmıyor")
-    need(c.search("tavan yüksekliği"), "eski konuşmada arama bulamadı")
-    return True, "son konuşma ve yarım kalan iş yeni oturuma taşınıyor"
-
-
-@trial("search_history", "sahte ortak hafıza")
-def _search_history(_tmp):
-    from core import sync_hub
-    turns = {"2026-12": [{"ts": "2026-12-20T10:00:00Z", "role": "user", "device": "Telefon", "text": "kiralık vinç fiyatlarını konuşalım"},
-                         {"ts": "2026-12-20T10:00:05Z", "role": "friday", "device": "Telefon", "text": "Günlük kiralar değişiyor"}]}
-    with patch.object(sync_hub, "settings", lambda: {"github_token": "x", "gist_id": "y"}), \
-            patch.object(sync_hub, "_archive_id", lambda *_a, **_k: "z"), patch.object(sync_hub, "_archive_files", lambda *_a: turns):
-        text = use("search_history", {"query": "vinç"})
-        other = use("search_history", {"query": "denizaltı"})
-    need("kiralık vinç" in text and "Telefon" in text, f"konuşma geçmişinde bulunamadı: {text[:100]}")
-    need("vinç" not in other, "alakasız sonuç döndü")
-    return True, "geçmişteki cümle bulundu"
+    c.recover_jobs()
+    need(any(p["id"] == pid and p["status"] == "yarıda kaldı" for p in c.projects(unfinished_only=True)), "yarım kalan iş hatırlanmıyor")
+    need("Kafe sitesi" in c.prompt_context(), "yarım kalan iş yeni oturuma taşınmıyor")
+    c.record("Kullanıcı", "salonun tavan yüksekliği üç metre yirmi olsun")
+    need("üç metre yirmi" in c.prompt_context() and c.search("tavan yüksekliği"), "bağlantı kopunca az önce konuşulan kayboluyor")
+    return True, "yarım kalan iş yeniden açılınca duruyor; bağlantı kopunca konuşma kaldığı yerden sürüyor"
 
 
 @trial("todo")

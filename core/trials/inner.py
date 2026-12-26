@@ -77,18 +77,20 @@ def _own_repair(tmp):
     return True, "ölen mikrofonu anladı, takılan aracı bekletmeden sonucunu sonra söyledi, yanlışından ders çıkardı"
 
 
-@trial("learns_alone", "sahte model")
-def _learns(_tmp):
-    """From an ordinary conversation she files what is lasting, once, and never what a read page said about itself."""
-    from memory import learner
-    saved, asked = [], []
-    learner._buf[:] = [("user", "kahveyi şekersiz içerim"), ("aether", "Tamam"), ("user", "ofisim ikinci katta"), ("user", "yarın görüşürüz")]
-    with patch("memory.memory_manager.load_memory", return_value={"preferences": {"çay": {"value": "demli"}}}), patch("memory.memory_manager.update_memory", side_effect=saved.append), \
-            patch("core.gemini.as_json", side_effect=lambda p, **_k: asked.append(p) or [{"category": "preferences", "key": "kahve", "value": "şekersiz"}, {"category": "preferences", "key": "çay", "value": "demli"}]):
-        learner.run()
-    need(saved == [{"preferences": {"kahve": {"value": "şekersiz"}}}], f"öğrendiği yanlış: {saved}")
-    need("şekersiz" in str(asked) and not learner._buf, "konuşma modele gitmedi ya da ikinci kez okunacak")
-    return True, "konuşmadan yalnız yeni bilgiyi kaydetti, bildiğini yeniden yazmadı"
+@trial("only_when_asked")
+def _only_when_asked(_tmp):
+    """What the owner says stays in the conversation: nothing is written down unless they ask for it, and closing FRIDAY lets go of it."""
+    from memory import continuity, memory_manager as mm
+    for said in ("bunu hatırla", "Kahveyi şekersiz içtiğimi unutma", "ofisim ikinci katta, kaydet", "bundan sonra kısa konuş", "not al: çatı eğimi yüzde 33", "remember that I like oak"):
+        need(mm.asked_to_keep(said), f"istediği halde kaydetmeyecekti: {said}")
+    for said in ("kahveyi şekersiz içerim", "annemin doğum günü yarın", "bugün çok yoruldum", "villa projesine başladım", "adım Murat"):
+        need(not mm.asked_to_keep(said), f"istemeden kaydedecekti: {said}")
+    need(mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Bu şehri hatırlayayım mı?") and not mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Orası güzel mi?"), "'hatırlayayım mı' sorusuna evet yanlış anlaşıldı")
+    continuity.record("Kullanıcı", "gizli sözüm kırmızı kapı")
+    need("kırmızı kapı" in continuity.resume_text(), "konuşma sürerken az önce söylenen unutuldu")
+    kept = b"".join(p.read_bytes() for p in continuity.data_dir().glob("continuity.sqlite3*"))
+    need("kırmızı kapı".encode() not in kept, "konuşma diske yazıldı")
+    return True, "istenince kaydeder, anlatılanı kaydetmez; konuşma diske yazılmadı"
 
 
 @trial("plain_orders")

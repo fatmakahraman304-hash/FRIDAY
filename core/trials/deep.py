@@ -63,11 +63,13 @@ def _live(_tmp):
     need("FRIDAY" in str(cfg.system_instruction), "oturum FRIDAY olduğunu bilmiyor")
     need({"deadlines", "open_app", "save_memory"} <= live.ui.reserved_tool_names(), "öğrenilen araç yerleşik bir aracın adını alabilir")
 
-    def say(name, **args):
+    def say(name, asked="", **args):
         fc = types.SimpleNamespace(name=name, args=args, id="1")
-        live._last_user_text, live._last_user_at = "", 0.0
+        live._last_user_text, live._last_user_at = asked, 0.0
         return str((asyncio.run(live._execute_tool(fc)).response or {}).get("result", ""))
-    say("save_memory", category="preferences", key="cephe", value="ahşap cephe seviyor")
+    say("save_memory", "ahşap cephe severim", category="preferences", key="cephe", value="ahşap cephe seviyor")
+    need("ahşap" not in say("recall_memory", query="cephe"), "istenmeden hafızaya yazdı")
+    say("save_memory", "ahşap cephe sevdiğimi hatırla", category="preferences", key="cephe", value="ahşap cephe seviyor")
     need("ahşap" in say("recall_memory", query="cephe"), "kaydedilen bilgi geri çağrılmadı")
     with approve():
         say("save_memory", category="preferences", key="cephe", remove=True)
@@ -122,7 +124,7 @@ def _whole_exchange(_tmp):
         need("1 kart" in turn("kartlarım neler", "flashcards", action="list"), "hayır denince sildi")
         turn("statik kartlarını sil", "flashcards", "evet", action="remove", deck="Statik")
         need(told and "silindi" in told[0], f"sonuç söylenmedi: {told}")
-        turn("filtre kahve severim", "save_memory", category="preferences", key="kahve", value="filtre")
+        turn("filtre kahve sevdiğimi unutma", "save_memory", category="preferences", key="kahve", value="filtre")
         need("Nothing is stored" in turn("çay sevdiğimi unut", "save_memory", category="preferences", key="çay", remove=True), "olmayan kayıt için soru sordu")
         need("PENDING" in turn("kahveyi unut", "save_memory", "evet sil", category="notes", key="kahve", remove=True) and "filtre" in shown[-1][1], "başka bölümdeki kayıt bulunmadı")
         turn("çay için sayaç kur", "timers", action="start", duration="20 dakika", label="çay")
@@ -754,7 +756,7 @@ def _film_manner(_tmp):
 
 @trial("manner")
 def _manner(_tmp):
-    """Real replies in the journal → the habit is found, told to the next session, and gone once she talks like a person."""
+    """Real replies in the conversation → the habit is found, told to the next session, and gone once she talks like a person."""
     from core import manner
     from memory import continuity
     robot = ["Render tamam. Süre: dört dakika. Dosya: hazır.", "Durum: iyi. Pil: yüzde seksen.", "Hallediyorum, patron. Bitti, patron.", "Bağlantı kuruldu. Sistem hazır. Hata yok."] * 3

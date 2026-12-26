@@ -106,7 +106,7 @@ SPECIAL = frozenset({"computer_settings", "weather_report", "reminder", "laptop_
                      "voice_volume", "todo_list", "quiet_mode", "focus_mode"})
 NO_CARD = {
     **dict.fromkeys(("assistant_help", "capabilities", "studio_utilities",
-                     "search_history", "while_away", "work_status", "status_report", "day_report",
+                     "while_away", "work_status", "status_report", "day_report",
                      "screen_time", "plugin_review", "native_diagnostics", "hearing"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "learned_rules", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
@@ -128,7 +128,7 @@ NO_CARD = {
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is
 # reviewable next to the list above; the full table is docs/hud-analizi.md):
 #   answers shown in the content panel — assistant_help, capabilities,
-#     studio_utilities, search_history, while_away, work_status,
+#     studio_utilities, while_away, work_status,
 #     status_report, day_report, screen_time, plugin_review, native_diagnostics
 #   switches whose EVENTS already reach the HUD through the log — awareness,
 #     home_alerts, care_notes, system_alerts, routines

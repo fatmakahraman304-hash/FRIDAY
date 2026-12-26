@@ -132,12 +132,11 @@ CATALOG = [
         ("Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç)", ["tool:background_tasks/agents", "run:agents"]),
     ]),
     ("H", "Hafıza ve kişisel asistan", [
-        ("Kalıcı hafızaya kaydetme / unutma", ["tool:save_memory", "code:memory/memory_manager.py:forget"]),
+        ("Hafızaya yalnız sen isteyince kaydetme, isteyince unutma; konuşmaların saklanmaz", ["tool:save_memory", "code:memory/memory_manager.py:asked_to_keep", "code:memory/memory_manager.py:forget"]),
         ("Hafızada arama, geri çağırma", ["tool:recall_memory"]),
         ("Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme",
          ["code:memory/recall_words.py:same_meaning", "code:memory/fact_history.py:follow"]),
-        ("Oturumlar arası özet ve devamlılık", ["code:memory/continuity.py:__file__"]),
-        ("Konuşma geçmişinde arama", ["tool:search_history"]),
+        ("Yarım kalan işleri yeniden açılınca hatırlama", ["code:memory/continuity.py:projects"]),
         ("Hafızanın Ayarlar'da görünmesi", ["code:gui/window.py:__file__"]),
         ("Proje hafızası: kararlar, nedenleri, ölçüler, teslim", ["tool:project_memory/ask", "tool:project_memory/deadline",
                                                                   "run:project"]),
@@ -511,10 +510,9 @@ TRIED_BY = {
     "Alıntıyı kaynağın gerçek metniyle doğrulama": ["try:research_quote"],
     "Arka plan görevi: başlat, durum, yönlendir, bitir, iptal": ["try:task_control", "try:task_brain"],
     "Yeniden başlatınca kaldığı adımdan devam": ["try:task_checkpoint", "try:task_control", "try:task_backup", "try:sealed_tasks"],
-    "Kalıcı hafızaya kaydetme / unutma": ["try:memory", "try:live_session", "try:learns_alone"],
+    "Hafızaya yalnız sen isteyince kaydetme, isteyince unutma; konuşmaların saklanmaz": ["try:memory", "try:live_session", "try:only_when_asked"],
     "Hafızada arama, geri çağırma": ["try:memory", "try:live_session"],
-    "Oturumlar arası özet ve devamlılık": ["try:continuity"],
-    "Konuşma geçmişinde arama": ["try:search_history"],
+    "Yarım kalan işleri yeniden açılınca hatırlama": ["try:continuity"],
     "Hafızanın Ayarlar'da görünmesi": ["try:memory_ui"],
     "Yapılacaklar listesi": ["try:todo", "try:words_rest"],
     "Adı olan ayrı listeler (alışveriş, okul…): işlere karışmaz, telefonda da aynı": ["try:todo", "try:phone_tools"],
@@ -1071,7 +1069,7 @@ def _run_command_delivery():
                 mock.patch.object(sync_hub, "device_id", return_value="denetim-pc"), \
                 mock.patch.object(sync_hub, "read_gist", side_effect=read), \
                 mock.patch.object(sync_hub, "write_files", side_effect=write), \
-                mock.patch.object(sync_hub, "_archive_flush"), mock.patch.object(sync_hub, "_battery_watch"), \
+                mock.patch.object(sync_hub, "_battery_watch"), \
                 mock.patch.object(sync_hub, "_save_queues_locked"):
             for t in threads:
                 t.start()

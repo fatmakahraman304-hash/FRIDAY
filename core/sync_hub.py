@@ -59,6 +59,7 @@ CLAIM_SECONDS = 300.0                  # "I'm talking to THIS device" lasts this
 # microphone, typed into it), which wins for a few minutes.
 VOICE_PRIORITY = {"phone": 1, "pc": 2, "tablet": 3, "tv": 4, "projector": 4, "watch": 5}
 RECENT_MAX = 40
+RECENT_SECONDS = 1800.0
 REPLY_WAIT = 90.0                      # how long a command waits for FRIDAY's answer
 
 _state = {"thread": None, "stop": threading.Event(), "inject": None, "pending": [],
@@ -66,7 +67,7 @@ _state = {"thread": None, "stop": threading.Event(), "inject": None, "pending": 
           "status": "kapalı", "done": set(), "claim": "", "active": True,
           "owner": None, "on_owner": None, "devices": [], "rem_new": [], "on_reminder": None,
           "rem_known": None, "out_cmds": [], "recent": [], "img_new": [], "gallery": [],
-          "arch_queue": [], "arch_last": 0.0, "arch_id": "",
+         
           "push_keys": None, "push_subs": {}, "pushed": set(), "push_gone": set(),
           "journal": None, "journal_required": False}
 
@@ -333,16 +334,7 @@ def encrypt_memory(progress=None) -> tuple[bool, str]:
         if err or not files:
             return False, f"Ortak hafıza okunamadı, hiçbir şey değişmedi: {err or 'boş yanıt'}"
         try:
-            old_arch = str(json.loads(files.get("archive.json") or "{}").get("gist") or "")
-        except (ValueError, AttributeError):
-            return False, "Arşiv kaydı bozuk; hiçbir şey değiştirmedim."
-        arch: dict = {}
-        if old_arch:
-            arch, _t, err = _read_open(token, old_arch, "", "")
-            if err:
-                return False, f"Konuşma arşivi okunamadı, hiçbir şey değişmedi: {err}"
-        try:
-            backup = _backup_memory(files, arch)
+            backup = _backup_memory(files)
         except OSError as exc:
             return False, f"Yedek alınamadı, hiçbir şey değişmedi: {exc}"
         say(f"Yedek alındı: {backup}")
@@ -369,19 +361,16 @@ def encrypt_memory(progress=None) -> tuple[bool, str]:
             return gid
 
         try:
-            main_files = dict(files)
-            if old_arch:
-                main_files["archive.json"] = json.dumps({"gist": copy("FRIDAY — konuşma arşivi (şifreli, silme)", arch)})
-            new = copy("FRIDAY — ortak hafıza (şifreli, silme)", main_files)
+            new = copy("FRIDAY — ortak hafıza (şifreli, silme)", files)
             # what other devices wrote while this was copying
             late, _t, err = _read_open(token, old, "", "")
             if err:
                 raise OSError(err)
             changed = {n: t for n, t in late.items()
-                       if t and t != files.get(n) and n not in memory_vault.PLAIN_OK and n != "archive.json"}
+                       if t and t != files.get(n) and n not in memory_vault.PLAIN_OK}
             if changed and not _write_sealed(token, new, changed, key):
                 raise OSError("son değişiklikler kopyalanamadı")
-            save_settings(gist_id=new, memory_secret=key, old_gist_id=old, old_archive_id=old_arch)
+            save_settings(gist_id=new, memory_secret=key, old_gist_id=old)
             now_s = settings()
             if now_s.get("gist_id") != new or now_s.get("memory_secret") != key:
                 save_settings(gist_id=old, memory_secret="")
@@ -390,7 +379,7 @@ def encrypt_memory(progress=None) -> tuple[bool, str]:
             for gid in made:                                       # only the half copies made a moment ago
                 _req("DELETE", f"/gists/{gid}", token)
             return False, f"Şifreleme tamamlanmadı, eski hafıza aynen duruyor: {exc}"
-        _state["etag"], _state["arch_id"] = "", ""
+        _state["etag"] = ""
         marked = _write_sealed(token, old, {"moved.json": json.dumps({"moved": True, "ts": _now()})}, "")
     return True, ("Ortak hafıza artık bu cihazlarda şifreleniyor. Telefon, tablet ve projeksiyon için yeni karekodu "
                   f"bir kez okut. Yedek: {backup}. Eski, okunabilir kopya GitHub'da duruyor; bütün cihazlar "
@@ -418,7 +407,7 @@ def restore_memory(text: str) -> tuple[bool, str]:
         return False, f"Bu kodla ortak hafıza açılamadı, hiçbir şey değişmedi: {err or 'hafıza dosyası yok'}"
     with _cycle_lock:
         save_settings(gist_id=ids[0], memory_secret=key)
-        _state["etag"], _state["arch_id"] = "", ""
+        _state["etag"] = ""
     return True, "Ortak hafıza geri geldi; bu bilgisayar yeniden bağlı."
 
 
@@ -427,14 +416,14 @@ def _backup_folder() -> Path:
     return artifact_home(Path.home()) / "yedek"
 
 
-def _backup_memory(files: dict, archive: dict) -> Path:
+def _backup_memory(files: dict) -> Path:
     folder = _backup_folder()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"ortak-hafiza-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    text = json.dumps({"hafiza": files, "arsiv": archive}, ensure_ascii=False, indent=1)
+    text = json.dumps({"hafiza": files}, ensure_ascii=False, indent=1)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")
-    if json.loads(tmp.read_text(encoding="utf-8")) != {"hafiza": files, "arsiv": archive}:
+    if json.loads(tmp.read_text(encoding="utf-8")) != {"hafiza": files}:
         raise OSError("yedek doğrulanamadı")
     tmp.replace(path)
     return path
@@ -590,7 +579,6 @@ def note_turn(role: str, text: str) -> None:
             "text": clean(str(text))[:600], "sync_id": uuid.uuid4().hex}
     with _state["lock"]:
         _enqueue_locked("turns", turn)
-        _state["arch_queue"].append(turn)
 
 
 def note_reply(text: str) -> None:
@@ -907,7 +895,7 @@ def projects_summary(limit: int = 8) -> list[dict]:
     return out
 
 
-def recent_context(limit: int = 12, max_age_hours: float = 12.0) -> str:
+def recent_context(limit: int = 12, max_age_hours: float = 0.5) -> str:
     """What was said on the OTHER devices lately (phone, tablet, TV …), for
     the desktop's system prompt, so "telefonda konuştuğumuz şey" makes sense
     here. "" when nothing recent."""
@@ -1052,112 +1040,35 @@ def gallery() -> list[dict]:
     return list(_state.get("gallery") or [])
 
 
-# ── the archive: every conversation from every device, for good ─────────────
-# A second secret gist (its id in archive.json of the main one), one file a
-# month: history-YYYY-MM.json. Read only when searching. Same format as
-# Archive in web/app.js.
-ARCHIVE_EVERY = 180.0
-
-
-def _archive_id(token: str, files: dict | None = None, create: bool = True) -> str:
-    if _state.get("arch_id"):
-        return _state["arch_id"]
-    try:
-        aid = json.loads((files or {}).get("archive.json") or "{}").get("gist", "")
-    except Exception:
-        aid = ""
-    if not aid and files is None:
-        got, _, err = read_gist(token, settings().get("gist_id", ""))
-        if not err and got:
-            return _archive_id(token, got, create)
-    if not aid and create:
-        st, js, _ = _req("POST", "/gists", token, {"description": "FRIDAY — konuşma arşivi (gizli, silme)",
-                                                    "public": False,
-                                                    "files": {"README.md": {"content": "FRIDAY konuşma arşivi. Silme."}}})
-        if st == 201 and js and js.get("id"):
-            aid = js["id"]
-            write_files(token, settings().get("gist_id", ""), {"archive.json": json.dumps({"gist": aid})})
-    _state["arch_id"] = aid
-    return aid
-
-
-def _archive_files(token: str, aid: str) -> dict[str, list] | None:
-    """{month file: lines}; None when the archive could not be read — the caller must then not write, or
-    a month of conversations would be replaced by the few lines waiting here."""
-    got, _, err = read_gist(token, aid)
-    if err or got is None:
-        return None
-    out = {}
-    for name, text in (got or {}).items():
-        if name.startswith("history-") and name.endswith(".json"):
-            try:
-                v = json.loads(text or "[]")
-            except ValueError:
-                return None
-            if not isinstance(v, list):
-                return None
-            out[name] = v
-    return out
-
-
-def _archive_flush(token: str, files: dict, now: float) -> None:
-    with _state["lock"]:
-        batch = list(_state["arch_queue"])
-    if not batch or now - _state["arch_last"] < ARCHIVE_EVERY:
-        return
-    _state["arch_last"] = now
-    aid = _archive_id(token, files)
-    if not aid:
-        return
-    months = _archive_files(token, aid)
-    if months is None:
-        return                                     # try again next time; the lines stay queued
-    writes: dict[str, list] = {}
-    for t in batch:
-        name = f"history-{t['ts'][:7]}.json"
-        lst = writes.get(name) or list(months.get(name, []))
-        if not any(x.get("ts") == t["ts"] and x.get("device") == t["device"] and x.get("text") == t["text"] for x in lst):
-            lst.append(t)
-        writes[name] = lst
-    if write_files(token, aid, {k: json.dumps(v, ensure_ascii=False) for k, v in writes.items()}):
-        with _state["lock"]:
-            _state["arch_queue"] = _state["arch_queue"][len(batch):]
-
-
-def search_archive(query: str, days: float = 0) -> str:
-    """Search every device's past conversations (desktop search_history)."""
-    import re
+# ── the conversation archive older versions kept ────────────────────────────
+def erase_archive() -> tuple[bool, str]:
+    """Older versions wrote every conversation of every device to a second secret gist. Nothing is written there any more;
+    this deletes what is there, when the owner presses the button in Ayarlar → Hafıza."""
     s = settings()
-    token = s.get("github_token", "")
-    if not (token and s.get("gist_id")):
-        return "Cihazlar bağlı değil; konuşma arşivi yok."
-    aid = _archive_id(token, None, create=False)
-    if not aid:
-        return "Konuşma arşivi henüz oluşmadı."
-    months = _archive_files(token, aid)
-    if months is None:
-        return "Konuşma arşivine şu an ulaşılamadı."
-    since = time.time() - days * 86400 if days and days > 0 else 0
-    rows = [t for name in sorted(months) for t in months[name] if isinstance(t, dict) and _ts(str(t.get("ts", ""))) >= since]
-    with _state["lock"]:
-        rows += [t for t in _state["arch_queue"] if t not in rows]
+    token, gid = s.get("github_token", ""), s.get("gist_id", "")
+    if not (token and gid):
+        return True, ""
+    files, _tag, err = read_gist(token, gid)
+    if err or files is None:
+        return False, f"Ortak hafızaya şu an ulaşılamadı: {err}"
+    try:
+        old = str(json.loads(files.get("archive.json") or "{}").get("gist") or "")
+    except (ValueError, AttributeError):
+        old = ""
+    for one in dict.fromkeys(x for x in (old, s.get("old_archive_id", "")) if x):
+        st, _js, _ = _req("DELETE", f"/gists/{one}", token)
+        if st not in (204, 404):
+            return False, f"GitHub'daki eski konuşma arşivi silinemedi ({st}). Birazdan yeniden dene."
+    if old and not write_files(token, gid, {"archive.json": None}):
+        return False, "Arşiv silindi, kaydı ortak hafızadan çıkarılamadı. Birazdan yeniden dene."
+    save_settings(old_archive_id="")
+    return True, ""
 
-    def stem(w: str) -> str:
-        return w[:max(4, len(w) - 3)] if len(w) > 5 else w
-    words = [stem(w) for w in re.findall(r"\w+", str(query).casefold()) if len(w) > 2]
-    scored = []
-    for i, t in enumerate(rows):
-        txt = str(t.get("text", "")).casefold()
-        sc = sum(1 for w in words if w in txt) if words else 1
-        if sc:
-            scored.append((sc, i))
-    scored.sort(key=lambda x: (-x[0], -x[1]))
-    pick = sorted({j for _, i in scored[:8] for j in (i - 1, i, i + 1) if 0 <= j < len(rows)})
-    if not pick:
-        return "Arşivde bununla ilgili bir konuşma bulamadım."
-    lines = [f"{str(rows[j].get('ts', ''))[:16].replace('T', ' ')} [{rows[j].get('device', '?')}] "
-             f"{'Kullanıcı' if rows[j].get('role') == 'user' else 'FRIDAY'}: {rows[j].get('text', '')}" for j in pick]
-    return f"Arşivden ({len(rows)} satır arandı):\n" + "\n".join(lines)[:6000]
+
+def fresh_turns(turns: list, now: float | None = None) -> list[dict]:
+    """Only what was said in the last half hour, so that another device can go on from there. Older words are let go of."""
+    now = time.time() if now is None else now
+    return [t for t in turns if now - _ts(str(t.get("ts", ""))) < RECENT_SECONDS][-RECENT_MAX:]
 
 
 # ── notifications to devices whose FRIDAY page is closed (core/webpush) ─────
@@ -2009,6 +1920,7 @@ def _cycle_locked() -> None:
     else:
         answered = []  # preserve both the malformed remote data and local replies
 
+    _state["names"] = set(files)
     # 3. recent conversation
     with _state["lock"]:
         turns = list(_state["turns"])
@@ -2027,8 +1939,10 @@ def _cycle_locked() -> None:
                 recent.append(turn)
                 if sid:
                     ids.add(sid)
-        writes["recent.json"] = json.dumps(recent[-RECENT_MAX:], ensure_ascii=False)
-    _state["recent"] = recent[-RECENT_MAX:]
+    kept = fresh_turns(recent, now)
+    if turns or (recent and not kept):
+        writes["recent.json"] = json.dumps(kept, ensure_ascii=False)
+    recent = _state["recent"] = kept
     _apart("son konuşma", _watch_remote_turns, recent)
 
     # 3-. notifications: shared keys and who turned them on
@@ -2076,12 +1990,6 @@ def _cycle_locked() -> None:
         summary = json.dumps({"computer": device_name(), "projects": _apart("projeler", projects_summary, default=[])}, ensure_ascii=False)
         if summary != (files.get(f"projects-{me}.json") or ""):
             writes[f"projects-{me}.json"] = summary
-
-    # 4b2. the conversation archive (every few minutes)
-    try:
-        _archive_flush(token, files, now)
-    except Exception as exc:
-        _log(f"[Sync] archive: {exc}")
 
     # 4c. a device's battery is running out: the voice says so, once
     _apart("pil", _battery_watch, me)

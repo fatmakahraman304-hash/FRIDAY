@@ -26,7 +26,7 @@ GROUPS = [
     ("Bilgisayarı yönetme", ["mcp_servers", "dictation", "open_app", "apps", "computer_control", "computer_settings", "desktop", "control_center",
                              "focus_mode", "workspace_mode", "night_shift", "screen_time", "laptop_battery",
                              "network_check", "system_alerts", "clipboard_bridge", "pc_extra", "browser_control", "show_me", "pc_security"]),
-    ("Dosyalar", ["my_documents", "file_controller", "file_processor", "doc_compare", "disk_cleanup", "search_history", "pdf_tools", "folder_backup", "file_tidy"]),
+    ("Dosyalar", ["my_documents", "file_controller", "file_processor", "doc_compare", "disk_cleanup", "pdf_tools", "folder_backup", "file_tidy"]),
     ("Mesajlar ve cihazlar", ["send_message", "send_to_device", "file_to_device", "android_device",
                               "wake_lan", "friday_everywhere"]),
     ("Bilgi ve araştırma", ["page_watch", "web_search", "weather_report", "currency", "flight_finder", "scan_research", "sources"]),

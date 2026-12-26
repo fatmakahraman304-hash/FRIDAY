@@ -805,10 +805,6 @@ def t_memory():
     return _r(OK, "Hafıza okunuyor (yazma/unutma BİLEŞENLER'de geçici kopyada denendi)")
 
 
-def t_history():
-    return judge(call("search_history", {"query": "merhaba", "days": 7}), "Geçmiş konuşmalarda arama")
-
-
 def _ui_panel(tool, open_args, close_args, what):
     def run():
         if _player["ui"] is None:
@@ -878,7 +874,6 @@ def tests():
         ("Hoparlör", "Ses ve konuşma", t_voice_out),
         ("Yapay zekâ yanıtı", "Ses ve konuşma", t_model),
         ("Hafıza", "Tek beyin ve cihazlar", t_memory),
-        ("Geçmişte arama", "Tek beyin ve cihazlar", t_history),
         ("Diğer cihazlar", "Tek beyin ve cihazlar", t_devices),
         ("Güncelleme kontrolü", "Sistem sağlığı", t_self_update),
         ("Kod çalıştırma", "Kod ajanı", t_code_run),

@@ -148,7 +148,7 @@ def _side(tmp):
         ui_tour.pump(0.1)
     errors = [e for e in caught.items if "OpenGL" not in e]
     need(app and not errors, str(errors)[:300])
-    return True, "tarama, kitap, kod hologramı, ekran ajanı ve çalışma alanı çizildi; araç onayı ne istediğini yazdı"
+    return True, "tarama, kitap, kod hologramı, ekran ajanı ve web sayfası çizildi; araç onayı ne istediğini yazdı"
 
 
 @trial("arch_programs", "sahte program listesi")

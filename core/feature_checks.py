@@ -58,7 +58,7 @@ def _memory():
     merged = merge_memory(memory.load_memory(), old)
     _expect('monitor_fixture' not in merged.get('notes', {}), 'Unutulan kayıt eşitlemeyle geri geldi.')
     continuity.record('Kullanıcı', 'mor lamba denetimi')
-    _expect('mor lamba' in continuity.search('mor lamba'), 'SQLite geçmiş araması kaydı bulmadı.')
+    _expect('mor lamba' in continuity.search('mor lamba'), 'Konuşmada arama bulmadı.')
 
 
 def _models():

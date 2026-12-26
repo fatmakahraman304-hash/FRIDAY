@@ -96,8 +96,7 @@ from ui import FridayUI
 from memory.memory_manager import (
     MEMORY_CATEGORIES,
     load_memory, update_memory, format_memory_for_prompt,
-    save_session_summary, pop_last_session,
-    search_memory, set_trim_notifier,
+    asked_to_keep, search_memory, set_trim_notifier,
 )
 
 # The file-backed tools (open_app, web_search, browser_control, …) are no longer
@@ -520,12 +519,11 @@ TOOL_DECLARATIONS = [
     {
         "name": "save_memory",
         "description": (
-            "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
-            "Values must be in English regardless of the conversation language."
+            "Write something into long-term memory — ONLY when the user asks for it in so many words: 'bunu hatırla', "
+            "'kaydet', 'unutma', 'not al', 'aklında tut', 'bundan sonra …', 'remember that …'. What the user merely "
+            "tells you about themselves, their day, people or projects is conversation: use it now, never save it, and "
+            "do not offer to save it. Afterwards say in a few words that you will remember it. "
+            "Values in English, whatever the language spoken."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -759,7 +757,7 @@ class FridayLive:
         # picked up again by itself, from the stage it reached.
         threading.Thread(target=self._resume_interrupted_work, daemon=True,
                          name="resume-work").start()
-        self._session_log: list[str] = []          # conversation turns for end-of-session summary
+        self._session_log: deque = deque(maxlen=40)    # the last turns, for taking up a dropped connection
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
         self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
@@ -1119,12 +1117,6 @@ class FridayLive:
         return outcome.failed(name, "no tool with this name is available")
 
     # ── Leaving ─────────────────────────────────────────────────────────────────
-    # Closing the window used to end the process on the spot: the thread holding
-    # the conversation is a daemon and died with the window, so the session
-    # summary — the "last time we talked about…" line the next briefing opens
-    # with — was only written when the user said "shut down" out loud. Both ways
-    # out now go through here, and every step on the way is bounded.
-
     def _keep_task(self, task: asyncio.Task) -> asyncio.Task:
         """Hold a reference to a fire-and-forget task: the event loop keeps only
         a weak one, and a task collected mid-run simply never finishes."""
@@ -1132,12 +1124,6 @@ class FridayLive:
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return task
-
-    async def _wrap_up(self) -> None:
-        try:
-            await asyncio.wait_for(self._save_session_summary(), timeout=12)
-        except Exception as e:
-            print(f"[FRIDAY] session summary not saved on exit: {e!r}")
 
     def _stop_engines(self) -> None:
         """Routines stop firing; a running background task stops after the round
@@ -1155,15 +1141,8 @@ class FridayLive:
         except Exception as e:
             print(f"[Tasks] shutdown: {e}")
 
-    def finish(self, timeout: float = 15.0) -> None:
-        """Called on the Qt thread after the window has closed. The window is
-        already gone, so this wait is not something anybody sits through."""
-        loop = getattr(self, "_loop", None)
-        if loop is not None and loop.is_running():
-            try:
-                asyncio.run_coroutine_threadsafe(self._wrap_up(), loop).result(timeout)
-            except Exception as e:
-                print(f"[FRIDAY] wrap-up cut short: {e!r}")
+    def finish(self) -> None:
+        """Called on the Qt thread after the window has closed."""
         self._stop_engines()
 
     # ── Routines (core/routines) ─────────────────────────────────────────────────
@@ -1226,7 +1205,7 @@ class FridayLive:
         try:
             memory       = await asyncio.to_thread(load_memory)
             monitors     = await asyncio.to_thread(list_monitors)
-            recent_turns = self._session_log[-8:] if self._session_log else []
+            recent_turns = list(self._session_log)[-8:]
             prompt = self._proactive.build_prompt(
                 memory       = memory,
                 monitors     = monitors or None,
@@ -1483,15 +1462,14 @@ class FridayLive:
         except Exception as exc:
             print(f"[Resume] {exc}")
 
+    def _last_words(self) -> str:
+        """FRIDAY's own last sentence in this conversation."""
+        return next((line for line in reversed(self._session_log) if not line.startswith("User: ")), "")
+
     def _persist_turn(self, role, text):
         try:
             from core import sync_hub
             sync_hub.note_turn(role, text)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:
-            from memory import learner
-            learner.turn(role, text)        # files lasting facts about the user now and then
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         try:
@@ -1567,7 +1545,7 @@ class FridayLive:
         # typed line cannot be overheard.)
         if not self._awake:
             self.wake(reason="yazılı komut")
-        self._last_user_text, self._last_user_at = text, time.monotonic()
+        self._user_before, self._last_user_text, self._last_user_at = self._last_user_text, text, time.monotonic()
         provenance.user_said(text)
         if not str(text).startswith("["):
             if confirm_gate.hear(text):               # the answer to the question on screen
@@ -2174,6 +2152,7 @@ class FridayLive:
         return True
 
     _last_user_text = ""
+    _user_before = ""                          # what the user said the time before
     _unanswered = ("", 0.0)              # the user's words of a turn that ended without any answer, and when
     _last_user_at = float("-inf")        # never yet
     _last_tool = ("", 0.0)          # the last tool that changed something, and when: what a correction is about
@@ -2886,6 +2865,12 @@ class FridayLive:
             elif key and value:
                 if category not in MEMORY_CATEGORIES:
                     category = "notes"
+                if not asked_to_keep(self._last_user_text, self._user_before, self._last_words()):
+                    if not self.ui.muted:
+                        self.ui.set_state("LISTENING")
+                    return types.FunctionResponse(id=fc.id, name=name, response={
+                        "result": "NOT SAVED: the user did not ask for this to be remembered; they only said it. Go on "
+                                  "talking and do not mention memory.", "silent": True})
                 refused = provenance.memory_refusal(category)
                 if refused:
                     self.ui.write_log(f"SYS: Hafızaya yazmadım — {category}/{key}: okunan metinden geldi, sen istemedin.")
@@ -2896,10 +2881,7 @@ class FridayLive:
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "ok", "silent": True}
-            )
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": "Saved, as the user asked."})
 
         loop   = asyncio.get_event_loop()
         result = "Done."
@@ -3504,6 +3486,7 @@ class FridayLive:
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
                                 if not in_buf:
                                     self._in_started = time.monotonic()
+                                    self._user_before = self._last_user_text
                                     self._sky_turn = skydive.on()
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
@@ -3918,24 +3901,11 @@ class FridayLive:
         name_clause = (f" Their name is {name}; address them as [ADDRESS AND MANNER] says "
                        f"('patron' unless they set another form)." if name else "")
 
-        # Inject last session context if available — pop removes it so it's never repeated
-        last = await asyncio.to_thread(pop_last_session)
-        session_clause = ""
-        if last:
-            try:
-                _delta = (datetime.now() - datetime.strptime(last["date"], "%Y-%m-%d")).days
-                _when  = "earlier today" if _delta == 0 else ("yesterday" if _delta == 1 else f"{_delta} days ago")
-            except Exception:
-                _when = "last time"
-            session_clause = (
-                f" Also briefly and naturally mention that {_when}: {last['summary']}"
-            )
-
         p1 = (
             f"Greet the user in your usual manner, as the assistant who knows their day: warm, unhurried, "
             f"natural sentences (the feel of 'Günaydın patron, erkencisin.'), no status report. Mention it is {time_str}, "
             f"and if [THE USER RIGHT NOW] holds one thing that matters today, bring that one thing up"
-            f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
+            f"{', and say you are fetching the news now' if want_news else ''}. "
             f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
         )
 
@@ -4032,36 +4002,6 @@ class FridayLive:
 
         self._keep_task(asyncio.create_task(_deliver_news()))
 
-    # ── Session memory ──────────────────────────────────────────────────────────
-
-    async def _save_session_summary(self) -> None:
-        """Summarise the current session in 1-2 sentences and save to long_term.json."""
-        log = self._session_log
-        if len(log) < 3:          # need at least one exchange to be worth saving
-            return
-        self._session_log = []    # reset immediately so the next session starts clean
-
-        memory = load_memory()
-        lang_entry = memory.get("identity", {}).get("language", {})
-        lang = (lang_entry.get("value", "") if isinstance(lang_entry, dict) else str(lang_entry)).strip()
-        lang = lang or "English"
-
-        convo = "\n".join(log[-40:])   # cap at last 40 turns to stay within token budget
-        prompt = (
-            f"Summarize this conversation in 1-2 sentences in {lang}. "
-            "Focus on what the user accomplished or discussed. "
-            "Output ONLY the summary text, nothing else:\n\n" + convo
-        )
-        try:
-            from core import gemini
-            summary = await asyncio.to_thread(
-                gemini.text, prompt, gemini.SMART, None, 30_000,
-            )
-            if summary:
-                save_session_summary(summary, lang)
-        except Exception as e:
-            print(f"[Memory] ⚠️ Session summary failed: {e}")
-
     # ── System monitor ──────────────────────────────────────────────────────────
 
     async def _run_system_monitor(self) -> None:
@@ -4132,7 +4072,7 @@ class FridayLive:
             try:
                 memory       = await asyncio.to_thread(load_memory)
                 monitors     = await asyncio.to_thread(list_monitors)
-                recent_turns = self._session_log[-8:] if self._session_log else []
+                recent_turns = list(self._session_log)[-8:]
                 prompt = self._proactive.build_prompt(
                     memory       = memory,
                     monitors     = monitors or None,
@@ -4627,9 +4567,6 @@ class FridayLive:
                 self.session = None
                 if lifecycle_phase in ("connecting", "ready"):
                     self._publish_engine_status("offline")
-                # Only save if there was a real conversation (≥3 turns)
-                if len(self._session_log) >= 3:
-                    self._keep_task(asyncio.create_task(self._save_session_summary()))
 
             self.set_speaking(False)
             self.ui.set_state("SLEEPING")

@@ -65,7 +65,6 @@ quiet_mode.py
 scan_research.py
 screen_agent.py
 screen_time.py
-search_history.py
 self_check.py
 self_update.py
 send_to_device.py

@@ -472,3 +472,19 @@ def _arena(_tmp):
     with patch.object(cm, "read_config", lambda *_a: {"web_studio_fallback": "gemini"}):
         need(ws._gemini_fallback_allowed() is True, "kullanıcının seçimi dinlenmiyor")
     return True, "Arena yokken nedenini söyledi; Gemini'ye yalnız kullanıcı seçince geçti"
+
+
+@trial("hands", "çizilmiş el")
+def _hands(_tmp):
+    """The hand over Holo Masa: thumb and finger together is a grip once, not on every frame; a hand that is lost lets go."""
+    from core.holo_desk import Hands
+    open_hand = [[.5, .9, 0]] + [[.3 + .1 * f, .6 - .1 * j, 0] for f in range(5) for j in range(4)]
+    grip = [list(p) for p in open_hand]
+    grip[4] = [grip[8][0] + .005, grip[8][1], 0]
+    hands, one = Hands(), lambda pts: [{"id": "sag", "score": .9, "points": pts}]
+    first = hands.update(one(open_hand))
+    held, still = hands.update(one(grip)), hands.update(one(grip))
+    need(len(first) == 1 and not first[0]["pinch"], "açık el tutuyor sanıldı")
+    need(held[0]["pinch"] and held[0]["down"] and still[0]["pinch"] and not still[0]["down"], f"tutma yanlış: {held} {still}")
+    need(hands.update([]) == [] and hands.update(one([[0, 0, 0]] * 5)) == [], "olmayan ya da eksik el sayıldı")
+    return True, "parmaklar birleşince bir kez tuttu, el kaybolunca bıraktı"
