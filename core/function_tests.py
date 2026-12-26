@@ -339,6 +339,18 @@ def t_pdf_tools():
     return judge(said, "3 resim tek PDF oldu ve geri okundu (deneme dosyaları silindi)", need="3 sayfa")
 
 
+def t_photo_touch():
+    from PIL import Image
+    with _work_dir() as d:
+        src = Path(d) / "denetim-render.png"
+        Image.new("RGB", (640, 480), (90, 90, 90)).save(src)
+        said = call("photo_touch", {"action": "touch", "file": str(src), "exposure": 30, "ratio": "16:9"})
+        made = [p for p in Path(d).glob("*rötuş*")]
+        if not made or Image.open(made[0]).size != (640, 360) or Image.open(made[0]).getpixel((9, 9))[0] <= 100:
+            return _r(FAIL, f"Rötuş olmadı: {said[:140]}")
+    return judge(said, "Deneme resmi aydınlatıldı ve kırpıldı, geri okundu (silindi)", need="ışık +30")
+
+
 def t_file_tidy():
     with _work_dir() as d:
         folder = Path(d) / "denetim-klasoru"
@@ -938,6 +950,7 @@ def tests():
         ("Belge karşılaştırma", "Günlük araçlar", t_doc_compare),
         ("PDF araçları", "Günlük araçlar", t_pdf_tools),
         ("Dosya düzeni", "Günlük araçlar", t_file_tidy),
+        ("Render rötuşu", "Günlük araçlar", t_photo_touch),
         ("Sunum hazırlama", "Günlük araçlar", t_presentation),
         ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
         ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),

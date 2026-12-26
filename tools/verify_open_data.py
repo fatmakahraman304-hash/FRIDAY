@@ -17,6 +17,7 @@ def main() -> int:
         "değişim": (lambda: money.moved("USD", "TRY", "ay"), "En yüksek"),
         "altın": (lambda: money.metal("çeyrek altın", 1), "çeyrek altın ≈"),
         "yakında": (lambda: around.told("eczane", around.nearby("eczane", 35.12, 33.94), "Gazimağusa"), "uzakta"),
+        "ikinci servis": (lambda: around.told("eczane", [{"title": e["tags"].get("name", "?"), "lines": ["uzakta"]} for e in around._from_nominatim(("amenity=pharmacy",), 35.12, 33.94, 3)["elements"]], "Gazimağusa"), "uzakta"),
         "nalbur": (lambda: around.told("nalbur", around.nearby("nalbur", 35.18, 33.36), "Lefkoşa"), "uzakta"),
         "arazi": (lambda: around.ground_told(around.ground(35.28, 33.42), "Beşparmaklar"), "alçalıyor"),
         "yol": (lambda: _map_route.start({"origin": "Gazimağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 45}), "gibi çık"),
@@ -25,7 +26,7 @@ def main() -> int:
     from core import tls
     import urllib.request
     bad = 0
-    for url in ("https://api.gold-api.com/price/XAU", "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%3Bnode(1)%3Bout%3B"):     # the phone's page asks these itself: they must let it
+    for url in ("https://api.gold-api.com/price/XAU", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=%5Bamenity=pharmacy%5D%20Gazima%C4%9Fusa"):     # the phone's page asks these itself: they must let it
         try:
             r = urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://fatmakahraman304-hash.github.io", "User-Agent": "Mozilla/5.0"}), timeout=30, context=tls.context())
             allowed = r.headers.get("Access-Control-Allow-Origin")

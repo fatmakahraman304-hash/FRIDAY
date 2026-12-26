@@ -1667,9 +1667,17 @@ S.name = "FRIDAY";
       const kind = Facts.kindOf(a.what); if (!kind) return 'Neyi arayayım? Örneğin: ' + Object.values(Facts.KINDS).slice(0, 12).map(k => k[0]).join(', ') + '.';
       const { lat, lon, place } = await spot(String(a.city || '').trim()); let found = [];
       for (const reach of [3, 15]) {
-        const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: Facts.query(kind, lat, lon, reach) }) });
-        if (!r.ok) throw new Error('harita servisi meşgul, biraz sonra yeniden dene');
-        found = Facts.around(await r.json(), kind, lat, lon); if (found.length) break;
+        let js = null;
+        try { const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: Facts.query(kind, lat, lon, reach) }), signal: AbortSignal.timeout(12000) }); if (r.ok) js = await r.json(); } catch {}
+        if (!js) {
+          js = { elements: [] };
+          for (const [i, tag] of Facts.KINDS[kind].slice(1).entries()) {
+            if (i) await new Promise(ok => setTimeout(ok, 1100));                       // one question a second, as it asks
+            const r = await fetch(Facts.planB(tag, lat, lon, reach)); if (!r.ok) throw new Error('harita servisi meşgul, biraz sonra yeniden dene');
+            js.elements.push(...Facts.fromPlanB(await r.json()));
+          }
+        }
+        found = Facts.around(js, kind, lat, lon); if (found.length) break;
       }
       return found.length ? Source.outside('map', Facts.aroundTold(kind, found, place)) : Facts.aroundTold(kind, found, place);
     } catch (e) { return 'Yakındaki yerlere bakılamadı: ' + (e.message || e); }

@@ -81,7 +81,7 @@ class Page(unittest.TestCase):
         page = (ROOT / "web/index.html").read_text(encoding="utf-8")
         self.assertLess(page.index("turkish.js"), page.index("facts.js"))
         self.assertLess(page.index("facts.js"), page.index('"app.js"'))
-        for host in ("https://api.gold-api.com", "https://overpass-api.de"):
+        for host in ("https://api.gold-api.com", "https://overpass-api.de", "https://nominatim.openstreetmap.org"):
             self.assertIn(host, page.split("connect-src")[1].split(";")[0])
         for name in ("sw.js", "denetim.html"):
             self.assertIn("'facts'", (ROOT / "web" / name).read_text(encoding="utf-8"))

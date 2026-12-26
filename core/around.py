@@ -26,7 +26,8 @@ KINDS = {
 }
 _ALIAS = {"petrol": "benzin", "akaryakit": "benzin", "bankamatik": "atm", "yapi market": "nalbur", "hirdavat": "nalbur", "ozalit": "baski", "fotokopi": "baski", "kuafor": "berber", "lokanta": "restoran", "supermarket": "market",
           "bakkal": "market", "klinik": "hastane", "saglik ocagi": "hastane", "ptt": "posta", "kahve": "kafe", "acil": "hastane", "sanayi": "tamir", "gym": "spor", "bus": "durak", "otobus": "durak", "pharmacy": "eczane"}
-SERVERS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+SERVERS = ("https://overpass-api.de/api/interpreter", "https://z.overpass-api.de/api/interpreter")
+PLAN_B = "https://nominatim.openstreetmap.org/search"        # knows the same places, ten at a time: when Overpass is full or shut
 _found: list[dict] = []
 _lock = threading.Lock()
 
@@ -51,7 +52,7 @@ def _ask(query: str) -> dict:
     for url in SERVERS:
         try:
             req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": query}).encode(), headers={"User-Agent": "FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/FRIDAY)"})
-            with urllib.request.urlopen(req, timeout=25, context=tls.context()) as r:
+            with urllib.request.urlopen(req, timeout=12, context=tls.context()) as r:
                 js = json.loads(r.read(6_000_000))
             if isinstance(js, dict) and isinstance(js.get("elements"), list):
                 return js
@@ -60,12 +61,38 @@ def _ask(query: str) -> dict:
     raise problem or OSError("Overpass")
 
 
+def _from_nominatim(tags: tuple, lat: float, lon: float, reach: float) -> dict:
+    """The same answer from the place search, tag by tag, one question a second as it asks."""
+    import time
+
+    from core import tls
+    dy, dx = reach / 111.2, reach / (111.2 * max(.05, math.cos(math.radians(lat))))
+    out = []
+    for n, tag in enumerate(tags):
+        if n:
+            time.sleep(1.1)
+        url = PLAN_B + "?" + urllib.parse.urlencode({"q": f"[{tag}]", "format": "jsonv2", "extratags": 1, "limit": 30, "bounded": 1, "viewbox": f"{lon - dx:.5f},{lat + dy:.5f},{lon + dx:.5f},{lat - dy:.5f}"})
+        req = urllib.request.Request(url, headers={"User-Agent": "FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/FRIDAY)"})
+        with urllib.request.urlopen(req, timeout=15, context=tls.context()) as r:
+            for p in json.loads(r.read(2_000_000)):
+                try:
+                    where = {"type": p.get("osm_type"), "id": p.get("osm_id"), "lat": float(p["lat"]), "lon": float(p["lon"])}
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    continue
+                out.append({**where, "tags": {**(p.get("extratags") or {}), **({"name": p["name"]} if p.get("name") else {})}})
+    return {"elements": out}
+
+
 def nearby(kind: str, lat: float, lon: float, within: float = 3.0) -> list[dict]:
     """The nearest first, each with name, km, and what is known of it. Widens once when there is nothing close."""
     name, tags = KINDS[kind]
     for reach in (within, within * 5):
         parts = "".join(f'nwr[{t.split("=")[0]}="{t.split("=")[1]}"](around:{int(reach * 1000)},{lat:.6f},{lon:.6f});' for t in tags)
-        js = _ask(f"[out:json][timeout:20];({parts});out center tags 200;")
+        try:
+            js = _ask(f"[out:json][timeout:20];({parts});out center tags 200;")
+        except Exception as exc:                            # noqa: BLE001 - the other service may answer
+            print(f"[Yakın] Overpass: {type(exc).__name__}")
+            js = _from_nominatim(tags, lat, lon, reach)
         rows, seen = [], set()
         for e in js["elements"]:
             at, t = (e.get("center") or e), e.get("tags") or {}
