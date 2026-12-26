@@ -720,6 +720,9 @@ class OpenAIBrain:
                 code = re.match(r"^([1-5][0-9]{2})\b", str(exc))
                 said = str(exc).lower()
                 why = " (sunucu programı tanımadı)" if "error code: 1010" in said else " (ağ reddedildi)" if "network settings" in said else ""
+                if code and not why:                         # the server's own short name for it ("model_not_allowed") says what to do; its sentences stay out
+                    named = re.search(r'"(?:code|type)"\s*:\s*"([a-z][a-z_]{2,39})"', said)
+                    why = f" ({named.group(1)})" if named else ""
                 raise BrainError(self.name + " API " + (
                     code.group(1) + why if code else "bağlantı hatası")) from None
             raise

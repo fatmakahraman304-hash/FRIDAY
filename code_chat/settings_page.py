@@ -363,7 +363,8 @@ class SettingsPage(QWidget):
                 if not free_models.running_freellmapi():
                     said = engine.wake_freellmapi(20)
                     if not free_models.running_freellmapi():
-                        raise RuntimeError(f"FreeLLMAPI programı kapalı ({said}). Başlat menüsünden aç, sonra yeniden dene")
+                        raise RuntimeError("FreeLLMAPI programı kapalı ve bu bilgisayarda bulunamadı. Kurulu değilse bu modeli yandaki düğmeden kapat" if "bulunamadı" in said else
+                                           f"FreeLLMAPI programı kapalı ({said}). Başlat menüsünden aç, sonra yeniden dene")
             brain = next(x for x in (self.view._brains() if self.view._brains else agent.brains()) if x.name == name)
             return brain.turn([{"role": "user", "text": "Araç çağırma. Yalnız 'hazır' yaz."}])
 
