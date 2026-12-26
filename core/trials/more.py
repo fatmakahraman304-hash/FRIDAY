@@ -180,3 +180,14 @@ def _recent(tmp):
         said = use("file_controller", {"action": "recent", "extension": "pdf"})
         need("yeni.pdf" in said and said.index("yeni.pdf") < (said.find("eski.pdf") if "eski.pdf" in said else 1e9), f"en yeniyi başa koymadı: {said}")
     return True, "son dosyaları en yenisi başta söyledi"
+
+
+@trial("site_more")
+def _site_more(_tmp):
+    """Each sum through the tool, against numbers done by hand; what is missing is asked."""
+    for args, want in (({"action": "ramp", "rise": .45}, "6,3 m rampa"), ({"action": "parking", "flats": "6x95, 2x140"}, "En az 5 otopark"),
+                       ({"action": "insulation", "layers": "sıva 2, tuğla 19, eps 5", "target_u": .3}, "cm daha eps"), ({"action": "roof", "width": 8, "length": 12, "percent": 33}, "1,32 m yüksekte"),
+                       ({"action": "daylight", "area": 20, "glass": 2}, "sınırda"), ({"action": "pool", "width": 4, "length": 8, "shallow": 1.2, "deep": 1.8}, "48 m³"), ({"action": "parking"}, "Kaç daire")):
+        said = use("site_tools", args)
+        need(want in said, f"{args['action']}: {said[:160]}")
+    return True, "rampa, otopark, yalıtım, çatı, gün ışığı ve havuz elle yapılan hesapla aynı çıktı"

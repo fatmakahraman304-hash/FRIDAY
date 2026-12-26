@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-300 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+301 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -260,6 +260,7 @@
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
 - İş programı: tatilleri atlayan günler, hangi gecikme bitişi kaydırır, Excel çubuk çizelgesi — `work_plan/make, work_plan/delay, work_plan/excel`
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
+- Engelli rampası, gereken otopark, duvarın U değeri ve yalıtım kalınlığı, çatı, gün ışığı, havuz (rampa telefonda da) — `site_tools/ramp, site_tools/parking, site_tools/insulation, site_tools/roof, site_tools/daylight, site_tools/pool`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
 - Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma — `architect/accept`

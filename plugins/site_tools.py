@@ -14,10 +14,25 @@ PLUGIN = {
         "Exact architect's calculations, offline. action=stairs: 'merdiveni hesapla', kat yüksekliğinden basamak sayısı, rıht, genişlik, "
         "kol boyu. zoning: 'TAKS KAKS hesapla', taban oturumu, toplam inşaat alanı, kat sayısı. takeoff: metraj — tuğla, gazbeton, beton, şap, "
         "sıva, seramik, parke, alçıpan, yalıtım, boya. slope: eğim yüzde/derece/kot farkı; 'yüzde 6 rampa kaç metre' = percent + rise. scale: ölçek çevirme. sun: 'güneş analizi', 'bu cephe ne zaman "
-        "güneş alır', 'gölge boyu', gün doğumu/batımı. Use it instead of computing in your head; lengths in metres "
+        "güneş alır', 'gölge boyu', gün doğumu/batımı. ramp: engelli rampası (rise: kot farkı m; run verilirse sığar mı). parking: gereken otopark (flats: '6x95, 4x140' = adet x brüt m²). "
+        "insulation: duvar/çatı U değeri (layers: 'sıva 2, tuğla 19, eps 5' = malzeme cm), target_u verilirse kaç cm yalıtım. roof: beşik/kırma çatı (width, length, percent, eaves). "
+        "daylight: pencere/döşeme oranı ve ışığın derinliği (area, glass, depth, head). pool: havuz hacmi, kaplama, dolma süresi (width, length, shallow, deep). Use it instead of computing in your head; lengths in metres "
         "unless the name says cm. Say the assumption line it returns."),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "stairs | zoning | takeoff | slope | scale | sun"},
+        "action": {"type": "STRING", "description": "stairs | zoning | takeoff | slope | scale | sun | ramp | parking | insulation | roof | daylight | pool"},
+        "flats": {"type": "STRING", "description": "parking: '6x95, 4x140' (kaç daire x brüt m²)"},
+        "layers": {"type": "STRING", "description": "insulation: içten dışa malzeme ve cm: 'sıva 2, tuğla 19, taşyünü 6'"},
+        "target_u": {"type": "NUMBER", "description": "insulation: istenen U (W/m²K)"},
+        "element": {"type": "STRING", "description": "insulation: duvar | çatı | döşeme"},
+        "width": {"type": "NUMBER", "description": "roof / pool: en (m)"},
+        "length": {"type": "NUMBER", "description": "roof / pool: boy (m)"},
+        "eaves": {"type": "NUMBER", "description": "roof: saçak (m)"},
+        "hipped": {"type": "BOOLEAN", "description": "roof: kırma çatı (dört yana)"},
+        "glass": {"type": "NUMBER", "description": "daylight: cam alanı m²"},
+        "depth": {"type": "NUMBER", "description": "daylight: odanın derinliği m"},
+        "head": {"type": "NUMBER", "description": "daylight: pencere üst kotu m"},
+        "shallow": {"type": "NUMBER", "description": "pool: sığ yer (m)"},
+        "deep": {"type": "NUMBER", "description": "pool: derin yer (m)"},
         "height": {"type": "NUMBER", "description": "stairs: floor-to-floor height (m). sun: height of the thing casting the shadow (m)"},
         "tread_cm": {"type": "NUMBER", "description": "stairs: wanted tread depth in cm (else 63 − 2 × riser)"},
         "max_riser_cm": {"type": "NUMBER", "description": "stairs: highest riser allowed, default 17.5"},
@@ -81,7 +96,8 @@ def _num(p: dict, key: str, low: float, high: float, default=None) -> float:
 
 WORDS = {"height": "Kat yüksekliği", "plot": "Parsel alanı", "taks": "TAKS", "kaks": "KAKS", "area": "Alan", "thickness_cm": "Kalınlık",
          "piece_w_cm": "Parça genişliği", "piece_h_cm": "Parça yüksekliği", "run": "Yatay mesafe", "scale": "Ölçek", "lat": "Enlem", "lon": "Boylam",
-         "tread_cm": "Basamak genişliği", "max_riser_cm": "En fazla rıht", "facade": "Cephe yönü", "rise": "Kot farkı", "percent": "Eğim"}
+         "tread_cm": "Basamak genişliği", "max_riser_cm": "En fazla rıht", "facade": "Cephe yönü", "rise": "Kot farkı", "percent": "Eğim", "width": "En", "length": "Boy", "eaves": "Saçak", "glass": "Cam alanı", "depth": "Derinlik", "head": "Pencere üst kotu",
+         "shallow": "Sığ derinlik", "deep": "Derin yer", "target_u": "İstenen U"}
 
 
 # ── the sums ─────────────────────────────────────────────────────────────────
@@ -333,15 +349,120 @@ def _sun(p):
     return out, "Komşu bina, ağaç ve arazi gölgesi yok. Saatler " + ("o şehrin" if _zone(name) else "bu bilgisayarın") + " saatine göre."
 
 
+def _ramp(p):
+    from core import site_more as sm
+    v = _plain(p.get("rise"))
+    rise, note = (v / 100, f"{tr(v)} değerini santimetre saydım. ") if v is not None and 5 < v <= 2000 else (_num(p, "rise", 0.01, 5), "")
+    r = sm.ramp(rise)
+    out = [f"{tr(rise * 100, 1)} cm kot farkı için en fazla 1/{r['n']} (%{tr(r['percent'], 1)}) eğim: {tr(r['run'])} m rampa."]
+    if r["flights"] > 1:
+        out.append(f"10 m'yi geçtiği için {r['flights']} kol, her biri {tr(r['each'])} m; {r['flights'] - 1} ara sahanlıkla (1,5 m) toplam {tr(r['total'])} m.")
+    if rise > 1.0:
+        out.append("Bu kot farkında rampa uzar; engelli asansörü ya da kaldırma platformu da düşün.")
+    if p.get("run") not in (None, ""):
+        room, _n = _metres(p, "run", 0.1, 1000)
+        out.append(f"{tr(room)} m'ye {'sığar' if r['total'] <= room + 1e-9 else 'düz kolla sığmaz; dönüşlü yap'}.")
+    return out, note + "Eğim TS 9111 çizelgesinden; temiz genişlik en az 90 cm, başta ve sonda 1,5 × 1,5 m düzlük, küpeşte 70 ve 90 cm. Yürürlükteki metni kontrol et; KKTC'de belediyenin şartı geçerli."
+
+
+def _parking(p):
+    import re
+
+    from core import site_more as sm
+    text = str(p.get("flats") or "")
+    flats = [(int(n), float(a.replace(",", "."))) for n, a in re.findall(r"(\d{1,4})\s*(?:[x×*]|adet|daire|tane)\s*(?:daire\s*)?(\d{2,4}(?:[.,]\d+)?)", text.lower())]
+    if not flats:
+        raise ValueError("Kaç daire, brüt kaç metrekare? Örneğin 6x95, 4x140.")
+    if any(not 1 <= n <= 5000 or not 10 <= a <= 5000 for n, a in flats):
+        raise ValueError("Daire sayısı ya da alanı olağan dışı.")
+    total, rows = sm.parking(flats)
+    area = total * 25
+    return [f"En az {total} otopark yeri: " + ", ".join(f"{n} daire × {tr(a)} m² → {tr(x)}" for n, a, x in rows) + ".",
+            f"Yer başına manevrayla 20–25 m² say: yaklaşık {tr(total * 20)}–{tr(area)} m²."], (
+        "Türkiye Otopark Yönetmeliği (25.3.2021): 80 m² altı 3 daireye 1, 80–120 m² 2 daireye 1, 120–180 m² 1, üstü 2. Belediye artırmış olabilir; KKTC'de imar emrine bak. Ziyaretçi ve engelli yeri ayrı.")
+
+
+def _insulation(p):
+    import re
+
+    from core import site_more as sm
+    from core.turkish import fold
+    said = str(p.get("layers") or "")
+    found, unknown = [], []
+    for bit in re.split(r"\s*(?:[;+/]|,(?!\d)|\sve\s)\s*", said):
+        m = re.search(r"(\d+(?:[.,]\d+)?)\s*(mm|cm)?", bit)
+        name = re.sub(r"\d+(?:[.,]\d+)?\s*(?:mm|cm)?", " ", bit).strip()
+        if not name:
+            continue
+        hit = sm.conductivity(name)
+        if hit is None or m is None:
+            unknown.append(bit.strip())
+            continue
+        found.append((name, float(m[1].replace(",", ".")) / (10 if m[2] == "mm" else 1), hit[1]))
+    if not found:
+        raise ValueError("Katmanları kalınlığıyla söyle: sıva 2, tuğla 19, eps 5.")
+    if unknown:
+        raise ValueError(f"Şunu bilmiyorum ya da kalınlığı yok: {', '.join(unknown)[:120]}.")
+    e = fold(str(p.get("element") or "duvar"))
+    kind = "cati" if e.startswith(("cati", "tavan")) else "doseme" if e.startswith(("dos", "taban", "zemin")) else "duvar"
+    layers = [(cm, lam) for _n, cm, lam in found]
+    u = sm.u_value(layers, kind)
+    out = [f"U = {tr(u)} W/m²K (toplam {tr(sum(cm for cm, _l in layers), 1)} cm)."]
+    if p.get("target_u") not in (None, ""):
+        target = _num(p, "target_u", 0.08, 5)
+        soft = min(found, key=lambda x: x[2])
+        name, lam = (soft[0], soft[2]) if soft[2] < .06 else ("eps", sm.LAMBDA["eps"])
+        more = sm.needed(layers, lam, target, kind)
+        out.append(f"U {tr(target)} için yeterli." if more <= 1e-6 else f"U {tr(target)} için {math.ceil(more - 1e-9)} cm daha {name} gerekir.")
+    return out, "λ değerleri: " + ", ".join(f"{n} {tr(lam, 3)}" for n, _c, lam in found) + ". Isı köprüsü ve yoğuşma hesapta yok. TS 825 (2024) sınırları iklim bölgesine göre değişti; sınırı söylersen kalınlığı bulurum."
+
+
+def _roof(p):
+    from core import site_more as sm
+    w, n1 = _metres(p, "width", 1, 200)
+    ln, n2 = _metres(p, "length", 1, 500)
+    pct = _num(p, "percent", 1, 300, 33)
+    eaves = _num(p, "eaves", 0, 5, 0)
+    hipped = p.get("hipped") in (True, "true", "True", 1)
+    r = sm.roof(w, ln, pct, eaves, hipped)
+    out = [f"{'Kırma' if hipped else 'Beşik'} çatı, %{tr(pct)} ({tr(r['degrees'], 1)}°): mahya duvar üstünden {tr(r['height'])} m yüksekte, mertek {tr(r['rafter'])} m, çatı alanı {tr(r['area'])} m².",
+           f"Mahya boyu {tr(r['ridge'])} m" + (f", eğik dere/mahya {tr(r['hip'])} m." if hipped else ".") + f" Kiremit (m²'ye 15) yaklaşık {tr(math.ceil(r['area'] * 15 * 1.05), 0)} adet."]
+    return out, n1 + n2 + f"Saçak {tr(eaves)} m, mahya uzun kenar boyunca, kiremitte %5 fire. Mertek kesiti ve yükler statik hesabın işi."
+
+
+def _daylight(p):
+    from core import site_more as sm
+    floor, glass = _num(p, "area", 1, 5000), _num(p, "glass", 0.05, 2000)
+    depth, head = _num(p, "depth", 0, 100, 0), _num(p, "head", 0, 20, 0)
+    r = sm.daylight(floor, glass, depth, head)
+    word = "bol" if r["ratio"] >= .2 else "iyi" if r["ratio"] >= .125 else "sınırda" if r["ratio"] >= .1 else "az"
+    out = [f"Cam/döşeme oranı {tr(r['ratio'], 3)} (1/{tr(1 / r['ratio'], 1)}): ışık {word}." + (f" 1/8 için {tr(floor / 8 - glass)} m² daha cam gerekir." if r["ratio"] < .125 else "")]
+    if r["reach"]:
+        out.append(f"Pencere üstü {tr(head)} m iken doğal ışık yaklaşık {tr(r['reach'], 1)} m içeri ulaşır" + (f"; oda {tr(depth)} m derin, arkası karanlık kalır." if r["deep"] else "."))
+    return out, "Kabaca kural: 1/8 iyi, 1/10 en az; derinlik pencere üstünün 2,5 katı. Karşı bina, saçak ve cam geçirgenliği hesapta yok."
+
+
+def _pool(p):
+    from core import site_more as sm
+    w, n1 = _metres(p, "width", 0.5, 100)
+    ln, n2 = _metres(p, "length", 0.5, 100)
+    a, n3 = _metres(p, "shallow", 0.1, 10, 1.4)
+    b, n4 = _metres(p, "deep", 0.1, 10, a)
+    r = sm.pool(w, ln, min(a, b), max(a, b))
+    return [f"{tr(r['m3'])} m³ su ({tr(r['m3'] * 1000, 0)} litre). İç yüzey kaplaması {tr(r['tiles'])} m².",
+            f"Bahçe hortumuyla (25 L/dk) {tr(r['hours'], 0)} saatte dolar. Suyu 5 saatte bir çevirmek için filtre {tr(r['pump'], 1)} m³/saat."], n1 + n2 + n3 + n4 + "Taban düz eğimli sayıldı; merdiven, taşma kanalı ve fire yok."
+
+
 RUN = {"stairs": (_stairs, "Merdiven"), "zoning": (_zoning, "İmar hesabı"), "takeoff": (_takeoff, "Metraj"), "slope": (_slope, "Eğim"),
-       "scale": (_scale, "Ölçek"), "sun": (_sun, "Güneş analizi")}
+       "scale": (_scale, "Ölçek"), "sun": (_sun, "Güneş analizi"), "ramp": (_ramp, "Engelli rampası"), "parking": (_parking, "Otopark"), "insulation": (_insulation, "Isı yalıtımı"),
+       "roof": (_roof, "Çatı"), "daylight": (_daylight, "Gün ışığı"), "pool": (_pool, "Havuz")}
 
 
 def run(parameters: dict, player=None, session_memory=None) -> str:
     p = parameters or {}
     action = str(p.get("action") or "").strip().lower()
     if action not in RUN:
-        return "Hangi hesap: merdiven, imar, metraj, eğim, ölçek ya da güneş?"
+        return "Hangi hesap: merdiven, imar, metraj, eğim, ölçek, güneş, rampa, otopark, yalıtım, çatı, gün ışığı ya da havuz?"
     do, title = RUN[action]
     try:
         lines, note = do(p)
