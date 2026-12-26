@@ -14,14 +14,14 @@ import time
 from pathlib import Path
 
 from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut, QTextBlockFormat, QTextCursor, QTextDocument,
+from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat,
                          QTextOption)
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from code_chat import engine, extras, hub
 from code_chat.settings import Settings, Usage
-from code_chat.look import (MONO_CSS, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
+from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
 
 SHOWN = 250                       # rows of a long conversation drawn at once
@@ -64,9 +64,22 @@ class Words(QLabel):
             f.setTopMargin(3 if block.textList() else 12 if block.blockNumber() else 0)
             f.setBottomMargin(3 if block.textList() else 0)
             QTextCursor(block).mergeBlockFormat(f)
+            code, it = [], block.begin()
+            while not it.atEnd():                     # found by being fixed-width, not by name: Windows calls that font Courier New
+                piece = it.fragment()
+                if piece.charFormat().fontFixedPitch():
+                    code.append((piece.position(), piece.position() + piece.length()))
+                it += 1
+            for start, end in code:
+                at, look = QTextCursor(doc), QTextCharFormat()
+                at.setPosition(start)
+                at.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                look.setFontFamilies(MONO)
+                look.setProperty(QTextFormat.Property.FontPixelSize, font(14).pixelSize())
+                look.setBackground(QColor(P.RAISED))
+                at.mergeCharFormat(look)
             block = block.next()
         body = re.sub(r"<img[^>]*>", "", doc.toHtml())
-        body = body.replace("font-family:'monospace'", f"font-family:{MONO_CSS}; font-size:14px; background-color:{P.RAISED}")
         self.setText(f"<style>a {{ color: {P.ACCENT}; }}</style>" + body)
 
 
