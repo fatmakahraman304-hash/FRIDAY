@@ -57,7 +57,7 @@ class Weather(unittest.TestCase):
                 mock.patch.object(open_data, "weather", lambda **k: "günlük"):
             self.assertIn("beton dökümü", weather_action({"city": "Girne", "work": "beton"}))
             self.assertIn("Yarın 11:00–14:00", weather_action({"city": "Girne", "time": "yarın öğlen"}))
-            for plain in ("today", "week", None):
+            for plain in ("today", "tomorrow", "yarın", "week", None):
                 self.assertEqual(weather_action({"city": "Girne", "time": plain}), "günlük")
 
 
