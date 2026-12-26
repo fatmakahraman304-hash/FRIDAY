@@ -54,7 +54,7 @@ _JS_STATE = r"""
                      return r.width > 30 && r.height > 8 &&
                             getComputedStyle(e).visibility !== 'hidden'; };
   const ed = [...document.querySelectorAll(
-      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      'rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].find(vis);
   const stop = [...document.querySelectorAll('button')].some(b =>
       /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
@@ -85,7 +85,7 @@ _JS_EDITOR = r"""
   const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
                      return r.width > 30 && r.height > 8 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   const eds = [...document.querySelectorAll(
-      'rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+      'rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
@@ -103,7 +103,7 @@ _JS_EDITOR = r"""
 
 _JS_EDITOR_TEXT = r"""
 () => {
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')];
   return eds.map(e => e.value || e.innerText || '').join(' ');
 }
@@ -112,7 +112,7 @@ _JS_EDITOR_TEXT = r"""
 _JS_FILL = r"""
 (text) => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 30 && r.height > 8; };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox]')].filter(vis);
   const ed = eds[eds.length - 1]; if (!ed) return false;
   ed.focus();
@@ -660,8 +660,21 @@ class GeminiBridge(GeminiWeb):
             raise PageError("Gemini'nin yazı kutusuna yazamadım: " + str(got.get("why") or ""))
         await asyncio.sleep(0.4)
         sent = await self.bridge.acall("send", 40, job=self.JOB)
-        if isinstance(sent, dict) and not sent.get("sent", True):          # an older extension answers only yes or no, before it could know
+        if self._stayed(sent) and sent.get("hidden") and not self.visible:
+            # A page that is not drawn may never light its button: the window comes up for a moment, and goes away again
+            await self.show()
+            try:
+                await asyncio.sleep(1.5)
+                sent = await self.bridge.acall("send", 40, job=self.JOB)
+            finally:
+                await self.hide()
+        if self._stayed(sent):
             raise PageError("Gemini'ye istek gönderilemedi: " + str(sent.get("why") or "sayfa düğmeyi almadı"))
+
+    @staticmethod
+    def _stayed(sent) -> bool:
+        """Seen not to go. (An older extension answers only yes or no, before it could know.)"""
+        return isinstance(sent, dict) and not sent.get("sent", True)
 
     async def fetch_image(self, src: str) -> tuple[bytes, str]:
         got = await self.bridge.acall("fetch", 90, job=self.JOB, url=src) or {}

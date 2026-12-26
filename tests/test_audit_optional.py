@@ -31,7 +31,7 @@ class Web(unittest.TestCase):
                 mock.patch("urllib.request.urlopen", side_effect=opener):
             result = sa.wish_web()
         self.assertEqual(result["status"] if isinstance(result, dict) else result[0], sa.OK)
-        self.assertIn("/JARV-S/", tried[0])
+        self.assertTrue(all("/FRIDAY/" in u or "/JARV-S/" in u for u in tried), tried)      # the names the app knows, before the old remote's
 
 
 class Optional(unittest.TestCase):
@@ -98,6 +98,9 @@ class ProjectorOffAndNetworkBlips(__import__("unittest").TestCase):
         from unittest import mock
         from core import logbook
         from plugins import self_check
+        blip = "[Sync] presence: <urlopen error [WinError 10054] Varolan bir bağlantı uzaktaki bir ana bilgisayar tarafından zorla kapatıldı>"
+        self.assertTrue(self_check.NET_BLIP.search(blip))
+        self.assertFalse(self_check.NET_BLIP.search("[Sync] [WinError 10061] hedef makine reddetti"))        # a service of this computer may be down
         lines = ["2026-12-14 07:00:00 HATA socket.gaierror: [Errno 11001] getaddrinfo failed"] * 3 + ["2026-12-25 20:00:00 [Gemini] gemini-flash-lite-latest: ConnectError"]
         with mock.patch.object(logbook, "recent_errors", return_value=lines):
             status, text, _fix = self_check.check_errors()

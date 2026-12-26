@@ -103,7 +103,8 @@ class SendingToGemini(unittest.TestCase):
         page.set_content(GEMINI % ignored)
         if text is not None:
             page.evaluate("t => { document.querySelector('.ql-editor').innerText = t; }", text)
-        got = page.evaluate(f"() => ({_op_chat_source('async function opSend(')})()")
+        got = page.evaluate("async () => { const inPage = async (_tab, fn, args) => fn(...args);\n"
+                            + _op_chat_source("function opSendStep(") + "\n" + _op_chat_source("async function sendAndSee(") + "\nreturn sendAndSee(1); }")
         self.assertIsNone(page.evaluate("window.feedback || null"))
         page.close()
         return got
@@ -116,8 +117,45 @@ class SendingToGemini(unittest.TestCase):
         self.assertTrue(self.send(1)["sent"])
 
     def test_a_request_that_never_goes_is_said(self):
-        self.assertFalse(self.send(99)["sent"])
+        got = self.send(99)
+        self.assertFalse(got["sent"])
+        self.assertIn("yazı kutuda kaldı", got["why"])
+        self.assertTrue(self.send(99, size=(120, 90))["hidden"])
         self.assertIn("boş", self.send(0, text="")["why"])
+
+
+class TheOtherBox(unittest.TestCase):
+    """Gemini's page as it was on 25.12.2026: beside the box there is a second one nobody sees, where the editor puts what is pasted.
+    In a minimised window everything counts as seen, and FRIDAY wrote into that one: the send button never came."""
+
+    PAGE = """<html><body><rich-textarea><div class="ql-editor ql-blank textarea" contenteditable="true" role="textbox" style="width:400px;height:30px"></div>
+<div class="ql-clipboard" contenteditable="true" tabindex="-1" style="position:absolute;left:-9999px;width:108px;height:1px;overflow:hidden"></div></rich-textarea>
+<div id="b"></div><div id="log"></div><script>
+const box = document.querySelector('.ql-editor');
+box.addEventListener('input', () => { const b = document.createElement('button'); b.setAttribute('aria-label', 'Mesaj gönder'); b.style = 'width:30px;height:30px';
+  b.onclick = () => { document.getElementById('log').innerHTML = '<user-query></user-query>'; window.went = box.innerText; box.innerText = ''; }; document.getElementById('b').replaceChildren(b); });
+</script></body></html>"""
+
+    def test_the_request_is_written_where_it_is_sent_from(self):
+        pw, browser = _browser()
+        if browser is None:
+            self.skipTest("Chromium yok (playwright install chromium)")
+        self.addCleanup(pw.stop)
+        self.addCleanup(browser.close)
+        for size in ((900, 700), (120, 90)):
+            with self.subTest(size=size):
+                page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+                page.set_content(self.PAGE)
+                self.assertTrue(page.evaluate(f"t => ({_op_chat_source('function opType(')})(t)", "mavi bir daire çiz")["ok"])
+                got = page.evaluate("async () => { const inPage = async (_tab, fn, args) => fn(...args);\n"
+                                    + _op_chat_source("function opSendStep(") + "\n" + _op_chat_source("async function sendAndSee(") + "\nreturn sendAndSee(1); }")
+                self.assertEqual((got["sent"], page.evaluate("window.went")), (True, "mavi bir daire çiz"))
+                page.close()
+
+    def test_no_code_takes_it(self):
+        for file in ("browser_bridge/background.js", "core/gemini_web.py"):
+            text = (Path(wc.__file__).resolve().parent.parent / file).read_text(encoding="utf-8")
+            self.assertEqual(text.count("rich-textarea [contenteditable=true]"), text.count("rich-textarea [contenteditable=true]:not(.ql-clipboard)"), file)
 
 
 class DriverSending(unittest.TestCase):
@@ -136,6 +174,36 @@ class DriverSending(unittest.TestCase):
                         asyncio.run(drv._ask("x", None))
                 else:
                     asyncio.run(drv._ask("x", None))
+
+
+    def ask(self, *answers):
+        """The driver with these answers to 'send', one after another: (what was asked of the bridge, the error)."""
+        import asyncio
+        from core import gemini_web as gw
+        did, left = [], list(answers)
+
+        class Bridge:
+            async def acall(self, op, _timeout, **_k):
+                did.append(op)
+                return {"ok": True} if op == "type" else left.pop(0) if op == "send" else True
+
+        async def no_wait(_s):
+            return None
+        drv = gw.GeminiBridge(bridge=Bridge())
+        with patch.object(gw.asyncio, "sleep", no_wait):
+            try:
+                asyncio.run(drv._ask("x", None))
+            except gw.PageError as exc:
+                return did, str(exc)
+        return did, ""
+
+    def test_a_page_that_is_not_drawn_is_shown_for_a_moment_and_asked_again(self):
+        stayed = {"sent": False, "hidden": True, "why": "düğme kapalı"}
+        self.assertEqual(self.ask(stayed, {"sent": True}), (["type", "send", "show", "send", "hide"], ""))
+        did, error = self.ask(stayed, stayed)
+        self.assertEqual(did[-1], "hide")                                    # it goes away again, whatever came of it
+        self.assertIn("düğme kapalı", error)
+        self.assertEqual(self.ask({"sent": False, "hidden": False, "why": "boş"})[0], ["type", "send"])
 
 
 class ExtensionPageCode(unittest.TestCase):

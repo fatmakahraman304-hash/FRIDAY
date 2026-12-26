@@ -793,6 +793,23 @@ başlıyor ve denetimin zaten yaptığı denemeleri bir daha yapmıyor. FRIDAY'�
 Uçuş sayfasının adresi ve dizilişi sahibinin Chrome'unda gerçek sayfada görüldü. Le Chat'in duyurusunu kapatmak da orada görüldü; cevabının okunması denenmedi. İki takvimli gerçek hesap, gerçek Gemini resmi ve arka plan görevleri onun
 bilgisayarında yeniden denetlenecek.
 
+## Döngü 37 — İkinci denetim: deponun yeni adı (25.12.2026)
+
+Döngü 36 kurulduktan sonra denetim yeniden koştu: uçuş, takvim, Le Chat, kod ajanı, ödev ve arka plan görevleri onun bilgisayarında geçti. Üç kırmızı kaldı.
+
+**Telefonun sayfası yok olmuştu.** Deponun adı JARV-S iken FRIDAY oldu. GitHub git'i ve indirmeleri yeni ada götürüyor, sayfayı götürmüyor: `…/JARV-S/` artık yok, `…/FRIDAY/` açılıyor. FRIDAY artık iki addan hangisi cevap veriyorsa onu kullanıyor (karekod,
+denetim). Kurulmuş telefon eski adreste kaldığı için ya deponun eski adı geri verilir ya da telefon yeni karekodu bir kez okutur. **Projeksiyondaki Alıcı'nın adresi hâlâ eski ad**; ad böyle kalacaksa yeni bir Alıcı sürümü gerekir.
+
+**GÜNCELLE'den verilen onay da gitmezdi.** GitHub eski ada gelen isteği 307 ile yeni adrese yolluyor; soru kendiliğinden gidiyor, onay gitmiyordu. Artık aynı sözlerle ve yalnız `api.github.com`'a gidiyor; anahtar başka yere taşınmıyor. Gerçek bir
+yönlendirmeyle (yerel sunucu) denendi, GitHub'ın kendisiyle değil.
+
+**Kırık iki test.** Biri gerçek hataydı: 7-Zip olmayan Türkçe Windows'ta arşivin içindeki adlar bozuk okunuyordu, çünkü Windows'un `tar`'ı adları UTF-8 değil bilgisayarın dilinde yazıyor. Öteki gerçek fareyi ve klavyeyi oynatan bir testti; sahibinin
+ekranında artık hiç koşmuyor. Deneme penceresinin orada neden açılmadığı bilinmiyor.
+
+**Gemini ile resim.** Neden sahibinin Chrome'unda, gerçek sayfada bulundu: Gemini'nin yazı kutusunun yanında kimsenin görmediği ikinci bir kutu var (yapıştırılanlar için). Küçültülmüş pencerede her şey "görünür" sayıldığı için FRIDAY isteği ona
+yazıyordu; gönder düğmesi hiç çıkmıyordu. Taslak görünmeyen kutudayken düğme yok, asıl kutudayken var (hiçbir şey gönderilmedi, kutu boş bırakıldı). Artık o kutu hiç sayılmıyor. Ayrıca bekleme sayfanın dışına alındı (Chrome küçültülmüş sayfanın
+saatini yavaşlatır), gitmezse pencere bir an açılıp yeniden deneniyor ve neden gitmediği yazılıyor. **Gerçek Gemini'de resim daha çizdirilmedi**; güncellemeden sonra denetimde görülecek.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

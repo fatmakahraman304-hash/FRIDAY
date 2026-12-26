@@ -230,7 +230,7 @@ async function handle(msg) {
     case 'type':
       return inPage((await tabOf(job)).id, opType, [String(msg.text || '')]);
     case 'send':
-      return inPage((await tabOf(job)).id, opSend, []);
+      return sendAndSee((await tabOf(job)).id);
     case 'observe':
       return inPage((await tabOf(job)).id, opObserve, []);
     case 'act':
@@ -428,7 +428,7 @@ function opChat(kind, site, text) {
   const pick = sel => { try { return [...document.querySelectorAll(sel)]; } catch (e) { return []; } };
   const all = sel => { const v = pick(sel).filter(vis); return v.length ? v : (hidden ? pick(sel).filter(shown) : v); };
   // A site's own selector first; if its page changed, any text box the page shows (not a search field)
-  const GENERIC = 'textarea:not([type=search]), [contenteditable=true][role=textbox], div[contenteditable=true]';
+  const GENERIC = 'textarea:not([type=search]), [contenteditable=true][role=textbox], div[contenteditable=true]:not(.ql-clipboard)';
   const editor = () => { let eds = all(S.editor);
                          if (!eds.length) eds = all(GENERIC).filter(e => !/search|ara/i.test(
                              (e.getAttribute('aria-label') || '') + (e.getAttribute('placeholder') || '') +
@@ -823,7 +823,7 @@ function opState() {
   const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
                      return (hidden || (r.width > 30 && r.height > 8)) &&
                             cs.visibility !== 'hidden' && cs.display !== 'none'; };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const stop = [...document.querySelectorAll('button')].some(b =>
       /stop|durdur/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')) && vis(b));
@@ -852,7 +852,7 @@ function opState() {
 function opType(text) {
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;      // a minimised window lays nothing out
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (!ed) return {ok: false, why: 'görünür yazı kutusu yok'};
@@ -872,31 +872,46 @@ function opType(text) {
   return {ok: now.indexOf(text.slice(0, 30)) >= 0, why: 'yazı kutuya girmedi'};
 }
 
-async function opSend() {
-  // Press send and see it go: the box empties or an answer begins. A press the page did not take left FRIDAY waiting four minutes for a
-  // picture nobody had asked for.
+function opSendStep(press) {
+  // One look at the box, the button and the conversation; `press` ('button' | 'enter') presses first. Nothing waits in here: in a
+  // minimised window Chrome lets a page's own timers run once a second, later once a minute.
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 4 && r.height > 4); };
-  const wait = ms => new Promise(done => setTimeout(done, ms));
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
-  const draft = () => ed && ed.isConnected ? (ed.value || ed.innerText || '').trim() : '';
-  const count = () => document.querySelectorAll('user-query, .user-query, model-response, .model-response, [data-response]').length;
-  const before = count(), text = draft();
-  if (!text) return {sent: false, why: 'yazı kutusu boş'};
-  const button = () => [...document.querySelectorAll('button')].filter(vis).find(b => {
+  const found = [...document.querySelectorAll('button')].filter(vis).filter(b => {
     const name = (b.getAttribute('aria-label') || '') + ' ' + (b.className || '');
-    return /send|gönder/i.test(name) && !/feedback|geri bildirim|share|paylaş/i.test(name) &&
-           !b.disabled && b.getAttribute('aria-disabled') !== 'true'; });
-  for (let i = 0; i < 4; i++) {
-    let b = null;
-    for (let t = 0; t < 10 && !(b = button()); t++) await wait(200);
-    if (b && i % 2 === 0) b.click();
-    else if (ed) { ed.focus(); ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true})); }
-    for (let t = 0; t < 10; t++) { await wait(200); if (draft() !== text || count() > before) return {sent: true, how: b && i % 2 === 0 ? 'button' : 'enter'}; }
+    return /send|gönder/i.test(name) && !/feedback|geri bildirim|share|paylaş/i.test(name); });
+  const ready = found.find(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+  if (press === 'button' && ready) ready.click();
+  if (press === 'enter' && ed) {
+    ed.focus();
+    ed.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true}));
   }
-  return {sent: false, why: 'gönder düğmesine basıldı ama yazı kutuda kaldı'};
+  return {text: ed ? (ed.value || ed.innerText || '').trim() : '', hidden,
+          count: document.querySelectorAll('user-query, .user-query, model-response, .model-response, [data-response]').length,
+          button: ready ? 'hazır' : found.length ? 'kapalı' : 'yok'};
+}
+
+async function sendAndSee(tabId) {
+  // Press send and see it go: the box empties or an answer begins. A press the page did not take left FRIDAY waiting four minutes for a
+  // picture nobody had asked for.
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const look = press => inPage(tabId, opSendStep, [press || '']);
+  const first = await look();
+  if (!first || !first.text) return {sent: false, why: 'yazı kutusu boş', hidden: !!(first && first.hidden)};
+  let now = first;
+  for (let i = 0; i < 4; i++) {
+    for (let t = 0; t < 8 && now.button !== 'hazır'; t++) { await wait(250); now = await look(); }
+    const how = now.button === 'hazır' && i % 2 === 0 ? 'button' : 'enter';
+    now = await look(how);
+    for (let t = 0; t < 8; t++) {
+      if (now.text !== first.text || now.count > first.count) return {sent: true, how};
+      await wait(250); now = await look();
+    }
+  }
+  return {sent: false, hidden: now.hidden, why: 'yazı kutuda kaldı (gönder düğmesi: ' + now.button + (now.hidden ? ', pencere küçültülmüş' : '') + ')'};
 }
 
 function opAnswer() {
@@ -919,7 +934,7 @@ function opAttach(name, mime, b64) {
   const dt = new DataTransfer(); dt.items.add(file);
   const hidden = document.visibilityState === 'hidden' || window.innerWidth < 200;
   const vis = e => { const r = e.getBoundingClientRect(); return hidden || (r.width > 30 && r.height > 8); };
-  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], ' +
+  const eds = [...document.querySelectorAll('rich-textarea [contenteditable=true]:not(.ql-clipboard), div.ql-editor[contenteditable=true], ' +
       '[contenteditable=true][role=textbox], textarea')].filter(vis);
   const ed = eds[eds.length - 1];
   if (ed) {

@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SUBJECT = "https://fatmakahraman304-hash.github.io/JARV-S/"
+SUBJECT = "https://fatmakahraman304-hash.github.io/FRIDAY/"
 
 
 def b64u(data: bytes) -> str:

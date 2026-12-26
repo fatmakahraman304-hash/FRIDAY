@@ -182,13 +182,15 @@ win32gui.PumpMessages()
 """
 
 
-@unittest.skipUnless(os.name == "nt", "gerçek Windows penceresi")
+@unittest.skipUnless(os.name == "nt" and (os.environ.get("GITHUB_ACTIONS") or os.environ.get("FRIDAY_REAL_MOUSE")),
+                     "gerçek fareyi ve klavyeyi oynatır: yalnız GitHub'ın Windows'unda, sahibinin ekranında değil")
 class RealWindows(unittest.TestCase):
     def test_a_real_window_is_watched(self):
         import ctypes
-        app = subprocess.Popen([sys.executable, "-c", APP], stdout=subprocess.PIPE, text=True)
+        app = subprocess.Popen([sys.executable, "-c", APP], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(app.kill)
         r = [int(v) for v in app.stdout.readline().split()]
+        self.assertEqual(len(r), 8, "" if r else "deneme penceresi açılmadı: " + app.stderr.read()[-400:])
         time.sleep(1)
         u = ctypes.windll.user32
 

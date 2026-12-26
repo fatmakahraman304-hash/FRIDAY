@@ -30,7 +30,7 @@ import json
 import re
 import time
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 REPOSITORY = "fatmakahraman304-hash/JARV-S"
 API = f"https://api.github.com/repos/{REPOSITORY}"
@@ -38,7 +38,7 @@ WORKFLOW_NAME = "FRIDAY signed source release"
 ENVIRONMENT = "friday-release"
 TOKEN_KEY = "github_release_token"
 TOKEN_HELP = ("GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token. "
-              f"Repository access: yalnız {REPOSITORY}. Permissions: Actions = Read-only, "
+              "Repository access: yalnız FRIDAY'ın deposu (JARV-S; adı değiştiyse yeni adıyla). Permissions: Actions = Read-only, "
               "Deployments = Read and write. Süre: 1 yıl.")
 
 
@@ -91,8 +91,18 @@ def forget_token() -> None:
 
 
 # ── GitHub ──────────────────────────────────────────────────────────────────
+class _Stay(HTTPRedirectHandler):
+    """A request that changes something is never sent on by urllib: it would arrive as a plain question, without its words."""
+
+    def redirect_request(self, *_a, **_k):
+        return None
+
+
+_send = build_opener(_Stay).open
+
+
 def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeout: float = 20,
-          step: str = ""):
+          step: str = "", _moved: bool = False):
     headers = {"User-Agent": "Friday-Updater", "Accept": "application/vnd.github+json",
                "X-GitHub-Api-Version": "2022-11-28"}
     if tok:
@@ -103,10 +113,14 @@ def _call(method: str, path: str, tok: str = "", body: dict | None = None, timeo
         headers["Content-Type"] = "application/json"
     req = Request(path if path.startswith("http") else API + path, data=data, headers=headers, method=method)
     try:
-        with urlopen(req, timeout=timeout) as r:
+        with (urlopen if method == "GET" else _send)(req, timeout=timeout) as r:
             raw = r.read()
             return json.loads(raw) if raw else {}
     except HTTPError as e:
+        to = (e.headers.get("Location") or "") if e.headers else ""
+        if e.code in (301, 302, 307, 308) and method != "GET" and not _moved and to.startswith("https://api.github.com/"):
+            e.close()                                  # the repository has a new name: the same words to where it stands now
+            return _call(method, to, tok, body, timeout, step, _moved=True)
         detail = ""
         try:
             detail = json.loads(e.read() or b"{}").get("message", "")
