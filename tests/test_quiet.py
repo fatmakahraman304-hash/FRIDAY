@@ -105,6 +105,19 @@ class MeetingTest(unittest.TestCase):
         player.request_sleep.assert_called_once()
         self.assertIn("not listening", out)
         self.assertTrue(quiet.last_listen_off())
+        quiet.listening_again()                               # woken by hand: still quiet, and not "TOPLANTI" any more
+        self.assertTrue(quiet.is_on())
+        self.assertEqual(quiet.chip_note(), "SESSİZ MOD")
+
+    def test_told_to_sleep_is_not_a_meeting(self):
+        from plugins import quiet_mode
+        player = mock.Mock()
+        out = quiet_mode.run({"action": "sleep"}, player=player)
+        player.request_snap_sleep.assert_called_once()
+        player.request_sleep.assert_not_called()
+        self.assertFalse(quiet.is_on())
+        self.assertIn("finger snap", out)
+        self.assertNotIn("Going to sleep", quiet_mode.run({"action": "sleep"}))
 
     def test_film_keeps_listening(self):
         from plugins import quiet_mode
@@ -135,4 +148,8 @@ class ChipTest(unittest.TestCase):
         chip = StateChip()
         chip.set_note("sessiz mod")
         self.assertEqual(chip._note, "Sessiz mod")
+        chip.set_note("TOPLANTI")
+        self.assertEqual(chip._note, "Toplantı")               # it said "Toplanti"
+        chip.set_note("")
+        self.assertEqual(chip._note, "")
         chip.grab()                              # paints without error

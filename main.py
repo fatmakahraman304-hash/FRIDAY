@@ -826,6 +826,7 @@ class FridayLive:
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
         self.ui.reload_plugins = self.reload_plugins   # learn_new_skill: offer a just-written tool
         self.ui.request_sleep = self._sleep_after_reply   # quiet_mode(listen=false): stop listening
+        self.ui.request_snap_sleep = lambda: self._after_reply(self._sleep_until_snap)   # quiet_mode(action=sleep): "uyu", said in other words
 
         # Tool access for plugins that ORCHESTRATE other tools rather than doing
         # a job themselves — screen_agent is the first, and the reason this
@@ -952,7 +953,14 @@ class FridayLive:
         if self._awake:
             return
         self._awake = True
-        self._snap_detector = None
+        ear, self._snap_detector = self._snap_detector, None
+        if ear is not None and reason != "parmak şıklatması":           # was a snap missed? Tells a deaf microphone from a detector too strict for it
+            best = "hiçbiri şıklatmaya benzemedi" if ear.best < 0 else "biri şıklatmaya benziyordu ama emin olamadım" if ear.best < ear.MAYBE else "şıklatmaya benzeyeni vardı ama yetmedi"
+            self.ui.write_log(f"SYS: Uyurken {ear.sudden} ani ses duydum" + (f"; {best} (en iyisi {ear.best:.1f}, gereken {ear.SURE})." if ear.sudden else "."))
+        if reason not in ("sessiz mod bitti", "remote command", "ev alarmı", "eve geliş"):      # the user's own hand
+            self._quiet_slept = False
+            from core import quiet
+            quiet.listening_again()
         self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
         try:
             from core import sync_hub
@@ -979,20 +987,40 @@ class FridayLive:
         if detector is not None:
             detector.reset()        # nothing heard before sleeping may wake it again
         self.set_speaking(False)
+        # Asleep with nothing that listens is asleep for good: in a meeting no snap was heard at all (26.12.2026).
+        named = bool(self._wake_enabled and detector is not None and detector.ready)
+        if self._snap_detector is None and not named:
+            self._listen_for_snap(twice=self._quiet_slept)
+        how = self._how_to_wake()
         self.ui.set_state("SLEEPING")
-        if self._snap_detector is not None:
-            return
-        self.ui.write_log(f"SYS: Sleeping — {reason}. Say 'Hey FRIDAY' to wake me.")
+        self.ui.write_log(f"SYS: Uyuyorum ({reason}). Uyandırmak için: {how}." + ("" if named else " Mikrofon kapalıysa önce aç."))
+
+    def _how_to_wake(self) -> str:
+        """What wakes her from this sleep; also written under the core."""
+        snap = self._snap_detector
+        how = "Hey FRIDAY de" if snap is None else "iki kez parmak şıklat ya da yaz" if snap.twice else "parmak şıklat ya da yaz"
+        if hasattr(self.ui, "set_sleep_hint"):
+            self.ui.set_sleep_hint(how)
+        return how
+
+    def _listen_for_snap(self, twice: bool = False) -> None:
+        self._snap_after = time.monotonic() + 0.6
+        self._snap_detector = SnapDetector(SEND_SAMPLE_RATE, twice=twice)
 
     def _sleep_until_snap(self) -> None:
-        if self._snap_detector is not None:
+        """"Uyu": one snap wakes her. A meeting the model began for the same words is taken back."""
+        from core import quiet
+        begun = quiet.state()
+        if begun.get("listen") is False and time.time() - float(begun.get("since") or 0.0) < 30:
+            quiet.stop()
+        self._quiet_slept = False
+        if self._snap_detector is not None and not self._snap_detector.twice:
             return
-        self._snap_after = time.monotonic() + 0.6
-        self._snap_detector = SnapDetector(SEND_SAMPLE_RATE)
+        self._listen_for_snap()
         if self._is_speaking or (self.audio_in_queue and not self.audio_in_queue.empty()):
             self.interrupt()
-        self.sleep(reason="uyu komutu")
-        self.ui.write_log("SYS: Parmak şıklatınca uyanacağım. Mikrofon kapalıysa önce aç.")
+        self.sleep(reason="uyu dedin")
+        self._how_to_wake()                                    # asleep already, for a meeting: one snap is enough now
 
     def _wake_from_snap(self, detector: SnapDetector) -> None:
         if detector is self._snap_detector and not self.ui.muted:
@@ -2239,6 +2267,9 @@ class FridayLive:
         if (skydive.on() or getattr(self, "_sky_turn", False)) and not (fc.name == "skydive" and str((fc.args or {}).get("action") or "") in ("stop", "status")):
             return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={
                 "result": "NOT EXECUTED: Skydive is open and is doing what the user says by itself. Say only '.'."})
+        if fc.name == "quiet_mode" and time.monotonic() - self._last_user_at < 15 and is_sleep_command(self._last_user_text):
+            self._sleep_until_snap()                            # "uyu" was taken for a meeting, and no snap woke her from that
+            return types.FunctionResponse(id=getattr(fc, "id", None), name=fc.name, response={"result": "Asleep already, as the user said. Say only '.'."})
         if time.monotonic() - self._last_user_at < 5:           # said in this very sentence: before the turn is over
             await asyncio.to_thread(self._hear_hold, self._last_user_text)
         args = self._cleaned_args(fc.name, fc.args)      # what the tool gets is also what is held, shown, checked afterwards and remembered
@@ -2414,7 +2445,17 @@ class FridayLive:
     _AWAY_DROP = ("care",)
 
     def _sleep_after_reply(self, reason: str = "sessiz mod") -> None:
-        """Go to sleep once the confirmation now being spoken has been heard (asleep, audio is dropped)."""
+        """Go to sleep for a meeting once the confirmation now being spoken has been heard."""
+        def go():
+            from core import quiet
+            if quiet.state().get("listen") is not False:       # taken back meanwhile: it was "uyu", or the user spoke again
+                return
+            self._quiet_slept = True
+            self.sleep(reason=reason)
+        self._after_reply(go)
+
+    def _after_reply(self, then) -> None:
+        """Do this once what is being spoken now has been heard (asleep, audio is dropped)."""
         def go():
             time.sleep(1.5)
             deadline = time.monotonic() + 20
@@ -2424,8 +2465,7 @@ class FridayLive:
                     break
                 time.sleep(0.3)
             time.sleep(0.8)
-            self._quiet_slept = True
-            self.sleep(reason=reason)
+            then()
         threading.Thread(target=go, daemon=True, name="quiet-sleep").start()
 
     def _quiet(self) -> bool:

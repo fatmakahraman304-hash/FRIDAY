@@ -5,6 +5,7 @@ Birleştirdikten ve FRIDAY'ı yeniden başlattıktan sonra, sırayla. Olmayan ad
 1. **(6 dk) Sistem denetimi.** Beyin düğmesine basın. Kırmızı satır varsa "raporu kopyala" ile gönderin.
 2. **(3 dk) Ses.** "Hey FRIDAY, bugün ne yapacağım?" Sonra o konuşurken araya girin; susmalı. Yeniden uzun bir şey sorun ve o konuşurken
    klavyede yazın; susmamalı. Sonra "uyu" deyin, yanında konuşun ve yazın; uyanmamalı. Parmağınızı şıklatın; uyanmalı (olmazsa bir daha şıklatın).
+   Uyanmazsa kutuya bir şey yazıp uyandırın ve kayıttaki "Uyurken … ani ses duydum" satırını not edin. "Toplantıdayım" deyince de uyur; oradan iki kez şıklatınca uyanır.
 3. **(2 dk) Chrome.** FRIDAY Köprüsü eklentisini `chrome://extensions` içinden yenileyin, ekrandaki eşleştirme sorusunu onaylayın.
    "Chrome'da hava durumuna bak" deyin.
 4. **(4 dk) Mimari.** "İki katlı, balkonlu bir ev çiz." Sonra sırayla: "planı 90 derece döndür", "aynala", "yalnız balkonu kaldır".

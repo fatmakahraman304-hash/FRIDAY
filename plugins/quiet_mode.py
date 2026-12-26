@@ -18,10 +18,11 @@ PLUGIN = {
         "ol', 'ben söyleyene kadar sessiz', 'sessiz modu kapat', 'sessiz mod açık mı'. "
         "action: on | off | status. minutes: how long, or until: a clock ('akşam 8'e kadar'); omit both for 'until I say'. reason: optional, e.g. 'meeting'. "
         "listen=false for a meeting or a phone call ('toplantıdayım', 'telefondayım', 'görüşmedeyim'): FRIDAY also "
-        "stops listening so other people's words are not taken as commands, and wakes by itself when it ends."
+        "stops listening so other people's words are not taken as commands, and wakes by itself when it ends. "
+        "action=sleep: 'uyu', 'biraz kestir', 'uykuya dal' — only sleep, until the user snaps their fingers or types. Telling you to sleep is NEVER a meeting: not on, not listen=false."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "on | off | status"},
+        "action": {"type": "STRING", "description": "on | off | status | sleep"},
         "minutes": {"type": "NUMBER", "description": "on: how many minutes; omit for until the user ends it"},
         "until": {"type": "STRING", "description": "on: until this clock today, HH:MM"},
         "reason": {"type": "STRING", "description": "on: why (meeting, film, call …), optional"},
@@ -65,6 +66,11 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
             return quiet.describe() + " Confirm in a few words ('Anlaşıldı, patron; sessizim.') and say nothing more."
+        if action == "sleep":
+            if player is None or not hasattr(player, "request_snap_sleep"):
+                return "Şu an uyuyamıyorum: ses oturumu yok."
+            player.request_snap_sleep()                     # after the confirmation is heard
+            return "Going to sleep; a finger snap or a typed line wakes you. Confirm in two or three words and say nothing more."
         if action == "off":
             was = quiet.stop()
             if not was:
@@ -74,6 +80,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                                             " Nothing came up meanwhile."))
         if action == "status":
             return quiet.describe()
-        return "Unknown action; use on, off or status."
+        return "Unknown action; use on, off, status or sleep."
     except Exception as exc:
         return f"Could not change quiet mode: {exc}"

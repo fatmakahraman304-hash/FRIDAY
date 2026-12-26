@@ -53,13 +53,15 @@ class SleepCommands(unittest.TestCase):
             "uyu", "FRIDAY uyu", "FRIDAY artık uyu",
             "Friday uykuya geç", "FRIDAY uyku moduna geç",
             "FRIDAY uyku modunu aç", "Friday, dinlemeyi bırak",
-            "FRIDAY DİNLEMEYİ DURDUR",
+            "FRIDAY DİNLEMEYİ DURDUR", "Uyu, Friday.", "Tamam, hadi sen biraz uyu artık", "Uyuyabilirsin patron", "uykuya dal",
+            "Friday uyku modu", "beni dinleme", "Hey Friday, şimdi uyu lütfen",
         ):
             with self.subTest(phrase=phrase):
                 self.assertTrue(is_sleep_command(phrase))
 
     def test_not_an_unrelated_stop(self):
-        for phrase in ("müziği durdur", "dosyayı kapat", "FRIDAY güncellemeyi durdur"):
+        for phrase in ("müziği durdur", "dosyayı kapat", "FRIDAY güncellemeyi durdur", "bebek uyudu", "çocuk şimdi uyuyor", "uyuma", "Friday",
+                       "uyku modu ne işe yarar", "bilgisayarı uyku moduna al", "uyu ve sabah yedide uyandır", "müziği dinleme"):
             with self.subTest(phrase=phrase):
                 self.assertFalse(is_sleep_command(phrase))
 

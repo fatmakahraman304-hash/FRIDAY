@@ -46,6 +46,14 @@ def start(minutes: float | None = None, reason: str = "", now: float | None = No
     return data
 
 
+def listening_again() -> None:
+    """Woken by the user's own hand before the meeting ended: still quiet, but listening."""
+    with _lock:
+        data = _read()
+        if data.get("until") and data.get("listen") is False:
+            _write({**data, "listen": True})
+
+
 def last_listen_off(now: float | None = None) -> bool:
     """The quiet on record (even if just expired) had listening off — for waking up when it ends."""
     data = _read()
@@ -86,7 +94,7 @@ def describe(now: float | None = None) -> str:
     left = max(1, round((float(data["until"]) - now) / 60))
     why = f" ({data['reason']})" if data.get("reason") else ""
     if data.get("listen") is False:
-        why += ", not listening (asleep; wake word or the WAKE button to talk)"
+        why += ", not listening (asleep; two finger snaps, a typed line or the wake word to talk)"
     if data.get("open"):
         return f"Quiet mode is on until the user ends it{why}; it ends by itself in {left} min at the latest."
     return f"Quiet mode is on for {left} more min (until {time.strftime('%H:%M', time.localtime(float(data['until'])))}){why}."
