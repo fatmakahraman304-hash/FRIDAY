@@ -34,6 +34,24 @@ class Places(unittest.TestCase):
             self.assertIn(part, said)
         self.assertIn("kayıtlı eczane yok", around.told("eczane", [], "Mağusa"))
 
+    def test_the_second_service_when_the_first_is_shut(self):
+        import io
+        import json
+        asked = []
+
+        class Answer(io.BytesIO):
+            pass
+
+        def opened(req, **_k):
+            asked.append(req.full_url)
+            if "overpass" in req.full_url:
+                raise OSError("504")
+            return Answer(json.dumps([{"osm_type": "node", "osm_id": 7, "lat": "35.121", "lon": "33.941", "name": "Kale Eczanesi", "extratags": {"phone": "0392"}}, {"lat": "x"}]).encode())
+        with mock.patch.object(around.urllib.request, "urlopen", opened):
+            rows = around.nearby("eczane", 35.12, 33.94)
+        self.assertEqual([(r["title"], r["lines"][1]) for r in rows], [("Kale Eczanesi", "tel: 0392")])
+        self.assertIn("%5Bamenity%3Dpharmacy%5D", asked[-1])
+
     def test_through_the_tool(self):
         shown = []
         player = mock.Mock(show_world_layer=lambda n, s: shown.append((n, round(s["lat"], 3))))

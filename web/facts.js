@@ -109,6 +109,10 @@
     return '';
   }
   const query = (kind, lat, lon, km) => `[out:json][timeout:20];(${KINDS[kind].slice(1).map(t => { const [k, v] = t.split('='); return `nwr[${k}="${v}"](around:${Math.trunc(km * 1000)},${lat.toFixed(6)},${lon.toFixed(6)});`; }).join('')});out center tags 200;`;
+  // The place search knows the same places, ten at a time: for when Overpass is full or shut
+  const planB = (tag, lat, lon, reach) => { const dy = reach / 111.2, dx = reach / (111.2 * Math.max(.05, Math.cos(lat * Math.PI / 180)));
+    return 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: `[${tag}]`, format: 'jsonv2', extratags: 1, limit: 30, bounded: 1, viewbox: `${(lon - dx).toFixed(5)},${(lat + dy).toFixed(5)},${(lon + dx).toFixed(5)},${(lat - dy).toFixed(5)}` }); };
+  const fromPlanB = list => (Array.isArray(list) ? list : []).map(p => ({ type: p.osm_type, id: p.osm_id, lat: +p.lat, lon: +p.lon, tags: { ...(p.extratags || {}), ...(p.name ? { name: p.name } : {}) } }));
   const km = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
   const far = d => d < 1 ? `${py(d * 100) * 10} m` : `${d.toFixed(1).replace('.', ',')} km`;
   function around(js, kind, lat, lon) {
@@ -125,6 +129,6 @@
   const aroundTold = (kind, list, place) => list.length ? `${place} çevresinde en yakın ${KINDS[kind][0]}:\n` + list.slice(0, 6).map(r => `- ${r.title}, ${r.lines.join(', ')}`).join('\n') +
     (kind === 'eczane' ? '\nNöbetçi eczane bilgisi haritada yok; o gün için internette ara.' : '') + '\nUzaklık kuş uçuşu.' : `${place} çevresinde haritada kayıtlı ${KINDS[kind][0]} yok.`;
 
-  const api = { FIELDS, JOBS, KINDS, jobOf, asked, told, work, metalOf, metal, since, moved, kindOf, query, around, aroundTold, iso };
+  const api = { FIELDS, JOBS, KINDS, jobOf, asked, told, work, metalOf, metal, since, moved, kindOf, query, planB, fromPlanB, around, aroundTold, iso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FridayFacts = api;
 })(typeof window !== 'undefined' ? window : globalThis);
