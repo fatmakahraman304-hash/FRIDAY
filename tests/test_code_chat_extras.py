@@ -165,6 +165,29 @@ class Streams(Desk):
         self.assertEqual(engine.wire.trouble("model qwen 404 biçimsiz yanıt")[1], 0)      # a number inside a sentence is not a code
         self.assertFalse(engine.wire.sees("FREE groq (openai/gpt-oss-120b)"))
 
+    def test_a_short_quota_is_waited_for_and_changes_are_told_in_one_line(self):
+        ok = sse({"choices": [{"delta": {"content": "Oldu."}, "finish_reason": "stop"}]}, done=True)
+        quota = (429, "application/json", '{"error": {"message": "Rate limit reached. Please try again in 450ms.", "code": "rate_limit_exceeded"}}')
+        server = Server(self, quota, ok)
+        s = self.session()
+        s._brains = lambda: [s._agent.OpenAIBrain(server.url, "k", m, "FREE groq") for m in ("a", "b")]
+        self.talk(s, "yaz")
+        self.assertEqual([b["model"] for b in server.bodies], ["a", "a"])                # the same model goes on, nothing is said
+        self.assertNotIn("notice", [i["kind"] for i in s.items])
+        cut = sse({"choices": [{"delta": {"content": "yarı"}, "finish_reason": "length"}]}, done=True)
+        server = Server(self, cut, (413, "application/json", "{}"), ok)
+        s = self.session()
+        s._brains = lambda: [s._agent.OpenAIBrain(server.url, "k", m, "FREE cloudflare") for m in ("@cf/openai/x", "b", "c")]
+        self.talk(s, "yaz")
+        self.assertEqual([i["text"] for i in s.items if i["kind"] == "notice"],
+                         ["x (cloudflare): yanıtı yarıda kesildi. b (cloudflare): iş bu ücretsiz modele büyük geldi (413). c (cloudflare) ile sürüyor."])
+        self.assertEqual([b.get("max_tokens") for b in server.bodies], [16384, None, None])
+
+    def test_groqs_words_for_how_long(self):
+        for said, want in (("Please try again in 7.66s.", 7.66), ("try again in 1m2.5s", 62.5), ("try again in 15m", 900), ("try again in 1h2m3s", 3723),
+                           ("try again in 450ms", 1), ("try again in a while", 0), ("retry in 8s", 8)):
+            self.assertAlmostEqual(friday_agent._retry_after(said), want, msg=said)
+
     def test_a_server_that_cannot_stream(self):
         whole = (200, "application/json", json.dumps({"choices": [{"message": {"content": "Bütün."}}]}))
         s, server = self.through(lambda a, u: a.OpenAIBrain(u, "k", "m", "yerel"), (400, "application/json", '{"error": "stream not supported"}'), whole)

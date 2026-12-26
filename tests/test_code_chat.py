@@ -265,9 +265,9 @@ class Screen(unittest.TestCase):
             view.send()
             while time.monotonic() < end and (view.session.busy or len(view.rows) < 3):
                 app.processEvents()
-            self.assertEqual([p.name for p in home.iterdir()], ["bana_hesap_makinesi_yap"])
+            self.assertEqual([p.name for p in home.iterdir()], ["hesap_makinesi"])
             view.new()
-            self.assertTrue((home / "bana_hesap_makinesi_yap").is_dir())
+            self.assertTrue((home / "hesap_makinesi").is_dir())
             view.shutdown()
 
     def test_a_turn_is_drawn_and_approved_with_the_button(self):
@@ -301,6 +301,14 @@ class Screen(unittest.TestCase):
 
 
 class Letters(unittest.TestCase):
+    def test_a_new_project_is_named_after_what_was_asked(self):
+        from code_chat.view import _free_name
+        with tempfile.TemporaryDirectory() as d:
+            names = [_free_name(Path(d), t).name for t in ("bana bir hesap makinesi yap", "İki kat: ev planı!", "", "../../x")]
+            self.assertEqual(names, ["hesap_makinesi", "iki_kat_ev_planı", "yeni_proje", "x"])
+            (Path(d) / "x").mkdir()
+            self.assertEqual(_free_name(Path(d), "x").name, "x_2")
+
     def test_code_inside_a_sentence_has_the_letters_of_code_boxes(self):
         from PyQt6.QtWidgets import QApplication
         from code_chat.look import MONO

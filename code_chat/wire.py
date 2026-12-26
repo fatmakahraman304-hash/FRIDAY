@@ -24,6 +24,21 @@ def sees(name: str) -> bool:
     return bool(_SEES.search(name or "")) and "gpt-oss" not in (name or "").lower()      # "openai/gpt-oss" reads words only
 
 
+def model_name(name: str) -> tuple[str, str]:
+    """"NVIDIA (z-ai/glm-5.3)" → ("glm-5.3", "NVIDIA")"""
+    m = re.match(r"(.*?)\s*\((.+)\)$", name)
+    if m:
+        return m.group(2).rsplit("/", 1)[-1], m.group(1).replace("FREE ", "")
+    who, _space, what = name.partition(" ")
+    return (what, who) if what else (name, "")
+
+
+def called(name: str) -> str:
+    """How a model is named in a sentence: "gpt-oss-120b (cloudflare)"."""
+    what, who = model_name(name)
+    return f"{what} ({who})" if who else what
+
+
 def trouble(said: str) -> tuple[str, float]:
     """(why a model did not answer, in plain words; how many seconds the others should go before it)."""
     text = str(said)
@@ -43,6 +58,10 @@ def trouble(said: str) -> tuple[str, float]:
         return "ücretsiz sınırı doldu (429)", 600
     if code in ("500", "502", "503", "504", "529"):
         return f"sunucu şu an çok yoğun, biraz sonra yeniden dene ({code})", 300
+    if code == "413":
+        return "iş bu ücretsiz modele büyük geldi (413)", 1800
+    if "token sınırında kesildi" in low:
+        return "yanıtı yarıda kesildi", 0.0
     if "timed out" in low or "timeout" in low or "zaman aşımı" in low:
         return "süresinde yanıt gelmedi", 600
     if low.startswith("freellmapi programı kapalı"):

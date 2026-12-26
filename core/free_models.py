@@ -208,8 +208,8 @@ SMART = (
 )
 CODING = (
     ("freellmapi", "auto"),
+    ("cloudflare", "@cf/openai/gpt-oss-120b"),      # before Groq: the same model, and Groq's free 8,000 tokens a minute are over after two or three steps of code
     ("groq", "openai/gpt-oss-120b"),
-    ("cloudflare", "@cf/openai/gpt-oss-120b"),
     ("groq", "qwen/qwen3.8-27b"),
     ("aether", "minimax-m3-free"),
     ("openrouter", "openrouter/free"),

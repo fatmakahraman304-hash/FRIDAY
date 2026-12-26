@@ -43,6 +43,9 @@ SYSTEM = (
     "patlayacak bir belirsizlik varsa tek bir kısa soru sor ve bekle.\n"
     "- Yalnız istenen şeyi değiştir. Önce mevcut kodu incele, sonra küçük ve tam edit_file değişiklikleri yap; "
     "yeni dosya için write_file kullan. TODO, sahte veri, boş işlev bırakma.\n"
+    "- Kullanıcı yazılımcı olmayabilir. Türünü söylemeden bir program, araç ya da oyun istediyse çift tıklayınca açılan, düğmeli "
+    "bir pencere yap (Python'da tkinter; web istenmişse tek HTML dosyası); komut satırı programını yalnız istenirse yap. "
+    "Denerken pencereyi açık bırakma: işlevleri testle dene. Sonunda nasıl açılacağını tek cümleyle söyle.\n"
     "- Üç adımdan uzun işlerde plan aracıyla kısa plan yaz, bitenlerin başına [x] koyarak güncelle.\n"
     "- Kod değiştirdiysen run ile çalıştırıp dene; hata çıkarsa kök nedeni düzelt. Denemediğin şeye 'çalışıyor' deme.\n"
     "- Bir işlem reddedilirse aynısını yeniden deneme; kullanıcının ne istediğine göre başka yol öner.\n"
@@ -698,29 +701,34 @@ class Session:
                 self._forget_raw()
             agent._shrink(self.history)
             self._describe(brain, [brain, *pool])
-            self._state("Düşünüyor · " + brain.name)
+            self._state("Düşünüyor · " + wire.called(brain.name))
             try:
                 said, calls, raw = self._think(brain, [dict(h) for h in self.history])
             except agent.BrainError as exc:
                 wait = agent._retry_after(str(exc))
-                if "429" in str(exc) and (waited or not 0 < wait <= 20):
-                    self.usage.rest(brain.name, str(exc), min(max(wait, 600), 6 * 3600))
-                if "429" in str(exc) and 0 < wait <= 20 and not waited:
+                if "429" in str(exc) and (waited or not 0 < wait <= 30):
+                    self.usage.rest(brain.name, str(exc), min(max(wait, 60) if wait else 600, 6 * 3600))
+                if "429" in str(exc) and 0 < wait <= 30 and not waited:
                     waited = True
-                    self._state(f"{brain.name} kota bekliyor")
+                    self._state(f"{wire.called(brain.name)} · {wait:.0f} sn sıra bekliyor")
                     if self._stop.wait(wait + 1):
                         raise Stopped from None
                     continue
                 if not pool:
-                    raise RuntimeError(f"Hiçbir model yanıt vermedi. Son denenen: {brain.name}: {wire.trouble(exc)[0]}") from None
+                    raise RuntimeError(f"Hiçbir model yanıt vermedi. Son denenen: {wire.called(brain.name)}: {wire.trouble(exc)[0]}") from None
                 why, rest = wire.trouble(exc)
                 if rest and "429" not in str(exc):          # so the next message does not wait for it again
                     self.usage.rest(brain.name, why, rest)
                 if "freellmapi" in brain.name:
                     threading.Thread(target=wake_freellmapi, daemon=True, name="freellmapi").start()
                 old, brain, waited = brain, pool.pop(0), False
-                self._item("notice", text=f"{old.name} yanıt vermedi: {why}. {brain.name} ile sürüyor.")
+                gone = f"{wire.called(old.name)}: {why}."
+                before = self.items[-1] if self.items and self.items[-1].get("switch") else None
+                gone = f"{before['switch']} {gone}" if before else gone          # one after another: one line, not a heap of them
+                text = f"{gone} {wire.called(brain.name)} ile sürüyor."
+                self._update(before, text=text, switch=gone) if before else self._item("notice", text=text, switch=gone)
                 continue
+            waited = False
             self._last_brain = brain.name
             self._count(brain, said, calls)
             row = {"role": "assistant", "text": said, "calls": calls}

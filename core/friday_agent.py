@@ -607,6 +607,10 @@ def _retry_after(err: str) -> float:
     m = re.search(r"retry in ([\d.]+)s|retryDelay\"?:\s*\"?(\d+)", err)
     if m:
         return float(m.group(1) or m.group(2))
+    m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?", err)            # Groq: "7.66s", "1m2.5s", "450ms"
+    if m and any(m.groups()):
+        last = float(m.group(3) or 0) / (1000 if m.group(4) == "ms" else 1)
+        return max(1.0, int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + last)
     return 0.0
 
 
@@ -706,6 +710,8 @@ class OpenAIBrain:
             # 4096 cut a whole-file write_file in half ("length" → failed turn);
             # the large free models answer up to this comfortably.
             body["max_tokens"] = 16384
+        elif "@cf/" in self.model:
+            body["max_tokens"] = 16384          # left out, Cloudflare stops every answer at 256 tokens: no file fits in that
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         # NVIDIA GLM-5.3 zaman aşımı yaşadığında tek model 5 dakika bloke etmesin.
         nvidia_timeout = 22 if self.model == "z-ai/glm-5.3-flash" else (
@@ -723,6 +729,8 @@ class OpenAIBrain:
                 if code and not why:                         # the server's own short name for it ("model_not_allowed") says what to do; its sentences stay out
                     named = re.search(r'"(?:code|type)"\s*:\s*"([a-z][a-z_]{2,39})"', said)
                     why = f" ({named.group(1)})" if named else ""
+                wait = _retry_after(said)
+                why += f" (retry in {wait:.0f}s)" if wait else ""
                 raise BrainError(self.name + " API " + (
                     code.group(1) + why if code else "bağlantı hatası")) from None
             raise
