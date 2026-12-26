@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def main() -> int:
-    from core import hours, money, open_data, places
+    from core import around, hours, money, open_data
     from plugins import _map_route, network_check
     asked = {
         "hava": (lambda: open_data.weather("Lefkoşa"), "şu an"),
@@ -16,9 +16,9 @@ def main() -> int:
         "kur": (lambda: open_data.currency("sterlin", "TL"), "TRY"),
         "değişim": (lambda: money.moved("USD", "TRY", "ay"), "En yüksek"),
         "altın": (lambda: money.metal("çeyrek altın", 1), "çeyrek altın ≈"),
-        "yakında": (lambda: places.told("eczane", places.nearby("eczane", 35.12, 33.94), "Gazimağusa"), "uzakta"),
-        "nalbur": (lambda: places.told("nalbur", places.nearby("nalbur", 35.18, 33.36), "Lefkoşa"), "uzakta"),
-        "arazi": (lambda: places.ground_told(places.ground(35.28, 33.42), "Beşparmaklar"), "alçalıyor"),
+        "yakında": (lambda: around.told("eczane", around.nearby("eczane", 35.12, 33.94), "Gazimağusa"), "uzakta"),
+        "nalbur": (lambda: around.told("nalbur", around.nearby("nalbur", 35.18, 33.36), "Lefkoşa"), "uzakta"),
+        "arazi": (lambda: around.ground_told(around.ground(35.28, 33.42), "Beşparmaklar"), "alçalıyor"),
         "yol": (lambda: _map_route.start({"origin": "Gazimağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 45}), "gibi çık"),
         "hız": (lambda: network_check.speed_line(network_check._rate("down", 3), network_check._rate("up", 3)), "yükleme"),
     }

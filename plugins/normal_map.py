@@ -139,11 +139,11 @@ def _live(action, parameters, player):
 
 
 def _around(action, parameters, player):
-    from core import places
+    from core import around
     asked = str(parameters.get('place') or '').strip()
-    kind = places.kind_of(str(parameters.get('what') or '')) if action == 'near' else ''
+    kind = around.kind_of(str(parameters.get('what') or '')) if action == 'near' else ''
     if action == 'near' and not kind:
-        return 'Neyi arayayım? Örneğin: ' + ', '.join(v[0] for v in list(places.KINDS.values())[:14]) + '.'
+        return 'Neyi arayayım? Örneğin: ' + ', '.join(v[0] for v in list(around.KINDS.values())[:14]) + '.'
     if not asked:
         from core.open_data import home_city
         asked = home_city() if action == 'near' else ''
@@ -157,13 +157,13 @@ def _around(action, parameters, player):
     if action == 'ground':
         if callable(getattr(player, 'show_map_places', None)):
             player.show_map_places([spot])
-        return places.ground_told(places.ground(spot['lat'], spot['lon']), name)
+        return around.ground_told(around.ground(spot['lat'], spot['lon']), name)
     from core import outcome
-    rows = places.nearby(kind, spot['lat'], spot['lon'])
+    rows = around.nearby(kind, spot['lat'], spot['lon'])
     show = getattr(player, 'show_world_layer', None)
     if rows and callable(show):
         show('found', {**spot, 'lat': rows[0]['lat'], 'lon': rows[0]['lon']})
-    return outcome.untrusted('map', places.told(kind, rows, name)) if rows else places.told(kind, rows, name)
+    return outcome.untrusted('map', around.told(kind, rows, name)) if rows else around.told(kind, rows, name)
 
 
 def run(parameters, player=None, session_memory=None):

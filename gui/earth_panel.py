@@ -274,9 +274,9 @@ class EarthPanel(QWidget):
         state["due"] = time.monotonic() + (240 if wide else LAYERS[name][2])
 
         def work():
-            from core import places, world_live as live
+            from core import around, world_live as live
             try:
-                rows = live.quakes() if name == "quakes" else live.events() if name == "events" else places.last() if name == "found" else live.planes(spot["lat"], spot["lon"], wide)
+                rows = live.quakes() if name == "quakes" else live.events() if name == "events" else around.last() if name == "found" else live.planes(spot["lat"], spot["lon"], wide)
                 error = ""
             except Exception as exc:            # noqa: BLE001 - said on the page
                 rows, error = None, str(exc) if isinstance(exc, ConnectionError) else "Canlı veriye ulaşılamadı."

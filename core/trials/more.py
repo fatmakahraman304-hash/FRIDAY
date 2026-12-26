@@ -195,7 +195,7 @@ def _site_more(_tmp):
 
 @trial("places", "örnek harita yanıtları")
 def _places(_tmp):
-    from core import open_data, places
+    from core import around, open_data
     from plugins import normal_map as nm
     shown = []
 
@@ -206,12 +206,12 @@ def _places(_tmp):
         def show_map_places(self, rows):
             shown.append(rows[0]["name"])
     elements = [{"type": "node", "id": 1, "lat": 35.13, "lon": 33.95, "tags": {"name": "Uzak Nalbur"}}, {"type": "node", "id": 2, "lat": 35.121, "lon": 33.941, "tags": {"name": "Yakın Nalbur", "phone": "0392"}}]
-    with patch.object(nm, "find", lambda _p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), patch.object(places, "_ask", lambda _q: {"elements": elements}), \
+    with patch.object(nm, "find", lambda _p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), patch.object(around, "_ask", lambda _q: {"elements": elements}), \
             patch.object(open_data, "_get", lambda *_a, **_k: {"elevation": [90, 90, 90, 100, 100, 100, 110, 110, 110]}):
         said = use("normal_map", {"action": "near", "what": "nalbur", "place": "Mağusa"}, W())
         need(said.index("Yakın Nalbur") < said.index("Uzak Nalbur") and "found" in shown, f"yakındaki başta değil: {said}")
         need("güneye doğru alçalıyor" in use("normal_map", {"action": "ground", "place": "arsa"}, W()), "eğimin yönü yanlış")
-    need(len(places.last()) == 2, "küreye gidecek yerler saklanmadı")
+    need(len(around.last()) == 2, "küreye gidecek yerler saklanmadı")
     return True, "en yakın nalburu buldu ve küreye koydu; arsanın yüksekliğini ve eğim yönünü söyledi"
 
 

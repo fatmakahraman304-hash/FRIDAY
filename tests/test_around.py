@@ -1,9 +1,9 @@
-"""core/places.py, the way with stops, a watched price's past, the bulb's own scenes."""
+"""core/around.py, the way with stops, a watched price's past, the bulb's own scenes."""
 import time
 import unittest
 from unittest import mock
 
-from core import open_data, page_watch, places
+from core import around, open_data, page_watch
 from plugins import _map_route as mr
 from plugins import normal_map, wiz_light
 
@@ -16,7 +16,7 @@ class Places(unittest.TestCase):
     def test_words(self):
         for said, want in {"eczane": "eczane", "en yakın eczaneye": "eczane", "benzinci": "benzin", "petrol": "benzin", "yapı market": "nalbur", "hırdavatçı": "nalbur", "ATM": "atm", "diş hekimi": "dis", "ozalitçi": "baski",
                            "kahve içecek yer": "kafe", "uzay üssü": ""}.items():
-            self.assertEqual(places.kind_of(said), want, said)
+            self.assertEqual(around.kind_of(said), want, said)
 
     def test_nearest_first_once_each_and_wider_when_empty(self):
         asked = []
@@ -24,20 +24,20 @@ class Places(unittest.TestCase):
         def ask(query):
             asked.append(query)
             return {"elements": [] if len(asked) == 1 else [node(1, 35.13, 33.95, name="Uzak"), node(2, 35.121, 33.941, name="Yakın", opening_hours="08:00-19:00", phone="0392 1"), node(3, 35.121, 33.941, name="Yakın"), {"type": "way", "id": 4}]}
-        with mock.patch.object(places, "_ask", ask):
-            rows = places.nearby("eczane", 35.12, 33.94)
+        with mock.patch.object(around, "_ask", ask):
+            rows = around.nearby("eczane", 35.12, 33.94)
         self.assertEqual([r["title"] for r in rows], ["Yakın", "Uzak"])
         self.assertIn("around:15000", asked[1])
-        self.assertEqual(places.last()[0]["title"], "Yakın")
-        said = places.told("eczane", rows, "Mağusa")
+        self.assertEqual(around.last()[0]["title"], "Yakın")
+        said = around.told("eczane", rows, "Mağusa")
         for part in ("saat: 08:00-19:00", "tel: 0392 1", "Nöbetçi", "kuş uçuşu"):
             self.assertIn(part, said)
-        self.assertIn("kayıtlı eczane yok", places.told("eczane", [], "Mağusa"))
+        self.assertIn("kayıtlı eczane yok", around.told("eczane", [], "Mağusa"))
 
     def test_through_the_tool(self):
         shown = []
         player = mock.Mock(show_world_layer=lambda n, s: shown.append((n, round(s["lat"], 3))))
-        with mock.patch.object(normal_map, "find", lambda p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), mock.patch.object(places, "_ask", lambda _q: {"elements": [node(2, 35.121, 33.941, name="Yakın")]}):
+        with mock.patch.object(normal_map, "find", lambda p: [{"name": "Gazimağusa, Kıbrıs", "lat": 35.12, "lon": 33.94, "zoom": 12}]), mock.patch.object(around, "_ask", lambda _q: {"elements": [node(2, 35.121, 33.941, name="Yakın")]}):
             said = normal_map.run({"action": "near", "what": "benzinci", "place": "Mağusa"}, player)
         self.assertIn("en yakın benzin istasyonu", said)
         self.assertEqual(shown, [("found", 35.121)])
@@ -49,14 +49,14 @@ class Places(unittest.TestCase):
             # nine points, south to north then west to east: rises 10 m per 100 m to the north
             return {"elevation": [90, 90, 90, 100, 100, 100, 110, 110, 110]}
         with mock.patch.object(open_data, "_get", heights):
-            g = places.ground(35, 33)
+            g = around.ground(35, 33)
         self.assertAlmostEqual(g["slope"], 10)
         self.assertAlmostEqual(g["falls"], 180)
-        said = places.ground_told(g, "Arsa")
+        said = around.ground_told(g, "Arsa")
         self.assertIn("güneye doğru alçalıyor, ortalama %10", said)
         self.assertIn("Güneşe bakan", said)
         with mock.patch.object(open_data, "_get", lambda *_a, **_k: {"elevation": [5] * 9}):
-            self.assertIn("neredeyse düz", places.ground_told(places.ground(35, 33), "Arsa"))
+            self.assertIn("neredeyse düz", around.ground_told(around.ground(35, 33), "Arsa"))
 
 
 class Trip(unittest.TestCase):

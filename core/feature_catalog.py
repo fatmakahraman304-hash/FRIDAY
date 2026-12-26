@@ -284,7 +284,7 @@ CATALOG = [
     ("Q", "Dünya ve harita", [
         ("Küre: hologram, uydu, sokak haritası; yer arama ve kayıtlı yerler", ["tool:normal_map/open", "tool:normal_map/place", "code:gui/earth_panel.py:EarthPanel"]),
         ("İki yer arasındaki yol: kaç km, kaç saat; araba, yürüyüş, bisiklet", ["tool:normal_map/route", "code:plugins/_map_route.py:start"]),
-        ("Yakındaki eczane, benzinci, nalbur, ATM… uzaklığı, saati, telefonuyla; arsanın rakımı ve eğim yönü", ["tool:normal_map/near", "tool:normal_map/ground", "code:core/places.py:nearby", "code:core/places.py:ground"]),
+        ("Yakındaki eczane, benzinci, nalbur, ATM… uzaklığı, saati, telefonuyla; arsanın rakımı ve eğim yönü", ["tool:normal_map/near", "tool:normal_map/ground", "code:core/around.py:nearby", "code:core/around.py:ground"]),
         ("Yolculuk planı: uğrak yerleri, kaçta çıkmalı, yakıt", ["tool:normal_map/route", "code:plugins/_map_route.py:_plan"]),
         ("Depremler, uçaklar, yangın ve fırtınalar canlı", ["tool:normal_map/quakes", "tool:normal_map/planes", "tool:normal_map/events", "code:core/world_live.py:planes"]),
     ]),
