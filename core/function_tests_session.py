@@ -365,8 +365,8 @@ def t_face():
             image.fill(0)
             p = QPainter(image)
             try:
-                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=1.0)
-                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=2.0)
+                face.paint(p, 160, 140, 270, mouth=mouth, open_=open_, t=1.0)
+                face.paint(p, 160, 140, 270, mouth=mouth, open_=open_, t=2.0)
             finally:
                 p.end()
             seen.append(bytes(image.constBits().asarray(image.sizeInBytes())))
