@@ -95,12 +95,6 @@ def main():
             raise RuntimeError("WebGL framebuffer unavailable")
         data = base64.b64decode(value.split(",", 1)[1])
         (out / (name + ".png")).write_bytes(data)
-        if name[0] in "1567" and sys.platform != "win32":
-            import io
-            from PIL import Image
-            b = io.BytesIO()
-            Image.open(io.BytesIO(data)).convert("RGB").resize((760, 515)).save(b, "JPEG", quality=62)
-            print("PICTURE", name, base64.b64encode(b.getvalue()).decode())
         image = QImage.fromData(data).convertToFormat(QImage.Format.Format_RGBA8888)
         bits = image.bits(); bits.setsize(image.sizeInBytes())
         pixels = np.frombuffer(bits, np.uint8).reshape(image.height(), image.width(), 4)[:, :, :3]
