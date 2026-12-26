@@ -89,7 +89,7 @@
     return first !== null && first !== undefined && first < today && first >= Date.UTC(1999, 0, 4) ? iso(first) : null;
   }
   function moved(js, base, target) {
-    const line = Object.entries(js.rates || {}).sort(([a], [b]) => a < b ? -1 : 1).filter(([, v]) => target in v).map(([d, v]) => [d, v[target]]);
+    const line = Object.entries(js.rates || {}).sort(([a], [b]) => a < b ? -1 : 1).filter(([, v]) => v && typeof v === 'object' && Number.isFinite(v[target])).map(([d, v]) => [d, v[target]]);
     if (line.length < 2) return 'Bu aralık için kur bulunamadı.';
     const [d0, a] = line[0], [d1, b] = line[line.length - 1], change = (b / a - 1) * 100, say = v => v >= 1 ? money(v) : v.toFixed(4).replace('.', ','), dmy = d => `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
     const top = line.reduce((x, y) => y[1] > x[1] ? y : x), low = line.reduce((x, y) => y[1] < x[1] ? y : x);
