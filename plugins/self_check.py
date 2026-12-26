@@ -47,10 +47,10 @@ OK, WARN, FAIL, SKIP = "✅", "⚠️", "❌", "⏭"
 
 
 def check_model():
-    from core import gemini
-    from memory.config_manager import get_gemini_key, get_sidecar_provider
+    from core import brains, gemini
+    from memory.config_manager import get_gemini_key
     key = get_gemini_key() or os.environ.get("GEMINI_API_KEY", "")
-    if not key and not get_sidecar_provider():
+    if not key and not brains.specs("fast"):
         return FAIL, "Yapay zekâ anahtarı yok", "FRIDAY'ı yeniden aç: açılışta Gemini anahtarı ekranı gelir (anahtar: aistudio.google.com)."
     t0 = time.monotonic()
     text = gemini.text("Reply with the single word: OK", tier=gemini.FAST, key=key)

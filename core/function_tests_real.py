@@ -22,7 +22,6 @@ from core.swallowed import note as _swallowed
 
 import json
 import re
-import os
 import shutil
 import sys
 import subprocess
@@ -32,8 +31,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core.function_tests import (DESK, FAIL, OK, ROOT, SKIP, WARN, WINDOWS, _offline, _player, _r, _work_dir,
-                                 activity_fail, call, judge, NO_NET)
+from core.function_tests import (DESK, FAIL, OK, ROOT, SKIP, WARN, WINDOWS, _offline, _player, _r, activity_fail, call, judge, NO_NET)
 
 AUDIT_NS = "system_audit"
 LONG = threading.Lock()                 # the coding agent does one job at a time
@@ -1013,18 +1011,6 @@ def t_voice_roundtrip():
 def t_voice_engines():
     """FRIDAY's own speaking voice and its two voices are reachable."""
     from memory import config_manager as cm
-    mode = ""
-    try:
-        mode = str(cm.get_provider_mode() or "")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    if mode == "pipeline":
-        try:
-            from core.tts import create_tts_player
-            create_tts_player(cm.get_pipeline() or {})
-        except Exception as exc:
-            return _r(FAIL, f"Konuşma motoru (TTS) kurulamadı: {str(exc)[:100]}")
-        return _r(OK, "Ayrı konuşma motoru (TTS) hazır")
     return _r(OK, f"Konuşma ve dinleme Gemini Live ile yapılıyor (FRIDAY sesi: {cm.FRIDAY_VOICE}, JARVIS: {cm.JARVIS_VOICE})")
 
 

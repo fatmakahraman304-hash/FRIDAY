@@ -3,7 +3,7 @@ import json
 from core import studio_utilities as utilities
 
 PLUGIN = {
-    "name": "studio_utilities", "tier": "core",
+    "name": "studio_utilities",
     "description": (
         "Yerel, salt okunur kesin hesaplar. operation ve arguments (JSON nesnesi) ver. "
         "convert {value,source,target} (m, cm, ft, in, m2, ha, donum = 1000 m² Türkiye, kibris_donumu = 1337,8 m², kg, ton, kn, tf, kpa, mpa, kgf/cm2, l, m3, c/f, km/h; kullanıcı 'dönüm' deyip ülkeyi söylemediyse ikisini de ver); portions {items:[{name,amount,unit}],old,new}; "

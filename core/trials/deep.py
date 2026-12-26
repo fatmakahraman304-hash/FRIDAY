@@ -599,33 +599,47 @@ def _microphone(_tmp):
     return True, "ses gelince ölçtü; gelmeyince mikrofon kapalı olabilir dedi"
 
 
-@trial("kokoro", "sahte Kokoro sunucusu")
-def _kokoro(_tmp):
-    from providers import tts_kokoro as k
-    pcm = b"\x01\x00" * 12000
-
-    async def every(gen):
-        return b"".join([p async for p in gen])
-    with server(lambda *_a: (200, pcm, "audio/pcm")) as (url, seen):
-        tts = k.KokoroTTS({"base_url": url, "voice_id": "af_heart"})
-        got = asyncio.run(every(tts.speak("Merhaba patron.")))
-    need(got == pcm and json.loads(seen[0][2])["input"] == "Merhaba patron.", "Kokoro'dan gelen ses eksik")
-    return True, "cümle gitti, gelen ses eksiksiz hoparlöre hazır"
-
-
 @trial("jarvis_brain", "sahte model")
 def _jarvis_brain(_tmp):
-    from core import debate as d, free_models, nvidia_account
+    from core import brains, debate as d, nvidia_account
     asked = []
     chat = lambda base, _key, model, msgs: asked.append(model) or (_ for _ in ()).throw(d.BrainError("dolu")) if model == "a" else "çelik"     # noqa: E731
     with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(d, "_openai_chat", chat), \
-            patch.object(free_models, "specs", lambda *_a: [("v", "a", "http://x", "k"), ("v", "b", "http://x", "k")]):
+            patch.object(brains, "specs", lambda *_a: [("v", "a", "http://x", "k"), ("v", "b", "http://x", "k")]):
         brain = d.jarvis_brain()
         need(brain and brain.reply("sen JARVIS'sin", "Ahşap mı çelik mi?") == "çelik", "JARVIS cevap vermedi")
     need(asked == ["a"], "dolu modelden sonra ikincisine geçmedi")
-    with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(free_models, "specs", lambda *_a: []):
+    with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(brains, "specs", lambda *_a: []):
         need(getattr(d.jarvis_brain(), "stand_in", False), "ücretsiz model yokken yedek devreye girmedi")
     return True, "ücretsiz modelle konuştu, dolunca ikinciye, hiç yoksa yedeğe geçti"
+
+
+@trial("jarvis_sound", "sahte ses servisi")
+def _jarvis_sound(_tmp):
+    """JARVIS's voice: the sentence goes out, the sound comes back whole; a broken answer is not played."""
+    import base64
+    import io
+    import wave
+
+    from core import tts_gemini as tg
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(24000), f.writeframes(b"\x01\x00" * 6000)
+    whole = {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(wav.getvalue()).decode()}]}]}
+
+    async def every(gen):
+        return b"".join([p async for p in gen])
+    with server(lambda *_a: (200, whole)) as (url, seen):
+        with patch.object(tg, "URL", url):
+            got = asyncio.run(every(tg.GeminiTTS({"api_key": "deneme"}).speak("Katılmıyorum patron.", "Charon")))
+    need(len(got) == 12000 and "Katılmıyorum" in json.dumps(json.loads(seen[0][2]), ensure_ascii=False), "ses eksik ya da cümle gitmedi")
+    try:
+        tg._decode_audio({"yok": 1})
+        broken = True
+    except RuntimeError:
+        broken = False
+    need(not broken, "bozuk ses cevabı kabul edildi")
+    return True, "cümle gitti, ses eksiksiz geldi; bozuk cevap çalınmadı"
 
 
 # ── the screen and web agents, started the way the user starts them ──────────

@@ -22,7 +22,6 @@ from code_chat.settings import CONTEXTS, STYLES
 SECTIONS = (("genel", "Genel"), ("kisisel", "Kişiselleştirme"), ("modeller", "Modeller"), ("limitler", "Kullanım ve limitler"), ("baglam", "Bağlam"),
             ("izinler", "İzinler"), ("github", "GitHub"), ("eklentiler", "Eklentiler"), ("baglantilar", "Bağlantılar"), ("veri", "Veri ve gizlilik"),
             ("kisayollar", "Kısayollar"), ("hakkinda", "Hakkında"))
-PAID = ("OpenAI", "Anthropic")
 
 
 def number(n: int) -> str:
@@ -289,7 +288,7 @@ class SettingsPage(QWidget):
             rests = (f" · {engine.wire.trouble(r['why'])[0]}; {_left(r['until'])} sonra yeniden sıraya girer" if r else "")
             s = Switch(n not in off, what)
             s.toggled.connect(lambda on, n=n: self.settings.set(off=sorted(set(self.settings["off"]) - {n} if on else set(self.settings["off"]) | {n})))
-            plain, holder = who + (" · ücretli" if n.startswith(PAID) else "") + (" · resim görür" if engine.wire.sees(n) else ""), []
+            plain, holder = who + (" · resim görür" if engine.wire.sees(n) else ""), []
             t = self.press("Dene", lambda n=n, h=holder: self._try(n, *h), "quiet")
             holder += [self.row(what, plain + rests, [t, s]), t, plain]
         self.head("Anahtarlar")

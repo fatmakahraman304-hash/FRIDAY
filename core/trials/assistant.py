@@ -34,10 +34,9 @@ def _capabilities(_tmp):
 
 def _local_model(url):
     """FRIDAY's model ladder set to one address on this computer (the trial's own server)."""
-    from core import gemini
-    from memory import config_manager as cm
-    cm.save_providers(creds={"openai_compat@freellmapi": {"api_key": "deneme-anahtari", "base_url": url}}, free_multi=True)
-    gemini._prov_cache = (0, "", False)
+    from core import brains, freellmapi
+    brains.save("freellmapi", api_key="deneme-anahtari")
+    freellmapi.base_url = lambda _v="": url
 
 
 @trial("brain_text", "sahte model")
@@ -60,6 +59,44 @@ def _brain_text(_tmp):
     need(any("Kiremit rengi" in json.dumps(json.loads(a), ensure_ascii=False) for a in asked), "soru modele aynen gitmedi")
     need(data == {"şehir": "Ankara"}, f"JSON cevap okunamadı: {data}")
     return True, "soru modele ulaştı, cevap ve JSON veri geri geldi"
+
+
+@trial("brains_line", "sahte servisler")
+def _brains_line(_tmp):
+    """The line of brains: the first one is asked first, a full one hands over to the next and rests, a switched-off one is not asked,
+    the order can be changed, a tool call comes back as data and a refused key is said without showing it."""
+    from core import brains, gemini
+    asked = []
+
+    def answer(_m, _path, body, h):
+        said = json.loads(body)
+        who = str({k.lower(): v for k, v in h.items()}.get("authorization", "")).split()[-1]
+        asked.append(who)
+        if who == "dolu":
+            return 429, {"error": {"message": "limit"}}
+        if who == "gizli-anahtar":
+            return 401, {"error": {"message": "bad key gizli-anahtar"}}
+        call = [{"id": "1", "function": {"name": "ara", "arguments": '{"q": "beton"}'}}] if said.get("tools") else None
+        return 200, {"choices": [{"message": {"content": "tamam", "tool_calls": call}}], "usage": {"total_tokens": 5}}
+    with server(answer) as (url, _seen), patch.object(brains, "base", lambda s: url), patch.object(gemini, "_cooldown", {}):
+        brains.save("groq", api_key="dolu")
+        brains.save("openrouter", api_key="iyi")
+        need([s[0] for s in brains.specs("fast")][-1] == "openrouter", f"sıra yanlış: {brains.specs('fast')}")
+        need(gemini.text("selam") == "tamam" and asked[0] == "dolu" and asked[-1] == "iyi", f"sıradaki devralmadı: {asked}")
+        asked.clear()
+        gemini.text("selam")
+        need(asked == ["iyi"], f"dolu servis dinlendirilmedi: {asked}")
+        brains.save("groq", off=True)
+        need({s[0] for s in brains.specs("smart")} == {"openrouter"}, "kapatılan servis hâlâ sırada")
+        brains.save("groq", off=False, api_key="gizli-anahtar")
+        brains.move("openrouter", -9)
+        need(brains.order()[0] == "openrouter" and brains.specs("fast")[0][0] == "openrouter", "öne alınmadı")
+        text, calls = brains.complete(brains.specs("fast")[0], [{"role": "user", "content": "x"}], tools=brains.to_tools([{"name": "ara", "parameters": {"type": "OBJECT", "properties": {"q": {"type": "STRING"}}}}]))
+        need(calls and calls[0].name == "ara" and calls[0].args == {"q": "beton"}, f"araç çağrısı okunamadı: {calls}")
+        ok, said = brains.check("groq")
+        need(not ok and "kabul edilmedi" in said and "gizli" not in said, f"reddedilen anahtar: {said}")
+        need(brains.check("openrouter")[0] and brains.used_today("openrouter")["requests"] >= 3, "çalışan servis çalışmıyor göründü ya da sayılmadı")
+    return True, "dolunca sıradaki devraldı, dolu olan dinlendi, kapatılan sorulmadı, sıra değişti, reddedilen anahtar gösterilmeden söylendi"
 
 
 @trial("memory")

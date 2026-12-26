@@ -196,10 +196,6 @@ class ProtectedSettings(unittest.TestCase):
         from core import gemini
         with patch.object(gemini, '_KEY_FILE', self.path), patch.object(gemini, '_cached_key', None):
             self.assertEqual(gemini.api_key(refresh=True), self.primary['gemini_api_key'])
-        from dashboard import server, devices
-        with patch.object(server, 'BASE_DIR', self.root.parent), patch.object(config, 'read_config',
-                wraps=lambda path=None: storage.read_settings(self.path)):
-            self.assertEqual(server._get_gemini_key(), self.primary['gemini_api_key'])
 
 
 @unittest.skipUnless(os.name == 'nt', 'Real Windows DPAPI/current profile required')

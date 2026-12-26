@@ -197,7 +197,6 @@ class PhoneHud(unittest.TestCase):
         stark = (root / "web" / "stark.js").read_text(encoding="utf-8")
         app = (root / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn("window.FRIDAY_HUD={card,drop}", stark)
-        self.assertEqual(stark, (root / "dashboard" / "static" / "stark.js").read_text(encoding="utf-8"))
         self.assertIn("hudCard(fc.name, fc.args, 'start', null, fc.id);", app)
         self.assertIn("hudCard(fc.name, fc.args, 'end', result, fc.id);", app)
         for hidden in ("remember:", "forget:", "search_memory:"):
@@ -214,10 +213,8 @@ class HologramPanels(unittest.TestCase):
 
     def test_every_floating_panel_is_drawn_as_a_hologram(self):
         from gui import overlays
-        from gui.providers_panel import ProvidersOverlay
         for cls in (overlays.SetupOverlay, overlays.PluginManagerOverlay,
-                    overlays.AudioDeviceOverlay, overlays.MemoryOverlay, overlays.PluginSettingsOverlay,
-                    overlays.RemoteKeyOverlay, ProvidersOverlay):
+                    overlays.AudioDeviceOverlay, overlays.MemoryOverlay, overlays.PluginSettingsOverlay):
             self.assertIs(cls.__mro__[1], overlays.HudFramed, cls.__name__)
         banner = overlays.ConfirmBanner("Yeniden başlatılsın mı?", "Açık programlar kapanacak.")
         banner.resize(430, 200)
@@ -280,12 +277,3 @@ class Coverage(unittest.TestCase):
         q = hc.card_for("quiet_mode", {"action": "on", "minutes": 30}, "end", "ok", "q")
         self.assertEqual((q["id"], q["value"], q["detail"]), ("quiet", "AÇIK", "30 dk"))
         self.assertEqual(hc.card_for("protocol", {"name": "film modu"}, "start", call_id="p")["title"], "PROTOKOL")
-
-    def test_phone_remote_receives_desktop_cards(self):
-        root = Path(__file__).resolve().parent.parent
-        app = (root / "dashboard" / "static" / "app.html").read_text(encoding="utf-8")
-        self.assertIn("m.type === 'hud' && window.FRIDAY_HUD", app)
-        main = (root / "main.py").read_text(encoding="utf-8")
-        self.assertIn('msg = {"type": "hud", "card": dict(card)}', main)
-        doc = (root / "docs" / "hud-analizi.md").read_text(encoding="utf-8")
-        self.assertNotIn("KARARSIZ", doc)

@@ -1,4 +1,4 @@
-"""Regression tests for local state and Linux dashboard configuration."""
+"""Regression tests for local state."""
 import contextlib
 import io
 from pathlib import Path
@@ -78,22 +78,3 @@ class LocalStateTests(unittest.TestCase):
         )
         self.assertEqual(set(paths), set(ignored.splitlines()))
 
-
-class FirewallTests(unittest.TestCase):
-    def test_ufw_opens_each_dashboard_port(self):
-        from dashboard import server
-
-        def command(args, **kwargs):
-            if args == ["ufw", "status"]:
-                return subprocess.CompletedProcess(args, 0, "Status: active\n")
-            return subprocess.CompletedProcess(args, 0, b"")
-
-        with patch("sys.platform", "linux"), patch(
-            "subprocess.run", side_effect=command
-        ) as run, contextlib.redirect_stdout(io.StringIO()):
-            server._ensure_network_access(8000, 8001)
-        self.assertEqual([call.args[0] for call in run.call_args_list], [
-            ["ufw", "status"],
-            ["pkexec", "ufw", "allow", "8000/tcp"],
-            ["pkexec", "ufw", "allow", "8001/tcp"],
-        ])

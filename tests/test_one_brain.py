@@ -117,9 +117,7 @@ class OneBrain(unittest.TestCase):
                      "isActive() ? 10000 : 45000", "isActive() ? 60000 : 150000"):
             self.assertIn(part, app)
 
-    def test_pipeline_context_turn_does_not_answer(self):
-        src = (ROOT / "providers/engine_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn("if not turn_complete:\n            return", src)
+    def test_other_devices_reach_the_session(self):
         main = (ROOT / "main.py").read_text(encoding="utf-8")
         self.assertIn("sync_hub.on_remote_turns(_on_remote_turns)", main)
         self.assertIn("sync_hub.on_device_event(_on_device)", main)
@@ -139,11 +137,6 @@ class Hygiene(unittest.TestCase):
     def test_known_devices_live_with_user_data_not_in_the_program(self):
         self.assertFalse((ROOT / "config/known_devices.json").exists())
         self.assertIn("/config/known_devices.json", (ROOT / ".gitignore").read_text(encoding="utf-8"))
-
-    def test_background_broadcasts_are_kept_alive(self):
-        server = (ROOT / "dashboard/server.py").read_text(encoding="utf-8")
-        self.assertNotIn("asyncio.create_task(self.broadcast(", server)
-        self.assertIn("_BACKGROUND.add(task)", server)
 
     def test_direct_pushes_to_main_run_the_acceptance_suites(self):
         for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "sync-reliability.yml"):

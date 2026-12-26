@@ -1,13 +1,10 @@
 """Trials: hearing and speaking. Microphone, speaker and downloaded voices are stand-ins; the code between is real."""
 from __future__ import annotations
 
-import asyncio
-import io
 import json
 import sys
 import time
 import types
-import wave
 
 from core.trials import need, trial
 from core.trials._kit import patch, use
@@ -292,85 +289,6 @@ def _snap(_tmp):
     return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı; toplantıda bir tanesi değil, ikisi uyandırdı"
 
 
-@trial("whisper", "sahte ses modeli")
-def _whisper(_tmp):
-    import numpy as np
-    seen = {}
-
-    class Model:
-        def __init__(self, name, **k):
-            seen["model"] = name
-
-        def transcribe(self, audio, **k):
-            seen.update(n=len(audio), **k)
-            return [types.SimpleNamespace(text="Merhaba"), types.SimpleNamespace(text="FRIDAY")], None
-    fake = types.ModuleType("faster_whisper")
-    fake.WhisperModel = Model
-    with patch.dict(sys.modules, {"faster_whisper": fake}):
-        from core.stt import WhisperSTT
-        text = WhisperSTT("base", "tr").transcribe(np.zeros(16000, "float32"))
-    need(text == "Merhaba FRIDAY" and seen["language"] == "tr" and seen["n"] == 16000, f"yazıya dökülmedi: {text!r} {seen}")
-    return True, "ses yazıya döküldü, dil Türkçe olarak iletildi"
-
-
-async def _all(gen):
-    return b"".join([p async for p in gen])
-
-
-@trial("tts_engines", "sahte ses motorları")
-def _tts(tmp):
-    """Piper, ElevenLabs and the system voice each turn a sentence into sound for the speaker."""
-    from providers import tts_elevenlabs as el
-    from providers import tts_piper as pp
-    from providers import tts_system as ts
-    done = []
-    pcm = _tone(seconds=0.5, rate=22050).tobytes()
-    # Piper
-    said = []
-    fake = types.ModuleType("piper")
-    voice = types.SimpleNamespace(config=types.SimpleNamespace(sample_rate=22050),
-                                  synthesize=lambda s, *_a: said.append(s) or [types.SimpleNamespace(audio_int16_bytes=pcm)])
-    fake.PiperVoice = types.SimpleNamespace(load=lambda _p: voice)
-    fake.SynthesisConfig = lambda **_k: None
-    (tmp / "tr_TR-deneme-medium.onnx").write_bytes(b"x")
-    with patch.dict(sys.modules, {"piper": fake}), patch.object(pp, "_VOICE_DIR", tmp):
-        out = asyncio.run(_all(pp.PiperTTS({"voice": "tr_TR-deneme-medium"}).speak("Merhaba patron.", language="tr")))
-    need(said and len(out) > 20000, "Piper ses üretmedi")
-    done.append("Piper")
-    # ElevenLabs: its server is a stand-in on this computer
-    from core.trials._kit import server
-
-    def answer(m, path, _b, h):
-        if h.get("xi-api-key") != "deneme-anahtari":
-            return 401, {"detail": "no key"}
-        if m == "GET":
-            return 200, {"voices": [{"voice_id": "a" * 20, "name": "Stok", "category": "premade"}]}
-        return 200, pcm, "audio/pcm"
-    with server(answer) as (url, seen):
-        engine = el.ElevenLabsTTS({"api_key": "deneme-anahtari", "voice_id": "a" * 20})
-        engine.base = url
-        with patch.object(el, "API", url):
-            out = asyncio.run(_all(engine.speak("Merhaba patron.")))
-    need(any("Merhaba patron" in json.loads(b)["text"] for m, _p, b, _h in seen if m == "POST") and out, "ElevenLabs'e cümle gitmedi")
-    done.append("ElevenLabs")
-    # the computer's own voice
-    wav = io.BytesIO()
-    with wave.open(wav, "wb") as f:
-        f.setnchannels(1), f.setsampwidth(2), f.setframerate(22050), f.writeframes(pcm)
-
-    def speak(_self, text_file, wav_file):
-        need("Merhaba patron" in open(text_file, encoding="utf-8").read(), "sistem sesine cümle gitmedi")
-        open(wav_file, "wb").write(wav.getvalue())
-    with patch.multiple(ts.SystemTTS, _windows=speak, _linux=speak, _macos=speak):
-        out = asyncio.run(_all(ts.SystemTTS({}).speak("Merhaba patron.")))
-    need(len(out) > 20000, "sistem sesi üretilmedi")
-    done.append("sistem sesi")
-    # Kokoro: the pieces it hands to the speaker
-    from providers import tts_kokoro
-    need(hasattr(tts_kokoro, "KokoroTTS"), "Kokoro yok")
-    return True, ", ".join(done) + ": cümle sese dönüştü"
-
-
 @trial("voice_session", "sahte Gemini Live")
 def _voice_session(_tmp):
     """The live session's own set-up is built from the installed tools (no window, no microphone, no network)."""
@@ -384,10 +302,9 @@ def _voice_session(_tmp):
     cls = next(n for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name == "FridayLive")
     have = {m.name for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
     need({"_build_config", "_execute_tool"} <= have, f"canlı oturum parçaları eksik: {sorted(have)[:5]}")
-    from providers.schema import strip_meta
     from google.genai import types as gt
-    tool = gt.Tool(function_declarations=strip_meta([{k: v for k, v in d.items() if k in ("name", "description", "parameters")}
-                                                     for d in acts.get_tool_declarations() + plugs.get_tool_declarations()]))
+    tool = gt.Tool(function_declarations=[{k: v for k, v in d.items() if k in ("name", "description", "parameters")}
+                                                     for d in acts.get_tool_declarations() + plugs.get_tool_declarations()])
     need(len(tool.function_declarations) == len(names), "Gemini araç listesini kabul etmedi")
     return True, f"{len(names)} araç Gemini Live biçimine çevrildi"
 

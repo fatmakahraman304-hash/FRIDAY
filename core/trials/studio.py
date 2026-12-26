@@ -303,22 +303,6 @@ def _holo_scan(tmp):
     return True, "ilk servis veremeyince ikincisi verdi; model dosyası geri okundu"
 
 
-@trial("hands")
-def _hands(_tmp):
-    from core import hand_pose as hp
-    s = hp.PointSelect(0.8)
-    out = [s.feed(2, t) for t in (0.0, 0.4, 0.9, 1.0)]
-    need([o[-1] for o in out] == [-1, -1, 2, -1], f"parmakla seçme: {out}")
-    hand = [(0.5, 0.9)] + [(0.3 + 0.1 * f, 0.6 - 0.1 * j) for f in range(5) for j in range(4)]
-    shut = list(hand)
-    for f in (2, 3, 4):                                       # the other three fingers folded into the palm
-        for j, y in enumerate((0.6, 0.55, 0.65, 0.7)):
-            shut[1 + 4 * f + j] = (0.3 + 0.1 * f, y)
-    need(hp.pose(hand) == "open" and hp.pose(shut) == "point", f"el hareketi: {hp.pose(hand)} / {hp.pose(shut)}")
-    need(hp.pose([(0, 0)] * 5) == "", "eksik el algılaması hareket sayıldı")
-    return True, "parmağı 0,8 saniye tutunca bir kez seçti"
-
-
 @trial("video_player", "sahte oynatıcı")
 def _player(_tmp):
     st = {"kind": "video", "paused": False, "position": 30.0, "duration": 100.0}

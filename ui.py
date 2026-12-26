@@ -1,25 +1,16 @@
 """ui.py — the entry point to the HUD.
 
-The implementation lives in the gui/ package. This file keeps
-FridayUI — the object main.py builds and every plugin receives as `player` —
-and re-exports every name ui.py has ever defined, so `from ui import X`
-written against an older version still finds X here.
+The implementation lives in the gui/ package; this file holds FridayUI, the
+object main.py builds and every plugin receives as `player`.
 """
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
-import math
 import os
-import platform
-import random
-import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
-import psutil
 
 # Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
@@ -27,21 +18,7 @@ os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 from PyQt6.QtCore import QCoreApplication, Qt, QTimer
 from PyQt6.QtWidgets import QApplication
 
-from gui import hud as _gui_hud
-from gui import metrics as _gui_metrics
-from gui import overlays as _gui_overlays
-from gui import theme as _gui_theme
-from gui import widgets as _gui_widgets
-from gui import window as _gui_window
 from gui.window import MainWindow
-
-# Compatibility: every top-level name the old single-file ui.py had.
-for _mod in (_gui_theme, _gui_metrics, _gui_hud, _gui_widgets, _gui_overlays,
-             _gui_window):
-    for _name, _value in vars(_mod).items():
-        if not _name.startswith("__") and _name not in globals():
-            globals()[_name] = _value
-del _mod, _name, _value
 
 
 class _RootShim:

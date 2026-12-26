@@ -4,11 +4,8 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
-import math
 import os
 import platform
-import random
 import subprocess
 import sys
 import threading
@@ -18,27 +15,23 @@ from pathlib import Path
 import psutil
 
 from PyQt6.QtCore import (
-    QEvent, QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
+    QEvent, QRectF, QSizeF, Qt, QTimer,
     QUrl, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPalette, QPen, QPixmap, QRadialGradient, QShortcut,
+    QColor, QFont,
+    QKeySequence, QPalette, QPixmap, QShortcut,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QGridLayout, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from core.turkish import upper
 from gui.theme import (
-    API_FILE,
     APP_PROTOCOL,
-    APP_VERSION,
     C,
     CONFIG_DIR,
     HAVE_VIDEO,
@@ -47,11 +40,9 @@ from gui.theme import (
     QMediaPlayer,
     _DEFAULT_H,
     _DEFAULT_W,
-    _LEFT_W,
     _MIN_H,
     _MIN_W,
     _OS,
-    _RIGHT_W,
     _read_full_config,
     core_kind,
     current_palette,
@@ -69,7 +60,6 @@ from gui.hud import (
 from gui.widgets import (
     FileDropZone,
     LogWidget,
-    MetricBar,
     _CameraPreview,
     _FILE_ICONS,
     _file_category,
@@ -79,7 +69,6 @@ from gui.overlays import (
     AudioDeviceOverlay,
     ClipboardPanel,
     ConfirmBanner,
-    MemoryOverlay,
     PluginManagerOverlay,
     PluginSettingsOverlay,
     SetupOverlay,
@@ -584,7 +573,6 @@ class MainWindow(QMainWindow):
             # Reuse camera index detected by screen_processor (cached in api_keys.json)
             cam_idx = 0
             try:
-                import json as _j
                 from memory.config_manager import read_config
                 cfg = read_config(CONFIG_DIR / "api_keys.json")
                 cam_idx = int(cfg.get("camera_index", 0))

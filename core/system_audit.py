@@ -209,14 +209,11 @@ def wish_coding():
     from core import nvidia_account, friday_agent
     names = [b.name for b in friday_agent.brains()]
     if not names:
-        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ → Motor ve sağlayıcılar'a ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
+        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ → Beyinler'e ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
     order = " → ".join(names[:4]) + (f" ve {len(names) - 4} yedek" if len(names) > 4 else "")
-    top = [b.model for b in friday_agent.frontier_brains()]
-    if top:
-        return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
         return _r(OK, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok",
-                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir.")
+                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir.")
     return _r(OK, f"Kod yazma sırası: {order} (tamamen ücretsiz)")
 
 
@@ -323,15 +320,7 @@ def wish_two_voices():
     extra = sorted(set(cm.AVAILABLE_VOICES) - allowed) + sorted(set(debate.VOICES.values()) - allowed)
     if extra:
         return _r(FAIL, "FRIDAY ve JARVIS dışında ses tanımlı: " + ", ".join(extra))
-    block = cm.load_api_keys().get("providers")
-    creds = block.get("creds") if isinstance(block, dict) and isinstance(block.get("creds"), dict) else {}
-    clones = [pid for pid, values in creds.items()
-              if str(pid).split("@")[0] in cm.CLONE_TTS_IDS
-              or (isinstance(values, dict) and any(values.get(k) for k in cm.CLONE_VOICE_FIELDS))]
-    if clones:
-        return _r(FAIL, "Ayarlarda kayıtlı bir ses klonu var: " + ", ".join(clones),
-                  "FRIDAY'ı yeniden başlat: açılışta ses klonu ayarı ve kaydı kendiliğinden silinir.")
-    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE}); kayıtlı ses klonu yok")
+    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE})")
 
 
 MIC_SECONDS = 0.6
@@ -367,7 +356,7 @@ def wish_debate():
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
         return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
-                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir: JARVIS farklı bir modelle tartışır.")
+                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir: JARVIS farklı bir modelle tartışır.")
     return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
 
 
@@ -619,7 +608,7 @@ def part_checks(stop=None):
 # ── KOD SAĞLIĞI ───────────────────────────────────────────────────────────────
 def code_compile():
     bad, n = [], 0
-    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins", "providers"):
+    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins"):
         for path in sorted((ROOT / folder).glob("*.py")) if folder else [ROOT / "main.py", ROOT / "ui.py"]:
             n += 1
             try:
@@ -632,7 +621,7 @@ def code_compile():
 def code_tools():
     from core.action_loader import discover_actions
     from core.plugin_loader import discover_plugins
-    from providers import schema
+    from core import brains
     logs = []
     acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=logs.append)
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=logs.append)
@@ -643,11 +632,10 @@ def code_tools():
     bad = [r.get("file") for r in rows if not r.get("valid", True) and r.get("file") not in clash + waiting]
     errors = []
     for d in decls:
-        for convert in (schema.to_gemini, schema.to_openai):
-            try:
-                convert([d])
-            except Exception as exc:
-                errors.append(f"{d.get('name')}: {exc}")
+        try:
+            brains.to_tools([d])
+        except Exception as exc:
+            errors.append(f"{d.get('name')}: {exc}")
     names = [d["name"] for d in decls]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if bad or errors or dupes:

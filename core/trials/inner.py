@@ -10,7 +10,6 @@ import io
 import json
 import threading
 import time
-import types
 from pathlib import Path
 
 from core.trials import need, trial
@@ -280,8 +279,8 @@ def _push(_tmp):
 
 @trial("kept_apart")
 def _kept(tmp):
-    """Two writers never mix, a key is not written in the clear on Windows, a foreign tool file is not run, a retired service stays out."""
-    from core import office_text, retired_providers as rp, shipped_code as sc, tls
+    """Two writers never mix, a key is not written in the clear on Windows, a foreign tool file is not run."""
+    from core import office_text, shipped_code as sc, tls
     from memory import secret_storage as ss
     from memory.process_lock import FileRLock
     f = tmp / "sayac.json"
@@ -308,25 +307,21 @@ def _kept(tmp):
     for n in ("iyi.py", "yabanci.py"):
         (tmp / n).write_text("", encoding="utf-8")
     need([p.name for p in sc.strays(tmp)] == ["yabanci.py"], "dışarıdan gelen araç dosyası fark edilmedi")
-    need(rp.is_retired_provider("x", {"base_url": "https://api.abacus.ai/v1"}) and not rp.is_retired_provider("openai"), "kaldırılan servis ayrılmadı")
     need(office_text.printable({"a": "ka\x0cpı"}) == {"a": "kapı"}, "görünmeyen karakter Word'e gidecekti")
     need(tls.context().check_hostname, "bağlantıda karşı tarafın kimliği denetlenmiyor")
-    return True, f"100 eşzamanlı yazma eksiksiz; anahtar {'korumalı' if ss.available() else 'koruması yalnız Windows\'ta'}; yabancı araç dosyası ve kaldırılan servis dışarıda"
+    return True, f"100 eşzamanlı yazma eksiksiz; anahtar {'korumalı' if ss.available() else 'koruması yalnız Windows\'ta'}; yabancı araç dosyası çalıştırılmadı"
 
 
-@trial("paid_brains", "anahtar yok")
-def _frontier(_tmp):
-    """OpenAI and Anthropic stay off until the owner gives a key, and a missing key is said, not hidden."""
-    from core import frontier as fr, hardware_privacy as hp
-    need(not fr.enabled({}) and fr.rungs({}) == (), "anahtar yokken ücretli model açık")
-    given = {"openai_api_key": "deneme"}
-    need(fr.enabled(given) and not fr.enabled({**given, "use_frontier": False}) and not fr.enabled({**given, "frontier_for_thinking": False}), "verilen anahtar kullanılmıyor ya da kapatılınca da açık")
+@trial("hardware_private")
+def _hardware(_tmp):
+    """What this computer is doing goes to the model only with the owner's permission, and then only the numbers."""
+    from core import hardware_privacy as hp
     with patch.object(hp, "model_sharing_enabled", lambda: False):
         need("42" not in hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen()), "izin yokken bilgisayar bilgisi modele gitti")
     with patch.object(hp, "model_sharing_enabled", lambda: True):
         said = hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen())
         need("42" in said and "gizli" not in said, "izinle yalnız işlemci/bellek gitmeliydi")
-    return True, "ücretli modeller anahtarsız kapalı; bilgisayarın bilgisi izinsiz modele gitmiyor"
+    return True, "izinsiz hiçbir şey gitmedi; izinle yalnız işlemci ve bellek sayıları gitti"
 
 
 @trial("everything_shown")

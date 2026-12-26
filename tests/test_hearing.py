@@ -91,7 +91,6 @@ class OneSentenceInTwoTurns(unittest.TestCase):
                 seen.append(live._last_user_text)
             raise ConnectionResetError
         live.session = S(receive=receive)
-        live._dashboard = None
         with mock.patch("traceback.print_exc"), self.assertRaises(ConnectionResetError):
             asyncio.run(live._receive_audio())
         return seen[-1]

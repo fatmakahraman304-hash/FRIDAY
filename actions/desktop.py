@@ -2,7 +2,6 @@ from core.swallowed import note as _swallowed
 #desktop.py
 import os
 import sys
-import json
 import shutil
 import subprocess
 import time
@@ -750,14 +749,6 @@ TOOL = {
         "it was requested and could not be checked - say that rather than "
         "claiming success - and 'ask' means nothing happened and the question "
         "goes to the user first."
-    ),
-    # Used in place of `description` only when a small model is on a tool
-    # budget - Gemini still gets the full text. See providers/schema.py.
-    "brief": (
-        "Desktop wallpaper and desktop-file tidying. Actions: wallpaper "
-        "(path) | wallpaper_url (url) | current_wallpaper | organize (mode) | "
-        "clean | list | stats. Nothing else - typing and clicking are "
-        "computer_control."
     ),
     "parameters": {
         "type": "OBJECT",

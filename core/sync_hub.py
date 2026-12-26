@@ -1301,7 +1301,6 @@ def _presence_msg(active: bool | None = None, bye: bool = False) -> dict:
 
 def _presence_send(msg: dict, wait: bool = False) -> None:
     import os
-    import sys
     if _testing.running_tests() and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
         return                         # no network from the test suite
     s = settings()
@@ -1351,7 +1350,6 @@ def _with_presence(devs: list[dict]) -> list[dict]:
 
 def _presence_loop() -> None:
     import os
-    import sys
     if _testing.running_tests() and not os.environ.get("FRIDAY_PRESENCE_IN_TESTS"):
         return
     backoff = 3.0

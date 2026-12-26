@@ -31,7 +31,7 @@ MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", 
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
-CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "gui", "plugins", "providers", "security", "tools",
+CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "gui", "plugins", "security", "tools",
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")

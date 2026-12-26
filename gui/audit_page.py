@@ -464,7 +464,6 @@ class AuditPage(QWidget):
                           else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
                           else "Bütün sistemler çevrimiçi, patron.")
         try:
-            from core import downloads
             need = [r for r in rows if r.get("group") == "İNDİRİLMESİ GEREKENLER" and r["status"] in ("warn", "fail")]
             if need:
                 self.get_btn.show()

@@ -13,7 +13,6 @@ import os
 import re
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,9 +154,6 @@ def check_receiver():
 
 OPTIONAL = (
     ("Holo Masa el takibi (MediaPipe)", "mediapipe", '"mediapipe>=0.10.31,<0.11"', "elle kontrol edilen hologram"),
-    ("Bilgisayarda konuşmayı anlama (Whisper)", "faster_whisper", f'-r "{ROOT / "requirements-transcription.txt"}"',
-     "internetsiz konuşma tanıma"),
-    ("Bilgisayarda FRIDAY sesi (Piper)", "piper", "piper-tts", "internetsiz ses"),
 )
 
 

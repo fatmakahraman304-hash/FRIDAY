@@ -1,4 +1,3 @@
-from core.swallowed import note as _swallowed
 import os
 import time
 import unicodedata

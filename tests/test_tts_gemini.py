@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 import httpx
 
-from providers import registry
-from providers.tts_gemini import GeminiTTS, MODELS, URL, _decode_audio
+from core.tts_gemini import GeminiTTS, MODELS, URL, _decode_audio
 
 
 def response_audio(pcm=b"\x01\x00" * 1300, rate=24000):
@@ -75,24 +74,11 @@ class GeminiTTSTests(unittest.IsolatedAsyncioTestCase):
                 {"type": "audio", "data": "!!!"}
             ]}]})
 
-    def test_configuration_and_discovery(self):
-        self.assertIn("gemini_tts", {x["id"] for x in registry.discover("tts")})
+    def test_configuration(self):
         with self.assertRaises(ValueError):
             GeminiTTS({"model": "invalid"})._payload("hello")
         with self.assertRaises(ValueError):
             GeminiTTS({})._payload("x" * 4001)
-
-    def test_probe_uses_fixed_phrase(self):
-        original = httpx.Client
-        def handler(request):
-            self.assertEqual(json.loads(request.content)["input"][0]["content"][0]["text"], "Merhaba.")
-            return httpx.Response(200, json=response_audio())
-        with patch("httpx.Client", side_effect=lambda **kw: original(
-                transport=httpx.MockTransport(handler), **kw)):
-            ok, message = GeminiTTS({"api_key": "test-only"}).probe()
-        self.assertTrue(ok)
-        self.assertIn("hoparlör test edilmedi", message)
-
 
 if __name__ == "__main__":
     unittest.main()

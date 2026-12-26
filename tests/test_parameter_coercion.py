@@ -63,29 +63,3 @@ class Coerce(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-class DashboardBodies(unittest.TestCase):
-    def test_malformed_bodies_never_500(self):
-        try:
-            import asyncio, time, httpx
-            from dashboard.server import DashboardServer, _DEPS_OK
-        except Exception:
-            self.skipTest("dashboard deps missing")
-        if not _DEPS_OK:
-            self.skipTest("dashboard deps missing")
-        srv = DashboardServer()
-        srv._tokens["t"] = time.time()
-        paths = ["/login", "/api/device-login", "/api/command", "/api/quick", "/api/screen/hello",
-                 "/api/screen/pair", "/api/screen/remove", "/api/screen/send", "/api/screen/open-local"]
-
-        async def go():
-            tr = httpx.ASGITransport(app=srv.app, raise_app_exceptions=False)
-            async with httpx.AsyncClient(transport=tr, base_url="https://test") as c:
-                for p in paths:
-                    for body in (None, b"[]", b"not json", b'{"text":123,"device_token":5,"monitor":"x"}'):
-                        r = await c.post(p, content=body, headers={"Authorization": "Bearer t",
-                                                                    "content-type": "application/json"})
-                        self.assertLess(r.status_code, 500, (p, body, r.text[:200]))
-        from unittest.mock import patch
-        with patch("core.remote_control.open_screen_page", return_value=(True, "")):
-            asyncio.run(go())

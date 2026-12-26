@@ -1,7 +1,6 @@
 from core.swallowed import note as _swallowed
 import ast
 import json
-import os
 import platform
 import re
 import secrets

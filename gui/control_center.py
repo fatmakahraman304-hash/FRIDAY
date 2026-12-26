@@ -20,7 +20,7 @@ import math
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPen,
+from PyQt6.QtGui import (QBrush, QFont, QLinearGradient, QPainter, QPen,
                          QRadialGradient)
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 

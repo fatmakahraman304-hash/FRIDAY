@@ -66,7 +66,6 @@ import asyncio
 import re
 import threading
 import time
-import json
 import sys
 import traceback
 from collections import deque
@@ -108,7 +107,6 @@ from memory.memory_manager import (
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
 from core import dictation, hold, outcome, provenance, skydive
-from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
 from actions.proactive         import ProactiveEngine
@@ -1904,13 +1902,7 @@ class FridayLive:
             output_audio_transcription={},
             input_audio_transcription={},
             system_instruction="\n".join(parts),
-            # strip_meta drops this project's own `tier` / `brief` keys, which
-            # exist for the local-engine tool budget and are not part of the
-            # Gemini function-declaration schema — an unknown field there is a
-            # validation error, not something the API ignores. A declaration
-            # that carries neither comes back as the same object, so what
-            # Gemini receives is unchanged from the previous release.
-            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, strip_meta(_all_decls))}],
+            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, _all_decls)}],
             # Asks the server to issue session-resumption handles. Enabled but
             # NOT yet used: no handle is captured from the resumption update and
             # none is passed back here, so a reconnect starts a fresh session

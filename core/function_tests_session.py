@@ -22,7 +22,6 @@ import json
 import shutil
 import time
 import urllib.request
-from pathlib import Path
 
 from core.function_tests import FAIL, OK, SKIP, WARN, _offline, _player, _r, NO_NET
 

@@ -234,11 +234,10 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
         verified_models: bool = False) -> dict:
     """One model turn: {"text": str, "calls": [...]}. Raises NoModel."""
     from core import brains, gemini
-    from core.action_loader import strip_meta
 
     if tier not in (gemini.FAST, gemini.SMART):
         raise ValueError("unsupported background model tier")
-    decls = strip_meta(decls) if decls else None
+    decls = list(decls) if decls else None
     discovery_failed = False
     listed_models = False
     key = gemini.api_key()

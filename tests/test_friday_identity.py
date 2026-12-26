@@ -47,19 +47,8 @@ class FridayIdentity(unittest.TestCase):
         self.assertEqual(ui.FridayUI.__name__, 'FridayUI')
         self.assertEqual(main.FridayLive.__name__, 'FridayLive')
 
-    def test_crypto_salt_and_discovery_stay_compatible_with_installed_clients(self):
-        from dashboard import devices, server
-        self.assertEqual(server._AES_SALT, identity.LEGACY_AES_SALT)
-        self.assertIn(identity.LEGACY_AES_SALT.decode(), (ROOT / 'dashboard/static/app.html').read_text(encoding='utf-8'))
-        info = {'id': 'fixture', 'name': 'FRIDAY', 'url': 'http://127.0.0.1:8000', 'kind': 'desktop'}
-        data = devices.encode_announce(info)
-        self.assertEqual(json.loads(data)['m'], identity.LEGACY_DISCOVERY_MAGIC)
-        self.assertEqual(devices.decode_announce(data, '127.0.0.1')['name'], 'FRIDAY')
-        modern = json.loads(data); modern['m'] = 'FRIDAY-DEVICE-1'
-        self.assertIsNotNone(devices.decode_announce(json.dumps(modern).encode(), '127.0.0.1'))
-
     def test_browser_labels_and_manifest_only_use_friday(self):
-        for name in ('web/index.html', 'dashboard/static/app.html', 'dashboard/static/login.html', 'dashboard/static/tv.html'):
+        for name in ('web/index.html',):
             text = (ROOT / name).read_text(encoding='utf-8')
             # Remove scripts/styles before joining adjacent visible text nodes,
             # catching split logos such as an initial inside <em>.
@@ -71,8 +60,7 @@ class FridayIdentity(unittest.TestCase):
         self.assertEqual(manifest['name'], 'FRIDAY')
         self.assertEqual(manifest['short_name'], 'FRIDAY')
 
-    def test_shared_theme_is_identical_and_cached_offline(self):
-        self.assertEqual((ROOT / 'web/friday-theme.css').read_bytes(), (ROOT / 'dashboard/static/friday-theme.css').read_bytes())
+    def test_theme_is_cached_offline(self):
         self.assertIn("'friday-theme.css' + suffix", (ROOT / 'web/sw.js').read_text(encoding='utf-8'))
 
     def test_an_opening_sheet_stays_in_the_middle(self):
@@ -81,11 +69,6 @@ class FridayIdentity(unittest.TestCase):
         opening = re.search(r'@keyframes stark-open\{.*?\}\}', css)[0]
         self.assertNotIn('transform', opening)
         self.assertIn('translate:', opening)
-
-    def test_provider_identity_is_not_relabelled_or_removed(self):
-        from providers.llm_openai import PRESETS, CATALOG
-        self.assertEqual(PRESETS['Aether API'], 'https://api.aetherapi.dev/v1')
-        self.assertTrue(any(item['label'] == 'Aether API' for item in CATALOG))
 
     def test_android_identity_remains_and_release_signing_is_separate(self):
         import xml.etree.ElementTree as ET

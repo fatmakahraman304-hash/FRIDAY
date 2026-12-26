@@ -48,7 +48,7 @@ class ProgramOutput(unittest.TestCase):
 
     def test_every_reader_survives_unknown_bytes(self):
         bad = []
-        files = [p for d in ("core", "code_chat", "plugins", "actions", "gui", "dashboard", "memory", "providers") for p in (ROOT / d).rglob("*.py")]
+        files = [p for d in ("core", "code_chat", "plugins", "actions", "gui", "memory") for p in (ROOT / d).rglob("*.py")]
         for p in [*files, ROOT / "main.py", ROOT / "ui.py", ROOT / "setup.py"]:
             for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
                 if isinstance(n, ast.Call) and getattr(n.func, "attr", "") in ("run", "Popen", "check_output"):

@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from gui import control_center, providers_panel
+from gui import brains_view, control_center
 from gui.ui_tour import cut_words
 
 APP = QApplication.instance() or QApplication([])
@@ -35,18 +35,16 @@ class Fits(unittest.TestCase):
                 for b, q in spots[i + 1:]:
                     self.assertFalse(abs(p.x() - q.x()) < 76 and abs(p.y() - q.y()) < 62, (size, a, b))
 
-    def test_the_connections_page_the_board_and_the_desk(self):
-        from gui.chess_panel import ChessPanel
+    def test_the_connections_page_and_the_desk(self):
         from gui.holo_desk import HoloDesk
         from gui.location_map import LocationPanel
-        for make, size in ((control_center.ControlCenter, (1340, 560)), (ChessPanel, (1340, 560)), (HoloDesk, (1340, 560)), (lambda: LocationPanel(auto_start=False), (330, 190))):
+        for make, size in ((control_center.ControlCenter, (1340, 560)), (HoloDesk, (1340, 560)), (lambda: LocationPanel(auto_start=False), (330, 190))):
             w = self.shown(make(), *size)
             self.assertEqual(cut_words(w), [], type(w).__name__)
 
     def test_with_wider_letters_too(self):
         """Another computer's letters are wider (a Windows without Segoe UI, a bigger text size): the buttons grow with their words."""
         from gui import overlays, style
-        from gui.chess_panel import ChessPanel
 
         def wide(make):
             def font(*a, **k):
@@ -55,7 +53,7 @@ class Fits(unittest.TestCase):
                 return f
             return font
         with mock.patch.object(overlays, "hud_font", wide(style.hud_font)), mock.patch.object(control_center, "px_font", wide(style.px_font)):
-            for make, size in ((control_center.ControlCenter, (1340, 560)), (ChessPanel, (1340, 560)), (overlays.SetupOverlay, (460, 440))):
+            for make, size in ((control_center.ControlCenter, (1340, 560)), (overlays.SetupOverlay, (460, 440))):
                 w = self.shown(make(), *size)
                 self.assertEqual(cut_words(w), [], type(w).__name__)
 
@@ -71,29 +69,13 @@ class Fits(unittest.TestCase):
         text.setGeometry(0, 40, 280, 160)
         self.assertEqual(cut_words(page), [])
 
-    def test_a_choice_shows_its_whole_explanation(self):
-        words = "Tek bir bağlantıyla sesin, asistanın sesi, konuşma metni ve araçlar birlikte çalışır. " * 3
-        page = QWidget()
-        rows = QVBoxLayout(page)
-        card = providers_panel._Card("BAŞLIK", words)
-        rows.addWidget(card)
-        rows.addWidget(QLabel("altı"), 1)
-        self.shown(page, 300, 400)
-        body = card.findChildren(QLabel)[1]
-        self.assertGreaterEqual(body.height() + 2, body.heightForWidth(body.width()))
-        pressed = mock.Mock()
-        card.clicked.connect(pressed)
-        card.click()
-        pressed.assert_called_once()
-
-    def test_the_studio_opens_in_fridays_colours(self):
-        from gui.thinking_studio_panel import ThinkingStudioDialog
-        from gui.theme import C
-        w = ThinkingStudioDialog(None, mock.Mock())
-        self.addCleanup(w.deleteLater)
-        self.assertIn(C.DARK, w.styleSheet())
-        w.toggle_theme()
-        self.assertIn("#f2f5f8", w.styleSheet())
+    def test_the_line_of_brains(self):
+        from gui.settings_page import Toggle
+        view = brains_view.BrainsView(Toggle, mock.Mock())
+        for node in view.nodes.values():
+            node.unfold(True)
+        self.shown(view, 760, 1400)
+        self.assertEqual(cut_words(view), [])
 
 
 if __name__ == "__main__":

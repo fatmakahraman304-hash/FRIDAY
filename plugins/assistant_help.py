@@ -10,8 +10,6 @@ PLUGIN = {
         "nasıl kullanılır? Use for specific how-to questions about FRIDAY itself, "
         "not generic capability lists (capabilities) or actual diagnostics (self_check)."
     ),
-    "brief": "FRIDAY'in yerel kullanım ve sorun giderme kılavuzu.",
-    "tier": "extra",
     "parameters": {"type": "OBJECT", "properties": {
         "topic": {"type": "STRING", "enum": [
             "index", "startup", "providers", "audio", "plugins", "routines",

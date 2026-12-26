@@ -107,7 +107,7 @@ class SwitchTests(unittest.TestCase):
     def test_only_the_window_switches_it_on(self):
         """No tool, plugin or action may call set_from_switch: it is the window's alone."""
         hits = []
-        for folder in ("actions", "plugins", "core", "agents", "dashboard", "providers"):
+        for folder in ("actions", "plugins", "core", "agents"):
             for p in (ROOT / folder).rglob("*.py"):
                 if p.name == "full_authority.py" and p.parent.name == "core":
                     continue

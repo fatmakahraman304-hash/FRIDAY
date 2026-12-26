@@ -44,7 +44,7 @@ CATALOG = [
         ("Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez", ["code:core/intent.py:is_read_only"]),
         ("Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)", ["code:core/turkish.py:moment", "code:web/turkish.js:__file__"]),
         ("Olmayan bir adım söylenince hiçbir iş başlamaz", ["code:core/action_loader.py:_as_declared"]),
-        ("Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)", ["code:core/free_models.py:specs", "code:core/gemini.py:as_json"]),
+        ("Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)", ["code:core/brains.py:specs", "code:core/gemini.py:as_json", "code:gui/brains_view.py:BrainsView"]),
         ("Ne yapabildiğini anlatma", ["tool:capabilities", "tool:assistant_help"]),
     ]),
     ("B", "Sesli asistan ve konuşma", [
@@ -56,11 +56,6 @@ CATALOG = [
         ("Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer", ["tool:hearing/test", "code:core/hearing.py:compare", "code:core/gemini.py:ears"]),
         ("Ses seviyesi, gece modu", ["tool:voice_volume/night_on"]),
         ("Kendi sesini yeniden duymama (yankı)", ["code:core/echo.py:EchoGuard"]),
-        ("İnternetsiz konuşma tanıma (Whisper)", ["code:core/stt.py:WhisperSTT", "pkg:faster_whisper=faster-whisper"]),
-        ("Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi", ["code:providers/tts_piper.py:PiperTTS",
-                                                                   "code:providers/tts_kokoro.py:KokoroTTS",
-                                                                   "code:providers/tts_elevenlabs.py:ElevenLabsTTS",
-                                                                   "code:providers/tts_system.py:SystemTTS"]),
         ("Yalnız iki ses: FRIDAY ve JARVIS", ["code:core/debate.py:jarvis_brain"]),
         ("Sözü kesilince hemen kısılıp susma", ["code:main.py:_cut_speaker"]),
         ("Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)", ["code:core/echo.py:known_room"]),
@@ -277,7 +272,7 @@ CATALOG = [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
         ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
         ("OBJ aç / kaydet", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
-        ("El hareketleri (MediaPipe)", ["code:core/hand_pose.py:pose", "pkg:mediapipe"]),
+        ("El hareketleri (MediaPipe)", ["code:core/holo_desk.py:Hands", "pkg:mediapipe"]),
     ]),
     ("Q", "Dünya ve harita", [
         ("2D / 3D harita, rota, katmanlar", ["tool:normal_map/open", "tool:normal_map/route", "code:plugins/_map_route.py:__file__"]),
@@ -438,9 +433,7 @@ CATALOG = [
         ("Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz", ["code:core/snap_wake.py:SnapDetector"]),
         ("Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak", ["code:core/voice_commands.py:is_close_command", "code:core/snap_wake.py:is_sleep_command"]),
         ("Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası", ["code:memory/secret_storage.py:encode", "code:memory/process_lock.py:FileRLock", "code:core/shipped_code.py:strays"]),
-        ("İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı", ["code:core/frontier.py:enabled", "code:providers/engine_realtime.py:RealtimeEngine"]),
-        ("Eski ses kayıtlarını temizleme", ["code:core/voice_cleanup.py:purge_user_voice"]),
-        ("Sunucudaki ikinci FRIDAY ile eşleşme", ["code:core/cloud.py:parse_pair_code"]),
+        ("Bilgisayarın bilgisi (işlemci, bellek) izinsiz modele gitmez", ["code:core/hardware_privacy.py:model_sharing_enabled"]),
         ("Bilgisayardaki tasarım programlarını tanıma", ["code:core/arch_env.py:scan"]),
     ]),
     ("AD", "Telefon sayfası, pencereler ve ayarlar", [
@@ -470,7 +463,7 @@ CATALOG = [
 TRIED_BY = {
     "Doğal dilde konuşma (Türkçe / İngilizce)": ["try:brain_text", "try:live_session"],
     "Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama": ["try:context"],
-    "Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)": ["try:brain_text"],
+    "Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)": ["try:brain_text", "try:brains_line"],
     "Ne yapabildiğini anlatma": ["try:capabilities", "try:quick_answers"],
     "Gerçek zamanlı sesli konuşma (Gemini Live)": ["try:voice_session", "live:Ses oturumu bağlı", "try:live_session"],
     "'Hey FRIDAY' uyandırma kelimesi": ["try:wake"],
@@ -479,9 +472,7 @@ TRIED_BY = {
     "Ses seviyesi, gece modu": ["try:voice_level"],
     "Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi": ["try:audio_devices", "try:microphone"],
     "Kendi sesini yeniden duymama (yankı)": ["try:echo"],
-    "İnternetsiz konuşma tanıma (Whisper)": ["try:whisper"],
-    "Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi": ["try:tts_engines", "try:kokoro", "try:spoken_text", "try:second_voice"],
-    "Yalnız iki ses: FRIDAY ve JARVIS": ["try:debate", "try:jarvis_brain"],
+    "Yalnız iki ses: FRIDAY ve JARVIS": ["try:debate", "try:jarvis_brain", "try:jarvis_sound"],
     "Fare: tıklama, çift / sağ tık, sürükleme, kaydırma": ["try:mouse"],
     "Klavye: yazma, tuş, kısayol": ["try:keyboard", "try:control_rest", "try:careful_click"],
     "Pencere öne getirme, kapatma": ["try:focus_close"],
@@ -721,10 +712,8 @@ TRIED_BY = {
     "Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders": ["try:own_repair"],
     "Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz": ["try:snap"],
     "Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak": ["try:plain_orders"],
+    "Bilgisayarın bilgisi (işlemci, bellek) izinsiz modele gitmez": ["try:hardware_private"],
     "Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası": ["try:kept_apart"],
-    "İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı": ["try:paid_brains", "try:openai_voice"],
-    "Eski ses kayıtlarını temizleme": ["try:old_voice_gone"],
-    "Sunucudaki ikinci FRIDAY ile eşleşme": ["try:cloud_body"],
     "Bilgisayardaki tasarım programlarını tanıma": ["try:arch_programs"],
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
@@ -1374,13 +1363,13 @@ def _run_vision():
     """Offline: the same photo, prepared for each rung, still carries the picture (no model is asked)."""
     from PIL import Image
     from core import gemini
-    from providers.llm_openai import parts_to_openai
+    from core.brains import to_content
     img = Image.new("RGB", (40, 30), (200, 30, 30))
     norm = gemini.normalize_media(["anlat", img])
     live = gemini._to_live_parts(norm)
-    prov = parts_to_openai(list(norm))
+    prov = to_content(list(norm))
     raw_live = gemini._to_live_parts(["anlat", img])                 # even if a caller skips normalize
-    raw_prov = parts_to_openai(["anlat", img])
+    raw_prov = to_content(["anlat", img])
     got = {"REST": gemini.has_image(norm),
            "Live": any("inline_data" in p for p in live) and any("inline_data" in p for p in raw_live),
            "sağlayıcı": all(isinstance(c, list) and any(x.get("type") == "image_url" for x in c)

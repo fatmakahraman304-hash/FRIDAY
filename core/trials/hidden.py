@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import hashlib
 import io
@@ -11,7 +10,6 @@ import re
 import sys
 import time
 import types
-from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -133,9 +131,9 @@ def _side(tmp):
         ring = AgentOverlay()
         ring.status("Menüyü açıyorum", "2. adım", ["aç", "seç"], 1)
         ring.ring("click")
-        desk, web = WorkspaceDialog(host), WebPanel(host)
+        web = WebPanel(host)
         web.show_url("about:blank", "Deneme")
-        for w in (scan, book, ring, desk, web):
+        for w in (scan, book, ring, web):
             w.resize(900, 600)
             w.show()
             ui_tour.pump(0.1)
@@ -144,91 +142,13 @@ def _side(tmp):
                                    "permissions": {}, "sha256": "ab" * 32, "learned": True, "hosts": []})
         need("kur_bak" in said, "araç onayında aracın adı yok")
         web.clear()
-        for w in (scan, book, ring, desk, web, host):
+        for w in (scan, book, ring, web, host):
             w.hide()
             w.deleteLater()
         ui_tour.pump(0.1)
     errors = [e for e in caught.items if "OpenGL" not in e]
     need(app and not errors, str(errors)[:300])
     return True, "tarama, kitap, kod hologramı, ekran ajanı ve çalışma alanı çizildi; araç onayı ne istediğini yazdı"
-
-
-@trial("second_voice", "sahte servis")
-def _second(_tmp):
-    """The second way to talk (own model + speech) and every provider card: FRIDAY's own 100-point check of them, in this copy."""
-    from providers import _tests
-    said = io.StringIO()
-    with contextlib.redirect_stdout(said):
-        bad = asyncio.run(_tests.main())
-    need(not bad and _tests._ok > 80, f"{_tests._fail} başarısız: {_tests._failures[:3]}")
-    return True, f"ikinci ses motorunda ve sağlayıcılarda {_tests._ok} kontrol geçti"
-
-
-@trial("openai_voice", "sahte OpenAI bağlantısı")
-def _openai(_tmp):
-    """The optional OpenAI voice: off without consent, a sentence said is sent once, the answer's sound and words come back, tools stay shut."""
-    from providers import realtime_apps as ra, realtime_phone_reply as pr, realtime_recall as rr, realtime_settings as rs, realtime_tools as rt
-    from providers.engine_realtime import RealtimeEngine
-    from providers.realtime_local_turns import END_FRAMES, FRAME_BYTES, START_FRAMES, LocalTurns
-    from providers.realtime_session import RealtimeSession
-    need(not rs.validate_settings({"api_key": "x", "cloud_consent": True})["microphone"], "mikrofon izinsiz açık")
-    _raises((ValueError, RuntimeError), rs.validate_settings, {"api_key": "x"})
-
-    class Socket:
-        def __init__(self, events):
-            self.events, self.sent, self.closed = deque([{"type": "session.updated"}, *events]), [], False
-
-        async def recv(self):
-            return json.dumps(self.events.popleft())
-
-        async def send(self, raw):
-            self.sent.append(json.loads(raw))
-
-        async def close(self):
-            self.closed = True
-    sound = base64.b64encode(b"\x01\x00" * 10).decode()
-    ws = Socket([{"type": "response.created", "response": {"id": "r1"}}, {"type": "response.output_audio.delta", "response_id": "r1", "delta": sound},
-                 {"type": "response.output_audio_transcript.done", "response_id": "r1", "transcript": "Merhaba patron"},
-                 {"type": "response.done", "response": {"id": "r1", "status": "completed"}}])
-
-    async def talk():
-        session = RealtimeSession(ws)
-        await session.start()
-        engine, got = RealtimeEngine(session, lambda *_: None), []
-        await engine.send_client_content(turns={"parts": [{"text": "Selam"}]})
-        await asyncio.wait_for(engine._gen, 5)
-        async with contextlib.aclosing(engine.receive()) as stream:
-            async for m in stream:
-                got.append(m)
-                if m.server_content and m.server_content.turn_complete:
-                    break
-        await engine.close()
-        return got
-    got = asyncio.run(talk())
-    need(any(m.data for m in got) and "Merhaba patron" in str([m.server_content for m in got]) and ws.closed, "ses ya da söz gelmedi")
-    need(sum(e["type"] == "response.create" for e in ws.sent) == 1 and "Selam" in str(ws.sent), "söz gitmedi ya da iki kez gitti")
-    voice, still, ear = b"\x00\x10" * (FRAME_BYTES // 2), b"\0" * FRAME_BYTES, LocalTurns()
-    need(list(ear.feed(still * 50)) == [] and len(list(ear.feed(voice * START_FRAMES + still * END_FRAMES))) == 1, "sözün bittiğini anlamadı")
-    need(json.loads(rr.phone_payload("Merhaba"))["historical_records"] == "", "telefona geçmiş sızdı")
-    need(rt.declaration() and rt.app_declaration() and pr.reply_message(b"\x01\x00" * 400), "telefon cevabı ya da araç tanımı boş")
-    need("NOT EXECUTED" in ra.launch("cmd /c del"), "izin listesinde olmayan programı açtı")
-    return True, "izinsiz kapalı; söz bir kez gitti, ses ve yazı geldi; sözün bitişini kendi anladı"
-
-
-@trial("spoken_text", "sahte ses servisi")
-def _spoken(tmp):
-    """FRIDAY's other voices: long silences are cut, a service that refuses is said, the Gemini voice's sound is unpacked."""
-    import numpy as np
-
-    from core import tts
-    from providers import tts_gemini as tg
-    rate = 16000
-    talk = np.concatenate([np.ones(rate), np.zeros(rate * 3), np.ones(rate)]).astype(np.float32) * 0.4
-    short = tts._compress_silence(talk, rate)
-    need(len(short) < len(talk) * 0.8, "3 saniyelik boşluk kısaltılmadı")
-    need(tts._to_numpy([0.1, 0.2]).dtype == np.float32 and tts.create_tts_player({}) is not None, "ses çalıcı kurulamadı")
-    _raises(Exception, tg._decode_audio, {"yok": 1})
-    return True, "uzun sessizlik kısaltıldı, bozuk ses cevabı kabul edilmedi"
 
 
 @trial("arch_programs", "sahte program listesi")
@@ -385,21 +305,6 @@ def _trust(tmp):
     _raises(ValueError, rm.schedule_restart, tmp, 0)
     _raises(FileNotFoundError, rm.schedule_restart, tmp, 4242)
     return True, "yayıncının imzası geçti; değişmiş paket, başka anahtar ve eksik yeniden başlatma aracı reddedildi"
-
-
-@trial("old_voice_gone")
-def _voice_gone(tmp):
-    """Recordings of the owner's own voice left by old versions are deleted; nothing outside FRIDAY's folder is."""
-    from core import voice_cleanup as vc
-    out = tmp / "is" / "outputs"
-    out.mkdir(parents=True)
-    outside = tmp / "aile.wav"
-    for p in (outside, out / "ben.wav", out / "x-cloned.wav", out / "sunum.wav"):
-        p.write_bytes(b"RIFF")
-    (tmp / "is" / "a-clone.json").write_text(json.dumps({"reference": "ben.wav", "output": str(outside)}), encoding="utf-8")
-    gone = vc.purge_user_voice([tmp / "is"])
-    need({"ben.wav", "x-cloned.wav"} <= set(gone) and outside.is_file() and (out / "sunum.wav").is_file(), f"yanlış dosya silindi: {gone}")
-    return True, "eski ses kayıtları silindi, başka dosyaya dokunulmadı"
 
 
 @trial("code_hands", "sahte kod programları")
@@ -576,22 +481,6 @@ def _trending(_tmp):
     return True, "YouTube'un kaldırdığı gündem listesi için liste uydurmadı, bunu söyledi"
 
 
-@trial("cloud_body", "kendi içinde sunucu")
-def _cloud(tmp):
-    """FRIDAY's second body on a server: the pairing code carries only what is needed, a changed code is refused, the certificate is the pinned one."""
-    from core import cloud as cl
-    secret = cl.new_secret()
-    cert, key = tmp / "c.pem", tmp / "k.pem"
-    cl.generate_cert(cert, key, "127.0.0.1")
-    code = cl.make_pair_code("127.0.0.1", 8443, secret, cl.fingerprint_file(cert))
-    got = cl.parse_pair_code(code)
-    need(got["secret"] == secret and got["host"] == "127.0.0.1", f"eşleşme kodu yanlış: {sorted(got)}")
-    _raises(Exception, cl.parse_pair_code, code[:-6])
-    need(cl.secret_matches(secret, secret) and not cl.secret_matches("", secret) and not cl.secret_matches(secret + "x", secret), "yanlış parola geçti")
-    need(cl.normalise_mac("aa-bb-cc-dd-ee-ff") and len(cl.magic_packet("aa:bb:cc:dd:ee:ff")) == 102, "bilgisayarı uyandırma paketi yanlış")
-    return True, "eşleşme kodu, sertifika ve uyandırma paketi doğru; bozuk kod ve yanlış parola reddedildi"
-
-
 @trial("blender_safety", "sahte Blender penceresi")
 def _blender_safety(tmp):
     """A script for Blender is read before it runs: files, network and programs are refused; a building gets a plan from the words said; the open scene is shown."""
@@ -634,8 +523,6 @@ def _bg_page(_tmp):
     from core import telegram_web as tw
     line = tw.Telegram.__new__(tw.Telegram)
     need("almıyorum" in _raises(Exception, line.contacts), "Telegram rehberi alınıyor")
-    from providers.llm_routellm import RouteLLM
-    need("izin" in _raises(ValueError, RouteLLM, {"api_key": "x"}), "izinsiz ücretli hesap kullanılacaktı")
     return True, "giriş gerekince pencere öne geldi, bitince gizlendi; süre dolunca bıraktı"
 
 

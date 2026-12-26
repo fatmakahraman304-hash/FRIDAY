@@ -9,7 +9,6 @@ from core.swallowed import note as _swallowed
 
 import threading
 import time
-from pathlib import Path
 
 PLUGIN = {
     "name": "video_studio",
