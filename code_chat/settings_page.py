@@ -55,6 +55,11 @@ class Bars(QWidget):
                 p.drawText(int(i * step), int(floor - high - 17), int(step), 15, Qt.AlignmentFlag.AlignCenter, str(n))
 
 
+def _left(until: float) -> str:
+    minutes = max(1, int((until - time.time()) / 60))
+    return f"{minutes} dk" if minutes < 90 else f"{round(minutes / 60)} saat" if minutes < 2880 else f"{round(minutes / 1440)} gün"
+
+
 class SettingsPage(QWidget):
     closed = pyqtSignal()
     relook = pyqtSignal()                                    # theme or text size: the screen is built again
@@ -281,13 +286,12 @@ class SettingsPage(QWidget):
         for n in names:
             what, who = model_name(n)
             r = resting.get(n)
-            about = who + (" · ücretli" if n.startswith(PAID) else "") + (" · resim görür" if engine.wire.sees(n) else "") + \
-                (f" · sınırda, {max(1, int((r['until'] - time.time()) / 60))} dk sonra yeniden öne geçer" if r else "")
+            rests = (f" · {engine.wire.trouble(r['why'])[0]}; {_left(r['until'])} sonra yeniden sıraya girer" if r else "")
             s = Switch(n not in off, what)
             s.toggled.connect(lambda on, n=n: self.settings.set(off=sorted(set(self.settings["off"]) - {n} if on else set(self.settings["off"]) | {n})))
-            holder = []
+            plain, holder = who + (" · ücretli" if n.startswith(PAID) else "") + (" · resim görür" if engine.wire.sees(n) else ""), []
             t = self.press("Dene", lambda n=n, h=holder: self._try(n, *h), "quiet")
-            holder += [self.row(what, about, [t, s]), t, about]
+            holder += [self.row(what, plain + rests, [t, s]), t, plain]
         self.head("Anahtarlar")
         self.say("FRIDAY'in korumalı ayarlarında saklanır, modellere ve kayıtlara yazılmaz.")
         have = self._keys()
@@ -352,13 +356,24 @@ class SettingsPage(QWidget):
 
         def work():
             agent = engine.load_agent()
+            plain = agent._http_json
+            agent._http_json = lambda url, body, headers, timeout=180: plain(url, body, headers, min(timeout, 60))      # a try, not a job
+            if "freellmapi" in name:
+                from core import free_models
+                if not free_models.running_freellmapi():
+                    said = engine.wake_freellmapi(20)
+                    if not free_models.running_freellmapi():
+                        raise RuntimeError(f"FreeLLMAPI programı kapalı ({said}). Başlat menüsünden aç, sonra yeniden dene")
             brain = next(x for x in (self.view._brains() if self.view._brains else agent.brains()) if x.name == name)
             return brain.turn([{"role": "user", "text": "Araç çağırma. Yalnız 'hazır' yaz."}])
 
         def then(got):
             b.setEnabled(True)
             if isinstance(got, Exception):
-                note.setText(f"{about} · yanıt vermedi: {str(got)[:160]}")
+                why, rest = engine.wire.trouble(got)
+                if rest:
+                    self.usage.rest(name, why, rest)
+                note.setText(f"{about} · yanıt vermedi: {why}")
             else:
                 self.usage.wake(name)
                 note.setText(f"{about} · çalışıyor, {time.monotonic() - began:.1f} sn")
@@ -372,9 +387,9 @@ class SettingsPage(QWidget):
         self.lay.addWidget(Bars(self.usage.by_day()))
         resting = self.usage.resting()
         if resting:
-            self.head("Sınırına gelen modeller")
+            self.head("Şimdilik arkaya alınan modeller")
             for m, r in resting.items():
-                self.row(m, f"{max(1, int((r['until'] - time.time()) / 60))} dk sonra yeniden öne geçer. Sağlayıcının dediği: {r['why'][:120]}",
+                self.row(m, f"{engine.wire.trouble(r['why'])[0]}. {_left(r['until'])} sonra yeniden sıraya girer.",
                          self.press("Şimdi dene", lambda m=m: (self.usage.wake(m), self.show_section("limitler")), "quiet"))
         self.head("Son 7 gün")
         rows = self.usage.table(7)

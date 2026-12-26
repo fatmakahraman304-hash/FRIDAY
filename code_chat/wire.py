@@ -21,7 +21,36 @@ _SEES = re.compile(r"gemini|openai|anthropic|claude|gpt-[4-9]|\bvl\b|-vl-|vision
 
 def sees(name: str) -> bool:
     """Can this model look at a picture? Unknown means no: then a model that can describes it."""
-    return bool(_SEES.search(name or ""))
+    return bool(_SEES.search(name or "")) and "gpt-oss" not in (name or "").lower()      # "openai/gpt-oss" reads words only
+
+
+def trouble(said: str) -> tuple[str, float]:
+    """(why a model did not answer, in plain words; how many seconds the others should go before it)."""
+    text = str(said)
+    code = re.search(r"^\s*([45]\d\d)\b|\bAPI ([45]\d\d)\b", text)            # not any number: model names carry them too
+    code, low = (code.group(1) or code.group(2)) if code else "", text.lower()
+    if code == "404":
+        return "bu model senin hesabına kapalı ya da kaldırılmış", 7 * 86400
+    if code == "401":
+        return "anahtar geçersiz, yenisini gir (401)", 3600
+    if code == "403":
+        why = "sunucu ağını reddetti, VPN açıksa kapat" if "ağ reddedildi" in low or "network settings" in low else "sunucu isteği reddetti; anahtarı ya da hesabı kontrol et"
+        return why + " (403)", 3600
+    if code == "402":
+        return "hesapta kredi yok (402)", 86400
+    if code == "429":
+        return "ücretsiz sınırı doldu (429)", 600
+    if code in ("500", "502", "503", "504", "529"):
+        return f"sunucu şu an çok yoğun, biraz sonra yeniden dene ({code})", 300
+    if "timed out" in low or "timeout" in low or "zaman aşımı" in low:
+        return "süresinde yanıt gelmedi", 600
+    if low.startswith("freellmapi programı kapalı"):
+        return text, 300
+    if "freellmapi" in low and "bağlantı" in low:
+        return "FreeLLMAPI programı kapalı", 300
+    if "bağlantı" in low or "urlopen" in low or "getaddrinfo" in low:
+        return "sunucuya ulaşılamadı", 300
+    return " ".join(text.split())[:140], 0.0
 
 
 class Broken(RuntimeError):
@@ -228,7 +257,8 @@ def attach(agent, look, say, stopped, count=lambda _told: None) -> None:
             read = _responses if url.endswith("/responses") else _claude if url.endswith("/messages") else _chat
         from core import tls
         req = urllib.request.Request(to, data=json.dumps(sent).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", "Accept": "text/event-stream, application/json", **headers})
+                                     headers={"Content-Type": "application/json", "Accept": "text/event-stream, application/json",
+                                              "User-Agent": agent.AGENT_NAME, **headers})
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=tls.context()) as r:      # noqa: S310 - the model addresses of the settings
                 if "event-stream" not in (r.headers.get("Content-Type") or ""):
