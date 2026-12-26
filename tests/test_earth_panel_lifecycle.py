@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtWidgets import QApplication, QWidget, QLabel, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QApplication
 from gui.earth_panel import EarthPanel
 
 
@@ -16,16 +16,10 @@ class EarthPanelLifecycle(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
-        self.panel = EarthPanel.__new__(EarthPanel)
-        QWidget.__init__(self.panel)
+        # The page itself needs WebEngine; without it the panel builds everything else.
+        with patch.dict(sys.modules, {"PyQt6.QtWebEngineCore": None}):
+            self.panel = EarthPanel()
         self.panel.view = Mock()
-        self.panel._loaded = False
-        self.panel._pending = None
-        self.panel._search_generation = 0
-        self.panel.status = QLabel(self.panel)
-        self.panel.query = QLineEdit(self.panel)
-        self.panel.search_button = QPushButton(self.panel)
-        self.panel._search_done.connect(self.panel._finish_search)
         self.addCleanup(self.panel.close)
 
     def test_hidden_load_does_not_restart_rendering(self):
@@ -37,7 +31,7 @@ class EarthPanelLifecycle(unittest.TestCase):
         self.panel.go_to(35.12, 33.94, 19)
         self.panel._ready(False)
         self.assertEqual(self.panel._pending["zoom"], 19)
-        self.assertIn("Normal haritayı", self.panel.status.text())
+        self.assertIn("Düz harita", self.panel.status.text())
         self.panel._ready(True)
         calls = self.panel.view.page().runJavaScript.call_args_list
         self.assertTrue(any("goTo(" in call.args[0] for call in calls))

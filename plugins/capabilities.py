@@ -69,7 +69,7 @@ EXAMPLES = {
     "send_to_device": ["Bunu telefonuma gönder"],
     "web_search": ["Bugünün haberlerini söyle", "Euro kaç lira?"],
     "weather_report": ["Yarın hava nasıl?"],
-    "normal_map": ["Lefkoşa'dan Girne'ye yol tarifi", "Kapadokya'yı haritada göster"],
+    "normal_map": ["Lefkoşa'dan Girne'ye yol tarifi", "Mağusa'dan Lefkoşa ne kadar, kaç saat?", "Son depremleri göster", "Üstümüzden hangi uçaklar geçiyor?"],
     "youtube_video": ["YouTube'da Interstellar müziğini aç"],
     "generate_image": ["Gün batımında bir kale resmi çiz"],
     "web_studio": ["Bana bir mimarlık ofisi sitesi tasarla", "Başlığı büyüt"],

@@ -458,11 +458,16 @@ class FridayUI:
         self._win._video_open_sig.emit(str(source or ""), str(title or ""),
                                        bool(muted), str(audio_source or ""))
 
-    def show_route_choices(self, choices: dict) -> None:
-        self._win._route_choices_sig.emit(choices)
+    def show_route(self, found: dict) -> None:
+        """Thread-safe: draws the way between two places on the globe."""
+        self._win._route_result_sig.emit(found)
+
+    def show_world_layer(self, name: str, spot: dict | None = None) -> None:
+        """Thread-safe: earthquakes ("quakes"), aircraft ("planes") or "events" on the globe; "clear" takes everything off."""
+        self._win._world_layer_sig.emit(name, spot)
 
     def show_map_places(self, places: list) -> None:
-        """Thread-safe delivery of geocoding results to the native street map."""
+        """Thread-safe delivery of geocoding results to the globe."""
         self._win._map_places_sig.emit(places)
 
     def show_image(self, path: str, title: str = "") -> None:

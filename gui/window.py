@@ -100,7 +100,7 @@ class MainWindow(QMainWindow):
     _audit_sig      = pyqtSignal(bool)       # open the system audit page (True: run it now)
     _world_map_sig = pyqtSignal(bool)
     _map_search_sig = pyqtSignal(object, str)
-    _route_choices_sig = pyqtSignal(object)
+    _world_layer_sig = pyqtSignal(str, object)
     _route_result_sig = pyqtSignal(object)
     _map_places_sig = pyqtSignal(object)
     _prototype_sig = pyqtSignal(str)
@@ -423,7 +423,7 @@ class MainWindow(QMainWindow):
         self._prototype_sig.connect(self._open_prototype)
         self._holo_desk_sig.connect(self._holo_desk_command)
         self._map_places_sig.connect(self._show_map_places)
-        self._route_choices_sig.connect(self._choose_route)
+        self._world_layer_sig.connect(self._show_world_layer)
         self._route_result_sig.connect(self._show_route)
         self._world_map_sig.connect(self._show_world_map)
         self._map_search_sig.connect(self._finish_map_search)
@@ -2556,7 +2556,7 @@ class MainWindow(QMainWindow):
         self._draw_btn = icon("plan", "Çizimler — çizdiği projeler", lambda: self._set_drawings(not self._page_open("_drawings")))
         self._code_btn = icon("code", "Kod Ajanı — bütün kodlama burada", lambda: self._code_chat_command(
             "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
-        self._earth_btn = icon("globe", "Dünya — 3D küre, uydu ve sokak haritası  [Ctrl+Shift+O]",
+        self._earth_btn = icon("globe", "Dünya: depremler, uçaklar, yol tarifi, uydu ve sokak haritası  [Ctrl+Shift+O]",
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
                               lambda: self._holo_desk_command({"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
@@ -2623,53 +2623,46 @@ class MainWindow(QMainWindow):
             self._hud_cam_stack.addWidget(self._settings_page)
         self._hud_cam_stack.setCurrentWidget(self._settings_page)
 
-    def _choose_route(self, choices):
-        from PyQt6.QtWidgets import QInputDialog
-        selected = []
-        for key, title in [('start', 'Başlangıç'), ('end', 'Varış')]:
-            places = choices[key]
-            index = 0
-            if len(places) > 1:
-                labels = [f"{i+1}. {p['name']}" for i,p in enumerate(places)]
-                label, ok = QInputDialog.getItem(self, title, 'Yeri seç', labels, 0, False)
-                if not ok:
-                    return
-                index = labels.index(label)
-            selected.append(places[index])
-        def work():
-            from plugins._map_route import route
-            try:
-                self._route_result_sig.emit(route(*selected))
-            except Exception:
-                self._route_result_sig.emit({'error':'Rota alınamadı. Bağlantıyı ve adresleri kontrol et.'})
-        threading.Thread(target=work, daemon=True).start()
-
     def _show_route(self, result):
-        if 'error' in result:
-            self._log.append_log('ROTA: ' + result['error'])
+        """A way found by voice: on the globe, or on the flat map where the globe cannot be drawn."""
+        self._show_world_map(True)
+        self._log.append_log(f"YOL: {result['start']} → {result['end']} · {result['words']}")
+        if self._earth_explorer.view is not None:
+            self._earth_explorer.show_route(result)
             return
         self._explore_city_map()
         self._large_city_map.set_route(result['points'])
-        self._map_place_label.setText(f"{result['title']}\n{result['distance']/1000:.1f} km · Yaklaşık {result['duration']/60:.0f} dakika · Araç rotası, canlı trafik yok · OSRM")
+        self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
 
     def _show_map_places(self, places):
         if not places:
             return
         chosen = places[0]
-        if len(places) > 1:
-            from PyQt6.QtWidgets import QInputDialog
-            labels = [f"{i+1}. {p['name']}" for i, p in enumerate(places)]
-            label, ok = QInputDialog.getItem(self, 'Haritada yer seç', 'Hangi yeri açalım?', labels, 0, False)
-            if not ok:
-                return
-            chosen = places[labels.index(label)]
+        self._log.append_log('HARİTA: ' + chosen['name'])
+        self._show_world_map(True)
+        if self._earth_explorer.view is not None:
+            self._earth_explorer.show_place(chosen)
+            return
+        self._flat_place(chosen)
+
+    def _flat_place(self, chosen):
         self._explore_city_map()
         self._large_city_map.route_points = []
         self._large_city_map.show_center_marker = True
         self._large_city_map.zoom = chosen['zoom']
         self._large_city_map.set_location(chosen['lat'], chosen['lon'])
         self._map_place_label.setText(chosen['name'])
-        self._log.append_log('HARİTA: ' + chosen['name'])
+
+    def _show_world_layer(self, name, spot):
+        """Earthquakes, aircraft or events by voice; "clear" takes everything off."""
+        if name == "clear":
+            if hasattr(self, "_earth_explorer"):
+                self._earth_explorer.clear()
+            return
+        self._show_world_map(True)
+        if spot:
+            self._earth_explorer.go_to(spot["lat"], spot["lon"], 7 if name == "planes" else 6)
+        self._earth_explorer.set_layer(name, True)
 
     def _holo_desk_command(self, request):
         try:
@@ -2749,8 +2742,8 @@ class MainWindow(QMainWindow):
             layout = QVBoxLayout(self._city_explorer)
             layout.setContentsMargins(10, 8, 10, 6)
             toolbar = QHBoxLayout()
-            name = QLabel("Dünya Haritası")
-            name.setFont(px_font(16, QFont.Weight.DemiBold))
+            name = QLabel("Düz harita")
+            name.setFont(px_font(26, QFont.Weight.Light))
             toolbar.addWidget(name)
 
             self._map_search_input = QLineEdit()
@@ -2776,7 +2769,8 @@ class MainWindow(QMainWindow):
             button("+", lambda: self._large_city_map.zoom_by(1)).setAccessibleName("Yakınlaştır")
             button("Dünya", lambda: self._explore_city_map(world=True))
             button("Konumum", self._center_city_map)
-            button("CORE’a dön", lambda: self._show_world_map(False))
+            button("Küre", lambda: self._show_world_map(True))
+            button("Kapat", lambda: self._show_world_map(False))
             layout.addLayout(toolbar)
             self._map_place_label = QLabel('Haritayı sürükleyerek gezin · Tekerlekle yakınlaştırın')
             self._map_place_label.setWordWrap(True)
@@ -2825,8 +2819,7 @@ class MainWindow(QMainWindow):
         if self._hud_cam_stack.currentWidget() is not self._city_explorer:
             return
         if places:
-            self._map_place_label.clear()
-            self._show_map_places(places)
+            self._flat_place(places[0])
         else:
             self._map_place_label.setText(message)
 

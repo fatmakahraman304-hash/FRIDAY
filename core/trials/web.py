@@ -302,7 +302,7 @@ def _map(_tmp):
         def show_map_places(self, r):
             got.append(("places", r))
 
-        def show_route_choices(self, r):
+        def show_route(self, r):
             got.append(("route", r))
 
         def show_world_map(self, on):
@@ -311,13 +311,63 @@ def _map(_tmp):
         use("normal_map", {"action": "open"}, W())
         use("normal_map", {"place": "Ankara"}, W())
         need(_until(lambda: len(got) == 2), "yer bulunmadı")
-        use("normal_map", {"action": "route", "origin": "Ankara", "destination": "Istanbul"}, W())
-        need(_until(lambda: len(got) == 3), "rota istenmedi")
-        way = mr.route(got[2][1]["start"][0], got[2][1]["end"][0])
+        said = use("normal_map", {"action": "route", "origin": "Ankara", "destination": "Istanbul"}, W())
+        need(len(got) == 3, "yol çizilmedi")
+        way = got[2][1]
+        need("453 km" in said and "4 saat 40 dakika" in said, f"mesafe ya da süre söylenmedi: {said}")
+        need("Nereden" in use("normal_map", {"action": "route", "destination": "Istanbul"}, W()), "eksik başlangıç sorulmadı")
+        need(mr.WAYS[mr._way("yürüyerek")][0] == "yürüyerek", "yürüyüş rotası seçilmedi")
     need(got[0] == ("map", True) and len(got[1][1]) == 1 and got[1][1][0]["zoom"] == 12, f"harita yanlış: {got[:2]}")
-    need(way["distance"] == 453000 and way["title"] == "Ankara → Istanbul", "rota ölçüsü yanlış")
+    need(way["distance"] == 453000 and (way["start"], way["end"]) == ("Ankara", "Istanbul"), "rota ölçüsü yanlış")
     nm._cache.clear()
-    return True, "yer bulundu, bozuk koordinat atıldı, 453 km rota çizildi"
+    return True, "yer bulundu, bozuk koordinat atıldı, yol çizildi: 453 km, 4 saat 40 dakika"
+
+
+@trial("world_live", "sahte deprem, uçuş ve NASA servisleri")
+def _world(_tmp):
+    """Earthquakes, aircraft and events: read, put on the globe, told in words; the second service stands in for the first."""
+    import time as t
+
+    from core import world_live as wl
+    asked, shown = [], []
+
+    def feed(url, most=0):
+        asked.append(url)
+        if "seismicportal" in url:
+            raise OSError("cevap yok")
+        if "usgs" in url:
+            return {"features": [{"id": "a", "properties": {"mag": 4.6, "time": (t.time() - 1800) * 1000, "place": "CYPRUS REGION"}, "geometry": {"coordinates": [33.1, 34.8, 12]}},
+                                 {"id": "b", "properties": {"mag": 6.1, "time": (t.time() - 7200) * 1000, "place": "Fiji"}, "geometry": {"coordinates": [178, -18, 500]}},
+                                 {"id": "c", "properties": {"mag": None, "time": 0}, "geometry": None}]}
+        if "adsb" in url:
+            return {"ac": [{"hex": "1", "flight": "THY1 ", "lat": 35.2, "lon": 33.4, "track": 90, "alt_baro": 35000, "gs": 450, "t": "B738"},
+                           {"hex": "2", "lat": 35.1, "lon": 33.3, "alt_baro": "ground"}, {"hex": "3", "flight": "X"}]}
+        return {"events": [{"id": "E1", "title": "Etna", "categories": [{"id": "volcanoes"}], "geometry": [{"type": "Point", "coordinates": [15, 37.7], "date": "2026-12-01T00:00:00Z"}]}]}
+
+    class W(Screen):
+        def show_world_layer(self, name, spot):
+            shown.append((name, spot and spot["name"]))
+
+        def show_world_map(self, on):
+            pass
+    cyprus = [{"name": "Kıbrıs", "lat": 35.0, "lon": 33.2, "zoom": 8}]
+    wl._kept.clear()
+    try:
+        with patch.object(wl, "_get", feed), patch("plugins.normal_map.find", lambda q: cyprus):
+            world = use("normal_map", {"action": "quakes"}, W())
+            near = use("normal_map", {"action": "quakes", "place": "Kıbrıs"}, W())
+            planes = use("normal_map", {"action": "planes"}, W())
+            events = use("normal_map", {"action": "events"}, W())
+            use("normal_map", {"action": "clear"}, W())
+    finally:
+        wl._kept.clear()
+    need("2 deprem" in world and "6,1" in world, f"dünya depremleri: {world}")
+    need("1 deprem" in near and "Kıbrıs çevresi" in near and "6,1" not in near, f"yakındaki depremler: {near}")
+    need("1 uçak" in planes and "THY1" in planes and "km/sa" in planes, f"uçaklar: {planes}")
+    need("yanardağ" in events, f"olaylar: {events}")
+    need([n for n, _ in shown] == ["quakes", "quakes", "planes", "events", "clear"], f"ekrana gitmedi: {shown}")
+    need(sum("usgs" in u for u in asked) == 1, "servis gereksiz yere yeniden soruldu")
+    return True, "depremler (ikinci servisten), uçaklar ve olaylar okundu, küreye gönderildi, anlatıldı"
 
 
 @trial("apps", "sahte Composio")
