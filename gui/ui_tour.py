@@ -280,7 +280,7 @@ def entries(w, include_audit: bool = True):
         ("Ayarlar: eklentiler", w._open_plugin_manager, None, True),
         ("Ayarlar: eklenti ayarları", w._open_plugin_settings, None, True),
         ("Ayarlar: motor ve sağlayıcılar", w._open_providers, None, True),
-        ("Ayarlar: kişiselleştirme", w._open_customize, None, True),
+        ("Ayarlar: sistem kartı", lambda: w._set_card_open(w._left_panel, True), None, True),
     ]
     return out
 

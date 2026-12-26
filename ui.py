@@ -304,6 +304,10 @@ class FridayUI:
     def set_engine_status(self, phase: str, mode: str) -> None:
         self._win._engine_status_sig.emit(phase, mode)
 
+    def set_caption(self, text: str) -> None:
+        """What FRIDAY is saying, shown beside the core while she says it. Any thread: a plain store, read at the next frame."""
+        self._win.hud.caption = str(text or "")
+
     def set_mode_note(self, note: str) -> None:
         """A standing mode beside the state chip ('SESSİZ MOD', 'TOPLANTI'); '' clears it. Any thread."""
         try:

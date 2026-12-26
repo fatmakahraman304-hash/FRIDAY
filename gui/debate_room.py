@@ -66,7 +66,7 @@ class DebateRoomView(QWidget):
         self.entry.setFont(px_font(14))
         self.entry.setStyleSheet(
             f"QLineEdit {{ background: {C.PANEL}; color: {C.TEXT}; border: 1px solid {C.BORDER_B};"
-            f" border-radius: 8px; padding: 6px 12px; }}")
+            f" border-radius: 3px; padding: 6px 12px; }}")
         self.entry.returnPressed.connect(self._send)
         self.buttons = {}
         row = QHBoxLayout()

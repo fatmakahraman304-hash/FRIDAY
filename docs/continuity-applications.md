@@ -5,7 +5,7 @@ Konuşma kayıtları ve uygulama işlerinin sonuçları Windows'ta
 aynı dizindeki `long_term.json` dosyasında saklanır; eski kurulumdaki dosya ilk
 kullanımda kopyalanır, aslı silinmez. Güncelleyici bu dizini değiştirmez.
 Kayıtlar yereldir; son konuşma bölümü model bağlamına eklenir, eski konuşmalar
-`recall_memory` üzerinden aranır. `/hafiza` ve Ayarlar → Zekâ ve hafıza →
+`recall_memory` üzerinden aranır. `/hafiza` ve Ayarlar → Zekâ →
 Nerede kaldık kayıtları gösterir. Tarihsel kayıt bir işlemin başarı kanıtı değildir.
 
 Ayarlar → Uygulamalar: uygulama adı ve isteğe bağlı somut işlemler girilir.

@@ -16,39 +16,33 @@ from core.avatar import HoloAvatar
 from core.friday_face import Art, Face, mouth_mix
 
 ROOT = Path(__file__).resolve().parents[1]
-W, H = 480, 400
+W = 480
 
 
 class FridayFace(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
-        cls.art = Art.get(wait=True)
+        cls.art = Art.get("buz", wait=True)
 
     def picture(self, **pose):
-        image = QImage(W, H, QImage.Format.Format_ARGB32_Premultiplied)
+        image = QImage(W, W, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(QColor("#020a15"))
         face = Face()
-        face._specks = []
+        face._shown_at = 0.0                           # she has been there for a while
         p = QPainter(image)
-        face.paint(p, W / 2, 10, H - 20, t=0.0)
+        face.paint(p, W / 2, W / 2, W, kind="buz", t=9.0, **pose)
         p.end()
-        image.fill(QColor("#020a15"))
-        p = QPainter(image)
-        face.paint(p, W / 2, 10, H - 20, t=9.0, **pose)
-        p.end()
-        return np.array(image.constBits().asarray(image.sizeInBytes()), dtype=np.int16).reshape(H, W, 4)[..., :3]
+        return np.array(image.constBits().asarray(image.sizeInBytes()), dtype=np.int16).reshape(W, W, 4)[..., :3]
 
     def changed_rows(self, a, b):
         rows = np.flatnonzero((np.abs(a - b).max(2) > 12).any(1))
         self.assertGreater(len(rows), 3)
-        return rows.min() / H, rows.max() / H
+        return rows.min() / W, rows.max() / W
 
     def test_artwork_is_shipped_whole(self):
         self.assertIsNotNone(self.art, Art._error)
-        self.assertEqual(len(self.art.sheets), 11)
-        self.assertEqual(len(self.art.meta["eyes"]), 11)
-        self.assertLess(sum(f.stat().st_size for f in friday_face.ART.iterdir()), 8 * 1024 * 1024)
+        self.assertLess(sum(f.stat().st_size for f in friday_face.ART.iterdir()), 400 * 1024)
         for region in ("mouth", "lids"):
             self.assertTrue(self.art.frame.contains(QRect(*self.art.meta[region])))
 
@@ -58,9 +52,8 @@ class FridayFace(unittest.TestCase):
         self.assertGreater(top, 0.42)
         top, bottom = self.changed_rows(rest, self.picture(open_=0.0))
         self.assertGreater(top, 0.24)
-        self.assertLess(bottom, 0.46)
+        self.assertLess(bottom, 0.48)
         self.changed_rows(rest, self.picture(gaze=(1.0, 0.0)))
-        self.changed_rows(rest, self.picture(turn=1.0))
 
     def test_every_mouth_shape_is_a_different_picture(self):
         shapes = [self.picture(mouth=0.8, wide=w) for w in (-1.0, 0.0, 1.0)]
@@ -71,9 +64,33 @@ class FridayFace(unittest.TestCase):
         for mouth in np.linspace(-0.2, 1.2, 23):
             for wide in np.linspace(-1.3, 1.3, 9):
                 self.assertAlmostEqual(sum(a for *_, a in mouth_mix(mouth, wide)), 1.0)
-        # a mix of two turns must not go see-through: the forehead stays as bright
-        a, b = self.picture(turn=0.0), self.picture(turn=0.1)
-        self.assertLess(abs(float(a[100:130, 200:240].mean() - b[100:130, 200:240].mean())), 6)
+
+    def test_a_half_open_mouth_is_not_see_through(self):
+        a, b = self.picture(mouth=0.0), self.picture(mouth=0.17)
+        cheek = np.s_[300:320, 170:200]
+        self.assertLess(abs(float(a[cheek].mean() - b[cheek].mean())), 6)
+
+    def test_closed_eyes_read_as_closed(self):
+        """A lit lid with no lash line looked like a blank white eyeball (26.12.2026)."""
+        x, y, w, h = self.art.meta["lids"]
+        ox, oy = self.art.meta["lids_at"]
+        lid = self.art.sheet.copy(ox + 2 * w, oy, w, h)
+        light = np.array([[lid.pixelColor(i, j).lightness() for i in range(60, 108)] for j in range(30, 80)])
+        cheek = self.art.sheet.copy(150, 300, 30, 20)
+        skin = np.mean([cheek.pixelColor(i, j).lightness() for i in range(30) for j in range(20)])
+        self.assertLess(light.max(), skin * 1.5)
+        self.assertLess(light.min(1).min(), skin * .45)                     # the line of the lashes
+
+    def test_each_core_colours_her(self):
+        from core import look
+        tones = {}
+        for kind in look.NAMES:
+            art = Art.get(kind, wait=True)
+            c = art.sheet.pixelColor(235, 300)
+            tones[kind] = c.red(), c.green(), c.blue()
+        self.assertGreater(tones["kor"][0], tones["kor"][2])
+        self.assertGreater(tones["buz"][2], tones["buz"][0])
+        self.assertGreater(tones["mor"][2], tones["mor"][1])
 
     def test_muted_is_dimmer(self):
         self.assertLess(self.picture(muted=True).mean(), self.picture().mean() * 0.85)

@@ -256,7 +256,6 @@ class OverlayWiring(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         from gui.window import MainWindow
         w = MainWindow("")
-        w._close_setup()
         done = threading.Event()
         w._agent_overlay_cmd("status", {"text": "FRIDAY · 1/3 · deneme", "plan": ["a", "b", "c"], "progress": 1})
         self.assertTrue(w._agent_overlay.isVisible())

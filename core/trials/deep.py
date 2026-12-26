@@ -1367,36 +1367,28 @@ def _same_core(_tmp):
     import re
     root = Path(__file__).resolve().parents[2]
     js, page = ((root / "web" / n).read_text(encoding="utf-8") for n in ("reactor.js", "app.js"))
-    py = (root / "gui" / "reactor.py").read_text(encoding="utf-8")
+    from core import look
     from gui import reactor
-    counts = re.search(r"TICKS=(\d+),SEGMENTS=(\d+),BARS=(\d+),SPARKS=(\d+)", js)
-    need(counts and [int(x) for x in counts.groups()] == [reactor.N_TICKS, reactor.N_SEGMENTS, reactor.N_BARS, reactor.N_SPARKS], "parça sayıları laptoptakinden farklı")
-    num = r"-?\.?\d[\d.]*"
-
-    def rings(text, start, end):
-        part = text[text.index(start):]
-        return [float(x) for x in re.findall(num, part[:part.index(end)])]
-    need(rings(py, "in ((.93", "):") == rings(js, "of [[.93", "]])"), "kesik halkalar laptoptakinden farklı")
-    need(rings(py, "((.855", "))") == rings(js, "[[.855", "]])"), "yük halkaları laptoptakinden farklı")
+    counts = re.search(r"TICKS=(\d+),BARS=(\d+),WEAVE=(\d+),DUST=(\d+)", js)
+    need(counts and [int(x) for x in counts.groups()] == [reactor.N_TICKS, reactor.N_BARS, reactor.N_WEAVE, reactor.N_DUST], "parça sayıları laptoptakinden farklı")
+    for kind, light in look.LIGHT.items():
+        need(f"{kind}:{{" + ",".join(f"{k}:[{','.join(map(str, v))}]" for k, v in light.items()) + "}" in js, f"{look.NAMES[kind]} çekirdeğinin ışığı laptoptakinden farklı")
     need((root / "web" / "reactor.js").read_bytes() == (root / "dashboard" / "static" / "reactor.js").read_bytes(), "panel başka çekirdek gösteriyor")
     need("core.setLoad(pc ? pc.cpu : 0" in page, "halkalar laptopun yüküne bağlı değil")
     from core.sync_hub import health
     load = health()
     need(0 <= load.get("cpu", -1) <= 100 and 0 < load.get("ram", -1) <= 100, f"laptopun yükü okunamadı: {load}")
-    from PyQt6.QtGui import QColor, QImage, QPainter
-    core = reactor.ArcReactor()
-    core.labels = False
-    for _ in range(80):                                      # draw the laptop's own with a quarter load: lit at half past one, dark at half past seven
-        core.set_load(25, 0)
-        core.step(.05, False, False, False, state="IDLE")
-    img = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
-    img.fill(QColor("#02070d"))
-    painter = QPainter(img)
-    core.paint(painter, 150, 150, 120, QColor("#35d4ff"), QColor("#7fe3ff"), QColor("#ffffff"), 0, False)
-    painter.end()
-    d = round(120 * .855 * .7071)
-    need(img.pixelColor(150 + d, 150 - d).lightness() > img.pixelColor(150 - d, 150 + d).lightness() + 40, "laptopun halkası yükü göstermiyor")
-    return True, f"halkalar, dilimler ve çubuklar aynı; şu an işlemci %{load['cpu']}, bellek %{load['ram']}"
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    shots = {}
+    for kind in look.NAMES:
+        for busy in (0, 1):
+            core = reactor.ArcReactor(kind)
+            core.born, core.ram = 1.0, float(busy)
+            shots[kind, busy] = bytes(core.picture(300).constBits().asarray(300 * 300 * 4))
+        need(shots[kind, 0] != shots[kind, 1], f"{look.NAMES[kind]}: laptopun halkası yükü göstermiyor")
+    need(app and len(set(shots.values())) == 6, "üç çekirdek birbirinden farklı çizilmiyor")
+    return True, f"üç çekirdek de aynı ışıkla ve aynı parçalarla çiziliyor; şu an işlemci %{load['cpu']}, bellek %{load['ram']}"
 
 
 @trial("deadlines")

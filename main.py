@@ -3743,6 +3743,7 @@ class FridayLive:
                             # twice AND made the avatar mouth it twice.
                             if txt and not dictation.on() and not skydive.on() and not self._sky_turn and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
+                                self.ui.set_caption(" ".join(out_buf))
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
                                 # alone cannot show. Pure string work — it adds

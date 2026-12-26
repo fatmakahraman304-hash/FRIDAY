@@ -1,80 +1,106 @@
-"""FRIDAY's face: the artwork, and how a frame of it is put together.
+"""FRIDAY's hologram: the artwork, and how a frame of it is put together.
 
-The face was modelled and lit once, offline (tools/friday_face/), and is shipped
-as eleven sheets in `core/friday_face_art/`, one for each small turn of the head.
-A sheet holds the head, nine mouths (three openings, each rounded, neutral and
-spread) and three stages of a blink. A frame is a weighted mix of neighbouring
-pictures, so the head, lips and lids move continuously between them. The eyeballs
-are drawn separately, behind the openings of the eyes, which is what lets her look
-around.
+A calm face looking straight at the user, made of upright lines of light, standing in a curtain of
+light inside the core's ring (gui/reactor.py draws the ring). It was modelled and lit once, offline
+(tools/friday_face/), and is shipped as one sheet without colours in `core/friday_face_art/`: the
+face, nine mouths (three openings, each rounded, neutral and spread) and three stages of a blink.
+The chosen core gives it its colours (core/look.py). The eyeballs are drawn separately, behind the
+openings of the eyes, which is what lets her look around.
 
-Reading the sheets takes a moment, so it happens on a worker thread the first time
-the face is shown. Only QImage is used there, which Qt allows off the main thread.
+Reading and colouring the sheet takes a moment, so it happens on a worker thread the first time a
+look is shown. Only QImage is used there, which Qt allows off the main thread.
 """
 from __future__ import annotations
 
 import json
 import math
-import random
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter
+import numpy as np
+from PyQt6.QtCore import QPointF, QRect, QRectF
+from PyQt6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QRadialGradient
 
+from core import look
 from core.swallowed import note as _swallowed
 
 ART = Path(__file__).resolve().parent / "friday_face_art"
 _ARGB = QImage.Format.Format_ARGB32_Premultiplied
 _Mode = QPainter.CompositionMode
-# Steps between two head pictures. She turns slowly, so the full-size mix is
-# only redone when the turn has moved by one of these.
-_TURN_STEPS = 8
+
+
+def _rgb(hexa: str) -> np.ndarray:
+    return np.array([int(hexa[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
+
+
+def colour(raw: QImage, kind: str) -> QImage:
+    """The colourless sheet in the light of one core: red is brightness, green the light along the edge,
+    blue the strength of the lines."""
+    kind = look.known(kind)
+    raw = raw.convertToFormat(QImage.Format.Format_RGBA8888)
+    w, h = raw.width(), raw.height()
+    a = np.frombuffer(raw.constBits().asarray(raw.sizeInBytes()), np.uint8).reshape(h, raw.bytesPerLine() // 4, 4)[:, :w]
+    skin = np.stack([_rgb(c) for c in look.SKIN[kind]])
+    at = np.clip(np.arange(256) / 255 * 1.1, 0, 1) ** 1.18
+    ramp = np.stack([np.interp(at, look.SKIN_AT, skin[:, i]) for i in range(3)], 1).astype(np.float32)
+    edge = _rgb(look.EDGE[kind]) * .55 + skin[4] * .45
+    g = a[..., 1:2].astype(np.float32) / 255
+    out = (ramp[a[..., 0]] * (1 - g) + edge * g) * (a[..., 2:3].astype(np.float32) * (1.65 / 255))
+    alpha = a[..., 3:4].astype(np.float32) / 255
+    bgra = np.empty((h, w, 4), np.uint8)
+    bgra[..., :3] = (np.clip(out, 0, 255) * alpha + .5)[..., ::-1]
+    bgra[..., 3] = a[..., 3]
+    return QImage(bgra.tobytes(), w, h, w * 4, _ARGB).copy()
 
 
 class Art:
-    """The sheets in memory, shared by every canvas."""
+    """The sheet in one look, shared by every canvas."""
 
     _lock = threading.Lock()
-    _art = None
+    _ready: dict = {}
+    _threads: dict = {}
     _error = ""
-    _thread = None
 
-    def __init__(self) -> None:
+    def __init__(self, kind: str = look.DEFAULT) -> None:
+        self.kind = look.known(kind)
         self.meta = json.loads((ART / "face.json").read_text(encoding="utf8"))
-        self.sheets = [self._read(f"turn{i:02d}.webp") for i in range(len(self.meta["eyes"]))]
-        self.sclera, self.iris, self.glint = (
-            self._read(n) for n in ("sclera.webp", "iris.webp", "glint.webp"))
+        raw, eye = self._read("face.webp"), self._read("eye.webp")
         x, y, w, h = self.meta["frame"]
         self.frame = QRect(x, y, w, h)
         need = self.frame.united(QRect(*self.meta["sheet"]))
-        if any(not s.rect().contains(need) for s in self.sheets):
+        if not raw.rect().contains(need) or eye.width() < 3 * eye.height():
             raise ValueError("yüz görsellerinden biri eksik ya da bozuk")
+        self.sheet = colour(raw, self.kind)
+        eyes, n = colour(eye, self.kind), eye.height()
+        self.sclera, self.iris, self.glint = (eyes.copy(i * n, 0, n, n) for i in range(3))
 
     @staticmethod
     def _read(name: str) -> QImage:
         image = QImage(str(ART / name))
         if image.isNull():
             raise ValueError(f"{name} okunamadı")
-        return image.convertToFormat(_ARGB)
+        return image
 
     @classmethod
-    def get(cls, wait: bool = False):
-        """The artwork, or None while it is still being read (or unreadable)."""
-        if cls._art is not None:
-            return cls._art
+    def get(cls, kind: str = look.DEFAULT, wait: bool = False):
+        """The artwork in this look, or None while it is still being read (or unreadable)."""
+        kind = look.known(kind)
+        art = cls._ready.get(kind)
+        if art is not None:
+            return art
         with cls._lock:
-            if cls._thread is None:
-                cls._thread = threading.Thread(target=cls._load, name="friday-face", daemon=True)
-                cls._thread.start()
+            thread = cls._threads.get(kind)
+            if thread is None:
+                thread = cls._threads[kind] = threading.Thread(target=cls._load, args=(kind,), name="friday-face", daemon=True)
+                thread.start()
         if wait:
-            cls._thread.join()
-        return cls._art
+            thread.join()
+        return cls._ready.get(kind)
 
     @classmethod
-    def _load(cls) -> None:
+    def _load(cls, kind: str) -> None:
         try:
-            cls._art = cls()
+            cls._ready[kind] = cls(kind)
         except Exception as exc:
             cls._error = str(exc) or type(exc).__name__
             _swallowed(exc)
@@ -95,7 +121,7 @@ def _between(x: float, last: int) -> list[tuple[int, float]]:
 def mouth_mix(mouth: float, wide: float) -> list[tuple[int, int, float]]:
     """(opening, shape, weight) of the pictures that make up this mouth.
 
-    Opening 0 is the closed mouth of the head picture; 1 to 3 are the rows of
+    Opening 0 is the closed mouth of the face picture; 1 to 3 are the rows of
     mouths on the sheet and shape 0 to 2 (rounded, neutral, spread) its columns.
     """
     out = []
@@ -107,19 +133,19 @@ def mouth_mix(mouth: float, wide: float) -> list[tuple[int, int, float]]:
     return out
 
 
+def _tone(c, a: float) -> QColor:
+    return QColor(int(c[0]), int(c[1]), int(c[2]), round(255 * max(0.0, min(1.0, a))))
+
+
 class Face:
-    """Paints the face on one canvas. Qt thread only."""
+    """Paints the hologram on one canvas. Qt thread only."""
+
+    HEIGHT = .87              # of the picture's width, for the whole sheet frame
 
     def __init__(self) -> None:
-        self._head = self._work = None
-        self._head_key = None
+        self._work = None
+        self._art = None
         self._shown_at = None
-        rng = random.Random(7)
-        # Specks of light leaving her shoulders: side, phase, speed, start x/y, drift, size
-        self._specks = [(1 if i % 5 < 3 else -1, rng.random(), rng.uniform(0.035, 0.09),
-                         rng.uniform(0.27, 0.42), rng.uniform(0.80, 0.98),
-                         rng.uniform(0.05, 0.42), rng.uniform(-0.16, 0.05),
-                         rng.choice((0.0011, 0.0016, 0.0016, 0.0026))) for i in range(110)]
 
     @property
     def broken(self) -> bool:
@@ -127,22 +153,9 @@ class Face:
 
     # ── putting a frame together ────────────────────────────────────────────
 
-    def _mix_head(self, art: Art, turns) -> None:
-        key = tuple(turns)
-        if self._head_key == key:
-            return
-        if self._head is None:
-            self._head = QImage(art.frame.size(), _ARGB)
-            self._work = QImage(art.frame.size(), _ARGB)
-        q = QPainter(self._head)
-        f = art.frame
-        self._blend(q, art, (0, 0), (f.width(), f.height()), [(i, f.x(), f.y(), a) for i, a in turns])
-        q.end()
-        self._head_key = key
-
     @staticmethod
-    def _blend(q: QPainter, art: Art, at, size, pictures) -> None:
-        """Fill a rectangle with the weighted average of (sheet, x, y, weight) pictures.
+    def _blend(q: QPainter, sheet: QImage, at, size, pictures) -> None:
+        """Fill a rectangle with the weighted average of (x, y, weight) pictures of the sheet.
 
         Source mode at an opacity is a plain interpolation towards the new picture,
         so averaging one after another is exact. Adding them up (Plus) is not: Qt
@@ -150,99 +163,97 @@ class Face:
         """
         q.setCompositionMode(_Mode.CompositionMode_Source)
         total = 0.0
-        for i, x, y, a in pictures:
+        for x, y, a in pictures:
             total += a
             q.setOpacity(a / total)
-            q.drawImage(at[0], at[1], art.sheets[i], x, y, size[0], size[1])
+            q.drawImage(at[0], at[1], sheet, x, y, size[0], size[1])
+        q.setOpacity(1.0)
 
     @classmethod
-    def _replace(cls, q: QPainter, art: Art, turns, region, pictures) -> None:
-        """Swap `region` of the head for a mix of pictures of it."""
+    def _replace(cls, q: QPainter, art: Art, region, pictures) -> None:
+        """Swap `region` of the face for a mix of pictures of it."""
         x, y, w, h = region
         # Compression bleeds a little across the border between two pictures on a sheet.
         e = 4
-        cls._blend(q, art, (x + e, y + e), (w - 2 * e, h - 2 * e),
-                   [(i, sx + e, sy + e, a * b) for i, a in turns for sx, sy, b in pictures])
+        cls._blend(q, art.sheet, (x + e, y + e), (w - 2 * e, h - 2 * e), [(sx + e, sy + e, a) for sx, sy, a in pictures])
 
-    def _compose(self, art: Art, turns, mouth: float, wide: float, open_: float) -> QImage:
-        self._mix_head(art, turns)
-        m = art.meta
-        lips = mouth_mix(mouth, wide)
-        lids = _between((1.0 - max(0.0, min(1.0, open_))) * 3.0, 3)
-        still = lips == [(0, 1, 1.0)]
-        awake = lids == [(0, 1.0)]
-        if still and awake:
-            return self._head
+    def _compose(self, art: Art, mouth: float, wide: float, open_: float) -> QImage:
+        m, f = art.meta, art.frame
+        if self._work is None:
+            self._work = QImage(f.size(), _ARGB)
         q = QPainter(self._work)
-        q.setCompositionMode(_Mode.CompositionMode_Source)
-        q.drawImage(0, 0, self._head)
-        if not still:
+        self._blend(q, art.sheet, (0, 0), (f.width(), f.height()), [(f.x(), f.y(), 1.0)])
+        lips = mouth_mix(mouth, wide)
+        if lips != [(0, 1, 1.0)]:
             x, y, w, h = m["mouth"]
             ox, oy = m["mouths_at"]
-            self._replace(q, art, turns, m["mouth"], [
-                (x, y, a) if row == 0 else (ox + col * w, oy + (row - 1) * h, a)
-                for row, col, a in lips])
-        if not awake:
+            self._replace(q, art, m["mouth"], [(x, y, a) if row == 0 else (ox + col * w, oy + (row - 1) * h, a) for row, col, a in lips])
+        lids = _between((1.0 - max(0.0, min(1.0, open_))) * 3.0, 3)
+        if lids != [(0, 1.0)]:
             x, y, w, h = m["lids"]
             ox, oy = m["lids_at"]
-            self._replace(q, art, turns, m["lids"], [
-                (x, y, a) if k == 0 else (ox + (k - 1) * w, oy, a) for k, a in lids])
+            self._replace(q, art, m["lids"], [(x, y, a) if k == 0 else (ox + (k - 1) * w, oy, a) for k, a in lids])
         q.end()
         return self._work
 
-    def _eyeballs(self, p: QPainter, art: Art, turns, gaze) -> None:
-        for side in (0, 1):
-            ix, iy, rad, cx, cy = (
-                sum(art.meta["eyes"][i][side][k] * a for i, a in turns) for k in range(5))
+    @staticmethod
+    def _eyeballs(p: QPainter, art: Art, gaze) -> None:
+        for ix, iy, rad, cx, cy in art.meta["eyes"]:
             p.drawImage(QRectF(cx - rad, cy - rad, rad * 2, rad * 2), art.sclera)
-            gx = ix + gaze[0] * rad * 0.26
-            gy = iy - gaze[1] * rad * 0.18
-            for picture, dx, dy in ((art.iris, 0.0, 0.0),
-                                    (art.glint, -gaze[0] * rad * 0.10, gaze[1] * rad * 0.06)):
+            gx, gy = ix + gaze[0] * rad * 0.20, iy - gaze[1] * rad * 0.12
+            for picture, dx, dy in ((art.iris, 0.0, 0.0), (art.glint, -gaze[0] * rad * 0.08, gaze[1] * rad * 0.05)):
                 p.drawImage(QRectF(gx + dx - rad, gy + dy - rad, rad * 2, rad * 2), picture)
 
-    def _dust(self, p: QPainter, cx: float, top: float, height: float, t: float,
-              glow: float, alpha: float) -> None:
-        p.setPen(Qt.PenStyle.NoPen)
-        for side, phase, speed, x0, y0, dx, dy, size in self._specks:
-            u = (phase + t * speed) % 1.0
-            a = math.sin(math.pi * u) * (0.42 + 0.4 * glow) * alpha
-            colour = QColor(255, 158, 88) if side > 0 else QColor(150, 216, 255)
-            colour.setAlphaF(max(0.0, min(1.0, a)))
-            p.setBrush(colour)
-            rad = max(0.7, size * height)
-            p.drawEllipse(QPointF(cx + side * (x0 + dx * u) * height,
-                                  top + (y0 + dy * u) * height), rad, rad)
+    @staticmethod
+    def _curtain(p: QPainter, light, cx: float, cy: float, size: float, t: float, glow: float, alpha: float) -> None:
+        """The upright lines she stands in; a bright band sinks slowly through them."""
+        reach, u = size * .385, size * .262 / 230
+        for c, r, a in ((light["c"], .49, .5 + glow * .2), (light["b"], .36, .14 + glow * .28)):
+            g = QRadialGradient(cx, cy, size * r)
+            for at, k in ((0, 1), (.2, .55), (.5, .16), (1, 0)):
+                g.setColorAt(at, _tone(c, k * a * alpha * .5))
+            p.fillRect(QRectF(cx - size * r, cy - size * r, size * r * 2, size * r * 2), QBrush(g))
+        step = size * .0108
+        n, band = int(reach / step), (t * .13 % 1.4) - .2
+        for i in range(-n, n + 1):
+            x = i * step
+            tall = math.sqrt(max(0.0, reach * reach - x * x)) * (.97 + glow * .05 * math.sin(i * .8 - t * 8))
+            shine = .5 + .5 * math.sin(i * .7 + t * .9) * math.sin(i * .23 - t * .5)
+            a = (.10 + .26 * shine + glow * .25) * (1 - (abs(x) / reach) ** 3) * alpha
+            g = QLinearGradient(0, cy - tall, 0, cy + tall)
+            g.setColorAt(0, _tone(light["b"], 0))
+            g.setColorAt(.18, _tone(light["b"], a))
+            g.setColorAt(max(.2, min(.8, band)), _tone(light["a"], a * 1.5))
+            g.setColorAt(.82, _tone(light["b"], a))
+            g.setColorAt(1, _tone(light["b"], 0))
+            p.setPen(QPen(QBrush(g), 1.2 * u))
+            p.drawLine(QPointF(cx + x, cy - tall), QPointF(cx + x, cy + tall))
 
-    def paint(self, p: QPainter, cx: float, top: float, height: float, *,
-              turn: float = 0.0, nod: float = 0.0, mouth: float = 0.0, wide: float = 0.0,
-              open_: float = 1.0, gaze=(0.0, 0.0), t: float = 0.0,
+    def paint(self, p: QPainter, cx: float, cy: float, size: float, *, kind: str = look.DEFAULT, nod: float = 0.0,
+              mouth: float = 0.0, wide: float = 0.0, open_: float = 1.0, gaze=(0.0, 0.0), t: float = 0.0,
               glow: float = 0.0, muted: bool = False) -> None:
-        """One frame, `height` tall from `top`. `turn` is -1..1; the rest is as in HoloAvatar."""
-        art = Art.get()
-        if art is None or height < 8:
+        """One frame inside a square `size` wide round (cx, cy); the ring takes its outer part."""
+        # while a new look is still being coloured she keeps the one she has
+        art = self._art = Art.get(kind) or self._art
+        if art is None or size < 24:
             return
         if self._shown_at is None or t < self._shown_at:
             self._shown_at = t
-        alpha = min(1.0, 0.05 + (t - self._shown_at) / 0.45) * (0.5 if muted else 1.0)
-
-        last = len(art.sheets) - 1
-        at = (max(-1.0, min(1.0, turn)) + 1.0) * 0.5 * last
-        turns = _between(round(at * _TURN_STEPS) / _TURN_STEPS, last)
-        picture = self._compose(art, turns, mouth, wide, open_)
-
-        m = art.meta
-        scale = height / m["height"]
+        born = min(1.0, 0.05 + (t - self._shown_at) / 0.9)
+        dim = 0.5 if muted else 1.0
+        picture = self._compose(art, mouth, wide, open_)
+        m, scale = art.meta, size * self.HEIGHT / art.frame.height()
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        self._dust(p, cx, top, height, t, glow, alpha)
-        # She sways from the shoulders: a slight lean with the turn, a dip with the nod.
-        p.translate(cx + turn * height * 0.010, top + height - nod * height * 0.11)
-        p.rotate(turn * 0.9)
+        p.setCompositionMode(_Mode.CompositionMode_Plus)
+        self._curtain(p, look.LIGHT[art.kind], cx, cy, size, t, glow, born * dim)
+        p.setCompositionMode(_Mode.CompositionMode_SourceOver)
+        # She looks straight ahead: only a breath and the nod of a stressed word move the head.
+        p.translate(cx, cy + size * (.0025 * math.sin(t * .8) - nod * .05))
         p.scale(scale, scale)
-        p.translate(-m["centre"], -m["height"] - m["top"])
-        p.setOpacity(alpha)
-        self._eyeballs(p, art, turns, gaze)
+        p.translate(-m["centre"], -m["middle"])
+        p.setOpacity(born * dim)
+        self._eyeballs(p, art, gaze)
         p.drawImage(0, 0, picture)
         p.restore()

@@ -249,7 +249,7 @@ S.name = "FRIDAY";
       const nz = 0.55 + 0.45 * Math.sin(t / 90 + i * 1.7) * Math.sin(t / 53 + i * 0.6);
       const amp = state === 'speaking' ? lvl * 1.6 : state === 'listening' ? micLvl * 2 : state === 'thinking' ? 0.08 : 0.01;
       const h = Math.max(2, H * 0.9 * env * Math.min(1, amp * nz + 0.03));
-      wc.fillStyle = '#35d4ff'; wc.globalAlpha = amp > 0.02 ? 0.9 : 0.28;
+      wc.fillStyle = FridayLook.light; wc.globalAlpha = amp > 0.02 ? 0.9 : 0.28;
       wc.fillRect(i * bw + bw * 0.25, (H - h) / 2, bw * 0.5, h);
     }
     requestAnimationFrame(wf);

@@ -44,8 +44,15 @@ def wear(theme: str, percent: int = 100) -> None:
     if theme == "sistem":
         from PyQt6.QtGui import QGuiApplication
         theme = "acik" if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light else "koyu"
-    for k, v in (_LIGHT if theme == "acik" else _DARK).items():
+    light = theme == "acik"
+    for k, v in (_LIGHT if light else _DARK).items():
         setattr(P, k, v)
+    if not light:                                  # the page takes the tint of the core FRIDAY wears; nothing on it glows
+        from core.look import WINDOW
+        from memory.config_manager import get_core_style
+        own = WINDOW[get_core_style()]
+        for k, name in (("PAGE", "BG"), ("SIDE", "DARK"), ("RAISED", "PANEL"), ("HOVER", "PANEL2"), ("LINE", "BORDER"), ("CODE", "DARK"), ("ACCENT", "PRI")):
+            setattr(P, k, own[name])
     _scale[0] = max(0.8, min(1.5, percent / 100))
 
 

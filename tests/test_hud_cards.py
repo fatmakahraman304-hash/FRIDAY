@@ -215,7 +215,7 @@ class HologramPanels(unittest.TestCase):
     def test_every_floating_panel_is_drawn_as_a_hologram(self):
         from gui import overlays
         from gui.providers_panel import ProvidersOverlay
-        for cls in (overlays.SetupOverlay, overlays.CustomizeOverlay, overlays.PluginManagerOverlay,
+        for cls in (overlays.SetupOverlay, overlays.PluginManagerOverlay,
                     overlays.AudioDeviceOverlay, overlays.MemoryOverlay, overlays.PluginSettingsOverlay,
                     overlays.RemoteKeyOverlay, ProvidersOverlay):
             self.assertIs(cls.__mro__[1], overlays.HudFramed, cls.__name__)

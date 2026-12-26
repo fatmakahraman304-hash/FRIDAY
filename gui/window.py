@@ -25,7 +25,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import (
     QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
     QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
+    QPalette, QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -41,7 +41,6 @@ from gui.theme import (
     APP_VERSION,
     C,
     CONFIG_DIR,
-    DEFAULT_UI_COLOR,
     HAVE_VIDEO,
     QAudioOutput,
     QGraphicsVideoItem,
@@ -54,15 +53,18 @@ from gui.theme import (
     _OS,
     _RIGHT_W,
     _read_full_config,
-    apply_ui_accent,
+    core_kind,
     current_palette,
     retheme_all_widgets,
+    wear_core,
 )
 from gui.metrics import (
     _metrics,
 )
 from gui.hud import (
+    Backdrop,
     HudCanvas,
+    SideCore,
 )
 from gui.widgets import (
     FileDropZone,
@@ -77,7 +79,6 @@ from gui.overlays import (
     AudioDeviceOverlay,
     ClipboardPanel,
     ConfirmBanner,
-    CustomizeOverlay,
     MemoryOverlay,
     PluginManagerOverlay,
     PluginSettingsOverlay,
@@ -91,13 +92,13 @@ from gui.providers_panel import (
 
 from gui.style import DISPLAY_CSS, at_least, btn_css, hud_font, px_font, scroll_css
 from gui.location_map import LocationPanel
-from gui.widgets import (ArcLogo, CommandFrame, DataRow, DockBar, DockDivider, HeaderBar,
+from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
                          StateChip, StatusStrip, TaskRow)
 
 
 class MainWindow(QMainWindow):
-    _DOCK_H = 68          # height of the floating command capsule
+    _DOCK_H = 80          # height of the row of buttons at the bottom
     _CARD_GAP = 22        # space between floating cards and the window edge
     _request_update_sig = pyqtSignal()
     _update_progress_sig = pyqtSignal(str)
@@ -164,14 +165,10 @@ class MainWindow(QMainWindow):
         self._assistant_name: str = "FRIDAY"
         _display = self._assistant_name.upper()
 
-        # Apply the saved UI colour BEFORE panels/stylesheets are built
-        _ui_color = (_cfg.get("ui_color") or "").strip()
-        # A colour saved under an older design (Gece Moru's violet) was a choice
-        # for THAT design; ARC MAVİ starts from its own cyan unless the user
-        # picks a colour again under it.
-        apply_ui_accent(DEFAULT_UI_COLOR)
-        if _cfg.get("ui_design") == "arc-mavi-v1" and _ui_color:
-            apply_ui_accent(_ui_color)
+        # The chosen core's colours go on before any panel or stylesheet is built
+        from memory import config_manager as _saved
+        wear_core(_saved.get_core_style())
+        self._wear_palette()
 
         self.setWindowTitle(self._wordmark(_display))
         self.setMinimumSize(_MIN_W, _MIN_H)
@@ -207,10 +204,10 @@ class MainWindow(QMainWindow):
         self._voice_ptt = False
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
-        self._customize_overlay: CustomizeOverlay | None = None
 
         central = QWidget()
-        central.setStyleSheet(f"background: {C.BG};")
+        central.setObjectName("central")
+        central.setStyleSheet(f"QWidget#central {{ background: {C.BG}; }}")
         self.setCentralWidget(central)
 
         root = QVBoxLayout(central)
@@ -218,27 +215,34 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         root.addWidget(self._build_header())
 
-        # The centre takes the whole width. The old side columns are floating
-        # glass cards now (systems on the left, conversation on the right) and
-        # the command line lives in a dock at the bottom; the bottom margin
-        # keeps the dock from covering the content panel.
+        # The centre takes the whole width. Conversation and systems are plates that float beside it,
+        # an open page stands on a plate of its own at the right with the core small at its left, and
+        # the buttons float at the bottom. _fit_side_columns puts everything in its place.
         body = QHBoxLayout()
         self._body_lay = body
-        body.setContentsMargins(28, 14, 28, self._DOCK_H + 40)
+        body.setContentsMargins(18, 0, 18, self._DOCK_H + 28)
         body.setSpacing(0)
 
         # Systems, telemetry, status and tasks: a card that floats on the left.
         self._left_panel = self._build_left_panel()
 
         # Center column: HUD + resizable content panel via QSplitter
+        self._backdrop = Backdrop(central)
         self.hud = HudCanvas(face_path, _display)
+        self.hud.show_caption = _saved.get_caption_enabled()
+        self.hud.opened = self._opening_over
+        self._side_core = SideCore(self.hud, central)
+        self._side_core.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._side_core.setToolTip("Ana ekrana dön")
+        self._side_core.installEventFilter(self)
+        self._side_core.hide()
         self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._content_panel = self._build_content_panel()
         self._quiz_panel = self._build_quiz_panel()
 
         # Live camera container — replaces HUD when camera stream is active
         _cam_cont = QWidget()
-        _cam_cont.setStyleSheet("background: #000308;")
+        _cam_cont.setStyleSheet(f"background: {C.DARK};")
         _cam_v = QVBoxLayout(_cam_cont)
         _cam_v.setContentsMargins(0, 0, 0, 0)
         _cam_v.setSpacing(0)
@@ -369,6 +373,7 @@ class MainWindow(QMainWindow):
         self._hud_cam_stack.addWidget(self.hud)
         self._hud_cam_stack.addWidget(_cam_cont)
         self._hud_cam_stack.addWidget(self._video_cont)
+        self._wide_pages = [_cam_cont, self._video_cont]          # these want the whole width
 
         self._center_split = QSplitter(Qt.Orientation.Vertical)
         self._center_split.setHandleWidth(10)
@@ -403,14 +408,8 @@ class MainWindow(QMainWindow):
         self._set_card_open(self._right_panel, False)
         self._dock.show()
 
-        # Quick-access drawer (floating overlay, built after central widget layout is done)
-        self._quick_drawer = self._build_quick_drawer()
-        self._ctrl_drawer = self._build_controls_drawer()
         self._warm_wake_state()
-        self._update_autostart_btn(self._check_autostart())
         QTimer.singleShot(4000, self._refresh_shortcut_icon)
-        from memory.config_manager import get_brief_enabled as _gbe
-        self._update_brief_btn(_gbe())
 
         self._log._ai_name_lc = self._assistant_name.lower()
 
@@ -1138,7 +1137,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _build_friday_icon(out_path: Path) -> bool:
         """
-        Render a FRIDAY arc-reactor icon at 4× resolution and downsample
+        Render a FRIDAY core icon at 4× resolution and downsample
         for crisp results at all sizes. Saves a multi-res .ico to out_path.
         Returns True on success.
         """
@@ -1150,11 +1149,11 @@ class MainWindow(QMainWindow):
         except ImportError:
             return False
 
-        CYAN   = (0, 212, 255)
-        DIM    = (0, 100, 140)
-        DARK   = (0, 6, 10)
-        GLOW   = (0, 160, 200)
-        WHITE  = (220, 240, 255)
+        EMBER  = (255, 122, 47)
+        DIM    = (140, 58, 18)
+        DARK   = (10, 5, 3)
+        GLOW   = (220, 96, 30)
+        WHITE  = (255, 240, 222)
 
         def _render(sz: int) -> PIL.Image.Image:
             S  = sz * 4                     # draw at 4× then downscale
@@ -1169,7 +1168,7 @@ class MainWindow(QMainWindow):
             # ── outer border ring ─────────────────────────────────────────
             lw = max(2, S // 40)
             d.ellipse([cx-R, cy-R, cx+R, cy+R],
-                      outline=(*CYAN, 220), width=lw)
+                      outline=(*EMBER, 220), width=lw)
 
             # ── mid decorative ring ───────────────────────────────────────
             R2 = int(R * 0.72)
@@ -1202,15 +1201,15 @@ class MainWindow(QMainWindow):
             # ── inner glowing ring ────────────────────────────────────────
             Ri = int(R * 0.26)
             d.ellipse([cx-Ri, cy-Ri, cx+Ri, cy+Ri],
-                      outline=(*CYAN, 255), width=max(2, lw))
+                      outline=(*EMBER, 255), width=max(2, lw))
 
             # ── bright glow soft blur applied before core ─────────────────
-            # (draw a slightly larger cyan circle on a separate layer)
+            # (draw a slightly larger circle on a separate layer)
             glow_layer = PIL.Image.new("RGBA", (S, S), (0, 0, 0, 0))
             gd = PIL.ImageDraw.Draw(glow_layer)
             Rc = int(R * 0.13)
             gd.ellipse([cx-Rc*2, cy-Rc*2, cx+Rc*2, cy+Rc*2],
-                       fill=(*CYAN, 110))
+                       fill=(*EMBER, 110))
             glow_layer = glow_layer.filter(PIL.ImageFilter.GaussianBlur(S // 14))
             img = PIL.Image.alpha_composite(img, glow_layer)
             d   = PIL.ImageDraw.Draw(img)
@@ -1541,6 +1540,13 @@ class MainWindow(QMainWindow):
     def showEvent(self, event):
         super().showEvent(event)
         QTimer.singleShot(0, self._place_setup_overlay)
+        if not getattr(self, "_seen", False):
+            self._seen = True
+            from memory.config_manager import get_opening_enabled
+            app = QApplication.instance()
+            unseen = app is not None and app.platformName() in ("offscreen", "minimal")
+            if self._ready and not unseen and get_opening_enabled():
+                self._play_opening()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1549,13 +1555,6 @@ class MainWindow(QMainWindow):
         self._place_setup_overlay()
         if self._remote_overlay and self._remote_overlay.isVisible():
             self._remote_overlay.place()
-        if self._customize_overlay and self._customize_overlay.isVisible():
-            ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
-            self._customize_overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
         # Camera preview — bottom-right corner of the center/HUD area
         pw = _CameraPreview._W
         ph = self._cam_preview.height() or _CameraPreview._H
@@ -1567,14 +1566,10 @@ class MainWindow(QMainWindow):
         # Clipboard panel — bottom-center
         if hasattr(self, '_clipboard_panel') and self._clipboard_panel.isVisible():
             self._position_clipboard_panel()
-        # Quick drawer — reposition if open
-        if hasattr(self, '_quick_drawer') and self._quick_drawer.isVisible():
-            self._position_quick_drawer()
-        if hasattr(self, '_ctrl_drawer') and self._ctrl_drawer.isVisible():
-            self._position_ctrl_drawer()
         self._fit_video()
 
     def _update_metrics(self):
+        self._tick_clock()
         snap = _metrics.snapshot()
         self._last_metrics_snapshot = snap
         cc = getattr(self, "_control_center", None)
@@ -1618,34 +1613,69 @@ class MainWindow(QMainWindow):
             self._row_proc.set_value("--")
 
     def _build_header(self) -> QWidget:
-        """The top of the screen holds one thing: a glass pill in the middle saying
-        what FRIDAY is doing. No greeting, clock or date. The mark and every section
-        live in the rail on the left."""
+        """The top of the screen: the clock at the left, at the right the way home (while something is
+        open) and the swap between the core and her hologram. What FRIDAY is doing stands under the core;
+        the chip in the middle appears only for a standing mode or when no core is on screen."""
         w = HeaderBar()
-        w.setFixedHeight(76)
+        w.setFixedHeight(66)
         self._header = w
-        grid = QGridLayout(w)
-        grid.setContentsMargins(130, 18, 28, 6)
+        outer = QHBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        box = self._header_box = QWidget(w)
+        outer.addWidget(box)
+        grid = QGridLayout(box)
+        grid.setContentsMargins(26, 14, 22, 4)
 
         self._title_lbl = QLabel("FRIDAY")                 # kept for code that renames the assistant
         self._title_lbl.hide()
 
-        island = QFrame(w)
-        island.setObjectName("statusIsland")
-        island.setStyleSheet(f"QFrame#statusIsland {{ background: {C.PANEL}; border: 1px solid {C.BORDER};"
-                             f" border-radius: 24px; }}")
-        lay = QHBoxLayout(island)
-        lay.setContentsMargins(8, 6, 8, 6)
-        self._state_chip = StateChip(island)
-        lay.addWidget(self._state_chip)
+        left = QHBoxLayout()
+        left.setSpacing(14)
+        self._clock_lbl, self._date_lbl = QLabel(), QLabel()
+        self._clock_lbl.setFont(px_font(28, QFont.Weight.Light))
+        self._clock_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        self._date_lbl.setFont(px_font(13))
+        self._date_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        left.addWidget(self._clock_lbl)
+        left.addWidget(self._date_lbl)
+        left.addStretch(1)
 
-        self._drawer_btn = QPushButton("AYARLAR")                # kept hidden: settings live in the rail
-        self._drawer_btn.setCheckable(True)
-        self._drawer_btn.clicked.connect(self._open_settings_page)
-        self._drawer_btn.hide()
+        self._state_chip = StateChip(box)
 
-        grid.addWidget(island, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        right = QHBoxLayout()
+        right.setSpacing(10)
+        right.addStretch(1)
+        self._rose_home_btn = IconButton("home", 42)
+        self._rose_home_btn.setToolTip("Ana ekran — açık olan her şeyi kapatır")
+        self._rose_home_btn.setAccessibleName("Ana ekran")
+        self._rose_home_btn.clicked.connect(self.close_all)
+        self._swap_btn = IconButton("swap", 42)
+        self._swap_btn.setAccessibleName("Çekirdek ya da hologram")
+        self._swap_btn._corners = ("tr", "bl")
+        self._swap_btn.clicked.connect(self._toggle_hud_style)
+        for b in (self._rose_home_btn, self._swap_btn):
+            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            right.addWidget(b)
+        grid.addLayout(left, 0, 0)
+        grid.addWidget(self._state_chip, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        grid.addLayout(right, 0, 2)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(2, 1)
+        self._sync_swap_btn()
+        self._tick_clock()
         return w
+
+    def _sync_swap_btn(self) -> None:
+        from memory.config_manager import get_hud_style
+        self._swap_btn.setToolTip("Çekirdeğe geç" if get_hud_style() == "face" else "Holograma geç")
+
+    def _sync_header(self) -> None:
+        """The chip only when it says something the core does not; the way home only when away from it."""
+        note = bool(self._state_chip._note)
+        core = self.hud.isVisibleTo(self) or self._side_core.isVisibleTo(self)
+        self._state_chip.setVisible(note or not core)
+        self._rose_home_btn.setVisible(self._hud_cam_stack.currentWidget() is not self.hud
+                                       or self._left_panel.isVisibleTo(self) or self._right_panel.isVisibleTo(self))
 
     def _build_update_button(self):
         self._update_btn = QPushButton("GÜNCELLE")
@@ -1653,7 +1683,7 @@ class MainWindow(QMainWindow):
         self._update_btn.setMinimumHeight(32)
         self._update_btn.setStyleSheet(
             f"QPushButton {{ color: {C.WHITE}; background: {C.BG}; "
-            f"border: 1px solid {C.PRI_DIM}; border-radius: 6px; padding: 0 12px; }}"
+            f"border: 1px solid {C.PRI_DIM}; border-radius: 3px; padding: 0 12px; }}"
             f"QPushButton:hover {{ border-color: {C.WHITE}; }}"
             f"QPushButton:disabled {{ color: {C.PRI_DIM}; }}")
         self._update_btn.setToolTip("GitHub’ı kontrol et ve mevcut dalı güncelle")
@@ -1847,7 +1877,11 @@ class MainWindow(QMainWindow):
             self._restart_in_progress = False
 
     def _tick_clock(self):
-        """No clock on screen any more; the timer is kept for code that hangs off it."""
+        now = time.localtime()
+        days = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+        months = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
+        self._clock_lbl.setText(f"{now.tm_hour:02d}:{now.tm_min:02d}")
+        self._date_lbl.setText(f"{now.tm_mday} {months[now.tm_mon - 1]} {days[now.tm_wday]}")
 
     @staticmethod
     def _wordmark(display: str) -> str:
@@ -1857,89 +1891,108 @@ class MainWindow(QMainWindow):
     def _subtitle(display: str) -> str:
         return "Kişisel yapay zekâ asistanı"
 
-    # ── Gece Moru layout: the core alone in the middle, every section as an
-    # icon-only button in one bar above the command deck. No side columns, no
-    # captions — the names live in the buttons' tooltips.
-    _BAR_H, _BAR_BTN = 58, 42
-
+    # ── The buttons: five, the microphone, five. Icons only; the names live in the tooltips. ──
+    _BAR_BTN, _BAR_MIC = 52, 74
 
     def _build_rose_navigation(self, central):
-        """Puts every button in the dock: Ana, Sohbet, Sistem, Ağ, Dünya, Holo, Kod on the
-        left; microphone, stop, Skydive, controls, Satranç, Denetim, Ayarlar on the right. The
-        two groups get the same fixed width so the command line is exactly centred."""
-        row, s = self._dock_row, self._BAR_BTN
-        dock = self._dock
-
-        def icon(kind, tip, fn, colour=None):
-            b = IconButton(kind, s, '', colour)
-            b.setToolTip(tip)
-            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            if fn:
-                b.clicked.connect(fn)
-            return b
-
-        self._rose_home_btn = icon('home', 'Ana ekran — açık olan her şeyi kapatır', self.close_all)
-        self._audit_btn = icon('shield', 'Sistem denetimi — FRIDAY her özelliği dener',
-                               self._rail_toggle('audit', lambda: self._open_audit_page(run=True)), 'ACC')
-        self._rose_settings_btn = icon('gear', 'Tercihler', self._toggle_settings_page)
-        self._rose_nav = []
-        for attr, tip in [('_chat_btn', 'Konuşmalar'), ('_sys_btn', 'Sistem kartı'), ('_cc_btn', 'Bağlantılar'),
-                          ('_earth_btn', 'Dünya'), ('_holo_btn', 'Holo masa'), ('_code_btn', 'Kod Ajanı'), ('_chess_btn', 'Satranç')]:
-            button = getattr(self, attr)
-            button._compact = True
-            button.setToolTip(tip)
-            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            self._rose_nav.append((button, tip))
+        """Puts the buttons in their places. Everything else that can be opened is in Ayarlar → Paneller."""
+        self._audit_btn = IconButton("shield", self._BAR_BTN)
+        self._audit_btn.setToolTip("Sistem denetimi — FRIDAY her özelliği dener")
+        self._audit_btn.clicked.connect(self._rail_toggle("audit", lambda: self._open_audit_page(run=True)))
+        self._rose_settings_btn = IconButton("gear", self._BAR_BTN)
+        self._rose_settings_btn.setToolTip("Ayarlar")
+        self._rose_settings_btn.clicked.connect(self._toggle_settings_page)
+        self._rose_nav = [(b, b.toolTip().split(" — ")[0]) for b in (
+            self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn,
+            self._chess_btn, self._cc_btn)]
         self._nav_extras = [self._audit_btn, self._rose_settings_btn]   # the UI tour presses these too
-
-        def group(buttons, align):
-            box = QWidget(dock)
-            box.setStyleSheet("background: transparent;")
-            lay = QHBoxLayout(box)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(6)
-            if align == "right":
-                lay.addStretch(1)
-            for b in buttons:
-                b.setParent(box)
-                lay.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
-            if align == "left":
-                lay.addStretch(1)
-            return box
-
-        left = group([self._rose_home_btn, self._chat_btn, self._sys_btn, self._cc_btn,
-                      self._earth_btn, self._holo_btn, self._code_btn], "right")
-        right = group([self._mute_btn, self._interrupt_btn, self._skydive_btn, self._ctrl_btn, self._chess_btn,
-                       self._audit_btn, self._rose_settings_btn], "left")
-        side = 50 + 6 * s + 6 * 6                        # the wider group (it has the round mic)
-        for g in (left, right):
-            g.setFixedWidth(side)
-        self._dock_groups = (left, right)
-        row.addWidget(left)
-        row.addWidget(DockDivider())
-        row.addWidget(self._build_input_row(), stretch=1)
-        row.addWidget(DockDivider())
-        row.addWidget(right)
-        self._dock_side_w = side
-        self._dock_compact = None
+        left = (self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn)
+        right = (self._skydive_btn, self._chess_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
+        row = self._dock_row
+        row.addStretch(1)
+        for b in left:
+            row.addWidget(b)
+        row.addWidget(self._mute_btn)
+        for b in right:
+            b._corners = ("tr", "bl")
+            row.addWidget(b)
+        row.addStretch(1)
+        for b in left[1:] + right[1:]:
+            b.setCheckable(b is not self._code_btn)
+        for b in left + right:
+            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            b.setAccessibleName(b.toolTip().split(" — ")[0])
+        self._mute_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._dock_buttons, self._dock_compact = left + right, None
 
     def _size_dock_buttons(self, compact: bool) -> None:
-        """A narrow window gets smaller dock buttons, so the command line keeps its room."""
-        groups = getattr(self, '_dock_groups', None)
-        if not groups or compact == self._dock_compact:
+        """A narrow window gets smaller buttons."""
+        if not hasattr(self, "_dock_buttons") or compact == self._dock_compact:
             return
         self._dock_compact = compact
-        s, mic, gap = (34, 42, 4) if compact else (self._BAR_BTN, 50, 6)
-        for g in groups:
-            g.layout().setSpacing(gap)
-            for b in g.findChildren(IconButton):
-                b.setFixedSize(mic if b is self._mute_btn else s, mic if b is self._mute_btn else s)
-        side = mic + 6 * s + 6 * gap
-        for g in groups:
-            g.setFixedWidth(side)
-        self._dock_side_w = side
+        s, mic = (42, 58) if compact else (self._BAR_BTN, self._BAR_MIC)
+        for b in self._dock_buttons:
+            b.setFixedSize(s, s)
+        self._mute_btn.setFixedSize(mic, mic)
+        self._dock_row.setSpacing(6 if compact else 10)
 
-    # ── Leaving: the orb drains into a point and the window fades out ────────
+    # ── FRIDAY açılıyor ──────────────────────────────────────────────────────
+    def _play_opening(self) -> None:
+        """The opening alone on the screen; a click, a key or a page that opens ends it."""
+        self.close_all()
+        self._header_box.hide()
+        self._dock.hide()
+        self.hud.start_opening()
+
+    def _opening_over(self) -> None:
+        self._header_box.show()
+        self._dock.show()
+        self._fit_side_columns()
+        if self._conversation_state != "SPEAKING":
+            hour = time.localtime().tm_hour
+            name = str(_read_full_config().get("user_name") or "").strip() or "patron"
+            part = "Günaydın" if 5 <= hour < 12 else "İyi günler" if 12 <= hour < 18 else "İyi akşamlar" if hour >= 18 else "İyi geceler"
+            self.hud.say(f"{part} {name}. Bugün neyi bitiriyoruz?", 7)
+
+    # ── The core and its colours ─────────────────────────────────────────────
+    def _wear_palette(self) -> None:
+        """Qt's own palette in the core's colours, for the parts no stylesheet names."""
+        pal, role = self.palette(), QPalette.ColorRole
+        for r, colour in ((role.Window, C.BG), (role.Base, C.DARK), (role.AlternateBase, C.PANEL), (role.Button, C.PANEL2),
+                          (role.WindowText, C.TEXT), (role.Text, C.TEXT), (role.ButtonText, C.TEXT), (role.PlaceholderText, C.TEXT_DIM),
+                          (role.Highlight, C.PRI), (role.HighlightedText, C.DARK), (role.Link, C.PRI),
+                          (role.ToolTipBase, C.PANEL2), (role.ToolTipText, C.TEXT)):
+            pal.setColor(r, QColor(colour))
+        self.setPalette(pal)
+
+    def _set_core(self, kind: str) -> None:
+        """Another core: the whole window takes its colours at once."""
+        from memory.config_manager import save_core_style
+        save_core_style(kind)
+        old = current_palette()
+        wear_core(kind)
+        self._wear_palette()
+        retheme_all_widgets(old, current_palette())
+        self.hud.set_core(core_kind())
+        self._side_core.update()
+        if getattr(self, "_code_chat", None) is not None:
+            self._code_chat.rebuild()
+
+    def keyPressEvent(self, event):               # noqa: N802 - Qt naming
+        """Typing on the home screen opens the conversation with the words already in it."""
+        if self.hud.opening():
+            self.hud.end_opening()
+            return
+        text, held = event.text(), event.modifiers() & ~(Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.KeypadModifier)
+        if (text.strip() and text.isprintable() and not held and self._overlay is None
+                and self._hud_cam_stack.currentWidget() is self.hud):
+            self._set_card_open(self._right_panel, True)
+            self._input.setFocus()
+            self._input.insert(text)
+            return
+        super().keyPressEvent(event)
+
+    # ── Leaving: the core drains into a point and the window fades out ────────
     def closeEvent(self, event):                  # noqa: N802 - Qt naming
         app = QApplication.instance()
         quick = (getattr(self, "_farewell_done", False) or not self.isVisible()
@@ -1992,18 +2045,14 @@ class MainWindow(QMainWindow):
         return run
 
     def _toggle_settings_page(self):
-        page = getattr(self, "_settings_page", None)
-        if page is not None and page.isVisible():
-            page.close()
+        if self._page_open("_settings_page"):
+            self._hud_cam_stack.setCurrentWidget(self.hud)
         else:
             self._open_settings_page()
 
     def open_things(self) -> list:
         """What is open now, top-most first: [(name, close)]."""
         out = []
-        page = getattr(self, "_settings_page", None)
-        if page is not None and page.isVisible():
-            out.append(("Tercihler", page.close))
         confirm = getattr(self, "_confirm_overlay", None)
         if confirm is not None and confirm.isVisible():
             out.append(("Onay şeridi", lambda: confirm.answered.emit(False)))   # Esc = İptal, never Onayla
@@ -2075,6 +2124,9 @@ class MainWindow(QMainWindow):
 
     def _escape(self):
         """Esc: while FRIDAY speaks it stops her; otherwise it closes the top-most open thing."""
+        if self.hud.opening():
+            self.hud.end_opening()
+            return
         if getattr(self, "_conversation_state", "") == "SPEAKING" or not self.open_things():
             self._do_interrupt()
             return
@@ -2101,38 +2153,50 @@ class MainWindow(QMainWindow):
     def eventFilter(self, watched, event):
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_side_columns)
+        if watched is getattr(self, "_side_core", None) and event.type() == QEvent.Type.MouseButtonRelease:
+            self.close_all()
         if watched is self.centralWidget() and event.type() == QEvent.Type.Resize:
             self._fit_ar()
         return super().eventFilter(watched, event)
 
     def _fit_side_columns(self) -> None:
         cw = self.centralWidget()
-        if cw is None or not hasattr(self, '_dock'):
+        if cw is None or not hasattr(self, '_dock_buttons'):
             return
         W, H = cw.width(), cw.height()
         m = 18
-        self._header.layout().setContentsMargins(28, 18, 28, 6)      # status pill centred on the window
-        stack = getattr(self, '_hud_cam_stack', None)
-        page_open = stack is not None and stack.currentWidget() is not getattr(self, 'hud', None)
-        self._size_dock_buttons(W < 1100)
-        side = getattr(self, '_dock_side_w', 300)
-        dock_w = min(W - 2 * m, max(2 * side + 300, min(1240, int(W * (.96 if W < 1100 else .80)))))
-        dock_y = H - self._DOCK_H - 20
-        self._dock.setGeometry((W - dock_w) // 2, dock_y, dock_w, self._DOCK_H)   # always dead centre
-        top = self._header.height() + 4
-        card_w = min(400, max(300, int(W * .27)))
-        card_h = max(160, dock_y - 16 - top)                      # cards end above the dock
-        right_open = self._right_panel.isVisible()
-        left_open = self._left_panel.isVisible()
-        self._left_panel.setGeometry(m, top, card_w, card_h)
-        self._right_panel.setGeometry(W - card_w - m, top, card_w, card_h)
-        area_l = m + (card_w + 18 if left_open else 0)
-        area_r = W - m - (card_w + 18 if right_open else 0)
-        self._body_lay.setContentsMargins(area_l - m, 0 if not page_open else 4, W - area_r - m,
-                                          self._DOCK_H + (46 if not page_open else 30))
-        self.hud.rose_dashboard = False
+        stack = self._hud_cam_stack
+        page = stack.currentWidget() if stack.currentWidget() is not self.hud else None
+        if page is not None and self.hud.opening():
+            self.hud.end_opening()                                # something was asked for: the opening is over
+            return                                                # (its end lays the window out again)
+        self._backdrop.setGeometry(cw.rect())
+        self._backdrop.lower()
+        self._size_dock_buttons(W < 1000)
+        dock_y = H - self._DOCK_H - 12
+        self._dock.setGeometry(0, dock_y, W, self._DOCK_H)
+        top = self._header.height()
+        left_open, right_open = self._left_panel.isVisible(), self._right_panel.isVisible()
+        card_h = max(160, dock_y - 12 - top)                      # everything ends above the buttons
+        sys_w = min(400, max(300, int(W * .27)))
+        chat_w = min(420, max(320, int(W * .30))) if page is not None else min(780, max(360, int(W * .47)))
+        self._left_panel.setGeometry(m, top, sys_w, card_h)
+        self._right_panel.setGeometry(W - chat_w - m, top, chat_w, card_h)
+        x0 = m + (sys_w + 14 if left_open else 0)
+        x1 = W - m - (chat_w + 14 if right_open else 0)
+        beside = (page is not None and W >= 1180 and not left_open and not right_open and page not in self._wide_pages)
+        if beside:                                                # the core stands at the left, the page on its plate
+            x0 = int(W * .27)
+            self._side_core.setGeometry(0, top, x0, card_h)
+        self._side_core.setVisible(beside)
+        plate = QRectF(x0, top, x1 - x0, card_h) if page is not None else QRectF()
+        self._backdrop.show_plate(plate, .135 if beside else ((x0 + x1) / 2 / max(1, W) if page is None else .5))
+        inset = 14 if page is not None else 0
+        self._body_lay.setContentsMargins(x0 + inset, inset, W - x1 + inset, H - top - card_h + inset)
         if hasattr(self, '_net_panel'):
             self._net_panel.setVisible(card_h >= 640)
+        self._sync_header()
+        self._sync_cc_btn()
         whole = [getattr(self, name, None) for name in ("_ar", "_debate", "_code_chat")]
         over = next((c for c in cw.children() if c in whole and not c.isHidden()), None)      # the lowest screen that covers the whole window
         for wdg in (self._left_panel, self._right_panel, self._dock):
@@ -2145,8 +2209,7 @@ class MainWindow(QMainWindow):
             other=self._right_panel if card is self._left_panel else self._left_panel
             if other.isVisible():self._set_card_open(other,False)
         card.setVisible(bool(opened))
-        btn = {id(self._left_panel): getattr(self, "_sys_btn", None),
-               id(self._right_panel): getattr(self, "_chat_btn", None)}.get(id(card))
+        btn = getattr(self, "_chat_btn", None) if card is self._right_panel else None
         if btn is not None and btn.isChecked() != bool(opened):
             btn.setChecked(bool(opened))
         self._fit_side_columns()
@@ -2405,9 +2468,8 @@ class MainWindow(QMainWindow):
                 return
             r = eng.update(rid, enabled=bool(enabled))
             if r.get("builtin") == "briefing":
-                # The MORNING BRIEF switch in the drawer tells the same story.
+                # The daily summary switch in Ayarlar tells the same story.
                 desktop.mirror_brief_switch(r["enabled"])
-                self._update_brief_btn(r["enabled"])
         except Exception as e:
             self._log.append_log(f"SYS: Routine not changed — {e}")
         self._refresh_routines()
@@ -2508,153 +2570,73 @@ class MainWindow(QMainWindow):
         self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         self._file_hint.setWordWrap(True)
         w.body.addWidget(self._file_hint)
+        w.body.addWidget(self._build_input_row())
         return w
 
     def _build_dock(self) -> QWidget:
-        """The floating command dock, the only bar on screen: six section buttons on the
-        left, the command line exactly in the middle, the voice buttons and the rest of
-        the sections on the right. Both groups are the same width, so the command
-        line sits dead centre. The buttons are made here; _build_rose_navigation
-        puts them in their places."""
+        """The row of buttons at the bottom, the only bar on screen. The buttons are made here;
+        _build_rose_navigation puts them in their places."""
         dock = DockBar()
         row = QHBoxLayout(dock)
-        row.setContentsMargins(12, 9, 12, 9)
-        row.setSpacing(8)
+        row.setContentsMargins(12, 0, 12, 0)
+        row.setSpacing(10)
         self._dock_row = row
         s = self._BAR_BTN
 
-        self._sys_btn = IconButton("pulse", s)
-        self._sys_btn.setCheckable(True)
-        self._sys_btn.setToolTip("Sistem kartı")
-        self._sys_btn.toggled.connect(lambda on: self._set_card_open(self._left_panel, on))
-        self._chat_btn = IconButton("chat", s)
-        self._chat_btn.setCheckable(True)
-        self._chat_btn.setToolTip("Sohbet kartı")
-        self._chat_btn.toggled.connect(lambda on: self._set_card_open(self._right_panel, on))
-        self._cc_btn = IconButton("grid", s)
-        self._cc_btn.setCheckable(True)
-        self._cc_btn.setToolTip("Kontrol Merkezi — sinir ağı ve canlı etkinlik")
-        self._cc_btn.clicked.connect(lambda: self._set_control_center(self._cc_btn.isChecked()))
-        self._earth_btn = IconButton("globe", s)
-        self._earth_btn.setToolTip("Dünya — 3D küre, uydu ve sokak haritası [Ctrl+Shift+O]")
-        self._earth_btn.clicked.connect(lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
-        self._holo_btn = IconButton("cube", s)
-        self._holo_btn.setToolTip("Holo Masa — el hareketleri, yüzen paneller ve 3D nesneler")
-        self._holo_btn.clicked.connect(lambda: self._holo_desk_command(
-            {"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
-        self._code_btn = IconButton("code", s)
-        self._code_btn.setToolTip("Kod Ajanı — bütün kodlama burada")
-        self._code_btn.clicked.connect(lambda: self._code_chat_command(
-            "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
-        self._chess_btn = IconButton("knight", s)
-        self._chess_btn.setCheckable(True)
-        self._chess_btn.setToolTip("Satranç — asistanla oyna")
-        self._chess_btn.clicked.connect(lambda: self._set_chess(self._chess_btn.isChecked()))
-
-        self._mute_btn = IconButton("mic", 50, "", "GREEN")       # the big round voice button
-        self._mute_btn._hero = True
-        self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
-        self._mute_btn.clicked.connect(self._toggle_mute)
-        self._style_mute_btn()
-        self._interrupt_btn = IconButton("stop", s, "", "MUTED_C")
-        self._interrupt_btn.setToolTip("Asistanı sözünün ortasında durdur  [ESC]")
-        self._interrupt_btn.clicked.connect(self._do_interrupt)
-        self._ctrl_btn = IconButton("sliders", s)
-        self._ctrl_btn.setCheckable(True)
-        self._ctrl_btn.setToolTip("Kontroller — her gün kullanılan anahtarlar")
-        self._ctrl_btn.clicked.connect(self._toggle_controls)
-        self._skydive_btn = IconButton("pointer", s, "", "ACC")
-        self._skydive_btn.setToolTip("Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]")
-        self._skydive_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._skydive_btn.clicked.connect(self._open_skydive)
-        return dock
-
-    def _build_quick_drawer(self) -> QWidget:
-        """Floating panel under the gear: the things you set once."""
-        self._BTN_PRI, self._BTN_DIM = btn_css("primary"), btn_css("dim")
-        w = HoloPanel("KURULUM", "", parent=self.centralWidget())
-        w.setObjectName("QuickDrawer")
-        w.hide()
-        lay = w.body
-        lay.setSpacing(5)
-
-        def _btn(text, slot, style=None):
-            b = QPushButton(text)
-            b.setFixedHeight(30)
-            b.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.2))
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(style or self._BTN_DIM)
-            b.clicked.connect(slot)
-            lay.addWidget(b)
+        def icon(kind, tip, fn, checkable=False):
+            b = IconButton(kind, s)
+            b.setToolTip(tip)
+            b.setCheckable(checkable)
+            if fn is not None:
+                b.clicked.connect(fn)
             return b
 
-        _btn("◉  UZAKTAN KONTROL", self._open_remote, self._BTN_PRI)
-        _btn("⊞  MASAÜSTÜ KISAYOLU OLUŞTUR", self._create_desktop_shortcut)
-        self._autostart_btn = _btn("◉  OTOMATİK BAŞLAT: KAPALI", self._toggle_autostart)
-        _btn("🎧  SES CİHAZLARI", self._open_audio_devices)
-        _btn("🧠  HAFIZA", self._open_memory_panel)
-        _btn("YETENEKLER VE ARŞİV", self._open_thinking_studio)
-        _btn("🧩  EKLENTİLER", self._open_plugin_manager)
-        _btn("⚙  EKLENTİ AYARLARI", self._open_plugin_settings)
-        # The button is built here with the rest of the drawer; the panel behind
-        # it — and the whole providers package — is imported on the click. The
-        # drawer used to stutter for a measured 2.104 seconds because a state
-        # check imported openwakeword while it was being built, and adding a
-        # second thing that does that would undo the fix rather than repeat it.
-        # "&&": a single & in a button label is Qt's shortcut marker, and it
-        # was being drawn as an underscore — "ENGINE _PROVIDERS".
-        _btn("🔌  MOTOR VE SAĞLAYICILAR", self._open_providers)
+        self._chat_btn = icon("chat", "Konuşmalar — yaz, dosya bırak, geçmişi oku", None, True)
+        self._chat_btn.toggled.connect(lambda on: self._set_card_open(self._right_panel, on))
+        self._draw_btn = icon("plan", "Çizimler — çizdiği projeler", lambda: self._set_drawings(not self._page_open("_drawings")))
+        self._code_btn = icon("code", "Kod Ajanı — bütün kodlama burada", lambda: self._code_chat_command(
+            "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
+        self._earth_btn = icon("globe", "Dünya — 3D küre, uydu ve sokak haritası  [Ctrl+Shift+O]",
+                               lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
+        self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
+                              lambda: self._holo_desk_command({"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
+        self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]", self._open_skydive)
+        self._chess_btn = icon("knight", "Satranç — FRIDAY ile oyna", lambda: self._set_chess(not self._page_open("_chess_panel")))
+        self._cc_btn = icon("grid", "Bağlantılar — uygulamalar, cihazlar ve canlı etkinlik",
+                            lambda: self._set_control_center(not self._page_open("_control_center")))
 
-        w.adjustSize()
-        return w
+        self._mute_btn = IconButton("mic", self._BAR_MIC)          # the big eight-sided voice button
+        self._mute_btn._hero = True
+        self._mute_btn.clicked.connect(self._mic_pressed)
+        self._style_mute_btn()
+        return dock
 
-    def _build_controls_drawer(self) -> QWidget:
-        """The switches that get flicked every day, in their own panel."""
-        w = HoloPanel("KONTROLLER", "", parent=self.centralWidget())
-        w.setObjectName("QuickDrawer")
-        w.hide()
-        lay = w.body
-        lay.setSpacing(5)
+    def _mic_pressed(self) -> None:
+        """While she speaks the button stops her; otherwise it is the microphone."""
+        if self._conversation_state == "SPEAKING":
+            self._do_interrupt()
+        else:
+            self._toggle_mute()
 
-        def _row(button, style=None):
-            button.setFixedHeight(30)
-            button.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.2))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            if style:
-                button.setStyleSheet(style)
-            lay.addWidget(button)
-            return button
+    # ── Çizimler ─────────────────────────────────────────────────────────────
+    def _set_drawings(self, opened: bool) -> None:
+        if opened:
+            if self.__dict__.get("_drawings") is None:
+                from gui.drawings_page import DrawingsPage
+                self._drawings = DrawingsPage(self._hud_cam_stack)
+                self._drawings.back_requested.connect(lambda: self._set_drawings(False))
+                self._drawings.wanted.connect(self._start_typing)
+                self._hud_cam_stack.addWidget(self._drawings)
+            self._drawings.refresh()
+            self._hud_cam_stack.setCurrentWidget(self._drawings)
+        elif self._page_open("_drawings"):
+            self._hud_cam_stack.setCurrentWidget(self.hud)
 
-        fs_btn = _row(QPushButton("⛶  TAM EKRAN  [F11]"), self._BTN_DIM)
-        fs_btn.clicked.connect(self._toggle_fullscreen)
-        holo_btn = _row(QPushButton("⬡  HOLO MASA  [Ctrl+Shift+H]"), self._BTN_DIM)
-        def open_holo():
-            self._close_controls()
-            self._holo_desk_command({"params":{"mode":"open"}})
-        holo_btn.clicked.connect(open_holo)
-
-        self._brief_btn = _row(QPushButton())
-        self._brief_btn.clicked.connect(self._toggle_brief)
-
-        self._wake_btn = _row(QPushButton())
-        self._wake_btn.clicked.connect(self._toggle_wake_word)
-        self._wake_sleep_btn = _row(QPushButton())
-        self._wake_sleep_btn.clicked.connect(self._tap_wake_manual)
-        # Neutral until the real state lands from the background warm-up.
-        self._wake_btn.setText("🎙  UYANDIRMA KELİMESİ")
-        self._wake_btn.setStyleSheet(self._BTN_DIM)
-        self._wake_sleep_btn.hide()
-
-        self._ptt_btn = _row(QPushButton())
-        self._ptt_btn.clicked.connect(self._toggle_ptt)
-        self._refresh_talk_btns()
-
-        self._hud_btn = _row(QPushButton())
-        self._hud_btn.clicked.connect(self._toggle_hud_style)
-        self._refresh_hud_btn()
-
-        w.adjustSize()
-        return w
+    def _start_typing(self, text: str = "") -> None:
+        """The conversation, with the beginning of a request already written."""
+        self._set_card_open(self._right_panel, True)
+        self._input.setText(text)
+        self._input.setFocus()
 
     def _warm_wake_state(self) -> None:
         """Work out the wake-word state off the UI thread, once.
@@ -2676,11 +2658,11 @@ class MainWindow(QMainWindow):
 
     def _open_settings_page(self):
         from gui.settings_page import SettingsPage
-        self._drawer_btn.setChecked(False)
-        if not hasattr(self, '_settings_page'):
+        if self.__dict__.get('_settings_page') is None:
             self._settings_page = SettingsPage(self)
-        self._settings_page.show()
-        self._settings_page.raise_()
+            self._settings_page.back_requested.connect(lambda: self._hud_cam_stack.setCurrentWidget(self.hud))
+            self._hud_cam_stack.addWidget(self._settings_page)
+        self._hud_cam_stack.setCurrentWidget(self._settings_page)
 
     def _choose_route(self, choices):
         from PyQt6.QtWidgets import QInputDialog
@@ -2768,6 +2750,7 @@ class MainWindow(QMainWindow):
                     self._holo_desk=HoloDesk(self)
                     self._holo_desk.back_requested.connect(lambda:self._holo_desk_command({"params":{"mode":"close"}}))
                     self._hud_cam_stack.addWidget(self._holo_desk)
+                    self._wide_pages.append(self._holo_desk)
                 self._cam_stop.set();self._gesture_stop.set()
                 self._hud_cam_stack.setCurrentWidget(self._holo_desk)
                 if mode=="reset":self._holo_desk.canvas.reset_view()
@@ -2817,7 +2800,7 @@ class MainWindow(QMainWindow):
             self._map_search_input.setMaxLength(500)
             self._map_search_input.setStyleSheet(
                 f"QLineEdit {{ color: {C.WHITE}; background: {C.DARK}; "
-                f"border: 1px solid {C.PRI_DIM}; border-radius: 6px; padding: 6px 9px; }}"
+                f"border: 1px solid {C.PRI_DIM}; border-radius: 3px; padding: 6px 9px; }}"
             )
             self._map_search_input.returnPressed.connect(self._search_city_map)
             toolbar.addWidget(self._map_search_input, 1)
@@ -2900,56 +2883,6 @@ class MainWindow(QMainWindow):
         self._map_place_label.setText(self._location_panel.city.text() + ' · Yaklaşık konum')
         self._large_city_map.load_tiles()
         self._large_city_map.update()
-
-    def _toggle_controls(self, checked: bool):
-        if checked:
-            self._close_setup()
-            self._refresh_wake_btns()   # cheap now: the state was warmed at boot
-            self._position_ctrl_drawer()
-            self._ctrl_drawer.show()
-            self._ctrl_drawer.raise_()
-        else:
-            self._ctrl_drawer.hide()
-
-    def _close_setup(self):
-        if hasattr(self, "_quick_drawer"):
-            self._quick_drawer.hide()
-        if hasattr(self, "_drawer_btn"):
-            self._drawer_btn.setChecked(False)
-
-    def _close_controls(self):
-        if hasattr(self, "_ctrl_drawer"):
-            self._ctrl_drawer.hide()
-        if hasattr(self, "_ctrl_btn"):
-            self._ctrl_btn.setChecked(False)
-
-    def _place_drawer(self, drawer, left: int, above_dock: bool = False):
-        _W = 270
-        drawer.setFixedWidth(_W)
-        drawer.adjustSize()
-        h = drawer.sizeHint().height()
-        if above_dock and hasattr(self, "_dock"):
-            top = self._dock.y() - h - 12
-        else:
-            top = self._header.height() + 8 if hasattr(self, "_header") else 60
-        x = max(12, min(int(left), max(12, self.centralWidget().width() - _W - 12)))
-        drawer.setGeometry(x, int(top), _W, h)
-
-    def _position_quick_drawer(self):
-        if hasattr(self, "_quick_drawer"):
-            x = max(12, self._drawer_btn.mapTo(self.centralWidget(), QPoint(0, 0)).x() - 8)
-            self._place_drawer(self._quick_drawer, x)
-
-    def _position_ctrl_drawer(self):
-        # Under its own header button rather than under the other one's.
-        if hasattr(self, "_ctrl_drawer"):
-            left = 12
-            try:
-                btn_x = self._ctrl_btn.mapTo(self.centralWidget(), QPoint(0, 0)).x()
-                left = max(12, btn_x + self._ctrl_btn.width() - 270)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            self._place_drawer(self._ctrl_drawer, left, above_dock=True)
 
     def _build_input_row(self) -> QWidget:
         box = CommandFrame()
@@ -3219,6 +3152,10 @@ class MainWindow(QMainWindow):
         if isinstance(data, dict) and data.get("session"):
             view.show_session(str(data["session"]))
         view.entry.setFocus()
+
+    def _open_code_settings(self) -> None:
+        self._code_chat_command("open", {})
+        self._code_chat.show_settings()
 
     def _debate_view(self):
         view = getattr(self, "_debate", None)
@@ -3786,17 +3723,10 @@ class MainWindow(QMainWindow):
                         "X-GNOME-Autostart-enabled=true\n",
                     encoding="utf-8")
             enabled = not currently_on
-            self._update_autostart_btn(enabled)
             self._log.append_log(
                 f"SYS: Otomatik başlatma {'açıldı' if enabled else 'kapatıldı'}.")
         except Exception as e:
             self._log.append_log(f"ERR: Otomatik başlatma başarısız — {e}")
-
-    def _update_autostart_btn(self, enabled: bool):
-        if not hasattr(self, '_autostart_btn'):
-            return
-        self._autostart_btn.setText("◉  OTOMATİK BAŞLAT: AÇIK" if enabled else "◉  OTOMATİK BAŞLAT: KAPALI")
-        self._autostart_btn.setStyleSheet(btn_css("on" if enabled else "off"))
 
     def _toggle_full_authority(self):
         """The Tam Yetki switch — the only way it is switched on (core/full_authority.py)."""
@@ -3824,7 +3754,6 @@ class MainWindow(QMainWindow):
         from memory.config_manager import get_brief_enabled, save_brief_enabled
         new_val = not get_brief_enabled()
         save_brief_enabled(new_val)
-        self._update_brief_btn(new_val)
         # The briefing is a routine now (core/routines); the switch drives it.
         try:
             from core.routines import desktop as _routines
@@ -3857,60 +3786,10 @@ class MainWindow(QMainWindow):
         return {"ready": ready, "enabled": enabled, "awake": True}
 
     def _refresh_wake_btns(self):
-        if not hasattr(self, '_wake_btn'):
-            return
-        if self._wake_busy:
-            self._wake_btn.setEnabled(False)
-            self._wake_btn.setText(self._wake_feedback)
-            return
-        st = self._wake_state()
-        _on, _off = btn_css("on"), btn_css("off")
-        self._wake_btn.setEnabled(True)
-        if not st["ready"]:
-            self._wake_btn.setText("⬇  UYANDIRMA MODELİNİ İNDİR")
-            self._wake_btn.setStyleSheet(_off)
-            self._wake_sleep_btn.hide()
-        elif st["enabled"]:
-            self._wake_btn.setText("🎙  UYANDIRMA: AÇIK")
-            self._wake_btn.setStyleSheet(_on)
-            self._wake_sleep_btn.show()
-            self._wake_sleep_btn.setText("😴  ŞİMDİ UYU" if st["awake"] else "👂  ŞİMDİ UYAN")
-            self._wake_sleep_btn.setStyleSheet(_off)
-        else:
-            self._wake_btn.setText("🎙  UYANDIRMA: KAPALI")
-            self._wake_btn.setStyleSheet(_off)
-            self._wake_sleep_btn.hide()
-
-    def _refresh_talk_btns(self):
-        """Repaint the push-to-talk row from the saved setting."""
-        if not hasattr(self, "_ptt_btn"):
-            return
-        from core.hotkey import chord_label
-        from memory.config_manager import get_push_to_talk_enabled
-
-        ptt = get_push_to_talk_enabled()
-        self._ptt_btn.setText(f"🎚  BASILI TUT KONUŞ: {chord_label()}" if ptt
-                              else "🎚  BASILI TUT KONUŞ: KAPALI")
-        self._ptt_btn.setStyleSheet(btn_css("on" if ptt else "off"))
-        self._ptt_btn.setToolTip(
-            "Tuşu basılı tutana kadar mikrofon kapalı kalır; siz basılı "
-            "tutmazken ses gönderilmez." if ptt
-            else "Mikrofonu sürekli dinletmek yerine konuşmak için tuşu basılı tutun.")
-
-    def _refresh_hud_btn(self):
-        from memory.config_manager import get_hud_style
-        face = get_hud_style() == "face"
-        # Neither state is "off", so both read as active — this is a choice
-        # between two things, not a switch with a disabled side.
-        self._hud_btn.setText("🧑  GÖRÜNÜM: HAREKETLİ YÜZ" if face
-                              else "◉  GÖRÜNÜM: REAKTÖR")
-        self._hud_btn.setStyleSheet(btn_css("choice"))
-        self._hud_btn.setToolTip(
-            "FRIDAY’ın konuşmasına ve durumuna göre hareket eden "
-            "bir yüz. Reaktöre geçmek için tıkla."
-            if face else
-            "Duruma ve sesine göre hareket eden 3B reaktör. "
-            "Hareketli yüze geçmek için tıkla.")
+        """The wake word's state changed: the settings page reads it again."""
+        page = self.__dict__.get("_settings_page")
+        if page is not None:
+            page.refresh()
 
     def _toggle_hud_style(self):
         """Swap the centrepiece. Both objects stay in memory, so the change is
@@ -3923,10 +3802,10 @@ class MainWindow(QMainWindow):
             self.hud.update()
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
-        self._refresh_hud_btn()
+        self._sync_swap_btn()
         self._log.append_log(
-            "SYS: Görünüm hareketli yüze geçirildi." if want == "face"
-            else "SYS: Görünüm reaktöre geçirildi.")
+            "SYS: Görünüm holograma geçirildi." if want == "face"
+            else "SYS: Görünüm çekirdeğe geçirildi.")
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -3943,7 +3822,6 @@ class MainWindow(QMainWindow):
                 want = False
         self._apply_ptt_shortcut(want and scope != "global")
         self._voice_ptt = bool(want)
-        self._refresh_talk_btns()
         self._sync_voice_presentation()
         self._style_mute_btn()
 
@@ -4035,92 +3913,11 @@ class MainWindow(QMainWindow):
                 _swallowed(_swallowed_exc)
         self._refresh_wake_btns()
 
-    def _update_brief_btn(self, enabled: bool):
-        if not hasattr(self, '_brief_btn'):
-            return
-        self._brief_btn.setText("☀  SABAH ÖZETİ: AÇIK" if enabled else "☀  SABAH ÖZETİ: KAPALI")
-        self._brief_btn.setStyleSheet(btn_css("on" if enabled else "off"))
-
-    def _open_customize(self):
-        cfg = _read_full_config()
-        if self._customize_overlay:
-            self._customize_overlay.hide()
-        cw = self.centralWidget()
-        self._only_the_last(CustomizeOverlay)
-        ov = CustomizeOverlay(
-            cfg.get("assistant_name", "FRIDAY") or "FRIDAY",
-            cfg.get("user_name", ""),
-            cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
-            cfg.get("voice_name", ""),
-            parent=cw,
-        )
-        ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
-        oh = min(oh, cw.height() - 16)
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
-        ov.on_preview = self._preview_ui_color
-        ov.saved.connect(self._apply_name_update)
-        ov.show()
-        self._customize_overlay = ov
-
-    def _preview_ui_color(self, hex_color: str):
-        """Live preview — paints the whole interface the new colour (does NOT write to config)."""
-        old = current_palette()
-        if apply_ui_accent(hex_color):
-            retheme_all_widgets(old, current_palette())
-
-    def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
-                           voice: str = ""):
-        """Update all name/theme-dependent UI elements and persist to config."""
-        from memory.config_manager import normalized_assistant_name
-        self._assistant_name = normalized_assistant_name(name)
-        display = self._assistant_name.upper()
-        self.setWindowTitle(self._wordmark(display))
-        self._title_lbl.setText(self._wordmark(display))
-        self._title_lbl.setToolTip(self._subtitle(display))
-        self._log._ai_name_lc = self._assistant_name.lower()
-        self._input.setPlaceholderText(f"{self._assistant_name} ile konuş…")
-        self.hud._assistant_name = display
-
-        color_changed = False
-        if ui_color:
-            old = current_palette()
-            if apply_ui_accent(ui_color):
-                # Live-paint the whole interface (panels, buttons, borders, HUD)
-                retheme_all_widgets(old, current_palette())
-                color_changed = old["PRI"] != C.PRI
-
-        # Voice change → persist and, if it actually changed, rebuild the Live
-        # session so the new voice takes effect (it's fixed at connect time).
-        voice_changed = False
-        if voice:
-            from memory.config_manager import get_voice, save_voice
-            if voice != get_voice():
-                save_voice(voice)
-                voice_changed = True
-
-        try:
-            from memory.config_manager import update_config
-            fields = {"assistant_name": self._assistant_name, "user_name": user_name.strip()}
-            if ui_color:
-                fields["ui_color"] = ui_color.strip().lower()
-                fields["ui_design"] = "arc-mavi-v1"
-            update_config(**fields)
-            self._log.append_log(f"SYS: Identity updated — {display}")
-            if color_changed:
-                self._log.append_log(f"SYS: UI colour applied — {ui_color}")
-            if voice_changed:
-                self._log.append_log(f"SYS: Voice set — {voice}")
-        except Exception as e:
-            self._log.append_log(f"ERR: Config save failed — {e}")
-
-        self._refresh_identity_rows()
-
-        if voice_changed and self.on_voice_change:
-            self.on_voice_change()
+    def _save_user_name(self, name: str) -> None:
+        """How FRIDAY addresses the user; an empty name goes back to 'patron'."""
+        from memory.config_manager import update_config
+        update_config(user_name=str(name or "").strip())
+        self._log.append_log("SYS: Hitap kaydedildi." if str(name or "").strip() else "SYS: Hitap: patron.")
 
     def _only_the_last(self, kind) -> None:
         """Panels of this kind closed earlier are let go of, all but the last one, whose own background test may still answer it.
@@ -4316,6 +4113,9 @@ class MainWindow(QMainWindow):
         elif self._muted:
             self._mute_btn.set_look("mic_off", "MİKROFON KAPALI", "MUTED_C")
             self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
+        elif self._conversation_state == "SPEAKING":
+            self._mute_btn.set_look("stop", "SUSTUR")
+            self._mute_btn.setToolTip("FRIDAY'i sustur  [Esc]")
         else:
             self._mute_btn.set_look("mic", "MİKROFON AÇIK", "GREEN")
             self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
@@ -4346,10 +4146,14 @@ class MainWindow(QMainWindow):
     def _apply_mode_note(self, note: str):
         if hasattr(self, "_state_chip"):
             self._state_chip.set_note(note)
+            self._sync_header()
 
     def _apply_state(self, state: str):
         self._conversation_state = state
+        if state == "SPEAKING" and self.hud.opening():
+            self.hud.end_opening()                    # she has something to say: the opening does not hold her up
         self._sync_voice_presentation()
+        self._style_mute_btn()
         if getattr(self, "_control_center", None) is not None:
             self._control_center.set_state(self.hud.state, state == "SPEAKING", self._muted)
 
@@ -4376,17 +4180,13 @@ class MainWindow(QMainWindow):
         self._sync_cc_btn()
 
     def _sync_cc_btn(self, *_a) -> None:
-        """Keep the dock's Control Centre and chess buttons in step with what
-        the centre shows."""
-        current = self._hud_cam_stack.currentWidget()
-        for btn_name, page_name in (("_cc_btn", "_control_center"), ("_chess_btn", "_chess_panel")):
-            btn = getattr(self, btn_name, None) if btn_name in self.__dict__ else None
-            page = self.__dict__.get(page_name)
-            if btn is None:
-                continue
-            on = page is not None and current is page
-            if btn.isChecked() != on:
-                btn.setChecked(on)
+        """The button of the open page is lit."""
+        for name, pages in (("_cc_btn", ("_control_center",)), ("_chess_btn", ("_chess_panel",)), ("_draw_btn", ("_drawings",)),
+                            ("_earth_btn", ("_earth_explorer", "_city_explorer")), ("_holo_btn", ("_holo_desk",)),
+                            ("_audit_btn", ("_audit_page",)), ("_rose_settings_btn", ("_settings_page",))):
+            btn = self.__dict__.get(name)
+            if btn is not None:
+                btn.setChecked(self._page_open(*pages))
 
     # ── Chess ──────────────────────────────────────────────────────────────────
     def _set_chess(self, opened: bool) -> None:

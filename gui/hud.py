@@ -4,51 +4,103 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
 import math
-import os
-import platform
 import random
-import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 
-import psutil
-
-from PyQt6.QtCore import (
-    QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
-    QUrl, pyqtSignal,
-)
-from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
-)
-from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-    QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
-)
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PyQt6.QtGui import QBrush, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from gui.theme import (
     C,
     HoloAvatar,
+    core_kind,
     qcol,
 )
 
-from gui.style import blend, chamfer, px_font, with_alpha
+from gui.style import chamfer, px_font, with_alpha
 
-from gui.reactor import ArcReactor
+from gui.reactor import FRAME, ArcReactor
+
+OPENING = 6.6              # seconds the opening takes; a click or a key ends it at once
+OPENING_LINES = ("Sesini dinlemeye hazırlanıyorum", "Hafızamı açıyorum", "Uygulamalarına bağlanıyorum",
+                 "Cihazlarını arıyorum", "Çizim araçlarını hazırlıyorum", "Geldim")
+
+
+class Backdrop(QWidget):
+    """What lies behind everything: deep space in the core's colour, a floor of light going away to the
+    horizon and, while a page is open, the plate the page stands on. One cached picture per size and look."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._key = self._pm = None
+        self.plate = QRectF()                 # the open page's plate; empty on the home screen
+        self.core_x = .5                      # where the core stands, as a share of the width
+
+    def show_plate(self, rect: QRectF, core_x: float) -> None:
+        if rect != self.plate or core_x != self.core_x:
+            self.plate, self.core_x = rect, core_x
+            self.update()
+
+    def _make(self, W: int, H: int) -> QPixmap:
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(max(1, round(W * dpr)), max(1, round(H * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(qcol(C.DARK))
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(QRectF(0, 0, W, H), qcol(C.BG))
+        g = QRadialGradient(W * self.core_x, H * .42, max(W, H) * .52)
+        g.setColorAt(0.0, with_alpha(C.PRI_GHO, .55))
+        g.setColorAt(.5, with_alpha(C.PRI_GHO, .14))
+        g.setColorAt(1.0, with_alpha(C.PRI_GHO, 0.0))
+        p.fillRect(QRectF(0, 0, W, H), QBrush(g))
+        top = H * .74
+        fade = QLinearGradient(0, top, 0, H)
+        fade.setColorAt(0.0, with_alpha(C.ACC, 0.0))
+        fade.setColorAt(1.0, with_alpha(C.ACC, .26))
+        p.setPen(QPen(QBrush(fade), 1.0))
+        for i in range(-16, 17):
+            p.drawLine(QPointF(W / 2 + i * W * .018, top), QPointF(W / 2 + i * W * .13, H))
+        for i in range(1, 10):
+            y = top + (H - top) * (i / 9.5) ** 2
+            p.drawLine(QPointF(0, y), QPointF(W, y))
+        rng = random.Random(4)
+        p.setPen(Qt.PenStyle.NoPen)
+        for _ in range(int(W * H / 13000)):
+            p.setBrush(QBrush(with_alpha(C.PRI, rng.uniform(.10, .42))))
+            r = rng.uniform(.6, 1.3)
+            p.drawEllipse(QPointF(rng.uniform(0, W), rng.uniform(0, H)), r, r)
+        p.end()
+        return pm
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        W, H = self.width(), self.height()
+        key = (W, H, self.devicePixelRatioF(), C.BG, self.core_x)
+        if key != self._key:
+            self._pm, self._key = self._make(W, H), key
+        p.drawPixmap(0, 0, self._pm)
+        if not self.plate.isEmpty():
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            edge = QLinearGradient(self.plate.topLeft(), self.plate.bottomRight())
+            for at, c in ((0.0, C.PRI), (.22, C.BORDER), (.72, C.BORDER), (1.0, C.ACC)):
+                edge.setColorAt(at, qcol(c))
+            p.setBrush(QBrush(with_alpha(C.PANEL, .97)))
+            p.setPen(QPen(QBrush(edge), 1.3))
+            p.drawPolygon(chamfer(self.plate, 24))
+        p.end()
 
 
 class HudCanvas(QWidget):
     def __init__(self, face_path: str, assistant_name: str = "FRIDAY", parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -58,8 +110,8 @@ class HudCanvas(QWidget):
         self.sleep_hint = ""
         self._assistant_name = assistant_name
 
-        # The holographic head that fills the HUD. If it could not be imported
-        # we fall back to the old glowing core so the panel is never empty.
+        # Her hologram. If it cannot be imported or its artwork is unreadable the core stands in,
+        # so the middle of the screen is never empty.
         self._avatar = None
         if HoloAvatar is not None:
             try:
@@ -67,9 +119,14 @@ class HudCanvas(QWidget):
             except Exception:
                 self._avatar = None
 
-        self._reactor = ArcReactor()          # the core: an arc reactor of cyan light (gui/reactor.py)
+        self._reactor = ArcReactor(core_kind())   # the chosen core (gui/reactor.py)
         self._load_t = 0.0                    # last processor / memory sample for its arcs
-        self._streams = None                  # the data columns at the edges (built on first paint)
+        self.caption = ""                     # what she is saying, written beside her while she says it
+        self._caption_a = 0.0
+        self.show_caption = True
+        self._say_until = 0.0
+        self._opening = None                  # when the opening began, None once she is there
+        self.opened = None                    # callable: () -> None — the opening is over
 
         # Which centrepiece to draw. Read once here and changed live by the
         # settings toggle; the avatar object is kept either way so switching
@@ -86,13 +143,6 @@ class HudCanvas(QWidget):
         self._blink      = True
         self._blink_tick = 0
 
-        # Rescaled-face cache: the smooth rescale is expensive, so we keep the
-        # last result and only rebuild it when the (quantised) size changes.
-
-        # Static grid-dot layer, pre-rendered once per size/theme into a pixmap
-        # so paintEvent blits it in one call instead of thousands of drawPoint()s.
-        self._grid_cache: QPixmap | None = None
-        self._grid_key = None
         # Repaint throttle counter (idle frames drop to ~20 Hz — see _step()).
         self._paint_tick = 0
 
@@ -214,85 +264,39 @@ class HudCanvas(QWidget):
         if lv > self._live_amp:
             self._live_amp = lv
 
-    def _make_grid(self, W: int, H: int) -> QPixmap:
-        """Pre-render the static backdrop once per size and theme, so paintEvent
-        blits one pixmap instead of redrawing a scene every frame.
+    # ── the opening ──────────────────────────────────────────────────────────
+    def start_opening(self) -> None:
+        """"FRIDAY açılıyor": a spark, the light gathering round it, the rings taking their places one by one."""
+        self._opening = time.time()
+        self._reactor.born, self._reactor.dying, self._reactor.birth = 0.0, False, OPENING
+        self._reactor.progress = 0.0
+        self.update()
 
-        Deep space blue, a cyan glow behind the core, a hexagon mesh that fades
-        out from it, a faint grid, corner brackets and a soft vignette. Quiet
-        on purpose: the core is the only bright thing on the screen. Painted at the device pixel ratio, so a 4K screen
-        gets a 4K backdrop."""
-        W, H = max(1, W), max(1, H)
-        dpr = self.devicePixelRatioF()
-        pm = QPixmap(round(W * dpr), round(H * dpr))
-        pm.setDevicePixelRatio(dpr)
-        pm.fill(qcol(C.BG))
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cx, cy = W / 2, H * 0.44
+    def say(self, text: str, seconds: float) -> None:
+        """Words of hers that are written but not spoken: a greeting beside the core, gone after a while."""
+        self.caption, self._say_until = str(text), time.time() + seconds
 
-        # ARC MAVİ backdrop (the "petek ve veri akışı" design): deep space
-        # blue, a cyan glow behind the core, a hexagon mesh that is brightest
-        # round the core and fades out, a faint square grid and corner
-        # brackets. The live data columns at the edges are drawn per frame
-        # (_paint_streams); everything here is static and cached.
-        p.fillRect(QRectF(0, 0, W, H), qcol(C.BG))
-        for x, y, rad, col, k in ((cx, cy, max(W, H) * 0.42, C.PRI, 0.16),
-                                  (cx, cy, max(W, H) * 0.20, C.PRI_DIM, 0.08)):
-            g = QRadialGradient(x, y, rad)
-            g.setColorAt(0.0, with_alpha(col, k))
-            g.setColorAt(1.0, with_alpha(col, 0.0))
-            p.fillRect(QRectF(0, 0, W, H), QBrush(g))
-        p.setPen(QPen(with_alpha(C.PRI, 0.045), 1.0))
-        step = 48
-        for gx in range(0, int(W) + 1, step):
-            p.drawLine(QPointF(gx, 0), QPointF(gx, H))
-        for gy in range(0, int(H) + 1, step):
-            p.drawLine(QPointF(0, gy), QPointF(W, gy))
-        # hexagon mesh, alpha falling off with distance from the core
-        hr = 26.0
-        hw, hh = math.sqrt(3) * hr, 1.5 * hr
-        reach = max(W, H) * 0.55
-        row = 0
-        y = -hr
-        while y < H + hr:
-            off = (hw / 2) if row % 2 else 0.0
-            x = -hw + off
-            while x < W + hw:
-                d = math.hypot(x - cx, y - cy) / reach
-                a = 0.22 * max(0.0, 1.0 - d) ** 1.6
-                if a > 0.01:
-                    path = QPainterPath()
-                    for i in range(7):
-                        th = math.radians(60 * i - 30)
-                        pt = QPointF(x + hr * math.cos(th), y + hr * math.sin(th))
-                        path.moveTo(pt) if i == 0 else path.lineTo(pt)
-                    p.setPen(QPen(with_alpha(C.PRI, a), 1.0))
-                    p.drawPath(path)
-                x += hw
-            y += hh
-            row += 1
-        # corner brackets
-        p.setPen(QPen(with_alpha(C.PRI, 0.55), 1.6))
-        L, m = 26.0, 14.0
-        for bx, by, sx, sy in ((m, m, 1, 1), (W - m, m, -1, 1), (m, H - m, 1, -1), (W - m, H - m, -1, -1)):
-            p.drawLine(QPointF(bx, by), QPointF(bx + sx * L, by))
-            p.drawLine(QPointF(bx, by), QPointF(bx, by + sy * L))
+    def opening(self) -> bool:
+        return self._opening is not None
 
-        # vignette, and every edge melts into the window's own ground (no visible frame)
-        v = QRadialGradient(cx, H / 2, max(W, H) * 0.75)
-        v.setColorAt(0.50, with_alpha(C.BG, 0.0))
-        v.setColorAt(1.0, with_alpha(C.BG, 1.0))
-        p.fillRect(QRectF(0, 0, W, H), QBrush(v))
-        fade = min(90.0, W * 0.08, H * 0.12)
-        for x0, y0, x1, y1, rect in ((0, 0, fade, 0, QRectF(0, 0, fade, H)), (W, 0, W - fade, 0, QRectF(W - fade, 0, fade, H)),
-                                     (0, 0, 0, fade, QRectF(0, 0, W, fade)), (0, H, 0, H - fade, QRectF(0, H - fade, W, fade))):
-            e = QLinearGradient(x0, y0, x1, y1)
-            e.setColorAt(0.0, qcol(C.BG))
-            e.setColorAt(1.0, with_alpha(C.BG, 0.0))
-            p.fillRect(rect, QBrush(e))
-        p.end()
-        return pm
+    def end_opening(self) -> None:
+        if self._opening is None:
+            return
+        self._opening = None
+        self._reactor.progress, self._reactor.birth = None, 1.6
+        self._reactor.born = 1.0
+        if self.opened is not None:
+            self.opened()
+        self.update()
+
+    def mousePressEvent(self, event):         # noqa: N802 - Qt naming
+        if self.opening():
+            self.end_opening()
+        super().mousePressEvent(event)
+
+    def set_core(self, kind: str) -> None:
+        self._reactor.set_kind(kind)
+        self.update()
 
     # Full 60 Hz only while FRIDAY is speaking, listening or thinking; a resting head
     # breathes just as smoothly at 30, and after two quiet minutes at 15. On battery
@@ -307,7 +311,7 @@ class HudCanvas(QWidget):
         if busy:
             self._busy_at = now
         quiet = now - getattr(self, "_busy_at", now)
-        ms = 16 if quiet < 3 else 33 if quiet < 120 else 66
+        ms = 16 if quiet < 3 or self.opening() else 33 if quiet < 120 else 66
         if ms == 16 and self._on_battery():
             ms = 33
         return ms
@@ -398,17 +402,23 @@ class HudCanvas(QWidget):
                               v_open=v_open, v_wide=v_wide or 0.0,
                               v_level=v_level, v_seq=v_seq,
                               v_hop=(sched[2] if sched is not None else 0.02))
-        else:
-            if now - self._load_t > 1.0:
-                self._load_t = now
-                try:
-                    import psutil
-                    self._reactor.set_load(psutil.cpu_percent(None), psutil.virtual_memory().percent)
-                except Exception as _swallowed_exc:
-                    _swallowed(_swallowed_exc)
-            self._reactor.step(dt, self.speaking,
-                               self.state in ("THINKING", "PROCESSING"), self.muted,
-                               state=self.state, amp=amp)
+        # The core's own clock runs in both views: the ring round her face is the core's.
+        if now - self._load_t > 1.0:
+            self._load_t = now
+            try:
+                import psutil
+                self._reactor.set_load(psutil.cpu_percent(None), psutil.virtual_memory().percent)
+            except Exception as _swallowed_exc:
+                _swallowed(_swallowed_exc)
+        self._reactor.step(dt, self.speaking,
+                           self.state in ("THINKING", "PROCESSING"), self.muted and not self.opening(),
+                           state=self.state, amp=amp)
+        talking = bool(self.caption) and (self.speaking and self.show_caption or now < self._say_until)
+        self._caption_a += ((1.0 if talking else 0.0) - self._caption_a) * min(1.0, dt * (6 if talking else 1.6))
+        if self.opening():
+            self._reactor.progress = min(1.0, (now - self._opening) / OPENING)
+            if self._reactor.progress >= 1.0:
+                self.end_opening()
 
         self._blink_tick += 1
         if self._blink_tick >= 38:
@@ -449,40 +459,7 @@ class HudCanvas(QWidget):
     def _face_shown(self) -> bool:
         """FRIDAY's face, unless the core is chosen or the artwork cannot be read."""
         return (self._avatar is not None and self.hud_style == "face"
-                and getattr(self._avatar, "broken", False) is not True)
-
-    # ── reactor core ─────────────────────────────────────────────────────────
-    # The centrepiece for anyone who did not want a face looking back at them.
-    # Built from the same budget as the head — software QPainter, no GPU — and
-    # from the same principle: everything on it means something. The rings turn
-    # at a rate the state sets, the spectrum ring is the real audio level, and
-    # the core brightens with the voice. Nothing here is decoration that moves
-    # for its own sake, which is what made the old glowing orb feel dead.
-
-    def _core_colours(self):
-        if self.muted:
-            return qcol(C.MUTED_C), qcol(C.MUTED_C)
-        if self.speaking:
-            return qcol(C.PRI), qcol(C.ACC)
-        if self.state in ("THINKING", "PROCESSING"):
-            return qcol(C.PRI), qcol(C.ACC2)
-        if self.state == "LISTENING":
-            return qcol(C.PRI), qcol(C.GREEN)
-        return qcol(C.PRI), qcol(C.PRI_DIM)
-
-    def _paint_core(self, p: QPainter, cx: float, cy: float, r: float,
-                    W: float = 0.0, H: float = 0.0):
-        """Draw the reactor core centred on (cx, cy) with core radius r.
-
-        The 3-D model when it was built, the flat ring stack otherwise. Going
-        back to the flat one for good is this method calling
-        _paint_core_classic, which is kept whole for exactly that."""
-        main, acc = self._core_colours()
-        amp = 0.0 if self.state in ("SLEEPING", "TEXT_READY") else self._amp_disp
-        live = (self.speaking or amp > 0.04) and not self.muted
-        self._reactor.labels = W >= cx + r * 1.7 and cx - r * 1.7 >= 0
-        self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
-                            "", muted=self.muted, amber=qcol(C.ACC))   # no caption: the core speaks for itself
+                and getattr(self._avatar, "broken", False) is not True and not self.opening())
 
     def _paint_authority(self, p: QPainter, W: float) -> None:
         """A red TAM YETKİ mark while FRIDAY acts without asking (core/full_authority.py)."""
@@ -506,53 +483,70 @@ class HudCanvas(QWidget):
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "TAM YETKİ")
         p.restore()
 
-    # ── data streams at the edges ──────────────────────────────────────────
-    # Real numbers, not decoration: processor, memory, network and disk
-    # readings rise slowly up two columns at the left and right edges.
-    def _stream_lines(self) -> list[str]:
-        r = self._reactor
-        lines = [f"İŞL {round(r.cpu * 100):>3}%", f"BEL {round(r.ram * 100):>3}%"]
-        try:
-            import psutil
-            n = psutil.net_io_counters()
-            lines.append(f"AĞ ↑{n.bytes_sent // 1048576}M ↓{n.bytes_recv // 1048576}M")
-            d = psutil.disk_usage(str(Path.home()))
-            lines.append(f"DİSK {d.percent:.0f}%")
-            lines.append(f"SÜREÇ {len(psutil.pids())}")
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        lines.append(time.strftime("%H:%M:%S"))
-        lines.append(f"0x{random.getrandbits(24):06X}")
-        return lines
+    def _core_place(self, W: float, H: float) -> tuple[float, float, float]:
+        """Centre and radius of the core: as large as the room above the state line allows."""
+        room = H - (118 if self.opening() else 46)
+        half = max(20.0, min(W * .5, room * .5))
+        return W / 2, max(half, room / 2), half / FRAME
 
-    def _paint_streams(self, p: QPainter, W: float, H: float) -> None:
-        if W < 640 or H < 360:
+    def _paint_gauges(self, p: QPainter, W: float, cx: float, cy: float, half: float) -> None:
+        """Two long scales either side of the core, each with a light sliding along it."""
+        if W < half * 2 + 420 or self.opening():
             return
-        now = time.time()
-        st = self._streams
-        if st is None or now - st["at"] > 1.0:
-            lines = self._stream_lines()
-            rows = (st or {}).get("rows") or []
-            rows = (rows + [lines[(len(rows) + i) % len(lines)] for i in range(2)])[-40:]
-            st = self._streams = {"at": now, "rows": rows, "t0": (st or {}).get("t0", now)}
-        p.save()
-        p.setFont(px_font(11, spacing=0.8))
-        lh = 26.0
-        shift = ((now - st["t0"]) * 12.0) % lh
-        rows = st["rows"]
-        for side, x in ((0, 26.0), (1, W - 170.0)):
-            col = rows[side::2] or rows
-            n = int(H // lh) + 2
-            for i in range(n):
-                y = H - 60 - i * lh - shift
-                if y < 70:
-                    break
-                txt = col[-1 - (i % len(col))] if col else ""
-                fade = min(1.0, (y - 70) / 160.0) * min(1.0, (H - 40 - y) / 80.0)
-                p.setPen(QPen(with_alpha(C.PRI if i % 4 else C.ACC, 0.05 + 0.24 * max(0.0, fade))))
-                p.drawText(QRectF(x, y, 150, lh), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                           if side == 0 else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, txt)
-        p.restore()
+        t, r = self._reactor.t, half * 1.24
+        for side in (-1, 1):
+            if side < 0 and self._caption_a > .05:
+                continue
+            mid = 0.0 if side > 0 else math.pi
+            path = QPainterPath()
+            for i in range(41):
+                a, n = mid + 1.04 * (i / 40 - .5), 15 if i % 10 == 0 else 9 if i % 5 == 0 else 4
+                path.moveTo(cx + math.cos(a) * (r + 6), cy + math.sin(a) * (r + 6))
+                path.lineTo(cx + math.cos(a) * (r + 6 + n), cy + math.sin(a) * (r + 6 + n))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(with_alpha(C.PRI, .34), 1))
+            p.drawPath(path)
+            box = QRectF(cx - r, cy - r, 2 * r, 2 * r)
+            p.setPen(QPen(with_alpha(C.PRI, .45), 1.2))
+            p.drawArc(box, round((-math.degrees(mid) - 29.8) * 16), round(59.6 * 16))
+            at = mid + .42 * math.sin(t * .5 * side + side)
+            p.setPen(QPen(with_alpha(C.ACC2, .95), 3.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(box, round((-math.degrees(at) - 2.9) * 16), round(5.8 * 16))
+
+    def _paint_caption(self, p: QPainter, W: float, H: float, half: float) -> None:
+        """What she is saying, to the left of her."""
+        room = (W - 2 * half) / 2 - 56
+        if self._caption_a < .02 or room < 150 or not self.caption:
+            return
+        text = " ".join(self.caption.split())
+        size = max(17.0, min(28.0, room / 11))
+        p.setFont(px_font(size, QFont.Weight.Light))
+        flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap
+        while text and p.fontMetrics().boundingRect(QRect(0, 0, int(room), 9999), int(flags), text).height() > H * .52:
+            head, dot, rest = text.partition(". ")          # a long answer: the newest sentences stay
+            text = rest if dot else "…" + text[max(2, len(text) // 5):].partition(" ")[2]
+        p.setPen(QPen(with_alpha(C.TEXT, self._caption_a)))
+        p.drawText(QRectF(30, H * .1, room, H * .72), int(flags), text)
+
+    def _paint_opening(self, p: QPainter, W: float, H: float) -> None:
+        k = self._reactor.progress or 0.0
+        p.setFont(px_font(max(26.0, min(50.0, W * .034)), QFont.Weight.Light))
+        p.setPen(QPen(with_alpha(C.TEXT, min(1.0, k * 6))))
+        p.drawText(QRectF(0, H - 112, W, 62), Qt.AlignmentFlag.AlignCenter, f"{self._assistant_name} açılıyor")
+        p.setFont(px_font(16))
+        p.setPen(QPen(with_alpha(C.PRI_DIM, min(1.0, k * 6))))
+        p.drawText(QRectF(0, H - 48, W, 26), Qt.AlignmentFlag.AlignCenter,
+                   OPENING_LINES[min(len(OPENING_LINES) - 1, int(k * len(OPENING_LINES)))])
+
+    _STATES = {"MUTED": "Sessiz", "SPEAKING": "Konuşuyor", "THINKING": "Düşünüyor",
+               "PROCESSING": "İşliyor", "LISTENING": "Dinliyorum, patron",
+               "TEXT_READY": "Yazılı komut", "PTT_READY": "Bas-konuş",
+               "SLEEPING": "Uykuda", "INITIALISING": "Sistemler açılıyor", "IDLE": "Çevrimiçi", "ONLINE": "Çevrimiçi"}
+
+    def _state_line(self) -> str:
+        key = "MUTED" if self.muted else "SPEAKING" if self.speaking else str(self.state)
+        text = self._STATES.get(key, key)
+        return f"{text} · {self.sleep_hint}" if key == "SLEEPING" and self.sleep_hint else text
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -562,105 +556,43 @@ class HudCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         W, H = self.width(), self.height()
-
-        # The backdrop is one cached pixmap, rebuilt only when the size or the
-        # theme changes — so live re-theming still repaints it.
-        key = (W, H, self.devicePixelRatioF(), C.PRI, C.BG, C.WHITE)
-        if self._grid_cache is None or self._grid_key != key:
-            self._grid_cache = self._make_grid(W, H)
-            self._grid_key = key
-        p.drawPixmap(0, 0, self._grid_cache)
-        self._paint_streams(p, W, H)
-        self._paint_authority(p, W)
-
-        dashboard=getattr(self,"rose_dashboard",False)
-        cx, cy = (W*.79 if dashboard else W/2), H/2
-        fw = min(W*.40 if dashboard else W,H)
-        # The state line and the waveform take the bottom of the canvas; the
-        # centrepiece gets the band above them, at any window size.
-        sy = min(cy + fw * 0.38, H - 74.0)
-        band_t = 30.0
-        band_h = max(60.0, sy - 14.0 - band_t)
-
+        cx, cy, r = self._core_place(W, H)
+        half = r * FRAME
+        self._paint_gauges(p, W, cx, cy, half)
+        draw = None
         if self._face_shown():
-            r_head = min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
-            head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
-            if self.muted:
-                main = acc = qcol(C.MUTED_C)
-            else:
-                main = qcol(C.PRI)
-                if self.speaking:
-                    acc = qcol(C.ACC)
-                elif self.state in ("THINKING", "PROCESSING"):
-                    acc = qcol(C.ACC2)
-                elif self.state == "LISTENING":
-                    acc = qcol(C.GREEN)
-                else:
-                    acc = qcol(C.PRI)
-            self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
-        else:
-            ext = ArcReactor.TOP + ArcReactor.BOTTOM
-            r = min(W * (.13 if dashboard else .22), band_h / ext)
-            core_cy = band_t + (band_h - ext * r) / 2.0 + ArcReactor.TOP * r
-            self._paint_core(p, cx, core_cy, r, W, band_h)
+            def draw(core, _level):
+                self._avatar.paint(core._p, core._cx, core._cx, core._cx, kind=core.kind)
+        self._reactor.paint(p, cx, cy, r, muted=self.muted and not self.opening(), draw=draw)
+        self._paint_authority(p, W)
+        if self.opening():
+            self._paint_opening(p, W, H)
+            return
+        self._paint_caption(p, W, H, half)
+        # state line: a quiet caption under the core
+        p.setFont(px_font(15 if W > 460 else 13, QFont.Weight.Medium, spacing=0.4))
+        p.setPen(QPen(with_alpha(C.MUTED_C if self.muted else C.TEXT, 0.88)))
+        p.drawText(QRectF(4, min(H - 28.0, cy + half + 8), W - 8, 22), Qt.AlignmentFlag.AlignCenter, self._state_line())
 
-        # state line: a quiet caption under the core, in the state's colour
-        tr = {"MUTED": "Sessiz", "SPEAKING": "Konuşuyor", "THINKING": "Düşünüyor",
-              "PROCESSING": "İşliyor", "LISTENING": "Dinliyorum, patron",
-              "TEXT_READY": "Yazılı komut", "PTT_READY": "Bas-konuş",
-              "SLEEPING": "Uykuda", "INITIALISING": "Sistemler açılıyor", "IDLE": "Çevrimiçi", "ONLINE": "Çevrimiçi"}
-        if self.muted:
-            key, col = "MUTED", qcol(C.MUTED_C)
-        elif self.speaking:
-            key, col = "SPEAKING", qcol(C.ACC)
-        elif self.state in ("THINKING", "PROCESSING"):
-            key, col = self.state, qcol(C.ACC2)
-        elif self.state == "LISTENING":
-            key, col = "LISTENING", qcol(C.GREEN)
-        else:
-            key, col = str(self.state), qcol(C.PRI)
-        txt = tr.get(key, key)
-        if key == "SLEEPING" and self.sleep_hint:
-            txt = f"{txt} · {self.sleep_hint}"
-        p.setFont(px_font(15, QFont.Weight.Medium, spacing=0.6))
-        p.setPen(QPen(with_alpha(C.TEXT, 0.88)))
-        p.drawText(QRectF(W*.60 if dashboard else 0, sy, W*.38 if dashboard else W, 22), Qt.AlignmentFlag.AlignCenter, txt)
 
-        # voice line: a smooth glowing curve, still while idle, alive with the
-        # real audio level (the mic while listening, the voice while speaking)
-        wy = sy + 50
-        span = min(W * (.30 if dashboard else .55), 560.0)
-        amp = self._amp_disp
-        x0 = cx - span / 2
-        n = 96
-        base_col = qcol(C.MUTED_C) if self.muted else (col if amp > 0.05 else qcol(C.PRI))
-        path = QPainterPath()
-        for i in range(n + 1):
-            u = i / n
-            env = math.sin(math.pi * u) ** 1.5
-            if self.muted or amp < 0.01 or self.state == "TEXT_READY":
-                yv = 0.0
-            else:
-                wave = (math.sin(u * 22.0 + self._tick * 0.21) * 0.6
-                        + math.sin(u * 37.0 - self._tick * 0.13) * 0.4)
-                yv = env * amp * 27.2 * wave
-            pt = QPointF(x0 + span * u, wy + yv)
-            if i == 0:
-                path.moveTo(pt)
-            else:
-                path.lineTo(pt)
-        line_g = QLinearGradient(x0, 0, x0 + span, 0)
-        line_g.setColorAt(0.0, with_alpha(base_col, 0.0))
-        line_g.setColorAt(0.5, with_alpha(base_col, 0.95))
-        line_g.setColorAt(1.0, with_alpha(base_col, 0.0))
-        glow_g = QLinearGradient(x0, 0, x0 + span, 0)
-        glow_g.setColorAt(0.0, with_alpha(base_col, 0.0))
-        glow_g.setColorAt(0.5, with_alpha(base_col, 0.18 + 0.25 * amp))
-        glow_g.setColorAt(1.0, with_alpha(base_col, 0.0))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QBrush(glow_g), 7.0))
-        p.drawPath(path)
-        p.setPen(QPen(QBrush(line_g), 1.6))
-        p.drawPath(path)
+class SideCore(HudCanvas):
+    """The core at the left while a page is open: the same core and the same face as in the middle, only elsewhere."""
 
-        p.end()   # end deterministically so the backing store never flushes an active painter
+    def __init__(self, main: HudCanvas, parent=None):
+        super().__init__("", main._assistant_name, parent)
+        self._main = main
+        self._reactor, self._avatar = main._reactor, main._avatar
+        self.setMinimumSize(120, 120)
+        self.show_caption = False
+
+    def _step(self):
+        m = self._main
+        self.muted, self.speaking, self.state = m.muted, m.speaking, m.state
+        self.sleep_hint, self.hud_style = m.sleep_hint, m.hud_style
+        self._live_amp, m._live_amp = max(self._live_amp, m._live_amp), 0.0
+        with m._viseme_lock:
+            self._visemes = m._visemes
+        super()._step()
+
+    def _paint_authority(self, p, W):
+        pass

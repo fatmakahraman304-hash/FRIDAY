@@ -1,4 +1,4 @@
-"""FRIDAY has a procedural Atelier aperture and a selectable hologram."""
+"""The core is drawn, not downloaded, on every screen; core or hologram is remembered."""
 import os
 import unittest
 from pathlib import Path
@@ -6,44 +6,16 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
-from PyQt6.QtGui import QColor, QImage, QPainter
-from PyQt6.QtWidgets import QApplication
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class AetherVisuals(unittest.TestCase):
-    def test_core_is_a_cyan_arc_reactor_drawn_procedurally(self):
-        from gui.reactor import ArcReactor
-        from gui.theme import C
-        self.assertGreater(QColor(C.PRI).blue(), QColor(C.PRI).red())            # cyan
-        self.assertGreater(QColor(C.PRI).green(), QColor(C.PRI).red())
-        self.assertGreater(QColor(C.ACC).red(), QColor(C.ACC).blue())            # amber second channel
-        self.assertGreater(QColor(C.TEXT).lightness(), QColor(C.BG).lightness())
-        p = (ROOT / "gui" / "reactor.py").read_text(encoding="utf8")
-        self.assertNotIn("QPixmap(", p)
-        app = QApplication.instance() or QApplication([])
-        core = ArcReactor()
-        core.born = 1.0
-        img = QImage(320, 320, QImage.Format.Format_ARGB32)
-        img.fill(QColor(C.BG))
-        painter = QPainter(img)
-        try:
-            core.step(.06, True, False, False, state="SPEAKING", amp=.5)
-            core.paint(painter, 160, 160, 90, QColor(C.PRI), QColor(C.ACC), QColor(C.WHITE), .5, True)
-        finally:
-            painter.end()
-        centre = img.pixelColor(160, 160)
-        self.assertNotEqual(centre, QColor(C.BG))
-        self.assertGreater(centre.lightness(), 200)                              # white-hot centre
-
     def test_both_web_surfaces_share_procedural_renderer(self):
         desktop = (ROOT / "dashboard/static/reactor.js").read_text(encoding="utf8")
         web = (ROOT / "web/reactor.js").read_text(encoding="utf8")
         self.assertEqual(web, desktop)
         for part in ("prefers-reduced-motion", "api.paused", "api.level",
-                     "ctx.stroke()", "FridayReactor"):
+                     "g.stroke()", "FridayReactor", "FridayLook"):
             self.assertIn(part, web)
         self.assertNotIn("new Image(", web)
         self.assertNotIn("aether-core.webp", web)
@@ -63,6 +35,18 @@ class AetherVisuals(unittest.TestCase):
         with patch.object(cm, "_save_flag") as save:
             cm.save_hud_style("face")
             save.assert_called_once_with("hud_style", "face")
+
+    def test_the_chosen_core_and_the_switches_are_kept(self):
+        from memory import config_manager as cm
+        with patch.object(cm, "load_api_keys", return_value={}):
+            self.assertEqual((cm.get_core_style(), cm.get_opening_enabled(), cm.get_caption_enabled()), ("kor", True, True))
+        with patch.object(cm, "load_api_keys", return_value={"core_style": "mor", "opening_enabled": False, "caption_enabled": False}):
+            self.assertEqual((cm.get_core_style(), cm.get_opening_enabled(), cm.get_caption_enabled()), ("mor", False, False))
+        with patch.object(cm, "load_api_keys", return_value={"core_style": "yok"}):
+            self.assertEqual(cm.get_core_style(), "kor")
+        with patch.object(cm, "_save_flag") as save:
+            cm.save_core_style("buz")
+            save.assert_called_once_with("core_style", "buz")
 
 
 if __name__ == "__main__":

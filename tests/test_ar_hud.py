@@ -169,7 +169,6 @@ class View(unittest.TestCase):
             from gui.window import MainWindow
             w = MainWindow("")
             self.addCleanup(w.deleteLater)
-            w._close_setup()
             w.resize(1300, 820)
             w.show()
             self.app.processEvents()

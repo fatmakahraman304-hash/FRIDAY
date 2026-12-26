@@ -28,7 +28,7 @@ with patch('core.application_learning.report', return_value=''), \
      patch('memory.config_manager.get_cognitive_review_sharing', side_effect=lambda: state['review']), \
      patch('memory.config_manager.save_cognitive_review_sharing', side_effect=lambda value: state.update(review=value)):
     dialog = SettingsPage(owner)
-    assert dialog.show_category('Zekâ ve hafıza')
+    assert dialog.show_category('Yetki ve gizlilik')
     entries = {b.accessibleName() for b in dialog.findChildren(QPushButton)}
     assert 'Motor ve sağlayıcılar' in entries      # the workspace that held it is gone; Hafıza is its own page now
     assert 'Çalışma Merkezi' not in entries
@@ -69,7 +69,7 @@ owner._application_player = Mock()
 if True:
     dialog = SettingsPage(owner)
     assert not dialog.show_category('Uygulamalar')   # tab removed
-    dialog.show_category('Zekâ ve hafıza')
+    dialog.show_category('Yetki ve gizlilik')
     with patch('memory.continuity.resume_text', return_value='Son görev'):
         next(b for b in dialog.findChildren(QPushButton) if b.accessibleName()=='Nerede kaldık').click()
     owner._application_player.show_content.assert_called_with('Nerede kaldık', 'Son görev')

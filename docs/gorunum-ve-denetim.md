@@ -1,19 +1,17 @@
-# FRIDAY · Gece Moru tasarımı ve sistem denetimi
+# FRIDAY'in görünümü ve sistem denetimi
 
-## Tasarım
-Eski "Rose" (pembe/mor) tasarımı tamamen kaldırıldı. Yeni görünüm Iron Man'deki
-film FRIDAY'ından esinlenen holografik bir HUD'dur:
-
-- **Renkler:** derin uzay siyahı `#02070d`, buz camgöbeği ışık `#35d4ff`,
-  uyarı ve "düşünüyor" durumu için kehribar `#ffb341`.
-- **Çekirdek:** farklı hızlarda dönen bölümlü halkalar, ölçek halkası, sesle
-  büyüyen dairesel spektrum ve ortada nefes alan ark reaktörü üçgeni. Masaüstünde
-  `gui/reactor.py`, web'de `web/reactor.js` (ikisi aynı geometriyi çizer).
-- **Web kabuğu:** `web/stark.js` köşe çerçeveleri, canlı saat/ağ/güç
-  göstergeleri, açılı komut satırı ve 4 bölümlü gezinme (Konuş, Çalışma,
-  Cihazlar, Denetim) kurar. Yalnız mevcut öğeleri taşır; `app.js` aynı kalır.
-- Kayıtlı eski Rose vurgu rengi artık yeni temayı boyamaz (`ui_design`
-  anahtarı `gece-moru-v1`).
+## Görünüm
+- **Üç çekirdek:** Kor (turuncu, varsayılan), Fırtına (mavi) ve Kristal (mor). Ayarlar → Görünüm'den seçilir;
+  düğmeler, paneller, hologram ve Kod Ajanı seçilen çekirdeğin rengine geçer. Renklerin tek kaynağı `core/look.py`.
+- **Çizim:** masaüstünde `gui/reactor.py`, telefon ve diğer ekranlarda `web/reactor.js`. İkisi aynı çizimdir;
+  `tests/test_same_core.py` resimleri karşılaştırır. Dıştaki iki uzun yay işlemci ve bellek yüküdür, çubuklar sesi izler.
+- **Hologram:** sağ üstteki düğme çekirdeğin yerine FRIDAY'in yüzünü getirir. Karşıya bakar, konuşurken dudakları
+  oynar, göz kırpar. Nasıl yapıldığı: `tools/friday_face/README.md`.
+- **Açılış:** ışık toplanır, halkalar yerine oturur, "FRIDAY açılıyor" yazar. Tıklama ya da tuş geçer; Ayarlar'dan kapatılır.
+- **Düzen:** altta beş düğme, mikrofon, beş düğme. Açılan panel sağda durur, çekirdek solda küçülür; küçük çekirdeğe
+  basmak ana ekrana döndürür. Ana ekranda yazmaya başlayınca Konuşmalar açılır.
+- **Ayarlar → Paneller:** açılabilen her şey tek listede.
+- **Web kabuğu:** `web/stark.js` çekirdeğin yanına görünüm düğmelerini koyar; seçim o cihazda kalır.
 
 ## Sistem denetimi (`denetim.html`)
 Web uygulamasında **04 DENETİM** düğmesi ya da doğrudan
@@ -36,16 +34,10 @@ otomatik dener:
 Sonuç `window.FRIDAY_SELFTEST` nesnesinde de durur; **Raporu kopyala** düz
 metin rapor verir. Denetim kayıtlı ayarlara hiçbir şey yazmaz.
 
-## Masaüstü düzeni ve Sistem Denetimi (masaüstü)
+## Sistem Denetimi (masaüstü)
 
-- **Sol sütun:** karşılama, hızlı komutlar (Üretim, Kod asistanı, Görev merkezi,
-  Üretimler, Kendini denetle) ve canlı telemetri (işlemci, bellek, disk, güç).
-- **Orta:** holografik çekirdek ve altında komut satırı.
-- **Sağ ray:** bütün modüller (Ana ekran, Çalışma alanı, Konuşmalar, Sistem kartı,
-  Bağlantılar, Dünya, Holo masa, Satranç), **Sistem denetimi** ve Tercihler.
-  Pencere daralınca ray yalnız simgelere iner, sol sütun gizlenir.
-- **Sistem denetimi** (`gui/audit_page.py`, `core/system_audit.py`): sağ raydaki
-  kalkan düğmesi, soldaki "Kendini denetle" ya da sesle "bütün özelliklerini
+- **Sistem denetimi** (`gui/audit_page.py`, `core/system_audit.py`): alttaki
+  kalkan düğmesi ya da sesle "bütün özelliklerini
   denetle". Dört grup:
   1. *İsteklerin* — Composio uygulamaları, ortak hafıza, web sürümü, tek ses,
      iPhone düzeni, bilgisayar kontrolü, kod motoru, HY320 projeksiyon, Holo Masa,

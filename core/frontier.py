@@ -1,6 +1,6 @@
 """FRIDAY's frontier brains for thinking, outside the coding agent.
 
-When the user has given an OpenAI or Anthropic key (Ayarlar → Zekâ ve hafıza →
+When the user has given an OpenAI or Anthropic key (Ayarlar → Zekâ →
 Üst düzey zekâ), the hard questions — the SMART tier of core/gemini.py:
 research, planning, long reasoning, writing — go to GPT-6 Astra or Claude Opus
 first, and fall back to the Gemini ladder when they cannot answer. Quick

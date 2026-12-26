@@ -399,7 +399,7 @@ question yourself. "devam edin" → continue, "özetle" → summary, "susun"/"du
 stop, "odayı kapat" → close.
 FRIDAY is free by default: the coding agent runs on free NVIDIA and Gemini
 models. GPT-6 Astra and Claude Opus are PAID and only used if the user has put
-their own key in Ayarlar → Zekâ ve hafıza. Never suggest a paid service unless
+their own key in Ayarlar → Zekâ. Never suggest a paid service unless
 the user asks for it; never claim one is active unless a status tool says so.
 Use the tool's parameter schema. Preserve the user's wording for creative
 briefs, search terms, titles and names. See [LANGUAGE] for what you SPEAK.

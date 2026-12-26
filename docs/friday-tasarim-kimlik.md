@@ -23,9 +23,7 @@ eski geliştirme dalları hâlâ tanınır.
 
 ## Tasarım
 
-- Gece laciverti yüzeyler; yüksek karşıtlıklı açık metinler; camgöbeği birincil
-  ve mor ikincil vurgu. Qt paleti ve ortak `friday-theme.css` aynı renk ailesini
-  kullanır. Web ile dashboard CSS kopyaları bire bir eşit sınanır.
+- Renkler ve biçimler: [görünüm belgesi](gorunum-ve-denetim.md).
 - Telefonda güvenli alan payları, 16 px giriş metni ve küçük ekran düzeni;
   tablette genişleyen yerleşim; TV/projeksiyonda görünür klavye/kumanda odağı;
   saatte kısa FRIDAY işareti ve korunmuş yuvarlak ekran yerleşimi.

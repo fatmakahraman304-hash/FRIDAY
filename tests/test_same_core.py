@@ -10,28 +10,27 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = shutil.which("google-chrome") or shutil.which("chromium")
 SIZE = 520                 # the size of the core on a 1080p laptop; line widths are the same there
+REST = dict(flow=2.3, t=5.1, energy=.62, amp=0, listen=0, think=0, cpu=.34, ram=.61, born=1)
 POSES = {
-    "idle": dict(flow=2.3, t=5.1, energy=.62, amp=0, listen=0, think=0, cpu=.34, ram=.61, born=1, ripples=[]),
-    "speaking": dict(flow=7.7, t=12.4, energy=.95, amp=.7, listen=0, think=0, cpu=.72, ram=.48, born=1, ripples=[.2, .6]),
-    "thinking": dict(flow=20.1, t=30.3, energy=.95, amp=0, listen=0, think=1, cpu=.9, ram=.8, born=1, ripples=[]),
+    "kor": REST, "buz": REST, "mor": REST,
+    "kor speaking": dict(REST, t=12.4, energy=.95, amp=.7, cpu=.72, ram=.48),
+    "buz thinking": dict(REST, t=30.3, energy=.95, think=1, cpu=.9, ram=.8),
+    "mor gathering": dict(REST, t=7.7, born=.62),
 }
-COLOURS = {"pri": "#35d4ff", "amber": "#ffb341", "pri-dim": "#7fe3ff"}
 
 
-def laptop(pose):
+def laptop(kind, pose):
     from PyQt6.QtCore import QBuffer, QIODevice
     from PyQt6.QtGui import QColor, QImage, QPainter
 
-    from gui.reactor import ArcReactor
-    core = ArcReactor()
-    core.labels = False
+    from gui.reactor import FRAME, ArcReactor
+    core = ArcReactor(kind)
     for k, v in pose.items():
         setattr(core, k if k in ("flow", "t", "cpu", "ram", "born") else "_" + k, v)
     img = QImage(SIZE, SIZE, QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(QColor("#02070d"))
     p = QPainter(img)
-    core.paint(p, SIZE / 2, SIZE / 2, SIZE / 2 / 1.18, QColor(COLOURS["pri"]), QColor(COLOURS["pri-dim"]), QColor("#fff"),
-               pose["amp"], pose["amp"] > .04, amber=QColor(COLOURS["amber"]))
+    core.paint(p, SIZE / 2, SIZE / 2, SIZE / 2 / FRAME)
     p.end()
     buf = QBuffer()
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -50,28 +49,28 @@ class SameCore(unittest.TestCase):
             self.skipTest("playwright yok")
         app = QApplication.instance() or QApplication([])
         self.assertIsNotNone(app)
-        css = ";".join(f"--{k}:{v}" for k, v in COLOURS.items())
         got = {}
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
             page = browser.new_page(viewport={"width": SIZE, "height": SIZE})
-            page.set_content(f"<style>:root{{{css}}}body{{margin:0;background:#02070d}}canvas{{display:block;width:{SIZE}px;height:{SIZE}px}}</style><canvas id=c></canvas>")
+            page.set_content(f"<style>body{{margin:0;background:#02070d}}canvas{{display:block;width:{SIZE}px;height:{SIZE}px}}</style><canvas id=c></canvas>")
             page.add_script_tag(path=str(ROOT / "web" / "reactor.js"))
             page.evaluate("window.r=FridayReactor(document.getElementById('c'));r.paused=true")
             for name, pose in POSES.items():
-                page.evaluate("p=>{r.state=p.think?'thinking':p.amp?'speaking':'idle';r.pose(p)}", pose)
+                page.evaluate("([k,p])=>{r.kind=k;r.pose(p)}", [name.split()[0], pose])
                 got[name] = page.screenshot()
             browser.close()
 
         def soft(data):
             return Image.open(io.BytesIO(data)).convert("RGB").filter(ImageFilter.GaussianBlur(2))
+
+        def apart(a, b):
+            return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
         for name, pose in POSES.items():
-            a, b = soft(laptop(pose)), soft(got[name])
-            worst = max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+            worst = apart(soft(laptop(name.split()[0], pose)), soft(got[name]))
             self.assertLess(worst, 3.0, f"{name}: mean difference {worst:.2f}")
         # and the measure does tell two different cores apart
-        far = max(ImageStat.Stat(ImageChops.difference(soft(laptop(POSES["idle"])), soft(got["thinking"]))).mean)
-        self.assertGreater(far, 3.0)
+        self.assertGreater(apart(soft(laptop("kor", REST)), soft(got["buz"])), 3.0)
 
     def test_every_screen_feeds_it_the_laptops_load(self):
         for page in ("web/app.js", "dashboard/static/app.html", "dashboard/static/tv.html"):
@@ -88,11 +87,28 @@ class SameCore(unittest.TestCase):
             me = srv.devices()["self"]
         self.assertEqual((me["cpu"], me["ram"], "disk" in me), (41, 63, False))
 
-    def test_same_proportions(self):
-        js = (ROOT / "web" / "reactor.js").read_text(encoding="utf-8")
+    def test_same_numbers(self):
+        """The proportions, the light, the skin and the places on the face's sheet are the laptop's."""
+        import json
+
+        from core import look
         from gui import reactor
-        self.assertEqual([int(x) for x in re.search(r"TICKS=(\d+),SEGMENTS=(\d+),BARS=(\d+),SPARKS=(\d+)", js).groups()],
-                         [reactor.N_TICKS, reactor.N_SEGMENTS, reactor.N_BARS, reactor.N_SPARKS])
+        js = (ROOT / "web" / "reactor.js").read_text(encoding="utf-8")
+        self.assertEqual([int(x) for x in re.search(r"TICKS=(\d+),BARS=(\d+),WEAVE=(\d+),DUST=(\d+)", js).groups()],
+                         [reactor.N_TICKS, reactor.N_BARS, reactor.N_WEAVE, reactor.N_DUST])
+        flat = re.sub(r"\s", "", js)
+        for kind, light in look.LIGHT.items():
+            self.assertIn(kind + ":{" + ",".join(f"{k}:[{','.join(map(str, v))}]" for k, v in light.items()) + "}", flat)
+            self.assertIn(kind + ":[" + ",".join(f"'{c}'" for c in look.SKIN[kind]) + "]", flat)
+            self.assertIn(f"{kind}:'{look.EDGE[kind]}'", flat)
+            self.assertIn(f"{kind}:'{look.NAMES[kind]}'", flat)
+        meta = json.loads((ROOT / "core/friday_face_art/face.json").read_text(encoding="utf-8"))
+        for key in ("frame", "centre", "middle", "mouth", "mouths_at", "lids", "lids_at", "eyes"):
+            self.assertIn(f"{key}:{json.dumps(meta[key], separators=(',', ':'))}", flat)
+        for name in ("face.webp", "eye.webp"):
+            art = (ROOT / "core/friday_face_art" / name).read_bytes()
+            self.assertEqual(art, (ROOT / "web" / name).read_bytes(), name)
+            self.assertEqual(art, (ROOT / "dashboard/static" / name).read_bytes(), name)
 
 
 if __name__ == "__main__":
