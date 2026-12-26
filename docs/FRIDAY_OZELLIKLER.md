@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-288 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+290 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -63,7 +63,9 @@
 - Öğrendiği iş tariflerini hatırlama
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
-- Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
+- Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
+- Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
 - Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
 - Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 

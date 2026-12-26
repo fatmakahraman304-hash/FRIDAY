@@ -1073,10 +1073,6 @@ class FridayLive:
         actually do — no second list to keep in step, and a plugin dropped in
         tomorrow appears here on the next launch without anybody editing this
         method.
-
-        The budget metadata is left on. It is stripped before anything reaches
-        a vendor API, but a planner choosing between tools benefits from the
-        short `brief` when a description runs long.
         """
         try:
             return (self._action_registry.get_tool_declarations()

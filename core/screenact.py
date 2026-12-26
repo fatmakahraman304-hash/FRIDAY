@@ -502,6 +502,40 @@ def drag(start: Target, end: Target, *, duration: float = 0.45) -> Act:
                point=(b.x, b.y), detail=f"{a.x},{a.y} -> {b.x},{b.y}")
 
 
+def stroke(points, *, stop=None) -> Act:
+    """The pressed mouse drawn through `points` (screen pixels), like a pencil. `stop()` true lifts it at once."""
+    ok, why = available()
+    if not ok:
+        return _fail("draw", why)
+    spots = [(int(round(x)), int(round(y))) for x, y in points]
+    if not spots:
+        return _fail("draw", "no points to draw through")
+    outside = next((p for p in spots if not _on_screen(*p)), None)
+    if outside is not None:
+        return _fail("draw", f"{outside[0]},{outside[1]} is outside the screen")
+    if any(_lands_on_self(*p) for p in (spots[0], spots[len(spots) // 2], spots[-1])):
+        return _fail("draw", SELF_POINT)
+    try:
+        pyautogui.moveTo(*spots[0], _pause=False)
+        time.sleep(0.015)
+        pyautogui.mouseDown(_pause=False)
+        _held["buttons"].add("left")
+        try:
+            time.sleep(0.01)
+            for spot in spots[1:] or spots:
+                if stop is not None and stop():
+                    return _fail("draw", "stopped")
+                pyautogui.moveTo(*spot, _pause=False)
+                time.sleep(0.003)
+            time.sleep(0.01)
+        finally:
+            pyautogui.mouseUp(_pause=False)
+            _held["buttons"].discard("left")
+    except Exception as e:
+        return _fail("draw", "aborted by the mouse-corner failsafe" if type(e).__name__ == "FailSafeException" else f"the stroke could not be drawn: {e}")
+    return Act(ok=True, action="draw", target="", origin="", point=spots[-1], detail=f"{len(spots)} points")
+
+
 # ---------------------------------------------------------------------------
 # Holding: the mouse button or keys stay down across steps
 # ---------------------------------------------------------------------------

@@ -2997,6 +2997,8 @@ class MainWindow(QMainWindow):
                 desk.panel.on_close = lambda: later(session, lambda s: s.close())
                 desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
                 desk.panel.on_mic = self._toggle_mute
+                desk.card.on_put = lambda: later(session, lambda s: s.put_card())
+                desk.card.on_shut = lambda: later(session, lambda s: s.card_gone())
             if command == "open":
                 self._skydive_hid = not self.isMinimized() and self.isVisible()
                 if self._skydive_hid:

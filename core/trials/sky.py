@@ -148,6 +148,96 @@ def _show(_tmp):
     return True, "düğmeyi doğru yerde daire içine aldı, söyledi, kendisi basmadı"
 
 
+@trial("skydive_card", "sahte ekran ve model, ekransız pencere")
+def _card(_tmp):
+    """"Bunu özetle": an empty card at once, the answer into it, then copied, written into the program and shut by word."""
+    from PyQt6.QtWidgets import QApplication
+
+    from gui import ui_tour
+    from gui.skydive import SkyDesk
+    asked = []
+
+    def writer(ask, _view, _jpeg, got, before, results=""):
+        asked.append((ask, got, before, results))
+        yield "## Özet\n- **248 m²**"
+        yield " alan"
+    d = Desk(["Notlar"], {"actions": [{"action": "scroll", "direction": "down"}, {"action": "card", "text": "sayfanın sonunu açıkla"}]},
+             writer=writer, read_text=lambda _v: {"selected": "Toplam alan 248 m²", "text": "Toplam alan 248 m². Teslim 14 Mart."})
+    d.s.open()
+    d.s.tell("Friday bunu özetle")
+    d.idle()
+    cards = [x for n, x in d.shown if n == "card"]
+    need(cards[0] == {"title": "Özet", "text": "", "busy": True}, f"boş kart hemen açılmadı: {cards[:1]}")
+    need(cards[-1] == {"text": "## Özet\n- **248 m²** alan", "busy": False}, f"cevap karta yazılmadı: {cards[-1]}")
+    need(not d.hands.did and not d.asked, "okurken bir şeye bastı")
+    d.s.tell("daha kısa yaz")
+    d.idle()
+    need(asked[-1][0] == "daha kısa yaz" and asked[-1][2]["text"].endswith("alan"), "kartın devamı olduğunu anlamadı")
+    d.s.tell("sayfanın altına in ve sonunu bana açıkla")
+    d.idle()
+    need(d.hands.did[-1][0] == "scroll" and asked[-1][0] == "sayfanın sonunu açıkla", f"önce işi, sonra kartı yapmadı: {d.hands.did} {asked[-1][0]}")
+    d.s.tell("bunu buraya yaz")
+    d.idle()
+    need(d.hands.did[-1] == ("type_text", "Özet\n- 248 m² alan"), f"kartı programa yazmadı: {d.hands.did[-1]}")
+    d.s.tell("kartı kopyala")
+    d.s.tell("kartı kapat")
+    need(d.s.card is None and [n for n, _x in d.shown if n in ("card_copy", "card_close")] == ["card_copy", "card_close"], "kopyalamadı ya da kapanmadı")
+    d.s.close()
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    with ui_tour._Errors() as caught:
+        desk = SkyDesk()
+        desk.command("open", {"speed": "hızlı"})
+        desk.command("card", cards[0])
+        ui_tour.pump(0.15)
+        c = desk.card
+        need(c.isVisible() and not c.put.isEnabled() and not c.page.toPlainText(), "boş kart görünmedi")
+        desk.command("card", cards[-1])
+        need("248 m² alan" in c.page.toPlainText() and c.put.isEnabled(), "yazı kartta görünmedi")
+        spot = c.geometry().center()
+        desk.command("make_way", {"x": spot.x(), "y": spot.y()})
+        need(not c.geometry().contains(spot), "kart tıklanacak yerin üstünden çekilmedi")
+        c.copy.click()
+        need(app.clipboard().text() == "Özet\n- 248 m² alan", f"pano: {app.clipboard().text()!r}")
+        desk.command("close", {})
+        need(c.isVisible() and c.put.isHidden(), "Skydive kapanınca okunan kart da gitti")
+        c.shut.click()
+        need(not c.isVisible(), "kart kapanmadı")
+    need(not caught.items, "; ".join(caught.items)[:300])
+    return True, "boş kart hemen açıldı, cevap içine yazıldı; kısalttı, programa yazdı, kopyaladı, kapandı"
+
+
+@trial("skydive_draw", "sahte tuval ve model")
+def _draw(_tmp):
+    """Drawn with the pressed mouse inside the canvas, painted in, a made picture pasted, and one of FRIDAY's tools used on the way."""
+    from pathlib import Path
+    ways, made, ran = [], [], []
+    shapes = [{"kind": "circle", "x": 140, "y": 115, "r": 12, "fill": True, "gap": 6}, {"kind": "curve", "points": [[110, 105], [400, 110], [170, 125]]}, {"kind": "bozuk"}]
+    d = Desk(["Tuval"], {"actions": [{"action": "tool", "tool": "web_search", "args": {"query": "bayrak"}}]},
+             {"actions": [{"action": "draw", "element": 1, "shapes": shapes}, {"action": "picture", "text": "kırmızı bir ev"}, {"action": "tool", "tool": "send_message", "args": {}},
+                          {"action": "done"}]},
+             run_tool=lambda n, a: ran.append((n, a)) or "Ay yıldız", make_picture=lambda what, source: made.append((what, source)) or (Path("ev.png"), ""), front_title=lambda: "Deneme",
+             tools=[{"name": "web_search", "description": "Arar", "parameters": {"properties": {"query": {}}}}, {"name": "send_message", "description": "Yollar"}])
+    told = []
+    old = d.s.brain
+    d.s.brain = lambda *a, tools="", **k: told.append(tools) or old(*a, **k)
+
+    def stroke(points, stop=None):
+        ways.append(points)
+        d.hands.did.append(("stroke", len(points)))
+        return True
+    d.hands.stroke = stroke
+    d.s.open()
+    d.s.tell("bana bayraklı bir ev çiz ve boya")
+    d.idle()
+    d.s.close()
+    need(ran == [("web_search", {"query": "bayrak"})], f"araçlar: {ran}")
+    need("web_search(query): Arar" in told[0] and "send_message" not in told[0], f"araç listesi: {told[0]}")
+    need(len(ways) >= 3 and all(100 <= x <= 180 and 100 <= y <= 130 for w in ways for x, y in w), "çizgiler tuvalin dışına taştı")
+    need(max(map(len, ways)) > 15, "düz çizgi çizdi, eğri değil")
+    need(made == [("kırmızı bir ev", None)] and ("press", "ctrl+v") in d.hands.did and any(n == "clipboard_picture" for n, _x in d.shown), "resim yapıştırılmadı")
+    return True, "tuvalin içinde çizdi, içini boyadı, resmi yapıştırdı; arama aracını kullandı, mesaj aracına dokunmadı"
+
+
 @trial("skydive_voice", "sahte ses oturumu")
 def _voice(_tmp):
     """The real receiving loop: what is said while Skydive is open goes to Skydive as it is said, and the conversation neither answers nor acts."""
