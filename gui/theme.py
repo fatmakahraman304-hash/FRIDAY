@@ -60,9 +60,6 @@ def _base_dir() -> Path:
 
 BASE_DIR   = _base_dir()
 CONFIG_DIR = BASE_DIR / "config"
-API_FILE   = CONFIG_DIR / "api_keys.json"
-
-
 def _read_full_config() -> dict:
     """Read api_keys.json config dict. Returns {} on any error."""
     try:
@@ -79,9 +76,6 @@ APP_PROTOCOL = APP_VERSION
 
 _DEFAULT_W, _DEFAULT_H = 1760, 960
 _MIN_W,     _MIN_H     = 820, 580
-_LEFT_W  = 148
-_RIGHT_W = 340
-
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 

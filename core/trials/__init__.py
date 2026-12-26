@@ -31,7 +31,7 @@ MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", 
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
-CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "dashboard", "gui", "plugins", "providers", "security", "tools",
+CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "gui", "plugins", "security", "tools",
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")
@@ -82,6 +82,7 @@ def _copy(dest: Path):
 
 def run(names=(), timeout: float = 900.0) -> dict:
     """The trials in their own process and copy. Never raises: a run that dies says so for every trial it did not reach."""
+    from core import audit_mode
     from core.redact import clean, clean_env
     from core.self_tests import console_python
     work = Path(tempfile.mkdtemp(prefix="friday-deneme-"))
@@ -109,11 +110,13 @@ def run(names=(), timeout: float = 900.0) -> dict:
             print(f"[Deneme] Blender bulunamadı: {type(exc).__name__}")
         tail, code = "", None
         try:
-            r = subprocess.run([console_python(), "-m", "core.trials", str(out), *names], cwd=repo, env=env, stdin=subprocess.DEVNULL,
+            r = audit_mode.child([console_python(), "-m", "core.trials", str(out), *names], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **_HIDE)
             tail, code = "\n".join((r.stderr or r.stdout or "").strip().splitlines()[-3:]), r.returncode
         except subprocess.TimeoutExpired:
             tail = f"{timeout:.0f} saniyede bitmedi"
+        except audit_mode.Stopped:
+            tail = "durduruldu"
         got = {}
         if out.is_file():
             for line in out.read_text(encoding="utf-8").splitlines():
@@ -127,14 +130,14 @@ def run(names=(), timeout: float = 900.0) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
-_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice", "chess_play")
+_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice")
 
 
 def run_side_by_side(parts: int | None = None) -> dict:
     """All trials, shared out over a few processes (each its own copy): the audit's other rows wait for them, and on the
     owner's laptop one after another takes minutes. The long ones are dealt out first so no process gets them all."""
     from concurrent.futures import ThreadPoolExecutor
-    parts = max(1, min(3, (os.cpu_count() or 2) // 2)) if parts is None else parts
+    parts = max(1, min(2, (os.cpu_count() or 2) // 4)) if parts is None else parts
     if parts == 1:
         return run()
     names = [*load(), *_apart()]

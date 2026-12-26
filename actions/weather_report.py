@@ -15,7 +15,7 @@ def weather_action(
         from core.open_data import home_city
         city = home_city()                       # "yarın hava nasıl": where the user lives, when they have said it
     if not city:
-        msg = "status=ask Hangi şehrin havası? Kullanıcıya sor; yaşadığı şehri söylerse save_memory ile (identity, city) kaydet, bir daha sorma."
+        msg = "status=ask Hangi şehrin havası? Kullanıcıya sor; söyleyince cevabı ver, sonra bir kez \"Bu şehri hatırlayayım mı?\" diye sor; evet derse save_memory ile (identity, city) kaydet."
         _log(msg, player)
         return msg
 

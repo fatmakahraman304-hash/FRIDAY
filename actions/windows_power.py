@@ -99,8 +99,6 @@ TOOL = {
                     "after; it is reversible. pointer_speed sets mouse pointer speed (1–20) for this Windows session. keyboard_speed sets keyboard repeat rate (0–31); keyboard_delay sets repeat delay (0–3, larger means longer). Both are session settings. Do not claim success unless verified. history lists operation "
                     "ids; undo needs the operation_id; review requires the user's physical confirmation "
                     "for an unresolved operation. Never invent availability or change another setting."),
-    "brief": "Inspect or reversibly switch an existing Windows power scheme with verification.",
-    "tier": "core",
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "enum": ["status", "set", "pointer_speed", "keyboard_speed", "keyboard_delay", "undo", "history", "review"]},
         "speed": {"type": "INTEGER", "description": "Mouse pointer speed 1–20 or keyboard repeat speed 0–31"},

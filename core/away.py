@@ -31,7 +31,6 @@ DIGEST_PATH = BASE_DIR / "memory" / "away_digest.json"
 
 AWAY_AFTER = 15 * 60            # speech AND input both quiet this long: away
 AWAY_AFTER_NO_INPUT = 30 * 60   # when input idleness is unknown, silence alone, longer
-BACK_INPUT = 20                 # input within this many seconds: someone is here again
 MAX_ITEMS = 30
 KEEP_FOR = 24 * 3600            # older than this is no longer news
 
@@ -68,15 +67,6 @@ def is_away(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
     if input_idle is None:
         return speech_quiet >= AWAY_AFTER_NO_INPUT
     return speech_quiet >= AWAY_AFTER and input_idle >= AWAY_AFTER
-
-
-def is_back(awake: bool, speech_quiet: float, input_idle: float | None) -> bool:
-    """Someone is here again: awake, and they spoke or touched the computer just now."""
-    if not awake:
-        return False
-    if speech_quiet < BACK_INPUT:
-        return True
-    return input_idle is not None and input_idle < BACK_INPUT
 
 
 # ── the digest ────────────────────────────────────────────────────────────────

@@ -6,7 +6,6 @@ Passing a component check is deliberately not a live-service/hardware claim.
 from __future__ import annotations
 import argparse
 from contextlib import redirect_stdout, redirect_stderr
-import asyncio
 import hashlib
 import io
 import json
@@ -45,19 +44,8 @@ def _expect(condition, message):
 
 def _voice():
     from core.live_transcript import merge_input_chunk, combined_text
-    from providers.engine_pipeline import PipelineEngine
-    from providers.base import Msg
     chunks = merge_input_chunk(['ışığı aç'], 'ışığı aç lütfen')
     _expect(combined_text(chunks) == 'ışığı aç lütfen', 'Türkçe döküm tekrarsız birleşmedi.')
-    async def check():
-        engine = PipelineEngine(None)
-        _expect(engine._queue.maxsize > 0, 'Ses çıktı kuyruğunun sınırı yok.')
-        await engine._emit(Msg.audio(b'\x01\0' * 20))
-        iterator = engine.receive()
-        _expect((await anext(iterator)).data == b'\x01\0' * 20, 'PCM çıktısı değişti.')
-        await engine.close()
-        _expect(await anext(iterator, None) is None, 'Ses kuyruğu kapanmadı.')
-    asyncio.run(check())
 
 
 def _memory():
@@ -70,12 +58,12 @@ def _memory():
     merged = merge_memory(memory.load_memory(), old)
     _expect('monitor_fixture' not in merged.get('notes', {}), 'Unutulan kayıt eşitlemeyle geri geldi.')
     continuity.record('Kullanıcı', 'mor lamba denetimi')
-    _expect('mor lamba' in continuity.search('mor lamba'), 'SQLite geçmiş araması kaydı bulmadı.')
+    _expect('mor lamba' in continuity.search('mor lamba'), 'Konuşmada arama bulmadı.')
 
 
 def _models():
-    from providers.schema import to_openai
-    tools = to_openai([{'name': 'monitor_fixture', 'description': 'fixture',
+    from core.brains import to_tools
+    tools = to_tools([{'name': 'monitor_fixture', 'description': 'fixture',
                        'parameters': {'type': 'OBJECT', 'properties': {'topic': {'type': 'STRING'}}}}])
     _expect(tools[0]['function']['name'] == 'monitor_fixture', 'Araç adı şemada değişti.')
     _expect(tools[0]['function']['parameters']['type'] == 'object', 'Araç şeması dönüştürülemedi.')
@@ -230,7 +218,7 @@ def _safe_source(file, root):
 def _sources(root):
     # Fixed source directories only: no user config/history, checkouts, tests,
     # uploads, symlinks or arbitrary script paths enter the test process.
-    for folder in ('core', 'code_chat', 'providers', 'actions', 'plugins', 'gui', 'dashboard'):
+    for folder in ('core', 'code_chat', 'actions', 'plugins', 'gui'):
         for file in sorted((root / folder).rglob('*.py')):
             if _safe_source(file, root) and not any(p.startswith('.') or p == '__pycache__' for p in file.relative_to(root).parts):
                 yield file

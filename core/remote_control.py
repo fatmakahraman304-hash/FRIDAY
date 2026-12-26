@@ -1,9 +1,9 @@
 """
-core/remote_control.py — the phone's quick buttons for a computer.
+core/remote_control.py — the quick buttons other devices press on this computer (they arrive through core/sync_hub.py).
 
 Volume, media keys, lock and a screenshot, done directly rather than through
 the language model: a button pressed on the phone should act at once and the
-same way every time. No Qt here (this runs on the dashboard's worker thread),
+same way every time. No Qt here (this runs on the sync thread),
 and nothing raises — every action returns (ok, message).
 """
 

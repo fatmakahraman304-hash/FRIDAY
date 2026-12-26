@@ -70,7 +70,7 @@ class QuietHours(unittest.TestCase):
         said, now = [], [at("2026-12-23 23:00").timestamp()]
         host = mock.Mock(spec=["ready", "idle_seconds", "say"], **{"ready.return_value": True, "idle_seconds.return_value": 999.0})
         host.say.side_effect = lambda *a, **k: said.append(a) or True
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(eng.RoutineEngine, "local_dt", lambda _s, ts: datetime.fromtimestamp(ts, TZ)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(eng, "local_dt", lambda ts: datetime.fromtimestamp(ts, TZ)):
             e = eng.RoutineEngine(Path(folder) / "r.json", host, clock=lambda: now[0], mono=lambda: now[0], log=lambda *_: None, autostart=False)
             e.set_quiet_hours("22:00-08:00")
             e.add("ilaç", "say", "ilacını al", quiet=True, trigger={"type": "time", "rule": {"type": "once", "at_ts": at("2026-12-23 23:30").timestamp()}})

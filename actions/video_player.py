@@ -459,13 +459,6 @@ TOOL = {
         "asks for that. Do NOT use 'youtube_video' for this: that plugin works "
         "in the web browser and never shows anything on this display."
     ),
-    # Used in place of `description` only when a small model is on a tool
-    # budget - Gemini still gets the full text. See providers/schema.py.
-    "brief": (
-        "Shows a picture or plays a video on the HUD - a file path on this "
-        "computer, a URL, a YouTube link, or a description to search for. "
-        "source_type: file | web | auto."
-    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {

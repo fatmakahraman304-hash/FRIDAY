@@ -724,57 +724,36 @@ def forget(key: str, category: str = "notes") -> str:
                     erased += continuity.forget_text(str(value or ""))
             except Exception as exc:
                 _log(f"[Memory] Günlükten silinemedi: {exc}")
-            return f"Forgotten: {category}/{key}" + (f" (konuşma günlüğünden {erased} satır silindi)" if erased else "")
+            return f"Forgotten: {category}/{key}" + (f" (bu konuşmadan da {erased} satır çıkarıldı)" if erased else "")
         return f"Not found: {category}/{key}"
 
 
-forget_memory = forget
+def is_list_line(key: str) -> bool:
+    """A to-do, a hand-in day, a measured room, a protocol: kept beside the facts under a name with its kind in front ("yapılacak: …")."""
+    return ": " in str(key)
 
 
-# ── Session memory ─────────────────────────────────────────────────────────────
-
-_SESSION_MAX = 3   # safety cap — in practice 0-1 entries after pop
-
-
-def save_session_summary(summary: str, language: str = "") -> None:
-    """Append a 1-2 sentence session summary to long_term.json['sessions']."""
-    summary = (summary or "").strip()
-    if not summary:
-        return
-    entry = {"date": datetime.now().strftime("%Y-%m-%d"), "summary": summary[:280]}
-    if language:
-        entry["language"] = language
+def forget_facts() -> int:
+    """Every fact about the user and the archive, on every device; their lists and hand-in days stay."""
     with _lock:
-        memory = load_memory()
-        sessions = memory.get("sessions")
-        if not isinstance(sessions, list):
-            sessions = []
-        memory["sessions"] = [*sessions, entry][-_SESSION_MAX:]
-        _write_memory(memory)
-    _log(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
+        rows = {(cat, key) for source in (load_memory(), _load_archive()) for cat, items in source.items()
+                if not cat.startswith("_") and cat in MEMORY_CATEGORIES and isinstance(items, dict)
+                for key in items if not is_list_line(key)}
+        for cat, key in rows:
+            forget(key, cat)
+    return len(rows)
 
 
-def pop_last_session() -> dict | None:
-    """
-    Return the most recent session entry without consuming it.
-    Compatibility name; restart must not destroy session history.
-    """
-    # Atomic file replacement makes this read safe across processes. Do not
-    # open a writable OS lock file for this strictly read-only operation.
-    with _lock.thread_lock:
-        for source in (MEMORY_PATH, BACKUP_PATH):
-            if not source.exists():
-                continue
-            try:
-                memory = json.loads(source.read_text(encoding="utf-8"))
-                _validate_memory(memory)
-                sessions = memory.get("sessions", [])
-                # A valid primary with no summaries is authoritative. Do not
-                # resurrect an older summary after an intentional clear.
-                if not isinstance(sessions, list) or not sessions:
-                    return None
-                entry = sessions[-1]
-                return entry if isinstance(entry, dict) else None
-            except (OSError, ValueError, TypeError) as exc:
-                _log(f"[Memory] ⚠️ Session source unavailable ({source.name}): {exc}")
-        return None
+# ── only what the user asks for ──────────────────────────────────────────────
+_KEEP = re.compile(r"\b(?:(?:hatirla|hatirinda|kaydet|kayit et|not al|not et|aklinda|aklina yaz|unutma|ezberle|hafiza\w* (?:al|ekle|yaz|koy|kaydet)|"
+                   r"bunu bil|bilmis ol|bundan (?:sonra|boyle)|remember|memori[sz]e|keep in mind|don.?t forget|from now on|note (?:that|this|down))\w*)")
+# How she should behave: "artık daha kısa konuş", "bana efendim deme" is a rule even without "bundan sonra".
+_RULE = re.compile(r"\b(?:artik|her zaman|hep|bir daha|asla|hicbir zaman)\b.*\b\w+|\b(?:bana|benimle|benim icin)\b.*\b(?:de|deme|hitap et\w*|seslen\w*|konus\w*|soyle\w*|yazma|sorma)$|\bdaha \w+ konus\w*$")
+
+
+def asked_to_keep(said: str, before: str = "", friday: str = "", category: str = "") -> bool:
+    """Did the user ask for something to be remembered, or set a rule for from now on? Talking about oneself is not asking.
+    `before` is what they said the time before; `friday` is her last sentence, for a "evet" to "hatırlayayım mı?"."""
+    from core.provenance import is_ack
+    from core.turkish import fold
+    return bool((category == "instructions" and _RULE.search(fold(said).strip(" .!"))) or _KEEP.search(fold(said)) or _KEEP.search(fold(before)) or (is_ack(said) and _KEEP.search(fold(friday))))

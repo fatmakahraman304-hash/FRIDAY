@@ -1,5 +1,5 @@
 """Windows sandbox start-up variants, for CI diagnostics only."""
-import os, sys, traceback
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.sandbox import windows, permissions as P
 lim = P.parse({})["limits"]

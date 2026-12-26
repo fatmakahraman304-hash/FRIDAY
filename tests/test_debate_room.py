@@ -1,13 +1,11 @@
-"""Tartışma Odası (core/debate.py, gui/debate_room.py, plugins/debate_room.py)
-and the bookshelf scan (core/bookshelf.py, gui/ar_view.py books mode)."""
+"""Tartışma Odası (core/debate.py, gui/debate_room.py, plugins/debate_room.py)."""
 import os
 import threading
-import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import bookshelf, debate
+from core import debate
 
 
 class FakeBrain(debate.Brain):
@@ -88,7 +86,7 @@ class Room(unittest.TestCase):
     def test_jarvis_falls_back_to_labelled_stand_in(self):
         from unittest import mock
         with mock.patch("core.nvidia_account.api_key", return_value=""), \
-                mock.patch("core.free_models.specs", return_value=[]):
+                mock.patch("core.brains.specs", return_value=[]):
             brain = debate.jarvis_brain()
         self.assertTrue(brain.stand_in)
         self.assertIn("yedek", brain.label)
@@ -128,25 +126,6 @@ class Plugin(unittest.TestCase):
         self.assertIn("bilinmiyor", debate_room.run({"action": "uç"}, player=pl))
 
 
-class Shelf(unittest.TestCase):
-    def test_parse_books_normalises_and_orders(self):
-        books = bookshelf.parse_books({"books": [
-            {"title": "Nutuk", "box_2d": [500, 100, 900, 140]},
-            {"title": "Tesla", "box_2d": [100, 600, 400, 640]},
-            {"title": "Son Dilek", "author": "A. Sapkowski", "box_2d": [100, 50, 400, 90]},
-            {"title": "", "box_2d": [0, 0, 1, 1]},
-            {"title": "kutusuz"},
-        ]})
-        self.assertEqual([b["title"] for b in books], ["Son Dilek", "Tesla", "Nutuk"])
-        self.assertAlmostEqual(books[0]["box"][0], 0.05)
-
-    def test_match(self):
-        books = [{"title": "Leonardo Da Vinci"}, {"title": "Hayvan Çiftliği"}]
-        self.assertEqual(bookshelf.match(books, "leonardo da vinci kitabı"), 0)
-        self.assertEqual(bookshelf.match(books, "hayvan çiftliği"), 1)
-        self.assertEqual(bookshelf.match(books, "dune"), -1)
-
-
 class Views(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -171,103 +150,8 @@ class Views(unittest.TestCase):
         v.close_view()
         self.assertEqual(closed, [1])
 
-    def test_ar_books_mode_maps_and_selects(self):
-        from PyQt6.QtGui import QImage
-        from unittest import mock
-        from gui.ar_view import ArView
-        v = ArView()
-        v.resize(1280, 720)
-        v.show_payload({"title": "KİTAPLIK", "mode": "books", "pages": [[]]})
-        self.assertEqual(v.mode, "books")
-        v.frame = QImage(960, 540, QImage.Format.Format_RGB888)
-        v._scan_id = 3
-        v._on_books(3, [{"title": "Tesla", "author": "", "box": (0.0, 0.0, 0.1, 0.5)}], "")
-        r = v._book_rect(v.books[0]["box"])
-        self.assertGreater(r.left(), 1000)          # mirrored: left of the frame is right on screen
-        with mock.patch("core.bookshelf.details", return_value={"title": "Tesla", "summary": "x"}):
-            self.assertTrue(v.pick("tesla"))
-        self.assertEqual(v.selected, 0)
-        self.assertFalse(v.grab().isNull())
-        chips = [k for k, _l, _r in v._chip_rects()]
-        self.assertIn("room", chips)
-
-
 if __name__ == "__main__":
     unittest.main()
-
-
-def _hand(index_out=True, others_out=False, pinch=False):
-    """21 landmarks of a right hand, wrist at the bottom, fingers pointing up."""
-    pts = [[0.5, 0.9, 0]] + [[0.0, 0.0, 0]] * 20
-    pts[1:5] = [[0.44, 0.84, 0], [0.40, 0.78, 0], [0.38, 0.73, 0], [0.37, 0.69, 0]]
-    for n, (base, x) in enumerate(((5, 0.46), (9, 0.50), (13, 0.54), (17, 0.58))):
-        out = index_out if n == 0 else others_out
-        mcp, pip = 0.70, 0.62
-        tips = (0.54, 0.48) if out else (0.68, 0.74)       # curled tips fold back toward the palm
-        pts[base:base + 4] = [[x, mcp, 0], [x, pip, 0], [x, tips[0], 0], [x, tips[1], 0]]
-    if pinch:
-        pts[4] = [pts[8][0] + 0.005, pts[8][1], 0]
-    return pts
-
-
-class HandPose(unittest.TestCase):
-    def test_poses(self):
-        from core import hand_pose
-        self.assertEqual(hand_pose.pose(_hand()), "point")
-        self.assertEqual(hand_pose.pose(_hand(others_out=True)), "open")
-        self.assertEqual(hand_pose.pose(_hand(index_out=False)), "fist")
-        self.assertEqual(hand_pose.pose(_hand(pinch=True)), "pinch")
-        self.assertEqual(hand_pose.pose([[0, 0]]), "")
-
-    def test_hold_to_select_with_grace(self):
-        from core.hand_pose import PointSelect
-        s = PointSelect(hold_s=1.0)
-        self.assertEqual(s.feed(2, 0.0)[2], -1)
-        self.assertEqual(s.feed(-1, 0.1)[0], 2)          # one jittery frame keeps the target
-        self.assertEqual(s.feed(2, 0.5)[2], -1)
-        target, progress, chosen = s.feed(2, 1.05)
-        self.assertEqual((target, chosen), (2, 2))
-        self.assertEqual(s.feed(2, 1.3)[2], -1)          # fires once
-        s.feed(3, 1.4)
-        self.assertLess(s.progress(1.5), 0.2)            # a new book starts over
-
-
-class FingerOnShelf(Views):
-    def test_point_and_hold_opens_book(self):
-        from PyQt6.QtGui import QImage
-        from unittest import mock
-        from gui.ar_view import ArView
-        v = ArView()
-        v.resize(1280, 720)
-        v.show_payload({"title": "KİTAPLIK", "mode": "books", "pages": [[]]})
-        v.frame = QImage(1280, 720, QImage.Format.Format_RGB888)
-        v._scan_id = 1
-        # raw box x 0.0-0.1 shows on the right: screen x 0.9-1.0
-        v._on_books(1, [{"title": "Tesla", "author": "", "box": (0.0, 0.1, 0.1, 0.6)}], "")
-        v.grab()                                          # paints -> _book_rects
-        with mock.patch("core.bookshelf.details", return_value={"title": "Tesla", "summary": "x"}), \
-                mock.patch("gui.ar_view.time", mock.Mock(wraps=time, monotonic=mock.Mock(side_effect=[100.0, 100.5, 101.1]))):
-            for _ in range(3):
-                v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "point"})
-        self.assertEqual(v.selected, 0)
-        v.grab()
-
-    def test_pinch_opens_at_once_and_open_hand_does_not(self):
-        from PyQt6.QtGui import QImage
-        from unittest import mock
-        from gui.ar_view import ArView
-        v = ArView()
-        v.resize(1280, 720)
-        v.show_payload({"title": "KİTAPLIK", "mode": "books", "pages": [[]]})
-        v.frame = QImage(1280, 720, QImage.Format.Format_RGB888)
-        v._scan_id = 1
-        v._on_books(1, [{"title": "Nutuk", "author": "", "box": (0.0, 0.1, 0.1, 0.6)}], "")
-        v.grab()
-        v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "open"})
-        self.assertEqual(v.selected, -1)
-        with mock.patch("core.bookshelf.details", return_value={"title": "Nutuk", "summary": "x"}):
-            v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "pinch"})
-        self.assertEqual(v.selected, 0)
 
 
 class MicGate(unittest.TestCase):

@@ -13,28 +13,6 @@ from core.trials import need, trial
 from core.trials._kit import Mock, Screen, patch, server, use
 
 
-@trial("context")
-def _context(_tmp):
-    from core.conversation_context import is_continuation
-    short = ["devam et", "daha kısa yap", "3 kişi için", "250", "bunu da ekle", "sonucu kontrol et"]
-    new = ["yarın hava nasıl", "Blender'da ev yap", "[SYSTEM] devam et", ""]
-    need(all(is_continuation(t) for t in short), "kısa cevap önceki konuya bağlanmadı")
-    need(not any(is_continuation(t) for t in new), "yeni istek önceki konunun devamı sanıldı")
-    return True, f"{len(short)} kısa cevap bağlandı, {len(new)} yeni istek ayrı tutuldu"
-
-
-@trial("core_modes")
-def _modes(_tmp):
-    text = use("core_modes", {"action": "route", "query": "python kodumdaki hatayı bul ve düzelt"})
-    other = use("core_modes", {"action": "route", "query": "salonum için mobilya yerleşim planı çiz"})
-    need(len(use("core_modes", {"action": "list"}).splitlines()) == 30, "30 çalışma alanı yok")
-    need(text and other and text != other, "iki ayrı istek aynı yere yönlendi")
-    stairs = use("core_modes", {"action": "route", "query": "yangın merdivenini kuzeye al"})
-    fire = use("core_modes", {"action": "route", "query": "evde yangın çıktı"})
-    need("Kriz" in fire and "Kriz" not in stairs, f"yangın merdiveni acil durum sanıldı: {stairs[:120]}")
-    return True, "kod isteği ile çizim isteği farklı alanlara gitti"
-
-
 @trial("capabilities")
 def _capabilities(_tmp):
     scr = Screen()
@@ -46,10 +24,9 @@ def _capabilities(_tmp):
 
 def _local_model(url):
     """FRIDAY's model ladder set to one address on this computer (the trial's own server)."""
-    from core import gemini
-    from memory import config_manager as cm
-    cm.save_providers(creds={"openai_compat@freellmapi": {"api_key": "deneme-anahtari", "base_url": url}}, free_multi=True)
-    gemini._prov_cache = (0, "", False)
+    from core import brains, freellmapi
+    brains.save("freellmapi", api_key="deneme-anahtari")
+    freellmapi.base_url = lambda _v="": url
 
 
 @trial("brain_text", "sahte model")
@@ -72,6 +49,45 @@ def _brain_text(_tmp):
     need(any("Kiremit rengi" in json.dumps(json.loads(a), ensure_ascii=False) for a in asked), "soru modele aynen gitmedi")
     need(data == {"şehir": "Ankara"}, f"JSON cevap okunamadı: {data}")
     return True, "soru modele ulaştı, cevap ve JSON veri geri geldi"
+
+
+@trial("brains_line", "sahte servisler")
+def _brains_line(_tmp):
+    """The line of brains: the first one is asked first, a full one hands over to the next and rests, a switched-off one is not asked,
+    the order can be changed, a tool call comes back as data and a refused key is said without showing it."""
+    from core import brains, gemini
+    asked = []
+
+    def answer(_m, _path, body, h):
+        said = json.loads(body)
+        who = str({k.lower(): v for k, v in h.items()}.get("authorization", "")).split()[-1]
+        asked.append(who)
+        if who == "dolu":
+            return 429, {"error": {"message": "limit"}}
+        if who == "gizli-anahtar":
+            return 401, {"error": {"message": "bad key gizli-anahtar"}}
+        call = [{"id": "1", "function": {"name": "ara", "arguments": '{"q": "beton"}'}}] if said.get("tools") else None
+        return 200, {"choices": [{"message": {"content": "tamam", "tool_calls": call}}], "usage": {"total_tokens": 5}}
+    with server(answer) as (url, _seen), patch.object(brains, "base", lambda s: url), patch.object(gemini, "_cooldown", {}):
+        brains.save("freellmapi", api_key="")
+        brains.save("groq", api_key="dolu")
+        brains.save("openrouter", api_key="iyi")
+        need([s[0] for s in brains.specs("fast")][-1] == "openrouter", f"sıra yanlış: {brains.specs('fast')}")
+        need(gemini.text("selam") == "tamam" and asked[0] == "dolu" and asked[-1] == "iyi", f"sıradaki devralmadı: {asked}")
+        asked.clear()
+        gemini.text("selam")
+        need(asked == ["iyi"], f"dolu servis dinlendirilmedi: {asked}")
+        brains.save("groq", off=True)
+        need({s[0] for s in brains.specs("smart")} == {"openrouter"}, "kapatılan servis hâlâ sırada")
+        brains.save("groq", off=False, api_key="gizli-anahtar")
+        brains.move("openrouter", -9)
+        need(brains.order()[0] == "openrouter" and brains.specs("fast")[0][0] == "openrouter", "öne alınmadı")
+        text, calls = brains.complete(brains.specs("fast")[0], [{"role": "user", "content": "x"}], tools=brains.to_tools([{"name": "ara", "parameters": {"type": "OBJECT", "properties": {"q": {"type": "STRING"}}}}]))
+        need(calls and calls[0].name == "ara" and calls[0].args == {"q": "beton"}, f"araç çağrısı okunamadı: {calls}")
+        ok, said = brains.check("groq")
+        need(not ok and "kabul edilmedi" in said and "gizli" not in said, f"reddedilen anahtar: {said}")
+        need(brains.check("openrouter")[0] and brains.used_today("openrouter")["requests"] >= 3, "çalışan servis çalışmıyor göründü ya da sayılmadı")
+    return True, "dolunca sıradaki devraldı, dolu olan dinlendi, kapatılan sorulmadı, sıra değişti, reddedilen anahtar gösterilmeden söylendi"
 
 
 @trial("memory")
@@ -116,28 +132,13 @@ def _memory_ui(_tmp):
 @trial("continuity")
 def _continuity(_tmp):
     from memory import continuity as c
-    c.record("Kullanıcı", "salonun tavan yüksekliği üç metre yirmi olsun")
-    c.record("FRIDAY", "Tavanı 3,20 yaptım")
-    need("üç metre yirmi" in c.resume_text(), "son konuşma özeti boş")
-    need("üç metre yirmi" in c.prompt_context(), "yeni oturuma taşınmıyor")
     pid = c.project_start("web", "Kafe sitesi", "/tmp/kafe", "kafe için site", [])
-    need(any(p["id"] == pid for p in c.projects(unfinished_only=True)), "yarım kalan iş hatırlanmıyor")
-    need(c.search("tavan yüksekliği"), "eski konuşmada arama bulamadı")
-    return True, "son konuşma ve yarım kalan iş yeni oturuma taşınıyor"
-
-
-@trial("search_history", "sahte ortak hafıza")
-def _search_history(_tmp):
-    from core import sync_hub
-    turns = {"2026-12": [{"ts": "2026-12-20T10:00:00Z", "role": "user", "device": "Telefon", "text": "kiralık vinç fiyatlarını konuşalım"},
-                         {"ts": "2026-12-20T10:00:05Z", "role": "friday", "device": "Telefon", "text": "Günlük kiralar değişiyor"}]}
-    with patch.object(sync_hub, "settings", lambda: {"github_token": "x", "gist_id": "y"}), \
-            patch.object(sync_hub, "_archive_id", lambda *_a, **_k: "z"), patch.object(sync_hub, "_archive_files", lambda *_a: turns):
-        text = use("search_history", {"query": "vinç"})
-        other = use("search_history", {"query": "denizaltı"})
-    need("kiralık vinç" in text and "Telefon" in text, f"konuşma geçmişinde bulunamadı: {text[:100]}")
-    need("vinç" not in other, "alakasız sonuç döndü")
-    return True, "geçmişteki cümle bulundu"
+    c.recover_jobs()
+    need(any(p["id"] == pid and p["status"] == "yarıda kaldı" for p in c.projects(unfinished_only=True)), "yarım kalan iş hatırlanmıyor")
+    need("Kafe sitesi" in c.prompt_context(), "yarım kalan iş yeni oturuma taşınmıyor")
+    c.record("Kullanıcı", "salonun tavan yüksekliği üç metre yirmi olsun")
+    need("üç metre yirmi" in c.prompt_context() and c.search("tavan yüksekliği"), "bağlantı kopunca az önce konuşulan kayboluyor")
+    return True, "yarım kalan iş yeniden açılınca duruyor; bağlantı kopunca konuşma kaldığı yerden sürüyor"
 
 
 @trial("todo")
@@ -395,7 +396,7 @@ def _reminder(_tmp):
     when = datetime.now() + timedelta(hours=2)
     keep = lambda *a, **_k: made.append(a) or "deneme"                                       # noqa: E731
     with patch.object(r, "_schedule_windows", keep), patch.object(r, "_schedule_linux", keep), patch.object(r, "_schedule_mac", keep), \
-            patch.object(r, "_share_with_devices", Mock()) as shared, patch.object(r, "_mirror_to_cloud", Mock()):
+            patch.object(r, "_share_with_devices", Mock()) as shared:
         text = use("reminder", {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "message": "Fırını kapat"})
         past = use("reminder", {"date": "2020-01-01", "time": "10:00", "message": "geçmiş"})
         use("reminder", {"action": "set", "date": "yarın", "time": "akşam 8", "message": "Proje toplantısı"})
@@ -425,18 +426,6 @@ def _reminder(_tmp):
     need("past" in past.lower() or "geç" in past.lower(), "geçmiş tarihe hatırlatma kabul edildi")
     del shared
     return True, "iki saat sonrasına kuruldu, zamanı gelince penceresini açtı; yarın gece 12 doğru geceye kuruldu; listelendi, sözle iptal edildi; geçmiş tarih reddedildi"
-
-
-@trial("news", "örnek haber akışı")
-def _news(_tmp):
-    from core import news
-    rss = ("<rss><channel><item><title>Köprü açıldı - Gazete A</title><source>Gazete A</source><link>https://a</link>"
-           "<pubDate>Mon, 21 Dec 2026 08:00:00 GMT</pubDate></item><item><title>Köprü açıldı - Gazete A</title><source>Gazete A</source></item>"
-           "<item><title>Yağış geliyor - Gazete B</title></item></channel></rss>").encode()
-    with patch.object(news, "_fetch", lambda _u: rss):
-        items = news.headlines("köprü")
-    need([i["title"] for i in items] == ["Köprü açıldı", "Yağış geliyor"] and items[1]["source"] == "Gazete B", f"haberler yanlış okundu: {items}")
-    return True, "başlık ve kaynak ayrıldı, tekrar eden haber atıldı"
 
 
 @trial("weather", "örnek hava verisi")
@@ -471,11 +460,3 @@ def _while_away(_tmp):
     need("Not yet told" not in use("while_away", {"action": "report"}), "aynı haber ikinci kez yeniymiş gibi anlatıldı")
     return True, "olan biten bir kez anlatıldı"
 
-
-@trial("skill_catalog")
-def _skill_catalog(_tmp):
-    text = use("thinking_studio", {"action": "search", "query": "bütçe"})
-    need("bütçe" in text.lower() or "Bütçe" in text, f"katalogda bulunamadı: {text[:140]}")
-    from core.thinking_studio import search_features
-    need(search_features("bütçe") and not search_features("qzxwv"), "arama her şeyi ya da hiçbir şeyi buluyor")
-    return True, "katalogda konuya göre bulundu; anlamsız sözde sonuç yok"

@@ -218,50 +218,33 @@ def _ask_gemini(model: str, system: str, turns: list, decls) -> dict:
             "output_tokens": count("candidates_token_count")}
 
 
-def _ask_provider(model: str, system: str, turns: list, decls) -> dict:
-    from core import gemini
-    from memory.config_manager import get_provider_config
-    from providers import registry, schema
-
-    pid = model[len(gemini.PROVIDER_PREFIX):]
-    llm = registry.build(pid, get_provider_config(pid))
-    if decls:
-        caps = getattr(llm, "caps", {})
-        if not isinstance(caps, dict) or caps.get("tools") is not True:
-            raise RuntimeError("provider tool calling is disabled")
-        maximum = caps.get("max_tools")
-        if type(maximum) is int and len(decls) > maximum:
-            raise RuntimeError("provider tool capacity is insufficient")
-    text, calls = llm.complete(to_openai(turns, system),
-                               tools=schema.to_openai(decls) if decls else None, timeout=120)
+def _ask_service(model: str, system: str, turns: list, decls) -> dict:
+    from core import brains
+    spec = brains.spec_of(model)
+    if spec is None:
+        raise RuntimeError("404 service not connected")
+    text, calls = brains.complete(spec, to_openai(turns, system), tools=brains.to_tools(decls) if decls else None, timeout=120)
     if not str(text or "").strip() and not calls:
-        raise RuntimeError("the provider returned an empty response")
+        raise RuntimeError("the service returned an empty response")
     return {"text": (text or "").strip(),
-            "calls": [{"id": c.id or f"call_{i}", "name": c.name, "args": dict(c.args or {}), "sig": ""}
-                      for i, c in enumerate(calls or [])]}
+            "calls": [{"id": c.id, "name": c.name, "args": dict(c.args), "sig": ""} for c in calls]}
 
 
 def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
         verified_models: bool = False) -> dict:
     """One model turn: {"text": str, "calls": [...]}. Raises NoModel."""
-    from core import gemini
-    from core.action_loader import strip_meta
+    from core import brains, gemini
 
     if tier not in (gemini.FAST, gemini.SMART):
         raise ValueError("unsupported background model tier")
-    decls = strip_meta(decls) if decls else None
+    decls = list(decls) if decls else None
     discovery_failed = False
     listed_models = False
     key = gemini.api_key()
-    provider = list(gemini._provider_rungs(tier))
-    provider_first = bool(provider and gemini._provider_first())
+    services = [brains.rung(x) for x in brains.specs("smart" if tier == gemini.SMART else "fast")]
 
     def candidates():
         nonlocal discovery_failed, listed_models
-        # Honor the user's preferred provider without paying for model catalog
-        # discovery unless that provider actually fails.
-        if provider_first:
-            yield from provider
         if key:
             ladder = [m for m in gemini._LADDERS[tier]
                       if m != gemini.LIVE and not m.startswith(gemini.PROVIDER_PREFIX)]
@@ -271,8 +254,7 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
                 ladder = [model for model in ladder if accessible is not None and model in accessible]
             listed_models = bool(ladder)
             yield from gemini.usable_rungs(ladder)
-        if not provider_first:
-            yield from provider
+        yield from gemini.usable_rungs(services) if services else ()
 
     errors, transient = [], False
     gemini_key_rejected = False
@@ -282,7 +264,7 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
             continue
         started = time.monotonic()
         try:
-            reply = (_ask_provider(model, system, turns, decls) if is_provider
+            reply = (_ask_service(model, system, turns, decls) if is_provider
                      else _ask_gemini(model, system, turns, decls))
             # Runtime route, not a provider-reported model identity. Never infer
             # usage or price from the route label.
@@ -311,8 +293,6 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
             elif _is_network(msg):
                 category = "network failure"
                 transient = True
-            elif "provider tool" in msg:
-                category = "tool capability insufficient"
             else:
                 category = "model request failed"
             errors.append(category)
@@ -322,5 +302,5 @@ def ask(system: str, turns: list, decls: list | None, *, tier: str = "smart",
         errors.append("Gemini model availability could not be checked" if discovery_failed
                       else "no configured Gemini model was listed as available")
     if not errors:
-        raise NoModel("no Gemini key and no provider configured", transient=False)
+        raise NoModel("no Gemini key and no service connected", transient=False)
     raise NoModel("no model answered — " + "; ".join(errors[-3:]), transient=transient)

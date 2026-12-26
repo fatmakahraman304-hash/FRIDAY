@@ -38,6 +38,74 @@ _log: list[str] = []
 AUDIT_THREADS = ("friday-audit", "friday-system-audit")
 
 
+# ── Durdur ───────────────────────────────────────────────────────────────────
+_stop = threading.Event()
+
+
+class Stopped(Exception):
+    """The owner pressed Durdur while this was running."""
+
+
+def begin() -> None:
+    _stop.clear()
+
+
+def stop() -> None:
+    _stop.set()
+
+
+def stopping() -> bool:
+    return _stop.is_set()
+
+
+def _end(proc) -> None:
+    """The process and everything it started."""
+    try:
+        import psutil
+        family = psutil.Process(proc.pid).children(recursive=True)
+    except Exception:                                       # noqa: BLE001 - it is gone already
+        family = []
+    proc.kill()
+    for one in family:
+        try:
+            one.kill()
+        except Exception as exc:                            # noqa: BLE001 - gone in between
+            _swallowed(exc)
+    proc.wait(10)
+
+
+# The parts that are tried in a process of their own must not take the graphics card or the computer from the owner.
+LIGHT = {"CUDA_VISIBLE_DEVICES": "-1", "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu", "QT_QUICK_BACKEND": "software"}
+
+
+def child(cmd, *, timeout: float, env: dict | None = None, **kw):
+    """subprocess.run for the audit: gives way to other programs, stays off the graphics card, and ends at once on Durdur.
+    Raises Stopped, or subprocess.TimeoutExpired like subprocess.run."""
+    import subprocess
+    if stopping():
+        raise Stopped
+    env = {**(os.environ if env is None else env)}
+    for name, value in LIGHT.items():
+        env.setdefault(name, value)
+    if os.name == "nt":
+        kw["creationflags"] = kw.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    if kw.pop("capture_output", False):
+        kw.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, env=env, **kw)
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            out, err = proc.communicate(timeout=.3)
+            return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            if stopping() or time.monotonic() > end:
+                _end(proc)
+                proc.communicate()
+                if stopping():
+                    raise Stopped from None
+                raise subprocess.TimeoutExpired(cmd, timeout) from None
+
+
 class running:
     """`with audit_mode.running():` around the whole audit (core/system_audit.run)."""
 

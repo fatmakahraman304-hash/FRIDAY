@@ -192,9 +192,6 @@ _COULD_NOT = re.compile(r"\b(?!bulamad|bulunamad)\w{2,}(?:amad[ıi]|emed[ıi])(?
 # It looked and there was nothing by that name, or it asked something back: neither done nor broken.
 _NOTHING = re.compile(r"\b(?:bulamad[ıi]m?|bulunamad[ıi])\b|\bnot found\b|\b(?:böyle|öyle|adında|diye)\b.{0,60}\byok\b", re.I)
 _DONE = re.compile(r"^[^:?]{0,60}\w(?:d[ıiuü]|t[ıiuü])\s*:")
-_WRAP = re.compile(r"^<<<UNTRUSTED[^>]*>>>\s*")
-
-
 def status_of(result) -> str:
     """'fail', 'warn' or 'ok' from a tool's result, using core.outcome's lines — and, where a tool answers in plain words, the words."""
     text = str(result or "").lstrip()

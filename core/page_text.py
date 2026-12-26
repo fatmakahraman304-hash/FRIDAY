@@ -6,7 +6,7 @@
 
 Where the page keeps its words is decided by where the long, link-free text lies, not by the first <article> on it: a page of the state may be one
 big <form>, a news page may hold ten little <article>s. Headings, lists, tables and line ends come out as text. Tried on the 130 pages of
-Mozilla's Readability project (docs/nihai/EVRIM.md).
+Mozilla's Readability project.
 """
 from __future__ import annotations
 

@@ -63,11 +63,13 @@ def _live(_tmp):
     need("FRIDAY" in str(cfg.system_instruction), "oturum FRIDAY olduğunu bilmiyor")
     need({"deadlines", "open_app", "save_memory"} <= live.ui.reserved_tool_names(), "öğrenilen araç yerleşik bir aracın adını alabilir")
 
-    def say(name, **args):
+    def say(name, asked="", **args):
         fc = types.SimpleNamespace(name=name, args=args, id="1")
-        live._last_user_text, live._last_user_at = "", 0.0
+        live._last_user_text, live._last_user_at = asked, 0.0
         return str((asyncio.run(live._execute_tool(fc)).response or {}).get("result", ""))
-    say("save_memory", category="preferences", key="cephe", value="ahşap cephe seviyor")
+    say("save_memory", "ahşap cephe severim", category="preferences", key="cephe", value="ahşap cephe seviyor")
+    need("ahşap" not in say("recall_memory", query="cephe"), "istenmeden hafızaya yazdı")
+    say("save_memory", "ahşap cephe sevdiğimi hatırla", category="preferences", key="cephe", value="ahşap cephe seviyor")
     need("ahşap" in say("recall_memory", query="cephe"), "kaydedilen bilgi geri çağrılmadı")
     with approve():
         say("save_memory", category="preferences", key="cephe", remove=True)
@@ -122,7 +124,7 @@ def _whole_exchange(_tmp):
         need("1 kart" in turn("kartlarım neler", "flashcards", action="list"), "hayır denince sildi")
         turn("statik kartlarını sil", "flashcards", "evet", action="remove", deck="Statik")
         need(told and "silindi" in told[0], f"sonuç söylenmedi: {told}")
-        turn("filtre kahve severim", "save_memory", category="preferences", key="kahve", value="filtre")
+        turn("filtre kahve sevdiğimi unutma", "save_memory", category="preferences", key="kahve", value="filtre")
         need("Nothing is stored" in turn("çay sevdiğimi unut", "save_memory", category="preferences", key="çay", remove=True), "olmayan kayıt için soru sordu")
         need("PENDING" in turn("kahveyi unut", "save_memory", "evet sil", category="notes", key="kahve", remove=True) and "filtre" in shown[-1][1], "başka bölümdeki kayıt bulunmadı")
         turn("çay için sayaç kur", "timers", action="start", duration="20 dakika", label="çay")
@@ -324,10 +326,6 @@ def _code_chat(tmp):
                 need(view.page.lay.count() > 3, f"ayarların {key} bölümü boş")
                 if key == "github":
                     need(until(lambda: getattr(view.page, "repo_box", None) and view.page.repo_box.count()), "GitHub depoları gösterilmedi")
-        view.page.show_section("modeller")
-        view.page.key.setText("yanlış")
-        view.page.save.click()
-        need("benzemiyor" in view.page.key_note.text(), "yanlış anahtar kaydedildi")
         view.settings.set(theme="acik", day_limit=1)
         view.rebuild()
         view.page.close_page()
@@ -599,33 +597,47 @@ def _microphone(_tmp):
     return True, "ses gelince ölçtü; gelmeyince mikrofon kapalı olabilir dedi"
 
 
-@trial("kokoro", "sahte Kokoro sunucusu")
-def _kokoro(_tmp):
-    from providers import tts_kokoro as k
-    pcm = b"\x01\x00" * 12000
-
-    async def every(gen):
-        return b"".join([p async for p in gen])
-    with server(lambda *_a: (200, pcm, "audio/pcm")) as (url, seen):
-        tts = k.KokoroTTS({"base_url": url, "voice_id": "af_heart"})
-        got = asyncio.run(every(tts.speak("Merhaba patron.")))
-    need(got == pcm and json.loads(seen[0][2])["input"] == "Merhaba patron.", "Kokoro'dan gelen ses eksik")
-    return True, "cümle gitti, gelen ses eksiksiz hoparlöre hazır"
-
-
 @trial("jarvis_brain", "sahte model")
 def _jarvis_brain(_tmp):
-    from core import debate as d, free_models, nvidia_account
+    from core import brains, debate as d, nvidia_account
     asked = []
     chat = lambda base, _key, model, msgs: asked.append(model) or (_ for _ in ()).throw(d.BrainError("dolu")) if model == "a" else "çelik"     # noqa: E731
     with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(d, "_openai_chat", chat), \
-            patch.object(free_models, "specs", lambda *_a: [("v", "a", "http://x", "k"), ("v", "b", "http://x", "k")]):
+            patch.object(brains, "specs", lambda *_a: [("v", "a", "http://x", "k"), ("v", "b", "http://x", "k")]):
         brain = d.jarvis_brain()
         need(brain and brain.reply("sen JARVIS'sin", "Ahşap mı çelik mi?") == "çelik", "JARVIS cevap vermedi")
     need(asked == ["a"], "dolu modelden sonra ikincisine geçmedi")
-    with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(free_models, "specs", lambda *_a: []):
+    with patch.object(nvidia_account, "api_key", lambda: ""), patch.object(brains, "specs", lambda *_a: []):
         need(getattr(d.jarvis_brain(), "stand_in", False), "ücretsiz model yokken yedek devreye girmedi")
     return True, "ücretsiz modelle konuştu, dolunca ikinciye, hiç yoksa yedeğe geçti"
+
+
+@trial("jarvis_sound", "sahte ses servisi")
+def _jarvis_sound(_tmp):
+    """JARVIS's voice: the sentence goes out, the sound comes back whole; a broken answer is not played."""
+    import base64
+    import io
+    import wave
+
+    from core import tts_gemini as tg
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(24000), f.writeframes(b"\x01\x00" * 6000)
+    whole = {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(wav.getvalue()).decode()}]}]}
+
+    async def every(gen):
+        return b"".join([p async for p in gen])
+    with server(lambda *_a: (200, whole)) as (url, seen):
+        with patch.object(tg, "URL", url):
+            got = asyncio.run(every(tg.GeminiTTS({"api_key": "deneme"}).speak("Katılmıyorum patron.", "Charon")))
+    need(len(got) == 12000 and "Katılmıyorum" in json.dumps(json.loads(seen[0][2]), ensure_ascii=False), "ses eksik ya da cümle gitmedi")
+    try:
+        tg._decode_audio({"yok": 1})
+        broken = True
+    except RuntimeError:
+        broken = False
+    need(not broken, "bozuk ses cevabı kabul edildi")
+    return True, "cümle gitti, ses eksiksiz geldi; bozuk cevap çalınmadı"
 
 
 # ── the screen and web agents, started the way the user starts them ──────────
@@ -686,8 +698,6 @@ def _small(_tmp):
     with approve():
         use("camera_scan", {}, Mock(scan_camera=lambda: shots.append(1)))
     need(shots == [1], "kameradan kare istenmedi")
-    draft = json.loads(use("core_modes", {"action": "draft", "name": "Cephe", "goal": "Üç öneri", "output": "PDF", "acceptance": "Ölçüler tutar"}))
-    need("Üç öneri" in str(draft) and "Ölçüler tutar" in str(draft), f"iş taslağı: {draft}")
     with patch.object(lb, "_battery", lambda: types.SimpleNamespace(percent=9, power_plugged=False, secsleft=600)):
         need("%9" in use("laptop_battery", {"action": "status"}), "pil yüzdesi söylenmedi")
     from plugins import _pc_kit as kit, screen_time as st
@@ -705,10 +715,7 @@ def _small(_tmp):
         need("github.com/settings/tokens" in use("friday_everywhere", {"action": "setup"}, Screen()) + str(_shown_setup()), "kurulum adımları gösterilmedi")
     opened = []
     need("ekranda başladı" in use("self_check", {"action": "full"}, Mock(show_audit=lambda on: opened.append(on))) and opened == [True], "sistem denetimi açılmadı")
-    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
-    need([f"teaching={v}" in use("chess", {"action": "teach", "on": on}, Screen()).lower() for on, v in ((True, "true"), (False, "false"))] == [True, True],
-         "satranç öğretme açılıp kapanmadı")
-    return True, "kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi"
+    return True, "kılavuz, kamera, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi"
 
 
 def _shown_setup() -> list:
@@ -745,7 +752,7 @@ def _film_manner(_tmp):
 
 @trial("manner")
 def _manner(_tmp):
-    """Real replies in the journal → the habit is found, told to the next session, and gone once she talks like a person."""
+    """Real replies in the conversation → the habit is found, told to the next session, and gone once she talks like a person."""
     from core import manner
     from memory import continuity
     robot = ["Render tamam. Süre: dört dakika. Dosya: hazır.", "Durum: iyi. Pil: yüzde seksen.", "Hallediyorum, patron. Bitti, patron.", "Bağlantı kuruldu. Sistem hazır. Hata yok."] * 3
@@ -943,7 +950,7 @@ def _barge_in(_tmp):
 
     async def go():
         live.audio_in_queue, live._turn_done_event = asyncio.Queue(), asyncio.Event()
-        live._voice_gain, live._gain_checked, live._dashboard = 1.0, time.monotonic(), None
+        live._voice_gain, live._gain_checked = 1.0, time.monotonic()
         loud, task = np.full(2400, 10000, dtype=np.int16).tobytes(), asyncio.create_task(live._play_audio())
         for step in (lambda: None, lambda: setattr(live, "_duck_until", time.monotonic() + 5)):
             step()
@@ -1373,7 +1380,6 @@ def _same_core(_tmp):
     need(counts and [int(x) for x in counts.groups()] == [reactor.N_TICKS, reactor.N_BARS, reactor.N_WEAVE, reactor.N_DUST], "parça sayıları laptoptakinden farklı")
     for kind, light in look.LIGHT.items():
         need(f"{kind}:{{" + ",".join(f"{k}:[{','.join(map(str, v))}]" for k, v in light.items()) + "}" in js, f"{look.NAMES[kind]} çekirdeğinin ışığı laptoptakinden farklı")
-    need((root / "web" / "reactor.js").read_bytes() == (root / "dashboard" / "static" / "reactor.js").read_bytes(), "panel başka çekirdek gösteriyor")
     need("core.setLoad(pc ? pc.cpu : 0" in page, "halkalar laptopun yüküne bağlı değil")
     from core.sync_hub import health
     load = health()

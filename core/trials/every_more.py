@@ -410,14 +410,10 @@ def _calls(_tmp):
 
 @trial("screen_rest", "sahte pencere")
 def _screen(_tmp):
-    """The remaining buttons of the picture-in-picture windows: HUD pages, the video, the debate room."""
+    """The remaining buttons of the picture-in-picture windows: the video, the debate room."""
     got = []
-    w = Mock(ar_command=got.append, video_is_playing=lambda: True, video_state=lambda: {"kind": "video", "position": 30.0, "duration": 100.0, "paused": False},
+    w = Mock(video_is_playing=lambda: True, video_state=lambda: {"kind": "video", "position": 30.0, "duration": 100.0, "paused": False},
              debate=lambda a, _p=None: got.append(f"d:{a}"), debate_open=True)
-    for action in ("prev", "close", "rescan"):
-        use("ar_hud", {"action": action}, w)
-    use("ar_hud", {"action": "pick", "pick": "Sinan", "title": "Sinan"}, w)
-    need({"prev", "close", "rescan"} <= {str(g) for g in got}, f"HUD düğmeleri: {got}")
     for action in ("forward", "unmute", "stop"):
         use("video_player", {"action": action, "seconds": 10}, w)
     need(w.seek_video.called and w.set_video_muted.call_args.args == (False,) and w.stop_video.called, "video ilerlemedi, sesi açılmadı ya da kapanmadı")
@@ -426,7 +422,7 @@ def _screen(_tmp):
         use("debate_room", {"action": action, "text": "bence ahşap", "topic": "ahşap"}, w)
     need(len([g for g in got if str(g).startswith("d:")]) >= 5, f"oda komutları: {got}")
     use("holo_desk", {"mode": "status"}, w)
-    return True, "HUD sayfaları, video ilerletme ve kapatma, tartışma odasının altı komutu"
+    return True, "video ilerletme ve kapatma, tartışma odasının altı komutu"
 
 
 @trial("words_rest", "sahte servisler")
@@ -459,9 +455,6 @@ def _words(tmp):
     use("todo_list", {"action": "clear"})
     need("çimento" not in use("todo_list", {"action": "list"}), "liste boşalmadı")
     need("Henüz MCP" in use("mcp_servers", {"action": "tools"}), "MCP araç listesi cevapsız")
-    for action, extra, word in (("resolve", {"query": "bütçe"}, "CAPABILITIES"), ("list", {}, "/ 1000"), ("status", {}, "açık"), ("guide", {"number": 1}, "")):
-        need(word in use("thinking_studio", {"action": action, **extra}), f"yetenek kataloğu {action}")
-    need("1." in use("core_modes", {"action": "list"}) and use("core_modes", {"action": "guide", "mode": "Planlama"}), "çekirdek alan anlatılmadı")
     with patch("plugins.chrome_bridge.open_setup", lambda *_a: None, create=True):
         need("uzant" in use("chrome_bridge", {"action": "setup"}), "köprü kurulumu anlatılmadı")
     scr = Screen()

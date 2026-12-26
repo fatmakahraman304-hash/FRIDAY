@@ -55,10 +55,9 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "autocad_live": ("AUTOCAD", "⌗", ("request", "action")),
     "photoshop": ("PHOTOSHOP", "◩", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
-    # added after the end-to-end review (docs/hud-analizi.md)
+    # added after the end-to-end review
     "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
     "android_device": ("PROJEKSİYON / TV", "▭", ("action", "device")),
-    "tv_screen": ("TV", "▭", ("action", "value")),
     "application_learning": ("UYGULAMA ÖĞRENİLİYOR", "◈", ("name",)),
     "camera_scan": ("KAMERA TARAMASI", "◉", ()),
     "scan_research": ("NESNE ARAŞTIRMASI", "⌕", ("subject",)),
@@ -106,12 +105,12 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
 SPECIAL = frozenset({"computer_settings", "weather_report", "reminder", "laptop_battery",
                      "voice_volume", "todo_list", "quiet_mode", "focus_mode"})
 NO_CARD = {
-    **dict.fromkeys(("assistant_help", "capabilities", "core_modes", "thinking_studio", "studio_utilities",
-                     "search_history", "while_away", "work_status", "status_report", "day_report",
+    **dict.fromkeys(("assistant_help", "capabilities", "studio_utilities",
+                     "while_away", "work_status", "status_report", "day_report",
                      "screen_time", "plugin_review", "native_diagnostics", "hearing"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "learned_rules", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
-    **dict.fromkeys(("chess", "holo_desk", "control_center", "ar_hud", "debate_room"),
+    **dict.fromkeys(("holo_desk", "control_center", "debate_room"),
                     "opens its own screen; the page reveal plays"),
     **dict.fromkeys(("friday_everywhere", "job_control", "window_flash"),
                     "settings / setup / diagnostics"),
@@ -127,13 +126,13 @@ NO_CARD = {
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is
-# reviewable next to the list above; the full table is docs/hud-analizi.md):
-#   answers shown in the content panel — assistant_help, capabilities, core_modes,
-#     thinking_studio, studio_utilities, search_history, while_away, work_status,
+# reviewable next to the list above):
+#   answers shown in the content panel — assistant_help, capabilities,
+#     studio_utilities, while_away, work_status,
 #     status_report, day_report, screen_time, plugin_review, native_diagnostics
 #   switches whose EVENTS already reach the HUD through the log — awareness,
 #     home_alerts, care_notes, system_alerts, routines
-#   tools that open their own full screen (the page-reveal effect plays) — chess,
+#   tools that open their own full screen (the page-reveal effect plays) —
 #     holo_desk, control_center
 #   settings and bookkeeping — friday_everywhere, job_control,
 #     window_flash, remember/forget-style memory tools

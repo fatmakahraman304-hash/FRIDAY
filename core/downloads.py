@@ -13,7 +13,6 @@ import os
 import re
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +20,7 @@ OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 CMD = "cmd› "
 # FRIDAY cannot start without these; the rest switch off one feature each
 CORE = {"pyqt6", "numpy", "google-genai", "sounddevice", "httpx", "requests", "pillow", "psutil", "playwright",
-        "opencv-python", "cryptography", "fastapi", "uvicorn", "packaging", "certifi"}
+        "opencv-python", "cryptography", "packaging", "certifi"}
 
 
 def _r(status, detail, fix=""):
@@ -155,9 +154,6 @@ def check_receiver():
 
 OPTIONAL = (
     ("Holo Masa el takibi (MediaPipe)", "mediapipe", '"mediapipe>=0.10.31,<0.11"', "elle kontrol edilen hologram"),
-    ("Bilgisayarda konuşmayı anlama (Whisper)", "faster_whisper", f'-r "{ROOT / "requirements-transcription.txt"}"',
-     "internetsiz konuşma tanıma"),
-    ("Bilgisayarda FRIDAY sesi (Piper)", "piper", "piper-tts", "internetsiz ses"),
 )
 
 

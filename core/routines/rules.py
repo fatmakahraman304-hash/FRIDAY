@@ -1,8 +1,5 @@
 """core/routines/rules.py — when a time rule next fires.
 
-The same rules the cloud body has used since its reminders shipped
-(core/cloud.py), moved here so the desktop and the server read one definition.
-
 Every rule is data and every answer is "the first moment strictly after this
 one", so a scheduler that was not running at 08:00 still knows at 08:20 that an
 08:00 routine is due, and how late it is.
@@ -145,13 +142,12 @@ def next_fire(rule: dict, after: datetime) -> datetime | None:
     return None
 
 
-def describe_rule(rule: dict, tz=None) -> str:
-    """`tz` is the clock a one-off is shown in; None = this machine's."""
+def describe_rule(rule: dict) -> str:
     kind = rule.get("type")
     days = list(rule.get("days") or ALL_DAYS)
     on = "" if days == ALL_DAYS else " on days " + ",".join(map(str, days)) + " (1=Mon)"
     if kind == "once":
-        return "once at " + datetime.fromtimestamp(float(rule["at_ts"]), tz).strftime("%Y-%m-%d %H:%M")
+        return "once at " + datetime.fromtimestamp(float(rule["at_ts"])).strftime("%Y-%m-%d %H:%M")
     if kind == "weekly":
         return f"at {rule['time']}" + (on or " every day")
     if kind == "monthly":

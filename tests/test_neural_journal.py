@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -178,7 +177,7 @@ os._exit(33)
              patch.object(sync_hub, "write_files", return_value=True), \
              patch.object(sync_hub, "_run_command") as run, \
              patch.object(sync_hub, "_push_setup"), patch.object(sync_hub, "_push_inboxes"), \
-             patch.object(sync_hub, "_archive_flush"), patch.object(sync_hub, "_battery_watch"), \
+             patch.object(sync_hub, "_battery_watch"), \
              patch.object(sync_hub, "_push_due_reminders"):
             sync_hub._cycle()
             run.assert_not_called()
@@ -201,7 +200,7 @@ os._exit(33)
                    patch.object(sync_hub, "read_gist", return_value=(files, "", "")),
                    patch.object(sync_hub, "_run_command", side_effect=run),
                    patch.object(sync_hub, "_push_setup"), patch.object(sync_hub, "_push_inboxes"),
-                   patch.object(sync_hub, "_archive_flush"), patch.object(sync_hub, "_battery_watch"),
+                   patch.object(sync_hub, "_battery_watch"),
                    patch.object(sync_hub, "_push_due_reminders"),
                    patch.object(sync_hub, "_merge_local_memory", return_value={}))
         from contextlib import ExitStack

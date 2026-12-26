@@ -1,21 +1,17 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-301 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+289 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
 - Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)
 - Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle
 - Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
-- Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
 - Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez
 - Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)
 - Olmayan bir adım söylenince hiçbir iş başlamaz
-- 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
-- 1.000 maddelik yetenek kataloğunda arama — `thinking_studio/search`
-- Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri — `core_modes/draft`
-- Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)
+- Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
@@ -26,8 +22,6 @@
 - Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer — `hearing/test`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
-- İnternetsiz konuşma tanıma (Whisper)
-- Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
 - Yalnız iki ses: FRIDAY ve JARVIS
 - Sözü kesilince hemen kısılıp susma
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
@@ -68,7 +62,9 @@
 - Öğrendiği iş tariflerini hatırlama
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
-- Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
+- Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
+- Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
 - Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
 - Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
@@ -94,11 +90,10 @@
 - Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) — `background_tasks/agents`
 
 ## H. Hafıza ve kişisel asistan
-- Kalıcı hafızaya kaydetme / unutma — `save_memory`
+- Hafızaya yalnız sen isteyince kaydetme, isteyince unutma; konuşmaların saklanmaz — `save_memory`
 - Hafızada arama, geri çağırma — `recall_memory`
 - Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme
-- Oturumlar arası özet ve devamlılık
-- Konuşma geçmişinde arama — `search_history`
+- Yarım kalan işleri yeniden açılınca hatırlama
 - Hafızanın Ayarlar'da görünmesi
 - Proje hafızası: kararlar, nedenleri, ölçüler, teslim — `project_memory/ask, project_memory/deadline`
 - İki kez düzeltilen şeyi kural olarak öğrenme — `learned_rules/list, learned_rules/forget`
@@ -129,7 +124,7 @@
 - Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
-- Sabah özeti, hava durumu, haber — `weather_report, day_report`
+- Sabah özeti, hava durumu, haber — `weather_report, day_report, web_search`
 - Yokken olanlar raporu — `while_away/report`
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
@@ -184,7 +179,6 @@
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
 - WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
-- Tuya / Smart Life
 - Ev uyarıları — `home_alerts/on`
 - Cihaz hesabı
 
@@ -193,21 +187,17 @@
 - Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla
 - Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu — `friday_everywhere/encrypt`
 - Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz
-- Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil — `friday_everywhere/revoke_panel`
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
-- Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler
-- Evdeki telefonun bağlanabilmesi: Windows güvenlik duvarının kapattığı kapıyı (Windows hangi dilde olursa olsun) görme, izninle açma
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
 - Panoyu cihazdan alma — `clipboard_bridge`
-- Uzaktan kontrol paneli
 
 ## O. Projeksiyon ve Android TV (HY320)
 - Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları — `android_device`
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
-- TV ekranında video / görsel / yazı — `tv_screen/video, tv_screen/image, tv_screen/text`
+- TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
 - Alıcı uygulaması sürüm kontrolü
 
 ## P. Hologram ve 3D masa
@@ -215,16 +205,16 @@
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
 - OBJ aç / kaydet
 - El hareketleri (MediaPipe)
-- AR HUD kartları — `ar_hud/show`
 
 ## Q. Dünya ve harita
-- 2D / 3D harita, rota, katmanlar — `normal_map/open, normal_map/route`
+- Küre: hologram, uydu, sokak haritası; yer arama ve kayıtlı yerler — `normal_map/open, normal_map/place`
+- İki yer arasındaki yol: kaç km, kaç saat; araba, yürüyüş, bisiklet — `normal_map/route`
+- Depremler, uçaklar, yangın ve fırtınalar canlı — `normal_map/quakes, normal_map/planes, normal_map/events`
 
 ## R. Görsel üretme ve düzenleme
 - Sıfırdan resim, logo, düzenleme, indirme — `generate_image/new, generate_image/edit, generate_image/download`
 - Gemini hesapları arasında geçiş (7 hesap) — `gemini_accounts/status`
 - Galeri ve görsel arama — `gallery/list, image_search`
-- Normal map üretme — `normal_map`
 
 ## S. Video ve medya
 - Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
@@ -317,7 +307,6 @@
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
 
 ## AA. Medya ve eğlence
-- Satranç: oyna, ipucu, öğret — `chess/hint, chess/teach`
 - Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 
@@ -339,9 +328,7 @@
 - Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz
 - Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak
 - Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası
-- İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı
-- Eski ses kayıtlarını temizleme
-- Sunucudaki ikinci FRIDAY ile eşleşme
+- Bilgisayarın bilgisi (işlemci, bellek) izinsiz modele gitmez
 - Bilgisayardaki tasarım programlarını tanıma
 
 ## AD. Telefon sayfası, pencereler ve ayarlar
@@ -352,12 +339,13 @@
 - Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması
 - Kapalı telefona şifreli bildirim
 - Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır
-- FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web
+- FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web
 - İş kartları: başladı, bitti, olmadı
 - Hologram yüz ve konuşan ağız
 - Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer
 - Açılış: “FRIDAY açılıyor”; bir tıklama geçer, ayardan kapanır
 - Çizimler paneli: çizilen projeler, son sürümün paftaları, PDF ve AutoCAD dosyaları
+- Çizime ya da gösterilen resme tıklayınca bütün ekranda büyür; tekerlekle yaklaşır, oklarla sayfa değişir
 - Ayarlar → Paneller: açılabilen her şey tek listede
 - Sohbette yalnız insan dili (program satırı görünmez)
 - Ayarlar: her biri değişir, kalır, geri alınır

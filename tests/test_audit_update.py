@@ -39,7 +39,7 @@ class Tidy(unittest.TestCase):
 
     def test_a_removed_page_is_caught(self):
         self.assertNotIn(sa._tr_lower("Modeller"), sa._settings_places())
-        self.assertIn(sa._tr_lower("Motor ve sağlayıcılar"), sa._settings_places())
+        self.assertNotIn(sa._tr_lower("Motor ve sağlayıcılar"), sa._settings_places())
         self.assertIn(sa._tr_lower("Hafıza"), sa._settings_places())
 
     def test_loader_lines_fold_but_failures_stay(self):

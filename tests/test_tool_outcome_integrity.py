@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import tempfile
 import threading
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -50,9 +49,8 @@ class OutcomeIntegrity(unittest.TestCase):
             self.assert_uncertain(plugins.run('fixture', {}))
         self.assertEqual(effects, ['action', 'plugin'])
 
-    def test_background_and_cloud_borrowed_tools_share_the_same_boundary(self):
+    def test_background_borrowed_tools_share_the_same_boundary(self):
         from core.tasks.tools import TaskTools
-        from core.cloud import ToolBox
         effects = []
         def action(parameters):
             effects.append('called')
@@ -60,11 +58,7 @@ class OutcomeIntegrity(unittest.TestCase):
             tasks = TaskTools(Path(directory), ['web_search'], log=lambda *_: None)
             tasks._borrowed['web_search'] = {'handler': action}
             self.assert_uncertain(tasks.execute('web_search', {}))
-            cloud = ToolBox.__new__(ToolBox)
-            cloud.rt = SimpleNamespace(log=lambda *_: None)
-            cloud._borrowed = {'web_search': {'handler': action}}
-            self.assert_uncertain(cloud.execute('web_search', {}, {'origin': 'telegram'}))
-        self.assertEqual(effects, ['called', 'called'])
+        self.assertEqual(effects, ['called'])
 
     def test_confirmed_callback_is_not_execution_evidence(self):
         from core import confirm

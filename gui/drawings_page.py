@@ -45,14 +45,27 @@ def title(folder: Path) -> tuple[str, str]:
     return name[:1].replace("i", "İ").upper() + name[1:], f"{stamp[3]}.{stamp[2]}.{stamp[1]}" if stamp else ""
 
 
+def sheet_name(path: Path) -> str:
+    words = re.sub(r"^.*_v\d+_\d+-", "", path.stem).replace("-", " ")
+    return turkish.upper(words[:1]) + words[1:]
+
+
 class Sheet(QWidget):
-    """One drawing, as large as the room allows, on white paper."""
+    """One drawing, as large as the room allows, on white paper. A click opens it over the whole window."""
+
+    clicked = pyqtSignal()
 
     def __init__(self):
         super().__init__()
         self.picture = QPixmap()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(200, 160)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Büyütmek için tıkla")
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) and not self.picture.isNull():
+            self.clicked.emit()
 
     def show_file(self, path: Path | None) -> None:
         self.picture = QPixmap(str(path)) if path else QPixmap()
@@ -99,6 +112,7 @@ class DrawingsPage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(10)
         self.sheet = Sheet()
+        self.sheet.clicked.connect(self.enlarge)
         right.addWidget(self.sheet, 1)
         self.empty = QLabel("Henüz çizilmiş bir proje yok. “Yeni çizim iste”ye bas ve ne istediğini yaz ya da söyle; "
                             "bitince paftaları burada görürsün.")
@@ -137,6 +151,7 @@ class DrawingsPage(QWidget):
         self.strip.setStyleSheet(look.replace("padding: 10px; border-left", "padding: 3px; border-bottom").replace("border-left: 2px solid", "border-bottom: 2px solid") + scroll_css())
         self.folder: Path | None = None
         self.projects.currentItemChanged.connect(self._pick)
+        self.strip.itemDoubleClicked.connect(lambda _item: self.enlarge())
         self.strip.currentItemChanged.connect(lambda item, _old: self.sheet.show_file(item.data(Qt.ItemDataRole.UserRole) if item else None))
 
     def _button(self, text: str, slot, kind: str = "dim") -> QPushButton:
@@ -176,8 +191,7 @@ class DrawingsPage(QWidget):
             small = QPixmap(str(path)).scaled(208, 148, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             sheet = QListWidgetItem(QIcon(small), "")
             sheet.setData(Qt.ItemDataRole.UserRole, path)
-            words = re.sub(r"^.*_v\d+_\d+-", "", path.stem).replace("-", " ")
-            sheet.setToolTip(turkish.upper(words[:1]) + words[1:])
+            sheet.setToolTip(sheet_name(path))
             self.strip.addItem(sheet)
         self.empty.setVisible(not some)
         for w in (self.projects, self.sheet, self.strip, self.folder_btn, self.change_btn):
@@ -188,6 +202,13 @@ class DrawingsPage(QWidget):
             self.strip.setCurrentRow(0)
         else:
             self.sheet.show_file(None)
+
+    def enlarge(self) -> None:
+        """The sheet over the whole window, with the others one key away."""
+        from gui.picture_overlay import enlarge
+        paths = [self.strip.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.strip.count())]
+        if paths:
+            enlarge(self, [(p, f"{title(self.folder)[0]}: {sheet_name(p)}") for p in paths], max(0, self.strip.currentRow()))
 
     def _open(self, path: Path | None) -> None:
         if path is not None:

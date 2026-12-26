@@ -444,26 +444,6 @@ def _house(_tmp):
     return True, "aç/kapat, durum, liste; ampulün rengi, beyazı ve üç sahnesi ayarlandı ve geri okundu"
 
 
-@trial("tv_rest", "sahte TV")
-def _tv(_tmp):
-    from core import remote_control
-    from plugins import tv_screen as tv
-    sent, opened = [], []
-    srv = Mock(_screen_ws={"tv": 1}, send_to_screen=lambda *a: sent.append(a) or "gitti", _ssl_enabled=lambda: False)
-    with patch.object(tv, "_server", lambda: srv), patch.object(remote_control, "open_screen_page", lambda u: opened.append(u) or (True, "açıldı")):
-        use("tv_screen", {"action": "url", "value": "ornek.test"}, Screen())
-        use("tv_screen", {"action": "clear"}, Screen())
-        use("tv_screen", {"action": "open_screen"}, Screen())
-        end = time.monotonic() + 3
-        while not opened and time.monotonic() < end:
-            time.sleep(0.02)
-        need("Hangi adresi" in use("tv_screen", {"action": "url"}, Screen()), "adres olmadan gönderdi")
-    need(sent == [("url", "https://ornek.test"), ("home",)] and opened and "/tv?local=1" in opened[0], f"TV'ye giden: {sent} {opened}")
-    with patch.object(tv, "_server", lambda: None):
-        need("kapalı" in use("tv_screen", {"action": "clear"}, Screen()), "bağlantı yokken gönderdi dedi")
-    return True, "adres açıldı, ekran temizlendi, FRIDAY ekranı açıldı; bağlantı yokken söylendi"
-
-
 @trial("calculators_rest")
 def _calculators(_tmp):
     """Each remaining calculator on numbers whose answer is known."""
@@ -487,18 +467,6 @@ def _calculators(_tmp):
     need("alan" in json.dumps(get("data_quality", {"rows": [{"oda": "Salon", "alan": 24}, {"oda": "Mutfak", "alan": None}]})), "eksik değer bulunmadı")
     need("status=failed" in use("studio_utilities", {"operation": "convert", "arguments": '{"value": 1, "source": "m", "target": "kg"}'}), "metreyi kiloya çevirdi")
     return True, "12 hesap bilinen sonuçla karşılaştırıldı; uyumsuz birim reddedildi"
-
-
-@trial("chess_rest")
-def _chess(_tmp):
-    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
-    use("chess", {"action": "move", "move": "e4"}, Screen())
-    need("e4" in use("chess", {"action": "status"}, Screen()), "durum hamleyi göstermedi")
-    need("moves=none" in use("chess", {"action": "undo"}, Screen()), "hamle geri alınmadı")
-    w = Screen()
-    use("chess", {"action": "open"}, w)
-    need(any(n == "show_chess" for n, *_x in w.other), "tahta açılmadı")
-    return True, "durum, geri alma ve tahtayı açma"
 
 
 @trial("games_rest", "sahte Steam ve zamanlayıcı")

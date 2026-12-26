@@ -1,6 +1,5 @@
 """Every button on the settings page, clicked, with the outside world faked."""
 import os
-import types
 import sys
 import tempfile
 import traceback
@@ -40,9 +39,7 @@ class SettingsButtons(unittest.TestCase):
              patch("core.composio.check", return_value=(True, "Anahtar geçerli")), \
              patch("core.composio.save_api_key"), \
              patch.object(smart_home, "connect", return_value=(True, "3 cihaz bulundu")), \
-             patch("core.frontier.check", return_value=(True, "gpt-6-astra ✓")), \
-             patch("core.frontier.save_keys") as save_frontier, \
-             patch("core.friday_agent.frontier_brains", return_value=[types.SimpleNamespace(model="gpt-6-astra")]), \
+             patch("core.brains.check", return_value=(True, "Çalışıyor")), \
              patch("core.application_learning.start", return_value="Başladı"), \
              patch("gui.window.MainWindow._toggle_wake_word"), \
              patch.object(QDialog, "exec", lambda self, *a: 0), \
@@ -77,27 +74,23 @@ class SettingsButtons(unittest.TestCase):
                 if edit.accessibleName() == "Uygulama adı":
                     edit.setText("CapCut")
             for label in ("Composio anahtarını dene", "Home Assistant’a bağlan", "Composio sitesini aç",
-                          "Composio anahtarını kaydet", "Üst düzey zekâ anahtarlarını kaydet",
-                          "Üst düzey zekâyı dene"):
+                          "Composio anahtarını kaydet"):
                 by_name[label].click()
             import time
             deadline = time.monotonic() + 3
             texts = lambda: " ".join(l.text() for l in sp.findChildren(QLabel))
-            while time.monotonic() < deadline and not ("Anahtar geçerli" in texts() and "3 cihaz" in texts()
-                                                        and "gpt-6-astra ✓" in texts()):
+            while time.monotonic() < deadline and not ("Anahtar geçerli" in texts() and "3 cihaz" in texts()):
                 self.pump(5)
                 time.sleep(.05)
             self.assertIn("✓ Anahtar geçerli", texts())
             self.assertIn("✓ 3 cihaz bulundu", texts())
-            self.assertIn("✓ gpt-6-astra ✓", texts())
-            save_frontier.assert_called_with("", "")
             browser.assert_called_with("https://dashboard.composio.dev")
             # Every other button: tabs, toggles and "open" rows.
             skip = ("Kapat", "GÜNCELLE", "Test et", "Bağlan", "Anahtar al", "Kaydet")
             # Rows that open a web view (workspace, world map) have their own
             # tests; a QWebEngine page left behind here crashes the process
             # at exit.
-            web_rows = ("Dünya", "Dünya Haritası", "Kamera", "Kamera ile tara", "Skydive", "Tartışma odası")   # and these take a real camera, mouse or models
+            web_rows = ("Dünya", "Kamera", "Kamera ile tara", "Skydive", "Tartışma odası")   # and these take a real camera, mouse or models
             # A click may redraw a row, and its buttons are then new objects: look again after every click, until each
             # button (by its name and which one of that name it is) has been pressed once.
             pressed = set()

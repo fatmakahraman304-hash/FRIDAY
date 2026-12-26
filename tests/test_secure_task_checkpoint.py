@@ -1,6 +1,5 @@
 import base64
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -385,21 +384,6 @@ class SecureTaskCheckpointTests(unittest.TestCase):
         for value in ("../outside", "/absolute", "C:/outside", "a\\..\\x", ".", "", "a//b", "a/./b", "NUL.txt", "x/COM1.log", "x/aux", "a?b"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 checkpoint._safe_path(value)
-
-
-class ModelEvaluationTests(unittest.TestCase):
-    def test_exact_score_and_unavailable(self):
-        from tools.evaluate_task_brain import evaluate
-        answers = iter(['{"bitis":"10:35"}', '', '{"tekrar":0}'])
-        rows = list(evaluate(lambda *a, **k: next(answers), 'fast'))
-        self.assertIsNone(rows[1]["elapsed_ms"])
-        from types import SimpleNamespace
-        response = SimpleNamespace(text='{"bitis":"10:35"}', model_version="fixture",
-                                   usage_metadata=SimpleNamespace(prompt_token_count=20, candidates_token_count=9))
-        sample = next(evaluate(lambda *a, **k: response, "smart"))
-        self.assertEqual((sample["input_tokens"], sample["output_tokens"]), (20, 9))
-        self.assertIsNone(sample["cost_usd"])
-        self.assertEqual([row["status"] for row in rows], ["passed", "unavailable", "failed"])
 
 
 class LiveEncryptedRecordTests(unittest.TestCase):

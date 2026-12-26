@@ -1,7 +1,6 @@
 """AutoCAD and Photoshop, live through COM — tried here with stand-in programs."""
 import copy
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 

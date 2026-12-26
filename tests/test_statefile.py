@@ -1,4 +1,4 @@
-"""State files: power cut, full disk, read-only folder, two writers, a damaged file (nihai Aşama 10)."""
+"""State files: power cut, full disk, read-only folder, two writers, a damaged file."""
 import errno
 import json
 import os

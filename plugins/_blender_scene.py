@@ -394,8 +394,6 @@ def geometry_issues(limit=40):
 
 def views(job, request):
     """Quick Cycles previews from several sides — what FRIDAY looks at to judge its own work."""
-    import math
-    from mathutils import Vector
     scene = bpy.context.scene
     objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor")) and not o.hide_render]
     r = scene.render

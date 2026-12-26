@@ -26,7 +26,6 @@ import json
 import math
 import re
 import time
-from pathlib import Path
 
 PLUGIN = {
     "name": "autocad_live",
@@ -201,7 +200,6 @@ def solids(plan: dict) -> list:
     """[(kind, layer, data)] for AutoCAD: ('prism', layer, (outline, z0, height)) — a solid over any outline
     (slabs of L/U/curved floors, mitred walls, terraces) — or ('face', layer, 4 points) for roof surfaces."""
     from core import arch_drawings as ad
-    from plugins._arch_layout import rect_cells, rectilinear
     b = ad.Building(plan)
     out = []
     for level in range(b.floors + 1):

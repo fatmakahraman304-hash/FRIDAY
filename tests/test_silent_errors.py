@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = ("core", "code_chat", "plugins", "actions", "gui", "dashboard", "memory", "providers")
+DIRS = ("core", "code_chat", "plugins", "actions", "gui", "memory")
 BASELINE = 1
 
 

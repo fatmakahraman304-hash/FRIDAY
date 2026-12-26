@@ -35,7 +35,6 @@ class Cloud:
             "memory.json": "{}", "recent.json": "[]",
             "images.json": json.dumps([{"id": "g1", "prompt": "taş duvarlı ev", "url": "https://img.test/ev.png", "from": "Laptop", "ts": _now(5)}]),
             "projects-pcX.json": json.dumps({"computer": "Laptop", "projects": [{"id": 1, "title": "Kafe sitesi", "status": "devam ediyor", "updated": _now(1)}]}),
-            "archive.json": json.dumps({"gist": "arsiv"}),
             "device-pcX.json": json.dumps({"id": "pcX", "name": "Laptop", "kind": "pc", "seen": _now(), "active": True, "commands": True, "cpu": 12, "ram": 40}),
             "device-tvX.json": json.dumps({"id": "tvX", "name": "Salon TV", "kind": "tv", "seen": _now(), "active": True}),
         }
@@ -69,13 +68,8 @@ def _answers(cloud: Cloud):
 
     def gist(req):
         if req.method == "PATCH":
-            if "/arsiv" in req.url:
-                return {}
             cloud.write(json.loads(req.post_data or "{}").get("files", {}))
             return {}
-        if req.url.split("?")[0].endswith("/arsiv"):
-            day = _now(24)
-            return {"files": {f"history-{day[:7]}.json": {"content": json.dumps([{"ts": day, "role": "user", "text": "ahşap cephe istiyorum", "device": "Laptop"}])}}}
         return {"files": {k: {"content": v} for k, v in cloud.files.items()}}
 
     def model(req):
@@ -117,7 +111,7 @@ def chrome():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
+            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--disable-gpu", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
             try:
                 yield browser, f"http://127.0.0.1:{srv.server_address[1]}/index.html"
             finally:
@@ -186,8 +180,8 @@ ASKS = [
     ("currency", {"base": "gram altın"}, "Altın ve gümüş bu kaynakta yok"),
     ("protocol", {"action": "list"}, "sabah"), ("protocol", {"action": "run", "name": "çalışma"}, ""), ("gallery", {"action": "list"}, "taş duvarlı"), ("gallery", {"action": "show", "query": "taş"}, "Ekranda"),
     ("gallery", {"action": "send", "query": "taş", "device": "tv"}, "gönderildi"), ("place", {"action": "save", "name": "araba"}, "kaydedildi"), ("place", {"action": "list"}, "araba"),
-    ("place", {"action": "find", "name": "arabayı"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"), ("search_history", {"query": "cephe"}, "ahşap cephe"),
-    ("notifications", {}, "Ayarlar"), ("chess", {"action": "new", "color": "white"}, "started"), ("chess", {"action": "move", "move": "e4"}, "e4"), ("chess", {"action": "hint"}, ""),
+    ("place", {"action": "find", "name": "arabayı"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"),
+    ("notifications", {}, "Ayarlar"),
     ("coffee_fortune", {}, "Fal ekranı"), ("projector", {}, "op gerekli"), ("send_to_device", {"device": "tv", "what": "open", "url": "https://ornek.test/video"}, "gönderildi"),
     ("send_to_device", {"device": "buzdolabı", "what": "say", "text": "x"}, "bulamadım"), ("find_device", {"device": "tv"}, "çal"), ("image_search", {"query": "taş ev"}, "1 fotoğraf"),
     ("research", {"question": "gazbeton fiyatı"}, "Araştır"), ("read_page", {"url": "https://ornek.test/a"}, "okuyorum"), ("photo", {"question": "bu ne"}, "Fotoğraf"),
@@ -398,49 +392,6 @@ _REACHED = """(root) => { const out = [], R = root ? document.getElementById(roo
   return out; }"""
 
 
-@trial("home_panel", "cevap vermeyen bilgisayarla Chrome'da")
-def _home_panel(_tmp):
-    """The panel the computer gives to a phone at home: nothing covers its buttons, the chat opens and closes, and it does not say
-    "all systems online" while the computer cannot be reached."""
-    static = WEB.parent / "dashboard" / "static"
-    with chrome() as (browser, address):
-        if browser is None:
-            return None, "Chrome ya da playwright bu bilgisayarda yok"
-        ctx = browser.new_context(viewport={"width": 360, "height": 640}, has_touch=True, locale="tr-TR")
-        ctx.add_init_script("sessionStorage.setItem('friday_token', 't'); sessionStorage.setItem('friday_key', 'k');")
-
-        def serve(route):
-            name = route.request.url.split("?")[0].rsplit("/", 1)[-1]
-            file = static / ("app.html" if name == "ev" else name)
-            if "/api/" in route.request.url or not file.is_file():
-                return route.abort()
-            kind = {"html": "text/html; charset=utf-8", "css": "text/css"}.get(file.suffix[1:], "text/javascript")
-            return route.fulfill(body=file.read_bytes().replace(b"__IP__", b"192.168.1.2").replace(b"__PORT__", b"8765"), content_type=kind)
-        ctx.route("**/*", serve)
-        page, errors = ctx.new_page(), []
-        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-        page.goto(address.rsplit("/", 1)[0] + "/ev")
-        page.wait_for_function("(document.getElementById('stark-status-text') || {}).textContent === 'BAĞLANTI YOK'", timeout=15000)
-        covered = page.evaluate(_REACHED, "")
-        need(not covered, f"ana ekranda dokunulamayan: {'; '.join(covered[:4])}")
-        page.click("#menu-btn")
-        page.click("#m-chat")
-        page.wait_for_timeout(500)
-        need(page.evaluate("document.elementFromPoint(180, 400).closest('.sheet') !== null"), "konuşma açılmadı")
-        page.click("#chat-close")
-        page.wait_for_timeout(500)
-        need(page.evaluate("document.elementFromPoint(180, 400).closest('.sheet') === null"), "konuşma kapanmadı, ekranı örtüyor")
-        dialogs = page.evaluate("[...document.querySelectorAll('dialog')].map(d => d.id)")
-        for d in dialogs:
-            page.evaluate("d => document.getElementById(d).showModal()", d)
-            covered = page.evaluate(_REACHED, d)
-            page.evaluate("d => document.getElementById(d).close()", d)
-            need(not covered, f"{d}: {'; '.join(covered[:3])}")
-        ctx.close()
-    need(not errors, f"betik hatası: {errors[:2]}")
-    return True, f"bütün düğmelere dokunulabiliyor, konuşma açılıp kapandı, {len(dialogs)} pencere sığıyor; bilgisayar yokken bunu söylüyor"
-
-
 @trial("phone_sheets", "sahte servislerle Chrome'da")
 def _phone_sheets(_tmp):
     """Every sheet of the phone page on a small phone: it opens in the middle, stays on the screen, and each button in it can be touched."""
@@ -544,43 +495,3 @@ def _phone_wall(_tmp):
     need(not errors, f"sayfada betik hatası: {errors[:2]}")
     return True, "rapordaki emir başkasının sözü olarak geldi, istediği komut sana soruldu, kalıcı talimat yazılmadı; senin istediğin gitti"
 
-
-@trial("phone_door", "taklit kurallarla")
-def _phone_door(_tmp):
-    """Windows' firewall shut the phone out: seen whatever language Windows speaks, put right after one yes, and said to be open only then."""
-    from core import phone_door as pd
-    from plugins import self_check as sc
-    exe, other = r"C:\Users\Çağrı\Python313\pythonw.exe", r"C:\Program Files\Başka\python.exe"
-    store = {"1": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|Profile=Private|App={exe}|Name=Python Uygulaması|Defer=User|",
-             "2": rf"v2.31|Action=Block|Active=TRUE|Dir=In|Protocol=6|App={other}|Name=Python Uygulaması|",
-             "3": r"v2.31|Action=Allow|Active=TRUE|Dir=Out|Protocol=6|RPort=443|Name=Giden|"}
-
-    def look(_ports=()):
-        return pd.judge([r for r in map(pd.parse, store.values()) if r], [exe], exe, (8000, 8001), {"private"})
-
-    def netsh(lines):                                           # does to the pretend registry what Windows would
-        for line in lines:
-            name = re.search(r'name="([^"]*)"', line)[1]
-            program = (re.search(r'program="([^"]*)"', line) or ["", ""])[1]
-            if " delete " in line:
-                for key in [k for k, v in store.items() if f"|Name={name}|" in v and (not program or f"|app={program}|".lower() in v.lower())]:
-                    del store[key]
-            else:
-                port = re.search(r"localport=(\d+)", line)
-                store[str(len(store) + 100)] = ("v2.31|Action=Allow|Active=TRUE|Dir=In|" + (f"Protocol=6|LPort={port[1]}|" if port else f"App={program}|") + f"Name={name}|")
-        return True
-    first = look()
-    need(first.kind == pd.BLOCKED and first.blocks == (("Python Uygulaması", exe),), f"engeli görmedi: {first}")
-    need("Python Uygulaması" in pd.words(first), "hangi kural olduğunu söylemedi")
-    real = pd.look, pd.programs, pd.last
-    pd.look, pd.programs = look, lambda: [exe]
-    try:
-        need(sc.check_phone_door()[0] == sc.WARN, "denetim engeli söylemedi")
-        need(pd.open_door((8000, 8001), ask=lambda _lines: False).kind == pd.BLOCKED, "hayır denince açıldı dedi")
-        need(pd.open_door((8000, 8001), ask=netsh).kind == pd.OPEN and pd.words(pd.last) == "", f"evet denince açılmadı: {pd.last}")
-        need(pd.open_door((8000, 8001), ask=lambda _lines: need(False, "kapı açıkken yine sordu")).kind == pd.OPEN, "ikinci bakışta kapandı")
-        need(sc.check_phone_door()[0] == sc.OK, "denetim açık kapıya açık demedi")
-    finally:
-        pd.look, pd.programs, pd.last = real
-    need("2" in store, "başka programın kuralını da sildi")
-    return True, "Türkçe Windows'taki engeli gördü; hayırda açık demedi, evette açtı ve bir daha sormadı; başka programın kuralına dokunmadı"

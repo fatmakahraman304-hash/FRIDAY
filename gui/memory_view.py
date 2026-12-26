@@ -1,21 +1,11 @@
-"""Settings → Hafıza: everything FRIDAY keeps about the user, in one readable page.
+"""Settings → Hafıza: everything FRIDAY keeps, in one readable page.
 
-What FRIDAY remembers lives in three places, and until now only the first had
-a screen (a small overlay behind a drawer button that was easy to miss):
+  1. Kalıcı bilgiler   memory/long_term.json — only what the user asked FRIDAY to remember or typed here
+  2. Arşiv             long_term_archive.json — older facts a full memory moved aside; still searched
+  3. İşler             the projects FRIDAY worked on, so that they go on after a restart
 
-  1. Kalıcı bilgiler   memory/long_term.json — facts about the user, grouped by
-                       kind (kimlik, tercihler, projeler, kişiler…). Some the
-                       user asked FRIDAY to remember, some memory/learner.py
-                       picked up from conversation. Each can be deleted here,
-                       and the user can add one by hand.
-  2. Arşiv             long_term_archive.json — older facts a full memory moved
-                       aside; still searched when FRIDAY recalls.
-  3. Konuşma kaydı     continuity.sqlite3 — the recent conversation and the
-                       projects FRIDAY worked on, which is how it picks up where
-                       it left off.
-
-Everything is read from disk when the page opens or "Yenile" is pressed; nothing
-here asks a model. Qt thread only.
+Conversations are not kept. What older versions wrote down is offered for deletion here.
+Everything is read from disk when the page opens or "Yenile" is pressed; nothing here asks a model. Qt thread only.
 """
 from __future__ import annotations
 
@@ -23,8 +13,9 @@ import html
 import os
 import subprocess
 import sys
+import threading
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                              QVBoxLayout, QWidget)
 
@@ -39,7 +30,6 @@ CATEGORY_TR = {
     "wishes": "İstekler ve planlar",
     "notes": "Notlar",
 }
-ROLE_TR = {"user": "Sen", "Kullanıcı": "Sen", "assistant": "FRIDAY", "model": "FRIDAY"}
 
 
 def _tr_upper(text: str) -> str:
@@ -53,6 +43,8 @@ def _human(key: str) -> str:
 
 class MemoryView(QWidget):
     """The Hafıza page body. Rebuilds itself from disk on every refresh."""
+
+    _erased = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -105,6 +97,7 @@ class MemoryView(QWidget):
         self._sections = QVBoxLayout()
         self._sections.setSpacing(12)
         self._root.addLayout(self._sections)
+        self._erased.connect(self.status.setText)
         self.refresh()
 
     # ------------------------------------------------------------- helpers
@@ -141,7 +134,8 @@ class MemoryView(QWidget):
     # ---------------------------------------------------------------- data
     def refresh(self):
         self._clear()
-        facts = archived = recent = projects = []
+        facts = archived = projects = []
+        old = 0
         errors = []
         try:
             from memory import memory_manager as mm
@@ -155,22 +149,24 @@ class MemoryView(QWidget):
             errors.append(f"kalıcı bilgiler okunamadı ({e})")
         try:
             from memory import continuity
-            recent = continuity.recent(30)
             projects = continuity.projects(limit=15)
+            old = continuity.old_lines()
         except Exception as e:
-            errors.append(f"konuşma kaydı okunamadı ({e})")
+            errors.append(f"iş kaydı okunamadı ({e})")
 
         self.status.setText(
-            f"{len(facts)} kalıcı bilgi · {len(archived)} arşivde · son {len(recent)} konuşma satırı"
+            f"{len(facts)} kalıcı bilgi" + (f" · {len(archived)} arşivde" if archived else "")
             + ("   —   " + "; ".join(errors) if errors else ""))
 
         # 1) facts, grouped by category
         box = self._card()
         box.layout().addWidget(self._label("Kalıcı bilgiler", 15))
         box.layout().addWidget(self._label(
-            "FRIDAY'in senin hakkında bildiği her şey. Bir kısmını sen söyledin, bir kısmını "
-            "konuşmalardan kendisi çıkardı. Yanlış ya da istemediğin bir şeyi SİL ile unuttur.",
-            11, C.TEXT_DIM))
+            "FRIDAY konuştuklarını saklamaz. Buraya yalnız “bunu hatırla” dediklerin ve senin yazdıkların girer. "
+            "Eski sürümlerin kendiliğinden kaydettikleri de burada; istemediğini sil ya da hepsini birden sil; yapılacakların ve teslim günlerin kalır.",
+            13, C.TEXT_MED))
+        if any(not mm.is_list_line(r["key"]) for r in facts) or archived:
+            box.layout().addWidget(self._sure("Hepsini sil", "Emin misin? Hepsi silinsin", self._forget_all), 0, Qt.AlignmentFlag.AlignLeft)
         shown = 0
         for cat, label in list(CATEGORY_TR.items()) + [("_other", "Diğer")]:
             rows = [r for r in facts
@@ -215,23 +211,69 @@ class MemoryView(QWidget):
                 box.layout().addWidget(self._label(line, 11, rich=True))
             self._sections.addWidget(box)
 
-        # 4) recent conversation
-        conv = [r for r in recent if self._match(r[2])]
-        box = self._card()
-        box.layout().addWidget(self._label("Son konuşmalar", 15))
-        box.layout().addWidget(self._label(
-            "FRIDAY kaldığı yerden devam edebilmek için son konuşmaları bu bilgisayarda saklar.",
-            11, C.TEXT_DIM))
-        if not conv:
-            box.layout().addWidget(self._label("Kayıt yok.", 12, C.TEXT_MED))
-        for when, role, text in conv[-30:]:
-            who = ROLE_TR.get(role, role)
-            colour = C.PRI if who == "FRIDAY" else C.ACC
+        # 4) what older versions wrote down of the conversations
+        if old or self._cloud_archive():
+            box = self._card()
+            box.layout().addWidget(self._label("Eski konuşma kayıtları", 15))
             box.layout().addWidget(self._label(
-                f"<span style='color:{C.TEXT_DIM}'>{html.escape(str(when)[:16].replace('T', ' '))}</span> "
-                f"<b style='color:{colour}'>{html.escape(who)}:</b> "
-                f"{html.escape(str(text)[:400])}", 11, rich=True))
-        self._sections.addWidget(box)
+                "Eski sürümler konuşmaları saklıyordu" + (f"; bu bilgisayarda {old} satır var" if old else "")
+                + ". Artık saklanmıyor ve kullanılmıyor. Silersen GitHub hesabındaki kopyası da silinir ve geri gelmez.",
+                13, C.TEXT_MED))
+            box.layout().addWidget(self._sure("Eski konuşmaları sil", "Emin misin? Geri gelmez", self._erase_old), 0, Qt.AlignmentFlag.AlignLeft)
+            self._sections.addWidget(box)
+
+    @staticmethod
+    def _cloud_archive() -> bool:
+        """Is there a conversation archive on GitHub from an older version? From what the last sync read; asks nobody."""
+        try:
+            from core import sync_hub
+            return "archive.json" in (sync_hub._state.get("names") or ())
+        except Exception:                                   # noqa: BLE001 - not connected: nothing to offer
+            return False
+
+    def _sure(self, text: str, again: str, then) -> QPushButton:
+        """A button that asks once more on itself before it erases."""
+        b = QPushButton(text)
+        b.setProperty("destructive", True)
+
+        def press():
+            if b.text() == again:
+                then()
+                return
+            b.setText(again)
+            b.setStyleSheet(f"QPushButton{{color:{C.RED};border-color:{C.RED};}}")
+            calm.start(5000)
+        calm = QTimer(b)                                    # goes with the button, should the page be drawn anew
+        calm.setSingleShot(True)
+        calm.timeout.connect(lambda: (b.setText(text), b.setStyleSheet("")))
+        b.clicked.connect(press)
+        return b
+
+    def _forget_all(self):
+        try:
+            from memory import memory_manager as mm
+            n = mm.forget_facts()
+        except Exception as e:
+            self.status.setText(f"Silinemedi: {e}")
+            return
+        self.refresh()
+        self.status.setText(f"{n} bilgi silindi. Telefonda ve diğer cihazlarda da birazdan silinir.")
+
+    def _erase_old(self):
+        try:
+            from memory import continuity
+            continuity.erase_old_lines()
+        except Exception as e:
+            self.status.setText(f"Silinemedi: {e}")
+            return
+        self.refresh()
+        self.status.setText("Bu bilgisayardaki eski konuşmalar silindi. GitHub'daki kopya siliniyor…")
+
+        def work():
+            from core import sync_hub
+            ok, why = sync_hub.erase_archive()
+            self._erased.emit("Eski konuşmalar her yerden silindi." if ok else why)
+        threading.Thread(target=work, daemon=True, name="erase-archive").start()
 
     def _fact_row(self, r: dict) -> QWidget:
         holder = QWidget()

@@ -35,21 +35,6 @@ def _opt_upper(value, allowed: tuple[str, ...]) -> Optional[str]:
     v = str(value or "").strip().upper()
     return v if v in allowed else None
 
-def _opt_tier(value) -> Optional[str]:
-    """"core" or "extra" from a declaration, or None when it did not say.
-
-    Anything else is treated as "did not say" rather than as an error: a typo
-    should fall back to the default ranking, not stop a working tool loading.
-    """
-    text = str(value or "").strip().lower()
-    return text if text in ("core", "extra") else None
-
-
-def _opt_text(value) -> Optional[str]:
-    text = str(value or "").strip()
-    return text or None
-
-
 @dataclass
 class PluginRecord:
     name: str
@@ -62,15 +47,6 @@ class PluginRecord:
     settings: Optional[dict] = None   # optional PLUGIN_SETTINGS schema (config fields)
     behavior: Optional[str] = None    # None = the API's default (blocking)
     scheduling: Optional[str] = None  # None = the API's default (WHEN_IDLE)
-    # Read by providers/schema.py when a small model gets a tool budget; never
-    # sent to any API — main.py strips both before the Gemini config is built.
-    #   tier   "core" | "extra" — this file's own opinion of whether it should
-    #          survive a tight budget, instead of that being decided by the
-    #          order files happen to be discovered in.
-    #   brief  a short description used in place of the long one when a budget
-    #          is in force. Nothing is deleted: Gemini still gets the full text.
-    tier: Optional[str] = None
-    brief: Optional[str] = None
     user_root: Optional[Path] = None
     user_digest: str = ""
 
@@ -111,13 +87,6 @@ class PluginRegistry:
                 }
                 if rec.behavior:
                     decl["behavior"] = rec.behavior
-                # Budget metadata. NOT part of any API's schema — main.py calls
-                # providers.schema.strip_meta() before the Gemini config is
-                # built, and budget() consumes them on the local-engine path.
-                if rec.tier:
-                    decl["tier"] = rec.tier
-                if rec.brief:
-                    decl["brief"] = rec.brief
                 decls.append(decl)
         return decls
 
@@ -262,16 +231,14 @@ def _validate(module, filename: str) -> PluginRecord:
     return PluginRecord(name=name, description=description.strip(), parameters=parameters,
                          run=run_fn, file=filename, valid=True, error="", settings=settings,
                          behavior=_opt_upper(plugin_meta.get("behavior"), _BEHAVIORS),
-                         scheduling=_opt_upper(plugin_meta.get("scheduling"), _SCHEDULING),
-                         tier=_opt_tier(plugin_meta.get("tier")),
-                         brief=_opt_text(plugin_meta.get("brief")))
+                         scheduling=_opt_upper(plugin_meta.get("scheduling"), _SCHEDULING))
 
 
 # The app's own top-level packages. Named explicitly rather than only probed on
 # disk, because the case that matters most is the folder being ABSENT: a plugin
 # importing core.undo on a build with no core/ at all must still be told to
 # update, not to install something called "core".
-_FIRST_PARTY = {"core", "memory", "actions", "plugins", "dashboard", "config"}
+_FIRST_PARTY = {"core", "memory", "actions", "plugins", "config"}
 
 
 def _is_first_party(top: str, plugins_dir: Path) -> bool:
@@ -463,7 +430,6 @@ def _discover_user_plugins(root, core_names, valid, records, logger):
                                parameters=parameters, run=sandboxed_run, file=path.name, valid=True,
                                behavior=_opt_upper(meta.get("behavior"), _BEHAVIORS),
                                scheduling=_opt_upper(meta.get("scheduling"), _SCHEDULING),
-                               tier=_opt_tier(meta.get("tier")) or "extra", brief=_opt_text(meta.get("brief")),
                                user_root=root, user_digest=hashlib.sha256(raw).hexdigest())
             if not get_plugin_enabled(name):
                 rec.description = "Kullanıcı eklentisi kapalı."

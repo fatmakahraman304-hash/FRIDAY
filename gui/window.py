@@ -4,11 +4,8 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
-import math
 import os
 import platform
-import random
 import subprocess
 import sys
 import threading
@@ -18,27 +15,23 @@ from pathlib import Path
 import psutil
 
 from PyQt6.QtCore import (
-    QEvent, QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
-    QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
+    QEvent, QRectF, QSizeF, Qt, QTimer,
     QUrl, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPalette, QPen, QPixmap, QRadialGradient, QShortcut,
+    QColor, QFont,
+    QKeySequence, QPalette, QPixmap, QShortcut,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QGridLayout, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from core.turkish import upper
 from gui.theme import (
-    API_FILE,
     APP_PROTOCOL,
-    APP_VERSION,
     C,
     CONFIG_DIR,
     HAVE_VIDEO,
@@ -47,11 +40,9 @@ from gui.theme import (
     QMediaPlayer,
     _DEFAULT_H,
     _DEFAULT_W,
-    _LEFT_W,
     _MIN_H,
     _MIN_W,
     _OS,
-    _RIGHT_W,
     _read_full_config,
     core_kind,
     current_palette,
@@ -69,7 +60,6 @@ from gui.hud import (
 from gui.widgets import (
     FileDropZone,
     LogWidget,
-    MetricBar,
     _CameraPreview,
     _FILE_ICONS,
     _file_category,
@@ -79,18 +69,13 @@ from gui.overlays import (
     AudioDeviceOverlay,
     ClipboardPanel,
     ConfirmBanner,
-    MemoryOverlay,
     PluginManagerOverlay,
     PluginSettingsOverlay,
-    RemoteKeyOverlay,
     SetupOverlay,
 )
-from gui.providers_panel import (
-    ProvidersOverlay,
-)
 
 
-from gui.style import DISPLAY_CSS, at_least, btn_css, hud_font, px_font, scroll_css
+from gui.style import at_least, btn_css, hud_font, px_font, scroll_css
 from gui.location_map import LocationPanel
 from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
@@ -108,17 +93,16 @@ class MainWindow(QMainWindow):
     _close_assistant_sig = pyqtSignal()
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
-    _engine_status_sig = pyqtSignal(str, str)
+    _engine_status_sig = pyqtSignal(str)
     _mode_note_sig  = pyqtSignal(str)        # a standing mode beside the state: quiet, meeting …
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
     _tool_approval_sig = pyqtSignal(object, object)   # (report, decided) — a learned tool awaits the user
     _audit_sig      = pyqtSignal(bool)       # open the system audit page (True: run it now)
     _world_map_sig = pyqtSignal(bool)
     _map_search_sig = pyqtSignal(object, str)
-    _route_choices_sig = pyqtSignal(object)
+    _world_layer_sig = pyqtSignal(str, object)
     _route_result_sig = pyqtSignal(object)
     _map_places_sig = pyqtSignal(object)
-    _prototype_sig = pyqtSignal(str)
     _holo_desk_sig = pyqtSignal(object)
     _scan_research_sig = pyqtSignal(str, bool)
     _scan_research_result_sig = pyqtSignal(int, str, object)
@@ -128,8 +112,6 @@ class MainWindow(QMainWindow):
     _scan_result_sig = pyqtSignal(bytes, object)
     _code_chat_sig  = pyqtSignal(str, object)  # Kod Ajanı: "open" | "close", {"session": id} (code_chat/)
     _hud_card_sig   = pyqtSignal(object)     # one HUD card (core/hud_cards.py) — thread-safe
-    _ar_sig         = pyqtSignal(object)     # AR HUD pages over the camera (gui/ar_view.py)
-    _ar_cmd_sig     = pyqtSignal(str)        # "next" | "prev" | "close"
     _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
@@ -152,10 +134,7 @@ class MainWindow(QMainWindow):
     _wake_dl_sig    = pyqtSignal(bool, str)  # wake-word install finished (ok, message)
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
-    _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
     _control_center_sig = pyqtSignal(bool)   # open / close the Control Centre
-    _chess_sig = pyqtSignal(bool)            # open / close the chess board
-
     def __init__(self, face_path: str):
         super().__init__()
         self._face_path = face_path
@@ -180,7 +159,6 @@ class MainWindow(QMainWindow):
                   screen.y() + (screen.height() - self.height()) // 2)
 
         self.on_text_command   = None
-        self.on_remote_clicked = None   # callable: () -> (url, key) | None
         self.on_interrupt      = None   # callable: () -> None — stop FRIDAY mid-speech
         self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
         self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
@@ -198,12 +176,8 @@ class MainWindow(QMainWindow):
         self._muted            = False
         self._conversation_state = "INITIALISING"
         self._engine_phase = "initial"
-        self._active_engine_mode = "unknown"
-        self._realtime_mode = False
-        self._realtime_mic_permitted = False
         self._voice_ptt = False
         self._current_file: str | None = None
-        self._remote_overlay: RemoteKeyOverlay | None = None
 
         central = QWidget()
         central.setObjectName("central")
@@ -443,18 +417,15 @@ class MainWindow(QMainWindow):
         self._scan_result_sig.connect(self._show_camera_scan)
         self._content_sig.connect(self._show_content)
         self._tool_approval_sig.connect(self._ask_tool_approval)
-        self._audit_sig.connect(lambda run: self._open_audit_page(run=False) if not run else (self._open_audit_page(), self._audit_page.start()))
-        self._prototype_sig.connect(self._open_prototype)
+        self._audit_sig.connect(lambda run: (self._open_audit_page(), run and self._audit_page.start()))
         self._holo_desk_sig.connect(self._holo_desk_command)
         self._map_places_sig.connect(self._show_map_places)
-        self._route_choices_sig.connect(self._choose_route)
+        self._world_layer_sig.connect(self._show_world_layer)
         self._route_result_sig.connect(self._show_route)
         self._world_map_sig.connect(self._show_world_map)
         self._map_search_sig.connect(self._finish_map_search)
         self._code_chat_sig.connect(self._code_chat_command)
         self._hud_card_sig.connect(self._show_hud_card)
-        self._ar_sig.connect(self._show_ar)
-        self._ar_cmd_sig.connect(self._ar_command)
         self._debate_sig.connect(self._debate_command)
         self._agent_window_sig.connect(self._step_aside)
         self._skydive_sig.connect(self._skydive_cmd)
@@ -488,9 +459,7 @@ class MainWindow(QMainWindow):
         self._wake_dl_sig.connect(self._on_wake_install_done)
         self._quiz_sig.connect(self._show_quiz)
         self._quiz_hide_sig.connect(self._hide_quiz)
-        self._review_sig.connect(self._show_review)
         self._control_center_sig.connect(self._set_control_center)
-        self._chess_sig.connect(self._set_chess)
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
@@ -519,28 +488,6 @@ class MainWindow(QMainWindow):
 
         if sys.platform != "win32":                            # on Windows it is heard in every program (main.py)
             QShortcut(QKeySequence("Ctrl+Shift+Space"), self).activated.connect(self._open_skydive)
-        self._studio_shortcut = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
-        self._studio_shortcut.activated.connect(self._open_thinking_studio)
-
-    def _open_thinking_studio(self):
-        from gui.thinking_studio_panel import ThinkingStudioDialog
-        def send(command):
-            if self.on_text_command:
-                threading.Thread(target=self.on_text_command, args=(command,), daemon=True).start()
-        dialog = ThinkingStudioDialog(self, send)
-        dialog.exec()
-
-
-    def _open_prototype(self, text: str) -> None:
-        from gui.prototype_panel import PrototypePanel
-
-        panel = getattr(self, "_prototype_panel", None)
-        if panel is None:
-            panel = self._prototype_panel = PrototypePanel(self._hud_cam_stack)
-            panel.back_requested.connect(lambda: self._hud_cam_stack.setCurrentWidget(self.hud))
-            self._hud_cam_stack.addWidget(panel)
-        self._hud_cam_stack.setCurrentWidget(panel)
-        panel.show_html(text)
 
     def _open_web(self, url: str, title: str) -> None:
         """A live site on the HUD (sites FRIDAY built). Back / stop closes it."""
@@ -611,7 +558,6 @@ class MainWindow(QMainWindow):
             # Reuse camera index detected by screen_processor (cached in api_keys.json)
             cam_idx = 0
             try:
-                import json as _j
                 from memory.config_manager import read_config
                 cfg = read_config(CONFIG_DIR / "api_keys.json")
                 cam_idx = int(cfg.get("camera_index", 0))
@@ -943,6 +889,8 @@ class MainWindow(QMainWindow):
             self._video_item.setVisible(False)
         self._image_item.setPixmap(pixmap)
         self._image_item.setVisible(True)
+        self._video_widget.viewport().installEventFilter(self)          # a click on it opens it over the whole window
+        self._video_widget.setToolTip("Büyütmek için tıkla")
         self._video_title.setText(f"◧  {(title[:44] if title else 'GÖRSEL')}")
         self._hud_cam_stack.setCurrentIndex(2)
         self._video_on = True
@@ -989,6 +937,7 @@ class MainWindow(QMainWindow):
         self._video_on = False
         self._video_kind = ""
         self._image_item.setVisible(False)
+        self._video_widget.setToolTip("")
         self._image_item.setPixmap(QPixmap())   # a full-resolution photo is MB
         if self._video_item is not None:
             self._video_item.setVisible(True)
@@ -1534,7 +1483,7 @@ class MainWindow(QMainWindow):
         if ov is None or ov.isHidden():
             return
         cw = self.centralWidget()
-        ow, oh = 460, 440
+        ow, oh = 460, 300
         ov.setGeometry(max(0, (cw.width() - ow) // 2), max(0, (cw.height() - oh) // 2), ow, oh)
 
     def showEvent(self, event):
@@ -1553,8 +1502,6 @@ class MainWindow(QMainWindow):
         self._fit_side_columns()
         cw = self.centralWidget()
         self._place_setup_overlay()
-        if self._remote_overlay and self._remote_overlay.isVisible():
-            self._remote_overlay.place()
         # Camera preview — bottom-right corner of the center/HUD area
         pw = _CameraPreview._W
         ph = self._cam_preview.height() or _CameraPreview._H
@@ -1887,10 +1834,6 @@ class MainWindow(QMainWindow):
     def _wordmark(display: str) -> str:
         return "FRIDAY"
 
-    @staticmethod
-    def _subtitle(display: str) -> str:
-        return "Kişisel yapay zekâ asistanı"
-
     # ── The buttons: five, the microphone, five. Icons only; the names live in the tooltips. ──
     _BAR_BTN, _BAR_MIC = 52, 74
 
@@ -1898,16 +1841,16 @@ class MainWindow(QMainWindow):
         """Puts the buttons in their places. Everything else that can be opened is in Ayarlar → Paneller."""
         self._audit_btn = IconButton("shield", self._BAR_BTN)
         self._audit_btn.setToolTip("Sistem denetimi — FRIDAY her özelliği dener")
-        self._audit_btn.clicked.connect(self._rail_toggle("audit", lambda: self._open_audit_page(run=True)))
+        self._audit_btn.clicked.connect(self._rail_toggle("audit", self._open_audit_page))
         self._rose_settings_btn = IconButton("gear", self._BAR_BTN)
         self._rose_settings_btn.setToolTip("Ayarlar")
         self._rose_settings_btn.clicked.connect(self._toggle_settings_page)
         self._rose_nav = [(b, b.toolTip().split(" — ")[0]) for b in (
             self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn,
-            self._chess_btn, self._cc_btn)]
+            self._cc_btn)]
         self._nav_extras = [self._audit_btn, self._rose_settings_btn]   # the UI tour presses these too
         left = (self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn)
-        right = (self._skydive_btn, self._chess_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
+        right = (self._skydive_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
         row = self._dock_row
         row.addStretch(1)
         for b in left:
@@ -2071,9 +2014,6 @@ class MainWindow(QMainWindow):
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
             out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
-        ar = getattr(self, "_ar", None)
-        if ar is not None and not ar.isHidden():
-            out.append(("AR HUD", ar.close_view))
         if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
             out.append(("Video / resim", self._on_video_close))
         quiz = getattr(self, "_quiz_panel", None)
@@ -2138,28 +2078,48 @@ class MainWindow(QMainWindow):
             return
         self.close_top()
 
-    def _open_audit_page(self, run=False):
-        if not hasattr(self,'_audit_page'):
+    def _open_audit_page(self):
+        """Opens the page; the audit itself starts only when Başlat is pressed (or when the owner asks FRIDAY for it)."""
+        if not hasattr(self, '_audit_page'):
             from gui.audit_page import AuditPage
-            registry=self.get_plugins
-            self._audit_page=AuditPage(self._hud_cam_stack,registry=registry)
-            self._audit_page.back_requested.connect(lambda:self._hud_cam_stack.setCurrentWidget(self.hud))
+            self._audit_page = AuditPage(self._hud_cam_stack, registry=self.get_plugins)
+            self._audit_page.back_requested.connect(lambda: self._hud_cam_stack.setCurrentWidget(self.hud))
             self._hud_cam_stack.addWidget(self._audit_page)
         self._hud_cam_stack.setCurrentWidget(self._audit_page)
-        if run and not (self._audit_page._thread and self._audit_page._thread.is_alive()) and not self._audit_page.results:
-            self._audit_page.start()
+
+    def rest_graphics(self, on: bool) -> None:
+        """Give the graphics card back while something heavy goes on: the core stands almost still, and web pages that
+        are not on the screen (the globe, a preview) let go of their memory; they load again when they are opened."""
+        self.hud.still = self._side_core.still = bool(on)
+        if not on:
+            return
+        try:
+            from PyQt6.QtWebEngineCore import QWebEnginePage
+            from PyQt6.QtWebEngineWidgets import QWebEngineView
+        except ImportError:
+            return
+        for view in self.findChildren(QWebEngineView):
+            if not view.isVisible() and view.page() is not None:
+                view.page().setLifecycleState(QWebEnginePage.LifecycleState.Discarded)
 
     def _build_rose_home(self):
         """The home screen is the core itself; nothing else on it."""
         self.hud.installEventFilter(self)
 
     def eventFilter(self, watched, event):
+        if (event.type() == QEvent.Type.MouseButtonRelease and self._video_widget and watched is self._video_widget.viewport()
+                and getattr(self, "_video_kind", "") == "image"):
+            from gui.picture_overlay import enlarge
+            enlarge(self, [(self._image_item.pixmap(), self._video_title.text().lstrip("◧ "))])
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_side_columns)
         if watched is getattr(self, "_side_core", None) and event.type() == QEvent.Type.MouseButtonRelease:
             self.close_all()
         if watched is self.centralWidget() and event.type() == QEvent.Type.Resize:
-            self._fit_ar()
+            self._fit_whole_screens()
+            for view in self.centralWidget().findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                if type(view).__name__ == "PictureOverlay":
+                    view.setGeometry(self.centralWidget().rect())
         return super().eventFilter(watched, event)
 
     def _fit_side_columns(self) -> None:
@@ -2200,7 +2160,7 @@ class MainWindow(QMainWindow):
             self._net_panel.setVisible(card_h >= 640)
         self._sync_header()
         self._sync_cc_btn()
-        whole = [getattr(self, name, None) for name in ("_ar", "_debate", "_code_chat")]
+        whole = [getattr(self, name, None) for name in ("_debate", "_code_chat")]
         over = next((c for c in cw.children() if c in whole and not c.isHidden()), None)      # the lowest screen that covers the whole window
         for wdg in (self._left_panel, self._right_panel, self._dock):
             wdg.raise_()
@@ -2224,43 +2184,23 @@ class MainWindow(QMainWindow):
         return 0
 
     def _refresh_identity_rows(self) -> None:
-        """Engine and voice, read from config — on start and whenever they change."""
+        """The voice, read from config — on start and whenever it changes."""
         try:
-            from memory.config_manager import (get_provider_mode, get_voice, get_provider_config,
-                                               get_push_to_talk_enabled)
-            from gui.voice_status import realtime_mic_permitted
-            mode = str(get_provider_mode() or "gemini")
-            self._realtime_mode = mode == "realtime"
+            from memory.config_manager import get_push_to_talk_enabled, get_voice
             self._voice_ptt = bool(get_push_to_talk_enabled())
-            self._realtime_mic_permitted = False
-            if mode == "realtime":
-                engine = "OPENAI REALTIME · BULUT"
-                cfg = get_provider_config("openai_realtime")
-                voice = str(cfg.get("voice_id") or "marin").upper()
-                self._realtime_mic_permitted = realtime_mic_permitted(cfg)
-            else:
-                engine = "GEMINI LIVE" if mode == "gemini" else f"YEREL {mode.upper()}"
-                voice = str(get_voice() or "--").upper()
+            voice = str(get_voice() or "--").upper()
         except Exception:
-            engine, voice = "AYAR OKUNAMADI", "--"
-            self._realtime_mic_permitted = False
-        self._engine_label = engine
+            voice = "--"
         if hasattr(self, "_row_engine"):
-            self._row_engine.set_value(engine, "PRI")
+            self._row_engine.set_value("GEMINI LIVE", "PRI")
             self._row_voice.set_value(voice)
         self._sync_voice_presentation()
         if hasattr(self, "_mute_btn"):
             self._style_mute_btn()
         self._refresh_status_strip()
 
-    def _voice_presentation(self):
-        from gui.voice_status import presentation
-        return presentation(self._conversation_state, realtime=self._realtime_mode,
-                            mic_permitted=self._realtime_mic_permitted,
-                            muted=self._muted, ptt=self._voice_ptt)
-
     def _sync_voice_presentation(self):
-        state, _ = self._voice_presentation()
+        state = str(self._conversation_state or "INITIALISING").upper()
         if hasattr(self, "hud"):
             self.hud.state = state
             self.hud.speaking = self._conversation_state == "SPEAKING"
@@ -2269,24 +2209,22 @@ class MainWindow(QMainWindow):
             self._state_chip.set_state(state)
         self._refresh_status_strip()
 
-    def _apply_engine_status(self, phase, mode):
-        from gui.engine_status import PHASES, MODES
+    def _apply_engine_status(self, phase):
+        from gui.engine_status import PHASES
         self._engine_phase = phase if phase in PHASES else "initial"
-        self._active_engine_mode = mode if mode in MODES else "unknown"
         self._refresh_status_strip()
         cc = getattr(self, "_control_center", None)
         if cc is not None:
-            cc.set_engine_status(self._engine_phase, self._active_engine_mode)
+            cc.set_engine_status(self._engine_phase)
 
     def _refresh_status_strip(self) -> None:
         if not hasattr(self, "_status_strip"):
             return
-        _, mic = self._voice_presentation()
         from gui.engine_status import engine_status
-        label, color, _ = engine_status(self._engine_phase, self._active_engine_mode)
+        label, color = engine_status(self._engine_phase)
         self._status_strip.set_items([
-            (f"MOTOR · {label}", color),
-            mic,
+            (f"SES · {upper(label)}", color),
+            ("MİKROFON · KAPALI", "MUTED_C") if self._muted else ("MİKROFON · AÇIK", "GREEN"),
             (f"PROTOKOL · {APP_PROTOCOL}", "PRI"),
         ])
 
@@ -2599,12 +2537,11 @@ class MainWindow(QMainWindow):
         self._draw_btn = icon("plan", "Çizimler — çizdiği projeler", lambda: self._set_drawings(not self._page_open("_drawings")))
         self._code_btn = icon("code", "Kod Ajanı — bütün kodlama burada", lambda: self._code_chat_command(
             "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
-        self._earth_btn = icon("globe", "Dünya — 3D küre, uydu ve sokak haritası  [Ctrl+Shift+O]",
+        self._earth_btn = icon("globe", "Dünya: depremler, uçaklar, yol tarifi, uydu ve sokak haritası  [Ctrl+Shift+O]",
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
                               lambda: self._holo_desk_command({"params": {"mode": "close" if self._page_open("_holo_desk") else "open"}}))
         self._skydive_btn = icon("pointer", "Skydive — sen konuş, FRIDAY bilgisayarı kullansın  [Ctrl+Shift+Boşluk]", self._open_skydive)
-        self._chess_btn = icon("knight", "Satranç — FRIDAY ile oyna", lambda: self._set_chess(not self._page_open("_chess_panel")))
         self._cc_btn = icon("grid", "Bağlantılar — uygulamalar, cihazlar ve canlı etkinlik",
                             lambda: self._set_control_center(not self._page_open("_control_center")))
 
@@ -2667,53 +2604,46 @@ class MainWindow(QMainWindow):
             self._hud_cam_stack.addWidget(self._settings_page)
         self._hud_cam_stack.setCurrentWidget(self._settings_page)
 
-    def _choose_route(self, choices):
-        from PyQt6.QtWidgets import QInputDialog
-        selected = []
-        for key, title in [('start', 'Başlangıç'), ('end', 'Varış')]:
-            places = choices[key]
-            index = 0
-            if len(places) > 1:
-                labels = [f"{i+1}. {p['name']}" for i,p in enumerate(places)]
-                label, ok = QInputDialog.getItem(self, title, 'Yeri seç', labels, 0, False)
-                if not ok:
-                    return
-                index = labels.index(label)
-            selected.append(places[index])
-        def work():
-            from plugins._map_route import route
-            try:
-                self._route_result_sig.emit(route(*selected))
-            except Exception:
-                self._route_result_sig.emit({'error':'Rota alınamadı. Bağlantıyı ve adresleri kontrol et.'})
-        threading.Thread(target=work, daemon=True).start()
-
     def _show_route(self, result):
-        if 'error' in result:
-            self._log.append_log('ROTA: ' + result['error'])
+        """A way found by voice: on the globe, or on the flat map where the globe cannot be drawn."""
+        self._show_world_map(True)
+        self._log.append_log(f"YOL: {result['start']} → {result['end']} · {result['words']}")
+        if self._earth_explorer.view is not None:
+            self._earth_explorer.show_route(result)
             return
         self._explore_city_map()
         self._large_city_map.set_route(result['points'])
-        self._map_place_label.setText(f"{result['title']}\n{result['distance']/1000:.1f} km · Yaklaşık {result['duration']/60:.0f} dakika · Araç rotası, canlı trafik yok · OSRM")
+        self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
 
     def _show_map_places(self, places):
         if not places:
             return
         chosen = places[0]
-        if len(places) > 1:
-            from PyQt6.QtWidgets import QInputDialog
-            labels = [f"{i+1}. {p['name']}" for i, p in enumerate(places)]
-            label, ok = QInputDialog.getItem(self, 'Haritada yer seç', 'Hangi yeri açalım?', labels, 0, False)
-            if not ok:
-                return
-            chosen = places[labels.index(label)]
+        self._log.append_log('HARİTA: ' + chosen['name'])
+        self._show_world_map(True)
+        if self._earth_explorer.view is not None:
+            self._earth_explorer.show_place(chosen)
+            return
+        self._flat_place(chosen)
+
+    def _flat_place(self, chosen):
         self._explore_city_map()
         self._large_city_map.route_points = []
         self._large_city_map.show_center_marker = True
         self._large_city_map.zoom = chosen['zoom']
         self._large_city_map.set_location(chosen['lat'], chosen['lon'])
         self._map_place_label.setText(chosen['name'])
-        self._log.append_log('HARİTA: ' + chosen['name'])
+
+    def _show_world_layer(self, name, spot):
+        """Earthquakes, aircraft or events by voice; "clear" takes everything off."""
+        if name == "clear":
+            if hasattr(self, "_earth_explorer"):
+                self._earth_explorer.clear()
+            return
+        self._show_world_map(True)
+        if spot:
+            self._earth_explorer.go_to(spot["lat"], spot["lon"], 7 if name == "planes" else 6)
+        self._earth_explorer.set_layer(name, True)
 
     def _holo_desk_command(self, request):
         try:
@@ -2793,8 +2723,8 @@ class MainWindow(QMainWindow):
             layout = QVBoxLayout(self._city_explorer)
             layout.setContentsMargins(10, 8, 10, 6)
             toolbar = QHBoxLayout()
-            name = QLabel("Dünya Haritası")
-            name.setFont(px_font(16, QFont.Weight.DemiBold))
+            name = QLabel("Düz harita")
+            name.setFont(px_font(26, QFont.Weight.Light))
             toolbar.addWidget(name)
 
             self._map_search_input = QLineEdit()
@@ -2820,7 +2750,8 @@ class MainWindow(QMainWindow):
             button("+", lambda: self._large_city_map.zoom_by(1)).setAccessibleName("Yakınlaştır")
             button("Dünya", lambda: self._explore_city_map(world=True))
             button("Konumum", self._center_city_map)
-            button("CORE’a dön", lambda: self._show_world_map(False))
+            button("Küre", lambda: self._show_world_map(True))
+            button("Kapat", lambda: self._show_world_map(False))
             layout.addLayout(toolbar)
             self._map_place_label = QLabel('Haritayı sürükleyerek gezin · Tekerlekle yakınlaştırın')
             self._map_place_label.setWordWrap(True)
@@ -2869,8 +2800,7 @@ class MainWindow(QMainWindow):
         if self._hud_cam_stack.currentWidget() is not self._city_explorer:
             return
         if places:
-            self._map_place_label.clear()
-            self._show_map_places(places)
+            self._flat_place(places[0])
         else:
             self._map_place_label.setText(message)
 
@@ -2980,9 +2910,6 @@ class MainWindow(QMainWindow):
     def _show_content(self, title: str, text: str):
         """Slot — runs on Qt main thread. Updates and shows the content panel."""
         import time as _time
-        if title == "FRIDAY Düşünce Stüdyosu — Mod Seçici":
-            self._open_thinking_studio()
-            return
         # The panel opens below the head, so the head looks down at it. It is a
         # tiny thing that answers "did that land?" before you read a word.
         self.hud.glance(0.0, -0.85, hold=1.3)
@@ -2998,48 +2925,11 @@ class MainWindow(QMainWindow):
         )
         self._reveal_below_hud(self._content_panel, 220)
 
-    def _ar_view(self):
-        view = getattr(self, "_ar", None)
-        if view is None:
-            from gui.ar_view import ArView
-            # The whole window, not one panel: the camera fills the interface
-            # and the cards float over everything until the view is closed.
-            view = self._ar = ArView(self.centralWidget())
-            view.hide()
-            view.closed.connect(view.hide)
-            view.topic_requested.connect(self._ar_topic)
-            self.centralWidget().installEventFilter(self)
-        return view
-
-    def _fit_ar(self):
-        for name in ("_ar", "_debate", "_code_chat"):
+    def _fit_whole_screens(self):
+        for name in ("_debate", "_code_chat"):
             view = getattr(self, name, None)
             if view is not None and not view.isHidden():
                 view.setGeometry(self.centralWidget().rect())
-
-    def _ar_topic(self, topic: str):
-        """Slot — a chip on the AR HUD was tapped: switch what it shows."""
-        if topic == "room":
-            self._debate_command("open", {"voice": True})
-            return
-        try:
-            from plugins import ar_hud
-            build = ar_hud.BUILDERS[topic]
-        except Exception:
-            return
-        view = self._ar_view()
-        camera = view.frame is not None or topic == "books"
-
-        def work():
-            try:
-                payload = build({})
-            except Exception as exc:
-                payload = {"title": "HUD", "subtitle": "açılamadı", "pages": [[{
-                    "meta": "hata", "title": (str(exc) or type(exc).__name__)[:200], "body": ""}]]}
-            payload["topic"], payload["camera"] = topic, camera
-            payload["keep_camera"] = True
-            self._ar_sig.emit(payload)
-        threading.Thread(target=work, daemon=True, name=f"ar-chip-{topic}").start()
 
     def _agent_overlay_cmd(self, command: str, data):
         """Slot — the desktop-wide status pill and click ring of the screen agent."""
@@ -3088,6 +2978,8 @@ class MainWindow(QMainWindow):
                 desk.panel.on_close = lambda: later(session, lambda s: s.close())
                 desk.panel.on_speed = lambda: later(session, lambda s: s.next_speed())
                 desk.panel.on_mic = self._toggle_mute
+                desk.card.on_put = lambda: later(session, lambda s: s.put_card())
+                desk.card.on_shut = lambda: later(session, lambda s: s.card_gone())
             if command == "open":
                 self._skydive_hid = not self.isMinimized() and self.isVisible()
                 if self._skydive_hid:
@@ -3175,9 +3067,6 @@ class MainWindow(QMainWindow):
         data = data if isinstance(data, dict) else {}
         if command == "open":
             view = self._debate_view()
-            ar = getattr(self, "_ar", None)
-            if ar is not None and not ar.isHidden():
-                ar.close_view()
             view.setGeometry(self.centralWidget().rect())
             view.show()
             view.raise_()
@@ -3199,46 +3088,6 @@ class MainWindow(QMainWindow):
     def debate_is_open(self) -> bool:
         view = getattr(self, "_debate", None)
         return view is not None and not view.isHidden()
-
-    def _show_ar(self, payload):
-        """Slot — Qt main thread. Camera behind, hologram pages in front."""
-        if not isinstance(payload, dict):
-            return
-        view = self._ar_view()
-        view.show_payload(payload)
-        view.setGeometry(self.centralWidget().rect())
-        view.show()
-        view.raise_()
-        try:
-            from gui.click_fx import reveal
-            reveal(view)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        if payload.get("keep_camera") and view.frame is not None:
-            pass                                    # a chip switch: the camera is already running
-        elif payload.get("camera", True):
-            view.start_camera()
-        else:
-            view.stop_camera()
-            view.camera_note = "Kamera kapalı"
-        view.setFocus()
-
-    def _ar_command(self, command: str):
-        view = getattr(self, "_ar", None)
-        if view is None or view.isHidden():
-            return
-        if command.startswith("pick:"):
-            view.pick(command[5:])
-            return
-        if command == "rescan":
-            view.start_scan()
-            return
-        if command == "next":
-            view.turn(1)
-        elif command == "prev":
-            view.turn(-1)
-        elif command == "close":
-            view.close_view()
 
     def _show_hud_card(self, card):
         """Slot — Qt main thread. One HUD card on the right of the centre view."""
@@ -3271,65 +3120,6 @@ class MainWindow(QMainWindow):
     def _esc(s) -> str:
         return (str(s or "").replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\n", "<br>"))
-
-    def _show_review(self, title: str, summary: str, findings, unclear):
-        """Slot — Qt main thread. Lays a document review into the content panel."""
-        e = self._esc
-        parts = [f'<div style="color:{C.TEXT}; font-family:{DISPLAY_CSS}; font-size:13px;">']
-
-        if summary:
-            parts.append(
-                f'<div style="color:{C.WHITE}; border-left:2px solid {C.PRI};'
-                f' padding-left:8px; margin-bottom:10px;">{e(summary)}</div>')
-
-        for f in (findings or []):
-            key, mark = self._REVIEW_MARKS.get(f.get("severity"), ("PRI_DIM", "·"))
-            colour = getattr(C, key)
-            parts.append(f'<div style="margin-bottom:11px;">')
-            parts.append(
-                f'<span style="color:{colour}; font-weight:bold;">{mark}</span> '
-                f'<span style="color:{C.WHITE}; font-weight:bold;">'
-                f'{e(f.get("heading"))}</span>')
-            if f.get("detail"):
-                parts.append(f'<div style="margin-left:12px;">{e(f["detail"])}</div>')
-            if f.get("quote"):
-                # The document's own wording, visually separated from the
-                # explanation so the two are never mistaken for each other.
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.TEXT_DIM};'
-                    f' border-left:1px solid {C.BORDER}; padding-left:7px;">'
-                    f'&ldquo;{e(f["quote"])}&rdquo;</div>')
-            if f.get("suggestion"):
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.PRI};">'
-                    f'&rarr; {e(f["suggestion"])}</div>')
-            parts.append('</div>')
-
-        if unclear:
-            parts.append(
-                f'<div style="margin-top:6px; border-top:1px solid {C.BORDER};'
-                f' padding-top:7px; color:{C.TEXT_MED};">'
-                'The document does not settle:</div>')
-            for u in unclear:
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.TEXT_MED};">'
-                    f'&middot; {e(u)}</div>')
-        parts.append('</div>')
-
-        import time as _time
-        self.hud.glance(0.0, -0.85, hold=1.3)
-        # Left as written, not upper-cased. The other content-panel titles are
-        # the app's own English labels, but this one is the document's name in
-        # the user's language, and str.upper() applies English casing rules to
-        # it: Turkish "Sözleşmesi" comes back "SÖZLEŞMESI", having lost the
-        # dotted capital İ. Python has no locale-aware upper to reach for, and
-        # imposing one language's rules on all of them is the bug, not the fix.
-        self._content_title_lbl.setText((title or "Belge")[:48])
-        self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
-        self._content_display.setHtml("".join(parts))
-        self._content_display.moveCursor(
-            self._content_display.textCursor().MoveOperation.Start)
-        self._reveal_below_hud(self._content_panel, 260)
 
     # ── quiz panel ───────────────────────────────────────────────────────────
     # An interactive twin of the content panel. The plugin only ever hands over
@@ -3595,36 +3385,6 @@ class MainWindow(QMainWindow):
                 f"({size}) has been uploaded and ask what they'd like to do with it."
             )
             threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
-
-    def notify_phone_connected(self) -> None:
-        if self._remote_overlay and self._remote_overlay.isVisible():
-            self._remote_overlay.mark_connected()
-
-    def _open_remote(self):
-        if not self.on_remote_clicked:
-            self._log.append_log("SYS: Dashboard not running — remote unavailable.")
-            return
-        result = self.on_remote_clicked()
-        if not result:
-            self._log.append_log("SYS: Could not generate remote key.")
-            return
-        url    = result[0]
-        key    = result[1]
-        auto   = result[2] if len(result) >= 3 else ""
-        manual = result[3] if len(result) >= 4 else url
-        berr   = result[4] if len(result) >= 5 else ""
-        if self._remote_overlay:
-            self._remote_overlay._do_close()
-        cw  = self.centralWidget()
-        ov  = RemoteKeyOverlay(url, key, auto_login_url=auto, manual_url=manual,
-                               expiry_secs=600, parent=cw,
-                               bind_error=berr)
-        ov.set_new_key_callback(self.on_remote_clicked)
-        ov.place()
-        ov.closed.connect(lambda: setattr(self, '_remote_overlay', None))
-        ov.show()
-        self._remote_overlay = ov
-        self._log.append_log(f"SYS: Uzaktan erişim anahtarı oluşturuldu — elle bağlantı: {manual or url}")
 
     # ── Auto-start ──────────────────────────────────────────────────────────────
 
@@ -3957,39 +3717,10 @@ class MainWindow(QMainWindow):
 
     # ── Engine & providers ───────────────────────────────────────────────────
 
-    def _open_providers(self):
-        """Open the engine panel. Everything it needs is imported on this call.
-
-        A failure here must not take the drawer with it — the folder can be
-        deleted, which is the point of it being a folder, and the honest answer
-        to that is a line in the log rather than a traceback.
-        """
-        try:
-            self._only_the_last(ProvidersOverlay)
-            ov = ProvidersOverlay(parent=self.centralWidget())
-        except ImportError:
-            self._log.append_log(
-                "SYS: The providers folder is not installed — "
-                "the assistant runs on Gemini Live.")
-            return
-        except Exception as e:
-            self._log.append_log(f"SYS: Provider settings unavailable: {e}")
-            return
-        ov.changed.connect(self._on_providers_applied)
-        self._centre_overlay(ov)
-        self._providers_overlay = ov        # keep a reference so it isn't GC'd
-
-    def _on_providers_applied(self):
-        """Rebuild the session so the new engine takes over.
-
-        Reuses the audio-device callback rather than adding a second one: both
-        mean 'the conversation has to be rebuilt', main.py already keeps the
-        transcript across such a rebuild through session resumption, and one
-        path that is known to work is better than two that look alike."""
-        self._refresh_identity_rows()
-        self._log.append_log("SYS: Engine settings saved — reconnecting.")
-        if self.on_audio_device_change:
-            self.on_audio_device_change()
+    def _open_brains(self):
+        """Ayarlar → Zekâ: which services think for FRIDAY, in which order."""
+        self._open_settings_page()
+        self._settings_page.show_category('Zekâ')
 
     # ── Memory panel ─────────────────────────────────────────────────────────
 
@@ -4104,16 +3835,11 @@ class MainWindow(QMainWindow):
             self._log.append_log("SYS: Microphone muted." + (f" {note}" if note else ""))
         else:
             self._apply_state("LISTENING")
-            message = ("SYS: Realtime ses aktarımı motor ayarlarında kapalı." if
-                       self._realtime_mode and not self._realtime_mic_permitted else "SYS: Microphone active.")
-            self._log.append_log(message + (f" {note}" if note else ""))
+            self._log.append_log("SYS: Microphone active." + (f" {note}" if note else ""))
 
     def _style_mute_btn(self):
-        self._mute_btn._hero_off = bool(self._muted or (self._realtime_mode and not self._realtime_mic_permitted))
-        if self._realtime_mode and not self._realtime_mic_permitted:
-            self._mute_btn.set_look("mic_off", "SES AKTARIMI KAPALI", "MUTED_C")
-            self._mute_btn.setToolTip("Realtime ses aktarımı motor ayarlarında kapalı. F4 yalnızca yerel mikrofonu değiştirir.")
-        elif self._muted:
+        self._mute_btn._hero_off = self._muted
+        if self._muted:
             self._mute_btn.set_look("mic_off", "MİKROFON KAPALI", "MUTED_C")
             self._mute_btn.setToolTip("Mikrofonu aç / kapat  [F4]")
         elif self._conversation_state == "SPEAKING":
@@ -4172,11 +3898,9 @@ class MainWindow(QMainWindow):
                 cc.talk_requested.connect(self._talk_from_control_center)
                 cc.settings_requested.connect(self._settings_for_apps)
                 self._hud_cam_stack.addWidget(cc)
-                if self.__dict__.get("_chess_panel") is None:
-                    self._hud_cam_stack.currentChanged.connect(self._sync_cc_btn)
             self._control_center.set_state(self.hud.state, self.hud.speaking, self._muted)
             self._control_center.set_system_metrics(getattr(self, "_last_metrics_snapshot", {}))
-            self._control_center.set_engine_status(self._engine_phase, self._active_engine_mode)
+            self._control_center.set_engine_status(self._engine_phase)
             self._hud_cam_stack.setCurrentWidget(self._control_center)
         elif self._hud_cam_stack.currentWidget() is getattr(self, "_control_center", None):
             self._hud_cam_stack.setCurrentWidget(self.hud)
@@ -4184,31 +3908,12 @@ class MainWindow(QMainWindow):
 
     def _sync_cc_btn(self, *_a) -> None:
         """The button of the open page is lit."""
-        for name, pages in (("_cc_btn", ("_control_center",)), ("_chess_btn", ("_chess_panel",)), ("_draw_btn", ("_drawings",)),
+        for name, pages in (("_cc_btn", ("_control_center",)), ("_draw_btn", ("_drawings",)),
                             ("_earth_btn", ("_earth_explorer", "_city_explorer")), ("_holo_btn", ("_holo_desk",)),
                             ("_audit_btn", ("_audit_page",)), ("_rose_settings_btn", ("_settings_page",))):
             btn = self.__dict__.get(name)
             if btn is not None:
                 btn.setChecked(self._page_open(*pages))
-
-    # ── Chess ──────────────────────────────────────────────────────────────────
-    def _set_chess(self, opened: bool) -> None:
-        """Show the chess board where the core sits, or give the centre back."""
-        panel = self.__dict__.get("_chess_panel")
-        if opened:
-            if panel is None:
-                from gui.chess_panel import ChessPanel
-                panel = self._chess_panel = ChessPanel(self._assistant_name, self._hud_cam_stack)
-                panel.back_requested.connect(lambda: self._set_chess(False))
-                panel.assistant_moved.connect(
-                    lambda san: self._log.append_log(f"SYS: ♟ {self._assistant_name} oynadı: {san}"))
-                self._hud_cam_stack.addWidget(panel)
-                if self.__dict__.get("_control_center") is None:
-                    self._hud_cam_stack.currentChanged.connect(self._sync_cc_btn)
-            self._hud_cam_stack.setCurrentWidget(panel)
-        elif panel is not None and self._hud_cam_stack.currentWidget() is panel:
-            self._hud_cam_stack.setCurrentWidget(self.hud)
-        self._sync_cc_btn()
 
     def _settings_for_apps(self, message: str) -> None:
         self._log.append_log(f"SYS: {message}")
@@ -4220,62 +3925,45 @@ class MainWindow(QMainWindow):
     def _talk_from_control_center(self) -> None:
         if self._muted:
             self._toggle_mute()
-        if self._realtime_mode and not self._realtime_mic_permitted:
-            self._log.append_log("SYS: Realtime yazılı komuta hazır; ses aktarımı motor ayarlarında kapalı.")
-        else:
-            self._log.append_log("SYS: Dinliyorum — konuşabilirsin.")
+        self._log.append_log("SYS: Dinliyorum — konuşabilirsin.")
 
     def _check_config(self) -> bool:
         d = _read_full_config()
-        if not d.get("os_system"):
-            return False
-        providers = d.get("providers") if isinstance(d.get("providers"), dict) else {}
-        if str(providers.get("mode") or "").lower() == "realtime":
-            try:
-                from memory.config_manager import get_provider_config
-                from providers.realtime_settings import PROVIDER_ID, validate_settings
-                validate_settings(get_provider_config(PROVIDER_ID))
-                return True
-            except (ValueError, RuntimeError):
-                return False
-        # A Gemini key, or a choice to run without one: a local engine needs no key.
-        return bool(d.get("gemini_api_key") or d.get("local_only")
-                    or str(providers.get("mode") or "").lower() == "pipeline")
+        return bool(d.get("os_system") and d.get("gemini_api_key"))
 
     def _show_setup(self):
         ov = SetupOverlay(self.centralWidget())
         cw = self.centralWidget()
-        ow, oh = 460, 440
+        ow, oh = 460, 300
         ov.setGeometry(
             (cw.width()  - ow) // 2,
             (cw.height() - oh) // 2,
             ow, oh,
         )
         ov.done.connect(self._on_setup_done)
+        ov.cancelled.connect(self._close_setup)
+        ov.cancel_btn.setVisible(self._ready)                  # the first time there is nothing to go back to
         ov.show()
         self._overlay = ov
 
+    def _close_setup(self):
+        if self._overlay:
+            self._overlay.hide()
+            self._overlay = None
+
     def _on_setup_done(self, key: str, os_name: str):
-        # Merged into the settings, never written over them. This used to replace
-        # the whole file with these two keys, so re-entering a key after an
-        # "API key invalid" error erased every other setting — the wake word, the
-        # local engine, plugin credentials, the assistant's name.
+        # Merged into the settings, never written over them: everything else the user set stays.
         from memory.config_manager import update_config
-        fields = {"os_system": os_name, "local_only": not key}
-        if key:
-            fields["gemini_api_key"] = key
-        update_config(**fields)
+        update_config(os_system=os_name, gemini_api_key=key)
         try:
             from core import gemini as _gemini
             _gemini.api_key(refresh=True)
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
-        if not key:
-            QTimer.singleShot(400, self._open_providers)
+        if self._ready and self.on_audio_device_change:
+            self.on_audio_device_change()                      # a new key: the voice connects again with it
         self._ready = True
-        if self._overlay:
-            self._overlay.hide()
-            self._overlay = None
+        self._close_setup()
         self._apply_state("LISTENING")
         self._assistant_name = _read_full_config().get("assistant_name", "FRIDAY") or "FRIDAY"
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")

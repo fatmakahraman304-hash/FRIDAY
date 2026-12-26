@@ -53,13 +53,9 @@ from core.identity import BACKUP_DIRS
 _GUIDE_FILES = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
                 ".cursorrules", ".github/copilot-instructions.md")
 _GUIDE_CHARS = 40_000
-_HARNESS = Path(__file__).with_name("_smoke_harness.py")
 _SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
               "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
               ".idea", ".vscode", ".next", "target", *BACKUP_DIRS}
-_TEST_TIMEOUT = 180
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  Protected files — never read into a prompt, never changed
 # ─────────────────────────────────────────────────────────────────────────────
@@ -302,16 +298,6 @@ def detect_stack(folder: Path) -> dict:
     return stack
 
 
-def describe_stack(stack: dict) -> str:
-    """One line for the activity log."""
-    bits = [", ".join(stack["languages"][:3]) or "unknown language"]
-    if stack["frameworks"]:
-        bits.append(", ".join(stack["frameworks"][:4]))
-    bits.append(f"tests: {stack['test_name']}" if stack["test_cmd"] else "no runnable tests")
-    bits += stack["profiles"]
-    return " · ".join(bits)
-
-
 def _facts(stack: dict) -> str:
     lines = ["## What this project is (detected from its files)",
              f"- Languages: {', '.join(stack['languages']) or 'unknown'}"]
@@ -406,196 +392,9 @@ def syntax_problems(folder: Path, written: dict[str, str]) -> dict[str, str]:
     return out
 
 
-_SAFE_TOP = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef,
-             ast.ClassDef, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Pass)
-
-
-def _import_is_harmless(text: str) -> bool:
-    """True when importing the module only defines things.
-
-    Importing runs every top-level statement. A script with no `if __name__`
-    guard would start its bot, send its email or open its window just by being
-    imported — so a module is imported only when its top level is definitions,
-    assignments, guarded blocks and a docstring."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return False
-
-    def ok(nodes) -> bool:
-        for n in nodes:
-            if isinstance(n, _SAFE_TOP):
-                continue
-            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
-                continue                                     # docstring
-            if isinstance(n, ast.If):
-                if "__name__" in ast.unparse(n.test):
-                    continue                                 # the main guard
-                if ok(n.body) and ok(n.orelse):
-                    continue
-                return False
-            if isinstance(n, ast.Try):
-                if ok(n.body) and all(ok(h.body) for h in n.handlers) and ok(n.orelse) \
-                        and ok(n.finalbody):
-                    continue
-                return False
-            return False
-        return True
-    return ok(tree.body)
-
-
-def _module_name(rel: str) -> str:
-    return rel[:-3].replace("/", ".").removesuffix(".__init__")
-
-
-def _missing_module(err: str) -> str:
-    m = re.search(r"No module named '([^']+)'", err or "")
-    return m.group(1).split(".")[0] if m else ""
-
-
-def runtime_problems(folder: Path, written: dict[str, str], originals: dict[str, str],
-                     stack: dict, log=None, timeout: float = 90.0) -> dict[str, str]:
-    """{path: problem} from importing the changed Python modules that are safe
-    to import, and from any profile's runtime checks — all in a separate
-    process, under the project's own interpreter."""
-    py = [r for r in written if r.endswith(".py")]
-    if not py or not stack.get("python"):
-        return {}
-    imports, skipped = [], []
-    plugin_runs: list[str] = []
-    for prof in _PROFILES:
-        if prof.name in stack["profiles"]:
-            plugin_runs += prof.runnable(written, log)
-    for rel in py:
-        if rel in plugin_runs or Path(rel).name.startswith("test"):
-            continue
-        if _import_is_harmless(written[rel]):
-            imports.append(_module_name(rel))
-        else:
-            skipped.append(rel)
-    if skipped and log:
-        log("Not importing " + ", ".join(skipped[:5]) + " — it runs code when "
-            "loaded, so it was checked by reading only.")
-    if not imports and not plugin_runs:
-        return {}
-
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8",
-               OPENBLAS_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
-    limit = min(timeout, 30 + 10 * len(plugin_runs))
-    try:
-        r = subprocess.run(
-            [stack["python"], str(_HARNESS), str(folder),
-             json.dumps({"imports": imports, "plugins": plugin_runs,
-                         "profile": "friday" if "friday" in stack["profiles"] else ""})],
-            cwd=str(folder), env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=limit)
-    except subprocess.TimeoutExpired as e:
-        return _froze(e, plugin_runs or py[:1], limit)
-    raw = r.stdout.rpartition("@@REPORT@@")[2].strip()
-    try:
-        report = json.loads(raw)
-    except ValueError:
-        tail = (r.stderr or r.stdout or "").strip()[-800:]
-        return {(plugin_runs or py)[0]: f"The test process crashed before reporting:\n{tail}"}
-
-    out: dict[str, str] = {}
-    by_module = {_module_name(x): x for x in py}
-    for mod, err in (report.get("imports") or {}).items():
-        if not err:
-            continue
-        rel = by_module.get(mod, mod)
-        missing = _missing_module(err)
-        local = bool(missing) and any(p.stem == missing for p in folder.iterdir())
-        if missing and not local:
-            # A package this machine lacks. If the file imported it before the
-            # change, that is the environment, not the change — say nothing.
-            before = originals.get(rel, "")
-            if re.search(rf"^\s*(import|from)\s+{re.escape(missing)}\b", before, re.M):
-                continue
-            out[rel] = (f"It imports '{missing}', which is not installed for this "
-                        f"project. Use a library the project already depends on, "
-                        f"or the standard library.")
-        else:
-            out[rel] = f"Importing it fails:\n{err}"
-    for prof in _PROFILES:
-        if prof.name in stack["profiles"]:
-            for rel, p in prof.read_report(report).items():
-                out[rel] = (out.get(rel, "") + " " + p).strip()
-    return out
-
-
-def _froze(exc: subprocess.TimeoutExpired, candidates: list[str], limit: float) -> dict:
-    """What a test process that had to be killed was doing, from the progress
-    lines it wrote before it stopped."""
-    err = exc.stderr or ""
-    if isinstance(err, bytes):
-        err = err.decode("utf-8", "replace")
-    running, qt = "", []
-    for line in err.splitlines():
-        if line.startswith("@@RUN@@ "):
-            running = line[8:].strip()
-        elif line.startswith("@@QT@@ "):
-            qt.append(line[7:].strip())
-    if running:
-        msg = (f"Calling run() FROZE the whole process (killed after {limit:.0f}s), "
-               f"called from a worker thread as the app calls it.")
-        if qt:
-            msg += " Qt reported: " + " | ".join(qt[:3]) + "."
-        if any("thread" in q.lower() or "parent" in q.lower() for q in qt) or not qt:
-            msg += (" This is what building Qt widgets off the Qt thread does. Remove "
-                    "every PyQt6 widget from this file and use the thread-safe player "
-                    "methods (AGENTS.md).")
-        return {running: msg}
-    return {rel: f"Loading it hung for {limit:.0f}s — something runs at import time "
-                 f"and never returns." for rel in candidates}
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  The project's own tests
 # ─────────────────────────────────────────────────────────────────────────────
-_FAIL_RE = (re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M),               # pytest -q
-            re.compile(r"^(?:FAIL|ERROR): (\S+ \([^)]+\))", re.M))       # unittest
-
-
-def run_tests(folder: Path, stack: dict) -> dict | None:
-    """{"ok", "failed": [ids], "output"} from the project's own test command,
-    or None when it has none that can run."""
-    cmd = stack.get("test_cmd")
-    if not cmd:
-        return None
-    env = dict(os.environ, CI="1", PYTHONDONTWRITEBYTECODE="1", QT_QPA_PLATFORM="offscreen",
-               PYTHONIOENCODING="utf-8")
-    try:
-        r = subprocess.run(cmd, cwd=str(folder), env=env, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=_TEST_TIMEOUT,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "failed": ["(the test run timed out)"],
-                "output": f"Tests did not finish within {_TEST_TIMEOUT}s."}
-    except OSError as e:
-        return None if "not found" in str(e).lower() else \
-            {"ok": False, "failed": ["(could not start)"], "output": str(e)}
-    output = (r.stdout or "") + "\n" + (r.stderr or "")
-    failed = sorted({m for rx in _FAIL_RE for m in rx.findall(output)})
-    # Both pytest and unittest can report an empty suite.
-    if r.returncode == 5 or re.search(r"Ran 0 tests", output):
-        return {"ok": False, "failed": ["(no tests discovered)"], "output": output[-3000:]}
-    return {"ok": r.returncode == 0, "failed": failed, "output": output[-3000:]}
-
-
-def test_regressions(before: dict | None, after: dict | None) -> str:
-    """What the change broke, judged against how the tests stood before it."""
-    if after is None or after["ok"]:
-        return ""
-    if before is not None and not before["ok"]:
-        new = sorted(set(after["failed"]) - set(before["failed"]))
-        if not new:
-            return ""                     # it was failing the same way already
-        return ("These tests passed before the change and fail now: "
-                + ", ".join(new[:10]) + "\n\n" + after["output"][-2000:])
-    return "The project's tests fail after the change:\n" + after["output"][-2000:]
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  Profiles
 # ─────────────────────────────────────────────────────────────────────────────

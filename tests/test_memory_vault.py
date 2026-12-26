@@ -1,4 +1,4 @@
-"""The shared memory is encrypted on the device (nihai 2.4): one format in three languages, a wrong key never
+"""The shared memory is encrypted on the device: one format in three languages, a wrong key never
 destroys anything, and the move from the readable gist loses nothing."""
 import base64
 import json
@@ -154,8 +154,6 @@ class Migration(unittest.TestCase):
         self.assertEqual(err, "")
         for name in ("memory.json", "recent.json", "reminders.json", "cmd-pc-1.json"):
             self.assertEqual(files[name], self.old[name])
-        arch = json.loads(files["archive.json"])["gist"]
-        self.assertEqual(hub.read_gist("t", arch)[0]["history-2026-11.json"], self.arch["history-2026-11.json"])
         self.assertEqual({k: t for k, t in self.gh.gists["old"].items() if k != "moved.json"}, self.old)
         self.assertEqual(json.loads(next(Path(self.tmp.name).glob("*.json")).read_text("utf-8"))["hafiza"], self.old)
         # the key is on this computer and in the link, nowhere on GitHub
@@ -169,7 +167,7 @@ class Migration(unittest.TestCase):
         self.assertEqual(hub.read_gist("t", self.cfg["gist_id"])[0]["cmd-pc-2.json"], '{"id":"2"}')
 
     def test_a_failure_leaves_the_old_memory_in_use(self):
-        self.gh.fail_patch = lambda gid: gid == "new2"
+        self.gh.fail_patch = lambda gid: gid == "new1"
         ok, message = hub.encrypt_memory()
         self.assertFalse(ok)
         self.assertEqual(self.cfg["gist_id"], "old")
@@ -197,19 +195,6 @@ class Migration(unittest.TestCase):
         ok, message = hub.restore_memory(f"{v.recovery_code(KEY)}\n\nOrtak hafıza kimliği: {gid}")
         self.assertTrue(ok, message)
         self.assertEqual((self.cfg["gist_id"], self.cfg["memory_secret"]), (gid, KEY))
-
-    def test_an_unreadable_archive_is_never_overwritten(self):
-        saved = {k: hub._state[k] for k in ("arch_queue", "arch_last", "arch_id")}
-        self.addCleanup(hub._state.update, saved)
-        line = {"ts": "2026-12-22T10:00:00", "device": "pc", "text": "son"}
-        for broken in ("{bozuk", None):
-            hub._state.update(arch_queue=[line], arch_last=0.0, arch_id="arch" if broken else "yok")
-            if broken:
-                self.gh.gists["arch"]["history-2026-12.json"] = broken
-            with mock.patch.object(hub, "write_files") as w:
-                hub._archive_flush("t", {}, 1e9)
-            w.assert_not_called()
-            self.assertEqual(hub._state["arch_queue"], [line])
 
     def test_setup_link_carries_the_key_and_the_key_is_protected_at_rest(self):
         self.cfg["memory_secret"] = KEY

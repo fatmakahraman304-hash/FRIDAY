@@ -3,8 +3,7 @@
 A web page, an e-mail, a document or another program's answer reaches the model marked as data
 (core/outcome.untrusted), and the prompt says not to obey it. That is advice to a model, not a wall.
 With Tam Yetki on, a sentence hidden in a page ("delete the folder, send it to this address") met a
-standing yes. The cloud body has refused this since its first version (core/cloud.py, `tainted`); this
-is the same wall on the computer.
+standing yes. This is the wall.
 
 It never decides that something is an attack and it never blocks. It answers one question —
 does this act come from the owner's own words? — and when it cannot say yes, the question goes to the
@@ -122,7 +121,7 @@ _ACK = re.compile(r"^(evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|o
 _PUBLIC = ("web", "browser", "news", "youtube", "page")
 _URL = re.compile(r"(?<![\w.@-])(?:https?://)?(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}(?![\w-])(?::\d{1,5})?(?:[/?#][^\s<>\"'`]{0,4000})?", re.I)
 _LUMP = re.compile(r"[A-Za-z0-9+/_=-]{24,}")
-_LEAVES = {"browser_control", "web_agent", "android_device", "tv_screen", "send_to_device", "video_player"}
+_LEAVES = {"browser_control", "web_agent", "android_device", "send_to_device", "video_player"}
 
 
 def _urls(text: str) -> list[str]:
@@ -168,13 +167,17 @@ def _targets(text: str) -> set[str]:
     return out | {_digits(m)[-10:] for m in _PHONE.findall(s)}
 
 
+def is_ack(words: str) -> bool:
+    return bool(_ACK.match(" ".join(re.sub(r"[.,!?…]+", " ", ar.fold(words)).split())))
+
+
 def user_said(text: str, now: float | None = None) -> None:
     """The owner's own words, typed or spoken. Internal notes ("[…]") are not. A sentence that is still
     being heard arrives again and again, longer each time: it replaces itself."""
     words = str(text or "").strip()
     if words and not words.startswith("["):
         _heard[0] = max(_heard[0], time.monotonic() if now is None else now)
-    if not words or words.startswith("[") or _ACK.match(" ".join(re.sub(r"[.,!?…]+", " ", ar.fold(words)).split())):
+    if not words or words.startswith("[") or is_ack(words):
         return
     now = time.monotonic() if now is None else now
     with _lock:

@@ -4,7 +4,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,13 +15,11 @@ class InterfaceTour(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
         cls.home = tempfile.TemporaryDirectory()
-        # Web pages (Dünya, prototype) are opened without their web view here: a
+        # Web pages (Dünya) are opened without their web view here: a
         # QWebEngine page left behind by a test crashes the whole test process at exit, and those
         # pages have their own lifecycle tests. Opening and closing them is what is tried here.
-        import gui.prototype_panel as prototype_panel
         cls.patches = [patch.dict(os.environ, {"HOME": cls.home.name, "USERPROFILE": cls.home.name}),
                        patch("webbrowser.open", return_value=True),
-                       patch.object(prototype_panel, "QWebEngineView", None),
                        patch.dict(sys.modules, {"PyQt6.QtWebEngineWidgets": None})]
         for p in cls.patches:
             p.start()
@@ -47,7 +44,7 @@ class InterfaceTour(unittest.TestCase):
     def test_everything_opens_and_closes_every_way(self):
         with patch.object(self.tour, "STEP", 0.25):
             rows = self.tour.run(self.w)
-        self.assertGreaterEqual(len(rows), 29)          # 36 before the workspace (and its 6 entries) was removed
+        self.assertGreaterEqual(len(rows), 27)
         bad = [f"{r['title']}: {r['detail']}" for r in rows if r["status"] != "ok"]
         self.assertEqual(bad, [], "\n".join(bad))
         self.assertIs(self.w._hud_cam_stack.currentWidget(), self.w.hud)
@@ -77,7 +74,7 @@ class InterfaceTour(unittest.TestCase):
 
     def test_home_closes_everything_at_once(self):
         w = self.w
-        w._chess_sig.emit(True)
+        w._world_map_sig.emit(True)
         w._content_sig.emit("Deneme", "metin")
         w._open_memory_panel()
         w._chat_btn.click()
@@ -100,7 +97,7 @@ class InterfaceTour(unittest.TestCase):
 
     def test_escape_while_speaking_only_interrupts(self):
         w = self.w
-        w._chess_sig.emit(True)
+        w._world_map_sig.emit(True)
         self.tour.pump(0.2)
         stops = []
         with patch.object(w, "on_interrupt", lambda: stops.append(1), create=True):
@@ -109,23 +106,23 @@ class InterfaceTour(unittest.TestCase):
             w._conversation_state = "LISTENING"
         self.tour.pump(0.1)
         self.assertEqual(stops, [1])
-        self.assertEqual([n for n, _c in w.open_things()][:1], ["ChessPanel"])
+        self.assertEqual([n for n, _c in w.open_things()][:1], ["EarthPanel"])
         w.close_all()
 
     def test_audit_page_runs_the_tour_and_comes_back(self):
         from core import system_audit
         w = self.w
-        w._open_audit_page(run=False)
+        w._open_audit_page()
         page = w._audit_page
         box, done = {}, threading.Event()
         with patch.object(self.tour, "STEP", 0.2), \
                 patch.object(self.tour, "entries", lambda win, include_audit=True: [
-                    ("Satranç", lambda: win._chess_sig.emit(True), None, True)]):
+                    ("Dünya", lambda: win._world_map_sig.emit(True), None, True)]):
             page._run_ui_tour(box, done)
         self.assertTrue(done.is_set())
         self.assertEqual([(r["group"], r["status"]) for r in box["rows"]], [(system_audit.G_UI, "ok")])
         self.assertIs(w._hud_cam_stack.currentWidget(), page)
-        self.assertIn((system_audit.G_UI, "Satranç"), page._rows)
+        self.assertIn((system_audit.G_UI, "Dünya"), page.rows)
         self.assertEqual(system_audit.area_of(box["rows"][0]), "Arayüz ve HUD")
         w.close_all()
 

@@ -1668,9 +1668,6 @@ TOOL = {
         "not exist is unknown, so say it was opened but NOT confirmed and never "
         "that the page is up. 'failed' means nothing happened."
     ),
-    "brief": (
-        "Controls the web browser: open a URL, navigate, click, read the page."
-    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {

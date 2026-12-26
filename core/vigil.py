@@ -18,7 +18,6 @@ COOLDOWN, and not at all when the user turned it off ("bana mola hatırlatma"
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import time
 from datetime import datetime, timedelta
 
 ACTIVE_WITHIN = 5 * 60       # input or speech this recent: working now

@@ -61,7 +61,7 @@ class MemorySafety(unittest.TestCase):
     def test_forgetting_erases_the_archive_copy_and_journal_lines(self):
         """Security audit M-7: forgotten means gone from the disk, not only hidden."""
         from memory import continuity
-        with patch.object(continuity, "data_dir", return_value=Path(self.tmp.name) / "data"):
+        with patch.object(continuity, "_said", type(continuity._said)(maxlen=100)):
             continuity.record("Kullanıcı", "bodrum kapısı 4471-KIRMIZI diye açılıyor, unutma")
             continuity.record("Kullanıcı", "bugün hava güzel")
             mm.ARCHIVE_PATH.write_text(json.dumps({"notes": {"kapi": {"value": "4471-KIRMIZI"}, "other": {"value": "x"}}}))
@@ -69,12 +69,9 @@ class MemorySafety(unittest.TestCase):
             self.assertIn("1 satır", out)
             self.assertNotIn("4471-KIRMIZI", mm.ARCHIVE_PATH.read_text())
             self.assertIn("other", json.loads(mm.ARCHIVE_PATH.read_text())["notes"])
-            with continuity.connect() as db:
-                texts = [r[0] for r in db.execute("SELECT text FROM events")]
-            self.assertEqual(texts, ["bugün hava güzel"])
-            continuity.record("Kullanıcı", "kapı şifresi 4471-KIRMIZI, unutma")          # said as a password: never written down at all
-            with continuity.connect() as db:
-                self.assertNotIn("4471", " ".join(r[0] for r in db.execute("SELECT text FROM events")))
+            self.assertEqual([r[2] for r in continuity.recent()], ["bugün hava güzel"])
+            continuity.record("Kullanıcı", "kapı şifresi 4471-KIRMIZI, unutma")          # said as a password: not even kept for this run
+            self.assertNotIn("4471", " ".join(r[2] for r in continuity.recent()))
             self.assertEqual(continuity.forget_text("abc"), 0)       # too short to erase safely
 
     def test_second_forget_beats_fast_relearning_on_another_device(self):
@@ -276,50 +273,6 @@ class MemorySafety(unittest.TestCase):
         for path, content in before.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertEqual(list(Path(self.tmp.name).glob(".friday-memory-*.tmp")), [])
-
-    def test_reading_last_session_never_writes_or_rotates_the_backup(self):
-        mm.save_session_summary("Önceki proje")
-        mm.save_session_summary("Devam eden proje")
-        before = {p: p.read_bytes() for p in (mm.MEMORY_PATH, mm.BACKUP_PATH)}
-        with patch.object(mm.os, "replace", side_effect=OSError("read-only disk")) as replace:
-            self.assertEqual(mm.pop_last_session()["summary"], "Devam eden proje")
-            self.assertEqual(mm.pop_last_session()["summary"], "Devam eden proje")
-        replace.assert_not_called()
-        for path, content in before.items():
-            self.assertEqual(path.read_bytes(), content)
-
-    def test_missing_primary_last_session_reads_good_backup_without_writing(self):
-        session = {"date": "2026-11-25", "summary": "Sentetik proje devam ediyor"}
-        mm.BACKUP_PATH.write_text(json.dumps({"sessions": [session]}))
-        before = {p: p.read_bytes() for p in mm.MEMORY_PATH.parent.iterdir()}
-        with patch.object(mm.os, "replace", side_effect=OSError("read only")) as replace:
-            self.assertEqual(mm.pop_last_session(), session)
-            self.assertEqual(mm.pop_last_session(), session)
-        replace.assert_not_called()
-        self.assertEqual({p: p.read_bytes() for p in mm.MEMORY_PATH.parent.iterdir()}, before)
-
-    def test_corrupt_primary_last_session_falls_back_without_recovery_writes(self):
-        session = {"date": "2026-11-24", "summary": "Son sağlam oturum"}
-        mm.MEMORY_PATH.write_text("{broken")
-        mm.BACKUP_PATH.write_text(json.dumps({"sessions": [session]}))
-        before = {p: p.read_bytes() for p in mm.MEMORY_PATH.parent.iterdir()}
-        with patch.object(mm.os, "replace", side_effect=OSError("read only")) as replace:
-            self.assertEqual(mm.pop_last_session(), session)
-        replace.assert_not_called()
-        self.assertEqual({p: p.read_bytes() for p in mm.MEMORY_PATH.parent.iterdir()}, before)
-
-    def test_intentionally_empty_session_list_does_not_revive_backup_session(self):
-        mm.MEMORY_PATH.write_text('{"sessions":[]}')
-        mm.BACKUP_PATH.write_text('{"sessions":[{"summary":"old private session"}]}')
-        self.assertIsNone(mm.pop_last_session())
-
-    def test_invalid_backup_fields_cannot_supply_a_session(self):
-        mm.BACKUP_PATH.write_text('{"notes":[],"sessions":[{"summary":"invalid backup"}]}')
-        self.assertIsNone(mm.pop_last_session())
-
-    def test_malformed_last_session_cannot_escape_as_a_string(self):
-        mm.MEMORY_PATH.write_text('{"sessions":["bad session"]}')
-        self.assertIsNone(mm.pop_last_session())
 
     def test_full_memory_archives_and_recall_still_finds_it(self):
         with patch.object(mm, "MEMORY_MAX_CHARS", 400):

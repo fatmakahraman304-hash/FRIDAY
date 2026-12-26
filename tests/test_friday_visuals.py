@@ -10,20 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AetherVisuals(unittest.TestCase):
-    def test_both_web_surfaces_share_procedural_renderer(self):
-        desktop = (ROOT / "dashboard/static/reactor.js").read_text(encoding="utf8")
+    def test_the_web_core_is_drawn(self):
         web = (ROOT / "web/reactor.js").read_text(encoding="utf8")
-        self.assertEqual(web, desktop)
         for part in ("prefers-reduced-motion", "api.paused", "api.level",
                      "g.stroke()", "FridayReactor", "FridayLook"):
             self.assertIn(part, web)
         self.assertNotIn("new Image(", web)
-        self.assertNotIn("aether-core.webp", web)
-        server = (ROOT / "dashboard/server.py").read_text(encoding="utf8")
-        self.assertNotIn('"aether-core.webp": "image/webp"', server)
-        for path in ("web/aether-core.webp", "dashboard/static/aether-core.webp",
-                     "gui/assets/aether-core.webp"):
-            self.assertFalse((ROOT / path).exists(), path)
 
     def test_switchable_hud_persists_selected_view(self):
         from memory import config_manager as cm

@@ -88,12 +88,10 @@
   (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const DASH = location.pathname.startsWith('/assets/');           // served by the desktop FRIDAY
-  if (DASH) $('home').href = '/';
   const core = window.FridayReactor ? FridayReactor($('core')) : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SCRIPTS = ['stark', 'reactor', 'chess', 'devkit', 'relay', 'setup_link', 'steady', 'vault', 'source', 'turkish', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
+  const SCRIPTS = ['stark', 'reactor', 'devkit', 'relay', 'setup_link', 'steady', 'vault', 'source', 'turkish', 'mic-worklet', 'app', 'dev-common', 'smart', 'site', 'plan', 'dev-phone', 'dev-tablet', 'dev-tv', 'dev-projector', 'dev-watch', 'android'];
   const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'friday-theme.css', 'sw.js', 'denetim.html', ...SCRIPTS.map(n => n + '.js')];
   const VIEWS = [['pc', 1440, 900], ['phone', 390, 844], ['tablet', 820, 1180], ['tv', 1920, 1080], ['projector', 1280, 800], ['watch', 240, 240]];
   const KIND_TR = { pc: 'Bilgisayar', phone: 'Telefon', tablet: 'Tablet', tv: 'Televizyon', projector: 'Projeksiyon', watch: 'Akıllı saat' };
@@ -113,7 +111,7 @@
   function plan() {
     const G = [];
     const add = (group, name, fn) => { let g = G.find(x => x.name === group); if (!g) G.push(g = { name: group, checks: [] }); g.checks.push({ name, fn }); };
-    const web = !DASH;
+    const web = true;
     // 1 · files
     if (web) for (const f of FILES) add('DOSYALAR', f, async () => {
       const r = await get(f + '?t=' + Date.now()); if (!r.ok) return fail(`HTTP ${r.status}`);
@@ -143,7 +141,7 @@
     });
     add('KOD BÜTÜNLÜĞÜ', 'Arayüz teması', async () => {
       const css = await (await get('friday-theme.css?t=' + Date.now())).text();
-      const need = ['--pri', '--amber', '.stark-nav', '.stark-reticle', '#dash'];
+      const need = ['--pri', '--amber', '.stark-nav', '.stark-reticle'];
       const miss = need.filter(x => !css.includes(x));
       return miss.length ? fail('Eksik kurallar: ' + miss.join(', ')) : ok('Tema kuralları tam');
     });
@@ -159,7 +157,7 @@
     if (web) {
       add('ANA ARAYÜZ', 'Uygulama yükleniyor', async ctx => {
         ctx.app = await boot('pc', 1440, 900);
-        const w = ctx.app.win, need = ['FRIDAY', 'FridayKit', 'FridayReactor', 'FridayChess', 'FridayRelay'];
+        const w = ctx.app.win, need = ['FRIDAY', 'FridayKit', 'FridayReactor', 'FridayRelay'];
         const miss = need.filter(n => !w[n]);
         if (miss.length) return fail('Yüklenmeyen modüller: ' + miss.join(', '));
         return ctx.app.errors.length ? fail(ctx.app.errors.join(' | ')) : ok(`${need.length} modül ${ctx.app.ms} ms içinde hazır`);
@@ -180,11 +178,11 @@
       });
       add('ANA ARAYÜZ', 'Kontroller yerinde', async ctx => {
         const d = need(ctx).doc;
-        const ids = ['mic', 'inp', 'ask', 'b-menu', 'b-chat', 'b-set', 'wave', 'reply', 't-cam', 't-screen', 't-devs', 't-image', 't-pc', 't-agenda', 't-remote', 't-chess', 't-fal', 't-update', 's-setup', 's-chat', 's-devs', 's-remote', 's-chess', 's-fal', 'toast'];
+        const ids = ['mic', 'inp', 'ask', 'b-menu', 'b-chat', 'b-set', 'wave', 'reply', 't-cam', 't-screen', 't-devs', 't-image', 't-pc', 't-agenda', 't-remote', 't-fal', 't-update', 's-setup', 's-chat', 's-devs', 's-remote', 's-fal', 'toast'];
         const miss = ids.filter(i => !d.getElementById(i));
         return miss.length ? fail('Eksik öğe: ' + miss.join(', ')) : ok(`${ids.length} kontrol bulundu`);
       });
-      for (const [btn, label] of [['b-set', 'Ayarlar / kurulum'], ['b-chat', 'Konuşma geçmişi'], ['t-devs', 'Cihazlar'], ['t-remote', 'Projeksiyon kumandası'], ['t-chess', 'Satranç'], ['t-fal', 'Kahve falı'], ['t-agenda', 'Ajanda'], ['t-pc', 'Bilgisayar kontrolü'], ['t-image', 'Resim üretimi'], ['t-update', 'Güncelleme']])
+      for (const [btn, label] of [['b-set', 'Ayarlar / kurulum'], ['b-chat', 'Konuşma geçmişi'], ['t-devs', 'Cihazlar'], ['t-remote', 'Projeksiyon kumandası'], ['t-fal', 'Kahve falı'], ['t-agenda', 'Ajanda'], ['t-pc', 'Bilgisayar kontrolü'], ['t-image', 'Resim üretimi'], ['t-update', 'Güncelleme']])
         add('PANELLER', label, async ctx => {
           const a = need(ctx), d = a.doc, before = a.errors.length;
           a.win.FRIDAY.closeSheets?.(); await sleep(80);
@@ -195,16 +193,8 @@
           a.win.FRIDAY.closeSheets?.(); await sleep(60);
           if (errs.length) return fail(errs.join(' | '));
           if (btn === 't-image' && !open.length) { const v = d.getElementById('inp').value; d.getElementById('inp').value = ''; return /resim/i.test(v) ? ok('Resim istemi komut satırına hazırlandı') : fail('Resim düğmesi tepki vermedi'); }
-          if (btn === 't-chess') { const sq = d.querySelectorAll('#ch-board .ch-square').length; if (sq !== 64) return fail(`Tahta ${sq}/64 kare`); }
           return open.length ? ok('Açılan panel: #' + open.join(', #')) : warn('Panel açılmadı (bu cihazda kurulum gerektiriyor olabilir)');
         });
-      add('MOTORLAR', 'Satranç motoru hamle buluyor', async ctx => {
-        const C = need(ctx).win.FridayChess; const b = new C.Board(C.START);
-        const t0 = performance.now(); const [mv] = C.search(b, 'kolay');
-        if (mv == null) return fail('Başlangıç konumunda hamle bulunamadı');
-        const legal = b.legalMoves().length;
-        return ok(`${legal} yasal hamle içinden seçti · ${Math.round(performance.now() - t0)} ms` + (C.spoken ? '' : ''));
-      });
       add('MOTORLAR', 'Cihaz kiti (FridayKit)', async ctx => {
         const K = need(ctx).win.FridayKit; const keys = Object.keys(K || {});
         return keys.length ? ok(`${keys.length} yardımcı işlev: ${keys.slice(0, 6).join(', ')}…`) : fail('Kit boş');
@@ -353,16 +343,6 @@
       const text = lines.join('\n') + (stale ? `\n→ ${stale} cihaz bir haftadır görülmedi: Cihazlar → 🧹 ile kaldırabilirsin.` : '');
       return bad.length ? fail(bad.join(' | ') + '\n' + text) : stale ? warn(text) : ok(text);
     });
-    // 7 · the desktop FRIDAY's own component checks
-    add('MASAÜSTÜ FRIDAY', 'Bileşen denetimleri (Python)', async ctx => {
-      if (!DASH) return skip('Bilgisayardaki FRIDAY panelinden açıldığında 12 bileşeni ayrıca dener (/assets/denetim.html)');
-      const tok = sessionStorage.getItem('friday_token'); if (!tok) return warn('Panelde oturum aç, sonra denetimi yeniden çalıştır');
-      const r = await timed(fetch('/api/selftest', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }), 300000, 'Masaüstü denetimi');
-      if (r.status === 401) return warn('Oturum süresi doldu — yeniden giriş yapın');
-      const j = await r.json(); ctx.desk = j.results || [];
-      const bad = ctx.desk.filter(x => x.status === 'failed');
-      return bad.length ? fail(bad.map(x => `${x.label}: ${x.detail}`).join(' | ')) : ok(`${ctx.desk.length} bileşen denendi, sürüm ${j.version || '?'}`);
-    });
     return G;
   }
   const ok = d => ({ s: 'ok', d }), warn = d => ({ s: 'warn', d }), fail = d => ({ s: 'fail', d }), skip = d => ({ s: 'skip', d });
@@ -430,12 +410,6 @@
         results.push({ group: g.name, name: c.name, s: r.s, d: r.d, ms });
         mark(gi, ci, r.s, r.d, ms); $(`gs${gi}`).textContent = `${++doneInGroup}/${g.checks.length}`; counts();
         if (core) core.level = r.s === 'ok' ? .4 : .9;
-        if (ctx.desk && c.name.includes('Python')) {          // expand the desktop areas into their own rows
-          const extra = ctx.desk.map(x => ({ group: 'MASAÜSTÜ FRIDAY', name: x.label, s: x.status === 'passed' ? 'ok' : x.status === 'failed' ? 'fail' : 'warn', d: `${x.scope}. ${x.detail || ''} (${x.limit})`, ms: Math.round(x.seconds * 1000) }));
-          results.push(...extra); total += extra.length;
-          const art = $(`g${gi}`); art.insertAdjacentHTML('beforeend', extra.map((x, k) => `<div class="row ${x.s}"><i class="led"></i><div><span class="nm">${esc(x.name)}</span><span class="dt">${esc(x.d)}</span></div><span class="ms">${x.ms} ms</span></div>`).join(''));
-          counts();
-        }
       }
     }
     $('stage').src = 'about:blank';

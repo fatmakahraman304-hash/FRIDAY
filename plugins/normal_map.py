@@ -1,4 +1,4 @@
-"""User-initiated place search for FRIDAY's native, pannable street map."""
+"""The globe by voice: places, routes, earthquakes, aircraft."""
 import json
 import math
 import os
@@ -10,11 +10,17 @@ from urllib.request import Request, urlopen
 
 PLUGIN = {
     'name': 'normal_map',
-    'description': 'Control the native Turkish 2D Dünya Haritası within FRIDAY. Use action=open to open the world overview, action=close to return to CORE, or pass place to show a city, country, street or landmark (include known location context), or a place the user saved on the phone by its name (araba, şantiye). Driving route / yol tarifi / rota oluştur: action=route with origin and destination (ask for the origin when missing; never use an approximate IP location as a precise start; no live traffic or turn-by-turn).',
+    'description': (
+        "FRIDAY's own globe (Dünya): show places, the way between two places with its length and time, earthquakes, aircraft and fires on it. "
+        "route: 'Mağusa'dan Lefkoşa ne kadar', 'kaç saat sürer', 'yol tarifi' → origin and destination (ask for the missing one; never guess the start from the IP), "
+        "way=car|foot|bike; it answers with kilometres and hours. quakes: 'son depremler', 'Kıbrıs'ta deprem oldu mu' (place optional). "
+        "planes: 'üstümüzden hangi uçaklar geçiyor', 'uçakları göster' (place optional). events: fires, storms, volcanoes. "
+        "place: show a city, address or landmark, or a place saved on the phone (araba, şantiye). open / close the globe; clear: take the layers and the route off."),
     'parameters': {'type': 'OBJECT', 'properties': {
-        'action': {'type': 'STRING', 'enum': ['open', 'close', 'route'], 'description': 'open / close the world map, or route between origin and destination.'},
-        'origin': {'type': 'STRING', 'description': 'route: start place'},
-        'destination': {'type': 'STRING', 'description': 'route: destination'},
+        'action': {'type': 'STRING', 'enum': ['open', 'close', 'place', 'route', 'quakes', 'planes', 'events', 'clear']},
+        'origin': {'type': 'STRING', 'description': 'route: start place, with the country when known'},
+        'destination': {'type': 'STRING', 'description': 'route: where to'},
+        'way': {'type': 'STRING', 'description': 'route: car (default) | foot | bike'},
         'place': {'type': 'STRING', 'description': 'Place or full address, with city or country if known.'},
     }}}
 _lock = threading.Lock()
@@ -27,7 +33,7 @@ _last_request = 0.0
 def map_command_for_text(text):
     text = " ".join(text.replace("İ", "i").casefold().split()).rstrip(".!?")
     text = re.sub(r"^(?:friday)[, ]+", "", text)
-    match = re.fullmatch(r"(?:dünya haritası(?:nı)?|haritayı|harita) (aç|göster|kapat)", text)
+    match = re.fullmatch(r"(?:dünya haritası(?:nı)?|haritayı|harita|dünyayı|dünya görünümü(?:nü)?) (aç|göster|kapat)", text)
     return match[1] != "kapat" if match else None
 
 
@@ -41,7 +47,7 @@ def search(place):
         _cache.pop(key, None)
         time.sleep(max(0, 1.1 - (time.monotonic() - _last_request)))
         _last_request = time.monotonic()
-        endpoint = (os.environ.get('FRIDAY_GEOCODER_URL') or os.environ.get('AETHER_GEOCODER_URL') or 'https://nominatim.openstreetmap.org/search')
+        endpoint = (os.environ.get('FRIDAY_GEOCODER_URL') or 'https://nominatim.openstreetmap.org/search')
         request = Request(endpoint + '?' + urlencode({'q':place, 'format':'jsonv2', 'limit':5, 'accept-language':'tr'}),
             headers={'User-Agent':'FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/FRIDAY)'})
         with urlopen(request, timeout=12) as response:
@@ -90,30 +96,73 @@ def find(place):
     return saved_place(place) or search(place)
 
 
+HOME = {'name': 'Kıbrıs', 'lat': 35.17, 'lon': 33.36, 'zoom': 8}
+
+
+def _live(action, parameters, player):
+    """Earthquakes, aircraft and events: switched on on the globe and told in words."""
+    from core import world_live as live
+    asked = str(parameters.get('place') or '').strip()
+    spot = None
+    if asked:
+        found = find(asked)
+        if not found:
+            return f"'{asked}' haritada bulunamadı; ülkeyi de söyle."
+        spot = found[0]
+    show = getattr(player, 'show_world_layer', None)
+    if action == 'quakes':
+        rows = live.quakes()
+        if spot:
+            rows = live.near(rows, spot['lat'], spot['lon'], 500)
+        said = live.quakes_told(rows, spot['name'].split(',')[0] if spot else '')
+    elif action == 'planes':
+        spot = spot or HOME
+        said = live.planes_told(live.near(live.planes(spot['lat'], spot['lon']), spot['lat'], spot['lon'], 460), spot['name'].split(',')[0])
+    else:
+        rows = live.events()
+        if spot:
+            rows = live.near(rows, spot['lat'], spot['lon'], 1500)
+        kinds = {}
+        for r in rows:
+            kinds[r['lines'][0]] = kinds.get(r['lines'][0], 0) + 1
+        said = ('Şu an süren: ' + ', '.join(f'{n} {k.lower()}' for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:5]) + '.') if rows else 'Orada süren bir doğa olayı görünmüyor.'
+    if callable(show):
+        show(action, spot)
+        said += '\nDünya ekranında da gösterildi. Kısaca söyle, listeyi okuma.'
+    return said
+
+
 def run(parameters, player=None, session_memory=None):
-    action = parameters.get('action')
+    parameters = parameters or {}
+    action = str(parameters.get('action') or '').strip().lower()
     if action == 'route' or (parameters.get('origin') and parameters.get('destination')):
         from plugins import _map_route
         return _map_route.start(parameters, player)
-    if action in ('open', 'close'):
+    if action in ('open', 'close', 'clear'):
         show = getattr(player, 'show_world_map', None)
         if not callable(show):
-            return 'Dünya Haritası için FRIDAY arayüzü açık olmalı.'
+            return 'Dünya için FRIDAY arayüzü açık olmalı.'
+        if action == 'clear':
+            player.show_world_layer('clear', None)
+            return 'Haritayı temizledim.'
         show(action == 'open')
-        return 'Dünya Haritası açılıyor.' if action == 'open' else 'Harita kapatılıyor.'
-    place = str(parameters.get('place', '')).strip()
-    if not place or len(place)>500:
-        return 'Haritada açılacak yerin adını söyle.'
-    if player is None or not callable(getattr(player, 'show_map_places', None)):
-        return 'Normal harita için FRIDAY arayüzü açık olmalı.'
-    def work():
+        return 'Dünya açılıyor.' if action == 'open' else 'Dünya kapatılıyor.'
+    if action in ('quakes', 'planes', 'events'):
         try:
-            results = find(place)
-            if results:
-                player.show_map_places(results)
-            else:
-                player.write_log('HARİTA: Yer bulunamadı. Şehir veya ülkeyi de belirt.')
-        except Exception:
-            player.write_log('HARİTA: Yer arama servisine ulaşılamadı. Mevcut harita korundu; tekrar dene.')
-    threading.Thread(target=work, daemon=True, name='friday-map-search').start()
-    return 'Yer normal haritada aranıyor; birden fazla eşleşme varsa seçim gösterilecek.'
+            return _live(action, parameters, player)
+        except Exception as exc:
+            return f'status=failed Canlı veriye ulaşılamadı ({type(exc).__name__}). Birazdan yeniden dene.'
+    place = str(parameters.get('place') or '').strip()
+    if not place or len(place) > 500:
+        return 'Haritada açılacak yerin adını söyle.'
+    if not callable(getattr(player, 'show_map_places', None)):
+        return 'Dünya için FRIDAY arayüzü açık olmalı.'
+    try:
+        results = find(place)
+    except Exception as exc:
+        return f'status=failed Yer arama servisine ulaşılamadı ({type(exc).__name__}). Birazdan yeniden dene.'
+    if not results:
+        return f"'{place}' bulunamadı; şehri ya da ülkeyi de söyle."
+    player.show_map_places(results[:1])
+    others = [r['name'] for r in results[1:3]]
+    return f"{results[0]['name']} dünya ekranında açıldı." + (f" Aynı adla başka yerler de var: {'; '.join(others)}. Yanlışsa hangisi olduğunu sor." if others else '')

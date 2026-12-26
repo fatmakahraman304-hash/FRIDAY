@@ -1,25 +1,16 @@
 """ui.py — the entry point to the HUD.
 
-The implementation lives in the gui/ package. This file keeps
-FridayUI — the object main.py builds and every plugin receives as `player` —
-and re-exports every name ui.py has ever defined, so `from ui import X`
-written against an older version still finds X here.
+The implementation lives in the gui/ package; this file holds FridayUI, the
+object main.py builds and every plugin receives as `player`.
 """
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
-import math
 import os
-import platform
-import random
-import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
-import psutil
 
 # Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
@@ -27,22 +18,7 @@ os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 from PyQt6.QtCore import QCoreApplication, Qt, QTimer
 from PyQt6.QtWidgets import QApplication
 
-from gui import hud as _gui_hud
-from gui import metrics as _gui_metrics
-from gui import overlays as _gui_overlays
-from gui import providers_panel as _gui_providers_panel
-from gui import theme as _gui_theme
-from gui import widgets as _gui_widgets
-from gui import window as _gui_window
 from gui.window import MainWindow
-
-# Compatibility: every top-level name the old single-file ui.py had.
-for _mod in (_gui_theme, _gui_metrics, _gui_hud, _gui_widgets, _gui_overlays,
-             _gui_providers_panel, _gui_window):
-    for _name, _value in vars(_mod).items():
-        if not _name.startswith("__") and _name not in globals():
-            globals()[_name] = _value
-del _mod, _name, _value
 
 
 class _RootShim:
@@ -101,18 +77,6 @@ def _apply_ui_scale() -> None:
 
 class FridayUI:
     def __init__(self, face_path: str, size=None):
-        # Kullanıcının isteğiyle kaldırılan DeepSeek anahtarı ve eski seçimi
-        # yerel config dosyasından temizlenir; NVIDIA/Gemini ayarları korunur.
-        try:
-            from memory.config_manager import purge_deepseek_settings
-            purge_deepseek_settings()
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:
-            from memory.config_manager import purge_abacus_settings
-            purge_abacus_settings()
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)
         _apply_ui_scale()
         if QApplication.instance() is None:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -169,14 +133,6 @@ class FridayUI:
     @on_text_command.setter
     def on_text_command(self, cb):
         self._win.on_text_command = cb
-
-    @property
-    def on_remote_clicked(self):
-        return self._win.on_remote_clicked
-
-    @on_remote_clicked.setter
-    def on_remote_clicked(self, cb):
-        self._win.on_remote_clicked = cb
 
     @property
     def on_interrupt(self):
@@ -295,14 +251,11 @@ class FridayUI:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
-    def notify_phone_connected(self) -> None:
-        self._win.notify_phone_connected()
-
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
 
-    def set_engine_status(self, phase: str, mode: str) -> None:
-        self._win._engine_status_sig.emit(phase, mode)
+    def set_engine_status(self, phase: str) -> None:
+        self._win._engine_status_sig.emit(phase)
 
     def set_caption(self, text: str) -> None:
         """What FRIDAY is saying, shown beside the core while she says it. Any thread: a plain store, read at the next frame."""
@@ -353,14 +306,6 @@ class FridayUI:
     def research_scan(self, subject: str, book: bool):
         self._win._scan_research_sig.emit(subject, book)
 
-    def show_camera_scan(self, jpeg: bytes, report: dict):
-        self._win._scan_result_sig.emit(jpeg, report)
-
-    def show_chess(self, opened: bool = True) -> None:
-        """Thread-safe: open (or close) the chess board. The game itself is
-        core.chess_game.get_game(), safe to use from any thread."""
-        self._win._chess_sig.emit(bool(opened))
-
     def show_control_center(self, opened: bool = True) -> None:
         """Thread-safe: open (or close) the Control Centre — FRIDAY's network
         of capabilities and the live activity feed."""
@@ -383,10 +328,6 @@ class FridayUI:
         """Thread-safe: open the SİSTEM DENETİMİ page; run=True starts the full audit."""
         self._win._audit_sig.emit(bool(run))
 
-    def show_prototype(self, html: str) -> None:
-        """Queue an offline HTML preview on the UI thread."""
-        self._win._prototype_sig.emit(html)
-
     def show_world_map(self, visible: bool) -> None:
         """Thread-safe: show the native world map or close it."""
         self._win._world_map_sig.emit(visible)
@@ -398,19 +339,6 @@ class FridayUI:
         if not request["event"].wait(1.0):
             return {"status":"unverified","reason":"Qt işlem sonucu zamanında alınamadı."}
         return request["result"]
-
-    def show_holo_object(self, text: str) -> dict:
-        return self.holo_desk_command({"mode":"object","text":text})
-
-
-    def show_ar(self, payload: dict) -> None:
-        """Thread-safe: AR HUD — hologram pages over the live camera (gui/ar_view.py)."""
-        if isinstance(payload, dict):
-            self._win._ar_sig.emit(dict(payload))
-
-    def ar_command(self, command: str) -> None:
-        """Thread-safe: "next", "prev" or "close" for the AR HUD."""
-        self._win._ar_cmd_sig.emit(str(command))
 
     @property
     def skydive_toggle(self):
@@ -483,16 +411,6 @@ class FridayUI:
         """Thread-safe: clear any quiz currently on the board."""
         self._win._quiz_hide_sig.emit()
 
-    def show_review(self, title: str, summary: str, findings, unclear=None) -> None:
-        """Thread-safe: lay a document review into the panel below the HUD.
-
-        `findings` is a list of {heading, detail, severity, quote, suggestion};
-        severity is one of 'serious' / 'caution' / 'note' and decides colour and
-        order here, so the caller supplies no styling of its own.
-        """
-        self._win._review_sig.emit(str(title or ""), str(summary or ""),
-                                   list(findings or []), list(unclear or []))
-
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
         self._win._ready = False
@@ -519,11 +437,16 @@ class FridayUI:
         self._win._video_open_sig.emit(str(source or ""), str(title or ""),
                                        bool(muted), str(audio_source or ""))
 
-    def show_route_choices(self, choices: dict) -> None:
-        self._win._route_choices_sig.emit(choices)
+    def show_route(self, found: dict) -> None:
+        """Thread-safe: draws the way between two places on the globe."""
+        self._win._route_result_sig.emit(found)
+
+    def show_world_layer(self, name: str, spot: dict | None = None) -> None:
+        """Thread-safe: earthquakes ("quakes"), aircraft ("planes") or "events" on the globe; "clear" takes everything off."""
+        self._win._world_layer_sig.emit(name, spot)
 
     def show_map_places(self, places: list) -> None:
-        """Thread-safe delivery of geocoding results to the native street map."""
+        """Thread-safe delivery of geocoding results to the globe."""
         self._win._map_places_sig.emit(places)
 
     def show_image(self, path: str, title: str = "") -> None:
@@ -582,14 +505,6 @@ class FridayUI:
     @property
     def assistant_name(self) -> str:
         return self._win._assistant_name
-
-    def start_speaking(self):
-        self.set_state("SPEAKING")
-
-    def stop_speaking(self):
-        if not self.muted:
-            self.set_state("LISTENING")
-
 
 # Compatibility with installed third-party plugins.
 def __getattr__(name):

@@ -10,7 +10,7 @@ from core import trials
 
 ROOT = Path(__file__).resolve().parent.parent
 # nothing to try without the thing itself: an account, a program, a shipped file — said as such in the audit
-ONLY_CONNECTED = {"Telefonda su terazisi", "Cihaz hesabı", "Tuya / Smart Life", "AutoCAD programı", "Photoshop programı", "Blender programı"}
+ONLY_CONNECTED = {"Telefonda su terazisi", "Cihaz hesabı", "AutoCAD programı", "Photoshop programı", "Blender programı"}
 
 
 class Catalog(unittest.TestCase):
@@ -80,7 +80,7 @@ class Closed(unittest.TestCase):
         self.assertEqual(re.findall(r"\S+", out), ["closed", "closed"])
 
     def test_a_dead_run_is_a_failure_not_silence(self):
-        with mock.patch.object(trials.subprocess, "run", side_effect=OSError("pythonw yok")):
+        with mock.patch("core.audit_mode.child", side_effect=OSError("pythonw yok")):
             got = trials.run(["todo"])
         self.assertFalse(got["*"]["ok"])
         self.assertIn("pythonw yok", got["*"]["detail"])

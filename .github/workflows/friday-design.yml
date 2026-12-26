@@ -2,10 +2,10 @@ name: FRIDAY identity and cross-device design acceptance
 on:
   push:
     branches: [main]
-    paths: ["web/**", "dashboard/**", "gui/**", "core/identity.py", "memory/continuity.py", "tests/test_friday_identity.py", "tools/verify_friday_interfaces.py", ".github/workflows/friday-design.yml"]
+    paths: ["web/**", "gui/**", "core/identity.py", "memory/continuity.py", "tests/test_friday_identity.py", "tools/verify_friday_interfaces.py", ".github/workflows/friday-design.yml"]
   workflow_dispatch:
   pull_request:
-    paths: ["web/**", "dashboard/**", "gui/**", "core/identity.py", "memory/continuity.py", "tests/test_friday_identity.py", "tools/verify_friday_interfaces.py", ".github/workflows/friday-design.yml"]
+    paths: ["web/**", "gui/**", "core/identity.py", "memory/continuity.py", "tests/test_friday_identity.py", "tools/verify_friday_interfaces.py", ".github/workflows/friday-design.yml"]
 permissions:
   contents: read
 jobs:

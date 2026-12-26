@@ -89,22 +89,10 @@
     .ag .x { background: none; border: 1px solid var(--line2); color: var(--text); border-radius: 9px; padding: 4px 10px; cursor: pointer; }
     /* Explicit 8 x 8 tracks: font metrics and iOS button minimums cannot
        stretch individual squares or spill a piece into its neighbour. */
-    .board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr));
              width: min(100%, 520px); aspect-ratio: 1 / 1; margin: 6px auto 0; border: 1px solid var(--line2); border-radius: 8px;
              overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
-    .board > .ch-square { display: grid; place-items: center; position: relative; width: 100%; height: 100%;
              min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; font-size: 0; line-height: 0;
              -webkit-appearance: none; appearance: none; cursor: pointer; overflow: hidden; touch-action: manipulation; }
-    .board .l { background: #e9cfa6; } .board .d { background: #a8743f; }
-    .board .ch-piece { display: block; width: 80%; height: 80%; max-width: 100%; max-height: 100%; pointer-events: none; }
-    .board .ch-piece.white { --piece-fill: #fff8ea; --piece-stroke: #332e2a; --piece-detail: #777066; }
-    .board .ch-piece.black { --piece-fill: #222; --piece-stroke: #080808; --piece-detail: #989898; }
-    .board > .ch-square:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; z-index: 1; }
-    .board .sel { box-shadow: inset 0 0 0 4px var(--pri); } .board .last { box-shadow: inset 0 0 0 3px rgba(255,200,60,.85); }
-    .board .tgt::after { content: ""; width: 26%; height: 26%; border-radius: 50%; background: rgba(20,20,20,.35); position: absolute; pointer-events: none; }
-    .board .hint { box-shadow: inset 0 0 0 4px #5ef0a8; }
-    .coach { margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(94,240,168,.08); border: 1px solid rgba(94,240,168,.3); font-size: 14px; }
-    #s-chess select { background: var(--card); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; padding: 9px; }
     .thumbs { display: flex; gap: 8px; margin-top: 10px; } .thumbs img { width: 30%; border-radius: 10px; border: 1px solid var(--line2); }
     .falout { margin-top: 12px; white-space: pre-line; line-height: 1.6; font-size: 15px; }
     .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 280px; margin: 8px auto 0; }
@@ -212,7 +200,6 @@
         <button class="chip" id="t-site" type="button">📐 Şantiye</button>
         <button class="chip" id="t-plan" type="button">🗓️ Planım</button>
         <button class="chip" id="t-remote" type="button">📽️ Kumanda</button>
-        <button class="chip" id="t-chess" type="button">♟️ Satranç</button>
         <button class="chip" id="t-fal" type="button">☕ Fal</button>
         <button class="chip" id="t-update" type="button">⬆ Güncelle</button>
       </div>
@@ -300,20 +287,6 @@
     </div>
   </section>
 
-  <section class="sheet" id="s-chess" hidden>
-    <h2>SATRANÇ <button class="ib" data-close type="button">✕</button></h2>
-    <p id="ch-status">Hamle için taşa, sonra gideceği kareye dokun — ya da sesle söyle ("at f3").</p>
-    <div class="board" id="ch-board"></div>
-    <p id="ch-coach" class="coach" hidden></p>
-    <div class="row" style="margin-top:10px;flex-wrap:wrap">
-      <button class="btn pri" id="ch-new" type="button">Yeni oyun</button>
-      <select id="ch-level"><option value="kolay">Kolay</option><option value="orta" selected>Orta</option><option value="zor">Zor</option></select>
-      <select id="ch-color"><option value="white">Beyaz</option><option value="black">Siyah</option></select>
-      <button class="btn" id="ch-undo" type="button">Geri al</button><button class="btn" id="ch-hint" type="button">💡 İpucu</button>
-      <button class="btn" id="ch-teach" type="button">🎓 Öğret: kapalı</button>
-    </div>
-  </section>
-
   <section class="sheet" id="s-fal" hidden>
     <h2>KAHVE FALI <button class="ib" data-close type="button">✕</button></h2>
     <p>Fincanı tabağa kapat, soğuyunca aç; fincanın içinin ve tabağın fotoğrafını çek (1–3 fotoğraf). <small>(Eğlence içindir.)</small></p>
@@ -375,7 +348,6 @@
   </section>
 
   <script src="reactor.js"></script>
-  <script src="chess.js"></script>
   <script src="devkit.js"></script>
   <script src="relay.js"></script>
   <script src="setup_link.js"></script>

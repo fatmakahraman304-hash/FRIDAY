@@ -2,7 +2,7 @@ name: FRIDAY source release candidate acceptance
 on:
   push:
     branches: [main]
-    paths: ["tools/update_prepared_install.py", "tests/test_prepared_update.py", "tests/test_package_first_update.py", "tests/test_friday_update_restart_state.py", "core/restart_manager.py", "FRIDAY_BASLAT.cmd", "requirements.txt", "tools/release_package.py", "tools/measure_window_startup.py", "tests/test_release_package.py", "tests/test_installer_results.py", "core/installer.py", "core/app_updater.py", "docs/nihai-kabul-2026-11-25.md", ".github/workflows/release-acceptance.yml"]
+    paths: ["tools/update_prepared_install.py", "tests/test_prepared_update.py", "tests/test_package_first_update.py", "tests/test_friday_update_restart_state.py", "core/restart_manager.py", "FRIDAY_BASLAT.cmd", "requirements.txt", "tools/release_package.py", "tools/measure_window_startup.py", "tests/test_release_package.py", "core/installer.py", "core/app_updater.py", ".github/workflows/release-acceptance.yml"]
   workflow_dispatch:
   pull_request:
     paths:
@@ -16,10 +16,8 @@ on:
       - "tools/release_package.py"
       - "tools/measure_window_startup.py"
       - "tests/test_release_package.py"
-      - "tests/test_installer_results.py"
       - "core/installer.py"
       - "core/app_updater.py"
-      - "docs/nihai-kabul-2026-11-25.md"
       - ".github/workflows/release-acceptance.yml"
 permissions:
   contents: read
@@ -35,7 +33,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Archive isolation and install failure regressions
-        run: python -m unittest -v tests.test_release_package tests.test_installer_results tests.test_package_first_update
+        run: python -m unittest -v tests.test_release_package tests.test_package_first_update
       - name: Build twice from the exact committed tree and verify
         shell: python
         run: |
@@ -107,7 +105,7 @@ jobs:
                   browser.close()
           '''
           subprocess.run([r'.venv\Scripts\python.exe', '-c', probe], check=True)
-          subprocess.run([r'.venv\Scripts\python.exe', '-m', 'unittest', '-v', 'tests.test_installer_results', 'tests.test_updated_hud', 'tests.test_startup_guard', 'tests.test_restart_app'], check=True)
+          subprocess.run([r'.venv\Scripts\python.exe', '-m', 'unittest', '-v', 'tests.test_updated_hud', 'tests.test_startup_guard', 'tests.test_restart_app'], check=True)
       - name: Record actual installed dependency versions and license texts
         run: .\build\installed\.venv\Scripts\python.exe tools/release_package.py inventory --out build/dependency-inventory
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

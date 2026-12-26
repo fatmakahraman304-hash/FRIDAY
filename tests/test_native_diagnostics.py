@@ -121,18 +121,6 @@ class NativeDiagnosticsTests(unittest.TestCase):
             local = TaskTools(Path(directory), ["system_snapshot", "notes"], log=lambda _: None)
             self.assertIn("system_snapshot", [x["name"] for x in local.declarations()])
 
-    def test_cloud_does_not_confuse_server_hardware_with_users_computer(self):
-        from core import cloud
-        runtime = cloud.Runtime.__new__(cloud.Runtime)
-        runtime.tasks = Mock()
-        runtime.tasks.store.workdir.return_value = Path("task")
-        runtime.toolbox = Mock()
-        runtime.log = Mock()
-        profile = Mock(mode="", tools=["system_snapshot", "notes"])
-        with patch.object(cloud, "cloud_task_tools") as build:
-            runtime._task_tools({"id": "x"}, profile)
-        self.assertEqual(build.call_args.args[1], ["notes"])
-
     def test_real_process_samples_and_local_display(self):
         rows = native.process_memory()
         self.assertTrue(rows)

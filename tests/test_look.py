@@ -7,13 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OneLook(unittest.TestCase):
-    def test_shared_files_are_identical_copies(self):
-        for name in ("stark.js", "reactor.js", "friday-theme.css", "denetim.html", "face.webp", "eye.webp"):
-            self.assertEqual((ROOT / "web" / name).read_bytes(),
-                             (ROOT / "dashboard/static" / name).read_bytes(), name)
-
     def test_old_designs_are_gone(self):
-        for name in ("web/index.html", "web/stark.js", "web/app.js", "dashboard/static/app.html", "dashboard/static/tv.html", "web/sw.js",
+        for name in ("web/index.html", "web/stark.js", "web/app.js", "web/sw.js",
                      "web/friday-theme.css", "gui/theme.py", "gui/window.py", "web/manifest.webmanifest", "web/icon.svg"):
             text = (ROOT / name).read_text(encoding="utf-8").lower()
             for old in ("rose.js", "#ff4fa3", "#14091f", "#35d4ff", "53,212,255", "arc-mavi", "gece-moru"):
@@ -21,13 +16,9 @@ class OneLook(unittest.TestCase):
 
     def test_shell_and_selftest_are_loaded_and_cached(self):
         self.assertIn('<script src="stark.js"></script>', (ROOT / "web/index.html").read_text(encoding="utf-8"))
-        self.assertIn('<script src="/assets/stark.js"></script>', (ROOT / "dashboard/static/app.html").read_text(encoding="utf-8"))
         sw = (ROOT / "web/sw.js").read_text(encoding="utf-8")
         self.assertIn("'stark'", sw)
         self.assertIn("'denetim.html'", sw)
-        server = (ROOT / "dashboard/server.py").read_text(encoding="utf-8")
-        for part in ('"stark.js"', '"denetim.html"', '@app.post("/api/selftest")', "feature_checks.run_check"):
-            self.assertIn(part, server)
 
     def test_selftest_page_covers_every_module_and_view(self):
         page = (ROOT / "web/denetim.html").read_text(encoding="utf-8")

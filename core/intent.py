@@ -96,7 +96,6 @@ def _conditional(word: str) -> bool:
                 return True
     return False
 
-_SOFT = r"(?:sana|sene|sanaya|iver(?:sene)?|iver|uver(?:sene)?|iverin|in|un|yin|yun|iniz|unuz|yiniz|yunuz)"
 _ORDER_FORM = re.compile(r"^\w{2,}?(?:(?<=[a-z]{2})(?:sana|sene)|[iu]ver(?:sene|sen|in)?|(?:y?[ae]lim))$")
 _NEED = re.compile(r"\b(\w+m[ae]n(i|iz|izi)?|\w+m[ae]n[iu]) (lazim|gerek|gerekiyor|istiyorum|rica ediyorum|isterim)\b"
                    r"|\b(istiyorum|isterim|lazim|olsun|olmasin|kalsin|dursun|gitsin|yapilsin|acilsin|kapansin|baslasin)\b")
@@ -378,8 +377,8 @@ _LOOKS = {
     "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
     "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
-    "dev_agent": {"status", "open"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
-    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*", "core_modes": "*", "thinking_studio": {"resolve"},
+    "dev_agent": {"status", "open"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"},
+    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
 }
 _LOOK_OPS = {"", "list", "top", "read", "status"}
 _APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")

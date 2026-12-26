@@ -24,14 +24,14 @@ PLUGIN = {
         "updates FRIDAY on every device at once (phones, tablets, TVs, watches reload, other "
         "computers press GÜNCELLE, then this one); action='encrypt' encrypts the shared memory on the device "
         "('ortak hafızayı şifrele'); action='recovery' shows the recovery code on screen "
-        "('kurtarma kodunu göster'); action='revoke_panel' cuts every phone, tablet and TV off this computer's phone panel at once ('telefonumu kaybettim', 'panelden herkesi çıkar'); action='restore' reconnects with the code the user copied to the clipboard — never ask for or repeat the code itself. Trigger phrases: "
+        "('kurtarma kodunu göster'); action='restore' reconnects with the code the user copied to the clipboard — never ask for or repeat the code itself. Trigger phrases: "
         "'FRIDAY'ı telefona/tablete/televizyona kur', 'her cihazda çalışsın', 'kurulum linki', "
         "'bütün cihazları güncelle'; remove_devices for 'şu cihazı kaldır', 'eski cihazları temizle'."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices | encrypt | recovery | restore | revoke_panel"},
+            "action": {"type": "STRING", "description": "setup | link | status | update_all | remove_devices | encrypt | recovery | restore"},
             "devices": {"type": "ARRAY", "items": {"type": "STRING"},
                         "description": "For remove_devices: device names, kinds or ids. Empty = every device that is not connected now."},
             "github_token": {"type": "STRING",
@@ -116,14 +116,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                         "bu bilgisayar da güncelleniyor.")
             return ("Ortak hafıza kurulu olmadığı için sadece bu bilgisayarı güncelliyorum. "
                     "Telefon ve TV'de ⬆ Güncelle'ye basabilirsin.")
-
-        if action in ("revoke_panel", "revoke"):
-            from dashboard import server as panel
-            if panel.ACTIVE is None:
-                return "Telefon paneli açık değil; iptal edilecek bağlantı yok."
-            got = panel.ACTIVE.revoke_all_from_here()
-            return (f"Telefon panelindeki bütün bağlantıları kestim: {got['revoked']} kayıtlı cihaz, "
-                    f"{got['screens_ended']} ekran. Yeniden bağlanmak için karekodu tekrar okutmaları gerekir.")
 
         if action in ("remove_devices", "remove", "remove_device"):
             names = (parameters or {}).get("devices") or []

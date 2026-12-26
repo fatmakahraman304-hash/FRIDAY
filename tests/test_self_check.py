@@ -21,7 +21,7 @@ class SelfCheck(unittest.TestCase):
     def test_alternate_model_without_gemini_key(self):
         with patch("memory.config_manager.get_gemini_key", return_value=""), \
              patch.dict("os.environ", {"GEMINI_API_KEY": ""}), \
-             patch("memory.config_manager.get_sidecar_provider", return_value="local"), \
+             patch("core.brains.specs", return_value=["x"]), \
              patch("core.gemini.text", side_effect=[" OK ", "not ok"]):
             self.assertEqual(sc.check_model()[0], sc.OK)
             self.assertEqual(sc.check_model()[0], sc.FAIL)

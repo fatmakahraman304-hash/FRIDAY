@@ -148,8 +148,6 @@ TOOL = {
         "run_now = do it now (by id or name); quiet_hours = 'HH:MM-HH:MM' when unprompted routines stay silent "
         "(empty turns it off). For a one-off reminder at a date and time, the reminder tool also "
         "shows a system notification."),
-    "brief": "Scheduled and automatic routines: add, list, update, remove, run_now, quiet_hours.",
-    "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {

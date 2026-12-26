@@ -98,7 +98,6 @@ def _atomic_config(path, data):
 
 
 def _write_config(data: dict) -> None:
-    data = _purged_abacus_data(data)
     ensure_config_dir()
     previous = None
     if CONFIG_FILE.exists():
@@ -114,7 +113,7 @@ def _write_config(data: dict) -> None:
             previous = dict(previous, **{_storage.MARKER: dict(_storage.POLICY)})
     with _staged_config(CONFIG_FILE, data) as temporary:
         if isinstance(previous, dict):
-            _atomic_config(_backup_file(), _purged_abacus_data(previous))
+            _atomic_config(_backup_file(), previous)
         _replace_config(temporary, CONFIG_FILE)
 
 
@@ -217,8 +216,6 @@ def save_api_keys(gemini_api_key: str) -> None:
     data = _read_for_write()
 
     data["gemini_api_key"] = gemini_api_key.strip()
-    if data["gemini_api_key"]:
-        data.pop("local_only", None)     # a key given is a choice to use Gemini again
     _write_config(data)
 
 def normalized_assistant_name(value):
@@ -226,7 +223,6 @@ def normalized_assistant_name(value):
     return "FRIDAY"
 
 def _normalize_identity(data):
-    data = _purged_abacus_data(data) if isinstance(data, dict) else {}
     if isinstance(data, dict) and "assistant_name" in data:
         data["assistant_name"] = normalized_assistant_name(data["assistant_name"])
     return data if isinstance(data, dict) else {}
@@ -287,7 +283,6 @@ def get_user_name() -> str:
 # Only two voices exist: FRIDAY's own (Aoede) and JARVIS's own (Charon). The
 # user asked for every other voice — and their own recorded voice — to go.
 AVAILABLE_VOICES = ["Aoede", "Charon"]
-VOICE_LABELS     = {"Aoede": "FRIDAY", "Charon": "JARVIS"}
 DEFAULT_VOICE    = "Aoede"
 FRIDAY_VOICE     = "Aoede"
 JARVIS_VOICE     = "Charon"
@@ -625,415 +620,36 @@ def save_plugin_enabled(plugin_name: str, enabled: bool) -> None:
     data["plugins_enabled"] = plugins_cfg
     _write_config(data)
 
-# ── Providers: local STT/LLM/TTS and non-Gemini APIs ─────────────────────────
-# Stored here rather than in a file of their own, for the same reason plugin
-# settings are: one config to back up, one already in .gitignore, one place a
-# user knows to look.
-#
-# The important property is what happens when nobody has configured anything.
-# `get_provider_mode()` returns "gemini" on a config that has never heard of
-# providers, and every caller checks that BEFORE importing the providers
-# package — so an ordinary install never executes a line of it. This is the
-# whole basis of the claim that the folder costs nothing when unused.
-PROVIDER_MODE_GEMINI = "gemini"      # the conversation runs on the Live API
-PROVIDER_MODE_PIPELINE = "pipeline"  # STT -> LLM -> TTS, assembled from providers
-PROVIDER_MODE_REALTIME = "realtime"  # explicit OpenAI cloud voice preview
-
-
-def _upgrade_ids(block: dict) -> dict:
-    """Give every catalog service its own id and its own stored settings.
-
-    One provider serves Ollama, OpenAI, MiniMax and a dozen more, and they used
-    to share ONE block of settings under "openai_compat" — so the fallback and
-    ② THINKING could not be two different services, picking one overwrote the
-    other's address, and an API key typed for MiniMax was sent to OpenAI after
-    a switch. Each service is now "<provider>@<entry>", e.g.
-    "openai_compat@minimax", with settings of its own.
-
-    An older config is converted as it is read, not by a migration step: the
-    shared block moves to the service its "catalog" key names (its key belonged
-    to that service and nothing else), and every reference to it follows.
-    Writing the providers block back persists it; until then nothing on disk
-    changes."""
-    creds = block.get("creds")
-    if not isinstance(creds, dict):
-        return block
-    creds = dict(creds)
-    moved: dict = {}
-    for pid, cfg in list(creds.items()):
-        if "@" in pid or not isinstance(cfg, dict):
-            continue
-        eid = str(cfg.get("catalog") or "").strip()
-        if not eid:
-            continue
-        new = f"{pid}@{eid}"
-        creds.setdefault(new, dict(cfg))
-        del creds[pid]
-        moved[pid] = new
-    if not moved:
-        return block
-    block = dict(block)
-    block["creds"] = creds
-    pipe = block.get("pipeline")
-    if isinstance(pipe, dict):
-        block["pipeline"] = {k: moved.get(v, v) for k, v in pipe.items()}
-    for key in ("sidecar", "coding"):
-        if block.get(key) in moved:
-            block[key] = moved[block[key]]
-    return block
-
-
-def _without_deepseek(block: dict) -> dict:
-    """Eski DeepSeek ayarları hiçbir aktif sağlayıcıya yönlenmesin.
-
-    Yalnızca DeepSeek servislerini, bağlantılarını ve seçili model id'lerini
-    ayıklar. Diğer sağlayıcıların gizli anahtarlarını ve tercihlerini korur.
-    Kayda yazma işlemleri sırasında da bu filtre uygulanır.
-    """
-    block = dict(block or {})
-    creds = block.get("creds")
-    if not isinstance(creds, dict):
-        creds = {}
-
-    def old_service(pid, settings=None) -> bool:
-        pid = str(pid or "").casefold()
-        if "deepseek" in pid:
-            return True
-        if not isinstance(settings, dict):
-            return False
-        return (str(settings.get("catalog") or "").casefold() == "deepseek"
-                or "api.deepseek.com" in str(settings.get("base_url") or "").casefold())
-
-    removed = {pid for pid, values in creds.items() if old_service(pid, values)}
-    block["creds"] = {pid: values for pid, values in creds.items() if pid not in removed}
-    for key in ("sidecar", "coding"):
-        if block.get(key) in removed or old_service(block.get(key)):
-            block[key] = ""
-    pipe = block.get("pipeline")
-    if isinstance(pipe, dict):
-        updated = dict(pipe)
-        for slot, value in updated.items():
-            if value in removed or old_service(value):
-                updated[slot] = ""
-                if slot == "llm" and block.get("mode") != PROVIDER_MODE_REALTIME:
-                    block["mode"] = PROVIDER_MODE_GEMINI
-        block["pipeline"] = updated
-    return block
-
-
-
-def _purged_deepseek_data(data: dict) -> dict:
-    """Yalnızca kaldırılan sağlayıcının anahtar/ayarlarını temizle."""
-    data = dict(data or {})
-    data.pop("deepseek_api_key", None)
-    data.pop("deepseek_key", None)
-    pc = data.get("plugin_config")
-    if isinstance(pc, dict):
-        pc = dict(pc)
-        pc.pop("deepseek", None)
-        coding = pc.get("coding")
-        if isinstance(coding, dict):
-            pc["coding"] = {
-                key: value for key, value in coding.items()
-                if not str(key).casefold().startswith("deepseek")
-            }
-        data["plugin_config"] = pc
-    providers = data.get("providers")
-    if isinstance(providers, dict):
-        data["providers"] = _without_deepseek(_upgrade_ids(dict(providers)))
-    return data
-
-
-@_locked
-def purge_deepseek_settings() -> bool:
-    """FRIDAY'ın kaldırılan DeepSeek ayarlarını bir kez yerel dosyadan temizle.
-
-    Başka modellerin anahtarlarına veya uygulama ayarlarına dokunmaz.
-    Kullanıcının eski yedek dosyasında da kaldırılan anahtar kalmamasını sağlar.
-    """
-    if not CONFIG_FILE.exists():
-        return False
-    data = _read_for_write()
-    cleaned = _purged_deepseek_data(data)
-    changed = cleaned != data
-    if changed:
-        _write_config(cleaned)
-    backup = _backup_file()
-    if backup.exists():
-        try:
-            original = _storage.read_document(backup)
-            if isinstance(original, dict):
-                safe = _purged_deepseek_data(original)
-                if safe != original:
-                    _atomic_config(backup, safe)
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)  # Hatalı yedek dosyayı silmeyelim.
-    return changed
-
-
-def _without_abacus(block: dict) -> dict:
-    from core.retired_providers import is_retired_provider
-    block = dict(block or {})
-    creds = block.get("creds")
-    creds = creds if isinstance(creds, dict) else {}
-    removed = {pid for pid, values in creds.items() if is_retired_provider(pid, values)}
-    if removed:
-        block["creds"] = {pid: values for pid, values in creds.items() if pid not in removed}
-    for key in ("sidecar", "coding"):
-        if (isinstance(block.get(key), str) and block.get(key) in removed) or is_retired_provider(block.get(key)):
-            block[key] = ""
-    pipe = block.get("pipeline")
-    if isinstance(pipe, dict):
-        block["pipeline"] = {slot: "" if (isinstance(value, str) and value in removed) or is_retired_provider(value) else value
-                             for slot, value in pipe.items()}
-    return block
-
-
-def _purged_abacus_data(data: dict) -> dict:
-    from core.retired_providers import is_retired_provider
-    data = dict(data or {})
-    for key in ("abacus_api_key", "abacus_key", "abacus_ai_key", "routellm_api_key", "abacus_config"):
-        data.pop(key, None)
-    pc = data.get("plugin_config")
-    if isinstance(pc, dict):
-        pc = {key: value for key, value in pc.items() if not is_retired_provider(key)}
-        coding = pc.get("coding")
-        if isinstance(coding, dict):
-            pc["coding"] = {key: value for key, value in coding.items()
-                            if not str(key).casefold().startswith(("abacus_", "routellm_"))}
-        data["plugin_config"] = pc
-    block = data.get("providers")
-    if isinstance(block, dict):
-        block = dict(block)
-        old_llm = (block.get("pipeline") or {}).get("llm") if isinstance(block.get("pipeline"), dict) else None
-        clean = _without_abacus(block)
-        if (old_llm and not (clean.get("pipeline") or {}).get("llm") and
-                data.get("gemini_api_key") and not data.get("local_only") and
-                block.get("mode") == PROVIDER_MODE_PIPELINE):
-            clean["mode"] = PROVIDER_MODE_GEMINI
-        data["providers"] = clean
-    return data
-
-
-@_locked
-def purge_abacus_settings() -> bool:
-    """Remove only retired credentials, including the last valid backup."""
-    changed = False
-    if CONFIG_FILE.exists():
-        data = _read_for_write()
-        clean = _purged_abacus_data(data)
-        if clean != data:
-            _write_config(clean)
-            changed = True
-    backup = _backup_file()
-    if backup.exists():
-        try:
-            original = _storage.read_document(backup)
-            if isinstance(original, dict):
-                clean = _purged_abacus_data(original)
-                if clean != original:
-                    _atomic_config(backup, clean)
-                    changed = True
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)  # Preserve malformed files for manual recovery, never delete them.
-    return changed
-
-
+# ── The services that think in the background (core/brains.py) ────────────────
 def get_providers() -> dict:
-    """Aktif sağlayıcılar (kaldırılan DeepSeek ayarları hariç)."""
-    val = _purged_abacus_data(load_api_keys()).get("providers")
-    if not isinstance(val, dict):
-        return {}
-    return _without_deepseek(_upgrade_ids(dict(val)))
-
-
-def get_provider_mode() -> str:
-    """Which engine holds the conversation. Defaults to Gemini Live."""
-    mode = str(get_providers().get("mode", "") or "").strip().lower()
-    return mode if mode in (PROVIDER_MODE_GEMINI, PROVIDER_MODE_PIPELINE, PROVIDER_MODE_REALTIME) \
-        else PROVIDER_MODE_GEMINI
+    val = load_api_keys().get("providers")
+    return dict(val) if isinstance(val, dict) else {}
 
 
 def get_provider_config(provider_id: str) -> dict:
-    """Stored settings for one provider — address, model, key, limits."""
+    """Stored settings of one service — key, account address, model, switched off."""
     creds = get_providers().get("creds")
     val = creds.get(provider_id) if isinstance(creds, dict) else None
     return dict(val) if isinstance(val, dict) else {}
 
 
-def get_pipeline() -> dict:
-    """Which provider fills each slot of the pipeline engine."""
-    val = get_providers().get("pipeline")
-    return dict(val) if isinstance(val, dict) else {}
-
-
-def get_sidecar_provider() -> str:
-    """The provider id used for one-shot calls when Gemini cannot answer them,
-    or '' for none.
-
-    Separate from the conversation on purpose: these are different jobs with
-    different failure modes. Gemini's Live quota and its text quota are separate
-    pools, and on the free tier it is the text pool that runs out first — which
-    kills document reading, screen reasoning and code generation while the
-    conversation carries on. Being able to point only those at another model,
-    without changing the voice at all, is the cheapest useful thing this whole
-    folder does.
-    """
-    return str(get_providers().get("sidecar", "") or "").strip()
-
-
-@_locked
-def _patch_providers(**fields) -> None:
-    p = get_providers()
-    p.update(fields)
-    _patch_config(providers=_without_deepseek(p))
-
-
-def save_provider_mode(mode: str) -> None:
-    mode = (mode or "").strip().lower()
-    _patch_providers(mode=mode if mode in (PROVIDER_MODE_GEMINI,
-                                           PROVIDER_MODE_PIPELINE, PROVIDER_MODE_REALTIME)
-                     else PROVIDER_MODE_GEMINI)
+def get_provider_order() -> list:
+    """Which service is asked first, as the user put them; [] when they never did."""
+    val = get_providers().get("order")
+    return [str(x) for x in val] if isinstance(val, list) else []
 
 
 @_locked
 def save_provider_config(provider_id: str, values: dict) -> None:
-    """Merge settings for one provider. Only the given keys are touched, so the
-    panel can save one field without reading and rewriting the rest."""
-    p = get_providers()
-    creds = p.get("creds")
-    if not isinstance(creds, dict):
-        creds = {}
+    """Merge settings of one service; the others are left alone."""
+    block = get_providers()
+    creds = dict(block["creds"]) if isinstance(block.get("creds"), dict) else {}
     cur = creds.get(provider_id)
-    cur = dict(cur) if isinstance(cur, dict) else {}
-    cur.update(values or {})
-    creds[provider_id] = cur
-    p["creds"] = creds
-    _patch_config(providers=p)
+    creds[provider_id] = {**(cur if isinstance(cur, dict) else {}), **(values or {})}
+    _patch_config(providers={"creds": creds, "order": get_provider_order()})
 
 
 @_locked
-def save_pipeline(stt: str = None, llm: str = None, tts: str = None) -> None:
-    """Set one or more pipeline slots. `None` leaves a slot alone; '' clears it."""
-    p = get_providers()
-    pipe = p.get("pipeline")
-    pipe = dict(pipe) if isinstance(pipe, dict) else {}
-    for slot, value in (("stt", stt), ("llm", llm), ("tts", tts)):
-        if value is not None:
-            pipe[slot] = str(value).strip()
-    p["pipeline"] = pipe
-    _patch_config(providers=p)
-
-
-def save_sidecar_provider(provider_id: str) -> None:
-    _patch_providers(sidecar=(provider_id or "").strip())
-
-
-def get_sidecar_first() -> bool:
-    """Whether the side-call provider is tried BEFORE Gemini rather than after.
-
-    Off by default: measured in core/gemini.py, the Gemini rungs answer a short
-    request in well under a second, and a local model on ordinary hardware does
-    not. On means something specific — 'I would rather this stayed on my
-    machine, and I accept it being slower' — so it is a choice someone makes,
-    never a default they inherit.
-    """
-    return bool(get_providers().get("sidecar_first", False))
-
-
-@_locked
-def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
-                   sidecar: str = None, sidecar_first: bool = None,
-                   coding: str = None, free_multi: bool = None) -> None:
-    """Write the whole providers block in ONE file write.
-
-    The settings panel used to call five setters in a row — one per provider's
-    credentials, then the mode, then the pipeline, then the two side-call
-    keys — and every one of them was a separate read-modify-write of
-    api_keys.json. Five reads and five writes of the same file, in sequence,
-    while the panel's own APPLY was already triggering a reconnect that makes
-    main.py write to it too. Any interleaving loses whichever key was written
-    first, and the one people noticed was the mode: set MY OWN SETUP, save,
-    reopen, and it says Gemini again.
-
-    `None` leaves a section alone; `creds` is merged per provider so a panel
-    that only edited one does not have to send the others.
-    """
-    ensure_config_dir()
-    data = _read_for_write()
-
-    block = data.get("providers")
-    block = _upgrade_ids(dict(block)) if isinstance(block, dict) else {}
-
-    if mode is not None:
-        m = str(mode).strip().lower()
-        block["mode"] = m if m in (PROVIDER_MODE_GEMINI,
-                                   PROVIDER_MODE_PIPELINE, PROVIDER_MODE_REALTIME) else PROVIDER_MODE_GEMINI
-    if pipeline is not None:
-        current = block.get("pipeline")
-        current = dict(current) if isinstance(current, dict) else {}
-        current.update({k: str(v or "").strip() for k, v in pipeline.items()})
-        block["pipeline"] = current
-    if creds is not None:
-        store = block.get("creds")
-        store = dict(store) if isinstance(store, dict) else {}
-        for pid, values in (creds or {}).items():
-            one = store.get(pid)
-            one = dict(one) if isinstance(one, dict) else {}
-            one.update(values or {})
-            store[pid] = one
-        block["creds"] = store
-    if sidecar is not None:
-        block["sidecar"] = str(sidecar or "").strip()
-    if sidecar_first is not None:
-        block["sidecar_first"] = bool(sidecar_first)
-    if coding is not None:
-        block["coding"] = str(coding or "").strip()
-
-    if free_multi is not None:
-        block["free_multi"] = bool(free_multi)
-
-    data["providers"] = _without_deepseek(block)
-    _write_config(data)
-
-
-# Voice-clone engines: they speak in a real person's recorded voice. FRIDAY speaks
-# only in her own voice (and JARVIS in his), so these are never kept in settings.
-CLONE_TTS_IDS = ("xtts",)
-CLONE_VOICE_FIELDS = ("speaker_wav", "reference_wav", "voice_sample", "clone_wav")
-
-
-@_locked
-def forget_voice_clone() -> list[str]:
-    """Remove every voice-clone engine from the settings: its stored values
-    (the path to the user's recording) and any pipeline slot it fills.
-    Returns the recording paths it pointed at, so they can be deleted."""
-    data = _read_for_write()
-    block = data.get("providers")
-    if not isinstance(block, dict):
-        return []
-    block = dict(block)
-    creds = block.get("creds") if isinstance(block.get("creds"), dict) else {}
-    creds = dict(creds)
-    clone = [pid for pid, values in creds.items()
-             if str(pid).split("@")[0] in CLONE_TTS_IDS
-             or (isinstance(values, dict) and any(k in values for k in CLONE_VOICE_FIELDS))]
-    paths = []
-    for pid in clone:
-        values = creds.pop(pid) or {}
-        if isinstance(values, dict):
-            paths += [str(values[k]) for k in CLONE_VOICE_FIELDS if values.get(k)]
-    pipe = dict(block.get("pipeline") or {}) if isinstance(block.get("pipeline"), dict) else {}
-    changed_pipe = False
-    for slot, pid in list(pipe.items()):
-        if str(pid or "").split("@")[0] in CLONE_TTS_IDS or pid in clone:
-            pipe[slot] = ""
-            changed_pipe = True
-    if not clone and not changed_pipe:
-        return []
-    block["creds"] = creds
-    if isinstance(block.get("pipeline"), dict):
-        block["pipeline"] = pipe
-    data["providers"] = block
-    _write_config(data)
-    return paths
+def save_provider_order(order: list) -> None:
+    block = get_providers()
+    _patch_config(providers={"creds": block.get("creds") or {}, "order": [str(x) for x in order]})

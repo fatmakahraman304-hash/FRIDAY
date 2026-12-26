@@ -16,7 +16,7 @@ class Parts(unittest.TestCase):
         code = ("import sys; sys.path.insert(0, 'tests'); import run_parts as r\n"
                 "f = r.find(); all_ = [u for p in r.share({u: len(t) for u, t in f.items()}, 10) for u in p]\n"
                 "whole = sum(1 for _ in r.cases(__import__('unittest').defaultTestLoader.discover('tests', top_level_dir='.')))\n"
-                "print('SAID', sorted(all_) == sorted(f), whole == sum(map(len, f.values())), whole > 3000, [u for u in r.SECONDS if u not in f])")
+                "print('SAID', sorted(all_) == sorted(f), whole == sum(map(len, f.values())), whole > 2500, [u for u in r.SECONDS if u not in f])")
         out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
                              env=dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8"), timeout=300)
         self.assertIn("SAID True True True []", out.stdout, out.stderr[-2000:])

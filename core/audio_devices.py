@@ -34,8 +34,6 @@ from typing import Optional
 # it. Empty string, so an untouched install and a deliberately-default install
 # are the same thing — nothing changes for anyone who never opens the picker.
 DEFAULT_LABEL = "Sistem varsayılanı"
-DEFAULT_VALUE = ""
-
 _cache: dict[str, list[str]] | None = None
 _cache_lock = threading.Lock()
 

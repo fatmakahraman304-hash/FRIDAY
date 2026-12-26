@@ -2,7 +2,7 @@ name: FRIDAY Windows first-window comparison
 on:
   push:
     branches: [main]
-    paths: ["docs/nihai-kabul-2026-11-25.md", "main.py", "ui.py", "gui/**", "tools/measure_window_startup.py", "tests/test_startup_imports.py", ".github/workflows/startup-acceptance.yml"]
+    paths: ["main.py", "ui.py", "gui/**", "tools/measure_window_startup.py", "tests/test_startup_imports.py", ".github/workflows/startup-acceptance.yml"]
   workflow_dispatch:
     inputs:
       baseline_ref:
@@ -10,7 +10,7 @@ on:
         default: affb85e4f2a894fc9c9d8c595229b70991933932
         required: true
   pull_request:
-    paths: ["docs/nihai-kabul-2026-11-25.md", "main.py", "ui.py", "gui/**", "tools/measure_window_startup.py", "tests/test_startup_imports.py", ".github/workflows/startup-acceptance.yml"]
+    paths: ["main.py", "ui.py", "gui/**", "tools/measure_window_startup.py", "tests/test_startup_imports.py", ".github/workflows/startup-acceptance.yml"]
 permissions:
   contents: read
 jobs:

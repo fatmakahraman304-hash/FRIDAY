@@ -1,4 +1,4 @@
-"""Turning, mirroring and facing a building is exact (nihai Aşama 6): in 25 buildings every wall, door, window,
+"""Turning, mirroring and facing a building is exact: in 25 buildings every wall, door, window,
 room, tread and roof height of the turned plan is the original one moved — compared through the same Building all
 drawings and the Blender model are made from."""
 import math

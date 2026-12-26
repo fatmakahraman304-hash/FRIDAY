@@ -143,11 +143,11 @@ class Fixes(unittest.TestCase):
             self.assertLess(time.monotonic() - t0, 1)
 
     def test_freellmapi_not_installed(self):
-        from core import free_models
-        with mock.patch.object(free_models, "running_freellmapi", return_value=False), \
-             mock.patch.object(free_models, "_freellmapi_launcher", return_value=""), \
-             mock.patch.object(free_models, "_started", [0.0]):
-            self.assertEqual(free_models.start_freellmapi(), "bu bilgisayarda bulunamadı")
+        from core import freellmapi
+        with mock.patch.object(freellmapi, "running", return_value=False), \
+             mock.patch.object(freellmapi, "_launcher", return_value=""), \
+             mock.patch.object(freellmapi, "_started", [0.0]):
+            self.assertEqual(freellmapi.start(), "bu bilgisayarda bulunamadı")
 
     def test_extension_judges_a_minimised_page(self):
         js = (Path(__file__).resolve().parents[1] / "browser_bridge" / "background.js").read_text("utf-8")

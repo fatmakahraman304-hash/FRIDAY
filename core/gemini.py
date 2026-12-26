@@ -65,7 +65,6 @@ THE LADDER, MEASURED
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-from collections import deque
 import asyncio
 import json
 import re
@@ -127,19 +126,8 @@ SEARCH = "search"  # grounded search — REST only, see below
 #     `_carries_recording`.
 LIVE = "live"
 
-# A rung that means "ask a provider from providers/ instead" — a local model, or
-# another vendor's API. The id after the prefix is whatever the settings panel
-# stored, so the cooldown machinery below treats it exactly like a model name
-# and rests it on quota, absence or silence without knowing what it is.
-#
-# WHY THIS IS WORTH HAVING EVEN FOR PEOPLE WHO LIKE GEMINI
-#     Gemini's Live quota and its text quota are separate pools, and on the free
-#     tier it is the TEXT pool that runs out first. When it does, the
-#     conversation carries on while document reading, screen reasoning, code
-#     generation and every other one-shot call in the app stops working. Pointing
-#     only those at a second model — without touching the voice, the latency of
-#     the conversation, or anything the user hears — is the cheapest useful thing
-#     the providers folder does.
+# A rung that means "ask one of the user's connected services" (core/brains.py): "prov:<service>:<model>". The cooldown
+# machinery below treats it like any model name and rests it on quota, absence or silence.
 PROVIDER_PREFIX = "prov:"
 
 # Every model this key can reach, in the order to try them. A rung that runs
@@ -300,25 +288,6 @@ _cooldown: dict[str, float] = {}
 # retired model back in front of a call.
 _gone: set[str] = set()
 _cool_lock = threading.Lock()
-_recent_attempts = deque(maxlen=256)
-
-
-def model_report() -> dict:
-    """Per-rung metrics for the last 256 one-shot attempts in this process."""
-    with _cool_lock:
-        attempts = list(_recent_attempts)
-    report = {}
-    for model, elapsed, reason in attempts:
-        row = report.setdefault(model, {"attempts": 0, "errors": 0, "total_ms": 0, "last_error": ""})
-        row["attempts"] += 1
-        row["total_ms"] += elapsed
-        if reason:
-            row["errors"] += 1
-            row["last_error"] = reason
-    for row in report.values():
-        row["mean_ms"] = round(row.pop("total_ms") / row["attempts"])
-        row["error_rate"] = row["errors"] / row["attempts"]
-    return report
 
 
 def _cool(model: str, seconds: float = _COOLDOWN_SECONDS) -> None:
@@ -589,7 +558,7 @@ def _carries_recording(contents) -> bool:
                because the message matches none of the cooldown patterns and
                therefore nothing is ever learned from it.
 
-      prov:    `providers.llm_openai.parts_to_openai` turns every inline_data
+      prov:    `core.brains.to_content` turns every inline_data
                payload into an `image_url` data URI, which is right for the
                images this app actually sends and wrong for a sound file. The
                endpoint would reject it, or — worse — accept it and describe
@@ -733,61 +702,18 @@ def _live_call(contents, config, timeout_ms: int, key: str):
 # check is a stat, and it invalidates itself the moment the panel writes, so
 # nothing has to remember to tell this module that a setting changed.
 _prov_cache: tuple[float, str, bool] = (-1.0, "", False)
-_prov_lock = threading.Lock()
-
-
-def _provider_settings() -> tuple[str, bool]:
-    """(provider id or '', try it before Gemini)."""
-    global _prov_cache
-    try:
-        mtime = _KEY_FILE.stat().st_mtime
-    except OSError:
-        return "", False
-
-    with _prov_lock:
-        if _prov_cache[0] == mtime:
-            return _prov_cache[1], _prov_cache[2]
-
-    try:
-        from memory.config_manager import get_sidecar_first, get_sidecar_provider
-        pid, first = get_sidecar_provider(), get_sidecar_first()
-    except Exception:
-        pid, first = "", False
-
-    with _prov_lock:
-        _prov_cache = (mtime, pid, first)
-    return pid, first
-
-
-def _provider_rungs(tier: str) -> tuple[str, ...]:
-    """The configured side-call provider, as a ladder rung — or nothing.
-
-    SEARCH is excluded deliberately. Grounded search needs
-    `candidates[...].grounding_metadata`, which only Google's REST models
-    produce; a provider would return a confident answer with no sources behind
-    it, which is worse than saying it cannot search. The same reasoning already
-    keeps the Live rung off that ladder.
-    """
-    if tier == SEARCH:
-        return ()
-    pid, _ = _provider_settings()
-    return (PROVIDER_PREFIX + pid,) if pid else ()
-
-
-def _provider_first() -> bool:
-    return _provider_settings()[1]
-
+# ── the user's connected services on the ladder ──────────────────────────────
 
 def _to_openai_messages(contents, config) -> tuple[list[dict], Optional[float]]:
     """REST `contents` -> OpenAI `messages`, with the system instruction split
     out of the config where one was given.
 
-    Deliberately shares `providers.llm_openai.parts_to_openai` rather than
+    Deliberately shares `core.brains.to_content` rather than
     re-deriving the image shape here: there is exactly one correct way to turn
     this app's `inline_data` payloads into a data URI, and two copies of it will
     not stay the same.
     """
-    from providers.llm_openai import parts_to_openai
+    from core.brains import to_content
 
     system = ""
     temperature = None
@@ -805,54 +731,27 @@ def _to_openai_messages(contents, config) -> tuple[list[dict], Optional[float]]:
     messages: list[dict] = []
     if system:
         messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": parts_to_openai(list(items))})
+    messages.append({"role": "user", "content": to_content(list(items))})
     return messages, temperature
 
 
-def _provider_call(model: str, contents, config, timeout_ms: int, *,
-                   tier: str = FAST, coding: bool = False):
-    """One generation through a configured provider. Raises like every other
+def _provider_call(model: str, contents, config, timeout_ms: int):
+    """One generation through a connected service. Raises like every other
     rung, so the loop's error classification applies to it unchanged."""
-    from memory.config_manager import get_provider_config
-    from providers import registry
-
-    pid = model[len(PROVIDER_PREFIX):]
-    if model.startswith("prov:free:"):
-        from core import free_models
-        role = "coding" if coding else ("fast" if tier == FAST else "smart")
-        spec = next((s for s in free_models.specs(role) if free_models.rung(s) == model), None)
-        if spec is None:
-            raise RuntimeError("404 free model not configured")
-        vendor, model_id, base, secret = spec
-        pid = "openai_compat@" + vendor
-        cfg = {"base_url": base, "api_key": secret, "model": model_id,
-               "aether_auto_models": "0", "aether_allow_paid": "0"}
-    else:
-        cfg = get_provider_config(pid)
-    if pid == "openai_compat@aether" and not model.startswith("prov:free:"):
-        # The same locally stored API key is used for all workloads, without
-        # duplicating any secret or overriding the user's manual model choice.
-        # Each request gets its own config/instance: no shared .model mutation.
-        role = "coding" if coding else ("fast" if tier == FAST else "research")
-        cfg = dict(cfg, aether_role=role)
-    missing = registry.missing_fields(pid, cfg)
-    if missing:
-        raise RuntimeError(f"404 not configured: {', '.join(missing)}")
-
-    llm = registry.build(pid, cfg)
+    from core import brains
+    spec = brains.spec_of(model)
+    if spec is None:
+        raise RuntimeError("404 service not connected")
     messages, temperature = _to_openai_messages(contents, config)
-    text_out, _calls = llm.complete(
-        messages, tools=None,
-        timeout=max(MIN_TIMEOUT_MS, int(timeout_ms)) / 1000.0,
-        temperature=temperature)
+    text_out, _calls = brains.complete(spec, messages, timeout=max(MIN_TIMEOUT_MS, int(timeout_ms)) / 1000.0,
+                                       temperature=temperature)
     if not (text_out or "").strip():
         raise RuntimeError("the provider returned an empty answer")
     return _Reply(text_out)
 
 
 def call(contents, tier: str = FAST, config=None,
-         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = "", *, provider_only: bool = False):
+         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = ""):
     """Run one generation, walking the ladder until one answers.
 
     Returns the SDK's own response object, so callers that need more than the
@@ -871,56 +770,24 @@ def call(contents, tier: str = FAST, config=None,
     if ladder is None:
         ladder = (tier,) + tuple(m for m in _LADDERS[SMART] if m != tier)
 
-    # A configured provider joins the ladder — behind Gemini by default, in
-    # front of it when the user has asked for that. One config read; on an
-    # install with no provider this is an empty tuple and nothing changes.
-    rungs = _provider_rungs(tier)
-    # The user explicitly opts in to sharing text requests with the configured
-    # free-account providers. Grounded search and media retain their old path.
-    from core import free_models
-    automatic = not provider_only and tier in (FAST, SMART) and free_models.enabled()
-    if automatic:
-        role = "fast" if tier == FAST else "smart"
-        rungs = tuple(free_models.rung(s) for s in free_models.specs(role)
-                      if free_models.text_only(contents))
-        # Do not silently call a manually selected, possibly paid sidecar.
-        ladder = rungs + tuple(ladder)
-    elif rungs:
-        ladder = (rungs + tuple(ladder)) if _provider_first() \
-            else (tuple(ladder) + rungs)
-
-    # The user's frontier key (GPT-6 Astra / Claude Opus) answers the hard
-    # questions first. SMART text only: FAST decisions, images and audio stay
-    # on the models above, and an explicitly chosen provider is not overridden.
-    if tier == SMART and not provider and not provider_only:
-        try:
-            from core import frontier, free_models as _fm
-            if _fm.text_only(contents):
-                ladder = tuple(frontier.rungs()) + tuple(ladder)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-
-    # A service the caller chose for THIS job — dev_agent's coding model — goes
-    # in front of everything, because somebody picked it on purpose. The rest
-    # of the ladder stays behind it, so a service that is down still ends in an
-    # answer rather than in nothing.
-    if provider and not automatic:
-        chosen = PROVIDER_PREFIX + provider
-        rungs = (chosen,) + tuple(r for r in rungs if r != chosen)
-        ladder = (chosen,) if provider_only else (chosen,) + tuple(m for m in ladder if m != chosen)
-        if provider_only:
-            rungs = ladder
+    # The user's connected services: words go to them first, a picture only when no Gemini model answers and only to
+    # one that said it can see. Grounded search needs Google's own sources, so it never leaves Google.
+    rungs: tuple = ()
+    if tier in (FAST, SMART):
+        from core import brains
+        if brains.words_only(contents):
+            rungs = tuple(brains.rung(x) for x in brains.specs("fast" if tier == FAST else "smart"))
+            ladder = rungs + tuple(ladder)
+        else:
+            rungs = tuple(brains.rung(x) for x in brains.seeing())
+            ladder = tuple(ladder) + rungs
 
     resolved_key = key or api_key()
     if not resolved_key:
-        # A provider does not need a Gemini key. Before this, a missing key
-        # meant every one-shot call in the app failed — which is exactly the
-        # situation somebody configuring another provider is trying to leave.
-        frontier_rungs = tuple(m for m in ladder if m.startswith("frontier:"))
-        if not rungs and not frontier_rungs:
+        if not rungs:                                       # a connected service needs no Gemini key
             print("[Gemini] no Gemini API key is configured")
             return None
-        ladder = frontier_rungs + tuple(rungs)
+        ladder = rungs
 
     # A recording can only be read by the REST models. Dropping the two rungs
     # that cannot take one is not a fallback — it is declining to make a request
@@ -929,7 +796,7 @@ def call(contents, tier: str = FAST, config=None,
     # returns False for every call site that existed before it.
     if _carries_recording(contents):
         ladder = tuple(m for m in ladder
-                       if m != LIVE and not m.startswith((PROVIDER_PREFIX, "frontier:")))
+                       if m != LIVE and not m.startswith(PROVIDER_PREFIX))
         if not ladder:
             print("[Gemini] nothing on this ladder can read a recording")
             return None
@@ -937,32 +804,19 @@ def call(contents, tier: str = FAST, config=None,
     cl = None
     tried = usable_rungs(ladder)
     # Unlike the legacy last-resort ladder, never hammer a resting pool model.
-    tried = [m for m in tried if not m.startswith("prov:free:") or not _cooling(m)]
+    tried = [m for m in tried if not m.startswith(PROVIDER_PREFIX) or not _cooling(m)]
     key_refused = False
     for model in tried:
-        if key_refused and not model.startswith((PROVIDER_PREFIX, "frontier:")):
+        if key_refused and not model.startswith(PROVIDER_PREFIX):
             continue                     # same key, same answer — a provider does not use it
-        started = time.monotonic()
-        reason = ""
         try:
             if model == LIVE:
                 reply = _live_call(contents, config, timeout_ms, resolved_key)
                 if reply is not None:
                     return reply
                 raise RuntimeError("the Live turn came back empty")
-            if model.startswith("frontier:"):
-                from core import frontier
-                system = ""
-                si = getattr(config, "system_instruction", None) if config is not None else None
-                if si:
-                    system = si if isinstance(si, str) else str(getattr(si, "text", "") or si)
-                return _Reply(frontier.complete(model, contents, system,
-                                                timeout_s=max(MIN_TIMEOUT_MS, timeout_ms) / 1000.0))
             if model.startswith(PROVIDER_PREFIX):
-                return _provider_call(
-                    model, contents, config, timeout_ms, tier=tier,
-                    coding=bool(provider and provider_only and
-                                model == PROVIDER_PREFIX + provider))
+                return _provider_call(model, contents, config, timeout_ms)
             if cl is None:
                 cl = client(timeout_ms=timeout_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
@@ -973,45 +827,36 @@ def call(contents, tier: str = FAST, config=None,
                 # A blocked or cut-off turn comes back with no parts at all.
                 # Returning it ended the ladder on nothing while the next model
                 # could have answered; try that one instead.
-                reason = "empty"
                 print(f"[Gemini] {model}: empty reply — trying the next model")
                 continue
             return resp
         except Exception as e:
             msg = str(e)
             if is_key_error(msg):
-                reason = "auth"
-                if model.startswith("prov:free:"):
+                if model.startswith(PROVIDER_PREFIX):
                     _cool(model, _UNAVAILABLE_SECONDS)
-                elif not model.startswith((PROVIDER_PREFIX, "frontier:")):
+                else:
                     key_refused = True        # the GEMINI key; other services use their own
                 print(f"[Gemini] {model}: authentication failed")
             elif is_quota_error(msg):
-                reason = "quota"
                 _cool(model)
                 print(f"[Gemini] {model}: out of quota — skipping it for "
                       f"{_COOLDOWN_SECONDS // 60} minutes")
             elif is_gone_error(msg):
-                reason = "unavailable_model"
                 _cool(model, _GONE_SECONDS)
                 print(f"[Gemini] {model}: unavailable to this key — set aside")
             elif isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() or is_unavailable_error(msg):
-                reason = "timeout" if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() else "service"
                 _cool(model, _UNAVAILABLE_SECONDS)
                 print(f"[Gemini] {model}: not answering — resting it for "
                       f"{_UNAVAILABLE_SECONDS // 60} minutes")
             else:
                 connect = isinstance(e, ConnectionError) or "connect" in type(e).__name__.lower()
-                reason = "connection" if connect else "other"
-                if connect and model.startswith("prov:free:"):
+                if connect and model.startswith(PROVIDER_PREFIX):
                     _cool(model, _UNAVAILABLE_SECONDS)    # nothing listening there (FreeLLMAPI closed): rest it
                     print(f"[Gemini] {model}: {type(e).__name__} — resting it for "
                           f"{_UNAVAILABLE_SECONDS // 60} minutes")
                 else:
                     print(f"[Gemini] {model}: {type(e).__name__}")
-        finally:
-            with _cool_lock:
-                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
     return None
 
 
@@ -1110,7 +955,7 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
     names = [m for m in _LADDERS.get(tier, (tier,)) if m != LIVE and not _cooling(m)][:4] if secret else []
     cl = None
     for model in names:
-        started, said, reason = time.monotonic(), False, ""
+        said, reason = False, ""
         try:
             cl = cl or _open_line(secret, timeout_ms)
             for words in _pieces(cl, model, contents, config, first_s):
@@ -1134,9 +979,6 @@ def stream(contents, tier: str = FAST, config=None, timeout_ms: int = DEFAULT_TI
                 _cool(model, _UNAVAILABLE_SECONDS)
             if said:
                 return
-        finally:
-            with _cool_lock:
-                _recent_attempts.append((model, (time.monotonic() - started) * 1000, reason))
     whole = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
     if whole:
         yield whole

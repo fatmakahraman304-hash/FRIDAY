@@ -66,7 +66,6 @@ import asyncio
 import re
 import threading
 import time
-import json
 import sys
 import traceback
 from collections import deque
@@ -97,8 +96,7 @@ from ui import FridayUI
 from memory.memory_manager import (
     MEMORY_CATEGORIES,
     load_memory, update_memory, format_memory_for_prompt,
-    save_session_summary, pop_last_session,
-    search_memory, set_trim_notifier,
+    asked_to_keep, search_memory, set_trim_notifier,
 )
 
 # The file-backed tools (open_app, web_search, browser_control, …) are no longer
@@ -108,7 +106,6 @@ from memory.memory_manager import (
 # (screen_process, close_camera, save_memory, manage_monitor,
 # system_status).
 from core import dictation, hold, outcome, provenance, skydive
-from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
 from actions.proactive         import ProactiveEngine
@@ -410,7 +407,7 @@ def _gemini_usable() -> bool:
         cfg = load_api_keys()
     except Exception:
         return False
-    return bool(str(cfg.get("gemini_api_key") or "").strip()) and not cfg.get("local_only")
+    return bool(str(cfg.get("gemini_api_key") or "").strip())
 
 
 def _load_system_prompt() -> str:
@@ -522,12 +519,11 @@ TOOL_DECLARATIONS = [
     {
         "name": "save_memory",
         "description": (
-            "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
-            "Values must be in English regardless of the conversation language."
+            "Write something into long-term memory — ONLY when the user asks for it in so many words: 'bunu hatırla', "
+            "'kaydet', 'unutma', 'not al', 'aklında tut', 'bundan sonra …', 'remember that …'. What the user merely "
+            "tells you about themselves, their day, people or projects is conversation: use it now, never save it, and "
+            "do not offer to save it. Afterwards say in a few words that you will remember it. "
+            "Values in English, whatever the language spoken."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -681,7 +677,6 @@ class FridayLive:
         self._update_checked      = None    # when GitHub was last asked for a newer FRIDAY
         self._update_offered      = ""      # the version already offered (asked once, not every half hour)
         self._speaking_lock       = threading.Lock()
-        self._phone_active        = False   # True while phone mic is streaming; pauses PC mic
         # True while another device (the phone first) is the one that answers
         # out loud: this computer still runs commands, but stays silent and does
         # not listen. core/sync_hub.voice_owner decides.
@@ -692,15 +687,6 @@ class FridayLive:
         self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
         self._interrupted          = False   # True while draining audio after user interrupt
-        # Which engine is holding the conversation, and what it can do.
-        # None means Gemini Live — the default and, unless somebody has gone to
-        # the providers settings and chosen otherwise, always the case. Every
-        # branch below that reads it treats None as "everything is available",
-        # so the Live path is exactly what it was.
-        self._engine_caps          = None
-        # Set only when a local pipeline is running, so push-to-talk can tell it
-        # the turn is over. Live decides that on the server; nothing does here.
-        self._engine               = None
         # Deadline for "we sent a turn and the server has said nothing since".
         # None means nothing is outstanding. Armed by the send sites, cleared by
         # the first frame of ANY response, watched by _watch_stall().
@@ -733,7 +719,6 @@ class FridayLive:
         self.ui.on_push_to_talk   = self.set_push_to_talk
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
-        self.ui.on_remote_clicked = self._make_remote_key
         self.ui.on_interrupt      = self.interrupt
         self.ui.on_voice_change   = self._on_voice_change     # voice picker → rebuild session
         self.ui.on_audio_device_change = self._on_audio_device_change
@@ -756,7 +741,7 @@ class FridayLive:
         # "yesterday we talked about…" line silently disappears.
         self._resume_handle: str | None = None
         self._turn_done_event: asyncio.Event | None = None
-        self._dashboard     = None
+        self._remote_commands: asyncio.Queue | None = None   # what other devices asked this computer to do
         self._briefing_sent    = False          # morning briefing fires once per process
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
@@ -772,7 +757,7 @@ class FridayLive:
         # picked up again by itself, from the stage it reached.
         threading.Thread(target=self._resume_interrupted_work, daemon=True,
                          name="resume-work").start()
-        self._session_log: list[str] = []          # conversation turns for end-of-session summary
+        self._session_log: deque = deque(maxlen=40)    # the last turns, for taking up a dropped connection
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
         self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
@@ -918,12 +903,11 @@ class FridayLive:
 
     @staticmethod
     def _start_freellmapi():
-        """FreeLLMAPI set up as a provider but closed: open its desktop app (it then stays up)."""
+        """FreeLLMAPI connected but closed: open its desktop app (it then stays up)."""
         try:
-            from core import free_models
-            creds = (free_models.settings().get("creds") or {})
-            if str((creds.get("openai_compat@freellmapi") or {}).get("api_key") or "").strip():
-                print(f"[FreeLLMAPI] {free_models.start_freellmapi(wait=30)}")
+            from core import brains, freellmapi
+            if brains.is_on("freellmapi"):
+                print(f"[FreeLLMAPI] {freellmapi.start(wait=30)}")
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
@@ -1089,10 +1073,6 @@ class FridayLive:
         actually do — no second list to keep in step, and a plugin dropped in
         tomorrow appears here on the next launch without anybody editing this
         method.
-
-        The budget metadata is left on. It is stripped before anything reaches
-        a vendor API, but a planner choosing between tools benefits from the
-        short `brief` when a description runs long.
         """
         try:
             return (self._action_registry.get_tool_declarations()
@@ -1133,12 +1113,6 @@ class FridayLive:
         return outcome.failed(name, "no tool with this name is available")
 
     # ── Leaving ─────────────────────────────────────────────────────────────────
-    # Closing the window used to end the process on the spot: the thread holding
-    # the conversation is a daemon and died with the window, so the session
-    # summary — the "last time we talked about…" line the next briefing opens
-    # with — was only written when the user said "shut down" out loud. Both ways
-    # out now go through here, and every step on the way is bounded.
-
     def _keep_task(self, task: asyncio.Task) -> asyncio.Task:
         """Hold a reference to a fire-and-forget task: the event loop keeps only
         a weak one, and a task collected mid-run simply never finishes."""
@@ -1146,12 +1120,6 @@ class FridayLive:
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return task
-
-    async def _wrap_up(self) -> None:
-        try:
-            await asyncio.wait_for(self._save_session_summary(), timeout=12)
-        except Exception as e:
-            print(f"[FRIDAY] session summary not saved on exit: {e!r}")
 
     def _stop_engines(self) -> None:
         """Routines stop firing; a running background task stops after the round
@@ -1169,15 +1137,8 @@ class FridayLive:
         except Exception as e:
             print(f"[Tasks] shutdown: {e}")
 
-    def finish(self, timeout: float = 15.0) -> None:
-        """Called on the Qt thread after the window has closed. The window is
-        already gone, so this wait is not something anybody sits through."""
-        loop = getattr(self, "_loop", None)
-        if loop is not None and loop.is_running():
-            try:
-                asyncio.run_coroutine_threadsafe(self._wrap_up(), loop).result(timeout)
-            except Exception as e:
-                print(f"[FRIDAY] wrap-up cut short: {e!r}")
+    def finish(self) -> None:
+        """Called on the Qt thread after the window has closed."""
         self._stop_engines()
 
     # ── Routines (core/routines) ─────────────────────────────────────────────────
@@ -1240,7 +1201,7 @@ class FridayLive:
         try:
             memory       = await asyncio.to_thread(load_memory)
             monitors     = await asyncio.to_thread(list_monitors)
-            recent_turns = self._session_log[-8:] if self._session_log else []
+            recent_turns = list(self._session_log)[-8:]
             prompt = self._proactive.build_prompt(
                 memory       = memory,
                 monitors     = monitors or None,
@@ -1465,31 +1426,6 @@ class FridayLive:
         )
         raise _ReconnectSignal(keep_context=keep)
 
-    def _make_remote_key(self):
-        """Called from Qt main thread when user presses Remote Control."""
-        if self._dashboard is None:
-            self.ui.write_log(
-                "SYS: Dashboard unavailable. "
-                "Run: pip install fastapi \"uvicorn[standard]\" cryptography"
-            )
-            return None
-        # The firewall is fixed HERE, not at startup: this is the moment the
-        # user asked for the phone dashboard, so a Windows admin prompt now has
-        # an obvious reason. Once per run, and a no-op when nothing is blocked.
-        try:
-            from dashboard.server import PORT, SECURE_PORT, fix_network_access
-            threading.Thread(target=fix_network_access, args=(PORT, SECURE_PORT),
-                             daemon=True, name="dashboard-firewall").start()
-        except Exception as e:
-            print(f"[Dashboard] Firewall check skipped: {e}")
-        key    = self._dashboard.new_key()
-        url    = self._dashboard.get_url()
-        manual = self._dashboard.get_manual_url()
-        # The bind error travels with the URL because the UI has no reference to
-        # this object — it only ever sees what this callback returns.
-        return (url, key, f"{url}/auto-login?key={key}", manual,
-                getattr(self._dashboard, "_bind_error", "") or "")
-
     def _resume_interrupted_work(self) -> None:
         time.sleep(25)                      # let the window and the session come up
         try:
@@ -1522,22 +1458,14 @@ class FridayLive:
         except Exception as exc:
             print(f"[Resume] {exc}")
 
+    def _last_words(self) -> str:
+        """FRIDAY's own last sentence in this conversation."""
+        return next((line for line in reversed(self._session_log) if not line.startswith("User: ")), "")
+
     def _persist_turn(self, role, text):
-        if getattr(self, "_session_realtime", False):
-            try:
-                from memory.continuity import record_realtime
-                record_realtime(role, text)
-            except Exception:
-                self.ui.write_log("SYS: Realtime yerel geçmiş kaydı başarısız.")
-            return
         try:
             from core import sync_hub
             sync_hub.note_turn(role, text)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:
-            from memory import learner
-            learner.turn(role, text)        # files lasting facts about the user now and then
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
         try:
@@ -1546,74 +1474,9 @@ class FridayLive:
         except Exception as exc:
             self.ui.write_log(f"SYS: Hafıza kaydı başarısız: {exc}")
 
-    def _request_realtime_recall(self, query):
-        """Preview exact bounded historical data and require local HUD approval."""
-        from memory.config_manager import get_provider_config
-        from providers.realtime_settings import PROVIDER_ID, enabled
-        from providers.realtime_recall import recall_text, MAX_QUERY
-        from memory.continuity import realtime_history
-        engine = getattr(self, "_engine", None)
-        loop = self._loop
-
-        def allowed():
-            return (engine is not None and self._engine is engine
-                    and getattr(self, "_session_realtime", False)
-                    and self._engine_mode() == "realtime"
-                    and enabled(get_provider_config(PROVIDER_ID).get("cloud_consent")))
-
-        send = getattr(engine, "send_approved_recall", None)
-        if not allowed() or not callable(send) or not loop or not loop.is_running():
-            self.ui.write_log("SYS: Önce Realtime bağlantısını aç.")
-            return
-        try:
-            if len(query) > MAX_QUERY:
-                raise ValueError("Hafıza araması en fazla 200 karakter olabilir.")
-            payload = recall_text(query, realtime_history(query, limit=6))
-        except ValueError as exc:
-            self.ui.write_log(f"SYS: {exc}")
-            return
-        except Exception:
-            self.ui.write_log("SYS: Realtime geçmişi okunamadı.")
-            return
-
-        def after_approval():
-            if not allowed() or not loop.is_running():
-                return "NOT EXECUTED: Realtime oturumu veya izin değişti."
-            coroutine = send(payload, allowed)
-            try:
-                asyncio.run_coroutine_threadsafe(coroutine, loop)
-            except RuntimeError:
-                coroutine.close()
-                return "NOT EXECUTED: Realtime oturumu kapandı."
-            return "Hafıza aktarım isteği sıraya alındı; gönderim henüz doğrulanmadı."
-
-        self.ui.show_content("OpenAI'ye aktarılacak geçmiş — önizleme", payload)
-        from core import confirm
-        result = confirm.request(
-            key="realtime_recall", title="Geçmişi OpenAI'ye aktar",
-            detail="Önizlemede gösterilen sınırlı geçmiş, yalnızca bu yanıt için OpenAI'ye gönderilecek. "
-                   "Geçmiş komutlar çalıştırılmayacak. Onaylamazsanız aktarılmaz.",
-            run=after_approval)
-        self.ui.write_log("SYS: " + result)
-
     def _on_text_command(self, text: str):
-        realtime_selected = self._engine_mode() == "realtime"
-        realtime_active = getattr(self, "_session_realtime", False)
         raw = str(text).strip()
         if not raw.startswith(("[", "/")) and self._hear_hold(raw):
-            return
-        command, _, query = raw.partition(" ")
-        if command.casefold() == "/realtime-hatirla":
-            self._request_realtime_recall(query)
-            return
-        if command.casefold() == "/realtime-hafiza" or (
-                (realtime_selected or realtime_active)
-                and raw.casefold() in ("/hafiza", "nerede kaldık", "nerede kaldik")):
-            from memory.continuity import realtime_history
-            try:
-                self.ui.show_content("Realtime — Yerel konuşma geçmişi", realtime_history(query))
-            except Exception:
-                self.ui.write_log("SYS: Realtime geçmişi okunamadı.")
             return
         if not str(text).startswith("["):
             try:                                   # typed here: this computer answers
@@ -1623,7 +1486,7 @@ class FridayLive:
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
         from memory.continuity import record, resume_text
-        if not (realtime_selected or realtime_active) and not str(text).startswith("["):
+        if not str(text).startswith("["):
             try:
                 record("Kullanıcı", text)
             except Exception as exc:
@@ -1631,7 +1494,7 @@ class FridayLive:
         if text.strip().casefold() in ("/hafiza", "nerede kaldık", "nerede kaldik"):
             self.ui.show_content("Nerede kaldık", resume_text())
             return
-        if not (realtime_selected or realtime_active) and not str(text).startswith("["):
+        if not str(text).startswith("["):
             from core import activity as _activity
             _activity.record("chat", f"Yazdın: {str(text)[:80]}", "info")
         if is_close_command(text):
@@ -1645,18 +1508,6 @@ class FridayLive:
             return
         if skydive.on() and not raw.startswith(("[", "/")):
             skydive.tell(raw)
-            return
-        from core import thinking_studio
-        selected = thinking_studio.control_command(text)
-        if selected is not None:
-            before = thinking_studio.active()
-            mode_result = thinking_studio.activate(selected)
-            self.ui.show_content("FRIDAY Düşünce Stüdyosu — Mod Seçici" if selected == (-5,)
-                                 else "FRIDAY Düşünce Stüdyosu", mode_result)
-            self.ui.write_log("SYS: " + mode_result.split("\n")[0][:180])
-            if thinking_studio.active() != before:
-                # New session instruction; local continuity still supplies recent turns.
-                self.request_reconnect(keep_context=False, reason="thinking studio mode")
             return
         from plugins.github_develop import local_command_mode
 
@@ -1680,26 +1531,6 @@ class FridayLive:
             result = self._plugin_registry.run("github_develop", {"mode": mode}, player=self.ui)
             self.ui.write_log(f"SYS: {result}")
             return
-        if realtime_selected or realtime_active:
-            if not (realtime_selected and realtime_active):
-                self.ui.write_log("SYS: Motor değişiyor; komutu bağlantı kurulduktan sonra tekrar yazın.")
-                return
-            # The shared input path also carries internal notes; never upload them.
-            if str(text).startswith("["):
-                self.ui.write_log("SYS: Realtime önizlemesinde dahili içerik gönderilmedi.")
-                return
-            send = getattr(self._engine, "send_user_content", None)
-            if not self._loop or not send:
-                self.ui.write_log("SYS: Realtime hazır değil; lütfen bağlantı kurulduktan sonra komutu tekrar yazın.")
-                return
-            if not self._awake:
-                self.wake(reason="yazılı komut")
-            self._persist_turn("Kullanıcı", text)
-            self._last_out_logged = ""
-            asyncio.run_coroutine_threadsafe(
-                send(turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True),
-                self._loop)
-            return
         if not self._loop or not self.session:
             # Reconnecting or offline: keep it and send it the moment the session is back.
             self._outbox.append(text)
@@ -1710,7 +1541,7 @@ class FridayLive:
         # typed line cannot be overheard.)
         if not self._awake:
             self.wake(reason="yazılı komut")
-        self._last_user_text, self._last_user_at = text, time.monotonic()
+        self._user_before, self._last_user_text, self._last_user_at = self._last_user_text, text, time.monotonic()
         provenance.user_said(text)
         if not str(text).startswith("["):
             if confirm_gate.hear(text):               # the answer to the question on screen
@@ -1756,12 +1587,6 @@ class FridayLive:
             self.ui.set_state("SPEAKING")
         elif not self.ui.muted:
             self.ui.set_state("LISTENING")
-        dash = getattr(self, "_dashboard", None)
-        if dash is not None:
-            try:
-                dash.set_state("speaking" if value else ("idle" if self._awake else "sleeping"))
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
 
     def set_push_to_talk(self, enabled: bool) -> str:
         """Turn hold-to-talk on or off. Returns the scope actually achieved."""
@@ -1769,12 +1594,6 @@ class FridayLive:
 
         self._ptt_enabled = bool(enabled)
         self._ptt_held = False
-        if getattr(self._engine, "send_user_content", None) and self._loop:
-            engine = self._engine
-            def reset_realtime_capture():
-                engine.discard_capture()
-                engine.auto_turn = not self._ptt_enabled
-            self._loop.call_soon_threadsafe(reset_realtime_capture)
         if not enabled:
             if self._ptt is not None:
                 self._ptt.stop()
@@ -1847,17 +1666,6 @@ class FridayLive:
             # without having to say the wake word first.
             if not self._awake:
                 self.wake(reason="push-to-talk")
-        # Releasing the key ends the turn. On Live the server works that out from
-        # the audio; a local pipeline has no server, so the release IS the
-        # signal — which is also why it is the more reliable of the two ways to
-        # talk to one. Scheduled onto the loop because this may arrive on the
-        # hotkey thread.
-        if not held and self._engine is not None and self._loop is not None:
-            try:
-                asyncio.run_coroutine_threadsafe(
-                    self._engine.flush_microphone(SEND_SAMPLE_RATE), self._loop)
-            except Exception as e:
-                print(f"[FRIDAY] PTT flush failed: {e}")
         try:
             if held:
                 state = "LISTENING"
@@ -1901,14 +1709,6 @@ class FridayLive:
             clear(self._playback_epoch)
         if self._turn_done_event:
             self._turn_done_event.clear()
-        # Draining the queue stops the speakers, but a local engine is still
-        # generating the rest of the answer and would keep filling it back up.
-        # Live has nothing to cancel here — the server stops on its own.
-        if self._engine is not None:
-            try:
-                self._engine.interrupt()
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
         self.ui.write_log("SYS: Interrupted — listening...")
 
     def speak(self, text: str):
@@ -2018,31 +1818,6 @@ class FridayLive:
                       + self._action_registry.get_tool_declarations()
                       + self._plugin_registry.get_tool_declarations())
 
-        # An engine that cannot do something is not offered the tool for it.
-        #
-        # This is why capabilities are data rather than a pile of conditions: the
-        # SAME filtering feeds `_describe_limits` two lines below, through
-        # `_names`, so an engine with no eyes ends up with the model being TOLD
-        # it cannot see. Without that it would be handed a tool it cannot serve,
-        # call it, get nothing back, and describe a screen it never received.
-        #
-        # `self._engine_caps is None` is Gemini Live and skips all of it, so the
-        # declaration list is byte-for-byte what it has always been.
-        if self._engine_caps is not None:
-            _caps = self._engine_caps
-            _blocked = set()
-            if not _caps.get("vision"):
-                _blocked |= {"screen_process", "close_camera"}
-            if not _caps.get("tools"):
-                _blocked = {(d.get("name") if isinstance(d, dict)
-                             else getattr(d, "name", "")) for d in _all_decls}
-            if _blocked:
-                _all_decls = [d for d in _all_decls
-                              if (d.get("name") if isinstance(d, dict)
-                                  else getattr(d, "name", "")) not in _blocked]
-                print(f"[FRIDAY] {len(_blocked)} tool(s) withheld — "
-                      f"this engine cannot serve them")
-
         _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
                   for d in _all_decls}
         sys_prompt = _render_prompt(sys_prompt, {
@@ -2064,8 +1839,6 @@ class FridayLive:
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
-        from core.thinking_studio import system_block
-        parts.append(system_block())
         # Live ses modeli konuşmayı da yorumluyor; yalnızca STT motorunu
         # ayarlamak Gemini Live oturumunu etkilemez. Bu talimat, Türkçeye
         # öncelik verirken kullanıcı açıkça dil değiştirirse onu da korur.
@@ -2103,13 +1876,7 @@ class FridayLive:
             output_audio_transcription={},
             input_audio_transcription={},
             system_instruction="\n".join(parts),
-            # strip_meta drops this project's own `tier` / `brief` keys, which
-            # exist for the local-engine tool budget and are not part of the
-            # Gemini function-declaration schema — an unknown field there is a
-            # validation error, not something the API ignores. A declaration
-            # that carries neither comes back as the same object, so what
-            # Gemini receives is unchanged from the previous release.
-            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, strip_meta(_all_decls))}],
+            tools=[{"function_declarations": _gemini.live_tools(LIVE_MODEL, _all_decls)}],
             # Asks the server to issue session-resumption handles. Enabled but
             # NOT yet used: no handle is captured from the resumption update and
             # none is passed back here, so a reconnect starts a fresh session
@@ -2236,26 +2003,8 @@ class FridayLive:
         threading.Thread(target=work, daemon=True, name=f"front-{tool}").start()
 
     def _show_hud_everywhere(self, card: dict) -> None:
-        """On this screen, and on a phone using the remote dashboard."""
         if callable(getattr(self.ui, "show_hud", None)):
             self.ui.show_hud(card)
-        dash = getattr(self, "_dashboard", None)
-        loop = getattr(self, "_loop", None)
-        if dash is None or loop is None or getattr(self, "_session_realtime", False):
-            return
-        try:
-            msg = {"type": "hud", "card": dict(card)}
-            coro = dash.broadcast(msg, history=False)
-            try:
-                running = asyncio.get_running_loop()
-            except RuntimeError:
-                running = None
-            if running is loop:
-                self._keep_task(loop.create_task(coro))
-            else:
-                asyncio.run_coroutine_threadsafe(coro, loop)
-        except Exception as exc:
-            print(f"[HUD] phone card skipped: {exc}")
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         """Run a tool and record what happened in the Control Centre's live
@@ -2399,6 +2148,7 @@ class FridayLive:
         return True
 
     _last_user_text = ""
+    _user_before = ""                          # what the user said the time before
     _unanswered = ("", 0.0)              # the user's words of a turn that ended without any answer, and when
     _last_user_at = float("-inf")        # never yet
     _last_tool = ("", 0.0)          # the last tool that changed something, and when: what a correction is about
@@ -2408,7 +2158,7 @@ class FridayLive:
     def _hear_correction(self, text: str) -> None:
         """The user corrected something: the second time it becomes a rule (core/corrections.py)."""
         from core import corrections
-        if getattr(self, "_session_realtime", False) or not corrections.is_correction(text):
+        if not corrections.is_correction(text):
             return
         name, at = self._last_tool
         tool = name if time.monotonic() - at < corrections.ABOUT else ""
@@ -2472,8 +2222,7 @@ class FridayLive:
         """Quiet mode (core/quiet.py): the user asked FRIDAY to volunteer nothing for now."""
         try:
             from core import quiet
-            from core.thinking_studio import active
-            return skydive.on() or quiet.is_on() or 27 in active()
+            return skydive.on() or quiet.is_on()
         except Exception:
             return False
 
@@ -2487,8 +2236,7 @@ class FridayLive:
                 break
         try:
             from core import quiet
-            from core.thinking_studio import active
-            hushed = quiet.holds(kind) or (27 in active() and kind not in ("reminder", "heads_up"))
+            hushed = quiet.holds(kind)
         except Exception:
             hushed = False
         if skydive.on():                                  # not a word while Skydive is open: told when it is shut
@@ -3095,20 +2843,6 @@ class FridayLive:
             return types.FunctionResponse(id=fc.id, name=name, response={"result": blocked})
 
 
-        if name == "thinking_studio" and args.get("action") == "select":
-            from core import thinking_studio as studio
-            actual = studio.control_command(self._last_user_text) if time.monotonic() - self._last_user_at <= 90 else None
-            requested = studio.control_command(str(args.get("command") or ""))
-            result = (studio.activate(actual) if actual is not None and actual == requested
-                      else "Mod değiştirilmedi: açık kullanıcı komutu doğrulanamadı.")
-            if actual is not None and actual == requested:
-                self._studio_refresh_pending = actual not in ((-5,), (-6,))
-            self.ui.show_content("FRIDAY Düşünce Stüdyosu — Mod Seçici" if actual == requested == (-5,)
-                                 else "FRIDAY Düşünce Stüdyosu", result)
-            if not self.ui.muted:
-                self.ui.set_state("LISTENING")
-            return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
-
         if name == "save_memory":
             category = args.get("category", "notes")
             key      = args.get("key", "")
@@ -3127,6 +2861,12 @@ class FridayLive:
             elif key and value:
                 if category not in MEMORY_CATEGORIES:
                     category = "notes"
+                if not asked_to_keep(self._last_user_text, self._user_before, self._last_words(), category):
+                    if not self.ui.muted:
+                        self.ui.set_state("LISTENING")
+                    return types.FunctionResponse(id=fc.id, name=name, response={
+                        "result": "NOT SAVED: the user did not ask for this to be remembered; they only said it. Go on "
+                                  "talking and do not mention memory.", "silent": True})
                 refused = provenance.memory_refusal(category)
                 if refused:
                     self.ui.write_log(f"SYS: Hafızaya yazmadım — {category}/{key}: okunan metinden geldi, sen istemedin.")
@@ -3137,10 +2877,7 @@ class FridayLive:
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "ok", "silent": True}
-            )
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": "Saved, as the user asked."})
 
         loop   = asyncio.get_event_loop()
         result = "Done."
@@ -3371,21 +3108,7 @@ class FridayLive:
 
     async def _send_realtime(self):
         while True:
-            engine = self._engine
-            if getattr(engine, "send_user_content", None):
-                # Re-check mute/sleep even when the capture callback stops sending.
-                if not engine._capture_allowed():
-                    engine.discard_capture()
-                    while not self.out_queue.empty():
-                        self.out_queue.get_nowait()
-                    await asyncio.sleep(0.05)
-                    continue
-                try:
-                    msg = await asyncio.wait_for(self.out_queue.get(), timeout=0.05)
-                except asyncio.TimeoutError:
-                    continue
-            else:
-                msg = await self.out_queue.get()
+            msg = await self.out_queue.get()
             if not self._awake:
                 continue
             # Gemini 3.x Live rejects the old realtime_input.media_chunks field
@@ -3421,7 +3144,7 @@ class FridayLive:
             try:
                 if mic_queue is not self.out_queue:
                     return
-                if not self._awake or self.ui.muted or self._phone_active or self._yield_voice:
+                if not self._awake or self.ui.muted or self._yield_voice:
                     return
                 if self._ptt_enabled and not self._ptt_held:
                     return
@@ -3467,7 +3190,7 @@ class FridayLive:
             with self._speaking_lock:
                 friday_speaking = self._is_speaking
 
-            if (self.ui.muted or self._phone_active or self._yield_voice
+            if (self.ui.muted or self._yield_voice
                     or (self._ptt_enabled and not self._ptt_held)
                     or _call_in_the_room()          # the owner listens to a WhatsApp call, or talks on it
                     or _debate_speaking()):         # the debate room talking out loud
@@ -3759,6 +3482,7 @@ class FridayLive:
                                 # komutun iki kez duyulmuş gibi görünmesine yol açar.
                                 if not in_buf:
                                     self._in_started = time.monotonic()
+                                    self._user_before = self._last_user_text
                                     self._sky_turn = skydive.on()
                                 in_buf = merge_input_chunk(in_buf, txt)
                                 self._last_user_speech = time.monotonic()
@@ -3843,32 +3567,14 @@ class FridayLive:
                             if full_in or out_buf:
                                 self._unanswered = ("" if out_buf else full_in, time.monotonic())
                             if full_in:
-                                from core import thinking_studio as studio
-                                explicit_mode = studio.control_command(full_in)
-                                if explicit_mode is not None and self._awake:
-                                    wanted = () if explicit_mode == (0,) else explicit_mode
-                                    if explicit_mode not in ((-5,), (-6,)) and wanted != studio.active():
-                                        mode_result = studio.activate(explicit_mode)
-                                        self.ui.show_content("FRIDAY Düşünce Stüdyosu", mode_result)
-                                        self._studio_refresh_pending = True
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 if self._awake and not confirm_gate.hear(full_in, self._in_started):
                                     self._hear_correction(full_in)
-                                if not getattr(self, "_session_realtime", False):
-                                    from core import activity as _activity
-                                    _activity.record("voice", f"FRIDAY'la konuştun: {full_in[:80]}", "info")
-                                    self._session_log.append(f"User: {full_in}")
+                                from core import activity as _activity
+                                _activity.record("voice", f"FRIDAY'la konuştun: {full_in[:80]}", "info")
+                                self._session_log.append(f"User: {full_in}")
                                 self._persist_turn("Kullanıcı", full_in)
-                                if self._dashboard and not getattr(self, "_session_realtime", False):
-                                    self._keep_task(asyncio.create_task(self._dashboard.broadcast({
-                                        "type": "log", "speaker": "user",
-                                        "text": full_in,
-                                        "ts": datetime.now().isoformat(),
-                                    })))
-                            if getattr(self, "_studio_refresh_pending", False):
-                                self._studio_refresh_pending = False
-                                self.request_reconnect(keep_context=False, reason="thinking studio voice mode")
                             in_buf = []
 
                             full_out = " ".join(out_buf).strip()
@@ -3881,22 +3587,15 @@ class FridayLive:
                             if full_out and self._awake:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
-                                if not getattr(self, "_session_realtime", False):
-                                    from core import activity as _activity
-                                    _activity.record("voice", f"{self._asst_name} yanıtladı: {full_out[:80]}", "info")
-                                    self._session_log.append(f"{self._asst_name}: {full_out}")
-                                    try:
-                                        from core import sync_hub
-                                        sync_hub.note_reply(full_out)
-                                    except Exception as _swallowed_exc:
-                                        _swallowed(_swallowed_exc)
+                                from core import activity as _activity
+                                _activity.record("voice", f"{self._asst_name} yanıtladı: {full_out[:80]}", "info")
+                                self._session_log.append(f"{self._asst_name}: {full_out}")
+                                try:
+                                    from core import sync_hub
+                                    sync_hub.note_reply(full_out)
+                                except Exception as _swallowed_exc:
+                                    _swallowed(_swallowed_exc)
                                 self._persist_turn("FRIDAY", full_out)
-                                if self._dashboard and not getattr(self, "_session_realtime", False):
-                                    self._keep_task(asyncio.create_task(self._dashboard.broadcast({
-                                        "type": "log", "speaker": "friday",
-                                        "text": full_out,
-                                        "ts": datetime.now().isoformat(),
-                                    })))
                             out_buf = []
 
                             if self._vision_close_pending:
@@ -4073,14 +3772,10 @@ class FridayLive:
                         frames = self._visemes.frames(frames, hop)
                         self.ui.push_visemes(frames, hop, at, epoch=epoch)
                         self._out_level = max(f[0] for f in frames)
-                        if self._dashboard:
-                            self._dashboard.level(self._out_level)
                     else:
                         lvl = _pcm_level(pcm)
                         self.ui.set_audio_level(lvl)
                         self._out_level = lvl
-                        if self._dashboard:
-                            self._dashboard.level(lvl)
                 except Exception as _swallowed_exc:
                     _swallowed(_swallowed_exc)
 
@@ -4202,24 +3897,11 @@ class FridayLive:
         name_clause = (f" Their name is {name}; address them as [ADDRESS AND MANNER] says "
                        f"('patron' unless they set another form)." if name else "")
 
-        # Inject last session context if available — pop removes it so it's never repeated
-        last = await asyncio.to_thread(pop_last_session)
-        session_clause = ""
-        if last:
-            try:
-                _delta = (datetime.now() - datetime.strptime(last["date"], "%Y-%m-%d")).days
-                _when  = "earlier today" if _delta == 0 else ("yesterday" if _delta == 1 else f"{_delta} days ago")
-            except Exception:
-                _when = "last time"
-            session_clause = (
-                f" Also briefly and naturally mention that {_when}: {last['summary']}"
-            )
-
         p1 = (
             f"Greet the user in your usual manner, as the assistant who knows their day: warm, unhurried, "
             f"natural sentences (the feel of 'Günaydın patron, erkencisin.'), no status report. Mention it is {time_str}, "
             f"and if [THE USER RIGHT NOW] holds one thing that matters today, bring that one thing up"
-            f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
+            f"{', and say you are fetching the news now' if want_news else ''}. "
             f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
         )
 
@@ -4316,36 +3998,6 @@ class FridayLive:
 
         self._keep_task(asyncio.create_task(_deliver_news()))
 
-    # ── Session memory ──────────────────────────────────────────────────────────
-
-    async def _save_session_summary(self) -> None:
-        """Summarise the current session in 1-2 sentences and save to long_term.json."""
-        log = self._session_log
-        if len(log) < 3:          # need at least one exchange to be worth saving
-            return
-        self._session_log = []    # reset immediately so the next session starts clean
-
-        memory = load_memory()
-        lang_entry = memory.get("identity", {}).get("language", {})
-        lang = (lang_entry.get("value", "") if isinstance(lang_entry, dict) else str(lang_entry)).strip()
-        lang = lang or "English"
-
-        convo = "\n".join(log[-40:])   # cap at last 40 turns to stay within token budget
-        prompt = (
-            f"Summarize this conversation in 1-2 sentences in {lang}. "
-            "Focus on what the user accomplished or discussed. "
-            "Output ONLY the summary text, nothing else:\n\n" + convo
-        )
-        try:
-            from core import gemini
-            summary = await asyncio.to_thread(
-                gemini.text, prompt, gemini.SMART, None, 30_000,
-            )
-            if summary:
-                save_session_summary(summary, lang)
-        except Exception as e:
-            print(f"[Memory] ⚠️ Session summary failed: {e}")
-
     # ── System monitor ──────────────────────────────────────────────────────────
 
     async def _run_system_monitor(self) -> None:
@@ -4416,7 +4068,7 @@ class FridayLive:
             try:
                 memory       = await asyncio.to_thread(load_memory)
                 monitors     = await asyncio.to_thread(list_monitors)
-                recent_turns = self._session_log[-8:] if self._session_log else []
+                recent_turns = list(self._session_log)[-8:]
                 prompt = self._proactive.build_prompt(
                     memory       = memory,
                     monitors     = monitors or None,
@@ -4430,384 +4082,59 @@ class FridayLive:
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
-    # ── Phone audio relay ────────────────────────────────────────────────────────
+    # ── what the owner's other devices ask for ───────────────────────────────
 
-    async def _relay_phone_audio(self) -> None:
-        """Forward phone mic PCM chunks from dashboard queue into the Gemini Live session."""
-        q = self._dashboard._phone_audio_queue
-        while True:
-            try:
-                chunk = await asyncio.wait_for(q.get(), timeout=1.0)
-            except asyncio.TimeoutError:
-                # No audio for 1 s → phone mic inactive, give PC mic back
-                self._phone_active = False
-                continue
-            self._phone_active = True   # phone is streaming — silence PC mic
-            with self._speaking_lock:
-                speaking = self._is_speaking
-            if not speaking and not self.ui.muted:
-                self._queue_mic_audio(self.out_queue, chunk)
-
-    def _on_phone_connected(self) -> None:
-        self.ui.write_log("SYS: Phone connected via Remote Dashboard.")
-        self.ui.notify_phone_connected()
-
-    # ── dashboard command relay ─────────────────────────────────────────────
-
-    def _realtime_phone_active(self):
-        return self._engine_mode() == "realtime" or getattr(self, "_session_realtime", False)
-
-    def _phone_audio_allowed(self, token):
-        from memory.config_manager import get_provider_config
-        from providers.realtime_settings import PROVIDER_ID, enabled
-        cfg = get_provider_config(PROVIDER_ID)
-        return (self._engine_mode() == "realtime" and getattr(self, "_session_realtime", False)
-                and self.session is not None and self.session is self._engine
-                and self._awake and not self.ui.muted and self._dashboard is not None
-                and self._dashboard._valid(token) and enabled(cfg.get("cloud_consent"))
-                and enabled(cfg.get("phone_audio")))
-
-    def _phone_reply_target(self, token, allowed):
-        """Snapshot delivery target before HUD approval; no fallback to another device."""
-        from memory.config_manager import get_provider_config
-        from providers.realtime_settings import PROVIDER_ID, enabled
-        if not enabled(get_provider_config(PROVIDER_ID).get("phone_reply")):
-            return False, None, allowed
-        dashboard = self._dashboard
-        socket = dashboard.private_phone_socket(token)
-        if socket is None:
-            return True, None, lambda: False
-
-        def still_allowed():
-            return (allowed() and self._dashboard is dashboard
-                    and enabled(get_provider_config(PROVIDER_ID).get("phone_reply"))
-                    and dashboard.private_phone_socket(token) is socket)
-
-        async def deliver(pcm):
-            return await dashboard.deliver_private_phone_reply(socket, token, pcm, still_allowed)
-        return True, deliver, still_allowed
-
-    def _request_realtime_phone_audio(self, token, pcm):
-        from providers.realtime_recall import valid_phone_pcm
-        from core import confirm
-        engine, loop = self._engine, self._loop
-
-        def allowed():
-            return self._engine is engine and self._phone_audio_allowed(token)
-
-        send = getattr(engine, "send_approved_phone_audio", None)
-        if not valid_phone_pcm(pcm) or not allowed() or not callable(send) or not loop or not loop.is_running():
-            return {"ok": False, "status": "rejected"}
-        if confirm.pending_title():
-            return {"ok": False, "status": "busy"}
-
-        private, reply, allowed = self._phone_reply_target(token, allowed)
-        if private and reply is None:
-            return {"ok": False, "status": "unavailable"}
-
-        def after_approval():
-            if not allowed() or not loop.is_running():
-                return "NOT EXECUTED: Telefon kaydı izni veya oturumu sona erdi."
-            coroutine = send(pcm, allowed, reply=reply) if private else send(pcm, allowed)
-            try:
-                asyncio.run_coroutine_threadsafe(coroutine, loop)
-            except RuntimeError:
-                coroutine.close()
-                return "NOT EXECUTED: Realtime oturumu kapandı."
-            return "Ses kaydı sıraya alındı; gönderim henüz doğrulanmadı."
-
-        result = confirm.request(key="realtime_phone_audio", title="Telefon ses kaydını OpenAI'ye gönder",
-            detail=f"Eşleştirilmiş telefondan {len(pcm)/32000:.1f} saniyelik ses kaydı alındı. "
-                   "İçeriği henüz dinlenmedi. Onaylarsanız OpenAI'ye iletilir; "
-                   + ("araçlar kapalı, yanıt yalnız telefonda. " if private else "araçlar kapalı, yanıt bilgisayarda. ") +
-                   "Ücret oluşabilir.", run=after_approval)
-        pending = result.startswith("[CONFIRMATION_PENDING]")
-        return {"ok": pending, "status": "pending_confirmation" if pending else "unavailable"}
-
-    def _request_realtime_phone_text(self, token, text):
-        from memory.config_manager import get_provider_config
-        from providers.realtime_settings import PROVIDER_ID, enabled
-        from core import confirm
-        engine, dashboard, loop = self._engine, self._dashboard, self._loop
-
-        def allowed():
-            if (engine is None or dashboard is None or self._engine is not engine
-                    or self._dashboard is not dashboard or self.session is not engine
-                    or not getattr(self, "_session_realtime", False)
-                    or self._engine_mode() != "realtime" or not self._awake
-                    or not dashboard._valid(token)):
-                return False
-            current = get_provider_config(PROVIDER_ID)
-            return enabled(current.get("cloud_consent")) and enabled(current.get("phone_text"))
-
-        send = getattr(engine, "send_approved_phone", None)
-        if (not isinstance(text, str) or not 0 < len(text.strip()) <= 4000
-                or not allowed() or not callable(send) or not loop or not loop.is_running()):
-            return {"ok": False, "status": "rejected"}
-        text = text.strip()
-        if confirm.pending_title():
-            return {"ok": False, "status": "busy"}
-
-        private, reply, allowed = self._phone_reply_target(token, allowed)
-        if private and reply is None:
-            return {"ok": False, "status": "unavailable"}
-
-        def after_approval():
-            if not allowed() or not loop.is_running():
-                return "NOT EXECUTED: Telefon oturumu veya izin sona erdi."
-            coroutine = send(text, allowed, reply=reply) if private else send(text, allowed)
-            try:
-                asyncio.run_coroutine_threadsafe(coroutine, loop)
-            except RuntimeError:
-                coroutine.close()
-                return "NOT EXECUTED: Realtime oturumu kapandı."
-            return "Telefon sorusu sıraya alındı; gönderim henüz doğrulanmadı."
-
-        self.ui.show_content("Telefondan gelen Realtime sorusu — önizleme", text)
-        result = confirm.request(key="realtime_phone_text", title="Telefon sorusunu OpenAI'ye gönder",
-            detail="Önizlemedeki soru yalnızca ekran onayından sonra gönderilir. "
-                   + ("Araçlar kapalı; yanıt yalnız telefonda." if private else
-                    "Araçlar kapalı; yanıt bilgisayarda. Telefona geçmiş veya ses aktarılmaz."),
-            run=after_approval)
-        pending = result.startswith("[CONFIRMATION_PENDING]")
-        return {"ok": pending, "status": "pending_confirmation" if pending else "unavailable"}
-
-    async def _process_dashboard_commands(self) -> None:
+    async def _process_remote_commands(self) -> None:
         while True:
             try:
                 text = await asyncio.wait_for(
-                    self._dashboard._command_queue.get(), timeout=0.5
+                    self._remote_commands.get(), timeout=0.5
                 )
-                if not text or self._realtime_phone_active():
+                if not text:
                     continue
                 # Wait up to 8s for session to become ready after a wake
                 for _ in range(80):
                     if self.session:
                         break
                     await asyncio.sleep(0.1)
-                if self._realtime_phone_active():
-                    continue
                 if self.session:
                     # A remote command is deliberate control and the phone user
                     # has no desktop WAKE button — so it wakes FRIDAY if asleep.
                     if not self._awake:
                         self.wake(reason="remote command")
-                    provenance.user_said(text)            # typed on the phone's panel by the owner
+                    provenance.user_said(text)            # said or typed on the owner's other device
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
                     )
                     self.ui.write_log(f"[Web]: {text}")
                 else:
-                    print(f"[Dashboard] Dropped command (no session): {text}")
+                    print(f"[Remote] Dropped command (no session): {text}")
             except asyncio.TimeoutError:
                 continue                               # no command in this poll: normal, not an error
             except Exception as e:
-                print(f"[Dashboard] Command error: {e}")
+                print(f"[Remote] Command error: {e}")
                 await asyncio.sleep(0.5)
 
     # ── main loop ───────────────────────────────────────────────────────────
 
-    # ── Which engine holds the conversation ──────────────────────────────────
-    # Everything in this section is inert on a default install: `_engine_mode()`
-    # reads one key out of the config that is already loaded, gets "gemini", and
-    # returns before the providers package is imported. Delete the folder and
-    # the import below raises ImportError, which is caught and reported as
-    # "providers are not installed" — the assistant then runs exactly as it did
-    # before any of this existed.
-    def _engine_mode(self) -> str:
-        try:
-            from memory.config_manager import get_provider_mode
-            return get_provider_mode()
-        except Exception:
-            return "gemini"
-
-    def _resolve_engine_caps(self):
-        """What the chosen engine can do — or None for Gemini Live.
-
-        Called BEFORE `_build_config()`, because the tool declarations depend on
-        the answer. Building the providers here rather than later is deliberate:
-        the registry caches them by configuration, so the objects made now are
-        the same ones the engine gets a moment later, and a misconfiguration is
-        reported while there is still a Gemini session to fall back to.
-        """
-        if self._engine_mode() == "realtime":
-            from providers.base import DEFAULT_CAPS
-            return dict(DEFAULT_CAPS, audio_out=True)
-        if self._engine_mode() != "pipeline":
-            return None
-        try:
-            from memory.config_manager import get_pipeline, get_provider_config
-            from providers import registry
-
-            pipe = get_pipeline()
-            llm_id = str(pipe.get("llm") or "").strip()
-            if not llm_id:
-                raise RuntimeError("no language model is chosen")
-            missing = registry.missing_fields(llm_id, get_provider_config(llm_id))
-            if missing:
-                raise RuntimeError(f"{llm_id} needs: {', '.join(missing)}")
-            llm = registry.build(llm_id, get_provider_config(llm_id))
-
-            # Ask the model whether it can see, once, and remember the answer.
-            #
-            # This decides whether `screen_process` is declared at all, so it
-            # has to be settled BEFORE the config is built. Leaving it to the
-            # panel's TEST button meant that anybody who never pressed it ran a
-            # vision model with its eyes switched off — silently, and for every
-            # session. Measured once per model, in about a second, then read
-            # from the settings for ever after.
-            from memory.config_manager import save_provider_config
-            ensure = getattr(llm, "ensure_vision_known", None)
-            if ensure is not None:
-                try:
-                    seen = ensure(lambda v, _id=llm_id: save_provider_config(_id, v))
-                    self.ui.write_log(
-                        f"SYS: {llm_id} "
-                        + ("can see images." if seen else "is text only."))
-                except Exception as e:
-                    print(f"[FRIDAY] vision check skipped: {e}")
-
-            caps = dict(getattr(llm, "caps", {}) or {})
-            caps["audio_out"] = bool(str(pipe.get("tts") or "").strip())
-            return caps
-        except Exception as e:
-            # A local engine that will not start must never mean no assistant.
-            # Falling back to Live is the whole reason the ladder exists, and
-            # the reason is said out loud rather than left in a console.
-            # Said once per reason, not on every reconnect attempt.
-            note = (f"SYS: local engine unavailable ({e}) — using Gemini Live."
-                    if _gemini_usable() else f"SYS: local engine unavailable ({e}).")
-            if note != getattr(self, "_engine_fail_said", ""):
-                self._engine_fail_said = note
-                self.ui.write_log(note)
-            print(f"[FRIDAY] Pipeline engine unavailable: {e}")
-            return None
-
     @asynccontextmanager
     async def _open_session(self, live_model: str, config):
-        """The conversation, from whichever engine is configured.
+        """The Gemini Live conversation; the client is built anew on every reconnect."""
+        client = genai.Client(
+            api_key=_get_api_key(),
+            http_options={"api_version":
+                          "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"},
+        )
+        async with client.aio.live.connect(model=live_model,
+                                           config=config) as session:
+            yield session
 
-        Both branches yield an object with the same four methods and the same
-        event shapes, which is the entire contract — see providers/base.py. The
-        Live branch is unchanged from what it has always been, down to the
-        client being rebuilt on every reconnect.
-        """
-        if self._engine_mode() == "realtime":
-            from memory.config_manager import get_provider_config
-            from providers.realtime_settings import PROVIDER_ID, validate_settings, check_dependency
-            from providers.realtime_session import conversation
-            from providers.engine_realtime import RealtimeEngine
-            cfg = validate_settings(get_provider_config(PROVIDER_ID))
-            check_dependency()
-            from memory.config_manager import get_plugin_enabled
-            from providers.realtime_settings import enabled
-            def volume_allowed():
-                current = get_provider_config(PROVIDER_ID)
-                return (cfg["volume_control"] and self._engine_mode() == "realtime"
-                        and enabled(current.get("cloud_consent"))
-                        and enabled(current.get("volume_control")))
-            def brightness_allowed():
-                current = get_provider_config(PROVIDER_ID)
-                return (cfg["brightness_control"] and self._engine_mode() == "realtime"
-                        and enabled(current.get("cloud_consent"))
-                        and enabled(current.get("brightness_control")))
-            def media_allowed():
-                current = get_provider_config(PROVIDER_ID)
-                return (cfg["media_control"] and self._engine_mode() == "realtime"
-                        and enabled(current.get("cloud_consent"))
-                        and enabled(current.get("media_control")))
-            def app_allowed():
-                current = get_provider_config(PROVIDER_ID)
-                return (cfg["app_control"] and self._engine_mode() == "realtime"
-                        and enabled(current.get("cloud_consent"))
-                        and enabled(current.get("app_control")))
-            def save_voice_transcript(text):
-                current = get_provider_config(PROVIDER_ID)
-                if (not getattr(self, "_session_realtime", False)
-                        or self._engine_mode() != "realtime"
-                        or not all(enabled(current.get(k)) for k in
-                                   ("cloud_consent", "microphone", "input_transcription"))):
-                    return
-                # A speech-to-text hypothesis is history, not a second command.
-                # Do not inject it into the shared receive/intent or learner path.
-                try:
-                    from memory.continuity import record_realtime
-                    record_realtime("Kullanıcı", text)
-                    self.ui.write_log(f"You (ses dökümü): {text}")
-                except Exception:
-                    self.ui.write_log("SYS: Realtime ses dökümü kaydedilemedi.")
-            async with conversation(
-                cfg["api_key"], cfg["model"], cfg["voice"],
-                guide_enabled=lambda: get_plugin_enabled("assistant_help"),
-                volume_enabled=volume_allowed,
-                brightness_enabled=brightness_allowed,
-                media_enabled=media_allowed,
-                app_enabled=app_allowed,
-                input_transcript=save_voice_transcript if cfg["input_transcription"] else None,
-            ) as rt:
-                engine = RealtimeEngine(
-                    rt, log=self.ui.write_log, explicit_only=True,
-                    capture_allowed=lambda: cfg["microphone"] and self._awake
-                        and not self.ui.muted and not self._phone_active
-                        and not self._yield_voice and self._engine_mode() == "realtime",
-                    reconnect=lambda: self.request_reconnect(
-                        keep_context=False, reason="Realtime oturumu yenileniyor"),
-                )
-                engine.auto_turn = not self._ptt_enabled
-                self._engine = engine
-                try:
-                    yield engine
-                finally:
-                    self._engine = None
-                    await engine.close()
-            return
-        if self._engine_caps is None:
-            client = genai.Client(
-                api_key=_get_api_key(),
-                http_options={"api_version":
-                              "v1alpha" if self._enhanced_live and not _gemini.new_ears(live_model) else "v1beta"},
-            )
-            async with client.aio.live.connect(model=live_model,
-                                               config=config) as session:
-                yield session
-            return
-
-        from memory.config_manager import get_pipeline, get_provider_config
-        from providers import registry
-        from providers.engine_pipeline import PipelineEngine
-
-        pipe = get_pipeline()
-
-        def part(slot):
-            pid = str(pipe.get(slot) or "").strip()
-            if not pid:
-                return None
-            # `log` so a provider can say what it is doing — downloading a
-            # voice, loading a model — in the activity log rather than only on a
-            # console the user may not be watching.
-            cfg = dict(get_provider_config(pid))
-            cfg["log"] = self.ui.write_log
-            return registry.build(pid, cfg)
-
-        engine = PipelineEngine(part("llm"), part("stt"), part("tts"),
-                                config=config, log=self.ui.write_log)
-        # Without push-to-talk nothing else knows when a sentence ended, so the
-        # engine finds it in the audio. With push-to-talk the key release is the
-        # signal and the detector stays out of the way.
-        engine.auto_turn = not self._ptt_enabled
-        self._engine = engine
-        try:
-            yield engine
-        finally:
-            self._engine = None
-            await engine.close()
-
-    def _publish_engine_status(self, phase, mode):
+    def _publish_engine_status(self, phase):
         # Only fixed lifecycle identifiers leave the engine thread.
         notify = getattr(self.ui, "set_engine_status", None)
         if callable(notify):
-            notify(phase, mode)
+            notify(phase)
 
     async def run(self):
         self._loop = asyncio.get_event_loop()
@@ -4824,13 +4151,6 @@ class FridayLive:
             done = lambda _key, title, result: self.plugin_say(confirm_gate.told(title, result)),
         )
         set_trim_notifier(self.ui.write_log)
-        # The user's own recorded voice (old voice-clone feature) is removed
-        # from this computer; only FRIDAY's and JARVIS's voices remain.
-        try:
-            from core import voice_cleanup
-            voice_cleanup.run_in_background(self.ui.write_log)
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
 
         # Tell the device picker the exact rates the streams open at, from the
         # constants that actually open them — so it can never list a device that
@@ -4841,22 +4161,9 @@ class FridayLive:
         # for host-API enumeration on the Qt thread.
         audio_devices.prefetch()
 
-        # Start dashboard (optional — needs: pip install fastapi "uvicorn[standard]" cryptography)
-        try:
-            from dashboard.server import DashboardServer
-            self._dashboard = DashboardServer()
-            self._dashboard.set_connect_callback(self._on_phone_connected)
-            self._dashboard.set_scan_callback(self.ui.show_camera_scan)
-            self._dashboard.set_update_callback(self.ui.start_update)
-            self._dashboard.set_realtime_phone_callbacks(
-                self._realtime_phone_active, self._request_realtime_phone_text,
-                audio_allowed=self._phone_audio_allowed, audio_command=self._request_realtime_phone_audio)
-            self._keep_task(asyncio.create_task(self._dashboard.serve()))
-            # Runs for the whole lifetime, not just inside an active session
-            self._keep_task(asyncio.create_task(self._process_dashboard_commands()))
-        except Exception as e:
-            print(f"[Dashboard] Disabled: {e}")
-            self._dashboard = None
+        # Commands from the owner's other devices, for the whole run and not only while a session is open
+        self._remote_commands = asyncio.Queue()
+        self._keep_task(asyncio.create_task(self._process_remote_commands()))
 
         # One FRIDAY on every device: shared memory and the command mailbox in
         # the user's private gist (core/sync_hub.py). Off until set up.
@@ -4865,9 +4172,7 @@ class FridayLive:
             _loop = asyncio.get_running_loop()
 
             def _inject_remote(text, _loop=_loop):
-                if self._dashboard is None:
-                    raise RuntimeError("uzaktan komut kanalı kapalı")
-                _loop.call_soon_threadsafe(self._dashboard._command_queue.put_nowait, text)
+                _loop.call_soon_threadsafe(self._remote_commands.put_nowait, text)
             def _on_owner(mine, name):
                 self._yield_voice = not mine
                 self.ui.write_log("SYS: Sesli yanıt bu bilgisayarda." if mine else
@@ -4927,7 +4232,7 @@ class FridayLive:
                 if not self._remote_ctx or self._is_speaking:
                     return
                 session = self.session
-                if session is None or self._engine_mode() == "realtime":
+                if session is None:
                     return          # the next session starts with recent_context() anyway
                 turns, self._remote_ctx = self._remote_ctx[-12:], []
                 note = sync_hub.remote_turns_note(turns)
@@ -4964,11 +4269,9 @@ class FridayLive:
             print(f"[Sync] Disabled: {e}")
 
         while True:
-            lifecycle_mode = "unknown"
             lifecycle_phase = "connecting"
             try:
-                lifecycle_mode = self._engine_mode()
-                self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                self._publish_engine_status(lifecycle_phase)
                 self._ensure_executor()
                 print("[FRIDAY] Connecting...")
                 self.ui.set_state("INITIALISING")
@@ -4982,39 +4285,21 @@ class FridayLive:
                     self._resume_handle = None
                 print(f"[FRIDAY] Live model: {live_model}")
 
-                realtime_mode = self._engine_mode() == "realtime"
-                if realtime_mode:
-                    self._resume_handle = None
                 _resumed_with = self._resume_handle is not None
 
-                # Decided BEFORE the config is built, because the tool
-                # declarations depend on what the engine can serve. On a default
-                # install this returns None in a few microseconds and nothing
-                # below behaves any differently.
-                self._engine_caps = self._resolve_engine_caps()
-                if self._engine_caps is None and not _gemini_usable():
-                    # Nothing can hold the conversation: Gemini has no key (or the
-                    # user chose not to use it) and no local engine is set up.
-                    # Connecting anyway failed with a bare KeyError every few
-                    # seconds and told nobody anything.
+                if not _gemini_usable():
+                    # Without a key connecting failed with a bare KeyError every few seconds and told nobody anything.
                     if not getattr(self, "_no_engine_said", False):
                         self._no_engine_said = True
-                        self.ui.write_log(
-                            "SYS: No Gemini key and no local engine set up yet — open ⚙ → "
-                            "ENGINE & PROVIDERS and choose MY OWN SETUP, or add a Gemini key.")
+                        self.ui.write_log("SYS: Gemini anahtarı yok — Ayarlar → Zekâ → Beyinler'den ekle; anahtar olmadan konuşamam.")
                     lifecycle_phase = "configuration"
-                    self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                    self._publish_engine_status(lifecycle_phase)
                     self.ui.set_state("SLEEPING")
                     await asyncio.sleep(5)
                     continue
                 self._no_engine_said = False
-                config = None if realtime_mode else self._build_config()
+                config = self._build_config()
 
-                # The conversation itself. `_open_session` gives back a Gemini
-                # Live session or a local pipeline wearing the same interface —
-                # the Live branch still builds a fresh client on every reconnect
-                # to avoid stale HTTP state, and still asks for v1alpha when
-                # proactive audio is on.
                 async with (
                     self._open_session(live_model, config) as session,
                     asyncio.TaskGroup() as tg,
@@ -5025,9 +4310,6 @@ class FridayLive:
                     # until somebody adds the twelfth and it silently is not
                     # covered. The wrapper is per-session, so it goes away with
                     # the session it belongs to.
-                    realtime_mode = callable(getattr(session, "send_user_content", None))
-                    lifecycle_mode = ("realtime" if realtime_mode else
-                                      "pipeline" if self._engine is session else "gemini")
                     _orig_send = session.send_client_content
 
                     async def _send_and_arm(*a, _orig_send=_orig_send, **kw):
@@ -5039,10 +4321,7 @@ class FridayLive:
                             self._arm_stall()
                         return result
 
-                    if not realtime_mode:
-                        session.send_client_content = _send_and_arm
-
-                    self._session_realtime = realtime_mode
+                    session.send_client_content = _send_and_arm
                     self.session          = session
                     self.audio_in_queue   = asyncio.Queue(maxsize=128)
                     self.out_queue        = asyncio.Queue(maxsize=200)
@@ -5059,7 +4338,7 @@ class FridayLive:
                     self._goaway_pending       = False
 
                     lifecycle_phase = "ready"
-                    self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                    self._publish_engine_status(lifecycle_phase)
                     print("[FRIDAY] Connected.")
                     if _resumed_with:
                         # Say it plainly: the difference between "it reconnected"
@@ -5126,14 +4405,10 @@ class FridayLive:
                         except Exception as _e:
                             print(f"[Platform] capability notes unavailable: {_e}")
 
-                    if self._dashboard:
-                        await self._dashboard.broadcast({"type": "status", "state": "active"})
-                        self._dashboard.set_state("idle")
-
                     self._reconnect_event.clear()  # ignore requests from before this session
                     tg.create_task(self._watch_reconnect())
                     tg.create_task(self._watch_stall())
-                    if self._outbox and not realtime_mode:
+                    if self._outbox:
                         tg.create_task(self._flush_outbox())
                     tg.create_task(self._guarded(self._watch_updates))
                     tg.create_task(self._guarded(self._watch_habits))
@@ -5149,16 +4424,6 @@ class FridayLive:
                         tg.create_task(self._run_background_monitor())
                         tg.create_task(self._run_proactive_mode())
                     tg.create_task(self._run_sleep_watch())
-                    if self._dashboard and not realtime_mode:
-                        tg.create_task(self._relay_phone_audio())
-
-                    # Bring a local engine's speech model up before anybody
-                    # speaks. Measured: without it the FIRST sentence waits 8.9
-                    # seconds and every one after it 1.2 — and eight seconds of
-                    # nothing is how a working assistant gets reported broken.
-                    if self._engine is not None:
-                        tg.create_task(self._engine.warmup())
-
                     # Morning briefing — fires once per process launch (if enabled).
                     # Skipped in wake-word mode: it comes up asleep, and a briefing
                     # would mean talking while "asleep".
@@ -5184,7 +4449,7 @@ class FridayLive:
                 # session immediately with no backoff and no scary logs.
                 if _is_reconnect_signal(e):
                     lifecycle_phase = "retry"
-                    self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                    self._publish_engine_status(lifecycle_phase)
                     print("[FRIDAY] Voluntary reconnect requested.")
                     if not _keep_context_of(e):
                         # A deliberate clean slate (voice change) — drop the
@@ -5194,7 +4459,7 @@ class FridayLive:
                     continue
 
                 lifecycle_phase = "error"
-                self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                self._publish_engine_status(lifecycle_phase)
 
                 # A resumption handle the server will not accept — expired, or
                 # belonging to a session it has since dropped. Without this, the
@@ -5212,12 +4477,6 @@ class FridayLive:
                     self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
                     self._resume_handle = None
                     self._conn_backoff = 0
-                    continue
-
-                if lifecycle_mode == "realtime":
-                    self.ui.write_log(f"SYS: Realtime bağlantısı tamamlanmadı ({type(e).__name__}); Gemini'ye geçilmedi.")
-                    self.ui.set_state("SLEEPING")
-                    await asyncio.sleep(5)
                     continue
 
                 err_str = str(e)
@@ -5276,7 +4535,7 @@ class FridayLive:
                 # Invalid API key — stop hammering the API, prompt re-configuration
                 if "API key not valid" in err_str or "1007" in err_str:
                     lifecycle_phase = "configuration"
-                    self._publish_engine_status(lifecycle_phase, lifecycle_mode)
+                    self._publish_engine_status(lifecycle_phase)
                     self.ui.write_log("ERR: API key invalid — please re-enter your key.")
                     self.ui.set_state("SLEEPING")
                     self.ui.prompt_reconfig()
@@ -5302,22 +4561,14 @@ class FridayLive:
                     self._conn_backoff = 3
             finally:
                 self.session = None
-                self._session_realtime = False
                 if lifecycle_phase in ("connecting", "ready"):
-                    self._publish_engine_status("offline", lifecycle_mode)
-                # Only save if there was a real conversation (≥3 turns)
-                if len(self._session_log) >= 3 and not locals().get("realtime_mode", False):
-                    self._keep_task(asyncio.create_task(self._save_session_summary()))
+                    self._publish_engine_status("offline")
 
             self.set_speaking(False)
             self.ui.set_state("SLEEPING")
 
-            if self._dashboard:
-                await self._dashboard.broadcast({"type": "status", "state": "sleeping"})
-                self._dashboard.set_state("sleeping")
-
             delay = getattr(self, "_conn_backoff", 3)
-            self._publish_engine_status("retry", lifecycle_mode)
+            self._publish_engine_status("retry")
             print(f"[FRIDAY] Reconnecting in {delay}s...")
             await asyncio.sleep(delay)
 
@@ -5327,7 +4578,7 @@ def _exit_process(code: int = 0) -> None:
     A normal interpreter exit waits on every worker thread still inside a tool —
     a plugin loop, a long download — so the window could close while the process
     stayed behind. The atexit handlers still run first: plugins hand things back
-    there (cloud_agent returns Telegram to the server)."""
+    there."""
     import atexit
     import os as _os
     try:

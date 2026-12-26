@@ -93,6 +93,33 @@ class EarthPanelTests(unittest.TestCase):
         self.assertEqual(p.status.text(), "Paris, TX")
         self.assertEqual(p._pending["lon"], -95.55)
 
+    def test_layers_are_asked_for_shown_and_told(self):
+        from core import world_live
+        p = self.panel
+        self.assertTrue(self.wait(lambda: p._loaded, 20))
+        row = {"id": "d1", "lat": 35.0, "lon": 33.0, "size": 4.0, "when": time.time(), "title": "Kıbrıs", "lines": ["Büyüklük 4,0"]}
+        sent = []
+        with patch.object(world_live, "quakes", return_value=[row]), patch.object(world_live, "planes", side_effect=ConnectionError("Uçuş servislerine ulaşılamadı.")), \
+             patch.object(p, "_js", lambda *a: sent.append(a)):
+            p.set_layer("quakes", True)
+            self.assertTrue(self.wait(lambda: "1 deprem" in p.status.text(), 5), p.status.text())
+            self.assertEqual(sent[-1], ("draw", "show", "quakes", [row]))
+            p.set_layer("planes", True)
+            self.assertTrue(self.wait(lambda: "ulaşılamadı" in p.status.text(), 8), p.status.text())
+            self.assertGreater(p._layers["planes"]["due"], time.monotonic() + 20)       # not asked again at once
+            p.clear()
+            self.assertEqual(p.status.text(), "")
+            self.assertFalse(any(s["on"] for s in p._layers.values()))
+
+    def test_a_way_fills_the_fields_and_is_drawn(self):
+        p, sent = self.panel, []
+        with patch.object(p, "_js", lambda *a: sent.append(a)):
+            p.show_route({"points": [[33.9, 35.1], [33.3, 35.2]], "start": "Gazimağusa", "end": "Lefkoşa", "distance": 69023, "duration": 4141, "way": "car"})
+        self.assertFalse(p.route_row.isHidden())
+        self.assertEqual((p.start.text(), p.end.text()), ("Gazimağusa", "Lefkoşa"))
+        self.assertEqual(sent[-1][:2], ("draw", "route"))
+        self.assertEqual((sent[-1][2]["far"], sent[-1][2]["long"]), ("69 km", "1 saat 9 dakika"))
+
     def test_destination_rejects_bad_coordinates(self):
         from gui.earth_panel import destination
         for bad in ((91, 0), (0, 181), (float("nan"), 0)):

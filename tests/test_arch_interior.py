@@ -1,6 +1,5 @@
 """Furniture, ceiling and electrical/lighting plans: rules an architect checks first."""
 import copy
-import json
 import unittest
 
 from core import arch_drawings as ad, arch_exchange as ax, arch_interior as ai

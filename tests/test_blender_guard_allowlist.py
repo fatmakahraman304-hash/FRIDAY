@@ -5,7 +5,6 @@ inside them, and a script could hand Blender any file path on the disk. Each mus
 while the ordinary modelling scripts FRIDAY's models write keep working.
 """
 import importlib
-import inspect
 import os
 import tempfile
 import types

@@ -47,10 +47,10 @@ OK, WARN, FAIL, SKIP = "✅", "⚠️", "❌", "⏭"
 
 
 def check_model():
-    from core import gemini
-    from memory.config_manager import get_gemini_key, get_sidecar_provider
+    from core import brains, gemini
+    from memory.config_manager import get_gemini_key
     key = get_gemini_key() or os.environ.get("GEMINI_API_KEY", "")
-    if not key and not get_sidecar_provider():
+    if not key and not brains.specs("fast"):
         return FAIL, "Yapay zekâ anahtarı yok", "FRIDAY'ı yeniden aç: açılışta Gemini anahtarı ekranı gelir (anahtar: aistudio.google.com)."
     t0 = time.monotonic()
     text = gemini.text("Reply with the single word: OK", tier=gemini.FAST, key=key)
@@ -236,24 +236,9 @@ def check_home():
             "Home Assistant açık mı, bilgisayar aynı ağda mı?"
 
 
-def check_phone_door():
-    from core import phone_door as pd
-    from dashboard.server import PORT, SECURE_PORT
-    state = pd.look((PORT, SECURE_PORT))
-    fix = "FRIDAY penceresinde UZAKTAN KONTROL'e bas ve çıkan Windows sorusuna Evet de."
-    if state.kind == pd.BLOCKED:
-        return WARN, "Windows güvenlik duvarı evdeki telefonun bu bilgisayara bağlanmasını engelliyor", fix
-    if state.kind == pd.CLOSED:
-        return SKIP, "Evdeki telefonun bağlanması için Windows izni henüz verilmemiş (telefon sayfasını evde kullanacaksan gerekir)", fix
-    if state.kind == pd.UNKNOWN:
-        return SKIP, "Windows güvenlik duvarının kuralları okunamadı", ""
-    return OK, "Evdeki telefon bu bilgisayara bağlanabilir" + (" (Windows güvenlik duvarı kapalı)" if state.kind == pd.OFF else ""), ""
-
-
 CHECKS = (("Yapay zekâ", check_model), ("İnternet", check_internet), ("Ses", check_audio), ("Disk", check_disk),
           ("Hafıza", check_memory), ("Eklentiler", check_plugins), ("Blender", check_blender), ("Paketler", check_packages),
-          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home),
-          ("Evdeki telefonun bağlanması", check_phone_door))
+          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home))
 
 
 def run_checks(timeout: float = 12.0, registry=None) -> list[tuple[str, str, str, str]]:

@@ -204,7 +204,7 @@ class SameOnThePhone(unittest.TestCase):
     def test_the_page_loads_it_before_the_tools_and_offline(self):
         page = (ROOT / "web/index.html").read_text(encoding="utf-8")
         self.assertLess(page.index("turkish.js"), page.index('"app.js"'))
-        for f in ("web/sw.js", "web/denetim.html", "dashboard/static/denetim.html"):
+        for f in ("web/sw.js", "web/denetim.html"):
             self.assertIn("'turkish'", (ROOT / f).read_text(encoding="utf-8"), f)
 
 
