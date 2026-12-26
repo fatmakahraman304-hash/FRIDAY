@@ -246,7 +246,7 @@ class FingerOnShelf(Views):
         v._on_books(1, [{"title": "Tesla", "author": "", "box": (0.0, 0.1, 0.1, 0.6)}], "")
         v.grab()                                          # paints -> _book_rects
         with mock.patch("core.bookshelf.details", return_value={"title": "Tesla", "summary": "x"}), \
-                mock.patch("time.monotonic", side_effect=[100.0, 100.5, 101.1]):
+                mock.patch("gui.ar_view.time", mock.Mock(wraps=time, monotonic=mock.Mock(side_effect=[100.0, 100.5, 101.1]))):
             for _ in range(3):
                 v._on_pointer(v._gen, {"x": 0.95, "y": 0.3, "pose": "point"})
         self.assertEqual(v.selected, 0)

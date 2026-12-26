@@ -58,6 +58,7 @@ class GestureTests(unittest.TestCase):
                 frame[55:105, x:x + 35] = 200
                 frames.append(frame)
             detector = PageSwipe()
-            with patch("core.page_gesture.time.monotonic", side_effect=[i * .08 for i in range(len(frames))]):
+            # only this module's clock: a worker thread left by another test must not take one of these readings
+            with patch("core.page_gesture.time", Mock(monotonic=Mock(side_effect=[i * .08 for i in range(len(frames))]))):
                 turns = [turn for frame in frames if (turn := detector.feed(frame))]
             self.assertEqual(turns, [direction])
