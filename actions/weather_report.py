@@ -32,7 +32,8 @@ def weather_action(
     from core import hours
     job = hours.job_of(str(parameters.get("work") or ""))
     day, span = hours.asked(when)
-    if job or span or (day and when not in ("today", "bugün", "bugun")):
+    from datetime import date
+    if job or span or (day and (day - date.today()).days > 1):            # today and tomorrow stand in the daily answer, with the weather now
         msg = open_data.weather_hours(city, day, span, job)
     else:
         msg = open_data.weather(city=city, days=days)
