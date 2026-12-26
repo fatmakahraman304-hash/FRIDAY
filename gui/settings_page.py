@@ -465,7 +465,7 @@ class SettingsPage(QWidget):
                 ('Tartışma odası', 'FRIDAY ile JARVIS bir konuyu senin için tartışır.', lambda: owner._debate_command('open', {})),
                 ('Kamera', 'Canlı kamera görüntüsü.', lambda: owner.start_camera_stream()),
                 ('Kamera ile tara', 'Kitabı, ürünü ya da belgeyi göster; ne olduğunu bulsun.', lambda: owner._start_camera_scan()),
-                ('Sistem denetimi', 'FRIDAY her özelliğini kendisi dener.', lambda: owner._open_audit_page(run=False))):
+                ('Sistem denetimi', 'Başlat dediğinde FRIDAY her özelliğini kendisi dener.', owner._open_audit_page)):
             action(panels, title_, detail, opener)
         navigation.addStretch(1)
         self.categories[0].setChecked(True)

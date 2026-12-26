@@ -111,7 +111,7 @@ def chrome():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
+            browser = p.chromium.launch(executable_path=exe, args=["--no-sandbox", "--disable-gpu", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"])
             try:
                 yield browser, f"http://127.0.0.1:{srv.server_address[1]}/index.html"
             finally:

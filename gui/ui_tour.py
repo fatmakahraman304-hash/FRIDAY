@@ -402,7 +402,7 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
     return {"title": title, "status": status, "detail": detail, "fix": fix}
 
 
-def run(w, include_audit: bool = True, progress=None) -> list[dict]:
+def run(w, include_audit: bool = True, progress=None, stop=lambda: False) -> list[dict]:
     """Open and close everything; the window is left as it was found."""
     start_page = w._hud_cam_stack.currentWidget()
     w.close_all()
@@ -410,6 +410,8 @@ def run(w, include_audit: bool = True, progress=None) -> list[dict]:
     base = snapshot(w)
     rows = []
     for title, opener, button, expect_esc in entries(w, include_audit):
+        if stop():
+            break
         try:
             row = try_entry(w, base, title, opener, button, expect_esc)
         except Exception as exc:

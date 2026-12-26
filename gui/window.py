@@ -419,7 +419,7 @@ class MainWindow(QMainWindow):
         self._scan_result_sig.connect(self._show_camera_scan)
         self._content_sig.connect(self._show_content)
         self._tool_approval_sig.connect(self._ask_tool_approval)
-        self._audit_sig.connect(lambda run: self._open_audit_page(run=False) if not run else (self._open_audit_page(), self._audit_page.start()))
+        self._audit_sig.connect(lambda run: (self._open_audit_page(), run and self._audit_page.start()))
         self._prototype_sig.connect(self._open_prototype)
         self._holo_desk_sig.connect(self._holo_desk_command)
         self._map_places_sig.connect(self._show_map_places)
@@ -904,6 +904,8 @@ class MainWindow(QMainWindow):
             self._video_item.setVisible(False)
         self._image_item.setPixmap(pixmap)
         self._image_item.setVisible(True)
+        self._video_widget.viewport().installEventFilter(self)          # a click on it opens it over the whole window
+        self._video_widget.setToolTip("Büyütmek için tıkla")
         self._video_title.setText(f"◧  {(title[:44] if title else 'GÖRSEL')}")
         self._hud_cam_stack.setCurrentIndex(2)
         self._video_on = True
@@ -950,6 +952,7 @@ class MainWindow(QMainWindow):
         self._video_on = False
         self._video_kind = ""
         self._image_item.setVisible(False)
+        self._video_widget.setToolTip("")
         self._image_item.setPixmap(QPixmap())   # a full-resolution photo is MB
         if self._video_item is not None:
             self._video_item.setVisible(True)
@@ -1857,7 +1860,7 @@ class MainWindow(QMainWindow):
         """Puts the buttons in their places. Everything else that can be opened is in Ayarlar → Paneller."""
         self._audit_btn = IconButton("shield", self._BAR_BTN)
         self._audit_btn.setToolTip("Sistem denetimi — FRIDAY her özelliği dener")
-        self._audit_btn.clicked.connect(self._rail_toggle("audit", lambda: self._open_audit_page(run=True)))
+        self._audit_btn.clicked.connect(self._rail_toggle("audit", self._open_audit_page))
         self._rose_settings_btn = IconButton("gear", self._BAR_BTN)
         self._rose_settings_btn.setToolTip("Ayarlar")
         self._rose_settings_btn.clicked.connect(self._toggle_settings_page)
@@ -2094,28 +2097,48 @@ class MainWindow(QMainWindow):
             return
         self.close_top()
 
-    def _open_audit_page(self, run=False):
-        if not hasattr(self,'_audit_page'):
+    def _open_audit_page(self):
+        """Opens the page; the audit itself starts only when Başlat is pressed (or when the owner asks FRIDAY for it)."""
+        if not hasattr(self, '_audit_page'):
             from gui.audit_page import AuditPage
-            registry=self.get_plugins
-            self._audit_page=AuditPage(self._hud_cam_stack,registry=registry)
-            self._audit_page.back_requested.connect(lambda:self._hud_cam_stack.setCurrentWidget(self.hud))
+            self._audit_page = AuditPage(self._hud_cam_stack, registry=self.get_plugins)
+            self._audit_page.back_requested.connect(lambda: self._hud_cam_stack.setCurrentWidget(self.hud))
             self._hud_cam_stack.addWidget(self._audit_page)
         self._hud_cam_stack.setCurrentWidget(self._audit_page)
-        if run and not (self._audit_page._thread and self._audit_page._thread.is_alive()) and not self._audit_page.results:
-            self._audit_page.start()
+
+    def rest_graphics(self, on: bool) -> None:
+        """Give the graphics card back while something heavy goes on: the core stands almost still, and web pages that
+        are not on the screen (the globe, a preview) let go of their memory; they load again when they are opened."""
+        self.hud.still = self._side_core.still = bool(on)
+        if not on:
+            return
+        try:
+            from PyQt6.QtWebEngineCore import QWebEnginePage
+            from PyQt6.QtWebEngineWidgets import QWebEngineView
+        except ImportError:
+            return
+        for view in self.findChildren(QWebEngineView):
+            if not view.isVisible() and view.page() is not None:
+                view.page().setLifecycleState(QWebEnginePage.LifecycleState.Discarded)
 
     def _build_rose_home(self):
         """The home screen is the core itself; nothing else on it."""
         self.hud.installEventFilter(self)
 
     def eventFilter(self, watched, event):
+        if (event.type() == QEvent.Type.MouseButtonRelease and self._video_widget and watched is self._video_widget.viewport()
+                and getattr(self, "_video_kind", "") == "image"):
+            from gui.picture_overlay import enlarge
+            enlarge(self, [(self._image_item.pixmap(), self._video_title.text().lstrip("◧ "))])
         if watched is getattr(self, 'hud', None) and event.type() == QEvent.Type.Resize:
             QTimer.singleShot(0, self._fit_side_columns)
         if watched is getattr(self, "_side_core", None) and event.type() == QEvent.Type.MouseButtonRelease:
             self.close_all()
         if watched is self.centralWidget() and event.type() == QEvent.Type.Resize:
             self._fit_whole_screens()
+            for view in self.centralWidget().findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                if type(view).__name__ == "PictureOverlay":
+                    view.setGeometry(self.centralWidget().rect())
         return super().eventFilter(watched, event)
 
     def _fit_side_columns(self) -> None:

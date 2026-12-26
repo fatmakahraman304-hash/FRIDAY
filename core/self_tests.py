@@ -114,7 +114,7 @@ def log_path() -> Path:
 
 ONE_JOB = 600.0                              # seconds one process may take: a stuck test must not use up everybody's time
 BATCH = 6                                    # test files per process: few starts, and a stuck one holds up little
-MOST_WORKERS = 4
+MOST_WORKERS = 2
 IN_THE_AUDIT = ("test_trials", "test_feature_catalog")      # they run every trial again, which the audit does in rows of its own
 LONGEST = ("test_trials", "test_feature_catalog", "test_ui_tour", "test_video_studio", "test_web_hardening", "test_smart_home", "test_talk_over",
            "test_assistant_eight", "test_whatsapp_call", "test_smart_web_browser", "test_arch_doors")
@@ -122,7 +122,7 @@ LONGEST = ("test_trials", "test_feature_catalog", "test_ui_tour", "test_video_st
 
 def _workers() -> int:
     """Side by side on a big computer, one after the other on a small one (Blender and Chrome want room too)."""
-    return max(1, min(MOST_WORKERS, (os.cpu_count() or 1) // 3))
+    return max(1, min(MOST_WORKERS, (os.cpu_count() or 1) // 4))
 
 
 def _place(work: Path, name: str, source: Path | None) -> tuple[Path, dict, str]:
@@ -172,11 +172,12 @@ def _blender(env: dict) -> None:
 
 def _unittest(repo: Path, env: dict, modules: list[str], seconds: float) -> tuple[str, bool]:
     """(output, finished) of these test files in one process."""
+    from core import audit_mode
     try:
-        proc = subprocess.run([console_python(), "-m", "unittest", *modules],
+        proc = audit_mode.child([console_python(), "-m", "unittest", *modules],
                               cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=max(1.0, seconds), **_HIDE)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, audit_mode.Stopped):
         return "", False
     output = (proc.stdout or "") + "\n" + (proc.stderr or "")
     if not re.search(r"^Ran \d+ tests?", output, re.M):       # the process died: say so in unittest's own words
