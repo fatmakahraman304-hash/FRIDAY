@@ -502,6 +502,58 @@ def find_files(name: str = "", extension: str = "",
         return f"Search error: {e}"
 
 
+def recent_files(when: str = "", path: str = "home", extension: str = "", count: int = 10, now: float | None = None) -> str:
+    """"dün indirdiğim PDF", "son kaydettiğim dosya", "bu hafta üstünde çalıştığım çizimler": by when a file was last written."""
+    from datetime import date, datetime, timedelta
+
+    from core.turkish import day, fold
+    try:
+        root = _resolve_path(path)
+        if not _is_safe_path(root):
+            return f"Access denied: {root}"
+        if not root.exists():
+            return f"Path not found: {path}"
+        t, today = fold(when), date.today()
+        if not t or t in ("son", "en son", "last", "latest"):
+            low, high = 0.0, float("inf")
+        elif "hafta" in t or "week" in t or "ay" in t.split() or "month" in t:
+            span = 30 if "ay" in t.split() or "month" in t else 7
+            low, high = datetime.combine(today - timedelta(days=span * (2 if "gecen" in t or "last" in t else 1)), datetime.min.time()).timestamp(), float("inf")
+        else:
+            d = {"today": today, "yesterday": today - timedelta(days=1)}.get(t) or day(when, today, past=True)
+            if d is None:
+                return f"I did not understand the day \"{when}\"; ask the user which day."
+            low = datetime.combine(d, datetime.min.time()).timestamp()
+            high = low + 86400
+        kinds = {e.strip().lower().lstrip(".") for e in str(extension or "").replace(";", ",").split(",") if e.strip()}
+        rows, ends, cut = [], time.monotonic() + SEARCH_S, False
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d.lower() not in _NOT_THE_USERS and not d.startswith(".")]
+            for item in names:
+                if item.startswith((".", "~$")) or item.lower() in ("desktop.ini", "thumbs.db") or item.lower().endswith((".tmp", ".crdownload", ".part", ".lnk", ".dwl", ".dwl2", ".bak")):
+                    continue
+                if kinds and item.lower().rsplit(".", 1)[-1] not in kinds:
+                    continue
+                try:
+                    st = os.stat(os.path.join(folder, item))
+                except OSError:
+                    continue
+                # a download keeps the writer's date; when it came here is its birth on Windows
+                at = max(st.st_mtime, st.st_ctime) if os.name == "nt" else st.st_mtime
+                if low <= at < high:
+                    rows.append((at, item, st.st_size, folder))
+            if time.monotonic() > ends:
+                cut = True
+                break
+        rows.sort(reverse=True)
+        if not rows:
+            return "No such file in that time." + (" I could not look everywhere in time: say so." if cut else "")
+        lines = [f"📄 {item} ({_format_size(size)}), {datetime.fromtimestamp(at):%d.%m.%Y %H:%M} — {folder}" for at, item, size, folder in rows[:max(1, min(count, 50))]]
+        return f"{len(rows)} file(s), newest first:\n" + "\n".join(lines) + ("\nNot every folder could be looked at in time: say so." if cut else "")
+    except Exception as e:
+        return f"Search error: {e}"
+
+
 def _stem(word: str) -> str:
     """"planı", "kesitleri" → plan, kesit: enough of the word to find it in a name."""
     for tail in ("lerini", "larini", "leri", "lari", "sini", "nin", "nun", "ini", "unu", "ler", "lar", "si", "su", "yi", "yu", "in", "un", "i", "u"):
@@ -715,6 +767,9 @@ def file_controller(
                 max_results=min(int(params.get("max_results", 20)), 50),
             )
 
+        elif action == "recent":
+            return recent_files(str(params.get("when") or ""), params.get("path") or "home", str(params.get("extension") or ""), int(params.get("count") or 10))
+
         elif action == "largest":
             return get_largest_files(
                 path=path,
@@ -740,13 +795,13 @@ def file_controller(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_controller",
-    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find, disk usage.",
+    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find, disk usage. 'Dün indirdiğim PDF', 'son kaydettiğim dosya' → recent (when, path, extension).",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "list | create_file | create_folder | delete | move | copy | rename | read | write | find | largest | disk_usage | organize_desktop | info"
+                "description": "list | create_file | create_folder | delete | move | copy | rename | read | write | find | recent | largest | disk_usage | organize_desktop | info"
             },
             "path": {
                 "type": "STRING",
@@ -774,7 +829,11 @@ TOOL = {
             },
             "count": {
                 "type": "INTEGER",
-                "description": "Number of results for largest"
+                "description": "Number of results for largest / recent"
+            },
+            "when": {
+                "type": "STRING",
+                "description": "recent: söylendiği gibi: bugün, dün, cuma, bu hafta, 24 Aralık; boş = en yeniler"
             }
         },
         "required": [

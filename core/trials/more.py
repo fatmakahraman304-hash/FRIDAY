@@ -136,3 +136,47 @@ def _where(tmp):
     with patch.object(lb, "_battery", lambda: type("B", (), {"percent": 50, "power_plugged": False, "secsleft": 3600})()), patch.object(lb, "_capacity", lambda: (36000.0, 60000.0, 410)):
         need("%60: yıpranmış" in use("laptop_battery", {"action": "health"}), "pil sağlığını yanlış söyledi")
     return True, "yeri dolduran klasörü ve pilin ne kadar yıprandığını söyledi"
+
+
+@trial("pdf_marks")
+def _pdf_marks(tmp):
+    """Numbers, a word, a stamp, a password, pages apart; the original stays byte for byte."""
+    from PIL import Image
+    from pypdf import PdfReader, PdfWriter
+
+    from core import pdf_text
+    w = PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(595, 842)
+    src = tmp / "rapor.pdf"
+    w.write(str(src))
+    before = src.read_bytes()
+    Image.new("RGB", (300, 150), (30, 40, 150)).save(tmp / "kase.png")
+    with patch("plugins.file_to_device.roots", lambda: [tmp]):
+        need("2 sayfa numaralandı" in use("pdf_tools", {"action": "number", "file": "rapor.pdf", "skip": 1}), "numara koymadı")
+        need("2 / 2" in PdfReader(tmp / "rapor numaralı.pdf").pages[2].extract_text(), "son sayfanın numarası yanlış")
+        use("pdf_tools", {"action": "watermark", "file": "rapor.pdf", "text": "TASLAK"})
+        need("TASLAK" in PdfReader(tmp / "rapor TASLAK.pdf").pages[0].extract_text(), "filigran yok")
+        need("1 sayfaya basıldı" in use("pdf_tools", {"action": "stamp", "file": "rapor.pdf", "picture": "kase.png"}), "kaşeyi basmadı")
+        need("Parola kondu" in use("pdf_tools", {"action": "lock", "file": "rapor.pdf", "password": "deneme1"}) and PdfReader(tmp / "rapor parolalı.pdf").is_encrypted, "parola koymadı")
+        need("parola yanlış" in use("pdf_tools", {"action": "unlock", "file": "rapor parolalı.pdf", "password": "x"}), "yanlış parolayla açtı")
+        need("kaldırıldı" in use("pdf_tools", {"action": "unlock", "file": "rapor parolalı.pdf", "password": "deneme1"}), "parolayı kaldırmadı")
+        need("3 sayfa resim" in use("pdf_tools", {"action": "pictures", "file": "rapor.pdf"}) and len(list((tmp / "rapor sayfalar").glob("*.png"))) == 3, "resim yapmadı")
+        need("3 ayrı dosya" in use("pdf_tools", {"action": "split", "file": "rapor.pdf"}) and pdf_text.count(next((tmp / "rapor parçalar").glob("*.pdf"))) == 1, "ayırmadı")
+    need(src.read_bytes() == before, "asıl dosyayı değiştirdi")
+    return True, "numara, filigran ve kaşe bastı; parola koyup kaldırdı, sayfaları resim ve ayrı dosya yaptı; aslı değişmedi"
+
+
+@trial("recent_files")
+def _recent(tmp):
+    import os
+    import time
+
+    from actions import file_controller as fc
+    for name, age in (("yeni.pdf", 60), ("eski.pdf", 9 * 86400)):
+        (tmp / name).write_bytes(b"x")
+        os.utime(tmp / name, (time.time() - age,) * 2)
+    with patch.object(fc, "_resolve_path", lambda _p: tmp), patch.object(fc, "_is_safe_path", lambda _p: True):
+        said = use("file_controller", {"action": "recent", "extension": "pdf"})
+        need("yeni.pdf" in said and said.index("yeni.pdf") < (said.find("eski.pdf") if "eski.pdf" in said else 1e9), f"en yeniyi başa koymadı: {said}")
+    return True, "son dosyaları en yenisi başta söyledi"
