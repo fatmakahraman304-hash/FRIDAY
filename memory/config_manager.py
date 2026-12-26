@@ -329,6 +329,15 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
+def get_quick_reply_enabled() -> bool:
+    """Tell the server the moment a sentence is over (core/pace.py) instead of leaving it to its own longer wait."""
+    return load_api_keys().get("quick_reply", True) is not False
+
+
+def save_quick_reply_enabled(enabled: bool) -> None:
+    _save_flag("quick_reply", bool(enabled))
+
+
 HUD_STYLES = ("core", "face")
 
 

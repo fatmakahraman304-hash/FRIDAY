@@ -115,7 +115,7 @@ from actions.background_monitor import (
 from actions.web_search        import _news as _fetch_news_sync
 from memory.config_manager     import (
     normalized_assistant_name, get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
-    get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
+    get_push_to_talk_enabled, get_quick_reply_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
     get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
 )
 from core                     import gemini as _gemini
@@ -151,7 +151,7 @@ from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core.action_loader        import discover_actions
-from core import echo as core_echo
+from core import echo as core_echo, pace as core_pace
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
 from core.wake_word            import (
@@ -3107,9 +3107,20 @@ class FridayLive:
                 return
 
     async def _send_realtime(self):
+        pace, last = core_pace.mine(), time.monotonic()
         while True:
-            msg = await self.out_queue.get()
+            try:
+                msg = await asyncio.wait_for(self.out_queue.get(), 0.1 if pace.open else None)
+            except TimeoutError:
+                # In the middle of a sentence and no sound comes any more: the key was let go or the microphone shut.
+                # The server hears neither speech nor silence then, and would go on waiting for more.
+                released = self._ptt_enabled and not self._ptt_held
+                if time.monotonic() - last >= (0.15 if released else core_pace.STOPPED_S) and pace.stopped():
+                    await self.session.send_realtime_input(audio_stream_end=True)
+                continue
+            last = time.monotonic()
             if not self._awake:
+                pace.open = False
                 continue
             # Gemini 3.x Live rejects the old realtime_input.media_chunks field
             # (what `media=...` maps to) and closes the socket with a 1007. Send
@@ -3122,6 +3133,10 @@ class FridayLive:
                     mime_type=msg.get("mime_type", "audio/pcm"),
                 )
             )
+            # The sentence is over: say so, and the server answers now instead of after its own 0.8 s of silence.
+            # While she only writes down, a pause for thought is not the end of anything.
+            if pace.feed(msg["data"]) and get_quick_reply_enabled() and not dictation.on():
+                await self.session.send_realtime_input(audio_stream_end=True)
 
     _mic_tap = None
 
@@ -3245,8 +3260,15 @@ class FridayLive:
                 _swallowed(_swallowed_exc)
 
         try:
-            def _open_mic(dev):
+            def _open_mic(dev, latency=None):
+                if latency is None:
+                    try:
+                        return _open_mic(dev, audio_devices.mic_latency(dev))
+                    except Exception as exc:                 # a driver that wants its own buffer gets it
+                        _swallowed(exc)
+                        latency = "high"
                 return sd.InputStream(
+                    latency=latency,
                     samplerate=SEND_SAMPLE_RATE,
                     channels=CHANNELS,
                     dtype="int16",
@@ -3450,6 +3472,9 @@ class FridayLive:
                                 self._turn_done_event.clear()
                             # Split into ~50 ms chunks so interrupt() stops audio within 50 ms
                             # (24000 Hz × 2 bytes/sample × 0.05 s = 2400 bytes per slice)
+                            took = core_pace.mine().answered()
+                            if took is not None:
+                                print(f"[FRIDAY] ⚡ Cevap {took:.2f} sn")
                             await self._queue_playback_audio(response.data)
 
                     if response.server_content:
@@ -3493,11 +3518,14 @@ class FridayLive:
                                 if begun and self._in_started - at < 2.5:
                                     self._last_user_text = f"{begun} {self._last_user_text}"
                                 self._last_user_at = self._last_user_speech
+                                core_pace.mine().words(self._last_user_text)
                                 provenance.user_said(self._last_user_text)
                                 if self._sky_turn and self._awake and not dictation.on():
                                     skydive.heard(self._last_user_text)      # done while it is being said
 
                         if sc.turn_complete:
+                            if core_pace.mine().changed:
+                                self._keep_task(asyncio.create_task(asyncio.to_thread(core_pace.keep, core_pace.mine())))
                             user_text = " ".join(in_buf).strip()
                             if dictation.on():               # written, not answered and not obeyed — before any command is looked for
                                 in_buf, out_buf = [], []
@@ -3609,6 +3637,7 @@ class FridayLive:
 
                     if response.tool_call:
                         self._unanswered = ("", 0.0)
+                        core_pace.mine().worked()
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
                             print(f"[FRIDAY] 📞 {fc.name}")

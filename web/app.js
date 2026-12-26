@@ -2139,11 +2139,11 @@ S.name = "FRIDAY";
     if (m.serverContent) {
       const sc = m.serverContent;
       if (sc.interrupted) { stopPlayback(); }
-      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); Source.userSaid(transcript[transcript.length - 1].text); setState('thinking'); }
+      if (sc.inputTranscription?.text) { lastInteract = Date.now(); addTurn('user', sc.inputTranscription.text); pace.words(transcript[transcript.length - 1].text); Source.userSaid(transcript[transcript.length - 1].text); setState('thinking'); }
       if (sc.outputTranscription?.text) { if (!outOpen) { closeTurnsOf('user'); outOpen = true; } addTurn('friday', sc.outputTranscription.text); }
       for (const p of sc.modelTurn?.parts || []) {
         if (p.thought) continue;          // the model's own reasoning: never shown, never spoken
-        if (p.inlineData?.data && /audio/.test(p.inlineData.mimeType || 'audio')) playPcm(p.inlineData.data);
+        if (p.inlineData?.data && /audio/.test(p.inlineData.mimeType || 'audio')) { heardBack(); playPcm(p.inlineData.data); }
         // With voice answers the words come from outputTranscription; model text parts
         // there are only notes to itself, so they are shown only in a text-only answer.
         else if (p.text && !sc.outputTranscription && !hadAudio) { pendingText += p.text; }
@@ -2179,6 +2179,7 @@ S.name = "FRIDAY";
   let outCtx = null, nextAt = 0; const sources = new Set();
   function ensureOut() { if (!outCtx) { try { outCtx = new AudioContext({ sampleRate: 24000 }); } catch { outCtx = new AudioContext(); } } if (outCtx.state === 'suspended') outCtx.resume(); }
   const playing = () => sources.size > 0;
+  function heardBack() { pace.answered(); if (pace.changed) { pace.changed = false; S.pace = pace.pause; save(); } }
   function playPcm(b64) {
     if (!amOwner()) return;              // one voice: another device is speaking
     ensureOut();
@@ -2197,6 +2198,7 @@ S.name = "FRIDAY";
 
   // ── voice in: 16 kHz PCM ─────────────────────────────────────────────────
   let micCtx = null, micStream = null, micNode = null;
+  const pace = new window.FridayPace.Pace(S.pace);   // web/pace.js: the end of a sentence, told at once
   function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   async function startMic() {
     if (!navigator.mediaDevices?.getUserMedia) { toast('Bu cihaz mikrofona izin vermiyor; yazarak konuş.'); return; }
@@ -2222,6 +2224,7 @@ S.name = "FRIDAY";
         const all = new Int16Array(accLen); let off = 0; for (const c of acc) { all.set(c, off); off += c.length; }
         acc = []; accLen = 0;
         send({ realtimeInput: { audio: { data: b64(new Uint8Array(all.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
+        if (!playing() && pace.feed(all)) send({ realtimeInput: { audioStreamEnd: true } });
       }
     };
     try {

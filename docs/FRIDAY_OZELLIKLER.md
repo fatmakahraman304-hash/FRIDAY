@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-289 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+290 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -20,6 +20,7 @@
 - Bas-konuş kısayolu (Ctrl+Space)
 - Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi
 - Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer — `hearing/test`
+- Hızlı cevap: sustuğun an cevaba başlar, yarım kalan cümlede bekler, senin duraklamana alışır
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
 - Yalnız iki ses: FRIDAY ve JARVIS

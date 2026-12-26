@@ -157,6 +157,31 @@ def _hearing(_tmp):
     return True, "dört modelden en iyi anlayanı seçti ve ona geçti; kapalı olanı söyledi"
 
 
+@trial("pace", "sahte sunucu")
+def _pace(_tmp):
+    """The same sentence said to a server that waits 0.8 s of quiet, as Google's does, and answers sooner when told it is over."""
+    from core import pace
+    block = 1024 / 16000
+
+    def hear(words, told):
+        p, quiet = pace.Pace(), 0.0
+        for n, level in enumerate([20] * 20 + [900] * 15 + [20] * 40):
+            if n == 30:
+                p.words(words)
+            ended = p.block(level, block, n * block)
+            quiet = quiet + block if n >= 35 else 0.0
+            if (ended and told) or quiet >= 0.8:
+                return quiet
+    slow, quick, half = hear("salonu büyüt", False), hear("salonu büyüt", True), hear("salonu büyüt ve", True)
+    need(quick <= 0.55 and slow - quick > 0.25, f"hızlanmadı: {quick:.2f} / {slow:.2f}")
+    need(half == slow, "yarım cümleyi bitti sandı")
+    p = pace.Pace()
+    for n, level in enumerate([20] * 20 + [900] * 15 + [20] * 12 + [900] * 5):
+        p.block(level, block, n * block)
+    need(p.pause > pace.PAUSE_S, "sözü kesilince beklemeyi uzatmadı")
+    return True, f"cümle {slow:.2f} yerine {quick:.2f} saniye sonra bitti sayıldı; yarım cümlede bekledi; sözü kesilene daha çok süre verdi"
+
+
 @trial("voice_level")
 def _level(_tmp):
     from core import voice_level

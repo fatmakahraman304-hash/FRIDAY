@@ -357,6 +357,15 @@ def list_devices(kind: str, refresh: bool = False) -> list[str]:
     return list(cached.get(kind, []))
 
 
+def mic_latency(device):
+    """How far behind the microphone may run. The library's default is the driver's cautious buffer, on Windows' oldest sound path
+    about 0.2 s before a word even reaches the program; a tenth of a second is steady everywhere (it is what Audacity asks for)."""
+    import sounddevice as sd
+    info = sd.query_devices(device, "input")
+    low, high = float(info["default_low_input_latency"]), float(info["default_high_input_latency"])
+    return max(low, 0.1) if high > 0.1 else "high"
+
+
 def resolve(name: str, kind: str):
     """Turn a saved device name into something sounddevice accepts.
 

@@ -4,7 +4,7 @@ from PyQt6.QtCore import Qt, QTimer, QRectF, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QScrollArea, QWidget, QStackedWidget, QFrame)
-from core import look
+from core import look, pace
 from gui.theme import C, core_kind, qcol
 from gui.style import chamfer, px_font, with_alpha
 
@@ -250,6 +250,8 @@ class SettingsPage(QWidget):
         switch(voice, 'Uyandırma kelimesi', '“Hey FRIDAY” diyerek uyandır. İlk kullanımda çevrimdışı ses modeli indirilir.', lambda: owner._wake_state().get('enabled', False), owner._toggle_wake_word,
                feedback=lambda: (owner._wake_busy, owner._wake_feedback))
         switch(voice, 'Basılı tutarak konuş', 'Yalnızca konuşma tuşunu basılı tutarken dinle.', cfg.get_push_to_talk_enabled, owner._toggle_ptt)
+        switch(voice, 'Hızlı cevap', 'Sustuğun an cevap verir; cümlen yarım kaldıysa bekler. Sözünü erken kesiyorsa kapat.', cfg.get_quick_reply_enabled,
+               lambda: cfg.save_quick_reply_enabled(not cfg.get_quick_reply_enabled()), feedback=lambda: (False, pace.mine().line()))
         action(voice, 'Ses cihazları', 'Mikrofon ve hoparlör seçimini değiştir.', owner._open_audio_devices)
         action(voice, 'Uyut / uyandır', 'Geçerli dinleme durumunu değiştir.', owner._tap_wake_manual, 'Değiştir')
         action(voice, 'Mikrofon', 'Mikrofonu aç ya da kapat. Kısayolu: F4.', owner._toggle_mute, 'Değiştir')
