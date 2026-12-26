@@ -64,7 +64,7 @@ def _windows() -> dict:
     try:
         comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as U
-        uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eeb594e}", interface=U.IUIAutomation)
+        uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation)
 
         def pattern(el):
             got = el and el.GetCurrentPattern(U.UIA_TextPatternId)

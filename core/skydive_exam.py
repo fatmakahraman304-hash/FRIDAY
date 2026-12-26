@@ -287,7 +287,11 @@ def reader(delay: float = 0.0):
         c = lambda *n: {"action": "click", "element": find(view, *n)}      # noqa: E731
         end = {"action": "done", "text": "oldu"}
         say = ""
-        if "Kule" in said:
+        if "daire" in said:
+            el = next((e for e in view.elements if "Çizim" in e.name), None)
+            k = (_map or {}).get("k") or 1
+            acts = [{"action": "draw", "element": el and el.eid, "shapes": [{"kind": "circle", "x": (el.center[0] - _map["left"]) * k, "y": (el.center[1] - _map["top"]) * k, "r": 70 * k}]}, end] if el else [end]
+        elif "Kule" in said:
             acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"}, c("Kat sayısı"),
                     {"action": "select", "element": find(view, "Kat sayısı"), "text": "4"}, c("Taş"), {"action": "uncheck", "element": find(view, "Havuz")}, c("Kaydet"), end]
         elif "Malzeme" in said:
@@ -310,10 +314,6 @@ def reader(delay: float = 0.0):
             say, acts = line, [end]
         elif "nerede" in said:
             acts = [{"action": "point", "element": find(view, "Kaydet"), "shape": "circle", "text": "Burada"}, end]
-        elif "daire" in said:
-            el = next((e for e in view.elements if "Çizim" in e.name), None)
-            k = (_map or {}).get("k") or 1
-            acts = [{"action": "draw", "element": el and el.eid, "shapes": [{"kind": "circle", "x": (el.center[0] - _map["left"]) * k, "y": (el.center[1] - _map["top"]) * k, "r": 70 * k}]}, end] if el else [end]
         elif "Arşive" in said:
             at = find(view, "Arşive taşı")
             acts = [c("Arşive taşı"), end] if at is not None else [{"action": "scroll", "direction": "down", "amount": 15}]
