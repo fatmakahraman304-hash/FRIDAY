@@ -293,61 +293,7 @@ class SettingsPage(QWidget):
             t = self.press("Dene", lambda n=n, h=holder: self._try(n, *h), "quiet")
             holder += [self.row(what, plain + rests, [t, s]), t, plain]
         self.head("Anahtarlar")
-        self.say("FRIDAY'in korumalı ayarlarında saklanır, modellere ve kayıtlara yazılmaz.")
-        have = self._keys()
-        for key, name, start, about in (("nvidia_key", "NVIDIA Build", "nvapi-", "Ücretsiz. build.nvidia.com adresinden alınır."), ("openai_api_key", "OpenAI", "sk-", "Ücretli, kullandıkça OpenAI hesabından ödenir."),
-                                        ("anthropic_api_key", "Anthropic", "sk-ant-", "Ücretli, kullandıkça Anthropic hesabından ödenir.")):
-            box = self.field(f"{start}…", secret=True)
-            box.setFixedWidth(230)
-            note = self.row(name + ("  ✓" if have.get(key) else ""), about, [box, *([self.press("Sil", lambda k=key: self._save_key(k, ""), "quiet")] if have.get(key) else [])])
-            save = self.press("Kaydet", lambda k=key, b=box, s=start, n=note: self._save_key(k, b.text().strip(), s, n))
-            note.parentWidget().layout().addWidget(save)
-            box.returnPressed.connect(save.click)
-            if key == "nvidia_key":
-                self.key, self.save, self.key_note = box, save, note
-        self.say("Gemini, FreeLLMAPI, Groq ve diğer anahtarlar FRIDAY → Ayarlar'da girilir; oradakiler burada kendiliğinden görünür.")
-        self.choice_effort(have)
-
-    def choice_effort(self, have):
-        if not (have.get("openai_api_key") or have.get("anthropic_api_key")):
-            return
-        from memory.config_manager import get_plugin_config, save_plugin_config
-        names = {"low": "Az", "medium": "Orta", "high": "Çok", "max": "En çok"}
-        now = str(get_plugin_config("coding").get("frontier_effort") or "high")
-        b = button(names.get(now, now), "plain", 14, 34)
-
-        def drop():
-            m = menu(self)
-            for v, t in names.items():
-                m.addAction(t, lambda v=v, t=t: (save_plugin_config("coding", {"frontier_effort": v}), b.setText(t), self.models_changed.emit()))
-            m.popup(b.mapToGlobal(b.rect().bottomLeft()))
-        b.clicked.connect(drop)
-        self.row("Düşünme gücü", "Ücretli modeller ne kadar düşünsün. Çoğu daha iyi, daha yavaş ve daha pahalıdır.", b)
-
-    @staticmethod
-    def _keys() -> dict:
-        try:
-            from core import nvidia_account
-            from memory.config_manager import get_plugin_config
-            return {**{k: bool(v) for k, v in get_plugin_config("coding").items()}, "nvidia_key": bool(nvidia_account.api_key())}
-        except Exception as exc:                             # noqa: BLE001 - a locked settings file: said by the save that follows
-            print(f"[KodAjani] anahtarlar okunamadı: {type(exc).__name__}")
-            return {}
-
-    def _save_key(self, key, value, start="", note=None):
-        if start and (not value.startswith(start) or len(value) < 20):
-            note.setText(f"Bu bir anahtara benzemiyor; {start} ile başlar.")
-            return
-        if not value and not self.sure("Anahtar", "Bu anahtar silinsin mi? FRIDAY de kullanamaz."):
-            return
-        try:
-            from memory.config_manager import save_plugin_config
-            save_plugin_config("coding", {key: value})
-        except Exception as exc:                             # noqa: BLE001 - said on the page
-            QMessageBox.warning(self, "Anahtar", f"Kaydedilemedi: {str(exc)[:200]}")
-            return
-        self.models_changed.emit()
-        self.show_section("modeller")
+        self.say("NVIDIA, Groq, Cloudflare, OpenRouter ve FreeLLMAPI anahtarları FRIDAY → Ayarlar → Zekâ'da girilir; oradakiler burada kendiliğinden görünür.")
 
     def _try(self, name, note, b, about):
         b.setEnabled(False)
@@ -359,10 +305,10 @@ class SettingsPage(QWidget):
             plain = agent._http_json
             agent._http_json = lambda url, body, headers, timeout=180: plain(url, body, headers, min(timeout, 60))      # a try, not a job
             if "freellmapi" in name:
-                from core import free_models
-                if not free_models.running_freellmapi():
+                from core import freellmapi
+                if not freellmapi.running():
                     said = engine.wake_freellmapi(20)
-                    if not free_models.running_freellmapi():
+                    if not freellmapi.running():
                         raise RuntimeError("FreeLLMAPI programı kapalı ve bu bilgisayarda bulunamadı. Kurulu değilse bu modeli yandaki düğmeden kapat" if "bulunamadı" in said else
                                            f"FreeLLMAPI programı kapalı ({said}). Başlat menüsünden aç, sonra yeniden dene")
             brain = next(x for x in (self.view._brains() if self.view._brains else agent.brains()) if x.name == name)

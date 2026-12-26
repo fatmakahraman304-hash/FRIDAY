@@ -31,7 +31,7 @@ MODULES = ("assistant", "voice", "computer", "web", "office", "home", "studio", 
 KEEP_S = 1800.0
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # only the program itself: never the user's settings, memory, tasks or logs
-CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "dashboard", "gui", "plugins", "providers", "security", "tools",
+CODE = ("actions", "agents", "browser_bridge", "code_chat", "core", "gui", "plugins", "providers", "security", "tools",
         "video_engine", "web", "config", "memory", "android-receiver")
 _SKIP = shutil.ignore_patterns("__pycache__", "node_modules", "*.json.bak", "*.log", "*.db", "*.db-*", "*.tmp", "voices", "*.onnx",
                                "build", "dist", "models")
@@ -127,7 +127,7 @@ def run(names=(), timeout: float = 900.0) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
-_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice", "chess_play")
+_LONG = ("phone_tools", "every_page", "phone_kinds", "everything_shown", "architect_tool", "architect_rest", "arch_rules", "second_voice")
 
 
 def run_side_by_side(parts: int | None = None) -> dict:

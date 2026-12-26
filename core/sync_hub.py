@@ -147,7 +147,7 @@ def save_settings(**values) -> None:
 
 def device_id() -> str:
     try:
-        from dashboard.devices import device_id as _did
+        from core.this_device import device_id as _did
         return _did()
     except Exception:
         s = settings()
@@ -158,7 +158,7 @@ def device_id() -> str:
 
 def device_name() -> str:
     try:
-        from dashboard.devices import device_name as _dn
+        from core.this_device import device_name as _dn
         return _dn()
     except Exception:
         return platform.node() or "Bilgisayar"

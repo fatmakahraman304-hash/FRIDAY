@@ -23,18 +23,6 @@ def _context(_tmp):
     return True, f"{len(short)} kısa cevap bağlandı, {len(new)} yeni istek ayrı tutuldu"
 
 
-@trial("core_modes")
-def _modes(_tmp):
-    text = use("core_modes", {"action": "route", "query": "python kodumdaki hatayı bul ve düzelt"})
-    other = use("core_modes", {"action": "route", "query": "salonum için mobilya yerleşim planı çiz"})
-    need(len(use("core_modes", {"action": "list"}).splitlines()) == 30, "30 çalışma alanı yok")
-    need(text and other and text != other, "iki ayrı istek aynı yere yönlendi")
-    stairs = use("core_modes", {"action": "route", "query": "yangın merdivenini kuzeye al"})
-    fire = use("core_modes", {"action": "route", "query": "evde yangın çıktı"})
-    need("Kriz" in fire and "Kriz" not in stairs, f"yangın merdiveni acil durum sanıldı: {stairs[:120]}")
-    return True, "kod isteği ile çizim isteği farklı alanlara gitti"
-
-
 @trial("capabilities")
 def _capabilities(_tmp):
     scr = Screen()
@@ -471,11 +459,3 @@ def _while_away(_tmp):
     need("Not yet told" not in use("while_away", {"action": "report"}), "aynı haber ikinci kez yeniymiş gibi anlatıldı")
     return True, "olan biten bir kez anlatıldı"
 
-
-@trial("skill_catalog")
-def _skill_catalog(_tmp):
-    text = use("thinking_studio", {"action": "search", "query": "bütçe"})
-    need("bütçe" in text.lower() or "Bütçe" in text, f"katalogda bulunamadı: {text[:140]}")
-    from core.thinking_studio import search_features
-    need(search_features("bütçe") and not search_features("qzxwv"), "arama her şeyi ya da hiçbir şeyi buluyor")
-    return True, "katalogda konuya göre bulundu; anlamsız sözde sonuç yok"

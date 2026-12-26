@@ -143,8 +143,8 @@ def jarvis_brain() -> Brain:
     except Exception as _swallowed_exc:
         _swallowed(_swallowed_exc)
     try:
-        from core import free_models
-        specs = [s for s in free_models.specs("smart") if s[2] and s[3]]
+        from core import brains
+        specs = [s for s in brains.specs("smart") if s[0] != "nvidia"]
         if specs:
             def fn(system, prompt, _specs=tuple(specs[:3])):
                 last = None
@@ -401,7 +401,7 @@ def make_speaker():
         import asyncio
         import numpy as np
         import sounddevice as sd
-        from providers.tts_gemini import GeminiTTS
+        from core.tts_gemini import GeminiTTS
         tts = GeminiTTS({"api_key": key})
 
         async def collect():

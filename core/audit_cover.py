@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FOLDERS = ("actions", "code_chat", "core", "dashboard", "gui", "memory", "plugins", "providers", "security")
+FOLDERS = ("actions", "code_chat", "core", "gui", "memory", "plugins", "providers", "security")
 _ACTION_KEYS = ("action", "operation", "mode", "view")
 
 # main.py answers these itself, not through the tool registry the trials watch: {tool: the trial that uses it}

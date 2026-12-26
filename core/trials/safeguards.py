@@ -107,21 +107,6 @@ def _learned_tool(_tmp):
     return True, "öğrendiklerini saydı, numarası söyleneni unuttu, belirsizde sormayı seçti"
 
 
-@trial("panel_cut", "sahte panel")
-def _panel_cut(_tmp):
-    from types import SimpleNamespace
-
-    from dashboard import server as panel
-    cut = []
-    fake = SimpleNamespace(revoke_all_from_here=lambda: cut.append(1) or {"revoked": 2, "screens_ended": 1})
-    with patch.object(panel, "ACTIVE", fake):
-        said = use("friday_everywhere", {"action": "revoke_panel"})
-    need(cut and "2 kayıtlı cihaz" in said and "1 ekran" in said, f"'panelden herkesi çıkar' bağlantıları kesmedi: {said}")
-    with patch.object(panel, "ACTIVE", None):
-        need("açık değil" in use("friday_everywhere", {"action": "revoke_panel"}), "panel kapalıyken 'kestim' dedi")
-    return True, "sözle bütün bağlantılar kesildi; panel kapalıyken yapılmış gibi söylemedi"
-
-
 @trial("setup_name", "sahte GitHub")
 def _setup_name(_tmp):
     """The set-up code shows whose account it joins: the name GitHub gives, asked once per key, nothing made up when it fails."""

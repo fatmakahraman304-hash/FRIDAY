@@ -4,6 +4,7 @@ Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
+import webbrowser
 import json
 import math
 import os
@@ -103,6 +104,7 @@ class HudFramed:
 
 class SetupOverlay(HudFramed, QWidget):
     done = pyqtSignal(str, str)
+    cancelled = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -115,10 +117,7 @@ class SetupOverlay(HudFramed, QWidget):
             }}
         """)
 
-        detected = {"darwin": "mac", "windows": "windows"}.get(
-            _OS.lower(), "linux"
-        )
-        self._sel_os = detected
+        self._sel_os = {"darwin": "mac", "windows": "windows"}.get(_OS.lower(), "linux")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 22, 30, 22)
@@ -133,15 +132,15 @@ class SetupOverlay(HudFramed, QWidget):
             w.setStyleSheet(f"color: {color}; background: transparent;")
             return w
 
-        layout.addWidget(_lbl("FRIDAY  ·  İLK KURULUM", 13, True))
-        layout.addWidget(_lbl("FRIDAY’ı ilk açılıştan önce yapılandırın.", 9, color=C.PRI_DIM))
+        layout.addWidget(_lbl("Gemini anahtarı", 15, True))
+        layout.addWidget(_lbl("FRIDAY seninle bu anahtarla konuşur. Ücretsizdir.", 9, color=C.TEXT_MED))
         layout.addSpacing(6)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep)
         layout.addSpacing(4)
 
-        layout.addWidget(_lbl("GEMINI API ANAHTARI", 8, color=C.TEXT_DIM,
+        layout.addWidget(_lbl("Anahtarı buraya yapıştır", 9, color=C.TEXT_DIM,
                                align=Qt.AlignmentFlag.AlignLeft))
         self._key_input = QLineEdit()
         self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -158,31 +157,7 @@ class SetupOverlay(HudFramed, QWidget):
         layout.addWidget(self._key_input)
         layout.addSpacing(12)
 
-        sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
-        sep2.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep2)
-        layout.addSpacing(4)
-
-        layout.addWidget(_lbl("İŞLETİM SİSTEMİ", 8, color=C.TEXT_DIM,
-                               align=Qt.AlignmentFlag.AlignLeft))
-        det_name = {"windows": "Windows", "mac": "macOS", "linux": "Linux"}[detected]
-        layout.addWidget(_lbl(f"Otomatik algılandı: {det_name}", 8, color=C.ACC2,
-                               align=Qt.AlignmentFlag.AlignLeft))
-
-        os_row = QHBoxLayout(); os_row.setSpacing(6)
-        self._os_btns: dict[str, QPushButton] = {}
-        for key, label in [("windows","⊞  Windows"),("mac","  macOS"),("linux","🐧  Linux")]:
-            btn = QPushButton(label)
-            btn.setFont(hud_font(9, QFont.Weight.Bold))
-            btn.setFixedHeight(32)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _, k=key: self._sel(k))
-            os_row.addWidget(btn)
-            self._os_btns[key] = btn
-        layout.addLayout(os_row)
-        self._sel(detected)
-        layout.addSpacing(12)
-
-        init_btn = QPushButton("▸  SİSTEMİ BAŞLAT")
+        init_btn = QPushButton("Kaydet ve başla")
         init_btn.setFont(hud_font(10, QFont.Weight.Bold))
         init_btn.setFixedHeight(36)
         init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -198,42 +173,25 @@ class SetupOverlay(HudFramed, QWidget):
         init_btn.clicked.connect(self._submit)
         layout.addWidget(init_btn)
 
-        # Gemini is not required. Somebody running a model on their own machine,
-        # or out of free quota, has to be able to start without a key.
-        local_btn = QPushButton("ANAHTARSIZ — YEREL MODEL")
-        local_btn.setFont(hud_font(9, QFont.Weight.Bold))
-        local_btn.setFixedHeight(30)
-        local_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        local_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_DIM};
-                border: 1px solid {C.BORDER}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
-        """)
-        local_btn.clicked.connect(lambda: self.done.emit("", self._sel_os))
-        layout.addWidget(local_btn)
-
-    def _sel(self, key: str):
-        self._sel_os = key
-        pal = {"windows":(C.PRI,C.DARK),"mac":(C.ACC2,C.DARK),"linux":(C.GREEN,C.DARK)}
-        for k, btn in self._os_btns.items():
-            if k == key:
-                fg, bg = pal[k]
-                btn.setStyleSheet(f"""
-                    QPushButton {{
-                        background: {fg}; color: {bg};
-                        border: none; border-radius: 3px; font-weight: bold;
-                    }}
-                """)
-            else:
-                btn.setStyleSheet(f"""
-                    QPushButton {{
-                        background: {C.DARK}; color: {C.TEXT_DIM};
-                        border: 1px solid {C.BORDER}; border-radius: 3px;
-                    }}
-                    QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
-                """)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.cancel_btn = QPushButton("Vazgeç")
+        get_btn = QPushButton("Ücretsiz anahtar al")
+        for btn, then in ((get_btn, lambda: webbrowser.open("https://aistudio.google.com/apikey")),
+                          (self.cancel_btn, self.cancelled.emit)):
+            btn.setFont(hud_font(9, QFont.Weight.Bold))
+            btn.setFixedHeight(30)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: transparent; color: {C.TEXT_DIM};
+                    border: 1px solid {C.BORDER}; border-radius: 3px;
+                }}
+                QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
+            """)
+            btn.clicked.connect(lambda _=False, f=then: f())
+            row.addWidget(btn)
+        layout.addLayout(row)
 
     def _submit(self):
         key = self._key_input.text().strip()
@@ -1580,266 +1538,4 @@ class PluginSettingsOverlay(HudFramed, QWidget):
         lbl.setText(msg)
         color = C.PRI if ok else C.RED
         lbl.setStyleSheet(f"color: {color}; background: transparent;")
-
-
-class RemoteKeyOverlay(HudFramed, QWidget):
-    """Floating overlay — QR code for instant phone pairing + manual key fallback."""
-
-    closed = pyqtSignal()
-
-    _OW, _OH = 400, 465
-
-    def __init__(self, url: str, key: str, auto_login_url: str = "",
-                 manual_url: str = "", expiry_secs: int = 600, parent=None,
-                 bind_error: str = ""):
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            RemoteKeyOverlay {{
-                background: transparent;
-                border: none;
-                border-radius: 3px;
-            }}
-        """)
-        self._expiry          = time.time() + expiry_secs
-        self._on_new_key      = None
-        self._auto_login_url  = auto_login_url
-        self._manual_url      = manual_url or url
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 16, 24, 16)
-        lay.setSpacing(5)
-
-        def _lbl(txt, fs=9, bold=False, color=C.PRI,
-                 align=Qt.AlignmentFlag.AlignCenter):
-            w = QLabel(txt)
-            w.setAlignment(align)
-            w.setFont(hud_font(fs,
-                            QFont.Weight.Bold if bold else QFont.Weight.Normal))
-            w.setStyleSheet(f"color: {color}; background: transparent;")
-            w.setWordWrap(True)
-            return w
-
-        lay.addWidget(_lbl("◈  UZAKTAN ERİŞİM", 12, True))
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
-        lay.addWidget(sep)
-
-        # ── QR code ───────────────────────────────────────────────────────────
-        self._qr_label = QLabel()
-        self._qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._qr_label.setFixedSize(176, 176)
-        self._qr_label.setStyleSheet(
-            "background: white; border-radius: 3px; padding: 4px;"
-        )
-        qr_row = QHBoxLayout()
-        qr_row.addStretch()
-        qr_row.addWidget(self._qr_label)
-        qr_row.addStretch()
-        lay.addLayout(qr_row)
-
-        self._update_qr(auto_login_url)
-
-        lay.addWidget(_lbl("Hemen bağlanmak için telefonun kamerasıyla tarayın", 8, color=C.TEXT_DIM))
-
-        # Whatever is stopping this from working, say it HERE — beside the QR
-        # code, where the person about to scan it is looking. A dashboard that
-        # cannot be reached and does not explain why is the single most
-        # frustrating failure this app has.
-        if bind_error:
-            lay.addWidget(_lbl("⚠  " + bind_error, 8, color=C.PRI))
-
-        # The one failure that looks like the server being off: Windows' firewall. Opening this window has started putting it right
-        # (core/phone_door.py); the line shows while something is still in the way and goes when the door is open.
-        self._door_text, self._door_lbl = "", _lbl("", 8, color=C.PRI)
-        self._door_lbl.hide()
-        lay.addWidget(self._door_lbl)
-
-        sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
-        sep2.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
-        lay.addWidget(sep2)
-
-        lay.addWidget(_lbl("Ya da bilgileri elle gir:", 7, color=C.TEXT_DIM,
-                           align=Qt.AlignmentFlag.AlignLeft))
-
-        self._url_lbl = QLabel(self._manual_url)
-        self._url_lbl.setFont(hud_font(8))
-        self._url_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
-        self._url_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._url_lbl.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self._url_lbl)
-
-        self._key_lbl = QLabel(key)
-        self._key_lbl.setFont(hud_font(28, QFont.Weight.Bold))
-        self._key_lbl.setStyleSheet(f"""
-            color: {C.ACC};
-            background: {C.PANEL2};
-            border: 1px solid {C.BORDER_B};
-            border-radius: 3px;
-            padding: 6px 4px;
-            letter-spacing: 10px;
-        """)
-        self._key_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self._key_lbl)
-
-        self._timer_lbl = QLabel()
-        self._timer_lbl.setFont(hud_font(8))
-        self._timer_lbl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-        self._timer_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self._timer_lbl)
-
-        btn_row = QHBoxLayout(); btn_row.setSpacing(8)
-        new_btn = QPushButton("YENİ ANAHTAR")
-        new_btn.setFixedHeight(32)
-        new_btn.setFont(hud_font(8, QFont.Weight.Bold))
-        new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        new_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {C.PANEL}; color: {C.PRI};
-                border: 1px solid {C.PRI_DIM}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ background: {C.PRI_GHO}; border: 1px solid {C.PRI}; }}
-        """)
-        new_btn.clicked.connect(self._refresh_key)
-        btn_row.addWidget(new_btn)
-
-        close_btn = QPushButton("KAPAT")
-        close_btn.setFixedHeight(32)
-        close_btn.setFont(hud_font(8, QFont.Weight.Bold))
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px;
-            }}
-            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
-        """)
-        close_btn.clicked.connect(self._do_close)
-        btn_row.addWidget(close_btn)
-        lay.addLayout(btn_row)
-
-        self._ctimer = QTimer(self)
-        self._ctimer.timeout.connect(self._tick)
-        self._ctimer.start(1000)
-        self._tick()
-
-    def set_new_key_callback(self, fn) -> None:
-        self._on_new_key = fn
-
-    def _update_qr(self, url: str) -> None:
-        if not url:
-            self._qr_label.setText("—")
-            return
-        try:
-            import qrcode as _qrmod
-            from io import BytesIO
-            qr = _qrmod.QRCode(
-                box_size=5, border=2,
-                error_correction=_qrmod.constants.ERROR_CORRECT_M,
-            )
-            qr.add_data(url)
-            qr.make(fit=True)
-            img = qr.make_image(fill_color="black", back_color="white")
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            px = QPixmap()
-            px.loadFromData(buf.getvalue())
-            self._qr_label.setPixmap(
-                px.scaled(170, 170,
-                          Qt.AspectRatioMode.KeepAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation)
-            )
-        except ImportError:
-            self._qr_label.setText("pip install\nqrcode[pil]")
-            self._qr_label.setFont(hud_font(8))
-            self._qr_label.setStyleSheet(
-                "color: #888; background: white; border-radius: 3px; padding: 4px;"
-            )
-        except Exception:
-            self._qr_label.setText(url[:28])
-            self._qr_label.setFont(hud_font(7))
-            self._qr_label.setStyleSheet(
-                f"color: {C.PRI}; background: white; border-radius: 3px; padding: 4px;"
-            )
-
-    def _tick(self):
-        remaining = max(0, int(self._expiry - time.time()))
-        m, s = divmod(remaining, 60)
-        self._timer_lbl.setText(f"Anahtarın geçerlilik süresi: {m:02d}:{s:02d}")
-        self._show_door()
-        if remaining == 0:
-            self._do_close()
-
-    def _show_door(self):
-        from core import phone_door
-        text = phone_door.words(phone_door.last) if phone_door.last else ""
-        if text != self._door_text:
-            self._door_text = text
-            self._door_lbl.setText("⚠  " + text)
-            self._door_lbl.setVisible(bool(text))
-            self.place()
-
-    def place(self):
-        """In the middle of the window and as tall as what it says: a warning squeezed into the usual height lies over the code, and the
-        phone cannot read it."""
-        self.layout().activate()
-        w, h = (self.parentWidget().width(), self.parentWidget().height()) if self.parentWidget() else (self._OW, 10_000)
-        tall = min(h, max(self._OH, self.layout().totalHeightForWidth(self._OW)))
-        self.setGeometry((w - self._OW) // 2, max(0, (h - tall) // 2), self._OW, tall)
-
-    def mark_connected(self) -> None:
-        """Call from any thread when a phone successfully connects."""
-        self._ctimer.stop()
-        self._door_lbl.hide()
-        self._key_lbl.setText("BAĞLANDI")
-        self._key_lbl.setStyleSheet(f"""
-            color: {C.GREEN};
-            background: rgba(34,197,94,0.08);
-            border: 2px solid rgba(34,197,94,0.4);
-            border-radius: 3px;
-            padding: 6px 4px;
-            letter-spacing: 4px;
-        """)
-        self._qr_label.setText("✓")
-        self._qr_label.setFont(hud_font(54, QFont.Weight.Bold))
-        self._qr_label.setStyleSheet(
-            f"color: {C.GREEN}; background: {C.DARK}; border-radius: 3px;"
-        )
-        self._timer_lbl.setText("Telefon bağlandı — FRIDAY hazır")
-        self._timer_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
-
-    def _refresh_key(self):
-        if self._on_new_key:
-            result = self._on_new_key()
-            if result:
-                url    = result[0]
-                key    = result[1]
-                auto   = result[2] if len(result) >= 3 else ""
-                manual = result[3] if len(result) >= 4 else url
-                self._manual_url     = manual or url
-                self._url_lbl.setText(self._manual_url)
-                self._key_lbl.setText(key)
-                self._auto_login_url = auto
-                self._update_qr(auto or url)
-                self._expiry = time.time() + 600
-                self._key_lbl.setStyleSheet(f"""
-                    color: {C.ACC};
-                    background: {C.PANEL2};
-                    border: 1px solid {C.BORDER_B};
-                    border-radius: 3px;
-                    padding: 6px 4px;
-                    letter-spacing: 10px;
-                """)
-                self._timer_lbl.setStyleSheet(
-                    f"color: {C.TEXT_MED}; background: transparent;"
-                )
-                self._ctimer.start(1000)
-                self._tick()
-
-    def _do_close(self):
-        self._ctimer.stop()
-        self.hide()
-        self.closed.emit()
-
 

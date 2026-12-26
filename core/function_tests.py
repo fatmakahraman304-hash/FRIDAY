@@ -41,7 +41,7 @@ _player = {"ui": None}
 
 
 def set_player(ui) -> None:
-    """The desktop window, so panel jobs (map, chess, Control Centre…) can be opened and closed."""
+    """The desktop window, so panel jobs (map, Control Centre…) can be opened and closed."""
     _player["ui"] = ui
 
 
@@ -479,13 +479,11 @@ def t_vision_rungs():
     key = gemini.api_key()
     if key:
         checks.append(("Gemini Live", lambda: gemini._live_call(contents, None, 45000, key)))
-    from core import free_models
-    for rung in gemini._provider_rungs(gemini.SMART):
-        pid = rung[len(gemini.PROVIDER_PREFIX):]
-        if "freellmapi" in pid and not free_models.running_freellmapi():
+    from core import brains, freellmapi
+    for spec in brains.seeing():
+        if spec[0] == "freellmapi" and not freellmapi.running():
             continue                                        # closed: its own line (FreeLLMAPI) says so
-        checks.append((f"sağlayıcı {pid}", lambda pid=pid: gemini.call(contents, tier=gemini.SMART, provider=pid,
-                                                                        provider_only=True, timeout_ms=60000)))
+        checks.append((brains.BY_ID[spec[0]].name, lambda spec=spec: gemini._provider_call(brains.rung(spec), contents, None, 60000)))
     if not checks:
         return _r(SKIP, "Yedek model yok (Live anahtarı ya da sağlayıcı ayarlı değil)")
     good, blind, down = [], [], []
@@ -629,17 +627,6 @@ def t_focus():
         if activity_fail(res):
             return judge(res, what)
     return _r(OK, "Odak modu başladı, durumu okundu ve bitirildi")
-
-
-def t_chess():
-    from core import chess_engine
-    board = chess_engine.Board() if hasattr(chess_engine, "Board") else None
-    if board is None:
-        return _r(FAIL, "Satranç motoru yüklenemedi")
-    move = chess_engine.search(board, "kolay")
-    if not move:
-        return _r(FAIL, "Satranç motoru hamle bulamadı")
-    return _r(OK, f"Satranç motoru düşünüp hamle buluyor ({move if isinstance(move, str) else 'hamle hazır'})")
 
 
 def t_talk_over():
@@ -878,7 +865,6 @@ def tests():
         ("Odak modu", "Günlük araçlar", t_focus),
         ("Proje hafızası", "Günlük araçlar", simple("project_memory", {"action": "list"}, "Proje hafızası")),
         ("Düzeltmelerden öğrenilen kurallar", "Günlük araçlar", simple("learned_rules", {"action": "list"}, "Öğrenilen kurallar")),
-        ("Satranç", "Günlük araçlar", t_chess),
         ("Kesin hesap", "Günlük araçlar", t_studio_math),
         ("Üstüne konuşunca susma", "Ses ve konuşma", t_talk_over),
         ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),
@@ -929,8 +915,6 @@ def tests():
         ("Ekran ajanı durumu", "Bilgisayar kontrolü", simple("screen_agent", {"action": "status"}, "Ekran ajanı (başlatılmadı)")),
         ("Skydive durumu", "Bilgisayar kontrolü", simple("skydive", {"action": "status"}, "Skydive (açılmadı)")),
         ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
-        ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
-        ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
         ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
         ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
@@ -971,7 +955,6 @@ def tests():
         ("Eklenti inceleme", "Kod ajanı",
          simple("plugin_review", {"path": str(ROOT / "plugins" / "_template.py")}, "Eklenti inceleme (çalıştırılmadı)")),
         ("Kod projesi incelemesi", "Kod ajanı", simple("github_develop", {"mode": "inspect"}, "GitHub proje incelemesi")),
-        ("Satranç oyunu", "Günlük araçlar", simple("chess", {"action": "status"}, "Satranç oyun durumu")),
         ("WiZ ampul arama", "Akıllı ev", t_wiz),
         ("Kontrol Merkezi aç/kapat", "Arayüz ve HUD",
          _ui_panel("control_center", {"action": "open"}, {"action": "close"}, "Kontrol Merkezi")),
@@ -988,7 +971,7 @@ def _real_tests():
 
 
 # Tools tried through their own functions above (or in core/function_tests_real.py) rather than call().
-DIRECT_TOOLS = {"image_search", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check",
+DIRECT_TOOLS = {"image_search", "youtube_video", "debate_room", "android_device", "self_check",
                 "reminder", "generate_image", "learn_new_skill", "camera_scan", "architect"}
 # Every tool is tried now; an action of a tool that still cannot be tried is named in NOT_TRIED.
 NOT_TRIED_TOOLS: set = set()

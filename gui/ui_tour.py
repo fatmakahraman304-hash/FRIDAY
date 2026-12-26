@@ -135,7 +135,7 @@ def own_close_button(w, before):
             if sc > score:
                 best, score = b, sc
     if best is None:
-        for root in roots:                         # painted ✕ (AR HUD, debate room)
+        for root in roots:                         # painted ✕ (debate room)
             rect = getattr(root, "_close_rect", None)
             if callable(rect):
                 return _PaintedClose(root, rect())
@@ -261,17 +261,13 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: belge incelemesi", sig("_review_sig", "Deneme incelemesi", "Kısa özet",
                                              [{"severity": "info", "title": "Not", "detail": "Deneme"}], []), None, True),
         ("Sesli komut: resim gösterme", lambda: w._image_open_sig.emit(_png(), "Deneme resmi"), None, True),
-        ("Sesli komut: AR HUD", sig("_ar_sig", {"pages": [[{"title": "Deneme", "body": "Kart", "meta": ""}]],
-                                                "camera": False}), None, True),
         ("Tartışma odası penceresi", lambda: _debate_window(w), None, True),
         ("Onay şeridi (Esc = İptal)", sig("_confirm_sig", "Arayüz turu onayı", "Deneme — onaylanmaz", "ui-tour"),
          None, True),
         ("Pano paneli", sig("_clipboard_sig", "FRIDAY arayüz turu panosu"), None, True),
-        ("Düşünce stüdyosu (Ctrl+Shift+M)", lambda: _keys(w, "Ctrl+Shift+M"), None, True),
         ("Dünya haritası (Ctrl+Shift+O)", lambda: _keys(w, "Ctrl+Shift+O"), None, True),
         ("Holo Masa (Ctrl+Shift+H)", lambda: _keys(w, "Ctrl+Shift+H"), None, True),
         ("Sesli komut: Kontrol Merkezi", sig("_control_center_sig", True), None, True),
-        ("Sesli komut: satranç", sig("_chess_sig", True), None, True),
         ("Sesli komut: Dünya haritası", sig("_world_map_sig", True), None, True),
         ("Sesli komut: Holo Masa", sig("_holo_desk_sig", {"params": {"mode": "open"}}), None, True),
         ("Ayarlar: hafıza", w._open_memory_panel, None, True),
@@ -279,7 +275,7 @@ def entries(w, include_audit: bool = True):
         ("Ayarlar: ses cihazları", w._open_audio_devices, None, True),
         ("Ayarlar: eklentiler", w._open_plugin_manager, None, True),
         ("Ayarlar: eklenti ayarları", w._open_plugin_settings, None, True),
-        ("Ayarlar: motor ve sağlayıcılar", w._open_providers, None, True),
+        ("Ayarlar: beyinler", w._open_brains, None, True),
         ("Ayarlar: sistem kartı", lambda: w._set_card_open(w._left_panel, True), None, True),
     ]
     return out

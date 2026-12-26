@@ -1,40 +1,24 @@
-"""Opt-in multi-provider pool for background text and the built-in code agent.
-
-Only fixed, documented endpoints and model IDs are used automatically. A
-provider's free account/credit settings still determine actual billing.
-Credentials stay in config_manager; no prompts or secrets are kept in metrics.
-"""
+"""FreeLLMAPI (github.com/tashfeenahmed/freellmapi) on this computer: one address in front of many providers' free tiers.
+Its router picks the best model that still has quota ("auto") and moves on when one is full. FRIDAY finds the port it
+listens on, remembers which program it is, and opens it when it is closed."""
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-from datetime import datetime, timezone
-import threading
 import re
 
-PREFIX = "prov:free:"
-BASES = {
-    "groq": "https://api.groq.com/openai/v1",
-    "cerebras": "https://api.cerebras.ai/v1",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "aether": "https://api.aetherapi.dev/v1",
-    "ollama": "http://127.0.0.1:11434/v1",
-    # FreeLLMAPI (github.com/tashfeenahmed/freellmapi) running on this computer:
-    # one address in front of ~87 providers' free tiers; its router picks the
-    # best model that still has quota ("auto") and moves on when one is full.
-    "freellmapi": "http://127.0.0.1:31415/v1",     # the desktop app; Docker uses :3001
-}
-FREELLMAPI_PORTS = (31415, 3001)
+from core.swallowed import note as _swallowed
+
+PORTS = (31415, 3001)                     # the desktop app; Docker
 
 
 _started = [0.0]
 
 
-def remember_running_freellmapi() -> str:
+def remember() -> str:
     """While FreeLLMAPI runs, note which program it is (the one listening on its port, or a
     process named FreeLLMAPI), so FRIDAY can open that same program the next time it is closed."""
     try:
         import psutil
-        ports = {31415, 3001}
+        ports = set(PORTS)
         exe = ""
         try:
             for c in psutil.net_connections(kind="tcp"):
@@ -59,7 +43,7 @@ def remember_running_freellmapi() -> str:
     return ""
 
 
-def _freellmapi_launcher() -> str:
+def _launcher() -> str:
     """The FreeLLMAPI desktop app's shortcut or program on this computer ('' when not found)."""
     import os
     from pathlib import Path
@@ -130,11 +114,11 @@ def _store_app_id(exe: str) -> str:
     return f"{m.group(1)}_{m.group(2)}!{app}"
 
 
-def running_freellmapi(base: str = "") -> bool:
+def running(base: str = "") -> bool:
     import urllib.request
     import urllib.error
     try:
-        urllib.request.urlopen((base or freellmapi_base("")) + "/models", timeout=4).close()
+        urllib.request.urlopen((base or base_url("")) + "/models", timeout=4).close()
         return True
     except urllib.error.HTTPError:
         return True                                   # it answered (asks for the key)
@@ -142,17 +126,17 @@ def running_freellmapi(base: str = "") -> bool:
         return False
 
 
-def start_freellmapi(wait: float = 0.0) -> str:
+def start(wait: float = 0.0) -> str:
     """Open the FreeLLMAPI desktop app when it is not running (at most every 10 minutes).
     Returns what happened, for the log or the audit."""
     import os
     import time
-    if running_freellmapi():
-        remember_running_freellmapi()
+    if running():
+        remember()
         return "çalışıyor"
     if time.monotonic() - _started[0] < 600 and _started[0]:
         return "az önce başlatıldı, bekleniyor"
-    app = _freellmapi_launcher()
+    app = _launcher()
     if not app:
         return "bu bilgisayarda bulunamadı"
     try:
@@ -165,13 +149,13 @@ def start_freellmapi(wait: float = 0.0) -> str:
         return f"açılamadı ({str(e)[:60]})"
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
-        if running_freellmapi():
+        if running():
             return "başlatıldı ve çalışıyor"
         time.sleep(1)
     return "başlatıldı"
 
 
-def freellmapi_base(value) -> str:
+def base_url(value) -> str:
     """FreeLLMAPI runs on THIS computer only: accept 127.0.0.1/localhost on any port.
     An empty value means: find it (desktop app 31415, Docker 3001)."""
     value = str(value or "").strip().rstrip("/")
@@ -181,145 +165,10 @@ def freellmapi_base(value) -> str:
     if value:
         return ""
     import socket
-    for port in FREELLMAPI_PORTS:
+    for port in PORTS:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.3):
                 return f"http://127.0.0.1:{port}/v1"
         except OSError:
             continue
-    return BASES["freellmapi"]
-FAST = (
-    ("freellmapi", "auto"),
-    ("groq", "openai/gpt-oss-20b"),
-    ("cloudflare", "@cf/openai/gpt-oss-20b"),
-    ("groq", "qwen/qwen3.8-27b"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("aether", "qwen3.8-35b-a3b-free"),
-    ("openrouter", "openrouter/free"),
-)
-SMART = (
-    ("freellmapi", "auto"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("cloudflare", "@cf/openai/gpt-oss-120b"),
-    ("groq", "qwen/qwen3.8-27b"),
-    ("aether", "qwen3.8-27b-free"),
-    ("groq", "openai/gpt-oss-20b"),
-    ("openrouter", "openrouter/free"),
-)
-CODING = (
-    ("freellmapi", "auto"),
-    ("cloudflare", "@cf/openai/gpt-oss-120b"),      # before Groq: the same model, and Groq's free 8,000 tokens a minute are over after two or three steps of code
-    ("groq", "openai/gpt-oss-120b"),
-    ("groq", "qwen/qwen3.8-27b"),
-    ("aether", "minimax-m3-free"),
-    ("openrouter", "openrouter/free"),
-)
-GEMINI_TEXT = ("gemini-4-hydrogen", "gemini-3.8-flash",
-               "gemini-3.5-flash-lite", "gemini-3.5-flash",
-               "gemini-3.1-flash-lite", "gemini-2.5-flash",
-               "gemini-2.5-flash-lite")
-
-
-def cloudflare_base(value):
-    """Accept only the official account-specific API base (or account ID)."""
-    value = str(value or "").strip().rstrip("/")
-    if re.fullmatch(r"[0-9a-fA-F]{32}", value):
-        value = "https://api.cloudflare.com/client/v4/accounts/" + value + "/ai/v1"
-    if re.fullmatch(r"https://api\.cloudflare\.com/client/v4/accounts/[0-9a-fA-F]{32}/ai/v1", value):
-        return value
-    return ""
-
-
-def settings():
-    from memory.config_manager import get_providers
-    return get_providers()
-
-
-def enabled(block=None):
-    if block is None:
-        block = settings()
-    return block.get("free_multi") is True
-
-
-def specs(role="smart", block=None):
-    """(provider, model, endpoint, key) in role order; never discover paid IDs."""
-    if block is None:
-        block = settings()
-    if not enabled(block):
-        return []
-    creds = block.get("creds") or {}
-    out = []
-    for provider, model in {"fast": FAST, "coding": CODING}.get(role, SMART):
-        cfg = creds.get("openai_compat@" + provider) or {}
-        key = str(cfg.get("api_key") or "").strip()
-        if provider == "cloudflare":
-            base = cloudflare_base(cfg.get("base_url"))
-        elif provider == "freellmapi":
-            saved = str(cfg.get("base_url") or "").strip().rstrip("/")
-            # the two well-known addresses mean "wherever it runs": look for it
-            base = freellmapi_base("" if saved in ("http://127.0.0.1:3001/v1", "http://127.0.0.1:31415/v1")
-                                   else saved)
-        else:
-            base = str(cfg.get("base_url") or BASES[provider]).rstrip("/")
-            if base != BASES[provider]:
-                base = ""
-        if key and base:
-            out.append((provider, model, base, key))
-    cfg = creds.get("openai_compat@ollama") or {}
-    base = str(cfg.get("base_url") or BASES["ollama"]).rstrip("/")
-    model = str(cfg.get("model") or "").strip()
-    if model and base == BASES["ollama"]:
-        out.append(("ollama", model, base, ""))
-    return out
-
-
-def rung(spec):
-    return PREFIX + spec[0] + ":" + spec[1]
-
-
-def text_only(contents):
-    # Conservative: do not route binary, image, or SDK content objects to
-    # text-only models. Existing Gemini path retains its media capabilities.
-    return isinstance(contents, str) or (
-        isinstance(contents, (list, tuple)) and
-        all(isinstance(item, str) for item in contents))
-
-
-_lock = threading.Lock()
-_day = ""
-_usage = {}
-
-
-def record_usage(base, model, usage):
-    if not isinstance(usage, dict):
-        return
-    provider = ("cloudflare" if cloudflare_base(base) else
-                next((p for p, url in BASES.items() if url == base), None))
-    if provider is None:
-        return
-    def count(key):
-        try:
-            return max(0, int(usage.get(key) or 0))
-        except (TypeError, ValueError, OverflowError):
-            return 0
-    total = count("total_tokens") or count("prompt_tokens") + count("completion_tokens")
-    with _lock:
-        _roll_day()
-        row = _usage.setdefault(provider + ":" + model, {"requests": 0, "tokens": 0})
-        row["requests"] += 1
-        row["tokens"] += total
-
-
-def _roll_day():
-    global _day
-    today = datetime.now(timezone.utc).date().isoformat()
-    if _day != today:
-        _usage.clear()
-        _day = today
-
-
-def usage_report():
-    """Provider-reported tokens in this process since UTC midnight."""
-    with _lock:
-        _roll_day()
-        return {key: dict(value) for key, value in _usage.items()}
+    return f"http://127.0.0.1:{PORTS[0]}/v1"

@@ -206,27 +206,6 @@ def _everywhere(_tmp):
     return True, "durum ve cihaz bağlama karekodu hazır; anahtar konuşmaya geçmedi"
 
 
-@trial("tv_screen", "sahte TV")
-def _tv(_tmp):
-    from plugins import tv_screen as tv
-    sent = []
-    srv = Mock(_screen_ws={"tv": 1}, send_to_screen=lambda *a: sent.append(a) or "TV'ye gönderildi")
-    from core import remote_control
-    with patch.object(tv, "_server", lambda: srv), patch.object(remote_control, "youtube_id", lambda _q: ("abcdefghijk", "Boğaz")):
-        use("tv_screen", {"action": "text", "value": "Yemek hazır"}, Screen())
-        use("tv_screen", {"action": "image", "value": "https://ornek.test/a.jpg"}, Screen())
-        use("tv_screen", {"action": "video", "value": "boğaz manzarası"}, Screen())
-        end = time.monotonic() + 3
-        while len(sent) < 3 and time.monotonic() < end:
-            time.sleep(0.02)
-        need("bulamadım" in use("tv_screen", {"action": "image", "value": "C:/gizli.jpg"}, Screen()), "olmayan resim TV'ye açıldı")
-        secret = _tmp / "sifreler.txt"
-        secret.write_text("x", encoding="utf-8")
-        need("resim değil" in use("tv_screen", {"action": "image", "value": str(secret)}, Screen()), "resim olmayan dosya TV'ye açıldı")
-    need(sent == [("text", "Yemek hazır"), ("image", "https://ornek.test/a.jpg"), ("video", "abcdefghijk", "Boğaz")], f"TV'ye giden: {sent}")
-    return True, "yazı, resim ve video TV'ye doğru gitti"
-
-
 @trial("adb", "sahte projeksiyon")
 def _adb(_tmp):
     from core import adb_control as a
@@ -300,3 +279,24 @@ def _receiver(_tmp):
     with patch.object(a, "receiver_versions", lambda *_a: Mock()):
         need(callable(a.auto_update_receiver), "alıcı güncelleme yolu yok")
     return True, f"alıcı sürüm kodu {max(codes)}"
+
+
+@trial("tv_screen", "sahte TV")
+def _tv(_tmp):
+    """A film by its name, a picture and FRIDAY's own screen on the television; nothing that is not a picture."""
+    from core import remote_control, sync_hub
+    sent, opened = [], []
+    with patch.object(sync_hub, "send_to_device", lambda d, c: sent.append((d, c)) or (True, "gitti")), \
+            patch.object(sync_hub, "web_url", lambda: "https://ornek.test/"), \
+            patch.object(remote_control, "youtube_id", lambda q: ("abcdefghijk", "Boğaz") if "boğaz" in q else ("", "")), \
+            patch.object(remote_control, "open_screen_page", lambda u: opened.append(u) or (True, "Ekran sayfası açıldı")):
+        use("send_to_device", {"device": "tv", "what": "video", "text": "boğaz manzarası"}, Screen())
+        use("send_to_device", {"device": "tv", "what": "text", "text": "Yemek hazır"}, Screen())
+        use("send_to_device", {"device": "tv", "what": "screen"}, Screen())
+        need("bulamadım" in use("send_to_device", {"device": "tv", "what": "video", "text": "olmayan"}, Screen()), "bulunmayan video açıldı dedi")
+        secret = _tmp / "sifreler.txt"
+        secret.write_text("x", encoding="utf-8")
+        need("resim değil" in use("send_to_device", {"device": "tv", "what": "image", "image_path": str(secret)}, Screen()), "resim olmayan dosya TV'ye gitti")
+    need([c.get("url") or c.get("text") for _d, c in sent] == ["https://www.youtube.com/watch?v=abcdefghijk", "Yemek hazır"], f"TV'ye giden: {sent}")
+    need(opened == ["https://ornek.test/?kind=tv"], f"TV ekranı: {opened}")
+    return True, "video adından bulunup açıldı, yazı gitti, FRIDAY ekranı TV'de açıldı; resim olmayan dosya gitmedi"

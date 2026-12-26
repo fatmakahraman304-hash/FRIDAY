@@ -112,17 +112,6 @@ def _orders(_tmp):
     return True, "kapan, uyu, WhatsApp, Telegram, arama ve Blender sözleri ayrıldı; benzeyen sıradan cümleler ayrılmadı"
 
 
-@trial("right_skill")
-def _skill(_tmp):
-    """Of the thousand built-in skills the fitting ones reach the model for each request, and small talk gets none forced on it."""
-    from core import integrated_capabilities as ic
-    got = {n: [ic.catalog()[0][i][0] for i in ic.resolve(q)] for n, q in (("bütçe", "aylık bütçemi planla"), ("prova", "sunumumu prova edelim"))}
-    need(all(got.values()), f"uygun yetenek bulunamadı: {got}")
-    need(got["bütçe"] != got["prova"], "her isteğe aynı yetenek")
-    need(ic.guidance(ic.resolve("aylık bütçemi planla")) and ic.MARKER in ic.system_block(), "yetenek modele yazılmadı")
-    return True, f"iki farklı istekte farklı yetenekler ({len(ic.catalog()[0])} içinden)"
-
-
 @trial("lips")
 def _lips(_tmp):
     """The face's mouth follows Turkish words and the sound's own loudness; silence closes it."""
@@ -247,13 +236,12 @@ def _cards(_tmp):
     return True, "başlayan iş kartı aynı kartta bitti, olmadı ve sürüyor olarak döndü"
 
 
-@trial("photos_read", "sahte model")
+@trial("photos_read")
 def _photos(tmp):
-    """The camera's photo: turned the right way, without the place it was taken; books on a shelf; the coffee cup."""
+    """The camera's photo: turned the right way, without the place it was taken."""
     from PIL import Image
 
-    from core import bookshelf as bs, camera_photo as cp
-    from dashboard import coffee_fortune as cf
+    from core import camera_photo as cp
     im = Image.new("RGB", (400, 200), (90, 60, 30))
     exif = im.getexif()
     exif[274], exif[271] = 6, "GizliTelefon"                       # lying on its side; the maker's name
@@ -268,15 +256,7 @@ def _photos(tmp):
         except cp.InvalidPhoto:
             took = False
         need(not took, "geçersiz fotoğraf kabul edildi")
-    books = [{"title": "Mimarlık Tarihi", "author": "A", "box": [0, 500, 1000, 700]}, {"title": "Kesit", "author": "B", "box": [0, 100, 1000, 300]}]
-    with patch("core.gemini.as_json", lambda *_a, **_k: books):
-        found = bs.scan(clean)
-    need([b["title"] for b in found] == ["Kesit", "Mimarlık Tarihi"] and bs.match(found, "mimarlık tarihi") == 1 and bs.match(found, "yemek kitabı") == -1, f"raf yanlış okundu: {found}")
-    from contextlib import nullcontext
-    model = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=lambda **_k: types.SimpleNamespace(text="Fincanda bir kuş var.")))
-    with patch("core.gemini.client", lambda **_k: nullcontext(model)), patch("core.gemini.api_key", lambda **_k: "x"):
-        need("kuş" in cf.read_fortune(clean), "fal okunmadı")
-    return True, "fotoğraf düzeltildi, konum ve telefon bilgisi silindi; raftaki kitaplar ve fincan okundu"
+    return True, "fotoğraf düzeltildi, konum ve telefon bilgisi silindi; resim olmayan dosya alınmadı"
 
 
 @trial("phone_push")
@@ -334,22 +314,6 @@ def _kept(tmp):
     return True, f"100 eşzamanlı yazma eksiksiz; anahtar {'korumalı' if ss.available() else 'koruması yalnız Windows\'ta'}; yabancı araç dosyası ve kaldırılan servis dışarıda"
 
 
-@trial("studio_desk")
-def _desk(tmp):
-    """The thinking studio's own notes: kept, changed with the old one still there, exported, brought into another copy once."""
-    from core import studio_templates as st
-    from core.studio_workspace import Workspace
-    a, b = Workspace(tmp / "a.sqlite3"), Workspace(tmp / "b.sqlite3")
-    rid = a.save(kind="idea", title="Avlu fikri", body="önce", project="Ev")
-    a.save(kind="idea", title="Avlu fikri", body="sonra", project="Ev", record_id=rid)
-    need(a.versions(rid)[0]["body"] == "önce" and a.list("avlu")[0]["body"] == "sonra", "eski hâli kaybolmuş")
-    a.save(kind="task", title="Kesit", due="2026-01-01", project="Ev")
-    need(a.task_overview("Ev", "2026-02-01")[0]["overdue"] == 1, "gecikmiş iş sayılmadı")
-    need(b.import_backup(a.export()) == 2 and b.import_backup(a.export()) == 0, "yedek eksik ya da iki kez geldi")
-    need(all(st.draft(n)["body"] for n in st.FIELDS), "boş şablon var")
-    return True, f"fikir, sürümü, gecikmiş iş ve yedek doğru; {len(st.FIELDS)} şablon dolu"
-
-
 @trial("paid_brains", "anahtar yok")
 def _frontier(_tmp):
     """OpenAI and Anthropic stay off until the owner gives a key, and a missing key is said, not hidden."""
@@ -363,67 +327,6 @@ def _frontier(_tmp):
         said = hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen())
         need("42" in said and "gizli" not in said, "izinle yalnız işlemci/bellek gitmeliydi")
     return True, "ücretli modeller anahtarsız kapalı; bilgisayarın bilgisi izinsiz modele gitmiyor"
-
-
-@trial("panel_live")
-def _panel(tmp):
-    """The phone panel's own addresses, over the real network layer: strangers are refused at each, the paired phone is served."""
-    import socket
-
-    import httpx
-    import uvicorn
-
-    from core import remote_control
-    from dashboard import server as srv
-    panel = srv.DashboardServer()
-    panel._uploads_dir = tmp / "yuklenen"
-    panel._uploads_dir.mkdir()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    uv, woke, did, updated = uvicorn.Server(uvicorn.Config(panel.app, host="127.0.0.1", port=port, log_level="error")), [], [], []
-    panel._wake_callback, panel._update_callback = lambda: woke.append(1), lambda: updated.append(1)
-
-    async def main():
-        panel._loop = asyncio.get_running_loop()
-        await uv.serve()
-    t = threading.Thread(target=lambda: asyncio.run(main()), daemon=True)
-    t.start()
-    try:
-        need(_until(lambda: uv.started, 15), "panel açılmadı")
-        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=15) as web, \
-                patch.object(remote_control, "perform", lambda a, n=1: did.append((a, n)) or (True, "oldu", {})):
-            for page in ("/", "/login", "/tv", "/assets/reactor.js", "/assets/stark.js", "/assets/friday-theme.css", "/assets/denetim.html", "/api/info"):
-                need(web.get(page).status_code == 200, f"{page} açılmıyor")
-            need(web.get("/assets/api_keys.json").status_code == 404, "panel başka dosya veriyor")
-            closed = [("POST", p) for p in ("/api/command", "/api/quick", "/api/update", "/api/wake", "/api/selftest", "/api/revoke-devices", "/api/screen/pair", "/api/screen/send", "/api/screen/remove",
-                                            "/api/screen/open-local", "/api/coffee-fortune", "/api/camera-scan", "/api/upload")] + [("GET", "/api/devices"), ("GET", "/api/files"), ("GET", "/api/task-status")]
-            leaks = [p for m, p in closed if web.request(m, p, **({"json": {}} if m == "POST" else {})).status_code not in (401, 403, 422)]
-            need(not leaks, f"eşleşmeden cevap veren adres: {leaks}")
-            need(web.post("/login", json={"pin": "YANLIS"}).status_code == 401, "yanlış kodla girildi")
-            key = panel.new_key()
-            got = web.post("/login", json={"pin": key}).json()
-            need(got["ok"] and web.post("/login", json={"pin": key}).status_code == 401, "kod ikinci kez kullanılabildi")
-            me = {"Authorization": "Bearer " + got["token"]}
-            need(web.post("/api/command", json={"text": "saat kaç"}, headers=me).json()["ok"] and _until(lambda: panel._command_queue.qsize() == 1), "telefonun sözü FRIDAY'e ulaşmadı")
-            web.post("/api/quick", json={"action": "volume_up", "times": 2}, headers=me)
-            need(web.post("/api/quick", json={"action": "format"}, headers=me).status_code == 400 and did == [("volume_up", 2)], f"hızlı komut: {did}")
-            web.post("/api/wake", headers=me)
-            web.post("/api/update", headers=me)
-            need(woke and updated and web.get("/api/devices", headers=me).status_code == 200, "uyandırma, güncelleme ya da cihaz listesi çalışmadı")
-            code = web.post("/api/screen/hello", json={"name": "Salon TV"}).json()
-            pin = code.get("code") or code.get("pin") or ""
-            need(web.post("/api/screen/pair", json={"code": "000", "name": "x"}, headers=me).status_code == 400, "yanlış TV kodu kabul edildi")
-            paired = web.post("/api/screen/pair", json={"code": pin, "name": "Salon TV"}, headers=me).json()
-            need(paired.get("ok"), f"TV eşleşmedi: {paired}")
-            back = web.post("/api/device-login", json={"device_token": got["device_token"]}).json()
-            need(back["ok"], "tanıdık telefon geri gelemedi")
-            web.post("/api/revoke-devices", headers=me)
-            need(web.post("/api/device-login", json={"device_token": got["device_token"]}).status_code == 401, "çıkarılan telefon yine girebildi")
-    finally:
-        uv.should_exit = True
-        t.join(10)
-    return True, f"{len(closed)} adres yabancıya kapalı; eşleşen telefonla komut, TV eşleştirme, güncelleme ve çıkarma çalıştı"
 
 
 @trial("everything_shown")
@@ -440,8 +343,8 @@ def _shown(tmp):
     Image.open(pic).convert("RGB").save(jpg)
     html = tmp / "sayfa.html"
     html.write_text("<!doctype html><title>x</title><p>deneme</p>", encoding="utf-8")
-    calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_chess", (True,)), ("show_control_center", (True,)), ("show_audit", (False,)),
-             ("show_world_map", (True,)), ("show_ar", ({"pages": [[{"title": "Kart", "body": "x", "meta": ""}]], "camera": False},)),
+    calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_control_center", (True,)), ("show_audit", (False,)),
+             ("show_world_map", (True,)),
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
              ("show_review", ("İnceleme", "özet", [{"heading": "Not", "detail": "x", "severity": "note", "quote": "", "suggestion": ""}])),
              ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)), ("show_prototype", ("<p>deneme</p>",)),
@@ -500,8 +403,8 @@ def _settings(_tmp):
     cm.save_plugin_config("deneme", {"a": 1})
     cm.save_plugin_config("deneme", {"b": 2})
     need(cm.get_plugin_config("deneme") == {"a": 1, "b": 2}, f"eklenti ayarı eskisini sildi: {cm.get_plugin_config('deneme')}")
-    cm.save_plugin_enabled("chess", False)
-    need(not cm.get_plugin_enabled("chess") and "disabled" in use("chess", {"action": "status"}), "kapatılan eklenti çalıştı")
-    cm.save_plugin_enabled("chess", True)
+    cm.save_plugin_enabled("habits", False)
+    need(not cm.get_plugin_enabled("habits") and "disabled" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
+    cm.save_plugin_enabled("habits", True)
     need(not wrong and len(done) >= 6, f"{wrong} · denenen: {done}")
     return True, f"{len(done)} ayar değişti, diskten okundu, geri alındı; kapatılan eklenti çalışmadı"

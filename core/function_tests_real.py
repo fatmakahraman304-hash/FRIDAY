@@ -140,22 +140,6 @@ def t_device_file():
     return judge(res, "Dosyayı cihaza gönderme (deneme dosyası silindi)")
 
 
-def t_tv():
-    try:
-        from dashboard import server
-        srv = server.ACTIVE
-    except Exception:
-        srv = None
-    if srv is None:
-        return _r(SKIP, "TV/telefon bağlantı sunucusu bu oturumda açık değil")
-    first = call("tv_screen", {"action": "text", "value": "FRIDAY denetimi"})
-    low = first.casefold()
-    if any(w in low for w in ("bağlı değil", "bağlı ekran yok", "bağlı bir tv ekranı yok", "eşlenmiş", "no screen", "açık değil")):
-        return _r(SKIP, f"TV eşlenmemiş ya da kapalı; gösterme denenmedi ({first[:80]})", "'TV'yi eşle' de.")
-    second = call("tv_screen", {"action": "clear"})
-    return judge(first, "TV'de yazı gösterme") if activity_fail(first) else judge(second, "TV'de göster ve temizle")
-
-
 # ── hatırlatıcı ───────────────────────────────────────────────────────────────
 def t_reminder():
     if not WINDOWS:
@@ -1209,7 +1193,6 @@ def tests():
         ("Cihaza not gönderme", "Tek beyin ve cihazlar", t_device_text),
         ("Panoyu cihaza gönderme", "Tek beyin ve cihazlar", t_device_clipboard),
         ("Dosyayı cihaza gönderme", "Tek beyin ve cihazlar", t_device_file),
-        ("TV'de gösterme", "Projeksiyon ve TV", t_tv),
         ("Hatırlatıcı kur ve sil", "Günlük araçlar", t_reminder),
         ("Video oynat ve kapat", "Arayüz ve HUD", t_video),
         ("Resim çizdirme", "Günlük araçlar", t_image),

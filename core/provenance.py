@@ -122,7 +122,7 @@ _ACK = re.compile(r"^(evet|tamam|olur|peki|tabii?|aynen|tesekkur\w*|sagol|hmm?|o
 _PUBLIC = ("web", "browser", "news", "youtube", "page")
 _URL = re.compile(r"(?<![\w.@-])(?:https?://)?(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}(?![\w-])(?::\d{1,5})?(?:[/?#][^\s<>\"'`]{0,4000})?", re.I)
 _LUMP = re.compile(r"[A-Za-z0-9+/_=-]{24,}")
-_LEAVES = {"browser_control", "web_agent", "android_device", "tv_screen", "send_to_device", "video_player"}
+_LEAVES = {"browser_control", "web_agent", "android_device", "send_to_device", "video_player"}
 
 
 def _urls(text: str) -> list[str]:

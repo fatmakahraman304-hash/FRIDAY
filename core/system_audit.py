@@ -112,7 +112,7 @@ def _git(*args):
         return ""
 
 
-SITE = ("web", "dashboard/static/reactor.js", ".github/workflows/pages.yml")      # what the published site is made of
+SITE = ("web", ".github/workflows/pages.yml")      # what the published site is made of
 
 
 def wish_web():
@@ -619,7 +619,7 @@ def part_checks(stop=None):
 # ── KOD SAĞLIĞI ───────────────────────────────────────────────────────────────
 def code_compile():
     bad, n = [], 0
-    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard"):
+    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins", "providers"):
         for path in sorted((ROOT / folder).glob("*.py")) if folder else [ROOT / "main.py", ROOT / "ui.py"]:
             n += 1
             try:

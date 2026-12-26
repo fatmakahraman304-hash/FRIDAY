@@ -10,7 +10,6 @@
  *  5. Full-screen button (wall-mounted tablet).
  *  6. Night dim: 22:00–07:00 the idle screen dims to a warm glow.
  *  7. Quick timers in the agenda: +1 / +5 / +10 / +15 min (every device).
- *  8. Bigger chess board in landscape.
  *  9. Panels open as centred cards instead of full-width sheets.
  * 10. Home-screen shortcuts (long-press the icon on Android: Konuş, Ajanda,
  *     Konuşma, Kumanda) — the page opens straight there (every device).
@@ -30,7 +29,6 @@
       else if (a === 'agenda') $('t-agenda').click();
       else if (a === 'chat') J.openSheet('s-chat');
       else if (a === 'remote') $('t-remote').click();
-      else if (a === 'chess') $('t-chess').click();
     }, 500);
   })();
 
@@ -93,11 +91,9 @@
       body.panels .card { border-radius: 14px; padding: 14px; } body.panels .card h3 { font-size: 11px; letter-spacing: 3px; } body.panels .card .rule { height: 2px; margin: 8px 0 10px; }
       body.panels #side-log div { font-size: 13.5px; margin: 5px 0; }
       body.panels .core { width: min(52vh, 34vw); }
-      #s-chess .board { width: min(68vh, 560px); }
     }
     body.k-tablet .sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(640px, 92vw); max-height: 84vh;
                            border: 1px solid var(--line2); border-radius: 20px; padding-bottom: 18px; }
-    body.k-tablet #s-chess { width: min(760px, 94vw); }
     body.dropping .app { outline: 3px dashed var(--acc); outline-offset: -10px; }
     #standby { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; place-items: center; overflow: hidden; cursor: none; }
     #standby .ph { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity 2s; filter: brightness(.55); }

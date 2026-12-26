@@ -686,8 +686,6 @@ def _small(_tmp):
     with approve():
         use("camera_scan", {}, Mock(scan_camera=lambda: shots.append(1)))
     need(shots == [1], "kameradan kare istenmedi")
-    draft = json.loads(use("core_modes", {"action": "draft", "name": "Cephe", "goal": "Üç öneri", "output": "PDF", "acceptance": "Ölçüler tutar"}))
-    need("Üç öneri" in str(draft) and "Ölçüler tutar" in str(draft), f"iş taslağı: {draft}")
     with patch.object(lb, "_battery", lambda: types.SimpleNamespace(percent=9, power_plugged=False, secsleft=600)):
         need("%9" in use("laptop_battery", {"action": "status"}), "pil yüzdesi söylenmedi")
     from plugins import _pc_kit as kit, screen_time as st
@@ -705,10 +703,7 @@ def _small(_tmp):
         need("github.com/settings/tokens" in use("friday_everywhere", {"action": "setup"}, Screen()) + str(_shown_setup()), "kurulum adımları gösterilmedi")
     opened = []
     need("ekranda başladı" in use("self_check", {"action": "full"}, Mock(show_audit=lambda on: opened.append(on))) and opened == [True], "sistem denetimi açılmadı")
-    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
-    need([f"teaching={v}" in use("chess", {"action": "teach", "on": on}, Screen()).lower() for on, v in ((True, "true"), (False, "false"))] == [True, True],
-         "satranç öğretme açılıp kapanmadı")
-    return True, "kılavuz, kamera, iş taslağı, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi"
+    return True, "kılavuz, kamera, pil, ekran süresi, güç planı, teşhis, denetim ve kurulum adımları cevap verdi"
 
 
 def _shown_setup() -> list:
@@ -943,7 +938,7 @@ def _barge_in(_tmp):
 
     async def go():
         live.audio_in_queue, live._turn_done_event = asyncio.Queue(), asyncio.Event()
-        live._voice_gain, live._gain_checked, live._dashboard = 1.0, time.monotonic(), None
+        live._voice_gain, live._gain_checked = 1.0, time.monotonic()
         loud, task = np.full(2400, 10000, dtype=np.int16).tobytes(), asyncio.create_task(live._play_audio())
         for step in (lambda: None, lambda: setattr(live, "_duck_until", time.monotonic() + 5)):
             step()
@@ -1373,7 +1368,6 @@ def _same_core(_tmp):
     need(counts and [int(x) for x in counts.groups()] == [reactor.N_TICKS, reactor.N_BARS, reactor.N_WEAVE, reactor.N_DUST], "parça sayıları laptoptakinden farklı")
     for kind, light in look.LIGHT.items():
         need(f"{kind}:{{" + ",".join(f"{k}:[{','.join(map(str, v))}]" for k, v in light.items()) + "}" in js, f"{look.NAMES[kind]} çekirdeğinin ışığı laptoptakinden farklı")
-    need((root / "web" / "reactor.js").read_bytes() == (root / "dashboard" / "static" / "reactor.js").read_bytes(), "panel başka çekirdek gösteriyor")
     need("core.setLoad(pc ? pc.cpu : 0" in page, "halkalar laptopun yüküne bağlı değil")
     from core.sync_hub import health
     load = health()

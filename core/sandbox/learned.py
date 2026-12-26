@@ -28,7 +28,7 @@ from pathlib import Path
 from core import user_plugin_approval as store
 from core.sandbox import manager, permissions as P
 
-FIRST_PARTY = {"core", "code_chat", "plugins", "actions", "memory", "gui", "providers", "dashboard", "config", "ui",
+FIRST_PARTY = {"core", "code_chat", "plugins", "actions", "memory", "gui", "providers", "config", "ui",
                "main", "tools", "agents", "web"}
 STDLIB = set(getattr(sys, "stdlib_module_names", ())) or {"json", "re", "math", "datetime", "time"}
 # importable but useless or dangerous inside the sandbox (no file system, network or processes)

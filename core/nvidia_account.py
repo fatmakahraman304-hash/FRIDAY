@@ -46,22 +46,10 @@ _CACHE: dict = {"key": None, "at": 0., "models": None, "reason": None}
 
 def api_key() -> str:
     """Önce FRIDAY'ın kayıtlı NVIDIA sağlayıcısı, sonra gizli ortam anahtarı."""
-    from memory.config_manager import get_plugin_config, get_providers
-    config = get_plugin_config("coding")
-    key = str(config.get("nvidia_key") or "").strip()
+    from memory.config_manager import get_plugin_config, get_provider_config
+    key = str(get_provider_config("openai_compat@nvidia").get("api_key") or get_plugin_config("coding").get("nvidia_key") or "").strip()
     if key:
         return key
-    creds = get_providers().get("creds") or {}
-    if isinstance(creds, dict):
-        for provider_id, value in creds.items():
-            if not isinstance(value, dict):
-                continue
-            if provider_id == "openai_compat@nvidia" or (
-                provider_id == "openai_compat" and value.get("catalog") == "nvidia"
-            ):
-                found = str(value.get("api_key") or "").strip()
-                if found:
-                    return found
     return (os.environ.get("NVIDIA_API_KEY") or
             os.environ.get("NVIDIA_NIM_API_KEY") or "").strip()
 

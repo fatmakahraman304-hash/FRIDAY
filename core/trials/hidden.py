@@ -119,7 +119,6 @@ def _side(tmp):
         from gui.agent_overlay import AgentOverlay
         from gui.book_panel import BookPanel
         from gui.scan_panel import ScanPanel
-        from gui.studio_workspace import WorkspaceDialog
         from gui.web_panel import WebPanel
         jpg = tmp / "x.jpg"
         Image.open(picture(tmp / "x.png")).convert("RGB").save(jpg)

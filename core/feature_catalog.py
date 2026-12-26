@@ -44,9 +44,6 @@ CATALOG = [
         ("Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez", ["code:core/intent.py:is_read_only"]),
         ("Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)", ["code:core/turkish.py:moment", "code:web/turkish.js:__file__"]),
         ("Olmayan bir adım söylenince hiçbir iş başlamaz", ["code:core/action_loader.py:_as_declared"]),
-        ("30 çekirdek çalışma alanı arasında yönlendirme", ["tool:core_modes/route"]),
-        ("1.000 maddelik yetenek kataloğunda arama", ["tool:thinking_studio/search", "code:core/thinking_studio.py:search_features"]),
-        ("Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri", ["tool:core_modes/draft"]),
         ("Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)", ["code:core/free_models.py:specs", "code:core/gemini.py:as_json"]),
         ("Ne yapabildiğini anlatma", ["tool:capabilities", "tool:assistant_help"]),
     ]),
@@ -259,19 +256,13 @@ CATALOG = [
          ["code:core/memory_vault.py:seal", "tool:friday_everywhere/encrypt", "run:memory_vault"]),
         ("Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz",
          ["code:tools/verify_web_hardening.py:__file__", "run:web_policy"]),
-        ("Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil",
-         ["code:dashboard/server.py:DashboardServer", "tool:friday_everywhere/revoke_panel", "run:panel_revoke"]),
         ("Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz",
          ["code:core/redact.py:clean", "run:redaction"]),
-        ("Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler", ["code:dashboard/static/app.html:__file__"]),
-        ("Evdeki telefonun bağlanabilmesi: Windows güvenlik duvarının kapattığı kapıyı (Windows hangi dilde olursa olsun) görme, izninle açma",
-         ["code:core/phone_door.py:open_door", "code:plugins/self_check.py:check_phone_door"]),
         ("FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme", ["tool:friday_everywhere/setup", "tool:friday_everywhere/link",
                                                                  "pkg:qrcode"]),
         ("Ortak beyin ve hafıza senkronu", ["code:core/sync_hub.py:merge_memory", "code:core/sync_hub.py:send_to_device"]),
         ("Cihaza içerik / dosya gönderme", ["tool:send_to_device", "tool:file_to_device"]),
         ("Panoyu cihazdan alma", ["tool:clipboard_bridge"]),
-        ("Uzaktan kontrol paneli", ["code:core/remote_control.py:perform", "pkg:fastapi", "pkg:uvicorn"]),
     ]),
     ("O", "Projeksiyon ve Android TV (HY320)", [
         ("Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları", ["tool:android_device", "code:core/adb_control.py:discover",
@@ -279,7 +270,7 @@ CATALOG = [
         ("Dokunma, kaydırma, yazı, ekran görüntüsü", ["code:core/adb_control.py:tap", "code:core/adb_control.py:swipe",
                                                       "code:core/adb_control.py:type_text"]),
         ("Çok adımlı projeksiyon görevleri", ["code:core/projector_agent.py:default_decide"]),
-        ("TV ekranında video / görsel / yazı", ["tool:tv_screen/video", "tool:tv_screen/image", "tool:tv_screen/text"]),
+        ("TV ekranında video / görsel / yazı", ["tool:send_to_device/video", "tool:send_to_device/image", "tool:send_to_device/screen"]),
         ("Alıcı uygulaması sürüm kontrolü", ["code:core/adb_control.py:auto_update_receiver"]),
     ]),
     ("P", "Hologram ve 3D masa", [
@@ -287,7 +278,6 @@ CATALOG = [
         ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
         ("OBJ aç / kaydet", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
         ("El hareketleri (MediaPipe)", ["code:core/hand_pose.py:pose", "pkg:mediapipe"]),
-        ("AR HUD kartları", ["tool:ar_hud/show"]),
     ]),
     ("Q", "Dünya ve harita", [
         ("2D / 3D harita, rota, katmanlar", ["tool:normal_map/open", "tool:normal_map/route", "code:plugins/_map_route.py:__file__"]),
@@ -427,7 +417,6 @@ CATALOG = [
         ("Sistem uyarıları, ekran süresi", ["tool:system_alerts/status", "tool:screen_time/report"]),
     ]),
     ("AA", "Medya ve eğlence", [
-        ("Satranç: oyna, ipucu, öğret", ["tool:chess/hint", "tool:chess/teach", "run:chess"]),
         ("Tartışma odası (FRIDAY + JARVIS)", ["tool:debate_room/open", "tool:debate_room/summary"]),
         ("Odak modu, gece vardiyası", ["tool:focus_mode/start", "tool:night_shift/schedule"]),
     ]),
@@ -462,7 +451,7 @@ CATALOG = [
         ("Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması", ["code:web/steady.js:__file__"]),
         ("Kapalı telefona şifreli bildirim", ["code:core/webpush.py:send"]),
         ("Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır", ["code:gui/ui_tour.py:entries"]),
-        ("FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web", ["code:ui.py:FridayUI"]),
+        ("FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web", ["code:ui.py:FridayUI"]),
         ("İş kartları: başladı, bitti, olmadı", ["code:core/hud_cards.py:card_for"]),
         ("Hologram yüz ve konuşan ağız", ["code:core/avatar.py:HoloAvatar", "code:core/viseme.py:text_to_visemes"]),
         ("Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer", ["code:core/look.py:known", "code:gui/theme.py:wear_core"]),
@@ -481,9 +470,6 @@ CATALOG = [
 TRIED_BY = {
     "Doğal dilde konuşma (Türkçe / İngilizce)": ["try:brain_text", "try:live_session"],
     "Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama": ["try:context"],
-    "30 çekirdek çalışma alanı arasında yönlendirme": ["try:core_modes"],
-    "1.000 maddelik yetenek kataloğunda arama": ["try:skill_catalog", "try:right_skill", "try:studio_desk"],
-    "Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri": ["try:core_modes", "try:quick_answers"],
     "Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)": ["try:brain_text"],
     "Ne yapabildiğini anlatma": ["try:capabilities", "try:quick_answers"],
     "Gerçek zamanlı sesli konuşma (Gemini Live)": ["try:voice_session", "live:Ses oturumu bağlı", "try:live_session"],
@@ -502,7 +488,6 @@ TRIED_BY = {
     "Uygulama açma": ["try:open_app"],
     "Ses, parlaklık, medya tuşları": ["try:sound_light", "try:every_key"],
     "Wi-Fi ve Bluetooth'u açma, kapama, durumunu söyleme (yönetici izni istemez; olduğunu Windows'tan okur)": ["try:every_key"],
-    "Evdeki telefonun bağlanabilmesi: Windows güvenlik duvarının kapattığı kapıyı (Windows hangi dilde olursa olsun) görme, izninle açma": ["try:phone_door"],
     "Wi-Fi, güç, kapatma / yeniden başlatma": ["try:wifi_power", "try:quick_answers", "try:power_windows"],
     "Pencere ve işlem listesi, pano": ["try:windows_list", "try:window_layout", "try:two_windows"],
     "Masaüstü düzenleme, duvar kâğıdı": ["try:desktop_tidy", "try:desk_rest"],
@@ -596,16 +581,14 @@ TRIED_BY = {
     "Ortak beyin ve hafıza senkronu": ["try:shared_memory", "try:to_device"],
     "Cihaza içerik / dosya gönderme": ["try:send_device"],
     "Panoyu cihazdan alma": ["try:send_device"],
-    "Uzaktan kontrol paneli": ["try:remote_control"],
     "Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları": ["try:adb", "try:receiver_update"],
     "Dokunma, kaydırma, yazı, ekran görüntüsü": ["try:adb"],
     "Çok adımlı projeksiyon görevleri": ["try:projector_agent"],
-    "TV ekranında video / görsel / yazı": ["try:tv_screen", "try:tv_rest"],
+    "TV ekranında video / görsel / yazı": ["try:tv_screen"],
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
     "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram"],
     "Kameradaki nesneden 3D model": ["try:holo_scan", "try:scan_3d"],
     "El hareketleri (MediaPipe)": ["try:hands"],
-    "AR HUD kartları": ["try:ar_hud", "try:screen_rest"],
     "2D / 3D harita, rota, katmanlar": ["try:map_route"],
     "Normal map üretme": ["try:map_route"],
     "Sıfırdan resim, logo, düzenleme, indirme": ["try:image_make", "try:studio_rest"],
@@ -701,7 +684,6 @@ TRIED_BY = {
     "Proje hafızası: kararlar, nedenleri, ölçüler, teslim": ["try:project_tool", "try:project_rest"],
     "İki kez düzeltilen şeyi kural olarak öğrenme": ["try:learned_tool"],
     "Kurulum bağlantısı onaysız hiçbir şey değiştirmez (hesap adı gösterilir)": ["try:setup_name"],
-    "Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil": ["try:panel_cut", "try:panel_live"],
     "DXF (2D / 3D), ölçekli PDF pafta": ["try:sheets_out"],
     "IFC4 BIM, SketchUp Ruby, OBJ": ["try:sheets_out"],
     "Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)": ["try:sign_tests"],
@@ -716,7 +698,6 @@ TRIED_BY = {
     "Sistem uyarıları, ekran süresi": ["try:alerts", "try:quick_answers", "try:switches"],
     "GLB dışa aktarma, animasyon": ["try:blender_files", "try:blender_tool"],
     "Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince": ["try:arena_only", "try:site_engine"],
-    "Satranç: oyna, ipucu, öğret": ["try:chess_play", "try:quick_answers", "try:chess_rest", "try:games_rest"],
     "Tartışma odası (FRIDAY + JARVIS)": ["try:debate"],
     "Odak modu, gece vardiyası": ["try:focus_night"],
     "Uçuş arama": ["try:money_rates"],
@@ -748,12 +729,11 @@ TRIED_BY = {
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
     "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
     "Telefonda su terazisi": ["try:phone_level"],
-    "Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler": ["try:home_panel"],
     "İnternet yokken telefon sayfası": ["try:phone_offline"],
     "Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir": ["try:phone_weak_signal"],
     "Kapalı telefona şifreli bildirim": ["try:phone_push"],
     "Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır": ["try:every_page"],
-    "FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web": ["try:everything_shown", "try:side_panels"],
+    "FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web": ["try:everything_shown", "try:side_panels"],
     "İş kartları: başladı, bitti, olmadı": ["try:cards"],
     "Hologram yüz ve konuşan ağız": ["try:face_drawn", "try:lips"],
     "Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer": ["try:looks", "try:same_core"],
@@ -1347,42 +1327,6 @@ def _run_web_policy():
     return not problems, ("; ".join(problems) or "politika sıkı, satır içi betik yok, dış değerler kaçırılıyor, betikler tam")
 
 
-def _run_panel_revoke():
-    """A panel of its own (no port opened): two phones and a TV with open sockets, one of them presses the
-    button; the others are closed at once and a QR code still on show stops working."""
-    import asyncio
-    import time as _t
-    from dashboard import server as srv
-    if not srv._DEPS_OK:
-        return False, "panel paketleri kurulu değil (fastapi, uvicorn)"
-    closed = []
-
-    class Socket:
-        def __init__(self, name):
-            self.name = name
-
-        async def close(self, code=1000):
-            closed.append(self.name)
-    before = srv.ACTIVE
-    try:
-        panel = srv.DashboardServer()
-    finally:
-        srv.ACTIVE = before
-    panel._tokens = {"ben": _t.time(), "kayip": _t.time()}
-    code = panel._screens.hello("TV")
-    panel._screens.approve(code["code"])
-    tv = Socket("tv")
-    panel._clients = {Socket("ben"): "ben", Socket("kayip"): "kayip", tv: "tvtoken"}
-    panel._screen_ws = {tv: code["screen_id"]}
-    panel._audio_ws = {Socket("mikrofon"): "kayip"}
-    panel.new_key()
-    asyncio.run(panel.revoke_all(keep="ben"))
-    ok = (sorted(closed) == ["kayip", "mikrofon", "tv"] and list(panel._tokens) == ["ben"]
-          and not panel._pending_keys and not panel._screens.listing())
-    return ok, ("diğer telefon, mikrofon ve TV hemen kapandı; eski karekod geçersiz; basan telefon açık kaldı" if ok
-                else f"kapananlar: {', '.join(sorted(closed)) or 'yok'}")
-
-
 def _run_redaction():
     """Made-up keys through the cleaner every log, report and history uses, and the environment given to
     programs that run model-written code."""
@@ -1446,11 +1390,6 @@ def _run_vision():
             "fotoğraf şu yolda kayboluyor: " + ", ".join(lost))
 
 
-def _run_chess():
-    from core import chess_engine
-    return (callable(chess_engine.search), "satranç motoru yüklü")
-
-
 def _accepts(fn, n) -> bool:
     import inspect
     try:
@@ -1472,7 +1411,7 @@ RUNS = {"coverage": _run_coverage, "undo": _run_undo, "other": _run_other, "proj
         "initiative": _run_initiative, "selfcheck": _run_selfcheck, "boundary": _run_boundary,
         "intent": _run_intent, "agents": _run_agents, "schedule": _run_schedule, "budget": _run_budget,
         "files": _run_files, "composio": _run_composio, "obj": _run_obj, "modern": _run_modern,
-        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy, "panel_revoke": _run_panel_revoke,
+        "release_gate": _run_release_gate, "memory_vault": _run_memory_vault, "web_policy": _run_web_policy,
         "redaction": _run_redaction,
         "dev_approval": _run_dev_approval,
         "chrome_pairing": _run_chrome_pairing,
@@ -1482,7 +1421,7 @@ RUNS = {"coverage": _run_coverage, "undo": _run_undo, "other": _run_other, "proj
         "command_delivery": _run_command_delivery,
         "confirm_race": _run_confirm_race,
         "arch_transform": _run_arch_transform, "arch_only_that": _run_arch_only_that,
-        "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web, "chess": _run_chess,
+        "drawings": _run_drawings, "exchange": _run_exchange, "web": _run_web,
         "vision": _run_vision}
 
 

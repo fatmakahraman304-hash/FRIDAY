@@ -30,7 +30,6 @@ from PyQt6.QtWidgets import QApplication
 from gui import hud as _gui_hud
 from gui import metrics as _gui_metrics
 from gui import overlays as _gui_overlays
-from gui import providers_panel as _gui_providers_panel
 from gui import theme as _gui_theme
 from gui import widgets as _gui_widgets
 from gui import window as _gui_window
@@ -38,7 +37,7 @@ from gui.window import MainWindow
 
 # Compatibility: every top-level name the old single-file ui.py had.
 for _mod in (_gui_theme, _gui_metrics, _gui_hud, _gui_widgets, _gui_overlays,
-             _gui_providers_panel, _gui_window):
+             _gui_window):
     for _name, _value in vars(_mod).items():
         if not _name.startswith("__") and _name not in globals():
             globals()[_name] = _value
@@ -101,18 +100,6 @@ def _apply_ui_scale() -> None:
 
 class FridayUI:
     def __init__(self, face_path: str, size=None):
-        # Kullanıcının isteğiyle kaldırılan DeepSeek anahtarı ve eski seçimi
-        # yerel config dosyasından temizlenir; NVIDIA/Gemini ayarları korunur.
-        try:
-            from memory.config_manager import purge_deepseek_settings
-            purge_deepseek_settings()
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        try:
-            from memory.config_manager import purge_abacus_settings
-            purge_abacus_settings()
-        except (OSError, ValueError, TypeError) as _swallowed_exc:
-            _swallowed(_swallowed_exc)
         _apply_ui_scale()
         if QApplication.instance() is None:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
@@ -169,14 +156,6 @@ class FridayUI:
     @on_text_command.setter
     def on_text_command(self, cb):
         self._win.on_text_command = cb
-
-    @property
-    def on_remote_clicked(self):
-        return self._win.on_remote_clicked
-
-    @on_remote_clicked.setter
-    def on_remote_clicked(self, cb):
-        self._win.on_remote_clicked = cb
 
     @property
     def on_interrupt(self):
@@ -295,14 +274,11 @@ class FridayUI:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
-    def notify_phone_connected(self) -> None:
-        self._win.notify_phone_connected()
-
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
 
-    def set_engine_status(self, phase: str, mode: str) -> None:
-        self._win._engine_status_sig.emit(phase, mode)
+    def set_engine_status(self, phase: str) -> None:
+        self._win._engine_status_sig.emit(phase)
 
     def set_caption(self, text: str) -> None:
         """What FRIDAY is saying, shown beside the core while she says it. Any thread: a plain store, read at the next frame."""
@@ -356,11 +332,6 @@ class FridayUI:
     def show_camera_scan(self, jpeg: bytes, report: dict):
         self._win._scan_result_sig.emit(jpeg, report)
 
-    def show_chess(self, opened: bool = True) -> None:
-        """Thread-safe: open (or close) the chess board. The game itself is
-        core.chess_game.get_game(), safe to use from any thread."""
-        self._win._chess_sig.emit(bool(opened))
-
     def show_control_center(self, opened: bool = True) -> None:
         """Thread-safe: open (or close) the Control Centre — FRIDAY's network
         of capabilities and the live activity feed."""
@@ -402,15 +373,6 @@ class FridayUI:
     def show_holo_object(self, text: str) -> dict:
         return self.holo_desk_command({"mode":"object","text":text})
 
-
-    def show_ar(self, payload: dict) -> None:
-        """Thread-safe: AR HUD — hologram pages over the live camera (gui/ar_view.py)."""
-        if isinstance(payload, dict):
-            self._win._ar_sig.emit(dict(payload))
-
-    def ar_command(self, command: str) -> None:
-        """Thread-safe: "next", "prev" or "close" for the AR HUD."""
-        self._win._ar_cmd_sig.emit(str(command))
 
     @property
     def skydive_toggle(self):

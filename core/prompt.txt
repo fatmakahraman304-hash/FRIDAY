@@ -351,15 +351,8 @@ background job has started. The tool returning [STARTED] means the worker
 thread actually began; an error, unverified log, memory or previous promise
 is not evidence that a worker started. When asked after minutes, query the
 status tool; never answer from chat memory alone.
-AR HUD: when the user says "haberler", "haberleri göster", "gündem", "son dakika" or
-"X ile ilgili haberler", call ar_hud (topic=news, query=X) — the camera opens and the
-headlines float in front of them; they turn pages by waving a hand. Do not answer
-news from memory and do not use web_search for this. "havayı HUD'da göster" →
-ar_hud topic=weather; "yapılacaklarımı göster" → topic=todo; "sistemi göster" →
-topic=system. While it is open, "sonraki"/"önceki"/"kapat" → ar_hud action
-next/prev/close. Say one short line, then let them read. "kitaplığımı tara" /
-"kitaplarımı göster" → ar_hud topic=books (labels the spines on camera; tapping one
-shows its card); "X kitabını aç" while it is open → ar_hud action=pick, query=X.
+HABERLER: "haberler", "gündem", "son dakika" or "X ile ilgili haberler" → web_search
+(mode=news). Never answer news from memory.
 WEB AJANI: a job on websites that takes more than one step ("YouTube'da X'i aç ve
 oynat", "en ucuz X'i bul", "şu formu doldur", "X'i araştır") → web_agent(goal = the
 user's words). It works in the browser by itself and tells you when it is done; say

@@ -301,81 +301,12 @@ class SettingsPage(QWidget):
         from gui.memory_view import MemoryView
         self.memory_view = MemoryView()
         memory_rows.insertWidget(memory_rows.count()-1, self.memory_view)
-        brain = page('Zekâ', 'Hangi modellerle düşündüğü ve konuştuğu.')
-        action(brain, 'Motor ve sağlayıcılar', 'Konuşma ve arka plan modellerini seç.', owner._open_providers)
-        # Frontier intelligence: GPT-6 Astra and Claude Opus for the coding agent
-        # and for hard questions. Keys are stored by config_manager (encrypted).
-        from core import friday_agent as _agent, frontier as _frontier
-        smart_row = card(brain, 'İsteğe bağlı ücretli zekâ (GPT-6 Astra · Claude Opus)',
-                         'FRIDAY varsayılan olarak tamamen ücretsizdir: kod ajanı ücretsiz NVIDIA ve Gemini '
-                         'modelleriyle plan yapar, geniş düşünür, test eder ve kendi değişikliğini gözden '
-                         'geçirir. Bu iki kutu BOŞ kaldıkça hiçbir ücret oluşmaz. Yalnızca kendi ücretli '
-                         'OpenAI/Anthropic hesabını bilerek kullanmak istersen anahtarını yapıştır.',
-                         stacked=True)
-        _keys = _agent.frontier_keys()
-        smart_fields = QHBoxLayout()
-        openai_edit = QLineEdit(_keys['openai'])
-        openai_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        openai_edit.setPlaceholderText('OpenAI API anahtarı (GPT-6 Astra)')
-        openai_edit.setAccessibleName('OpenAI API anahtarı')
-        anthropic_edit = QLineEdit(_keys['anthropic'])
-        anthropic_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        anthropic_edit.setPlaceholderText('Anthropic API anahtarı (Claude Opus)')
-        anthropic_edit.setAccessibleName('Anthropic API anahtarı')
-        smart_fields.addWidget(openai_edit, 1)
-        smart_fields.addWidget(anthropic_edit, 1)
-        smart_row.addLayout(smart_fields)
-        smart_buttons = QHBoxLayout()
-        smart_state = QLabel('Ücretli model açık: ' + ', '.join(b.model for b in _agent.frontier_brains())
-                             if _agent.frontier_brains() else 'Kapalı — FRIDAY ücretsiz modellerle çalışıyor')
-        smart_state.setFont(px_font(10))
-        smart_state.setWordWrap(True)
-        smart_state.setStyleSheet(f'color: {C.PRI};')
-        smart_result = {}
-        def smart_show():
-            if 'msg' not in smart_result:
-                QTimer.singleShot(300, smart_show)
-                return
-            ok, msg = smart_result.pop('ok'), smart_result.pop('msg')
-            smart_state.setText(('✓ ' if ok else '✕ ') + msg)
-            smart_state.setStyleSheet(f'color: {C.GREEN if ok else C.RED};')
-        def smart_test():
-            smart_state.setText('Deneniyor…')
-            smart_state.setStyleSheet(f'color: {C.TEXT_DIM};')
-            import threading
-            def work():
-                ok, msg = _frontier.check()
-                smart_result['ok'], smart_result['msg'] = ok, msg
-            threading.Thread(target=work, daemon=True, name='frontier-check').start()
-            QTimer.singleShot(300, smart_show)
-        def smart_save():
-            try:
-                _frontier.save_keys(openai_edit.text(), anthropic_edit.text())
-            except Exception as exc:
-                smart_state.setText(f'Kaydedilemedi: {exc}'[:80])
-                return
-            if _agent.frontier_brains():
-                smart_test()
-            else:
-                smart_state.setText('Kapalı — FRIDAY ücretsiz modellerle çalışıyor.')
-        smart_save_btn = QPushButton('Kaydet')
-        smart_save_btn.setAccessibleName('Üst düzey zekâ anahtarlarını kaydet')
-        smart_save_btn.clicked.connect(smart_save)
-        smart_test_btn = QPushButton('Test et')
-        smart_test_btn.setAccessibleName('Üst düzey zekâyı dene')
-        smart_test_btn.clicked.connect(smart_test)
-        for widget in (smart_save_btn, smart_test_btn):
-            smart_buttons.addWidget(widget)
-        smart_buttons.addWidget(smart_state, 1)
-        smart_row.addLayout(smart_buttons)
-        switch(brain, 'Zor soruları da üst düzey zekâya sor',
-               'Açıkken araştırma, planlama ve uzun düşünme isteyen sorular önce GPT-6 Astra / Claude '
-               'Opus\'a gider (anahtar varsa). Kapalıyken yalnızca kod ajanı kullanır.',
-               lambda: _agent._settings().get('frontier_for_thinking', True) is not False,
-               lambda: cfg.save_plugin_config('coding', {'frontier_for_thinking':
-                   _agent._settings().get('frontier_for_thinking', True) is False}))
-        # The 'Uygulamalar' tab (learn an app by name) was removed at the user's
-        # request; FRIDAY still learns an app when asked by voice (application_learning).
+        brain = page('Zekâ', 'FRIDAY seninle Gemini’nin sesiyle konuşur. Yazılı işleri aşağıdaki ücretsiz servisler yapar: '
+                             'en üstteki önce sorulur, yanıt veremezse sıradaki devralır.')
+        from gui.brains_view import BrainsView
+        self.brains_view = BrainsView(Toggle, owner._show_setup)
+        brain.insertWidget(brain.count()-1, self.brains_view)
+        self.syncs.append(self.brains_view.sync)
         def show_history():
             from memory.continuity import resume_text
             player = getattr(owner, '_application_player', None)
@@ -503,7 +434,6 @@ class SettingsPage(QWidget):
         ha_row.addLayout(ha_buttons)
         action(extras, 'Eklentiler', 'Kullanılabilir yetenekleri yönet.', owner._open_plugin_manager)
         action(extras, 'Eklenti ayarları', 'Eklentilere özel seçenekleri düzenle.', owner._open_plugin_settings)
-        action(extras, 'Uzaktan kontrol', 'Uzaktan erişim seçeneklerini aç.', owner._open_remote)
         trust = page('Yetki ve gizlilik', 'Neyi sormadan yapabileceği ve neyin modele gidebileceği.')
         from core import full_authority as _fa
         switch(trust, 'Tam Yetki', 'Açıkken FRIDAY hiçbir şey için onay sormaz; her şeyi onaylamışsın gibi yapar. '
@@ -533,13 +463,10 @@ class SettingsPage(QWidget):
                 ('Dünya', '3D küre ve uydu görüntüsü.', lambda: owner._show_world_map(True)),
                 ('Dünya Haritası', 'Yer ara, sokak haritasını gez, rota gör.', lambda: owner._explore_city_map(world=True)),
                 ('Holo masa', 'El hareketleriyle 3D nesneler.', lambda: owner._holo_desk_command({'params': {'mode': 'open'}})),
-                ('AR ekranı', 'Haber, hava, yapılacaklar ve kitaplık kartları.', lambda: owner._ar_topic('system')),
                 ('Skydive', 'Sen konuş, FRIDAY bilgisayarı kullansın.', lambda: owner._open_skydive()),
-                ('Satranç', 'FRIDAY ile oyna.', lambda: owner._set_chess(True)),
                 ('Tartışma odası', 'FRIDAY ile JARVIS bir konuyu senin için tartışır.', lambda: owner._debate_command('open', {})),
                 ('Kamera', 'Canlı kamera görüntüsü.', lambda: owner.start_camera_stream()),
                 ('Kamera ile tara', 'Kitabı, ürünü ya da belgeyi göster; ne olduğunu bulsun.', lambda: owner._start_camera_scan()),
-                ('Yetenekler ve arşiv', 'Düşünme modları, yapabildikleri ve eski işler.', lambda: owner._open_thinking_studio()),
                 ('Sistem denetimi', 'FRIDAY her özelliğini kendisi dener.', lambda: owner._open_audit_page(run=False))):
             action(panels, title_, detail, opener)
         navigation.addStretch(1)

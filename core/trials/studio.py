@@ -1,4 +1,4 @@
-"""Trials: drawings, hologram, video, chess, the debate room and the night work."""
+"""Trials: drawings, hologram, video, the debate room and the night work."""
 from __future__ import annotations
 
 import copy
@@ -319,26 +319,6 @@ def _hands(_tmp):
     return True, "parmağı 0,8 saniye tutunca bir kez seçti"
 
 
-@trial("ar_hud", "sahte pencere")
-def _ar(_tmp):
-    got = []
-
-    class W(Screen):
-        def show_ar(self, p):
-            got.append(p)
-
-        def ar_command(self, c):
-            got.append(c)
-    use("ar_hud", {"action": "show", "topic": "custom", "title": "Şantiye", "items": ["Kalıp", "Demir"]}, W())
-    end = time.monotonic() + 4
-    while not got and time.monotonic() < end:
-        time.sleep(0.02)
-    need(got and "Kalıp" in json.dumps(got[0], ensure_ascii=False), f"kartlar boş: {got}")
-    use("ar_hud", {"action": "next"}, W())
-    need(got[-1] == "next", "sayfa değişmedi")
-    return True, "kartlar hazırlandı, sayfa değişti"
-
-
 @trial("video_player", "sahte oynatıcı")
 def _player(_tmp):
     st = {"kind": "video", "paused": False, "position": 30.0, "duration": 100.0}
@@ -387,23 +367,6 @@ def _video(tmp):
         res = vs.make("dönen küp", seconds=5, aspect="9:16", home=tmp)
     need(res["ok"] and len(done) == 2 and done[0]["height"] > done[0]["width"] and done[0]["seconds"] == 5, f"video: {res} {done[:1]}")
     return True, "ilk sahne hatalıydı, düzeltip dik 5 saniyelik videoyu çıkardı"
-
-
-@trial("chess_play")
-def _chess(_tmp):
-    from core.chess_engine import Board, search
-    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
-    hint = use("chess", {"action": "hint"}, Screen())
-    need("hint=" in hint, f"ipucu yok: {hint[:120]}")
-    use("chess", {"action": "teach", "on": True}, Screen())
-    moved = use("chess", {"action": "move", "move": "e4"}, Screen())
-    need("status=done" in moved and "your_move" in moved, f"hamle: {moved[:160]}")
-    need("status=failed" in use("chess", {"action": "move", "move": "Kh8"}, Screen()), "kural dışı hamle kabul edildi")
-    b = Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
-    best = search(b, "zor")[0]
-    need(b.san(best).startswith("Ra8"), f"tek hamlede matı bulamadı: {b.san(best)}")
-    use("chess", {"action": "resign"}, Screen())
-    return True, "oynadı, ipucu verdi, kural dışı hamleyi reddetti, bir hamlede matı buldu"
 
 
 @trial("debate", "sahte modeller")

@@ -737,8 +737,8 @@ class OpenAIBrain:
         if js.get("error"):
             raise BrainError("Sağlayıcı API hatası" if self.name.startswith("FREE ")
                              else str(js["error"])[:300])
-        from core.free_models import record_usage
-        record_usage(self.base, self.model, js.get("usage"))
+        from core.brains import record_usage
+        record_usage("nvidia" if self.name.startswith("NVIDIA") else self.name.split()[1], self.model, js.get("usage"))
         choices = js.get("choices") or []
         if not choices or not isinstance(choices[0], dict):
             raise BrainError(f"{self.name}: modelden geçerli yanıt alınamadı.")
@@ -764,251 +764,6 @@ class OpenAIBrain:
         if not calls and not str(content).strip():
             raise BrainError("NVIDIA modeli boş yanıt verdi.")
         return str(content), calls, None
-
-
-# ── frontier brains: the strongest models money can buy ─────────────────────
-#
-# The NVIDIA and Gemini ladders above are free or cheap and good. These two are
-# the best coding models there are, and FRIDAY uses them first when the user has
-# put in a key: OpenAI's GPT-6 Astra through the Responses API (tool calling on
-# Astra requires Responses) and Anthropic's Claude Opus through the Messages
-# API. Both think before they act — adaptive thinking / reasoning effort — and
-# both get their own previous turns back unchanged, which is what lets that
-# thinking carry across tool calls.
-
-FRONTIER_TIMEOUT = 900            # a high-effort turn on a large task can think for minutes
-FRONTIER_MAX_TOKENS = 64000
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
-OPENAI_API = "https://api.openai.com/v1"
-ANTHROPIC_API = "https://api.anthropic.com/v1"
-ASTRA_MODEL = "gpt-6-astra"
-CLAUDE_MODEL = "claude-opus-5-5"
-
-
-def _effort(value, allowed=EFFORTS, default="high") -> str:
-    value = str(value or "").strip().lower()
-    return value if value in allowed else default
-
-
-def _schema_lower(schema):
-    if isinstance(schema, dict):
-        return {k: (v.lower() if k == "type" and isinstance(v, str) else _schema_lower(v))
-                for k, v in schema.items()}
-    if isinstance(schema, list):
-        return [_schema_lower(x) for x in schema]
-    return schema
-
-
-def _frontier_error(name: str, exc: BrainError) -> BrainError:
-    """A provider error reduced to its status and message — never the request."""
-    text = str(exc)
-    code = re.match(r"^([1-5][0-9]{2})\b", text)
-    detail = ""
-    try:
-        body = json.loads(text[4:]) if code else {}
-        err = body.get("error") if isinstance(body, dict) else None
-        detail = str((err or {}).get("message") or err or "")[:200] if err else ""
-    except Exception:
-        detail = text[4:204] if code else text[:200]
-    return BrainError(f"{code.group(1) + ' ' if code else ''}{name}: {detail or 'bağlantı hatası'}")
-
-
-class _IdMap:
-    """Tool-call ids rewritten to be unique across a whole conversation.
-
-    A turn produced by another brain may reuse ids (Gemini numbers every turn's
-    calls c0, c1 …); OpenAI and Anthropic both reject a history where two calls
-    share an id. Each assistant turn's ids are mapped to fresh ones, and the tool
-    results that follow are looked up in that turn's map."""
-
-    def __init__(self):
-        self.n, self.current = 0, {}
-
-    def turn(self, calls) -> list[str]:
-        self.current = {}
-        out = []
-        for c in calls or ():
-            self.n += 1
-            new = f"call_{self.n}"
-            self.current[c.get("id")] = new
-            out.append(new)
-        return out
-
-    def result(self, old_id) -> str:
-        return self.current.get(old_id) or f"call_orphan_{old_id}"
-
-
-class AstraBrain:
-    """OpenAI GPT-6 Astra (or another OpenAI reasoning model) via /v1/responses."""
-
-    def __init__(self, key: str, model: str = ASTRA_MODEL, effort: str = "high",
-                 base_url: str = OPENAI_API):
-        self.key, self.model, self.base = key, model, base_url.rstrip("/")
-        self.effort = _effort(effort)
-        self.name = f"OpenAI {model}"
-
-    def _input(self, history: list[dict]) -> list:
-        items, ids = [], _IdMap()
-        for h in history:
-            role = h["role"]
-            if role == "user":
-                items.append({"role": "user", "content": h["text"]})
-            elif role == "tool":
-                items.append({"type": "function_call_output", "call_id": ids.result(h["id"]),
-                              "output": str(h["result"])})
-            elif h.get("raw_openai"):
-                ids.current = {c["id"]: c["id"] for c in h.get("calls") or ()}
-                items.extend(h["raw_openai"])
-            else:
-                new_ids = ids.turn(h.get("calls"))
-                if h.get("text"):
-                    items.append({"role": "assistant", "content": h["text"]})
-                for c, cid in zip(h.get("calls") or (), new_ids):
-                    items.append({"type": "function_call", "call_id": cid, "name": c["name"],
-                                  "arguments": json.dumps(c.get("args") or {}, ensure_ascii=False)})
-        return items
-
-    def turn(self, history: list[dict]) -> tuple[str, list[dict], object]:
-        body = {"model": self.model, "instructions": SYSTEM, "input": self._input(history),
-                "tools": [{"type": "function", "name": t["name"], "description": t["description"],
-                           "parameters": _schema_lower(t["parameters"])} for t in TOOLS],
-                "reasoning": {"effort": self.effort},
-                "max_output_tokens": FRONTIER_MAX_TOKENS}
-        try:
-            js = _http_json(f"{self.base}/responses", body,
-                            {"Authorization": f"Bearer {self.key}"}, timeout=FRONTIER_TIMEOUT)
-        except BrainError as exc:
-            raise _frontier_error(self.name, exc) from None
-        if js.get("error"):
-            raise BrainError(f"{self.name}: {str(js['error'])[:200]}")
-        if js.get("status") == "incomplete":
-            why = (js.get("incomplete_details") or {}).get("reason") or "incomplete"
-            raise BrainError(f"{self.name}: yanıt tamamlanamadı ({why}).")
-        output = js.get("output") or []
-        if not isinstance(output, list) or not output:
-            raise BrainError(f"{self.name} boş yanıt verdi.")
-        text, calls = [], []
-        for item in output:
-            if not isinstance(item, dict):
-                continue
-            kind = item.get("type")
-            if kind == "message":
-                for part in item.get("content") or ():
-                    if isinstance(part, dict) and part.get("type") in ("output_text", "text"):
-                        text.append(str(part.get("text") or ""))
-            elif kind == "function_call":
-                try:
-                    args = json.loads(item.get("arguments") or "{}")
-                except (TypeError, ValueError):
-                    raise BrainError(f"{self.name}: araç parametreleri bozuk.") from None
-                if not isinstance(args, dict) or not item.get("name") or not item.get("call_id"):
-                    raise BrainError(f"{self.name}: geçersiz araç çağrısı.")
-                calls.append({"id": item["call_id"], "name": item["name"], "args": args})
-        content = "".join(text).strip()
-        if not calls and not content:
-            raise BrainError(f"{self.name} boş yanıt verdi.")
-        return content, calls, output
-
-
-class ClaudeBrain:
-    """Anthropic Claude (Opus by default) via /v1/messages with adaptive thinking."""
-
-    def __init__(self, key: str, model: str = CLAUDE_MODEL, effort: str = "high",
-                 base_url: str = ANTHROPIC_API):
-        self.key, self.model, self.base = key, model, base_url.rstrip("/")
-        self.effort = _effort(effort, ("low", "medium", "high", "max"))
-        self.name = f"Anthropic {model}"
-
-    def _messages(self, history: list[dict]) -> list[dict]:
-        msgs, ids = [], _IdMap()
-
-        def add(role, blocks):
-            if msgs and msgs[-1]["role"] == role:
-                msgs[-1]["content"].extend(blocks)
-            else:
-                msgs.append({"role": role, "content": list(blocks)})
-
-        for h in history:
-            role = h["role"]
-            if role == "user":
-                add("user", [{"type": "text", "text": h["text"]}])
-            elif role == "tool":
-                add("user", [{"type": "tool_result", "tool_use_id": ids.result(h["id"]),
-                              "content": str(h["result"]) or "(boş)"}])
-            elif h.get("raw_claude"):
-                ids.current = {c["id"]: c["id"] for c in h.get("calls") or ()}
-                add("assistant", h["raw_claude"])
-            else:
-                new_ids = ids.turn(h.get("calls"))
-                blocks = [{"type": "text", "text": h["text"]}] if h.get("text") else []
-                blocks += [{"type": "tool_use", "id": cid, "name": c["name"], "input": c.get("args") or {}}
-                           for c, cid in zip(h.get("calls") or (), new_ids)]
-                add("assistant", blocks or [{"type": "text", "text": "…"}])
-        return msgs
-
-    def turn(self, history: list[dict]) -> tuple[str, list[dict], object]:
-        body = {"model": self.model, "max_tokens": FRONTIER_MAX_TOKENS, "system": SYSTEM,
-                "messages": self._messages(history),
-                "tools": [{"name": t["name"], "description": t["description"],
-                           "input_schema": _schema_lower(t["parameters"])} for t in TOOLS],
-                "thinking": {"type": "adaptive"},
-                "output_config": {"effort": self.effort}}
-        headers = {"x-api-key": self.key, "anthropic-version": "2023-06-01"}
-        try:
-            js = _http_json(f"{self.base}/messages", body, headers, timeout=FRONTIER_TIMEOUT)
-        except BrainError as exc:
-            raise _frontier_error(self.name, exc) from None
-        if js.get("type") == "error" or js.get("error"):
-            raise BrainError(f"{self.name}: {str(js.get('error'))[:200]}")
-        stop = js.get("stop_reason")
-        if stop in ("max_tokens", "refusal", "model_context_window_exceeded"):
-            raise BrainError(f"{self.name}: yanıt tamamlanamadı ({stop}).")
-        content = js.get("content") or []
-        if not isinstance(content, list) or not content:
-            raise BrainError(f"{self.name} boş yanıt verdi.")
-        text, calls = [], []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "text":
-                text.append(str(block.get("text") or ""))
-            elif block.get("type") == "tool_use":
-                args = block.get("input")
-                if not isinstance(args, dict) or not block.get("name") or not block.get("id"):
-                    raise BrainError(f"{self.name}: geçersiz araç çağrısı.")
-                calls.append({"id": block["id"], "name": block["name"], "args": args})
-        joined = "".join(text).strip()
-        if not calls and not joined:
-            raise BrainError(f"{self.name} boş yanıt verdi.")
-        return joined, calls, content
-
-
-def frontier_keys(cfg: dict | None = None) -> dict:
-    """{'openai': key, 'anthropic': key} — whichever the user has given."""
-    cfg = _settings() if cfg is None else cfg
-    # Only keys typed into FRIDAY's own settings count. An OPENAI_API_KEY that
-    # happens to sit in the environment for some other program must never make
-    # FRIDAY start spending money: FRIDAY is free unless the user decides otherwise.
-    return {"openai": str(cfg.get("openai_api_key") or "").strip(),
-            "anthropic": str(cfg.get("anthropic_api_key") or "").strip()}
-
-
-def frontier_brains(cfg: dict | None = None) -> list:
-    """The configured frontier brains, in the user's preferred order."""
-    cfg = _settings() if cfg is None else cfg
-    if cfg.get("use_frontier", True) is False:
-        return []
-    keys = frontier_keys(cfg)
-    effort = cfg.get("frontier_effort") or "high"
-    made = {}
-    if keys["openai"]:
-        made["openai"] = AstraBrain(keys["openai"], str(cfg.get("openai_model") or ASTRA_MODEL).strip(), effort)
-    if keys["anthropic"]:
-        made["anthropic"] = ClaudeBrain(keys["anthropic"], str(cfg.get("anthropic_model") or CLAUDE_MODEL).strip(),
-                                        effort)
-    first = "anthropic" if str(cfg.get("frontier_first") or "").lower() == "anthropic" else "openai"
-    order = [first] + [k for k in ("openai", "anthropic") if k != first]
-    return [made[k] for k in order if k in made]
 
 
 # ── which brains are there, best first ───────────────────────────────────────
@@ -1066,34 +821,19 @@ def gemini_models(key: str) -> list[str]:
 
 
 def brains() -> list:
-    """Kodlama modelleri: GPT-6 Astra / Claude Opus (anahtar varsa) → NVIDIA Build → Gemini."""
-    from core import nvidia_account, free_models
-    cfg = _settings()
-    out = frontier_brains(cfg)
-    if free_models.enabled():
-        out.extend(OpenAIBrain(base, key, model, "FREE " + vendor)
-                   for vendor, model, base, key in free_models.specs("coding"))
-        gemini_key = _gemini_key()
-        if gemini_key and cfg.get("use_gemini", True) is not False:
-            out.extend(GeminiBrain(gemini_key, m) for m in free_models.GEMINI_TEXT)
-        return out
-    nvidia_key = nvidia_account.api_key()
-    if nvidia_key:
-        out.extend(OpenAIBrain(nvidia_account.BASE_URL, nvidia_key, model, "NVIDIA")
-                   for model in nvidia_account.available_models(nvidia_key))
+    """The models that write code, best first: the services connected in Ayarlar → Zekâ → Beyinler, then Gemini."""
+    from core import brains as services
+    out = [OpenAIBrain(address, key, model, "NVIDIA" if service == "nvidia" else "FREE " + service)
+           for service, model, address, key in services.specs("coding")]
     gemini_key = _gemini_key()
-    if gemini_key and cfg.get("use_gemini", True) is not False:
+    if gemini_key and _settings().get("use_gemini", True) is not False:
         out.extend(GeminiBrain(gemini_key, m) for m in gemini_models(gemini_key))
     return out
 
 
 def available() -> bool:
-    from core import nvidia_account, free_models
-    if frontier_brains():
-        return True
-    if free_models.enabled():
-        return bool(free_models.specs("coding") or _gemini_key())
-    return bool(nvidia_account.api_key() or _gemini_key())
+    from core import brains as services
+    return bool(_gemini_key()) or any(services.is_on(s.id) for s in services.SERVICES)
 
 
 # ── the loop ─────────────────────────────────────────────────────────────────

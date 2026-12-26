@@ -1,4 +1,4 @@
-"""Optional Gemini 3.8 TTS over the documented Interactions REST API.
+"""JARVIS's voice in the debate room: Gemini 3.8 TTS over the documented Interactions REST API.
 
 Uses a dedicated key and sends only the text to speak. No automatic cloud
 fallback, no SDK upgrade, no changes to the Gemini Live session.
@@ -10,9 +10,6 @@ import binascii
 import io
 import json
 import wave
-from importlib.util import find_spec
-
-from .base import DEFAULT_CAPS, Field
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
@@ -55,7 +52,6 @@ class GeminiTTS:
         self.voice_id = str(cfg.get("voice_id") or "Aoede").strip()
         if self.voice_id not in VOICES:
             self.voice_id = "Aoede"
-        self.caps = dict(DEFAULT_CAPS, audio_out=True)
 
     def _payload(self, text: str, voice: str = "") -> dict:
         chosen = (voice or self.voice_id).strip()
@@ -115,46 +111,3 @@ class GeminiTTS:
         pcm = self._parse(raw)
         for offset in range(0, len(pcm), 2400):
             yield pcm[offset:offset + 2400]
-
-    def probe(self) -> tuple[bool, str]:
-        import httpx
-
-        try:
-            raw = bytearray()
-            with httpx.Client(timeout=httpx.Timeout(20, connect=5),
-                              follow_redirects=False, trust_env=False) as client:
-                with client.stream("POST", URL, json=self._payload("Merhaba."),
-                                   headers=self._headers()) as response:
-                    self._status(response)
-                    for part in response.iter_bytes():
-                        raw.extend(part)
-                        if len(raw) > MAX_RESPONSE:
-                            raise RuntimeError("Yanıt boyutu sınırı aşıldı.")
-            pcm = self._parse(raw)
-            return True, f"Gemini TTS: {len(pcm) / 48000:.2f} saniye ses alındı; hoparlör test edilmedi."
-        except Exception as exc:
-            return False, f"Gemini TTS testi başarısız ({type(exc).__name__}). API anahtarı, kota ve model erişimini kontrol et."
-
-
-PROVIDER = {
-    "id": "gemini_tts",
-    "kind": "tts",
-    "label": "Gemini 3.8 TTS",
-    "hint": "Bulut ses üretimi; metin Google'a gönderilir. Kota/ücret hesabınıza bağlıdır.",
-    "requires": ("httpx",),
-    "catalog": (
-        {"id": "gemini_tts", "label": "Gemini 3.8 TTS", "local": False,
-         "note": "Google bulut · kendi API anahtarın", "values": {}},
-    ),
-    "needs": (
-        Field("api_key", "Gemini API anahtarı", kind="secret"),
-        Field("model", "Model", kind="choice", choices=MODELS, default=MODELS[0]),
-        Field("voice_id", "Ses", kind="choice", choices=VOICES, default="Aoede"),
-    ),
-    "caps": {"audio_out": True},
-    "factory": GeminiTTS,
-}
-
-
-def available() -> bool:
-    return find_spec("httpx") is not None
