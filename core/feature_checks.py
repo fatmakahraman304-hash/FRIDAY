@@ -30,7 +30,7 @@ AREAS = (
     ('updates', 'Güncelleme', 'ZIP içerik ve güvensiz yol doğrulaması', 'Gerçek kurulum güncellenmedi; yeniden başlatma yapılmadı.'),
     ('security', 'Güvenlik', 'Sahte onay tokenını reddetme ve iptal', 'Gerçek onay penceresi veya etkili işlem açılmadı.'),
     ('devices', 'Cihazlar', 'Ses sahibi seçimi ve boş cihaz listesi', 'Telefon ve akıllı ev cihazlarına bağlanılmadı.'),
-    ('interface', 'Arayüz', '3D yüz geometrisi ve sonlu koordinatlar', 'Qt penceresi, GPU ve görsel kalite denenmedi.'),
+    ('interface', 'Arayüz', 'Yüz görselleri üç görünümde de okunuyor', 'Qt penceresi, GPU ve görsel kalite denenmedi.'),
     ('research', 'Araştırma', 'Belirsiz kitap sonucunu indirmeden reddetme', 'Sentetik HTTP yanıtı; internette araştırma yapılmadı.'),
     ('automation', 'Otomasyon', 'İşlem sonucunda doğrulanmadı/başarısız ayrımı', 'Gerçek tarayıcı, klavye veya fare kullanılmadı.'),
     ('integrations', 'Eklentiler', 'Holo Masa OBJ içe/dışa aktarma', 'Blender, kamera ve harici entegrasyonlar açılmadı.'),
@@ -125,8 +125,10 @@ def _devices():
 
 def _interface():
     from core.friday_face import Art
-    art = Art()
-    _expect(len(art.sheets) == len(art.meta['eyes']) > 1, "FRIDAY'in yüz görselleri eksik.")
+    from core import look
+    for kind in look.NAMES:
+        art = Art(kind)
+        _expect(not art.sheet.isNull() and len(art.meta['eyes']) == 2, "FRIDAY'in yüz görselleri eksik.")
 
 
 def _research():

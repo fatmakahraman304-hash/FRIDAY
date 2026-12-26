@@ -400,9 +400,7 @@ class SettingsPage(QWidget):
         key_state = QLabel('Kayıtlı' if _composio.is_configured() else '')
         key_state.setFont(px_font(10))
         key_state.setStyleSheet(f'color: {C.PRI};')
-        apps_row.addWidget(key_state)
         key_state.setWordWrap(True)
-        key_state.setMaximumWidth(260)
         test_result = {}
         def show_result():
             if 'msg' not in test_result:
@@ -437,18 +435,21 @@ class SettingsPage(QWidget):
         save_btn = QPushButton('Kaydet')
         save_btn.setAccessibleName('Composio anahtarını kaydet')
         save_btn.clicked.connect(save_key)
-        apps_row.addWidget(save_btn)
+        key_buttons = QHBoxLayout()
+        key_buttons.addWidget(save_btn)
         test_btn = QPushButton('Test et')
         test_btn.setAccessibleName('Composio anahtarını dene')
         test_btn.clicked.connect(test_key)
-        apps_row.addWidget(test_btn)
+        key_buttons.addWidget(test_btn)
         get_btn = QPushButton('Anahtar al')
         get_btn.setAccessibleName('Composio sitesini aç')
         def open_composio():
             import webbrowser
             webbrowser.open('https://dashboard.composio.dev')
         get_btn.clicked.connect(open_composio)
-        apps_row.addWidget(get_btn)
+        key_buttons.addWidget(get_btn)
+        key_buttons.addWidget(key_state, 1)
+        apps_row.addLayout(key_buttons)
         # Home Assistant: lights, AC, blinds, locks, sensors (plugins/smart_home.py)
         ha_row = card(extras, 'Akıllı ev (Home Assistant)',
                       'Işıklar, klima, perde, kilit ve sensörler. Home Assistant’ta Profil → Güvenlik → '
@@ -470,9 +471,7 @@ class SettingsPage(QWidget):
         ha_state = QLabel('Bağlı' if _ha.get('token') else '')
         ha_state.setFont(px_font(10))
         ha_state.setWordWrap(True)
-        ha_state.setMaximumWidth(220)
         ha_state.setStyleSheet(f'color: {C.PRI};')
-        ha_row.addWidget(ha_state)
         ha_result = {}
         def ha_show():
             if 'msg' not in ha_result:
@@ -498,7 +497,10 @@ class SettingsPage(QWidget):
         ha_btn = QPushButton('Bağlan')
         ha_btn.setAccessibleName('Home Assistant’a bağlan')
         ha_btn.clicked.connect(ha_connect)
-        ha_row.addWidget(ha_btn)
+        ha_buttons = QHBoxLayout()
+        ha_buttons.addWidget(ha_btn)
+        ha_buttons.addWidget(ha_state, 1)
+        ha_row.addLayout(ha_buttons)
         action(extras, 'Eklentiler', 'Kullanılabilir yetenekleri yönet.', owner._open_plugin_manager)
         action(extras, 'Eklenti ayarları', 'Eklentilere özel seçenekleri düzenle.', owner._open_plugin_settings)
         action(extras, 'Uzaktan kontrol', 'Uzaktan erişim seçeneklerini aç.', owner._open_remote)

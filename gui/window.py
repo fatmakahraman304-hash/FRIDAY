@@ -1964,6 +1964,9 @@ class MainWindow(QMainWindow):
                           (role.ToolTipBase, C.PANEL2), (role.ToolTipText, C.TEXT)):
             pal.setColor(r, QColor(colour))
         self.setPalette(pal)
+        app = QApplication.instance()
+        if app is not None:                       # widgets under a stylesheet read the program's palette, not the window's
+            app.setPalette(pal)
 
     def _set_core(self, kind: str) -> None:
         """Another core: the whole window takes its colours at once."""
