@@ -340,15 +340,10 @@ def _layout(_tmp):
     """Design mode puts two named programs on two screens; game mode closes only what was named."""
     from core import appidentity as ai
     from plugins import workspace_mode as wm
+    from core import layouts
     placed = {}
-    api, con, gui = types.ModuleType("win32api"), types.ModuleType("win32con"), types.ModuleType("win32gui")
-    screens = {1: {"Flags": 1, "Work": (0, 0, 1920, 1040), "Monitor": (0, 0, 1920, 1080)}, 2: {"Flags": 0, "Work": (1920, 0, 3840, 1040), "Monitor": (1920, 0, 3840, 1080)}}
-    api.EnumDisplayMonitors = lambda: [(1,), (2,)]
-    api.GetMonitorInfo = lambda m: screens[m]
-    api.MonitorFromWindow = lambda h, _f: 1 if placed[h][0] < 1920 else 2
-    con.SW_RESTORE, con.SWP_NOZORDER, con.SWP_NOACTIVATE, con.MONITOR_DEFAULTTONEAREST = 9, 4, 16, 2
-    gui.ShowWindow = lambda *_a: None
-    gui.SetWindowPos = lambda h, _z, x, y, w, t, _f: placed.update({h: (x, y, w, t)})
+    screens = [{"Flags": 1, "Work": (0, 0, 1920, 1040)}, {"Flags": 0, "Work": (1920, 0, 3840, 1040)}]
+    rows = [{"hwnd": 11, "exe": "C:/blender.exe", "title": "Blender", "rect": (0, 0, 900, 900), "state": "normal"}, {"hwnd": 22, "exe": "C:/firefox.exe", "title": "Firefox", "rect": (0, 0, 900, 900), "state": "normal"}]
     apps = {"blender.exe": ai.Match(11, "blender.exe", 100, False, ["Blender"]), "firefox.exe": ai.Match(22, "firefox.exe", 100, False, ["Firefox"])}
     closed, scr = [], Screen()
 
@@ -356,12 +351,12 @@ def _layout(_tmp):
         end = time.monotonic() + 5
         while len(scr.logs) < n and time.monotonic() < end:
             time.sleep(0.02)
-    with patch.object(wm.sys, "platform", "win32"), patch.dict(sys.modules, {"win32api": api, "win32con": con, "win32gui": gui}), \
-            patch.object(ai, "running", lambda n, **_k: [apps[n]] if n in apps else []), patch.object(ai, "_hwnds_for", lambda pid: [pid]), \
+    with patch.object(wm.sys, "platform", "win32"), patch.object(layouts, "screens", lambda: screens), patch.object(layouts, "windows", lambda: rows), \
+            patch.object(layouts, "move", lambda h, box, state="normal": placed.update({h: (*box, state)})), patch.object(ai, "running", lambda n, **_k: [apps[n]] if n in apps else []), \
             patch.object(ai, "request_close", lambda m, *_a: closed.append(m.name) or (True, "")):
         use("workspace_mode", {"mode": "design", "main_app": "blender.exe", "reference_app": "firefox.exe"}, scr)
         wait(1)
-        need(placed == {11: (0, 0, 1920, 1040), 22: (1920, 0, 1920, 1040)}, f"pencereler yerleşmedi: {placed} {scr.logs}")
+        need(placed == {11: (0, 0, 1920, 1040, "max"), 22: (1920, 0, 3840, 1040, "max")}, f"pencereler yerleşmedi: {placed} {scr.logs}")
         need("adlarını belirt" in use("workspace_mode", {"mode": "game"}, scr) and not closed, "ad söylenmeden kapattı")
         use("workspace_mode", {"mode": "game", "close_apps": ["firefox.exe", "yok.exe"]}, scr)
         wait(2)

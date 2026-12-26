@@ -11,10 +11,10 @@ PLUGIN = {
     "name": "laptop_battery",
     "description": (
         "Bilgisayarın/laptopun pili: 'pil kaç', 'şarj ne kadar gider', 'pili izle', 'pil uyarılarını kapat'. "
-        "action: status | watch | unwatch. watch açıkken %20 ve %10'da şarja takmayı, %95'te (pil ömrü için) "
+        "'pilim ne kadar yıpranmış', 'pil sağlığı' → health. action: status | health | watch | unwatch. watch açıkken %20 ve %10'da şarja takmayı, %95'te (pil ömrü için) "
         "şarjdan çıkarmayı sesli hatırlatır. Telefonun/başka cihazın pili için status_report kullan."
     ),
-    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "status | watch | unwatch"}}},
+    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "status | health | watch | unwatch"}}},
 }
 
 LEVELS_LOW = (20, 10)
@@ -48,6 +48,43 @@ def crossing(prev, cur: float, plugged: bool) -> str:
     return ""
 
 
+def _wh(mwh: float) -> str:
+    return f"{mwh / 1000:.1f} Wh".replace(".", ",")
+
+
+def health(full: float, design: float, cycles: int = 0) -> str:
+    """What is left of the battery the day it was bought."""
+    if not design or not full or full > design * 1.3:
+        return "Windows pilin yeni hâlindeki kapasitesini söylemiyor; sağlığı hesaplanamadı."
+    left = min(100, round(full / design * 100))
+    word = "çok iyi" if left >= 90 else "iyi" if left >= 75 else "yıpranmış" if left >= 50 else "ömrünün sonunda; değiştirmek gerekir"
+    return f"Pil sağlığı %{left}: {word}. Yeniyken {_wh(design)} alıyordu, şimdi {_wh(full)}." + (f" {cycles} kez dolup boşalmış." if cycles else "")
+
+
+def _capacity() -> tuple[float, float, int]:
+    """(full now, full when new, cycles) in mWh, from Windows' own battery report."""
+    import os
+    import re
+    import subprocess
+    import sys
+    import tempfile
+    from pathlib import Path
+    if sys.platform != "win32":
+        raise OSError("pil sağlığı yalnız Windows'ta okunur")
+    fd, name = tempfile.mkstemp(suffix=".xml")
+    os.close(fd)
+    try:
+        subprocess.run(["powercfg", "/batteryreport", "/xml", "/output", name], capture_output=True, timeout=30, creationflags=0x08000000, check=True)
+        text = Path(name).read_text(encoding="utf-8", errors="replace")
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+    def of(tag):
+        m = re.search(rf"<{tag}>\s*([\d.]+)\s*</{tag}>", text)
+        return float(m[1]) if m else 0.0
+    return of("FullChargeCapacity"), of("DesignCapacity"), int(of("CycleCount"))
+
+
 def _battery():
     return kit.battery()
 
@@ -79,6 +116,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         b = _battery()
         if b is None:
             return "Bu bilgisayarda pil yok ya da okunamıyor (masaüstü olabilir)."
+        if act == "health":
+            return health(*_capacity())
         if act == "watch":
             if not _watch["on"]:
                 _watch.update(on=True, last=b.percent)

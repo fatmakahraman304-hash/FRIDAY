@@ -80,3 +80,59 @@ def _speed(_tmp):
         text = use("network_check", {"speed": True})
     need("İndirme 48" in text and "yükleme 9,0" in text and "1 GB" in text, f"hız söylenmedi: {text}")
     return True, "indirme ve yükleme hızını, 1 GB'ın ne kadar süreceğini söyledi"
+
+
+@trial("window_layouts", "sahte pencereler")
+def _layouts(tmp):
+    from core import layouts
+    from plugins import workspace_mode as wm
+    at = {1: (0, 0, 1000, 800), 2: (100, 100, 700, 500)}
+    state = {1: "normal", 2: "normal"}
+    exe = {1: "C:/blender.exe", 2: "C:/chrome.exe"}
+    screen = [{"Flags": 1, "Work": (0, 0, 2000, 1000)}]
+
+    def move(h, box, st="normal"):
+        at[h], state[h] = tuple(map(int, box)), st
+    with patch.object(wm.sys, "platform", "win32"), patch.object(layouts, "_path", lambda: tmp / "duzen.json"), patch.object(layouts, "screens", lambda: screen), patch.object(layouts, "move", move), \
+            patch.object(layouts, "windows", lambda: [{"hwnd": h, "exe": exe[h], "title": exe[h], "rect": at[h], "state": state[h]} for h in at]), patch.object(layouts, "_start", lambda _e: False):
+        need("yerleşti" in use("workspace_mode", {"mode": "place", "main_app": "blender", "side": "sola"}) and at[1] == (0, 0, 1000, 1000), f"sola koymadı: {at}")
+        use("workspace_mode", {"mode": "design", "main_app": "blender", "reference_app": "chrome"})
+        need(at[2] == (1000, 0, 2000, 1000), f"tek ekranda yan yana olmadı: {at}")
+        need("kaydedildi" in use("workspace_mode", {"mode": "save", "name": "proje"}), "düzeni saklamadı")
+        at[1], at[2] = (5, 5, 50, 50), (9, 9, 60, 60)
+        need("2 pencere" in use("workspace_mode", {"mode": "restore", "name": "projeyi"}) and at == {1: (0, 0, 1000, 1000), 2: (1000, 0, 2000, 1000)}, f"düzen geri gelmedi: {at}")
+        need("chrome" in use("workspace_mode", {"mode": "list"}), "düzenleri saymadı")
+        need("silindi" in use("workspace_mode", {"mode": "forget", "name": "proje"}) and "yok" in use("workspace_mode", {"mode": "list"}), "düzeni silmedi")
+    return True, "pencereyi sola koydu, ikisini yan yana dizdi, düzeni adıyla saklayıp geri getirdi"
+
+
+@trial("screen_limit")
+def _limit(tmp):
+    from plugins import _pc_kit as kit, screen_time as st
+    today = date.today()
+    with patch.object(kit, "DATA", tmp), patch.object(st, "_state", {"on": True}):
+        kit.save(st.FILE, {today.isoformat(): {"Steam": 3700, "Blender": 7200}, (today - timedelta(days=8)).isoformat(): {"Blender": 3600}})
+        need("2 sa" in use("screen_time", {"action": "report", "app": "blender"}), "tek programı söylemedi")
+        need("günde 1 sa" in use("screen_time", {"action": "limit", "app": "steam", "minutes": 60}), "sınırı almadı")
+        told = set()
+        need(len(st.passed(kit.load(st.FILE), st._limits(), told, today.isoformat())) == 1 and not st.passed(kit.load(st.FILE), st._limits(), told, today.isoformat()), "sınırı söylemedi ya da iki kez söyledi")
+        need("kalktı" in use("screen_time", {"action": "limit", "app": "steam", "minutes": 0}) and not st._limits(), "sınır kalkmadı")
+    return True, "programın süresini söyledi; sınır dolunca bir kez uyardı"
+
+
+@trial("disk_where_battery_health", "örnek pil raporu")
+def _where(tmp):
+    from pathlib import Path
+
+    from plugins import laptop_battery as lb
+    big, small = tmp / "Videos", tmp / "Music"
+    big.mkdir(), small.mkdir()
+    with open(big / "film.mp4", "wb") as f:
+        f.truncate(80 * 2**20)
+    (small / "a.mp3").write_bytes(b"x")
+    with patch.object(Path, "home", classmethod(lambda _c: tmp)):
+        text = use("disk_cleanup", {"action": "where"})
+    need("Videolar 80" in text and "Müzik" not in text, f"büyük klasörü bulmadı: {text}")
+    with patch.object(lb, "_battery", lambda: type("B", (), {"percent": 50, "power_plugged": False, "secsleft": 3600})()), patch.object(lb, "_capacity", lambda: (36000.0, 60000.0, 410)):
+        need("%60: yıpranmış" in use("laptop_battery", {"action": "health"}), "pil sağlığını yanlış söyledi")
+    return True, "yeri dolduran klasörü ve pilin ne kadar yıprandığını söyledi"

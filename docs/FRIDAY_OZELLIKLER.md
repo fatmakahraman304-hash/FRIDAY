@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-295 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+298 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -291,6 +291,7 @@
 
 ## Z. Sistem izleme, sağlık ve güvenlik
 - CPU / RAM / GPU / disk / pil — `system_status, laptop_battery/status`
+- Diski neyin doldurduğu ve pilin ne kadar yıprandığı — `disk_cleanup/where, laptop_battery/health`
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
 - İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
@@ -310,6 +311,7 @@
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Silme, gönderme ve ödev tesliminde önce tek cümleyle onay
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
+- Tek programın süresi, önceki haftayla karşılaştırma, günlük sınır (dolunca söyler, kapatmaz) — `screen_time/limit`
 
 ## AA. Medya ve eğlence
 - Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
@@ -330,6 +332,7 @@
 - Konu takibi: istediğin konuda yeni haber çıkınca bir kez söyler — `manage_monitor`
 - Mola ve geç saat hatırlatması: bir kez, istersen kapalı — `care_notes/set`
 - İki ekrana pencere yerleştirme, oyun modu — `workspace_mode`
+- Pencereyi sola, sağa, öbür ekrana koyma; düzeni adıyla saklayıp geri getirme — `workspace_mode/place, workspace_mode/save, workspace_mode/restore`
 - Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders
 - Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz
 - Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak

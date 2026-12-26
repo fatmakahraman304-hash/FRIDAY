@@ -13,12 +13,14 @@ PLUGIN = {
     "name": "screen_time",
     "description": (
         "Bilgisayarda ekran süresi: 'ekran süremi takip et', 'bugün bilgisayarda ne kadar zaman geçirdim', "
-        "'en çok hangi uygulamayı kullandım', 'bu hafta', 'takibi kapat'. action: start | report | stop. "
-        "period: today | yesterday | week. Veriler yalnız bu bilgisayarda kalır."
+        "'en çok hangi uygulamayı kullandım', 'bu hafta', 'Blender'da kaç saat çalıştım' (app), 'takibi kapat'. action: start | report | stop | limit. "
+        "period: today | yesterday | week | month. 'YouTube'a / Steam'e günde 1 saat sınır koy' → limit (app, minutes; 0 = kaldır): dolunca bir kez söylenir, hiçbir şey kapatılmaz. Veriler yalnız bu bilgisayarda kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "start | report | stop"},
-        "period": {"type": "STRING", "description": "today | yesterday | week"},
+        "action": {"type": "STRING", "description": "start | report | stop | limit"},
+        "app": {"type": "STRING", "description": "Yalnız bu program"},
+        "minutes": {"type": "NUMBER", "description": "limit: günde kaç dakika"},
+        "period": {"type": "STRING", "description": "today | yesterday | week | month"},
     }, "required": ["action"]},
 }
 
@@ -47,12 +49,48 @@ def add_sample(data: dict, day: str, app: str, seconds: int) -> dict:
     return data
 
 
+def _app_in(data: dict, said: str) -> str:
+    from core.turkish import find, fold
+    names = list(dict.fromkeys(a for d in data.values() if isinstance(d, dict) for a in d))
+    return next((n for n in names if fold(n) == fold(said)), None) or next(iter(find(said, names)), "")
+
+
+def app_text(data: dict, said: str, today: date | None = None) -> str:
+    """One program: today, the last seven days with the busiest one, and the seven before them."""
+    today, app = today or date.today(), _app_in(data, said)
+    if not app:
+        return f"{said} için kayıt yok."
+
+    def on(d):
+        return (data.get(d.isoformat()) or {}).get(app, 0)
+    week = [(today - timedelta(days=i), on(today - timedelta(days=i))) for i in range(7)]
+    total, before = sum(s for _d, s in week), sum(on(today - timedelta(days=i)) for i in range(7, 14))
+    best = max(week, key=lambda x: x[1])
+    from core.open_data import DAYS_TR
+    text = f"{app}: bugün {kit.fmt_minutes(on(today) / 60)}, son 7 günde {kit.fmt_minutes(total / 60)}"
+    text += f" (en çok {DAYS_TR[best[0].weekday()]}, {kit.fmt_minutes(best[1] / 60)})" if best[1] else ""
+    return text + (f"; önceki 7 günde {kit.fmt_minutes(before / 60)}." if before else ".")
+
+
+def passed(data: dict, limits: dict, told: set, today: str) -> list[str]:
+    """The programs whose limit for the day has just been reached; each once a day."""
+    out = []
+    for app, minutes in limits.items():
+        used = (data.get(today) or {}).get(app, 0) / 60
+        if minutes and used >= minutes and (today, app) not in told:
+            told.add((today, app))
+            out.append(f"{app} için koyduğun günlük {kit.fmt_minutes(minutes)} doldu.")
+    return out
+
+
 def report_text(data: dict, period: str, today: date | None = None) -> str:
     today = today or date.today()
     if period == "yesterday":
         days, label = [today - timedelta(days=1)], "Dün"
     elif period == "week":
         days, label = [today - timedelta(days=i) for i in range(7)], "Son 7 günde"
+    elif period == "month":
+        days, label = [today - timedelta(days=i) for i in range(30)], "Son 30 günde"
     else:
         days, label = [today], "Bugün"
     tot: dict[str, int] = {}
@@ -64,7 +102,12 @@ def report_text(data: dict, period: str, today: date | None = None) -> str:
         return f"{label} için kayıt yok" + ("" if _state["on"] else " (takip kapalı; 'ekran süremi takip et' de)") + "."
     top = sorted(tot.items(), key=lambda kv: -kv[1])[:4]
     parts = ", ".join(f"{a} {kit.fmt_minutes(s / 60)}" for a, s in top)
-    return f"{label} bilgisayarda {kit.fmt_minutes(total / 60)} aktiftin. En çok: {parts}."
+    more = ""
+    if len(days) > 1:
+        used = sum(1 for d in days if data.get(d.isoformat()))
+        before = sum(s for d in days for s in (data.get((d - timedelta(days=len(days))).isoformat()) or {}).values())
+        more = f" Günde ortalama {kit.fmt_minutes(total / 60 / max(1, used))}" + (f", önceki {len(days)} güne göre %{abs(round((total / before - 1) * 100))} {'fazla' if total > before else 'az'}" if before else "") + "."
+    return f"{label} bilgisayarda {kit.fmt_minutes(total / 60)} aktiftin. En çok: {parts}." + more
 
 
 def _active_app() -> str:
@@ -127,11 +170,48 @@ def _loop(mine) -> None:
             if proc:
                 add_sample(data, date.today().isoformat(), app_label(proc), STEP)
                 n += 1
+                for line in passed(data, _limits(), _told, date.today().isoformat()):
+                    kit.say_soon(line, "screen_time")
                 if n % 4 == 0:
                     kit.save(FILE, data)
         except Exception as exc:
             kit.out(f"[screen_time] {exc}")
     kit.save(FILE, data)
+
+
+_told: set = set()
+
+
+def _limits() -> dict:
+    kept = kit.load("pc_extras.json").get("screen_limits")
+    return {a: m for a, m in kept.items() if isinstance(m, (int, float)) and m > 0} if isinstance(kept, dict) else {}
+
+
+def _set_limit(p: dict) -> str:
+    said = str(p.get("app") or "").strip()[:60]
+    if not said:
+        now = _limits()
+        return "Günlük sınırlar: " + ", ".join(f"{a} {kit.fmt_minutes(m)}" for a, m in now.items()) + "." if now else "Hangi program için, günde kaç dakika?"
+    try:
+        minutes = float(p.get("minutes"))
+    except (TypeError, ValueError):
+        return "Günde kaç dakika?"
+    app = _app_in(kit.load(FILE), said) or app_label(said)
+    with kit.changing("pc_extras.json"):
+        cfg = kit.load("pc_extras.json")
+        limits = {**(cfg.get("screen_limits") if isinstance(cfg.get("screen_limits"), dict) else {})}
+        if minutes > 0:
+            limits[app] = min(1440, minutes)
+        else:
+            limits.pop(app, None)
+        cfg["screen_limits"] = limits
+        kit.save("pc_extras.json", cfg)
+    if minutes <= 0:
+        return f"{app} için sınır kalktı."
+    if not _state["on"]:
+        _start()
+        _keep(True)
+    return f"{app} için günde {kit.fmt_minutes(min(1440, minutes))}; dolunca bir kez söylerim, kapatmam."
 
 
 def _keep(on: bool) -> None:
@@ -154,6 +234,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             _state["on"] = False
             _keep(False)
             return "Ekran süresi takibi kapatıldı."
+        if act == "limit":
+            return _set_limit(p)
+        if str(p.get("app") or "").strip():
+            return app_text(kit.load(FILE), str(p["app"]).strip()[:60])
         return report_text(kit.load(FILE), str(p.get("period") or "today").lower())
     except Exception as exc:
         return f"Ekran süresi okunamadı: {exc}"

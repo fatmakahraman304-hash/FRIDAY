@@ -41,7 +41,7 @@ def _kept() -> dict:
     from core.statefile import Maybe, Must
     return {"focus.json": {"phases": Maybe([{"at": Must(0.0), "text": Must("")}]), "shared": Maybe([""]), "task": Maybe(""),
                            "log": Maybe([{"start": Must(0.0), "end": Must(0.0), "task": ""}])},
-            "pc_extras.json": {"wol": Maybe({"*": ""}), "screen_time": Maybe(False)},
+            "pc_extras.json": {"wol": Maybe({"*": ""}), "screen_time": Maybe(False), "screen_limits": Maybe({"*": 0.0})},
             "screen_time.json": {"*": {"*": 0.0}}}
 
 
