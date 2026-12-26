@@ -13,6 +13,7 @@ from PyQt6.QtGui import QFont, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core import brains
+from core.swallowed import note as _swallowed
 from gui.style import px_font, with_alpha
 from gui.theme import C, qcol
 
@@ -210,8 +211,8 @@ class ServiceNode(Node):
         def work():
             try:
                 self._tried.emit(*brains.check(self.service.id))
-            except RuntimeError:
-                pass                                        # the page was closed meanwhile
+            except RuntimeError as exc:
+                _swallowed(exc)                                        # the page was closed meanwhile
         threading.Thread(target=work, daemon=True, name="brain-check").start()
 
     def _said(self, ok: bool, text: str) -> None:

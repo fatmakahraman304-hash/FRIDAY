@@ -522,11 +522,14 @@ def stroke(points, *, stop=None) -> Act:
         _held["buttons"].add("left")
         try:
             time.sleep(0.01)
-            for spot in spots[1:] or spots:
+            way = [spots[0], *(spots[1:] or spots), spots[-1]]
+            for before, spot, after in zip(way, way[1:], way[2:]):
                 if stop is not None and stop():
                     return _fail("draw", "stopped")
                 pyautogui.moveTo(*spot, _pause=False)
-                time.sleep(0.003)
+                # A web page looks at the mouse sixty times a second: it is given the time to see a bend, and a corner for certain.
+                x, y, u, v = spot[0] - before[0], spot[1] - before[1], after[0] - spot[0], after[1] - spot[1]
+                time.sleep(0.02 if x * u + y * v <= abs(x * v - y * u) * 1.7 else 0.009 if abs(x * v - y * u) > 1 else 0.003)
             time.sleep(0.01)
         finally:
             pyautogui.mouseUp(_pause=False)

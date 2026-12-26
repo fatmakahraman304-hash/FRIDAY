@@ -370,8 +370,11 @@ S.name = "FRIDAY";
     return L.join('\n');
   }
   // Only what the user asks for is remembered; talking about oneself is not asking (memory/memory_manager.py asked_to_keep).
-  const KEEP = /(hatırla|hatırında|kaydet|kayıt et|not al|not et|aklında|aklına yaz|unutma|ezberle|hafıza\S* (al|ekle|yaz|koy)|bunu bil|bilmiş ol|bundan (sonra|böyle)|artık|her zaman|hep |bir daha|remember|memori[sz]e|keep in mind|don.?t forget|from now on|note (that|this|down))/i;
-  const askedToKeep = () => transcript.filter(t => t.role === 'user').slice(-2).some(t => KEEP.test(String(t.text).toLocaleLowerCase('tr')));
+  const KEEP = /(hatırla|hatırında|kaydet|kayıt et|not al|not et|aklında|aklına yaz|unutma|ezberle|hafıza\S* (al|ekle|yaz|koy)|bunu bil|bilmiş ol|bundan (sonra|böyle)|remember|memori[sz]e|keep in mind|don.?t forget|from now on|note (that|this|down))/i;
+  // How she should behave: "artık daha kısa konuş", "bana efendim deme" is a rule even without "bundan sonra".
+  const RULE = /(^|\s)(artık|her zaman|hep|bir daha|asla|hiçbir zaman)\s.*\S|(^|\s)(bana|benimle|benim için)\s.*\s(de|deme|hitap et\S*|seslen\S*|konuş\S*|söyle\S*|yazma|sorma)$/;
+  const askedToKeep = category => { const said = transcript.filter(t => t.role === 'user').slice(-2).map(t => String(t.text).toLocaleLowerCase('tr').replace(/[ .!]+$/, ''));
+    return said.some(t => KEEP.test(t)) || (category === 'instructions' && RULE.test(said.at(-1) || '')); };
   try { localStorage.removeItem('friday_arch_q'); } catch {}      // words older versions were about to send to their archive
   function queueRecent(role, text) {
     if (role === 'sys') return;
@@ -1124,7 +1127,7 @@ S.name = "FRIDAY";
     if (no) return no;
     const why = Source.judge(name, a);
     if (why === 'refuse') return 'Kaydedilmedi: bu, okunan bir sayfadan geldi; kullanıcı bunu istemedi. Kendi söylerse o zaman kaydet.';
-    if (name === 'remember' && !askedToKeep()) return 'KAYDEDİLMEDİ: kullanıcı bunu hatırlamanı istemedi, yalnız anlattı. Konuşmaya devam et, hafızadan söz etme.';
+    if (name === 'remember' && !askedToKeep(a?.category)) return 'KAYDEDİLMEDİ: kullanıcı bunu hatırlamanı istemedi, yalnız anlattı. Konuşmaya devam et, hafızadan söz etme.';
     if (why === 'ask') {
       const b = a || {}, here = name === 'phone_call' || name === 'phone_do';
       const text = String(b.command || b.task || b.goal || b.skill || b.who || JSON.stringify(b)).slice(0, 400);

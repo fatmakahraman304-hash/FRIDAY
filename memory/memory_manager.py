@@ -745,14 +745,15 @@ def forget_facts() -> int:
 
 
 # ── only what the user asks for ──────────────────────────────────────────────
-_KEEP = re.compile(r"\b(hatirla|hatirinda|kaydet|kayit et|not al|not et|aklinda|aklina yaz|unutma|ezberle|hafiza\w* (al|ekle|yaz|koy|kaydet)|"
-                   r"bunu bil|bilmis ol|bundan (sonra|boyle)|artik|her zaman|hep |bir daha|remember|memori[sz]e|keep in mind|"
-                   r"don.?t forget|from now on|note (that|this|down))\w*")
+_KEEP = re.compile(r"\b(?:(?:hatirla|hatirinda|kaydet|kayit et|not al|not et|aklinda|aklina yaz|unutma|ezberle|hafiza\w* (?:al|ekle|yaz|koy|kaydet)|"
+                   r"bunu bil|bilmis ol|bundan (?:sonra|boyle)|remember|memori[sz]e|keep in mind|don.?t forget|from now on|note (?:that|this|down))\w*)")
+# How she should behave: "artık daha kısa konuş", "bana efendim deme" is a rule even without "bundan sonra".
+_RULE = re.compile(r"\b(?:artik|her zaman|hep|bir daha|asla|hicbir zaman)\b.*\b\w+|\b(?:bana|benimle|benim icin)\b.*\b(?:de|deme|hitap et\w*|seslen\w*|konus\w*|soyle\w*|yazma|sorma)$")
 
 
-def asked_to_keep(said: str, before: str = "", friday: str = "") -> bool:
+def asked_to_keep(said: str, before: str = "", friday: str = "", category: str = "") -> bool:
     """Did the user ask for something to be remembered, or set a rule for from now on? Talking about oneself is not asking.
     `before` is what they said the time before; `friday` is her last sentence, for a "evet" to "hatırlayayım mı?"."""
     from core.provenance import is_ack
     from core.turkish import fold
-    return bool(_KEEP.search(fold(said)) or _KEEP.search(fold(before)) or (is_ack(said) and _KEEP.search(fold(friday))))
+    return bool((category == "instructions" and _RULE.search(fold(said).strip(" .!"))) or _KEEP.search(fold(said)) or _KEEP.search(fold(before)) or (is_ack(said) and _KEEP.search(fold(friday))))

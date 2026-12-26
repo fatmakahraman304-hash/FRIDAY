@@ -2861,7 +2861,7 @@ class FridayLive:
             elif key and value:
                 if category not in MEMORY_CATEGORIES:
                     category = "notes"
-                if not asked_to_keep(self._last_user_text, self._user_before, self._last_words()):
+                if not asked_to_keep(self._last_user_text, self._user_before, self._last_words(), category):
                     if not self.ui.muted:
                         self.ui.set_state("LISTENING")
                     return types.FunctionResponse(id=fc.id, name=name, response={

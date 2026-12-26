@@ -14,6 +14,7 @@ from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit
 
+from core.swallowed import note as _swallowed
 from gui.style import btn_css, px_font
 from gui.theme import C
 
@@ -280,8 +281,8 @@ class EarthPanel(QWidget):
                 rows, error = None, str(exc) if isinstance(exc, ConnectionError) else "Canlı veriye ulaşılamadı."
             try:
                 self._rows_ready.emit(name, turn, rows, error)
-            except RuntimeError:
-                pass                            # the page was closed for good meanwhile
+            except RuntimeError as exc:
+                _swallowed(exc)                            # the page was closed for good meanwhile
         threading.Thread(target=work, daemon=True, name=f"friday-earth-{name}").start()
 
     def _show_rows(self, name, turn, rows, error):
@@ -330,8 +331,8 @@ class EarthPanel(QWidget):
                 told = "Yol bulunamadı. Bağlantıyı ve yer adlarını kontrol et."
             try:
                 self.route_ready.emit(found[0] if found else {"error": told.replace("status=failed ", "")})
-            except RuntimeError:
-                pass
+            except RuntimeError as exc:
+                _swallowed(exc)                             # the page was closed for good meanwhile
         threading.Thread(target=work, daemon=True, name="friday-earth-way").start()
 
     def _way_found(self, got):
@@ -410,10 +411,8 @@ class EarthPanel(QWidget):
                 places, error = [], "Yer arama servisine ulaşılamadı; mevcut görünüm korundu."
             try:
                 self._search_done.emit(generation, places, error)
-            except RuntimeError:
-                # The Qt owner may have been destroyed while the network was
-                # working. Never try to emit a second signal on a deleted UI.
-                pass
+            except RuntimeError as exc:
+                _swallowed(exc)                             # the page was closed for good meanwhile
         threading.Thread(target=work, daemon=True, name="friday-earth-search").start()
 
     def _finish_search(self, generation, places, error):

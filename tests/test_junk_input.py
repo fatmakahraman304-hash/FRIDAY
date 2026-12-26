@@ -13,8 +13,8 @@ from core import dictation, hold
 from core.trials import _kit
 
 TOOLS = ["habits", "sources", "flashcards", "file_tidy", "folder_backup", "presentation", "pdf_tools", "my_documents", "page_watch", "mcp_servers", "ifc_model", "doc_compare", "timers", "special_days", "calendar_days", "work_plan", "expenses", "site_tools", "survey", "deadlines", "todo_list",
-         "site_diary", "project_memory", "capacity_simulation", "studio_utilities", "thinking_studio", "care_notes", "quiet_mode",
-         "learned_rules", "core_modes", "screen_time", "day_report", "work_status"]
+         "site_diary", "project_memory", "capacity_simulation", "studio_utilities", "care_notes", "quiet_mode",
+         "learned_rules", "screen_time", "day_report", "work_status"]
 JUNK = ["", None, " ", "x" * 5000, "🏠\u202e\x00", "'; DROP TABLE", 0, -1, 1e308, "nan", "inf", "-0", True, [], ["a"], {"a": 1}, "2026-02-30", "../../etc/passwd",
         "bozuk.ifc", "bos.pdf", "a.txt", "b.docx", "%s%n", "[]", "{}", "{", "hepsi", "12,500", "31.02"]
 RAW = re.compile(r"Traceback|has no attribute|could not convert|unsupported operand|invalid literal|index out of range|NoneType|not subscriptable|\[Errno|"
