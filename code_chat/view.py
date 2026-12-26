@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QIn
 
 from code_chat import engine, extras, hub
 from code_chat.settings import Settings, Usage
+from code_chat.wire import model_name
 from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
 
@@ -503,13 +504,15 @@ def _says(path: Path, want: str) -> bool:
         return False
 
 
-def model_name(name: str) -> tuple[str, str]:
-    """"NVIDIA (z-ai/glm-5.3)" → ("glm-5.3", "NVIDIA")"""
-    m = re.match(r"(.*?)\s*\((.+)\)$", name)
-    if m:
-        return m.group(2).rsplit("/", 1)[-1], m.group(1).replace("FREE ", "")
-    who, _space, what = name.partition(" ")
-    return (what, who) if what else (name, "")
+def _free_name(home: Path, said: str) -> Path:
+    """A folder that is not there yet, named after the first words that say something: "bana bir hesap makinesi yap" → hesap_makinesi."""
+    words = [w for w in re.findall(r"[\w-]+", said.replace("İ", "i").lower()) if w not in ("bana", "bir", "benim", "için", "lütfen", "şu", "bu", "yap", "yaz", "oluştur")]
+    name = "_".join(words[:4])[:40].strip("_-") or "yeni_proje"
+    folder, n = home / name, 1
+    while folder.exists():
+        n += 1
+        folder = home / f"{name}_{n}"
+    return folder
 
 
 class CodeChatView(QWidget):
@@ -1031,11 +1034,7 @@ class CodeChatView(QWidget):
     def _begin(self):
         """The first message or file without a chosen folder: a new project, named after what was written."""
         from core.identity import projects_home
-        words = re.sub(r"[^\w-]+", "_", " ".join(self.entry.toPlainText().split()[:4]).lower()).strip("_")[:40] or "yeni_proje"
-        folder, n = projects_home() / words, 1
-        while folder.exists():
-            n += 1
-            folder = projects_home() / f"{words}_{n}"
+        folder = _free_name(projects_home(), self.entry.toPlainText())
         try:
             folder.mkdir(parents=True)
         except OSError as exc:
@@ -1131,6 +1130,13 @@ class CodeChatView(QWidget):
         if not text and not self.ready:
             return
         s = self.session or self._begin()
+        if s and not s.items and s.folder == self._made and s.folder.name.startswith("yeni_proje"):      # made for a file, before anything was written
+            named = _free_name(s.folder.parent, text)
+            try:
+                if not named.name.startswith("yeni_proje"):
+                    s.folder = self._made = s.folder.rename(named)
+            except OSError as exc:
+                print(f"[KodAjani] klasör adı kaldı: {type(exc).__name__}")
         if s and s.send(text, [f["id"] for f in self.ready]):
             self._made = None                         # the project is in use from here on
             self.entry.clear()
