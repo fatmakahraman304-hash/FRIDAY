@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-305 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+308 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -102,6 +102,7 @@
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
+- Yapılacağa gün ve önem: önemli ve günü yakın olan üstte (telefonda da) — `todo_list/mark`
 - Adı olan ayrı listeler (alışveriş, okul…): işlere karışmaz, telefonda da aynı — `todo_list/clear`
 - Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
 - Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
@@ -121,7 +122,9 @@
 - Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda) — `expenses/add, expenses/summary, expenses/list, expenses/remove, expenses/limit, expenses/excel`
 - Her ay gelen gideri (kira, abonelik) günü gelince kendisi yazma; geçen ayla karşılaştırma — `expenses/monthly`
 - Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
+- Kartları sesli sorma: ekrana bakmadan çalışma — `flashcards/aloud`
 - Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı — `habits/add, habits/done, habits/undo, habits/list, habits/remove`
+- Alışkanlığın son otuz günü ve en uzun serisi — `habits/list`
 - Tek seferlik hatırlatma — `reminder`
 - Hatırlatmaları listeleme, sözle her yerden iptal etme — `reminder/list, reminder/cancel`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`

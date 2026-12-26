@@ -378,7 +378,7 @@ _LOOKS = {
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
     "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
     "dev_agent": {"status", "open"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"},
-    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
+    "flashcards": {"review", "aloud"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
 }
 _LOOK_OPS = {"", "list", "top", "read", "status"}
 _APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")

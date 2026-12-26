@@ -255,3 +255,39 @@ def _scene(_tmp):
         need("doğrulandı" in use("wiz_light", {"action": "scene", "scene": "şömine"}) and sent[0]["sceneId"] == 5, f"sahne açılmadı: {sent}")
         need("bilmiyorum" in use("wiz_light", {"action": "scene", "scene": "kara delik"}), "olmayan sahneyi açtı")
     return True, "ampulün şömine sahnesi açıldı ve geri okundu"
+
+
+@trial("todo_order")
+def _todo_order(_tmp):
+    use("todo_list", {"action": "add", "item": "Süt al"})
+    use("todo_list", {"action": "add", "item": "Fatura", "by": "yarın"})
+    need("önemli" in use("todo_list", {"action": "mark", "item": "süt al", "important": True}), "önemli yapmadı")
+    said = use("todo_list", {"action": "list"})
+    use("todo_list", {"action": "done", "item": "süt al"})
+    use("todo_list", {"action": "done", "item": "fatura"})
+    need("1. Süt al (önemli)" in said and "2. Fatura (yarın)" in said, f"sırası yanlış: {said}")
+    return True, "önemli olan başa geçti, günü olan gününü söyledi"
+
+
+@trial("cards_aloud")
+def _aloud(tmp):
+    from core import flashcards as fc
+    with patch.object(fc, "_path", lambda: tmp / "kart.json"):
+        fc.add("Yapı", [("U değeri nedir?", "Isıl geçirgenlik", "")])
+        said = use("flashcards", {"action": "aloud", "deck": "yapı"})
+        need("SORU: U değeri nedir?" in said and "SÖYLEME" in said, f"soruyu vermedi: {said}")
+        use("flashcards", {"action": "mark", "question": "U değeri nedir?", "known": True})
+        need("kalmadı" in use("flashcards", {"action": "aloud"}), "bilineni aynı gün yeniden sordu")
+    return True, "kartı sesli sordu, bilinince sıradakine geçti"
+
+
+@trial("habit_month")
+def _habit_month(tmp):
+    from core import habit_log as hb
+    with patch.object(hb, "_path", lambda: tmp / "h.json"):
+        use("habits", {"action": "add", "name": "eskiz"})
+        for n in (0, 1, 2, 9):
+            use("habits", {"action": "done", "name": "eskiz", "date": (date.today() - timedelta(days=n)).isoformat()})
+        said = use("habits", {"action": "list"})
+    need("son 10 günde 4 kez (%40), en uzun seri 3 gün" in said, f"ayın özeti yanlış: {said}")
+    return True, "son günlerin yüzdesini ve en uzun seriyi söyledi"

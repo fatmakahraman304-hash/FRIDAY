@@ -807,7 +807,7 @@ S.name = "FRIDAY";
       .filter(d => online(d) && ((d.battery != null && d.battery <= 20 && !d.charging) || (d.disk != null && d.disk >= 90)))
       .map(d => d.battery != null && d.battery <= 20 ? `🔋 ${d.name} %${d.battery}` : `💾 ${d.name} disk %${d.disk}`);
     const rem = pendingRem().slice(0, 4).map(r => `⏰ ${remTime(r.due)} — ${r.text}`);
-    const todos = Object.keys(memory.notes || {}).filter(k => k.startsWith('yapılacak: ')).slice(0, 5).map(k => '☐ ' + k.slice(11));
+    const todos = todoRows().slice(0, 5).map(r => '☐ ' + todoTold(r[2].slice(11), todoAbout(r[2])));
     const proj = [];
     for (const pc of pcProjects) for (const p of (pc.projects || [])) if (!/bitti|iptal|başarısız/.test(p.status)) proj.push(`⚙ ${p.title} — ${p.stages ? p.stage + '/' + p.stages : p.status}`);
     $('hud').innerHTML = (hudWeather ? `<div><h4>HAVA</h4><div class="it">${esc(hudWeather)}</div></div>` : '') + block('UYARI', warn, 'warn') + block('SIRADAKİLER', rem) + block('TESLİMLER', dueLines()) + block('YAPILACAKLAR', todos) + block('PROJELER', proj.slice(0, 3));
@@ -1079,8 +1079,8 @@ S.name = "FRIDAY";
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
     { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
       parameters: { type: 'OBJECT', properties: { op: { type: 'STRING' }, arg: { type: 'STRING' }, where: { type: 'STRING' }, password: { type: 'STRING' }, question: { type: 'STRING' }, open: { type: 'BOOLEAN' } } } },
-    { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş). action: add | list | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
-      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
+    { name: 'todo', description: 'Ortak yapılacaklar listesi (tüm cihazlar ve bilgisayar aynı listeyi görür): "listeye süt ekle", "yapılacaklarım ne", "faturayı ödedim, sil", "alışveriş listesine ekmek yaz" (list_name alışveriş), "cuma\'ya kadar raporu bitir" (by), "bunu önemli yap" (mark, important). action: add | list | mark | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, "bütün listeler" denirse hepsini).',
+      parameters: { type: 'OBJECT', properties: { action: { type: 'STRING' }, item: { type: 'STRING' }, by: { type: 'STRING', description: 'ne zamana kadar: YYYY-AA-GG ya da söylendiği gibi; mark: "yok" kaldırır' }, important: { type: 'BOOLEAN' }, list_name: { type: 'STRING', description: 'hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)' } }, required: ['action'] } },
   ];
   const extraTools = {}, extraPrompt = [];
   let lastCode = null;
@@ -1867,10 +1867,23 @@ S.name = "FRIDAY";
     if (/^(?:alisveris|market|bakkal|supermarket|alinacak)/.test(t)) return 'alışveriş';
     const hits = Say.find(name, lists.filter(Boolean)); return hits.length === 1 && t.split(' ').length <= Say.fold(hits[0]).split(' ').length ? hits[0] : name.slice(0, 40);      // "parti alışverişi" is not the shopping list
   }
+  // The day an item has to be done by, and whether it matters more; the same words and order as plugins/todo_list.py.
+  const todoAbout = k => { const v = String(memory.notes?.[k]?.value ?? ''), m = /son gün (\d{4}-\d\d-\d\d)/.exec(v); return [m ? m[1] : '', v.includes('önemli')]; };
+  const todoValue = (by, imp) => ['açık', ...(by ? [`son gün ${by}`] : []), ...(imp ? ['önemli'] : [])].join('; ');
+  const todoTold = (t, [by, imp]) => {
+    const bits = imp ? ['önemli'] : [];
+    if (by) { const [y, m, d] = by.split('-').map(Number), n = Math.round((new Date(y, m - 1, d) - new Date(new Date().setHours(0, 0, 0, 0))) / 864e5);
+      bits.push(n < 0 ? 'günü geçti' : n === 0 ? 'bugün' : n === 1 ? 'yarın' : new Date(y, m - 1, d).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })); }
+    return t + (bits.length ? ` (${bits.join(', ')})` : '');
+  };
+  const todoRows = () => Object.keys(memory.notes || {}).filter(k => k.startsWith(TODO)).map((k, i) => ({ r: [...splitTodo(k), k], i, a: todoAbout(k) }))
+    .sort((x, y) => (y.a[1] - x.a[1]) || (x.a[0] || '9999').localeCompare(y.a[0] || '9999') || x.i - y.i).map(x => x.r);
   function todoTool(a) {
     const act = String(a.action || 'list').toLowerCase(), item = String(a.item || '').trim(), said = String(a.list_name || '').trim();
     memory.notes = memory.notes || {};
-    const rows = Object.keys(memory.notes).filter(k => k.startsWith(TODO)).map(k => [...splitTodo(k), k]);
+    const rows = todoRows(), bySaid = String(a.by || '').trim(), noDay = /^(?:yok|kaldir|none|bos)$/.test(Say.fold(bySaid)), by = bySaid && !noDay && Say.day(bySaid) !== null ? new Date(Say.day(bySaid)).toISOString().slice(0, 10) : '';
+    if (bySaid && !noDay && !by) return `“${bySaid.slice(0, 40)}” hangi gün, anlayamadım.`;
+    const imp = typeof a.important === 'boolean' ? a.important : { true: true, false: false }[String(a.important ?? '').toLowerCase()];
     const lists = [...new Set(rows.map(r => r[0]))], which = listOf(said, lists), called = which && which !== EVERY ? titled(which) : 'Liste';
     const persist = () => { Kept.put('friday_mem', memory); syncNow(); };
     const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
@@ -1878,9 +1891,20 @@ S.name = "FRIDAY";
       if (!item) return 'Neyi ekleyeyim?';
       const to = which === EVERY ? '' : which, have = new Set(rows.filter(r => r[0] === to).map(r => Say.fold(r[1]))), fresh = [], old = [];
       for (const one of Say.items(to === 'alışveriş' ? item.replace(/\s+ve\s+/g, ', ') : item)) { (have.has(Say.fold(one)) ? old : fresh).push(one); have.add(Say.fold(one)); }      // "süt, ekmek ve yumurta": three things to tick off
-      for (const one of fresh) memory.notes[TODO + (to ? `[${to}] ` : '') + one.slice(0, 120)] = { value: 'açık', updated: nowIso() };
+      for (const one of fresh) memory.notes[TODO + (to ? `[${to}] ` : '') + one.slice(0, 120)] = { value: todoValue(by, imp), updated: nowIso() };
       if (fresh.length) persist();
-      return [fresh.length ? `${to ? called + 'ne' : 'Listeye'} eklendi: ${fresh.join(', ')}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
+      return [fresh.length ? `${to ? called + 'ne' : 'Listeye'} eklendi: ${todoTold(fresh.join(', '), [by, !!imp])}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
+    }
+    if (act === 'mark') {
+      const near = rows.filter(r => which === EVERY || !said || r[0] === which), here = rows.filter(r => r[0] === (which === EVERY ? '' : which)), place = item ? Say.nth(item, here.length) : null, f = Say.fold(item);
+      let hits = place && here[place - 1] ? [here[place - 1]] : near.filter(r => Say.fold(r[1]) === f);
+      if (!hits.length) { const names = Say.find(item, near.map(r => r[1])); hits = near.filter(r => names.includes(r[1])); }
+      if (!hits.length && f.length > 2) hits = near.filter(r => Say.fold(r[1]).includes(f));
+      if (hits.length !== 1) return hits.length ? `Hangisi? ${hits.map(r => r[1]).join('; ')}.` : 'Listede böyle bir madde bulamadım.';
+      if (!by && !noDay && imp === undefined) return 'Hangi güne alayım, ya da önemli mi yapayım?';
+      const was = todoAbout(hits[0][2]), now = [noDay ? '' : by || was[0], imp === undefined ? was[1] : imp];
+      memory.notes[hits[0][2]] = { value: todoValue(...now), updated: nowIso() }; persist();
+      return `Değişti: ${todoTold(hits[0][1], now)}.`;
     }
     if (act === 'done') {
       // Without a list's name the thing is looked for in every list; "ikinciyi" is the second of the list that is meant.
@@ -1912,7 +1936,7 @@ S.name = "FRIDAY";
     }
     const shown = !said || which === EVERY ? lists : lists.includes(which) ? [which] : [];
     if (!shown.length) return which && which !== EVERY ? `${called} boş.${lists.length ? ` Olan listeler: ${lists.map(n => n || 'yapılacaklar').join(', ')}.` : ''}` : 'Yapılacaklar listesi boş.';
-    return [...shown].sort((x, y) => (x !== '') - (y !== '')).map(n => [...(n ? [titled(n) + ':'] : []), ...rows.filter(r => r[0] === n).map((r, k) => `${k + 1}. ${r[1]}`)].join('\n')).join('\n');
+    return [...shown].sort((x, y) => (x !== '') - (y !== '')).map(n => [...(n ? [titled(n) + ':'] : []), ...rows.filter(r => r[0] === n).map((r, k) => `${k + 1}. ${todoTold(r[1], todoAbout(r[2]))}`)].join('\n')).join('\n');
   }
 
   async function statusReport() {
@@ -1921,7 +1945,7 @@ S.name = "FRIDAY";
     const devs = [me, ...devices.filter(d => d.id !== S.id)].map(d =>
       `- ${d.name} (${d.kind === 'pc' ? 'bilgisayar' : KIND_NAMES[d.kind] || d.kind}): ${online(d) ? 'açık' : 'kapalı'}${healthText(d) ? ', ' + healthText(d) : ''}`);
     const rem = pendingRem().slice(0, 4).map(r => `- ${remTime(r.due)}: ${r.text}`);
-    const todos = Object.keys(memory.notes || {}).filter(k => k.startsWith('yapılacak: ')).map(k => '- ' + k.slice(11));
+    const todos = todoRows().map(r => '- ' + todoTold(r[2].slice(11), todoAbout(r[2])));
     const proj = projectsText();
     return `CİHAZLAR:\n${devs.join('\n')}\n\nSIRADAKİ HATIRLATICILAR:\n${rem.join('\n') || '- yok'}\n\nYAPILACAKLAR (${todos.length}):\n${todos.slice(0, 6).join('\n') || '- yok'}` +
       `\n\nPROJELER:\n${proj || '- yok'}\n\n(Kullanıcıya kısa, akıcı bir rapor olarak özetle; düşük pil ya da dolu disk varsa uyar.)`;
@@ -2489,7 +2513,7 @@ S.name = "FRIDAY";
   function renderAgenda() {
     const row = (txt, sub, btn, act) => `<div class="row2"><span>${esc(txt)}${sub ? `<br><small>${esc(sub)}</small>` : ''}</span>${btn ? `<button class="x" type="button" data-act="${esc(act)}">${btn}</button>` : ''}</div>`;
     const rem = pendingRem().map((r, i) => row(r.text, remTime(r.due) + (r.repeat ? ' · her gün' : '') + (r.from ? ' · ' + r.from : ''), 'İptal', 'rem:' + (i + 1)));
-    const todos = Object.keys(memory.notes || {}).filter(k => k.startsWith('yapılacak: ')).map(k => row(k.slice(11), '', '✓', 'todo:' + k.slice(11)));
+    const todos = todoRows().map(([, , k]) => row(todoTold(k.slice(11), todoAbout(k)), '', '✓', 'todo:' + k.slice(11)));
     const places = Object.entries(memory.notes || {}).filter(([k]) => k.startsWith('konum: ')).map(([k, v]) => row(k.slice(7), entry(v).value.split('|')[1]?.trim() || '', 'Harita', 'place:' + k.slice(7)));
     $('agenda-body').innerHTML = `<div class="ag"><h4>HATIRLATICILAR</h4>${rem.join('') || '<div class="row2"><small>Yok — "yarın 9\'da hatırlat" de.</small></div>'}` +
       `<h4>YAPILACAKLAR</h4>${todos.join('') || '<div class="row2"><small>Liste boş.</small></div>'}` + (places.length ? `<h4>KAYITLI YERLER</h4>${places.join('')}` : '') + '</div>';
