@@ -266,7 +266,7 @@ def _remote(_tmp):
         bad = rc.perform("format_c", 1)
     need(pressed, f"tuş gitmedi: {out}")
     need(len(pressed) <= 3 and "format" not in str(pressed), f"bilinmeyen komut çalıştı: {bad}")
-    return True, "telefondan ses tuşu geldi; bilinmeyen komut çalışmadı"
+    return True, "başka cihazdan ses tuşu geldi; bilinmeyen komut çalışmadı"
 
 
 @trial("receiver_version")

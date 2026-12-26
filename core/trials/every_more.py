@@ -422,7 +422,7 @@ def _screen(_tmp):
         use("debate_room", {"action": action, "text": "bence ahşap", "topic": "ahşap"}, w)
     need(len([g for g in got if str(g).startswith("d:")]) >= 5, f"oda komutları: {got}")
     use("holo_desk", {"mode": "status"}, w)
-    return True, "HUD sayfaları, video ilerletme ve kapatma, tartışma odasının altı komutu"
+    return True, "video ilerletme ve kapatma, tartışma odasının altı komutu"
 
 
 @trial("words_rest", "sahte servisler")

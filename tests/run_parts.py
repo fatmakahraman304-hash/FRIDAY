@@ -41,9 +41,9 @@ SECONDS: dict[str, float] = {
     "test_release_package.ReleasePackage": 7, "test_skydive.Work": 6, "test_long_use.LongUse": 6, "test_junk_input.Junk": 6,
     "test_whatsapp_assistant.InChromium": 6, "test_blender_brain.WindowsSearch": 5, "test_arch_site.Site": 5, "test_demonstration.RealWindows": 5,
     "test_secure_task_checkpoint.LiveEncryptedRecordTests": 5, "test_statefile.Files": 5, "test_secure_task_checkpoint.SecureTaskCheckpointTests": 5,
-    "test_app_updater.UpdaterTests": 5, "test_continuity.ContinuitySetupTests": 5, "test_native_diagnostics.NativeDiagnosticsTests": 4,
+    "test_app_updater.UpdaterTests": 5, "test_native_diagnostics.NativeDiagnosticsTests": 4,
     "test_self_check.SelfCheck": 4, "test_assistant_eight.ProjectMemory": 4, "test_arch_site.Material": 4, "test_timers_expenses.Ledger": 4,
-    "test_release_signatures.ReleaseSignatures": 4, "test_free_multi_brain.FreePoolTests": 4, "test_blender_knowledge.RealBlender": 4,
+    "test_release_signatures.ReleaseSignatures": 4, "test_blender_knowledge.RealBlender": 4,
     "test_office_read.Old": 4, "test_arch_doors.WithoutAModel": 4, "test_say_queue.SayQueueTest": 4, "test_audit_reads_right.OwnTests": 4,
     "test_arch_doors.Sheets": 4,
 }

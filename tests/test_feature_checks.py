@@ -17,9 +17,7 @@ class ProbeRunner(unittest.TestCase):
         (root / 'core').mkdir()
         (root / 'core/__init__.py').touch()
         shutil.copy(checks.ROOT / 'core/feature_checks.py', root / 'core/feature_checks.py')
-        (root / 'providers').mkdir()
-        (root / 'providers/__init__.py').touch()
-        (root / 'providers/schema.py').write_text(code, encoding='utf-8')
+        (root / 'core/brains.py').write_text(code, encoding='utf-8')
         return root
 
     def test_all_fixed_probes_execute_against_actual_components(self):
@@ -32,7 +30,7 @@ class ProbeRunner(unittest.TestCase):
     def test_private_files_environment_and_working_tree_are_isolated(self):
         root = self.fixture('''import os
 from pathlib import Path
-def to_openai(items):
+def to_tools(items):
     assert not Path('config/api_keys.json').exists()
     assert not Path('memory/long_term.json').exists()
     assert 'FRIDAY_PRIVATE_TOKEN' not in os.environ
@@ -51,18 +49,18 @@ def to_openai(items):
         self.assertEqual(before, after)
 
     def test_reproducible_failure_is_reported_with_source_location(self):
-        root = self.fixture("def to_openai(items):\n    raise AssertionError('fixture mismatch')\n")
+        root = self.fixture("def to_tools(items):\n    raise AssertionError('fixture mismatch')\n")
         result = checks.run_check('models', threading.Event(), root=root)
         self.assertEqual(result['status'], 'failed')
         self.assertIn('fixture mismatch', result['detail'])
-        self.assertIn('schema.py:2', result['location'])
+        self.assertIn('brains.py:2', result['location'])
 
     def test_missing_dependency_is_not_a_pass(self):
         root = self.fixture("raise ModuleNotFoundError('synthetic dependency')\n")
         self.assertEqual(checks.run_check('models', threading.Event(), root=root)['status'], 'unverified')
 
     def test_timeout_terminates_the_owned_process(self):
-        root = self.fixture('import time\ndef to_openai(items):\n    time.sleep(100)\n')
+        root = self.fixture('import time\ndef to_tools(items):\n    time.sleep(100)\n')
         with patch.object(checks, 'TIMEOUT', .2):
             result = checks.run_check('models', threading.Event(), root=root)
         self.assertEqual(result['status'], 'failed')
@@ -79,7 +77,7 @@ def to_openai(items):
             checks.run_check('run_shell', threading.Event())
 
     def test_external_network_attempt_is_blocked(self):
-        root = self.fixture("import socket\ndef to_openai(items):\n    socket.create_connection(('example.com', 443))\n")
+        root = self.fixture("import socket\ndef to_tools(items):\n    socket.create_connection(('example.com', 443))\n")
         result = checks.run_check('models', threading.Event(), root=root)
         self.assertEqual(result['status'], 'failed')
         self.assertIn('PermissionError', result['detail'])

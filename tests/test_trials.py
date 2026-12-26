@@ -80,7 +80,7 @@ class Closed(unittest.TestCase):
         self.assertEqual(re.findall(r"\S+", out), ["closed", "closed"])
 
     def test_a_dead_run_is_a_failure_not_silence(self):
-        with mock.patch.object(trials.subprocess, "run", side_effect=OSError("pythonw yok")):
+        with mock.patch("core.audit_mode.child", side_effect=OSError("pythonw yok")):
             got = trials.run(["todo"])
         self.assertFalse(got["*"]["ok"])
         self.assertIn("pythonw yok", got["*"]["detail"])

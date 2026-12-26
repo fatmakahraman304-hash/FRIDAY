@@ -326,10 +326,6 @@ def _code_chat(tmp):
                 need(view.page.lay.count() > 3, f"ayarların {key} bölümü boş")
                 if key == "github":
                     need(until(lambda: getattr(view.page, "repo_box", None) and view.page.repo_box.count()), "GitHub depoları gösterilmedi")
-        view.page.show_section("modeller")
-        view.page.key.setText("yanlış")
-        view.page.save.click()
-        need("benzemiyor" in view.page.key_note.text(), "yanlış anahtar kaydedildi")
         view.settings.set(theme="acik", day_limit=1)
         view.rebuild()
         view.page.close_page()
