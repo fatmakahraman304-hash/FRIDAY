@@ -23,6 +23,7 @@ FRIDAY ya da Claude bu adımları sizin yerinize yapmaz; özel anahtarlar sohbet
 3. GitHub → Settings → Environments → `friday-release` ortamını oluşturun (gerekli onaylayıcı: siz).
    Gizli: `FRIDAY_RELEASE_KEY` = `release-1.key.pem` dosyasının içeriği. Sonra o dosyayı silin.
    Alıcı APK manifesti için aynı gizliyi `android-release` ortamına da ekleyin.
+   İki ortamda da "Required reviewers" olarak kendinizi ekleyin; yoksa imza işi durur.
 4. Depo değişkeni `FRIDAY_RELEASE_SIGNING` = `on`. Bundan sonra `main`'e her birleşmede imzalı yayın çıkar.
 5. Her FRIDAY bilgisayarında (parmak izini siz söyleyin, indirilen bir dosyadan okumayın):
    `python tools/publisher_keys.py enroll-root --public <kök açık anahtar> --fingerprint <parmak izi>`
