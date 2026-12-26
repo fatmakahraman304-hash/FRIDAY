@@ -55,6 +55,7 @@ class HudCanvas(QWidget):
         self.muted    = False
         self.speaking = False
         self.state    = "INITIALISING"
+        self.sleep_hint = ""
         self._assistant_name = assistant_name
 
         # The holographic head that fills the HUD. If it could not be imported
@@ -619,6 +620,8 @@ class HudCanvas(QWidget):
         else:
             key, col = str(self.state), qcol(C.PRI)
         txt = tr.get(key, key)
+        if key == "SLEEPING" and self.sleep_hint:
+            txt = f"{txt} · {self.sleep_hint}"
         p.setFont(px_font(15, QFont.Weight.Medium, spacing=0.6))
         p.setPen(QPen(with_alpha(C.TEXT, 0.88)))
         p.drawText(QRectF(W*.60 if dashboard else 0, sy, W*.38 if dashboard else W, 22), Qt.AlignmentFlag.AlignCenter, txt)

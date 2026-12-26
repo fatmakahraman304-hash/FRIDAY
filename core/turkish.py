@@ -23,6 +23,11 @@ def fold(text) -> str:
     return " ".join("".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c)).split())
 
 
+def lower(text) -> str:
+    """"TOPLANTI" → "toplantı" (str.lower() writes "toplanti")."""
+    return str(text or "").replace("İ", "i").replace("I", "ı").lower()
+
+
 def upper(text) -> str:
     """"film" → "FİLM" (str.upper() writes "FILM", which is another word's spelling)."""
     return str(text or "").replace("i", "İ").replace("ı", "I").upper()

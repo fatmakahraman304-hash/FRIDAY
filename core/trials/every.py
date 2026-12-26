@@ -390,7 +390,7 @@ def _switches(_tmp):
     wrong += _all_in("care_notes", [({a: "on"}, ["are on"]), ({a: "set", "hours": 2}, ["after 2 h"]), ({a: "status"}, ["after 2 h"]), ({a: "off"}, ["are off"]), ({a: "status"}, ["are off"])])
     wrong += _all_in("while_away", [({a: "welcome_off"}, ["No more"]), ({a: "welcome_on"}, ["is on"]), ({a: "push_off"}, ["No phone"]), ({a: "push_on"}, ["are on"])])
     wrong += _all_in("home_alerts", [({a: "off", "kind": "doors"}, ["off"]), ({a: "status"}, ["Doors/windows: off"]), ({a: "on", "kind": "all"}, ["on"])])
-    wrong += _all_in("quiet_mode", [({a: "on"}, ["uiet"]), ({a: "status"}, ["on", "until"]), ({a: "off"}, ["uiet"]), ({a: "status"}, ["is off"])])
+    wrong += _all_in("quiet_mode", [({a: "on"}, ["uiet"]), ({a: "status"}, ["on", "until"]), ({a: "off"}, ["uiet"]), ({a: "status"}, ["is off"]), ({a: "sleep"}, ["finger snap"])])
     wrong += _all_in("voice_volume", [({a: "set", "level": 100}, ["100%"]), ({a: "louder"}, ["120%"]), ({a: "status"}, ["120%"]), ({a: "softer"}, ["100%"])])
     wrong += _all_in("self_update", [({a: "auto_on"}, ["kendim kurup"]), ({a: "auto_off"}, ["önce sana soracağım"])])
     wrong += _all_in("full_authority", [({a: "off"}, ["kapalı"])])

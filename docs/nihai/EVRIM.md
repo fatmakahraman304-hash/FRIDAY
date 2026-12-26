@@ -830,6 +830,18 @@ Alıcı 50 imzalanırken iki şey çıktı.
 **Künye imzalanamadı.** Kilitli paketler Python 3.13 için; iş 3.14 ile koşuyordu. APK künyeden önce yayınlandığı için bilgisayarların reddedeceği yarım bir yayın kaldı. Şimdi sıra: APK imzası, künye, ikisi birlikte yayın, en son sürüm numarası.
 İş akışındaki komutun ürettiği künyeyi bilgisayarın kabul ettiği deneme anahtarlarıyla sınandı (`test_38b`); değişmiş APK, başka imzacı ve eski sürüm reddediliyor. GitHub'daki gerçek koşu, onay kilidi eklendikten sonra yapılacak.
 
+## Döngü 40 — "Uyu" toplantıya gidiyordu (26.12.2026)
+
+Sahibi evde adım adım denerken buldu: "uyu" deyince ekranda "Uykuda · Toplanti" yazıyor, parmak şıklatınca uyanmıyor.
+
+**Neden.** "Uyu"yu programın kendisi tanıyor ama cümle bittikten sonra bakıyordu; model o arada sözü "beni dinleme" sayıp toplantı modunu açıyordu. Toplantı uykusunda da şıklatmayı dinleyen hiçbir şey yoktu: yalnız yazınca ya da süre bitince uyanıyordu.
+
+**Şimdi.** "Uyu" her zaman düz uyku; model toplantı açmaya kalkarsa açılmıyor, açmışsa geri alınıyor. "Tamam hadi biraz uyu", "uyuyabilirsin", "uykuya dal" da tanınıyor; başka sözle söylenirse modelin artık ayrı bir uyku işi var. Hangi yoldan uyursa uyusun bir şey
+dinliyor: uyandırma sözü kurulu değilse şıklatma. Toplantıda iki şıklatma istiyor, çünkü 20 dakikalık konuşma kaydında tek şıklatma ayarı 4 kez yanlış uyandı, çift hiç uyanmadı. Yuvarlağın altında nasıl uyanacağı yazıyor.
+
+**Bilinmeyen.** Sahibinin mikrofonu. Sesi temizleyen mikrofonlar ani sesleri de kısıyor: böyle bir mikrofonun benzetimiyle tek şıklatma %86 yerine yaklaşık %50 duyuldu. Şıklatma duyulmaz da elle uyandırılırsa kayda kaç ani ses duyduğunu ve en iyisinin puanını yazıyor
+(ses saklanmıyor); ayar gerekirse oradan yapılacak.
+
 ## Araştırma
 
 Bütün GitHub taranmadı; konulara göre öne çıkan projelere bakıldı. "Okundu" = proje sayfası açıldı, "tarandı" = arama sonucu ve özetlerden.

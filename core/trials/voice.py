@@ -263,7 +263,7 @@ def _echo(tmp):
 
 @trial("snap", "kayıtlı şıklatma sesleri")
 def _snap(_tmp):
-    """Asleep, she does not wake for typing or for people talking, and does for every one of four real finger snaps."""
+    """Asleep, she does not wake for typing or for people talking, and does for every one of four real finger snaps; in a meeting for two."""
     from pathlib import Path
 
     import numpy as np
@@ -271,8 +271,8 @@ def _snap(_tmp):
     from core.snap_wake import SnapDetector
     rng, snaps = np.random.default_rng(2), np.load(Path(__file__).with_name("snaps.npy")).astype(float) / 20000
 
-    def woken(sound):
-        ear, z = SnapDetector(16000), np.clip(sound, -32768, 32767).astype(np.int16)
+    def woken(sound, twice=False):
+        ear, z = SnapDetector(16000, twice=twice), np.clip(sound, -32768, 32767).astype(np.int16)
         return sum(ear.feed(z[i:i + 1024]) for i in range(0, len(z), 1024))
     room = rng.normal(size=160000) * 20
     typing, t = room.copy(), 0.5
@@ -286,7 +286,10 @@ def _snap(_tmp):
         sound = room[:48000].copy()
         sound[16000:16000 + len(snap)] += snap * 6000
         need(woken(sound) == 1, f"{n}. şıklatma duyulmadı")
-    return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı"
+        need(not woken(sound, twice=True), f"toplantıda tek ses uyandırdı ({n})")
+        sound[28000:28000 + len(snap)] += snap * 6000
+        need(woken(sound, twice=True) == 1, f"toplantıda iki şıklatma duyulmadı ({n})")
+    return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı; toplantıda bir tanesi değil, ikisi uyandırdı"
 
 
 @trial("whisper", "sahte ses modeli")

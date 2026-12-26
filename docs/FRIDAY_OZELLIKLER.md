@@ -336,7 +336,7 @@
 - Mola ve geç saat hatırlatması: bir kez, istersen kapalı — `care_notes/set`
 - İki ekrana pencere yerleştirme, oyun modu — `workspace_mode`
 - Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders
-- Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır; yanında yazı yazmak ve konuşmak uyandırmaz
+- Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz
 - Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak
 - Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası
 - İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı

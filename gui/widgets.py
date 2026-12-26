@@ -2,6 +2,7 @@
 
 Split out of ui.py; behaviour unchanged."""
 from __future__ import annotations
+from core import turkish
 from core.swallowed import note as _swallowed
 
 import json
@@ -1223,10 +1224,10 @@ class StateChip(QWidget):
     def set_note(self, note: str) -> None:
         """A standing mode shown after the state ('SESSİZ MOD'); '' to clear."""
         note = str(note or "").strip()
-        note = note[:1].upper() + note[1:].lower() if note else ""
+        note = turkish.upper(note[:1]) + turkish.lower(note[1:])
         if note != self._note:
             self._note = note
-            self.setToolTip(note.capitalize() if note else "")
+            self.setToolTip(note)
             self.update()
 
     def set_state(self, state: str) -> None:

@@ -311,6 +311,10 @@ class FridayUI:
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
+    def set_sleep_hint(self, how: str) -> None:
+        """What wakes her this time, shown under the core while she sleeps. Set before the state."""
+        self._win.hud.sleep_hint = str(how or "")
+
     def write_log(self, text: str):
         if str(text).startswith(('GELİŞTİRME:', '[msg]')):
             try:

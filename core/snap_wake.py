@@ -6,6 +6,10 @@ import unicodedata
 import numpy as np
 
 
+# What may stand around the order and changes nothing: "tamam hadi sen biraz uyu artık friday".
+_AROUND = {"friday", "hey", "tamam", "peki", "hadi", "haydi", "artik", "simdi", "sen", "lutfen", "biraz", "bir", "bi", "bakalim", "patron", "de", "git"}
+
+
 def is_sleep_command(text: str) -> bool:
     """Yalnızca açık Türkçe uyku komutları; başka bir işlemi durdurma değil."""
     text = unicodedata.normalize(
@@ -13,18 +17,14 @@ def is_sleep_command(text: str) -> bool:
     )
     text = "".join(ch for ch in text if not unicodedata.combining(ch)).replace("ı", "i")
     words = re.findall(r"[^\W_]+", text, re.UNICODE)
-    if words and words[0] in {"friday"}:
-        words = words[1:]
+    words = [w for w in words if w not in _AROUND]
     return words in (
-        ["uyu"],
-        ["artik", "uyu"],
-        ["uyku", "moduna", "gec"],
-        ["uyku", "modunu", "ac"],
-        ["uykuya", "gec"],
-        ["uykuna", "gec"],
-        ["dinlemeyi", "birak"],
-        ["dinlemeyi", "durdur"],
+        ["uyu"], ["uyu", "uyu"], ["uyusana"], ["uyuyabilirsin"],
+        ["uyku", "modu"], ["uyku", "moduna", "gec"], ["uyku", "modunu", "ac"],
+        ["uykuya", "gec"], ["uykuna", "gec"], ["uykuya", "dal"], ["uykuya", "yat"],
+        ["dinlemeyi", "birak"], ["dinlemeyi", "durdur"], ["dinlemeyi", "kes"], ["beni", "dinleme"],
     )
+
 
 class SnapDetector:
     """A finger snap in a stream of 16 kHz blocks: one short, bright crack with quiet around it.
@@ -33,7 +33,9 @@ class SnapDetector:
     a minute beside somebody talking, and heard one real snap in five. Every sudden sound is looked at now: how its power is
     spread over ten bands, how fast it dies, how quiet it was before. A sound that stands among others that are no snaps
     (typing, a sentence) does not count. The weights were fitted to 440 snaps of four people (OhSnap, MIT) against
-    household sounds (ESC-50) and speech in forty real rooms; the recordings themselves are not in this repository."""
+    household sounds (ESC-50) and speech in forty real rooms; the recordings themselves are not in this repository.
+
+    twice=True (a meeting: people are talking all the time) wants two of them within two seconds."""
 
     BEFORE, AFTER = 0.5, 0.3               # seconds around a snap in which nothing else may knock
     MAYBE, SURE = 0.3, 1.2                 # score of a sound that may be a snap, and of one that is
@@ -46,13 +48,14 @@ class SnapDetector:
         -0.32, -0.45, -0.67, -0.62, -0.49, -0.43, -0.67, -0.85, -0.77, -0.58), np.float32)          # an ordinary snap; how far a sound is from it counts too
     _BIAS = -1.44
 
-    def __init__(self, rate: int):
-        self._rate = rate
+    def __init__(self, rate: int, twice: bool = False):
+        self._rate, self.twice = rate, twice
         self._step = max(1, rate * 4 // 1000)                       # 4 ms
         self._sound = np.zeros(0, np.float32)
         self._start = 0                                             # number of the first sample still held
         self._next = 0                                              # the 4 ms step to look at next
         self._seen: list[tuple[float, float]] = []                  # (second, score) of the sudden sounds of the last moments
+        self.sudden, self.best = 0, -99.0                           # how many there were in all, and the score of the most snap-like
         freqs = np.fft.rfftfreq(rate * 16 // 1000, 1 / rate)
         self._bands = np.array([(freqs >= a) & (freqs < b) for a, b in zip(self._EDGES, self._EDGES[1:])], np.float32)
         n = rate * 16 // 1000
@@ -78,6 +81,7 @@ class SnapDetector:
                 score = self._score(top * step)
                 if score is not None:
                     self._seen.append(((self._start + top * step) / self._rate, score))
+                    self.sudden, self.best = self.sudden + 1, max(self.best, score)
                 k = top + 12
             else:
                 k += 1
@@ -91,7 +95,7 @@ class SnapDetector:
         alone = [(at, score) for at, score in self._seen if score >= self.MAYBE and now - at >= self.AFTER + 0.17
                  and all(other >= self.MAYBE for t, other in self._seen if t != at and -self.BEFORE < t - at < self.AFTER)]
         # One clear snap, or two fair ones: who was not heard snaps again. Three in a row are something else.
-        if len([s for s in self._seen if s[1] >= self.MAYBE]) <= 3 and (len(alone) >= 2 or any(score >= self.SURE for _at, score in alone)):
+        if len([s for s in self._seen if s[1] >= self.MAYBE]) <= 3 and (len(alone) >= 2 or not self.twice and any(score >= self.SURE for _at, score in alone)):
             self._seen.clear()
             return True
         return False

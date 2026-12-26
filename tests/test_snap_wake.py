@@ -57,6 +57,19 @@ class Snap(unittest.TestCase):
             sound[8000 + k * 3000:9600 + k * 3000] += key / np.abs(key).max() * 9000
         self.assertEqual(woken(sound), [])
 
+    def test_in_a_meeting_it_takes_two(self):
+        def twice(sound):
+            ear, z = SnapDetector(16000, twice=True), np.clip(sound, -32768, 32767).astype(np.int16)
+            return [round(i / 16000, 2) for i in range(0, len(z), 1024) if ear.feed(z[i:i + 1024])]
+        for n, snap in enumerate(SNAPS):
+            for apart, wakes in ((None, 0), (0.7, 1), (1.3, 1), (3.0, 0)):
+                sound = room(6)
+                sound[16000:16000 + len(snap)] += snap * 8000
+                if apart:
+                    at = int(16000 * (1 + apart))
+                    sound[at:at + len(snap)] += snap * 8000
+                self.assertEqual(len(twice(sound)), wakes, (n, apart))
+
     def test_a_long_noise_and_silence(self):
         self.assertEqual(woken(np.zeros(32000)), [])
         self.assertEqual(woken(np.sin(np.arange(48000) / 8) * 9000), [])
