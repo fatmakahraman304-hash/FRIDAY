@@ -99,6 +99,9 @@ class Backdrop(QWidget):
 
 
 class HudCanvas(QWidget):
+    _opening = None                        # when the opening began; None once she is there
+    _say_until = 0.0
+
     def __init__(self, face_path: str, assistant_name: str = "FRIDAY", parent=None):
         super().__init__(parent)
         self.setMinimumSize(300, 300)
