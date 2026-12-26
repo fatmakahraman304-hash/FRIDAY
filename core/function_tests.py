@@ -581,6 +581,22 @@ def t_route():
     return _r(OK, f"Yer arama ve rota hesaplama çalışıyor{f' ({km})' if km else ''}")
 
 
+def t_world():
+    """The three free feeds behind Dünya, as they answer now."""
+    if _offline():
+        return NO_NET
+    from core import world_live as wl
+    said, wrong = [], []
+    for name, ask in (("deprem", wl.quakes), ("uçak", wl.planes), ("doğa olayı", wl.events)):
+        try:
+            said.append(f"{len(ask())} {name}")
+        except Exception as exc:
+            wrong.append(f"{name}: {type(exc).__name__}")
+    if wrong:
+        return _r(WARN if said else FAIL, f"Dünya'nın canlı verisi eksik ({', '.join(wrong)})" + (f"; gelen: {', '.join(said)}" if said else ""), "Ücretsiz servis meşgul olabilir; birazdan yeniden dene.")
+    return _r(OK, "Dünya'nın canlı verisi geliyor: " + ", ".join(said))
+
+
 def t_apps():
     from core import composio
     if not composio.is_configured():
@@ -856,6 +872,7 @@ def tests():
         ("Fotoğraf arama", "Günlük araçlar", t_image_search),
         ("YouTube'da video bulma", "Günlük araçlar", t_youtube),
         ("Harita: yer ve rota", "Arayüz ve HUD", t_route),
+        ("Dünya: deprem, uçak ve doğa olayı servisleri", "Arayüz ve HUD", t_world),
         ("Yapılacaklar listesi", "Günlük araçlar", t_todo),
         ("Odak modu", "Günlük araçlar", t_focus),
         ("Proje hafızası", "Günlük araçlar", simple("project_memory", {"action": "list"}, "Proje hafızası")),
