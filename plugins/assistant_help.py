@@ -25,8 +25,8 @@ _GUIDE = {
         "FRIDAY_BASLAT.cmd dosyasını çalıştır. İlk açılış yerel Python ortamını hazırlar. "
         "Sonraki açılışlarda aynı ortam kullanılır.", "readme.md"),
     "providers": ("Beyinler", "Konuşmayı Gemini Live yapar. Arka plandaki düşünme işleri (özet, plan, kod) Ayarlar → Zekâ'daki "
-        "beyinlere sırayla gider: Gemini, FreeLLMAPI, NVIDIA, Groq, Cloudflare, OpenRouter, Ollama. Birinin anahtarını orada gir, sırasını "
-        "sürükleyerek değiştir, Dene'ye bas. Anahtarını sohbete yazma. Bu kılavuz bağlantıyı test etmez.",
+        "beyinlere sırayla gider: FreeLLMAPI, NVIDIA, Groq, Cloudflare, OpenRouter, Ollama, en sonda Gemini. Bağla'ya bas, anahtarını gir, "
+        "Kaydet ve dene de; Öne al ve Arkaya al sırasını değiştirir. Anahtarını sohbete yazma. Bu kılavuz bağlantıyı test etmez.",
         "gui/brains_view.py; core/brains.py"),
     "audio": ("Mikrofon ve ses", "Doğru giriş ve çıkış aygıtını seç; işletim sistemindeki mikrofon "
         "iznini, fiziksel sessize alma düğmesini ve ses seviyesini kontrol et. "

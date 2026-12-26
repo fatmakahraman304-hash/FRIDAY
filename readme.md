@@ -32,8 +32,8 @@ Görünüm (üç çekirdek, hologram yüz, HUD kartları) ve sistem denetimi: [d
 
 ## Beyinler
 
-Konuşma Gemini Live ile yapılır. Arka plandaki düşünme işleri Ayarlar → Zekâ'daki sıraya göre gider: Gemini, FreeLLMAPI, NVIDIA, Groq,
-Cloudflare, OpenRouter, Ollama. Hepsi ücretsiz kullanılabilir; biri dolunca sıradakine geçer.
+Konuşma Gemini Live ile yapılır. Arka plandaki düşünme işleri Ayarlar → Zekâ'daki sıraya göre gider: FreeLLMAPI, NVIDIA, Groq,
+Cloudflare, OpenRouter, Ollama, en sonda Gemini. Hepsi ücretsiz kullanılabilir; biri dolunca sıradakine geçer.
 
 ## Verilerin
 
