@@ -396,7 +396,7 @@ def _reminder(_tmp):
     when = datetime.now() + timedelta(hours=2)
     keep = lambda *a, **_k: made.append(a) or "deneme"                                       # noqa: E731
     with patch.object(r, "_schedule_windows", keep), patch.object(r, "_schedule_linux", keep), patch.object(r, "_schedule_mac", keep), \
-            patch.object(r, "_share_with_devices", Mock()) as shared, patch.object(r, "_mirror_to_cloud", Mock()):
+            patch.object(r, "_share_with_devices", Mock()) as shared:
         text = use("reminder", {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "message": "Fırını kapat"})
         past = use("reminder", {"date": "2020-01-01", "time": "10:00", "message": "geçmiş"})
         use("reminder", {"action": "set", "date": "yarın", "time": "akşam 8", "message": "Proje toplantısı"})

@@ -10,7 +10,7 @@ from core import trials
 
 ROOT = Path(__file__).resolve().parent.parent
 # nothing to try without the thing itself: an account, a program, a shipped file — said as such in the audit
-ONLY_CONNECTED = {"Telefonda su terazisi", "Cihaz hesabı", "Tuya / Smart Life", "AutoCAD programı", "Photoshop programı", "Blender programı"}
+ONLY_CONNECTED = {"Telefonda su terazisi", "Cihaz hesabı", "AutoCAD programı", "Photoshop programı", "Blender programı"}
 
 
 class Catalog(unittest.TestCase):

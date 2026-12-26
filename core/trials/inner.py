@@ -341,7 +341,6 @@ def _shown(tmp):
     calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_control_center", (True,)), ("show_audit", (False,)),
              ("show_world_map", (True,)),
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
-             ("show_review", ("İnceleme", "özet", [{"heading": "Not", "detail": "x", "severity": "note", "quote": "", "suggestion": ""}])),
              ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)),
              ("code_chat", ("open",)),
              ("show_hud", ({"id": "1", "kind": "action", "title": "DENEME", "state": "running", "icon": "◎", "detail": "x"},)),

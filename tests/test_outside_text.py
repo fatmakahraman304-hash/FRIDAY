@@ -1,4 +1,4 @@
-"""Text somebody else wrote never reaches the model looking like the user's words (nihai Aşama 8): a page, a file, the
+"""Text somebody else wrote never reaches the model looking like the user's words: a page, a file, the
 clipboard, a video, another AI, an app's answer. Each carries an order here; each must arrive inside the data markers,
 and the marker itself cannot be closed from inside."""
 import re

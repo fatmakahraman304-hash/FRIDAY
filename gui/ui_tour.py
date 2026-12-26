@@ -27,7 +27,6 @@ from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, 
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 STEP = 0.35                                        # seconds to let an opening/closing settle
-CLOSE_WORDS = ("✕", "×", "kapat", "geri", "← ", "core'a", "ana ekran", "close", "back", "vazgeç", "iptal")
 CLOSE_KINDS = ("close", "back", "x", "cross")
 M_OWN, M_AGAIN, M_ESC, M_HOME = "kendi ✕/GERİ düğmesi", "açan düğmeye tekrar basmak", "Esc", "Ana ekran düğmesi"
 
@@ -258,8 +257,7 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: içerik paneli", sig("_content_sig", "ARAYÜZ TURU — deneme", "Deneme içeriği"), None, True),
         ("Sesli komut: soru paneli", sig("_quiz_sig", "Deneme", [{"question": "2 + 2 kaç?", "options": ["3", "4"],
                                                                   "answer": "4"}], None), None, True),
-        ("Sesli komut: belge incelemesi", sig("_review_sig", "Deneme incelemesi", "Kısa özet",
-                                             [{"severity": "info", "title": "Not", "detail": "Deneme"}], []), None, True),
+        ("Sesli komut: depremler", sig("_world_layer_sig", "quakes", None), None, True),
         ("Sesli komut: resim gösterme", lambda: w._image_open_sig.emit(_png(), "Deneme resmi"), None, True),
         ("Tartışma odası penceresi", lambda: _debate_window(w), None, True),
         ("Onay şeridi (Esc = İptal)", sig("_confirm_sig", "Arayüz turu onayı", "Deneme — onaylanmaz", "ui-tour"),

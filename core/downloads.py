@@ -20,7 +20,7 @@ OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 CMD = "cmd› "
 # FRIDAY cannot start without these; the rest switch off one feature each
 CORE = {"pyqt6", "numpy", "google-genai", "sounddevice", "httpx", "requests", "pillow", "psutil", "playwright",
-        "opencv-python", "cryptography", "fastapi", "uvicorn", "packaging", "certifi"}
+        "opencv-python", "cryptography", "packaging", "certifi"}
 
 
 def _r(status, detail, fix=""):

@@ -23,7 +23,7 @@ THE FIX
     default for every urllib call that does not bring a context of its own,
     so a plugin written tomorrow gets it without knowing this exists.
 
-    Calls that PIN a certificate (the cloud body, core/cloud) build their own
+    Calls that PIN a certificate build their own
     context and are not touched: they trust one certificate and nothing else,
     on purpose. Certificates and host names are checked exactly as before.
 """

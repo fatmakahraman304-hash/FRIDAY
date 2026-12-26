@@ -22,7 +22,6 @@ class ReminderReliability(unittest.TestCase):
         base = {"date": due.strftime("%Y-%m-%d"), "time": due.strftime("%H:%M")}
         names = []
         with patch.object(reminder, "_get_os", return_value="windows"), \
-             patch.object(reminder, "_mirror_to_cloud", return_value=""), \
              patch.object(reminder, "_share_with_devices", return_value=""), \
              patch.object(reminder, "_add_spoken_routine", return_value=""), \
              patch.object(reminder, "_write_notify_script", side_effect=lambda name, *a: Path(name)), \
@@ -41,7 +40,7 @@ class ReminderReliability(unittest.TestCase):
 
         def said(hour: int, day: int) -> str:
             with patch.object(reminder, "datetime", Night), patch.object(reminder, "_when", return_value=datetime(2027, 1, day, hour, 0)), patch.object(reminder, "_get_os", return_value="windows"), \
-                    patch.object(reminder, "_mirror_to_cloud", return_value=""), patch.object(reminder, "_share_with_devices", return_value=""), patch.object(reminder, "_add_spoken_routine", return_value=""), \
+                    patch.object(reminder, "_share_with_devices", return_value=""), patch.object(reminder, "_add_spoken_routine", return_value=""), \
                     patch.object(reminder, "_write_notify_script", side_effect=lambda name, *a: Path(name)), patch.object(reminder, "_schedule_windows", side_effect=lambda dt, name, *a: name):
                 return reminder.reminder({"date": "x", "time": "x", "message": "İlaç"})
         self.assertIn("ertesi sabah (15.01)", said(9, 15))

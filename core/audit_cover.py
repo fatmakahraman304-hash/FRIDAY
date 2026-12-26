@@ -27,7 +27,7 @@ _BLENDER = "Blender'ın kendi içinde çalışır; Blender kuruluysa Blender den
 _AUDIT = "denetimin kendi parçası; denetim çalışırken çalışır"
 _GPU = "ekran kartıyla çizer; açık pencerede denetlenir"
 NOT_HERE: dict[str, str] = {
-    "core/_smoke_harness.py": _AUDIT, "core/audit_cover.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
+    "core/audit_cover.py": _AUDIT, "core/feature_checks.py": _AUDIT, "core/function_tests_real.py": _AUDIT,
     "core/function_tests_session.py": _AUDIT, "core/self_tests.py": _AUDIT, "core/testing.py": _AUDIT,
     **{name: _GPU for name in ("core/android_render.py", "gui/android_gl.py") if (ROOT / name).is_file()},           # the newer face (#443) does without them
     "core/sandbox/windows.py": "yalnız Windows'ta ayrı süreçte çalışır",

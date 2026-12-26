@@ -1,4 +1,4 @@
-"""Fake keys go in everywhere FRIDAY keeps text; none may be found in what it wrote (nihai 2.7)."""
+"""Fake keys go in everywhere FRIDAY keeps text; none may be found in what it wrote."""
 import contextlib
 import io
 import json

@@ -21,12 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("core", "code_chat", "plugins", "actions", "gui", "memory")
 # Run outside FRIDAY's process (Blender, the sandbox worker, user projects) or need audio hardware.
-NOT_IMPORTED_HERE = ("plugins._blender_", "core.sandbox.worker", "core._smoke_harness",
+NOT_IMPORTED_HERE = ("plugins._blender_", "core.sandbox.worker", 
                      "plugins._arch_layout", "core.arch_interior")
 # Optional engines and platform APIs: imported inside try/except with a sentence when missing.
 OPTIONAL = {"AppKit", "ApplicationServices", "Quartz", "Xlib", "pyatspi", "paddleocr", "rapidocr_onnxruntime",
             "torch", "kokoro", "edge_tts", "faster_whisper", "miniaudio", "duckduckgo_search", "yaml",
-            "win32clipboard", "win32process", "bpy", "bmesh", "mathutils", "vosk", "pycaw", "win10toast",
+            "win32clipboard", "win32process", "bpy", "bmesh", "mathutils", "vosk", "pycaw", 
             "pywinauto", "comtypes", "pyautogui", "pyperclip", "pygetwindow", "mss", "send2trash", "pptx",
             "soundfile", "cv2", "PIL", "psutil", "docx", "fitz", "openpyxl", "mediapipe", "onnxruntime",
             "pynput", "keyboard", "win32api", "win32con", "win32gui", "pythoncom", "pywintypes", "win32com",

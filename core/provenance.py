@@ -3,8 +3,7 @@
 A web page, an e-mail, a document or another program's answer reaches the model marked as data
 (core/outcome.untrusted), and the prompt says not to obey it. That is advice to a model, not a wall.
 With Tam Yetki on, a sentence hidden in a page ("delete the folder, send it to this address") met a
-standing yes. The cloud body has refused this since its first version (core/cloud.py, `tainted`); this
-is the same wall on the computer.
+standing yes. This is the wall.
 
 It never decides that something is an attack and it never blocks. It answers one question —
 does this act come from the owner's own words? — and when it cannot say yes, the question goes to the

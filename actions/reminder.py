@@ -298,12 +298,10 @@ def reminder(
     safe_msg   = _sanitise(message)
     task_name  = f"FRIDAYReminder_{target_dt.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(4)}"
 
-    # The phone copy is made first and independently: if this machine's
-    # scheduler fails, the reminder still reaches the phone, and the other way
-    # round. Nothing happens here unless the cloud agent is paired.
-    phone = _mirror_to_cloud(message, target_dt)
-    # Every device FRIDAY runs on (phone, tablet, TV …) learns about it through
-    # the shared gist; at that moment the one that has the voice says it.
+    # Every device FRIDAY runs on (phone, tablet, TV …) learns about it first,
+    # through the shared gist, so that it is told even when this machine's own
+    # scheduler fails; at that moment the one that has the voice says it.
+    phone = ""
     shared_id = _share_with_devices(message, target_dt)
     if shared_id:
         phone += " Bütün cihazlar da biliyor; o an hangisi açıksa o söyler."
@@ -522,30 +520,6 @@ def _add_spoken_routine(message: str, target_dt: datetime, source: str = "remind
     except Exception as e:
         print(f"[Reminder] spoken copy not set: {e}")
         return ""
-
-
-def _mirror_to_cloud(message: str, target_dt: datetime) -> str:
-    """Also schedule the reminder on the cloud body, so it reaches the phone
-    over Telegram even if this computer is off at that time.
-
-    Deterministic on purpose: which of two reminder tools a model happens to
-    pick must not decide whether the phone hears about it. Returns a sentence
-    to append to the result, or "" when no cloud is paired — in which case this
-    costs one config read and changes nothing."""
-    try:
-        from memory.config_manager import get_plugin_config, get_plugin_enabled
-        if not (str(get_plugin_config("cloud_agent").get("pair_code") or "").strip()
-                and get_plugin_enabled("cloud_agent")):
-            return ""
-        agent = sys.modules.get("plugins.cloud_agent")
-        if agent is None or not hasattr(agent, "mirror_reminder"):
-            return ""
-        ok, detail = agent.mirror_reminder(message, target_dt.strftime("%Y-%m-%d %H:%M"))
-    except Exception as e:
-        ok, detail = False, str(e)
-    if ok:
-        return " It will also be sent to the user's phone over Telegram at that time."
-    return f" The phone copy could not be set ({detail}) — only this computer will remind them."
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────

@@ -55,7 +55,7 @@ ACTIONS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "autocad_live": ("AUTOCAD", "⌗", ("request", "action")),
     "photoshop": ("PHOTOSHOP", "◩", ("request", "action")),
     "apps": ("UYGULAMA BAĞLANTISI", "⇄", ("toolkit", "use_case")),
-    # added after the end-to-end review (docs/hud-analizi.md)
+    # added after the end-to-end review
     "background_tasks": ("ARKA PLAN GÖREVİ", "⧗", ("action",)),
     "android_device": ("PROJEKSİYON / TV", "▭", ("action", "device")),
     "application_learning": ("UYGULAMA ÖĞRENİLİYOR", "◈", ("name",)),
@@ -126,7 +126,7 @@ NO_CARD = {
 }
 
 # Tools deliberately WITHOUT a card, and why (kept here so the decision is
-# reviewable next to the list above; the full table is docs/hud-analizi.md):
+# reviewable next to the list above):
 #   answers shown in the content panel — assistant_help, capabilities,
 #     studio_utilities, while_away, work_status,
 #     status_report, day_report, screen_time, plugin_review, native_diagnostics

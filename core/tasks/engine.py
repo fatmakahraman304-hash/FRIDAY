@@ -25,7 +25,7 @@ WHILE IT RUNS
     cancel()             stop, no report
     steer(note)          a new instruction, delivered at the start of the next round
 
-Nothing in here knows about Qt, main.py or the cloud server. What a finished
+Nothing in here knows about Qt or main.py. What a finished
 task does next is the `notify` callback's business, so the desktop and the
 server can each announce it their own way.
 """
@@ -244,7 +244,7 @@ class TaskEngine:
               files=None, title: str = "", extra: dict | None = None, *, task_id: str | None = None,
               model_tier: str = "smart") -> dict:
         """`extra` is the caller's own bookkeeping, kept on the task and never read
-        here — the cloud body keeps which chat a task reports to. It cannot
+        here. It cannot
         overwrite a field the engine owns."""
         text = str(task or "").strip()
         if not text:

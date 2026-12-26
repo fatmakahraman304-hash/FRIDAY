@@ -29,18 +29,6 @@ MAX_WRITE_BYTES = 1_500_000
 CONTEXT_BUDGET = 350_000          # characters of history kept before old tool output is shortened
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
-# Commands the agent may run: building, running and testing code.
-RUN_ALLOWED = (
-    "python", "python3", "py", "pytest", "pip install", "pip3 install", "pip show", "pip list", "uv",
-    "node", "npm", "npx", "yarn", "pnpm", "bun", "deno", "tsc", "eslint", "prettier",
-    "go ", "cargo", "rustc", "dotnet", "mvn", "gradle", "java", "javac", "gcc", "g++", "clang", "cmake", "make",
-    "php", "composer", "ruby", "bundle", "flutter", "dart", "ruff", "black", "mypy",
-    "git status", "git diff", "git log", "ls", "dir", "cat", "type", "head", "tail", "wc", "echo", "mkdir",
-    "where", "which", "find", "grep",
-)
-RUN_FORBIDDEN = re.compile(r"\b(rm|rmdir|del|erase|rd|format|shutdown|reboot|mkfs|dd|chmod|chown|curl|wget|"
-                           r"powershell|pwsh|reg|sudo|su)\b|git\s+(commit|push|reset|checkout|clean|rebase)|"
-                           r">\s*/dev/|\bnpm\s+(publish|login)\b", re.I)
 _SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "env", "__pycache__", "dist", "build", ".next",
               ".idea", ".vscode", ".mypy_cache", ".pytest_cache", *BACKUP_DIRS}
 

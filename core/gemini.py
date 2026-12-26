@@ -702,9 +702,6 @@ def _live_call(contents, config, timeout_ms: int, key: str):
 # check is a stat, and it invalidates itself the moment the panel writes, so
 # nothing has to remember to tell this module that a setting changed.
 _prov_cache: tuple[float, str, bool] = (-1.0, "", False)
-_prov_lock = threading.Lock()
-
-
 # ── the user's connected services on the ladder ──────────────────────────────
 
 def _to_openai_messages(contents, config) -> tuple[list[dict], Optional[float]]:

@@ -238,7 +238,6 @@ CATALOG = [
         ("Zamanlanmış cihaz işlemleri", ["tool:smart_home/timers", "tool:smart_home/cancel_timers"]),
         ("WiZ ampuller", ["tool:wiz_light/discover"]),
         ("WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma", ["tool:wiz_light/name", "tool:wiz_light/color", "tool:wiz_light/dimmer"]),
-        ("Tuya / Smart Life", ["pkg:tinytuya"]),
         ("Ev uyarıları", ["tool:home_alerts/on"]),
         ("Cihaz hesabı", ["acct:Akıllı ev cihazın henüz yok; Home Assistant adresi ve anahtarı girilince çalışır"]),
     ]),

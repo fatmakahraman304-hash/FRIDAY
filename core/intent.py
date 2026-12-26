@@ -96,7 +96,6 @@ def _conditional(word: str) -> bool:
                 return True
     return False
 
-_SOFT = r"(?:sana|sene|sanaya|iver(?:sene)?|iver|uver(?:sene)?|iverin|in|un|yin|yun|iniz|unuz|yiniz|yunuz)"
 _ORDER_FORM = re.compile(r"^\w{2,}?(?:(?<=[a-z]{2})(?:sana|sene)|[iu]ver(?:sene|sen|in)?|(?:y?[ae]lim))$")
 _NEED = re.compile(r"\b(\w+m[ae]n(i|iz|izi)?|\w+m[ae]n[iu]) (lazim|gerek|gerekiyor|istiyorum|rica ediyorum|isterim)\b"
                    r"|\b(istiyorum|isterim|lazim|olsun|olmasin|kalsin|dursun|gitsin|yapilsin|acilsin|kapansin|baslasin)\b")

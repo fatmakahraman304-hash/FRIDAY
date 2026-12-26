@@ -33,11 +33,6 @@ The engine knows nothing about Qt, main.py or the Live API. It talks to a host:
     builtin(name, options)   run a built-in routine
     start_task(text, agent, minutes, deliver)
     log(text)                a line for the activity log
-
-TWO OPTIONAL HOOKS, for a host whose clock is not this machine's
-    tz_fn()       the timezone rules are read in. Default: this machine's. The
-                  cloud body runs on a UTC server for a user who is not in UTC.
-    grace_fn(r)   how late routine r may still run, in seconds; None = GRACE.
 """
 from __future__ import annotations
 
@@ -67,10 +62,9 @@ def _new_id() -> str:
 
 class RoutineEngine:
     def __init__(self, path, host, clock=time.time, mono=time.monotonic, tick: float = 5.0,
-                 log=print, autostart: bool = True, tz_fn=None, grace_fn=None):
+                 log=print, autostart: bool = True):
         self.path = Path(path)
         self.host = host
-        self._tz_fn, self._grace_fn = tz_fn, grace_fn
         self._clock, self._mono, self._tick, self._log = clock, mono, tick, log
         self._lock = threading.RLock()
         self._doc = self._load()
@@ -84,23 +78,6 @@ class RoutineEngine:
         self._thread = None
         if autostart:
             self.start()
-
-    # ── the host's clock ─────────────────────────────────────────────────────
-    def local_dt(self, ts: float) -> datetime:
-        return datetime.fromtimestamp(ts, self._tz_fn()) if self._tz_fn else local_dt(ts)
-
-    def tz(self):
-        return self._tz_fn() if self._tz_fn else None
-
-    def grace(self, r: dict) -> float:
-        if self._grace_fn is not None:
-            try:
-                custom = self._grace_fn(r)
-                if custom is not None:
-                    return float(custom)
-            except Exception as e:
-                self._log(f"[Routines] grace_fn failed: {e}")
-        return GRACE[r["kind"]]
 
     # ── storage ──────────────────────────────────────────────────────────────
     def _load(self) -> dict:
@@ -230,7 +207,7 @@ class RoutineEngine:
         if trigger["type"] == "time" and next_ts:
             r["next_ts"] = float(next_ts)
         elif trigger["type"] == "time":
-            nxt = R.next_fire(trigger["rule"], self.local_dt(self._clock()))
+            nxt = R.next_fire(trigger["rule"], local_dt(self._clock()))
             if nxt is None:
                 raise ValueError("that time has already passed")
             r["next_ts"] = nxt.timestamp()
@@ -255,7 +232,7 @@ class RoutineEngine:
                 if key in fields and fields[key] is not None:
                     r[key] = fields[key]
             if r["trigger"]["type"] == "time" and (not r["next_ts"] or fields.get("enabled")):
-                nxt = R.next_fire(r["trigger"]["rule"], self.local_dt(self._clock()))
+                nxt = R.next_fire(r["trigger"]["rule"], local_dt(self._clock()))
                 if nxt is None:
                     raise ValueError("that time has already passed")
                 r["next_ts"] = nxt.timestamp()
@@ -314,7 +291,7 @@ class RoutineEngine:
             return f"after {t['minutes']} min of quiet, at most every {t['cooldown']} min"
         if t["type"] == "command":
             return "when the user says its name"
-        return R.describe_rule(t["rule"], self.tz())
+        return R.describe_rule(t["rule"])
 
     # ── the scheduler ────────────────────────────────────────────────────────
     @staticmethod
@@ -345,7 +322,7 @@ class RoutineEngine:
 
     def tick(self) -> None:
         now = self._clock()
-        dt = self.local_dt(now)
+        dt = local_dt(now)
         ready = bool(self._host("ready", default=False))
         idle = float(self._host("idle_seconds", default=0.0) or 0.0)
         for r in self.list():
@@ -398,7 +375,7 @@ class RoutineEngine:
                 return                                   # it has no next time, or one far away: said when the quiet hours end, never dropped
             self._advance(r["id"], dt, note="held back by quiet hours")
             return
-        if late > self.grace(r):
+        if late > GRACE[r["kind"]]:
             # A one-time reminder that came due while the computer was off or
             # asleep used to be deleted without a word — the user never heard
             # it at all. Within a week it is said late, saying so, once the
@@ -408,7 +385,7 @@ class RoutineEngine:
             if seldom and r["kind"] == "say" and late <= LATE_ONCE_LIMIT:
                 if not ready:
                     return
-                due = self.local_dt(nxt).strftime("%d.%m %H:%M")
+                due = local_dt(nxt).strftime("%d.%m %H:%M")
                 self._fire(dict(r, text=f"(Kaçırılan hatırlatma, {due} için kurulmuştu) {r['text']}"))
                 self._advance(r["id"], dt)
                 return
@@ -468,7 +445,7 @@ class RoutineEngine:
         return result
 
     def prompt_text(self, r: dict, asked: bool = False) -> str:
-        dt = self.local_dt(self._clock())
+        dt = local_dt(self._clock())
         who = "the user asked for it just now" if asked else "set up by the user earlier; nobody asked just now"
         return (f"[ROUTINE '{r['name']}' — {who}]\n"
                 f"It is {dt.strftime('%A %d %B %Y, %H:%M')} for the user.\n"

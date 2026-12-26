@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import sys
 import threading
-from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,11 +25,6 @@ def server():
             super().__init__(*args, directory=str(ROOT), **kwargs)
         def log_message(self, *args):
             pass
-        def do_GET(self):
-            path = urlparse(self.path).path
-            if path.startswith('/assets/'):
-                self.path = '/dashboard/static/' + path.rsplit('/', 1)[-1]
-            super().do_GET()
     http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     worker = threading.Thread(target=http.serve_forever, daemon=True)
     worker.start()
@@ -97,37 +91,6 @@ def verify(output, executable=None, engines=('chromium', 'firefox')):
                         assert page.evaluate('JSON.parse(localStorage.getItem("friday_web")).kind') == kind
                         evidence.append({'engine': engine, 'profile': profile, 'viewport': [width, height],
                                          'runtime_errors': errors, 'horizontal_overflow': False,
-                                         'real_device_verified': False})
-                    finally:
-                        context.close()
-                for name in ('login', 'app', 'tv'):
-                    context = browser.new_context(viewport={'width': 1280 if name == 'tv' else 390,
-                                                          'height': 800 if name == 'tv' else 844}, service_workers='block')
-                    # Layout fixture only: this never authenticates to a real server.
-                    context.add_init_script("sessionStorage.setItem('friday_token','preview-only');")
-                    def routes(route):
-                        url = route.request.url
-                        if not url.startswith(origin + '/'):
-                            return route.abort()
-                        if '/api/' in url:
-                            return route.fulfill(json={'ok': True, 'name': 'FRIDAY', 'version': 'preview',
-                                                       'state': 'offline', 'self': {'id': 'preview', 'name': 'Önizleme'},
-                                                       'peers': [], 'screens': [], 'token': 'preview-only', 'code': '123456'})
-                        return route.continue_()
-                    context.route('**/*', routes)
-                    page = context.new_page()
-                    errors = []
-                    page.on('pageerror', lambda error: errors.append(str(error)))
-                    try:
-                        page.goto(origin + f'/dashboard/static/{name}.html', wait_until='load')
-                        page.wait_for_timeout(600)
-                        assert 'FRIDAY' in page.title()
-                        assert not OLD_BRAND.search(page.locator('body').inner_text()), 'Old dashboard identity'
-                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Dashboard horizontal overflow'
-                        assert not errors, errors
-                        page.screenshot(path=str(output / f'{engine}-dashboard-{name}.png'))
-                        evidence.append({'engine': engine, 'profile': 'dashboard-' + name,
-                                         'backend': 'synthetic layout fixture', 'runtime_errors': errors,
                                          'real_device_verified': False})
                     finally:
                         context.close()

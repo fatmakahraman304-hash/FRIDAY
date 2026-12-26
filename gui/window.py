@@ -75,7 +75,7 @@ from gui.overlays import (
 )
 
 
-from gui.style import DISPLAY_CSS, at_least, btn_css, hud_font, px_font, scroll_css
+from gui.style import at_least, btn_css, hud_font, px_font, scroll_css
 from gui.location_map import LocationPanel
 from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
@@ -134,7 +134,6 @@ class MainWindow(QMainWindow):
     _wake_dl_sig    = pyqtSignal(bool, str)  # wake-word install finished (ok, message)
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
-    _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
     _control_center_sig = pyqtSignal(bool)   # open / close the Control Centre
     def __init__(self, face_path: str):
         super().__init__()
@@ -460,7 +459,6 @@ class MainWindow(QMainWindow):
         self._wake_dl_sig.connect(self._on_wake_install_done)
         self._quiz_sig.connect(self._show_quiz)
         self._quiz_hide_sig.connect(self._hide_quiz)
-        self._review_sig.connect(self._show_review)
         self._control_center_sig.connect(self._set_control_center)
         self._cam_stop = threading.Event()
 
@@ -3122,65 +3120,6 @@ class MainWindow(QMainWindow):
     def _esc(s) -> str:
         return (str(s or "").replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\n", "<br>"))
-
-    def _show_review(self, title: str, summary: str, findings, unclear):
-        """Slot — Qt main thread. Lays a document review into the content panel."""
-        e = self._esc
-        parts = [f'<div style="color:{C.TEXT}; font-family:{DISPLAY_CSS}; font-size:13px;">']
-
-        if summary:
-            parts.append(
-                f'<div style="color:{C.WHITE}; border-left:2px solid {C.PRI};'
-                f' padding-left:8px; margin-bottom:10px;">{e(summary)}</div>')
-
-        for f in (findings or []):
-            key, mark = self._REVIEW_MARKS.get(f.get("severity"), ("PRI_DIM", "·"))
-            colour = getattr(C, key)
-            parts.append('<div style="margin-bottom:11px;">')
-            parts.append(
-                f'<span style="color:{colour}; font-weight:bold;">{mark}</span> '
-                f'<span style="color:{C.WHITE}; font-weight:bold;">'
-                f'{e(f.get("heading"))}</span>')
-            if f.get("detail"):
-                parts.append(f'<div style="margin-left:12px;">{e(f["detail"])}</div>')
-            if f.get("quote"):
-                # The document's own wording, visually separated from the
-                # explanation so the two are never mistaken for each other.
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.TEXT_DIM};'
-                    f' border-left:1px solid {C.BORDER}; padding-left:7px;">'
-                    f'&ldquo;{e(f["quote"])}&rdquo;</div>')
-            if f.get("suggestion"):
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.PRI};">'
-                    f'&rarr; {e(f["suggestion"])}</div>')
-            parts.append('</div>')
-
-        if unclear:
-            parts.append(
-                f'<div style="margin-top:6px; border-top:1px solid {C.BORDER};'
-                f' padding-top:7px; color:{C.TEXT_MED};">'
-                'The document does not settle:</div>')
-            for u in unclear:
-                parts.append(
-                    f'<div style="margin-left:12px; color:{C.TEXT_MED};">'
-                    f'&middot; {e(u)}</div>')
-        parts.append('</div>')
-
-        import time as _time
-        self.hud.glance(0.0, -0.85, hold=1.3)
-        # Left as written, not upper-cased. The other content-panel titles are
-        # the app's own English labels, but this one is the document's name in
-        # the user's language, and str.upper() applies English casing rules to
-        # it: Turkish "Sözleşmesi" comes back "SÖZLEŞMESI", having lost the
-        # dotted capital İ. Python has no locale-aware upper to reach for, and
-        # imposing one language's rules on all of them is the bug, not the fix.
-        self._content_title_lbl.setText((title or "Belge")[:48])
-        self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
-        self._content_display.setHtml("".join(parts))
-        self._content_display.moveCursor(
-            self._content_display.textCursor().MoveOperation.Start)
-        self._reveal_below_hud(self._content_panel, 260)
 
     # ── quiz panel ───────────────────────────────────────────────────────────
     # An interactive twin of the content panel. The plugin only ever hands over

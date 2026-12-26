@@ -21,10 +21,6 @@ PROJECTS_DIR = projects_home()
 _HIDE = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 _lock = threading.RLock()
 _job: dict = {}                    # the last work asked for by voice, or by another part of FRIDAY
-_NOTES = ("\n\nBu bir FRIDAY kaynak kopyası. AGENTS.md kurallarına uy, kullanıcı ayarlarını koru, yeni davranışa kısa test ekle. "
-          "Yayın, güncelleme, anahtar ve CI kapılarını değiştirme.")
-
-
 # ── how the work is going ────────────────────────────────────────────────────
 def snapshot() -> dict:
     """{folder, path, request, session, status, started, finished, result, files, journal_id} of the last work; {} when there was none."""

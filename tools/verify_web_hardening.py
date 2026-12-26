@@ -13,22 +13,11 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = str(Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "web"))
-REACTOR = Path(__file__).resolve().parents[1] / "dashboard/static/reactor.js"
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
-
-    def do_GET(self):
-        if self.path.split("?")[0] == "/reactor.js" and not (Path(ROOT) / "reactor.js").exists():
-            body = REACTOR.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/javascript")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        super().do_GET()
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):

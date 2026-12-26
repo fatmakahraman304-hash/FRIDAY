@@ -53,13 +53,9 @@ from core.identity import BACKUP_DIRS
 _GUIDE_FILES = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
                 ".cursorrules", ".github/copilot-instructions.md")
 _GUIDE_CHARS = 40_000
-_HARNESS = Path(__file__).with_name("_smoke_harness.py")
 _SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "venv", ".venv", "env",
               "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
               ".idea", ".vscode", ".next", "target", *BACKUP_DIRS}
-_TEST_TIMEOUT = 180
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  Protected files — never read into a prompt, never changed
 # ─────────────────────────────────────────────────────────────────────────────
@@ -396,86 +392,9 @@ def syntax_problems(folder: Path, written: dict[str, str]) -> dict[str, str]:
     return out
 
 
-_SAFE_TOP = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef,
-             ast.ClassDef, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Pass)
-
-
-def _import_is_harmless(text: str) -> bool:
-    """True when importing the module only defines things.
-
-    Importing runs every top-level statement. A script with no `if __name__`
-    guard would start its bot, send its email or open its window just by being
-    imported — so a module is imported only when its top level is definitions,
-    assignments, guarded blocks and a docstring."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return False
-
-    def ok(nodes) -> bool:
-        for n in nodes:
-            if isinstance(n, _SAFE_TOP):
-                continue
-            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
-                continue                                     # docstring
-            if isinstance(n, ast.If):
-                if "__name__" in ast.unparse(n.test):
-                    continue                                 # the main guard
-                if ok(n.body) and ok(n.orelse):
-                    continue
-                return False
-            if isinstance(n, ast.Try):
-                if ok(n.body) and all(ok(h.body) for h in n.handlers) and ok(n.orelse) \
-                        and ok(n.finalbody):
-                    continue
-                return False
-            return False
-        return True
-    return ok(tree.body)
-
-
-def _module_name(rel: str) -> str:
-    return rel[:-3].replace("/", ".").removesuffix(".__init__")
-
-
-def _missing_module(err: str) -> str:
-    m = re.search(r"No module named '([^']+)'", err or "")
-    return m.group(1).split(".")[0] if m else ""
-
-
-def _froze(exc: subprocess.TimeoutExpired, candidates: list[str], limit: float) -> dict:
-    """What a test process that had to be killed was doing, from the progress
-    lines it wrote before it stopped."""
-    err = exc.stderr or ""
-    if isinstance(err, bytes):
-        err = err.decode("utf-8", "replace")
-    running, qt = "", []
-    for line in err.splitlines():
-        if line.startswith("@@RUN@@ "):
-            running = line[8:].strip()
-        elif line.startswith("@@QT@@ "):
-            qt.append(line[7:].strip())
-    if running:
-        msg = (f"Calling run() FROZE the whole process (killed after {limit:.0f}s), "
-               f"called from a worker thread as the app calls it.")
-        if qt:
-            msg += " Qt reported: " + " | ".join(qt[:3]) + "."
-        if any("thread" in q.lower() or "parent" in q.lower() for q in qt) or not qt:
-            msg += (" This is what building Qt widgets off the Qt thread does. Remove "
-                    "every PyQt6 widget from this file and use the thread-safe player "
-                    "methods (AGENTS.md).")
-        return {running: msg}
-    return {rel: f"Loading it hung for {limit:.0f}s — something runs at import time "
-                 f"and never returns." for rel in candidates}
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  The project's own tests
 # ─────────────────────────────────────────────────────────────────────────────
-_FAIL_RE = (re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M),               # pytest -q
-            re.compile(r"^(?:FAIL|ERROR): (\S+ \([^)]+\))", re.M))       # unittest
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 #  Profiles
 # ─────────────────────────────────────────────────────────────────────────────

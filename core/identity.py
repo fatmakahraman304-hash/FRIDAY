@@ -32,10 +32,6 @@ def projects_home():
     return legacy if legacy.is_dir() else desktop / 'FridayProjects'
 
 
-LEGACY_DISCOVERY_MAGIC = 'AETHER-DEVICE-1'
-LEGACY_AES_SALT = b'AETHER-DASHBOARD-v1'
-
-
 def artifact_home(base, *, logs=False):
     base = Path(base)
     legacy = base / ('Aether' if logs else 'AETHER')
@@ -73,7 +69,6 @@ def reminders_home():
 BACKUP_DIR = '.friday_backup'
 # a project's backups written before the rename are still skipped and still restorable
 BACKUP_DIRS = (BACKUP_DIR, LEGACY_BACKUP_DIR)
-TEMP_PREFIX = 'friday-'
 # hidden working files of the coding agents, today's and those left by older versions
 HIDDEN_PREFIXES = ('.friday', '.aether')
 

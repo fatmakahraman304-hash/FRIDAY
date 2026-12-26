@@ -283,7 +283,6 @@ def get_user_name() -> str:
 # Only two voices exist: FRIDAY's own (Aoede) and JARVIS's own (Charon). The
 # user asked for every other voice — and their own recorded voice — to go.
 AVAILABLE_VOICES = ["Aoede", "Charon"]
-VOICE_LABELS     = {"Aoede": "FRIDAY", "Charon": "JARVIS"}
 DEFAULT_VOICE    = "Aoede"
 FRIDAY_VOICE     = "Aoede"
 JARVIS_VOICE     = "Charon"

@@ -47,9 +47,6 @@ def _copy(dest: Path) -> str:
     return "kopya"
 
 
-_SEP = re.compile(r"^(?:=+|-+)\s*$", re.M)
-
-
 def _reasons(output: str) -> dict:
     """{test label: the last line of its traceback} — why each test broke."""
     out = {}

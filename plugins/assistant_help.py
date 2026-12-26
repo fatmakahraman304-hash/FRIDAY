@@ -24,13 +24,10 @@ _GUIDE = {
     "startup": ("Başlatma", "Windows'ta Python 3.13 ile kaynak ZIP'i yazılabilir bir klasöre çıkar; "
         "FRIDAY_BASLAT.cmd dosyasını çalıştır. İlk açılış yerel Python ortamını hazırlar. "
         "Sonraki açılışlarda aynı ortam kullanılır.", "readme.md"),
-    "providers": ("Motor ve sağlayıcılar", "Motor ve sağlayıcılar panelinden Gemini Live, "
-        "pipeline veya deneysel OpenAI Realtime seçilebilir. Realtime ayrı API anahtarı ve açık "
-        "bulut aktarımı onayı ister; mikrofon isteğe bağlıdır, bilgisayar araçları henüz desteklenmez. "
-        "Pipeline dinleme, düşünme ve konuşma bileşenlerini ayrı kullanır. "
-        "Mevcut seçenekleri panelden seçip bağlantı testini çalıştır; sağlayıcının gerekli anahtarı "
-        "veya yerel sunucusu gerekebilir. Anahtarını sohbete yazma. Bu kılavuz bağlantıyı test etmez.",
-        "gui/providers_panel.py; providers/registry.py"),
+    "providers": ("Beyinler", "Konuşmayı Gemini Live yapar. Arka plandaki düşünme işleri (özet, plan, kod) Ayarlar → Zekâ'daki "
+        "beyinlere sırayla gider: Gemini, FreeLLMAPI, NVIDIA, Groq, Cloudflare, OpenRouter, Ollama. Birinin anahtarını orada gir, sırasını "
+        "sürükleyerek değiştir, Dene'ye bas. Anahtarını sohbete yazma. Bu kılavuz bağlantıyı test etmez.",
+        "gui/brains_view.py; core/brains.py"),
     "audio": ("Mikrofon ve ses", "Doğru giriş ve çıkış aygıtını seç; işletim sistemindeki mikrofon "
         "iznini, fiziksel sessize alma düğmesini ve ses seviyesini kontrol et. "
         "Gerçek aygıt teşhisi için 'kendini kontrol et' de.", "plugins/self_check.py"),

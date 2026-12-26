@@ -4578,7 +4578,7 @@ def _exit_process(code: int = 0) -> None:
     A normal interpreter exit waits on every worker thread still inside a tool —
     a plugin loop, a long download — so the window could close while the process
     stayed behind. The atexit handlers still run first: plugins hand things back
-    there (cloud_agent returns Telegram to the server)."""
+    there."""
     import atexit
     import os as _os
     try:

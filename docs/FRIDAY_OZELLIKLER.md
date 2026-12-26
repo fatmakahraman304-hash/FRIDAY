@@ -1,13 +1,12 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-290 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+288 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
 - Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)
 - Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle
 - Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
-- Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
 - Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez
 - Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)
@@ -125,7 +124,7 @@
 - Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
-- Sabah özeti, hava durumu, haber — `weather_report, day_report`
+- Sabah özeti, hava durumu, haber — `weather_report, day_report, web_search`
 - Yokken olanlar raporu — `while_away/report`
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
@@ -180,7 +179,6 @@
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
 - WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
-- Tuya / Smart Life
 - Ev uyarıları — `home_alerts/on`
 - Cihaz hesabı
 

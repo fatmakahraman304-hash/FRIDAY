@@ -501,7 +501,7 @@ def t_vision_rungs():
             blind.append(f"{name}: '{' '.join(text.split())[:60]}'")
     if blind:
         return _r(FAIL, "Fotoğrafı GÖRMEYEN model: " + " · ".join(blind) + (f" | görenler: {', '.join(good)}" if good else ""),
-                  "Bu model resim kabul etmiyor olabilir: Ayarlar → Zekâ → Motor ve sağlayıcılar'dan görüntü destekli bir model seç.")
+                  "Bu model resim kabul etmiyor olabilir: Ayarlar → Zekâ'da görüntü gören bir beyin (Gemini, OpenRouter…) aç.")
     if down:
         return _r(WARN, "Ulaşılamayan: " + " · ".join(down) + (f" | görenler: {', '.join(good)}" if good else ""),
                   "Kota ya da bağlantı geçici olabilir; biraz sonra yeniden denetle.")

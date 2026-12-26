@@ -1,4 +1,4 @@
-"""The shared memory is encrypted on the device (nihai 2.4): one format in three languages, a wrong key never
+"""The shared memory is encrypted on the device: one format in three languages, a wrong key never
 destroys anything, and the move from the readable gist loses nothing."""
 import base64
 import json

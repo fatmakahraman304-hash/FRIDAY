@@ -139,7 +139,7 @@ class Hygiene(unittest.TestCase):
         self.assertIn("/config/known_devices.json", (ROOT / ".gitignore").read_text(encoding="utf-8"))
 
     def test_direct_pushes_to_main_run_the_acceptance_suites(self):
-        for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "sync-reliability.yml"):
+        for name in ("friday-design.yml", "windows-acceptance.yml", "holo-desk.yml", "regression.yml"):
             text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
             self.assertIn("on:\n  push:\n    branches: [main]\n", text, name)
 

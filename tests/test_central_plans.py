@@ -202,22 +202,6 @@ class CentralPlanTests(unittest.TestCase):
             self.assertNotIn("secret-token", str(log.call_args_list))
             self.assertNotIn("private response body", str(log.call_args_list))
 
-    def test_synthetic_tool_evaluation_checks_exact_call_without_execution(self):
-        from tools.evaluate_task_brain import evaluate_tools
-        from core.tasks.brain import NoModel
-        call = unittest.mock.Mock(side_effect=[
-            {"calls": [{"name": "check_slot", "args": {"time": "09:30"}}], "route": "prov:test"},
-            {"calls": [{"name": "check_weather", "args": {"city": "test"}}]},
-        ])
-        rows = list(evaluate_tools(call, "smart"))
-        self.assertEqual([r["status"] for r in rows], ["passed", "failed"])
-        self.assertEqual(rows[0]["route"], "prov:test")
-        self.assertIsNone(rows[0]["cost_usd"])
-        self.assertTrue(all(c.kwargs["verified_models"] for c in call.call_args_list))
-        missing = list(evaluate_tools(unittest.mock.Mock(side_effect=NoModel("none", False)), "fast"))
-        self.assertEqual([r["status"] for r in missing], ["unavailable", "unavailable"])
-        self.assertTrue(all(r["elapsed_ms"] is None for r in missing))
-
     def test_empty_provider_response_is_not_a_completed_answer(self):
         from core.tasks import brain
         provider = unittest.mock.Mock()
