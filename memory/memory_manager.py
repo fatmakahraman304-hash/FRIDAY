@@ -333,6 +333,14 @@ def _recursive_update(target: dict, updates: dict) -> bool:
             entry = {"value": new_val, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             existing = target.get(key, {})
             if not isinstance(existing, dict) or existing.get("value") != new_val:
+                was = str(existing.get("updated") or "") if isinstance(existing, dict) else ""
+                if was >= entry["updated"]:                    # changed within the same second: of two equal times the older words would win at the next sync
+                    try:
+                        when = datetime.fromisoformat(was.replace("Z", "+00:00"))
+                        if (when - datetime.now(timezone.utc)).total_seconds() < 3600:
+                            entry["updated"] = (when + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except ValueError:
+                        pass
                 target[key] = entry
                 changed = True
     return changed

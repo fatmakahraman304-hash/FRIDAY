@@ -715,6 +715,8 @@ S.name = "FRIDAY";
     return out;
   }
   const nowIso = () => new Date().toISOString().slice(0, 19) + 'Z';
+  // A change within the same second as what it changes: of two equal times the older words would win on the next sync.
+  const laterThan = old => { const n = nowIso(), was = String(old?.updated || ''); return was >= n && !Number.isNaN(Date.parse(was)) ? new Date(Date.parse(was) + 1000).toISOString().slice(0, 19) + 'Z' : n; };
   // lists with a tool of their own stay out (same as TOOL_RECORDS in memory/memory_manager.py); of the rest the newest
   // 80, in category order, so that a long list of notes never pushes out who the user is
   const RECORDS = /^(şantiye|ölçü|teslim|teslim haberi): /;
@@ -1945,7 +1947,7 @@ S.name = "FRIDAY";
       if (hits.length !== 1) return hits.length ? `Hangisi? ${hits.map(r => r[1]).join('; ')}.` : 'Listede böyle bir madde bulamadım.';
       if (!by && !noDay && imp === undefined) return 'Hangi güne alayım, ya da önemli mi yapayım?';
       const was = todoAbout(hits[0][2]), now = [noDay ? '' : by || was[0], imp === undefined ? was[1] : imp];
-      memory.notes[hits[0][2]] = { value: todoValue(...now), updated: nowIso() }; persist();
+      memory.notes[hits[0][2]] = { value: todoValue(...now), updated: laterThan(memory.notes[hits[0][2]]) }; persist();
       return `Değişti: ${todoTold(hits[0][1], now)}.`;
     }
     if (act === 'done') {
