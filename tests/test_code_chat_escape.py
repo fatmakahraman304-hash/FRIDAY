@@ -30,6 +30,15 @@ class EscapeInsideFriday(unittest.TestCase):
                     ui_tour._type(w, "Escape")
                     ui_tour.pump(0.1)
 
+                for _ in range(2):                                    # a new size, a card that opens: the dock is laid out again, and stays under
+                    w._fit_side_columns()
+                    ui_tour.pump(0.1)
+                    middle = w._dock.geometry().center()
+                    on_top = w.centralWidget().childAt(middle)
+                    self.assertTrue(on_top is view or view.isAncestorOf(on_top), type(on_top).__name__)
+                    w._set_card_open(w._left_panel, True)
+                w._set_card_open(w._left_panel, False)
+
                 view.show_settings()
                 press()
                 self.assertIsNone(view.page)
@@ -53,6 +62,9 @@ class EscapeInsideFriday(unittest.TestCase):
 
                 press()
                 self.assertTrue(view.isHidden())
+                w._fit_side_columns()
+                on_top = w.centralWidget().childAt(w._dock.geometry().center())
+                self.assertTrue(on_top is w._dock or w._dock.isAncestorOf(on_top))
             finally:
                 w.close()
                 w.deleteLater()

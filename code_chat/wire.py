@@ -35,7 +35,8 @@ def trouble(said: str) -> tuple[str, float]:
         return "anahtar geçersiz, yenisini gir (401)", 3600
     if code == "403":
         why = "sunucu ağını reddetti, VPN açıksa kapat" if "ağ reddedildi" in low or "network settings" in low else "sunucu isteği reddetti; anahtarı ya da hesabı kontrol et"
-        return why + " (403)", 3600
+        named = re.search(r"API 403 \(([a-z_]+)\)", text)
+        return why + (f" (403, {named.group(1)})" if named else " (403)"), 3600
     if code == "402":
         return "hesapta kredi yok (402)", 86400
     if code == "429":

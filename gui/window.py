@@ -2133,8 +2133,12 @@ class MainWindow(QMainWindow):
         self.hud.rose_dashboard = False
         if hasattr(self, '_net_panel'):
             self._net_panel.setVisible(card_h >= 640)
+        whole = [getattr(self, name, None) for name in ("_ar", "_debate", "_code_chat")]
+        over = next((c for c in cw.children() if c in whole and not c.isHidden()), None)      # the lowest screen that covers the whole window
         for wdg in (self._left_panel, self._right_panel, self._dock):
             wdg.raise_()
+            if over is not None:
+                wdg.stackUnder(over)                              # the dock lay across the Kod Ajanı settings (26.12.2026)
 
     def _set_card_open(self, card: QWidget, opened: bool) -> None:
         if opened:

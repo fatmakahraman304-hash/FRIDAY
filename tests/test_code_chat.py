@@ -300,5 +300,17 @@ class Screen(unittest.TestCase):
             view.close()
 
 
+class Letters(unittest.TestCase):
+    def test_code_inside_a_sentence_has_the_letters_of_code_boxes(self):
+        from PyQt6.QtWidgets import QApplication
+        from code_chat.look import MONO
+        from code_chat.view import Words
+        _app = QApplication.instance() or QApplication([])
+        shown = Words("Dosya `calc.py` **hazır**.\n\n- `a b` bir\n- iki `c`").text()
+        self.assertEqual(shown.count(f"font-family:'{MONO[0]}'"), 3)
+        self.assertNotIn("Courier", shown)
+        self.assertNotIn("'monospace'", shown)
+
+
 if __name__ == "__main__":
     unittest.main()

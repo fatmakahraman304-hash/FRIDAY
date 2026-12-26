@@ -157,6 +157,11 @@ class Streams(Desk):
             self.assertIn(word, why)
             self.assertNotIn("{", why)
             self.assertGreater(rest, 0)
+        self.assertIn("(403, model_not_allowed)", engine.wire.trouble("FREE x (m) API 403 (model_not_allowed)")[0])
+        server = Server(self, (403, "application/json", '{"error": {"message": "key sk-gizli123 no", "code": "model_not_allowed"}}'))
+        with self.assertRaises(friday_agent.BrainError) as got:
+            friday_agent.OpenAIBrain(server.url, "k", "m", "FREE x").turn([{"role": "user", "text": "a"}])
+        self.assertEqual(str(got.exception), "FREE x (m) API 403 (model_not_allowed)")          # never the sentence, it may carry a key
         self.assertEqual(engine.wire.trouble("model qwen 404 biçimsiz yanıt")[1], 0)      # a number inside a sentence is not a code
         self.assertFalse(engine.wire.sees("FREE groq (openai/gpt-oss-120b)"))
 
