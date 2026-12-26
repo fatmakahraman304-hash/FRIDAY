@@ -339,8 +339,8 @@ def _recursive_update(target: dict, updates: dict) -> bool:
                         when = datetime.fromisoformat(was.replace("Z", "+00:00"))
                         if (when - datetime.now(timezone.utc)).total_seconds() < 3600:
                             entry["updated"] = (when + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    except ValueError:
-                        pass
+                    except ValueError as exc:
+                        _swallowed(exc)                 # an unreadable old stamp: this second's stays
                 target[key] = entry
                 changed = True
     return changed

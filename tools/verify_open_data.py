@@ -28,7 +28,7 @@ def main() -> int:
     bad = 0
     for url in ("https://api.gold-api.com/price/XAU", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=%5Bamenity=pharmacy%5D%20Gazima%C4%9Fusa"):     # the phone's page asks these itself: they must let it
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://fatmakahraman304-hash.github.io", "User-Agent": "Mozilla/5.0"}), timeout=30, context=tls.context())
+            r = urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://fatmakahraman304-hash.github.io", "User-Agent": "FridayPersonalMap/1.0 (https://github.com/fatmakahraman304-hash/FRIDAY)"}), timeout=30, context=tls.context())
             allowed = r.headers.get("Access-Control-Allow-Origin")
         except Exception as exc:
             allowed = f"{type(exc).__name__}: {exc}"
