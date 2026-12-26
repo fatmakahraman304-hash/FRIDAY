@@ -1,6 +1,7 @@
 """Trials of what the everyday tools have learned since: each through the tool itself, services by stand-in answers."""
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 
 from core.trials import need
@@ -291,3 +292,40 @@ def _habit_month(tmp):
         said = use("habits", {"action": "list"})
     need("son 10 günde 4 kez (%40), en uzun seri 3 gün" in said, f"ayın özeti yanlış: {said}")
     return True, "son günlerin yüzdesini ve en uzun seriyi söyledi"
+
+
+@trial("photo_touch")
+def _photo(tmp):
+    """A dull render gets its light, a crooked one its horizon, four go on one A3; the originals stay as they were."""
+    import numpy as np
+    from PIL import Image
+
+    from core import pdf_text
+    for i, c in enumerate(((90, 80, 70), (60, 90, 60), (70, 70, 120), (120, 90, 60))):
+        Image.new("RGB", (900, 600), c).save(tmp / f"r{i}.png")
+    before = (tmp / "r0.png").read_bytes()
+    with patch("plugins.file_to_device.roots", lambda: [tmp]):
+        said = use("photo_touch", {"action": "touch", "file": "r0.png", "exposure": 30, "straighten": 3, "ratio": "16:9"})
+        out = np.asarray(Image.open(tmp / "r0 rötuş.png"))
+        need("ufku düzeldi" in said and abs(out.shape[1] / out.shape[0] - 16 / 9) < .01 and out.min() > 80, f"rötuş yanlış: {said} {out.shape} {out.min()}")
+        need("4 resim A3" in use("photo_touch", {"action": "sheet", "files": [f"r{i}.png" for i in range(4)], "title": "Jüri", "names": ["Ön"]}) and pdf_text.count(tmp / "Jüri.pdf") == 1, "paftaya dizmedi")
+        need("neyini" in use("photo_touch", {"action": "touch", "file": "r1.png"}), "istenmeden değiştirdi")
+    need((tmp / "r0.png").read_bytes() == before, "asıl resmi değiştirdi")
+    return True, "renderi aydınlattı, ufkunu düzeltip kırptı, dördünü tek A3'e dizdi; aslı değişmedi"
+
+
+@trial("arch_schedule")
+def _schedule(tmp):
+    """The room, door and window lists and the quantities, from the plan the sheets are drawn from."""
+    from openpyxl import load_workbook
+
+    from plugins import architect as ar
+    folder = tmp / "Villa_1"
+    folder.mkdir()
+    (folder / "plan.json").write_text(json.dumps(ar.SAMPLE), encoding="utf-8")
+    with patch.object(ar, "project_dir", lambda _n="": folder):
+        said = use("architect", {"action": "schedule"})
+    need("10 kapı (4 tip), 23 pencere (1 tip)" in said and "11 mahal" in said, f"sayım yanlış: {said[:200]}")
+    book = load_workbook(next(folder.glob("Cizelgeler*.xlsx")))
+    need(book.sheetnames == ["Mahal listesi", "Kapı ve pencere", "Metraj"] and book["Kapı ve pencere"]["A2"].value == "K1", "Excel eksik")
+    return True, "kapı, pencere ve mahalleri çizimden saydı; metrajı Excel'e formülle yazdı"

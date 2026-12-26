@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-308 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+310 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -226,6 +226,7 @@
 
 ## R. Görsel üretme ve düzenleme
 - Sıfırdan resim, logo, düzenleme, indirme — `generate_image/new, generate_image/edit, generate_image/download`
+- Render ve fotoğraf rötuşu: ışık, renk, ufuk, kırpma, yazı; renderları tek paftaya dizme — `photo_touch/touch, photo_touch/sheet`
 - Gemini hesapları arasında geçiş (7 hesap) — `gemini_accounts/status`
 - Galeri ve görsel arama — `gallery/list, image_search`
 
@@ -270,6 +271,7 @@
 - Engelli rampası, gereken otopark, duvarın U değeri ve yalıtım kalınlığı, çatı, gün ışığı, havuz (rampa telefonda da) — `site_tools/ramp, site_tools/parking, site_tools/insulation, site_tools/roof, site_tools/daylight, site_tools/pool`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
+- Kapı-pencere listesi, mahal listesi ve ön metraj: çizimden sayılır, Excel'i formüllü — `architect/schedule`
 - Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma — `architect/accept`
 - Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme
 

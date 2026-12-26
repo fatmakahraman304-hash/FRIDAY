@@ -38,7 +38,7 @@ PLUGIN = {
         "gorunus, cati, alan, hepsi); blender aynı binayı Blender'da 3B kurar; from_blender son Blender binasının "
         "çizimlerini çıkarır; autocad DXF'i AutoCAD'de açar (kuruluysa DWG'ye de çevirir); check teknik kontrol "
         "(oda alanları, merdiven, baş yüksekliği, gün ışığı, koridor, ıslak hacim havalandırması); accept kullanıcı bir "
-        "kontrol notunu bilerek kabul edince ('koridor dar kalsın, bilerek yaptım') o notu bu projede susturur; areas alan hesabı; teach kullanıcının kuralını öğren "
+        "kontrol notunu bilerek kabul edince ('koridor dar kalsın, bilerek yaptım') o notu bu projede susturur; areas alan hesabı; schedule kapı-pencere listesi, mahal listesi ve ön metraj (Excel: 'kaç kapı var', 'mahal listesi çıkar', 'metrajını yap'); teach kullanıcının kuralını öğren "
         "('yatak odaları en az 12 m² olsun', 'benim tarzım…'); rules ofisin çizim standardı ve öğrenilen kurallar ('çizim kuralların ne', 'paftaları nasıl çiziyorsun'); acad AutoCAD komutu/yöntemi "
         "sorusu ('AutoCAD'de tarama nasıl yapılır'); list projeler; sample örnek proje çiz; status son durum; "
         "env bilgisayardaki mimarlık programlarını tarar ve raporlar (AutoCAD, Revit, SketchUp, ArchiCAD, Lumion, D5, "
@@ -52,7 +52,7 @@ PLUGIN = {
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "description": "design | edit | show | blender | from_blender | autocad | check | "
                                                     "accept | areas | teach | rules | acad | list | sample | status | env | "
-                                                    "open | versions | final | sketch | brief"},
+                                                    "open | versions | final | sketch | brief | schedule"},
         "app": {"type": "STRING", "description": "open: revit | archicad | sketchup | lumion | d5 | autocad | photoshop"},
         "path": {"type": "STRING", "description": "sketch/brief: the file (photo, scan, PDF, DXF of the parcel or a plan, KML / GeoJSON from TKGM, Word, Excel, text); empty = the "
                                                   "file dropped on FRIDAY's panel"},
@@ -1111,6 +1111,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "areas":
             from core import arch_drawings as ad
             return ad.area_text(ad.Building(plan))
+        if action == "schedule":
+            from core import arch_schedule as sc
+            counted = sc.read(plan)
+            path = sc.write_xlsx(counted, folder, int(plan.get("version") or 1))
+            text = sc.told(counted)
+            if player is not None and callable(getattr(player, "show_content", None)):
+                player.show_content("ÇİZELGELER", text)
+            return text + f"\nExcel: {path}"
         if action == "check":
             notes = critique(plan, folder)
             return ("Teknik kontrol:\n- " + "\n- ".join(notes)) if notes else "Teknik kontrolde sorun görülmedi."
