@@ -459,6 +459,7 @@ CATALOG = [
     ]),
     ("AD", "Telefon sayfası, pencereler ve ayarlar", [
         ("Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar", ["code:web/app.js:__file__"]),
+        ("Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa", ["code:web/facts.js:__file__"]),
         ("Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat", ["code:web/index.html:__file__"]),
         ("İnternet yokken telefon sayfası", ["code:web/sw.js:__file__"]),
         ("Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir", ["code:web/sw.js:__file__"]),
@@ -760,6 +761,7 @@ TRIED_BY = {
     "Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası": ["try:kept_apart"],
     "Bilgisayardaki tasarım programlarını tanıma": ["try:arch_programs"],
     "Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar": ["try:phone_tools"],
+    "Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa": ["try:phone_tools"],
     "Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat": ["try:phone_kinds", "try:phone_sheets"],
     "Telefonda su terazisi": ["try:phone_level"],
     "İnternet yokken telefon sayfası": ["try:phone_offline"],

@@ -22,7 +22,18 @@ def main() -> int:
         "yol": (lambda: _map_route.start({"origin": "Gazimağusa", "destination": "Girne", "stops": "Lefkoşa", "arrive": "10:00", "fuel_price": 45}), "gibi çık"),
         "hız": (lambda: network_check.speed_line(network_check._rate("down", 3), network_check._rate("up", 3)), "yükleme"),
     }
+    from core import tls
+    import urllib.request
     bad = 0
+    for url in ("https://api.gold-api.com/price/XAU", "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%3Bnode(1)%3Bout%3B"):     # the phone's page asks these itself: they must let it
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://fatmakahraman304-hash.github.io", "User-Agent": "Mozilla/5.0"}), timeout=30, context=tls.context())
+            allowed = r.headers.get("Access-Control-Allow-Origin")
+        except Exception as exc:
+            allowed = f"{type(exc).__name__}: {exc}"
+        ok = allowed in ("*", "https://fatmakahraman304-hash.github.io")
+        bad += not ok
+        print("OK  " if ok else "OLMADI", "telefondan:", url.split("/")[2], allowed, flush=True)
     for name, (ask, want) in asked.items():
         try:
             said = ask()

@@ -1072,9 +1072,11 @@ S.name = "FRIDAY";
     { name: 'notifications', description: 'Sayfa kapalıyken de bildirim almak: kullanıcıya Ayarlar\'daki "🔔 Bildirimleri aç" tuşuna basmasını söyler (tarayıcı izni bir dokunuş ister).',
       parameters: { type: 'OBJECT', properties: {} } },
     { name: 'weather', description: 'Hava durumu (gerçek veri): şu an, bugün, yarın ve önümüzdeki günler; sıcaklık, gökyüzü, yağış ihtimali. city boşsa bu cihazın konumu. "hava nasıl", "yarın yağmur yağacak mı", "Lefkoşa\'da hafta sonu hava".',
-      parameters: { type: 'OBJECT', properties: { city: { type: 'STRING' }, days: { type: 'NUMBER', description: '1-7, varsayılan 3' } } } },
-    { name: 'currency', description: 'Döviz kuru ve çevirme (Avrupa Merkez Bankası günlük kurları): "dolar kaç TL", "250 euro kaç lira". base, targets (virgülle), amount.',
-      parameters: { type: 'OBJECT', properties: { base: { type: 'STRING' }, targets: { type: 'STRING' }, amount: { type: 'NUMBER' } }, required: ['base'] } },
+      parameters: { type: 'OBJECT', properties: { city: { type: 'STRING' }, days: { type: 'NUMBER', description: '1-7, varsayılan 3' }, time: { type: 'STRING', description: 'yalnız belli bir an sorulursa, söylendiği gibi: "yarın öğlen", "cuma saat 15"' }, work: { type: 'STRING', description: 'dışarıdaki iş için uygun saatler: beton | boya | vinç | çatı | ölçü' } } } },
+    { name: 'nearby', description: 'En yakın yerler (OpenStreetMap, gerçek veri): "yakınımda eczane", "şantiyenin yanında nalbur", "en yakın benzinci, ATM, market, otopark". city boşsa bu cihazın konumu.',
+      parameters: { type: 'OBJECT', properties: { what: { type: 'STRING', description: 'eczane, benzin, nalbur, ATM, market, hastane, otopark, kafe, baskı …' }, city: { type: 'STRING', description: 'neresinin çevresi; boş = bulunduğu yer' } }, required: ['what'] } },
+    { name: 'currency', description: 'Döviz kuru ve çevirme (Avrupa Merkez Bankası günlük kurları): "dolar kaç TL", "250 euro kaç lira"; altın ve gümüş ("gram altın", "3 çeyrek": base=çeyrek altın, amount=3). base, targets (virgülle), amount. "Dolar bu ay ne kadar arttı" → since=ay. Yatırım tavsiyesi verme.',
+      parameters: { type: 'OBJECT', properties: { base: { type: 'STRING' }, targets: { type: 'STRING' }, amount: { type: 'NUMBER' }, since: { type: 'STRING', description: 'ne kadar değişti: hafta | ay | 3 ay | yıl | bir tarih' } }, required: ['base'] } },
     { name: 'coffee_fortune', description: 'Kahve falı (eğlence): fal ekranını açar; kullanıcı fincanın fotoğrafını çekince falı okur. "falıma bak", "kahve falı".',
       parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'kullanıcının merak ettiği konu (aşk, iş …)' } } } },
     { name: 'projector', description: 'HY320 veya Android TV projeksiyon kontrolü. Ana sohbetten açma/kapatma, uygulama, ses ve arama komutlarında projector aracını hemen çağır. Projeksiyonda Chrome aç → op=app arg=chrome; YouTube aç → op=app arg=youtube; sesi aç → op=key arg=volume_up; sesi kıs → op=key arg=volume_down; YouTube ara → op=search arg=aranacak metin where=youtube; Chrome\'da ara → op=search arg=aranacak metin where=chrome. Kayıtlı yerel bağlantı varsa GitHub kullanmadan, FRIDAY arayüzünde kalıp şifreli HTTPS köprüsünden gönderilir; işlem sonucunu kontrol et. Desteklenen: app, key, search, url, type. "YouTube\'da X aç / çal / oynat" gibi istekler TEK adımdır: op=search arg=X where=youtube (do kullanma). Gerçekten çok adımlı iş ("Netflix\'te X dizisinin 3. bölümünü aç", "ayarlardan parlaklığı düşür") için op=do; do başarısız olursa search/app/key ile basit yoldan dene, arg=kullanıcının sözleri — laptoptaki FRIDAY projeksiyonun ekranına bakıp kumandayı kendisi kullanır. Projeksiyonu ağda bulmak için op=find; eşleştirme kodu için op=pair arg=6 haneli kod; çok adımlı işi durdurmak için op=stop. Desteklenmeyen look/wifi için yapılmış gibi söyleme. Kumanda ekranı için open: true.',
@@ -1269,6 +1271,7 @@ S.name = "FRIDAY";
       }
       case 'weather': return await weatherTool(a);
       case 'currency': return await currencyTool(a);
+      case 'nearby': return await nearbyTool(a);
       case 'notifications': {
         if ('Notification' in window && Notification.permission === 'granted' && J(localStorage.getItem('friday_push_key'), '')) return 'Bildirimler bu cihazda zaten açık.';
         openSetup(); return 'Ayarlar açıldı: kullanıcı "🔔 Bildirimleri aç" tuşuna bassın (izin bir dokunuş ister). Bunu ona söyle.';
@@ -1643,8 +1646,36 @@ S.name = "FRIDAY";
     if (!js || !js.current || !Number.isFinite(js.current.temperature_2m)) throw new Error('site şu anki sıcaklığı göndermedi');
     return { js, place };
   }
+  // web/facts.js: the hours of a day, what may be done outside in them, gold, how a rate moved, what is near
+  const Facts = window.FridayFacts, todayUtc = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  async function spot(city) {
+    if (!city) { const c = await here(); return { lat: c.latitude, lon: c.longitude, place: 'Bulunduğun yer' }; }
+    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=' + encodeURIComponent(city))).json(), r = g.results?.[0];
+    if (!r) throw new Error(`'${city}' bulunamadı`);
+    return { lat: r.latitude, lon: r.longitude, place: [r.name, r.country].filter(Boolean).join(', ') };
+  }
+  async function hoursTool(a, day, span, job) {
+    const { lat, lon, place } = await spot(String(a.city || '').trim());
+    const js = await (await fetch('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: lat, longitude: lon, timezone: 'auto', forecast_days: 7, hourly: Facts.FIELDS }))).json();
+    if (!Array.isArray(js?.hourly?.time)) throw new Error('site saatleri göndermedi');
+    return job ? Facts.work(js, place, job, new Date().getHours(), todayUtc()) : Facts.told(js, place, day, span, todayUtc(), WMO);
+  }
+  async function nearbyTool(a) {
+    try {
+      const kind = Facts.kindOf(a.what); if (!kind) return 'Neyi arayayım? Örneğin: ' + Object.values(Facts.KINDS).slice(0, 12).map(k => k[0]).join(', ') + '.';
+      const { lat, lon, place } = await spot(String(a.city || '').trim()); let found = [];
+      for (const reach of [3, 15]) {
+        const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: Facts.query(kind, lat, lon, reach) }) });
+        if (!r.ok) throw new Error('harita servisi meşgul, biraz sonra yeniden dene');
+        found = Facts.around(await r.json(), kind, lat, lon); if (found.length) break;
+      }
+      return found.length ? Source.outside('map', Facts.aroundTold(kind, found, place)) : Facts.aroundTold(kind, found, place);
+    } catch (e) { return 'Yakındaki yerlere bakılamadı: ' + (e.message || e); }
+  }
   async function weatherTool(a) {
     try {
+      const job = Facts.jobOf(a.work), [day, span] = Facts.asked(a.time, todayUtc());
+      if (job || span || (day !== null && (day - todayUtc()) / 864e5 > 1)) return await hoursTool(a, day, span, job);
       const { js, place } = await weatherData(String(a.city || '').trim());
       const c = js.current || {}, d = js.daily || {}, n = Math.max(1, Math.min(7, +a.days || 3));
       const days = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -1658,10 +1689,21 @@ S.name = "FRIDAY";
   const curCode = w => { const s = Say.fold(w); const k = Object.keys(CUR).find(x => Say.fold(x) === s) || Object.keys(CUR).find(x => Say.alike(s, x)); return k ? CUR[k] : String(w || '').trim().toUpperCase().slice(0, 3); };
   async function currencyTool(a) {
     try {
-      if (/altin|gumus/.test(Say.fold(`${a.base} ${a.targets}`))) return 'Altın ve gümüş bu kaynakta yok (yalnız para birimleri). Güncel fiyat için internette ara; tahmin etme.';
+      if (Facts.metalOf(a.base)) {
+        const to = Facts.metalOf(a.targets) || !a.targets ? 'TRY' : curCode(String(a.targets).split(',')[0]), g = await (await fetch('https://api.gold-api.com/price/' + Facts.metalOf(a.base))).json();
+        if (!(g.price > 1)) throw new Error('altın fiyatı gelmedi');
+        const rate = to === 'USD' ? 1 : (await (await fetch(`https://api.frankfurter.dev/v1/latest?base=USD&symbols=${encodeURIComponent(to)}`)).json()).rates[to];
+        return Facts.metal(String(a.base), +a.amount || 1, to, g.price, rate);
+      }
+      if (Facts.metalOf(a.targets)) return 'Altını hangi paraya çevireyim? base=altın, targets=TRY olarak yeniden sor.';
       const b = curCode(a.base || 'USD'), amt = +a.amount || 1;
       const said = String(a.targets || 'TRY').split(/\s*(?:,|;|\/|\sve\s)\s*/).filter(Boolean).map(curCode).filter(t => t && t !== b);
       const tg = said.length ? said : [b === 'TRY' ? 'USD' : 'TRY'];
+      if (a.since) {
+        const first = Facts.since(a.since, todayUtc()); if (!first) return 'Hangi süre için? hafta, ay, yıl ya da bir tarih.';
+        const w = await fetch(`https://api.frankfurter.dev/v1/${first}..${Facts.iso(todayUtc())}?base=${encodeURIComponent(b)}&symbols=${encodeURIComponent(tg[0])}`);
+        return Facts.moved(w.ok ? await w.json() : {}, b, tg[0]);
+      }
       const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(b)}&symbols=${encodeURIComponent(tg.join(','))}&amount=${amt}`), js = r.ok ? await r.json() : {};
       if (!js.rates || !Object.keys(js.rates).length) return 'Kur bulunamadı (bu para birimi desteklenmiyor olabilir).';
       const say = v => v.toLocaleString('tr-TR', { maximumFractionDigits: v >= 1 ? 2 : 4 });

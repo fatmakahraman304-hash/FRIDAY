@@ -80,8 +80,10 @@ def _answers(cloud: Cloud):
     days = [_now(-24 * n)[:10] for n in range(3)]
     return (("https://api.github.com/**", reply(gist)), ("https://generativelanguage.googleapis.com/**", reply(model)),
             ("https://geocoding-api.open-meteo.com/**", reply({"results": [{"name": "Lefkoşa", "latitude": 35.18, "longitude": 33.36, "country": "Kıbrıs"}]})),
-            ("https://api.open-meteo.com/**", reply({"current": {"temperature_2m": 11, "apparent_temperature": 9, "weather_code": 3, "wind_speed_10m": 12, "relative_humidity_2m": 60},
+            ("https://api.open-meteo.com/**", reply(lambda req: _hourly() if "hourly=" in req.url else {"current": {"temperature_2m": 11, "apparent_temperature": 9, "weather_code": 3, "wind_speed_10m": 12, "relative_humidity_2m": 60},
                                                      "daily": {"time": days, "temperature_2m_max": [12] * 3, "temperature_2m_min": [5] * 3, "weather_code": [3] * 3, "precipitation_probability_max": [20] * 3}})),
+            ("https://api.gold-api.com/**", reply({"price": 3110.34768})),
+            ("https://overpass-api.de/**", reply({"elements": [{"type": "node", "id": 1, "lat": 35.182, "lon": 33.361, "tags": {"name": "Merkez Eczanesi", "phone": "0392"}}]})),
             ("https://api.frankfurter.dev/**", reply({"amount": 100, "base": "USD", "date": days[0], "rates": {"TRY": 4321.5}})),
             ("https://api.openverse.org/**", reply({"results": [{"title": "Taş ev", "url": "https://img.test/1.png", "thumbnail": "https://img.test/1.png", "foreign_landing_url": "https://ornek.test", "creator": "x", "license": "by"}]})),
             ("https://img.test/**", lambda r: r.fulfill(status=200, headers={**cors, "Content-Type": "image/png"}, body=__import__("base64").b64decode(PIXEL))),
@@ -93,6 +95,11 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *_a):
         pass
+
+
+def _hourly():
+    from core.trials.more import _sky
+    return _sky()
 
 
 @contextlib.contextmanager
@@ -180,7 +187,9 @@ ASKS = [
     ("todo", {"action": "clear"}, "1 madde silindi."),
     ("guard", {"on": "hayır"}, "kapalı"), ("deadlines", {"action": "add", "name": "Villa", "date": "15 Ocak"}, "15 Ocak"), ("deadlines", {"action": "done", "name": "villayı"}, "Villa"),
     ("survey", {"action": "add", "room": "Mutfak", "project": "Ev", "width": "320 cm", "length": "4,10", "height": "iki metre seksen"}, "3,2 × 4,1"), ("survey", {"action": "remove", "room": "Mutfak"}, "silindi"),
-    ("currency", {"base": "gram altın"}, "Altın ve gümüş bu kaynakta yok"),
+    ("currency", {"base": "gram altın"}, "gram altın ≈"), ("currency", {"base": "dolar", "since": "ay"}, "kur bulunamadı"), ("nearby", {"what": "eczane", "city": "Lefkoşa"}, "Merkez Eczanesi"),
+    ("nearby", {"what": "uzay üssü"}, "Neyi arayayım"), ("weather", {"city": "Lefkoşa", "time": "yarın öğlen"}, "Yarın 11:00–14:00"), ("weather", {"city": "Lefkoşa", "work": "beton"}, "beton dökümü"),
+    ("site_tools", {"action": "ramp", "rise": 0.45}, "6,3 m rampa"),
     ("protocol", {"action": "list"}, "sabah"), ("protocol", {"action": "run", "name": "çalışma"}, ""), ("gallery", {"action": "list"}, "taş duvarlı"), ("gallery", {"action": "show", "query": "taş"}, "Ekranda"),
     ("gallery", {"action": "send", "query": "taş", "device": "tv"}, "gönderildi"), ("place", {"action": "save", "name": "araba"}, "kaydedildi"), ("place", {"action": "list"}, "araba"),
     ("place", {"action": "find", "name": "arabayı"}, "haritada"), ("place", {"action": "forget", "name": "araba"}, "silindi"),
