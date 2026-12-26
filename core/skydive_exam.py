@@ -46,7 +46,7 @@ b.onclick=()=>{s.malzeme=m;q("secilen").textContent="Seçilen: "+m;q("sonuc").in
 q("salon").onpointerdown=e=>{drag=1;e.preventDefault()};document.addEventListener("pointerup",e=>{const r=q("zemin").getBoundingClientRect();
 if(drag&&e.clientX>r.x&&e.clientX<r.right&&e.clientY>r.y&&e.clientY<r.bottom){s.drop=1;q("zemin").textContent="Salon burada"}drag=0;tell()});
 {const c=q("cizim"),g=c.getContext("2d");let on=0,p=[];c.onpointerdown=e=>{on=1;p=[[e.offsetX,e.offsetY]];g.beginPath();g.moveTo(e.offsetX,e.offsetY);c.setPointerCapture(e.pointerId)};
-c.onpointermove=e=>{if(on){p.push([e.offsetX,e.offsetY]);g.lineTo(e.offsetX,e.offsetY);g.stroke()}};c.onpointerup=()=>{on=0;(s.strokes=s.strokes||[]).push(p.filter((_,i)=>i%4==0||i==p.length-1));tell()}}
+c.onpointermove=e=>{if(on){p.push([e.offsetX,e.offsetY]);g.lineTo(e.offsetX,e.offsetY);g.stroke()}};c.onpointerup=()=>{on=0;(s.strokes=s.strokes||[]).push(p.filter((_,i)=>i%2==0||i==p.length-1));tell()}}
 setInterval(()=>fetch("/beat").then(r=>r.text()).then(t=>{if(t=="top")scrollTo(0,0);if(t=="close")close();tell()}).catch(()=>{}),250);tell()</script></html>"""
 
 

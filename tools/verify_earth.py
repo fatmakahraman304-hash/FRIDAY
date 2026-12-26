@@ -60,7 +60,7 @@ def main():
     def js(source):
         answer = []
         panel.view.page().runJavaScript(source, answer.append)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30          # a runner draws the globe without a graphics card
         while not answer and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(.01)
@@ -99,8 +99,7 @@ def main():
             import io
             from PIL import Image
             b = io.BytesIO()
-            panel.grab().save(str(out / "w.png"))
-            Image.open(out / "w.png").convert("RGB").resize((760, 515)).save(b, "JPEG", quality=62)
+            Image.open(io.BytesIO(data)).convert("RGB").resize((760, 515)).save(b, "JPEG", quality=62)
             print("PICTURE", name, base64.b64encode(b.getvalue()).decode())
         image = QImage.fromData(data).convertToFormat(QImage.Format.Format_RGBA8888)
         bits = image.bits(); bits.setsize(image.sizeInBytes())

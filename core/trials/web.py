@@ -309,7 +309,7 @@ def _map(_tmp):
             got.append(("map", on))
     with server(answer) as (url, _seen), patch.dict("os.environ", {"FRIDAY_GEOCODER_URL": url + "/search", "FRIDAY_ROUTER_URL": url}):
         use("normal_map", {"action": "open"}, W())
-        use("normal_map", {"place": "Ankara"}, W())
+        use("normal_map", {"action": "place", "place": "Ankara"}, W())
         need(_until(lambda: len(got) == 2), "yer bulunmadı")
         said = use("normal_map", {"action": "route", "origin": "Ankara", "destination": "Istanbul"}, W())
         need(len(got) == 3, "yol çizilmedi")
