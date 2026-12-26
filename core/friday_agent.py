@@ -569,10 +569,14 @@ class Workspace:
 
 # ── brains ───────────────────────────────────────────────────────────────────
 
+# Said on every request: servers behind Cloudflare (Groq is one) turn a nameless Python-urllib away with 403 even when the key is right.
+AGENT_NAME = "FRIDAY-Kod-Ajani/1.0"
+
+
 def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET",
-                                 headers={"Content-Type": "application/json", **headers})
+                                 headers={"Content-Type": "application/json", "User-Agent": AGENT_NAME, **headers})
     ctx = None
     try:
         from core import tls
@@ -714,8 +718,10 @@ class OpenAIBrain:
             if self.name.startswith(("NVIDIA", "FREE ")):
                 # Ham sağlayıcı hatasını veya özel kimlik bilgilerini günlüğe yazma.
                 code = re.match(r"^([1-5][0-9]{2})\b", str(exc))
+                said = str(exc).lower()
+                why = " (sunucu programı tanımadı)" if "error code: 1010" in said else " (ağ reddedildi)" if "network settings" in said else ""
                 raise BrainError(self.name + " API " + (
-                    code.group(1) if code else "bağlantı hatası")) from None
+                    code.group(1) + why if code else "bağlantı hatası")) from None
             raise
         if js.get("error"):
             raise BrainError("Sağlayıcı API hatası" if self.name.startswith("FREE ")

@@ -334,7 +334,10 @@ def _phone_weak(tmp):
             gone.set()
             time.sleep(0.3)
             mode["now"] = "ok"
-            whole = opened(wait=True)
+            for _ in range(3):                                            # a slow computer may show the page that is here once more while the new one is still coming down
+                whole = opened(wait=True)
+                if whole[0] == "bbb":
+                    break
             ctx.close()
     finally:
         gone.set()

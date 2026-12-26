@@ -4,10 +4,11 @@ name: FRIDAY gerçek Windows testi (bütün testler + gerçek Blender)
 # it (setup.py), real Blender 5.3, the window opened and closed, then ALL of FRIDAY's tests — the Blender
 # ones included, among them the user's own sentence "Blender'da havuzlu iki katlı modern villa yap" going the
 # whole way from request to plan to scene. The renders are attached to the run.
+#
+# One computer needed 37 minutes for the tests, so they are shared out over several that work at the same time
+# (tests/run_parts.py: every test is in exactly one part). All parts must be green.
 on:
-  workflow_call:        # release-sign.yml runs this on the exact commit it signs
-  push:
-    branches: [main]
+  workflow_call:        # release-sign.yml runs this on the exact commit it signs, for every push to main
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
@@ -17,8 +18,13 @@ permissions:
 
 jobs:
   windows:
+    name: bölüm ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
       QT_QPA_PLATFORM: offscreen
@@ -55,6 +61,7 @@ jobs:
           "FRIDAY_BLENDER_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: FRIDAY penceresi açılıyor ve düzgün kapanıyor
+        if: matrix.part == 1
         shell: pwsh
         env:
           QT_QPA_PLATFORM: windows
@@ -78,19 +85,19 @@ jobs:
             if (-not $process.HasExited) { $process.Kill($true) }
             Get-Content "$env:RUNNER_TEMP/friday-error.log" -Tail 30
           }
-      - name: Bütün testler, gerçek Blender ile (Windows)
+      - name: Testlerin bu bölümü, gerçek Blender ile (Windows)
         env:
           BLENDER_RENDER_DIR: ${{ runner.temp }}\renders
         run: |
-          .\.venv\Scripts\python.exe -m unittest discover -s tests -t . 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\tests.log"
+          .\.venv\Scripts\python.exe tests/run_parts.py --part ${{ matrix.part }} --of ${{ strategy.job-total }} 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\tests.log"
           $code = $LASTEXITCODE
-          Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern "^(FAIL|ERROR):|^Ran |^OK|^FAILED" | ForEach-Object { $_.Line }
+          Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern "^(FAIL|ERROR):|^Ran |^OK|^FAILED|^Part |^  TIME " | ForEach-Object { $_.Line }
           exit $code
       - name: Villa görüntüleri ve test günlüğü
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-sonuclar
+          name: windows-sonuclar-${{ matrix.part }}
           path: |
             ${{ runner.temp }}\renders
             ${{ runner.temp }}\tests.log

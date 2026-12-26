@@ -24,13 +24,14 @@ def sse(*events, done=False):
 
 class Server:
     def __init__(self, case, *replies, delay=0.0):
-        self.bodies, self.paths, replies = [], [], list(replies)
+        self.bodies, self.paths, self.agents, replies = [], [], [], list(replies)
         me = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 me.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
                 me.paths.append(self.path)
+                me.agents.append(self.headers.get("User-Agent"))
                 reply = replies.pop(0)
                 code, kind, text = reply if isinstance(reply, tuple) else (200, "text/event-stream", reply)
                 self.send_response(code)
@@ -128,6 +129,36 @@ class Streams(Desk):
         s, _server = self.through(lambda a, u: a.OpenAIBrain(u, "k", "m", "yerel"), sse({"choices": [{"delta": {"content": "yarım"}}]}), delay=0.2)
         self.assertEqual([i["kind"] for i in s.items], ["user", "end", "error"])
         self.assertIn("drop", [k for k, _d in self.events])
+
+    def test_every_request_says_who_asks_and_a_closed_model_goes_to_the_back(self):
+        """A nameless Python-urllib is turned away with 403 by servers behind Cloudflare."""
+        ok = sse({"choices": [{"delta": {"content": "Oldu."}, "finish_reason": "stop"}]}, done=True)
+        server = Server(self, (403, "text/plain", "error code: 1010"), (404, "application/json", '{"error": {"code": 404}}'), ok)
+        s = self.session()
+        s._brains = lambda: [s._agent.OpenAIBrain(server.url, "gizli", m, "FREE groq") for m in ("a", "b", "c")]
+        self.talk(s, "yaz")
+        self.assertEqual(server.agents, [friday_agent.AGENT_NAME] * 3)
+        self.assertEqual(self.last(s, "assistant")["text"], "Oldu.")
+        self.assertEqual([b.name for b in s._pool()], ["FREE groq (c)", "FREE groq (a)", "FREE groq (b)"])
+        said = " ".join(i["text"] for i in s.items if i["kind"] == "notice")
+        self.assertIn("(403)", said)
+        self.assertIn("hesabına kapalı", said)
+        with self.assertRaises(friday_agent.BrainError):                          # the plain way too
+            other = Server(self, (403, "text/plain", "x"))
+            try:
+                friday_agent._http_json(other.url, {}, {})
+            finally:
+                self.assertEqual(other.agents, [friday_agent.AGENT_NAME])
+
+    def test_why_a_model_did_not_answer_in_plain_words(self):
+        for said, word in (('503 {\n "error": {"code": 503}}', "yoğun"), ("404 {}", "kapalı"), ("429 quota", "sınırı"), ("FREE groq (a) API 403", "reddetti"),
+                           ("FREE freellmapi (auto) API bağlantı hatası", "FreeLLMAPI"), ("The read operation timed out", "süresinde")):
+            why, rest = engine.wire.trouble(said)
+            self.assertIn(word, why)
+            self.assertNotIn("{", why)
+            self.assertGreater(rest, 0)
+        self.assertEqual(engine.wire.trouble("model qwen 404 biçimsiz yanıt")[1], 0)      # a number inside a sentence is not a code
+        self.assertFalse(engine.wire.sees("FREE groq (openai/gpt-oss-120b)"))
 
     def test_a_server_that_cannot_stream(self):
         whole = (200, "application/json", json.dumps({"choices": [{"message": {"content": "Bütün."}}]}))

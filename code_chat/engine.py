@@ -254,6 +254,16 @@ def _workspace(agent, folder: Path):
     return ChatWorkspace()
 
 
+def wake_freellmapi(wait: float = 0.0) -> str:
+    """FreeLLMAPI is a program on this computer: when it is closed, FRIDAY opens it."""
+    from core import free_models
+    try:
+        return free_models.start_freellmapi(wait)
+    except Exception as exc:                                 # noqa: BLE001 - the other models go on without it
+        _swallowed(exc)
+        return "açılamadı"
+
+
 class Session:
     """One conversation about one folder."""
 
@@ -702,9 +712,14 @@ class Session:
                         raise Stopped from None
                     continue
                 if not pool:
-                    raise RuntimeError(f"Hiçbir model yanıt vermedi. Son denenen: {brain.name} ({str(exc)[:200]})") from None
+                    raise RuntimeError(f"Hiçbir model yanıt vermedi. Son denenen: {brain.name}: {wire.trouble(exc)[0]}") from None
+                why, rest = wire.trouble(exc)
+                if rest and "429" not in str(exc):          # so the next message does not wait for it again
+                    self.usage.rest(brain.name, why, rest)
+                if "freellmapi" in brain.name:
+                    threading.Thread(target=wake_freellmapi, daemon=True, name="freellmapi").start()
                 old, brain, waited = brain, pool.pop(0), False
-                self._item("notice", text=f"{old.name} yanıt vermedi ({str(exc)[:90]}). {brain.name} ile sürüyor.")
+                self._item("notice", text=f"{old.name} yanıt vermedi: {why}. {brain.name} ile sürüyor.")
                 continue
             self._last_brain = brain.name
             self._count(brain, said, calls)
