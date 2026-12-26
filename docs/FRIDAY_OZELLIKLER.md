@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-290 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+295 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -114,9 +114,11 @@
 
 ## J. Hatırlatıcılar ve rutinler
 - Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
+- Sayacı duraklatma, sürdürme, uzatma; kronometrede tur — `timers/pause, timers/resume, timers/extend, timers/watch_lap`
 - Resmî tatil, bayram ve iş günü hesabı (Türkiye ve KKTC) — `calendar_days/when, calendar_days/list, calendar_days/count, calendar_days/add`
 - Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün — `special_days/add, special_days/list, special_days/remove`
 - Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda) — `expenses/add, expenses/summary, expenses/list, expenses/remove, expenses/limit, expenses/excel`
+- Her ay gelen gideri (kira, abonelik) günü gelince kendisi yazma; geçen ayla karşılaştırma — `expenses/monthly`
 - Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
 - Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı — `habits/add, habits/done, habits/undo, habits/list, habits/remove`
 - Tek seferlik hatırlatma — `reminder`
@@ -125,6 +127,7 @@
 - Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
+- Hava saat saat ('yarın öğlen'); beton, boya, vinç ve çatı için uygun gün ve saatler — `weather_report`
 - Sabah özeti, hava durumu, haber — `weather_report, day_report, web_search`
 - Yokken olanlar raporu — `while_away/report`
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
@@ -289,6 +292,7 @@
 ## Z. Sistem izleme, sağlık ve güvenlik
 - CPU / RAM / GPU / disk / pil — `system_status, laptop_battery/status`
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
+- İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
@@ -314,6 +318,7 @@
 ## AB. Diğer araçlar
 - Uçuş arama — `flight_finder`
 - Döviz — `currency`
+- Gram altın, çeyrek, gümüş; bir kurun haftada, ayda, yılda ne kadar değiştiği — `currency`
 - Oyun güncelleme — `game_updater/update`
 - Wake-on-LAN — `wake_lan/wake`
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`

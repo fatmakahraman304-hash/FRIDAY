@@ -34,8 +34,10 @@ def load() -> dict:
     from core import statefile
     must = statefile.Must
     data = statefile.read(_path(), {}, {"items": [{"id": must(""), "day": must(""), "kurus": must(0), "currency": "TRY", "what": "", "category": "Diğer", "project": ""}],
-                                        "limits": {"*": 0}})
-    return {"items": [i for i in data["items"] if re.fullmatch(r"\d{4}-\d\d-\d\d", i["day"])], "limits": data["limits"]}
+                                        "limits": {"*": 0},
+                                        "monthly": [{"what": must(""), "kurus": must(0), "dom": must(1), "last": must(""), "currency": "TRY", "category": "Diğer", "project": ""}]})
+    return {"items": [i for i in data["items"] if re.fullmatch(r"\d{4}-\d\d-\d\d", i["day"])], "limits": data["limits"],
+            "monthly": [m for m in data["monthly"] if 1 <= m["dom"] <= 31 and re.fullmatch(r"\d{4}-\d\d", m["last"])]}
 
 
 def _save(data: dict) -> None:
@@ -118,6 +120,63 @@ def remove(item_id: str) -> None:
         data = load()
         data["items"] = [i for i in data["items"] if i.get("id") != item_id]
         _save(data)
+
+
+def _month_after(month: str) -> str:
+    y, m = int(month[:4]), int(month[5:])
+    return f"{y + m // 12}-{m % 12 + 1:02d}"
+
+
+def set_monthly(what: str, amount: int | None, category: str = "", project: str = "", dom: int = 1, currency: str = "TRY", today: date | None = None) -> bool:
+    """Rent, a subscription: written down by itself on its day every month. amount None ends it; False when there was none."""
+    today = today or date.today()
+    with _lock:
+        data = load()
+        old = next((m for m in data["monthly"] if fold(m["what"]) == fold(what)), None)
+        if amount is None:
+            if old is None:
+                return False
+            data["monthly"].remove(old)
+        else:
+            # from its next day on: what was already paid this month is the user's to say
+            this = today.isoformat()[:7]
+            last = old["last"] if old else this if today.day > dom else f"{today.year - (today.month == 1)}-{(today.month - 2) % 12 + 1:02d}"
+            new = {"what": what[:120], "kurus": amount, "currency": currency, "category": category[:40] or "Diğer", "project": project[:60], "dom": dom, "last": last}
+            data["monthly"] = [m for m in data["monthly"] if m is not old] + [new]
+        _save(data)
+    return True
+
+
+def settle(today: date | None = None) -> int:
+    """Write down the monthly ones whose day has come since the last look."""
+    import calendar
+    today, n = today or date.today(), 0
+    with _lock:
+        data = load()
+        for m in data["monthly"]:
+            month = _month_after(m["last"])
+            while month <= today.isoformat()[:7]:
+                y, mo = int(month[:4]), int(month[5:])
+                day = date(y, mo, min(m["dom"], calendar.monthrange(y, mo)[1]))
+                if day > today:
+                    break
+                data["items"].append({"id": uuid.uuid4().hex[:8], "day": day.isoformat(), **{k: m[k] for k in ("kurus", "currency", "what", "category", "project")}})
+                m["last"], month, n = month, _month_after(month), n + 1
+        if n:
+            _save(data)
+    return n
+
+
+def against_last_month(items: list[dict], today: date | None = None) -> str:
+    """This month so far beside last month up to the same day, in lira; "" when last month has nothing."""
+    today = today or date.today()
+    before = f"{today.year - (today.month == 1)}-{(today.month - 2) % 12 + 1:02d}"
+    now = totals([i for i in items if i["day"][:7] == today.isoformat()[:7]]).get("TRY", 0)
+    then = totals([i for i in items if i["day"][:7] == before and int(i["day"][8:]) <= today.day]).get("TRY", 0)
+    if not then:
+        return ""
+    change = round((now / then - 1) * 100)
+    return f"Geçen ayın bu gününe göre {'aynı' if not change else f'%{abs(change)} ' + ('fazla' if change > 0 else 'az')} ({tl(then)})."
 
 
 def set_limit(amount: int | None, category: str = "") -> None:

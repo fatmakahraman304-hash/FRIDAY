@@ -141,9 +141,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             spoken += " Görev listesine ulaşılamadı."
         if issues:
             full += "\n\nKAYNAK DURUMU\n" + "\n".join(issues)
-            spoken += " " + " ".join(issues)
         full += "\n\nTAKVİM\nTakvim etkinlikleri bu raporda kontrol edilmedi."
-        spoken += " Takvim etkinlikleri bu raporda kontrol edilmedi."
         work = journal.summary(date.today(), date.today())
         if not work.startswith("No work"):
             full += "\n\nFRIDAY BUGÜN\n" + work

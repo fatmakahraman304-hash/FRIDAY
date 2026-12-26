@@ -29,7 +29,13 @@ def weather_action(
         msg = open_data.air(city=city)
         _log(msg.splitlines()[0], player)
         return msg
-    msg = open_data.weather(city=city, days=days)
+    from core import hours
+    job = hours.job_of(str(parameters.get("work") or ""))
+    day, span = hours.asked(when)
+    if job or span or (day and when not in ("today", "bugün", "bugun")):
+        msg = open_data.weather_hours(city, day, span, job)
+    else:
+        msg = open_data.weather(city=city, days=days)
     if msg.startswith("Hava durumu alınamadı"):
         try:
             webbrowser.open(f"https://www.google.com/search?q={quote_plus(f'weather in {city} {when}')}")
@@ -56,7 +62,8 @@ def _log(message: str, player=None) -> None:
 TOOL = {
     "name": "weather_report",
     "description": "Hava durumu: şu anki sıcaklık ve gökyüzü, önümüzdeki günlerin en düşük/en yüksek "
-                   "sıcaklığı ve yağış ihtimali (gerçek veri). time: today | tomorrow | week. "
+                   "sıcaklığı ve yağış ihtimali (gerçek veri). time: today | tomorrow | week ya da söylenen an ('yarın öğlen', 'cuma saat 15:00'): o saatler. "
+                   "Dışarıda iş ('ne zaman beton dökebilirim', 'boya için hava uygun mu', 'vinç çalışır mı') → work=beton | boya | vinç | çatı | ölçü: uygun günler ve saatler. "
                    "'Hava kalitesi nasıl', 'toz var mı', 'UV kaç' → air=true.",
     "parameters": {
         "type": "OBJECT",
@@ -65,7 +72,8 @@ TOOL = {
                 "type": "STRING",
                 "description": "City name"
             },
-            "time": {"type": "STRING", "description": "today | tomorrow | week"},
+            "time": {"type": "STRING", "description": "today | tomorrow | week | söylendiği gibi: 'yarın öğlen', 'cuma 15:00'"},
+            "work": {"type": "STRING", "description": "Dışarıdaki iş: beton | boya | vinç | çatı | ölçü"},
             "air": {"type": "BOOLEAN", "description": "Hava durumu yerine hava kalitesi, çöl tozu ve UV"}
         },
         "required": [
