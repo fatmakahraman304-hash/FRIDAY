@@ -112,7 +112,10 @@ class GlobeApart(unittest.TestCase):
         self.assertTrue(wait(lambda: panel._loaded))
         first = panel.view._proc
         with mock.patch.object(globe_view, "SILENT", 4):
-            psutil.Process(first.proc.pid).suspend()
+            # In a Windows .venv python.exe only starts the real one: stopping it alone left the globe answering.
+            page = psutil.Process(first.proc.pid)
+            for one in [page, *page.children(recursive=True)]:
+                one.suspend()
             self.assertTrue(wait(lambda: panel.view._proc is not None and panel.view._proc is not first and panel._loaded, 60))
         self.assertEqual(panel._deaths, 1)
 
