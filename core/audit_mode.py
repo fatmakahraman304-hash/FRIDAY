@@ -284,10 +284,10 @@ def _close_window(hwnd: int) -> None:
 def snapshot() -> dict:
     try:
         import psutil
-        pids = set(psutil.pids())
+        pids = {p.pid: p.info.get("create_time") for p in psutil.process_iter(["create_time"])}
     except Exception as e:
         _swallowed(e)
-        pids = set()
+        pids = {}
     with _lock:
         _log.clear()
     return {"t": time.time(), "pids": pids, "hwnds": set(_windows())}
@@ -325,7 +325,7 @@ def tidy(snap: dict, wait: float = 4.0) -> dict:
     """Close what the audit opened. Returns one report row."""
     closed, failed = [], []
     start = float(snap.get("t") or time.time())
-    before = set(snap.get("pids") or ())
+    before = dict(snap.get("pids") or {})               # number -> when it was born: Windows gives a number out again
     # 1. FRIDAY's windows in the owner's Chrome
     _close_bridge_windows()
     # 2. FRIDAY's panels, except the audit page itself
@@ -345,7 +345,7 @@ def tidy(snap: dict, wait: float = 4.0) -> dict:
             info = p.info
             name = str(info.get("name") or "").lower()
             born = info.get("create_time") or 0
-            if (info["pid"] in before and born < start) or born < start - 1 or name in KEEP:         # a number seen before on a program younger than the look: Windows gave it out again
+            if (info["pid"] in before and before[info["pid"]] in (born, None)) or born < start - 1 or name in KEEP:
                 continue
             if info["pid"] in mine or name in TEST_APPS:
                 targets.append(p)

@@ -106,7 +106,7 @@ class Tidy(unittest.TestCase):
         snap = audit_mode.snapshot()
         time.sleep(0.05)
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        snap["pids"].add(p.pid)                                      # an earlier program had this number and is gone
+        snap["pids"][p.pid] = 1.0                                      # an earlier program had this number and is gone
         try:
             with mock.patch.object(audit_mode, "KEEP", set()):
                 audit_mode.tidy(snap, wait=1.0)
