@@ -21,7 +21,7 @@ PLUGIN = {
         "The user's YOUTUBE CHANNEL and the films FRIDAY makes for it, start to finish: writes the script, gives the characters voices, composes the music, animates it, draws the "
         "cover, writes title/description/tags, uploads, follows views and comments. Use for 'YouTube videosu yap', 'çizgi film yap', 'Shorts yap', 'her gün video yükle', 'kanalım nasıl gidiyor'. "
         "NOT for playing or searching YouTube (youtube_video), not for one free animation without a channel (video_studio). "
-        "action: create (topic, format, shorts, kids, seconds) | upload (the last film, or `video` = part of its title; privacy) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
+        "action: create (topic, format, shorts, kids, seconds; count = several different films in a row; text = the user's own words to be read out unchanged; folder = the user's own videos and pictures) | upload (the last film, or `video` = part of its title; privacy) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
         "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | analyze (reads the numbers, says what works; the next scripts use it) | engine (installs the video engine) | open (FRIDAY's YouTube screen: 'YouTube stüdyosunu aç') | change (text = what to change in the last film, or in `video`: a new version is made) | stats | comments | reply (comment = its number in the list, text = "
         "exactly what the user wants to say) | privacy (video, privacy) | templates | list | show | folder | status | stop | connect (signs in to the channel) | disconnect. "
         "Whether films are made for children is the user's legal statement to YouTube: pass kids only when they said it."
@@ -31,7 +31,7 @@ PLUGIN = {
         "properties": {
             "action": {"type": "STRING", "description": "create | upload | daily | daily_off | series | resume | ideas | engine | open | change | analyze | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
             "topic": {"type": "STRING", "description": "create: what the film is about, in the user's words. daily / ideas: the channel's theme"},
-            "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children)"},
+            "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | gercek (real stock footage with narration, 'gerçek görüntülü', 'stok videolu') | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children)"},
             "days": {"type": "STRING", "description": "daily: weekdays as the user said them ('pazartesi, çarşamba, cuma'); empty = every day"},
             "ask": {"type": "BOOLEAN", "description": "daily: true = ask the user before each upload"},
             "series": {"type": "STRING", "description": "characters and tone that stay the same in every film, if the user described them"},
@@ -43,8 +43,9 @@ PLUGIN = {
             "privacy": {"type": "STRING", "description": "public | unlisted | private; daily and upload: public when the user did not say otherwise"},
             "video": {"type": "STRING", "description": "upload / show / privacy: part of the film's title; empty = the last one"},
             "comment": {"type": "INTEGER", "description": "reply: the comment's number in the list"},
-            "folder": {"type": "STRING", "description": "change: the film's own folder, only from FRIDAY's screen"},
-            "text": {"type": "STRING", "description": "reply: the answer. change: what should be different"},
+            "folder": {"type": "STRING", "description": "create: the user's own folder of videos and pictures. change: the film's own folder, only from FRIDAY's screen"},
+            "text": {"type": "STRING", "description": "create: the user's own finished text. reply: the answer. change: what should be different"},
+            "count": {"type": "INTEGER", "description": "create: how many different films, 1-5"},
             "tone": {"type": "STRING", "description": "bilgilendirici | eglenceli | dramatik"},
             "voice": {"type": "STRING", "description": "narrator: friday | jarvis"},
             "drawn": {"type": "BOOLEAN", "description": "true: hand-drawn look with drawings made for the topic (default for anlatim and liste); false: only the ready-made places"},
@@ -56,12 +57,12 @@ PLUGIN = {
     },
 }
 _NAMES = {"çizgi film": "cizgi_film", "cartoon": "cizgi_film", "anlatım": "anlatim", "explainer": "anlatim", "ilk 5": "liste", "list": "liste", "bilgi yarışması": "bilmece", "quiz": "bilmece",
-          "documentary": "belgesel", "çocuk dizisi": "cocuk_dizi", "oyunla öğrenme": "cocuk_ogren", "hikaye": "motivasyon", "hikâye": "motivasyon"}
+          "documentary": "belgesel", "gerçek görüntülü": "gercek", "gerçek": "gercek", "stok": "gercek", "çocuk dizisi": "cocuk_dizi", "oyunla öğrenme": "cocuk_ogren", "hikaye": "motivasyon", "hikâye": "motivasyon"}
 _job = {"state": "idle", "note": "", "stage": ""}
 _mu = threading.Lock()
 _stop = threading.Event()
-STEPS = (("senaryo", "Senaryo"), ("cizim", "Çizimler"), ("ses", "Ses"), ("montaj", "Müzik ve montaj"), ("video", "Video"), ("yukleme", "YouTube'a yükleme"))
-_WHERE = (("senaryo", "senaryo"), ("konular", "senaryo"), ("çizim", "cizim"), ("resim", "cizim"), ("seslendir", "ses"), ("müzik", "montaj"), ("video işleniyor", "video"), ("youtube", "yukleme"))
+STEPS = (("senaryo", "Senaryo"), ("cizim", "Görüntüler ve çizimler"), ("ses", "Ses"), ("montaj", "Müzik ve montaj"), ("video", "Video"), ("yukleme", "YouTube'a yükleme"))
+_WHERE = (("senaryo", "senaryo"), ("görüntü", "cizim"), ("konular", "senaryo"), ("çizim", "cizim"), ("resim", "cizim"), ("seslendir", "ses"), ("müzik", "montaj"), ("video işleniyor", "video"), ("youtube", "yukleme"))
 _steps: list[dict] = []                 # what the screen (gui/youtube_page.py) shows of the running job
 _heard: list[dict] = []                 # the comments last shown, for "üçüncüye cevap yaz"
 
@@ -205,13 +206,13 @@ def _make(player, a: dict, script: dict | None = None, before: dict | None = Non
     keep = lambda s: _change(lambda b: b.update(waiting={"args": a, "script": s}))                                    # noqa: E731
     try:
         got = yf.make(a["topic"], a["format"], tall=a["shorts"], seconds=a["seconds"], kids=a["kids"], language=a["language"], series=yf.series_text(own) if own else a["series"],
-                      cast=own["cast"] if own else None, script=script, keep=keep, before=before, change=change, tone=a["tone"], voice=a["voice"], hand=a["drawn"], own=a["drawn"], captions=a["captions"], mark=a["mark"], past=[t for t in past if not (before and t == before.get("title"))], learned=_learned(),
+                      cast=own["cast"] if own else None, script=script, keep=keep, before=before, change=change, tone=a["tone"], voice=a["voice"], hand=a["drawn"], own=a["drawn"], captions=a["captions"], mark=a["mark"], text=a["text"], folder=a["folder"], past=[t for t in past if not (before and t == before.get("title"))], learned=_learned(),
                       stage=lambda t: _card(player, t), say=lambda t: _log(player, t), stop=_stop)
     except yf.FilmError:                                               # only a missing voice comes back by itself tomorrow
         _change(lambda b: b.update(waiting={"args": {}, "script": {}}))
         raise
     film = {k: got[k] for k in ("folder", "title", "description", "tags", "category", "format", "tall", "kids", "realistic")}
-    film.update(at=time.time(), id="", privacy="", sent=0.0, views=0, made={k: a[k] for k in ("topic", "format", "series", "shorts", "kids", "seconds", "language", "tone", "voice", "drawn", "captions", "mark")})
+    film.update(at=time.time(), id="", privacy="", sent=0.0, views=0, made={k: a[k] for k in ("topic", "format", "series", "shorts", "kids", "seconds", "language", "tone", "voice", "drawn", "captions", "mark", "text", "folder")})
     _job["folder"] = film["folder"]
     _change(lambda book: (book["films"].append(film), book.update(waiting={"args": {}, "script": {}})))
     return film
@@ -386,7 +387,7 @@ def _args(p: dict) -> dict:
     drawn = p.get("drawn")
     captions, tone = str(p.get("captions") or "").lower(), str(p.get("tone") or "").lower().replace("ğ", "g")
     return {"tone": tone if tone in yf.TONES else "", "voice": "jarvis" if "jarvis" in str(p.get("voice") or "").lower() else "friday", "drawn": fmt in ("anlatim", "liste") if drawn is None else drawn is True,
-            "captions": captions if captions in ("big", "box", "none") else ("big" if p.get("shorts") is True else "box"), "mark": " ".join(str(p.get("mark") or "").split())[:30],
+            "captions": captions if captions in ("big", "box", "none") else ("big" if p.get("shorts") is True else "box"), "mark": " ".join(str(p.get("mark") or "").split())[:30], "text": " ".join(str(p.get("text") or "").split())[:6000], "folder": str(p.get("folder") or "").strip(),
             "topic": " ".join(str(p.get("topic") or "").split())[:600], "format": fmt, "series": " ".join(str(p.get("series") or "").split())[:600],
             "shorts": p.get("shorts") is True, "kids": p.get("kids") is True or bool(yf.FORMATS[fmt].get("kids")), "seconds": seconds, "language": " ".join(str(p.get("language") or "Türkçe").split())[:30],
             "privacy": privacy if privacy in ("public", "unlisted", "private") else "public"}
@@ -413,7 +414,7 @@ def _engine_first(player, speak, then) -> str:
 
 
 def _kids_question(p: dict, a: dict) -> str:
-    if p.get("kids") is None and a["format"] in ("cizgi_film", "bilmece"):
+    if p.get("kids") is None and not a["kids"]:
         return ("SORU: Bu video çocuklar için mi, herkes için mi? YouTube bunu kanal sahibinden yasal olarak ister (çocuk videosunda yorumlar ve kişisel reklam kapanır). "
                 "Kullanıcıya sor, cevabıyla kids=true ya da kids=false vererek tekrar çağır. Henüz hiçbir şey yapılmadı.")
     return ""
@@ -467,8 +468,21 @@ def _run(p: dict, player, speak) -> str:
         return f"'{f['title']}' ekranda."
 
     if action == "create":
-        if not a["topic"]:
+        if not a["topic"] and not a["text"]:
             return "Video ne hakkında olsun?"
+        a["topic"] = a["topic"] or " ".join(a["text"].split()[:14])
+        if a["folder"]:
+            from plugins.pdf_tools import folder_named
+            found = folder_named(a["folder"])
+            if found is None:
+                return f"'{a['folder'][:80]}' diye bir klasör bulamadım."
+            a.update(folder=str(found), format="gercek")
+        try:
+            count = max(1, min(5, int(p.get("count") or 1)))
+        except (TypeError, ValueError):
+            count = 1
+        if a["text"]:
+            count = 1
         question = _kids_question(p, a)
         if question:
             return question
@@ -476,7 +490,25 @@ def _run(p: dict, player, speak) -> str:
             return busy
 
         def work():
-            film = _make(player, a)
+            from core.youtube_film import FilmError
+            from core.youtube_sound import SoundError
+            made, why = [], ""
+            for i in range(count):
+                if _stop.is_set():
+                    break
+                if count > 1:
+                    _job["topic"] = f"{a['topic']} ({i + 1}/{count})"
+                    _steps.clear()
+                try:
+                    made.append(_make(player, a if count == 1 else {**a, "topic": f"{a['topic']}. This is film {i + 1} of {count} on the topic: take a side of it that the earlier films did not."}))
+                except (FilmError, SoundError) as exc:
+                    if not made:
+                        raise
+                    why = f" Kalanı olmadı: {exc}."
+                    break
+            film = made[-1]
+            if count > 1:
+                return f"{len(made)} video hazır, Kütüphane'de: " + "; ".join(f["title"] for f in made) + "." + why + " Henüz hiçbiri yüklenmedi"
             _show(player, film)
             return f"'{film['title']}' hazır, ekranda oynuyor. " + ("Kanala yükleyeyim mi diye sor" if yc.connected() else f"Kanal bağlı değil; video, kapak ve yazılar burada: {film['folder']}")
         missing = _engine_first(player, speak, work)

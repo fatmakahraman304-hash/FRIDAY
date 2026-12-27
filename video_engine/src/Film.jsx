@@ -1,7 +1,7 @@
 // FRIDAY's film: one JSON script (core/youtube_film.py) drawn scene by scene. No code comes from a model here, only words,
 // names of places and characters, and times. The sound is one finished WAV, so mouths follow the real voice.
 import React from 'react';
-import {AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Audio, Easing, Img, OffthreadVideo, Sequence, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Actor} from './Actors.jsx';
 import {Place, THINGS} from './Places.jsx';
 import {Drawn, Ink} from './Drawn.jsx';
@@ -175,6 +175,24 @@ const Picture = ({sc, s, L, i}) => {
   </AbsoluteFill>;
 };
 
+// Real footage, cut every few seconds, always moving a little; the film's own sound is the only one.
+const Cut = ({c}) => {
+  const f = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const p = f / fps / c.dur, k = interpolate(f, [0, 8], [0, 1], clamp);
+  const z = c.way % 2 ? 1.1 - p * 0.08 : 1.02 + p * 0.08;
+  const how = {width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${z}) translateX(${c.way === 2 ? (1 - k) * 6 : 0}%)`, opacity: c.from > 0 ? k : 1};
+  return c.still ? <Img src={staticFile(c.file)} style={how} /> : <OffthreadVideo muted src={staticFile(c.file)} trimBefore={Math.round(c.start * fps)} playbackRate={c.rate} style={how} />;
+};
+const Footage = ({sc, s, L}) => {
+  const {width: w, height: h, fps} = useVideoConfig();
+  return <AbsoluteFill style={{background: '#000', overflow: 'hidden'}}>
+    {sc.clips.map((c, i) => <Sequence key={i} from={Math.round(c.from * fps)} durationInFrames={Math.round(c.dur * fps) + (i < sc.clips.length - 1 ? 9 : 14)}><Cut c={c} /></Sequence>)}
+    <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(0,0,0,.35), transparent 24%, transparent 60%, rgba(0,0,0,.5))'}} />
+    {sc.title ? <Title text={sc.title} L={L} s={s} at={0.2} size={fit(sc.title, w * 0.84, h > w ? 88 : 78)} style={{position: 'absolute', left: '7%', right: '7%', top: h > w ? '13%' : '9%', color: '#fff', textAlign: h > w ? 'center' : 'left', textShadow: '0 4px 26px rgba(0,0,0,.65)'}} /> : null}
+  </AbsoluteFill>;
+};
+
 const Shot = ({sc, i, film}) => {
   const f = useCurrentFrame();
   const {fps, width: w, height: h} = useVideoConfig();
@@ -186,7 +204,7 @@ const Shot = ({sc, i, film}) => {
   const style = k >= 1 ? {} : way === 0 ? {clipPath: `circle(${k * Math.hypot(w, h) * 0.55}px at 50% 50%)`} : way === 1 ? {transform: `translateX(${(1 - k) * 100}%)`} : {clipPath: `inset(${(1 - k) * 100}% 0 0 0)`};
   const seed = `${film.seed}-${i}`;
   return <AbsoluteFill style={style}>
-    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
+    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'clip' ? <Footage sc={sc} s={s} L={L} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
     {sc.kind === 'stage' && sc.title ? <Title text={sc.title} L={L} s={s} at={0.2} size={fit(sc.title, w * 0.84, h > w ? 84 : 74)} style={{position: 'absolute', left: '7%', right: '7%', top: h > w ? '10%' : '6%', textAlign: 'center', color: '#fff', WebkitTextStroke: '10px #2b2440', paintOrder: 'stroke fill', opacity: interpolate(s, [2.6, 3.1], [1, 0], clamp)}} /> : null}
     {film.captions === 'none' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
   </AbsoluteFill>;

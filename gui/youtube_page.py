@@ -407,10 +407,22 @@ class YoutubePage(QWidget):
         self.topic.setFixedHeight(84)
         self.topic.setStyleSheet(f"QTextEdit {{ {_field_css()} }} QTextEdit:focus {{ border-color: {C.PRI}; }}" + scroll_css())
         lay.addWidget(self.topic)
+        self.text_on = self._check("Metnim hazır, olduğu gibi okunsun", False, "Yukarıya yazdığın metin tek kelimesi değişmeden seslendirilir; görüntüleri FRIDAY seçer.")
+        self.text_on.toggled.connect(self._text_mode)
+        lay.addWidget(self.text_on)
         title("Tür")
         self.format = self._combo([(f["name"], k) for k, f in yf.FORMATS.items()], "cocuk_ogren")
         self.format.currentIndexChanged.connect(self._format_changed)
         lay.addWidget(self.format)
+        self.source = QWidget()
+        row = QHBoxLayout(self.source)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.own_folder = ""
+        self.source_text = _label("Görüntüler: ücretsiz stok (Pexels, Pixabay)", 12, C.TEXT_DIM, wrap=True)
+        self.source_btn = _button("Kendi klasörüm", "dim", self._pick_folder, 30)
+        row.addWidget(self.source_text, 1)
+        row.addWidget(self.source_btn)
+        lay.addWidget(self.source)
         self.shape = Choice(SHAPES, 0)
         lay.addWidget(self.shape)
         title("Süre")
@@ -426,6 +438,10 @@ class YoutubePage(QWidget):
         row.addWidget(self.seconds, 1)
         row.addWidget(self.seconds_text)
         lay.addLayout(row)
+        title("Kaç farklı video")
+        self.count = Choice([(str(n), n) for n in (1, 2, 3, 5)], 0)
+        self.count.setToolTip("Aynı konuda birbirinden farklı videolar, art arda. Her biri ayrı ses hakkı harcar.")
+        lay.addWidget(self.count)
         title("Anlatıcının sesi")
         row = QHBoxLayout()
         self.voice = self._combo([("FRIDAY", "friday"), ("JARVIS", "jarvis")], "friday")
@@ -573,6 +589,8 @@ class YoutubePage(QWidget):
         from core import youtube_film as yf
         f = yf.FORMATS[self.format.currentData()]
         self.seconds.setValue(round(f["seconds"] / 5))
+        self.source.setVisible(bool(f.get("clips")))
+        self.drawn.setVisible(not f.get("clips"))
         fixed = bool(f.get("kids"))
         if fixed:
             self.kids.set_value(True)
@@ -585,9 +603,26 @@ class YoutubePage(QWidget):
         s = self.seconds.value() * 5
         self.seconds_text.setText(f"{s} sn" if s < 60 else f"{s // 60} dk {s % 60:02d}" if s % 60 else f"{s // 60} dk")
 
+    def _text_mode(self, on: bool) -> None:
+        self.topic.setPlaceholderText("Seslendirilecek metnin tamamını buraya yapıştır" if on else "Dinozorlar nasıl yok oldu?")
+        self.topic.setFixedHeight(170 if on else 84)
+        self.seconds.setEnabled(not on)
+        self.count.setEnabled(not on)
+
+    def _pick_folder(self) -> None:
+        if self.own_folder:
+            self.own_folder = ""
+        else:
+            from PyQt6.QtWidgets import QFileDialog
+            self.own_folder = QFileDialog.getExistingDirectory(self, "Video ve resimlerinin klasörü")
+        self.source_text.setText(f"Görüntüler: {Path(self.own_folder).name}" if self.own_folder else "Görüntüler: ücretsiz stok (Pexels, Pixabay)")
+        self.source_btn.setText("Stoka dön" if self.own_folder else "Kendi klasörüm")
+
     def wishes(self) -> dict:
-        return {"action": "create", "topic": self.topic.toPlainText().strip(), "format": self.format.currentData(), "shorts": self.shape.value(), "seconds": self.seconds.value() * 5, "voice": self.voice.currentData(),
-                "tone": self.tone.value(), "kids": self.kids.value(), "drawn": self.drawn.isChecked(), "captions": "big" if self.big.isChecked() else "none", "mark": self.mark.text().strip()}
+        words, ready = self.topic.toPlainText().strip(), self.text_on.isChecked()
+        clips = self.format.currentData() == "gercek"
+        return {"action": "create", "topic": "" if ready else words, "text": words if ready else "", "count": 1 if ready else self.count.value(), "folder": self.own_folder if clips else "", "format": self.format.currentData(), "shorts": self.shape.value(), "seconds": self.seconds.value() * 5, "voice": self.voice.currentData(),
+                "tone": self.tone.value(), "kids": self.kids.value(), "drawn": self.drawn.isChecked() and not clips, "captions": "big" if self.big.isChecked() else "none", "mark": self.mark.text().strip()}
 
     # ── work on a thread ────────────────────────────────────────────────────
     def _later(self, fn, then) -> None:
@@ -617,7 +652,7 @@ class YoutubePage(QWidget):
 
     def _create(self) -> None:
         w = self.wishes()
-        if not w["topic"]:
+        if not w["topic"] and not w["text"]:
             self.topic.setFocus()
             self.job_note.setText("Önce konuyu yaz.")
             return
@@ -835,14 +870,16 @@ class YoutubePage(QWidget):
         self.next_title.setVisible(bool(r["next"]))
 
     # ── Kurulum ─────────────────────────────────────────────────────────────
+    KEY_PAGES = {"pexels": "https://www.pexels.com/api/", "pixabay": "https://pixabay.com/api/docs/"}
+
     def _setup_page(self) -> QWidget:
         inner = QWidget()
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(22, 18, 22, 18)
         lay.setSpacing(12)
         lay.addWidget(_label("Kurulum", 17, C.WHITE, True))
-        self.needs = {}
-        for key, name in (("node", "Node.js"), ("engine", "Video motoru"), ("voice", "Gemini anahtarı (senaryo ve ses)"), ("channel", "YouTube kanalı"), ("series", "Çocuk dizisi")):
+        self.needs, self.key_fields = {}, {}
+        for key, name in (("node", "Node.js"), ("engine", "Video motoru"), ("voice", "Gemini anahtarı (senaryo ve ses)"), ("channel", "YouTube kanalı"), ("pexels", "Pexels (ücretsiz gerçek görüntü)"), ("pixabay", "Pixabay (ücretsiz gerçek görüntü)"), ("series", "Çocuk dizisi")):
             card, cl = _card()
             row = QHBoxLayout()
             mark = _label("", 15, bold=True)
@@ -859,6 +896,15 @@ class YoutubePage(QWidget):
             row.addLayout(words, 1)
             row.addWidget(button)
             cl.addLayout(row)
+            if key in self.KEY_PAGES:
+                field = QLineEdit()
+                field.setEchoMode(QLineEdit.EchoMode.Password)
+                field.setPlaceholderText("Anahtarı buraya yapıştır")
+                field.setFont(px_font(13))
+                field.setStyleSheet(f"QLineEdit {{ {_field_css()} }} QLineEdit:focus {{ border-color: {C.PRI}; }}")
+                field.textChanged.connect(lambda t, b=button: b.setText("Kaydet" if t.strip() else "Anahtar al"))
+                cl.addWidget(field)
+                self.key_fields[key] = field
             lay.addWidget(card)
             self.needs[key] = (mark, text, button)
         lay.addStretch(1)
@@ -868,11 +914,14 @@ class YoutubePage(QWidget):
         def look():
             from core import gemini, video_studio as vs, youtube_channel as yc
             from plugins import youtube_studio as ys
-            s = ys._book()["series"]
+            from core import youtube_clips as yk
+            s, have = ys._book()["series"], yk.keys()
+            stock = {k: (k in have, "Kayıtlı.", "Gerçek görüntülü videolar için biri yeter. Ücretsiz üye ol, anahtarını kopyala, buraya yapıştır.", "Anahtar al") for k in yk.SITES}
             return {"node": (bool(vs.node_exe()), "Kurulu.", "Ücretsiz; nodejs.org'dan LTS sürümünü kur, sonra buraya dön.", "İndirme sayfası"),
                     "engine": (vs.engine_ready(), "Hazır.", "Remotion, ücretsiz; yaklaşık 220 MB, bir kez kurulur.", "Kur"),
                     "voice": (bool(gemini.api_key()), "Kayıtlı.", "Ayarlar'dan ücretsiz Gemini anahtarını ekle.", ""),
                     "channel": (yc.connected(), f"{yc.channel_name()} bağlı.", yc.SETUP, "Bağla"),
+                    **stock,
                     "series": (bool(s["name"]), f"{s['name']}: " + ", ".join(c["name"] for c in s["cast"]), "İstersen her bölümde aynı kalan karakterler yaratırım.", "Dizi kur")}
 
         def show(got):
@@ -880,10 +929,14 @@ class YoutubePage(QWidget):
                 return
             for key, (ok, yes, no, press) in got.items():
                 mark, text, button = self.needs[key]
+                if key in self.key_fields:
+                    self.key_fields[key].setVisible(not ok)
+                    if self.key_fields[key].text().strip():            # being typed in right now
+                        continue
                 mark.setText("✓" if ok else "○")
                 mark.setStyleSheet(f"color: {C.GREEN if ok else C.ACC}; background: transparent; border: none;")
                 text.setText(yes if ok else no)
-                button.setText({"channel": "Bağlantıyı kes", "series": "Yeni dizi"}.get(key, "") if ok else press)
+                button.setText({"channel": "Bağlantıyı kes", "series": "Yeni dizi", "pexels": "Değiştir", "pixabay": "Değiştir"}.get(key, "") if ok else press)
                 button.setVisible(bool(button.text()))
                 button.setEnabled(True)
         self._later(look, show)
@@ -892,6 +945,27 @@ class YoutubePage(QWidget):
         _mark, text, button = self.needs[key]
         if key == "node":
             QDesktopServices.openUrl(QUrl("https://nodejs.org/tr/download"))
+            return
+        if key in self.KEY_PAGES:
+            field = self.key_fields[key]
+            typed = field.text().strip()
+            if typed:
+                from core import youtube_clips as yk
+                button.setEnabled(False)
+
+                def kept(got):
+                    button.setEnabled(True)
+                    text.setText(str(got))
+                    if "kaydettim" in str(got):
+                        field.clear()
+                        self._check_setup()
+                self._later(lambda: yk.save_key(key, typed), kept)
+            elif button.text() == "Değiştir":
+                field.show()
+                field.setFocus()
+            else:
+                QDesktopServices.openUrl(QUrl(self.KEY_PAGES[key]))
+                field.setFocus()
             return
         ask = {"engine": {"action": "engine"}, "channel": {"action": "disconnect" if button.text() == "Bağlantıyı kes" else "connect"}, "series": {"action": "series", "topic": self.topic.toPlainText().strip()}}[key]
         button.setEnabled(False)

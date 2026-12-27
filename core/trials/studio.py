@@ -688,3 +688,47 @@ def _youtube_again(tmp):
             need(over() and ys._job["state"] == "done" and any("sonu daha komik olsun" in a for a in asked) and len(ys._book()["films"]) == 2, f"değişiklik yapılmadı: {ys._job}")
             need("Penguen" in use("youtube_studio", {"action": "analyze"}, scr) and "more animals" in ys._learned(), "analiz sonraki senaryoya geçmedi")
     return True, "ekran açıldı; adımlar göründü; beğenilmeyen yer değişti, eskisi durdu; analiz sonraki videoya öğüt oldu"
+
+
+@trial("youtube_footage", "sahte stok sitesi, model, ses ve motor")
+def _youtube_footage(tmp):
+    """The owner's own text over the owner's own videos, and stock footage when there is none: found, chosen, credited."""
+    import numpy as np
+    from core import video_studio as vs, youtube_clips as yk, youtube_film as yf, youtube_sound as snd
+    from core.trials.deep import _until
+    from plugins import pdf_tools, youtube_studio as ys
+    own = tmp / "kliplerim"
+    own.mkdir()
+    for n in ("1.mp4", "2.jpg"):
+        (own / n).write_bytes(b"x" * 2000)
+    text = "Güneş batarken gökyüzü kızarır. Işık uzun bir yol gider. Mavi yolda dağılır. Bize kırmızı kalır. Her akşam bunu görürüz. Yarın yeniden bak."
+    films = []
+
+    def model(prompt):
+        if prompt.startswith("You check"):
+            return {"faults": []}
+        return {"title": "Gökyüzü neden kızarır", "description": "Işığın yolu.", "scenes": [{"kind": "clip", "search": "red sunset", "chapter": "", "lines": [{"who": "narrator", "text": s.strip() + "."}]} for s in text.split(".") if s.strip()]}
+
+    def render(_e, _s, film, out, **_k):
+        films.append(film)
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    number = iter(range(9999))
+    seen = lambda site, _key, words, _tall, _cache: [{"site": site, "id": f"{site}-{next(number)}", "seconds": 9.0, "thumb": "", "by": "Ayşe", "page": "", "files": [(1080, 1920, "https://videos.pexels.com/a.mp4")]} for i in range(9)]          # noqa: E731
+
+    def fetch(_u, out, *_a):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"v" * 3000)
+        return out
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), \
+            patch.object(pdf_tools, "folder_named", lambda _s: own), patch.object(yk, "keys", lambda: {"pexels": "k"}), patch.object(yk, "_search", seen), patch.object(yk, "_fetch", fetch), \
+            patch.object(yk, "_pick", lambda rows, *_a: {i: f[:1] for i, (_s, f) in enumerate(rows)}):
+        for more in ({"folder": "kliplerim"}, {"format": "gercek"}):
+            use("youtube_studio", {"action": "create", "text": text, "kids": False, "shorts": True, **more}, Screen())
+            need(_until(lambda: ys._job["state"] != "running", 60) and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+    said = " ".join(x["text"] for s in films[0]["scenes"] for x in s["lines"])
+    need(said == text, f"metin değişti: {said}")
+    need(films[0]["scenes"][0]["clips"][0]["file"] == "klip1.mp4" and films[1]["scenes"][0]["clips"][0]["file"].startswith("pexels-"), "görüntüler karıştı")
+    need("Pexels (Ayşe)" in ys._book()["films"][-1]["description"], "görüntüyü çeken yazılmadı")
+    return True, "hazır metin tek kelimesi değişmeden okundu; bir kez kendi klasöründen, bir kez stoktan görüntüyle; çeken açıklamada yazılı"
