@@ -1,0 +1,30 @@
+name: gecici sanal ortam
+on:
+  push:
+    branches: ["friday/surum-testi-deneme"]
+permissions:
+  contents: read
+jobs:
+  d:
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [eski, yeni]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - shell: bash
+        run: |
+          python -m venv .venv
+          .venv/Scripts/python.exe -m pip install -q -r requirements.txt
+          [ ${{ matrix.how }} = eski ] && git checkout HEAD~2 -- tests/test_stays_smooth.py
+          for i in 1 2 3; do .venv/Scripts/python.exe -m unittest tests.test_stays_smooth.GlobeApart > o.txt 2>&1 && echo "SONUC gecti" || { echo "SONUC DUSTU"; grep "^FAIL" o.txt; }; done
