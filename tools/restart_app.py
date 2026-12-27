@@ -7,6 +7,9 @@ import tempfile
 import time
 import psutil
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import boot_watch  # noqa: E402
+
 _READY_GRACE = 1.0  # Observe early shutdown after the Qt-ready receipt.
 
 
@@ -18,6 +21,20 @@ def restart(pid, project):
     except psutil.TimeoutExpired:
         print('Restart cancelled: original FRIDAY did not exit.', flush=True)
         return 1
+    # A version just installed that dies while opening is tried once more; then the one before it comes back.
+    code = _launch(project)
+    if code == 1 and boot_watch.unproven(project):
+        print("Yeni sürüm açılamadı; bir kez daha deneniyor.", flush=True)
+        code = _launch(project)
+        if code == 1:
+            text = boot_watch.rescue(project)
+            if text:
+                print(text, flush=True)
+                code = _launch(project)
+    return code
+
+
+def _launch(project):
     with tempfile.TemporaryDirectory(prefix="friday-restart-") as directory:
         receipt = Path(directory) / "hud-ready"
         try:
@@ -34,7 +51,7 @@ def restart(pid, project):
             if code is not None:
                 print(f"FRIDAY yeniden açılırken kapandı (kod {code}). Açılış doğrulanamadı. "
                       "ZIP kurulumunda geri dönüş için docs/guncelleme-tr.md dosyasına bakın.", flush=True)
-                return 1
+                return 1 if code else 3                  # closed by the user, or handed over to a clean process: no crash
             if receipt.is_file():
                 now = time.monotonic()
                 if ready_since is None:

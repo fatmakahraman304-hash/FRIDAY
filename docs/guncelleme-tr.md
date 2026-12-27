@@ -20,6 +20,12 @@ py -3.13 -m venv .venv
 - ZIP kurulumu ilk seferinde `update_channel.json` içindeki dalı, daha sonra kayıtlı kanalı izler. Üzerine yazacağı dosyaları `.aether-backups/` içine kopyalar. Dosyaları değiştirdikten sonra içerik özetlerini kontrol eder. Başarısız yazmada bu işlemde değişmiş dosyaları geri alır.
 - DNS veya bağlantı hatasından sonra bağlantı düzeldiğinde tekrar deneyin. Yeni sürüm ek bağımlılık istiyorsa ayrı bir klasöre yeni kurulum yapın ve orada açılışı sınayın. Çalışan Qt ve ses DLL’leri yerinde değiştirilmez. Paketli EXE için uygun kurulum paketi gerekir.
 
+## Yeni sürüm açılmazsa
+
+Her açılış daha hiçbir şey yüklenmeden not edilir; pencere 45 saniye açık kalınca ya da siz kapatınca not silinir. Yeni kurulan bir sürüm açılırken iki kez çökerse FRIDAY önceki sürüme kendisi döner, bunu etkinlik günlüğüne yazar ve o sürümü bir daha önermez; sonraki sürümü önerir. "Önceki sürüme dön" diyerek siz de isteyebilirsiniz; önce onay sorar. Sizin değiştirdiğiniz bir dosyaya denk gelirse ya da önceki sürüm başka paketler istiyorsa geri dönmez ve nedenini söyler. Bu kayıt, bu özelliğin geldiği sürümden **sonraki** ilk güncellemeyle başlar.
+
+Çökme bir güncellemeden sonra değilse üçüncü açılış **güvenli açılış** olur: eklediğiniz eklentiler kapalı kalır, bilgisayarın kendi mikrofonu ve hoparlörü kullanılır. Kapatıp açınca eski düzen döner.
+
 ## Kesintiden sonra
 
 Bu sürümle başlayan bir güncelleme, kontrol veya indirme sırasında kesildiyse **GÜNCELLE** yeniden denenebilir. İşletim sistemi canlı güncelleyicinin kilidini tutar ve süreç kapanınca bırakır.

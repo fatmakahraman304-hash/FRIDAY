@@ -553,6 +553,9 @@ def save_cognitive_review_sharing(enabled: bool) -> None:
 
 def get_input_device() -> str:
     """Microphone device name, or '' for the system default."""
+    from core import boot_watch
+    if boot_watch.SAFE:
+        return ""
     return (load_api_keys().get("input_device", "") or "").strip()
 
 
@@ -562,6 +565,9 @@ def save_input_device(name: str) -> None:
 
 def get_output_device() -> str:
     """Speaker device name, or '' for the system default."""
+    from core import boot_watch
+    if boot_watch.SAFE:
+        return ""
     return (load_api_keys().get("output_device", "") or "").strip()
 
 

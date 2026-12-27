@@ -17,6 +17,18 @@ class UpdateRestartStateTests(unittest.TestCase):
             worker.assert_not_called()
             timer.assert_called_once_with(1500, window._restart_after_update)
 
+    def test_going_back_uses_the_update_worker_and_never_runs_beside_an_update(self):
+        from gui.window import MainWindow
+        window = SimpleNamespace(_update_done_sig=Mock(), _update_progress_sig=Mock(), _run_update_worker=lambda fn: fn())
+        with patch("core.app_updater.roll_back", side_effect=[RuntimeError("yok"), "Önceki sürüm geri geldi."]) as back:
+            MainWindow._start_version_back(window)
+            self.assertEqual(window._update_done_sig.emit.call_args.args[0], False)
+            MainWindow._start_version_back(window)                       # the first has not been told to the window yet
+            self.assertEqual(back.call_count, 1)
+            window._updating = False
+            MainWindow._start_version_back(window)
+            self.assertEqual(window._update_done_sig.emit.call_args.args[0], True)
+
     def test_restart_scheduled_once_even_if_remote_request_repeats(self):
         from gui.window import MainWindow
         window = SimpleNamespace(_update_btn=Mock(), _log=Mock(), _update_restart_pending=True)

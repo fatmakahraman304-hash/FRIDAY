@@ -2695,6 +2695,9 @@ class FridayLive:
                 except Exception as exc:
                     print(f"[Update] check failed: {exc}")
                     info = None
+                from core import boot_watch
+                if info and info.get("newer") and boot_watch.went_back(app_updater.ROOT, info.get("sha") or "-"):
+                    info = None                         # this one was put aside: the next version is offered
                 if info and info.get("newer") and info.get("sha") != self._update_offered:
                     while not self._is_idle():
                         await asyncio.sleep(20)
@@ -4686,6 +4689,18 @@ def main():
     except Exception as exc:
         ui.write_log(f"SYS: Görev günlüğü okunamadı: {exc}")
         session_record.event("tasks", f"Görev günlüğü okunamadı: {exc}", "fail", kind="startup")
+    from core import boot_watch
+    root = Path(__file__).resolve().parent
+    note = boot_watch.take_note(root)
+    if note:
+        ui.write_log("SYS: " + note)
+    if boot_watch.SAFE:
+        ui.write_log("SYS: Son iki açılış yarıda kaldı. Bu kez güvenli açtım: eklediğin eklentiler kapalı, bilgisayarın kendi mikrofonu ve "
+                     "hoparlörü kullanılıyor. Kapatıp açınca eski düzenine döner.")
+        session_record.event("system", "Güvenli açılış", "warn", kind="startup")
+    stayed = threading.Timer(boot_watch.STAYED, boot_watch.stayed, args=(root,))
+    stayed.daemon = True
+    stayed.start()
     holder: dict = {}
 
     def runner():
@@ -4723,6 +4738,8 @@ def main():
             session_record.event("system", "Oturum özeti kaydedildi, motorlar durduruldu", "ok", kind="shutdown")
         except Exception as e:
             print(f"[FRIDAY] finish: {e!r}")
+    stayed.cancel()
+    boot_watch.closed(root)
     code = 75 if getattr(ui._win, "_restart_requested", False) else 0
     session_record.end(code)
     _exit_process(code)

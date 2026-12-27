@@ -47,6 +47,7 @@ learn_new_skill.py
 learned_rules.py
 mcp_servers.py
 meeting_notes.py
+memory_care.py
 message_assistant.py
 model_check.py
 my_documents.py

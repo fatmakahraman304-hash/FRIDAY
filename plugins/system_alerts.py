@@ -13,13 +13,14 @@ PLUGIN = {
     "description": (
         "Bilgisayarı arka planda izle ve sorun olunca haber ver: 'sistemi izle', 'bilgisayar zorlanınca söyle', "
         "'sistem uyarılarını kapat'. action: on | off | status. İşlemci 1,5 dakika %90 üstü, bellek %92 üstü, "
-        "disk 5 GB altına inince en çok kaynak kullanan programla birlikte söyler (her uyarı en fazla saatte bir)."
+        "disk 5 GB altına inince en çok kaynak kullanan programla birlikte söyler (her uyarı en fazla saatte bir); açılışa ya da ağa yeni bir program eklenirse onu da."
     ),
     "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "on | off | status"}}, "required": ["action"]},
 }
 
 STEP = 30
 CPU_HIGH, CPU_SAMPLES, RAM_HIGH, DISK_LOW_GB, QUIET = 90, 3, 92, 5, 3600
+LOOK_EVERY = 6 * 3600
 _state = {"on": False}
 
 
@@ -54,9 +55,25 @@ def _sample() -> dict:
     return {"cpu": psutil.cpu_percent(interval=1), "ram": psutil.virtual_memory().percent, "disk_free_gb": free, "top": top}
 
 
+def _new_programs() -> list[str]:
+    """What has been added to the start of Windows, or opened to the network, since it was last looked at."""
+    from core import pc_security as ps
+    if not ps.platform_ok():
+        return []
+    return ps.since_last([n for n, _ in ps.startup(ps.windows_state())], [n for n, _p, _o in ps.listening()])
+
+
 def _loop(player):
     memo: dict = {}
     while _state["on"]:
+        try:
+            if time.time() - memo.get("looked", 0) >= LOOK_EVERY:
+                memo["looked"] = time.time()
+                for text in _new_programs():
+                    kit.log(player, text)
+                    kit.say_soon(text, "system_alerts")
+        except Exception as exc:
+            kit.out(f"[alerts] {type(exc).__name__}: {exc}")
         try:
             for text in check(_sample(), memo, time.time()):
                 kit.log(player, text)
@@ -76,7 +93,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not _state["on"]:
                 _state["on"] = True
                 threading.Thread(target=_loop, args=(player,), daemon=True, name="system-alerts").start()
-            return "Sistemi izliyorum; işlemci, bellek ya da disk sorun çıkarırsa söyleyeceğim."
+            return "Sistemi izliyorum; işlemci, bellek ya da disk sorun çıkarırsa, bir de açılışa yeni program eklenirse söyleyeceğim."
         if act == "off":
             _state["on"] = False
             return "Sistem uyarıları kapatıldı."

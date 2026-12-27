@@ -259,6 +259,7 @@ def _write_memory(memory: dict) -> None:
                 previous = None  # retain the last good backup
             if isinstance(previous, dict):
                 past = _past_after(previous, memory)
+                _keep_copy(previous, memory)
                 for path, timestamp in memory.get("_deleted", {}).items():
                     category, _, key = path.partition("/")
                     entries = previous.get(category, {})
@@ -275,6 +276,21 @@ def _write_memory(memory: dict) -> None:
             _atomic_json(_history_path(), past)
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
+
+
+_copies_wait = False      # many facts are being forgotten at once: the copies are cleaned once, at the end
+
+
+def _keep_copy(previous: dict, memory: dict) -> None:
+    """The copy of the day, and what was just forgotten taken out of all of them (memory/memory_copies.py)."""
+    from memory import memory_copies
+    try:
+        memory_copies.keep(previous)
+        before = previous.get("_deleted", {})
+        if not _copies_wait:
+            memory_copies.forget([n for n, at in memory.get("_deleted", {}).items() if before.get(n) != at])
+    except OSError as _swallowed_exc:                 # a full disk may cost the copy, never the save itself
+        _swallowed(_swallowed_exc)
 
 
 def _history_path() -> Path:
@@ -587,7 +603,15 @@ _WHO_AM_I = re.compile(r"(?:ben|beni|bana|kendim|kullanıcı|user|me|myself|the 
                        r"(?:benim )?hakkımda(?: her şey| ne biliyorsun)?|her ?şey|hepsi|tümü|everything|all|\*")
 
 
-def search_memory(query: str, limit: int = 8) -> str:
+def _nearest(words: set[str], memory: dict) -> str:
+    """The words the memory does have that are spelled almost like these; '' when none is close."""
+    from difflib import get_close_matches
+    known = {w for cat, key, entry in _all_entries(memory) for w in memory_words(f"{_pretty(key)} {_entry_value(entry)}") if len(w) >= 4}
+    found = [get_close_matches(w, known, 1, 0.78) for w in sorted(words) if len(w) >= 4]
+    return " ".join(m[0] for m in found if m)
+
+
+def search_memory(query: str, limit: int = 8, _spelled: bool = False) -> str:
     """Find stored facts matching `query`. Backs the recall_memory tool.
 
     An empty query is treated as "show me everything you know", capped - the
@@ -625,6 +649,11 @@ def search_memory(query: str, limit: int = 8) -> str:
             val += fact_history.told(before)
             if coverage or not (query or "").strip():
                 rows.append((coverage, weight, cat, key, val))
+
+    if not rows and words and not _spelled:              # nothing at all: perhaps it was misheard or misspelled ("İzmr", "nişantasi")
+        near = _nearest(words, memory)
+        if near:
+            return f"'{query}' yok; en yakını '{near}':\n" + search_memory(near, limit, _spelled=True)
 
     from memory.continuity import search
     try:
@@ -747,8 +776,15 @@ def forget_facts() -> int:
         rows = {(cat, key) for source in (load_memory(), _load_archive()) for cat, items in source.items()
                 if not cat.startswith("_") and cat in MEMORY_CATEGORIES and isinstance(items, dict)
                 for key in items if not is_list_line(key)}
-        for cat, key in rows:
-            forget(key, cat)
+        global _copies_wait
+        _copies_wait = True
+        try:
+            for cat, key in rows:
+                forget(key, cat)
+        finally:
+            _copies_wait = False
+            from memory import memory_copies
+            memory_copies.forget([f"{cat}/{key}" for cat, key in rows])
     return len(rows)
 
 

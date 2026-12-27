@@ -111,6 +111,32 @@ def listening() -> list[tuple[str, list[int], bool]]:
     return sorted(((n, sorted(p), o) for n, (p, o) in found.items()), key=lambda x: x[0].casefold())
 
 
+def _seen_path() -> Path:
+    from core.identity import data_home
+    return Path(data_home()) / "guvenlik_son.json"
+
+
+def since_last(starts: list[str], net: list[str]) -> list[str]:
+    """What is new since the last look, and the present kept for the next one. An empty list was not read: it neither counts nor is kept."""
+    from core.statefile import read, write
+    path = _seen_path()
+    seen = read(path, {})
+    seen = seen if isinstance(seen, dict) else {}
+    out, now = [], dict(seen)
+    for kind, names, word in (("starts", starts, "Açılışa eklenmiş"), ("net", net, "Ağdan ulaşılabilir olmuş")):
+        if not names:
+            continue
+        old = seen.get(kind)
+        if isinstance(old, list):
+            fresh = [n for n in names if n not in old]
+            if fresh:
+                out.append(f"{word}: {', '.join(fresh[:8])}. Sen kurmadıysan söyle, birlikte bakalım")
+        now[kind] = sorted({*(old if isinstance(old, list) else []), *names})[:400]      # a program that comes and goes is told once
+    if now != seen:
+        write(path, now)
+    return out
+
+
 # ── passwords ─────────────────────────────────────────────────────────────────
 def _range(prefix: str) -> str:
     import urllib.request

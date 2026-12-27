@@ -11,10 +11,12 @@ PLUGIN = {
     "description": (
         "FRIDAY's own software updates from GitHub. action=check: is there a newer version and what changed ('yeni sürüm "
         "var mı?', 'neler yeni?', 'güncelleme var mı?'). action=update: update and restart FRIDAY now ('kendini güncelle', "
-        "'güncelle', 'evet güncelle' after you offered an update). action=auto_on / auto_off: update automatically when idle."
+        "'güncelle', 'evet güncelle' after you offered an update). action=back: "
+        "return to the version before the last update ('önceki sürüme dön', 'güncellemeyi geri al'). action=history: when it was updated "
+        "('en son ne zaman güncellendin'). action=auto_on / auto_off: update automatically when idle."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "check | update | auto_on | auto_off"},
+        "action": {"type": "STRING", "description": "check | update | back | history | auto_on | auto_off"},
     }, "required": ["action"]},
 }
 
@@ -37,6 +39,34 @@ def summary(info: dict) -> str:
             "(Kullanıcıya en önemli yenilikleri bir iki cümleyle anlat ve şimdi güncelleyip yeniden başlatayım mı diye sor.)")
 
 
+def history() -> str:
+    import time
+
+    from core import app_updater, boot_watch
+    rows = boot_watch.versions(app_updater.ROOT)
+    if not rows:
+        return "Bu bilgisayarda kayıtlı bir güncelleme yok; kayıt bundan sonraki güncellemeyle başlar."
+    words = {"ok": "sorunsuz çalışıyor", "new": "yeni kuruldu, henüz denenmedi", "back": "geri alındı"}
+    return "Son güncellemeler:\n" + "\n".join(
+        f"- {time.strftime('%d.%m.%Y %H:%M', time.localtime(float(r.get('at') or 0)))} · {r['after'][:8]} · {words.get(r.get('state'), '')}"
+        for r in reversed(rows[-6:]))
+
+
+def back(player) -> str:
+    from core import app_updater, boot_watch, confirm
+    rows = boot_watch.versions(app_updater.ROOT)
+    if not rows or rows[-1].get("state") == "back":
+        return "Dönülecek kayıtlı bir önceki sürüm yok."
+    if player is None or not hasattr(player, "go_back_a_version"):
+        return "Önceki sürüme dönemedim: FRIDAY penceresi yok."
+
+    def go():
+        player.go_back_a_version()
+        return "Önceki sürüme dönüyorum, sonra yeniden başlayacağım. Bu sürümü bir daha önermem; bir sonrakini söylerim."
+    was = (rows[-1].get("before") or "")[:8] or "yedekteki sürüm"
+    return confirm.request("version-back", "Önceki FRIDAY sürümüne dön", f"{rows[-1]['after'][:8]} → {was}; ardından yeniden başlar", go)
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         action = str((parameters or {}).get("action") or "check").lower().strip()
@@ -45,6 +75,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             save_plugin_config("self_update", {"auto": action == "auto_on"})
             return ("Tamam, yeni sürümleri boştayken kendim kurup yeniden başlayacağım." if action == "auto_on"
                     else "Tamam, yeni sürüm çıkınca önce sana soracağım.")
+        if action == "history":
+            return history()
+        if action == "back":
+            return back(player)
         if action == "update":
             if player is None or not hasattr(player, "start_update"):
                 return "Güncellemeyi başlatamadım: FRIDAY penceresi yok."

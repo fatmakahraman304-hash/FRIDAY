@@ -35,7 +35,7 @@ GROUPS = [
     ("Plan ve rutin", ["meeting_notes", "reminder", "routines", "todo_list", "deadlines", "day_report", "background_tasks", "protocol", "proactive", "timers", "special_days", "expenses", "flashcards", "habits", "calendar_days"]),
     ("Kod ve geliştirme", ["dev_agent", "github_develop", "application_learning"]),
     ("Oyun", ["web_studio", "game_updater"]),
-    ("FRIDAY'ın kendisi", ["self_check", "model_check", "self_update", "work_status", "job_control", "status_report", "capabilities"]),
+    ("FRIDAY'ın kendisi", ["self_check", "model_check", "self_update", "memory_care", "work_status", "job_control", "status_report", "capabilities"]),
 ]
 
 EXAMPLES = {
@@ -51,7 +51,7 @@ EXAMPLES = {
     "calendar_days": ["Kurban bayramı ne zaman?", "Ay sonuna kaç iş günü var?"],
     "work_plan": ["Kazı 5 gün, sonra temel 10 gün; 1 Mart'ta başlıyoruz", "Temel 3 gün gecikti, bitiş kayar mı?"],
     "expenses": ["Markete 850 lira verdim", "Bu ay ne harcadım?"],
-    "pc_security": ["Bilgisayarım güvende mi?", "Açılışta neler çalışıyor?", "Güçlü bir parola üret"],
+    "pc_security": ["Bilgisayarım güvende mi?", "Açılışta neler çalışıyor?", "Güçlü bir parola üret", "İndirdiğim son dosya güvenli mi?", "Kopyaladığım bağlantı gerçek mi?"],
     "habits": ["Her gün eskiz yapmayı takip et", "Bugün eskiz yaptım", "Kaç gündür üst üste?"],
     "sources": ["Bu DOI'yi teze ekle", 'Kaynakçayı Word yap'],
     "flashcards": ["Şu PDF'ten soru kartı hazırla", 'Kartlarımı sor', 'Bugün kaç kart var?'],
@@ -87,7 +87,8 @@ EXAMPLES = {
     "dev_agent": ["Kendine şu özelliği ekle", "Bu hatayı düzelt", "Kod ajanı neyi değiştirdi?", "Yaptığını geri al"],
     "self_check": ["Kendini kontrol et", "Son hataları göster"],
     "model_check": ["Hangi modeller çalışıyor?", "Zekâ sınavı yap"],
-    "self_update": ["Yeni sürüm var mı?", "Kendini güncelle"],
+    "self_update": ["Yeni sürüm var mı?", "Kendini güncelle", "Önceki sürüme dön", "En son ne zaman güncellendin?"],
+    "memory_care": ["Hafızamı dünkü hâline döndür", "Yanlış düzelttin, eskisi doğruydu", "Hafızanda çelişen bir şey var mı?"],
     "work_status": ["Bitti mi?", "Ne yaptın?"],
     "job_control": ["Dur", "Blender'daki işi iptal et"],
     "screen_process": ["Ekranda ne var?"],

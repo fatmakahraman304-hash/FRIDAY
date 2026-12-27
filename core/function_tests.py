@@ -900,6 +900,7 @@ def tests():
         ("Sessiz mod durumu", "Günlük araçlar", simple("quiet_mode", {"action": "status"}, "Sessiz mod")),
         ("FRIDAY'ın ses düzeyi", "Ses ve konuşma", simple("voice_volume", {"action": "status"}, "Ses düzeyi")),
         ("Düşünen modeller", "Ses ve konuşma", simple("model_check", {"action": "status"}, "model")),
+        ("Hafızanın bakımı", "Günlük araçlar", simple("memory_care", {"action": "copies"}, "Hafıza yedekleri")),
         ("Dinleyen model", "Ses ve konuşma", simple("hearing", {"action": "status"}, "Dinleyen model")),
         ("Hoparlör", "Ses ve konuşma", t_voice_out),
         ("Yapay zekâ yanıtı", "Ses ve konuşma", t_model),

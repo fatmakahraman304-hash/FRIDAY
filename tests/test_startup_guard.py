@@ -1,4 +1,5 @@
 """Exercise the actual entry point before audio, Qt or settings are imported."""
+import os
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,7 @@ class StartupGuardTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1]
         shutil.copy(source / "main.py", self.root / "main.py")
         (self.root / "core").mkdir()
-        for name in ("__init__.py", "app_updater.py", "startup_guard.py"):
+        for name in ("__init__.py", "app_updater.py", "startup_guard.py", "boot_watch.py", "identity.py"):
             path = source / "core" / name
             if path.exists():
                 shutil.copy(path, self.root / "core" / name)
@@ -27,7 +28,24 @@ class StartupGuardTests(unittest.TestCase):
     def launch(self):
         return subprocess.run([sys.executable, "main.py"], cwd=self.root,
                               capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=15)
+                              errors="replace", timeout=15,
+                              env={**os.environ, "LOCALAPPDATA": str(self.root / "veri"), "XDG_DATA_HOME": str(self.root / "veri")})
+
+    def test_a_new_version_that_keeps_dying_is_replaced_by_the_one_before(self):
+        from core import app_updater as u, boot_watch as bw
+        dies = (self.root / "main.py").read_bytes()
+        good = {"main.py": b"import sys\nprint('ESKI SURUM ACILDI')\n", "requirements.txt": b"a==1\n"}
+        (self.root / "requirements.txt").write_bytes(b"a==1\n")
+        for sha, files in (("a" * 40, good), ("b" * 40, {**good, "main.py": dies})):
+            u._apply_zip(self.root, files, sha, "main", marker=self.root / ".aether-update.lock")
+            (self.root / ".aether-update.lock").unlink()
+        bw.updated(self.root, "a" * 40, "b" * 40)
+        for _ in range(2):
+            self.assertIn("APPLICATION_IMPORT_REACHED", self.launch().stderr)
+        third = self.launch()
+        if os.name != "nt":                                  # Windows hands over to a new process and this one ends
+            self.assertIn("ESKI SURUM ACILDI", third.stdout, third.stderr)
+        self.assertEqual((self.root / "main.py").read_bytes(), good["main.py"])
 
     def test_pending_transactions_block_before_application_imports(self):
         for marker in (b"AETHER/2 zip\n{}", b"AETHER/2 rollback\n{}",

@@ -108,7 +108,7 @@ SPECIAL = frozenset({"computer_settings", "weather_report", "reminder", "laptop_
 NO_CARD = {
     **dict.fromkeys(("assistant_help", "capabilities", "studio_utilities",
                      "while_away", "work_status", "status_report", "day_report",
-                     "screen_time", "plugin_review", "native_diagnostics", "hearing", "model_check"), "answer is text in the content panel"),
+                     "screen_time", "plugin_review", "native_diagnostics", "hearing", "model_check", "memory_care"), "answer is text in the content panel"),
     **dict.fromkeys(("awareness", "home_alerts", "care_notes", "learned_rules", "system_alerts", "routines"),
                     "a switch; its events reach the HUD through the log"),
     **dict.fromkeys(("holo_desk", "control_center", "debate_room"),

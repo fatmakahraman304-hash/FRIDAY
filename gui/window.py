@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
     _DOCK_H = 80          # height of the row of buttons at the bottom
     _CARD_GAP = 22        # space between floating cards and the window edge
     _request_update_sig = pyqtSignal()
+    _version_back_sig = pyqtSignal()
     _update_progress_sig = pyqtSignal(str)
     _update_done_sig = pyqtSignal(bool, str)
     _update_approval_sig = pyqtSignal(object)      # a signed release waits for the owner's OK
@@ -396,6 +397,7 @@ class MainWindow(QMainWindow):
 
         self._close_assistant_sig.connect(self.close)
         self._request_update_sig.connect(self._start_update)
+        self._version_back_sig.connect(self._start_version_back)
         self._update_progress_sig.connect(self._update_progress)
         self._update_done_sig.connect(self._update_done)
         self._update_approval_sig.connect(self._ask_release_approval)
@@ -1665,6 +1667,20 @@ class MainWindow(QMainWindow):
             self._update_btn.setEnabled(False)
             self._update_btn.setText("KONTROL…")
         self._run_update_worker(self._update_work)
+
+    def _start_version_back(self):
+        """The version before the last update; the same worker, lock and restart as an update."""
+        if any(getattr(self, n, False) for n in ("_updating", "_update_restart_pending", "_restart_requested", "_restart_in_progress")):
+            return
+        self._updating = True
+
+        def work():
+            from core.app_updater import roll_back
+            try:
+                self._update_done_sig.emit(True, roll_back(progress=self._update_progress_sig.emit) + " FRIDAY yeniden başlatılıyor.")
+            except Exception as exc:
+                self._update_done_sig.emit(False, f"Önceki sürüme dönülemedi: {exc}")
+        self._run_update_worker(work)
 
     def _update_work(self, approve_run=None, sha=""):
         """Worker thread. With approve_run: approve that signing run first (the owner

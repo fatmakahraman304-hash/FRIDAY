@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-336 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -103,6 +103,7 @@
 ## H. Hafıza ve kişisel asistan
 - Hafızaya yalnız sen isteyince kaydetme, isteyince unutma; konuşmaların saklanmaz — `save_memory`
 - Hafızada arama, geri çağırma — `recall_memory`
+- Hafızanın günlük yedeği: dünkü hâline dönme, yanlış düzeltmeyi geri alma, çelişenleri bulma, yanlış yazılan adı yine bulma — `memory_care/copies`
 - Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme
 - Yarım kalan işleri yeniden açılınca hatırlama
 - Hafızanın Ayarlar'da görünmesi
@@ -334,6 +335,7 @@
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)
+- Bozuk sürüm açılmazsa önceki sürüme kendiliğinden dönme; sesle önceki sürüme dönme, güncelleme geçmişi, güvenli açılış — `self_update/history`
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
 - Dışarıdan gelen her sözü işaretleme: belge, sayfa, haber, yazışma, toplantı dökümü, video başlığı, dosya adı… içine gizlenmiş emir senin emrin sayılmaz
@@ -343,6 +345,7 @@
 - Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
 - Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
+- Dosya ve bağlantı denetimi (açmadan, gitmeden); son bakıştan beri açılışa ya da ağa eklenen programlar — `pc_security/file_check, pc_security/link_check`
 - Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Silme, gönderme ve ödev tesliminde önce tek cümleyle onay

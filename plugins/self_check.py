@@ -108,7 +108,8 @@ def check_memory():
         if mm.MEMORY_PATH.exists():
             data = json.loads(mm.MEMORY_PATH.read_text(encoding="utf-8"))
             n = sum(len(v) for v in data.values() if isinstance(v, dict))
-            backup = "yedeği var" if mm.BACKUP_PATH.exists() else "henüz yedeği yok (ilk kayıtta oluşur)"
+            from memory import memory_copies
+            backup = f"{len(memory_copies.days())} günlük yedeği var" if memory_copies.days() else "yedeği var" if mm.BACKUP_PATH.exists() else "henüz yedeği yok (ilk kayıtta oluşur)"
             return OK, f"Hafıza sağlam: {n} bilgi, {backup}", ""
         return OK, "Hafıza henüz boş", ""
     except Exception as exc:
@@ -236,9 +237,41 @@ def check_home():
             "Home Assistant açık mı, bilgisayar aynı ağda mı?"
 
 
+def openings(limit: int = 10) -> tuple[list[float], int]:
+    """(seconds from the first line to "listening", newest first, for the runs that got there; how many of the runs before this one died)."""
+    from core import session_record as sr
+    now, took, died = sr.this_run()[0], [], 0
+    for path in reversed(sr.sessions()[-limit:]):
+        rows = sr.read(path)
+        start = next((r["t"] for r in rows if r.get("kind") == "start"), None)
+        ready = next((r["t"] for r in rows if r.get("kind") == "phase" and r.get("phase") == "çalışma"), None)
+        if start is not None and ready is not None:
+            took.append(ready - start)
+        if path != now and rows and not sr.closed_properly(rows):
+            died += 1
+    return took, died
+
+
+def check_opening():
+    from core import app_updater, boot_watch
+    if boot_watch.SAFE:
+        return WARN, "Güvenli açılıştayım: son iki açılış yarıda kalmıştı", "Kapatıp aç; yine olursa 'son hataları göster' de."
+    if (app_updater.ROOT / ".aether-update.lock").exists():
+        return WARN, "Yarım kalmış bir güncelleme kaydı var", "FRIDAY'ı kapatıp aç; kendisi toparlar."
+    took, died = openings()
+    if died >= 3:
+        return WARN, f"Son açılışların {died} tanesi düzgün kapanmadan bitmiş", "'Son hataları göster' de; elektrik kesintisi ya da görev yöneticisiyle kapatma da böyle görünür."
+    if not took:
+        return OK, "Açılış süresi henüz ölçülmedi", ""
+    usual = sorted(took[1:])[len(took[1:]) // 2] if len(took) > 3 else 0
+    if usual and took[0] > max(20, usual * 2.5):
+        return WARN, f"Açılış yavaşladı: {took[0]:.0f} saniye (genelde {usual:.0f})", "İnternet yavaş olabilir ya da bilgisayar yeni açılmıştır; sürerse söyle."
+    return OK, f"Açılış {took[0]:.0f} saniyede dinlemeye geçiyor", ""
+
+
 CHECKS = (("Yapay zekâ", check_model), ("İnternet", check_internet), ("Ses", check_audio), ("Disk", check_disk),
           ("Hafıza", check_memory), ("Eklentiler", check_plugins), ("Blender", check_blender), ("Paketler", check_packages),
-          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home))
+          ("Hata kaydı", check_errors), ("Arka plan", check_watchers), ("Akıllı ev", check_home), ("Açılış", check_opening))
 
 
 def run_checks(timeout: float = 12.0, registry=None) -> list[tuple[str, str, str, str]]:

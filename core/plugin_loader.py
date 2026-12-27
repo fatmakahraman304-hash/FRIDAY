@@ -365,7 +365,8 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
     if user_plugins_dir is None and plugins_dir.resolve() == Path(__file__).resolve().parent.parent / "plugins":
         from core.user_plugin_approval import directory
         user_plugins_dir = directory()
-    if user_plugins_dir is not None:
+    from core import boot_watch
+    if user_plugins_dir is not None and not boot_watch.SAFE:
         _discover_user_plugins(user_plugins_dir, core_tool_names, valid, all_records, logger)
 
     notify = notify or (lambda _msg: None)
