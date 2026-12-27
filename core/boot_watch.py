@@ -61,12 +61,23 @@ def updated(root, before, after) -> None:
         return                                                # told twice: by the updater and by the recovery of a stopped one
     rows.append({"at": int(time.time()), "before": str(before or ""), "after": str(after), "state": "new"})
     _write(Path(root) / HISTORY, rows[-KEEP:])
+    closed(root)                                              # how the version before it died says nothing about this one
 
 
 def _mark(root, state: str) -> None:
     rows = versions(root)
     if rows and rows[-1].get("state") != state:
         rows[-1]["state"] = state
+        _write(Path(root) / HISTORY, rows)
+
+
+def put_aside(root, sha: str) -> None:
+    """This version was left for the one before it, by whichever way."""
+    rows = versions(root)
+    for row in rows:
+        if row["after"] == sha:
+            row["state"] = "back"
+    if any(row["after"] == sha for row in rows):
         _write(Path(root) / HISTORY, rows)
 
 

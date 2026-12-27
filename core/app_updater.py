@@ -606,7 +606,10 @@ def rollback_zip(root=ROOT, progress=print):
                 raise _RecoveryRequired(f"Yerel değişiklik korunuyor: {rel}")
         transaction = _ROLLBACK_MARKER + raw
         _replace_bytes(marker, transaction)
-        return _recover_zip(root, marker, transaction, progress)
+        done = _recover_zip(root, marker, transaction, progress)
+        from core import boot_watch
+        boot_watch.put_aside(root, str(state.get("sha") or ""))
+        return done
 
 
 def roll_back(root=ROOT, progress=lambda message: None) -> str:
@@ -629,7 +632,7 @@ def roll_back(root=ROOT, progress=lambda message: None) -> str:
         if old_req.exists() and _needs_dependency_install((root / 'requirements.txt').read_text('utf-8'), old_req.read_text('utf-8')):
             raise RuntimeError('Önceki sürüm başka paketler istiyor; geri dönmedim.')
         rollback_zip(root, progress)
-    boot_watch._mark(root, 'back')
+    boot_watch.put_aside(root, after)
     return f'Önceki sürüm geri geldi · {before[:8] or "yedekten"}.'
 
 

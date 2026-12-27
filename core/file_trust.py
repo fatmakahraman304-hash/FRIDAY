@@ -52,6 +52,13 @@ def _near(a: str, b: str) -> bool:
     return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
 
 
+def _number(host: str) -> bool:
+    try:
+        return bool(ipaddress.ip_address(host))
+    except ValueError:
+        return False
+
+
 def link(text: str) -> tuple[list[str], list[str], str]:
     """(what is wrong for sure, what asks for care, the address it really goes to)."""
     raw = str(text or "").strip().strip("<>\"'")
@@ -66,12 +73,9 @@ def link(text: str) -> tuple[list[str], list[str], str]:
     bad, care = [], []
     if "@" in parts.netloc:
         bad.append(f"Adreste '@' var: '{unquote(parts.netloc.rpartition('@')[0])[:40]}' yalnız süs, asıl gidilen yer {host}")
-    try:
-        ipaddress.ip_address(host)
+    if _number(host):
         care.append("Alan adı yerine sayı (IP) var; bankalar ve mağazalar böyle bağlantı göndermez")
         return bad, care, host
-    except ValueError:
-        pass
     shown = host
     if "xn--" in host or not host.isascii():
         try:

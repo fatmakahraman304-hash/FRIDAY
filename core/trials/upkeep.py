@@ -26,6 +26,7 @@ def _memory(tmp):
         need(not mc.days(), "boş hafızayı yedekledi")
         mm.update_memory({"identity": {"city": {"value": "Ankara"}}})
         today = date.today()
+        need(f"{today.day} " in use("memory_care", {"action": "copies"}), "yedeğin gününü söylemedi")
         need(mc.days() == [today.isoformat()] and mm._entry_value(mc.load(today.isoformat())["identity"]["city"]) == "Izmir", "günün yedeği yok ya da yeni değeri tutuyor")
         said = use("memory_care", {"action": "undo", "fact": "city"})
         need("'Izmir'" in said and mm.load_memory()["identity"]["city"]["value"] == "Izmir", f"eski değere dönmedi: {said}")

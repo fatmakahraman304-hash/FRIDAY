@@ -69,6 +69,8 @@ class UpdatedHudTests(unittest.TestCase):
                 for p, data in sources.items():
                     if version == 3 and p == "main.py":
                         data = b"raise SystemExit(23)"
+                    if version == 2 and p == "main.py":
+                        data = b"print('SURUM 2 ACILDI', flush=True)"
                     z.writestr("repo/" + p, data)
                 z.writestr("repo/acceptance_version.py", f"version={version}")
             return buf.getvalue()
@@ -151,15 +153,17 @@ class UpdatedHudTests(unittest.TestCase):
             restart = subprocess.run([sys.executable, "-X", "utf8", str(root / "tools/restart_app.py"),
                                       str(previous.pid), str(root)], cwd=root, capture_output=True,
                                      timeout=30, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-            self.assertEqual(restart.returncode, 1, restart.stderr)
-            self.assertIn("kod 23", restart.stdout)
+            # Version 3 dies twice while opening; the helper puts version 2 back and starts that.
+            self.assertEqual(restart.returncode, 3, restart.stderr)
+            self.assertEqual(restart.stdout.count("kod 23"), 2)
+            self.assertIn("Önceki sürüm geri geldi", restart.stdout)
+            self.assertIn("SURUM 2 ACILDI", restart.stdout)
+            launch(2)
             rollback = subprocess.run([sys.executable, "-m", "core.app_updater", "--rollback"],
                                       cwd=root, capture_output=True, timeout=30,
                                       env=dict(os.environ, PYTHONIOENCODING="cp1252:strict"))
             self.assertEqual(rollback.returncode, 0, rollback.stderr)
             self.assertIn("doğrulandı", rollback.stdout.decode("utf-8"))
-            launch(2)
-            app_updater.rollback_zip(root)
             launch(1)
             self.assertEqual(json.loads((root / ".aether-update.json").read_text())["sha"], "1" * 40)
             self.assertEqual(json.loads(cfg.read_text())["assistant_name"], "FRIDAY test")

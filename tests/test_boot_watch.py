@@ -99,6 +99,17 @@ class Boot(unittest.TestCase):
             bw.closed(self.root)
         self.assertFalse(bw.SAFE)
 
+    def test_the_old_versions_crashes_are_not_held_against_the_new_one(self):
+        old, new = self.zip_install()
+        self.assertFalse(bw.opening(self.root))
+        self.assertFalse(bw.opening(self.root))                          # the old one died, twice
+        bw.updated(self.root, old, new)
+        for _ in range(2):
+            self.assertFalse(bw.opening(self.root))
+        self.assertFalse(bw.SAFE)
+        self.assertTrue(bw.opening(self.root))
+        self.assertTrue(bw.went_back(self.root, new))
+
     def test_damaged_records_never_keep_her_closed(self):
         (Path(self.temp.name) / "acilis.json").write_text("[1", encoding="utf-8")
         (self.root / bw.HISTORY).write_text('{"a": 1}', encoding="utf-8")

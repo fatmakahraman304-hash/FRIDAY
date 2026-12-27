@@ -132,13 +132,15 @@ class MemorySafety(unittest.TestCase):
     def test_invalid_incoming_fields_are_rejected_before_file_changes(self):
         mm.remember("first", "one")
         mm.remember("second", "two")
-        before = {path: path.read_bytes() for path in mm.MEMORY_PATH.parent.iterdir()}
+        def files():
+            return {path: path.read_bytes() for path in mm.MEMORY_PATH.parent.rglob("*") if path.is_file()}
+        before = files()
         for incoming in ({"notes": []}, {"preferences": None}, {"_deleted": []},
                          {"_deleted": {"notes/item": 42}}):
             with self.subTest(incoming=incoming):
                 with self.assertRaises(ValueError):
                     mm.save_memory(incoming)
-                self.assertEqual({path: path.read_bytes() for path in mm.MEMORY_PATH.parent.iterdir()}, before)
+                self.assertEqual(files(), before)
 
     def test_invalid_backup_shape_is_not_published_as_successful_recovery(self):
         mm.MEMORY_PATH.write_text("{broken primary")
