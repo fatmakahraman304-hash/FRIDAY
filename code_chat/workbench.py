@@ -134,7 +134,7 @@ def faults(rel: str, text: str) -> list[dict]:
             return [{"line": 1, "col": 1, "kind": "error", "text": str(exc)}]
         exe = _ruff()
         if exe:
-            r = subprocess.run([exe, "check", "--quiet", "--output-format", "json", "--stdin-filename", Path(rel).name, "-"], input=text, capture_output=True, text=True, encoding="utf-8", timeout=15, **_HIDE)
+            r = subprocess.run([exe, "check", "--quiet", "--output-format", "json", "--stdin-filename", Path(rel).name, "-"], input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, **_HIDE)
             for x in json.loads(r.stdout or "[]")[:200]:
                 out.append({"line": x["location"]["row"], "col": x["location"]["column"], "kind": "warning", "text": f"{x['message']} ({x['code']})"})
     elif end in (".json", ".webmanifest"):
