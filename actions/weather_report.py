@@ -39,7 +39,10 @@ def weather_action(
         msg = open_data.weather(city=city, days=days)
     if msg.startswith("Hava durumu alınamadı"):
         try:
-            webbrowser.open(f"https://www.google.com/search?q={quote_plus(f'weather in {city} {when}')}")
+            from core import chrome_bridge
+            url = f"https://www.google.com/search?q={quote_plus(f'weather in {city} {when}')}"
+            if not chrome_bridge.show_page(url):
+                webbrowser.open(url)
             msg += " Tarayıcıda açtım."
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)

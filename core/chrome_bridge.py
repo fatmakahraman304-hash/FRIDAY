@@ -264,6 +264,8 @@ class Bridge:
         mid = next(self._ids)
         fut = self._loop.create_future()
         self._waiting[mid] = fut
+        if op in ("go", "show", "wa_show", "tg_show") or args.get("show"):
+            _let_forward()
         await conn.send(json.dumps({"id": mid, "op": op, **args}))
         try:
             msg = await asyncio.wait_for(fut, timeout)
@@ -300,6 +302,32 @@ def outdated(version: str) -> bool:
         return tuple(int(x) for x in str(version).split(".")) < tuple(int(x) for x in NEEDED.split("."))
     except ValueError:
         return True
+
+
+def _let_forward() -> None:
+    """Windows lets only the program in front bring another one forward. FRIDAY is in front when she is spoken to:
+    she passes that on, else Chrome would only blink in the taskbar."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    except Exception as e:
+        _swallowed(e)
+
+
+def show_page(url: str) -> dict | None:
+    """Open a page for the owner in the Chrome window they already have (the tab it is open in, when it is).
+    {"url", "title", "loaded", "reused"}, or None when that cannot be done and the address has to be handed to the system."""
+    if not available():
+        return None
+    try:
+        return Bridge.get().call("go", 25, url=url) or None
+    except Exception as e:
+        _swallowed(e)
+        if "zamanında" in str(e):                       # Chrome has it and is slow: a second page must not be opened
+            return {"url": url, "title": "", "loaded": False, "reused": False}
+        return None
 
 
 def available() -> bool:

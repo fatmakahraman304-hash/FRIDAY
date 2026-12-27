@@ -167,6 +167,69 @@ class LiveTests(unittest.TestCase):
         self.assertIn("Ödev", text)
         page.close()
 
+    def _windows(self):
+        """{window id: [addresses]} as Chrome itself says it."""
+        worker = self.ctx.service_workers[0]
+        return worker.evaluate("async () => Object.fromEntries((await chrome.windows.getAll({populate: true})).map(w => [w.id, w.tabs.map(t => t.url)]))")
+
+    def _site(self, *hosts):
+        for h in hosts:
+            self.ctx.route(f"https://{h}/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>sayfa</title><p>merhaba</p>"))
+        self.addCleanup(lambda: [self.ctx.unroute(f"https://{h}/**") for h in hosts])
+
+    def _go(self, action, **kw):
+        from actions import browser_control as bc
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), mock.patch.object(chrome_bridge, "available", return_value=True), \
+                mock.patch.object(bc, "_open_native", side_effect=AssertionError("yeni bir Chrome açtı")):
+            return bc._browser_control({"action": action, **kw})
+
+    def test_a_page_opens_in_the_window_that_is_there_and_youtube_in_its_own_tab(self):
+        """27.12.2026: "YouTube'da Yeraltı'nı aç" opened another Chrome window behind the first, every time."""
+        self._site("www.youtube.com", "web.whatsapp.com")
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        before = self._windows()
+        self.assertIn("status=done", self._go("search", query="Yeraltı 3. bölüm & özet", engine="youtube"))
+        after = self._windows()
+        self.assertEqual(set(after), set(before), "yeni pencere açıldı")
+        tabs = [u for w in after.values() for u in w]
+        self.assertEqual(len(tabs), sum(map(len, before.values())) + 1)
+        self.assertTrue(any("search_query=Yeralt%C4%B1+3.+b%C3%B6l%C3%BCm+%26+%C3%B6zet" in u for u in tabs), tabs)
+        out = self._go("go_to", url="https://www.youtube.com/watch?v=abcdefghijk")
+        self.assertIn("reused_tab=true", out.lower())
+        now = [u for w in self._windows().values() for u in w]
+        self.assertEqual(len(now), len(tabs), "YouTube için bir sekme daha açtı")
+        self.assertTrue(any(u.endswith("abcdefghijk") for u in now))
+        self.assertTrue(any(u.endswith("/form") for u in now), "kullanıcının sayfasını değiştirdi")
+        # WhatsApp followed in the background, then asked for: one and the same tab
+        self.assertFalse(self.bridge.call("wa_open", 30)["reused"])
+        self.assertEqual(set(self._windows()), set(before), "WhatsApp için pencere açtı")
+        self.assertIn("status=done", self._go("go_to", url="https://web.whatsapp.com"))
+        now = [u for w in self._windows().values() for u in w]
+        self.assertEqual(sum("web.whatsapp.com" in u for u in now), 1, now)
+        self.assertTrue(self.bridge.call("wa_open", 30)["reused"])
+        self.bridge.call("close", 10, job="whatsapp")
+        self.assertFalse(any("web.whatsapp.com" in u for w in self._windows().values() for u in w))
+        for p in self.ctx.pages:
+            if "youtube" in p.url:
+                p.close()
+        page.close()
+
+    def test_what_is_shown_is_a_tab_and_what_works_out_of_sight_is_not(self):
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        before = self._windows()
+        self.bridge.call("open", 30, job="deneme", url=self.home + "/form?a", show=True)
+        self.bridge.call("open", 30, job="deneme", url=self.home + "/form?b", show=True)
+        after = self._windows()
+        self.assertEqual(set(after), set(before))
+        tabs = [u for w in after.values() for u in w]
+        self.assertTrue(any(u.endswith("?b") for u in tabs) and not any(u.endswith("?a") for u in tabs), tabs)
+        self.assertTrue(self.bridge.call("hide", 10, job="deneme"))            # never puts the owner's window away
+        self.bridge.call("close", 10, job="deneme")
+        self.assertEqual(self._windows(), before)
+        page.close()
+
     def test_web_agent_does_a_task_in_the_owners_chrome(self):
         from plugins import web_agent as wa
         seen = []
