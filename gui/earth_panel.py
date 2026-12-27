@@ -8,17 +8,16 @@ import json
 import math
 import threading
 import time
-from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit
 
 from core.swallowed import note as _swallowed
+from gui.globe_page import EARTH_ROOT, allowed_resource  # noqa: F401 - what the page may load; asked for here by the trials
 from gui.style import btn_css, px_font
 from gui.theme import C
 
-EARTH_ROOT = Path(__file__).resolve().parent.parent / "web" / "earth"
 # layer: (its button, what it shows, seconds between two looks, the word for its number)
 LAYERS = {"quakes": ("Depremler", "Son 24 saatin depremleri: ne kadar büyükse daire o kadar büyük, son bir saattekiler kırmızı", 300, "deprem (24 saat)"),
           "planes": ("Uçaklar", "Şu an havada olan uçaklar; üstüne tıklayınca uçuşu, yüksekliği ve hızı görünür", 10, "uçak"),
@@ -26,19 +25,7 @@ LAYERS = {"quakes": ("Depremler", "Son 24 saatin depremleri: ne kadar büyükse 
           "found": ("Yakındakiler", "Sesle son aranan yerler: “Mağusa'da eczane”, “yakınımdaki nalbur”", 3600, "yer")}
 FAR_UP = 3_000_000          # metres: above this the aircraft of the whole Earth are shown, and asked for seldom
 NO_GLOBE = "3D dünya için PyQt6-WebEngine gerekiyor. “Düz harita” çalışır."
-REMOTE_HOSTS = frozenset({"cesium.com", "services.arcgisonline.com"})
-
-
-def allowed_resource(url: QUrl) -> bool:
-    if url.scheme() in ("data", "blob", "qrc"):
-        return True
-    if url.scheme() == "https":
-        return url.host() in REMOTE_HOSTS and url.port(443) == 443 and not url.userInfo()
-    if url.isLocalFile():
-        return Path(url.toLocalFile()).resolve() in {
-            EARTH_ROOT / name for name in ("index.html", "earth.js", "layers.js", "earth.css")
-        }
-    return False
+CARD_TIRED = "3D dünya bu ekran kartında durmuyor, kapattım. “Düz harita” çalışır."
 
 
 def destination(lat, lon, zoom=12):
@@ -48,10 +35,16 @@ def destination(lat, lon, zoom=12):
     return {"lat": lat, "lon": lon, "height": max(120.0, min(24000000.0, 40075000 / 2 ** max(0, min(20, zoom))))}
 
 
+def _log(line):
+    import logging
+    logging.getLogger("friday.globe").warning(line)
+
+
 class EarthPanel(QWidget):
     back_requested = pyqtSignal()
     normal_map_requested = pyqtSignal()
     route_ready = pyqtSignal(object)          # a way found with the fields above the globe, or {"error": …}
+    globe_gone = pyqtSignal(object)           # the globe cannot be drawn here; the way that was on it, or None
     _search_done = pyqtSignal(int, list, str)
     _rows_ready = pyqtSignal(str, int, object, str)
 
@@ -64,7 +57,8 @@ class EarthPanel(QWidget):
         self._layers = {name: {"on": False, "turn": 0, "due": 0.0, "busy": False} for name in LAYERS}
         self._said = {}
         self._light = False
-        self._drawn_route = None
+        self._drawn_route = self._route = None
+        self._no_globe = NO_GLOBE
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 8, 14, 10)
         layout.setSpacing(8)
@@ -140,69 +134,54 @@ class EarthPanel(QWidget):
         self._clock.setInterval(2000)
         self._clock.timeout.connect(self._look)
         self._search_done.connect(self._finish_search)
-        try:
-            from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor
-            from PyQt6.QtWebEngineWidgets import QWebEngineView
-
-            class Resources(QWebEngineUrlRequestInterceptor):
-                def interceptRequest(self, request):
-                    request.block(not allowed_resource(request.requestUrl()))
-
-            class Page(QWebEnginePage):
-                def acceptNavigationRequest(self, url, kind, main_frame):
-                    return main_frame and url.isLocalFile() and Path(url.toLocalFile()).resolve() == EARTH_ROOT / "index.html"
-
-                def chooseFiles(self, mode, old_files, accepted_types):
-                    return []
-
-                def createWindow(self, kind):
-                    return None
-
-            self.profile = QWebEngineProfile(self)  # off the record, no login cookies
-            self.interceptor = Resources(self.profile)
-            self.profile.setUrlRequestInterceptor(self.interceptor)
-            self.view = QWebEngineView(self)
-            page = Page(self.profile, self.view)
-            options = QWebEngineSettings.WebAttribute
-            page.settings().setAttribute(options.LocalContentCanAccessRemoteUrls, True)
-            # Only the three bundled files pass the request interceptor.
-            page.settings().setAttribute(options.LocalContentCanAccessFileUrls, True)
-            for option in (options.JavascriptCanOpenWindows,
-                           options.LocalStorageEnabled, options.ScreenCaptureEnabled):
-                page.settings().setAttribute(option, False)
-            page.featurePermissionRequested.connect(lambda origin, feature: page.setFeaturePermission(
-                origin, feature, QWebEnginePage.PermissionPolicy.PermissionDeniedByUser))
-            self.view.setPage(page)
-            page.renderProcessTerminated.connect(self._globe_died)
+        self._deaths, self._died_at = 0, 0.0
+        from gui.globe_view import GlobeView, available
+        if available():
+            # A process of its own: what goes wrong with the graphics card there does not reach FRIDAY.
+            self.view = GlobeView(self)
             self.view.loadFinished.connect(self._ready)
+            self.view.died.connect(self._globe_died)
+            self.view.missing.connect(lambda: self._without_globe(NO_GLOBE))
             layout.addWidget(self.view, 1)
-            self.view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
-            # QObject children are destroyed in creation order. The profile
-            # must outlive the page; detach it and explicitly schedule page
-            # deletion first when the panel is destroyed.
-            self.profile.setParent(None)
-            self.destroyed.connect(page.deleteLater)
-            self.destroyed.connect(self.profile.deleteLater)
-        except ImportError:
+            self._say("Dünya açılıyor…")
+            self.view.start()
+        else:
             self._say(NO_GLOBE)
-        if self.view is None:
             layout.addStretch(1)
 
-    def _globe_died(self, _how=None, _code=0):
-        """The globe's own process ended (a tired graphics card). FRIDAY goes on; the globe comes back by itself, twice."""
+    def _globe_died(self, why=""):
+        """The globe's process ended. FRIDAY goes on; the globe comes back by itself, the second time drawn without the
+        graphics card, and after that the flat map takes over, with the way that was being shown."""
         self._loaded = False
-        self._deaths = getattr(self, "_deaths", 0) + 1
+        now, before = time.monotonic(), self._died_at
+        self._deaths = self._deaths + 1 if now - before < 1800 else 1        # a card that wakes from sleep is not a bad card
+        self._died_at = now
         for state in self._layers.values():
             state.update(busy=False, due=0.0)
+        _log(f"KÜRE: süreci bitti ({self._deaths}. kez): {why}")
         if self._deaths > 2:
-            self._say("3D dünya ekran kartını zorluyor, kapattım. “Düz harita” çalışır.")
+            self._without_globe(CARD_TIRED)
             return
         self._say("Dünya yeniden açılıyor…")
-        QTimer.singleShot(800, self._again)
+        QTimer.singleShot(400, self._again)
 
     def _again(self):
-        if self.view is not None and not self._loaded:
-            self.view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
+        if self.view is not None and not self.view.running():
+            self.view.start(software=self._deaths > 1)
+
+    def _without_globe(self, why):
+        self._loaded, view, self.view = False, self.view, None
+        self._no_globe = why
+        if view is not None:
+            view.stop()
+        self._say(why)
+        self.globe_gone.emit(self._route)
+
+    def rest(self):
+        """Lets go of the graphics card while the page is not on the screen; it is loaded again when it is opened."""
+        if self.view is not None and not self.isVisible():
+            self._loaded = False
+            self.view.stop()
 
     # ── parts ──
     def _button(self, label, run, kind="dim"):
@@ -238,7 +217,7 @@ class EarthPanel(QWidget):
     def set_layer(self, name, on):
         """Shows or hides a layer; while it is shown and the page is open it is looked at again in its own time."""
         if self.view is None:
-            self._say(NO_GLOBE)
+            self._say(self._no_globe)
             return
         state = self._layers[name]
         state.update(on=bool(on), turn=state["turn"] + 1, due=0.0, busy=False)
@@ -324,7 +303,7 @@ class EarthPanel(QWidget):
         self.route_row.setVisible(on)
         self.route_button.setStyleSheet(btn_css("on" if on else "dim", align="center"))
         if not on:
-            self._drawn_route = None
+            self._drawn_route = self._route = None
             self._js("draw", "route", None)
 
     def find_way(self):
@@ -368,7 +347,7 @@ class EarthPanel(QWidget):
         self.start.setText(got["start"])
         self.end.setText(got["end"])
         self.how.setCurrentIndex(max(0, self.how.findData(got["way"])))
-        self._pending = None
+        self._pending, self._route = None, got
         self._drawn_route = {"points": got["points"], "start": got["start"], "end": got["end"], "metres": got["distance"], "far": distance(got["distance"]), "long": duration(got["duration"]),
                              "how": f"{WAYS[got['way']][0].capitalize()}, canlı trafik hesaba katılmadan"}
         self._js("draw", "route", self._drawn_route)
@@ -393,6 +372,8 @@ class EarthPanel(QWidget):
     def _ready(self, ok):
         self._loaded = ok
         if ok and self.view:
+            if self.status.text() in ("Dünya açılıyor…", "Dünya yeniden açılıyor…"):
+                self._count()
             self._js("look", {"pri": C.PRI, "acc": C.ACC, "bg": C.BG, "panel": C.PANEL, "edge": C.BORDER, "text": C.TEXT, "soft": C.TEXT_MED})
             self._js("light", self._light)
             if self._drawn_route:
@@ -468,6 +449,8 @@ class EarthPanel(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         if self.view:
+            if self._deaths < 3 and not self.view.running():
+                self._again()                              # it rested
             self.view.page().runJavaScript("window.fridayEarth?.setActive(true)")
         self._clock.start()
         self._look()
