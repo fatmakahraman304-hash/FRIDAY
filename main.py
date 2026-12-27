@@ -1181,6 +1181,10 @@ class FridayLive:
             else:
                 self.ui.write_log("SYS: " + night_shift.show_report(self.ui))
             return
+        if name == "youtube_daily":
+            from plugins import youtube_studio
+            self.ui.write_log("SYS: " + youtube_studio.daily(options, self.ui, self.plugin_say))
+            return
         loop = getattr(self, "_loop", None)
         if not loop or not self.session:
             raise RuntimeError("the assistant is not connected")

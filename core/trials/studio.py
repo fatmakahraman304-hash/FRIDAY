@@ -488,3 +488,92 @@ def _hands(_tmp):
     need(held[0]["pinch"] and held[0]["down"] and still[0]["pinch"] and not still[0]["down"], f"tutma yanlış: {held} {still}")
     need(hands.update([]) == [] and hands.update(one([[0, 0, 0]] * 5)) == [], "olmayan ya da eksik el sayıldı")
     return True, "parmaklar birleşince bir kez tuttu, el kaybolunca bıraktı"
+
+
+def _film_script(prompt: str):
+    """The model's part in the trial: a script, and a second reader who has nothing against it."""
+    if prompt.startswith("You check"):
+        return {"faults": []}
+    if prompt.startswith("Find "):
+        return {"ideas": ["Tilki aya merdiven dayar", "Bulut koyun olmak ister"]}
+    said = "Tilki yıldızı takip etti ve karlı dağın ardındaki küçük gölün kıyısında durup şaşkınlıkla suya baktı"
+    return {"title": "Tilki ve kayıp yıldız", "words": "YILDIZ NEREDE", "description": "Bir tilki yıldız arar.", "tags": ["tilki"], "hashtags": ["tilki"], "look": "night", "music": "calm",
+            "cast": [{"id": "tilki", "name": "Kızıl", "kind": "fox"}, {"id": "bip", "name": "Bip", "kind": "robot"}],
+            "scenes": [{"kind": "stage", "chapter": f"Bölüm {i}", "place": p, "actors": [{"id": "tilki", "x": 0.3}, {"id": "bip", "x": 0.7}],
+                        "lines": [{"who": "tilki", "text": said}, {"who": "bip", "text": said}]} for i, p in enumerate(("forest", "snow", "sea", "city", "beach", "farm", "castle"))]}
+
+
+@trial("youtube_film", "sahte model, ses ve video motoru")
+def _youtube_film(tmp):
+    """From one sentence to a finished film on the screen: script, checks, voices, music, texts; nothing is uploaded."""
+    import numpy as np
+    from core import video_studio as vs, youtube_film as yf, youtube_sound as snd
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    engine, seen, scr = tmp / "motor", [], Screen()
+    scr.show_video = lambda path, *_a, **_k: seen.append(path)
+
+    def render(e, _scene, film, out, **k):
+        need((e / "public" / "ses.wav").stat().st_size > 48_000 * 2 * film["seconds"] * 0.9, "ses dosyası eksik")
+        out.write_bytes(b"x" * 4000)
+        k["cover"].write_bytes(b"jpg")
+        return True, ""
+    say = lambda text, _who: (0.4 * np.sin(np.arange(12000 * len(text.split()) // 2) / 20)).astype(np.float32)          # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", _film_script), patch.object(snd, "say_gemini", lambda t, w, *_a: say(t, w)), \
+            patch.object(vs, "engine_dir", lambda *_a: engine), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), \
+            patch.object(vs, "render", render), patch.object(ys, "_open", seen.append):
+        need("çocuklar için mi" in use("youtube_studio", {"action": "create", "topic": "tilki"}, scr), "kitle sorulmadan başladı")
+        use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, scr)
+        need(_until(lambda: ys._job["state"] in ("done", "failed"), 60) and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+        need(seen and Path(seen[0]).is_file() and "0:00" in (Path(seen[0]).parent / "bilgiler.txt").read_text(encoding="utf-8"), "film ya da yazıları yok")
+        need("Çizgi film" in use("youtube_studio", {"action": "templates"}, scr), "şablonlar yok")
+        need("yüklenmedi" in use("youtube_studio", {"action": "list"}, scr) and "ekranda" in use("youtube_studio", {"action": "show", "video": "kayıp"}, scr), "film listede yok")
+        need("2 fikir" in use("youtube_studio", {"action": "ideas", "topic": "hayvan masalları"}, scr), "fikir bulunmadı")
+        use("youtube_studio", {"action": "folder"}, scr)
+        need("işi yok" in use("youtube_studio", {"action": "stop"}, scr), "olmayan işi durdurdu")
+    return True, "tek cümleden film: senaryo yazıldı ve denetlendi, seslendi, müziği yapıldı, ekranda açıldı; hiçbir şey yüklenmedi"
+
+
+@trial("youtube_channel", "sahte kanal")
+def _youtube_channel(tmp):
+    """The channel side: asked before it uploads, once a day by itself, numbers, comments, privacy, sign-in and sign-out."""
+    from core import confirm, video_studio as vs, youtube_channel as yc
+    from core.routines import desktop
+    from core.trials.assistant import _Host, _engine
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    folder = tmp / "film"
+    folder.mkdir()
+    (folder / "video.mp4").write_bytes(b"x" * 4000)
+    sent, asked, scr, eng, on = [], [], Screen(), _engine(tmp, _Host()), [True]
+
+    def yes(_key, title, detail, run, **_k):
+        asked.append(f"{title}\n{detail}")
+        return run()
+    now = {"channel": "Deneme", "subscribers": 3, "views": 40, "videos": [{"id": "V", "title": "Film", "views": 40, "likes": 2, "comments": 1, "privacy": "public", "at": "2026-12-27"}]}
+    over = lambda: _until(lambda: ys._job["state"] != "running")                                                      # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(vs, "engine_ready", lambda *_a: True), \
+            patch.object(vs, "node_exe", lambda: "node"), patch.object(yc, "connected", lambda: on[0]), patch.object(yc, "channel_name", lambda: "Deneme"), patch.object(yc, "has_client", lambda: True), \
+            patch.object(yc, "upload", lambda _p, **k: sent.append(k) or "V"), patch.object(yc, "state", lambda _v: {"privacy": sent[-1]["privacy"], "upload": "uploaded", "why": ""}), \
+            patch.object(yc, "stats", lambda *_a: now), patch.object(yc, "comments", lambda *_a: [{"id": "c", "who": "Ali", "text": "Güzel", "video": "V", "answers": 0}]), \
+            patch.object(yc, "reply", lambda c, t: sent.append({"reply": (c, t)}) or "r"), patch.object(yc, "set_privacy", lambda _v, p: p), patch.object(yc, "sign_in", lambda *_a: "Deneme"), \
+            patch.object(yc, "forget", lambda: on.__setitem__(0, False)):
+        use("youtube_studio", {"action": "connect"}, scr)
+        need(over() and "bağlandı" in ys._job["note"], f"kanal bağlanmadı: {ys._job}")
+        ys._change(lambda b: b["films"].append({"folder": str(folder), "title": "Film", "description": "", "tags": [], "category": "1", "format": "cizgi_film", "tall": False, "kids": True, "realistic": False,
+                                                "at": 1.0, "id": "", "privacy": "", "sent": 0.0, "views": 0}))
+        use("youtube_studio", {"action": "upload", "privacy": "unlisted"}, scr)
+        need(over() and "youtu.be/V" in ys._job["note"] and "liste dışı" in asked[-1] and sent[0]["kids"] is True, f"yükleme yanlış: {ys._job} {sent}")
+        need("40" in use("youtube_studio", {"action": "stats"}, scr) and "Ali" in use("youtube_studio", {"action": "comments"}, scr), "izlenme ya da yorum okunmadı")
+        use("youtube_studio", {"action": "reply", "comment": 1, "text": "Sağ ol"}, scr)
+        need(sent[-1] == {"reply": ("c", "Sağ ol")} and "Sağ ol" in asked[-1], "cevap onaysız ya da yanlış")
+        need("gizli" in use("youtube_studio", {"action": "privacy", "privacy": "private"}, scr), "görünürlük değişmedi")
+        use("youtube_studio", {"action": "daily", "topic": "masal", "kids": True, "time": "18:30"}, scr)
+        r = eng.find_builtin("youtube_daily")
+        need(r and r["enabled"] and r["options"]["agreed"] is True and "sorulmadan" in asked[-1], f"günlük video kurulmadı: {r}")
+        need("Günlük video açık" in use("youtube_studio", {"action": "status"}, scr), "durum günlük videoyu söylemiyor")
+        use("youtube_studio", {"action": "daily_off"}, scr)
+        need(not eng.find_builtin("youtube_daily")["enabled"], "günlük video kapanmadı")
+        use("youtube_studio", {"action": "disconnect"}, scr)
+        need("bağlı değil" in use("youtube_studio", {"action": "status"}, scr), "bağlantı kesilmedi")
+    return True, "onayla yükledi, bağlantıyı söyledi; izlenme, yorum, cevap, görünürlük; günlük video kuruldu ve kapandı"

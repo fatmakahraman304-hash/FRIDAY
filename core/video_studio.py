@@ -133,6 +133,20 @@ def install_engine(home: Path | None = None, log=lambda t: None, timeout_s: int 
     return (True, "Video motoru kuruldu.") if engine_ready(home) else (False, "Kurulum bitti ama motor eksik görünüyor.")
 
 
+def refresh_engine(home: Path | None = None) -> None:
+    """FRIDAY's own drawing files as this version ships them: an update of FRIDAY does not install the packages again."""
+    e = engine_dir(home)
+    (e / "src").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(TEMPLATE / "render.mjs", e / "render.mjs")
+    for f in (TEMPLATE / "src").iterdir():
+        if f.name != "Scene.jsx":
+            shutil.copy2(f, e / "src" / f.name)
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text).translate(str.maketrans("ıİşŞğĞüÜöÖçÇ", "iissgguuoocc")).lower())[:40].strip("-") or "video"
+
+
 def browser() -> str | None:
     """FRIDAY's Chrome; Playwright's Chromium when there is no Chrome (CI)."""
     try:
@@ -201,7 +215,7 @@ def write_scene(request: str, *, kind: str, seconds: float, size: tuple, picture
 # ── rendering ───────────────────────────────────────────────────────────────
 def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lambda p: None,
            browser_exe: str | None = None, timeout_s: int = RENDER_TIMEOUT_S,
-           node: str | None = None) -> tuple[bool, str]:
+           node: str | None = None, cover: Path | None = None, stop: threading.Event | None = None) -> tuple[bool, str]:
     """(ok, error text). Writes Scene.jsx and props, runs render.mjs, reads its JSON lines."""
     node = node or node_exe()
     if not node:
@@ -213,6 +227,8 @@ def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lamb
     cmd = [node, "render.mjs", f"--props={pfile}", f"--out={out}"]
     if browser_exe:
         cmd.append(f"--browser={browser_exe}")
+    if cover:
+        cmd.append(f"--cover={cover}")
     cmd.append(f"--concurrency={max(1, min(4, (os.cpu_count() or 2) // 2))}")
     err = ""
     try:
@@ -230,6 +246,9 @@ def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lamb
             if time.monotonic() > deadline:
                 proc.kill()
                 return False, "Video zamanında bitmedi."
+            if stop is not None and stop.is_set():
+                proc.kill()
+                return False, "Durdurdun; video yarım kaldı."
             try:
                 msg = json.loads(line)
             except ValueError:
@@ -288,6 +307,7 @@ def make(request: str, *, kind: str = "animation", seconds: float = 10, aspect: 
         seconds = max(2.0, min(120.0, float(seconds or 10)))
         size = SIZES.get(aspect, SIZES["16:9"])
         kind = kind if kind in KINDS else "animation"
+        refresh_engine(home)
         pics = []
         if pictures:
             stage("resimler çiziliyor")
@@ -299,8 +319,7 @@ def make(request: str, *, kind: str = "animation", seconds: float = 10, aspect: 
         if not scene:
             return {"ok": False, "note": "Model bir sahne yazmadı; biraz sonra tekrar deneyelim."}
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        slug = re.sub(r"[^a-z0-9]+", "-", request.lower().translate(str.maketrans("ıİşŞğĞüÜöÖçÇ", "iissgguuoocc")))[:40].strip("-") or "video"
-        out = (home or HOME) / f"{stamp}-{slug}.mp4"
+        out = (home or HOME) / f"{stamp}-{slug(request)}.mp4"
         props = {"seconds": seconds, "fps": 30, "width": size[0], "height": size[1]}
         browser_exe = browser_exe or browser()
         error = ""

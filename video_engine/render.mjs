@@ -1,7 +1,8 @@
 // FRIDAY Video Stüdyosu: bundle + render one MP4. Prints one JSON object per line:
+// --cover=file.jpg also draws the film's cover picture (Film.jsx: Cover).
 // {"stage":"bundle"} {"stage":"render","progress":0.42} {"done":"out.mp4"} or {"error":"..."}
 import {bundle} from '@remotion/bundler';
-import {renderMedia, selectComposition} from '@remotion/renderer';
+import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -20,6 +21,10 @@ try {
     browserExecutable, concurrency: args.concurrency ? Number(args.concurrency) : null,
     onProgress: ({progress}) => { const p = Math.floor(progress * 20) / 20; if (p !== last) { last = p; out({stage: 'render', progress: p}); } },
   });
+  if (args.cover) {
+    const still = await selectComposition({serveUrl, id: 'Cover', inputProps: props, browserExecutable});
+    await renderStill({composition: still, serveUrl, output: args.cover, inputProps: props, browserExecutable, imageFormat: 'jpeg', jpegQuality: 90});
+  }
   out({done: args.out});
 } catch (e) {
   out({error: String(e && e.stack || e).slice(0, 1500)});
