@@ -19,12 +19,13 @@ from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, 
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from code_chat import engine, extras, hub, studio
+from code_chat import engine, extras, hub, index, studio
 from code_chat.settings import Settings, Usage
 from code_chat.wire import model_name
 from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
 from code_chat.preview import Preview, verdicts
+from code_chat.workbench import Bench, Explorer, Finder, Once
 
 SHOWN = 250                       # rows of a long conversation drawn at once
 READ_WIDTH = 760
@@ -372,7 +373,7 @@ class Row(QWidget):
                 see.clicked.connect(lambda: self.view.show_page(page))
                 line.addWidget(see)
             if here and not item.get("undone"):
-                down = button("İndir", "quiet", 13, 28)
+                down = glyph_button("download", "", 28, P.DIM)
                 down.setToolTip("Dosyayı İndirilenler'e koyar" if len(here) == 1 else "Bütün projeyi .zip olarak İndirilenler'e koyar")
                 down.clicked.connect(lambda: self.view.download(here[0] if len(here) == 1 else "", down))
                 line.addWidget(down)
@@ -380,6 +381,15 @@ class Row(QWidget):
                 back = button("Geri al", "quiet", 13, 28)
                 back.clicked.connect(lambda: self.view.undo(item["id"]))
                 line.addWidget(back)
+        if item["id"] == self.view.last_end():
+            if item.get("stopped"):
+                on = button("Sürdür", "quiet", 13, 28)
+                on.clicked.connect(lambda: self.view.say("Kaldığın yerden devam et."))
+                line.addWidget(on)
+            once = glyph_button("again", "Yeniden dene", 28, P.DIM)
+            once.setToolTip("Yeniden dene: son mesajını bir daha gönderir. Yapılan değişiklikler durur; istersen önce Geri al.")
+            once.clicked.connect(lambda: self.view.say(self.view.session.again()))
+            line.addWidget(once)
         note = "Geri alındı" if item.get("undone") else "Çalıştırılıp denenmedi" if item.get("unproven") else "Durduruldu" if item.get("stopped") else ""
         if note:
             line.addWidget(label(note, 13, P.DIM))
@@ -612,6 +622,7 @@ class CodeChatView(QWidget):
     event_sig = pyqtSignal(object, str, object)       # session, kind, data
     models_sig = pyqtSignal(list, str)
     taken_sig = pyqtSignal(object, object, str)       # session, attachment, problem
+    hint_sig = pyqtSignal(str, int, str)              # path, where, what a model would write there
     saved_sig = pyqtSignal(object, str, str)          # button, where the download is, problem
     closed = pyqtSignal()                             # back to FRIDAY, inside its window
 
@@ -637,6 +648,7 @@ class CodeChatView(QWidget):
         self.models_sig.connect(self._on_models)
         self.taken_sig.connect(self._taken)
         self.saved_sig.connect(self._saved)
+        self.hint_sig.connect(lambda path, at, text: self.bench.editor.run("ide.suggestion", path, at, text))
         self._listener = lambda s, kind, data: self.event_sig.emit(s, kind, data)
         hub.listen(self._listener)
         self.destroyed.connect(lambda *_a, f=self._listener: hub.unlisten(f))
@@ -644,9 +656,12 @@ class CodeChatView(QWidget):
         self._clock = QTimer(self)
         self._clock.setInterval(500)
         self._clock.timeout.connect(self._tick)
+        self.bench: Bench | None = None               # made when it is first opened; it lives on when the window is drawn anew, with its shells
+        self._once = Once()
         self._build()
         keys_here = [] if inside else [("Escape", self.escape)]      # inside, FRIDAY's window owns Esc and passes it on: two would cancel each other
-        for keys, fn in (*keys_here, ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", lambda: self.search.setFocus())):
+        for keys, fn in (*keys_here, ("Ctrl+N", self.new), ("Ctrl+,", self.show_settings), ("Ctrl+F", self.find_here), ("Ctrl+P", lambda: self.do("files")), ("Ctrl+Shift+P", lambda: self.do("commands")),
+                         ("Ctrl+Shift+F", lambda: self.do("find")), ("Ctrl+`", lambda: self.do("terminal")), ("Ctrl+E", lambda: self.do("bench"))):
             QShortcut(QKeySequence(keys), self, fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         from code_chat.settings_page import tidy
         tidy(self.store, self.settings["keep_days"])
@@ -666,6 +681,10 @@ class CodeChatView(QWidget):
         words, ready, page = self.entry.toPlainText(), list(self.ready), self.page
         self.page = None
         self._wear()
+        self.finder.hide()
+        self.finder.deleteLater()
+        if self.bench is not None:
+            self.bench.setParent(None)
         while self.outer.count():
             w = self.outer.takeAt(0).widget()
             w.hide()
@@ -687,13 +706,19 @@ class CodeChatView(QWidget):
         self.outer.addWidget(split)
         self.split = split
         split.addWidget(self._build_side())
-        split.addWidget(self._build_middle())
+        self.middle = self._build_middle()
+        split.addWidget(self.middle)
         split.addWidget(self._build_panel())
         self.panel.hide()
         split.setSizes([264, 900, 500])
         split.setStretchFactor(1, 1)
         for i in range(3):
             split.setCollapsible(i, False)
+        self.finder = Finder(self)
+        self.finder.chosen.connect(lambda path, line: self.open_code(path, line))
+        self.finder.commands = self._commands()
+        if self.settings["ide"]:
+            self.show_bench(True)
 
     def _build_side(self):
         side = QWidget()
@@ -716,6 +741,29 @@ class CodeChatView(QWidget):
         new.setStyleSheet(new.styleSheet() + left + f"QPushButton {{ color: {P.TEXT}; }}")
         new.clicked.connect(self.new)
         lay.addWidget(new)
+        pick = QHBoxLayout()
+        pick.setContentsMargins(0, 8, 0, 2)
+        pick.setSpacing(4)
+        self.sides = {}
+        for key, text in (("talks", "Sohbetler"), ("files", "Dosyalar")):
+            b = self.sides[key] = button(text, "quiet", 13, 30)
+            b.setCheckable(True)
+            b.setStyleSheet(b.styleSheet() + f"QPushButton:checked {{ background: {P.RAISED}; color: {P.TEXT}; }}")
+            b.clicked.connect(lambda _c, k=key: self.show_side(k))
+            pick.addWidget(b)
+        pick.addStretch(1)
+        lay.addLayout(pick)
+        self.explorer = Explorer(self.settings)
+        self.explorer.opened.connect(self.open_code)
+        self.explorer.told.connect(self.tell)
+        self.explorer.moved.connect(lambda a, b: self.bench and self.bench.editor.run("ide.moved", a, b))
+        self.explorer.changed.connect(lambda: self.bench and self.bench.refresh_index())
+        lay.addWidget(self.explorer, 1)
+        self.talks = QWidget()
+        lay.addWidget(self.talks, 1)
+        outer, lay = lay, QVBoxLayout(self.talks)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
         find = QHBoxLayout()
         find.setContentsMargins(8, 2, 4, 2)
         find.setSpacing(6)
@@ -751,7 +799,8 @@ class CodeChatView(QWidget):
         gear.setToolTip("Ctrl+,")
         gear.setStyleSheet(gear.styleSheet() + left)
         gear.clicked.connect(lambda: self.show_settings())
-        lay.addWidget(gear)
+        outer.addWidget(gear)
+        self.show_side("talks")
         return side
 
     def _build_middle(self):
@@ -773,6 +822,12 @@ class CodeChatView(QWidget):
         self.temp_btn.setStyleSheet(self.temp_btn.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
         self.temp_btn.toggled.connect(self._set_temporary)
         bar.addWidget(self.temp_btn)
+        self.bench_btn = button("Editör", "quiet", 13, 30)
+        self.bench_btn.setCheckable(True)
+        self.bench_btn.setToolTip("Dosyalar, editör ve terminal (Ctrl+E)")
+        self.bench_btn.setStyleSheet(self.bench_btn.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
+        self.bench_btn.clicked.connect(lambda on: self.show_bench(on))
+        bar.addWidget(self.bench_btn)
         self.changes_btn = button("", "quiet", 13, 30)
         self.changes_btn.clicked.connect(self._changes_pressed)
         bar.addWidget(self.changes_btn)
@@ -950,8 +1005,180 @@ class CodeChatView(QWidget):
         if self.panel.isVisible() and self._tab == "changes":
             self.panel.hide()
         else:
-            self.show_tab("changes")
-            self.panel.show()
+            self._show_changes()
+
+    def _show_changes(self) -> None:
+        first = self.panel.isHidden()
+        self.show_tab("changes")
+        self.panel.show()
+        if first and self.bench is not None and self.bench.isVisible():
+            self._make_room(0.46)
+
+    # ── files, editor, terminal ───────────────────────────────────────────
+    def show_side(self, key: str) -> None:
+        for k, b in self.sides.items():
+            b.setChecked(k == key)
+        self.explorer.setVisible(key == "files")
+        self.talks.setVisible(key == "talks")
+        if key == "files":
+            self.explorer.set_folder(self.session.folder if self.session else None)
+
+    def tell(self, text: str) -> None:
+        self.note.setText(text)
+
+    def show_bench(self, on: bool) -> None:
+        """The editor between the files and the talk."""
+        if on and self.bench is None:
+            b = self.bench = Bench(self.settings, self.store.parent)
+            b.command.connect(self.do)
+            b.told.connect(self.tell)
+            b.show_page.connect(self.show_page)
+            b.found.connect(lambda title, rows: self.finder.ask("list", title, rows))
+            b.edited.connect(self.explorer_soon)
+            b.reveal.connect(lambda rel: (self.show_side("files"), self.explorer.reveal(rel)))
+            b.ai.connect(self._about_code)
+            b.rename.connect(self._rename_name)
+            b.suggest.connect(self._suggest_code)
+        if self.bench is not None:
+            if self.split.indexOf(self.bench) < 0 and on:
+                self.bench.wear()
+                self.split.insertWidget(1, self.bench)
+                self.split.setCollapsible(1, False)
+            self.bench.setVisible(on)
+        self.middle.setMinimumWidth(400 if on else 460)
+        self.bench_btn.setChecked(on)
+        if self.settings["ide"] != on:
+            self.settings.set(ide=on)
+        if on:
+            self._bind()
+            self.show_side("files" if self.session else "talks")
+            side, room = 240, max(900, self.width())
+            if self.panel.isHidden():
+                self.split.setSizes([side, int((room - side) * 0.58), int((room - side) * 0.42), 0])
+
+    def _bind(self) -> None:
+        """The files on the left and the editor belong to the folder of the talk."""
+        folder = self.session.folder if self.session else None
+        self.explorer.set_folder(folder)
+        if self.bench is not None and self.settings["ide"]:
+            self.bench.set_folder(folder)
+            self.finder.index = self.bench.index() if folder else None
+            if folder:
+                self.bench.refresh_index()
+        elif folder:
+            self.finder.index = index.of(folder, self.store.parent / "dizin")
+        else:
+            self.finder.index = None
+
+    def explorer_soon(self) -> None:
+        if not self.explorer.isHidden():
+            self.explorer.soon()
+
+    def open_code(self, path: str, line: int = 0) -> None:
+        if self.session is None:
+            return
+        self.show_bench(True)
+        self.bench.open_file(path, line)
+
+    def _commands(self) -> list:
+        s = self.settings
+
+        def flip(key):
+            s.set(**{key: not s[key]})
+            if self.bench:
+                self.bench.wear()
+
+        def size(by):
+            s.set(editor_size=max(10, min(26, s["editor_size"] + by)))
+            if self.bench:
+                self.bench.wear()
+        page = lambda js: (lambda: self.bench and self.bench.editor.run(js))                                   # noqa: E731
+        from code_chat import pty
+        return [("Dosya bul", "Ctrl+P", lambda: self.do("files")), ("Projede ara", "Ctrl+Shift+F", lambda: self.do("find")), ("İşlev ya da sınıf bul", "", lambda: self.finder.ask("symbols")), ("Kaydet", "Ctrl+S", page("ide.save")),
+                ("Hepsini kaydet", "", page("ide.saveAll")), ("Editörü aç ya da kapat", "Ctrl+E", lambda: self.do("bench")), ("Terminali aç ya da kapat", "Ctrl+`", lambda: self.do("terminal")),
+                *((f"Yeni terminal: {name}", "", lambda n=name, a=argv: self.new_terminal(n, a)) for name, argv in pty.shells()), ("Önizlemeyi aç", "", lambda: self.session and self._preview_now()),
+                ("Değişiklikleri göster", "", self._changes_pressed), ("Yeni sohbet", "Ctrl+N", self.new), ("Yeni dosya", "", lambda: self.explorer._new(False)), ("Yeni klasör", "", lambda: self.explorer._new(True)), ("Projeyi indir (.zip)", "", lambda: self.download("")),
+                ("Otomatik kaydetmeyi aç ya da kapat", "", lambda: flip("autosave")), ("Mini haritayı aç ya da kapat", "", lambda: flip("minimap")), ("Uzun satırları alta kaydır", "", lambda: flip("wrap")),
+                ("Kod yazısını büyüt", "", lambda: size(1)), ("Kod yazısını küçült", "", lambda: size(-1)), ("Ayarlar", "Ctrl+,", self.show_settings), ("Durdur", "Esc", self.stop)]
+
+    def _preview_now(self) -> None:
+        page = studio.main_page(self.session.folder, [r for r in (self.bench.now if self.bench else "", "index.html") if r])
+        self.show_page(page) if page else self.tell("Bu projede doğrudan açılacak bir sayfa yok.")
+
+    def new_terminal(self, name="", argv=None) -> None:
+        self.show_bench(True)
+        first = not self.bench.terminal_open()
+        self.bench.show_terminal(True)
+        if not first or name and self.bench._next > 1:
+            self.bench.new_terminal(name, argv)
+
+    def do(self, name: str) -> None:
+        """A key or a command, from Qt or from the pages."""
+        if not self._once(name) or self.page is not None:
+            return
+        if name in ("files", "commands", "find"):
+            if self.finder.isVisible():
+                self.finder.hide()
+                return
+            if self.session is None and name != "commands":
+                self.tell("Önce aşağıdan bir proje klasörü seç.")
+                return
+            self._bind()
+            self.finder.ask({"find": "text"}.get(name, name))
+        elif name == "bench":
+            self.show_bench(self.bench is None or self.bench.isHidden())
+        elif name == "terminal":
+            on = self.bench is None or self.bench.isHidden() or not self.bench.terminal_open()
+            if on:
+                self.show_bench(True)
+            self.bench.show_terminal(on)
+            if not on:
+                self.bench.editor.focus()
+
+    def find_here(self) -> None:
+        if self.bench is not None and self.bench.editor.focused():
+            self.bench.editor.run("ide.find")
+        elif self.explorer.isVisible():
+            self.explorer.filter.setFocus()
+        else:
+            self.show_side("talks")
+            self.search.setFocus()
+
+    def _about_code(self, d: dict) -> None:
+        """The user marked code in the editor and said what to do with it."""
+        fence = "`" * max(3, max((len(x) for x in re.findall(r"`+", d["text"])), default=0) + 1)
+        where = f"@{d['path']} satır {d['from']}" + (f"–{d['to']}" if d["to"] > d["from"] else "")
+        self.say(f"{d['words']}\n\n{where}" + (f"\n{fence}\n{d['text'][:20_000]}\n{fence}\nYalnız bu bölümle ilgilen; başka yeri ancak bunun için zorunluysa değiştir." if d["text"] else ""))
+
+    def _rename_name(self, word: str, path: str) -> None:
+        new, ok = QInputDialog.getText(self, "Adını değiştir", f"“{word}” için yeni ad:", text=word)
+        new = new.strip()
+        if not ok or not new or new == word or self.session is None:
+            return
+        self.bench.save_all()
+        ix = self.bench.index()
+        try:
+            ix.refresh()
+            texts = ix.rename(word, new, path)
+        except (ValueError, OSError) as exc:
+            self.tell(str(exc))
+            return
+        if QMessageBox.question(self, "Adını değiştir", f"“{word}” → “{new}”\n{len(texts)} dosyada değişecek:\n" + "\n".join(list(texts)[:12]) + ("\n…" if len(texts) > 12 else "")
+                                + "\n\nAynı adı taşıyan başka şeyler varsa onlar da değişir. Geri alınabilir.") == QMessageBox.StandardButton.Yes:
+            self.tell(self.session.hand_edit(texts, f"“{word}” adı “{new}” yapıldı."))
+            self.bench.look_again()
+
+    def _suggest_code(self, d: dict) -> None:
+        def work():
+            try:
+                brains = self._brains() if self._brains else engine.load_agent().brains()
+                off = set(self.settings["off"])
+                text = engine.suggestion([b for b in brains if b.name not in off], d["path"], d["before"], d["after"])
+            except Exception as exc:                  # noqa: BLE001 - no suggestion; the reason is said under the box
+                print(f"[KodAjani] öneri: {type(exc).__name__}: {str(exc)[:200]}")
+                text = ""
+            self.hint_sig.emit(d["path"], d["at"], text)
+        threading.Thread(target=work, daemon=True, name="kod-oneri").start()
 
     # ── designs and files of the agent ────────────────────────────────────
     def show_design(self, item_id: str) -> None:
@@ -963,16 +1190,27 @@ class CodeChatView(QWidget):
     def show_page(self, path: str) -> None:
         self._open_preview({"path": path, "past": True}, None)
 
+    def _make_room(self, share: float) -> None:
+        """Four columns: the talk keeps what it needs, the editor gives up room for the panel."""
+        side, whole = 210, self.split.width()
+        rest = whole - side - 400
+        self.split.setSizes([side, int(rest * (1 - share)), 400, int(rest * share)])
+
     def _open_preview(self, item: dict, picture) -> None:
         first = self.panel.isHidden()
         self.preview.show_item(self.session.folder, item, picture)
         self.tabs["preview"].show()
         self.show_tab("preview")
         self.panel.show()
-        if first:                                     # the page gets the larger half; the list of talks keeps its width
+        if first and self.bench is not None and self.bench.isVisible():
+            self._make_room(0.5)
+        elif first:                                   # the page gets the larger half; the list of talks keeps its width
             side, room = self.split.sizes()[0], self.split.width()
             mine = max(460, int((room - side) * 0.44))
-            self.split.setSizes([side, mine, room - side - mine])
+            sizes = [side, mine, room - side - mine]
+            if self.split.count() > 3:                # the hidden editor
+                sizes.insert(1, 0)
+            self.split.setSizes(sizes)
 
     def verdict(self, what: str) -> None:
         """The answer to a design."""
@@ -1219,6 +1457,7 @@ class CodeChatView(QWidget):
             self._unmake()
             s.folder = Path(folder).resolve()
             self._draw_choices()
+            self._bind()
         else:
             self._show(self._start(folder))
         self.entry.setFocus()
@@ -1276,6 +1515,7 @@ class CodeChatView(QWidget):
             hub.forget(self.session.id)
         self.session = s
         hub.current["id"] = s.id if s else ""
+        QTimer.singleShot(0, self._bind)
         self._mode, self._model = (s.mode, s.model) if s else (self.settings["mode"], self.settings["model"])
         self._temporary = bool(s and s.temporary)
         self.temp_btn.setChecked(self._temporary)
@@ -1343,6 +1583,7 @@ class CodeChatView(QWidget):
                 print(f"[KodAjani] klasör adı kaldı: {type(exc).__name__}")
         if s and s.send(text, [f["id"] for f in self.ready]):
             self._made = None                         # the project is in use from here on
+            self._bind()
             self.entry.clear()
             self.ready.clear()
             self._draw_chips()
@@ -1362,6 +1603,9 @@ class CodeChatView(QWidget):
             said = self.session.undo(item_id)
             if self.session.busy:
                 self.note.setText(said)
+
+    def last_end(self) -> str:
+        return next((i["id"] for i in reversed(self.session.items) if i["kind"] == "end"), "") if self.session else ""
 
     def last_words(self, end_id: str) -> str:
         """The answer that stands above this end line."""
@@ -1529,6 +1773,10 @@ class CodeChatView(QWidget):
             self.page = None
         self.entry.enter_sends = self.settings["enter_sends"]
         self.split.show()
+        if self.settings["ide"] or self.bench is not None and not self.bench.isHidden():
+            self.show_bench(self.settings["ide"])
+        if self.bench is not None:
+            self.bench.wear()
         self.refresh_list()
         self.entry.setFocus()
 
@@ -1536,8 +1784,12 @@ class CodeChatView(QWidget):
         """Esc: the open list, then the settings page, then the running work; with none of them, back to FRIDAY."""
         if self.entry.menu_open:
             self._menu_key(Qt.Key.Key_Escape)
+        elif self.finder.isVisible():
+            self.finder.hide()
         elif self.page is not None:
             self.page.close_page()
+        elif self.bench is not None and (self.bench.editor.focused() or self.bench.terminal is not None and self.bench.terminal.focused()):
+            pass                                      # Esc belongs to the editor and to the shell
         elif self.session and self.session.busy:
             self.stop()
         elif self.inside:
@@ -1571,6 +1823,12 @@ class CodeChatView(QWidget):
                     self.preview.set_asking(False)
             if data["kind"] == "tool" and data.get("status") == "ok" and data["tool"] in ("write_file", "edit_file", "save_attachment", "make_image"):
                 self.preview.changed()
+            if data["kind"] == "end" or data["kind"] == "tool" and data.get("status") in ("ok", "fail") and data["tool"] in ("write_file", "edit_file", "run", "delete_file", "move_file", "make_image", "export_page", "save_attachment"):
+                self.explorer_soon()
+                if self.bench is not None:
+                    self.bench.look_again()
+                    if data["kind"] == "end" and data.get("files"):
+                        self.bench.refresh_index()
         elif kind == "drop":
             row = self.rows.pop(data, None)
             if row is not None:
@@ -1658,8 +1916,27 @@ class CodeChatView(QWidget):
         item = next((i for i in self.session.items if i["id"] == item_id), None) if self.session else None
         if item:
             self._fill_changes(item)
-            self.show_tab("changes")
-            self.panel.show()
+            self._show_changes()
+
+    def _judge(self, item_id: str, fn) -> None:
+        said = fn()
+        item = next(i for i in self.session.items if i["id"] == item_id)
+        QTimer.singleShot(0, lambda: self._fill_changes(item))        # after the click is over: the button goes with the drawing
+        if said:
+            self.tell(said)
+        if self.bench is not None:
+            self.bench.look_again()
+        self.explorer_soon()
+
+    def _compare(self, item_id: str, path: str) -> None:
+        item = next(i for i in self.session.items if i["id"] == item_id)
+        try:
+            before, now = self.session._before(item, path) or b"", (self.session.folder / path).read_bytes() if (self.session.folder / path).is_file() else b""
+        except OSError as exc:
+            self.tell(str(exc))
+            return
+        self.show_bench(True)
+        self.bench.editor.run("ide.diff", path, before.decode("utf-8", "replace").replace("\r\n", "\n"), now.decode("utf-8", "replace").replace("\r\n", "\n"))
 
     def _fill_changes(self, item):
         clear(self.files)
@@ -1679,17 +1956,57 @@ class CodeChatView(QWidget):
             if f.get("new"):
                 row.addWidget(label("yeni", 13, P.DIM))
             row.addStretch(1)
+            state, mine = f.get("state"), f["path"] in (item.get("undo") or {})
+            if state == "back" or state == "kept":
+                row.addWidget(label("geri alındı" if state == "back" else "kabul edildi", 13, P.DIM if state == "back" else P.GREEN))
+            acts = QHBoxLayout()
+            acts.setContentsMargins(0, 0, 0, 2)
+            acts.setSpacing(2)
+            if mine:
+                see = button("Karşılaştır", "quiet", 13, 28)
+                see.setToolTip("Eski ve yeni hâlini editörde yan yana açar")
+                see.clicked.connect(lambda _c, p=f["path"]: self._compare(item["id"], p))
+                acts.addWidget(see)
+                if state != "kept":
+                    yes = button("Kabul et", "quiet", 13, 28)
+                    yes.clicked.connect(lambda _c, p=f["path"]: self._judge(item["id"], lambda: self.session.accept(item["id"], p)))
+                    acts.addWidget(yes)
+                no = button("Reddet", "quiet", 13, 28)
+                no.setToolTip("Bu dosyayı eski hâline döndürür")
+                no.clicked.connect(lambda _c, p=f["path"]: self._judge(item["id"], lambda: self.session.undo(item["id"], p)))
+                acts.addWidget(no)
+                acts.addStretch(1)
             holder = QWidget()
             row.setContentsMargins(0, 8, 0, 0)
             holder.setLayout(row)
             self.files.addWidget(holder)
-            if f["diff"]:
-                self.files.addWidget(CodeBox(None, diff_html(f["diff"]), f["diff"], 460))
+            if mine:
+                tools = QWidget()
+                tools.setLayout(acts)
+                self.files.addWidget(tools)
+            if f["diff"] and state != "back":
+                parts = re.split(r"(?m)^(?=@@ )", f["diff"])[1:]
+                if len(parts) < 2 or len(parts) > 30 or not mine or f.get("new"):
+                    self.files.addWidget(CodeBox(None, diff_html(f["diff"]), f["diff"], 460))
+                    continue
+                for n, part in enumerate(parts):      # each place on its own, to be refused on its own
+                    self.files.addWidget(CodeBox(None, diff_html(part), part, 300))
+                    no = button("Bu parçayı reddet", "quiet", 12, 26)
+                    no.clicked.connect(lambda _c, p=f["path"], k=n: self._judge(item["id"], lambda: self.session.reject_part(item["id"], p, k)))
+                    self.files.addWidget(no, 0, Qt.AlignmentFlag.AlignRight)
         self.files.addStretch(1)
 
     def shutdown(self) -> None:
         if self.session and not self.session.items and not self.session.busy:
             self._unmake()
+        if self.bench is not None:
+            self.bench.save_all()
+            end = time.monotonic() + 1.5
+            while self.bench.dirty and self.settings["autosave"] and time.monotonic() < end:
+                QApplication.processEvents()
+                time.sleep(0.01)
+            self.bench.shutdown()
+        self.explorer.set_folder(None)
         self.panel.hide()                             # the page in it stops with it
         studio.stop_apps()
         hub.unlisten(self._listener)

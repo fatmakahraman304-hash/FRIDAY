@@ -242,6 +242,13 @@ class SettingsPage(QWidget):
         self.choice("text_size", "Yazı boyutu", "", {90: "Küçük", 100: "Normal", 115: "Büyük", 130: "Çok büyük"}, lambda _v: self.relook.emit())
         self.switch("enter_sends", "Enter ile gönder", "Kapalıyken Enter alt satıra geçer, Ctrl+Enter gönderir.")
         self.switch("notify", "İş bitince haber ver", "Pencere arkadayken görev çubuğunda yanıp söner; izin beklediğinde de.")
+        self.head("Editör")
+        self.switch("ide", "Editörle aç", "Dosyalar, editör ve terminal sohbetin yanında durur (Ctrl+E).")
+        self.switch("autosave", "Otomatik kaydet", "Yazmayı bırakınca dosya kaydedilir. Kapalıyken Ctrl+S.")
+        self.switch("minimap", "Mini harita", "Dosyanın küçük görünümü sağda durur.")
+        self.switch("wrap", "Uzun satırları alta kaydır", "")
+        self.choice("editor_size", "Kod yazısının boyu", "", {n: f"{n} px" for n in (12, 13, 14, 15, 16, 18, 20)})
+        self.head("Açılış")
         self.switch("reopen", "Açılışta son sohbetten sürdür", "Kapalıyken boş bir sayfayla başlar.")
 
     # ── Kişiselleştirme ───────────────────────────────────────────────────
@@ -606,7 +613,10 @@ class SettingsPage(QWidget):
     def _kisayollar(self):
         enter = self.settings["enter_sends"]
         for name, keys in (("Gönder", "Enter" if enter else "Ctrl + Enter"), ("Alt satır", "Shift + Enter" if enter else "Enter"), ("Durdur", "Esc"), ("Yeni sohbet", "Ctrl + N"),
-                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Eklenti seç", "/"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V")):
+                           ("Sohbetlerde ara", "Ctrl + F"), ("Ayarlar", "Ctrl + ,"), ("Eklenti seç", "/"), ("Projedeki dosyayı göster", "@"), ("Resim yapıştır", "Ctrl + V"),
+                           ("Editörü aç ya da kapat", "Ctrl + E"), ("Dosya bul", "Ctrl + P"), ("Komutlar", "Ctrl + Shift + P"), ("Projede ara", "Ctrl + Shift + F"), ("Terminal", "Ctrl + `"), ("Kaydet", "Ctrl + S"),
+                           ("Dosyada bul ve değiştir", "Ctrl + F"), ("Tanıma git", "F12"), ("Kullanıldığı yerler", "Shift + F12"), ("Adını her yerde değiştir", "F2"), ("Seçili kod için ajana söyle", "Ctrl + K"),
+                           ("Burayı tamamla", "Alt + \\"), ("Biçimlendir", "Shift + Alt + F"), ("Birden çok imleç", "Alt + tık, Ctrl + D")):
             self.row(name, "", label(keys, 14, P.SOFT, mono=True))
 
     def _hakkinda(self):

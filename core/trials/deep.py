@@ -416,6 +416,51 @@ def _code_studio(tmp):
         "; Chrome bulunamadığı için ajan sayfaya kendi bakamadı" if design["unseen"] else "")
 
 
+@trial("code_bench")
+def _code_bench(tmp):
+    """Kod Ajanı's files, editor and terminal: a real shell answers, a name is found and changed everywhere, keys typed into the real editor land in the file."""
+    import subprocess
+    import sys
+
+    from PyQt6.QtWidgets import QApplication
+
+    from code_chat import index, pty
+    from code_chat.settings import Settings
+    from code_chat.workbench import Desk, Explorer, faults
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    proj = (tmp / "metraj").resolve()
+    proj.mkdir()
+    (proj / "alan.py").write_text("def alan(a, b):\n    return a * b\n", encoding="utf-8")
+    (proj / "ana.py").write_text("from alan import alan\nprint(alan(6, 7))\n", encoding="utf-8")
+    said, ended = [], []
+    shells = pty.shells()
+    need(shells, "bilgisayarda kabuk bulunamadı")
+    t = pty.Term(proj, shells[0][1], said.append, ended.append)
+    need(_until(lambda: said, 40), "terminal açılmadı")
+    t.write(("& " if os.name == "nt" else "") + f'"{sys.executable}" ana.py\r')
+    need(_until(lambda: "\n42" in "".join(said), 40), f"terminal komutu çalıştırmadı: {''.join(said)[-200:]}")
+    t.stop()
+    need(_until(lambda: ended, 15), "terminal kapanmadı")
+    ix = index.Index(proj)
+    ix.refresh()
+    need([r["path"] for r in ix.find("alan")] == ["alan.py"] and set(ix.rename("alan", "yuzey")) == {"alan.py", "ana.py"}, "ad bulunamadı ya da her yerde değişmedi")
+    ex = Explorer(Settings(tmp / "kod"))
+    ex.set_folder(proj)
+    need(ex.create("notlar/a.txt", False) and ex.move("notlar/a.txt", "b.txt") and (proj / "b.txt").is_file(), "dosya açılmadı ya da taşınmadı")
+    ex.set_folder(None)
+    app.processEvents()
+    desk = Desk(proj)
+    desk.read("b.txt")
+    need(desk.write("b.txt", "merhaba") == "" and faults("x.py", "def (")[0]["line"] == 1, "dosya kaydedilmedi ya da hata işaretlenmedi")
+    r = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[2] / "tools" / "verify_kod_editoru.py")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    rows = [x for x in r.stdout.splitlines() if x.startswith("{")]
+    if not rows and "WebEngine" in r.stderr:
+        return True, "terminal, dosyalar ve adlar çalıştı; PyQt6-WebEngine olmadığı için editörün kendisi burada açılamadı"
+    got = json.loads(rows[-1]) if rows else {}
+    need(got.get("ok"), f"editör: {[k for k, v in got.items() if v is False] or r.stderr[-200:]}")
+    return True, "gerçek terminal komut çalıştırdı, ad her yerde bulundu, dosya taşındı, editöre basılan tuşlar dosyaya yazıldı"
+
+
 # ── account, devices, updates ────────────────────────────────────────────────
 @trial("memory_vault", "sahte GitHub")
 def _vault(_tmp):

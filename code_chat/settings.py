@@ -20,6 +20,8 @@ DEFAULTS = {
     "context": 350_000, "rules": True,
     # permissions
     "mode": "edits", "allowed": [""],
+    # the editor beside the talk
+    "ide": False, "autosave": True, "minimap": True, "wrap": False, "editor_size": 14, "hidden_files": False,
     # keeping
     "keep_days": 0,
 }

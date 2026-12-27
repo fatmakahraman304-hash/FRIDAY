@@ -1,4 +1,5 @@
 """Kod Ajanı (code_chat/): the conversation goes on, asks, stops, undoes and survives a restart."""
+import gc
 import json
 import os
 import tempfile
@@ -36,6 +37,7 @@ class Desk(unittest.TestCase):
     """A project folder, a scripted model and a conversation."""
 
     def setUp(self):
+        self.addCleanup(gc.collect)                          # a window nobody holds any more goes here, on Qt's own thread, not whenever a worker's collector runs
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name) / "proje"

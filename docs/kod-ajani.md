@@ -10,6 +10,10 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
 | `code_chat/studio.py` | Sayfaya bakma ve gösterme, dosya verme, uygulamayı açık tutma, web araması, resim, seçenekli soru |
 | `code_chat/preview.py` | Sohbetin yanındaki canlı önizleme |
+| `code_chat/workbench.py` | Dosya ağacı, editör, terminal sekmeleri, bulucu |
+| `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
+| `code_chat/pty.py` | Gerçek terminal: Windows'ta ConPTY, öbürlerinde pty |
+| `code_chat/index.py` | Proje dizini: dosyalar, işlevler, bağlantılar, adresler, tablolar |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
 | `code_chat/view.py`, `look.py` | Ekran; renkler, yazı, simgeler |
 | `code_chat/settings.py`, `settings_page.py` | Ayarlar, hafıza notları, kullanım sayacı; Ayarlar sayfası |
@@ -24,6 +28,14 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 - **İndir** dosyayı, birden çok dosyada bütün projeyi `.zip` olarak İndirilenler'e koyar. Anahtar dosyaları, gizli dosyalar ve `node_modules` pakete girmez.
 - Word, Excel, sunum ve PDF için `belge`, görünen işler için `tasarla`, oyunlar için `oyun` eklentisi hazırdır.
 - Sayfalar yalnız bu bilgisayardan açılır (127.0.0.1); kaynak kod ve gizli dosyalar sunulmaz.
+
+## Editör (Ctrl+E)
+
+- Solda dosyalar, ortada editör, altta terminal, sağda sohbet. Ajanın değiştirdiği açık dosya kendiliğinden yenilenir; kaydedilmemiş yazın varsa üstüne yazılmaz, sorulur.
+- **Ctrl+P** dosya, **Ctrl+Shift+P** komut, **Ctrl+Shift+F** projede arama, **Ctrl+`** terminal, **F12** tanım, **Shift+F12** kullanıldığı yerler, **F2** adını her yerde değiştirme.
+- Kodu seçip sağ tıkla: düzelt, açıkla, iyileştir, test yaz… **Ctrl+K** ile kendi sözlerinle söyle. **Alt+\\** imleçte öneri ister; Tab alır, Esc bırakır.
+- Değişiklikler panelinde her dosya ve dosyanın her parçası ayrı ayrı kabul ya da reddedilir.
+- Terminal senindir: orada yazdığın hiçbir şey sorulmaz. FRIDAY'in anahtarları terminalin ortamında yoktur.
 
 ## Ne sorulur
 
