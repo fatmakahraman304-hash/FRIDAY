@@ -116,6 +116,7 @@ class MainWindow(QMainWindow):
     _skydive_sig    = pyqtSignal(str, object)      # Skydive's panel and marks: command, data (gui/skydive.py)
     _agent_window_sig = pyqtSignal(bool)     # screen agent working: step out of its way (True) / come back
     _agent_overlay_sig = pyqtSignal(str, object)   # screen agent: status | ring | hide (gui/agent_overlay.py)
+    _youtube_sig    = pyqtSignal(str)          # YouTube stüdyosu: "open" | "close" (gui/youtube_page.py)
     _debate_sig     = pyqtSignal(str, object)  # Tartışma Odası: command, data (gui/debate_room.py)
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
@@ -430,6 +431,7 @@ class MainWindow(QMainWindow):
         self._code_chat_sig.connect(self._code_chat_command)
         self._hud_card_sig.connect(self._show_hud_card)
         self._debate_sig.connect(self._debate_command)
+        self._youtube_sig.connect(self._youtube_command)
         self._agent_window_sig.connect(self._step_aside)
         self._skydive_sig.connect(self._skydive_cmd)
         self._agent_overlay_sig.connect(self._agent_overlay_cmd)
@@ -1873,11 +1875,11 @@ class MainWindow(QMainWindow):
         self._rose_settings_btn.setToolTip("Ayarlar")
         self._rose_settings_btn.clicked.connect(self._toggle_settings_page)
         self._rose_nav = [(b, b.toolTip().split(" — ")[0]) for b in (
-            self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn,
+            self._chat_btn, self._draw_btn, self._code_btn, self._tube_btn, self._earth_btn, self._holo_btn,
             self._cc_btn)]
         self._nav_extras = [self._audit_btn, self._rose_settings_btn]   # the UI tour presses these too
         left = (self._chat_btn, self._draw_btn, self._code_btn, self._earth_btn, self._holo_btn)
-        right = (self._skydive_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
+        right = (self._tube_btn, self._skydive_btn, self._cc_btn, self._audit_btn, self._rose_settings_btn)
         row = self._dock_row
         row.addStretch(1)
         for b in left:
@@ -1888,7 +1890,7 @@ class MainWindow(QMainWindow):
             row.addWidget(b)
         row.addStretch(1)
         for b in left[1:] + right[1:]:
-            b.setCheckable(b is not self._code_btn)
+            b.setCheckable(b not in (self._code_btn, self._tube_btn))
         for b in left + right:
             b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             b.setAccessibleName(b.toolTip().split(" — ")[0])
@@ -2038,6 +2040,9 @@ class MainWindow(QMainWindow):
         code = getattr(self, "_code_chat", None)
         if code is not None and not code.isHidden():
             out.append(("Kod Ajanı", lambda: self._code_chat_command("close", {})))
+        tube = getattr(self, "_youtube", None)
+        if tube is not None and not tube.isHidden():
+            out.append(("YouTube stüdyosu", lambda: self._youtube_command("close")))
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
             out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
@@ -2189,7 +2194,7 @@ class MainWindow(QMainWindow):
             self._net_panel.setVisible(card_h >= 640)
         self._sync_header()
         self._sync_cc_btn()
-        whole = [getattr(self, name, None) for name in ("_debate", "_code_chat")]
+        whole = [getattr(self, name, None) for name in ("_debate", "_code_chat", "_youtube")]
         over = next((c for c in cw.children() if c in whole and not c.isHidden()), None)      # the lowest screen that covers the whole window
         for wdg in (self._left_panel, self._right_panel, self._dock):
             wdg.raise_()
@@ -2566,6 +2571,8 @@ class MainWindow(QMainWindow):
         self._draw_btn = icon("plan", "Çizimler — çizdiği projeler", lambda: self._set_drawings(not self._page_open("_drawings")))
         self._code_btn = icon("code", "Kod Ajanı — bütün kodlama burada", lambda: self._code_chat_command(
             "close" if getattr(self, "_code_chat", None) is not None and not self._code_chat.isHidden() else "open", {}))
+        self._tube_btn = icon("film", "YouTube stüdyosu — video üret, izle, yükle, analiz et", lambda: self._youtube_command(
+            "close" if getattr(self, "_youtube", None) is not None and not self._youtube.isHidden() else "open"))
         self._earth_btn = icon("globe", "Dünya: depremler, uçaklar, yol tarifi, uydu ve sokak haritası  [Ctrl+Shift+O]",
                                lambda: self._show_world_map(not self._page_open("_earth_explorer", "_city_explorer")))
         self._holo_btn = icon("cube", "Holo masa — el hareketleri, yüzen paneller ve 3D nesneler  [Ctrl+Shift+H]",
@@ -2978,7 +2985,7 @@ class MainWindow(QMainWindow):
         self._reveal_below_hud(self._content_panel, 220)
 
     def _fit_whole_screens(self):
-        for name in ("_debate", "_code_chat"):
+        for name in ("_debate", "_code_chat", "_youtube"):
             view = getattr(self, name, None)
             if view is not None and not view.isHidden():
                 view.setGeometry(self.centralWidget().rect())
@@ -3103,6 +3110,30 @@ class MainWindow(QMainWindow):
     def _open_code_settings(self) -> None:
         self._code_chat_command("open", {})
         self._code_chat.show_settings()
+
+    def _youtube_command(self, command: str):
+        """Slot — Qt main thread. The YouTube screen: open or close. Closing leaves the film being made."""
+        view = getattr(self, "_youtube", None)
+        if command == "close":
+            if view is not None:
+                view.hide()
+            return
+        if view is None:
+            from gui.youtube_page import YoutubePage
+            view = self._youtube = YoutubePage(self.centralWidget())
+            view.hide()
+            view.closed.connect(view.hide)
+            self.centralWidget().installEventFilter(self)
+        hidden = view.isHidden()
+        view.setGeometry(self.centralWidget().rect())
+        view.show()
+        view.raise_()
+        confirm = getattr(self, "_confirm_overlay", None)
+        if confirm is not None and confirm.isVisible():
+            confirm.raise_()
+        if hidden:
+            from gui.click_fx import reveal
+            reveal(view)
 
     def _debate_view(self):
         view = getattr(self, "_debate", None)

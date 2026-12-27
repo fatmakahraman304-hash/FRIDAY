@@ -862,6 +862,7 @@ def tests():
         ("Chrome köprüsü durumu", "Tarayıcı ve Gemini", simple("chrome_bridge", {"action": "status"}, "Chrome köprüsü durumu")),
         ("Web stüdyosu sitelerim", "Günlük araçlar", simple("web_studio", {"action": "list"}, "Web stüdyosu sitelerim")),
         ("Video stüdyosu durumu", "Günlük araçlar", simple("video_studio", {"action": "status"}, "Video stüdyosu durumu")),
+        ("YouTube stüdyosu durumu", "Günlük araçlar", simple("youtube_studio", {"action": "status"}, "YouTube stüdyosu durumu")),
         ("Chrome'da sayfa aç ve kapat", "Tarayıcı ve Gemini", t_browser),
         ("Dosya oluştur/yaz/oku/adlandır", "Bilgisayar kontrolü", t_files),
         ("Dosya/resim inceleme", "Bilgisayar kontrolü", t_file_processor),

@@ -120,6 +120,7 @@ NO_CARD = {
     "screen_agent": "draws its own live step card (EKRAN AJANI) while it works",
     "web_agent": "the browser window itself shows the work; each step is in the log",
     "video_studio": "draws its own VİDEO STÜDYOSU job card (stage and render %, then ✓ / ✕) and plays the MP4",
+    "youtube_studio": "draws its own YOUTUBE STÜDYOSU job card (stage by stage, then ✓ / ✕) and plays the film",
     "gemini_accounts": "status / settings; account switches are written to the log",
     "full_authority": "status / off switch; the HUD shows a red TAM YETKİ mark while it is on",
     "chrome_bridge": "status / setup; opens Chrome's extensions page",

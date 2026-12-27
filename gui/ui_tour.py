@@ -260,6 +260,7 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: depremler", sig("_world_layer_sig", "quakes", None), None, True),
         ("Sesli komut: resim gösterme", lambda: w._image_open_sig.emit(_png(), "Deneme resmi"), None, True),
         ("Tartışma odası penceresi", lambda: _debate_window(w), None, True),
+        ("Sesli komut: YouTube stüdyosu", sig("_youtube_sig", "open"), None, True),
         ("Onay şeridi (Esc = İptal)", sig("_confirm_sig", "Arayüz turu onayı", "Deneme — onaylanmaz", "ui-tour"),
          None, True),
         ("Pano paneli", sig("_clipboard_sig", "FRIDAY arayüz turu panosu"), None, True),
