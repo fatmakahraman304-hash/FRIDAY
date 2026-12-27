@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import struct
 import sys
 import time
@@ -348,6 +349,161 @@ def _code_chat(tmp):
         view.close()
         hub.forget(s.id)
     return True, "resim, dosya, eklenti ve bağlantı kullanıldı; bağlantıdan önce soruldu; değişiklik geri alındı, sohbet kaydedildi"
+
+
+@trial("code_studio", "sahte kodlama modeli ve sahte resim")
+def _code_studio(tmp):
+    """Kod Ajanı shows its page beside the talk, goes on after "beğendim", hands files over, searches, draws, keeps a program running and asks."""
+    from PIL import Image
+    from PyQt6.QtWidgets import QApplication
+
+    from actions import web_search
+    from code_chat import engine, hub, studio
+    from code_chat.view import CodeChatView
+    from core import image_studio
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    proj, inen = tmp / "ev", tmp / "inen"
+    proj.mkdir()
+    (proj / "eski.txt").write_text("eski", encoding="utf-8")
+    (proj / "sunucu.py").write_text("import time\nprint('http://127.0.0.1:59999/', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+    Image.new("RGB", (64, 36), "navy").save(tmp / "cizim.png")
+    page = ("<!doctype html><html lang='tr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Ev</title></head><body><h1>Ev</h1></body></html>")
+    c = lambda n, **a: {"id": n + str(len(a)), "name": n, "args": a}                                          # noqa: E731
+    brain, _left = _coder([("", [c("web_search", query="villa"), c("make_image", prompt="villa", path="villa.jpg"), c("move_file", path="eski.txt", to="arsiv/eski.txt"),
+                                 c("start_app", command="python sunucu.py"), c("stop_app"), c("write_file", path="index.html", content=page), c("look_at_page", path="index.html"),
+                                 c("show_design", path="index.html", note="Ana sayfa")], None),
+                           ("", [c("export_page", path="index.html", out="ev.pdf"), c("deliver", paths=["index.html"], note="Hazır"), c("delete_file", path="villa.jpg"),
+                                 c("ask_user", question="Renk?", options=["Mavi", "Yeşil"])], None)])
+    brain.name = "deneme"
+    with patch.object(web_search, "web_search", lambda _p: "villa sonuçları"), patch.object(image_studio, "make", lambda *_a, **_k: (tmp / "cizim.png", "")), \
+            patch.object(studio, "downloads", lambda: inen):
+        view = CodeChatView(store=tmp / "kod" / "sohbetler", brains=lambda: [brain])
+        try:
+            view._set_mode(engine.FULL)
+            view.resize(1200, 800)
+            view.show()
+            need(view.open_folder(proj), "proje açılmadı")
+            s = view.session
+
+            def until(ready, seconds=90):
+                end = time.monotonic() + seconds
+                while time.monotonic() < end and not ready():
+                    app.processEvents()
+                    time.sleep(0.01)
+                return ready()
+            view.entry.setPlainText("ev için sayfa yap")
+            view.send()
+            need(until(lambda: not s.busy and view.preview.isVisible()), f"tasarım yanda açılmadı: {[i.get('output') for i in s.items if i.get('status') == 'fail']}")
+            design = next(i for i in s.items if i["kind"] == "design")
+            bad = [i["tool"] for i in s.items if i.get("status") == "fail" and not (design["unseen"] and i["tool"] == "look_at_page")]
+            need(not bad, f"yapamadığı adımlar: {bad}")
+            need((proj / "villa.jpg").is_file() and (proj / "arsiv" / "eski.txt").is_file(), "resim ya da taşınan dosya yerinde değil")
+            need(studio.app_of(proj) is None, "başlattığı uygulamayı kapatmadı")
+            view.preview.set_phone(True)
+            view.verdict("yes")
+            need(until(lambda: not s.busy and any(i["kind"] == "choice" for i in s.items)), "beğenince sürmedi")
+            need(any(i["kind"] == "files" for i in s.items) and not (proj / "villa.jpg").exists(), "dosyayı vermedi ya da silmedi")
+            need((proj / "ev.pdf").is_file() or design["unseen"], "PDF yapılmadı")
+            view.download("index.html")
+            need(until(lambda: (inen / "index.html").is_file()), "dosya indirilmedi")
+            view.download("")
+            need(until(lambda: (inen / "ev.zip").is_file()), "proje .zip olarak indirilmedi")
+        finally:
+            view.shutdown()
+            view.close()
+            if view.session:
+                hub.forget(view.session.id)
+    return True, "sayfayı yanda gösterdi, 'beğendim' deyince sürdü, dosyayı ve projeyi indirdi; aradı, resim koydu, uygulamayı açıp kapattı, seçenekli sordu" + (
+        "; Chrome bulunamadığı için ajan sayfaya kendi bakamadı" if design["unseen"] else "")
+
+
+@trial("code_bench")
+def _code_bench(tmp):
+    """Kod Ajanı's files, editor and terminal: a real shell answers, a name is found and changed everywhere, keys typed into the real editor land in the file."""
+    import subprocess
+    import sys
+
+    from PyQt6.QtWidgets import QApplication
+
+    from code_chat import index, pty
+    from code_chat.settings import Settings
+    from code_chat.workbench import Desk, Explorer, faults
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    proj = (tmp / "metraj").resolve()
+    proj.mkdir()
+    (proj / "alan.py").write_text("def alan(a, b):\n    return a * b\n", encoding="utf-8")
+    (proj / "ana.py").write_text("from alan import alan\nprint('sonuc', alan(6, 7))\n", encoding="utf-8")
+    said, ended = [], []
+    shells = pty.shells()
+    need(shells, "bilgisayarda kabuk bulunamadı")
+    t = pty.Term(proj, shells[0][1], said.append, ended.append)
+    need(_until(lambda: said, 40), "terminal açılmadı")
+    t.write(("& " if os.name == "nt" else "") + f'"{sys.executable}" ana.py\r')
+    need(_until(lambda: "sonuc 42" in "".join(said), 40), f"terminal komutu çalıştırmadı: {''.join(said)[-200:]}")
+    t.stop()
+    need(_until(lambda: ended, 15), "terminal kapanmadı")
+    ix = index.Index(proj)
+    ix.refresh()
+    need([r["path"] for r in ix.find("alan")] == ["alan.py"] and set(ix.rename("alan", "yuzey")) == {"alan.py", "ana.py"}, "ad bulunamadı ya da her yerde değişmedi")
+    ex = Explorer(Settings(tmp / "kod"))
+    ex.set_folder(proj)
+    need(ex.create("notlar/a.txt", False) and ex.move("notlar/a.txt", "b.txt") and (proj / "b.txt").is_file(), "dosya açılmadı ya da taşınmadı")
+    ex.set_folder(None)
+    app.processEvents()
+    desk = Desk(proj)
+    desk.read("b.txt")
+    need(desk.write("b.txt", "merhaba") == "" and faults("x.py", "def (")[0]["line"] == 1, "dosya kaydedilmedi ya da hata işaretlenmedi")
+    r = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[2] / "tools" / "verify_kod_editoru.py")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    rows = [x for x in r.stdout.splitlines() if x.startswith("{")]
+    if not rows and "WebEngine" in r.stderr:
+        return True, "terminal, dosyalar ve adlar çalıştı; PyQt6-WebEngine olmadığı için editörün kendisi burada açılamadı"
+    got = json.loads(rows[-1]) if rows else {}
+    need(got.get("ok"), f"editör: {[k for k, v in got.items() if v is False] or r.stderr[-200:]}")
+    return True, "gerçek terminal komut çalıştırdı, ad her yerde bulundu, dosya taşındı, editöre basılan tuşlar dosyaya yazıldı"
+
+
+@trial("code_engine", "sahte kodlama modeli")
+def _code_engine(tmp):
+    """Kod Ajanı looks at a project, breaks and mends it with the project's own tests, writes down a decision, and gives two specialists work at the same time."""
+    from code_chat import engine
+    from code_chat.memory import Memory
+    proj = tmp / "metraj"
+    (proj / "tests").mkdir(parents=True)
+    (proj / "hesap.py").write_text("def alan(a, b):\n    return a * b\n", encoding="utf-8")
+    (proj / "tests" / "test_hesap.py").write_text("import sys, unittest\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parent.parent))\nfrom hesap import alan\n\n\nclass T(unittest.TestCase):\n"
+                                                  "    def test_alan(self):\n        self.assertEqual(alan(2, 3), 6)\n", encoding="utf-8")
+    c = lambda n, a: {"id": f"{n}{len(a)}", "name": n, "args": a}                                            # noqa: E731
+    main, _left = _coder([("", [c("project_map", {}), c("find_symbol", {"name": "alan"}), c("project_memory", {"action": "add", "text": "Alanlar metrekaredir", "kind": "karar"}), c("inspect_code", {"what": "risks"}),
+                                c("edit_file", {"path": "hesap.py", "old": "a * b", "new": "a + b"}), c("check_project", {"what": "test"})], None),
+                          ("", [c("edit_file", {"path": "hesap.py", "old": "a + b", "new": "a * b"}), c("check_project", {"what": "test"}),
+                                c("ask_agents", {"jobs": [{"role": "belge", "task": "README yaz"}, {"role": "guvenlik", "task": "tara"}]})], None)])
+    seen = []
+
+    def turn(history):
+        first = history[0]["text"]
+        if first == "README yaz":
+            return ("", [c("write_file", {"path": "README.md", "content": "# Metraj"})], None) if len(history) == 1 else ("Yazdım.", [], None)
+        if first == "tara":
+            return "Açık bulunmadı.", [], None
+        seen.append(history)
+        return main.turn(history)
+    brain = Mock(turn=turn)
+    brain.name = "deneme"
+    ended = []
+    s = engine.Session(proj, None, tmp / "kod" / "sohbetler", lambda: [brain])
+    s.mode = engine.FULL
+    s.done.append(ended.append)
+    s.send("alanı değiştir, dene, belgele")
+    need(_until(lambda: ended, 120), "iş bitmedi")
+    said = [h["result"] for h in seen[-1] if h["role"] == "tool"]
+    need("Testler: KALDI" in said[5] and "tests/test_hesap.py:9" in said[5], f"bozuk test bulunmadı: {said[5][:200]}")
+    need("Testler: geçti" in said[7], f"düzelince geçmedi: {said[7][:200]}")
+    need((proj / "README.md").is_file() and "Açık bulunmadı." in said[8], "uzman ajanların işi birleşmedi")
+    kept = [n["text"] for n in Memory(proj, tmp / "kod").all()]
+    need("Alanlar metrekaredir" in kept and len(kept) == 2, "proje hafızası yazılmadı")
+    need(s.usage.did()["deneme"]["ok"] >= 5, "modelin başarısı sayılmadı")
+    s.delete()
+    return True, "projeyi tanıdı, bozulan testi yerini göstererek buldu ve düzeltti, kararı hafızaya yazdı, iki uzman aynı anda çalıştı"
 
 
 # ── account, devices, updates ────────────────────────────────────────────────

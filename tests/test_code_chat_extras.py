@@ -208,6 +208,7 @@ class Brought(Desk):
         pic.write_bytes(png())
         blind, eyes = Brain([("Anladım.", [], None)], "NVIDIA (glm)"), Brain([("kırmızı bir kare", [], None)], "Gemini (x)")
         s = self.session(brains=[blind, eyes])
+        s.settings.set(by_task=False)                          # otherwise the one that sees would simply go first
         got = s.attach(pic)
         self.idle.clear()
         s.send("", [got["id"]])

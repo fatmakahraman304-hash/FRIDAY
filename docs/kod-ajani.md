@@ -8,6 +8,15 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `code_chat/engine.py` | Sohbet: hafıza, adımlar, onay, durdurma, geri alma. Qt kullanmaz |
 | `code_chat/wire.py` | Modelle konuşma: yazılırken gelen yanıt, resimler |
 | `code_chat/extras.py` | Ekler, eklentiler (`SKILL.md`), bağlantılar (MCP ve uygulamalar) |
+| `code_chat/studio.py` | Sayfaya bakma ve gösterme, dosya verme, uygulamayı açık tutma, web araması, resim, seçenekli soru |
+| `code_chat/preview.py` | Sohbetin yanındaki canlı önizleme |
+| `code_chat/workbench.py` | Dosya ağacı, editör, terminal sekmeleri, bulucu |
+| `code_chat/web/` | Editör ve terminal sayfaları. `tools/kod_editoru` içinde `npm install && npm run build` ile üretilir; FRIDAY'in çalışması için gerekmez |
+| `code_chat/pty.py` | Gerçek terminal: Windows'ta ConPTY, öbürlerinde pty |
+| `code_chat/index.py` | Proje dizini: dosyalar, işlevler, bağlantılar, adresler, tablolar |
+| `code_chat/insight.py` | Proje haritası, sembol bulma, inceleme, projenin kendi denetimleri, hatanın yeri |
+| `code_chat/memory.py` | Proje proje kalıcı hafıza |
+| `code_chat/crew.py` | Aynı anda çalışan uzman ajanlar |
 | `code_chat/hub.py` | Açık sohbetler; ekran ile ses aynı sohbeti kullanır |
 | `code_chat/view.py`, `look.py` | Ekran; renkler, yazı, simgeler |
 | `code_chat/settings.py`, `settings_page.py` | Ayarlar, hafıza notları, kullanım sayacı; Ayarlar sayfası |
@@ -15,10 +24,37 @@ Sesle istenen kod işi de aynı ekrandaki sohbete yazılır.
 | `core/friday_agent.py` | Dosya ve komut araçları, model sırası |
 | `actions/dev_agent.py` | Sesle iş verme, durum, durdurma, yarım işi sürdürme |
 
+## Tasarım ve dosyalar
+
+- Ajan bir sayfa yazınca onu gizli bir tarayıcıda masaüstü ve telefon boyunda açar; hata, taşma ve açılmayan dosya varsa önce düzeltir.
+- Sonra sayfa sohbetin yanında canlı açılır: **Beğendim, devam et**, **Değiştir…**, **Baştan yap**. Model göstermeyi unutsa da turun sonunda gösterilir.
+- **İndir** dosyayı, birden çok dosyada bütün projeyi `.zip` olarak İndirilenler'e koyar. Anahtar dosyaları, gizli dosyalar ve `node_modules` pakete girmez.
+- Word, Excel, sunum ve PDF için `belge`, görünen işler için `tasarla`, oyunlar için `oyun` eklentisi hazırdır.
+- Sayfalar yalnız bu bilgisayardan açılır (127.0.0.1); kaynak kod ve gizli dosyalar sunulmaz.
+
+## Editör (Ctrl+E)
+
+- Solda dosyalar, ortada editör, altta terminal, sağda sohbet. Ajanın değiştirdiği açık dosya kendiliğinden yenilenir; kaydedilmemiş yazın varsa üstüne yazılmaz, sorulur.
+- **Ctrl+P** dosya, **Ctrl+Shift+P** komut, **Ctrl+Shift+F** projede arama, **Ctrl+`** terminal, **F12** tanım, **Shift+F12** kullanıldığı yerler, **F2** adını her yerde değiştirme.
+- Kodu seçip sağ tıkla: düzelt, açıkla, iyileştir, test yaz… **Ctrl+K** ile kendi sözlerinle söyle. **Alt+\\** imleçte öneri ister; Tab alır, Esc bırakır.
+- Değişiklikler panelinde her dosya ve dosyanın her parçası ayrı ayrı kabul ya da reddedilir.
+- Terminal senindir: orada yazdığın hiçbir şey sorulmaz. FRIDAY'in anahtarları terminalin ortamında yoktur.
+
+## Nasıl çalışır
+
+1. Proje dizini tazelenir; modele kısa harita, isteğe uyan dosyalar ve proje hafızasından ilgili kayıtlar verilir. Bütün proje gönderilmez.
+2. Ajan okur, değiştirir, projenin **kendi** testlerini ve denetimlerini çalıştırır (`check_project`). Olmayan denetim "yok" diye yazılır.
+3. Hata çıkarsa çıktıdan dosya ve satır bulunur, o satırlar modele gösterilir. Büyük değişikliği ikinci bir model okur.
+4. Büyük işte sekiz uzmandan en çok dördü aynı anda çalışır: mimar, önyüz, arkayüz, hata, test, güvenlik, inceleme, belge. Yazanlar projenin kopyasında yazar; aynı dosyayı iki kişi değiştirirse yazılmaz, ana ajan karar verir. Hiçbiri komut çalıştıramaz.
+5. Yapılan iş ve kalıcı kararlar proje hafızasına yazılır: Ayarlar → Proje hafızası (düzelt, sil). Şifre ve anahtar yazılmaz.
+
+Verdiğin her evet ve hayır `onaylar.jsonl` dosyasına yazılır. Bir komut bilgisayarın belleğinin yarısını (en çok 6 GB) geçerse durdurulur.
+
 ## Ne sorulur
 
 - **Düzenlemeleri kabul et** (varsayılan): dosyaları düzenler, komuttan önce sorar.
 - **Her adımda sor / Tam yetki / Yalnız plan**: seçilebilir. Tam yetki sohbet kapanınca kalkar.
+- Dosya silmek ve uygulama başlatmak Tam yetki dışında sorulur. Silinen dosya "Geri al" ile döner.
 - `git push` ve veri gönderen ya da değiştiren bağlantılar Tam yetkide de her seferinde sorulur.
 - Geçmişi ya da değişiklikleri silen git komutları, `.env` gibi gizli dosyalar ve proje klasörünün dışı kapalıdır.
 

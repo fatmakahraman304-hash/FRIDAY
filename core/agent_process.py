@@ -31,6 +31,22 @@ class CommandOutputLimit(RuntimeError):
     pass
 
 
+def _memory(pid: int) -> int:
+    """Bytes the command and everything it started hold now."""
+    import psutil
+    try:
+        top = psutil.Process(pid)
+        return sum(p.memory_info().rss for p in [top, *top.children(recursive=True)] if p.is_running())
+    except psutil.Error:                                 # ended while it was looked at
+        return 0
+
+
+def _memory_limit() -> int:
+    """Half of this computer's memory, at most 6 GB: a test that eats without end must not take the desktop down."""
+    import psutil
+    return min(6_000_000_000, psutil.virtual_memory().total // 2)
+
+
 def _tail(stream, cap: int = MAX_CAPTURE) -> str:
     size = os.fstat(stream.fileno()).st_size
     stream.seek(max(0, size - cap * 3))
@@ -90,9 +106,14 @@ def execute(
             start_new_session=(os.name != "nt"),
         )
         start = time.monotonic()
+        limit, looked = _memory_limit(), start
         try:
             while True:
                 cancel_check()
+                if time.monotonic() - looked > 1.5:
+                    looked = time.monotonic()
+                    if _memory(proc.pid) > limit:
+                        raise CommandOutputLimit(f"Komut {limit // 1_000_000_000 or 1} GB'tan çok bellek kullandı; bilgisayar kilitlenmesin diye durduruldu. " + _tail(err, 350))
                 if (os.fstat(out.fileno()).st_size +
                         os.fstat(err.fileno()).st_size > MAX_OUTPUT_BYTES):
                     raise CommandOutputLimit(

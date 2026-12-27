@@ -101,6 +101,32 @@ BUILT_IN = {
                  "Projenin mevcut test düzenini bul ve ona uy. Asıl davranışı, sınır durumlarını ve hata yollarını dene; koda bakıp aynısını tekrar eden test yazma. Testleri çalıştır."),
     "acikla": ("Projeyi ya da bir dosyayı sade dille anlatır", "Hiçbir şeyi değiştirme. Kodu oku; ne yaptığını, parçaların birbirine nasıl bağlandığını ve nereden başlanacağını kod "
                "bilmeyen birinin anlayacağı dille anlat."),
+    "tasarla": ("Site, uygulama ekranı, afiş, logo gibi görünen işleri özenli tasarlar",
+                "Kod yazmadan önce dört satırlık bir tasarım kararı yaz: kime, tek ana fikir, renk ve yazı seçimi, akılda kalacak tek öğe. Kararı konudan çıkar; aynı sayfa başka bir işe de "
+                "uyuyorsa karar zayıftır.\n"
+                "Yerleşim: her ekranda tek bir baskın öğe olsun. Boşluk 4/8/16/24/40/64/96 px basamaklarından gelsin; her bölüm aynı üç kartlık ızgara olmasın. Kenarlar ortak bir hizaya otursun.\n"
+                "Yazı: en çok iki yazı ailesi; başlık ile metin arasında belirgin boy farkı; satır 45–75 harf, satır aralığı 1.5–1.7. Türkçe harfleri (ğ ş ı İ) olan bir yazı seç.\n"
+                "Renk: CSS değişkenlerinde bir zemin, bir yazı, bir vurgu, iki ara ton. Vurgu yalnız önemli yerde. Mor–mavi geçiş, her yere gölge, her başlığa emoji gibi alışılmış kalıplara kaçma. "
+                "Yazı ile zemin karşıtlığı en az 4.5:1.\n"
+                "İçerik: konuya özgü gerçek cümleler yaz; doldurma metin, uydurma müşteri yorumu, sayı ya da ödül yazma. Bilinmeyen telefon ve adresi [telefon] gibi açık bırak ve sonda söyle.\n"
+                "Görsel: make_image, satır içi SVG ya da CSS kullan. Olmayan resim adresi yazma.\n"
+                "Davranış: düğme, bağlantı, menü ve formların hepsi çalışsın; üzerine gelme, klavye odağı, boş ve hata durumları olsun. Hareket kısa ve anlamlı olsun, prefers-reduced-motion'a uy.\n"
+                "Telefon: 390 px'te yana taşma olmasın, dokunulan yerler en az 44 px olsun.\n"
+                "Teknik: başka şey istenmediyse kurulumsuz tek bir index.html yap (CSS ve JS içinde); proje bir çatı kullanıyorsa ona uy.\n"
+                "Bitirmeden look_at_page ile bak, gördüğün en zayıf üç yeri düzelt, sonra show_design ile göster. 'Beğenmedim' denirse renk değiştirip geçme: fikri, yerleşimi ve yazıyı değiştir."),
+    "belge": ("Word, Excel, PowerPoint, PDF dosyası hazırlar",
+              "Önce içeriği düşün: okuyan ne öğrenecek ya da ne yapacak? Eksik bilgiyi uydurma, sonda söyle.\n"
+              "PDF: A4 için tasarlanmış bir .html yaz (@page { size: A4; margin: 18mm }, bölünmemesi gereken yerlere break-inside: avoid) ve export_page ile .pdf yap. Sunum PDF'i için @page { size: 1280px 720px; margin: 0 }.\n"
+              "Word: python-docx kullanan bir betik yaz ve run ile çalıştır. Başlık stillerini (Heading 1/2), gerçek listeleri ve tablo başlık satırını kullan; elle boşluk ve çizgi çizme.\n"
+              "Excel: openpyxl kullan. Hesapları sonuç olarak değil formül olarak yaz, sayı ve tarih biçimi ver, başlığı dondur, sütun genişliklerini içeriğe göre ayarla.\n"
+              "PowerPoint: python-pptx, 13.333 × 7.5 inç. Slayt başına tek fikir, başlık o fikri söylesin, metin en az 18 punto; taşma olmasın diye kutuya sığan kadar yaz.\n"
+              "Paket yoksa run ile pip install python-docx openpyxl python-pptx çalıştır.\n"
+              "Dosyayı aynı kütüphaneyle geri açıp başlık, satır ve formülleri say; boş ya da bozuksa düzelt. İşin bitince geçici betiği delete_file ile kaldır ve yalnız belgeyi deliver ile ver."),
+    "oyun": ("Tarayıcıda oynanan oyun yapar",
+             "Tek index.html, saf JavaScript ve canvas (3B istenirse three.js). Önce oyunun tek cümlelik eğlencesini yaz, sonra kodla.\n"
+             "requestAnimationFrame ile geçen süreye bağlı döngü; pencere boyu değişince uyum; başlangıç ekranı, puan, bitiş ve yeniden başlama; P ile duraklatma. Klavye, fare ve dokunma birlikte çalışsın.\n"
+             "Hissi ver: vuruşta parçacık, kısa sarsıntı, Web Audio ile ses (kapatılabilir), giderek artan zorluk. Başka oyunların karakterini, adını, logosunu kullanma.\n"
+             "Oyun mantığını (çarpışma, puan) çizimden ayrı işlevlerde tut. look_at_page ile hatasız açıldığını gör, show_design ile göster."),
     "kaydet": ("Değişiklikleri git'e kaydeder", "git status ve git diff ile neyin değiştiğine bak. Yalnız bu işe ait dosyaları git add ile ekle; anahtar, şifre, .env ve çıktı "
                "dosyalarını ekleme. Ne yapıldığını anlatan kısa bir mesajla git commit yap. Kullanıcı istemedikçe push yapma."),
 }
