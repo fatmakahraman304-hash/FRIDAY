@@ -829,7 +829,7 @@ class CodeChatView(QWidget):
         self.bench_btn.setStyleSheet(self.bench_btn.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
         self.bench_btn.clicked.connect(lambda on: self.show_bench(on))
         bar.addWidget(self.bench_btn)
-        self.changes_btn = button("", "quiet", 13, 30)
+        self.changes_btn = button("değişiklik", "quiet", 13, 30)        # with words from the start: an empty one gets no room beside them
         self.changes_btn.clicked.connect(self._changes_pressed)
         bar.addWidget(self.changes_btn)
         self.reveal_btn = glyph_button("folder", "Proje klasörünü aç", 30)
