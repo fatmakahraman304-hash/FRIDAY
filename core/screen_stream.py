@@ -15,7 +15,12 @@ WHAT THIS DOES
                        instead of repeated tree walks;
       changed_since()  whether anything moved since a moment — so a tree that
                        was just read can be reused instead of read again;
-      wait_change()    "the click did something" as soon as it shows.
+      wait_change()    "the click did something" as soon as it shows;
+      motion()         what kind of movement there is right now: none, one small spot that keeps
+                       moving (a spinner, a progress bar, a video), or the whole scene — and where;
+      stats()          pictures a second, the cost of one, for the status and the bench.
+    A computer that needs long for one picture is asked less often: looking never takes more than about
+    a third of one core.
 
     The thread runs only while an agent runs (start/stop), and grabbing a
     thumbnail costs a few milliseconds.
@@ -28,11 +33,15 @@ from core.swallowed import note as _swallowed
 
 import threading
 import time
+from collections import deque
 
 THUMB = (160, 90)
 FPS = 10
 REST_AFTER = 4.0      # seconds without a question after which it looks only now and then
 REST = 0.5
+CELLS = (16, 9)       # the picture in fields of 10×10 dots, for "where is it moving"
+MOTION_S = 1.5        # how far back motion() looks
+SHARE = 3.0           # after a picture that took t seconds, at least this many t until the next begins
 CHANGE = 2.5          # mean grey-level difference (0..255) that counts as "moved"
 
 
@@ -68,6 +77,21 @@ def _spots(a, b) -> int:
         return 0
 
 
+def _cells(a, b) -> frozenset:
+    """The fields (column, row) in which something moved between two thumbnails."""
+    try:
+        import numpy as np
+        a, b = np.asarray(a, dtype=np.int16), np.asarray(b, dtype=np.int16)
+        if a.shape != b.shape or a.ndim != 2:
+            return frozenset()
+        cw, ch = max(1, a.shape[1] // CELLS[0]), max(1, a.shape[0] // CELLS[1])
+        ys, xs = np.nonzero(np.abs(a - b) > 6)
+        return frozenset(zip((xs // cw).tolist(), (ys // ch).tolist()))
+    except Exception as e:
+        _swallowed(e)
+        return frozenset()
+
+
 def _diff(a, b) -> float:
     try:
         import numpy as np
@@ -94,6 +118,8 @@ class ScreenStream:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._cv = threading.Condition()
+        self.grab_s = 0.0                       # what one picture costs, a running mean
+        self._moves: deque = deque(maxlen=120)  # (at, fields that moved) of the last pictures, also of those where nothing did
         self._asked = time.monotonic()          # when somebody last wanted to know: nobody looks, nobody hurries
 
     # ── life ──
@@ -123,6 +149,8 @@ class ScreenStream:
             try:
                 cur = self.grab()
                 errors = 0
+                took = time.monotonic() - t0
+                self.grab_s = took if not self.grab_s else self.grab_s * 0.9 + took * 0.1
             except Exception as e:
                 errors += 1
                 if errors >= 5:
@@ -131,7 +159,9 @@ class ScreenStream:
                     return
                 self._stop.wait(self.period)
                 continue
+            moved = _cells(cur, self._prev) if self._prev is not None else frozenset()
             with self._cv:
+                self._moves.append((time.monotonic(), moved))
                 if self._prev is None or _diff(cur, self._prev) >= self.change or (self.spots and _spots(cur, self._prev) >= self.spots):
                     self.changed_at = time.monotonic()
                 self._prev = cur
@@ -139,7 +169,7 @@ class ScreenStream:
                 self._cv.notify_all()
             with self._cv:
                 if t0 - self._asked < REST_AFTER:
-                    left = self.period - (time.monotonic() - t0)
+                    left = max(self.period, self.grab_s * SHARE) - (time.monotonic() - t0)
                     rest = False
                 else:
                     left, rest = REST, True
@@ -155,7 +185,35 @@ class ScreenStream:
             if idle:
                 self._cv.notify_all()
 
+    def set_fps(self, fps: float) -> None:
+        self.period = 1.0 / max(1.0, min(30.0, float(fps)))
+
     # ── questions ──
+    def motion(self, over: float = MOTION_S) -> dict:
+        """{"kind": "still" | "spot" | "scene", "where": (left, top, width, height) as shares of the screen or None, "share": of the pictures
+        that differed}. A caret that blinks in one field is "still"."""
+        self._ask()
+        now = time.monotonic()
+        with self._cv:
+            rows = [cells for at, cells in self._moves if now - at <= over]
+        moved = [c for c in rows if c]
+        fields = frozenset().union(*moved) if moved else frozenset()
+        share = len(moved) / len(rows) if rows else 0.0
+        if not fields or share < 0.15 or (len(fields) <= 2 and share < 0.4):
+            return {"kind": "still", "where": None, "share": round(share, 2)}
+        xs, ys = [x for x, _y in fields], [y for _x, y in fields]
+        cols, lines = CELLS
+        where = (min(xs) / cols, min(ys) / lines, (max(xs) - min(xs) + 1) / cols, (max(ys) - min(ys) + 1) / lines)
+        return {"kind": "scene" if len(fields) >= 0.4 * cols * lines else "spot", "where": tuple(round(v, 3) for v in where), "share": round(share, 2)}
+
+    def stats(self) -> dict:
+        """What looking costs: pictures a second in the last seconds, milliseconds for one, all pictures so far."""
+        now = time.monotonic()
+        with self._cv:
+            times = [at for at, _c in self._moves if now - at <= 3.0]
+        rate = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else 0.0
+        return {"fps": round(rate, 1), "grab_ms": round(self.grab_s * 1000, 1), "frames": self.frames}
+
     def changed_since(self, t: float) -> bool:
         self._ask()
         return self.changed_at > t

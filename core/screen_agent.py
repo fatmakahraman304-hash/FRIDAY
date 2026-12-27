@@ -56,6 +56,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core import screen_secrets
+
 MAX_STEPS = 40
 MAX_BATCH = 4
 FLUID_BATCH = 16             # fluid mode: long chains per look (a game, a form, a menu path)
@@ -98,6 +100,7 @@ SHORTCUTS = (
     "basılı tut (keys, seconds)."
 )
 TERMINAL = ("done", "ask_user", "fail")
+_BIN = re.compile(r"geri donusum|\bcop kutusu|\bcop$|recycle bin|\btrash\b")
 SECRET_WORDS = re.compile(r"(şifre|parola|password|passcode|pin\b|cvv|cvc|kart numara|card number|"
                           r"iban|doğrulama kodu|verification code|2fa|otp)", re.I)
 
@@ -235,6 +238,35 @@ def recipe_hint(recipes: list) -> str:
 
 
 # ── default parts (real screen) ────────────────────────────────────────────
+OCR_ID = 5000                 # ids of lines that text recognition read off the picture
+_read_lines: dict = {"mark": None, "rows": []}
+
+
+def with_written(view, image, mon: dict, px: float):
+    """A window that shows (almost) no controls, a canvas, a game, a remote desktop: its written lines, read off the picture by the
+    computer itself, join the few controls there are. A window that lists its controls is left as it is, and nothing is read."""
+    if not getattr(view, "degraded", False) or view.source in ("self", "ocr") or any(e.eid >= OCR_ID for e in view.elements):
+        return view
+    import hashlib
+
+    from core import pdf_ocr
+    from core.screenview import Element
+    if not pdf_ocr.available():
+        return view
+    mark = hashlib.blake2b(image.tobytes(), digest_size=16).digest()
+    if _read_lines["mark"] != mark:                        # the same picture is not read twice
+        _read_lines.update(mark=mark, rows=pdf_ocr.places(image))
+    known = [e.rect for e in view.elements if e.name and e.depth]
+    for i, (text, (l, t, w, h)) in enumerate(_read_lines["rows"][:300]):
+        el = Element(OCR_ID + i, "text", text, "", int(mon["left"] + l / px), int(mon["top"] + t / px), max(1, int(w / px)), max(1, int(h / px)))
+        x, y = el.center
+        if not any(a <= x <= a + c and b <= y <= b + d for a, b, c, d in known):
+            view.elements.append(el)
+    if _read_lines["rows"]:
+        view.reason = (view.reason or "no accessibility data") + "; ids from 5000 are lines read off the picture"
+    return view
+
+
 def default_look(view=None):
     """(view, jpeg bytes, mapping) — mapping turns image pixels back into mouse units.
     `view`: a tree read a moment ago that is still current (fluid mode)."""
@@ -242,8 +274,14 @@ def default_look(view=None):
     if view is None:
         view = screenview.look()
     image, mon, px = screenview.capture()
+    try:
+        view = with_written(view, image, mon, px)
+    except Exception as exc:
+        _swallowed(exc)
+    rects = screen_secrets.cover(view)                     # passwords, card numbers, codes: out of the list, black in the picture. Should this fail, nothing is sent
     scale = min(1.0, IMAGE_W / float(image.width or 1))
     shot = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+    screen_secrets.black(shot, rects, mon["left"], mon["top"], px * scale)
     try:                                   # number the controls on the picture (set-of-marks)
         from PIL import ImageDraw
         d = ImageDraw.Draw(shot)
@@ -292,8 +330,8 @@ def default_decide(goal: str, view, jpeg: bytes, mapping: dict, history: list, e
     from google.genai import types
     text = (SYSTEM.format(w=mapping["w"], h=mapping["h"], shortcuts=SHORTCUTS, batch=FLUID_BATCH if "AKICI MOD" in extra else MAX_BATCH,
                           actions="|".join(ACTIONS)) +
-            f"\n\nKULLANICININ HEDEFİ: {goal}\n\n{extra}\n\nŞİMDİYE KADARKİ HAMLELER:\n"
-            f"{history_text(history)}\n\nEKRAN (veri):\n{view.to_model_block()}")
+            f"\n\nKULLANICININ HEDEFİ: {screen_secrets.hide(goal)}\n\n{extra}\n\nŞİMDİYE KADARKİ HAMLELER:\n"
+            f"{screen_secrets.hide(history_text(history))}\n\nEKRAN (veri):\n{view.to_model_block()}")
     parts = [text, types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")]
     # The fast model reads the screen and the numbered controls well; the heavy one is called when the
     # last move missed or did not change the screen — so ordinary moves take a fraction of the time.
@@ -455,6 +493,12 @@ class ScreenAgent:
         """True when the move may go ahead (safe, or the owner said yes)."""
         risk = self._risk(d, label)
         return not risk or self._approve(label or str(d.get("action")), thought, d, risk)
+
+    @staticmethod
+    def _into_bin(dest: str, what: str) -> str:
+        """Dropping something on the recycle bin deletes it, whatever the bin is called: the words the gate should judge, or ''."""
+        from core.action_risk import fold
+        return f"{what}: {dest} sil" if _BIN.search(fold(dest)) else ""
 
     def _dead(self) -> int:
         dead = 0
@@ -730,6 +774,8 @@ class ScreenAgent:
             text = str(d.get("text") or "")
             if SECRET_WORDS.search(label + " " + thought) or getattr(target, "protected", False):
                 raise Stopped("Burada şifre/kod gibi gizli bir bilgi gerekiyor — o kısmı sen yaz, sonra 'devam' de.")
+            if screen_secrets.has_card(text):
+                raise Stopped("Bu bir kart numarası; onu sen yaz, sonra 'devam' de.")
             if "\n" in text and not self._gate({**d, "action": "press", "keys": "enter"}, label, thought):
                 raise Stopped("Onay verilmedi — durdum.")
             if action == "clear_and_type":
@@ -745,7 +791,7 @@ class ScreenAgent:
                 act = self._act(hands.type_text, text)
             self.after_act("keys")
             return Step(n, action, thought, label or "odaktaki alan", ok=bool(act), note=str(act)[:120],
-                        text=text[:80])
+                        text=screen_secrets.hide(text[:80]))
         if target is None:
             return Step(n, action, thought, ok=False, note="hedef bulunamadı")
         d = {**d, "_role": str(getattr(target, "role", "") or "")}       # from the system's own list, never from the model
@@ -753,6 +799,9 @@ class ScreenAgent:
             dest, dlabel = self._target(view, d, mapping, key="to_element", xk="to_x", yk="to_y")
             if dest is None:
                 return Step(n, action, thought, label, ok=False, note="bırakılacak yer yok")
+            into = self._into_bin(dlabel, label)
+            if into and not self._gate({**d, "action": "click"}, into, thought):
+                raise Stopped("Onay verilmedi — durdum.")
             act = self._act(hands.drag, target, dest)
             self.after_act("click")
             return Step(n, action, thought, f"{label} → {dlabel}", ok=bool(act), note=str(act)[:120])
@@ -765,7 +814,8 @@ class ScreenAgent:
             self.after_act("click")
             return Step(n, action, thought, label, ok=bool(act), note=str(act)[:120])
         if action == "mouse_up":
-            if not self._gate(d, label or getattr(self, "_pressed_label", ""), thought):
+            pressed = getattr(self, "_pressed_label", "")
+            if not self._gate(d, self._into_bin(label, pressed) or label or pressed, thought):
                 self._act(hands.mouse_up, None)
                 raise Stopped("Onay verilmedi — bıraktım ve durdum.")
             act = self._act(hands.mouse_up, target, button=str(d.get("button") or "left"))

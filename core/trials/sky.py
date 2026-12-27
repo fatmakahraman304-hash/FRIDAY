@@ -45,9 +45,9 @@ class Desk:
         self.hands, self.shown, self.said, self.mouse = Hands(), [], [], [100, 100]
         self.sv = sv
         self.s = skydive.Session(show=lambda n, d, w: self.shown.append((n, d)), say=self.said.append, hands=self.hands, mouse=lambda: tuple(self.mouse),
-                                 look=self.look, settle=lambda _stop=None: self.look()[0], brain=self.brain,
+                                 look=self.look, settle=lambda _stop=None: self.look()[0],
                                  open_app=lambda n: self.hands.did.append(("open_app", n)) or "açıldı", **{"front": lambda: "deneme.exe", "open_page": lambda url: self.hands.did.append(("page", url)) or True, "speed": "fast",
-                                    "rules": [], "recipes": None, **parts})
+                                    "rules": [], "recipes": None, "asks": False, "brain": self.brain, **parts})
 
     def look(self):
         els = [self.sv.Element(i + 1, "button", name, "", 100, 100 + 40 * i, 80, 30) for i, name in enumerate(self.labels)]
@@ -346,6 +346,112 @@ def _window(_tmp):
     finally:
         confirm.bind(None, None)
     return True, "panel, işaretler, yazma, onay ve kenara çekilme çalıştı"
+
+
+@trial("skydive_guard", "sahte ekran, model ve onay")
+def _guard(_tmp):
+    """Asked once before a deletion; nothing secret in what a model gets; and the way back from what was done."""
+    import dataclasses
+    import io
+
+    from PIL import Image
+
+    from core import confirm, screen_agent, screen_secrets, screenview, skydive
+    asked = []
+    for yes in (False, True):
+        d = Desk(["Sil"], {"actions": [{"action": "click", "element": 1}, {"action": "done"}]}, asks=True)
+        confirm.bind(lambda title, _detail, token, yes=yes: (asked.append(title), threading.Timer(0.03, confirm.press, (yes, token)).start()), lambda: None)
+        try:
+            d.s.open()
+            d.s.tell("şu dosyayı siler misin")
+            d.idle()
+        finally:
+            confirm.bind(None, None)
+            d.s.close()
+        need(d.hands.did == ([("click", "Sil")] if yes else []), f"onay {'verildi' if yes else 'verilmedi'}, yaptığı: {d.hands.did}")
+    need(asked == ["Sil?", "Sil?"], f"sorduğu: {asked}")
+    v = Desk(["Kart 4111 1111 1111 1111", "Doğrulama kodunuz 483920", "Kaydet"]).look()[0]
+    with patch.object(screenview, "capture", lambda *_a: (Image.new("RGB", (1000, 800), "white"), {"left": 0, "top": 0, "width": 1000, "height": 800}, 1.0)):
+        got, jpeg, _m = screen_agent.default_look(view=v)
+    need("4111" not in skydive._list(got) and "483920" not in skydive._list(got) and "Kaydet" in skydive._list(got), "gizli bilgi listede kaldı")
+    need(max(Image.open(io.BytesIO(jpeg)).getpixel((140, 115))) < 60, "gizli bilgi görüntüde karartılmadı")
+    need(screen_secrets.refuses("4111 1111 1111 1111") and not screen_secrets.refuses("Toplam 248"), "kart numarasını tanımadı")
+    box = {"on": "off"}
+    d = Desk(["Havuz"], {"actions": [{"action": "check", "element": 1}, {"action": "done"}]})
+
+    def look():
+        now = Desk.look(d)
+        now[0].elements = [dataclasses.replace(e, role="checkbox", value=box["on"]) for e in now[0].elements]
+        return now
+    d.s.pilot.look, d.hands.each = look, lambda: box.update(on="off" if box["on"] == "on" else "on")
+    d.s.open()
+    d.s.tell("havuz da olsun bence")
+    d.idle()
+    need(box["on"] == "on", "kutuyu işaretlemedi")
+    d.s.tell("yaptığını geri al")
+    d.idle()
+    d.s.close()
+    need(box["on"] == "off", "geri almadı")
+    return True, "silmeden önce bir kez sordu, hayırda yapmadı; kart ve kod modele gitmedi; yaptığını geri aldı"
+
+
+@trial("skydive_live", "sahte ekran, model, hat ve pencere listesi")
+def _live(tmp):
+    """What it sees by itself, waiting without a model, a line that breaks, lines read off a picture, and the numbers."""
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image
+
+    from core import pdf_ocr, screen_agent, screen_stream, screen_watch, screenview, skydive, skydive_meter
+    now, rows = [0.0], [("chrome.exe", "Sayfa")]
+    w = screen_watch.Watch(windows=lambda: rows, clock=lambda: now[0])
+    w.look()
+    now[0], rows[:] = 1.0, [("winword.exe", "Belge1")]
+    w.look()
+    need(w.since(0) == ["Belge1 (winword.exe) açıldı", "Sayfa (chrome.exe) kapandı"], f"pencereler: {w.since(0)}")
+    turn = [0]
+
+    def grab():
+        turn[0] += 1
+        a = np.zeros((90, 160), np.int16)
+        a[70:80, 100 + 10 * (turn[0] % 3):110 + 10 * (turn[0] % 3)] = 200
+        return a
+    stream = screen_stream.ScreenStream(grab=grab, fps=30).start()
+    time.sleep(0.8)
+    moving, cost = stream.motion(), stream.stats()
+    stream.stop()
+    need(moving["kind"] == "spot" and cost["fps"] > 3, f"hareketi görmedi: {moving} {cost}")
+    up, file = [True], Path(tmp) / "yarim.json"
+
+    def dead():
+        up[0] = False
+        yield from ()
+    d = Desk(["İndiriliyor %40"], {"actions": [{"action": "wait_until", "until": "text", "text": "Dosyayı aç"}]}, dead, {"actions": [{"action": "click", "element": 1}, {"action": "done"}]},
+             online=lambda: up[0], keep=True)
+    with patch.object(skydive_meter, "_path", lambda: file):
+        d.s.open()
+        d.s.tell("indirme bitince dosyayı açıver")
+        need(d.until(lambda: any("%40" in str(x.get("text")) for _n, x in d.shown)), "yüklemenin yüzdesini göstermedi")
+        time.sleep(0.4)
+        need(len(d.asked) == 1, f"beklerken modele {len(d.asked)} kez sordu")
+        d.labels[:] = ["Dosyayı aç"]
+        need(d.until(lambda: any("Bağlantı yok" in str(x.get("text")) for _n, x in d.shown)), "bağlantının koptuğunu anlamadı")
+        need(skydive_meter.half_done()["words"] == ["indirme bitince dosyayı açıver"], "işi saklamadı")
+        up[0] = True
+        need(d.until(lambda: ("click", "Dosyayı aç") in d.hands.did), "bağlantı gelince sürdürmedi")
+        d.idle()
+        d.s.close()
+        need(not file.exists(), "biten iş diskte kaldı")
+    need("kez soruldu" in d.s.meter.text() and d.s.meter.saved, "ölçüm yok")
+    v = screenview.View(source="uia", degraded=True, app="oyun", title="Oyun", bounds=(0, 0, 400, 200))
+    with patch.object(pdf_ocr, "available", lambda: True), patch.object(pdf_ocr, "places", lambda _im: [("Başla", (40, 100, 80, 40))]), \
+            patch.object(screenview, "capture", lambda *_a: (Image.new("RGB", (400, 200), "white"), {"left": 0, "top": 0, "width": 400, "height": 200}, 1.0)):
+        got = screen_agent.default_look(view=v)[0]
+    need([(e.name, e.center) for e in got.elements] == [("Başla", (80, 120))], "resimden okunan yazı listeye girmedi")
+    with patch.object(skydive, "_save", lambda **k: need(k == {"fps": 12}, str(k))):
+        need("12 kare" in use("skydive", {"action": "eyes", "value": "12"}), "kare hızı ayarlanmadı")
+    return True, "pencereleri, hareketi ve yüzdeyi gördü; beklerken modele sormadı; kopan hatta işi sakladı ve sürdürdü"
 
 
 @trial("skydive_exam", "sahte sayfa ve model")

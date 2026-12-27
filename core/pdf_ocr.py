@@ -136,6 +136,109 @@ def read_picture(picture, timeout: float = 25) -> str:
             print(f"[OCR] {exc}")
 
 
+_PLACES = r"""
+$null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+while ($null -ne ($path = [Console]::In.ReadLine())) {
+  try {
+    $file = Got ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $s = Got ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $decoder = Got ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bitmap = Got ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $seen = Got ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    $lines = @($seen.Lines | ForEach-Object {
+      $l = 1e9; $t = 1e9; $r = 0; $b = 0
+      foreach ($w in $_.Words) { $q = $w.BoundingRect; $l = [Math]::Min($l, $q.X); $t = [Math]::Min($t, $q.Y); $r = [Math]::Max($r, $q.X + $q.Width); $b = [Math]::Max($b, $q.Y + $q.Height) }
+      @{ text = $_.Text; box = @([int]$l, [int]$t, [int]($r - $l), [int]($b - $t)) } })
+    @{ lines = $lines } | ConvertTo-Json -Compress -Depth 4
+    $bitmap.Dispose(); $s.Dispose()
+  } catch { @{ error = "$($_.Exception.Message)" } | ConvertTo-Json -Compress }
+}
+"""
+
+
+class _Reader:
+    """Windows' text recognition kept open: starting it takes a second or more, one picture a fraction of that."""
+
+    def __init__(self):
+        self.proc, self.lines, self.mu = None, None, threading.Lock()
+
+    def _start(self) -> None:
+        import queue
+
+        from core.redact import clean_env
+        exe = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        proc = subprocess.Popen([str(exe), "-NoProfile", "-NonInteractive", "-Command", _HEAD + _PLACES], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=clean_env(), creationflags=subprocess.CREATE_NO_WINDOW)
+        lines: queue.Queue = queue.Queue()
+
+        def pump():
+            for raw in proc.stdout:
+                text = raw.decode("utf-8", "replace").strip()
+                if text.startswith("{"):
+                    lines.put(json.loads(text))
+                elif text:
+                    print(f"[OCR] {text[:160]}")
+            lines.put(None)
+        threading.Thread(target=pump, name="friday-ocr", daemon=True).start()
+        self.proc, self.lines = proc, lines
+        if not (lines.get(timeout=20) or {}).get("language"):
+            self.close()
+            raise RuntimeError("Windows'ta yazı tanıma dili yok")
+
+    def ask(self, path: str, timeout: float) -> list[dict]:
+        with self.mu:
+            if self.proc is None or self.proc.poll() is not None:
+                self._start()
+            try:
+                self.proc.stdin.write((path + "\n").encode("utf-8"))
+                self.proc.stdin.flush()
+                got = self.lines.get(timeout=timeout)
+            except Exception:                              # late or gone: its answer would be taken for the next one's
+                self.close()
+                raise
+        if not got or got.get("error"):
+            raise RuntimeError(str((got or {}).get("error") or "yazı tanıma kapandı"))
+        return got.get("lines") or []
+
+    def close(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            proc.kill()
+            proc.wait(5)
+
+
+_reader = _Reader()
+
+
+def places(picture, timeout: float = 4.0) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """The lines written in a Pillow image and where they stand: [(text, (left, top, width, height))] in its pixels; [] when it cannot be read."""
+    if not available():
+        return []
+    import tempfile
+    fd, name = tempfile.mkstemp(suffix=".bmp", prefix="friday-ekran-")
+    os.close(fd)
+    try:
+        im = picture.convert("RGB")
+        k = min(1.0, _SIDE / max(im.size))
+        if k < 1:
+            im = im.resize((int(im.width * k), int(im.height * k)))
+        im.save(name)
+        rows = _reader.ask(str(Path(name).resolve()), timeout)
+        return [(str(r["text"]), tuple(int(v / k) for v in r["box"])) for r in rows if str(r.get("text") or "").strip() and len(r.get("box") or ()) == 4]
+    except Exception as exc:                                       # noqa: BLE001 - the picture itself still goes to the model
+        print(f"[OCR] {type(exc).__name__}: {str(exc)[:160]}")
+        return []
+    finally:
+        try:
+            os.unlink(name)
+        except OSError as exc:
+            print(f"[OCR] {exc}")
+
+
+def close_reader() -> None:
+    _reader.close()
+
+
 def read(path: Path, pages: list[int]) -> dict[int, str]:
     """{page number from 1: what is written on it}; a page that could not be read is left out."""
     if not pages or not available():
