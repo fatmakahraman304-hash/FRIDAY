@@ -515,7 +515,8 @@ class Session(studio.Studio):
             if item.get("status") in ("run", "ask"):
                 item["status"] = "stop"
         s._close_calls("Pencere kapandığı için bu adım yarıda kaldı.")
-        if s.items and s.items[-1]["kind"] not in ("end", "notice"):       # the end row carries "Sürdür"
+        said = next((n for n, i in enumerate(reversed(s.items)) if i["kind"] == "user"), None)
+        if said is not None and not any(i["kind"] == "end" for i in s.items[len(s.items) - said:]):      # cut in the middle: the end row carries "Sürdür"
             s.items.append({"id": uuid.uuid4().hex[:10], "kind": "end", "at": s.updated, "secs": 0, "brain": "", "files": [], "undo": {}, "stopped": True, "unproven": False})
         return s
 
