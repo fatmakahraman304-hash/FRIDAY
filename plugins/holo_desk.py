@@ -1,31 +1,161 @@
-"""Voice control of the bounded local workspace, with a real UI receipt."""
-PLUGIN={
-    "name":"holo_desk",
-    "description":"Open/close Holo Desk (Holo Masa); display a 3D cube, sphere, pyramid or reactor, or reset its view. mode=scan3d turns the object the user is showing the open camera into a realistic 3D model (Hugging Face) they then control with their hands — 'kameradakini 3D model yap', 'bunu hologram yap'. Hand/camera permission is exclusively a real UI button, never enabled by this tool. No 3D printer or OS mouse control.",
-    "parameters":{"type":"OBJECT","properties":{
-        "mode":{"type":"STRING","enum":["open","close","reset","object","status","scan3d"]},
-        "shape":{"type":"STRING","enum":["Çekirdek","Küp","Küre","Piramit"]}
-    },"required":["mode"]}}
+"""Voice control of the Holo Masa, with the table's own answer: what is on it, what was done, or why not."""
+from __future__ import annotations
+
+import threading
+
+from core.holo_desk import BRINGS, STAGE
+
+SHAPES = ("Çekirdek", "Küp", "Küre", "Piramit")
+LOOKS = {"real": "gerçek", "holo": "hologram", "xray": "röntgen", "wire": "tel kafes"}
+WINDOW = ("open", "close", "reset", "object", "status", "scan3d")
+PLUGIN = {
+    "name": "holo_desk",
+    "description": (
+        "Holo Masa (Holo Desk): FRIDAY's 3D table. It brings ANYTHING the user wants to see as a real 3D model and lets them take it apart, look inside, cut it open and measure it. "
+        "mode=show query='uçak motoru' english='jet engine' — 'masaya X getir', 'bana X'i göster/incele', 'X'in 3D'sini aç'; english = the 1-4 word English name (always give it). how: auto (default) | library (a ready-made realistic model) | "
+        "generate (AI makes a new realistic model) | parts (drawn as separate named parts: when they want to see inside, how it works, or take it apart). size_m = its real longest side in metres when you know it. The result is told when it stands on the table; do not say it is there before that. "
+        "next — 'başka modeli', 'öbürünü getir'. file path='…' — their own GLB, OBJ, STL, FBX, BLEND, DXF plan or picture on the table. blender — the building made last in Blender. "
+        "On the table: explode ('parçala', 'parçalarına ayır'; amount 0-1), assemble ('birleştir', 'topla'), part part='piston' (points at a part and tells what it does), isolate part=… ('yalnız onu göster'), pull part=… ('şunu çıkar'), hide part=…, show_all, "
+        "section axis=x|y|z at=0-1 ('kesit al', 'ortadan kes'; on=false closes it), look look=real|holo|xray|wire, run ('çalıştır'; on=false stops), turn (turns by itself), rotate degrees axis, scale factor (2 = twice as big, .5 = half), size meters=4.5 ('bu 4,5 metre'), "
+        "choose name=… (another thing on the table), remove, clear ('masayı temizle'), explain (looks at the table and tells what is seen; question=…), photo is only on the screen. "
+        "open, close, reset, status (what is on the table and its parts), object shape=… (cube, sphere, pyramid, core), scan3d (what the user shows the open camera becomes a 3D model: 'kameradakini 3D model yap'). "
+        "The camera is opened only by the user's own button on the screen, never by this tool. It is not a 3D printer and does not move the mouse."),
+    "parameters": {"type": "OBJECT", "properties": {
+        "mode": {"type": "STRING", "enum": [*WINDOW, *BRINGS, *(m for m in STAGE if m not in ("photo", "state")), "explain"]},
+        "query": {"type": "STRING", "description": "show: what to bring, in the user's words"},
+        "english": {"type": "STRING", "description": "show: its short English name"},
+        "how": {"type": "STRING", "enum": ["auto", "library", "generate", "parts"]},
+        "size_m": {"type": "NUMBER"}, "path": {"type": "STRING", "description": "file: full path"},
+        "part": {"type": "STRING", "description": "name or number of a part"}, "name": {"type": "STRING", "description": "choose/remove: which thing"},
+        "amount": {"type": "NUMBER"}, "axis": {"type": "STRING", "enum": ["x", "y", "z"]}, "at": {"type": "NUMBER"}, "on": {"type": "BOOLEAN"},
+        "look": {"type": "STRING", "enum": list(LOOKS)}, "degrees": {"type": "NUMBER"}, "factor": {"type": "NUMBER"}, "meters": {"type": "NUMBER"},
+        "question": {"type": "STRING"}, "shape": {"type": "STRING", "enum": list(SHAPES)},
+    }, "required": ["mode"]}}
+_NUMBERS = {"amount": (0, 1), "at": (0, 1), "degrees": (-3600, 3600), "factor": (.05, 20), "meters": (1e-6, 1e9), "size_m": (1e-6, 1e9)}
 
 
-def run(parameters,player=None,session_memory=None):
+def _clean(p: dict) -> dict:
+    out = {"mode": p["mode"]}
+    for k in ("query", "english", "path", "part", "name"):
+        if str(p.get(k) or "").strip():
+            out[k] = str(p[k]).strip()[:400]
+    for k, (low, high) in _NUMBERS.items():
+        if p.get(k) is not None:
+            v = float(p[k])
+            if v != v:
+                raise ValueError(f"{k} bir sayı değil")
+            out[k] = max(low, min(high, v))
+    for k, known in (("how", ("auto", "library", "generate", "parts")), ("axis", ("x", "y", "z")), ("look", LOOKS)):
+        if p.get(k) in known:
+            out[k] = p[k]
+    if p.get("on") is not None:
+        out["on"] = str(p["on"]).lower() not in ("false", "0", "no", "hayır")
+    return out
+
+
+def _told(player, text: str) -> None:
+    say = getattr(player, "request_say", None)
+    if callable(say):
+        say(text)
+
+
+def _report(player):
+    def arrived(r: dict) -> None:
+        if r.get("error"):
+            text = f"[HOLO MASA] Could not bring “{r.get('asked')}” to the table: {r['error']} Tell the user in one or two plain sentences, with what they can do."
+        else:
+            st = r.get("state") or {}
+            parts = st.get("parts") or []
+            text = (f"[HOLO MASA] “{r.get('title')}” now stands on the table: {r.get('parts', 0)} parts" + (f" ({', '.join(parts[:14])})" if 1 < len(parts) else "") + (", it can also run" if r.get("moves") else "")
+                    + f". Source: {r.get('credit') or 'FRIDAY’s own drawing'}. Tell the user in one or two short sentences; you may offer to take it apart or cut it open.")
+        # not on the Qt thread: speaking may wait for the session
+        threading.Thread(target=_told, args=(player, text), daemon=True, name="friday-holo-söyle").start()
+    return arrived
+
+
+def _explain(player, question: str) -> str:
+    """What stands on the table, looked at: a part nobody named still gets a name."""
+    got = player.holo_desk_command({"mode": "photo"})
+    if got.get("status") != "done" or not str(got.get("data", "")).startswith("data:image/png;base64,"):
+        return f"[failed] Masaya bakamadım: {got.get('error') or got.get('reason', 'görüntü gelmedi')}"
+    state = (player.holo_desk_command({"mode": "status"}).get("table")) or {}
+
+    def look():
+        import base64
+        import io
+
+        from PIL import Image
+
+        from core import gemini
+        try:
+            img = Image.open(io.BytesIO(base64.b64decode(got["data"].split(",", 1)[1]))).convert("RGB")
+            said = gemini.text([f"This is a 3D model on FRIDAY's table: “{state.get('current')}”. " + (f"The highlighted part is called “{state['picked']}” in the file. " if state.get("picked") else "")
+                                + f"Parts by name: {', '.join(state.get('parts', [])[:40])}. The user asks: {question or 'Bu ne, ne işe yarar?'} Answer in Turkish in 2-4 plain sentences. Say so when you are not sure.", img], tier=gemini.SMART, timeout_ms=40_000)
+        except Exception as exc:
+            said = ""
+            print(f"[Holo Masa] bakılamadı: {exc}")
+        _told(player, f"[HOLO MASA] Seen on the table, tell the user: {said}" if said else "[HOLO MASA] Looking at the table did not work just now; say so and offer to try again.")
+    threading.Thread(target=look, daemon=True, name="friday-holo-bak").start()
+    return "[started] Masadakine bakıyorum; ne gördüğümü birazdan söyleyeceğim."
+
+
+def _status(r: dict) -> str:
+    control = "duraklatıldı" if r.get("hand_control_paused") else "etkin"
+    release = " Yeniden tutmak için parmaklarını ayır." if r.get("awaiting_hand_release") else ""
+    t = r.get("table") or {}
+    on = f" Masada: {', '.join(t['items'])}." if t.get("items") else ""
+    if t.get("parts") and len(t["parts"]) > 1:
+        on += f" {t['current']} parçaları: {', '.join(t['parts'][:40])}."
+    on += f" Seçili parça: {t['picked']}." if t.get("picked") else ""
+    on += f" Ölçülen uzaklık: {t['measured']}." if t.get("measured") else ""
+    on += f" Boyutları: {t['size']}." if t.get("size") else ""
+    on += f" Şu an hazırlanan: {r['bringing']}." if r.get("bringing") else ""
+    return (f"[done] Holo Masa {'açık' if r.get('visible') else 'kapalı'}; kamera isteği {'açık' if r.get('camera_requested') else 'kapalı'}; kamera işlemi {'çalışıyor' if r.get('camera_thread_alive') else 'çalışmıyor'}; "
+            f"el kontrolü {control}; izlenen el: {r.get('hands', 0)}.{release}{on}")
+
+
+def _said(mode: str, p: dict, r: dict) -> str:
+    part = f"{r.get('part', '')}" + (f": {r['info']}" if r.get("info") else "")
+    if mode == "explode":
+        return ("[done] Model tek parçaymış; yerine göre bölümlere ayırdım, bunlar gerçek parçaları değil." if r.get("invented") else f"[done] Parçalarına ayrıldı: {', '.join(r.get('parts', [])[:20])}.")
+    return {"assemble": "[done] Parçalar yerine oturdu.", "part": f"[done] Gösterilen parça: {part}", "isolate": f"[done] Yalnız bu parça görünüyor: {part}", "pull": f"[done] Yerinden çıkarıldı: {part}",
+            "hide": f"[done] Gizlendi: {r.get('part')}" + (f" ({r['count']} tane)" if r.get("count", 1) > 1 else ""), "show_all": "[done] Bütün parçalar görünüyor.",
+            "section": "[done] Kesit kapatıldı." if p.get("on") is False else "[done] Kesit alındı; içi görünüyor.", "look": f"[done] Görünüm: {LOOKS.get(p.get('look'), '')}.", "run": "[done] Durduruldu." if p.get("on") is False else "[done] Çalışıyor.",
+            "turn": "[done] Dönüş durdu." if p.get("on") is False else "[done] Kendi kendine dönüyor.", "rotate": "[done] Döndürüldü.", "scale": "[done] Boyu değişti.", "size": f"[done] Gerçek ölçüsü ayarlandı: {r.get('size')}. Ölçümler artık metre olarak okunur.",
+            "choose": f"[done] Öne alındı: {r.get('title')}.", "remove": f"[done] Masadan kaldırıldı: {r.get('title')}.", "clear": "[done] Masa boş."}[mode]
+
+
+def run(parameters, player=None, session_memory=None):
     try:
-        mode=parameters.get("mode","open")
-        shape=parameters.get("shape","Küp")
-        if mode not in {"open","close","reset","object","status","scan3d"} or shape not in {"Çekirdek","Küp","Küre","Piramit"}:
+        mode, shape = parameters.get("mode", "open"), parameters.get("shape", "Küp")
+        if mode not in {*WINDOW, *BRINGS, *STAGE, "explain"} - {"photo", "state"} or shape not in SHAPES:
             return "[failed] Geçersiz Holo Masa işlemi."
-        command=getattr(player,"holo_desk_command",None)
-        if not callable(command):return "[unverified] Holo Masa için masaüstü arayüzü gerekli."
-        result=command({"mode":mode,"shape":shape})
-        if result.get("status")!="done":
-            return f"[{result.get('status','unverified')}] Holo Masa doğrulanmadı: {result.get('error') or result.get('reason','sonuç yok')}"
-        if mode=="status":
-            control="duraklatıldı" if result.get("hand_control_paused") else "etkin"
-            release=" Yeniden tutmak için parmaklarını ayır." if result.get("awaiting_hand_release") else ""
-            return f"[done] Holo Masa {'açık' if result.get('visible') else 'kapalı'}; kamera isteği {'açık' if result.get('camera_requested') else 'kapalı'}; kamera işlemi {'çalışıyor' if result.get('camera_thread_alive') else 'çalışmıyor'}; el kontrolü {control}; izlenen el: {result.get('hands',0)}.{release}"
-        return {"open":"[done] Holo Masa açıldı. Kamera yalnızca ekrandaki düğmeyle açılır.",
-                "close":"[done] Holo Masa kapatıldı; kamera durduruldu.",
-                "reset":"[done] 3D görünüm sıfırlandı.",
-                "object":f"[done] {shape} Holo Masa üzerinde gösterildi.",
-                "scan3d":"[started] Kameradaki görüntü Hugging Face'e gönderildi; gerçekçi 3D model hazırlanıyor (birkaç dakika sürebilir). Hazır olunca Holo Masa'da görünür."}[mode]
-    except Exception as exc:return f"[failed] Holo Masa çalışmadı: {exc}"
+        command = getattr(player, "holo_desk_command", None)
+        if not callable(command):
+            return "[unverified] Holo Masa için masaüstü arayüzü gerekli."
+        if mode == "explain":
+            return _explain(player, str(parameters.get("question") or "")[:300])
+        if mode in WINDOW:
+            result = command({"mode": mode, "shape": shape})
+        else:
+            p = _clean({**parameters, "mode": mode})
+            lacks = {"show": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
+            if lacks and lacks not in p:
+                return {"query": "[failed] Neyi getireceğim söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
+                        "name": "[failed] Hangisi olduğu söylenmedi."}[lacks]
+            result = command({**p, "report": _report(player)} if mode in BRINGS else p)
+        if mode in BRINGS and result.get("status") == "started":
+            return "[started] Hazırlıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"
+        if result.get("status") != "done":
+            return f"[{result.get('status', 'unverified')}] Holo Masa doğrulanmadı: {result.get('error') or result.get('reason', 'sonuç yok')}"
+        if mode == "status":
+            return _status(result)
+        if mode in STAGE:
+            return _said(mode, parameters if parameters.get("on") is None else {**parameters, "on": _clean({"mode": mode, "on": parameters["on"]})["on"]}, result)
+        return {"open": "[done] Holo Masa açıldı. Kamera yalnızca ekrandaki düğmeyle açılır.",
+                "close": "[done] Holo Masa kapatıldı; kamera durduruldu.",
+                "reset": "[done] 3D görünüm sıfırlandı.",
+                "object": f"[done] {shape} Holo Masa üzerinde gösterildi.",
+                "scan3d": "[started] Kameradaki görüntü Hugging Face'e gönderildi; gerçekçi 3D model hazırlanıyor (birkaç dakika sürebilir). Hazır olunca Holo Masa'da görünür."}[mode]
+    except Exception as exc:
+        return f"[failed] Holo Masa çalışmadı: {exc}"

@@ -279,6 +279,60 @@ def _holo(_tmp):
     return True, "aç, nesne, sıfırla, kapat, tara komutları doğru gitti; döndürme geometrisi doğru"
 
 
+@trial("holo_table", "sahte pencere")
+def _holo_table(_tmp):
+    """Spoken orders for what stands on the table go to it as they were said, and its own answer comes back."""
+    got = []
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            got.append(c)
+            if c["mode"] == "part":
+                return {"status": "failed", "error": "“direksiyon” adında bir parça bulamadım."}
+            return {"status": "done", "parts": ["Fan", "Mil"], "part": "Fan", "info": "Havayı iter."}
+    w = W()
+    need("Fan, Mil" in use("holo_desk", {"mode": "explode"}, w), "parçalar söylenmedi")
+    need("Havayı iter" in use("holo_desk", {"mode": "isolate", "part": "fan"}, w), "parçanın işi söylenmedi")
+    need("Kesit" in use("holo_desk", {"mode": "section", "axis": "x", "at": 7}, w) and got[-1]["at"] == 1, "kesit yeri sınırlanmadı")
+    said = use("holo_desk", {"mode": "part", "part": "direksiyon"}, w)
+    need("[failed]" in said and "bulamadım" in said, "olmayan parça bulundu dedi")
+    need("[failed]" in use("holo_desk", {"mode": "show"}, w), "ne getireceği söylenmeden başladı")
+    return True, "parçala, ayır, kesit doğru gitti; olmayan parça için dürüst yanıt verdi"
+
+
+@trial("holo_bring", "sahte kütüphane")
+def _holo_bring(tmp):
+    """A wish becomes a file on this computer: found, chosen, fetched, turned into one the table can open; the second time without the internet."""
+    from core import holo_engine as he, holo_glb
+    doc = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+           "materials": [{"extensions": {"KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, 0, 0, 1], "glossinessFactor": .2}}}], "extensionsUsed": ["KHR_materials_pbrSpecularGlossiness"],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}], "bufferViews": [{"buffer": 0, "byteLength": 36}], "buffers": [{"uri": "a.bin", "byteLength": 36}]}
+    asked = []
+
+    def fake(url, **_k):
+        asked.append(url)
+        if url.endswith("/search") and "polyhaven" in url:
+            return json.dumps({"results": [{"slug": "sofa_01", "score": .4}, {"slug": "chair_01", "score": .9}]}).encode()
+        if url.endswith("/assets"):
+            return json.dumps({"sofa_01": {"name": "Sofa 01"}, "chair_01": {"name": "Wooden Chair 01", "authors": {"Ada": "All"}, "tags": ["chair"], "polycount": 9000}}).encode()
+        if "/files/chair_01" in url:
+            return json.dumps({"gltf": {"1k": {"gltf": {"url": "https://dl.polyhaven.org/a.gltf", "include": {"a.bin": {"url": "https://dl.polyhaven.org/a.bin"}}}}}}).encode()
+        if url.endswith("a.gltf"):
+            return json.dumps(doc).encode()
+        if url.endswith("a.bin"):
+            return struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        raise ConnectionError("kapalı")
+    with patch.object(he, "_get", fake), patch.object(he, "folder", lambda: tmp), patch.object(he, "_setting", lambda _n: ""):
+        thing = he.bring("ahşap sandalye", "wooden chair", log=lambda *_: None)
+        need("Wooden Chair 01" in thing["credit"] and "Poly Haven" in thing["credit"], f"yanlış model ya da kaynağı yazılmadı: {thing}")
+        head, _body = holo_glb._chunks(Path(thing["file"]).read_bytes())
+        need(head["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] == [1, 0, 0, 1] and "uri" not in head["buffers"][0], "model tek dosya olmadı ya da rengini yitirdi")
+        n = len(asked)
+        need(he.bring("ahşap sandalye", "wooden chair", log=lambda *_: None)["file"] == thing["file"] and len(asked) == n, "ikinci istekte yeniden indirdi")
+        need(he.bring("jet motoru")["kind"] == "plan", "hazır model açılmadı")
+    return True, "koltuğu değil sandalyeyi seçti, indirdi, tek dosya yaptı, kaynağını yazdı; ikinci kez internetsiz açtı"
+
+
 @trial("holo_scan", "sahte 3D servisi")
 def _holo_scan(tmp):
     """A photo becomes a model file, and the model file is read back as points and faces."""

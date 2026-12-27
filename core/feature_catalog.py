@@ -295,6 +295,9 @@ CATALOG = [
     ]),
     ("P", "Hologram ve 3D masa", [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
+        ("Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim", ["tool:holo_desk/show", "tool:holo_desk/next", "code:core/holo_engine.py:bring", "try:holo_bring"]),
+        ("Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır", ["tool:holo_desk/explode", "tool:holo_desk/section", "tool:holo_desk/isolate", "tool:holo_desk/explain", "code:gui/holo_stage.py:HoloStage", "try:holo_table"]),
+        ("Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim", ["tool:holo_desk/file", "tool:holo_desk/blender", "code:core/holo_engine.py:open_file"]),
         ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
         ("OBJ aç / kaydet", ["code:core/holo_desk.py:parse_obj", "run:obj"]),
         ("El hareketleri (MediaPipe)", ["code:core/holo_desk.py:Hands", "pkg:mediapipe"]),

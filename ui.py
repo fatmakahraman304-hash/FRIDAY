@@ -338,9 +338,10 @@ class FridayUI:
 
     def holo_desk_command(self, parameters: dict) -> dict:
         """Thread-safe, bounded acknowledgement; never opens a camera."""
-        request={"params":dict(parameters),"event":threading.Event()}
+        report=parameters.get("report")          # called later, on the Qt thread, when a thing that was asked for stands on the table
+        request={"params":{k:v for k,v in parameters.items() if k!="report"},"event":threading.Event(),"report":report}
         self._win._holo_desk_sig.emit(request)
-        if not request["event"].wait(1.0):
+        if not request["event"].wait(4.0 if parameters.get("mode") not in (None,"open","close","status") else 1.0):
             return {"status":"unverified","reason":"Qt işlem sonucu zamanında alınamadı."}
         return request["result"]
 

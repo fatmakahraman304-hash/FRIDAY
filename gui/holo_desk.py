@@ -9,12 +9,12 @@ from pathlib import Path
 
 import numpy as np
 import psutil
-from PyQt6.QtCore import Qt, QPointF, QRectF, QTimer, QSaveFile, QIODevice, pyqtSignal
+from PyQt6.QtCore import QBuffer, Qt, QPointF, QRectF, QTimer, QSaveFile, QIODevice, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QBrush
 from PyQt6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout,
-    QHBoxLayout, QComboBox, QPlainTextEdit, QFileDialog, QListWidget, QInputDialog, QLineEdit)
+    QHBoxLayout, QComboBox, QPlainTextEdit, QFileDialog, QListWidget, QInputDialog, QLineEdit, QMenu)
 
-from core.holo_desk import Hands, mesh, parse_obj, obj_text, project
+from core.holo_desk import Hands, SHAPES, mesh, parse_obj, obj_text, project
 from gui.theme import C
 from gui.style import px_font, btn_css
 
@@ -242,9 +242,12 @@ class HoloDesk(QWidget):
     _status=pyqtSignal(str)
     _setup_done=pyqtSignal(str)
     _model_done=pyqtSignal(str,str)
+    _brought=pyqtSignal(object,str)
 
-    def __init__(self,parent=None,*,notes_path=None):
+    def __init__(self,parent=None,*,notes_path=None,web=False):
+        """web: the full 3D table (gui/holo_stage.py) stands where the light drawing is; without PyQt6-WebEngine the light one stays."""
         super().__init__(parent)
+        self.stage=None;self._bringing=None;self._report=None;self._other=0
         self.setFont(px_font(12))
         self.setStyleSheet(f"""
             QWidget {{background:{C.BG};color:{C.TEXT};}}
@@ -271,13 +274,15 @@ class HoloDesk(QWidget):
         self.scan3d.clicked.connect(self.model_from_camera);row.addWidget(self.scan3d)
         self.photo3d=QPushButton("Fotoğraftan 3D");self.photo3d.clicked.connect(self.model_from_photo);row.addWidget(self.photo3d)
         self.hfkey=QPushButton("Hugging Face anahtarı");self.hfkey.clicked.connect(self.ask_hf_token);row.addWidget(self.hfkey)
+        self.keys=QPushButton("Anahtarlar");self.keys.hide();row.addWidget(self.keys)
         back=QPushButton("CORE’a dön");back.clicked.connect(self.back_requested);row.addWidget(back)
         root.addLayout(row)
         self.canvas=SpatialCanvas();root.addWidget(self.canvas,1)
         self.status=QLabel("Kamera yalnızca bu düğmeyle açılır. Görüntü yalnız 'Kameradakini 3D yap' basılınca Hugging Face'e gönderilir.")
         self.status.setWordWrap(True);self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setFont(px_font(11));root.addWidget(self.status)
-        self._status.connect(self.status.setText)
+        self._status.connect(self._tell)
+        self._brought.connect(self._put)
         self._setup_done.connect(self._installed)
         self._model_done.connect(self._model_ready)
         self._model_thread=None;self._last_rgb=None;self.last_model=None
@@ -291,6 +296,7 @@ class HoloDesk(QWidget):
         self.pause.toggled.connect(self._pause_hand_control)
         dock.addWidget(self.pause)
         root.addLayout(dock)
+        self._dock=dock
         self.canvas.action.connect(self.action)
         self._panels={}
         self._build_panels()
@@ -302,6 +308,146 @@ class HoloDesk(QWidget):
         self._last_packet=0
         from PyQt6.QtWidgets import QApplication
         QApplication.instance().aboutToQuit.connect(self.stop_camera)
+        if web:self._raise_stage(root,row)
+
+    # ── the full 3D table (web/holo) ───────────────────────────────────────
+    def _raise_stage(self,root,row):
+        from gui import holo_stage
+        if not holo_stage.available():
+            self.status.setText("Gerçekçi 3D masa için PyQt6-WebEngine gerekiyor; şimdilik sade görünüm açık. Güncelleme sırasında kurulur.")
+            return
+        self.stage=holo_stage.HoloStage(self)
+        self.stage.said.connect(self._stage_said)
+        self.canvas.hide();self.status.hide();self.hfkey.hide()
+        for i in range(self._dock.count()):
+            w=self._dock.itemAt(i).widget()
+            if w is not None and w is not self.pause:w.hide()
+        self._dock.removeWidget(self.pause);row.insertWidget(row.indexOf(self.setup)+1,self.pause)
+        menu=QMenu(self.keys)
+        menu.addAction("Hugging Face anahtarı (gerçekçi model üretir)",self.ask_hf_token)
+        menu.addAction("Sketchfab anahtarı (daha çok hazır model)",self.ask_sketchfab_token)
+        self.keys.setMenu(menu);self.keys.show()
+        root.insertWidget(root.indexOf(self.canvas),self.stage,1)
+        self.setAcceptDrops(True);self.stage.view.setAcceptDrops(False)
+        self.stage.note(self.notes.toPlainText(),self.notes.isReadOnly())
+        from core import holo_engine
+        self.stage.put({**holo_engine.ready("cekirdek"),"intro":True})
+
+    def _tell(self,text):
+        self.status.setText(text)
+        if self.stage is not None:
+            if self._bringing:self.stage.work(text)
+            else:self.stage.say(text)
+
+    def bring(self,params,report=None):
+        """Starts bringing a thing to the table. Returns "" or why it did not start; report(result) comes on the Qt thread
+        when the thing stands there, or could not be brought."""
+        if self.stage is None:return "Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."
+        if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
+        mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi"}.get(mode,"dosya")
+        self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
+        size=params.get("size_m") or 0
+        def work():
+            from core import holo_engine as engine
+            try:
+                if mode=="next":thing=engine.another(params.get("n"),now,self._status.emit)
+                elif mode=="file":thing=engine.open_file(params.get("path") or said,self._status.emit)
+                elif mode=="blender":thing=engine.blender(self._status.emit)
+                elif mode=="ready":thing=engine.ready(said)
+                elif mode=="own":thing=engine.from_shelf(said)
+                else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit)
+                if size and not thing.get("size_m"):thing["size_m"]=float(size)
+                if mode=="next":thing["replace"]=True
+                error=""
+            except Exception as exc:
+                thing,error=None,str(exc) or type(exc).__name__
+            try:self._brought.emit(thing,error)
+            except RuntimeError as exc:                     # the window was closed for good meanwhile
+                from core.swallowed import note
+                note(exc)
+        threading.Thread(target=work,daemon=True,name="friday-holo-getir").start()
+        return ""
+
+    def _put(self,thing,error):
+        def finish(result):
+            asked,self._bringing=self._bringing,None
+            report,self._report=self._report,None
+            if self.stage is not None:
+                self.stage.work("")
+                if result.get("error"):self.stage.say(result["error"])
+            if report:report({"asked":asked,**result})
+        if thing is None or self.stage is None:
+            finish({"error":error or "Masa kapalı."});return
+        if "others" in thing:self._other=thing.get("n",next((i for i,o in enumerate(thing["others"]) if o.get("on")),0))
+        self.stage.put(thing,lambda said:finish({"credit":thing.get("credit",""),**said}))
+
+    def order(self,params,done):
+        """A command for what stands on the table; done(result) comes with the page's own answer."""
+        if self.stage is None:
+            done({"ok":False,"error":"Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."});return
+        self.stage.command(params,done)
+
+    def _stage_said(self,name,said):
+        from core import holo_engine as engine
+        if name=="ask":self._start({"mode":"show","query":str(said.get("q",""))[:300]})
+        elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
+        elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
+        elif name=="file":
+            path,_=QFileDialog.getOpenFileName(self,"Masaya koyulacak dosya","","Modeller, çizimler, resimler ("+" ".join("*"+k for k in sorted(engine.OPENS))+")")
+            if path:self._start({"mode":"file","path":path})
+        elif name=="shelf":
+            from core import holo_ready
+            self.stage.shelf([{"key":k,"title":v[0]} for k,v in holo_ready.READY.items()],engine.shelf())
+        elif name=="note" and not self.notes.isReadOnly():self.notes.setPlainText(str(said.get("text","")))
+        elif name in ("thumb","shot"):self._picture(name,said)
+        elif name=="error":self.stage.say(str(said.get("text","")))
+        elif name=="broken":self._no_stage(str(said.get("text","")))
+
+    def _start(self,params):
+        why=self.bring(params)
+        if why:self.stage.say(why)
+
+    def _picture(self,name,said):
+        import base64
+        from core import holo_engine as engine
+        head,_,body=str(said.get("data","")).partition(",")
+        try:raw=base64.b64decode(body,validate=True)
+        except ValueError:return
+        if name=="thumb":
+            engine.save_thumb(str(said.get("key","")),raw);return
+        try:
+            from core import image_studio
+            path=image_studio.out_dir()/f"holo-masa-{time.strftime('%Y%m%d-%H%M%S')}.png"
+            self._atomic(path,raw);self.stage.say(f"Resim kaydedildi: {path}")
+        except OSError as exc:self.stage.say(f"Resim kaydedilemedi: {exc}")
+
+    def _no_stage(self,why):
+        """This computer cannot draw the full table: the light one takes its place, and says so."""
+        if self.stage is None:return
+        stage,self.stage=self.stage,None
+        for done in list(stage._done.values()):done({"error":"3D masa bu bilgisayarda açılamadı."})
+        stage.hide();stage.deleteLater();self._bringing=None
+        self.canvas.show();self.status.show()
+        for i in range(self._dock.count()):
+            if self._dock.itemAt(i).widget() is not None:self._dock.itemAt(i).widget().show()
+        self.status.setText(f"Gerçekçi 3D masa bu bilgisayarda açılamadı ({why[:120]}); sade görünüm açık.")
+
+    def dragEnterEvent(self,event):
+        from core.holo_engine import OPENS
+        urls=event.mimeData().urls()
+        if self.stage is not None and urls and urls[0].isLocalFile() and Path(urls[0].toLocalFile()).suffix.lower() in OPENS:event.acceptProposedAction()
+
+    def dropEvent(self,event):
+        self._start({"mode":"file","path":event.mimeData().urls()[0].toLocalFile()});event.acceptProposedAction()
+
+    def ask_sketchfab_token(self):
+        from core import holo_engine
+        text,ok=QInputDialog.getText(self,"Sketchfab anahtarı","sketchfab.com → Settings → Password & API → API token:",QLineEdit.EchoMode.Password,"")
+        if ok and text.strip():
+            if not (text.strip().isalnum() and len(text.strip())>=20):
+                self._tell("Bu bir Sketchfab anahtarına benzemiyor.");return
+            holo_engine.save_sketchfab(text);self._tell("Sketchfab anahtarı kaydedildi; artık çok daha fazla model açılabilir.")
 
     def _build_panels(self):
         def panel(name,x,y):
@@ -345,8 +491,9 @@ class HoloDesk(QWidget):
         self._await_release=not paused
         self._hands=Hands()
         self.canvas.consume_hands([]);self.canvas.update()
+        if self.stage is not None:self.stage.hands([])
         self.pause.setText("El kontrolünü sürdür" if paused else "El kontrolünü duraklat")
-        self.status.setText("El kontrolü duraklatıldı. Kamera durumu değişmedi; fareyle kullanabilirsin." if paused
+        self._tell("El kontrolü duraklatıldı. Kamera durumu değişmedi; fareyle kullanabilirsin." if paused
             else "El kontrolü açık. Önce parmaklarını ayır, ardından çimdikle tut.")
 
     def action(self,name):
@@ -360,6 +507,22 @@ class HoloDesk(QWidget):
             raise ValueError("Bilinmeyen nesne")
         self.canvas.vertices,self.canvas.faces=mesh(name)
         self.canvas.reset_view()
+        if self.stage is not None:
+            from core import holo_engine
+            self.stage.put(holo_engine.ready("cekirdek") if name=="Çekirdek" else holo_engine._drawn({"title":name,"parts":[{"name":name,"shapes":[{**SHAPES[name],"mat":"titanium"}]}]}))
+
+    def show_obj_text(self,text):
+        """An OBJ written elsewhere, on whichever table is open."""
+        vertices,faces=parse_obj(text)
+        self.canvas.vertices,self.canvas.faces=vertices,faces;self.canvas.reset_view()
+        if self.stage is not None:
+            from core import holo_engine
+            path=holo_engine.folder()/"son-obj.obj"
+            self._atomic(path,obj_text(vertices,faces).encode("utf-8"));self.stage.put({"kind":"obj","file":str(path),"title":"3D nesne"})
+
+    def reset_view(self):
+        self.canvas.reset_view()
+        if self.stage is not None:self.stage.command({"do":"reset"},lambda _r:None)
 
     def open_obj(self):
         path,_=QFileDialog.getOpenFileName(self,"3D nesne aç","","Wavefront OBJ (*.obj)")
@@ -415,7 +578,7 @@ class HoloDesk(QWidget):
 
     def _install(self):
         if self._setup_thread and self._setup_thread.is_alive():return
-        self.setup.setEnabled(False);self.status.setText("El takibi hazırlanıyor; kamera açılmayacak…")
+        self.setup.setEnabled(False);self._tell("El takibi hazırlanıyor; kamera açılmayacak…")
         def work():
             try:
                 from core.holo_desk import install_tracking
@@ -426,16 +589,16 @@ class HoloDesk(QWidget):
 
     def _installed(self,message):
         if self.camera.isChecked():self.stop_camera()
-        self.setup.setEnabled(True);self.status.setText(message)
+        self.setup.setEnabled(True);self._tell(message)
 
     def _camera_changed(self,on):
         if not on:self.stop_camera();return
         if self._thread and self._thread.is_alive():
             self.camera.blockSignals(True);self.camera.setChecked(False);self.camera.blockSignals(False)
-            self.status.setText("Önceki kamera oturumu kapanıyor; bir an sonra tekrar dene.");return
+            self._tell("Önceki kamera oturumu kapanıyor; bir an sonra tekrar dene.");return
         self._generation+=1;generation=self._generation
         self._stop=threading.Event()
-        self.status.setText("Kamera ve varsa yerel el modeli hazırlanıyor…")
+        self._tell("Kamera ve varsa yerel el modeli hazırlanıyor…")
         self._thread=threading.Thread(target=self._camera_loop,args=(self._stop,generation),daemon=True,name="friday-holo-camera")
         self._thread.start();self.camera.setText("Kamerayı kapat")
 
@@ -444,6 +607,7 @@ class HoloDesk(QWidget):
         self.camera.blockSignals(True);self.camera.setChecked(False);self.camera.setText("Kamerayı aç");self.camera.blockSignals(False)
         with self._lock:self._packet=None
         self.canvas.frame=QImage();self.canvas.consume_hands([]);self._hands=Hands();self.canvas.update()
+        if self.stage is not None:self.stage.hands([]);self.stage.frame(None)
 
     def _camera_loop(self,stop,generation):
         camera=None;tracker=None
@@ -483,7 +647,11 @@ class HoloDesk(QWidget):
             else:
                 self._last_packet=time.monotonic()
                 h,w,_=rgb.shape
-                self.canvas.frame=QImage(rgb.data,w,h,w*3,QImage.Format.Format_RGB888).copy()
+                picture=QImage(rgb.data,w,h,w*3,QImage.Format.Format_RGB888)
+                if self.stage is None:self.canvas.frame=picture.copy()
+                elif not self.stage._frame_busy:
+                    out=QBuffer();out.open(QIODevice.OpenModeFlag.WriteOnly);picture.save(out,"JPG",72)
+                    self.stage.frame(bytes(out.data()))
                 self._last_rgb=rgb
                 filtered=[] if self._control_paused else self._hands.update(values,aspect=w/h)
                 if self._await_release:
@@ -491,12 +659,15 @@ class HoloDesk(QWidget):
                         filtered=[]
                     elif filtered:
                         self._await_release=False
-                self.canvas.consume_hands(filtered);self.canvas.update()
+                if self.stage is not None:
+                    self.canvas.hands=filtered;self.stage.hands(filtered)
+                else:self.canvas.consume_hands(filtered);self.canvas.update()
         if self.canvas.auto_rotate:
             self.canvas.yaw+=.012;self.canvas.update()
         now=time.monotonic()
         if self.canvas.hands and now-self._last_packet>.45:
             self.canvas.consume_hands([]);self.canvas.update()
+            if self.stage is not None:self.stage.hands([])
         if now-self._last_stats>1:
             self._last_stats=now
             self.telemetry.setText(time.strftime("%H:%M:%S")+f"\nCPU %{psutil.cpu_percent():.0f}\nRAM %{psutil.virtual_memory().percent:.0f}")
@@ -508,19 +679,19 @@ class HoloDesk(QWidget):
                                      QLineEdit.EchoMode.Password,"")
         if ok and text.strip():
             if not text.strip().startswith("hf_"):
-                self.status.setText("Bu bir Hugging Face anahtarına benzemiyor (hf_ ile başlamalı).");return
-            holo_model.save_settings(hf_token=text.strip());self.status.setText("Hugging Face anahtarı kaydedildi.")
+                self._tell("Bu bir Hugging Face anahtarına benzemiyor (hf_ ile başlamalı).");return
+            holo_model.save_settings(hf_token=text.strip());self._tell("Hugging Face anahtarı kaydedildi.")
 
     def model_from_camera(self):
         frame=self._last_rgb
         if frame is None or not self.camera.isChecked():
-            self.status.setText("Önce kamerayı aç ve nesneyi kameraya göster, sonra 'Kameradakini 3D yap'a bas.");return
+            self._tell("Önce kamerayı aç ve nesneyi kameraya göster, sonra 'Kameradakini 3D yap'a bas.");return
         try:
             import cv2
             path=Path(__import__("tempfile").gettempdir())/f"friday-holo-{int(time.time())}.png"
             cv2.imwrite(str(path),cv2.cvtColor(cv2.flip(frame,1),cv2.COLOR_RGB2BGR))
         except Exception as exc:
-            self.status.setText(f"Kare kaydedilemedi: {exc}");return
+            self._tell(f"Kare kaydedilemedi: {exc}");return
         self._start_model(path)
 
     def model_from_photo(self):
@@ -530,12 +701,12 @@ class HoloDesk(QWidget):
     def _start_model(self,image):
         from core import holo_model
         if self._model_thread and self._model_thread.is_alive():
-            self.status.setText("Bir model zaten üretiliyor; bitince yenisini başlat.");return
+            self._tell("Bir model zaten üretiliyor; bitince yenisini başlat.");return
         if not holo_model.token():
             self.ask_hf_token()
             if not holo_model.token():return
         self.scan3d.setEnabled(False);self.photo3d.setEnabled(False)
-        self.status.setText("Bu kare Hugging Face'e gönderiliyor; gerçekçi 3D model hazırlanıyor…")
+        self._tell("Bu kare Hugging Face'e gönderiliyor; gerçekçi 3D model hazırlanıyor…")
         def work():
             try:
                 out=holo_model.generate(image,log=self._status.emit)
@@ -548,7 +719,16 @@ class HoloDesk(QWidget):
         from core import holo_model
         self.scan3d.setEnabled(True);self.photo3d.setEnabled(True)
         if error:
-            self.status.setText(f"3D model üretilemedi: {error}");return
+            self._tell(f"3D model üretilemedi: {error}");return
+        if self.stage is not None:
+            from core import holo_engine,holo_glb
+            made=Path(path)
+            try:
+                out=holo_glb.settle(made,made.with_name(f"kamera-{made.stem}.glb")) if made.suffix.lower()==".glb" else made
+                thing=holo_engine._keep(holo_engine._thing(out,"Kameradan model",credit="Fotoğraftan yapay zekâ üretti"),out)
+            except (OSError,ValueError) as exc:
+                self._tell(f"Model kaydedildi ({path}) ama masaya konamadı: {exc}");return
+            self.last_model=made;self.stage.put(thing);self._tell("Gerçekçi model hazır. Ellerinle ya da fareyle döndür, büyüt.");return
         try:
             v,f=holo_model.simplify(*holo_model.load_any(path))
             self.canvas.vertices,self.canvas.faces=v,f;self.canvas.reset_view()
@@ -560,9 +740,11 @@ class HoloDesk(QWidget):
 
     def showEvent(self,event):
         super().showEvent(event);self.timer.start()
+        if self.stage is not None:self.stage.recolour();self.stage.active(True)
 
     def hideEvent(self,event):
         self.stop_camera();self.timer.stop()
+        if self.stage is not None:self.stage.active(False)
         if self.note_timer.isActive():self.note_timer.stop();self._save_notes()
         super().hideEvent(event)
 

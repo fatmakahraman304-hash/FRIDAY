@@ -1,0 +1,588 @@
+"""Whatever the user wants on the Holo Masa: found, fetched, made or drawn.
+
+    bring(said, english, how)  -> Thing        the first way that works, best first:
+        ready     a model that is already here: FRIDAY's own drawings, or one that was brought before
+        library   a real model people made and share freely: Sketchfab, Objaverse (Sketchfab's open copy), Poly Haven
+        generate  a picture of it, then a 3D model of the picture (the user's Hugging Face key)
+        parts     a language model draws it as separate, named parts: for what must be taken apart and understood
+    another(n)                 -> Thing        the nth of the other models found for the last wish
+    open_file(path)            -> Thing        the user's own file: GLB, glTF, OBJ, STL, PLY, FBX, DAE, 3MF, BLEND, DXF, a picture
+    shelf()                                    what was brought before; it stays on this computer and opens without the internet
+
+A Thing is what web/holo/holo.js puts on the table. Everything here runs on worker threads and touches no window.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import math
+import re
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from core.swallowed import note as _swallowed
+
+NAMESPACE = "hologram"
+AGENT = {"User-Agent": "FRIDAY-Holo-Masa/1.0 (personal desktop assistant; 3D table)"}
+SKETCHFAB, POLY, HF = "https://api.sketchfab.com/v3", "https://api.polyhaven.com", "https://huggingface.co/datasets/allenai/objaverse/resolve/main"
+MOST_MB, KEEP, FACES = 160, 60, 1_200_000
+WAYS = ("auto", "library", "generate", "parts")
+_lock = threading.Lock()
+_found: list[dict] = []                                                          # the models found for the last wish, best first
+
+
+class Nothing(LookupError):
+    """This way has nothing for the wish; the sentence is for the user."""
+
+
+# ── places and settings ──────────────────────────────────────────────────────
+def folder() -> Path:
+    from core.holo_model import models_dir
+    return models_dir()
+
+
+def _setting(name: str) -> str:
+    try:
+        from memory.config_manager import get_plugin_setting
+        return str(get_plugin_setting(NAMESPACE, name, "") or "").strip()
+    except Exception as exc:
+        _swallowed(exc)
+        return ""
+
+
+def save_sketchfab(key: str) -> None:
+    from memory.config_manager import save_plugin_config
+    save_plugin_config(NAMESPACE, {"sketchfab_token": key.strip()})
+
+
+def _get(url: str, *, limit_mb: float = 8, seconds: float = 20, headers: dict | None = None, log=None, params=None) -> bytes:
+    """A file from the internet, no larger than it may be and never half of one."""
+    import requests
+    with requests.get(url, params=params, headers={**AGENT, **(headers or {})}, timeout=(10, seconds), stream=True) as r:
+        r.raise_for_status()
+        size, got, at, end = int(r.headers.get("content-length") or 0), bytearray(), time.monotonic(), time.monotonic() + max(seconds, 420 if limit_mb > 20 else 0)
+        for piece in r.iter_content(1 << 18):
+            got += piece
+            if len(got) > limit_mb * 1e6:
+                raise ValueError("Dosya çok büyük.")
+            if time.monotonic() > end:
+                raise TimeoutError("İndirme çok uzun sürdü.")
+            if log and time.monotonic() - at > .7:
+                at = time.monotonic()
+                log(f"Model iniyor… {len(got) / 1e6:.0f}{f' / {size / 1e6:.0f}' if size else ''} MB")
+        if size and not r.headers.get("content-encoding") and len(got) != size:
+            raise ValueError("Dosya yarım indi.")
+        return bytes(got)
+
+
+def _json(url: str, **params):
+    return json.loads(_get(url, params=params or None))
+
+
+# ── the shelf: everything that was brought ───────────────────────────────────
+def _index() -> Path:
+    return folder() / "shelf.json"
+
+
+def _rows() -> list[dict]:
+    try:
+        rows = json.loads(_index().read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict) and re.fullmatch(r"[\w.-]+", str(r.get("file", ""))) and (folder() / r["file"]).is_file()]
+    except (OSError, ValueError):
+        return []
+
+
+def _write(rows: list[dict]) -> None:
+    from core import statefile
+    if not statefile.write(_index(), rows):
+        raise OSError("Holo Masa rafı kaydedilemedi.")
+
+
+def _keep(thing: dict, path: Path, asked: str = "") -> dict:
+    """Remembers a model file; the oldest leave when there are too many."""
+    key = path.stem
+    with _lock:
+        rows = [r for r in _rows() if r["file"] != path.name]
+        rows.insert(0, {"key": key, "file": path.name, "title": thing["title"], "credit": thing.get("credit", ""), "info": thing.get("info", ""), "size_m": thing.get("size_m", 0), "asked": asked[:120], "at": int(time.time())})
+        for r in rows[KEEP:]:
+            for old in (folder() / r["file"], folder() / f"{r['key']}.thumb.jpg"):
+                old.unlink(missing_ok=True)
+        _write(rows[:KEEP])
+    return {**thing, "key": key, "thumb": True}
+
+
+def _thing(path: Path, title: str, **more) -> dict:
+    return {"kind": "glb" if path.suffix.lower() == ".glb" else path.suffix.lower().lstrip("."), "file": str(path), "title": title[:60], **more}
+
+
+def shelf() -> list[dict]:
+    return [{"key": r["key"], "title": r["title"], "thumb": str(folder() / f"{r['key']}.thumb.jpg") if (folder() / f"{r['key']}.thumb.jpg").is_file() else ""} for r in _rows()]
+
+
+def from_shelf(key: str) -> dict:
+    row = next((r for r in _rows() if r["key"] == key), None)
+    if row is None:
+        raise Nothing("Bu model artık rafta değil.")
+    path = folder() / row["file"]
+    more = {"key": key, "credit": row.get("credit", ""), "info": row.get("info", ""), "size_m": row.get("size_m", 0), "thumb": not (folder() / f"{key}.thumb.jpg").is_file()}
+    if path.suffix == ".json":
+        return _drawn(json.loads(path.read_text(encoding="utf-8")), **{k: v for k, v in more.items() if k in ("key", "credit", "thumb")})
+    return _thing(path, row["title"], **more)
+
+
+def save_thumb(key: str, jpeg: bytes) -> None:
+    if any(r["key"] == key for r in _rows()) and jpeg[:2] == b"\xff\xd8" and len(jpeg) < 400_000:
+        (folder() / f"{key}.thumb.jpg").write_bytes(jpeg)
+
+
+def _drawn(plan: dict, **more) -> dict:
+    from core.holo_blueprint import check
+    plan = check(plan)
+    return {"kind": "plan", "plan": plan, "title": plan["title"], "info": plan["info"], "size_m": plan["size_m"], "turn": plan["turn"], **more}
+
+
+def ready(key: str) -> dict:
+    from core import holo_ready
+    return _drawn(holo_ready.plan(key))
+
+
+# ── words ────────────────────────────────────────────────────────────────────
+_SMALL = {"a", "an", "the", "of", "with", "and", "in", "on", "for", "3d", "model", "realistic", "real", "detailed", "high", "quality", "modern", "big", "old", "new", "one"}
+
+
+def _tokens(text: str) -> list[str]:
+    from core.turkish import fold
+    out = []
+    for w in re.findall(r"[a-z0-9]+", fold(text)):
+        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    return out
+
+
+def fits(wish: str, name: str, tags=()) -> float:
+    """0…1: how much of the wish is in the model's name; the last word (what the thing is) must be there."""
+    want = [t for t in _tokens(wish) if t not in _SMALL]
+    if not want:
+        return 0.0
+    here, near = set(_tokens(name)), set(_tokens(" ".join(map(str, tags))))
+    glued = "".join(_tokens(name))
+    has = [1.0 if t in here or len(t) > 3 and t in glued else .7 if t in near else 0.0 for t in want]
+    return sum(has) / len(has) if has[-1] else 0.0
+
+
+def english(said: str) -> str:
+    """The wish in a few English words: the libraries are in English."""
+    if re.fullmatch(r"[\x00-\x7f]+", said) and len(said.split()) > 1 and re.search(r"\b(the|a|of|engine|car|house|human)\b", said, re.I):
+        return said
+    from core import gemini
+    got = gemini.text(f"Translate this name of a physical thing into the 1-4 English words people use to name its 3D model. Only the words, no quotes, no 'model': {said!r}", tier=gemini.FAST)
+    got = re.sub(r"[^\w\s-]", " ", (got or "").strip().splitlines()[0] if (got or "").strip() else "").strip()
+    return got if got and len(got.split()) <= 7 else said
+
+
+# ── the free libraries ───────────────────────────────────────────────────────
+def _sketchfab_rows(wish: str) -> list[dict]:
+    """Sketchfab's own search: free to ask; which of the found models can be fetched is decided afterwards."""
+    data = _json(f"{SKETCHFAB}/search", type="models", q=wish, downloadable="true", count=24)
+    rows = []
+    for m in data.get("results") or []:
+        uid = str(m.get("uid") or "")
+        if not re.fullmatch(r"[0-9a-f]{32}", uid) or m.get("isAgeRestricted"):
+            continue
+        rows.append(_card(m, uid))
+    return rows
+
+
+def _card(m: dict, uid: str) -> dict:
+    pics = sorted(((p.get("width") or 0, p.get("url") or "") for p in (m.get("thumbnails") or {}).get("images") or []), key=lambda p: abs(p[0] - 400))
+    lic = m.get("license")
+    lic = lic if isinstance(lic, str) else (lic or {}).get("label") or (lic or {}).get("slug") or ""
+    kinds = m.get("archives") or {}
+    faces = m.get("faceCount") or next((v.get("faceCount") for v in kinds.values() if isinstance(v, dict) and v.get("faceCount")), 0) or 0
+    return {"from": "sketchfab", "id": uid, "title": str(m.get("name") or "Model")[:80], "by": str((m.get("user") or {}).get("displayName") or "")[:60], "license": str(lic)[:60], "likes": int(m.get("likeCount") or 0),
+            "faces": int(faces), "img": next((u for _w, u in pics if u.startswith("https://media.sketchfab.com/")), ""), "tags": [t.get("name", "") for t in m.get("tags") or [] if isinstance(t, dict)]}
+
+
+def _open_copy() -> Path:
+    """Where each openly shared model stands in Objaverse: fetched once (20 MB), kept as a small database."""
+    import sqlite3
+    path = folder().parent / "objaverse.db"
+    if path.is_file():
+        return path
+    rows = json.loads(gzip.decompress(_get(f"{HF}/object-paths.json.gz", limit_mb=60, seconds=60)))
+    kinds = json.loads(gzip.decompress(_get(f"{HF}/lvis-annotations.json.gz", limit_mb=20, seconds=60)))
+    part = path.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    db = sqlite3.connect(part)
+    try:
+        db.execute("create table at(uid text primary key, path text) without rowid")
+        db.executemany("insert or ignore into at values(?,?)", ((u, p) for u, p in rows.items() if re.fullmatch(r"glbs/[\w-]+/[0-9a-f]{32}\.glb", str(p))))
+        db.execute("create table kind(name text, uid text)")
+        db.executemany("insert into kind values(?,?)", ((k.replace("_", " ").lower(), u) for k, us in kinds.items() for u in us))
+        db.execute("create index named on kind(name)")
+        db.commit()
+    finally:
+        db.close()
+    part.replace(path)
+    return path
+
+
+def _copies(uids: list[str]) -> dict[str, str]:
+    import sqlite3
+    db = sqlite3.connect(f"file:{_open_copy().as_posix()}?mode=ro", uri=True)
+    try:
+        return dict(db.execute(f"select uid, path from at where uid in ({','.join('?' * len(uids))})", uids)) if uids else {}
+    finally:
+        db.close()
+
+
+def _kinds(wish: str) -> list[str]:
+    """Models people sorted by hand into 1156 everyday kinds ("chair", "motorcycle"): the kind that is the wish itself."""
+    import sqlite3
+    want = " ".join(t for t in _tokens(wish) if t not in _SMALL)
+    db = sqlite3.connect(f"file:{_open_copy().as_posix()}?mode=ro", uri=True)
+    try:
+        names = [n for (n,) in db.execute("select distinct name from kind")]
+        name = next((n for n in names if want and " ".join(_tokens(re.sub(r"\(.*?\)", "", n))) == want), None)
+        return [u for (u,) in db.execute("select uid from kind where name = ? order by uid limit 14", (name,))] if name else []
+    finally:
+        db.close()
+
+
+def _poly_rows(wish: str) -> list[dict]:
+    rows, known = [], None
+    for r in (_json(f"{POLY}/search", q=wish.lower()[:100], t="models", limit=8).get("results") or []):
+        slug = str(r.get("slug") or r.get("id") or "") if isinstance(r, dict) else str(r)
+        if not re.fullmatch(r"[\w-]+", slug):
+            continue
+        known = known if known is not None else _json(f"{POLY}/assets", type="models")
+        a = known.get(slug) or {}
+        rows.append({"from": "poly", "id": slug, "title": str(a.get("name") or slug.replace("_", " "))[:80], "by": ", ".join((a.get("authors") or {}).keys())[:60], "license": "CC0", "likes": 400, "faces": int(a.get("polycount") or 0),
+                     "img": f"https://cdn.polyhaven.com/asset_img/thumbs/{slug}.png?width=320&height=200", "tags": [*(a.get("tags") or []), *(a.get("categories") or [])]})
+    return rows
+
+
+def search(wish: str, log=print) -> list[dict]:
+    """What the open libraries have for the wish, best first. Raises Nothing when it is nowhere, ConnectionError when none answered."""
+    log("Açık 3D kütüphanelerinde arıyorum…")
+    key, down, rows = _setting("sketchfab_token"), [], []
+
+    def ask(name, fn):
+        try:
+            return fn()
+        except Exception as exc:                          # one library being away must not hide the others
+            _swallowed(exc)
+            down.append(name)
+            return []
+    with ThreadPoolExecutor(3, thread_name_prefix="friday-holo-ara") as pool:
+        a, b, c = pool.submit(ask, "Sketchfab", lambda: _sketchfab_rows(wish)), pool.submit(ask, "Poly Haven", lambda: _poly_rows(wish)), pool.submit(ask, "Objaverse", lambda: _kinds(wish))
+        sk, poly, kinds = a.result(), b.result(), c.result()
+
+        def look_up(uid):
+            try:
+                return {**_card(_json(f"{SKETCHFAB}/models/{uid}"), uid), "sorted": True}
+            except Exception as exc:                      # taken off Sketchfab since; not offered
+                _swallowed(exc)
+                return None
+        sk += [r for r in pool.map(look_up, kinds[:10]) if r and r["id"] not in {x["id"] for x in sk}]
+    if len(down) == 3:
+        raise ConnectionError("3D kütüphanelerine ulaşamadım; internet bağlantısını kontrol et.")
+    try:
+        where = _copies([r["id"] for r in sk]) if sk else {}
+    except Exception as exc:
+        _swallowed(exc)
+        where = {}
+    for r in sk:
+        r["path"] = where.get(r["id"], "")
+        if (r["path"] or key) and not (r["faces"] and r["faces"] > FACES):
+            rows.append(r)
+    rows += poly
+    for r in rows:
+        fit = max(fits(wish, r["title"], r["tags"]), .9 if r.get("sorted") else 0)
+        rich = min(1.0, math.log10(max(r["faces"], 1) + 1) / 5.2)                 # a model of 300 triangles is a toy
+        r["score"] = 0 if fit < .6 else fit * 3 + math.log10(r["likes"] + 1) * .55 + rich
+    rows = sorted((r for r in rows if r["score"]), key=lambda r: -r["score"])[:8]
+    if not rows:
+        raise Nothing("Açık kütüphanelerde bunun iyi bir modeli yok." + ("" if key else " (Ücretsiz Sketchfab anahtarını eklersen çok daha fazlası açılır.)"))
+    return _look(wish, rows, log)
+
+
+def _look(wish: str, rows: list[dict], log) -> list[dict]:
+    """The pictures of the best ones are looked at: is it really the thing, whole and well made? Without an answer the order stays."""
+    import io
+
+    def picture(r):
+        try:
+            r["pic"] = _get(r["img"], limit_mb=3, seconds=8) if r["img"] else b""
+        except Exception as exc:
+            _swallowed(exc)
+            r["pic"] = b""
+    with ThreadPoolExecutor(6, thread_name_prefix="friday-holo-resim") as pool:
+        list(pool.map(picture, rows))
+    seen = [r for r in rows if r["pic"]][:6]
+    if len(seen) < 2:
+        return rows
+    log("Bulduklarıma bakıp en iyisini seçiyorum…")
+    try:
+        from PIL import Image
+
+        from core import gemini
+        got = gemini.as_json([f"These {len(seen)} pictures, in order, show 3D models found for the wish {wish!r}. Which show really that thing, whole, realistic and carefully made (not a toy, a sketch, a scene full of other things, a logo or a single small part)? "
+                              'Answer only JSON: {"order": [picture numbers from best to worst, starting at 1, leaving out those that are not the thing]}', *[Image.open(io.BytesIO(r["pic"])).convert("RGB") for r in seen]],
+                             tier=gemini.FAST, timeout_ms=25_000) or {}
+        order = [int(n) - 1 for n in got.get("order", []) if str(n).isdigit() and 0 < int(n) <= len(seen)]
+        best = [seen[i] for i in dict.fromkeys(order)]
+        return best + [r for r in rows if r not in best] if best else rows
+    except Exception as exc:
+        _swallowed(exc)
+        return rows
+
+
+def fetch(row: dict, log=print, title: str = "", asked: str = "") -> dict:
+    """One found model, on this computer and ready for the table."""
+    from core import holo_glb
+    out = folder() / f"{row['from']}-{row['id']}.glb"
+    credit = " · ".join(x for x in (f"“{row['title']}”", row.get("by"), row.get("license"), "Sketchfab" if row["from"] == "sketchfab" else "Powered by Poly Haven") if x)
+    if not out.is_file():
+        log("Model iniyor…")
+        with tempfile.TemporaryDirectory(prefix="friday-holo-") as tmp:
+            tmp = Path(tmp)
+            if row["from"] == "poly":
+                got = _poly_file(row["id"], tmp)
+            elif row.get("path"):
+                got = tmp / "model.glb"
+                got.write_bytes(_get(f"{HF}/{row['path']}", limit_mb=MOST_MB, seconds=60, log=log))
+            else:
+                got = _sketchfab_file(row["id"], tmp, log)
+            holo_glb.settle(got, out)
+    return _keep(_thing(out, title or row["title"], credit=credit), out, asked)
+
+
+def _sketchfab_file(uid: str, tmp: Path, log) -> Path:
+    from core import holo_glb
+    links = json.loads(_get(f"{SKETCHFAB}/models/{uid}/download", headers={"Authorization": f"Token {_setting('sketchfab_token')}"}))
+    one = links.get("glb") or {}
+    if str(one.get("url", "")).startswith("https://"):
+        path = tmp / "model.glb"
+        path.write_bytes(_get(one["url"], limit_mb=MOST_MB, seconds=60, log=log))
+        return path
+    url = str((links.get("gltf") or {}).get("url") or "")
+    if not url.startswith("https://"):
+        raise ValueError("Sketchfab bu modelin dosyasını vermedi.")
+    return holo_glb.unzip(_get(url, limit_mb=MOST_MB, seconds=60, log=log), tmp)
+
+
+def _poly_file(slug: str, tmp: Path) -> Path:
+    sizes = _json(f"{POLY}/files/{slug}").get("gltf") or {}
+    one = (sizes.get("2k") or sizes.get("1k") or next(iter(sizes.values()), {})).get("gltf") or {}
+    files = {f"{slug}.gltf": one, **(one.get("include") or {})}
+    for name, f in files.items():
+        to, url = (tmp / name).resolve(), str(f.get("url") or "")
+        if not to.is_relative_to(tmp.resolve()) or not re.match(r"https://[\w-]+\.polyhaven\.(org|com)/", url):
+            raise ValueError("Poly Haven beklenmeyen bir dosya adı verdi.")
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(_get(url, limit_mb=60, seconds=60))
+    return tmp / f"{slug}.gltf"
+
+
+# ── made on the spot ─────────────────────────────────────────────────────────
+def generate(said: str, wish: str, log=print) -> dict:
+    """Words → a clean studio picture → a textured 3D model of it."""
+    from core import holo_glb, holo_model, image_studio
+    if not holo_model.token():
+        raise Nothing("Sıfırdan gerçekçi model üretmek için ücretsiz Hugging Face anahtarı gerekli; masanın üstündeki Anahtarlar menüsünden ekleyebilirsin.")
+    log("Önce resmini hazırlıyorum…")
+    picture, why = image_studio.make(f"A single {wish}, the whole object in view, centred, three-quarter view from slightly above, plain white background, soft even studio light, no shadow, no text, photorealistic, highly detailed", aspect="1:1", say=log)
+    if picture is None:
+        raise RuntimeError(f"Resmi hazırlayamadım: {why}")
+    made = holo_model.generate(picture, log=log)
+    out = folder() / f"yapay-{time.strftime('%Y%m%d-%H%M%S')}.glb"
+    if made.suffix.lower() == ".glb":
+        holo_glb.settle(made, out)
+        made.unlink(missing_ok=True)
+    else:
+        out = made
+    return _keep(_thing(out, said, credit="Yapay zekâ üretti; ölçüleri ve içi gerçek değildir"), out, said)
+
+
+def draw(said: str, log=print) -> dict:
+    from core import holo_blueprint
+    from core import statefile
+    plan = holo_blueprint.compose(said, log)
+    out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    statefile.write(out, plan)
+    return _keep(_drawn(plan, credit="FRIDAY parça parça çizdi; ölçüler yaklaşıktır"), out, said)
+
+
+# ── the wish ─────────────────────────────────────────────────────────────────
+_INSIDE = re.compile(r"\b(parcalar\w*|parca parca|ic yapi\w*|icini|ici|icindeki\w*|mekanizma\w*|kesiti|anatomi\w*|nasil calis\w*|patlatilmis|exploded|inside|cutaway|anatomy|mechanism|internal\w*)\b")
+
+
+def bring(said: str, wish: str = "", how: str = "auto", log=print) -> dict:
+    """The thing on the table, by the first way that works. The reasons of the others are told when none does."""
+    from core import holo_ready
+    from core.turkish import fold
+    said = re.sub(r"\s+", " ", said).strip()[:300]
+    if not said:
+        raise ValueError("Ne getireyim? Bir ad söyle.")
+    how = how if how in WAYS else "auto"
+    _found.clear()
+    if how == "auto":
+        key = holo_ready.match(said) or wish and holo_ready.match(wish)
+        if key:
+            return ready(key)
+        old = next((r for r in _rows() if fold(said) in (fold(r.get("asked", "")), fold(r["title"]))), None)
+        if old:
+            return from_shelf(old["key"])
+    want = "library generate parts".split() if how == "auto" else [how]
+    if how == "auto" and _INSIDE.search(fold(f"{said} {wish}")):
+        want = ["parts", "library", "generate"]
+    said_why, wish = [], wish.strip() or (english(said) if want != ["parts"] else "")
+    for way in want:
+        try:
+            if way == "library":
+                return _from_library(said, wish, log)
+            if way == "generate":
+                return generate(said, wish, log)
+            return draw(f"{said} ({wish})" if wish and wish != said else said, log)
+        except Exception as exc:
+            _swallowed(exc)
+            why = str(exc).strip().splitlines()[0][:220] if str(exc).strip() else type(exc).__name__
+            said_why.append(why)
+            log(why)
+    raise RuntimeError(f"“{said}” için model çıkaramadım. " + " ".join(dict.fromkeys(said_why)))
+
+
+def _from_library(said: str, wish: str, log) -> dict:
+    rows = search(wish, log)
+    last: Exception | None = None
+    for i, row in enumerate(rows[:4]):
+        try:
+            thing = fetch(row, log, title=said[:1].upper() + said[1:], asked=said)
+            _found[:] = rows
+            return {**thing, "others": others(i)}
+        except Exception as exc:                          # this one cannot be fetched or opened: the next one
+            _swallowed(exc)
+            last = exc
+    raise RuntimeError(f"Bulduğum modeller inmedi: {last}")
+
+
+def others(chosen: int) -> list[dict]:
+    import base64
+    out = []
+    for i, r in enumerate(_found or []):
+        pic = r.get("pic") or b""
+        mime = "png" if pic[:4] == b"\x89PNG" else "webp" if pic[8:12] == b"WEBP" else "jpeg"
+        out.append({"title": r["title"], "by": r.get("by", ""), "on": i == chosen, "img": f"data:image/{mime};base64,{base64.b64encode(pic).decode()}" if pic else ""})
+    return out[:6]
+
+
+def another(n: int | None = None, now: int = 0, log=print) -> dict:
+    """The nth model found for the last wish, or the one after the one that is shown."""
+    if len(_found) < 2:
+        raise Nothing("Elimde bunun başka bir modeli yok. Başka bir adla istersen yeniden ararım.")
+    n = (now + 1) % min(6, len(_found)) if n is None else n
+    if not 0 <= n < len(_found):
+        raise Nothing(f"Bulduğum {len(_found)} model var.")
+    return {**fetch(_found[n], log), "others": others(n), "n": n}
+
+
+# ── the user's own files ─────────────────────────────────────────────────────
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+MODELS = {".glb", ".gltf", ".obj", ".stl", ".ply", ".fbx", ".dae", ".3mf"}
+OPENS = MODELS | PICTURES | {".blend", ".dxf"}
+
+
+def open_file(path, log=print) -> dict:
+    path = Path(str(path).strip().strip('"')).expanduser()
+    kind = path.suffix.lower()
+    if not path.is_file():
+        raise ValueError(f"Bu dosyayı bulamadım: {path.name or path}")
+    if kind not in OPENS:
+        hint = {".dwg": " AutoCAD'de DXF olarak kaydedersen açarım.", ".skp": " SketchUp'ta GLB ya da OBJ olarak dışa aktarırsan açarım.", ".ifc": " Önce GLB ya da OBJ olarak dışa aktarılmalı.", ".rvt": " Revit'te DXF, OBJ ya da GLB olarak dışa aktarırsan açarım."}.get(kind, "")
+        raise ValueError(f"{kind or 'Bu tür'} dosyasını masaya koyamıyorum.{hint}")
+    if path.stat().st_size > MOST_MB * 2e6:
+        raise ValueError("Dosya masa için çok büyük (320 MB'tan fazla).")
+    name = path.stem.replace("_", " ")
+    if kind in PICTURES:
+        return _thing(path, name, kind="image")
+    if kind == ".dxf":
+        return drawing(path)
+    if kind == ".blend":
+        return _blend(path, name, log)
+    from core import holo_glb
+    if kind in (".glb", ".gltf"):
+        out = folder() / f"dosya-{_mark(path)}.glb"
+        holo_glb.settle(path, out)
+        return _keep(_thing(out, name, credit="Senin dosyan"), out, name)
+    thing = _thing(path, name, credit="Senin dosyan")
+    if kind == ".obj":
+        side = next((p for p in (path.with_suffix(".mtl"), path.with_suffix(".MTL")) if p.is_file() and p.stat().st_size < 4e6), None)
+        if side:
+            thing["mtl"] = side.read_text(encoding="utf-8", errors="replace")
+    return thing
+
+
+def _mark(path: Path) -> str:
+    return hashlib.sha256(f"{path.resolve()}|{path.stat().st_mtime_ns}".encode()).hexdigest()[:16]
+
+
+def _blend(path: Path, name: str, log) -> dict:
+    from core import holo_glb
+    from plugins import blender_studio
+    log("Blender sahneyi hazırlıyor…")
+    with tempfile.TemporaryDirectory(prefix="friday-holo-") as tmp:
+        blender_studio.invoke(blender_studio.executable(), path, Path(tmp), "glb")
+        out = holo_glb.settle(Path(tmp) / "scene.glb", folder() / f"blender-{_mark(path)}.glb")
+    return _keep(_thing(out, name, credit="Blender projen"), out, name)
+
+
+def blender(log=print) -> dict:
+    """The project FRIDAY built last in Blender."""
+    from plugins import blender_studio
+    try:
+        path = blender_studio.project_path(None)
+    except Exception as exc:
+        raise Nothing(f"Masaya koyacak bir Blender projesi yok: {exc}") from None
+    return _blend(Path(path), "Blender projesi", log)
+
+
+def drawing(path: Path) -> dict:
+    """A plan lies on the table in its own layers, in metres."""
+    from core import dxf_read
+    d = dxf_read.load(path)
+    metres, _unit, _sure = dxf_read.guess(d)
+    layers: dict[str, list[float]] = {}
+    for s in d.shapes:
+        if d.layers.get(s.layer, True) is False or s.kind in ("text", "marktext") or len(s.points) < 2:
+            continue
+        pts, line = list(s.points) + ([s.points[0]] if s.closed else []), layers.setdefault(s.layer, [])
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            line += (x1, y1, x2, y2)
+    layers = {k: v for k, v in layers.items() if v}
+    if not layers:
+        raise ValueError("Bu çizimde gösterilecek çizgi yok.")
+    xs, ys = [x for v in layers.values() for x in v[::2]], [y for v in layers.values() for y in v[1::2]]
+    cx, cy, colours = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, ("#ffd9a0", "#8fd8ff", "#b9f2c4", "#ff9f8a", "#d9c4ff", "#f3ef9a", "#ffffff")
+    rows = sorted(layers.items(), key=lambda kv: -len(kv[1]))[:40]
+    span = max(max(xs) - min(xs), max(ys) - min(ys))
+    return {"kind": "lines", "title": path.stem.replace("_", " ")[:60], "credit": "Senin çizimin", "info": f"{len(rows)} katman", "size_m": span * metres,
+            "lines": [{"name": k[:48], "color": colours[i % len(colours)], "points": [round(v - (cx if j % 2 == 0 else cy), 5) for j, v in enumerate(pts)]} for i, (k, pts) in enumerate(rows)]}
+
+
+def health() -> tuple[str, str]:
+    """('ok'|'warn', detail) for the system audit: which libraries answer now. Fetches no model."""
+    down, up = [], []
+    for name, ask in (("Sketchfab", lambda: _json(f"{SKETCHFAB}/search", type="models", q="chair", downloadable="true", count=1)["results"]),
+                      ("Poly Haven", lambda: _json(f"{POLY}/search", q="chair", t="models", limit=1)["results"]),
+                      ("Objaverse", lambda: _get(f"{HF}/lvis-annotations.json.gz", limit_mb=20, seconds=20)[:2] == b"\x1f\x8b")):
+        try:
+            (up if ask() else down).append(name)
+        except Exception as exc:
+            _swallowed(exc)
+            down.append(name)
+    keys = "Sketchfab anahtarı kayıtlı" if _setting("sketchfab_token") else "Sketchfab anahtarı yok (isteğe bağlı; ekleyince çok daha fazla model açılır)"
+    return ("ok" if up and not down else "warn"), (f"Ulaşılan: {', '.join(up) or 'yok'}" + (f" · Şu an ulaşılamayan: {', '.join(down)}" if down else "") + f" · {keys}")
