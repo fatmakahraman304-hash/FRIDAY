@@ -296,6 +296,7 @@ CATALOG = [
     ("P", "Hologram ve 3D masa", [
         ("Holo Masa aç / kapat / nesne / sıfırla", ["tool:holo_desk/open", "tool:holo_desk/object", "tool:holo_desk/reset"]),
         ("Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim", ["tool:holo_desk/show", "tool:holo_desk/next", "code:core/holo_engine.py:bring"]),
+        ("Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al", ["tool:holo_desk/make", "tool:holo_desk/change", "tool:holo_desk/undo", "code:core/holo_engine.py:change"]),
         ("Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır", ["tool:holo_desk/explode", "tool:holo_desk/section", "tool:holo_desk/isolate", "tool:holo_desk/explain", "code:gui/holo_stage.py:HoloStage"]),
         ("Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim", ["tool:holo_desk/file", "tool:holo_desk/blender", "code:core/holo_engine.py:open_file"]),
         ("Kameradaki nesneden 3D model", ["tool:holo_desk/scan3d", "code:core/holo_model.py:generate"]),
@@ -649,6 +650,7 @@ TRIED_BY = {
     "Alıcı uygulaması sürüm kontrolü": ["try:receiver_version", "try:receiver_update"],
     "Holo Masa aç / kapat / nesne / sıfırla": ["try:hologram"],
     "Ne istenirse masaya: açık kütüphanelerden gerçek model, yapay zekâ üretimi, parça parça çizim": ["try:holo_bring"],
+    "Olmayan bir şeyi sözle tasarlama: tarif et, çizilsin; konuşa konuşa değiştir, geri al": ["try:holo_change"],
     "Masadakini inceleme: parçala / birleştir, parça seç, kesit, ölç, röntgen, çalıştır": ["try:holo_table"],
     "Kendi dosyan masada: GLB, OBJ, STL, FBX, Blender, DXF plan, resim": ["try:holo_files"],
     "Kameradaki nesneden 3D model": ["try:holo_scan", "try:scan_3d"],

@@ -19,6 +19,16 @@ Kendi dosyan: **Dosya aç**, dosyayı masaya sürükle ya da “şu dosyayı mas
 DAE, 3MF, BLEND (Blender kuruluysa), DXF plan (katmanları ayrı ayrı kalkar) ve resim açılır. DWG, SKP, RVT ve IFC
 doğrudan açılmaz; ne olarak kaydetmen gerektiğini söyler. “Blender'daki projeyi masaya koy” son projeyi getirir.
 
+## Olmayanı sözle tasarla
+
+“Üç ayaklı, üstünde cam kubbe olan bir uzay evi yap” de. FRIDAY çizer, çizdiğine bir kez kendi bakıp hatasını
+düzeltir. Sonra konuşarak değiştirirsin: “kubbe daha yüksek olsun”, “ayaklar siyah olsun”, “arkasına motor ekle”,
+“şunu kaldır” (seçili parça). Yalnız söylediğin değişir; öteki parçalar olduğu gibi kalır. Art arda söylersen
+sırayla yapılır. “Geri al” bir önceki hale döner. Yazarak da olur: yazıp **Değiştir**'e bas.
+
+Bu, FRIDAY'in çizdiği ve hazır (internetsiz) modellerde çalışır. İnternetten inen modelin şekli sözle değişmez;
+FRIDAY aynısını parça parça çizmeyi önerir.
+
 ## İnceleme
 
 | İstek | Fare | El | Söz |

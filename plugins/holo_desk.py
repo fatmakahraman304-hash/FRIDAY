@@ -14,6 +14,9 @@ PLUGIN = {
         "Holo Masa (Holo Desk): FRIDAY's 3D table. It brings ANYTHING the user wants to see as a real 3D model and lets them take it apart, look inside, cut it open and measure it. "
         "mode=show query='uçak motoru' english='jet engine' — 'masaya X getir', 'bana X'i göster/incele', 'X'in 3D'sini aç'; english = the 1-4 word English name (always give it). how: auto (default) | library (a ready-made realistic model) | "
         "generate (AI makes a new realistic model) | parts (drawn as separate named parts: when they want to see inside, how it works, or take it apart). size_m = its real longest side in metres when you know it. The result is told when it stands on the table; do not say it is there before that. "
+        "make query='…' — a thing that does not exist or that the user describes in their own words ('üç katlı uçan bir ev yap', 'şöyle bir lamba tasarla'): FRIDAY draws it; pass EVERYTHING they said, unshortened. "
+        "change query='kanatlarını iki kat büyüt' — anything they want different on the drawing that stands there: size, colour, material, place, adding or removing parts ('şunu kırmızı yap', 'arkasına motor ekle', 'pencereleri kaldır'); pass their words as they are, one call for each wish. "
+        "Use change, not make or show, while they go on about the thing on the table. undo — 'geri al', 'eski haline getir' for the last change. "
         "next — 'başka modeli', 'öbürünü getir'. file path='…' — their own GLB, OBJ, STL, FBX, BLEND, DXF plan or picture on the table. blender — the building made last in Blender. "
         "On the table: explode ('parçala', 'parçalarına ayır'; amount 0-1), assemble ('birleştir', 'topla'), part part='piston' (points at a part and tells what it does), isolate part=… ('yalnız onu göster'), pull part=… ('şunu çıkar'), hide part=…, show_all, "
         "section axis=x|y|z at=0-1 ('kesit al', 'ortadan kes'; on=false closes it), look look=real|holo|xray|wire, run ('çalıştır'; on=false stops), turn (turns by itself), rotate degrees axis, scale factor (2 = twice as big, .5 = half), size meters=4.5 ('bu 4,5 metre'), "
@@ -22,7 +25,7 @@ PLUGIN = {
         "The camera is opened only by the user's own button on the screen, never by this tool. It is not a 3D printer and does not move the mouse."),
     "parameters": {"type": "OBJECT", "properties": {
         "mode": {"type": "STRING", "enum": [*WINDOW, *BRINGS, *(m for m in STAGE if m not in ("photo", "state")), "explain"]},
-        "query": {"type": "STRING", "description": "show: what to bring, in the user's words"},
+        "query": {"type": "STRING", "description": "show/make: what to bring or draw; change: what must be different — in the user's own words, complete"},
         "english": {"type": "STRING", "description": "show: its short English name"},
         "how": {"type": "STRING", "enum": ["auto", "library", "generate", "parts"]},
         "size_m": {"type": "NUMBER"}, "path": {"type": "STRING", "description": "file: full path"},
@@ -38,7 +41,7 @@ def _clean(p: dict) -> dict:
     out = {"mode": p["mode"]}
     for k in ("query", "english", "path", "part", "name"):
         if str(p.get(k) or "").strip():
-            out[k] = str(p[k]).strip()[:400]
+            out[k] = str(p[k]).strip()[:900 if k == "query" else 400]
     for k, (low, high) in _NUMBERS.items():
         if p.get(k) is not None:
             v = float(p[k])
@@ -63,11 +66,14 @@ def _report(player):
     def arrived(r: dict) -> None:
         if r.get("error"):
             text = f"[HOLO MASA] Could not bring “{r.get('asked')}” to the table: {r['error']} Tell the user in one or two plain sentences, with what they can do."
+        elif r.get("did"):
+            text = f"[HOLO MASA] The drawing on the table was changed: {r['did']} Tell the user in one short sentence and stay ready for the next change."
         else:
             st = r.get("state") or {}
             parts = st.get("parts") or []
             text = (f"[HOLO MASA] “{r.get('title')}” now stands on the table: {r.get('parts', 0)} parts" + (f" ({', '.join(parts[:14])})" if 1 < len(parts) else "") + (", it can also run" if r.get("moves") else "")
-                    + f". Source: {r.get('credit') or 'FRIDAY’s own drawing'}. Tell the user in one or two short sentences; you may offer to take it apart or cut it open.")
+                    + f". Source: {r.get('credit') or 'FRIDAY’s own drawing'}. Tell the user in one or two short sentences; you may offer to take it apart or cut it open."
+                    + (" It is a drawing: they can change it by just saying what should be different." if r.get("drawn") else ""))
         # not on the Qt thread: speaking may wait for the session
         threading.Thread(target=_told, args=(player, text), daemon=True, name="friday-holo-söyle").start()
     return arrived
@@ -139,12 +145,14 @@ def run(parameters, player=None, session_memory=None):
             result = command({"mode": mode, "shape": shape})
         else:
             p = _clean({**parameters, "mode": mode})
-            lacks = {"show": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
+            lacks = {"show": "query", "make": "query", "change": "query", "file": "path", "look": "look", "size": "meters", "choose": "name"}.get(mode)
             if lacks and lacks not in p:
-                return {"query": "[failed] Neyi getireceğim söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
+                return {"query": "[failed] Ne istendiği söylenmedi.", "path": "[failed] Dosyanın yolu gerekli.", "look": "[failed] Hangi görünüm: gerçek, hologram, röntgen, tel?", "meters": "[failed] Kaç metre olduğu gerekli.",
                         "name": "[failed] Hangisi olduğu söylenmedi."}[lacks]
             result = command({**p, "report": _report(player)} if mode in BRINGS else p)
         if mode in BRINGS and result.get("status") == "started":
+            if mode in ("change", "undo"):
+                return "[started] Değiştiriyorum; bitince haber vereceğim. (Not changed yet.)"
             return "[started] Hazırlıyorum; masaya gelince haber vereceğim. (Not on the table yet.)"
         if result.get("status") != "done":
             return f"[{result.get('status', 'unverified')}] Holo Masa doğrulanmadı: {result.get('error') or result.get('reason', 'sonuç yok')}"

@@ -305,6 +305,33 @@ def _holo_table(_tmp):
     return True, "parçala, ayır, kesit doğru gitti; olmayan parça için dürüst yanıt verdi"
 
 
+@trial("holo_change", "sahte model")
+def _holo_change(tmp):
+    """A thing that does not exist is drawn, changed in words and put back; what was not mentioned stays to the last number."""
+    from core import holo_engine as he
+    box = lambda n, w, mat="steel": {"name": n, "shapes": [{"type": "box", "size": [w, 1, 1], "mat": mat}]}                 # noqa: E731
+    answers = [{"title": "Uçan ev", "parts": [box("Gövde", 2), box("Kanat", 1), box("Kapı", .5, "wood")]}, {"parts": [box("Kanat", 2), box("Motor", .3)], "paint": [{"part": "Kapı", "mat": "paint_red"}], "remove": [], "say": "Kanat büyüdü."}]
+    with patch("core.gemini.as_json", lambda *_a, **_k: answers.pop(0)), patch.object(he, "folder", lambda: tmp):
+        first = he.draw("uçan ev", log=lambda *_: None)
+        second = he.change(first["ref"], "kanadı büyüt, kapı kırmızı olsun, motor ekle", log=lambda *_: None)
+        was, now = ({p["name"]: p for p in t["plan"]["parts"]} for t in (first, second))
+        need(now["Kanat"]["shapes"][0]["size"][0] == 2 and "Motor" in now and now["Kapı"]["shapes"][0]["mat"] == "paint_red", f"değişiklik işlenmedi: {now}")
+        need(now["Gövde"] == was["Gövde"] and second["replaces"] == first["ref"], "söylenmeyen parça da değişti")
+        need(he.undo(second["ref"])["plan"] == first["plan"], "geri alınca eski hali gelmedi")
+        try:
+            he.change("indirilen-model", "büyüt")
+            need(False, "hazır modeli değiştirmiş gibi yaptı")
+        except he.Nothing as exc:
+            need("hazır" in str(exc), "neden olmadığı söylenmedi")
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    for mode, extra in (("make", {"query": "uçan ev"}), ("change", {"query": "büyüt"}), ("undo", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} bitmeden bitti dedi")
+    return True, "tarif edilen çizildi; kanat büyüdü, motor eklendi, gövdeye dokunulmadı; geri alınca eski hali geldi"
+
+
 @trial("holo_files", "sahte pencere")
 def _holo_files(tmp):
     """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""

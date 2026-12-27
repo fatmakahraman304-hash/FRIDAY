@@ -66,6 +66,35 @@ class Blueprints(unittest.TestCase):
             holo_blueprint.compose("masa", lambda *_: None)
 
 
+class Changes(unittest.TestCase):
+    def setUp(self):
+        self.plan = holo_ready.plan("motor")
+
+    def test_only_what_was_said_changes(self):
+        new, names = holo_blueprint.patched(self.plan, {"paint": [{"part": "ÜST KAPAK", "mat": "gold"}], "remove": ["Bujiler"], "parts": [{"name": "Turbo", "shapes": [{"type": "sphere", "r": 1}]}, {"name": "Volan", "info": "Ağır."}]})
+        self.assertEqual(sorted(names), ["Turbo", "Volan", "Üst kapak"])
+        old, now = ({p["name"]: p for p in x["parts"]} for x in (self.plan, new))
+        self.assertNotIn("Bujiler", now)
+        self.assertEqual((now["Volan"]["shapes"], now["Volan"]["spin"], now["Volan"]["info"]), (old["Volan"]["shapes"], old["Volan"]["spin"], "Ağır."))
+        for n in set(old) - {"Bujiler", "Volan", "Üst kapak"}:
+            self.assertEqual(now[n], old[n])
+        self.assertEqual(new["turn"], self.plan["turn"])
+
+    def test_a_change_that_changed_nothing_is_not_told_as_done(self):
+        for raw in (None, [], {}, {"parts": "x"}, {"paint": [{"part": "Yok", "mat": "gold"}]}, {"remove": ["Yok"]}):
+            with self.assertRaises(ValueError):
+                holo_blueprint.patched(self.plan, raw if raw != {"parts": "x"} else {"parts": ["x"]})
+        with patch("core.gemini.as_json", return_value={}) as ask, self.assertRaises(ValueError):
+            holo_blueprint.change(self.plan, "büyüt", log=lambda *_: None)
+        self.assertEqual(ask.call_count, 2)
+
+    def test_the_second_look_never_ruins_a_drawing(self):
+        for raw in (None, {"parts": []}, {"remove": [p["name"] for p in self.plan["parts"][:12]]}, {"parts": [{"name": "Volan", "shapes": [{"type": "?"}]}], "remove": "x"}):
+            with patch("core.gemini.as_json", return_value=raw):
+                got = holo_blueprint.improve(self.plan, "motor", None)
+                self.assertTrue(got is None or len(got["parts"]) >= len(self.plan["parts"]) * .8, raw)
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -5,6 +5,7 @@
         library   a real model people made and share freely: Sketchfab, Objaverse (Sketchfab's open copy), Poly Haven
         generate  a picture of it, then a 3D model of the picture (the user's Hugging Face key)
         parts     a language model draws it as separate, named parts: for what must be taken apart and understood
+    change(ref, said), undo(ref)               a drawing on the table is changed in words, and put back
     another(n)                 -> Thing        the nth of the other models found for the last wish
     open_file(path)            -> Thing        the user's own file: GLB, glTF, OBJ, STL, PLY, FBX, DAE, 3MF, BLEND, DXF, a picture
     shelf()                                    what was brought before; it stays on this computer and opens without the internet
@@ -32,6 +33,7 @@ SKETCHFAB, POLY, HF = "https://api.sketchfab.com/v3", "https://api.polyhaven.com
 MOST_MB, KEEP, FACES = 160, 60, 1_200_000
 WAYS = ("auto", "library", "generate", "parts")
 _lock = threading.Lock()
+_drawings: dict[str, dict] = {}                                                 # ref of a drawing on the table → {"plan", "past": [earlier plans], "last": what was said}
 _found: list[dict] = []                                                          # the models found for the last wish, best first
 
 
@@ -142,7 +144,10 @@ def save_thumb(key: str, jpeg: bytes) -> None:
 def _drawn(plan: dict, **more) -> dict:
     from core.holo_blueprint import check
     plan = check(plan)
-    return {"kind": "plan", "plan": plan, "title": plan["title"], "info": plan["info"], "size_m": plan["size_m"], "turn": plan["turn"], **more}
+    ref = more.get("key") or "hazir-" + hashlib.sha256(plan["title"].encode()).hexdigest()[:10]
+    if _drawings.get(ref, {}).get("plan") != plan:
+        _drawings[ref] = {"plan": plan, "past": [], "last": ""}
+    return {"kind": "plan", "plan": plan, "title": plan["title"], "info": plan["info"], "size_m": plan["size_m"], "turn": plan["turn"], "ref": ref, "undo": bool(_drawings[ref]["past"]), **more}
 
 
 def ready(key: str) -> dict:
@@ -414,7 +419,54 @@ def draw(said: str, log=print) -> dict:
     plan = holo_blueprint.compose(said, log)
     out = folder() / f"cizim-{time.strftime('%Y%m%d-%H%M%S')}.json"
     statefile.write(out, plan)
-    return _keep(_drawn(plan, credit="FRIDAY parça parça çizdi; ölçüler yaklaşıktır"), out, said)
+    return {**_keep(_drawn(plan, key=out.stem, credit=DRAWN), out, said), "look_again": said}
+
+
+DRAWN = "FRIDAY parça parça çizdi; ölçüler yaklaşıktır"
+STANDS = ("Masadaki hazır bir model; şekli sözle değişmez. Parçalarını gizleyebilir, çıkarabilir, kesebilirim. İstersen aynısını parça parça çizerim, onu dilediğin gibi değiştirirsin.")
+
+
+def _redrawn(ref: str, plan: dict, past: list[dict], last: str) -> dict:
+    """The changed drawing takes the place of the old one; one of FRIDAY's own ready models is left as it was and a copy is changed."""
+    from core import statefile
+    key = ref if any(r["key"] == ref for r in _rows()) else f"cizim-{time.strftime('%Y%m%d-%H%M%S')}"
+    out = folder() / f"{key}.json"
+    if not statefile.write(out, plan):
+        raise OSError("Değişiklik kaydedilemedi; masadaki eski hali duruyor.")
+    _drawings[key] = {"plan": plan, "past": past[-30:], "last": last}
+    asked = next((r.get("asked", "") for r in _rows() if r["key"] == key), "")
+    return {**_keep(_drawn(plan, key=key, credit=DRAWN), out, asked), "replaces": ref}
+
+
+def change(ref: str, said: str, picked: str = "", log=print) -> dict:
+    """The drawing on the table, changed as the user said."""
+    from core import holo_blueprint
+    now = _drawings.get(ref)
+    if now is None:
+        raise Nothing(STANDS)
+    if not said.strip():
+        raise ValueError("Neyi değiştireyim?")
+    plan, did, names = holo_blueprint.change(now["plan"], said.strip()[:600], picked, now["last"], log)
+    return {**_redrawn(ref, plan, [*now["past"], now["plan"]], said), "did": did, "changed": names}
+
+
+def undo(ref: str) -> dict:
+    now = _drawings.get(ref)
+    if now is None or not now["past"]:
+        raise Nothing("Bu çizimde geri alınacak bir değişiklik yok.")
+    return {**_redrawn(ref, now["past"][-1], now["past"][:-1], ""), "did": "Son değişiklik geri alındı.", "changed": []}
+
+
+def look_again(ref: str, said: str, png: bytes) -> dict | None:
+    """FRIDAY looks once at what it has just drawn and mends what is wrong. None: it stays."""
+    import io
+
+    from PIL import Image
+
+    from core import holo_blueprint
+    now = _drawings.get(ref)
+    better = holo_blueprint.improve(now["plan"], said, Image.open(io.BytesIO(png)).convert("RGB")) if now else None
+    return _redrawn(ref, better, now["past"], "") if better else None
 
 
 # ── the wish ─────────────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@
 <body>
 <canvas id="stage" aria-label="3D masa"></canvas>
 <svg id="wires" aria-hidden="true"></svg><div id="labels"></div><canvas id="handview" aria-hidden="true"></canvas>
-<form id="ask"><input id="q" maxlength="300" autocomplete="off" placeholder="Masaya ne getireyim?" aria-label="Masaya ne getireyim?"><button class="go">Getir</button></form>
+<form id="ask"><input id="q" maxlength="300" autocomplete="off" placeholder="Masaya ne getireyim?" aria-label="Masaya ne getireyim?"><button type="button" id="chg" data-act="change" hidden>Değiştir</button><button class="go">Getir</button></form>
 <nav id="tabs"><button data-open="shelf">Kütüphane</button><button data-act="file">Dosya aç</button><button data-open="notes">Notlar</button></nav>
 <ul id="items" aria-label="Masadakiler"></ul>
 <section id="shelf" class="sheet" hidden aria-label="Kütüphane"><header><h2>Kütüphane</h2><button data-close="shelf" aria-label="Kapat">×</button></header><h3>Hazır modeller</h3><div id="ready" class="cards"></div><h3>Daha önce gelenler</h3><div id="own" class="cards"></div></section>
@@ -22,6 +22,6 @@
 <div class="set"><button data-act="together">Birleştir</button><input id="explode" type="range" min="0" max="100" value="0" aria-label="Parçalara ayır"><button data-act="apart">Parçala</button></div>
 <div class="set"><button data-act="cut" id="cutb">Kesit</button><span id="cutbox" hidden><button data-axis="x">X</button><button data-axis="y">Y</button><button data-axis="z">Z</button><input id="cut" type="range" min="0" max="100" value="50" aria-label="Kesit yeri"></span></div>
 <div class="set" id="looks"><button data-look="real" aria-pressed="true">Gerçek</button><button data-look="holo">Hologram</button><button data-look="xray">Röntgen</button><button data-look="wire">Tel</button></div>
-<div class="set"><button data-act="run" id="runb">Çalıştır</button><button data-act="turn" id="turnb">Dönsün</button><button data-act="reset">Sıfırla</button><button data-act="shot">Resim çek</button></div>
+<div class="set"><button data-act="run" id="runb">Çalıştır</button><button data-act="turn" id="turnb">Dönsün</button><button data-act="undo" id="undob" hidden>Geri al</button><button data-act="reset">Sıfırla</button><button data-act="shot">Resim çek</button></div>
 </div>
 </body></html>

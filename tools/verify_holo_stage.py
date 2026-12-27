@@ -72,6 +72,24 @@ def main() -> int:
         shot("5-hologram")
         assert ask(do="size", meters=4.6)["size"].startswith("4,6 m"), "real size"
         assert ask(do="hide", part="kaporta")["ok"] and "Kaporta" in ask(do="state")["state"]["hidden"]
+        # something that does not exist, drawn and then changed in words (the language model is played here)
+        from unittest.mock import patch
+        dome = {"type": "sphere", "r": .7, "part": .5, "at": [0, .3, 0], "mat": "glass"}
+        house = {"title": "Uzay evi", "parts": [{"name": "Gövde", "shapes": [{"type": "cylinder", "r": .8, "h": .6, "round": .1, "mat": "white"}]}, {"name": "Kubbe", "shapes": [dome]},
+                                                {"name": "Ayaklar", "shapes": [{"type": "cylinder", "r": .06, "h": .9, "at": [.6, -.7, 0], "mat": "steel", "repeat": {"n": 3, "around": "y"}}]}]}
+        lines = [house, {"parts": []}, {"paint": [{"part": "Gövde", "mat": "paint_red"}], "say": "Gövde kırmızı oldu."}, {"parts": [{"name": "Kubbe", "shapes": [{**dome, "scale": [1, 1.8, 1]}]}], "say": "Kubbe yükseldi."}]
+        with patch("core.gemini.as_json", lambda *_a, **_k: lines.pop(0)):
+            told.clear()
+            assert not desk.bring({"mode": "make", "query": "üç ayaklı uzay evi"}, told.append)
+            assert not desk.bring({"mode": "change", "query": "gövdesi kırmızı olsun"}, told.append) and not desk.bring({"mode": "change", "query": "kubbe yüksek olsun"}, told.append), "changes were not put in line"
+            until(lambda: len(told) == 3, "drawing and two changes")
+        assert [t.get("did") for t in told] == ["", "Gövde kırmızı oldu.", "Kubbe yükseldi."] and not any(t.get("error") for t in told), told
+        assert ask(do="state")["state"]["items"] == ["Turbofan uçak motoru", "Uzay evi"], "a change left a second copy"
+        shot("6-uzay-evi")
+        told.clear()
+        desk.bring({"mode": "undo"}, told.append)
+        until(lambda: told, "undo")
+        assert told[0]["did"].startswith("Son") and ask(do="remove")["title"] == "Uzay evi", told
         obj = Path(tmp) / "masa ayağı.obj"
         obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n", encoding="utf-8")
         told.clear()

@@ -243,11 +243,12 @@ class HoloDesk(QWidget):
     _setup_done=pyqtSignal(str)
     _model_done=pyqtSignal(str,str)
     _brought=pyqtSignal(object,str)
+    _looked=pyqtSignal(object)
 
     def __init__(self,parent=None,*,notes_path=None,web=False):
         """web: the full 3D table (gui/holo_stage.py) stands where the light drawing is; without PyQt6-WebEngine the light one stays."""
         super().__init__(parent)
-        self.stage=None;self._bringing=None;self._report=None;self._other=0
+        self.stage=None;self._bringing=None;self._report=None;self._other=0;self._line=[];self._first=None
         self.setFont(px_font(12))
         self.setStyleSheet(f"""
             QWidget {{background:{C.BG};color:{C.TEXT};}}
@@ -283,6 +284,7 @@ class HoloDesk(QWidget):
         self.status.setFont(px_font(11));root.addWidget(self.status)
         self._status.connect(self._tell)
         self._brought.connect(self._put)
+        self._looked.connect(self._second)
         self._setup_done.connect(self._installed)
         self._model_done.connect(self._model_ready)
         self._model_thread=None;self._last_rgb=None;self.last_model=None
@@ -343,17 +345,24 @@ class HoloDesk(QWidget):
         """Starts bringing a thing to the table. Returns "" or why it did not start; report(result) comes on the Qt thread
         when the thing stands there, or could not be brought."""
         if self.stage is None:return "Bunun için PyQt6-WebEngine gerekiyor (pip install PyQt6-WebEngine)."
+        if self._bringing and params.get("mode") in ("change","undo"):      # said one after another: done one after another
+            if len(self._line)>=12:return "Sırada çok değişiklik var; bunlar bitince yenisini söyle."
+            self._line.append((dict(params),report));return ""
         if self._bringing:return f"Şu an “{self._bringing}” hazırlanıyor; bitince yenisini getiririm."
         mode=params.get("mode","show");said=str(params.get("query") or "").strip();now=self._other
-        self._bringing=said or {"next":"başka model","blender":"Blender projesi"}.get(mode,"dosya")
+        self._bringing=said or {"next":"başka model","blender":"Blender projesi","undo":"önceki hali"}.get(mode,"dosya")
         self._report=report;self.stage.work(f"{self._bringing} hazırlanıyor…")
         size=params.get("size_m") or 0
+        ref,picked=str(self.stage.state.get("ref") or ""),str(params.get("part") or self.stage.state.get("picked") or "")
         def work():
             from core import holo_engine as engine
             try:
                 if mode=="next":thing=engine.another(params.get("n"),now,self._status.emit)
                 elif mode=="file":thing=engine.open_file(params.get("path") or said,self._status.emit)
                 elif mode=="blender":thing=engine.blender(self._status.emit)
+                elif mode=="make":thing=engine.draw(said,self._status.emit)
+                elif mode=="change":thing=engine.change(ref,said,picked,self._status.emit)
+                elif mode=="undo":thing=engine.undo(ref)
                 elif mode=="ready":thing=engine.ready(said)
                 elif mode=="own":thing=engine.from_shelf(said)
                 else:thing=engine.bring(said,str(params.get("english") or ""),params.get("how") or "auto",self._status.emit)
@@ -377,10 +386,50 @@ class HoloDesk(QWidget):
                 self.stage.work("")
                 if result.get("error"):self.stage.say(result["error"])
             if report:report({"asked":asked,**result})
+            if self._line and self.stage is not None:
+                params,following=self._line.pop(0)
+                QTimer.singleShot(0,lambda:self._follow(params,following))
         if thing is None or self.stage is None:
             finish({"error":error or "Masa kapalı."});return
         if "others" in thing:self._other=thing.get("n",next((i for i,o in enumerate(thing["others"]) if o.get("on")),0))
-        self.stage.put(thing,lambda said:finish({"credit":thing.get("credit",""),**said}))
+        def stands(said):
+            result={"credit":thing.get("credit",""),"did":thing.get("did",""),"drawn":thing["kind"]=="plan",**said}
+            if thing.get("did") and not said.get("error"):self.stage.say(thing["did"])
+            if thing.get("look_again") and not said.get("error"):
+                self._first=(thing,lambda:finish(result));self.stage.work("Çizdiğime bir de kendim bakıyorum…")
+                QTimer.singleShot(2300,self._look_again)
+            else:finish(result)
+        self.stage.put(thing,stands)
+
+    def _follow(self,params,report):
+        why=self.bring(params,report)
+        if why and report:report({"asked":params.get("query",""),"error":why})
+
+    def _look_again(self):
+        """The new drawing is looked at once by the one who drew it, before it is called finished."""
+        if self._first is None:return
+        if self.stage is None:self._second(None);return
+        thing=self._first[0]
+        def seen(photo):
+            head,_,body=str(photo.get("data","")).partition(",")
+            if not body or self.stage is None or self.stage.state.get("ref")!=thing["ref"]:self._second(None);return
+            def work():
+                import base64
+                from core import holo_engine as engine
+                from core.swallowed import note
+                try:better=engine.look_again(thing["ref"],thing["look_again"],base64.b64decode(body))
+                except Exception as exc:                    # the drawing stands already; a failed look takes nothing from it
+                    note(exc);better=None
+                try:self._looked.emit(better)
+                except RuntimeError as exc:note(exc)
+            threading.Thread(target=work,daemon=True,name="friday-holo-bak").start()
+        self.stage.command({"do":"photo"},seen)
+
+    def _second(self,better):
+        first,self._first=self._first,None
+        if first is None:return
+        if better is None or self.stage is None:first[1]();return
+        self.stage.put(better,lambda _said:first[1]())
 
     def order(self,params,done):
         """A command for what stands on the table; done(result) comes with the page's own answer."""
@@ -391,6 +440,8 @@ class HoloDesk(QWidget):
     def _stage_said(self,name,said):
         from core import holo_engine as engine
         if name=="ask":self._start({"mode":"show","query":str(said.get("q",""))[:300]})
+        elif name=="change":self._start({"mode":"change","query":str(said.get("q",""))[:600]})
+        elif name=="undo":self._start({"mode":"undo"})
         elif name in ("ready","own") and "key" in said:self._start({"mode":name,"query":str(said["key"])})
         elif name=="other":self._start({"mode":"next","n":int(said.get("n",0))})
         elif name=="file":
@@ -427,7 +478,10 @@ class HoloDesk(QWidget):
         if self.stage is None:return
         stage,self.stage=self.stage,None
         for done in list(stage._done.values()):done({"error":"3D masa bu bilgisayarda açılamadı."})
-        stage.hide();stage.deleteLater();self._bringing=None
+        stage.hide();stage.deleteLater();self._bringing=None;self._first=None
+        line,self._line=self._line,[]
+        for params,report in line:
+            if report:report({"asked":params.get("query",""),"error":"3D masa bu bilgisayarda açılamadı."})
         self.canvas.show();self.status.show()
         for i in range(self._dock.count()):
             if self._dock.itemAt(i).widget() is not None:self._dock.itemAt(i).widget().show()

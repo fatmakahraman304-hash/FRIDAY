@@ -2,12 +2,16 @@
 
     check(raw)          -> plan          a blueprint anyone wrote (a language model too) made safe to draw, or ValueError
     compose(said)       -> plan          a language model draws what was asked for, part by part
+    change(plan, said)  -> plan, words, names    only what was said is changed; every other part stays as it was
+    improve(plan, said, picture)         the drawing looked at once by the model that made it; None when nothing is wrong
     SCHEMA                               what a blueprint may say
 
 Nothing in a blueprint is ever run: names, numbers and points only, each inside its limits. web/holo/build.js draws it.
 """
 from __future__ import annotations
 
+import copy
+import json
 import math
 import re
 
@@ -155,7 +159,8 @@ def check(raw) -> dict:
 def compose(said: str, log=print) -> dict:
     """What was asked for, drawn by a language model as separate, named parts. ValueError when no usable drawing came."""
     from core import gemini
-    ask = (f"You are a senior product designer and mechanical modeller. Build this for a 3D table where the user takes it apart and inspects it: {said!r}\n\n"
+    ask = (f"You are a senior product designer and mechanical modeller. Build this for a 3D table where the user takes it apart and inspects it: {said!r}\n"
+           "It may be something that does not exist: then invent it as a designer would, so that it looks believable, and keep every detail the user gave (number, colour, size, place, material) exactly.\n\n"
            f"Answer with ONE JSON object and nothing else:\n{SCHEMA}\nMaterials you can use without defining them: {', '.join(LOOKS)}.\n\n"
            "Rules:\n- First work out the real object's dimensions and how its parts sit on each other; then write numbers that agree. Parts touch or fit into each other; nothing floats, nothing stands inside something solid by mistake.\n"
            "- 14 to 40 parts for a machine, building, body or device (fewer only when the real thing has fewer). The INSIDE too, not only the shell: whoever takes it apart must find what is really there.\n"
@@ -174,3 +179,91 @@ def compose(said: str, log=print) -> dict:
         except ValueError as exc:
             why = f"\n\nYour last answer could not be used ({exc}). Answer with the complete JSON object only."
     raise ValueError("Yapay zekâ kullanılabilir bir çizim vermedi; biraz sonra yeniden dene.")
+
+
+_PATCH = """{"parts": [every part that changes or is new, COMPLETE in the same form as above; a part with a name that is already there takes its place], "remove": [names of parts to take away],
+"paint": [{"part": name, or "*" for all, "mat": material}] (when only the colour or material changes, use this and not "parts"), "materials": {own materials you need}, "title": only when the thing is now called something else, "size_m": only when the real size was said,
+"say": one short Turkish sentence that tells what you did}"""
+
+
+def _short(plan: dict) -> str:
+    def trim(v):
+        if isinstance(v, float):
+            return round(v, 3)
+        if isinstance(v, dict):
+            return {k: trim(x) for k, x in v.items() if x not in ("", None)}
+        return [trim(x) for x in v] if isinstance(v, list) else v
+    return json.dumps(trim({k: v for k, v in plan.items() if k not in ("dropped", "turn")}), ensure_ascii=False, separators=(",", ":"))
+
+
+def patched(plan: dict, raw) -> tuple[dict, list[str]]:
+    """The plan with a model's changes in it, and the names of the parts that are different now. What was not named is not touched."""
+    from core.turkish import fold
+    if not isinstance(raw, dict):
+        raise ValueError("Değişiklik anlaşılmadı.")
+    new = copy.deepcopy(plan)
+    if isinstance(raw.get("materials"), dict):
+        new["materials"] = {**new["materials"], **raw["materials"]}
+    at = {fold(p["name"]): i for i, p in enumerate(new["parts"])}
+    for p in raw.get("parts") or []:
+        if not isinstance(p, dict):
+            continue
+        i = at.get(fold(str(p.get("name") or "")))
+        if i is None:
+            new["parts"].append(p)
+        else:                                                           # what the model left out of an old part stays
+            new["parts"][i] = {**{k: v for k, v in new["parts"][i].items() if k != "shapes"}, **p, "shapes": p.get("shapes") or new["parts"][i]["shapes"]}
+    looks = {*LOOKS, *new["materials"]}
+    for job in raw.get("paint") or []:
+        if isinstance(job, dict) and job.get("mat") in looks:
+            for p in new["parts"]:
+                if job.get("part") == "*" or fold(str(p.get("name"))) == fold(str(job.get("part") or "")):
+                    p["shapes"] = [{**s, "mat": job["mat"]} for s in p.get("shapes") or [] if isinstance(s, dict)]
+    gone = {fold(str(n)) for n in raw.get("remove") or [] if isinstance(n, str)}
+    new["parts"] = [p for p in new["parts"] if fold(str(p.get("name"))) not in gone]
+    for k in ("title", "size_m"):
+        if raw.get(k):
+            new[k] = raw[k]
+    new = {**check(new), "turn": plan["turn"]}
+    old = {p["name"]: p for p in plan["parts"]}
+    names = [p["name"] for p in new["parts"] if json.dumps(p, sort_keys=True) != json.dumps(old.get(p["name"]), sort_keys=True)]
+    used = {s["mat"] for p in new["parts"] for s in p["shapes"]}
+    names += [p["name"] for p in new["parts"] if p["name"] not in names and any(new["materials"].get(s["mat"]) != plan["materials"].get(s["mat"]) for s in p["shapes"])]
+    new["materials"] = {k: v for k, v in new["materials"].items() if k in used}
+    if not names and len(new["parts"]) == len(plan["parts"]) and (new["title"], new["size_m"]) == (plan["title"], plan["size_m"]):
+        raise ValueError("Söylediğin değişiklik çizime işlenmedi.")
+    return new, names
+
+
+def change(plan: dict, said: str, picked: str = "", before: str = "", log=print) -> tuple[dict, str, list[str]]:
+    from core import gemini
+    ask = (f"A 3D model stands on the user's table, written as this blueprint:\n{_short(plan)}\n\nThe form of a blueprint:\n{SCHEMA}\nMaterials without defining them: {', '.join(LOOKS)}.\n\n"
+           f"The user, looking at it, says: {said!r}\n" + (f"The part they have selected (\"this\", \"şunu\", \"bunu\"): {picked!r}\n" if picked else "") + (f"What was changed just before (\"onu\", \"daha da\"): {before!r}\n" if before else "")
+           + f"\nDo exactly that and nothing else. Answer with ONE JSON object and nothing else:\n{_PATCH}\n"
+           "Rules: keep the numbers of what was not mentioned. When a part grows, moves or is added, also give the parts that must follow so that everything still touches and fits. A new part is as carefully made as the others and sits where it belongs. "
+           "x is left-right, y is up, z is towards the viewer. Names and infos in Turkish.")
+    why = ""
+    for turn in range(2):
+        log("Söylediğin değişiklik işleniyor…" if not turn else "Değişiklik oturmadı, yeniden deniyorum…")
+        raw = gemini.as_json(ask + why, tier=gemini.SMART, timeout_ms=120_000)
+        try:
+            new, names = patched(plan, raw)
+            return new, _words(raw.get("say"), 200) or "Değişiklik yapıldı.", names
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            why = f"\n\nYour last answer could not be used ({exc}). Use the exact part names of the blueprint and answer with the JSON object only."
+    raise ValueError("Bu değişikliği çizime işleyemedim; başka sözlerle bir daha söyler misin?")
+
+
+def improve(plan: dict, said: str, picture) -> dict | None:
+    """One look at the finished drawing. Its faults are mended; a drawing without faults, or no answer, stays as it is."""
+    from core import gemini
+    raw = gemini.as_json([f"You drew this 3D model for the wish {said!r}. The picture shows how it came out. Its blueprint:\n{_short(plan)}\n\nThe form:\n{SCHEMA}\nMaterials: {', '.join(LOOKS)}.\n\n"
+                          "Look for real faults only: parts that float, stand in the wrong place, turned wrongly, far too big or small, missing although asked for, or that make it unlike what was wished. "
+                          f'Without such faults answer {{"parts": []}}. Otherwise mend them with ONE JSON object:\n{_PATCH}', picture], tier=gemini.SMART, timeout_ms=90_000)
+    if not isinstance(raw, dict) or not (raw.get("parts") or raw.get("remove") or raw.get("paint")):
+        return None
+    try:
+        new, _names = patched(plan, {**raw, "title": None, "size_m": None})
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return new if len(new["parts"]) >= len(plan["parts"]) * .8 else None

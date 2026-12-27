@@ -120,7 +120,7 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   // ── something on the table ────────────────────────────────────────────────
   class Item {
     constructor(meta, model, clips) {
-      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
+      Object.assign(this, { id: ++seq, title: meta.title || 'Model', info: meta.info || '', credit: meta.credit || '', key: meta.key || '', ref: meta.ref || '', undo: !!meta.undo, apart: 0, apartTo: 0, scale: 1, shrink: 1, born: performance.now(), running: false, look: null, spot: new T.Vector3(), solid: !!meta.solid });
       this.root = new T.Group(); this.spin = new T.Group(); this.fit = new T.Group(); this.root.add(this.spin); this.spin.add(this.fit);
       this.reveal = new T.Plane(new T.Vector3(0, -1, 0), 0); this.clips = [this.reveal];
       this.parts = []; this.live = null; this.names = false;
@@ -351,10 +351,17 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
     if (d.kind === 'lines') it.flat = true;
     if (d.kind === 'lines') it.parts.forEach((p, i) => { p.given = [0, Math.max(it.size.x, it.size.z) * .09 * i, 0]; }), it.plan();
     for (const old of items.filter(i => i.intro)) remove(old, true);              // the first picture makes room for what was asked for
-    it.intro = !!d.intro; if (d.replace && cur) remove(cur, true);
+    it.intro = !!d.intro; const was = d.replaces && items.find(i => i.ref === d.replaces), sliced = cut.on && was === cur ? { ...cut } : null, front = !was || was === cur;
+    if (d.replace && cur) remove(cur, true);
+    if (was) {                                                                // the same thing, changed: it stays as it stood
+      it.spin.quaternion.copy(was.spin.quaternion); it.root.position.copy(was.root.position); it.spot.copy(was.spot); for (const k of ['scale', 'shrink', 'small', 'moved', 'apart', 'apartTo', 'look']) it[k] = was[k];
+      it.born -= 1e5; if (it.moves && was.running) it.run(true); const hid = new Set(was.parts.filter(p => p.hidden).map(p => p.name)); it.parts.forEach(p => p.hidden = hid.has(p.name) && !(d.changed || []).includes(p.name)); remove(was, true);
+    }
     let gone = ''; if (items.length >= MOST_ITEMS) { gone = items[0].title; remove(items[0], true); }
     scene.add(it.root); it.meshes(m => { const g = m.geometry; if ((g.index ? g.index.count : g.attributes.position.count) > 30000) g.computeBoundsTree(); });
-    items.push(it); it.root.position.set(0, .4, 0); choose(it); arrange(); home();
+    items.push(it);
+    if (was) { if (front || !cur) { cur = null; choose(it); if (sliced) setCut(true, sliced.axis, sliced.at); } it.pick = it.parts.find(p => (d.changed || []).includes(p.name)) || null; it.dress(); arrange(); dirtyList = true; const lit = it.pick; if (lit) setTimeout(() => { if (items.includes(it) && it.pick === lit) { it.pick = null; it.dress(); dirtyList = true; state(); } }, 2200); }     // shown for a moment, then its own colour is seen
+    else { it.root.position.set(0, .4, 0); choose(it); arrange(); home(); }
     let tris = 0; it.meshes(m => { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; });
     if (d.thumb) setTimeout(() => shoot(it, d.key), 1900);
     return { title: it.title, parts: it.parts.length, triangles: Math.round(tris), moves: !!it.moves, removed: gone };
@@ -492,9 +499,9 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function aside() { const w = innerWidth, off = cur && w > 900 ? $('parts').offsetWidth / 2 : 0; if (off) cam.setViewOffset(w, innerHeight, off * .8, 0, w, innerHeight); else cam.clearViewOffset(); }     // the model stands in the middle of the free part of the screen
   function lists() {
     dirtyList = false; const ul = $('items'); ul.textContent = ''; if (items.length > 1) for (const it of items) { const li = el('li', it === cur ? 'on' : ''), b = el('button', 'n', it.title), x = el('button', 'x', '×'); b.onclick = () => choose(it); x.onclick = () => remove(it); x.setAttribute('aria-label', it.title + ' kalksın'); li.append(b, x); ul.append(li); }
-    const box = $('parts'); box.hidden = !cur; aside(); if (!cur) return; $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
+    const box = $('parts'); box.hidden = !cur; aside(); if (!cur) { $('chg').hidden = $('undob').hidden = true; return; } $('ptitle').textContent = cur.title; $('pinfo').textContent = [cur.info, cur.parts.length > 1 ? cur.parts.length + ' parça' : ''].filter(Boolean).join(' · '); $('credit').textContent = cur.credit;
     const ol = $('plist'), top = ol.scrollTop; ol.textContent = ''; if (cur.parts.length > 1) for (const p of cur.parts) { const li = el('li', (p === cur.pick ? 'on ' : '') + (p.hidden ? 'off' : '')), b = el('button', 'n', p.name), e = el('button', 'e', p.hidden ? 'Göster' : 'Gizle'); b.onclick = () => pick(cur.pick === p ? null : p); b.ondblclick = () => only(p); e.onclick = () => { p.hidden = !p.hidden; cur.dress(); dirtyList = true; state(); }; li.append(b, e); ol.append(li); if (p === cur.pick) requestAnimationFrame(() => li.scrollIntoView({ block: 'nearest' })); } ol.scrollTop = top;
-    $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
+    $('chg').hidden = !cur.ref; $('undob').hidden = !(cur.ref && cur.undo); $('q').placeholder = cur.ref ? 'Ne getireyim ya da neyi değiştireyim?' : 'Masaya ne getireyim?'; $('runb').hidden = !cur.moves; $('runb').textContent = cur.running ? 'Durdur' : 'Çalıştır'; $('runb').setAttribute('aria-pressed', cur.running);
     const L = cur.look || look; document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === L));
   }
   function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); if (t !== 'olc') mark = []; else say('Ölçmek için modelin üstünde iki noktaya tıkla.'); if (t === 'parca') say('Bir parçayı tut ve çek. İki elinle çekersen model açılır.'); }
@@ -503,14 +510,14 @@ gl_FragColor=vec4(c*(.35+f*1.25)*s,(base+f)*k*s);
   function work(t) { $('work').hidden = !t; $('work').querySelector('span').textContent = t || ''; }
   function cards(id, list, act) { const b = $(id); b.textContent = ''; for (const d of list) { const x = el('button'); if (d.img) { const i = el('img'); i.src = d.img; i.alt = ''; x.append(i); } x.append(el('span', '', d.title)); x.title = d.title; if (d.on) x.setAttribute('aria-pressed', 'true'); x.onclick = () => act(d); b.append(x); } if (!list.length && id === 'own') b.append(el('p', 'empty', 'Henüz bir şey yok. Yukarıya ne istediğini yaz ya da FRIDAY’e söyle.')); }
   let st = 0; function state() { clearTimeout(st); st = setTimeout(() => tell('state', { state: report() }), 60); }
-  function report() { return { items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
+  function report() { return { ref: cur?.ref || '', drawn: !!cur?.ref, items: items.map(i => i.title), current: cur?.title || '', info: cur?.info || '', parts: cur ? cur.parts.slice(0, MOST_PARTS * 2).map(p => p.name) : [], hidden: cur ? cur.parts.filter(p => p.hidden).map(p => p.name) : [], picked: cur?.pick?.name || '', picked_info: cur?.pick?.info || '', apart: cur ? Math.round(cur.apartTo * 100) : 0, look: cur?.look || look, cut: cut.on ? cut.axis : '', running: !!cur?.running, moves: !!cur?.moves, measured: distance()?.text || '', size: cur && cur.meters ? ['x', 'y', 'z'].map(a => long(cur.size[a] * cur.meters)).join(' × ') : '' }; }
   function buttons() {
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
       if (d.tool) setTool(d.tool); else if (d.look) setLook(d.look); else if (d.axis) setCut(true, d.axis);
       else if (d.open) { const s = $(d.open), was = s.hidden; document.querySelectorAll('.sheet').forEach(x => x.hidden = true); s.hidden = !was; if (d.open === 'shelf' && was) tell('shelf', {}); } else if (d.close) $(d.close).hidden = true;
       else if (d.act === 'apart') apart(1); else if (d.act === 'together') apart(0); else if (d.act === 'cut') setCut(!cut.on); else if (d.act === 'run') { cur?.run(!cur.running); dirtyList = true; state(); }
-      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {});
+      else if (d.act === 'turn') { turning = !turning; b.setAttribute('aria-pressed', turning); } else if (d.act === 'reset') run({ do: 'reset' }); else if (d.act === 'shot') tell('shot', { data: photo() }); else if (d.act === 'file') tell('file', {}); else if (d.act === 'undo') tell('undo', {}); else if (d.act === 'change') { const t = $('q').value.trim(); if (t) { tell('change', { q: t }); $('q').value = ''; } else { $('q').focus(); say('Neyi değiştireceğimi yaz: “kanatları daha büyük olsun” gibi.'); } }
     });
     $('explode').addEventListener('input', e => { if (!cur) return; const t = e.target.value / 100; if (t > 0) cur.pieces(); cur.apart = cur.apartTo = t; if (!t) cur.parts.forEach(p => tween(p.pull)); });
     $('explode').addEventListener('change', state); $('cut').addEventListener('input', e => { cut.at = e.target.value / 100; });

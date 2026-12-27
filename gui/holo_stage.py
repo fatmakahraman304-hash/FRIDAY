@@ -15,7 +15,7 @@ from gui.theme import C
 
 HOLO_ROOT = Path(__file__).resolve().parent.parent / "web" / "holo"
 PAGE = frozenset(HOLO_ROOT / n for n in ("index.html", "holo.css", "three.bundle.js", "build.js", "holo.js"))
-EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "thumb", "shot", "error"})
+EVENTS = frozenset({"ready", "broken", "added", "state", "ask", "file", "shelf", "own", "other", "note", "change", "undo", "thumb", "shot", "error"})
 
 
 def available() -> bool:
@@ -143,7 +143,7 @@ class HoloStage(QWidget):
 
     def put(self, thing: dict, done=None) -> None:
         self._token += 1
-        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n")}
+        d = {k: v for k, v in thing.items() if k not in ("file", "others", "n", "look_again", "did")}
         if thing.get("file"):
             path = Path(thing["file"]).resolve()
             self._files.add(path)
