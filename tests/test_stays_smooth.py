@@ -88,7 +88,11 @@ print("AYNI" if int(w.winId()) == before else "BASKA", flush=True)
 import os; os._exit(0)
 """
         env = {**os.environ, **env, "QTWEBENGINE_DISABLE_SANDBOX": "1", "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu", "PYTHONPATH": str(ROOT)}
-        got = subprocess.run([sys.executable, "-c", script, "ready"], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        def run(how):
+            return subprocess.run([sys.executable, "-c", script, how], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        if os.environ.get("GITHUB_ACTIONS"):                # said in the run, so that it is known whether the dot is still needed
+            print(f"::notice::pencere, hazırlıksız: {run('plain').stdout.strip()}", file=sys.__stdout__, flush=True)
+        got = run("ready")
         self.assertIn("AYNI", got.stdout, got.stderr[-800:])
 
 

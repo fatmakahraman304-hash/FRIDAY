@@ -43,7 +43,7 @@ def default_grab():
     with screenview._mss() as sct:
         shot = sct.grab({"left": mon["left"], "top": mon["top"],
                          "width": mon["width"], "height": mon["height"]})
-    return thumbnail(np.frombuffer(shot.raw, np.uint8).reshape(shot.height, shot.width, 4))
+    return thumbnail(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4))
 
 
 def thumbnail(bgra):
