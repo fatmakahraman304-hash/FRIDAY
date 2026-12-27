@@ -1,5 +1,61 @@
 # FRIDAY Holo Masa
 
+## Masaya ne istersen gelir
+
+Yukarıdaki alana yaz ya da söyle: “masaya bir motosiklet getir”, “insan kalbini göster”, “saç kurutma
+makinesinin içini parça parça getir”. FRIDAY sırayla şunları dener; hangisiyle bulduğunu sağdaki kaynakta yazar:
+
+1. **Hazır modeller** (internetsiz): turbofan uçak motoru, dört silindirli motor, modern villa, kol saati
+   mekanizması, güneş sistemi, çekirdek. Daha önce gelen her model de rafta kalır (son 60), internetsiz açılır.
+2. **Açık kütüphaneler**: Sketchfab araması, Objaverse (Sketchfab'ın açık kopyası, anahtar istemez) ve Poly Haven.
+   Bulunanların resmine bakılır, isteğe en uygun olanı iner; ötekiler sağ altta küçük resim olarak durur
+   (“başkasını getir”). Ücretsiz **Sketchfab anahtarı** (Anahtarlar menüsü) eklenirse çok daha fazla model açılır.
+3. **Sıfırdan üretme**: önce resmi, sonra resimden 3D modeli yapılır (Hugging Face anahtarı ister, birkaç dakika sürer).
+   Dışı gerçekçidir; içi ve ölçüsü gerçek değildir.
+4. **Parça parça çizim**: yapay zekâ nesneyi adlı parçalardan kurar. İç yapı, mekanizma, “nasıl çalışır” gibi
+   isteklerde ilk bu yol denenir. Ölçüler yaklaşıktır.
+
+Kendi dosyan: **Dosya aç**, dosyayı masaya sürükle ya da “şu dosyayı masaya koy”. GLB, glTF, OBJ, STL, PLY, FBX,
+DAE, 3MF, BLEND (Blender kuruluysa), DXF plan (katmanları ayrı ayrı kalkar) ve resim açılır. DWG, SKP, RVT ve IFC
+doğrudan açılmaz; ne olarak kaydetmen gerektiğini söyler. “Blender'daki projeyi masaya koy” son projeyi getirir.
+
+## Olmayanı sözle tasarla
+
+“Üç ayaklı, üstünde cam kubbe olan bir uzay evi yap” de. FRIDAY çizer, çizdiğine bir kez kendi bakıp hatasını
+düzeltir. Sonra konuşarak değiştirirsin: “kubbe daha yüksek olsun”, “ayaklar siyah olsun”, “arkasına motor ekle”,
+“şunu kaldır” (seçili parça). Yalnız söylediğin değişir; öteki parçalar olduğu gibi kalır. Art arda söylersen
+sırayla yapılır. “Geri al” bir önceki hale döner. Yazarak da olur: yazıp **Değiştir**'e bas.
+
+Bu, FRIDAY'in çizdiği ve hazır (internetsiz) modellerde çalışır. İnternetten inen modelin şekli sözle değişmez;
+FRIDAY aynısını parça parça çizmeyi önerir.
+
+## İnceleme
+
+| İstek | Fare | El | Söz |
+|---|---|---|---|
+| Döndür / taşı | sürükle | tek çimdik | “90 derece döndür” |
+| Büyüt | tekerlek | iki çimdik, aç | “iki katı yap” |
+| Parçala / birleştir | sürgü, boşluk tuşu | Parça tut + iki el | “parçala”, “birleştir” |
+| Bir parçayı çek | Parça tut, sürükle | Parça tut, tek çimdik | “pistonu çıkar” |
+| Yalnız bir parça | çift tıkla | | “yalnız krank milini göster” |
+| Kesit | Kesit, X/Y/Z, sürgü | düğmeleri çimdikle | “ortadan kes” |
+| Ölç | Ölç, iki nokta | Ölç, iki çimdik | “bu araba 4,5 metre” (ölçek) |
+| Görünüm | Gerçek, Hologram, Röntgen, Tel | düğmeler | “röntgen yap” |
+| Çalıştır | Çalıştır | düğme | “motoru çalıştır” |
+
+Tek parça bir modelin ayrılacak parçası yoktur: önce birbirine değmeyen kısımlarına, o da yoksa yerine göre 12
+bölüme ayrılır ve bunların gerçek parça olmadığı söylenir. “Bu ne?” denince FRIDAY masadakine bakıp anlatır; bunun
+için masanın resmi seçili yapay zekâya gider (kamera görüntüsü açıksa arkada o da görünür).
+
+Görüntü `web/holo` içindedir (three.js, MIT) ve bilgisayarın ekran kartıyla çizilir; zayıf kartta kendiliğinden
+hafifler. Sayfanın internete ve FRIDAY'in dosyalarına erişimi yoktur; yalnız masaya konan modeli okur. PyQt6-WebEngine
+yoksa ya da ekran kartı açamazsa eski sade görünüm açılır ve bu söylenir.
+
+three.js demetini yenilemek: `npm i three three-mesh-bvh esbuild`, sonra
+`npx esbuild web/holo/bundle-entry.txt --loader:.txt=js --bundle --minify --format=iife --global-name=THREE --target=chrome100 --legal-comments=inline --outfile=web/holo/three.bundle.js`.
+
+## İlk sürümün dayanağı ve el takibi
+
 Referans, kullanıcının verdiği 17,233 s ve 9,867 s uzunluğunda iki ekran kaydıdır.
 İkisi de 30 kare/s: toplam **813 kare** ayrıştırıldı ve yerel el modelinden
 geçirildi. 33 ms'den küçük bir hareketin ayrı karesi bu kayıtlarda yoktur.

@@ -2683,9 +2683,25 @@ class MainWindow(QMainWindow):
         self._earth_explorer.set_layer(name, True)
 
     def _holo_desk_command(self, request):
+        later=False
         try:
+            from core.holo_desk import BRINGS,STAGE
             params=request.get("params",{})
             mode=params.get("mode","open")
+            if mode in STAGE or mode in BRINGS:
+                if mode!="state":self._holo_desk_command({"params":{"mode":"open"}})     # what it is asked for must be seen
+                desk=getattr(self,"_holo_desk",None)
+                if desk is None:raise ValueError("Holo Masa kapalı.")
+                if mode in BRINGS:
+                    why=desk.bring(params,request.get("report"))
+                    request["result"]={"status":"failed","error":why} if why else {"status":"started","mode":mode}
+                    return
+                later=True
+                def answered(r):
+                    request["result"]={"status":"done" if r.get("ok") else "failed",**r}
+                    if request.get("event") is not None:request["event"].set()
+                desk.order({**params,"do":mode},answered)
+                return
             if mode not in {"open","close","reset","object","status","scan3d"}:
                 raise ValueError("Bilinmeyen Holo Masa işlemi")
             if mode=="scan3d":
@@ -2707,7 +2723,8 @@ class MainWindow(QMainWindow):
                     "camera_thread_alive":bool(desk and desk._thread and desk._thread.is_alive()),
                     "hand_control_paused":bool(desk and desk._control_paused),
                     "awaiting_hand_release":bool(desk and desk._await_release),
-                    "hands":len(desk.canvas.hands) if desk else 0}
+                    "hands":len(desk.canvas.hands) if desk else 0,
+                    "table":dict(desk.stage.state) if desk and desk.stage else {},"bringing":(desk._bringing or "") if desk else ""}
                 return
             if mode=="close":
                 desk=getattr(self,"_holo_desk",None)
@@ -2717,29 +2734,26 @@ class MainWindow(QMainWindow):
             else:
                 if not hasattr(self,"_holo_desk"):
                     from gui.holo_desk import HoloDesk
-                    self._holo_desk=HoloDesk(self)
+                    self._holo_desk=HoloDesk(self,web=True)
                     self._holo_desk.back_requested.connect(lambda:self._holo_desk_command({"params":{"mode":"close"}}))
                     self._hud_cam_stack.addWidget(self._holo_desk)
                     self._wide_pages.append(self._holo_desk)
                 self._cam_stop.set();self._gesture_stop.set()
                 self._hud_cam_stack.setCurrentWidget(self._holo_desk)
-                if mode=="reset":self._holo_desk.canvas.reset_view()
+                if mode=="reset":self._holo_desk.reset_view()
                 elif mode=="object":
                     text=params.get("text")
-                    if text is not None:
-                        from core.holo_desk import parse_obj
-                        vertices,faces=parse_obj(text)
-                        self._holo_desk.canvas.vertices,self._holo_desk.canvas.faces=vertices,faces
-                        self._holo_desk.canvas.reset_view()
+                    if text is not None:self._holo_desk.show_obj_text(text)
                     else:self._holo_desk.set_shape(params.get("shape","Küp"))
             if mode=="close" and desk and desk._thread and desk._thread.is_alive():
                 request["result"]={"status":"unverified","reason":"Panel kapatıldı; kamera aygıtının bırakılması sürüyor."}
             else:request["result"]={"status":"done","mode":mode,"camera_started":False}
         except Exception as exc:
+            later=False
             request["result"]={"status":"failed","error":str(exc)}
             self._log.append_log(f"HOLO MASA: {exc}")
         finally:
-            if request.get("event") is not None:request["event"].set()
+            if not later and request.get("event") is not None:request["event"].set()
 
     def _show_world_map(self, visible):
         if visible:
