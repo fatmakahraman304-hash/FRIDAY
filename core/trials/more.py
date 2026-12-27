@@ -174,7 +174,8 @@ def _recent(tmp):
     import time
 
     from actions import file_controller as fc
-    for name, age in (("yeni.pdf", 60), ("eski.pdf", 9 * 86400)):
+    for name, age in (("eski.pdf", 9 * 86400), ("yeni.pdf", 60)):
+        time.sleep(0.05)                                             # on Windows the moment it came to this computer counts too
         (tmp / name).write_bytes(b"x")
         os.utime(tmp / name, (time.time() - age,) * 2)
     with patch.object(fc, "_resolve_path", lambda _p: tmp), patch.object(fc, "_is_safe_path", lambda _p: True):
