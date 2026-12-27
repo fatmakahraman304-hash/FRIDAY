@@ -102,6 +102,19 @@ class Tidy(unittest.TestCase):
             if p.poll() is None:
                 p.kill()
 
+    def test_a_number_given_out_again_is_not_the_old_program(self):
+        snap = audit_mode.snapshot()
+        time.sleep(0.05)
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        snap["pids"].add(p.pid)                                      # an earlier program had this number and is gone
+        try:
+            with mock.patch.object(audit_mode, "KEEP", set()):
+                audit_mode.tidy(snap, wait=1.0)
+            self.assertIsNotNone(p.wait(5))
+        finally:
+            if p.poll() is None:
+                p.kill()
+
     def test_what_was_open_before_is_left_alone(self):
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         try:

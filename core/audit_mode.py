@@ -344,7 +344,8 @@ def tidy(snap: dict, wait: float = 4.0) -> dict:
         for p in psutil.process_iter(["pid", "name", "create_time"]):
             info = p.info
             name = str(info.get("name") or "").lower()
-            if info["pid"] in before or (info.get("create_time") or 0) < start - 1 or name in KEEP:
+            born = info.get("create_time") or 0
+            if (info["pid"] in before and born < start) or born < start - 1 or name in KEEP:         # a number seen before on a program younger than the look: Windows gave it out again
                 continue
             if info["pid"] in mine or name in TEST_APPS:
                 targets.append(p)

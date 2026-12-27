@@ -4,7 +4,7 @@ tests/test_site_tools.py keeps the two equal."""
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 
 from core.turkish import at
 
@@ -318,6 +318,27 @@ def _city(name: str):
     return CITIES[hit[0]] if hit and len({CITIES[h] for h in hit}) == 1 else None
 
 
+class _Clock(tzinfo):
+    """Cyprus (two hours ahead, an hour more from the last Sunday of March to that of October, turned at 01:00 UTC) and Turkey (always three)."""
+
+    def __init__(self, hours: int, summer: bool):
+        self.hours, self.summer = hours, summer
+
+    def dst(self, when):
+        if not self.summer or when is None:
+            return timedelta(0)
+        turn = [datetime(when.year, m, 31, 1) - timedelta(days=(datetime(when.year, m, 31).weekday() + 1) % 7) for m in (3, 10)]
+        utc = when.replace(tzinfo=None) - timedelta(hours=self.hours)
+        # wall clock: the lost hour counts as summer, the repeated one as its `fold` says
+        return timedelta(hours=1) if turn[0] <= utc < turn[1] + timedelta(hours=0 if when.fold else 1) else timedelta(0)
+
+    def utcoffset(self, when):
+        return timedelta(hours=self.hours) + self.dst(when)
+
+    def tzname(self, when):
+        return "Kıbrıs" if self.summer else "Türkiye"
+
+
 def _zone(name: str):
     """The city's own clock when this computer knows it; None = the computer's."""
     if not _city(name):
@@ -325,8 +346,8 @@ def _zone(name: str):
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     try:
         return ZoneInfo("Asia/Nicosia" if _city(name)[0] < 35.75 else "Europe/Istanbul")
-    except (ZoneInfoNotFoundError, OSError):                    # Windows without the zone list
-        return None
+    except (ZoneInfoNotFoundError, OSError):                    # Windows has no zone list Python can read
+        return _Clock(2, True) if _city(name)[0] < 35.75 else _Clock(3, False)
 
 
 def _sun(p):

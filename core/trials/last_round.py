@@ -117,7 +117,9 @@ def _home(_tmp):
 def _shadows(tmp):
     from PIL import Image
 
-    from plugins import _blender_knowledge as know, blender_studio as bs
+    import zoneinfo
+
+    from plugins import _blender_knowledge as know, blender_studio as bs, site_tools as st
     asked = []
 
     def invoke(_b, _s, folder, mode, *_a, **k):
@@ -142,4 +144,8 @@ def _shadows(tmp):
     (_l, height, turned), = asked[0][1]
     need(asked[0][0] == "shadows" and 30.5 < height < 31.8 and 200 < turned < 220, f"güneş yanlış: {asked}")          # noon: about 184 degrees, and 30 for the site
     need("21:00 saatinde güneş yok" in said and Image.open(path).size[0] == 480, f"gece saatini çizdi: {said}")
+    with patch.object(zoneinfo, "ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError):          # Windows: no list of zones
+        own = [st._zone("Gazimağusa"), st._zone("Ankara")]
+    turns = [datetime(2026, m, d, h, tzinfo=own[0]).utcoffset().seconds // 3600 for m, d, h in ((3, 29, 2), (3, 29, 4), (10, 25, 2), (10, 25, 4))]
+    need(turns == [2, 3, 3, 2] and datetime(2026, 1, 5, tzinfo=own[1]).utcoffset() == timedelta(hours=3), f"yaz saati yanlış: {turns}")
     return True, "21 Aralık öğleninin güneşini arsanın kuzeyine göre çevirip Blender'a verdi; gece saatini söyledi"
