@@ -4678,6 +4678,8 @@ def main():
     # Observe very short-lived Qt dialogs and native console windows. This
     # never opens its own window, and makes otherwise invisible flickers
     # identifiable in FRIDAY's activity log and the local window_flash.log.
+    from gui import collector
+    collector.start(ui._app)               # before the workers begin: see there why a way could end FRIDAY
     try:
         from core.window_flash import start as start_flash_diagnostics
         start_flash_diagnostics(ui._app, ui._win, notify=ui.write_log)

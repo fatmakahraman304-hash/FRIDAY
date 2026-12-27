@@ -82,25 +82,6 @@ from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          StateChip, StatusStrip, TaskRow)
 
 
-def _ready_for_the_globe(parent: QWidget) -> None:
-    """The first web page (Dünya, a preview) is drawn by the graphics card, and Qt can only do that in a window made for it:
-    it took FRIDAY's window away and built it anew, which looked like FRIDAY closing (27.12.2026). One dot of that kind, there
-    from the beginning, makes the window the right one at once."""
-    if QApplication.platformName() not in ("windows", "xcb", "wayland", "cocoa") or os.environ.get("FRIDAY_NO_RHI") == "1":
-        return
-    from core import boot_watch
-    if boot_watch.SAFE:                                    # she died twice while opening: without the graphics card this time
-        return
-    try:
-        from PyQt6.QtWidgets import QRhiWidget
-        dot = QRhiWidget(parent)
-        dot.setFixedSize(1, 1)
-        dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        dot.lower()
-    except Exception as exc:                               # an older Qt: the window is rebuilt once, as before
-        _swallowed(exc)
-
-
 class MainWindow(QMainWindow):
     _DOCK_H = 80          # height of the row of buttons at the bottom
     _CARD_GAP = 22        # space between floating cards and the window edge
@@ -213,7 +194,6 @@ class MainWindow(QMainWindow):
         # The centre takes the whole width. Conversation and systems are plates that float beside it,
         # an open page stands on a plate of its own at the right with the core small at its left, and
         # the buttons float at the bottom. _fit_side_columns puts everything in its place.
-        _ready_for_the_globe(central)
         body = QHBoxLayout()
         self._body_lay = body
         body.setContentsMargins(18, 0, 18, self._DOCK_H + 28)
@@ -2140,6 +2120,8 @@ class MainWindow(QMainWindow):
         self.hud.still = self._side_core.still = bool(on)
         if not on:
             return
+        if hasattr(self, "_earth_explorer"):
+            self._earth_explorer.rest()
         try:
             from PyQt6.QtWebEngineCore import QWebEnginePage
             from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -2658,6 +2640,14 @@ class MainWindow(QMainWindow):
         if self._earth_explorer.view is not None:
             self._earth_explorer.show_route(result)
             return
+        self._flat_route(result)
+
+    def _flat_instead(self, route):
+        """The globe gave up on this graphics card: the way that was on it goes on on the flat map."""
+        if route and self._hud_cam_stack.currentWidget() is self._earth_explorer:
+            self._flat_route(route)
+
+    def _flat_route(self, result):
         self._explore_city_map()
         self._large_city_map.set_route(result['points'])
         self._map_place_label.setText(f"{result['start']} → {result['end']}\n{result['words']}, canlı trafik hesaba katılmadan")
@@ -2757,6 +2747,7 @@ class MainWindow(QMainWindow):
                 from gui.earth_panel import EarthPanel
                 self._earth_explorer = EarthPanel(self)
                 self._earth_explorer.back_requested.connect(lambda: self._show_world_map(False))
+                self._earth_explorer.globe_gone.connect(self._flat_instead)
                 self._earth_explorer.normal_map_requested.connect(lambda: self._explore_city_map(world=True))
                 self._hud_cam_stack.addWidget(self._earth_explorer)
             self._hud_cam_stack.setCurrentWidget(self._earth_explorer)

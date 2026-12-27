@@ -1,0 +1,31 @@
+name: Yol tarifi FRIDAY'in içinde
+on:
+  push:
+    branches: ["friday/rota-cokme"]
+  workflow_dispatch:
+  pull_request:
+    paths: ["gui/globe_*.py", "gui/earth_panel.py", "web/earth/**", "plugins/_map_route.py", "tools/verify_route_in_friday.py", ".github/workflows/route-in-friday.yml"]
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - name: Yol, donan küre, çöken küre
+        shell: bash
+        env:
+          QTWEBENGINE_CHROMIUM_FLAGS: --ignore-gpu-blocklist
+        run: python tools/verify_route_in_friday.py 1 rota-goruntuleri 2>&1 | cut -c1-500
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: rota-goruntuleri
+          path: rota-goruntuleri/

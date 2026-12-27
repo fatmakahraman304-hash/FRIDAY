@@ -108,6 +108,12 @@ a small built-in fallback — instead of crashing.
   `gui/style.py` — `hud_font(size)`, `mono_font(size)`, `px_font(px)` — never a
   hard-coded family.
 
+## Two things that ended FRIDAY without a word (27.12.2026)
+
+- Python's collector runs only on the window's thread (`gui/collector.py`); never `gc.enable()` or `gc.collect()` elsewhere.
+- No lambda or partial on `destroyed`: use `weakref.finalize`.
+- What draws with the graphics card for long (the globe) runs in a process of its own (`gui/globe_page.py`, `gui/globe_view.py`).
+
 ## General
 
 - Never send a child process's output to `DEVNULL` without logging it, and

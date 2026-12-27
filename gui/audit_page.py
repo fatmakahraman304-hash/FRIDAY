@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import weakref
 
 from PyQt6.QtCore import QAbstractListModel, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QGuiApplication, QPainter
@@ -199,9 +200,13 @@ class AuditPage(QWidget):
         # a device joining while an audit is on the page is checked at once
         try:
             from core import sync_hub
-            emit = self._device_sig.emit          # keep the bound emitter: the page may be gone later
+            page = weakref.ref(self)              # the page may be gone later
+
+            def emit(*what):
+                if (me := page()) is not None:
+                    me._device_sig.emit(*what)
             sync_hub.on_device_event(emit)
-            self.destroyed.connect(lambda *_, emit=emit: sync_hub.off_device_event(emit))
+            weakref.finalize(self, sync_hub.off_device_event, emit)        # not on `destroyed`: gui/globe_view.py says why
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 

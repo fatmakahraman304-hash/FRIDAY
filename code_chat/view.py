@@ -11,6 +11,7 @@ import re
 import shutil
 import threading
 import time
+import weakref
 from pathlib import Path
 
 from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QSize, Qt, QTimer, QUrl, pyqtSignal
@@ -543,9 +544,14 @@ class CodeChatView(QWidget):
         self.event_sig.connect(self._on_event)
         self.models_sig.connect(self._on_models)
         self.taken_sig.connect(self._taken)
-        self._listener = lambda s, kind, data: self.event_sig.emit(s, kind, data)
-        hub.listen(self._listener)
-        self.destroyed.connect(lambda *_a, f=self._listener: hub.unlisten(f))
+        page = weakref.ref(self)
+
+        def listener(s, kind, data):
+            if (me := page()) is not None:
+                me.event_sig.emit(s, kind, data)
+        self._listener = listener
+        hub.listen(listener)
+        weakref.finalize(self, hub.unlisten, listener)         # not on `destroyed`: gui/globe_view.py says why
         self.setAcceptDrops(True)
         self._clock = QTimer(self)
         self._clock.setInterval(500)
