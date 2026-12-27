@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+342 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -312,6 +312,9 @@
 - Kod Ajanı: neyi değiştirdiğini söyleme, son işini sesle geri alma — `dev_agent/changes, dev_agent/undo`
 - Kod Ajanı: resim ve dosya ekleme
 - Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)
+- Kod Ajanı: tasarımı yanında canlı gösterme, beğendim / değiştir / baştan yap
+- Kod Ajanı: dosya ve projeyi indirme; Word, Excel, sunum, PDF
+- Kod Ajanı: internette arama, resim çizme, uygulamayı açık tutma, seçenekli soru
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
