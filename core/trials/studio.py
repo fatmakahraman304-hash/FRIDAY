@@ -297,7 +297,40 @@ def _holo_table(_tmp):
     said = use("holo_desk", {"mode": "part", "part": "direksiyon"}, w)
     need("[failed]" in said and "bulamadım" in said, "olmayan parça bulundu dedi")
     need("[failed]" in use("holo_desk", {"mode": "show"}, w), "ne getireceği söylenmeden başladı")
+    for mode, extra in (("assemble", {}), ("pull", {"part": "fan"}), ("hide", {"part": "fan"}), ("show_all", {}), ("look", {"look": "xray"}), ("run", {}), ("rotate", {"degrees": 90}), ("turn", {"on": False}),
+                        ("scale", {"factor": 2}), ("size", {"meters": 4.5}), ("choose", {"name": "fan"}), ("remove", {}), ("clear", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, w).startswith("[done]") and got[-1]["mode"] == mode, f"{mode} olmadı")
+    w.holo_desk_command = lambda c: {"status": "failed", "error": "Masa kapalı."}
+    need("Masa kapalı" in use("holo_desk", {"mode": "explain"}, w), "göremediği masayı anlattı")
     return True, "parçala, ayır, kesit doğru gitti; olmayan parça için dürüst yanıt verdi"
+
+
+@trial("holo_files", "sahte pencere")
+def _holo_files(tmp):
+    """The user's own files go to the table, the page may read them and nothing else, and what cannot be opened is said."""
+    from core import holo_engine as he
+    from gui import holo_stage as hs
+    from PyQt6.QtCore import QUrl
+
+    class W(Screen):
+        def holo_desk_command(self, c):
+            return {"status": "started", "mode": c["mode"]}
+    for mode, extra in (("file", {"path": "a.obj"}), ("blender", {}), ("next", {})):
+        need(use("holo_desk", {"mode": mode, **extra}, W()).startswith("[started]"), f"{mode} başlamadı ya da bitmeden bitti dedi")
+    obj, dwg = tmp / "kutu.obj", tmp / "plan.dwg"
+    obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    dwg.write_bytes(b"AC1032")
+    thing = he.open_file(obj)
+    need(thing["kind"] == "obj" and thing["title"] == "kutu", f"dosya açılmadı: {thing}")
+    try:
+        he.open_file(dwg)
+        need(False, "DWG açılmış gibi davrandı")
+    except ValueError as exc:
+        need("DXF" in str(exc), "ne yapılacağı söylenmedi")
+    page = Mock(_files={obj.resolve()})
+    may = lambda path: hs.HoloStage.allowed(page, QUrl.fromLocalFile(str(path)))                                              # noqa: E731
+    need(may(obj) and may(hs.HOLO_ROOT / "holo.js") and not may(dwg) and not hs.HoloStage.allowed(page, QUrl("https://example.com")), "sayfa başka dosyaya ya da internete ulaşıyor")
+    return True, "OBJ açıldı, DWG için DXF önerildi; sayfa yalnız masadaki dosyayı okuyabiliyor"
 
 
 @trial("holo_bring", "sahte kütüphane")

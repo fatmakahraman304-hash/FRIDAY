@@ -849,6 +849,7 @@ _WISH_AREA = {
     "Aboneliksiz kod yazma": "Kod ajanı",
     "HY320 projeksiyon kontrolü": "Projeksiyon ve TV",
     "Hologram · elle kontrol (Holo Masa)": "Hologram ve Holo Masa",
+    "Holo Masa · 3D kütüphaneler": "Hologram ve Holo Masa",
     "Hologram · gerçekçi 3D (Hugging Face)": "Hologram ve Holo Masa",
     "Blender'da büyük yapılar": "Blender",
     "Blender'da tasarımcı sensin": "Blender",
