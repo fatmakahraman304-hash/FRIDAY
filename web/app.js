@@ -717,6 +717,10 @@ S.name = "FRIDAY";
   const nowIso = () => new Date().toISOString().slice(0, 19) + 'Z';
   // A change within the same second as what it changes: of two equal times the older words would win on the next sync.
   const laterThan = old => { const n = nowIso(), was = String(old?.updated || ''); return was >= n && !Number.isNaN(Date.parse(was)) ? new Date(Date.parse(was) + 1000).toISOString().slice(0, 19) + 'Z' : n; };
+  // Taking something away and putting it (back) are stamped later than what they answer: marked and ticked off within one second,
+  // an item came back with the next sync, and one added again right after it was deleted went away.
+  const forgetKey = (c, k) => { const old = memory[c]?.[k]; if (memory[c]) delete memory[c][k]; memory._deleted = memory._deleted || {}; memory._deleted[c + '/' + k] = laterThan(old); };
+  const newStamp = (c, k) => laterThan({ updated: memory._deleted?.[c + '/' + k] });
   // lists with a tool of their own stay out (same as TOOL_RECORDS in memory/memory_manager.py); of the rest the newest
   // 80, in category order, so that a long list of notes never pushes out who the user is
   const RECORDS = /^(şantiye|ölçü|teslim|teslim haberi): /;
@@ -1157,7 +1161,7 @@ S.name = "FRIDAY";
     switch (name) {
       case 'remember': {
         const c = CATS.includes(a.category) ? a.category : 'notes';
-        memory[c] = memory[c] || {}; memory[c][String(a.key)] = { value: String(a.value), updated: nowIso() };
+        memory[c] = memory[c] || {}; memory[c][String(a.key)] = { value: String(a.value), updated: newStamp(c, String(a.key)) };
         Kept.put('friday_mem', memory); syncNow();
         return `Kaydedildi: ${c}/${a.key}`;
       }
@@ -1167,8 +1171,7 @@ S.name = "FRIDAY";
         if (one.length > 1) return `Hangisi? ${one.slice(0, 6).join(', ')}.`;
         if (one.length) a.key = one[0];                                                                // "parseli" for "parsel"
         for (const c of (a.category ? [a.category] : CATS)) if (memory[c] && a.key in memory[c]) {
-          delete memory[c][a.key]; done = true;
-          memory._deleted = memory._deleted || {}; memory._deleted[c + '/' + a.key] = nowIso();
+          forgetKey(c, a.key); done = true;
         }
         Kept.put('friday_mem', memory);
         if (done && Cloud.ok()) { try { await Cloud.write({ 'memory.json': JSON.stringify(memory) }); } catch {} }
@@ -1573,7 +1576,7 @@ S.name = "FRIDAY";
     }
     if (act === 'delete') {
       if (!(n in saved)) return 'Böyle kayıtlı bir protokol yok.';
-      delete memory.preferences[PROTO + n]; memory._deleted = memory._deleted || {}; memory._deleted['preferences/' + PROTO + n] = nowIso();
+      forgetKey('preferences', PROTO + n);
       Kept.put('friday_mem', memory);
       if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `'${n}' protokolü silindi.`;
@@ -1616,7 +1619,7 @@ S.name = "FRIDAY";
     const hit = places.find(([k]) => k.slice(PLACE.length) === near[0]);
     if (!hit) return `"${name}" diye kayıtlı bir yer yok.` + (places.length ? ` Olanlar: ${places.map(([k]) => k.slice(PLACE.length)).join(', ')}.` : '');
     if (act === 'forget') {
-      delete memory.notes[hit[0]]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + hit[0]] = nowIso();
+      forgetKey('notes', hit[0]);
       Kept.put('friday_mem', memory); if (Cloud.ok()) Cloud.write({ 'memory.json': JSON.stringify(memory) }).catch(() => {});
       return `"${hit[0].slice(PLACE.length)}" silindi.`;
     }
@@ -1938,12 +1941,12 @@ S.name = "FRIDAY";
     const imp = typeof a.important === 'boolean' ? a.important : { true: true, false: false }[String(a.important ?? '').toLowerCase()];
     const lists = [...new Set(rows.map(r => r[0]))], which = listOf(said, lists), called = which && which !== EVERY ? titled(which) : 'Liste';
     const persist = () => { Kept.put('friday_mem', memory); syncNow(); };
-    const drop = (k) => { delete memory.notes[k]; memory._deleted = memory._deleted || {}; memory._deleted['notes/' + k] = nowIso(); };
+    const drop = k => forgetKey('notes', k);
     if (act === 'add') {
       if (!item) return 'Neyi ekleyeyim?';
       const to = which === EVERY ? '' : which, have = new Set(rows.filter(r => r[0] === to).map(r => Say.fold(r[1]))), fresh = [], old = [];
       for (const one of Say.items(to === 'alışveriş' ? item.replace(/\s+ve\s+/g, ', ') : item)) { (have.has(Say.fold(one)) ? old : fresh).push(one); have.add(Say.fold(one)); }      // "süt, ekmek ve yumurta": three things to tick off
-      for (const one of fresh) memory.notes[TODO + (to ? `[${to}] ` : '') + one.slice(0, 120)] = { value: todoValue(by, imp), updated: nowIso() };
+      for (const one of fresh) { const k = TODO + (to ? `[${to}] ` : '') + one.slice(0, 120); memory.notes[k] = { value: todoValue(by, imp), updated: newStamp('notes', k) }; }
       if (fresh.length) persist();
       return [fresh.length ? `${to ? called + 'ne' : 'Listeye'} eklendi: ${todoTold(fresh.join(', '), [by, !!imp])}` : '', old.length ? `Zaten listede: ${old.join(', ')}` : ''].filter(Boolean).join('. ') || 'Neyi ekleyeyim?';
     }
