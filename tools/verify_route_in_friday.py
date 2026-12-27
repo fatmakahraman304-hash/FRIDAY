@@ -19,6 +19,7 @@ def main() -> int:
     from core import logbook
     logbook.install(Path(tempfile.mkdtemp()) / "logs")
     sys.setswitchinterval(0.001)
+    from PyQt6.QtGui import QImage
     from PyQt6.QtWidgets import QWidget
 
     from ui import FridayUI
@@ -72,10 +73,22 @@ def main() -> int:
         while not got and time.monotonic() < end:
             pump(.05)
         return got[0] if got else None
+    card_seen = 1.0
     for overlay in win.findChildren(QWidget):                 # a fresh computer asks for the key first
         if type(overlay).__name__ == "SetupOverlay":
             pump(1)
             picture("0-kart-ustte")
+            import numpy as np
+            from PIL import ImageGrab
+            scale, corner = win.devicePixelRatioF(), overlay.mapToGlobal(overlay.rect().topLeft())
+            box = [round(v * scale) for v in (corner.x(), corner.y(), corner.x() + overlay.width(), corner.y() + overlay.height())]
+            seen = np.asarray(ImageGrab.grab().convert("L").crop(box), np.float32)
+            own = overlay.grab().toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+            bits = own.constBits()
+            bits.setsize(own.sizeInBytes())
+            own = np.frombuffer(bits, np.uint8).reshape(own.height(), own.bytesPerLine())[:seen.shape[0], :seen.shape[1]].astype(np.float32)
+            card_seen = float(np.corrcoef(own.ravel(), seen[:own.shape[0], :own.shape[1]].ravel())[0, 1])
+            print("kürenin üstündeki kart ekranda (1 = aynısı):", round(card_seen, 3), flush=True)
             overlay.hide()
     pump(1)
     for turn in range(int(sys.argv[1]) if len(sys.argv) > 1 else 2):
@@ -99,7 +112,7 @@ def main() -> int:
     panel.find_way()
     pump(12)
     print("yazarak:", panel.status.text(), panel.start.text(), panel.end.text(), "ölen küre:", died, flush=True)
-    good = not died and picture("1-yol") > 8
+    good = not died and card_seen > .9 and picture("1-yol") > 8
     if sys.platform == "win32":
         import ctypes
         middle = panel.view.mapToGlobal(panel.view.rect().center()) * win.devicePixelRatioF()
