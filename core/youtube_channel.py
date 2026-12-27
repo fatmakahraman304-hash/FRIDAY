@@ -26,9 +26,10 @@ AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"
 REVOKE = "https://oauth2.googleapis.com/revoke"
 SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+WATCHED = "https://www.googleapis.com/auth/yt-analytics.readonly"        # how long the films were watched; without it the rest works
 PIECE = 8 * 1024 * 1024
 PRIVACY = {"public": "herkese açık", "unlisted": "liste dışı", "private": "gizli"}
-SETUP = ("1) console.cloud.google.com'da ücretsiz bir proje aç. 2) 'YouTube Data API v3'ü etkinleştir. 3) OAuth izin ekranını 'Harici' kur ve YAYINLA "
+SETUP = ("1) console.cloud.google.com'da ücretsiz bir proje aç. 2) 'YouTube Data API v3' ile 'YouTube Analytics API'yi etkinleştir. 3) OAuth izin ekranını 'Harici' kur ve YAYINLA "
          "(deneme durumunda kalırsa giriş 7 günde düşer). 4) Kimlik bilgileri → OAuth istemci kimliği → 'Masaüstü uygulaması' → JSON'u indir. "
          "5) 'YouTube'u bağla' de; İndirilenler'deki dosyayı kendim bulurum.")
 _token = {"value": "", "until": 0.0}
@@ -118,7 +119,7 @@ def sign_in(open_page, wait: float = 300.0) -> str:
         door.timeout = 1.0
         back = f"http://127.0.0.1:{door.server_port}"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        open_page(AUTH + "?" + urllib.parse.urlencode({"client_id": cfg["client_id"], "redirect_uri": back, "response_type": "code", "scope": SCOPE, "state": state,
+        open_page(AUTH + "?" + urllib.parse.urlencode({"client_id": cfg["client_id"], "redirect_uri": back, "response_type": "code", "scope": f"{SCOPE} {WATCHED}", "state": state,
                                                        "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent select_account"}))
         end = time.monotonic() + wait
         while not answer and time.monotonic() < end:
@@ -331,6 +332,21 @@ def stats(count: int = 25) -> dict:
     return {"channel": ch["snippet"]["title"], "subscribers": None if s.get("hiddenSubscriberCount") else _i(s.get("subscriberCount")), "views": _i(s.get("viewCount")),
             "videos": [{"id": v["id"], "title": v["snippet"]["title"], "views": _i((v.get("statistics") or {}).get("viewCount")), "likes": _i((v.get("statistics") or {}).get("likeCount")),
                         "comments": _i((v.get("statistics") or {}).get("commentCount")), "privacy": (v.get("status") or {}).get("privacyStatus", ""), "at": v["snippet"].get("publishedAt", "")[:10]} for v in films]}
+
+
+def goal(today: str = "") -> dict:
+    """How far it is to a share of the ads. The rule for new channels doubles on 1 February 2027 (Google's announcement of 2026)."""
+    today = today or time.strftime("%Y-%m-%d")
+    new = today >= "2027-02-01"
+    out = {"subscribers": 1000, "hours": 8000 if new else 4000, "shorts": 20_000_000 if new else 10_000_000, "watched": None}
+    start = time.strftime("%Y-%m-%d", time.localtime(time.time() - 365 * 86400))
+    try:
+        got = _call("GET", "reports", base="https://youtubeanalytics.googleapis.com/v2/", params={"ids": "channel==MINE", "startDate": start, "endDate": today, "metrics": "estimatedMinutesWatched", "dimensions": "creatorContentType"})
+        minutes = {str(r[0]).replace("_", "").lower(): float(r[1]) for r in got.get("rows") or []}
+        out["watched"] = round((minutes.get("videoondemand", 0) + minutes.get("livestream", 0)) / 60, 1)
+    except (ChannelError, ValueError, TypeError, IndexError) as exc:
+        print(f"[YouTube] izlenme süresi okunamadı: {exc}")
+    return out
 
 
 def comments(count: int = 15) -> list[dict]:

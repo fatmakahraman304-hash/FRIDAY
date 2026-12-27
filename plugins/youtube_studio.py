@@ -22,20 +22,22 @@ PLUGIN = {
         "cover, writes title/description/tags, uploads, follows views and comments. Use for 'YouTube videosu yap', 'çizgi film yap', 'Shorts yap', 'her gün video yükle', 'kanalım nasıl gidiyor'. "
         "NOT for playing or searching YouTube (youtube_video), not for one free animation without a channel (video_studio). "
         "action: create (topic, format, shorts, kids, seconds) | upload (the last film, or `video` = part of its title; privacy) | daily (topic = the channel's theme, time, format, shorts, kids, privacy: "
-        "a new film made and uploaded every day by itself) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | stats | comments | reply (comment = its number in the list, text = "
+        "a new film made and uploaded every day, or on `days`, by itself; ask=true: made but uploaded only after the user's yes) | series (topic = the wish: invents an original children's series whose friends stay the same; every cocuk_dizi episode then uses it) | resume (goes on with a film that stopped because the day's voice allowance was used up) | daily_off | ideas (topic: a week of ideas; the daily film uses them) | stats | comments | reply (comment = its number in the list, text = "
         "exactly what the user wants to say) | privacy (video, privacy) | templates | list | show | folder | status | stop | connect (signs in to the channel) | disconnect. "
         "Whether films are made for children is the user's legal statement to YouTube: pass kids only when they said it."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "create | upload | daily | daily_off | ideas | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
+            "action": {"type": "STRING", "description": "create | upload | daily | daily_off | series | resume | ideas | stats | comments | reply | privacy | templates | list | show | folder | status | stop | connect | disconnect"},
             "topic": {"type": "STRING", "description": "create: what the film is about, in the user's words. daily / ideas: the channel's theme"},
-            "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon"},
+            "format": {"type": "STRING", "description": "cizgi_film | anlatim | liste | bilmece | belgesel | motivasyon | cocuk_dizi (children's series episode) | cocuk_ogren (learning game for small children)"},
+            "days": {"type": "STRING", "description": "daily: weekdays as the user said them ('pazartesi, çarşamba, cuma'); empty = every day"},
+            "ask": {"type": "BOOLEAN", "description": "daily: true = ask the user before each upload"},
             "series": {"type": "STRING", "description": "characters and tone that stay the same in every film, if the user described them"},
             "shorts": {"type": "BOOLEAN", "description": "true: upright Short (under a minute); false: wide film"},
             "kids": {"type": "BOOLEAN", "description": "made for children? only as the user said it; leave out when unknown"},
-            "seconds": {"type": "NUMBER", "description": "length, 20-300"},
+            "seconds": {"type": "NUMBER", "description": "length, 20-480"},
             "language": {"type": "STRING", "description": "language of the film (default Türkçe)"},
             "time": {"type": "STRING", "description": "daily: time of day, HH:MM"},
             "privacy": {"type": "STRING", "description": "public | unlisted | private; daily and upload: public when the user did not say otherwise"},
@@ -48,7 +50,7 @@ PLUGIN = {
     },
 }
 _NAMES = {"çizgi film": "cizgi_film", "cartoon": "cizgi_film", "anlatım": "anlatim", "explainer": "anlatim", "ilk 5": "liste", "list": "liste", "bilgi yarışması": "bilmece", "quiz": "bilmece",
-          "documentary": "belgesel", "hikaye": "motivasyon", "hikâye": "motivasyon"}
+          "documentary": "belgesel", "çocuk dizisi": "cocuk_dizi", "oyunla öğrenme": "cocuk_ogren", "hikaye": "motivasyon", "hikâye": "motivasyon"}
 _job = {"state": "idle", "note": "", "stage": ""}
 _mu = threading.Lock()
 _stop = threading.Event()
@@ -65,7 +67,8 @@ def _book() -> dict:
     from core import statefile as sf
     return sf.read(_path(), {}, {"films": [{"folder": sf.Must(""), "title": sf.Must(""), "description": "", "tags": [""], "category": "24", "format": "", "tall": False, "kids": False, "realistic": False,
                                             "at": 0.0, "id": "", "privacy": "", "sent": 0.0, "views": 0}],
-                                 "ideas": [""], "theme": "", "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
+                                 "series": {"name": "", "world": "", "values": "", "cast": [{"id": sf.Must(""), "name": "", "kind": "fox", "color": "", "size": 1.0, "nature": ""}]},
+                                 "waiting": {"args": sf.Maybe({}), "script": sf.Maybe({})}, "ideas": [""], "theme": "", "last_day": "", "seen": {"at": 0.0, "views": 0, "subscribers": 0}})
 
 
 def _change(fn) -> dict:
@@ -153,14 +156,22 @@ def _learned() -> str:
     return "; ".join(f"'{f['title']}' ({f['views']} views)" for f in rows)
 
 
-def _make(player, a: dict) -> dict:
+def _make(player, a: dict, script: dict | None = None) -> dict:
     from core import youtube_film as yf
-    past = [f["title"] for f in _book()["films"]]
-    got = yf.make(a["topic"], a["format"], tall=a["shorts"], seconds=a["seconds"], kids=a["kids"], language=a["language"], series=a["series"], past=past, learned=_learned(),
-                  stage=lambda t: _card(player, t), say=lambda t: _log(player, t), stop=_stop)
+    book = _book()
+    past = [f["title"] for f in book["films"]]
+    own = book["series"] if a["format"] == "cocuk_dizi" and book["series"]["name"] and not a["series"] else None
+    keep = lambda s: _change(lambda b: b.update(waiting={"args": a, "script": s}))                                    # noqa: E731
+    try:
+        got = yf.make(a["topic"], a["format"], tall=a["shorts"], seconds=a["seconds"], kids=a["kids"], language=a["language"], series=yf.series_text(own) if own else a["series"],
+                      cast=own["cast"] if own else None, script=script, keep=keep, past=past, learned=_learned(),
+                      stage=lambda t: _card(player, t), say=lambda t: _log(player, t), stop=_stop)
+    except yf.FilmError:                                               # only a missing voice comes back by itself tomorrow
+        _change(lambda b: b.update(waiting={"args": {}, "script": {}}))
+        raise
     film = {k: got[k] for k in ("folder", "title", "description", "tags", "category", "format", "tall", "kids", "realistic")}
     film.update(at=time.time(), id="", privacy="", sent=0.0, views=0)
-    _change(lambda book: book["films"].append(film))
+    _change(lambda book: (book["films"].append(film), book.update(waiting={"args": {}, "script": {}})))
     return film
 
 
@@ -245,11 +256,22 @@ def daily(options: dict, player=None, speak=None) -> str:
         if not yc.connected():
             raise yc.ChannelError("Günlük video yapılmadı: YouTube kanalı bağlı değil")
         a = _args(options)
+
+        def _out(film):
+            if options.get("ask") is True:
+                _show(player, film)
+                return f"Bugünün videosu '{film['title']}' hazır, ekranda; henüz yüklemedim. Yükleyeyim mi diye sor"
+            return "Bugünün videosu: " + _send(player, film, a["privacy"])
         waiting = next((f for f in _book()["films"][-3:] if f["sent"] and not f["id"]), None)
         if waiting:                                                    # yesterday's end was not seen: look before anything else
             found = yc.on_channel(waiting["title"], waiting["sent"])
             if found:
                 _mark(waiting["folder"], id=found)
+        left = _book()["waiting"]
+        if left.get("script") and left.get("args"):                            # yesterday's script had no voice left: it comes first
+            film = _make(player, _args(left["args"]), left["script"])
+            _change(lambda b: b.update(last_day=today))
+            return _out(film)
         try:
             _follow()
         except yc.ChannelError as exc:
@@ -262,7 +284,7 @@ def daily(options: dict, player=None, speak=None) -> str:
         rows = _book()["ideas"]
         film = _make(player, {**a, "topic": f"{rows[0]} (channel theme: {a['topic']})" if rows else a["topic"]})
         _change(lambda b: b.update(last_day=today, ideas=b["ideas"][1:]))
-        return "Bugünün videosu: " + _send(player, film, a["privacy"])
+        return _out(film)
     if not _begin(work, player, speak, "youtube-daily"):
         raise RuntimeError("başka bir YouTube işi sürüyor")
     return "Bugünün YouTube videosu yapılıyor."
@@ -293,8 +315,9 @@ def _args(p: dict) -> dict:
     except (TypeError, ValueError):
         seconds = 0.0
     privacy = str(p.get("privacy") or "public").strip().lower()
-    return {"topic": " ".join(str(p.get("topic") or "").split())[:600], "format": fmt if fmt in yf.FORMATS else "cizgi_film", "series": " ".join(str(p.get("series") or "").split())[:600],
-            "shorts": p.get("shorts") is True, "kids": p.get("kids") is True, "seconds": seconds, "language": " ".join(str(p.get("language") or "Türkçe").split())[:30],
+    fmt = fmt if fmt in yf.FORMATS else "cizgi_film"
+    return {"topic": " ".join(str(p.get("topic") or "").split())[:600], "format": fmt, "series": " ".join(str(p.get("series") or "").split())[:600],
+            "shorts": p.get("shorts") is True, "kids": p.get("kids") is True or bool(yf.FORMATS[fmt].get("kids")), "seconds": seconds, "language": " ".join(str(p.get("language") or "Türkçe").split())[:30],
             "privacy": privacy if privacy in ("public", "unlisted", "private") else "public"}
 
 
@@ -390,6 +413,35 @@ def _run(p: dict, player, speak) -> str:
             return missing
         _begin(work, player, speak, "youtube-film")
         return f"[STARTED] {yf.FORMATS[a['format']]['name']} hazırlanıyor: senaryo, ses, müzik, çizim. Bitince ekranda oynayacak; henüz hiçbir şey yüklenmedi."
+    if action == "series":
+        s = yf.new_series(a["topic"])
+
+        def go():
+            _change(lambda b: b.update(series=s, ideas=[]))
+            return f"'{s['name']}' dizisi kaydedildi; bundan sonraki çocuk dizisi bölümleri bu karakterlerle olacak."
+        text = f"{s['name']}\n{s['world']}\n{s['values']}\n\n" + "\n".join(f"{c['name']} ({c['kind']}): {c['nature']}" for c in s["cast"])
+        old = _book()["series"]["name"]
+        if old:
+            return confirm.request("youtube-series", f"'{old}' dizisinin yerine '{s['name']}' geçsin mi?", text, go)
+        if player and hasattr(player, "show_content"):
+            player.show_content("ÇOCUK DİZİSİ", text)
+        return go() + "\n" + text
+    if action == "resume":
+        left = _book()["waiting"]
+        if not left.get("script") or not left.get("args"):
+            return "Yarım kalan bir video yok."
+        if _job["state"] == "running":
+            return busy
+        missing = _engine_first(player, speak, None)
+        if missing:
+            return missing
+
+        def work():
+            film = _make(player, _args(left["args"]), left["script"])
+            _show(player, film)
+            return f"Yarım kalan '{film['title']}' tamamlandı, ekranda oynuyor; henüz yüklemedim"
+        _begin(work, player, speak, "youtube-film")
+        return "[STARTED] Yarım kalan videoya devam ediyorum; söylenmiş cümleler yeniden seslendirilmeyecek."
     if action == "ideas":
         theme = a["topic"] or _book()["theme"]
         if not theme:
@@ -463,8 +515,11 @@ def _run(p: dict, player, speak) -> str:
         from core.routines import rules
         try:
             at = rules.hhmm(p.get("time") or "18:00")
+            days = rules.parse_days(p.get("days"))
         except ValueError:
-            return "Saati anlayamadım; örneğin 18:00."
+            return "Saati ya da günleri anlayamadım; örneğin 'pazartesi, çarşamba, cuma 18:00'."
+        when = "her gün" if len(days) == 7 else ", ".join(("pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar")[d - 1] for d in days)
+        asks = p.get("ask") is True
         question = _kids_question(p, a)
         if question:
             return question
@@ -473,17 +528,17 @@ def _run(p: dict, player, speak) -> str:
             return missing
 
         def go():
-            trigger = {"type": "time", "rule": {"type": "weekly", "time": at, "days": list(range(1, 8))}}
-            options = {**a, "agreed": True}
+            trigger = {"type": "time", "rule": {"type": "weekly", "time": at, "days": days}}
+            options = {**a, "agreed": True, "ask": asks}
             old = eng.find_builtin("youtube_daily")
             if old:
                 eng.update(old["id"], enabled=True, trigger=trigger, options=options)
             else:
                 eng.add(name="Günlük YouTube videosu", kind="builtin", builtin="youtube_daily", trigger=trigger, options=options, quiet=False)
-            return f"Kuruldu: her gün {at}'de yeni bir video yapıp yükleyeceğim. Bilgisayar ve FRIDAY açık olmalı; o saatte kapalıysa aynı gün açılınca yaparım."
-        return confirm.request("youtube-daily", f"Her gün {at}'de YouTube'a kendiliğinden video yüklensin mi?",
+            return f"Kuruldu: {when} {at}'de yeni bir video yapıp " + ("sana göstereceğim, yüklemeden önce soracağım." if asks else "yükleyeceğim.") + " Bilgisayar ve FRIDAY açık olmalı; o saatte kapalıysa aynı gün açılınca yaparım."
+        return confirm.request("youtube-daily", f"YouTube videosu {when} {at}'de kendiliğinden " + ("hazırlansın mı?" if asks else "yapılıp yüklensin mi?"),
                                f"Kanal: {yc.channel_name()}\nKonu: {a['topic'][:200]}\nTür: {yf.FORMATS[a['format']]['name']}{' (Shorts)' if a['shorts'] else ''}\nGörünürlük: {yc.PRIVACY[a['privacy']]}\n"
-                               f"Çocuklara özel: {'evet' if a['kids'] else 'hayır'}\nOnaylarsan videolar sana tek tek sorulmadan yayımlanır. 'Günlük videoyu kapat' deyince durur.", go)
+                               f"Çocuklara özel: {'evet' if a['kids'] else 'hayır'}\n" + ("Her yüklemeden önce sana sorulur." if asks else "Onaylarsan videolar sana tek tek sorulmadan yayımlanır.") + " 'Günlük videoyu kapat' deyince durur.", go)
     if action == "stats":
         now, before = _follow()
         rows = now["videos"]
@@ -496,6 +551,9 @@ def _run(p: dict, player, speak) -> str:
         if rows:
             best = max(rows, key=lambda v: v["views"])
             said += f" Son videolar içinde en çok izlenen '{best['title']}', {best['views']} izlenme."
+        g = yc.goal()
+        said += f" Reklam gelirine başvuru sınırı: {g['subscribers']} abone ve uzun videolarda {g['hours']} saat izlenme (ya da 90 günde {g['shorts'] // 1_000_000} milyon Shorts izlenmesi)."
+        said += f" Son bir yılda uzun videolar yaklaşık {g['watched']:g} saat izlendi." if g["watched"] is not None else " İzlenme süresini okuyamadım; Google projesinde YouTube Analytics API açık olmalı."
         return said
     if action == "comments":
         rows = yc.comments()

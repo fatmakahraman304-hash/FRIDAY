@@ -555,7 +555,7 @@ def _youtube_channel(tmp):
     with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(confirm, "request", yes), patch.object(desktop, "_engine", eng), patch.object(vs, "engine_ready", lambda *_a: True), \
             patch.object(vs, "node_exe", lambda: "node"), patch.object(yc, "connected", lambda: on[0]), patch.object(yc, "channel_name", lambda: "Deneme"), patch.object(yc, "has_client", lambda: True), \
             patch.object(yc, "upload", lambda _p, **k: sent.append(k) or "V"), patch.object(yc, "state", lambda _v: {"privacy": sent[-1]["privacy"], "upload": "uploaded", "why": ""}), \
-            patch.object(yc, "stats", lambda *_a: now), patch.object(yc, "comments", lambda *_a: [{"id": "c", "who": "Ali", "text": "Güzel", "video": "V", "answers": 0}]), \
+            patch.object(yc, "stats", lambda *_a: now), patch.object(yc, "goal", lambda *_a: {"subscribers": 1000, "hours": 4000, "shorts": 10_000_000, "watched": 12.5}), patch.object(yc, "comments", lambda *_a: [{"id": "c", "who": "Ali", "text": "Güzel", "video": "V", "answers": 0}]), \
             patch.object(yc, "reply", lambda c, t: sent.append({"reply": (c, t)}) or "r"), patch.object(yc, "set_privacy", lambda _v, p: p), patch.object(yc, "sign_in", lambda *_a: "Deneme"), \
             patch.object(yc, "forget", lambda: on.__setitem__(0, False)):
         use("youtube_studio", {"action": "connect"}, scr)
@@ -577,3 +577,50 @@ def _youtube_channel(tmp):
         use("youtube_studio", {"action": "disconnect"}, scr)
         need("bağlı değil" in use("youtube_studio", {"action": "status"}, scr), "bağlantı kesilmedi")
     return True, "onayla yükledi, bağlantıyı söyledi; izlenme, yorum, cevap, görünürlük; günlük video kuruldu ve kapandı"
+
+
+@trial("youtube_kids", "sahte model, ses ve video motoru")
+def _youtube_kids(tmp):
+    """A children's series keeps its friends; an episode the voice ran out on is finished later without a new script."""
+    import numpy as np
+    from core import video_studio as vs, youtube_film as yf, youtube_sound as snd
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    asked, spoken, quota, films = [], [], [4], []
+
+    def model(prompt):
+        asked.append(prompt)
+        if prompt.startswith("Invent"):
+            return {"name": "Fenerli Tepe", "world": "Rüzgârlı bir tepe.", "values": "Paylaşmak.", "cast": [
+                {"id": "pofi", "name": "Pofi", "kind": "owl", "color": "#7f6bb0", "nature": "Meraklı, karanlıktan korkar."}, {"id": "cik", "name": "Cik", "kind": "penguin", "nature": "Cesur, sabırsız."}]}
+        if prompt.startswith("You check"):
+            return {"faults": []}
+        got = _film_script(prompt)
+        for s in got["scenes"]:
+            s["actors"] = [{"id": "pofi", "x": 0.3}, {"id": "cik", "x": 0.7}]
+            s["lines"] = [{"who": w, "text": f"{len(asked)} {s['place']} {w} bugün feneri bulmak için hep birlikte yola çıktık"} for w in ("pofi", "cik")]
+        return got
+
+    def say(text, _who, *_a):
+        if len(spoken) >= quota[0]:
+            raise snd.SoundError("Gemini'nin bugünkü ses hakkı doldu")
+        spoken.append(text)
+        return (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)
+
+    def render(_e, _s, film, out, **_k):
+        films.append(film)
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), patch.object(snd, "say_gemini", say), \
+            patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), patch.object(vs, "engine_ready", lambda *_a: True), patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render):
+        need("Fenerli Tepe" in use("youtube_studio", {"action": "series", "topic": "fener"}, Screen()), "dizi kurulmadı")
+        use("youtube_studio", {"action": "create", "topic": "kayıp fener", "format": "cocuk_dizi", "seconds": 180}, Screen())
+        need(over() and "ses hakkı" in ys._job["note"], f"ses bitince söylemedi: {ys._job}")
+        need("PART 2 OF 2" in " ".join(asked), "uzun bölüm parça parça yazılmadı")
+        scripts, quota[0] = len(asked), 999
+        use("youtube_studio", {"action": "resume"}, Screen())
+        need(over() and ys._job["state"] == "done" and len(asked) == scripts and len(spoken) == len(set(spoken)), f"kaldığı yerden sürmedi: {ys._job}")
+        need({a["kind"] for s in films[0]["scenes"] for a in s["actors"]} == {"owl", "penguin"} and films[0]["kids"] is True, "dizinin karakterleri değişti")
+        need("yok" in use("youtube_studio", {"action": "resume"}, Screen()), "biten video yarım sanıldı")
+    return True, "dizi kuruldu, bölüm iki parçada yazıldı; ses bitince bekledi, sonra aynı senaryoyla tamamlandı"

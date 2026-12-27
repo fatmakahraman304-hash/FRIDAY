@@ -236,7 +236,7 @@ class Channel(WithChannel):
 
         def browser(url):
             q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
-            self.assertEqual((q["code_challenge_method"], q["scope"]), ("S256", yc.SCOPE))
+            self.assertEqual((q["code_challenge_method"], q["scope"]), ("S256", f"{yc.SCOPE} {yc.WATCHED}"))
 
             def go():
                 try:
@@ -291,6 +291,23 @@ class Tool(WithChannel):
         self.assertEqual(ys._book()["ideas"], ["Tilki yüzer"])
         self.assertIn("zaten", ys.daily(opts))                    # once a day
         self.assertEqual(self.google.films, ["Tilki uçar"])
+
+    def test_asked_first_the_film_stays_here(self):
+        opts = {"topic": "tilki", "format": "cocuk_dizi", "privacy": "public", "agreed": True, "ask": True}
+        said = []
+        with mock.patch.object(yf, "ideas", lambda *_a, **_k: []), mock.patch.object(ys, "_make", lambda _p, a: self.film(title="Bölüm")):
+            ys.daily(opts, None, said.append)
+            end = time.monotonic() + 10
+            while ys._job["state"] == "running" and time.monotonic() < end:
+                threading.Event().wait(0.02)
+        self.assertIn("henüz yüklemedim", said[0])
+        self.assertEqual(self.google.films, [])
+
+    def test_the_way_to_the_money(self):
+        self.google.request = lambda *_a, **_k: Reply(200, {"rows": [["VIDEO_ON_DEMAND", 1200], ["SHORTS", 99999]]})
+        self.assertEqual((yc.goal("2027-01-31")["hours"], yc.goal("2027-02-01")["hours"], yc.goal()["watched"]), (4000, 8000, 20.0))
+        self.google.request = lambda *_a, **_k: Reply(403, {"error": {}})
+        self.assertIsNone(yc.goal()["watched"])
 
     def test_the_day_waits_for_the_computer_but_not_for_the_voice(self):
         from core.routines import engine as en
