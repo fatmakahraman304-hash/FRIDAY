@@ -59,6 +59,7 @@ class Case(unittest.TestCase):
 
         def moved():
             what, on = d.hands.did[-1]
+            d.mouse[0] += 150 if what == "click" else 0           # a hand that clicks moves the pointer
             role, was = d.values.get(on, ("", ""))
             if what == "click":
                 d.at[0], d.all[0] = on, False

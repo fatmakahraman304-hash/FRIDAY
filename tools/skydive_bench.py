@@ -50,11 +50,15 @@ def soak(seconds: float, own: bool) -> int:
 
     import psutil
 
-    from core import skydive, skydive_exam
+    from core import screenview, skydive, skydive_exam
     page = skydive_exam.Page(own_profile=own)
     print(page.open() or "sayfa açık")
-    time.sleep(2)
-    s = skydive.Session(brain=skydive_exam.reader(), recipes=None, rules=[], keep=False, log=lambda _t: None).open()
+    ready = time.monotonic() + 20                                # a cold Chrome shows its window before the page's controls
+    while time.monotonic() < ready and not any(e.name == "Proje adı" for e in screenview.look().elements):
+        time.sleep(0.3)
+    print("önde:", screenview._foreground()[:2])
+    said: list = []
+    s = skydive.Session(brain=skydive_exam.reader(), recipes=None, rules=[], keep=False, log=lambda _t: None, show=lambda n, d, _w: said.append(d.get("text")) if n in ("state", "answer") else None).open()
     jobs = [("Proje adına Villa Deneme yaz", lambda p: p.get("ad") == "Villa Deneme"), ("Kat sayısını 3 yap", lambda p: p.get("kat") == "3"),
             ("Yaptığını geri al", lambda p: p.get("kat") != "3"), ("Cepheyi ahşap yap", lambda p: p.get("cephe") == "ahsap"), ("Önizle'ye tıkla", lambda p: "onizle" in p.get("clicks", ()))]
     me, took, wrong, marks, n = psutil.Process(), [], [], [], 0
@@ -69,7 +73,8 @@ def soak(seconds: float, own: bool) -> int:
                 time.sleep(0.03)
             took.append(time.monotonic() - at)
             if took[-1] >= 15:
-                wrong.append(f"{n}. {words}")
+                wrong.append(f"{n}. {words}: {[t for t in said if t][-3:]}")
+            said.clear()
             if n % 10 == 0:
                 marks.append((me.memory_info().rss / 1e6, threading.active_count()))
             time.sleep(0.3)

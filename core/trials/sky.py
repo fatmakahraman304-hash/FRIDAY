@@ -451,6 +451,14 @@ def _live(tmp):
     need([(e.name, e.center) for e in got.elements] == [("Başla", (80, 120))], "resimden okunan yazı listeye girmedi")
     with patch.object(skydive, "_save", lambda **k: need(k == {"fps": 12}, str(k))):
         need("12 kare" in use("skydive", {"action": "eyes", "value": "12"}), "kare hızı ayarlanmadı")
+    kept: dict = {}
+    from core import brains
+    with patch.object(skydive, "_save", kept.update), patch.object(brains, "connected", lambda _s: True):
+        need("yalnız ödemeyi" in use("skydive", {"action": "approval", "value": "off"}) and "dışarı çıkmaz" in use("skydive", {"action": "brain", "value": "local"}), "ayarlar kalmadı")
+        need(kept == {"asks": False, "brain": "local"}, str(kept))
+    with patch.object(brains, "connected", lambda _s: False):
+        need("Ollama modeli seçili değil" in use("skydive", {"action": "brain", "value": "local"}), "bağlı olmayan yerel modele geçti")
+    need("Skydive kapalı" in use("skydive", {"action": "undo"}), "kapalıyken geri aldığını söyledi")
     return True, "pencereleri, hareketi ve yüzdeyi gördü; beklerken modele sormadı; kopan hatta işi sakladı ve sürdürdü"
 
 

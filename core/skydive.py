@@ -1351,9 +1351,16 @@ class Session:
         p._remember_mouse()
         restore = p._start_fluid()
 
+        def act(fn, *args):
+            try:
+                return p._act(fn, *args)
+            finally:
+                p._remember_mouse()                       # her own hand is not the user's
+
         def choose(el, text):
             p._chosen_in = self.read()
             p._choose(0, "select", {"text": text}, el, el.label, "")
+            p._remember_mouse()
 
         def changed(old):
             if p.settle == p._fluid_settle:
@@ -1361,7 +1368,7 @@ class Session:
             return getattr(self.read(), "digest", "") != getattr(old, "digest", "") or (p._stream_ok() and p.stream.changed_since(p._acted_at - 0.05))
         self.words = ["yaptığını geri al"]
         try:
-            done, left = skydive_undo.back(records, read=self.read, act=p._act, hands=p.hands, choose=choose, front=self.front, check=p._check, changed=changed)
+            done, left = skydive_undo.back(records, read=self.read, act=act, hands=p.hands, choose=choose, front=self.front, check=p._check, changed=changed)
         except (_Turn, sa.Stopped):
             self._status("listening", "Geri almayı yarıda bıraktım")
             return
