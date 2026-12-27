@@ -31,20 +31,30 @@ import time
 
 THUMB = (160, 90)
 FPS = 10
+REST_AFTER = 4.0      # seconds without a question after which it looks only now and then
+REST = 0.5
 CHANGE = 2.5          # mean grey-level difference (0..255) that counts as "moved"
 
 
 def default_grab():
     import numpy as np
-    from PIL import Image
     from core import screenview
     mon = screenview.monitor_rect()
     with screenview._mss() as sct:
         shot = sct.grab({"left": mon["left"], "top": mon["top"],
                          "width": mon["width"], "height": mon["height"]})
-    img = Image.frombytes("RGB", shot.size, shot.rgb).convert("L")
-    img = img.reduce(max(1, img.width // (THUMB[0] * 2))).resize(THUMB)
-    return np.asarray(img, dtype=np.int16)
+    return thumbnail(np.frombuffer(shot.raw, np.uint8).reshape(shot.height, shot.width, 4))
+
+
+def thumbnail(bgra):
+    """Grey, 160×90. Every fourth dot or so is looked at: turning the whole screen into RGB first took ten times as long, twenty
+    times a second, and held up FRIDAY's window and the hands themselves."""
+    import numpy as np
+    from PIL import Image
+    step = max(1, bgra.shape[1] // (THUMB[0] * 4))
+    a = bgra[::step, ::step, :3].astype(np.uint16)
+    grey = ((a[..., 0] * 29 + a[..., 1] * 150 + a[..., 2] * 77) >> 8).astype(np.uint8)
+    return np.asarray(Image.fromarray(grey).resize(THUMB, Image.Resampling.BOX), dtype=np.int16)
 
 
 def _spots(a, b) -> int:
@@ -84,6 +94,7 @@ class ScreenStream:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._cv = threading.Condition()
+        self._asked = time.monotonic()          # when somebody last wanted to know: nobody looks, nobody hurries
 
     # ── life ──
     def start(self) -> "ScreenStream":
@@ -95,6 +106,8 @@ class ScreenStream:
 
     def stop(self) -> None:
         self._stop.set()
+        with self._cv:
+            self._cv.notify_all()
         t = self._thread
         if t is not None and t is not threading.current_thread():
             t.join(timeout=1.0)
@@ -124,14 +137,32 @@ class ScreenStream:
                 self._prev = cur
                 self.frames += 1
                 self._cv.notify_all()
-            self._stop.wait(max(0.0, self.period - (time.monotonic() - t0)))
+            with self._cv:
+                if t0 - self._asked < REST_AFTER:
+                    left = self.period - (time.monotonic() - t0)
+                    rest = False
+                else:
+                    left, rest = REST, True
+                if rest and not self._stop.is_set():
+                    self._cv.wait(left)                    # a question wakes it at once
+            if not rest:
+                self._stop.wait(max(0.0, left))
+
+    def _ask(self) -> None:
+        with self._cv:
+            idle = time.monotonic() - self._asked >= REST_AFTER
+            self._asked = time.monotonic()
+            if idle:
+                self._cv.notify_all()
 
     # ── questions ──
     def changed_since(self, t: float) -> bool:
+        self._ask()
         return self.changed_at > t
 
     def _wait_frames(self, n: int, timeout: float) -> None:
         end = time.monotonic() + timeout
+        self._ask()
         with self._cv:
             target = self.frames + n
             while self.frames < target and not self.failed:

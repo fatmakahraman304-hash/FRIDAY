@@ -173,6 +173,7 @@ class EarthPanel(QWidget):
             page.featurePermissionRequested.connect(lambda origin, feature: page.setFeaturePermission(
                 origin, feature, QWebEnginePage.PermissionPolicy.PermissionDeniedByUser))
             self.view.setPage(page)
+            page.renderProcessTerminated.connect(self._globe_died)
             self.view.loadFinished.connect(self._ready)
             layout.addWidget(self.view, 1)
             self.view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
@@ -186,6 +187,22 @@ class EarthPanel(QWidget):
             self._say(NO_GLOBE)
         if self.view is None:
             layout.addStretch(1)
+
+    def _globe_died(self, _how=None, _code=0):
+        """The globe's own process ended (a tired graphics card). FRIDAY goes on; the globe comes back by itself, twice."""
+        self._loaded = False
+        self._deaths = getattr(self, "_deaths", 0) + 1
+        for state in self._layers.values():
+            state.update(busy=False, due=0.0)
+        if self._deaths > 2:
+            self._say("3D dünya ekran kartını zorluyor, kapattım. “Düz harita” çalışır.")
+            return
+        self._say("Dünya yeniden açılıyor…")
+        QTimer.singleShot(800, self._again)
+
+    def _again(self):
+        if self.view is not None and not self._loaded:
+            self.view.load(QUrl.fromLocalFile(str(EARTH_ROOT / "index.html")))
 
     # ── parts ──
     def _button(self, label, run, kind="dim"):

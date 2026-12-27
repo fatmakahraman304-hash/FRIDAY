@@ -146,7 +146,8 @@ class Row(QWidget):
                 inner.addWidget(pic)
         words = label(item["text"], 16, wrap=True)
         words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        words.setVisible(bool(item["text"]))
+        if not item["text"]:                                 # (shown before it has a parent it would be a window for a moment)
+            words.hide()
         inner.addWidget(words)
         widest = max((QFontMetrics(words.font()).horizontalAdvance(x) for x in item["text"].splitlines()), default=10)
         self.widest = max(widest + 36, 352 if item.get("files") else 0)
@@ -678,7 +679,7 @@ class CodeChatView(QWidget):
         self.temp_btn.setStyleSheet(self.temp_btn.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
         self.temp_btn.toggled.connect(self._set_temporary)
         bar.addWidget(self.temp_btn)
-        self.changes_btn = button("", "quiet", 13, 30)
+        self.changes_btn = button("değişiklik", "quiet", 13, 30)        # with words from the start: an empty one gets no room beside them
         self.changes_btn.clicked.connect(lambda: self.panel.setVisible(self.panel.isHidden()))
         bar.addWidget(self.changes_btn)
         self.reveal_btn = glyph_button("folder", "Proje klasörünü aç", 30)

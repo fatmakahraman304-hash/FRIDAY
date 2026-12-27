@@ -1619,7 +1619,7 @@ def _digest_pixels() -> str:
         # second screen has to be able to settle too.
         with _mss() as sct:
             shot = sct.grab(sct.monitors[0])
-        image = PIL.Image.frombytes("RGB", shot.size, shot.rgb).convert("L")
+        image = PIL.Image.frombytes("RGB", shot.size, bytes(shot.raw), "raw", "BGRX").convert("L")
         image = image.resize((48, 48), PIL.Image.BILINEAR)
         coarse = bytes((p >> 4) for p in image.tobytes())
         return hashlib.blake2b(coarse, digest_size=12).hexdigest()
@@ -1732,7 +1732,7 @@ def capture(monitor: Optional[dict] = None) -> tuple[Any, dict, float]:
     with _mss() as sct:
         shot = sct.grab({"left": monitor["left"], "top": monitor["top"],
                          "width": monitor["width"], "height": monitor["height"]})
-    image = PIL.Image.frombytes("RGB", shot.size, shot.rgb)
+    image = PIL.Image.frombytes("RGB", shot.size, bytes(shot.raw), "raw", "BGRX")
     px = (image.width / float(monitor["width"])) if monitor["width"] else 1.0
     return image, monitor, (px if px > 0 else 1.0)
 
