@@ -172,6 +172,43 @@ class GlobeApart(unittest.TestCase):
         win.close()
 
 
+class OneWindow(unittest.TestCase):
+    def test_the_first_web_page_does_not_rebuild_the_window(self):
+        if sys.platform == "win32":
+            env = {"QT_QPA_PLATFORM": "windows"}
+        elif os.environ.get("DISPLAY"):
+            env = {"QT_QPA_PLATFORM": "xcb", "LIBGL_ALWAYS_SOFTWARE": "1"}
+        else:
+            self.skipTest("ekran yok")
+        script = """
+import sys, time
+from PyQt6.QtCore import QCoreApplication, Qt
+from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
+QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+import PyQt6.QtWebEngineWidgets as web
+app = QApplication(sys.argv)
+w = QMainWindow(); c = QWidget(); w.setCentralWidget(c); lay = QVBoxLayout(c)
+if sys.argv[1] == "ready":
+    from gui.window import _ready_for_web_pages
+    _ready_for_web_pages(c)
+w.resize(500, 300); w.show()
+def pump(s):
+    end = time.time() + s
+    while time.time() < end: app.processEvents(); time.sleep(.005)
+pump(1); before = int(w.winId())
+v = web.QWebEngineView(); lay.addWidget(v); v.setHtml("<p>x"); pump(2.5)
+print("AYNI" if int(w.winId()) == before else "BASKA", flush=True)
+import os; os._exit(0)
+"""
+        env = {**os.environ, **env, "QTWEBENGINE_DISABLE_SANDBOX": "1", "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu", "PYTHONPATH": str(ROOT)}
+        def run(how):
+            return subprocess.run([sys.executable, "-c", script, how], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        if os.environ.get("GITHUB_ACTIONS"):                # said in the run, so that it is known whether the dot is still needed
+            print(f"::notice::pencere, hazırlıksız: {run('plain').stdout.strip()}", file=sys.__stdout__, flush=True)
+        got = run("ready")
+        self.assertIn("AYNI", got.stdout, got.stderr[-800:])
+
+
 class Lighter(unittest.TestCase):
     def test_the_small_picture_of_the_screen(self):
         import numpy as np

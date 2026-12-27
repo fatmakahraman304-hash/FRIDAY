@@ -82,6 +82,25 @@ from gui.widgets import (CommandFrame, DataRow, DockBar, HeaderBar,
                          StateChip, StatusStrip, TaskRow)
 
 
+def _ready_for_web_pages(parent: QWidget) -> None:
+    """The first web page (Holo Masa, the code page, a preview) is drawn by the graphics card, and Qt can only do that in a window made for it:
+    it took FRIDAY's window away and built it anew, which looked like FRIDAY closing (27.12.2026). One dot of that kind, there
+    from the beginning, makes the window the right one at once."""
+    if QApplication.platformName() not in ("windows", "xcb", "wayland", "cocoa") or os.environ.get("FRIDAY_NO_RHI") == "1":
+        return
+    from core import boot_watch
+    if boot_watch.SAFE:                                    # she died twice while opening: without the graphics card this time
+        return
+    try:
+        from PyQt6.QtWidgets import QRhiWidget
+        dot = QRhiWidget(parent)
+        dot.setFixedSize(1, 1)
+        dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        dot.lower()
+    except Exception as exc:                               # an older Qt: the window is rebuilt once, as before
+        _swallowed(exc)
+
+
 class MainWindow(QMainWindow):
     _DOCK_H = 80          # height of the row of buttons at the bottom
     _CARD_GAP = 22        # space between floating cards and the window edge
@@ -195,6 +214,7 @@ class MainWindow(QMainWindow):
         # The centre takes the whole width. Conversation and systems are plates that float beside it,
         # an open page stands on a plate of its own at the right with the core small at its left, and
         # the buttons float at the bottom. _fit_side_columns puts everything in its place.
+        _ready_for_web_pages(central)
         body = QHBoxLayout()
         self._body_lay = body
         body.setContentsMargins(18, 0, 18, self._DOCK_H + 28)
