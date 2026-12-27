@@ -432,7 +432,7 @@ def _code_bench(tmp):
     proj = (tmp / "metraj").resolve()
     proj.mkdir()
     (proj / "alan.py").write_text("def alan(a, b):\n    return a * b\n", encoding="utf-8")
-    (proj / "ana.py").write_text("from alan import alan\nprint("sonuc", alan(6, 7))\n", encoding="utf-8")
+    (proj / "ana.py").write_text("from alan import alan\nprint('sonuc', alan(6, 7))\n", encoding="utf-8")
     said, ended = [], []
     shells = pty.shells()
     need(shells, "bilgisayarda kabuk bulunamadı")
