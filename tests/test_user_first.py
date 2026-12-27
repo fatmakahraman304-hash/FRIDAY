@@ -112,6 +112,20 @@ class RecordsDoNotCrowdOutThePerson(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "node not installed")
+class PhoneKeepsItsWord(unittest.TestCase):
+    def test_what_was_changed_and_taken_off_in_one_second_stays_off_and_what_is_put_back_stays(self):
+        page = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        part = page[page.index("  const CATS = "):page.index("  // lists with a tool of their own")]
+        js = ("let memory={notes:{fatura:{value:'açık',updated:'2026-12-27T10:00:00Z'}}};" + part +
+              "for(let i=0;i<3;i++)memory.notes.fatura={value:'önemli '+i,updated:laterThan(memory.notes.fatura)};"
+              "const cloud=JSON.parse(JSON.stringify(memory));forgetKey('notes','fatura');memory=mergeMemory(cloud,memory);const off=!('fatura' in memory.notes);"
+              "memory.notes.fatura={value:'yeniden',updated:newStamp('notes','fatura')};memory=mergeMemory(cloud,memory);"
+              "console.log(JSON.stringify([off,memory.notes.fatura&&memory.notes.fatura.value]))")
+        r = subprocess.run([NODE, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.stdout.strip(), '[true,"yeniden"]', r.stderr)
+
+
+@unittest.skipUnless(NODE, "node not installed")
 class PhoneSaysTheSame(unittest.TestCase):
     def test_same_answers(self):
         js = ("const p=require(process.argv[1]),m=JSON.parse(process.argv[2]),t=p.parseDay('2026-12-22'),now=new Date(2026,11,22,21,30),o=[];"
