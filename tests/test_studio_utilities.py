@@ -53,15 +53,6 @@ class UtilityTests(unittest.TestCase):
         self.assertIn("status=failed",plugin.run({"operation":"unknown","arguments":"{}"}))
         self.assertIn("status=done",plugin.run({"operation":"convert","arguments":'{"value":2,"source":"m","target":"cm"}'}))
 
-    def test_templates_are_explicit_drafts(self):
-        from core.studio_templates import FIELDS, draft
-        self.assertEqual(len(FIELDS),16)
-        for n in FIELDS:
-            item = draft(n)
-            self.assertEqual(item["tags"], f"mod-{n}")
-            self.assertTrue(item["body"])
-        self.assertIn("Malzemeler",draft(590)["body"])
-
     def test_project_schedule_budget_and_weighted_options(self):
         from core import studio_utilities as u
         result = u.task_schedule([{"id":"C","minutes":10,"depends":["A","B"]},

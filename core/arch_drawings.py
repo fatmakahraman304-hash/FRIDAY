@@ -27,7 +27,6 @@ model show the same building. Pure Python: no Blender, no AutoCAD needed.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.turkish import upper        # "Koridor" → "KORİDOR"; str.upper() writes "KORIDOR" on the sheet

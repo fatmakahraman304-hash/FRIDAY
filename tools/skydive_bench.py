@@ -69,7 +69,7 @@ def main() -> int:
 
     def session(show, say):
         extra = ({"brain": ollama(sys.argv[sys.argv.index("--ollama") + 1])} if "--ollama" in sys.argv else
-                 {} if "--model" in sys.argv else {"brain": skydive_exam.reader()})
+                 {} if "--model" in sys.argv else {"brain": skydive_exam.reader(), "writer": skydive_exam.echo})
         return skydive.Session(show=show, say=say, recipes=None, rules=[], log=lambda t: print("   ", t), **extra).open()
     page.state, start = {}, time.monotonic()
     page.close = lambda close=page.close: close()

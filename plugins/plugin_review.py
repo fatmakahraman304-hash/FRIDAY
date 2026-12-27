@@ -21,7 +21,6 @@ PLUGIN = {
         "Use when asked to review a plugin file before installing it. "
         "Do not use to install, approve, execute or change a plugin."
     ),
-    "tier": "extra",
     "parameters": {"type": "OBJECT", "properties": {
         "path": {"type": "STRING", "description": "Kullanıcının seçtiği .py dosyasının tam yerel yolu."}
     }, "required": ["path"]},

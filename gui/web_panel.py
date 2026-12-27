@@ -1,6 +1,6 @@
 """A live web page on the HUD — a site FRIDAY built or is building, open and usable.
 
-Unlike gui/prototype_panel.py (offline HTML, network blocked), this one loads a
+This one loads a
 real address (the web-design studio's local preview server, or any site), and
 that site needs its scripts and assets from the network to run at all.
 Qt thread only; FridayUI.show_web() hands the address over by signal.

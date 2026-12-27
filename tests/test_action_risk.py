@@ -4,7 +4,6 @@ Table: 60+ Turkish/English labels × every activating move × Tam Yetki on/off. 
 through without the owner's yes; harmless look-alikes ("Paylaş", "Sipariş geçmişi", "Kartvizit")
 must not be called money.
 """
-import threading
 import unittest
 from unittest import mock
 

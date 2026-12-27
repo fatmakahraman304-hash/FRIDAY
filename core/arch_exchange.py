@@ -18,7 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
-from plugins._arch_layout import Building, WallLine, area2, inset, triangulate
+from plugins._arch_layout import Building, WallLine, area2, triangulate
 
 # colours (linear 0–1) and names per element kind; the same everywhere
 KINDS = {

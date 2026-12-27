@@ -9,7 +9,8 @@ from plugins import self_check as sc
 class SelfCheck(unittest.TestCase):
     def test_report_lists_every_check_with_fixes(self):
         fake = {"Yapay zekâ": lambda: (sc.FAIL, "Yapay zekâ anahtarı yok", "Ayarlara anahtar gir."),
-                "İnternet": lambda: (sc.OK, "İnternet bağlantısı var", ""), "Ses": lambda: (sc.OK, "Mikrofon: X", "")}
+                "İnternet": lambda: (sc.OK, "İnternet bağlantısı var", ""), "Ses": lambda: (sc.OK, "Mikrofon: X", ""),
+                "Açılış": lambda: (sc.OK, "Açılış 5 saniyede", "")}            # this computer's own past openings are not the point here
         checks = tuple((label, fake.get(label, fn)) for label, fn in sc.CHECKS)
         with patch.object(sc, "CHECKS", checks):
             out = sc.run({})
@@ -18,10 +19,31 @@ class SelfCheck(unittest.TestCase):
         self.assertIn("❌ Yapay zekâ: Yapay zekâ anahtarı yok\n    → Ayarlara anahtar gir.", out)
         self.assertTrue(out.startswith(("1 konuda", "2 konuda", "3 konuda", "4 konuda")))
 
+    def test_openings_that_died_and_a_slow_one_are_told(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from core import session_record as sr
+
+        def run(folder, n, seconds, closed=True):
+            rows = [{"t": 100.0, "kind": "start", "phase": "açılış"}]
+            rows += [{"t": 100.0 + seconds, "kind": "phase", "phase": "çalışma"}] if seconds else []
+            rows += [{"t": 900.0, "kind": "end", "phase": "kapanış"}] if closed else []
+            (folder / f"20261201-0000{n:02d}-1.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        for name, runs, mark, word in (("sağlam", [(6, True)] * 5, sc.OK, "6 saniyede"), ("ölen", [(6, True), (0, False), (0, False), (6, False), (6, True)], sc.WARN, "3 tanesi"),
+                                       ("yavaş", [(6, True)] * 4 + [(60, True)], sc.WARN, "yavaşladı"), ("ilk", [], sc.OK, "ölçülmedi")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d, patch.object(sr, "DIR", Path(d)), patch.dict(sr._state, {"path": None}):
+                for n, (seconds, closed) in enumerate(runs):
+                    run(Path(d), n, seconds, closed)
+                got = sc.check_opening()
+                self.assertEqual(got[0], mark, got)
+                self.assertIn(word, got[1])
+
     def test_alternate_model_without_gemini_key(self):
         with patch("memory.config_manager.get_gemini_key", return_value=""), \
              patch.dict("os.environ", {"GEMINI_API_KEY": ""}), \
-             patch("memory.config_manager.get_sidecar_provider", return_value="local"), \
+             patch("core.brains.specs", return_value=["x"]), \
              patch("core.gemini.text", side_effect=[" OK ", "not ok"]):
             self.assertEqual(sc.check_model()[0], sc.OK)
             self.assertEqual(sc.check_model()[0], sc.FAIL)

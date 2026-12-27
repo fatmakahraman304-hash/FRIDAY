@@ -3,7 +3,6 @@ devices must match what web/app.js and core/sync_hub.py use."""
 import re
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "android-receiver" / "app" / "src" / "main"

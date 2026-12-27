@@ -23,5 +23,5 @@ python TOOLS/light.py REPO/core/friday_face_art
 
 Needs numpy, scipy, opencv and pillow.
 
-The phone and the panel use the same two pictures: copy `face.webp` and `eye.webp` to `web/` and
-`dashboard/static/` too (`tests/test_same_core.py` checks that they are the same).
+The phone and the panel use the same two pictures: copy `face.webp` and `eye.webp` to `web/`
+too (`tests/test_same_core.py` checks that they are the same).

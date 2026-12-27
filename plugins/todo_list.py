@@ -12,14 +12,16 @@ PLUGIN = {
     "name": "todo_list",
     "description": (
         "Ortak yapılacaklar listesi (tüm cihazlarla paylaşılır): 'listeye süt ekle', "
-        "'yapılacaklarım ne', 'faturayı ödedim listeden sil', 'alışveriş listesine süt ekle' (list_name alışveriş), 'okul listesini oku'. "
-        "action: add | list | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, 'bütün listeler' denirse hepsini). Zamanlı hatırlatma için bunu değil reminder aracını kullan."
+        "'yapılacaklarım ne', 'faturayı ödedim listeden sil', 'alışveriş listesine süt ekle' (list_name alışveriş), 'okul listesini oku'. 'Cuma'ya kadar …', 'önemli' denirse add'e by ve important ver; var olan maddeye 'bunu önemli yap', 'yarına al' → mark (item, by, important; by='yok' günü kaldırır). Önemli ve günü yakın olan üstte. "
+        "action: add | list | mark | done | clear_done | clear (adı söylenen listeyi boşaltır; ad yoksa yapılacakları, 'bütün listeler' denirse hepsini). Zamanlı hatırlatma için bunu değil reminder aracını kullan."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "add | list | done | clear_done | clear"},
+            "action": {"type": "STRING", "description": "add | list | mark | done | clear_done | clear"},
             "item": {"type": "STRING", "description": "eklenecek ya da tamamlanan madde"},
+            "by": {"type": "STRING", "description": "ne zamana kadar: YYYY-AA-GG ya da söylendiği gibi (cuma, yarın)"},
+            "important": {"type": "BOOLEAN", "description": "önemli mi"},
             "list_name": {"type": "STRING", "description": "hangi liste: alışveriş, okul malzemeleri …; boş = yapılacaklar (list: hepsi)"},
         },
         "required": ["action"],
@@ -34,6 +36,37 @@ def _items() -> list[str]:
     from memory.memory_manager import load_memory
     notes = (load_memory() or {}).get("notes", {}) or {}
     return [k for k in notes if isinstance(k, str) and k.startswith(PREFIX)]
+
+
+def about(value) -> tuple[str, bool]:
+    """What stands beside an item: ("2026-12-30", True) — the day it has to be done by, and whether it matters more. web/app.js reads the same."""
+    text = str((value or {}).get("value") if isinstance(value, dict) else value or "")
+    m = re.search(r"son gün (\d{4}-\d\d-\d\d)", text)
+    return (m[1] if m else "", "önemli" in text)
+
+
+def value_of(by: str, important: bool) -> str:
+    return "; ".join(["açık", *([f"son gün {by}"] if by else []), *(["önemli"] if important else [])])
+
+
+def told(text: str, by: str, important: bool, today=None) -> str:
+    from datetime import date
+    today = today or date.today()
+    bits = ["önemli"] if important else []
+    if by:
+        d = date.fromisoformat(by)
+        n = (d - today).days
+        from core.deadlines import say_day
+        bits.append("günü geçti" if n < 0 else "bugün" if n == 0 else "yarın" if n == 1 else f"{say_day(d)}")
+    return text + (f" ({', '.join(bits)})" if bits else "")
+
+
+def _order(notes: dict, rows: list) -> list:
+    """The one that matters first, then the nearest day; the rest as they were written down."""
+    def rank(r):
+        by, important = about(notes.get(r[2]))
+        return (not important, by or "9999")
+    return sorted(rows, key=rank)
 
 
 def split_key(key: str) -> tuple[str, str]:
@@ -71,7 +104,17 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         action = str(p.get("action") or "list").strip().lower()
         action = "done" if action in ("remove", "delete", "sil", "kaldır", "kaldir") else action       # a finished thing leaves the list; so does one that is taken off
         item, asked_list = str(p.get("item") or "").strip(), str(p.get("list_name") or "").strip()
-        rows = [(*split_key(k), k) for k in _items()]
+        from datetime import date
+
+        from core.turkish import day as day_said
+        notes = (mm.load_memory() or {}).get("notes", {}) or {}
+        rows = _order(notes, [(*split_key(k), k) for k in _items()])
+        by_said = str(p.get("by") or "").strip()
+        no_day = fold(by_said) in ("yok", "kaldir", "none", "bos")
+        by = day_said(by_said, date.today()) if by_said and not no_day else None
+        if by_said and not no_day and by is None:
+            return f"“{by_said[:40]}” hangi gün, anlayamadım."
+        important = p.get("important") if isinstance(p.get("important"), bool) else {"true": True, "false": False}.get(str(p.get("important") or "").lower())
         lists = list(dict.fromkeys(name for name, _t, _k in rows))
         which = list_of(asked_list, lists)
         called = f"{which[:1].replace('i', 'İ').upper()}{which[1:]} listesi" if which not in ("", EVERY) else "Liste"
@@ -84,8 +127,22 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 (old if fold(one) in have else new).append(one)
                 have.add(fold(one))
             for one in new:
-                mm.remember(_key(which, one), "açık", "notes")
-            return ". ".join(t for t in (f"{called + 'ne' if which else 'Listeye'} eklendi: {', '.join(new)}" if new else "", f"Zaten listede: {', '.join(old)}" if old else "") if t)
+                mm.remember(_key(which, one), value_of(by.isoformat() if by else "", bool(important)), "notes")
+            return ". ".join(t for t in (f"{called + 'ne' if which else 'Listeye'} eklendi: {told(', '.join(new), by.isoformat() if by else '', bool(important))}" if new else "", f"Zaten listede: {', '.join(old)}" if old else "") if t)
+        if action == "mark":
+            near = [r for r in rows if which == EVERY or not asked_list or r[0] == which]
+            here = [r for r in rows if r[0] == (which if which != EVERY else "")]
+            place = nth(item, len(here)) if item else None
+            hits = [here[place - 1]] if place and place <= len(here) else [r for r in near if fold(r[1]) == fold(item)] or [r for r in near if r[1] in find(item, [x[1] for x in near])] or [r for r in near if len(fold(item)) > 2 and fold(item) in fold(r[1])]
+            if len(hits) != 1:
+                return "Listede böyle bir madde bulamadım." if not hits else "Hangisi? " + "; ".join(r[1] for r in hits) + "."
+            if by is None and not no_day and important is None:
+                return "Hangi güne alayım, ya da önemli mi yapayım?"
+            old_by, old_important = about(notes.get(hits[0][2]))
+            new_by = "" if no_day else by.isoformat() if by else old_by
+            now_important = old_important if important is None else important
+            mm.remember(hits[0][2], value_of(new_by, now_important), "notes")
+            return f"Değişti: {told(hits[0][1], new_by, now_important)}."
         if action == "done":
             # Without a list's name the thing is looked for in every list; "ikinciyi" is the second of the list that is meant.
             near = [r for r in rows if which == EVERY or not asked_list or r[0] == which]
@@ -120,7 +177,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return f"{called} boş." + (f" Olan listeler: {', '.join(n or 'yapılacaklar' for n in lists)}." if lists else "") if which not in ("", EVERY) else "Yapılacaklar listesi boş."
         blocks = []
         for name in sorted(shown, key=lambda n: n != ""):                  # what is to be done first, then the lists that have a name
-            lines = [f"{i}. {t}" for i, t in enumerate((t for n, t, _k in rows if n == name), 1)]
+            lines = [f"{i}. {told(t, *about(notes.get(k)))}" for i, (t, k) in enumerate(((t, k) for n, t, k in rows if n == name), 1)]
             blocks.append("\n".join([f"{name[:1].replace('i', 'İ').upper()}{name[1:]} listesi:"] * bool(name) + lines))
         return "\n".join(blocks)
     except Exception as exc:

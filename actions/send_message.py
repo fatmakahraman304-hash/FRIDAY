@@ -1,5 +1,4 @@
 from core.swallowed import note as _swallowed
-import json
 import subprocess
 import sys
 import threading
@@ -459,7 +458,6 @@ TOOL = {
         "Never claim that a message was delivered unless the receipt confirms it. "
         "Ask the user to review the recipient and full text on the HUD. Only the user can authorize sending."
     ),
-    "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {

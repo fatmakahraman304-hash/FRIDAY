@@ -66,6 +66,27 @@ class TodoListTest(unittest.TestCase):
             with self.subTest(said):
                 self.assertEqual(list_of(said, ["", "alışveriş", "okul malzemeleri"]), want)
 
+    def test_the_day_and_what_matters_come_first(self):
+        from datetime import date, timedelta
+
+        from plugins import todo_list
+
+        def run(**p):
+            return todo_list.run(p)
+        run(action="add", item="Süt al")
+        run(action="add", item="Rapor", by=(date.today() + timedelta(days=9)).isoformat())
+        self.assertIn("Fatura (yarın)", run(action="add", item="Fatura", by="yarın"))
+        run(action="add", item="Teslim", important=True)
+        self.assertEqual([x.split(" (")[0] for x in run(action="list").splitlines()], ["1. Teslim", "2. Fatura", "3. Rapor", "4. Süt al"])
+        self.assertEqual(run(action="mark", item="dördüncüyü", important=True, by="bugün"), "Değişti: Süt al (önemli, bugün).")
+        self.assertTrue(run(action="list").startswith("1. Süt al (önemli, bugün)"))
+        self.assertIn("çıktı: Süt al", run(action="done", item="1"))                 # the number is the one that was read out
+        self.assertEqual(run(action="mark", item="faturayı", by="yok"), "Değişti: Fatura.")
+        self.assertIn("hangi gün", run(action="add", item="x", by="zurnanın günü"))
+        self.assertIn("Hangi güne", run(action="mark", item="Rapor"))
+        self.mem["notes"]["yapılacak: Eski"] = {"value": "açık; son gün 2020-01-01"}
+        self.assertIn("Eski (günü geçti)", run(action="list"))
+
     def test_ambiguous_completion_preserves_tasks_and_exact_match_wins(self):
         from plugins import todo_list
         for item in ("İlaç al", "İlaç al ve ara"):

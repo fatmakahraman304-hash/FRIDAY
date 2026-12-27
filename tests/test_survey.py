@@ -40,13 +40,14 @@ class Survey(unittest.TestCase):
     @unittest.skipUnless(NODE, "node not installed")
     def test_the_phone_says_the_same(self):
         js = ("const p=require(process.argv[1]),m=JSON.parse(process.argv[2]);console.log(JSON.stringify({rows:p.rooms(m),text:p.roomText(p.rooms(m)),"
-              "key:p.roomKey(' Eski | ev ','Oda / 1'),empty:p.roomKey('','x'),value:p.roomValue(4.2,3,2.75,0,'a | b'),nums:['4,20','','dört',101,'4,2,1'].map(x=>p.num(x,.2,100))}))")
+              "key:p.roomKey(' Eski | ev ','Oda / 1'),empty:p.roomKey('','x'),value:p.roomValue(4.2,3,2.75,0,'a | b'),mat:p.materials(p.rooms(m)),nums:['4,20','','dört',101,'4,2,1'].map(x=>p.num(x,.2,100))}))")
         r = subprocess.run([NODE, "-e", js, str(ROOT / "web" / "plan.js"), json.dumps(MEMORY)], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertEqual(got["rows"], sv.rooms(MEMORY))
         self.assertEqual(got["text"], sv.as_text(sv.rooms(MEMORY)))
         self.assertEqual((got["key"], got["empty"]), (sv.key_for(" Eski | ev ", "Oda / 1"), sv.key_for("", "x")))
+        self.assertEqual({k: round(v, 2) for k, v in got["mat"].items()}, sv.materials(sv.rooms(MEMORY)))
         self.assertEqual(got["value"], sv.value_for(4.2, 3, 2.75, 0, "a | b"))
         self.assertEqual(got["nums"], [4.2, None, None, None, None])
 

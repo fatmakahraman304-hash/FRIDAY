@@ -57,5 +57,21 @@ class Habits(unittest.TestCase):
         self.assertEqual(habits.suggestions(self.now.timestamp()), [])
 
 
+
+class Month(unittest.TestCase):
+    def test_the_month_and_the_longest_run(self):
+        from datetime import date, timedelta
+
+        from core import habit_log as hb
+        today = date(2026, 12, 27)
+        days = [(today - timedelta(days=n)).isoformat() for n in (0, 1, 2, 5, 6, 7, 8, 9, 19)]
+        h = {"name": "eskiz", "week": 7, "days": sorted(days)}
+        self.assertEqual(hb.best_run(h), 5)
+        self.assertEqual(hb.month_of(h, today), "son 20 günde 9 kez (%45), en uzun seri 5 gün")
+        self.assertEqual(hb.month_of({**h, "days": [today.isoformat()]}, today), "")
+        w = {"name": "spor", "week": 2, "days": ["2026-11-30", "2026-12-02", "2026-12-08", "2026-12-09", "2026-12-21"]}
+        self.assertEqual(hb.best_run(w), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

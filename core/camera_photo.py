@@ -3,7 +3,6 @@
 from io import BytesIO
 
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
-PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 _FORMATS = ("JPEG", "PNG", "WEBP")
 class InvalidPhoto(ValueError):
     pass

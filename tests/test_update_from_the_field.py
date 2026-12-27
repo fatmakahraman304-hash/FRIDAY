@@ -6,8 +6,7 @@ from pathlib import Path
 from core.app_updater import _needs_dependency_install
 
 ROOT = Path(__file__).resolve().parent.parent
-# the packages of the version in use (main, fcebc0f). Change this list only together with a decision that the owner runs
-# setup.py by hand once, written down in docs/nihai/KARARLAR.md.
+# the packages of the version in use (main, fcebc0f). Change this list only when the owner has run setup.py by hand.
 INSTALLED = ROOT / "tests" / "data" / "requirements_in_the_field.txt"
 
 

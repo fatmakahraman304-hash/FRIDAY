@@ -4,21 +4,25 @@ The panel shows what was heard and what is being done; it takes typed orders, ha
 so that FRIDAY's own window can stay out of the way. The layer draws the light around the pointer while FRIDAY moves it, and
 the circles, boxes, arrows and notes of "göster". Clicks go straight through the layer.
 
-Both are left out of every screenshot where Windows can do that (excluded()), so they stay in sight while FRIDAY looks. Where it
+The card opens beside the work when the user asks to be told something ("bunu özetle"): empty at first, then the words come into it
+as they are written. It stays after Skydive is shut, until he closes it.
+
+They are left out of every screenshot where Windows can do that (excluded()), so they stay in sight while FRIDAY looks. Where it
 cannot, they hide for the moment of the look, as the screen agent's overlay does. Qt thread only.
 """
 from __future__ import annotations
 
 import math
 import platform
+import re
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget
 
 from core.swallowed import note as _swallowed
-from gui.style import btn_css, chamfer, px_font
+from gui.style import btn_css, chamfer, px_font, scroll_css
 from gui.theme import C
 
 STATE_TR = {"listening": "Seni dinliyorum", "looking": "Ekrana bakıyorum", "working": "Yapıyorum", "asking": "Onayın gerekiyor",
@@ -400,11 +404,141 @@ class SkyPanel(QWidget):
         p.end()
 
 
-class SkyDesk:
-    """The two windows as one thing. command(): open | state | heard | answer | mark | clear | aside | back | ring | speed | make_way | close."""
+class SkyCard(QWidget):
+    """An empty HUD card that fills with the answer. on_put() and on_shut() are set by the window."""
+
+    WIDTH, HEIGHT = 480, 560
 
     def __init__(self):
-        self.panel, self.layer = SkyPanel(), SkyLayer()
+        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
+                         | Qt.WindowType.WindowDoesNotAcceptFocus)            # the program in front keeps the keyboard: the words are written there
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setWindowTitle("FRIDAY Kart")
+        self.on_put = self.on_shut = lambda: None
+        self.words, self.busy, self.left, self._grip = "", False, False, None
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(24, 18, 18, 16)
+        whole.setSpacing(12)
+        head = QHBoxLayout()
+        self.title = QLabel("")
+        self.title.setFont(px_font(22, QFont.Weight.Light))
+        self.title.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        head.addWidget(self.title, 1)
+        self.shut = SkyPanel._button(self, "✕", "Kartı kapat", self.close_card)
+        head.addWidget(self.shut)
+        whole.addLayout(head)
+        self.page = QTextBrowser()
+        self.page.setOpenLinks(False)
+        self.page.setFrameShape(QTextBrowser.Shape.NoFrame)
+        self.page.setFont(px_font(15))
+        self.page.setStyleSheet(f"QTextBrowser {{ background: transparent; color: {C.TEXT}; selection-background-color: {C.PRI_GHO}; }}" + scroll_css())
+        self.page.viewport().setAutoFillBackground(False)
+        whole.addWidget(self.page, 1)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.put = SkyPanel._button(self, "Buraya yaz", "Öndeki programda imlecin olduğu yere yazar", lambda: self.on_put(), "primary")
+        self.copy = SkyPanel._button(self, "Kopyala", "Panoya kopyalar", self.copy_words)
+        row.addWidget(self.put)
+        row.addWidget(self.copy)
+        row.addStretch(1)
+        whole.addLayout(row)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self.update)
+
+    def fill(self, d: dict) -> None:
+        if "title" in d:
+            self.title.setText(d["title"])
+        self.words, self.busy = str(d.get("text") or ""), bool(d.get("busy"))
+        bar = self.page.verticalScrollBar()
+        at, follow = bar.value(), bar.value() >= bar.maximum() - 4
+        self.page.setMarkdown(re.sub(r"(?m)^#{1,2} ", "### ", self.words))
+        self._breathe()
+        bar.setValue(bar.maximum() if follow and self.busy else at)      # who is reading further up is left there
+        ready = bool(self.words) and not self.busy
+        self.put.setEnabled(ready)
+        self.copy.setEnabled(ready)
+        self._timer.start() if self.busy else self._timer.stop()
+        if not self.isVisible():
+            self.place()
+            self.show()
+        self.update()
+
+    def _breathe(self) -> None:
+        """Room between the lines, and lists that stand at the edge."""
+        from PyQt6.QtGui import QTextBlockFormat, QTextCursor
+        doc = self.page.document()
+        doc.setIndentWidth(18)
+        c = QTextCursor(doc)
+        c.select(QTextCursor.SelectionType.Document)
+        f = QTextBlockFormat()
+        f.setLineHeight(128, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        f.setBottomMargin(6)
+        c.mergeBlockFormat(f)
+
+    def place(self) -> None:
+        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        if screen is None:
+            return
+        g = screen.availableGeometry()
+        self.setFixedSize(min(self.WIDTH, g.width() - 40), min(self.HEIGHT, g.height() - 140))
+        self.move(g.x() + 20 if self.left else g.right() - self.width() - 20, g.y() + (g.height() - self.height()) // 2)
+
+    def make_way(self, at: QRectF) -> None:
+        """The next move is under the card: it goes to the other side."""
+        if self.isVisible() and QRectF(self.geometry()).adjusted(-8, -8, 8, 8).intersects(at):
+            self.left = not self.left
+            self.place()
+
+    def copy_words(self) -> None:
+        from core.skydive_card import bare
+        QApplication.clipboard().setText(self.page.textCursor().selectedText().replace("\u2029", "\n") or bare(self.words))
+        self.copy.setText("Kopyalandı")
+        QTimer.singleShot(1500, lambda: self.copy.setText("Kopyala"))
+
+    def close_card(self) -> None:
+        self._timer.stop()
+        self.hide()
+        self.on_shut()
+
+    def mousePressEvent(self, e):
+        self._grip = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if self._grip is not None:
+            self.move(e.globalPosition().toPoint() - self._grip)
+
+    def mouseReleaseEvent(self, _e):
+        self._grip = None
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        bg = QColor(C.BG)
+        bg.setAlpha(244)
+        p.setBrush(bg)
+        p.setPen(QPen(QColor(C.BORDER_B), 1.5))
+        p.drawPolygon(chamfer(r, 20))
+        if self.busy:                                      # she is reading, then writing: a light runs under the title
+            y, w, t = 62.0, r.width() - 44, time.monotonic()
+            line = QColor(C.BORDER)
+            p.setPen(QPen(line, 1.2))
+            p.drawLine(QPointF(24, y), QPointF(24 + w, y))
+            x = 24 + (w - 90) * (0.5 - 0.5 * math.cos(t * 2.6))
+            p.setPen(QPen(QColor(C.PRI), 2.4, cap=Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(x, y), QPointF(x + 90, y))
+        p.end()
+
+
+class SkyDesk:
+    """The windows as one thing. command(): open | state | heard | answer | mark | clear | aside | back | ring | speed | make_way | clear_area |
+    card | card_close | card_copy | clipboard_picture | close."""
+
+    def __init__(self):
+        self.panel, self.layer, self.card = SkyPanel(), SkyLayer(), SkyCard()
+        self._card_away = False
         self.unseen = False                                # both are left out of screenshots
         self._back = QTimer()
         self._back.setSingleShot(True)
@@ -418,7 +552,8 @@ class SkyDesk:
             self.live = True
             p.open(d.get("speed", ""))
             l.wake()
-            self.unseen = all([excluded(p), excluded(l)])
+            self.unseen = all([excluded(p), excluded(l), excluded(self.card)])
+            self.card.put.show()
         elif not self.live:
             return
         elif name == "close":
@@ -428,6 +563,10 @@ class SkyDesk:
             l.flying = False
             l.hide()
             p.done()
+            self.card.put.hide()                           # nobody is left to write it for him; the words stay to be read
+            if self._card_away or self.card.busy:
+                self._card_away, self.card.busy = False, False
+                self.card.fill({"text": self.card.words}) if self.card.words else self.card.hide()
         elif name == "state":
             p.set_state(d.get("state", ""), d.get("text", ""))
             l.flying = d.get("state") == "working"
@@ -445,6 +584,19 @@ class SkyDesk:
             p.speed.setText(d.get("text", ""))
         elif name == "make_way":
             p.make_way(d.get("x", 0), d.get("y", 0))
+            self.card.make_way(self._here(d.get("x", 0), d.get("y", 0), d.get("x", 0), d.get("y", 0)))
+        elif name == "clear_area":                         # something is going to be drawn there
+            x0, y0, x1, y1 = d["rect"]
+            p.make_way((x0 + x1) / 2, y0)
+            self.card.make_way(self._here(x0, y0, x1, y1))
+        elif name == "card":
+            self.card.fill(d)
+        elif name == "card_close":
+            self.card.close_card()
+        elif name == "card_copy":
+            self.card.copy_words()
+        elif name == "clipboard_picture":
+            QApplication.clipboard().setImage(QImage(d.get("path", "")))
         elif name == "ring":
             l.ring_t0 = time.monotonic()
             if not self._back.isActive():
@@ -452,13 +604,24 @@ class SkyDesk:
         elif name == "aside" and d.get("look") and not self.unseen:        # this look would photograph them
             p.hide()
             l.hide()
+            self._card_away = self.card.isVisible()
+            self.card.hide()
             self._back.start()
         elif name == "back" and self._back.isActive():
             self._back.stop()
             self._return()
 
+    def _here(self, x0, y0, x1, y1) -> QRectF:
+        """Mouse coordinates as Qt counts them on the card's screen."""
+        dpr = self.card.devicePixelRatioF() if platform.system() == "Windows" else 1.0
+        g = self.card.screen().geometry()
+        return QRectF(g.x() + (x0 - g.x()) / dpr, g.y() + (y0 - g.y()) / dpr, max(1.0, (x1 - x0) / dpr), max(1.0, (y1 - y0) / dpr))
+
     def _return(self) -> None:
         if self.live:
             self.panel.show()
+            if self._card_away:
+                self._card_away = False
+                self.card.show()
             if self.layer.marks or self.layer.flying:
                 self.layer.wake()

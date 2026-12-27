@@ -1,5 +1,4 @@
 """web_agent: a step-by-step browser agent with safety the model cannot override."""
-import asyncio
 import unittest
 
 from plugins import web_agent as W

@@ -1,6 +1,6 @@
 """Bring what FRIDAY just did to the front, and show it as a HUD page.
 
-"Chrome'u aç", "YouTube'da X'i aç", "haritada göster": the app or the page
+"Chrome'u aç", "YouTube'da X'i aç": the app or the page
 opens — and used to stay BEHIND FRIDAY's window, so the user saw nothing
 happen. After such a tool finishes successfully this module raises that
 window to the front and returns what to show on the desktop overlay: a
@@ -22,13 +22,12 @@ FRONT_TOOLS = {
     "browser_control": lambda a: BROWSER if str(a.get("action") or "open").lower() in (
         "open", "go_to", "goto", "navigate", "search", "new_tab", "open_url", "") else "",
     "youtube_video": lambda a: BROWSER,
-    "normal_map": lambda a: BROWSER,
     "web_agent": lambda a: BROWSER,
     "blender_studio": lambda a: "blender" if str(a.get("action") or "").lower() in ("open", "start", "") else "",
 }
 TITLES = {
     "open_app": "AÇILDI", "browser_control": "SAYFA AÇILDI", "youtube_video": "YOUTUBE AÇILDI",
-    "normal_map": "HARİTA AÇILDI", "web_agent": "SAYFA AÇILDI",
+    "web_agent": "SAYFA AÇILDI",
     "blender_studio": "BLENDER AÇILDI",
 }
 FAILED = ("error", "hata", "failed", "başarısız", "bulunamadı", "açılamadı", "not found",

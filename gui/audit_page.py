@@ -1,124 +1,121 @@
-"""SİSTEM DENETİMİ — FRIDAY checks every feature the user asked for, inside the app.
+"""Sistem denetimi: FRIDAY tries every part of herself, when the owner presses Başlat, and stops when they press Durdur.
 
-The checks live in core/system_audit.py and run on worker threads; rows arrive
-here through a signal, so the window never freezes and nothing is touched from
-the wrong thread.
+The checks live in core/system_audit.py and run on worker threads; rows arrive here through a signal. The page is made to
+weigh nothing beside them: one painted list instead of hundreds of widgets, repainted twice a second at most, and the core
+beside it stands still while the page is open.
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
-import math
-import threading
 import os
+import threading
 import time
 
-from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtCore import QAbstractListModel, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QFontMetrics, QGuiApplication, QPainter
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton, QStyledItemDelegate,
+                             QStyle, QVBoxLayout, QWidget)
 
-from gui.style import btn_css, px_font
-from gui.theme import C
+from core.swallowed import note as _swallowed
+from gui.style import btn_css, px_font, scroll_css
+from gui.theme import C, qcol
 
 _COL = {"ok": "GREEN", "warn": "ACC", "fail": "RED", "skip": "TEXT_DIM", "run": "PRI"}
-_WORD = {"ok": "ÇALIŞIYOR", "warn": "UYARI", "fail": "HATA", "skip": "ATLANDI", "run": "DENENİYOR"}
+_WORD = {"ok": "çalışıyor", "warn": "uyarı", "fail": "hata", "skip": "atlandı", "run": "deneniyor"}
+_SORT = {"fail": 0, "warn": 1, "run": 2, "ok": 3, "skip": 4}
+PROBLEMS, ALL = "Sorunlar", "Hepsi"
 
 
-class ScoreRing(QWidget):
-    """The integrity score inside a segmented HUD ring that turns while checks run."""
+class Rows(QAbstractListModel):
+    """What the list shows: the rows of the chosen part, as plain dicts."""
+
+    def __init__(self):
+        super().__init__()
+        self.items: list[dict] = []
+
+    def rowCount(self, parent=QModelIndex()):              # noqa: N802, B008 - Qt's own signature
+        return 0 if parent.isValid() else len(self.items)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        row = self.items[index.row()]
+        if role == Qt.ItemDataRole.UserRole:
+            return row
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
+            return f"{row['title']}: {_WORD.get(row['status'], '')}. {row['detail']}"
+        return None
+
+    def put(self, items: list[dict]) -> None:
+        self.beginResetModel()
+        self.items = items
+        self.endResetModel()
+
+
+class RowPainter(QStyledItemDelegate):
+    """One check: a light, its name, what came out and, when there is something to do, what to do."""
+    LEFT, RIGHT, TOP = 30, 96, 12
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(190, 190)
-        self.score, self.done, self.total, self.busy, self._spin = None, 0, 0, False, 0.0
-        self._timer = QTimer(self)
-        self._timer.setInterval(40)
-        self._timer.timeout.connect(self._step)
+        self.name, self.text = px_font(15, QFont.Weight.Medium), px_font(13)
+        self._sizes: dict = {}
 
-    def set_busy(self, on):
-        self.busy = on
-        self._timer.start() if on else self._timer.stop()
-        self.update()
+    def _height(self, text: str, font, width: int) -> int:
+        if not text:
+            return 0
+        return QFontMetrics(font).boundingRect(QRect(0, 0, max(80, width), 4000), Qt.TextFlag.TextWordWrap, text).height()
 
-    def _step(self):
-        self._spin += .05
-        self.update()
+    def sizeHint(self, option, index):                      # noqa: N802
+        row = index.data(Qt.ItemDataRole.UserRole)
+        width = option.widget.viewport().width() if option.widget else option.rect.width()
+        key = (row["title"], row["detail"], row["fix"], width)
+        if key not in self._sizes:
+            if len(self._sizes) > 3000:
+                self._sizes.clear()
+            w = width - self.LEFT - self.RIGHT
+            heights = [self._height(row["title"], self.name, w), self._height(row["detail"], self.text, w), self._height(row["fix"], self.text, w)]
+            self._sizes[key] = sum(h + 3 for h in heights if h) + 2 * self.TOP - 3
+        return QSize(width, self._sizes[key])
 
-    def paintEvent(self, _e):
-        p = QPainter(self)
+    def paint(self, p, option, index):
+        row = index.data(Qt.ItemDataRole.UserRole)
+        r, col = option.rect, qcol(getattr(C, _COL.get(row["status"], "TEXT_DIM")))
+        p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = self.width()
-        c, r = w / 2, w / 2 - 10
-        p.setPen(QPen(QColor(C.BORDER), 1.2, Qt.PenStyle.DashLine))
-        p.drawEllipse(QRectF(c - r, c - r, 2 * r, 2 * r))
-        frac = (self.done / self.total) if self.total else 0
-        good = QColor(C.RED if (self.score or 0) < 60 else C.ACC if (self.score or 0) < 85 else C.PRI)
-        pen = QPen(good if not self.busy else QColor(C.PRI), 7)
-        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-        p.setPen(pen)
-        box = QRectF(c - r + 9, c - r + 9, 2 * r - 18, 2 * r - 18)
-        p.drawArc(box, 90 * 16, -int(360 * 16 * frac))
-        p.setPen(QPen(QColor(C.ACC), 3))
-        start = math.degrees(self._spin) if self.busy else 0
-        for k in range(3):
-            p.drawArc(QRectF(c - r + 22, c - r + 22, 2 * r - 44, 2 * r - 44), int(-(start + k * 120) * 16), 50 * 16)
-        p.setPen(QColor(C.WHITE))
-        p.setFont(px_font(34, QFont.Weight.Bold, mono=True))
-        text = "--" if self.score is None else f"%{self.score}"
-        p.drawText(QRectF(0, c - 30, w, 44), Qt.AlignmentFlag.AlignCenter, text)
-        p.setPen(QColor(C.TEXT_DIM))
-        p.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2))
-        p.drawText(QRectF(0, c + 14, w, 18), Qt.AlignmentFlag.AlignCenter,
-                   f"{self.done}/{self.total} DENETİM" if self.total else "SİSTEM BÜTÜNLÜĞÜ")
-        p.end()
+        if option.state & QStyle.StateFlag.State_MouseOver:
+            p.fillRect(r, qcol(C.PANEL2))
+        p.setPen(qcol(C.BORDER))
+        p.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        p.drawEllipse(QRectF(r.left() + 6, r.top() + self.TOP + 6, 8, 8))
+        w, y = r.width() - self.LEFT - self.RIGHT, r.top() + self.TOP
+        for text, font, color in ((row["title"], self.name, C.TEXT), (row["detail"], self.text, C.TEXT_MED),
+                                  (row["fix"], self.text, C.ACC)):
+            if text:
+                h = self._height(text, font, w)
+                p.setFont(font)
+                p.setPen(qcol(color))
+                p.drawText(QRect(r.left() + self.LEFT, y, w, h), Qt.TextFlag.TextWordWrap, text)
+                y += h + 3
+        p.setFont(self.text)
+        p.setPen(col)
+        p.drawText(QRect(r.right() - self.RIGHT, r.top() + self.TOP + 1, self.RIGHT - 8, 20), Qt.AlignmentFlag.AlignRight, _WORD.get(row["status"], "sırada"))
+        p.restore()
 
 
-class AuditRow(QFrame):
-    def __init__(self, title, parent=None):
-        super().__init__(parent)
-        self.setObjectName("auditRow")
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 9, 14, 9)
-        lay.setSpacing(12)
-        self.led = QLabel("●")
-        self.led.setFixedWidth(14)
-        self.led.setAlignment(Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(self.led)
-        col = QVBoxLayout()
-        col.setSpacing(2)
-        self.title = QLabel(title)
-        self.title.setFont(px_font(13, QFont.Weight.Medium))
-        self.title.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        self.detail = QLabel("sırada")
-        self.detail.setWordWrap(True)
-        self.detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.detail.setFont(px_font(11, mono=True))
-        self.fix = QLabel("")
-        self.fix.setWordWrap(True)
-        self.fix.setFont(px_font(11))
-        self.fix.setStyleSheet(f"color: {C.ACC}; background: transparent;")
-        self.fix.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)     # cmd lines can be copied
-        self.fix.hide()
-        col.addWidget(self.title)
-        col.addWidget(self.detail)
-        col.addWidget(self.fix)
-        lay.addLayout(col, 1)
-        self.badge = QLabel("")
-        self.badge.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.5))
-        self.badge.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(self.badge)
-        self.set("skip", "sırada", "", None)
+class Bar(QWidget):
+    """How far it is: a line, filled from the left."""
 
-    def set(self, status, detail, fix, seconds):
-        col = getattr(C, _COL.get(status, "TEXT_DIM"))
-        self.led.setStyleSheet(f"color: {col}; background: transparent; font-size: 13px;")
-        self.detail.setText(detail)
-        self.detail.setStyleSheet(f"color: {C.TEXT_MED if status in ('ok', 'skip', 'run') else col}; background: transparent;")
-        self.fix.setText(("→ " + fix) if fix else "")
-        self.fix.setVisible(bool(fix))
-        word = _WORD.get(status, "") if seconds is not None or status == "run" else ""
-        self.badge.setText(word + (f"\n{seconds:.1f} sn" if seconds is not None else ""))
-        self.badge.setStyleSheet(f"color: {col}; background: transparent;")
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(4)
+        self.part = 0.0
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), qcol(C.BORDER))
+        p.fillRect(QRectF(0, 0, self.width() * self.part, self.height()), qcol(C.PRI))
 
 
 class AuditPage(QWidget):
@@ -133,101 +130,73 @@ class AuditPage(QWidget):
     def __init__(self, parent=None, registry=None):
         super().__init__(parent)
         self._registry = registry
-        self._rows: dict[tuple, AuditRow] = {}
-        self._results: list[dict] = []
+        self.rows: dict[tuple, dict] = {}          # (group, title) → the row, in the plan's order
         self._thread = None
-        self.setStyleSheet(f"""
-            AuditPage {{ background: {C.BG}; }}
-            QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
-            QFrame#auditGroup {{ background: {C.PANEL}; border: 1px solid {C.BORDER}; border-top: 2px solid {C.PRI}; border-radius: 4px; }}
-            QFrame#auditRow {{ background: transparent; border: none; border-bottom: 1px solid {C.PRI_GHO}; }}
-            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
-            QScrollBar::handle:vertical {{ background: {C.BORDER_A}; min-height: 30px; border-radius: 3px; }}
-            QScrollBar::handle:vertical:hover {{ background: {C.PRI}; }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-        """)
+        self._started = 0.0
+        self.score = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(26, 18, 26, 18)
-        root.setSpacing(14)
-
+        root.setContentsMargins(14, 8, 14, 10)
+        root.setSpacing(12)
         head = QHBoxLayout()
-        title_col = QVBoxLayout()
-        title_col.setSpacing(2)
-        title = QLabel("SİSTEM DENETİMİ")
-        title.setFont(px_font(20, QFont.Weight.Bold, spacing=6))
-        title.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        sub = QLabel("FRIDAY, istediğin her özelliği gerçekten deneyerek kendini kontrol eder")
-        sub.setFont(px_font(11))
-        sub.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
-        title_col.addWidget(title)
-        title_col.addWidget(sub)
-        head.addLayout(title_col)
-        head.addStretch()
-        self.run_btn = QPushButton("▶  DENETİMİ BAŞLAT")
-        self.copy_btn = QPushButton("⧉  RAPORU KOPYALA")
-        self.get_btn = QPushButton("⤓  İNDİRİLECEKLER")
-        self.get_btn.setToolTip("Eksikleri kuran komutları panoya kopyalar ve tek bir .cmd dosyasına yazar (kendin çalıştırırsın)")
+        head.setSpacing(8)
+        title = QLabel("Sistem denetimi")
+        title.setFont(px_font(26, QFont.Weight.Light))
+        title.setStyleSheet(f"color: {C.TEXT};")
+        head.addWidget(title, 1)
+        self.run_btn = self._button("Başlat", self.toggle, "primary")
+        self.get_btn = self._button("Eksikleri kur", self.copy_downloads)
+        self.get_btn.setToolTip("Eksikleri kuran komutları kopyalar ve tek bir dosyaya yazar; dosyayı sen çalıştırırsın")
         self.get_btn.hide()
-        back = QPushButton("◂  ANA EKRAN")
-        for b, kind in ((self.run_btn, "primary"), (self.get_btn, "dim"), (self.copy_btn, "dim"), (back, "dim")):
-            b.setStyleSheet(btn_css(kind, align="center"))
-            b.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.5))
-            b.setMinimumSize(170, 40)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_btn = self._button("Raporu kopyala", self.copy_report)
+        self.copy_btn.setEnabled(False)
+        for b in (self.run_btn, self.get_btn, self.copy_btn, self._button("Kapat", self.back_requested.emit)):
             head.addWidget(b)
-        self.run_btn.clicked.connect(self.start)
-        self.copy_btn.clicked.connect(self.copy_report)
-        self.get_btn.clicked.connect(self.copy_downloads)
-        back.clicked.connect(self.back_requested)
         root.addLayout(head)
-
-        hero = QHBoxLayout()
-        hero.setSpacing(24)
-        self.ring = ScoreRing()
-        hero.addWidget(self.ring)
-        right = QVBoxLayout()
-        self.lead = QLabel("Başlatınca: istediğin her özellik, çalışma ortamı, 12 bileşen ve bütün kod tek tek denenir.")
-        self.lead.setWordWrap(True)
-        self.lead.setFont(px_font(19, QFont.Weight.DemiBold))
-        self.lead.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        right.addWidget(self.lead)
-        self.counts = QLabel("")
-        self.counts.setFont(px_font(12, QFont.Weight.DemiBold, mono=True))
-        self.counts.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-        right.addWidget(self.counts)
-        self.areas = QLabel("")
-        self.areas.setWordWrap(True)
-        self.areas.setFont(px_font(11, mono=True))
-        self.areas.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-        self.areas.setAccessibleName("Alan puanları")
-        right.addWidget(self.areas)
-        self.now = QLabel("")
-        self.now.setFont(px_font(11, mono=True))
-        self.now.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        right.addWidget(self.now)
-        right.addStretch()
-        hero.addLayout(right, 1)
-        root.addLayout(hero)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        holder = QWidget()
-        self._list = QVBoxLayout(holder)
-        self._list.setContentsMargins(0, 0, 6, 0)
-        self._list.setSpacing(14)
-        self._list.addStretch()
-        scroll.setWidget(holder)
-        root.addWidget(scroll, 1)
-
+        self.lead = self._words(17, C.TEXT)
+        root.addWidget(self.lead)
+        self.bar = Bar()
+        root.addWidget(self.bar)
+        self.now = self._words(13, C.TEXT_MED)
+        root.addWidget(self.now)
+        body = QHBoxLayout()
+        body.setSpacing(18)
+        self.parts = QListWidget()
+        self.parts.setFixedWidth(232)
+        self.parts.setAccessibleName("Bölümler")
+        self.parts.currentItemChanged.connect(lambda *_: self._show())
+        body.addWidget(self.parts)
+        self.model = Rows()
+        self.list = QListView()
+        self.list.setModel(self.model)
+        self.list.setItemDelegate(RowPainter(self.list))
+        self.list.setMouseTracking(True)
+        self.list.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setSelectionMode(QListView.SelectionMode.NoSelection)
+        self.list.setResizeMode(QListView.ResizeMode.Adjust)
+        self.list.setAccessibleName("Denetim sonuçları")
+        self.list.setToolTip("Bir satıra tıklayınca yazısı kopyalanır")
+        self.list.clicked.connect(self._copy_row)
+        body.addWidget(self.list, 1)
+        root.addLayout(body, 1)
+        self.setStyleSheet(f"""
+            QListView, QListWidget {{ background: transparent; border: none; color: {C.TEXT}; outline: none; }}
+            QListWidget::item {{ padding: 8px 10px; border-left: 2px solid transparent; }}
+            QListWidget::item:hover {{ background: {C.PANEL2}; }}
+            QListWidget::item:selected {{ background: {C.PRI_GHO}; color: {C.WHITE}; border-left: 2px solid {C.PRI}; }}""" + scroll_css())
+        self._flush = QTimer(self)                 # rows are gathered and shown together, at most twice a second
+        self._flush.setSingleShot(True)
+        self._flush.setInterval(500)
+        self._flush.timeout.connect(self._refresh)
         self._row.connect(self._on_row)
         self._done.connect(self._on_done)
         self._ui_tour_sig.connect(self._run_ui_tour)
         self._planned.connect(self._on_planned)
         self._device_sig.connect(self._on_device)
         self._tidy_sig.connect(self._tidy_panels)
-        # a device joining while this page is open is checked at once
+        self._say_idle()
+        self._refresh()
+        # a device joining while an audit is on the page is checked at once
         try:
             from core import sync_hub
             emit = self._device_sig.emit          # keep the bound emitter: the page may be gone later
@@ -236,66 +205,96 @@ class AuditPage(QWidget):
         except Exception as _swallowed_exc:
             _swallowed(_swallowed_exc)
 
-    # ── building the list ─────────────────────────────────────────────────
-    def _build(self, items):
-        while self._list.count() > 1:
-            w = self._list.takeAt(0).widget()
-            if w:
-                w.deleteLater()
-        self._rows.clear()
-        groups: dict[str, QVBoxLayout] = {}
-        for group, title, _fn in items:
-            if group not in groups:
-                box = QFrame()
-                box.setObjectName("auditGroup")
-                lay = QVBoxLayout(box)
-                lay.setContentsMargins(0, 0, 0, 4)
-                lay.setSpacing(0)
-                label = QLabel(f"   {group}")
-                label.setFont(px_font(11, QFont.Weight.Bold, spacing=4))
-                label.setStyleSheet(f"color: {C.PRI}; background: transparent; padding: 10px 0 6px 0;")
-                lay.addWidget(label)
-                groups[group] = lay
-                self._list.insertWidget(self._list.count() - 1, box)
-            row = AuditRow(title)
-            groups[group].addWidget(row)
-            self._rows[(group, title)] = row
+    @staticmethod
+    def _words(size, color):
+        w = QLabel("")
+        w.setWordWrap(True)
+        w.setFont(px_font(size))
+        w.setStyleSheet(f"color: {color};")
+        return w
+
+    @staticmethod
+    def _button(text, then, kind="dim"):
+        b = QPushButton(text)
+        b.setStyleSheet(btn_css(kind, align="center"))
+        b.setFont(px_font(14))
+        b.setMinimumSize(92, 38)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(lambda: then())
+        return b
+
+    # ── light on the graphics card ────────────────────────────────────────
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._still(True)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._still(self.running())
+
+    def _still(self, on: bool) -> None:
+        rest = getattr(self.window(), "rest_graphics", None)
+        if rest is not None:
+            rest(on)
 
     # ── running ───────────────────────────────────────────────────────────
-    def start(self):
-        if self._thread and self._thread.is_alive():
+    def running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def toggle(self) -> None:
+        self.stop() if self.running() else self.start()
+
+    def stop(self) -> None:
+        """Nothing new is started, what runs in its own process is ended, and what was found so far stays on the page."""
+        if not self.running():
             return
-        from core import system_audit
-        self._results = []
-        self.ring.total, self.ring.done, self.ring.score = 0, 0, None
-        self.ring.set_busy(True)
+        from core import audit_mode
+        audit_mode.stop()
         self.run_btn.setEnabled(False)
-        self.lead.setText("Bağlı cihazlar öğreniliyor, denetim hazırlanıyor…")
+        self.run_btn.setText("Durduruluyor…")
+        self.now.setText("Çalışan son denemeler kapanıyor…")
+
+    def _say_idle(self) -> None:
+        self.lead.setText("Başlat'a basınca FRIDAY bütün parçalarını sırayla dener. İstediğin an durdurabilirsin.")
+
+    def start(self):
+        if self.running():
+            return
+        from core import audit_mode, system_audit
+        audit_mode.begin()
+        self.rows, self.score, self.bar.part = {}, None, 0.0
+        self.run_btn.setText("Durdur")
+        self.copy_btn.setEnabled(False)
+        self.get_btn.hide()
+        self.lead.setText("Denetim hazırlanıyor…")
+        self.now.setText("")
+        self._refresh()
+        self._still(True)
         self._started = time.monotonic()
 
         def work():
-            from core import audit_mode
             snap = audit_mode.snapshot()
             audit_mode.bind_ui(self._panels_closer())
-            try:                                   # Chrome closed? open it now so every bridge row can run
-                from core import chrome_bridge
-                if chrome_bridge.own_only():
-                    chrome_bridge.ensure()
-            except Exception as e:
-                _swallowed(e)
             try:
+                try:                               # Chrome closed? open it now so every bridge row can run
+                    from core import chrome_bridge
+                    if chrome_bridge.own_only() and not audit_mode.stopping():
+                        chrome_bridge.ensure()
+                except Exception as e:             # noqa: BLE001 - its own rows say what is wrong with it
+                    _swallowed(e)
                 items = system_audit.plan(self._registry)
                 self._planned.emit(items)
                 rows = system_audit.run(progress=self._row.emit, registry=self._registry, items=items)
-                rows += self._ui_tour_rows()
-            except Exception as exc:
+                if not audit_mode.stopping():
+                    rows += self._ui_tour_rows()
+            except Exception as exc:               # noqa: BLE001 - told on the page
                 rows = [{"group": system_audit.G_CODE, "title": "Denetim", "status": "fail",
                          "detail": f"Denetim yarıda kaldı: {exc}", "fix": "", "seconds": 0}]
             try:                                   # close everything the audit opened
                 t = audit_mode.tidy(snap)
                 rows.append({"group": system_audit.G_ENV, "title": "Denetim sonrası temizlik", "fix": t["fix"],
                              "status": t["status"], "detail": t["detail"], "seconds": 0})
-            except Exception as exc:
+            except Exception as exc:               # noqa: BLE001 - told on the page
                 rows.append({"group": system_audit.G_ENV, "title": "Denetim sonrası temizlik", "status": "warn",
                              "detail": f"Temizlik yarıda kaldı: {exc}", "fix": "", "seconds": 0})
             self._done.emit(rows)
@@ -329,6 +328,7 @@ class AuditPage(QWidget):
                 if closed.count(name) > 2:         # it will not close: leave it
                     break
             win._hud_cam_stack.setCurrentWidget(self)
+            self._still(True)
         except Exception as e:
             _swallowed(e)
         finally:
@@ -347,18 +347,18 @@ class AuditPage(QWidget):
         return box.get("rows", [])
 
     def _run_ui_tour(self, box, done):
-        from core import system_audit
+        from core import audit_mode, system_audit
         from gui import ui_tour
         rows = []
         try:
-            self.now.setText("› Arayüz turu: her pencere açılıp kapatılıyor…")
+            self.now.setText("Her pencere açılıp kapatılıyor…")
 
             def one(r):
                 row = {"group": system_audit.G_UI, "title": r["title"], "status": r["status"],
                        "detail": r["detail"], "fix": r.get("fix", ""), "seconds": 0}
                 rows.append(row)
                 self._on_row(row)
-            ui_tour.run(self.window(), include_audit=False, progress=one)
+            ui_tour.run(self.window(), include_audit=False, progress=one, stop=audit_mode.stopping)
         except Exception as exc:
             rows.append({"group": system_audit.G_UI, "title": "Arayüz turu", "status": "fail",
                          "detail": f"Tur yarıda kaldı: {type(exc).__name__}: {exc}", "fix": "", "seconds": 0})
@@ -366,30 +366,27 @@ class AuditPage(QWidget):
             box["rows"] = rows
             try:
                 self.window()._hud_cam_stack.setCurrentWidget(self)
+                self._still(True)
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
             done.set()
 
     def _on_planned(self, items):
-        self._build(items)
-        self.ring.total = len(items)
-        for row in self._rows.values():
-            row.set("run", "deneniyor…", "", None)
-        devices = sum(1 for g, _t, _f in items if g == "BAĞLI CİHAZLAR")
-        self.lead.setText(f"FRIDAY bütün parçalarını deniyor… ({devices} cihaz)")
+        self.rows = {(g, t): {"group": g, "title": t, "status": "run", "detail": "sırada", "fix": "", "seconds": None} for g, t, _fn in items}
+        self.lead.setText("FRIDAY parçalarını deniyor.")
+        self._refresh()
 
     def _on_device(self, event, dev):
-        """A device joined, came back or left while the page is open."""
+        """A device joined, came back or left while an audit is on the page."""
+        if not self.rows:
+            return
         from core import sync_hub, system_audit
         who = sync_hub.describe_device(dev)
         if event == "offline":
-            self.now.setText(f"› {who} bağlantısı kesildi.")
+            self.now.setText(f"{who} bağlantısı kesildi.")
             return
         title = f"{system_audit.ICON.get(dev.get('kind'), '🔗')} {who}"
-        self.now.setText(f"› {'Yeni cihaz bağlandı' if event == 'new' else 'Bağlandı'}: {who} — denetleniyor…")
-        if (system_audit.G_DEV, title) not in self._rows:
-            self._add_row(system_audit.G_DEV, title)
-        self._rows[(system_audit.G_DEV, title)].set("run", "deneniyor…", "", None)
+        self.now.setText(f"{'Yeni cihaz bağlandı' if event == 'new' else 'Bağlandı'}: {who}. Denetleniyor…")
         fn = system_audit.device_check(dev)
 
         def work():
@@ -402,95 +399,106 @@ class AuditPage(QWidget):
                             "fix": fix, "seconds": round(time.monotonic() - started, 2)})
         threading.Thread(target=work, daemon=True, name="friday-device-audit").start()
 
-    def _add_row(self, group, title):
-        for i in range(self._list.count() - 1):
-            box = self._list.itemAt(i).widget()
-            label = box.findChild(QLabel) if box else None
-            if label and label.text().strip() == group:
-                row = AuditRow(title)
-                box.layout().addWidget(row)
-                self._rows[(group, title)] = row
-                return
-        self._build_group(group)
-        self._add_row(group, title)
-
-    def _build_group(self, group):
-        box = QFrame()
-        box.setObjectName("auditGroup")
-        lay = QVBoxLayout(box)
-        lay.setContentsMargins(0, 0, 0, 4)
-        lay.setSpacing(0)
-        label = QLabel(f"   {group}")
-        label.setFont(px_font(11, QFont.Weight.Bold, spacing=4))
-        label.setStyleSheet(f"color: {C.PRI}; background: transparent; padding: 10px 0 6px 0;")
-        lay.addWidget(label)
-        self._list.insertWidget(min(1, self._list.count() - 1), box)
-        return lay
-
     def _on_row(self, r):
-        self._results = [x for x in self._results if (x["group"], x["title"]) != (r["group"], r["title"])] + [r]
-        self.ring.total = max(self.ring.total, len(self._results))
-        row = self._rows.get((r["group"], r["title"]))
-        if row is None:                         # rows found while running (the interface tour)
-            self._add_row(r["group"], r["title"])
-            row = self._rows.get((r["group"], r["title"]))
-        if row:
-            row.set(r["status"], r["detail"], r["fix"], r["seconds"])
-        self.ring.done = len(self._results)
-        from core.system_audit import summary
-        s = summary(self._results)
-        self.ring.score = s["score"]
-        self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
-        self._show_areas(s)
-        self.now.setText(f"› {r['group']} · {r['title']}")
-        self.ring.update()
+        self.rows[(r["group"], r["title"])] = r
+        self.now.setText(r["title"])
+        if not self._flush.isActive():
+            self._flush.start()
 
     def _on_done(self, rows):
-        from core.system_audit import summary
-        self._results = rows
+        from core import audit_mode
+        stopped = audit_mode.stopping()
         for r in rows:
-            row = self._rows.get((r["group"], r["title"]))
-            if row:
-                row.set(r["status"], r["detail"], r["fix"], r["seconds"])
-        s = summary(rows)
-        self.ring.score, self.ring.done = s["score"], len(rows)
-        self.ring.set_busy(False)
+            self.rows[(r["group"], r["title"])] = r
+        if stopped:                                # what never had its turn is not on the list of what was tried
+            self.rows = {k: r for k, r in self.rows.items() if r["status"] != "run" and not r.get("stopped")}
         self.run_btn.setEnabled(True)
-        self.run_btn.setText("▶  YENİDEN DENETLE")
-        self.counts.setText(f"✔ {s['ok']} çalışıyor    ▲ {s['warn']} uyarı    ✖ {s['fail']} hata    ⏭ {s['skip']} atlandı")
-        self._show_areas(s)
-        self.now.setText(f"› Denetim bitti · {time.strftime('%H:%M:%S')} · {time.monotonic() - self._started:.0f} sn")
-        self.lead.setText(f"{s['fail']} sorun bulundu — kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
-                          else f"Bütün sistemler çalışıyor; {s['warn']} uyarı var." if s["warn"]
-                          else "Bütün sistemler çevrimiçi, patron.")
-        try:
-            from core import downloads
-            need = [r for r in rows if r.get("group") == "İNDİRİLMESİ GEREKENLER" and r["status"] in ("warn", "fail")]
-            if need:
-                self.get_btn.show()
-                self.lead.setText(self.lead.text() + f"  İndirmen gereken {len(need)} şey var: en üstte, "
-                                  "komutlarıyla (⤓ İNDİRİLECEKLER hepsini kopyalar).")
-            else:
-                self.get_btn.hide()
-        except Exception as _swallowed_exc:
-            _swallowed(_swallowed_exc)
-        life = s.get("life") or {}
-        if life.get("total"):
-            self.lead.setText(self.lead.text() + f"  Açılıştan beri yaptığı {life['total']} iş en altta"
-                              + (f" ({life['fail']} tanesi yapılamadı)." if life.get("fail") else "."))
+        self.run_btn.setText("Yeniden başlat")
+        self.copy_btn.setEnabled(bool(self.rows))
+        self._refresh()
+        s = self._summary()
+        self.bar.part = 1.0 if not stopped else self.bar.part
+        self.bar.update()
+        self.lead.setText(f"Durdurdun. {len(self.rows)} parça denenmişti." if stopped
+                          else f"{s['fail']} sorun bulundu; kırmızı satırların altında ne yapılacağı yazıyor." if s["fail"]
+                          else f"Her şey çalışıyor, {s['warn']} uyarı var." if s["warn"]
+                          else "Her şey çalışıyor, patron.")
+        minutes, seconds = divmod(int(time.monotonic() - self._started), 60)
+        self.now.setText(f"{time.strftime('%H:%M')} · {minutes} dk {seconds} sn sürdü")
+        need = [r for r in rows if r.get("group") == "İNDİRİLMESİ GEREKENLER" and r["status"] in ("warn", "fail")]
+        self.get_btn.setVisible(bool(need))
+        if need:
+            self.lead.setText(self.lead.text() + f" Kurman gereken {len(need)} şey var.")
+        self._still(self.isVisible())
+
+    # ── showing ───────────────────────────────────────────────────────────
+    @property
+    def results(self) -> list[dict]:
+        return [r for r in self.rows.values() if r["status"] != "run"]
+
+    def _summary(self) -> dict:
+        from core.system_audit import summary
+        return summary(self.results)
+
+    def _refresh(self) -> None:
+        """The parts at the left with how each stands, and the rows of the chosen one."""
+        s = self._summary()
+        done, total = len(self.results), max(1, len(self.rows))
+        self.score = s["score"] if done else None
+        if self.running():
+            self.bar.part = done / total
+            self.lead.setText(f"{done} / {len(self.rows)} denendi: {s['ok']} çalışıyor, {s['warn']} uyarı, {s['fail']} hata")
+        self.bar.update()
+        entries = [(PROBLEMS, s["fail"] + s["warn"], ""), (ALL, done, "")] if self.rows else []
+        entries += [(name, v["fail"] + v["warn"], "—" if v["score"] is None else f"%{v['score']}") for name, v in s.get("areas", {}).items()]
+        if [self.parts.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.parts.count())] != [e[0] for e in entries]:
+            keep = self.parts.currentItem().data(Qt.ItemDataRole.UserRole) if self.parts.currentItem() else ""
+            self.parts.blockSignals(True)
+            self.parts.clear()
+            for name, _n, _score in entries:
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, name)
+                self.parts.addItem(item)
+            names = [e[0] for e in entries]
+            if names:
+                self.parts.setCurrentRow(names.index(keep) if keep in names else names.index(ALL))
+            self.parts.blockSignals(False)
+        for i, (name, n, score) in enumerate(entries):
+            self.parts.item(i).setText(f"{name}   {n}" if name in (PROBLEMS, ALL) else f"{name}   {score}")
+            self.parts.item(i).setForeground(qcol(C.RED if name not in (ALL, PROBLEMS) and s["areas"][name]["fail"] else C.TEXT))
+        self._show()
+
+    def _show(self) -> None:
+        from core.system_audit import G_LIFE, area_of
+        item = self.parts.currentItem()
+        part = item.data(Qt.ItemDataRole.UserRole) if item else ALL
+        rows = list(self.rows.values())
+        if part == PROBLEMS:
+            rows = sorted((r for r in rows if r["status"] in ("fail", "warn")), key=lambda r: _SORT[r["status"]])
+        elif part != ALL:
+            rows = sorted((r for r in rows if r.get("group") != G_LIFE and area_of(r) == part), key=lambda r: _SORT.get(r["status"], 4))
+        if rows != self.model.items:
+            at = self.list.verticalScrollBar().value()
+            self.model.put(rows)
+            self.list.verticalScrollBar().setValue(at)
+
+    # ── taking away ───────────────────────────────────────────────────────
+    def _copy_row(self, index) -> None:
+        from core.redact import clean
+        r = index.data(Qt.ItemDataRole.UserRole)
+        QGuiApplication.clipboard().setText(clean("\n".join(x for x in (r["title"], r["detail"], r["fix"]) if x)))
+        self.now.setText(f"Kopyalandı: {r['title']}")
 
     def copy_downloads(self):
         """The install lines of what is missing: on the clipboard and in one .cmd file (the user runs it)."""
         from core import downloads
-        cmds = downloads.commands(self._results)
-        urls = downloads.links(self._results)
+        cmds, urls = downloads.commands(self.results), downloads.links(self.results)
         if not cmds and not urls:
-            self.now.setText("› İndirilecek bir şey yok.")
+            self.now.setText("Kurulacak bir şey yok.")
             return
         QGuiApplication.clipboard().setText("\n".join(cmds + [f"elle indir: {u}" for u in urls]))
-        path = downloads.write_script(self._results)
-        self.now.setText("› Komutlar panoya kopyalandı" + (f"; hepsi tek dosyada: {path}" if path else "")
-                         + ". Komut satırına (cmd) yapıştır ya da dosyaya çift tıkla.")
+        path = downloads.write_script(self.results)
+        self.now.setText("Komutlar kopyalandı" + (f"; hepsi tek dosyada: {path}. Dosyaya çift tıkla." if path else ". Komut satırına (cmd) yapıştır."))
         if path and os.name == "nt":
             try:
                 import subprocess
@@ -498,18 +506,7 @@ class AuditPage(QWidget):
             except Exception as _swallowed_exc:
                 _swallowed(_swallowed_exc)
 
-    def _show_areas(self, s):
-        parts = [f"{a} {'—' if v['score'] is None else '%' + str(v['score'])}" for a, v in s.get("areas", {}).items()]
-        self.areas.setText("ALANLAR  " + "  ·  ".join(parts) if parts else "")
-
     def copy_report(self):
         from core.system_audit import report
-        if not self._results:
-            self.now.setText("› Önce denetimi çalıştır.")
-            return
-        QGuiApplication.clipboard().setText(report(self._results))
-        self.now.setText("› Rapor panoya kopyalandı.")
-
-    @property
-    def results(self):
-        return list(self._results)
+        QGuiApplication.clipboard().setText(report(self.results))
+        self.now.setText("Rapor kopyalandı.")

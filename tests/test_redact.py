@@ -1,5 +1,4 @@
-"""Fake keys go in everywhere FRIDAY keeps text; none may be found in what it wrote (nihai 2.7)."""
-import contextlib
+"""Fake keys go in everywhere FRIDAY keeps text; none may be found in what it wrote."""
 import io
 import json
 import os
@@ -105,22 +104,11 @@ class Everywhere(Base):
             habits.record("friday_everywhere", args)
         with mock.patch.dict(session_record._state, {"path": self.dir / "session.jsonl", "ended": False, "last": ("", 0.0)}):
             session_record.event("note", LINE)
-        import sqlite3
-        db = self.dir / "c.db"
-
-        @contextlib.contextmanager
-        def connect():                                      # closed at the end, like the real one (Windows locks open files)
-            c = sqlite3.connect(db)
-            for t in ("events", "realtime_events"):
-                c.execute(f"CREATE TABLE IF NOT EXISTS {t}(time TEXT, role TEXT, text TEXT)")
-            with c:
-                yield c
-            c.close()
-        with mock.patch.object(continuity, "connect", connect):
+        with mock.patch.object(continuity, "_said", type(continuity._said)(maxlen=9)):
             continuity.record("Kullanıcı", LINE)
-            continuity.record_realtime("Kullanıcı", LINE)
+            (self.dir / "said.json").write_text(json.dumps(list(continuity._said)), encoding="utf-8")
         turns = []
-        with mock.patch.dict(sync_hub._state, {"thread": object(), "arch_queue": turns}), \
+        with mock.patch.dict(sync_hub._state, {"thread": object()}), \
                 mock.patch.object(sync_hub, "_enqueue_locked", side_effect=lambda _q, t: turns.append(t)):
             sync_hub.note_turn("user", LINE)
         (self.dir / "turns.json").write_text(json.dumps(turns), encoding="utf-8")

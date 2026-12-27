@@ -85,13 +85,14 @@ _TOOL_NODE = {
     "work_plan": "tasks",
     "expenses": "tasks",
     "pdf_tools": "files",
+    "photo_touch": "files",
     "presentation": "files",
     "folder_backup": "files",
     "file_tidy": "files",
     "flashcards": "tasks",
     "sources": "files",
     "habits": "tasks",
-    "pc_security": "computer",
+    "pc_security": "computer", "memory_care": "memory",
     "show_me": "computer",
     "skydive": "computer",
     "site_tools": "tasks", "site_diary": "tasks", "survey": "tasks", "deadlines": "reminders", "capacity_simulation": "tasks", "control_center": "tasks",
@@ -127,13 +128,14 @@ _TOOL_TEXT = {
     "work_plan": "İş programı",
     "expenses": "Gider defteri",
     "pdf_tools": "PDF araçları",
+    "photo_touch": "Rötuş ve pafta",
     "presentation": "Sunum hazırlama",
     "folder_backup": "Klasör yedeği",
     "file_tidy": "Dosya düzeni",
     "flashcards": "Tekrar kartları",
     "sources": "Kaynakça",
     "habits": "Alışkanlık takibi",
-    "pc_security": "Bilgisayar güvenliği",
+    "pc_security": "Bilgisayar güvenliği", "memory_care": "Hafıza bakımı",
     "show_me": "Göstererek öğretme",
     "site_tools": "Şantiye hesabı", "site_diary": "Şantiye defteri", "survey": "Rölöve", "deadlines": "Teslim takvimi",
     "capacity_simulation": "Kapasite simülasyonu",
@@ -192,9 +194,6 @@ _COULD_NOT = re.compile(r"\b(?!bulamad|bulunamad)\w{2,}(?:amad[ıi]|emed[ıi])(?
 # It looked and there was nothing by that name, or it asked something back: neither done nor broken.
 _NOTHING = re.compile(r"\b(?:bulamad[ıi]m?|bulunamad[ıi])\b|\bnot found\b|\b(?:böyle|öyle|adında|diye)\b.{0,60}\byok\b", re.I)
 _DONE = re.compile(r"^[^:?]{0,60}\w(?:d[ıiuü]|t[ıiuü])\s*:")
-_WRAP = re.compile(r"^<<<UNTRUSTED[^>]*>>>\s*")
-
-
 def status_of(result) -> str:
     """'fail', 'warn' or 'ok' from a tool's result, using core.outcome's lines — and, where a tool answers in plain words, the words."""
     text = str(result or "").lstrip()

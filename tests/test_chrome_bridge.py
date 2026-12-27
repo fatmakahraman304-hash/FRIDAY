@@ -1,5 +1,4 @@
 """FRIDAY Köprüsü: the real extension, loaded into Chromium, drives an imitation Gemini page."""
-import asyncio
 import http.server
 import socket
 import tempfile

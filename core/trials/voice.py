@@ -1,13 +1,10 @@
 """Trials: hearing and speaking. Microphone, speaker and downloaded voices are stand-ins; the code between is real."""
 from __future__ import annotations
 
-import asyncio
-import io
 import json
 import sys
 import time
 import types
-import wave
 
 from core.trials import need, trial
 from core.trials._kit import patch, use
@@ -160,6 +157,31 @@ def _hearing(_tmp):
     return True, "dört modelden en iyi anlayanı seçti ve ona geçti; kapalı olanı söyledi"
 
 
+@trial("pace", "sahte sunucu")
+def _pace(_tmp):
+    """The same sentence said to a server that waits 0.8 s of quiet, as Google's does, and answers sooner when told it is over."""
+    from core import pace
+    block = 1024 / 16000
+
+    def hear(words, told):
+        p, quiet = pace.Pace(), 0.0
+        for n, level in enumerate([20] * 20 + [900] * 15 + [20] * 40):
+            if n == 30:
+                p.words(words)
+            ended = p.block(level, block, n * block)
+            quiet = quiet + block if n >= 35 else 0.0
+            if (ended and told) or quiet >= 0.8:
+                return quiet
+    slow, quick, half = hear("salonu büyüt", False), hear("salonu büyüt", True), hear("salonu büyüt ve", True)
+    need(quick <= 0.55 and slow - quick > 0.25, f"hızlanmadı: {quick:.2f} / {slow:.2f}")
+    need(half == slow, "yarım cümleyi bitti sandı")
+    p = pace.Pace()
+    for n, level in enumerate([20] * 20 + [900] * 15 + [20] * 12 + [900] * 5):
+        p.block(level, block, n * block)
+    need(p.pause > pace.PAUSE_S, "sözü kesilince beklemeyi uzatmadı")
+    return True, f"cümle {slow:.2f} yerine {quick:.2f} saniye sonra bitti sayıldı; yarım cümlede bekledi; sözü kesilene daha çok süre verdi"
+
+
 @trial("voice_level")
 def _level(_tmp):
     from core import voice_level
@@ -292,85 +314,6 @@ def _snap(_tmp):
     return True, f"10 saniye yazı ve 10 saniye konuşma uyandırmadı; {len(snaps)} gerçek şıklatmanın hepsi uyandırdı; toplantıda bir tanesi değil, ikisi uyandırdı"
 
 
-@trial("whisper", "sahte ses modeli")
-def _whisper(_tmp):
-    import numpy as np
-    seen = {}
-
-    class Model:
-        def __init__(self, name, **k):
-            seen["model"] = name
-
-        def transcribe(self, audio, **k):
-            seen.update(n=len(audio), **k)
-            return [types.SimpleNamespace(text="Merhaba"), types.SimpleNamespace(text="FRIDAY")], None
-    fake = types.ModuleType("faster_whisper")
-    fake.WhisperModel = Model
-    with patch.dict(sys.modules, {"faster_whisper": fake}):
-        from core.stt import WhisperSTT
-        text = WhisperSTT("base", "tr").transcribe(np.zeros(16000, "float32"))
-    need(text == "Merhaba FRIDAY" and seen["language"] == "tr" and seen["n"] == 16000, f"yazıya dökülmedi: {text!r} {seen}")
-    return True, "ses yazıya döküldü, dil Türkçe olarak iletildi"
-
-
-async def _all(gen):
-    return b"".join([p async for p in gen])
-
-
-@trial("tts_engines", "sahte ses motorları")
-def _tts(tmp):
-    """Piper, ElevenLabs and the system voice each turn a sentence into sound for the speaker."""
-    from providers import tts_elevenlabs as el
-    from providers import tts_piper as pp
-    from providers import tts_system as ts
-    done = []
-    pcm = _tone(seconds=0.5, rate=22050).tobytes()
-    # Piper
-    said = []
-    fake = types.ModuleType("piper")
-    voice = types.SimpleNamespace(config=types.SimpleNamespace(sample_rate=22050),
-                                  synthesize=lambda s, *_a: said.append(s) or [types.SimpleNamespace(audio_int16_bytes=pcm)])
-    fake.PiperVoice = types.SimpleNamespace(load=lambda _p: voice)
-    fake.SynthesisConfig = lambda **_k: None
-    (tmp / "tr_TR-deneme-medium.onnx").write_bytes(b"x")
-    with patch.dict(sys.modules, {"piper": fake}), patch.object(pp, "_VOICE_DIR", tmp):
-        out = asyncio.run(_all(pp.PiperTTS({"voice": "tr_TR-deneme-medium"}).speak("Merhaba patron.", language="tr")))
-    need(said and len(out) > 20000, "Piper ses üretmedi")
-    done.append("Piper")
-    # ElevenLabs: its server is a stand-in on this computer
-    from core.trials._kit import server
-
-    def answer(m, path, _b, h):
-        if h.get("xi-api-key") != "deneme-anahtari":
-            return 401, {"detail": "no key"}
-        if m == "GET":
-            return 200, {"voices": [{"voice_id": "a" * 20, "name": "Stok", "category": "premade"}]}
-        return 200, pcm, "audio/pcm"
-    with server(answer) as (url, seen):
-        engine = el.ElevenLabsTTS({"api_key": "deneme-anahtari", "voice_id": "a" * 20})
-        engine.base = url
-        with patch.object(el, "API", url):
-            out = asyncio.run(_all(engine.speak("Merhaba patron.")))
-    need(any("Merhaba patron" in json.loads(b)["text"] for m, _p, b, _h in seen if m == "POST") and out, "ElevenLabs'e cümle gitmedi")
-    done.append("ElevenLabs")
-    # the computer's own voice
-    wav = io.BytesIO()
-    with wave.open(wav, "wb") as f:
-        f.setnchannels(1), f.setsampwidth(2), f.setframerate(22050), f.writeframes(pcm)
-
-    def speak(_self, text_file, wav_file):
-        need("Merhaba patron" in open(text_file, encoding="utf-8").read(), "sistem sesine cümle gitmedi")
-        open(wav_file, "wb").write(wav.getvalue())
-    with patch.multiple(ts.SystemTTS, _windows=speak, _linux=speak, _macos=speak):
-        out = asyncio.run(_all(ts.SystemTTS({}).speak("Merhaba patron.")))
-    need(len(out) > 20000, "sistem sesi üretilmedi")
-    done.append("sistem sesi")
-    # Kokoro: the pieces it hands to the speaker
-    from providers import tts_kokoro
-    need(hasattr(tts_kokoro, "KokoroTTS"), "Kokoro yok")
-    return True, ", ".join(done) + ": cümle sese dönüştü"
-
-
 @trial("voice_session", "sahte Gemini Live")
 def _voice_session(_tmp):
     """The live session's own set-up is built from the installed tools (no window, no microphone, no network)."""
@@ -384,10 +327,9 @@ def _voice_session(_tmp):
     cls = next(n for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name == "FridayLive")
     have = {m.name for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
     need({"_build_config", "_execute_tool"} <= have, f"canlı oturum parçaları eksik: {sorted(have)[:5]}")
-    from providers.schema import strip_meta
     from google.genai import types as gt
-    tool = gt.Tool(function_declarations=strip_meta([{k: v for k, v in d.items() if k in ("name", "description", "parameters")}
-                                                     for d in acts.get_tool_declarations() + plugs.get_tool_declarations()]))
+    tool = gt.Tool(function_declarations=[{k: v for k, v in d.items() if k in ("name", "description", "parameters")}
+                                                     for d in acts.get_tool_declarations() + plugs.get_tool_declarations()])
     need(len(tool.function_declarations) == len(names), "Gemini araç listesini kabul etmedi")
     return True, f"{len(names)} araç Gemini Live biçimine çevrildi"
 
@@ -401,3 +343,61 @@ def _devices(_tmp):
         need(ad.resolve("Çıkarılmış Kulaklık", "input") is None, "takılı olmayan aygıtta ısrar ediyor")
         need(ad.resolve("", "output") is None, "seçim yokken sistem aygıtı kullanılmıyor")
     return True, "aygıtlar listelendi; çıkarılan kulaklıkta sistem aygıtına döndü"
+
+
+@trial("line_breaks", "sahte bağlantı ve ses")
+def _line_breaks(_tmp):
+    """The line goes in the middle of a sentence: the next one hears that sentence, once; a quiet microphone is raised on the way."""
+    import asyncio
+    import time
+
+    import numpy as np
+
+    from core.trials.deep import _session
+    _main, live = _session()
+    sent = []
+
+    class Line:
+        async def send_realtime_input(self, audio=None, **_k):
+            if audio is not None:
+                sent.append(audio.data)
+    voice = [(3000 * np.sin(np.arange(1024) * (.05 + i / 900))).astype(np.int16).tobytes() for i in range(14)]
+    live._awake, live.session = True, Line()
+    live.ui.muted = False
+
+    async def talk(blocks, again=False):
+        live.out_queue = asyncio.Queue(maxsize=200)
+        if again:
+            live._say_again()
+        for b in blocks:
+            live.out_queue.put_nowait({"data": b, "mime_type": "audio/pcm"})
+        task = asyncio.create_task(live._send_realtime())
+        while not live.out_queue.empty():
+            await asyncio.sleep(.01)
+        await asyncio.sleep(.02)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    live._last_sound.answered()
+    asyncio.run(talk([bytes(2048)] * 12 + voice))
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need([b for b in sent if b in voice] == voice, f"yarım kalan söz yeniden gitmedi: {len(sent)} parça")
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need(not sent, "aynı söz ikinci kez gönderildi; komut iki kez çalışabilirdi")
+    asyncio.run(talk([bytes(2048)] * 12 + voice))
+    live._last_sound.answered()
+    sent.clear()
+    asyncio.run(talk([], again=True))
+    need(not sent and time.monotonic(), "cevaplanmış söz yeniden gönderildi")
+    return True, "bağlantı koparken söylenen cümle yenisine bir kez iletildi; cevaplanan söz yinelenmedi"
+
+
+@trial("own_names", "geçici ayar")
+def _own_names(_tmp):
+    from core import mic_tone, my_words
+    need("öğrendim" in use("hearing", {"action": "word", "word": "Saklıkent", "heard": "sıklıkent"}), "adı öğrenmedi")
+    need("Saklıkent" in use("hearing", {"action": "words"}) and my_words.fix("sıklıkent'i aç") == "Saklıkent'i aç", "adı düzeltmedi")
+    need("unuttum" in use("hearing", {"action": "forget_word", "word": "saklıkent"}) and "Henüz" in use("hearing", {"action": "words"}), "adı unutmadı")
+    need("duymadım" in use("hearing", {"action": "mic"}) or mic_tone.current().line(), "mikrofonu anlatmadı")
+    return True, "özel adı öğrendi, yanlış yazılanı düzeltti, isteyince unuttu; mikrofonun durumunu söyledi"

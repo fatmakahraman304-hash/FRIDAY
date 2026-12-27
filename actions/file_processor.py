@@ -902,11 +902,8 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 
     path = Path(file_path_str)
     if not path.exists():                                      # "satış.csv", "masaüstü/plan.pdf", "kat planı": by its name in the user's folders
-        try:
-            from core import places
-            hit, more = places.file(file_path_str)
-        except ImportError:                                    # the server's body has no folders of the user's
-            hit, more = None, []
+        from core import places
+        hit, more = places.file(file_path_str)
         if hit is None:
             return (f"File not found: {file_path_str}" + (". Ask which one is meant: " + "; ".join(f"{m.name} — {m.parent}" for m in more) if more else ""))
         path = hit
@@ -978,12 +975,6 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 TOOL = {
     "name": "file_processor",
     "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word/to_excel: its tables, 'PDF'teki tabloyu Excel yap'), Word docs & text files, old .doc and OpenDocument too (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), CAD drawings .dxf (info: layers, areas, dimensions, texts; convert to png), e-mails .eml/.msg (info; extract = save the attachments), calendar invitations .ics, land parcels .kml/.kmz/.geojson from TKGM or Google Earth (info: area, sides, corners in metres; convert to dxf or png), e-books .epub, contacts .vcf, subtitles; Revit, SketchUp, ArchiCAD, DWG… (info: version; preview = the small picture inside), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
-    # Used in place of `description` only when a small model is on a tool
-    # budget - Gemini still gets the full text. See providers/schema.py.
-    "brief": (
-        "Reads a local file and answers questions about it or summarises it. Put the path in 'path' and what is wanted in 'query'."
-    ),
-    "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {

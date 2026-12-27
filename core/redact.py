@@ -1,4 +1,4 @@
-"""No key, token or password in a log, a report, a history or a child process (nihai 2.7).
+"""No key, token or password in a log, a report, a history or a child process.
 
 clean(text) hides two things: the owner's OWN secrets, read from the settings file (whatever they look like),
 and anything shaped like a well-known key. It is called where text is kept: the logbook, the activity log, the

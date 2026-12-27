@@ -10,7 +10,6 @@ import io
 import json
 import threading
 import time
-import types
 from pathlib import Path
 
 from core.trials import need, trial
@@ -78,24 +77,26 @@ def _own_repair(tmp):
     return True, "ölen mikrofonu anladı, takılan aracı bekletmeden sonucunu sonra söyledi, yanlışından ders çıkardı"
 
 
-@trial("learns_alone", "sahte model")
-def _learns(_tmp):
-    """From an ordinary conversation she files what is lasting, once, and never what a read page said about itself."""
-    from memory import learner
-    saved, asked = [], []
-    learner._buf[:] = [("user", "kahveyi şekersiz içerim"), ("aether", "Tamam"), ("user", "ofisim ikinci katta"), ("user", "yarın görüşürüz")]
-    with patch("memory.memory_manager.load_memory", return_value={"preferences": {"çay": {"value": "demli"}}}), patch("memory.memory_manager.update_memory", side_effect=saved.append), \
-            patch("core.gemini.as_json", side_effect=lambda p, **_k: asked.append(p) or [{"category": "preferences", "key": "kahve", "value": "şekersiz"}, {"category": "preferences", "key": "çay", "value": "demli"}]):
-        learner.run()
-    need(saved == [{"preferences": {"kahve": {"value": "şekersiz"}}}], f"öğrendiği yanlış: {saved}")
-    need("şekersiz" in str(asked) and not learner._buf, "konuşma modele gitmedi ya da ikinci kez okunacak")
-    return True, "konuşmadan yalnız yeni bilgiyi kaydetti, bildiğini yeniden yazmadı"
+@trial("only_when_asked")
+def _only_when_asked(_tmp):
+    """What the owner says stays in the conversation: nothing is written down unless they ask for it, and closing FRIDAY lets go of it."""
+    from memory import continuity, memory_manager as mm
+    for said in ("bunu hatırla", "Kahveyi şekersiz içtiğimi unutma", "ofisim ikinci katta, kaydet", "bundan sonra kısa konuş", "not al: çatı eğimi yüzde 33", "remember that I like oak"):
+        need(mm.asked_to_keep(said), f"istediği halde kaydetmeyecekti: {said}")
+    for said in ("kahveyi şekersiz içerim", "annemin doğum günü yarın", "bugün çok yoruldum", "villa projesine başladım", "adım Murat"):
+        need(not mm.asked_to_keep(said), f"istemeden kaydedecekti: {said}")
+    need(mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Bu şehri hatırlayayım mı?") and not mm.asked_to_keep("evet", "Lefkoşa'da yaşıyorum", "Orası güzel mi?"), "'hatırlayayım mı' sorusuna evet yanlış anlaşıldı")
+    continuity.record("Kullanıcı", "gizli sözüm kırmızı kapı")
+    need("kırmızı kapı" in continuity.resume_text(), "konuşma sürerken az önce söylenen unutuldu")
+    kept = b"".join(p.read_bytes() for p in continuity.data_dir().glob("continuity.sqlite3*"))
+    need("kırmızı kapı".encode() not in kept, "konuşma diske yazıldı")
+    return True, "istenince kaydeder, anlatılanı kaydetmez; konuşma diske yazılmadı"
 
 
 @trial("plain_orders")
 def _orders(_tmp):
     """Orders that must work even when the model does not: close, sleep, WhatsApp, calls, Blender; ordinary sentences are left alone."""
-    from core import blender_commands as bc, live_facts as lf, snap_wake as sw, voice_commands as vc
+    from core import blender_commands as bc, snap_wake as sw, voice_commands as vc
     need(vc.is_close_command("Friday kapan") or vc.is_close_command("FRIDAY'i kapat") or vc.is_close_command("kendini kapat"), "kapanma sözü anlaşılmadı")
     need(not vc.is_close_command("kapıyı kapat") and not vc.is_close_command("Friday ışığı kapat"), "başka bir şeyi kapatma sözünde kendini kapatacaktı")
     need(sw.is_sleep_command("Friday, uyku moduna geç") and not sw.is_sleep_command("ben uyuyorum, sen çalış"), "uyku sözü yanlış anlaşıldı")
@@ -103,24 +104,11 @@ def _orders(_tmp):
     need(vc.other_message_command("telegram takibini aç")[0] == "telegram", "Telegram sözü anlaşılmadı")
     need(vc.whatsapp_call_command("whatsapp aramalarına bakma") == "calls_off" and not vc.whatsapp_call_command("aramalarda ne buldun"), "arama sözü yanlış anlaşıldı")
     need(bc.scene_command("blender'da masa modelle")["action"] == "new" and bc.scene_command("blender nedir?") is None, "Blender isteği yanlış ayrıldı")
-    need(lf.needs_fixture_lookup("Fenerin maçı ne zaman?") and not lf.needs_fixture_lookup("maç atmosferini anlat"), "canlı bilgi gereken soru ayrılmadı")
-    need(lf.needs_live_lookup("Dolar bugün kaç lira?") and not any(lf.needs_live_lookup(t) for t in ("Bu hafta Ayşe ile toplantım var mı?", "En son kimden e-posta aldım?")), "sana ait soru arama motoruna gidecekti")
     import numpy as np
     ear = sw.SnapDetector(16000)
     ear.feed(np.zeros(16000, np.int16))
     need(not ear.feed((np.sin(np.arange(16000) / 8) * 9000).astype(np.int16)), "uzun sesi şıklatma sandı")
     return True, "kapan, uyu, WhatsApp, Telegram, arama ve Blender sözleri ayrıldı; benzeyen sıradan cümleler ayrılmadı"
-
-
-@trial("right_skill")
-def _skill(_tmp):
-    """Of the thousand built-in skills the fitting ones reach the model for each request, and small talk gets none forced on it."""
-    from core import integrated_capabilities as ic
-    got = {n: [ic.catalog()[0][i][0] for i in ic.resolve(q)] for n, q in (("bütçe", "aylık bütçemi planla"), ("prova", "sunumumu prova edelim"))}
-    need(all(got.values()), f"uygun yetenek bulunamadı: {got}")
-    need(got["bütçe"] != got["prova"], "her isteğe aynı yetenek")
-    need(ic.guidance(ic.resolve("aylık bütçemi planla")) and ic.MARKER in ic.system_block(), "yetenek modele yazılmadı")
-    return True, f"iki farklı istekte farklı yetenekler ({len(ic.catalog()[0])} içinden)"
 
 
 @trial("lips")
@@ -247,13 +235,12 @@ def _cards(_tmp):
     return True, "başlayan iş kartı aynı kartta bitti, olmadı ve sürüyor olarak döndü"
 
 
-@trial("photos_read", "sahte model")
+@trial("photos_read")
 def _photos(tmp):
-    """The camera's photo: turned the right way, without the place it was taken; books on a shelf; the coffee cup."""
+    """The camera's photo: turned the right way, without the place it was taken."""
     from PIL import Image
 
-    from core import bookshelf as bs, camera_photo as cp
-    from dashboard import coffee_fortune as cf
+    from core import camera_photo as cp
     im = Image.new("RGB", (400, 200), (90, 60, 30))
     exif = im.getexif()
     exif[274], exif[271] = 6, "GizliTelefon"                       # lying on its side; the maker's name
@@ -268,15 +255,7 @@ def _photos(tmp):
         except cp.InvalidPhoto:
             took = False
         need(not took, "geçersiz fotoğraf kabul edildi")
-    books = [{"title": "Mimarlık Tarihi", "author": "A", "box": [0, 500, 1000, 700]}, {"title": "Kesit", "author": "B", "box": [0, 100, 1000, 300]}]
-    with patch("core.gemini.as_json", lambda *_a, **_k: books):
-        found = bs.scan(clean)
-    need([b["title"] for b in found] == ["Kesit", "Mimarlık Tarihi"] and bs.match(found, "mimarlık tarihi") == 1 and bs.match(found, "yemek kitabı") == -1, f"raf yanlış okundu: {found}")
-    from contextlib import nullcontext
-    model = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=lambda **_k: types.SimpleNamespace(text="Fincanda bir kuş var.")))
-    with patch("core.gemini.client", lambda **_k: nullcontext(model)), patch("core.gemini.api_key", lambda **_k: "x"):
-        need("kuş" in cf.read_fortune(clean), "fal okunmadı")
-    return True, "fotoğraf düzeltildi, konum ve telefon bilgisi silindi; raftaki kitaplar ve fincan okundu"
+    return True, "fotoğraf düzeltildi, konum ve telefon bilgisi silindi; resim olmayan dosya alınmadı"
 
 
 @trial("phone_push")
@@ -300,8 +279,8 @@ def _push(_tmp):
 
 @trial("kept_apart")
 def _kept(tmp):
-    """Two writers never mix, a key is not written in the clear on Windows, a foreign tool file is not run, a retired service stays out."""
-    from core import office_text, retired_providers as rp, shipped_code as sc, tls
+    """Two writers never mix, a key is not written in the clear on Windows, a foreign tool file is not run."""
+    from core import office_text, shipped_code as sc, tls
     from memory import secret_storage as ss
     from memory.process_lock import FileRLock
     f = tmp / "sayac.json"
@@ -328,102 +307,21 @@ def _kept(tmp):
     for n in ("iyi.py", "yabanci.py"):
         (tmp / n).write_text("", encoding="utf-8")
     need([p.name for p in sc.strays(tmp)] == ["yabanci.py"], "dışarıdan gelen araç dosyası fark edilmedi")
-    need(rp.is_retired_provider("x", {"base_url": "https://api.abacus.ai/v1"}) and not rp.is_retired_provider("openai"), "kaldırılan servis ayrılmadı")
     need(office_text.printable({"a": "ka\x0cpı"}) == {"a": "kapı"}, "görünmeyen karakter Word'e gidecekti")
     need(tls.context().check_hostname, "bağlantıda karşı tarafın kimliği denetlenmiyor")
-    return True, f"100 eşzamanlı yazma eksiksiz; anahtar {'korumalı' if ss.available() else 'koruması yalnız Windows\'ta'}; yabancı araç dosyası ve kaldırılan servis dışarıda"
+    return True, f"100 eşzamanlı yazma eksiksiz; anahtar {'korumalı' if ss.available() else 'koruması yalnız Windows\'ta'}; yabancı araç dosyası çalıştırılmadı"
 
 
-@trial("studio_desk")
-def _desk(tmp):
-    """The thinking studio's own notes: kept, changed with the old one still there, exported, brought into another copy once."""
-    from core import studio_templates as st
-    from core.studio_workspace import Workspace
-    a, b = Workspace(tmp / "a.sqlite3"), Workspace(tmp / "b.sqlite3")
-    rid = a.save(kind="idea", title="Avlu fikri", body="önce", project="Ev")
-    a.save(kind="idea", title="Avlu fikri", body="sonra", project="Ev", record_id=rid)
-    need(a.versions(rid)[0]["body"] == "önce" and a.list("avlu")[0]["body"] == "sonra", "eski hâli kaybolmuş")
-    a.save(kind="task", title="Kesit", due="2026-01-01", project="Ev")
-    need(a.task_overview("Ev", "2026-02-01")[0]["overdue"] == 1, "gecikmiş iş sayılmadı")
-    need(b.import_backup(a.export()) == 2 and b.import_backup(a.export()) == 0, "yedek eksik ya da iki kez geldi")
-    need(all(st.draft(n)["body"] for n in st.FIELDS), "boş şablon var")
-    return True, f"fikir, sürümü, gecikmiş iş ve yedek doğru; {len(st.FIELDS)} şablon dolu"
-
-
-@trial("paid_brains", "anahtar yok")
-def _frontier(_tmp):
-    """OpenAI and Anthropic stay off until the owner gives a key, and a missing key is said, not hidden."""
-    from core import frontier as fr, hardware_privacy as hp
-    need(not fr.enabled({}) and fr.rungs({}) == (), "anahtar yokken ücretli model açık")
-    given = {"openai_api_key": "deneme"}
-    need(fr.enabled(given) and not fr.enabled({**given, "use_frontier": False}) and not fr.enabled({**given, "frontier_for_thinking": False}), "verilen anahtar kullanılmıyor ya da kapatılınca da açık")
+@trial("hardware_private")
+def _hardware(_tmp):
+    """What this computer is doing goes to the model only with the owner's permission, and then only the numbers."""
+    from core import hardware_privacy as hp
     with patch.object(hp, "model_sharing_enabled", lambda: False):
         need("42" not in hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen()), "izin yokken bilgisayar bilgisi modele gitti")
     with patch.object(hp, "model_sharing_enabled", lambda: True):
         said = hp.system_status_result({"cpu_percent": 42, "user": "gizli"}, Screen())
         need("42" in said and "gizli" not in said, "izinle yalnız işlemci/bellek gitmeliydi")
-    return True, "ücretli modeller anahtarsız kapalı; bilgisayarın bilgisi izinsiz modele gitmiyor"
-
-
-@trial("panel_live")
-def _panel(tmp):
-    """The phone panel's own addresses, over the real network layer: strangers are refused at each, the paired phone is served."""
-    import socket
-
-    import httpx
-    import uvicorn
-
-    from core import remote_control
-    from dashboard import server as srv
-    panel = srv.DashboardServer()
-    panel._uploads_dir = tmp / "yuklenen"
-    panel._uploads_dir.mkdir()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    uv, woke, did, updated = uvicorn.Server(uvicorn.Config(panel.app, host="127.0.0.1", port=port, log_level="error")), [], [], []
-    panel._wake_callback, panel._update_callback = lambda: woke.append(1), lambda: updated.append(1)
-
-    async def main():
-        panel._loop = asyncio.get_running_loop()
-        await uv.serve()
-    t = threading.Thread(target=lambda: asyncio.run(main()), daemon=True)
-    t.start()
-    try:
-        need(_until(lambda: uv.started, 15), "panel açılmadı")
-        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=15) as web, \
-                patch.object(remote_control, "perform", lambda a, n=1: did.append((a, n)) or (True, "oldu", {})):
-            for page in ("/", "/login", "/tv", "/assets/reactor.js", "/assets/stark.js", "/assets/friday-theme.css", "/assets/denetim.html", "/api/info"):
-                need(web.get(page).status_code == 200, f"{page} açılmıyor")
-            need(web.get("/assets/api_keys.json").status_code == 404, "panel başka dosya veriyor")
-            closed = [("POST", p) for p in ("/api/command", "/api/quick", "/api/update", "/api/wake", "/api/selftest", "/api/revoke-devices", "/api/screen/pair", "/api/screen/send", "/api/screen/remove",
-                                            "/api/screen/open-local", "/api/coffee-fortune", "/api/camera-scan", "/api/upload")] + [("GET", "/api/devices"), ("GET", "/api/files"), ("GET", "/api/task-status")]
-            leaks = [p for m, p in closed if web.request(m, p, **({"json": {}} if m == "POST" else {})).status_code not in (401, 403, 422)]
-            need(not leaks, f"eşleşmeden cevap veren adres: {leaks}")
-            need(web.post("/login", json={"pin": "YANLIS"}).status_code == 401, "yanlış kodla girildi")
-            key = panel.new_key()
-            got = web.post("/login", json={"pin": key}).json()
-            need(got["ok"] and web.post("/login", json={"pin": key}).status_code == 401, "kod ikinci kez kullanılabildi")
-            me = {"Authorization": "Bearer " + got["token"]}
-            need(web.post("/api/command", json={"text": "saat kaç"}, headers=me).json()["ok"] and _until(lambda: panel._command_queue.qsize() == 1), "telefonun sözü FRIDAY'e ulaşmadı")
-            web.post("/api/quick", json={"action": "volume_up", "times": 2}, headers=me)
-            need(web.post("/api/quick", json={"action": "format"}, headers=me).status_code == 400 and did == [("volume_up", 2)], f"hızlı komut: {did}")
-            web.post("/api/wake", headers=me)
-            web.post("/api/update", headers=me)
-            need(woke and updated and web.get("/api/devices", headers=me).status_code == 200, "uyandırma, güncelleme ya da cihaz listesi çalışmadı")
-            code = web.post("/api/screen/hello", json={"name": "Salon TV"}).json()
-            pin = code.get("code") or code.get("pin") or ""
-            need(web.post("/api/screen/pair", json={"code": "000", "name": "x"}, headers=me).status_code == 400, "yanlış TV kodu kabul edildi")
-            paired = web.post("/api/screen/pair", json={"code": pin, "name": "Salon TV"}, headers=me).json()
-            need(paired.get("ok"), f"TV eşleşmedi: {paired}")
-            back = web.post("/api/device-login", json={"device_token": got["device_token"]}).json()
-            need(back["ok"], "tanıdık telefon geri gelemedi")
-            web.post("/api/revoke-devices", headers=me)
-            need(web.post("/api/device-login", json={"device_token": got["device_token"]}).status_code == 401, "çıkarılan telefon yine girebildi")
-    finally:
-        uv.should_exit = True
-        t.join(10)
-    return True, f"{len(closed)} adres yabancıya kapalı; eşleşen telefonla komut, TV eşleştirme, güncelleme ve çıkarma çalıştı"
+    return True, "izinsiz hiçbir şey gitmedi; izinle yalnız işlemci ve bellek sayıları gitti"
 
 
 @trial("everything_shown")
@@ -440,11 +338,10 @@ def _shown(tmp):
     Image.open(pic).convert("RGB").save(jpg)
     html = tmp / "sayfa.html"
     html.write_text("<!doctype html><title>x</title><p>deneme</p>", encoding="utf-8")
-    calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_chess", (True,)), ("show_control_center", (True,)), ("show_audit", (False,)),
-             ("show_world_map", (True,)), ("show_ar", ({"pages": [[{"title": "Kart", "body": "x", "meta": ""}]], "camera": False},)),
+    calls = (("show_content", ("BAŞLIK", "metin")), ("show_image", (str(pic), "Resim")), ("show_control_center", (True,)), ("show_audit", (False,)),
+             ("show_world_map", (True,)),
              ("show_quiz", ("Deneme", [{"question": "2+2?", "options": ["3", "4"], "answer": "4"}])),
-             ("show_review", ("İnceleme", "özet", [{"heading": "Not", "detail": "x", "severity": "note", "quote": "", "suggestion": ""}])),
-             ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)), ("show_prototype", ("<p>deneme</p>",)),
+             ("show_confirm", ("Onay", "deneme", "jeton")), ("show_camera_frame", (jpg.read_bytes(),)),
              ("code_chat", ("open",)),
              ("show_hud", ({"id": "1", "kind": "action", "title": "DENEME", "state": "running", "icon": "◎", "detail": "x"},)),
              ("agent_overlay", ("status", {"text": "çalışıyorum"})), ("agent_overlay", ("hide",)))
@@ -500,8 +397,8 @@ def _settings(_tmp):
     cm.save_plugin_config("deneme", {"a": 1})
     cm.save_plugin_config("deneme", {"b": 2})
     need(cm.get_plugin_config("deneme") == {"a": 1, "b": 2}, f"eklenti ayarı eskisini sildi: {cm.get_plugin_config('deneme')}")
-    cm.save_plugin_enabled("chess", False)
-    need(not cm.get_plugin_enabled("chess") and "disabled" in use("chess", {"action": "status"}), "kapatılan eklenti çalıştı")
-    cm.save_plugin_enabled("chess", True)
+    cm.save_plugin_enabled("habits", False)
+    need(not cm.get_plugin_enabled("habits") and "disabled" in use("habits", {"action": "list"}), "kapatılan eklenti çalıştı")
+    cm.save_plugin_enabled("habits", True)
     need(not wrong and len(done) >= 6, f"{wrong} · denenen: {done}")
     return True, f"{len(done)} ayar değişti, diskten okundu, geri alındı; kapatılan eklenti çalışmadı"

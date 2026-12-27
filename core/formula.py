@@ -4,7 +4,7 @@ the file does not. FRIDAY's own expense lists and measurements are such files, a
     work({sheet: rows}, {(sheet, row, column): formula}) -> {(sheet, row, column): value}
 
 Rows and columns count from 0. A formula with something unknown in it is left out of the answer; nothing is guessed.
-Checked against what Excel itself left in 200 workbooks (docs/nihai/EVRIM.md).
+Checked against what Excel itself left in 200 workbooks.
 """
 from __future__ import annotations
 

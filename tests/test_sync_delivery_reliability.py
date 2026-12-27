@@ -15,14 +15,14 @@ class SyncDeliveryReliability(unittest.TestCase):
         now = time.time()
         self.state = {"pending": [], "done": set(), "etag": "", "last_memory": now,
                       "last_beat": now, "last_projects": now, "turns": [], "rem_new": [],
-                      "out_cmds": [], "img_new": [], "arch_queue": [], "devices": [],
+                      "out_cmds": [], "img_new": [], "devices": [],
                       "rem_known": set(), "on_reminder": None, "on_owner": None,
                       "owner": None, "push_gone": set(), "active": True, "claim": ""}
         self.stack.enter_context(patch.dict(hub._state, self.state))
         for name, value in (("settings", {"github_token": "t", "gist_id": "g"}),
                             ("device_id", "pc1"), ("device_name", "PC")):
             self.stack.enter_context(patch.object(hub, name, return_value=value))
-        for name in ("_push_setup", "_push_inboxes", "_archive_flush", "_battery_watch",
+        for name in ("_push_setup", "_push_inboxes", "_battery_watch",
                      "_push_due_reminders", "_save_known"):
             self.stack.enter_context(patch.object(hub, name))
         self.files = {"recent.json": "[]", "memory.json": "{}", "reminders.json": "[]",
@@ -33,7 +33,7 @@ class SyncDeliveryReliability(unittest.TestCase):
     def queue_everything(self):
         now = time.time()
         hub._state["pending"].append({"id": "reply-1", "at": now, "reply": "Hazır"})
-        hub._state["turns"].append({"sync_id": "turn-1", "text": "merhaba"})
+        hub._state["turns"].append({"sync_id": "turn-1", "text": "merhaba", "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         hub._state["out_cmds"].append(("tv", {"id": "cmd-1", "kind": "say", "text": "merhaba"}))
         hub._state["img_new"].append({"id": "img-1", "url": "https://example.test/i.png"})
         hub._state["rem_new"].append({"id": "rem-1", "text": "iş", "due": (now + 600) * 1000})

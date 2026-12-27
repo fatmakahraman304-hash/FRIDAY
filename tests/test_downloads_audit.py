@@ -1,6 +1,5 @@
 """İNDİRİLMESİ GEREKENLER: what is missing is found by looking, shown with its exact cmd line or link,
 gathered into one .cmd the user may run — and nothing is installed by the audit itself."""
-import os
 import sys
 import tempfile
 import unittest
@@ -122,7 +121,7 @@ class NewJobs(unittest.TestCase):
             self.assertEqual(s.t_own_chrome()[0], "warn")
             self.assertEqual(s.t_gemini_own()[0], "warn")
             self.assertEqual(s.t_arena()[0], "warn")
-        with mock.patch("core.free_models.freellmapi_base", return_value="http://127.0.0.1:9/v1"):
+        with mock.patch("core.freellmapi.base_url", return_value="http://127.0.0.1:9/v1"):
             self.assertEqual(s.t_freellmapi()[0], "warn")
         self.assertEqual(s.t_full_authority()[0], "ok")
         with mock.patch("core.release_approval.token", return_value=""):

@@ -14,6 +14,11 @@
     const t = tread || Math.min(32, Math.max(25, Math.round((63 - 2 * riser) * 2) / 2)), step = 2 * riser + t;
     return { risers: n, riser, tread: t, run: (n - 1) * t / 100, step, easy: step >= 60 && step <= 65, angle: deg(Math.atan2(riser, t)), landing: n > 18 };
   }
+  // TS 9111: the higher the climb, the gentler the ramp; over 10 m a landing (core/site_more.py)
+  function ramp(rise, landing = 1.5) {
+    const n = rise <= 0.15 + 1e-9 ? 12 : rise <= 0.5 + 1e-9 ? 14 : rise <= 1 + 1e-9 ? 16 : 20, run = rise * n, flights = Math.max(1, Math.ceil(run / 10 - 1e-9));
+    return { n, percent: 100 / n, run, flights, each: run / flights, total: run + (flights - 1) * landing };
+  }
   const slope = (rise, run) => ({ percent: rise / run * 100, degrees: deg(Math.atan2(rise, run)), length: Math.hypot(rise, run) });
   function sunAt(lat, lon, ms) {
     const days = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, c = days / 36525;
@@ -52,7 +57,7 @@
     const gx = Math.cos(rad(beta)) * Math.sin(rad(gamma)), gy = -Math.sin(rad(beta)), a = deg(Math.atan2(gx, -gy)), off = a - Math.round(a / 90) * 90;
     return { flat, x: off, y: 0, angle: Math.abs(off) };
   }
-  const api = { stairs, slope, sunAt, sunDay, sideOf, level };
+  const api = { stairs, slope, ramp, sunAt, sunDay, sideOf, level };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const F = root.FRIDAY; if (!F || F.selftest || F.kind === 'watch') return;
@@ -159,16 +164,18 @@
   const open = name => { F.openSheet('s-site'); tab(name); };
   const chip = document.getElementById('t-site'); if (chip) chip.onclick = () => open(F.kind === 'phone' || F.kind === 'tablet' ? 'level' : 'sun');
 
-  F.tool({ name: 'site_tools', description: "Mimarın hızlı hesapları, internetsiz: sun = güneş/gölge analizi ('güney cephe ne zaman güneş alır'), stairs = merdiven hesabı (kat yüksekliğinden rıht ve basamak), slope = eğim yüzdesi, level = su terazisini aç. Kafadan hesaplama, bunu kullan.",
-    parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', description: 'sun | stairs | slope | level' }, height: { type: 'NUMBER', description: 'stairs: kat yüksekliği m; sun: gölgesi istenen kütle m' },
-      day: { type: 'STRING', description: 'sun: YYYY-AA-GG' }, facade: { type: 'NUMBER', description: 'sun: ön cephenin yönü, derece (0 kuzey, 90 doğu, 180 güney)' }, rise: { type: 'NUMBER', description: 'slope: kot farkı m' }, run: { type: 'NUMBER', description: 'slope: yatay mesafe m' } }, required: ['action'] } },
+  F.tool({ name: 'site_tools', description: "Mimarın hızlı hesapları, internetsiz: sun = güneş/gölge analizi ('güney cephe ne zaman güneş alır'), stairs = merdiven hesabı (kat yüksekliğinden rıht ve basamak), slope = eğim yüzdesi, ramp = engelli rampası (rise: kot farkı m), level = su terazisini aç. Kafadan hesaplama, bunu kullan.",
+    parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', description: 'sun | stairs | slope | ramp | level' }, height: { type: 'NUMBER', description: 'stairs: kat yüksekliği m; sun: gölgesi istenen kütle m' },
+      day: { type: 'STRING', description: 'sun: YYYY-AA-GG' }, facade: { type: 'NUMBER', description: 'sun: ön cephenin yönü, derece (0 kuzey, 90 doğu, 180 güney)' }, rise: { type: 'NUMBER', description: 'slope / ramp: kot farkı m' }, run: { type: 'NUMBER', description: 'slope: yatay mesafe m' } }, required: ['action'] } },
   async a => {
     const act = String(a.action || '');
     if (act === 'level') { open('level'); return 'Su terazisi ekranda.'; }
     if (act === 'stairs') { if (!(a.height >= 0.3 && a.height <= 20)) return 'Kat yüksekliği kaç metre?'; $('st-h').value = a.height; open('stairs'); return stairText(a.height, 0); }
     if (act === 'slope') { if (!(a.run > 0) || a.rise == null) return 'Kot farkı ve yatay mesafe gerekli.'; const s = slope(a.rise, a.run); return `Eğim %${tr(s.percent)}, ${tr(s.degrees)}°.`; }
+    if (act === 'ramp') { if (!(a.rise > 0 && a.rise <= 20)) return 'Kot farkı kaç metre?'; const r = ramp(a.rise);
+      return `${tr(a.rise * 100)} cm kot farkı için en fazla 1/${r.n} (%${tr(r.percent)}): ${tr(r.run, 2)} m rampa${r.flights > 1 ? `, ${r.flights} kol ve 1,5 m ara sahanlıkla toplam ${tr(r.total, 2)} m` : ''}. TS 9111; temiz genişlik en az 90 cm, başta ve sonda 1,5 m düzlük. Yürürlükteki metni kontrol et.`; }
     if (act === 'sun') { if (a.day) $('sn-day').value = a.day; if (a.facade != null) $('sn-face').value = String(mod(Math.round(a.facade / 45) * 45, 360)); if (a.height) $('sn-h').value = a.height;
       const got = sunText(a); open('sun'); return got ? got.text : 'Gün ya da konum anlaşılmadı.'; }
-    return 'sun, stairs, slope ya da level.';
+    return 'sun, stairs, slope, ramp ya da level.';
   });
 })(typeof window !== 'undefined' ? window : globalThis);

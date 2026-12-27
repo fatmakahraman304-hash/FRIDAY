@@ -14,7 +14,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import boundaries, confirm, corrections, initiative, project_memory as pm, references, undo, verify
+from core import confirm, corrections, initiative, project_memory as pm, references, undo, verify
 from plugins import architect, learned_rules, project_memory
 
 
@@ -508,7 +508,7 @@ class Session(Home):
             live.__dict__.update(
                 ui=mock.Mock(), audio_in_queue=asyncio.Queue(), _turn_done_event=asyncio.Event(), _yield_voice=False,
                 _interrupted=False, _playback_epoch=0, _play_cursor=0.0, _out_latency=0.05, _visemes=mock.Mock(),
-                _echo=mock.Mock(), _dashboard=None, _voice_gain=1.0, _gain_checked=time.monotonic(), _engine=None,
+                _echo=mock.Mock(), _voice_gain=1.0, _gain_checked=time.monotonic(), _engine=None,
                 _duck_until=0.0)
             live.set_speaking = lambda v: None
             loud = np.full(2400, 10000, dtype=np.int16).tobytes()

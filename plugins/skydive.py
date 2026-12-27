@@ -8,7 +8,7 @@ PLUGIN = {
     "description": (
         "SKYDIVE: kullanıcı konuşurken FRIDAY aynı anda onun bilgisayarını kullanır; cümle cümle yönlendirilir, gerektiğinde düğmeyi ekranda daire içine "
         "alıp gösterir. 'Skydive aç', 'Skydive moduna geç', 'ben konuşayım sen yap' → start (aynı cümlede iş de varsa goal). 'Şunu nasıl yapacağımı ekranda "
-        "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Hız: speed (careful | balanced | fast). "
+        "göster', 'hangi düğme, daire içine al' → start ve goal = kullanıcının sözleri. 'Skydive'ı kapat' → stop. Açıkken özetler, açıklar, çevirir (cevabı ekrandaki karta yazar), yazar, çizer, boyar. Hız: speed (careful | balanced | fast). "
         "Her Skydive'da geçerli bir istek ('hep D'ye kaydet') → rule; kaldırmak → forget_rule. 'Skydive'ı sına', 'Skydive sınavı yap' → exam. Açıkken FRIDAY hiç konuşmaz ve onay istemez, kullanıcının sözü izindir; kapanınca sohbet sürer. Tek seferlik uzun bir iş için screen_agent kalır."
     ),
     "parameters": {"type": "OBJECT", "properties": {
@@ -26,6 +26,8 @@ def _parts(player) -> dict:
         "show": lambda name, data, wait: player.skydive_ui(name, data, wait),
         "on_close": getattr(player, "skydive_closed", None),
         "log": player.write_log,
+        "run_tool": tool if callable(tool) else None,
+        "tools": getattr(player, "tool_catalog", None),
         "open_app": (lambda name: tool("open_app", {"app_name": name})) if callable(tool) else None,
     }
 
@@ -95,7 +97,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             return "Ekranda süren bir iş var; önce 'dur' de, sonra Skydive'ı açayım."
         if action == "exam":
             why = skydive.exam({**_parts(player), "on_close": None}, lambda text: (player.write_log("SYS: " + text.split("\n")[0]), player.show_content("Skydive sınavı", text)))
-            return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on iki işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
+            return why or ("[STARTED] Sınav başladı: Chrome'da bir deneme sayfası açıp on dört işi gerçekten yapıyorum, bir iki dakika sürer. Fareye dokunmasın; iki kez "
                            "Esc durdurur. Kullanıcıya bunu tek cümlede söyle.")
         open_now(player, str(p.get("goal") or "").strip())
         time.sleep(0.05)

@@ -337,6 +337,99 @@ _shown: set[Path] = set()                          # the folders url_for() was a
 _srv_lock = threading.Lock()
 
 
+class _Parts(html.parser.HTMLParser):
+    """What the last look before publishing needs: links, places they point to, pictures, the words for search engines."""
+
+    def __init__(self):
+        super().__init__()
+        self.ids, self.links, self.files, self.blind, self.lang, self.about, self.title, self._in = set(), [], [], 0, "", "", "", ""
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or "").strip() for k, v in attrs}
+        self.ids |= {a[k] for k in ("id", "name") if a.get(k)}
+        if tag == "html":
+            self.lang = a.get("lang", "")
+        if tag == "title":
+            self._in = "title"
+        if tag == "meta" and a.get("name", "").lower() == "description":
+            self.about = a.get("content", "")
+        if tag == "a" and "href" in a:
+            self.links.append(a["href"])
+        if tag == "img" and "alt" not in a:
+            self.blind += 1
+        for v in (a.get("src"), a.get("poster"), a.get("href") if tag == "link" else None):
+            if v:
+                self.files.append(v)
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in = ""
+
+    def handle_data(self, data):
+        if self._in:
+            self.title += data
+
+
+def publish_check(d: Path) -> dict:
+    """{"wrong": [...], "better": [...], "bytes"}: read from the files alone — dead links, missing pictures, what a phone and a search engine miss."""
+    from urllib.parse import unquote
+    page = (d / "index.html").read_text("utf-8", errors="replace")
+    sc = _Parts()
+    sc.feed(page)
+    wrong, better = list(static_problems(page)), []
+    here = d.resolve()
+
+    def missing(ref: str) -> bool:
+        path = unquote(ref.split("#")[0].split("?")[0])
+        return bool(path) and not re.match(r"[a-z][a-z0-9+.-]*:|//", ref, re.I) and not (here / path.lstrip("/")).exists()
+    gone = list(dict.fromkeys(f for f in sc.files + [x for x in sc.links if not x.startswith("#")] if missing(f)))
+    if gone:
+        wrong.append("olmayan dosya: " + ", ".join(gone[:5]))
+    lost = list(dict.fromkeys(x for x in sc.links if len(x) > 1 and x.startswith("#") and unquote(x[1:]) not in sc.ids and x.lower() != "#top"))
+    if lost:
+        wrong.append("sayfada olmayan bölüme bağlantı: " + ", ".join(lost[:5]))
+    empty = sum(x in ("", "#", "javascript:void(0)", "javascript:;") for x in sc.links)
+    if empty:
+        wrong.append(f"bir yere gitmeyen {empty} bağlantı")
+    sample = sorted(set(re.findall(r"(?:555[ -]?\d{2,3}[ -]?\d{2}[ -]?\d{2}|\b[\w.]+@(?:example|ornek|örnek|domain)\.\w+)", page)))
+    if sample:
+        wrong.append("örnek iletişim bilgisi kalmış: " + ", ".join(sample[:3]))
+    if sc.blind:
+        better.append(f"{sc.blind} resmin açıklaması (alt) yok")
+    if not sc.lang:
+        better.append("sayfanın dili yazılmamış (lang)")
+    if not sc.about:
+        better.append("arama motoru için açıklama (description) yok")
+    if len(" ".join(sc.title.split())) > 65:
+        better.append("başlık arama sonucunda kesilecek kadar uzun")
+    files = [p for p in site_files(d)]
+    heavy = [f"{p.name} ({p.stat().st_size / 1048576:.1f} MB)" for p in files if p.stat().st_size > 1_500_000 and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif")]
+    if heavy:
+        better.append("yavaş açtıracak büyük resim: " + ", ".join(heavy[:4]))
+    return {"wrong": wrong, "better": better, "bytes": sum(p.stat().st_size for p in files)}
+
+
+def site_files(d: Path) -> list[Path]:
+    """What belongs on the server: not the older versions, not FRIDAY's own notes."""
+    return sorted(p for p in d.rglob("*") if p.is_file() and not any(x.startswith(".") for x in p.relative_to(d).parts) and p.name not in ("arena.json", "brief.json")
+                  and p.suffix not in (".tmp", ".zip"))
+
+
+def pack(d: Path) -> Path:
+    """The site as one .zip to upload to a host; index.html stands at the top of it."""
+    import zipfile
+    out = d.parent / f"{d.name}.zip"
+    part = out.with_suffix(".part")
+    try:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in site_files(d):
+                z.write(p, p.relative_to(d).as_posix())
+        part.replace(out)
+    finally:
+        part.unlink(missing_ok=True)
+    return out
+
+
 def serve(root: Path | None = None) -> str:
     """Base URL of the preview server for `root` (started once, 127.0.0.1 only)."""
     root = Path(root or ROOT)

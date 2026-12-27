@@ -11,8 +11,6 @@ from pathlib import Path
 from typing import Callable
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
-# Vosk may split the wake word in two ("fry day").
-KEYPHRASE = "hey friday"
 KEYPHRASES = ("hey friday", "hello friday", "hey fry day")
 DEFAULT_THRESHOLD = 0.8
 SAMPLE_RATE = 16000

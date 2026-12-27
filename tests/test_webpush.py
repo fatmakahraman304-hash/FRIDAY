@@ -13,7 +13,7 @@ def _decrypt(body: bytes, ua_key, auth: bytes) -> bytes:
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF, HKDFExpand
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     from cryptography.hazmat.primitives import hashes
     salt, rs, idlen = body[:16], struct.unpack(">I", body[16:20])[0], body[20]
     as_pub = body[21:21 + idlen]

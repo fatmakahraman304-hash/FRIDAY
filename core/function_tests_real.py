@@ -22,7 +22,6 @@ from core.swallowed import note as _swallowed
 
 import json
 import re
-import os
 import shutil
 import sys
 import subprocess
@@ -32,8 +31,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core.function_tests import (DESK, FAIL, OK, ROOT, SKIP, WARN, WINDOWS, _offline, _player, _r, _work_dir,
-                                 activity_fail, call, judge, NO_NET)
+from core.function_tests import (DESK, FAIL, OK, ROOT, SKIP, WARN, WINDOWS, _offline, _player, _r, activity_fail, call, judge, NO_NET)
 
 AUDIT_NS = "system_audit"
 LONG = threading.Lock()                 # the coding agent does one job at a time
@@ -138,22 +136,6 @@ def t_device_file():
     finally:
         path.unlink(missing_ok=True)
     return judge(res, "Dosyayı cihaza gönderme (deneme dosyası silindi)")
-
-
-def t_tv():
-    try:
-        from dashboard import server
-        srv = server.ACTIVE
-    except Exception:
-        srv = None
-    if srv is None:
-        return _r(SKIP, "TV/telefon bağlantı sunucusu bu oturumda açık değil")
-    first = call("tv_screen", {"action": "text", "value": "FRIDAY denetimi"})
-    low = first.casefold()
-    if any(w in low for w in ("bağlı değil", "bağlı ekran yok", "bağlı bir tv ekranı yok", "eşlenmiş", "no screen", "açık değil")):
-        return _r(SKIP, f"TV eşlenmemiş ya da kapalı; gösterme denenmedi ({first[:80]})", "'TV'yi eşle' de.")
-    second = call("tv_screen", {"action": "clear"})
-    return judge(first, "TV'de yazı gösterme") if activity_fail(first) else judge(second, "TV'de göster ve temizle")
 
 
 # ── hatırlatıcı ───────────────────────────────────────────────────────────────
@@ -1029,18 +1011,6 @@ def t_voice_roundtrip():
 def t_voice_engines():
     """FRIDAY's own speaking voice and its two voices are reachable."""
     from memory import config_manager as cm
-    mode = ""
-    try:
-        mode = str(cm.get_provider_mode() or "")
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    if mode == "pipeline":
-        try:
-            from core.tts import create_tts_player
-            create_tts_player(cm.get_pipeline() or {})
-        except Exception as exc:
-            return _r(FAIL, f"Konuşma motoru (TTS) kurulamadı: {str(exc)[:100]}")
-        return _r(OK, "Ayrı konuşma motoru (TTS) hazır")
     return _r(OK, f"Konuşma ve dinleme Gemini Live ile yapılıyor (FRIDAY sesi: {cm.FRIDAY_VOICE}, JARVIS: {cm.JARVIS_VOICE})")
 
 
@@ -1209,7 +1179,6 @@ def tests():
         ("Cihaza not gönderme", "Tek beyin ve cihazlar", t_device_text),
         ("Panoyu cihaza gönderme", "Tek beyin ve cihazlar", t_device_clipboard),
         ("Dosyayı cihaza gönderme", "Tek beyin ve cihazlar", t_device_file),
-        ("TV'de gösterme", "Projeksiyon ve TV", t_tv),
         ("Hatırlatıcı kur ve sil", "Günlük araçlar", t_reminder),
         ("Video oynat ve kapat", "Arayüz ve HUD", t_video),
         ("Resim çizdirme", "Günlük araçlar", t_image),

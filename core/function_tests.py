@@ -24,7 +24,6 @@ from core.swallowed import note as _swallowed
 
 import os
 import re
-import sys
 import tempfile
 import threading
 import time
@@ -41,7 +40,7 @@ _player = {"ui": None}
 
 
 def set_player(ui) -> None:
-    """The desktop window, so panel jobs (map, chess, Control Centre…) can be opened and closed."""
+    """The desktop window, so panel jobs (map, Control Centre…) can be opened and closed."""
     _player["ui"] = ui
 
 
@@ -340,6 +339,18 @@ def t_pdf_tools():
     return judge(said, "3 resim tek PDF oldu ve geri okundu (deneme dosyaları silindi)", need="3 sayfa")
 
 
+def t_photo_touch():
+    from PIL import Image
+    with _work_dir() as d:
+        src = Path(d) / "denetim-render.png"
+        Image.new("RGB", (640, 480), (90, 90, 90)).save(src)
+        said = call("photo_touch", {"action": "touch", "file": str(src), "exposure": 30, "ratio": "16:9"})
+        made = [p for p in Path(d).glob("*rötuş*")]
+        if not made or Image.open(made[0]).size != (640, 360) or Image.open(made[0]).getpixel((9, 9))[0] <= 100:
+            return _r(FAIL, f"Rötuş olmadı: {said[:140]}")
+    return judge(said, "Deneme resmi aydınlatıldı ve kırpıldı, geri okundu (silindi)", need="ışık +30")
+
+
 def t_file_tidy():
     with _work_dir() as d:
         folder = Path(d) / "denetim-klasoru"
@@ -479,13 +490,11 @@ def t_vision_rungs():
     key = gemini.api_key()
     if key:
         checks.append(("Gemini Live", lambda: gemini._live_call(contents, None, 45000, key)))
-    from core import free_models
-    for rung in gemini._provider_rungs(gemini.SMART):
-        pid = rung[len(gemini.PROVIDER_PREFIX):]
-        if "freellmapi" in pid and not free_models.running_freellmapi():
+    from core import brains, freellmapi
+    for spec in brains.seeing():
+        if spec[0] == "freellmapi" and not freellmapi.running():
             continue                                        # closed: its own line (FreeLLMAPI) says so
-        checks.append((f"sağlayıcı {pid}", lambda pid=pid: gemini.call(contents, tier=gemini.SMART, provider=pid,
-                                                                        provider_only=True, timeout_ms=60000)))
+        checks.append((brains.BY_ID[spec[0]].name, lambda spec=spec: gemini._provider_call(brains.rung(spec), contents, None, 60000)))
     if not checks:
         return _r(SKIP, "Yedek model yok (Live anahtarı ya da sağlayıcı ayarlı değil)")
     good, blind, down = [], [], []
@@ -504,7 +513,7 @@ def t_vision_rungs():
             blind.append(f"{name}: '{' '.join(text.split())[:60]}'")
     if blind:
         return _r(FAIL, "Fotoğrafı GÖRMEYEN model: " + " · ".join(blind) + (f" | görenler: {', '.join(good)}" if good else ""),
-                  "Bu model resim kabul etmiyor olabilir: Ayarlar → Zekâ → Motor ve sağlayıcılar'dan görüntü destekli bir model seç.")
+                  "Bu model resim kabul etmiyor olabilir: Ayarlar → Zekâ'da görüntü gören bir beyin (Gemini, OpenRouter…) aç.")
     if down:
         return _r(WARN, "Ulaşılamayan: " + " · ".join(down) + (f" | görenler: {', '.join(good)}" if good else ""),
                   "Kota ya da bağlantı geçici olabilir; biraz sonra yeniden denetle.")
@@ -584,6 +593,22 @@ def t_route():
     return _r(OK, f"Yer arama ve rota hesaplama çalışıyor{f' ({km})' if km else ''}")
 
 
+def t_world():
+    """The three free feeds behind Dünya, as they answer now."""
+    if _offline():
+        return NO_NET
+    from core import world_live as wl
+    said, wrong = [], []
+    for name, ask in (("deprem", wl.quakes), ("uçak", wl.planes), ("doğa olayı", wl.events)):
+        try:
+            said.append(f"{len(ask())} {name}")
+        except Exception as exc:
+            wrong.append(f"{name}: {type(exc).__name__}")
+    if wrong:
+        return _r(WARN if said else FAIL, f"Dünya'nın canlı verisi eksik ({', '.join(wrong)})" + (f"; gelen: {', '.join(said)}" if said else ""), "Ücretsiz servis meşgul olabilir; birazdan yeniden dene.")
+    return _r(OK, "Dünya'nın canlı verisi geliyor: " + ", ".join(said))
+
+
 def t_apps():
     from core import composio
     if not composio.is_configured():
@@ -629,17 +654,6 @@ def t_focus():
         if activity_fail(res):
             return judge(res, what)
     return _r(OK, "Odak modu başladı, durumu okundu ve bitirildi")
-
-
-def t_chess():
-    from core import chess_engine
-    board = chess_engine.Board() if hasattr(chess_engine, "Board") else None
-    if board is None:
-        return _r(FAIL, "Satranç motoru yüklenemedi")
-    move = chess_engine.search(board, "kolay")
-    if not move:
-        return _r(FAIL, "Satranç motoru hamle bulamadı")
-    return _r(OK, f"Satranç motoru düşünüp hamle buluyor ({move if isinstance(move, str) else 'hamle hazır'})")
 
 
 def t_talk_over():
@@ -819,10 +833,6 @@ def t_memory():
     return _r(OK, "Hafıza okunuyor (yazma/unutma BİLEŞENLER'de geçici kopyada denendi)")
 
 
-def t_history():
-    return judge(call("search_history", {"query": "merhaba", "days": 7}), "Geçmiş konuşmalarda arama")
-
-
 def _ui_panel(tool, open_args, close_args, what):
     def run():
         if _player["ui"] is None:
@@ -874,11 +884,11 @@ def tests():
         ("Fotoğraf arama", "Günlük araçlar", t_image_search),
         ("YouTube'da video bulma", "Günlük araçlar", t_youtube),
         ("Harita: yer ve rota", "Arayüz ve HUD", t_route),
+        ("Dünya: deprem, uçak ve doğa olayı servisleri", "Arayüz ve HUD", t_world),
         ("Yapılacaklar listesi", "Günlük araçlar", t_todo),
         ("Odak modu", "Günlük araçlar", t_focus),
         ("Proje hafızası", "Günlük araçlar", simple("project_memory", {"action": "list"}, "Proje hafızası")),
         ("Düzeltmelerden öğrenilen kurallar", "Günlük araçlar", simple("learned_rules", {"action": "list"}, "Öğrenilen kurallar")),
-        ("Satranç", "Günlük araçlar", t_chess),
         ("Kesin hesap", "Günlük araçlar", t_studio_math),
         ("Üstüne konuşunca susma", "Ses ve konuşma", t_talk_over),
         ("Pil durumu", "Günlük araçlar", simple("laptop_battery", {"action": "status"}, "Pil durumu")),
@@ -889,11 +899,12 @@ def tests():
         ("Protokoller", "Günlük araçlar", simple("protocol", {"action": "list"}, "Protokol listesi")),
         ("Sessiz mod durumu", "Günlük araçlar", simple("quiet_mode", {"action": "status"}, "Sessiz mod")),
         ("FRIDAY'ın ses düzeyi", "Ses ve konuşma", simple("voice_volume", {"action": "status"}, "Ses düzeyi")),
+        ("Düşünen modeller", "Ses ve konuşma", simple("model_check", {"action": "status"}, "model")),
+        ("Hafızanın bakımı", "Günlük araçlar", simple("memory_care", {"action": "copies"}, "Hafıza yedekleri")),
         ("Dinleyen model", "Ses ve konuşma", simple("hearing", {"action": "status"}, "Dinleyen model")),
         ("Hoparlör", "Ses ve konuşma", t_voice_out),
         ("Yapay zekâ yanıtı", "Ses ve konuşma", t_model),
         ("Hafıza", "Tek beyin ve cihazlar", t_memory),
-        ("Geçmişte arama", "Tek beyin ve cihazlar", t_history),
         ("Diğer cihazlar", "Tek beyin ve cihazlar", t_devices),
         ("Güncelleme kontrolü", "Sistem sağlığı", t_self_update),
         ("Kod çalıştırma", "Kod ajanı", t_code_run),
@@ -929,8 +940,6 @@ def tests():
         ("Ekran ajanı durumu", "Bilgisayar kontrolü", simple("screen_agent", {"action": "status"}, "Ekran ajanı (başlatılmadı)")),
         ("Skydive durumu", "Bilgisayar kontrolü", simple("skydive", {"action": "status"}, "Skydive (açılmadı)")),
         ("Web ajanı durumu", "Bilgisayar kontrolü", simple("web_agent", {"action": "status"}, "Web ajanı (başlatılmadı)")),
-        ("1000 yetenek rehberi", "Günlük araçlar", simple("thinking_studio", {"action": "status"}, "Yetenek rehberi")),
-        ("30 çalışma modu", "Günlük araçlar", simple("core_modes", {"action": "list"}, "Çalışma modları")),
         ("Teslim takvimi", "Günlük araçlar", simple("deadlines", {"action": "list"}, "Teslim takvimi")),
         ("Rölöve ölçüleri", "Günlük araçlar", simple("survey", {"action": "list"}, "Rölöve ölçüleri")),
         ("Şantiye defteri", "Günlük araçlar", simple("site_diary", {"action": "list"}, "Şantiye defteri")),
@@ -943,6 +952,7 @@ def tests():
         ("Belge karşılaştırma", "Günlük araçlar", t_doc_compare),
         ("PDF araçları", "Günlük araçlar", t_pdf_tools),
         ("Dosya düzeni", "Günlük araçlar", t_file_tidy),
+        ("Render rötuşu", "Günlük araçlar", t_photo_touch),
         ("Sunum hazırlama", "Günlük araçlar", t_presentation),
         ("Geri sayım ve kronometre", "Günlük araçlar", simple("timers", {"action": "list"}, "Geri sayım ve kronometre")),
         ("Önemli günler", "Günlük araçlar", simple("special_days", {"action": "list"}, "Önemli günler")),
@@ -971,7 +981,6 @@ def tests():
         ("Eklenti inceleme", "Kod ajanı",
          simple("plugin_review", {"path": str(ROOT / "plugins" / "_template.py")}, "Eklenti inceleme (çalıştırılmadı)")),
         ("Kod projesi incelemesi", "Kod ajanı", simple("github_develop", {"mode": "inspect"}, "GitHub proje incelemesi")),
-        ("Satranç oyunu", "Günlük araçlar", simple("chess", {"action": "status"}, "Satranç oyun durumu")),
         ("WiZ ampul arama", "Akıllı ev", t_wiz),
         ("Kontrol Merkezi aç/kapat", "Arayüz ve HUD",
          _ui_panel("control_center", {"action": "open"}, {"action": "close"}, "Kontrol Merkezi")),
@@ -988,7 +997,7 @@ def _real_tests():
 
 
 # Tools tried through their own functions above (or in core/function_tests_real.py) rather than call().
-DIRECT_TOOLS = {"image_search", "youtube_video", "debate_room", "android_device", "ar_hud", "self_check",
+DIRECT_TOOLS = {"image_search", "youtube_video", "debate_room", "android_device", "self_check",
                 "reminder", "generate_image", "learn_new_skill", "camera_scan", "architect"}
 # Every tool is tried now; an action of a tool that still cannot be tried is named in NOT_TRIED.
 NOT_TRIED_TOOLS: set = set()

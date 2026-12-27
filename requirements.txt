@@ -11,18 +11,15 @@
 # software with QPainter and posed with numpy, so the face costs no extra
 # package, no OpenGL and no GPU. Nothing below was added for it.
 PyQt6>=6.6,<7
-# Optional OSIRIS window is embedded on Windows; on other platforms it falls back
-# to the system browser. WebEngine is lazily imported, not loaded at startup.
+# The globe, FRIDAY's own pages and web previews. Imported when one is opened, not at startup; elsewhere the system browser opens them.
 PyQt6-WebEngine>=6.6,<7; sys_platform == "win32"
 sounddevice>=0.4,<1
 numpy>=1.24,<3
 google-genai>=2.8.0,<3
-# Declared even though google-genai already installs it. providers/ imports it
-# directly, and a package you import is a package you depend on — relying on
-# somebody else's transitive dependency works right up until they drop it.
+# Declared even though google-genai already installs it: core/brains.py imports it directly, and a package
+# you import is a package you depend on.
 httpx>=0.27,<1
-# OpenAI Realtime transport (providers/realtime_transport.py) imports it directly; it was only
-# present because uvicorn[standard] and google-genai happened to pull it in.
+# The line to the Chrome extension (core/chrome_bridge.py); only present otherwise because google-genai pulls it in.
 websockets>=13,<18
 
 # ── Web search & browser control ──────────────────────────────────────────────
@@ -59,11 +56,8 @@ psutil>=5.9,<8
 send2trash                   # file_controller — recoverable deletes
 python-pptx                  # file_processor — presentation reading
 
-# ── Remote dashboard (control from your phone) ────────────────────────────────
-fastapi>=0.110,<1
-uvicorn[standard]>=0.27,<1
+# ── Phone pairing and encrypted records ───────────────────────────────────────
 cryptography>=50,<51
-python-multipart>=0.0.9,<1
 qrcode[pil]>=7,<9
 
 # ── Plugin extras ─────────────────────────────────────────────────────────────
@@ -72,18 +66,13 @@ qrcode[pil]>=7,<9
 # it work on the next launch, not send you back to pip. Every one of these is
 # imported inside a try/except at the point of use, so an uninstalled extra
 # disables exactly one plugin and never touches the rest of the app.
-google-api-python-client     # gmail_control, calendar_control — OAuth
-google-auth-oauthlib         # gmail_control, calendar_control — OAuth
-tinytuya                     # home_assistant — Tuya / Smart Life bulbs
-paho-mqtt                    # printer_control — MQTT printers
-openpyxl                     # excel_writer — spreadsheet output
+openpyxl                     # Excel files: read, written, compared
 youtube-transcript-api       # youtube_video — transcript fetch for summaries
-pygetwindow                  # game_updater, chat_takeover — window geometry
+pygetwindow                  # game_updater — window geometry
 
 # ── Windows-only (pip skips these automatically on macOS / Linux) ─────────────
 comtypes;   sys_platform == "win32"
 pycaw;      sys_platform == "win32"
-win10toast; sys_platform == "win32"
 pywin32;    sys_platform == "win32"
 wmi;        sys_platform == "win32"
 # pywinauto drives the Windows accessibility tree. Three plugins read it:
@@ -108,33 +97,6 @@ pynvml                       # the HUD's GPU meter (NVIDIA); keep this name: a r
 #
 #   ffmpeg (a program, not a package): file_processor cuts and converts sound and video with it
 #   pip install "mediapipe>=0.10.31,<0.11"  # Holo Masa hand tracking; installed only by its setup button
-
-# ── Optional: running the assistant on your own models ───────────────────────
-# ⚙ → ENGINE & PROVIDERS lets you replace Gemini Live with your own speech
-# recognition, language model and voice — or point only the assistant's
-# background requests at another provider.
-#
-# NOTHING IS NEEDED FOR MOST OF IT. Talking to a model — Ollama, LM Studio,
-# llama.cpp, vLLM, or a hosted API like Groq, OpenAI, DeepSeek or OpenRouter —
-# uses httpx, which is already above. The system's own voices (SAPI on Windows,
-# `say` on macOS, espeak-ng on Linux) need no Python package at all.
-#
-# Two things are downloads, and both install with one click from that panel:
-#
-#   pip install -r requirements-transcription.txt  # hearing: Whisper on YOUR CPU. No GPU, no
-#                                #   ffmpeg — the microphone's samples go
-#                                #   straight in. ~50 languages, detected per
-#                                #   sentence rather than configured.
-#   pip install piper-tts        # speaking: a neural voice on this machine, in
-#                                #   about 50 languages. Voices are ~60 MB each
-#                                #   and fetched on demand; the assistant uses
-#                                #   the one matching whatever language it just
-#                                #   heard you speak.
-#
-# Left out of the install for the same reason as everything else in this
-# section: together they are several hundred megabytes, and a fresh clone that
-# only ever uses Gemini should not pay for them. Deleting providers/ removes
-# the whole feature and the app runs exactly as it did before it existed.
 
 # ── Optional: local wake word ("Hey FRIDAY") ──────────────────────────────────
 # Deliberately NOT installed by default — it's opt-in. Enable it (and download

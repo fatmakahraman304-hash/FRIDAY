@@ -1,4 +1,4 @@
-"""Trials: drawings, hologram, video, chess, the debate room and the night work."""
+"""Trials: drawings, hologram, video, the debate room and the night work."""
 from __future__ import annotations
 
 import copy
@@ -303,42 +303,6 @@ def _holo_scan(tmp):
     return True, "ilk servis veremeyince ikincisi verdi; model dosyası geri okundu"
 
 
-@trial("hands")
-def _hands(_tmp):
-    from core import hand_pose as hp
-    s = hp.PointSelect(0.8)
-    out = [s.feed(2, t) for t in (0.0, 0.4, 0.9, 1.0)]
-    need([o[-1] for o in out] == [-1, -1, 2, -1], f"parmakla seçme: {out}")
-    hand = [(0.5, 0.9)] + [(0.3 + 0.1 * f, 0.6 - 0.1 * j) for f in range(5) for j in range(4)]
-    shut = list(hand)
-    for f in (2, 3, 4):                                       # the other three fingers folded into the palm
-        for j, y in enumerate((0.6, 0.55, 0.65, 0.7)):
-            shut[1 + 4 * f + j] = (0.3 + 0.1 * f, y)
-    need(hp.pose(hand) == "open" and hp.pose(shut) == "point", f"el hareketi: {hp.pose(hand)} / {hp.pose(shut)}")
-    need(hp.pose([(0, 0)] * 5) == "", "eksik el algılaması hareket sayıldı")
-    return True, "parmağı 0,8 saniye tutunca bir kez seçti"
-
-
-@trial("ar_hud", "sahte pencere")
-def _ar(_tmp):
-    got = []
-
-    class W(Screen):
-        def show_ar(self, p):
-            got.append(p)
-
-        def ar_command(self, c):
-            got.append(c)
-    use("ar_hud", {"action": "show", "topic": "custom", "title": "Şantiye", "items": ["Kalıp", "Demir"]}, W())
-    end = time.monotonic() + 4
-    while not got and time.monotonic() < end:
-        time.sleep(0.02)
-    need(got and "Kalıp" in json.dumps(got[0], ensure_ascii=False), f"kartlar boş: {got}")
-    use("ar_hud", {"action": "next"}, W())
-    need(got[-1] == "next", "sayfa değişmedi")
-    return True, "kartlar hazırlandı, sayfa değişti"
-
-
 @trial("video_player", "sahte oynatıcı")
 def _player(_tmp):
     st = {"kind": "video", "paused": False, "position": 30.0, "duration": 100.0}
@@ -387,23 +351,6 @@ def _video(tmp):
         res = vs.make("dönen küp", seconds=5, aspect="9:16", home=tmp)
     need(res["ok"] and len(done) == 2 and done[0]["height"] > done[0]["width"] and done[0]["seconds"] == 5, f"video: {res} {done[:1]}")
     return True, "ilk sahne hatalıydı, düzeltip dik 5 saniyelik videoyu çıkardı"
-
-
-@trial("chess_play")
-def _chess(_tmp):
-    from core.chess_engine import Board, search
-    use("chess", {"action": "new", "color": "white", "level": "kolay"}, Screen())
-    hint = use("chess", {"action": "hint"}, Screen())
-    need("hint=" in hint, f"ipucu yok: {hint[:120]}")
-    use("chess", {"action": "teach", "on": True}, Screen())
-    moved = use("chess", {"action": "move", "move": "e4"}, Screen())
-    need("status=done" in moved and "your_move" in moved, f"hamle: {moved[:160]}")
-    need("status=failed" in use("chess", {"action": "move", "move": "Kh8"}, Screen()), "kural dışı hamle kabul edildi")
-    b = Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")
-    best = search(b, "zor")[0]
-    need(b.san(best).startswith("Ra8"), f"tek hamlede matı bulamadı: {b.san(best)}")
-    use("chess", {"action": "resign"}, Screen())
-    return True, "oynadı, ipucu verdi, kural dışı hamleyi reddetti, bir hamlede matı buldu"
 
 
 @trial("debate", "sahte modeller")
@@ -525,3 +472,19 @@ def _arena(_tmp):
     with patch.object(cm, "read_config", lambda *_a: {"web_studio_fallback": "gemini"}):
         need(ws._gemini_fallback_allowed() is True, "kullanıcının seçimi dinlenmiyor")
     return True, "Arena yokken nedenini söyledi; Gemini'ye yalnız kullanıcı seçince geçti"
+
+
+@trial("hands", "çizilmiş el")
+def _hands(_tmp):
+    """The hand over Holo Masa: thumb and finger together is a grip once, not on every frame; a hand that is lost lets go."""
+    from core.holo_desk import Hands
+    open_hand = [[.5, .9, 0]] + [[.3 + .1 * f, .6 - .1 * j, 0] for f in range(5) for j in range(4)]
+    grip = [list(p) for p in open_hand]
+    grip[4] = [grip[8][0] + .005, grip[8][1], 0]
+    hands, one = Hands(), lambda pts: [{"id": "sag", "score": .9, "points": pts}]
+    first = hands.update(one(open_hand))
+    held, still = hands.update(one(grip)), hands.update(one(grip))
+    need(len(first) == 1 and not first[0]["pinch"], "açık el tutuyor sanıldı")
+    need(held[0]["pinch"] and held[0]["down"] and still[0]["pinch"] and not still[0]["down"], f"tutma yanlış: {held} {still}")
+    need(hands.update([]) == [] and hands.update(one([[0, 0, 0]] * 5)) == [], "olmayan ya da eksik el sayıldı")
+    return True, "parmaklar birleşince bir kez tuttu, el kaybolunca bıraktı"

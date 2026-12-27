@@ -162,7 +162,7 @@ class CentralPlanTests(unittest.TestCase):
                    "smart": (gemini.LIVE, "smart-model")}
         with patch.object(gemini, "_LADDERS", ladders), patch.object(gemini, "api_key", return_value="test"), \
              patch.object(gemini, "usable_rungs", side_effect=lambda ladder: list(ladder)), \
-             patch.object(gemini, "_provider_rungs", return_value=()), \
+             patch("core.brains.specs", return_value=[]), \
              patch.object(gemini, "_cool"), patch.object(brain, "_ask_gemini", side_effect=ask_model):
             self.assertEqual(brain.ask("sys", [], None, tier="fast")["text"], "ok")
             self.assertEqual(calls, ["fast-first", "fast-next"])
@@ -170,28 +170,16 @@ class CentralPlanTests(unittest.TestCase):
             self.assertEqual(brain.ask("sys", [], None, tier="smart")["text"], "ok")
             self.assertEqual(calls, ["smart-model"])
 
-    def test_background_provider_without_tools_is_not_called(self):
-        from core.tasks import brain
-        provider = unittest.mock.Mock()
-        with patch("providers.registry.build", return_value=provider), \
-             patch("memory.config_manager.get_provider_config", return_value={}):
-            for caps in ({"tools": False}, {"tools": True, "max_tools": 0}):
-                provider.caps = caps
-                with self.assertRaisesRegex(RuntimeError, "provider tool"):
-                    brain._ask_provider("prov:configured", "system", [], [{"name": "notes"}])
-            provider.complete.assert_not_called()
-
     def test_rejected_gemini_key_skips_shared_key_and_redacts_provider_errors(self):
         from core import gemini
         from core.tasks import brain
         with patch.object(gemini, "api_key", return_value="secret"), \
              patch.object(gemini, "_LADDERS", {"smart": ("first", "second")}), \
              patch.object(gemini, "usable_rungs", side_effect=list), \
-             patch.object(gemini, "_provider_rungs", return_value=("prov:chosen",)), \
-             patch.object(gemini, "_provider_first", return_value=False), \
+             patch("core.brains.specs", return_value=["x"]), patch("core.brains.rung", return_value="prov:chosen"), \
              patch.object(gemini, "_cool") as cool, \
              patch.object(brain, "_ask_gemini", side_effect=RuntimeError("401 secret-token")) as call, \
-             patch.object(brain, "_ask_provider", side_effect=RuntimeError("private response body")), \
+             patch.object(brain, "_ask_service", side_effect=RuntimeError("private response body")), \
              patch("builtins.print") as log:
             with self.assertRaises(brain.NoModel) as err:
                 brain.ask("system", [], None)
@@ -202,30 +190,11 @@ class CentralPlanTests(unittest.TestCase):
             self.assertNotIn("secret-token", str(log.call_args_list))
             self.assertNotIn("private response body", str(log.call_args_list))
 
-    def test_synthetic_tool_evaluation_checks_exact_call_without_execution(self):
-        from tools.evaluate_task_brain import evaluate_tools
-        from core.tasks.brain import NoModel
-        call = unittest.mock.Mock(side_effect=[
-            {"calls": [{"name": "check_slot", "args": {"time": "09:30"}}], "route": "prov:test"},
-            {"calls": [{"name": "check_weather", "args": {"city": "test"}}]},
-        ])
-        rows = list(evaluate_tools(call, "smart"))
-        self.assertEqual([r["status"] for r in rows], ["passed", "failed"])
-        self.assertEqual(rows[0]["route"], "prov:test")
-        self.assertIsNone(rows[0]["cost_usd"])
-        self.assertTrue(all(c.kwargs["verified_models"] for c in call.call_args_list))
-        missing = list(evaluate_tools(unittest.mock.Mock(side_effect=NoModel("none", False)), "fast"))
-        self.assertEqual([r["status"] for r in missing], ["unavailable", "unavailable"])
-        self.assertTrue(all(r["elapsed_ms"] is None for r in missing))
-
     def test_empty_provider_response_is_not_a_completed_answer(self):
         from core.tasks import brain
-        provider = unittest.mock.Mock()
-        provider.complete.return_value = ("", [])
-        with patch("providers.registry.build", return_value=provider), \
-             patch("memory.config_manager.get_provider_config", return_value={}):
+        with patch("core.brains.spec_of", return_value=("groq", "m", "http://x", "k")), patch("core.brains.complete", return_value=("", [])):
             with self.assertRaisesRegex(RuntimeError, "empty response"):
-                brain._ask_provider("prov:configured", "system", [], None)
+                brain._ask_service("prov:configured", "system", [], None)
 
     def test_planned_steps_only_try_gemini_models_listed_for_the_key(self):
         from core import gemini
@@ -238,7 +207,7 @@ class CentralPlanTests(unittest.TestCase):
              patch.object(brain, "_fetch_catalog", return_value=response) as fetch, \
              patch.object(gemini, "_LADDERS", ladders), patch.object(gemini, "api_key", return_value="secret-key"), \
              patch.object(gemini, "usable_rungs", side_effect=lambda ladder: list(ladder)), \
-             patch.object(gemini, "_provider_rungs", return_value=()), \
+             patch("core.brains.specs", return_value=[]), \
              patch.object(brain, "_ask_gemini", return_value={"text": "ok", "calls": []}) as ask:
             brain.ask("sys", [], None, tier="fast", verified_models=True)
             brain.ask("sys", [], None, tier="smart", verified_models=True)
@@ -252,32 +221,20 @@ class CentralPlanTests(unittest.TestCase):
         with patch.object(brain, "_catalog", {"key": "", "at": 0, "models": None}), \
              patch.object(brain, "_fetch_catalog", side_effect=OSError("network")), \
              patch.object(gemini, "api_key", return_value="secret"), \
-             patch.object(gemini, "_provider_rungs", return_value=()), \
+             patch("core.brains.specs", return_value=[]), \
              patch.object(brain, "_ask_gemini") as ask:
             with self.assertRaises(brain.NoModel) as err:
                 brain.ask("sys", [], None, verified_models=True)
             self.assertTrue(err.exception.transient)
             ask.assert_not_called()
 
-    def test_preferred_provider_avoids_unnecessary_gemini_discovery(self):
-        from core import gemini
-        from core.tasks import brain
-        with patch.object(gemini, "api_key", return_value="key"), \
-             patch.object(gemini, "_provider_rungs", return_value=("prov:chosen",)), \
-             patch.object(gemini, "_provider_first", return_value=True), \
-             patch.object(brain, "_accessible_gemini") as catalog, \
-             patch.object(brain, "_ask_provider", return_value={"text": "ok", "calls": []}):
-            self.assertEqual(brain.ask("sys", [], None, verified_models=True)["text"], "ok")
-            catalog.assert_not_called()
-
     def test_provider_failure_and_catalog_outage_is_retried_later(self):
         from core import gemini
         from core.tasks import brain
         with patch.object(gemini, "api_key", return_value="key"), \
-             patch.object(gemini, "_provider_rungs", return_value=("prov:chosen",)), \
-             patch.object(gemini, "_provider_first", return_value=True), \
+             patch("core.brains.specs", return_value=["x"]), patch("core.brains.rung", return_value="prov:chosen"), \
              patch.object(brain, "_accessible_gemini", return_value=None), \
-             patch.object(brain, "_ask_provider", side_effect=RuntimeError("401 invalid provider key")):
+             patch.object(brain, "_ask_service", side_effect=RuntimeError("401 invalid provider key")):
             with self.assertRaises(brain.NoModel) as err:
                 brain.ask("sys", [], None, verified_models=True)
             self.assertTrue(err.exception.transient)

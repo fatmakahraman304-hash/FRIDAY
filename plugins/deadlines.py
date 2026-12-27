@@ -8,14 +8,15 @@ PLUGIN = {
     "name": "deadlines",
     "description": (
         "Teslim ve son tarih takibi, bütün cihazlarda aynı liste: 'villa teslimi 30 Aralık' → add; 'teslimlerim', 'neye kaç gün kaldı' → list; "
-        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done; 'teslimleri telefonumun takvimine ekle' → calendar (.ics dosyası). "
-        "action: add | list | plan | done | calendar. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
+        "'villa için çalışma planı çıkar' → plan (teslimden geriye doğru günler); 'villayı teslim ettim' → done; 'teslim bir hafta ertelendi', 'villa 15 Ocak'a kaldı' → move (days: gün sayısı, öne alındıysa eksi; ya da date); 'o iş iptal, listeden çıkar' → remove; 'teslimleri telefonumun takvimine ekle' → calendar (.ics dosyası). "
+        "action: add | list | plan | move | done | remove | calendar. date her zaman YYYY-MM-DD: 'haftaya cuma' gibi sözü bugünün tarihinden sen hesapla. "
         "Saatli tek bir hatırlatma için bunu değil reminder aracını kullan."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "add | list | plan | done | calendar"},
+        "action": {"type": "STRING", "description": "add | list | plan | move | done | remove | calendar"},
         "name": {"type": "STRING", "description": "Neyin teslimi: 'villa projesi', 'ruhsat dosyası'"},
-        "date": {"type": "STRING", "description": "add: teslim günü, YYYY-MM-DD"},
+        "date": {"type": "STRING", "description": "add / move: teslim günü, YYYY-MM-DD"},
+        "days": {"type": "INTEGER", "description": "move: kaç gün ertelendi (öne alındıysa eksi)"},
     }, "required": ["action"]},
 }
 
@@ -73,8 +74,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             old = next((e[0] for e in items if _fold(e[0]) == _fold(name)), name)     # the same project keeps its one entry
             mm.remember(dl.PREFIX + old, day.isoformat(), "notes")
             return f"Yazıldı: {old} teslimi {dl.say_day(day)}, {dl.left(day, today)}."
-        if action not in ("list", "plan", "done", "calendar"):
-            return "add, list, plan, done ya da calendar."
+        if action not in ("list", "plan", "move", "done", "remove", "calendar"):
+            return "add, list, plan, move, done, remove ya da calendar."
         if not items:
             return "Kayıtlı bir teslim yok. Neyin ne gün biteceğini söylersen takip ederim."
         if action == "calendar":
@@ -90,6 +91,27 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if len(hits) > 1:
             return "Hangisi? " + ", ".join(n for n, _ in hits) + "."
         hit, day = hits[0]
+        if action == "move":
+            from datetime import timedelta
+            new = dl.parse_day(p.get("date")) or day_said(p.get("date"), today)
+            if new is None:
+                try:
+                    shift = int(p.get("days") or 0)
+                except (TypeError, ValueError):
+                    shift = 0
+                if not shift or abs(shift) > 1500:
+                    return f"{hit} teslimi {dl.say_day(day)}. Hangi güne alayım, ya da kaç gün kaydı?"
+                new = day + timedelta(days=shift)
+            if new < today:
+                return f"{dl.say_day(new)} geçmiş bir gün; {hit} teslimi {dl.say_day(day)} olarak kaldı."
+            if new == day:
+                return f"{hit} teslimi zaten {dl.say_day(day)}."
+            mm.remember(dl.PREFIX + hit, new.isoformat(), "notes")
+            gap = (new - day).days
+            return f"{hit} teslimi {dl.say_day(day)} yerine {dl.say_day(new)}: {abs(gap)} gün {'ertelendi' if gap > 0 else 'öne alındı'}, {dl.left(new, today)}." + _days_off(today, new)
+        if action == "remove":
+            mm.forget(dl.PREFIX + hit, "notes")
+            return f"{hit} teslimi ({dl.say_day(day)}) listeden çıktı."
         if action == "done":
             mm.forget(dl.PREFIX + hit, "notes")
             return f"{hit} teslim edildi olarak listeden çıktı."

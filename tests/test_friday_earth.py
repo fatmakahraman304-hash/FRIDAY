@@ -25,7 +25,6 @@ class FridayEarth(unittest.TestCase):
                 self.assertEqual(cfg.get_voice(), "Aoede")
                 self.assertEqual(cfg.get_user_name(), "Deniz")
                 self.assertEqual(cfg.get_gemini_key(), "local-test")
-                self.assertEqual(cfg.get_provider_mode(), "pipeline")
             self.assertEqual(json.loads(file.read_text(encoding="utf-8")), data)
 
     def test_earth_resource_boundary(self):

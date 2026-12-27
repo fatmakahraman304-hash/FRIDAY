@@ -73,7 +73,7 @@ class PageWiring(unittest.TestCase):
 
     def test_setup_script_is_loaded_and_cached(self):
         self.assertIn('<script src="setup_link.js"></script>', (ROOT / "web" / "index.html").read_text(encoding="utf-8"))
-        for f in ("web/sw.js", "web/denetim.html", "dashboard/static/denetim.html"):
+        for f in ("web/sw.js", "web/denetim.html"):
             self.assertIn("'setup_link'", (ROOT / f).read_text(encoding="utf-8"), f)
 
 

@@ -38,11 +38,22 @@ def ensure_safe_startup(root):
             "kurulum ve yedekleri koruyup docs/guncelleme-tr.md kılavuzunu izle.")
 
 
+def _changed_by_boot_watch(root):
+    """A version that keeps dying is put back (core/boot_watch.py). A fault in the watch itself never keeps FRIDAY closed."""
+    try:
+        from core import boot_watch
+        return boot_watch.opening(root)
+    except (ImportError, OSError, RuntimeError, ValueError, TypeError) as exc:
+        if sys.stderr is not None:
+            print(f"boot watch: {type(exc).__name__}", file=sys.stderr)
+        return False
+
+
 def preflight(root):
     """Fail closed with a visible error for pythonw, without creating Qt."""
     try:
         recovered = ensure_safe_startup(root)
-        if recovered:
+        if recovered or _changed_by_boot_watch(root):
             # main.py and the guard may have been restored. Never continue with
             # Python code loaded from two different installation versions.
             if sys.stdout is not None:

@@ -284,7 +284,10 @@ def copier(plain: str, tip="Kopyala") -> QPushButton:
     def done():
         QApplication.clipboard().setText(plain)
         b.setIcon(icon("check", P.GREEN))
-        QTimer.singleShot(1300, b, lambda: b.setIcon(icon("copy", P.DIM)))
+        back = QTimer(b)                                    # goes with the button, should the message be drawn anew
+        back.setSingleShot(True)
+        back.timeout.connect(lambda: b.setIcon(icon("copy", P.DIM)))
+        back.start(1300)
     b.clicked.connect(done)
     return b
 

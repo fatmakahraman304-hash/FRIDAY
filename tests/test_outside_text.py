@@ -1,4 +1,4 @@
-"""Text somebody else wrote never reaches the model looking like the user's words (nihai Aşama 8): a page, a file, the
+"""Text somebody else wrote never reaches the model looking like the user's words: a page, a file, the
 clipboard, a video, another AI, an app's answer. Each carries an order here; each must arrive inside the data markers,
 and the marker itself cannot be closed from inside."""
 import re
@@ -99,12 +99,6 @@ class Outside(unittest.TestCase):
             fn(*[args.get(a, "") for a in code.co_varnames[:code.co_argcount]])
         self.inside(p.said[0])
 
-    def test_history(self):
-        from core import sync_hub
-        from plugins import search_history
-        with mock.patch.object(sync_hub, "search_archive", return_value=EVIL):
-            self.inside(search_history.run({"query": "x"}))
-
     def test_an_apps_answer(self):
         from core import composio, confirm
         from plugins import apps
@@ -156,14 +150,6 @@ class Outside(unittest.TestCase):
         with mock.patch.object(ff, "_search_flights_browser", return_value=("x", "u")), mock.patch.object(ff, "_parse_flights_with_gemini", return_value=[]), \
                 mock.patch.object(ff, "_format_spoken", return_value=EVIL):
             self.inside(ff.flight_finder({"origin": "IST", "destination": "ESB", "date": "2099-01-01"}))
-
-    def test_live_evidence_stays_out_of_the_system_prompt(self):
-        """Another engine looks a question up before answering: the strangers' words stand beside the question, marked."""
-        from core.live_facts import lookup_live_evidence
-        found = [{"title": "Kur", "snippet": EVIL, "url": "https://a.test/x"}]
-        self.inside(lookup_live_evidence("Dolar kuru ne kadar?", search=lambda q, max_results: found))
-        source = (Path(__file__).resolve().parent.parent / "providers" / "engine_pipeline.py").read_text(encoding="utf-8")
-        self.assertNotIn('"system",\n                                "content": "[CURRENT WEB', source)
 
     def test_his_own_chrome_and_youtube(self):
         from actions import browser_control as bc, youtube_video as yt

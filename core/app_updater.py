@@ -506,6 +506,9 @@ def _recover_transaction(root, marker, raw, progress):
         raise _RecoveryRequired('Git işlemi veya yerel dosyalar doğrulanamadı; işlem kaydı korunuyor.')
     progress('Kurulan Git sürümü ve geri dönüş noktası doğrulandı.')
     marker.unlink()
+    if not record.get('going_back'):
+        from core import boot_watch
+        boot_watch.updated(root, before, after)
     return True, 'Kurulan Git sürümü doğrulandı. FRIDAY yeniden başlatılacak.'
 
 
@@ -603,7 +606,68 @@ def rollback_zip(root=ROOT, progress=print):
                 raise _RecoveryRequired(f"Yerel değişiklik korunuyor: {rel}")
         transaction = _ROLLBACK_MARKER + raw
         _replace_bytes(marker, transaction)
-        return _recover_zip(root, marker, transaction, progress)
+        done = _recover_zip(root, marker, transaction, progress)
+        from core import boot_watch
+        boot_watch.put_aside(root, str(state.get("sha") or ""))
+        return done
+
+
+def roll_back(root=ROOT, progress=lambda message: None) -> str:
+    """The version before the last update, back in place. Offline; the version left stays in a backup."""
+    from core import boot_watch
+    root = Path(root)
+    rows = boot_watch.versions(root)
+    if not rows or rows[-1].get('state') == 'back':
+        raise RuntimeError('Dönülecek kayıtlı bir önceki sürüm yok.')
+    before, after = rows[-1].get('before') or '', rows[-1]['after']
+    if (root / '.git').exists():
+        with _update_guard(root):
+            _git_back(root, before, after, progress)
+    else:
+        state = _zip_state(root)
+        if state.get('sha') != after or not state.get('backup'):
+            raise RuntimeError('Kurulu sürüm son güncellemeden sonra değişmiş; geri dönmedim.')
+        kept = _backup_directory(root, state['backup'])
+        old_req = _target(kept, 'requirements.txt')
+        if old_req.exists() and _needs_dependency_install((root / 'requirements.txt').read_text('utf-8'), old_req.read_text('utf-8')):
+            raise RuntimeError('Önceki sürüm başka paketler istiyor; geri dönmedim.')
+        rollback_zip(root, progress)
+    boot_watch.put_aside(root, after)
+    return f'Önceki sürüm geri geldi · {before[:8] or "yedekten"}.'
+
+
+def _git_back(root, before, after, progress):
+    lock = root / '.aether-update.lock'
+    if lock.exists():
+        raise _RecoveryRequired('Bitmemiş bir güncelleme var; önce o toparlanmalı.')
+    if _git_busy(root):
+        raise RuntimeError('Devam eden bir Git işlemi var; geri dönmedim.')
+    if _git(root, 'rev-parse', 'HEAD') != after:
+        raise RuntimeError('Kurulu sürüm son güncellemeden sonra değişmiş; geri dönmedim.')
+    if not re.fullmatch('[0-9a-f]{40}', before):
+        raise RuntimeError('Önceki sürümün kaydı yok.')
+    _git(root, 'merge-base', '--is-ancestor', before, after)
+    if _needs_dependency_install((root / 'requirements.txt').read_text('utf-8'), _git(root, 'show', f'{before}:requirements.txt')):
+        raise RuntimeError('Önceki sürüm başka paketler istiyor; geri dönmedim.')
+    branch = _git(root, 'symbolic-ref', '--short', 'HEAD')
+    real_changes, eol_only = _local_changes(root)
+    backup = f'aether-backup/{time.time_ns()}'
+    _git(root, 'branch', backup, after)
+    progress('Önceki sürüm geri getiriliyor…')
+    if eol_only:
+        _git(root, 'restore', '--source=HEAD', '--staged', '--worktree', '--', '.')
+    if not real_changes:                                    # stopped halfway, the next start finishes or undoes it
+        _replace_bytes(lock, _GIT_MARKER + json.dumps(
+            {'branch': branch, 'before': after, 'after': before, 'backup': backup, 'going_back': True}).encode('utf-8'))
+    try:
+        _git(root, 'reset', '--keep', before)               # refuses by itself when it would touch a file the user edited
+    except RuntimeError as exc:
+        if _git(root, 'rev-parse', 'HEAD') == after and _local_changes(root)[0] == real_changes:
+            lock.unlink(missing_ok=True)
+        raise RuntimeError(f'Senin değiştirdiğin dosyalar korunuyor; geri dönmedim. ({str(exc)[:120]})') from exc
+    if _git(root, 'rev-parse', 'HEAD') != before:
+        raise _RecoveryRequired('Önceki sürüme dönüş doğrulanamadı.')
+    lock.unlink(missing_ok=True)
 
 
 def _zip_state(root):
@@ -893,6 +957,8 @@ def _update_locked(root, progress, *, prepared_manifest=None):
         if release_doc is not None:
             from core import update_security
             update_security.installed(release_doc)
+        from core import boot_watch
+        boot_watch.updated(root, current, sha)
         return True, f'Güncellendi · {sha[:8]}. FRIDAY otomatik yeniden başlatılıyor.{note}'
     except _RecoveryRequired:
         release_marker = False

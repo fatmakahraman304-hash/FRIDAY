@@ -259,9 +259,9 @@ def _workspace(agent, folder: Path):
 
 def wake_freellmapi(wait: float = 0.0) -> str:
     """FreeLLMAPI is a program on this computer: when it is closed, FRIDAY opens it."""
-    from core import free_models
+    from core import freellmapi
     try:
-        return free_models.start_freellmapi(wait)
+        return freellmapi.start(wait)
     except Exception as exc:                                 # noqa: BLE001 - the other models go on without it
         _swallowed(exc)
         return "açılamadı"
@@ -732,7 +732,7 @@ class Session:
             self._last_brain = brain.name
             self._count(brain, said, calls)
             row = {"role": "assistant", "text": said, "calls": calls}
-            key = {"GeminiBrain": "raw_gemini", "AstraBrain": "raw_openai", "ClaudeBrain": "raw_claude"}.get(type(brain).__name__)
+            key = {"GeminiBrain": "raw_gemini"}.get(type(brain).__name__)
             if key and raw:
                 row[key] = raw
             self.history.append(row)
@@ -805,7 +805,7 @@ class Session:
 
     def _forget_raw(self) -> None:
         for h in self.history:                               # a model cannot read another's private thinking
-            for key in ("raw_gemini", "raw_openai", "raw_claude"):
+            for key in ("raw_gemini",):
                 h.pop(key, None)
 
     @staticmethod

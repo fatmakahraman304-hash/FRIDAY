@@ -307,7 +307,11 @@ class HudCanvas(QWidget):
     # this is where an always-on 60 Hz painter was costing a laptop its CPU.
     ACTIVE_STATES = frozenset({"SPEAKING", "LISTENING", "THINKING", "PROCESSING", "WORKING"})
 
+    still = False                             # something heavy goes on beside it: one picture a second is enough
+
     def _frame_interval(self) -> int:
+        if self.still:
+            return 1000
         now = time.time()
         busy = (self.speaking or self._visemes is not None or self._live_amp > 0.02
                 or str(self.state).upper() in self.ACTIVE_STATES)

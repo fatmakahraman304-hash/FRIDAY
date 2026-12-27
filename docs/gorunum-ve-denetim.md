@@ -22,32 +22,22 @@ otomatik dener:
 2. Her JavaScript modülünün sözdizimi, manifest, tema, çevrimdışı önbellek
 3. Gerçek uygulamayı gizli bir çerçevede **boş, geçici bir profille**
    (`?selftest=1`) açar: modüller, kimlik, çekirdeğin çizimi, kontroller
-4. Bütün panelleri tek tek açıp kapatır; satranç motoru, röle, durum geçişleri
+4. Bütün panelleri tek tek açıp kapatır; durum geçişleri
 5. Telefon, tablet, TV, projeksiyon ve saat görünümlerinde taşma/mikrofon/düzen
 6. Bu tarayıcının yetenekleri (HTTPS, mikrofon izni, Türkçe ses, WebGL…)
 7. Ağ servisleri (Gemini, GitHub, Open-Meteo, Frankfurter, ntfy)
 8. Kişisel kurulum: Gemini anahtarı geçerli mi, beyin gerçekten cevap veriyor mu,
    ortak hafıza (gist) açılıyor mu — anahtarlar ekrana yazılmaz
-9. Bilgisayardaki panelden (`/assets/denetim.html`) açılınca masaüstü FRIDAY'in
-   12 Python bileşen denetimi de `POST /api/selftest` ile çalışır
 
 Sonuç `window.FRIDAY_SELFTEST` nesnesinde de durur; **Raporu kopyala** düz
 metin rapor verir. Denetim kayıtlı ayarlara hiçbir şey yazmaz.
 
-## Sistem Denetimi (masaüstü)
+## Sistem denetimi (masaüstü)
 
-- **Sistem denetimi** (`gui/audit_page.py`, `core/system_audit.py`): alttaki
-  kalkan düğmesi ya da sesle "bütün özelliklerini
-  denetle". Dört grup:
-  1. *İsteklerin* — Composio uygulamaları, ortak hafıza, web sürümü, tek ses,
-     iPhone düzeni, bilgisayar kontrolü, kod motoru, HY320 projeksiyon, Holo Masa,
-     gerçekçi 3D (Hugging Face), Blender, "tasarımcı sensin", görev/sohbet ayrımı
-  2. *Çalışma ortamı* — model, internet, mikrofon/hoparlör, disk, hafıza, paketler,
-     hata günlüğü, arka plan görevleri
-  3. *Bileşenler* — 12 bileşen testi, geçici kopyada
-  4. *Kod sağlığı* — bütün Python dosyaları derleniyor mu, 80 araç yükleniyor ve
-     iki model ailesinin biçimine çevriliyor mu
-  Her kırmızı satırın altında ne yapılacağı yazar; **Raporu kopyala** düz metin verir.
+Alttaki kalkan düğmesiyle açılır (`gui/audit_page.py`, `core/system_audit.py`). Kendiliğinden başlamaz: **Başlat** ile
+çalışır, **Durdur** ile hemen durur; sesle "bütün özelliklerini denetle" de başlatır. Çalışırken çekirdeğin çizimi durur,
+gizli sayfalar bellekten atılır, denemeler üçer üçer koşar; ekran kartı ve bellek boşta kalır.
+Her kırmızı satırın altında ne yapılacağı yazar; **Raporu kopyala** düz metin verir.
 
 ## Gerçekçi 3D hologram (Hugging Face)
 
@@ -75,25 +65,6 @@ adla kaydedilmiş `hf_…` anahtarı da bulunur. Sesle: "kameradakini 3D model y
   ve yeteneklerine göre dener; açık cihazlardan canlı öz-denetim ister (mikrofon
   izni, anahtar, ortak hafıza, yapay zekâ bağlantısı…). Sayfa açıkken yeni bir
   cihaz bağlanırsa hemen listeye eklenip denetlenir.
-
-## Çalışma alanı (sade sürüm) ve ajanlar
-
-- **Tek komut kutusu:** en üstte "FRIDAY'a bir iş ver" — ne istediğini yaz, FRIDAY
-  68 uzman ajandan uygun olanı seçer ve işi arka planda yürütür.
-- **5 mod ve 37 sekme yerine 4 bölüm:** SOHBET · ÜRET · AJANLAR · SİSTEM. Her bölümde
-  yalnız sık kullanılan sayfalar görünür, gerisi "Diğer" altında.
-- **Ajanlar sayfası:** iki dev sütun yerine taranabilir kompakt ızgara.
-- **Ajan seçimi:** 7 kurallık eşleştirme yerine 60'tan fazla uzman için anahtar
-  ifadeler (en uzun eşleşme kazanır), sonra ad/görev benzerliği. Hangi ajanın
-  seçildiği görev günlüğüne yazılır.
-- **Ajan çalışma yöntemi:** plan → uygula → doğrula → "Yapılanlar / Doğrulama /
-  Kalanlar". Kod işi hiçbir komut çalıştırmadan "bitti" derse bir kez testleri
-  çalıştırması istenir. Adım sınırı (30) dolunca iş kaybolmaz; yapılanların ve
-  kalanların özeti çıkar.
-- **FRIDAY hepsini bilir:** sesli `friday_workspace` aracı bölümleri, sayfaları ve
-  ajanları tanır: "çalışma alanında video üret sayfasını aç", "şu sözleşmeyi bir
-  ajana incelet", "görevler ne durumda", "hangi ajanlar var".
-
 
 ## Etkileşim efektleri
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 from core.swallowed import note as _swallowed
 
 import time
-from datetime import datetime
 
 
 def _when(at: str) -> float:
@@ -363,10 +362,6 @@ TOOL = {
         "plan_cancel accept plan_id or use the latest matching plan. Results "
         "are task reports, not proof that real-world actions succeeded. "
         "task_id may be left empty to mean the latest task."),
-    "brief": "Runs background work: cognitive_auto generates and runs a bounded graph; cognitive_start "
-             "executes supplied dependency graphs with budgets and "
-             "cognitive_status/cancel/revise manage them; plan runs ordered steps. Also supports task start/list/status/cancel.",
-    "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {

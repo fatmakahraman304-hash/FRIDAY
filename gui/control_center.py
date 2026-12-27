@@ -20,7 +20,7 @@ import math
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPen,
+from PyQt6.QtGui import (QBrush, QFont, QLinearGradient, QPainter, QPen,
                          QRadialGradient)
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -541,7 +541,7 @@ class ControlCenter(QWidget):
         self._system_status.setWordWrap(True)
         self._system_status.setStyleSheet(f"color: {C.PRI}; padding: 2px 10px;")
         root.addWidget(self._system_status)
-        self._engine_status = QLabel("MOTOR · BEKLEMEDE")
+        self._engine_status = QLabel("Ses oturumu: beklemede")
         self._engine_status.setFont(px_font(11, QFont.Weight.Medium))
         self._engine_status.setWordWrap(True)
         self._engine_status.setStyleSheet(f"color: {C.TEXT_DIM}; padding: 2px 10px;")
@@ -572,10 +572,10 @@ class ControlCenter(QWidget):
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._tick)
 
-    def set_engine_status(self, phase, mode):
+    def set_engine_status(self, phase):
         from gui.engine_status import engine_status
-        label, color, engine = engine_status(phase, mode)
-        self._engine_status.setText(f"{engine} · {label}")
+        label, color = engine_status(phase)
+        self._engine_status.setText(f"Ses oturumu: {label}")
         self._engine_status.setStyleSheet(f"color: {getattr(C, color)}; padding: 2px 10px;")
         self._engine_status.setToolTip("Oturum durumu; sağlayıcı ve araçların tümü sınanmış değildir.")
 

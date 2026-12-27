@@ -26,7 +26,7 @@ def _path():
 
 def load() -> list[dict]:
     from core import statefile
-    return sorted(statefile.read(_path(), [], [{"name": statefile.Must(""), "end": statefile.Must(0.0), "length": 0.0}]), key=lambda t: t["end"])
+    return sorted(statefile.read(_path(), [], [{"name": statefile.Must(""), "end": statefile.Must(0.0), "length": 0.0, "left": 0.0}]), key=lambda t: (t["left"] > 0, t["end"]))
 
 
 def _save(items: list[dict]) -> None:
@@ -73,14 +73,65 @@ def cancel(name: str = "") -> list[str]:
         return [t["name"] for t in hit]
 
 
+def _one(items: list[dict], name: str, fits=lambda _t: True) -> dict | None:
+    from core.turkish import find, fold
+    rows, q = [t for t in items if fits(t)], fold(name)
+    near = find(name, [t["name"] for t in rows]) if q else []
+    hit = [t for t in rows if fold(t["name"]) == q] or [t for t in rows if q in fold(t["name"])] or [t for t in rows if t["name"] in near]
+    return hit[0] if hit and (q or len(hit) == 1) else None
+
+
+def change(name: str, what: str, seconds: float = 0, now: float | None = None) -> dict | None:
+    """pause | resume | extend one timer; None when it is not clear which."""
+    now = time.time() if now is None else now
+    with _wake:
+        items = load()
+        t = _one(items, name, {"pause": lambda t: not t["left"], "resume": lambda t: t["left"] > 0}.get(what, lambda _t: True))
+        if t is None:
+            return None
+        if what == "pause":
+            t["left"] = max(1.0, t["end"] - now)
+        elif what == "resume":
+            t["end"], t["left"] = now + t["left"], 0.0
+        elif t["left"]:
+            t["left"] = min(LONGEST, max(1.0, t["left"] + seconds))
+        else:
+            t["end"] = min(now + LONGEST, max(now + 1, t["end"] + seconds))
+        t["length"] = max(1.0, t["length"] + (seconds if what == "extend" else 0))
+        _save(items)
+        _wake.notify_all()
+        return t
+
+
+def rest(t: dict, now: float | None = None) -> float:
+    return t.get("left") or t["end"] - (time.time() if now is None else now)
+
+
+# ── the stopwatch: kept like the timers, so a restart does not lose a lesson that is being timed ──
+def _watch_file():
+    return _path().with_name("kronometre.json")
+
+
+def watch() -> dict | None:
+    from core import statefile
+    w = statefile.read(_watch_file(), {}, {"at": 0.0, "laps": [0.0]})
+    return w if w.get("at", 0) > 0 else None
+
+
+def watch_set(w: dict | None) -> None:
+    from core import statefile
+    if not statefile.write(_watch_file(), w or {}):
+        raise OSError("kronometre yazılamadı")
+
+
 def take_due(now: float | None = None) -> list[dict]:
     """The ones that have run out, taken off the list."""
     now = time.time() if now is None else now
     with _lock:
         items = load()
-        due = [t for t in items if t["end"] <= now]
+        due = [t for t in items if t["end"] <= now and not t["left"]]
         if due:
-            _save([t for t in items if t["end"] > now])
+            _save([t for t in items if t not in due])
         return due
 
 
@@ -135,7 +186,7 @@ def _loop() -> None:
                 _tell(t)
             with _wake:
                 items = load()
-                _wake.wait(min(30.0, max(.05, items[0]["end"] - time.time())) if items else 60.0)     # 30 s: the clock may be set, the computer may sleep
+                _wake.wait(min(30.0, max(.05, items[0]["end"] - time.time())) if items and not items[0]["left"] else 60.0)     # 30 s: the clock may be set, the computer may sleep
         except Exception as exc:
             _swallowed(exc)
             time.sleep(5)

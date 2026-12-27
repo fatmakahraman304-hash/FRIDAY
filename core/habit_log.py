@@ -75,6 +75,36 @@ def line(h: dict, today: date) -> str:
     return f"{h['name']} ({aim}): bugün {'yapıldı' if done else 'henüz yok'}, bu hafta {week_of(h, today)}/{h['week']}" + (f", üst üste {run} {unit}" if run > 1 else "")
 
 
+def best_run(h: dict) -> int:
+    """The longest it has ever been kept up: days in a row, or weeks that reached the number."""
+    have = sorted(_day(d) for d in h["days"])
+    if not have:
+        return 0
+    if h["week"] == 7:
+        best = n = 1
+        for a, b in zip(have, have[1:]):
+            n = n + 1 if (b - a).days == 1 else 1
+            best = max(best, n)
+        return best
+    best = n = 0
+    at = monday(have[0])
+    while at <= have[-1]:
+        n = n + 1 if sum(at <= d < at + timedelta(days=7) for d in have) >= h["week"] else 0
+        best, at = max(best, n), at + timedelta(days=7)
+    return best
+
+
+def month_of(h: dict, today: date) -> str:
+    """The last thirty days against what was meant, from the first day it was written down on; "" in its first week."""
+    have = [_day(d) for d in h["days"]]
+    since = max(today - timedelta(days=29), min(have, default=today))
+    days = (today - since).days + 1
+    if days < 7:
+        return ""
+    done = sum(since <= d <= today for d in have)
+    return f"son {days} günde {done} kez (%{min(100, round(done / (days * h['week'] / 7) * 100))}), en uzun seri {best_run(h)} {'gün' if h['week'] == 7 else 'hafta'}"
+
+
 def chart(h: dict, today: date, weeks: int = 6) -> str:
     start = monday(today) - timedelta(days=7 * (weeks - 1))
     rows = ["".join("■" if (start + timedelta(days=7 * w + d)).isoformat() in h["days"] else "·" if start + timedelta(days=7 * w + d) <= today else " " for d in range(7)) for w in range(weeks)]

@@ -2,10 +2,10 @@ name: FRIDAY Holo Desk native and hand inference
 on:
   push:
     branches: [main]
-    paths: ["docs/nihai-kabul-2026-11-25.md", "core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", ".github/workflows/holo-desk.yml"]
+    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", ".github/workflows/holo-desk.yml"]
   workflow_dispatch:
   pull_request:
-    paths: ["docs/nihai-kabul-2026-11-25.md", "core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", ".github/workflows/holo-desk.yml"]
+    paths: ["core/holo_desk.py", "gui/holo_desk.py", "plugins/holo_desk.py", "gui/window.py", "ui.py", "tests/test_holo_desk.py", "tools/verify_holo_desk.py", ".github/workflows/holo-desk.yml"]
 permissions:
   contents: read
 jobs:

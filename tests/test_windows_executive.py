@@ -1,7 +1,5 @@
-import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -343,40 +341,6 @@ class WindowsExecutiveTests(unittest.TestCase):
         guarded = CognitiveTools(Mock(), "task", underlying)
         self.assertIn("status=failed", guarded.execute("windows_power", {"action": "set", "mode": "balanced"}))
         underlying.execute.assert_not_called()
-
-    def test_cloud_never_treats_server_power_as_user_laptop(self):
-        from core import cloud
-        runtime = cloud.Runtime.__new__(cloud.Runtime)
-        runtime.tasks, runtime.toolbox, runtime.log = Mock(), Mock(), Mock()
-        runtime.tasks.store.workdir.return_value = Path("task")
-        with patch.object(cloud, "cloud_task_tools") as build:
-            runtime._task_tools({"id": "x"}, Mock(mode="", tools=["windows_power_status", "notes"]))
-        self.assertEqual(build.call_args.args[1], ["notes"])
-
-    def test_cloud_manifest_can_instantiate_task_engine_in_isolation(self):
-        from core import cloud
-        repo = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in cloud.MANIFEST:
-                dest = root / name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(repo / name, dest)
-            self.assertNotIn("actions/windows_power.py", cloud.MANIFEST)
-            self.assertNotIn("core/windows_executive.py", cloud.MANIFEST)
-            script = ("import sys,tempfile; from pathlib import Path; sys.path.insert(0,str(Path.cwd())); "
-                      "from core.tasks.engine import TaskEngine; import memory.config_manager, memory.memory_manager; "
-                      "d=tempfile.TemporaryDirectory(); p=Path(d.name); "
-                      "e=TaskEngine(p/'tasks',p/'reports',[Path('agents')],autostart=False); "
-                      "assert 'general' in e.agents() and 'researcher' in e.agents(); e.shutdown()")
-            result = subprocess.run([sys.executable, "-I", "-c", script], cwd=root,
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_missing_cloud_telegram_plugin_is_not_reported_as_missing_token(self):
-        from core.cloud import TelegramFront
-        front = TelegramFront(Mock(), Mock())
-        self.assertEqual(front.start(), "Telegram plugin unavailable on this server")
 
     @unittest.skipUnless(os.name == "nt", "requires Windows")
     def test_real_windows_powercfg_reads_actual_state(self):

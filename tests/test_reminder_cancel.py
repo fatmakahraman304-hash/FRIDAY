@@ -21,7 +21,7 @@ class Cancel(unittest.TestCase):
         self.jobs = []
         ok = lambda *a: self.jobs.append(a) or "ok"                                                  # noqa: E731
         for patch in (mock.patch.object(r, "_scripts_dir", lambda: self.dir), mock.patch.object(desktop, "_engine", self.engine), mock.patch.object(r, "_schedule_windows", ok),
-                      mock.patch.object(r, "_schedule_linux", ok), mock.patch.object(r, "_schedule_mac", ok), mock.patch.object(r, "_mirror_to_cloud", lambda *_a: ""),
+                      mock.patch.object(r, "_schedule_linux", ok), mock.patch.object(r, "_schedule_mac", ok),
                       mock.patch.object(sync_hub, "settings", lambda: {"github_token": "t", "gist_id": "g"}), mock.patch.object(sync_hub, "_save_queues_locked", lambda *_a: None),
                       mock.patch.object(sync_hub, "_save_known", lambda: None), mock.patch.object(sync_hub, "_known", lambda: set()),
                       mock.patch.dict(sync_hub._state, {"reminders": [], "rem_new": []})):

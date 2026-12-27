@@ -120,6 +120,19 @@ def weather(city: str = "", lat: float | None = None, lon: float | None = None, 
         return f"Hava durumu alınamadı: {why(exc)}"
 
 
+def weather_hours(city: str, day, span, job: str = "") -> str:
+    """One day or part of it, hour by hour, or the hours that suit a job outside (core/hours.py)."""
+    from core import hours
+    try:
+        g = geocode(city)
+        if not g:
+            return f"'{city}' diye bir yer bulamadım."
+        js = hours.fetch(g["lat"], g["lon"])
+        return hours.work(js, g["name"], job) if job else hours.told(js, g["name"], day, span)
+    except Exception as exc:
+        return f"Hava durumu alınamadı: {why(exc)}"
+
+
 AIR_WORDS = ((20, "iyi"), (40, "makul"), (60, "orta"), (80, "kötü"), (100, "çok kötü"), (float("inf"), "aşırı kötü"))      # the European index
 
 
@@ -206,14 +219,19 @@ def _rates_file():
     return data_home() / "kurlar.json"
 
 
-def currency(base: str = "USD", targets: str = "TRY,EUR", amount: float = 1.0) -> str:
+def currency(base: str = "USD", targets: str = "TRY,EUR", amount: float = 1.0, since: str = "") -> str:
     try:
         b = code(base) or "USD"
         import re
-
-        from core.turkish import fold
-        if any("altin" in fold(x) or "gumus" in fold(x) for x in (base, targets)):
-            return "status=failed Altın ve gümüş bu kaynakta yok (yalnız para birimleri). Güncel fiyat için web_search kullan; tahmin etme."
+        from core import money
+        if money.metal_of(base):
+            to = re.split(r"\s*(?:,|;|/|\bve\b)\s*", str(targets or "TRY"))[0]
+            return money.metal(base, float(amount or 1), code(to) if to and not money.metal_of(to) else "TRY")
+        if money.metal_of(targets):
+            return "status=ask Altını hangi paraya çevireyim? base=altın, targets=TRY olarak yeniden sor."
+        if since:
+            to = [code(t) for t in re.split(r"\s*(?:,|;|/|\bve\b)\s*", str(targets or "TRY")) if t.strip()]
+            return money.moved(b, next((t for t in to if t != b), "TRY" if b != "TRY" else "USD"), since)
         tg = [code(t) for t in re.split(r"\s*(?:,|;|/|\bve\b)\s*", str(targets or "TRY")) if t.strip()]
         tg = [t for t in tg if t and t != b] or ["TRY" if b != "TRY" else "USD"]
         q = urllib.parse.urlencode({"base": b, "symbols": ",".join(tg), "amount": amount or 1})

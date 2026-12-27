@@ -55,15 +55,17 @@ class Audit(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         from gui.audit_page import AuditPage
         page = AuditPage()
-        items = [(sa.G_WISH, "A", None), (sa.G_CODE, "B", None)]
-        page._build(items)
+        self.assertFalse(page.running() or page.rows)       # opened, and nothing has begun by itself
+        self.assertEqual(page.run_btn.text(), "Başlat")
+        rows = [{"group": sa.G_WISH, "title": "A", "status": "fail", "detail": "bozuk", "fix": "düzelt", "seconds": .1},
+                {"group": sa.G_CODE, "title": "B", "status": "ok", "detail": "iyi", "fix": "", "seconds": .1}]
         page._started = 0
-        page._on_row({"group": sa.G_WISH, "title": "A", "status": "fail", "detail": "bozuk", "fix": "düzelt", "seconds": .1})
-        page._on_done([{"group": sa.G_WISH, "title": "A", "status": "fail", "detail": "bozuk", "fix": "düzelt", "seconds": .1},
-                       {"group": sa.G_CODE, "title": "B", "status": "ok", "detail": "iyi", "fix": "", "seconds": .1}])
-        self.assertEqual(page.ring.score, 50)
+        page._on_row(rows[0])
+        page._on_done(rows)
+        self.assertEqual(page.score, 50)
         self.assertIn("1 sorun", page.lead.text())
-        self.assertEqual(page._rows[(sa.G_WISH, "A")].fix.text(), "→ düzelt")
+        self.assertIn("düzelt", str(page.rows[(sa.G_WISH, "A")]))
+        self.assertEqual(page.run_btn.text(), "Yeniden başlat")
         page.deleteLater(); app.processEvents()
 
 

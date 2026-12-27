@@ -71,8 +71,6 @@ TOOL = {
                     "are returned to the model only when the user enables hardware sharing in Settings. "
                     "Never claim to know measurements that are not returned. "
                     "Use when the user asks to analyze the computer or its hardware."),
-    "brief": "Read-only local CPU, memory, disk, battery and Windows CIM hardware diagnostics.",
-    "tier": "core",
     "parameters": {"type": "OBJECT", "properties": {"view": {"type": "STRING", "enum": ["hardware", "startup", "focus", "memory_processes", "slowdown"], "description": "For a slow PC use slowdown to sample CPU, memory and available aggregate disk I/O counters together. For a RAM ranking use memory_processes. Windows startup entry names or the focused UI Automation control role, shown locally."}}},
     "handler": native_diagnostics,
 }

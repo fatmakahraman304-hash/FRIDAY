@@ -1,4 +1,4 @@
-"""The web page cannot be made to run someone else's script (nihai 2.5): hostile device names, ids, reminders,
+"""The web page cannot be made to run someone else's script: hostile device names, ids, reminders,
 to-dos and projects in a real Chrome, under the page's Content-Security-Policy; microphone and camera work."""
 import json
 import re

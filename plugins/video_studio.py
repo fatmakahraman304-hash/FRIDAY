@@ -9,7 +9,6 @@ from core.swallowed import note as _swallowed
 
 import threading
 import time
-from pathlib import Path
 
 PLUGIN = {
     "name": "video_studio",
@@ -19,7 +18,9 @@ PLUGIN = {
         "on this computer (free, Remotion), and play it on FRIDAY's HUD. action='create' with prompt "
         "(what the video shows, the user's words plus details), kind = animation | explainer | game | "
         "social | intro, seconds (2-120, default 10), aspect = 16:9 | 9:16 | 1:1 | 4:5, pictures = "
-        "0-4 pictures FRIDAY should draw first and use in the video. 'status' says how it is going; "
+        "0-4 pictures FRIDAY should draw first and use in the video. action='slides' makes a film from the user's OWN "
+        "pictures ('bu klasördeki renderlardan video yap', 'fotoğraflardan slayt videosu'): folder, title (only if they gave one), aspect, each = seconds per picture. "
+        "'status' says how it is going; "
         "'list' lists made videos; 'show' plays the last one again; 'folder' opens the folder; "
         "'setup' installs the video engine (asks the user first). The work runs in the background "
         "and the video opens by itself — tell the user it is being made."
@@ -27,7 +28,10 @@ PLUGIN = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "create | status | list | show | folder | setup"},
+            "action": {"type": "STRING", "description": "create | slides | status | list | show | folder | setup"},
+            "folder": {"type": "STRING", "description": "slides: the folder with the pictures"},
+            "title": {"type": "STRING", "description": "slides: words on the first picture, only if the user gave them"},
+            "each": {"type": "NUMBER", "description": "slides: seconds per picture (default 4)"},
             "prompt": {"type": "STRING", "description": "create: what the video is"},
             "kind": {"type": "STRING", "description": "animation | explainer | game | social | intro"},
             "seconds": {"type": "NUMBER", "description": "length in seconds (default 10)"},
@@ -115,6 +119,40 @@ def _work(player, speak, args: dict, install_first: bool):
                 _swallowed(_swallowed_exc)
 
 
+def _slides(player, speak, paths, args):
+    """The user's own pictures as a film (core/slide_film.py)."""
+    from core import slide_film, video_studio as vs
+    from core.media import MediaError
+    with _jlock:
+        _job.update(state="running", started=time.time(), note="")
+    sentence, ok = "", False
+    try:
+        out = vs.HOME / f"{time.strftime('%Y%m%d-%H%M%S')}-{args['name']}.mp4"
+        res = slide_film.make(paths, out, args["aspect"], args["each"], args["title"], stage=lambda t: _card(player, t))
+        ok = True
+        sentence = (f"Video hazır, ekranda: {res['pictures']} resim, {res['seconds']:.0f} saniye."
+                    + (f" Açılamayan: {', '.join(res['left'][:3])}." if res["left"] else "") + (f" Klasörde {res['more']} resim daha vardı; ilk {slide_film.MOST} tanesini aldım." if res["more"] else "")
+                    + (f" {res['note']}" if res["note"] else "") + f" Dosya: {res['path']}")
+        _card(player, "hazır", "ok")
+        if player and hasattr(player, "show_video"):
+            player.show_video(res["path"], "VİDEO STÜDYOSU")
+        with _jlock:
+            _job["path"] = res["path"]
+    except MediaError as e:
+        sentence = f"Video olmadı: {e}."
+    except Exception as e:
+        print(f"[Video] {type(e).__name__}: {e}")
+        sentence = f"Video olmadı ({type(e).__name__})."
+    finally:
+        if not ok:
+            _card(player, sentence, "fail")
+        with _jlock:
+            _job.update(state="done" if ok else "failed", note=sentence)
+        _log(player, sentence)
+        if speak and sentence:
+            speak(f"[Video stüdyosu işi bitti — kullanıcıya kısaca söyle] {sentence}")
+
+
 def _start(player, speak, args, install_first):
     threading.Thread(target=_work, args=(player, speak, args, install_first),
                      daemon=True, name="video-studio").start()
@@ -145,6 +183,27 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             vs.HOME.mkdir(parents=True, exist_ok=True)
             webbrowser.open(vs.HOME.as_uri())
             return f"Klasörü açtım: {vs.HOME}"
+        if action == "slides":
+            from core import slide_film
+            from core.web_studio import slug
+            from plugins.pdf_tools import folder_named
+            if _job["state"] == "running":
+                return "Bir video hâlâ yapılıyor; bitince söylerim."
+            said = str(p.get("folder") or "").strip()
+            folder = folder_named(said)
+            if folder is None:
+                return f"'{said[:80]}' diye bir klasör bulamadım." if said else "Resimler hangi klasörde?"
+            paths = slide_film.pictures_in(folder)
+            if len(paths) < 2:
+                return f"{folder.name} klasöründe video yapacak kadar resim yok ({len(paths)} tane buldum)."
+            try:
+                each = max(1.5, min(15.0, float(p.get("each") or 4)))
+            except (TypeError, ValueError):
+                each = 4.0
+            aspect = str(p.get("aspect") or "16:9")
+            args = {"aspect": aspect if aspect in slide_film.SIZES else "16:9", "each": each, "title": " ".join(str(p.get("title") or "").split())[:60], "name": slug(folder.name)}
+            threading.Thread(target=_slides, args=(player, speak, paths, args), daemon=True, name="video-slides").start()
+            return f"[STARTED] {folder.name} klasöründeki {min(len(paths), slide_film.MOST)} resimden video yapıyorum; bitince ekranda oynayacak."
         if action not in ("create", "setup"):
             return "Bunu anlamadım; video yap, durum, listele, göster ya da klasör diyebilirsin."
         if _job["state"] == "running":

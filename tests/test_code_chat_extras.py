@@ -8,7 +8,6 @@ import time
 import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -101,29 +100,6 @@ class Streams(Desk):
         self.assertIn(":streamGenerateContent?alt=sse", server.paths[0])
         self.assertEqual(server.bodies[1]["contents"][1]["parts"][-1]["thoughtSignature"], "imza")          # its own thinking goes back unchanged
         self.assertEqual(self.last(s, "assistant")["text"], "Son.")
-
-    def test_claude(self):
-        def make(a, u):
-            return a.ClaudeBrain("k", "claude-x", base_url=u)
-        turn = lambda *e, why: sse({"type": "message_start", "message": {"role": "assistant"}}, *e,                    # noqa: E731
-                                   {"type": "message_delta", "delta": {"stop_reason": why}}, {"type": "message_stop"})
-        s, server = self.through(make, turn(
-            {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "im"}},
-            {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "t1", "name": "list_files", "input": {}}},
-            {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '{"dep'}},
-            {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": 'th": 1}'}}, why="tool_use"),
-            turn({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-                 {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Oldu."}}, why="end_turn"))
-        back = server.bodies[1]["messages"][1]["content"]
-        self.assertEqual((back[0]["signature"], back[1]["input"]), ("im", {"depth": 1}))
-        self.assertEqual(self.last(s, "assistant")["text"], "Oldu.")
-
-    def test_responses(self):
-        s, _server = self.through(lambda a, u: a.AstraBrain("k", "gpt-x", base_url=u), sse(
-            {"type": "response.output_text.delta", "delta": "Se"}, {"type": "response.output_text.delta", "delta": "lam"},
-            {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Selam"}]}]}}))
-        self.assertEqual(self.last(s, "assistant")["text"], "Selam")
 
     def test_a_cut_answer_is_not_taken_for_a_whole_one(self):
         s, _server = self.through(lambda a, u: a.OpenAIBrain(u, "k", "m", "yerel"), sse({"choices": [{"delta": {"content": "yarım"}}]}), delay=0.2)

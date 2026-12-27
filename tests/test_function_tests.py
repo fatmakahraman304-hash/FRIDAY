@@ -142,7 +142,7 @@ class PutBack(unittest.TestCase):
         self.assertEqual({p.name for p in Path.home().glob(".friday-denetim-*")}, before)
 
     def test_local_jobs_pass_here(self):
-        for fn in (ft.t_studio_math, ft.t_holo, ft.t_chess, ft.t_file_processor, ft.t_code_run):
+        for fn in (ft.t_studio_math, ft.t_holo, ft.t_file_processor, ft.t_code_run):
             with audit_mode.running():                      # as the audit does: it answers for its own throw-away program
                 status, detail, _ = fn()
             self.assertEqual(status, ft.OK, f"{fn.__name__}: {detail}")

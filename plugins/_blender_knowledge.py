@@ -13,7 +13,6 @@ from core.swallowed import note as _swallowed
 
 import gzip
 import html
-import io
 import json
 import math
 import os

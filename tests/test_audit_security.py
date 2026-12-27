@@ -1,7 +1,5 @@
 """Regression tests for the 2026-12-15 security audit (docs: the audit report).
 
-H-2  the phone dashboard: HTTPS unless explicitly switched off, remembered phones expire,
-     no desktop screenshot over plain HTTP, upload quota.
 H-3  the coding agent: nothing installed or run before the user's on-screen yes; the program
      never inherits FRIDAY's secrets.
 H-4  Blender: a model-written script is read before it runs and refused when it reaches outside
@@ -11,61 +9,10 @@ from __future__ import annotations
 
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class DashboardTransport(unittest.TestCase):
-    def test_https_unless_explicitly_off(self):
-        from dashboard.server import https_wanted
-        self.assertTrue(https_wanted({}))
-        self.assertTrue(https_wanted({"dashboard_https": True}))
-        self.assertTrue(https_wanted(None))
-        for off in (False, "false", "0", "off", "no"):
-            self.assertFalse(https_wanted({"dashboard_https": off}), off)
-
-
-try:
-    import httpx
-    from dashboard.server import DashboardServer, _DEPS_OK
-except Exception:                                   # pragma: no cover
-    _DEPS_OK = False
-
-
-@unittest.skipUnless(_DEPS_OK, "FastAPI yok")
-class DashboardSessions(unittest.IsolatedAsyncioTestCase):
-    async def test_remembered_phones_expire_and_are_capped(self):
-        from dashboard import server as S
-        srv = DashboardServer()
-        for i in range(S._DEVICE_MAX + 5):
-            srv._remember_device(f"d{i}", "KEY")
-        self.assertEqual(len(srv._device_sessions), S._DEVICE_MAX)
-        self.assertNotIn("d0", srv._device_sessions)            # the oldest went first
-        srv._device_sessions["d23"]["at"] = time.time() - S._DEVICE_TTL_SECONDS - 1
-        transport = httpx.ASGITransport(app=srv.app)
-        async with httpx.AsyncClient(transport=transport, base_url="https://test") as c:
-            self.assertEqual((await c.post("/api/device-login", json={"device_token": "d23"})).status_code, 401)
-            self.assertEqual((await c.post("/api/device-login", json={"device_token": "d24"})).status_code, 200)
-
-    async def test_no_desktop_screenshot_over_plain_http(self):
-        srv = DashboardServer()
-        srv._tokens["tok"] = time.time()
-        transport = httpx.ASGITransport(app=srv.app, client=("192.168.1.50", 5555))
-        shot = {"action": "screenshot"}
-        hdr = {"Authorization": "Bearer tok"}
-        with mock.patch("core.remote_control.perform", return_value=(True, "Ekran görüntüsü", {"image": "x"})) as perform:
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-                r = await c.post("/api/quick", json=shot, headers=hdr)
-                self.assertEqual(r.status_code, 403)
-                perform.assert_not_called()
-                r = await c.post("https://test/api/quick", json=shot, headers=hdr)
-                self.assertEqual(r.status_code, 200)
-                r = await c.post("https://test/api/quick", json={"action": "screenshot", "times": "x"}, headers=hdr)
-                self.assertEqual(r.status_code, 200)                     # a bad 'times' is no longer a 500
 
 
 class BlenderGuard(unittest.TestCase):

@@ -16,8 +16,7 @@ import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
-from PyQt6.QtWidgets import (QHBoxLayout, QLineEdit, QPushButton, QTextBrowser, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QHBoxLayout, QLineEdit, QPushButton, QTextBrowser, QWidget)
 
 from core import debate
 from gui.style import btn_css, px_font

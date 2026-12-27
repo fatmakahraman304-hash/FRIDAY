@@ -22,7 +22,6 @@ import json
 import shutil
 import time
 import urllib.request
-from pathlib import Path
 
 from core.function_tests import FAIL, OK, SKIP, WARN, _offline, _player, _r, NO_NET
 
@@ -191,12 +190,12 @@ def t_arena():
 # ── modeller ve güncelleme ──────────────────────────────────────────────────
 def t_freellmapi():
     """The local FreeLLMAPI router: running and listing models."""
-    from core import free_models
-    base = free_models.freellmapi_base("")
+    from core import freellmapi
+    base = freellmapi.base_url("")
     started = ""
-    if not free_models.running_freellmapi(base):
-        started = free_models.start_freellmapi(wait=30)       # closed: FRIDAY opens the desktop app itself
-        base = free_models.freellmapi_base("")
+    if not freellmapi.running(base):
+        started = freellmapi.start(wait=30)       # closed: FRIDAY opens the desktop app itself
+        base = freellmapi.base_url("")
     try:
         with urllib.request.urlopen(base + "/models", timeout=8) as r:
             data = json.loads(r.read() or b"{}")
@@ -210,7 +209,7 @@ def t_freellmapi():
                   "öğrenir, bundan sonra kapalıysa kendisi açar.")
     n = len(data.get("data") or [])
     note = " · FRIDAY kapalı olduğunu görüp kendisi başlattı" if started.startswith("başlatıldı") else ""
-    exe = free_models.remember_running_freellmapi()
+    exe = freellmapi.remember()
     if exe and not started:
         note += " · programın yeri hatırlandı; kapanırsa FRIDAY kendisi açar"
     return _r(OK, f"FreeLLMAPI çalışıyor ({base}): {n} model; FRIDAY'in hızlı/akıllı/kod sıralarında ilk sırada" + note)
@@ -366,8 +365,8 @@ def t_face():
             image.fill(0)
             p = QPainter(image)
             try:
-                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=1.0)
-                face.paint(p, 160, 5, 270, mouth=mouth, open_=open_, t=2.0)
+                face.paint(p, 160, 140, 270, mouth=mouth, open_=open_, t=1.0)
+                face.paint(p, 160, 140, 270, mouth=mouth, open_=open_, t=2.0)
             finally:
                 p.end()
             seen.append(bytes(image.constBits().asarray(image.sizeInBytes())))

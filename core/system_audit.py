@@ -112,7 +112,7 @@ def _git(*args):
         return ""
 
 
-SITE = ("web", "dashboard/static/reactor.js", ".github/workflows/pages.yml")      # what the published site is made of
+SITE = ("web", ".github/workflows/pages.yml")      # what the published site is made of
 
 
 def wish_web():
@@ -209,14 +209,11 @@ def wish_coding():
     from core import nvidia_account, friday_agent
     names = [b.name for b in friday_agent.brains()]
     if not names:
-        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ → Motor ve sağlayıcılar'a ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
+        return _r(WARN, "Kod Ajanı için hiçbir model yok", "Ayarlar → Zekâ → Beyinler'e ücretsiz bir NVIDIA ya da Gemini anahtarı gir.")
     order = " → ".join(names[:4]) + (f" ve {len(names) - 4} yedek" if len(names) > 4 else "")
-    top = [b.model for b in friday_agent.frontier_brains()]
-    if top:
-        return _r(OK, f"Kod yazma sırası: {order} · ücretli model açık: {', '.join(top)}")
     if not nvidia_account.api_key():
         return _r(OK, f"Kod yazma sırası: {order}; NVIDIA anahtarı yok",
-                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir.")
+                  "Kodlama için ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir.")
     return _r(OK, f"Kod yazma sırası: {order} (tamamen ücretsiz)")
 
 
@@ -323,15 +320,7 @@ def wish_two_voices():
     extra = sorted(set(cm.AVAILABLE_VOICES) - allowed) + sorted(set(debate.VOICES.values()) - allowed)
     if extra:
         return _r(FAIL, "FRIDAY ve JARVIS dışında ses tanımlı: " + ", ".join(extra))
-    block = cm.load_api_keys().get("providers")
-    creds = block.get("creds") if isinstance(block, dict) and isinstance(block.get("creds"), dict) else {}
-    clones = [pid for pid, values in creds.items()
-              if str(pid).split("@")[0] in cm.CLONE_TTS_IDS
-              or (isinstance(values, dict) and any(values.get(k) for k in cm.CLONE_VOICE_FIELDS))]
-    if clones:
-        return _r(FAIL, "Ayarlarda kayıtlı bir ses klonu var: " + ", ".join(clones),
-                  "FRIDAY'ı yeniden başlat: açılışta ses klonu ayarı ve kaydı kendiliğinden silinir.")
-    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE}); kayıtlı ses klonu yok")
+    return _r(OK, f"Yalnız iki ses: FRIDAY ({cm.FRIDAY_VOICE}) ve JARVIS ({cm.JARVIS_VOICE})")
 
 
 MIC_SECONDS = 0.6
@@ -367,7 +356,7 @@ def wish_debate():
     brain = debate.jarvis_brain()
     if getattr(brain, "stand_in", False):
         return _r(WARN, "Tartışma odası çalışır ama JARVIS de FRIDAY gibi Gemini'yle konuşuyor (farklı model yok)",
-                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Motor ve sağlayıcılar'a gir: JARVIS farklı bir modelle tartışır.")
+                  "Ücretsiz NVIDIA Build anahtarını Ayarlar → Zekâ → Beyinler'e gir: JARVIS farklı bir modelle tartışır.")
     return _r(OK, f"Tartışma odası: FRIDAY Gemini'yle, JARVIS farklı bir modelle ({brain.label}) tartışıyor")
 
 
@@ -602,14 +591,12 @@ def env_checks(registry=None):
 
 
 # ── BİLEŞENLER ────────────────────────────────────────────────────────────────
-def part_checks(stop=None):
-    import threading
-    from core import feature_checks as fc
-    stop = stop or threading.Event()
+def part_checks():
+    from core import audit_mode, feature_checks as fc
 
     def make(key):
         def run():
-            out = fc.run_check(key, stop)
+            out = fc.run_check(key, audit_mode._stop)
             st = {"passed": OK, "failed": FAIL}.get(out.get("status"), WARN)
             return _r(st, out.get("detail") or {"passed": "Geçti"}.get(out.get("status"), out.get("status", "")))
         return run
@@ -619,7 +606,7 @@ def part_checks(stop=None):
 # ── KOD SAĞLIĞI ───────────────────────────────────────────────────────────────
 def code_compile():
     bad, n = [], 0
-    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins", "providers", "dashboard"):
+    for folder in ("", "actions", "code_chat", "core", "core/tasks", "gui", "memory", "plugins"):
         for path in sorted((ROOT / folder).glob("*.py")) if folder else [ROOT / "main.py", ROOT / "ui.py"]:
             n += 1
             try:
@@ -632,7 +619,7 @@ def code_compile():
 def code_tools():
     from core.action_loader import discover_actions
     from core.plugin_loader import discover_plugins
-    from providers import schema
+    from core import brains
     logs = []
     acts = discover_actions(actions_dir=ROOT / "actions", reserved_names=set(), logger=logs.append)
     plug = discover_plugins(ROOT / "plugins", {d["name"] for d in acts.get_tool_declarations()}, logger=logs.append)
@@ -643,11 +630,10 @@ def code_tools():
     bad = [r.get("file") for r in rows if not r.get("valid", True) and r.get("file") not in clash + waiting]
     errors = []
     for d in decls:
-        for convert in (schema.to_gemini, schema.to_openai):
-            try:
-                convert([d])
-            except Exception as exc:
-                errors.append(f"{d.get('name')}: {exc}")
+        try:
+            brains.to_tools([d])
+        except Exception as exc:
+            errors.append(f"{d.get('name')}: {exc}")
     names = [d["name"] for d in decls]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if bad or errors or dupes:
@@ -980,8 +966,9 @@ def plan(registry=None, components=True, devices=True, jobs=True):
     return out
 
 
-def run(progress=None, registry=None, components=True, timeout=1900.0, workers=8, items=None) -> list[dict]:
-    """Run every check, at most `workers` at once. `progress(row)` is called as each finishes."""
+def run(progress=None, registry=None, components=True, timeout=3600.0, workers=3, items=None) -> list[dict]:
+    """Run every check, at most `workers` at once — few, so that the computer stays usable beside it. `progress(row)` is
+    called as each finishes. After audit_mode.stop() nothing new starts and the run ends within a moment."""
     from core import audit_mode, full_authority
     # Tam Yetki never answers for the audit; the audit answers its own questions (core/audit_mode.py):
     # yes for its own test things, no for anything that could not be undone — the HUD is never asked.
@@ -989,15 +976,24 @@ def run(progress=None, registry=None, components=True, timeout=1900.0, workers=8
         return _run(progress, registry, components, timeout, workers, items)
 
 
+def _unfinished(group, title) -> dict:
+    return {"group": group, "title": title, "status": SKIP, "detail": "Durduruldu", "fix": "", "seconds": 0, "stopped": True}
+
+
 def _run(progress, registry, components, timeout, workers, items) -> list[dict]:
+    from core import audit_mode
     items = plan(registry, components) if items is None else items
     rows = []
     pool = cf.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="friday-audit")
 
     def one(group, title, fn):
         started = time.monotonic()
+        if audit_mode.stopping():
+            return _unfinished(group, title)
         try:
             status, detail, fix = fn()
+        except audit_mode.Stopped:
+            return _unfinished(group, title)
         except Exception as exc:
             status, detail, fix = FAIL, f"Kontrol çalışırken hata: {type(exc).__name__}: {str(exc)[:160]}", ""
         return {"group": group, "title": title, "status": status, "detail": detail, "fix": fix,
@@ -1006,19 +1002,21 @@ def _run(progress, registry, components, timeout, workers, items) -> list[dict]:
     # The longest check starts first. In its place in the list it began when the others were done, and the time was up.
     futures = {pool.submit(one, *item): item for item in sorted(items, key=lambda i: i[1] != OWN_TESTS)}
     try:
-        for fut in cf.as_completed(futures, timeout=timeout):
-            row = fut.result()
-            rows.append(row)
-            if progress:
-                progress(row)
-    except cf.TimeoutError:
-        for fut, (group, title, _fn) in futures.items():
-            if not fut.done():
-                row = {"group": group, "title": title, "status": WARN,
-                       "detail": f"{timeout:.0f} sn içinde bitmedi", "fix": "Yeniden dene.", "seconds": timeout}
+        waiting, end = set(futures), time.monotonic() + timeout
+        while waiting and time.monotonic() < end and not audit_mode.stopping():
+            done, waiting = cf.wait(waiting, timeout=.5, return_when=cf.FIRST_COMPLETED)
+            for fut in done:
+                row = fut.result()
                 rows.append(row)
                 if progress:
                     progress(row)
+        for fut in waiting:                            # the owner stopped it, or the time is up
+            group, title, _fn = futures[fut]
+            row = _unfinished(group, title) if audit_mode.stopping() else {
+                "group": group, "title": title, "status": WARN, "detail": f"{timeout / 60:.0f} dakikada bitmedi", "fix": "Yeniden dene.", "seconds": timeout}
+            rows.append(row)
+            if progress and not row.get("stopped"):
+                progress(row)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     order = {(g, t): i for i, (g, t, _f) in enumerate(items)}

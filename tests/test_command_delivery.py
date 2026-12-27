@@ -72,7 +72,7 @@ class Delivery(unittest.TestCase):
                 mock.patch.object(sync_hub, "device_id", return_value="pc1"), \
                 mock.patch.object(sync_hub, "read_gist", side_effect=gist.read), \
                 mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, f: gist.write(t, g, f)), \
-                mock.patch.object(sync_hub, "_archive_flush"), mock.patch.object(sync_hub, "_battery_watch"):
+                mock.patch.object(sync_hub, "_battery_watch"):
             for t in threads:
                 t.start()
             deadline = time.time() + 60
@@ -100,8 +100,7 @@ class Delivery(unittest.TestCase):
         with mock.patch.object(sync_hub, "settings", return_value={"github_token": "t", "gist_id": "g"}), \
                 mock.patch.object(sync_hub, "device_id", return_value="pc1"), \
                 mock.patch.object(sync_hub, "read_gist", return_value=(files, "e", "")), \
-                mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, f: writes.append(f) or True), \
-                mock.patch.object(sync_hub, "_archive_flush"):
+                mock.patch.object(sync_hub, "write_files", side_effect=lambda t, g, f: writes.append(f) or True):
             sync_hub._cycle()
         deleted = {k for k, v in writes[-1].items() if v is None}
         self.assertEqual(deleted, {sync_hub.cmd_file("pc1", "a")})

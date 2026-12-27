@@ -1,7 +1,6 @@
 from core.swallowed import note as _swallowed
 import ast
 import json
-import os
 import platform
 import re
 import secrets
@@ -281,8 +280,10 @@ def reminder(
     action = said("action").lower() or "set"
     if action in ("list", "cancel"):
         return _list_or_cancel(action, said("message"))
+    if action == "move":
+        return _move(said("message"), said("date"), said("time"), player)
     if action != "set":
-        return "set, list ya da cancel."
+        return "set, list, move ya da cancel."
     date_str, time_str, message = said("date"), said("time"), said("message")
     if not message:
         return "Neyi hatırlatayım?"
@@ -299,12 +300,10 @@ def reminder(
     safe_msg   = _sanitise(message)
     task_name  = f"FRIDAYReminder_{target_dt.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(4)}"
 
-    # The phone copy is made first and independently: if this machine's
-    # scheduler fails, the reminder still reaches the phone, and the other way
-    # round. Nothing happens here unless the cloud agent is paired.
-    phone = _mirror_to_cloud(message, target_dt)
-    # Every device FRIDAY runs on (phone, tablet, TV …) learns about it through
-    # the shared gist; at that moment the one that has the voice says it.
+    # Every device FRIDAY runs on (phone, tablet, TV …) learns about it first,
+    # through the shared gist, so that it is told even when this machine's own
+    # scheduler fails; at that moment the one that has the voice says it.
+    phone = ""
     shared_id = _share_with_devices(message, target_dt)
     if shared_id:
         phone += " Bütün cihazlar da biliyor; o an hangisi açıksa o söyler."
@@ -435,6 +434,48 @@ def cancel(rows: list[dict]) -> None:
                 _engine().remove(rid)
 
 
+def _meant(which: str, rows: list[dict]) -> list[dict]:
+    """The reminders a spoken word means: a number, words of its text, or the clock it stands at."""
+    from core import turkish
+    place = turkish.nth(which, len(rows)) if which else None
+    if place and place <= len(rows):
+        return [rows[place - 1]]
+    names = turkish.find(which, [r["text"] for r in rows]) if which else [r["text"] for r in rows]
+    at = turkish.clock(which) if which and not names else None
+    same = {at, f"{(int(at[:2]) + 12) % 24:02d}{at[2:]}"} if at else set()
+    return [r for r in rows if r["text"] in names or datetime.fromtimestamp(r["due"]).strftime("%H:%M") in same]
+
+
+def _move(which: str, day: str, clock: str, player=None) -> str:
+    """"Toplantı hatırlatmasını beşe al", "onu yarına ertele", "yarım saat ertele": the new one is set first, then the old one goes."""
+    from core import turkish
+    rows = waiting()
+    if not rows:
+        return "Bekleyen hatırlatma yok; az önce çaldıysa yenisini kurayım: neyi, ne zaman?"
+    hits = _meant(which, rows)
+    if len(hits) != 1:
+        return ("Böyle bir hatırlatma bulamadım. Bekleyenler:\n" if not hits else "Hangisi?\n") + "\n".join(f"{i}. {_say(datetime.fromtimestamp(r['due']))} — {r['text']}" for i, r in enumerate(rows, 1) if not hits or r in hits)
+    old = datetime.fromtimestamp(hits[0]["due"])
+    later = turkish.duration(re.sub(r"\b(?:sonraya|sonra|erteleme|ertele|daha|ileri)\b", " ", turkish.fold(clock)).strip()) if clock and not re.search(r"\d[:.]\d\d", clock) else None
+    if later:
+        target = old + timedelta(seconds=later)                       # half an hour later than it was, not than now
+    elif day or clock:
+        target = _when(day or f"{old:%Y-%m-%d}", clock or f"{old:%H:%M}")
+        if target and not day and target <= datetime.now():
+            target = _when("", clock)
+    else:
+        return "Ne zamana alayım?"
+    if target is None:
+        return "Yeni zamanı anlayamadım; günü ya da saati söyle."
+    if target <= datetime.now():
+        return f"{_say(target)} geçti; başka bir zaman söyle."
+    done = reminder({"action": "set", "date": f"{target:%Y-%m-%d}", "time": f"{target:%H:%M}", "message": hits[0]["text"]}, player=player)
+    if done.startswith("status=failed"):
+        return done + " Eskisi yerinde duruyor."
+    cancel(hits)
+    return f"{hits[0]['text']}: {_say(old)} yerine {_say(target)}."
+
+
 def _list_or_cancel(action: str, which: str) -> str:
     from core import turkish
     rows = waiting()
@@ -525,34 +566,10 @@ def _add_spoken_routine(message: str, target_dt: datetime, source: str = "remind
         return ""
 
 
-def _mirror_to_cloud(message: str, target_dt: datetime) -> str:
-    """Also schedule the reminder on the cloud body, so it reaches the phone
-    over Telegram even if this computer is off at that time.
-
-    Deterministic on purpose: which of two reminder tools a model happens to
-    pick must not decide whether the phone hears about it. Returns a sentence
-    to append to the result, or "" when no cloud is paired — in which case this
-    costs one config read and changes nothing."""
-    try:
-        from memory.config_manager import get_plugin_config, get_plugin_enabled
-        if not (str(get_plugin_config("cloud_agent").get("pair_code") or "").strip()
-                and get_plugin_enabled("cloud_agent")):
-            return ""
-        agent = sys.modules.get("plugins.cloud_agent")
-        if agent is None or not hasattr(agent, "mirror_reminder"):
-            return ""
-        ok, detail = agent.mirror_reminder(message, target_dt.strftime("%Y-%m-%d %H:%M"))
-    except Exception as e:
-        ok, detail = False, str(e)
-    if ok:
-        return " It will also be sent to the user's phone over Telegram at that time."
-    return f" The phone copy could not be set ({detail}) — only this computer will remind them."
-
-
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
-    "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'ilaç hatırlatmasını iptal et' → cancel "
+    "description": "Hatırlatma: 'yarın 9'da ilacı hatırlat' → set; 'hangi hatırlatmalar var' → list; 'toplantı hatırlatmasını beşe al', 'yarına ertele', 'yarım saat ertele' → move (message = hangisi, yeni date/time; süre de olur); 'ilaç hatırlatmasını iptal et' → cancel "
                    "(message = hangisi, numarası ya da 'hepsi'; burada, telefonda ve sesli olanı birlikte kalkar). FRIDAY kapalıyken de ekranda çıkar. "
                    "Tekrarlayan işler için routines, geri sayım için timers.",
     "parameters": {
@@ -560,7 +577,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "set (varsayılan) | list | cancel"
+                "description": "set (varsayılan) | list | move | cancel"
             },
             "date": {
                 "type": "STRING",

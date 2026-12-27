@@ -46,22 +46,10 @@ _CACHE: dict = {"key": None, "at": 0., "models": None, "reason": None}
 
 def api_key() -> str:
     """Önce FRIDAY'ın kayıtlı NVIDIA sağlayıcısı, sonra gizli ortam anahtarı."""
-    from memory.config_manager import get_plugin_config, get_providers
-    config = get_plugin_config("coding")
-    key = str(config.get("nvidia_key") or "").strip()
+    from memory.config_manager import get_plugin_config, get_provider_config
+    key = str(get_provider_config("openai_compat@nvidia").get("api_key") or get_plugin_config("coding").get("nvidia_key") or "").strip()
     if key:
         return key
-    creds = get_providers().get("creds") or {}
-    if isinstance(creds, dict):
-        for provider_id, value in creds.items():
-            if not isinstance(value, dict):
-                continue
-            if provider_id == "openai_compat@nvidia" or (
-                provider_id == "openai_compat" and value.get("catalog") == "nvidia"
-            ):
-                found = str(value.get("api_key") or "").strip()
-                if found:
-                    return found
     return (os.environ.get("NVIDIA_API_KEY") or
             os.environ.get("NVIDIA_NIM_API_KEY") or "").strip()
 
@@ -159,52 +147,3 @@ def status_text() -> str:
             " → ".join(selected) +
             ". Kalan ücretsiz istek sayısı NVIDIA tarafından bu uç noktada sağlanmıyor.")
 
-
-def complete_text(prompt: str, *, model: str | None = None) -> str:
-    """FRIDAY'ın araçsız kodlama yolu için OpenAI uyumlu NVIDIA isteği."""
-    key = api_key()
-    if not key:
-        raise RuntimeError("NVIDIA API anahtarı bulunamadı.")
-    models = available_models(key)
-    chosen = model or (models[0] if models else "")
-    if not chosen:
-        raise RuntimeError("NVIDIA 429 veya erişilebilir kodlama modeli bulunamadı.")
-    payload = {
-        "model": chosen,
-        "messages": [
-            {"role": "system", "content":
-             "Sen FRIDAY'ın kodlama asistanısın. Kod üret, gerekçelendir ve Türkçe yanıt ver."},
-            {"role": "user", "content": str(prompt)},
-        ],
-        "temperature": 0.2,
-        "max_tokens": 4096,
-        "stream": False,
-    }
-    request = urllib.request.Request(
-        f"{BASE_URL}/chat/completions",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        # Kodlama yedeğinde sorunlu bir model tüm işi dakikalarca kilitlemesin.
-        model_timeout = 22 if chosen == "z-ai/glm-5.3-flash" else 90
-        with urllib.request.urlopen(request, timeout=model_timeout) as response:
-            answer = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        explanation = {
-            401: "Anahtar geçersiz", 403: "İzin reddedildi",
-            402: "Deneme kotası yetersiz", 404: "Model kullanılamıyor",
-            429: "Kullanım sınırı", 500: "Sunucu hatası",
-            502: "Sunucu hatası", 503: "Sunucu meşgul",
-            504: "Zaman aşımı",
-        }.get(exc.code, "İstek başarısız")
-        # API'nin gönderdiği ham hata gövdesini göstermeyerek anahtar sızıntısını engelle.
-        raise RuntimeError(f"NVIDIA {exc.code}: {explanation}") from None
-    except (OSError, ValueError, TypeError):
-        raise RuntimeError("NVIDIA API yanıtına ulaşılamadı.") from None
-    options = answer.get("choices") or []
-    text = (options[0].get("message") or {}).get("content") if options else None
-    if not isinstance(text, str) or not text.strip():
-        raise RuntimeError("NVIDIA API boş yanıt verdi.")
-    return text.strip()

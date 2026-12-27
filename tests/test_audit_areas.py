@@ -55,11 +55,10 @@ class NewWishes(unittest.TestCase):
         from memory import config_manager as cm
         with mock.patch.object(cm, "load_api_keys", return_value={}):
             self.assertEqual(sa.wish_two_voices()[0], sa.OK)
-        clone = {"providers": {"creds": {"xtts@local": {"speaker_wav": "C:/ses.wav"}}}}
-        with mock.patch.object(cm, "load_api_keys", return_value=clone):
+        with mock.patch.object(cm, "AVAILABLE_VOICES", (*cm.AVAILABLE_VOICES, "Klon")):
             status, detail, fix = sa.wish_two_voices()
         self.assertEqual(status, sa.FAIL)
-        self.assertIn("xtts@local", detail)
+        self.assertIn("Klon", detail)
 
     def test_mic_silent_stream_fails_and_sound_passes(self):
         import numpy as np

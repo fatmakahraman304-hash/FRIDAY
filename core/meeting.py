@@ -179,6 +179,38 @@ def finish(folder: Path) -> tuple[dict, Path | None, str]:
     return data, path, problem
 
 
+def search(folder: Path, words: str, most: int = 8) -> list[dict]:
+    """Where earlier meetings spoke of `words`, newest first: {"title", "day", "file", "lines"}; read from their own Word files."""
+    from docx import Document
+    from docx.opc.exceptions import PackageNotFoundError
+
+    from core.library import fold
+    asked = [w for w in re.findall(r"\w+", fold(words)) if len(w) > 2]
+    if not asked or not folder.is_dir():
+        return []
+    stems = [w[:max(4, len(w) - 3)] if len(w) > 5 else w for w in asked]          # "kalıbın", "kalıba"
+    out = []
+    for path in sorted(folder.glob("Toplanti-*.docx"), key=lambda p: p.name, reverse=True)[:300]:
+        if path.name.startswith("~$"):
+            continue
+        try:
+            doc = Document(str(path))
+        except (OSError, ValueError, KeyError, PackageNotFoundError) as exc:
+            print(f"[Toplantı] {path.name} okunamadı: {type(exc).__name__}")
+            continue
+        texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        rows = [" — ".join(c.text.strip() for c in r.cells if c.text.strip()) for t in doc.tables for r in t.rows[1:]]
+        lines = [t for t in rows + texts[2:] if all(s in fold(t) for s in stems)]
+        if not lines and all(any(s in fold(t) for t in texts + rows) for s in stems):
+            lines = [t for t in rows + texts[2:] if any(s in fold(t) for s in stems)]
+        if lines:
+            m = re.match(r"Toplanti-(\d{4})-(\d\d)-(\d\d)", path.name)
+            out.append({"title": texts[0][:80] if texts else path.stem, "day": f"{m[3]}.{m[2]}.{m[1]}" if m else "", "file": str(path), "lines": [t[:300] for t in lines[:4]]})
+        if len(out) >= most:
+            break
+    return out
+
+
 def add_tasks(data: dict) -> tuple[int, int]:
     """The user said yes: (to-dos, hand-ins) written. Only once for a meeting."""
     from core.deadlines import PREFIX as DUE

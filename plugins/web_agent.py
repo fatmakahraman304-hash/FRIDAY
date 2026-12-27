@@ -18,7 +18,6 @@ Uses the browser_control session (Playwright) that FRIDAY already opens.
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import json
 import re
 import threading
 import time

@@ -104,14 +104,14 @@ class WindowLook(unittest.TestCase):
         w = self.w
         w._open_settings_page()
         names = {b.accessibleName() for b in w._settings_page.findChildren(QAbstractButton)}
-        for name in ("Konuşmalar", "Çizimler", "Sistem kartı", "Kontrol Merkezi", "Kod Ajanı", "Kod Ajanı ayarları", "Dünya", "Dünya Haritası",
-                     "Holo masa", "AR ekranı", "Skydive", "Satranç", "Tartışma odası", "Kamera", "Kamera ile tara", "Yetenekler ve arşiv",
-                     "Sistem denetimi", "Ses cihazları", "Motor ve sağlayıcılar", "Eklentiler", "Eklenti ayarları", "Uzaktan kontrol",
+        for name in ("Konuşmalar", "Çizimler", "Sistem kartı", "Kontrol Merkezi", "Kod Ajanı", "Kod Ajanı ayarları", "Dünya",
+                     "Holo masa", "Skydive", "Tartışma odası", "Kamera", "Kamera ile tara", 
+                     "Sistem denetimi", "Ses cihazları", "Eklentiler", "Eklenti ayarları",
                      "Masaüstü kısayolu", "İlk kurulum", "Nerede kaldık", "Açılışı yeniden izle"):
             self.assertIn(name, names)
         by_name = {b.accessibleName(): b for b in w._settings_page.findChildren(QAbstractButton)}
         for name, seen in (("Sistem kartı", lambda: w._left_panel.isVisible()), ("Çizimler", lambda: w._page_open("_drawings")),
-                           ("Kontrol Merkezi", lambda: w._page_open("_control_center")), ("Satranç", lambda: w._page_open("_chess_panel")),
+                           ("Kontrol Merkezi", lambda: w._page_open("_control_center")), ("Sistem denetimi", lambda: w._page_open("_audit_page")),
                            ("Kod Ajanı ayarları", lambda: w._code_chat.page is not None)):
             by_name[name].click()
             pump(.05)

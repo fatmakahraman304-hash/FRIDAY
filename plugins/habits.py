@@ -54,8 +54,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if action == "list":
                 shown = [h] if name and h else items
                 if player is not None and hasattr(player, "show_content"):
-                    player.show_content("ALIŞKANLIKLAR", "\n\n".join(f"{hb.line(x, today)}\n{hb.chart(x, today)}" for x in shown))
-                return "\n".join(hb.line(x, today) for x in shown)
+                    player.show_content("ALIŞKANLIKLAR", "\n\n".join(f"{hb.line(x, today)}\n{hb.month_of(x, today)}\n{hb.chart(x, today)}" for x in shown))
+                return "\n".join(hb.line(x, today) + (f"; {hb.month_of(x, today)}" if hb.month_of(x, today) else "") for x in shown)
             if h is None:
                 return "Hangisi? " + ", ".join(x["name"] for x in items) + "."
             if action == "remove":

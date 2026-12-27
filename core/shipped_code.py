@@ -23,11 +23,6 @@ def shipped(folder: Path) -> set[str] | None:
         return None
 
 
-def is_shipped(path: Path) -> bool:
-    names = shipped(Path(path).parent)
-    return names is not None and Path(path).name in names
-
-
 def strays(folder: Path) -> list[Path]:
     """Python files in a shipped folder that FRIDAY did not ship (helpers starting with _ excluded)."""
     names = shipped(folder)

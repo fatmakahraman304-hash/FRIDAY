@@ -27,9 +27,8 @@ class Ladder(unittest.TestCase):
         fake = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=generate))
         with patch.object(gemini, "client", return_value=fake), \
              patch.object(gemini, "api_key", return_value="k"), \
-             patch.object(gemini, "_provider_rungs", return_value=()), \
              patch.object(gemini, "usable_rungs", lambda ladder: [m for m in ladder if m != gemini.LIVE]), \
-             patch("core.free_models.enabled", return_value=False):
+             patch("core.brains.specs", return_value=[]), patch("core.brains.seeing", return_value=[]):
             return gemini.call("hi", tier="model-a"), seen
 
     def test_empty_reply_falls_through_to_next_model(self):

@@ -1,9 +1,18 @@
-:root{--pri:#ffb254;--pri-c:255,178,84;--acc:#ff7a4a;--bg:#07050a;--bg2:#120b10;--dark:#040306;--adim:#3a1c1e;--pri-dim:#ffcf97;--line:rgba(255,178,84,.35)}
-html,body,#globe{width:100%;height:100%;padding:0;margin:0;overflow:hidden;background:var(--bg);color:#f8efe6;font:13px system-ui,sans-serif}
-nav{position:absolute;top:14px;left:14px;right:14px;display:flex;flex-wrap:wrap;gap:7px;pointer-events:none}
-button{pointer-events:auto;background:rgba(18,11,16,.95);color:#f8efe6;border:1px solid var(--line);border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);padding:9px 12px;cursor:pointer;box-shadow:0 2px 15px #02081188}
-button:hover,button:focus-visible{border-color:var(--pri);outline:1px solid var(--pri)}
-button[aria-pressed=true]{background:var(--adim);color:#fff;box-shadow:0 0 12px rgba(var(--pri-c),.22)}
-nav span{flex:1}#readout{position:absolute;top:68px;left:16px;max-width:75%;padding:8px 12px;border-left:2px solid var(--pri);background:rgba(18,11,16,.9);pointer-events:none;white-space:pre-line}
-aside{position:absolute;bottom:38px;left:14px;right:14px;color:#b3a29f;font-size:11px;text-shadow:0 1px 4px #000;pointer-events:none}
-.cesium-viewer-bottom{background:rgba(7,5,10,.79)}.cesium-credit-textContainer,.cesium-credit-textContainer a{color:#dccbc3!important}
+/* The colours are those of the chosen core; gui/earth_panel.py sets them when the page opens. */
+:root{--pri:#ffb254;--acc:#ff7a4a;--bg:#07050a;--panel:#120b10;--edge:#4b2a2e;--text:#f8efe6;--soft:#dccbc3;--on:#8fd8ff}
+html,body,#globe{width:100%;height:100%;padding:0;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.4 "Bahnschrift","Segoe UI",system-ui,sans-serif}
+#readout,#trip,#card{position:absolute;left:14px;pointer-events:none}
+#readout{top:12px;left:14px;padding:3px 10px;color:var(--soft);font-size:13px;white-space:pre-line;background:color-mix(in srgb,var(--bg) 72%,transparent);border-radius:3px;max-width:60%}
+section{background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--edge);border-radius:4px;padding:12px 16px;max-width:min(300px,60%)}
+section[hidden]{display:none}
+h2{margin:0;font-size:16px;font-weight:600}
+section p{margin:4px 0 0;color:var(--soft);white-space:pre-line}
+#trip{top:48px}#trip .big{display:flex;gap:20px;font-size:26px;color:var(--pri);line-height:1.25}#trip b{font-weight:300;white-space:nowrap}
+#card{bottom:62px}
+nav{position:absolute;bottom:14px;left:14px;right:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;pointer-events:none}
+nav div{display:flex}.view{gap:6px}
+button{pointer-events:auto;background:color-mix(in srgb,var(--panel) 94%,transparent);color:var(--soft);border:1px solid var(--edge);padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;border-radius:3px}
+.modes button{border-radius:0;margin-left:-1px}.modes button:first-child{border-radius:3px 0 0 3px;margin:0}.modes button:last-child{border-radius:0 3px 3px 0}
+button:hover,button:focus-visible{color:var(--text);border-color:var(--pri);outline:none;position:relative}
+button[aria-pressed=true]{color:var(--bg);background:var(--pri);border-color:var(--pri)}
+.cesium-viewer-bottom{left:auto!important;right:14px;bottom:52px!important;max-width:55%;font-size:10px;text-align:right;background:color-mix(in srgb,var(--bg) 72%,transparent);border-radius:3px;padding:1px 6px!important}.cesium-credit-logoContainer img{height:13px;vertical-align:middle}.cesium-credit-textContainer,.cesium-credit-textContainer a{color:var(--soft)!important}

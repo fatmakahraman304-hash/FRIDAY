@@ -27,7 +27,6 @@ from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton, 
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 STEP = 0.35                                        # seconds to let an opening/closing settle
-CLOSE_WORDS = ("✕", "×", "kapat", "geri", "← ", "core'a", "ana ekran", "close", "back", "vazgeç", "iptal")
 CLOSE_KINDS = ("close", "back", "x", "cross")
 M_OWN, M_AGAIN, M_ESC, M_HOME = "kendi ✕/GERİ düğmesi", "açan düğmeye tekrar basmak", "Esc", "Ana ekran düğmesi"
 
@@ -135,7 +134,7 @@ def own_close_button(w, before):
             if sc > score:
                 best, score = b, sc
     if best is None:
-        for root in roots:                         # painted ✕ (AR HUD, debate room)
+        for root in roots:                         # painted ✕ (debate room)
             rect = getattr(root, "_close_rect", None)
             if callable(rect):
                 return _PaintedClose(root, rect())
@@ -258,20 +257,15 @@ def entries(w, include_audit: bool = True):
         ("Sesli komut: içerik paneli", sig("_content_sig", "ARAYÜZ TURU — deneme", "Deneme içeriği"), None, True),
         ("Sesli komut: soru paneli", sig("_quiz_sig", "Deneme", [{"question": "2 + 2 kaç?", "options": ["3", "4"],
                                                                   "answer": "4"}], None), None, True),
-        ("Sesli komut: belge incelemesi", sig("_review_sig", "Deneme incelemesi", "Kısa özet",
-                                             [{"severity": "info", "title": "Not", "detail": "Deneme"}], []), None, True),
+        ("Sesli komut: depremler", sig("_world_layer_sig", "quakes", None), None, True),
         ("Sesli komut: resim gösterme", lambda: w._image_open_sig.emit(_png(), "Deneme resmi"), None, True),
-        ("Sesli komut: AR HUD", sig("_ar_sig", {"pages": [[{"title": "Deneme", "body": "Kart", "meta": ""}]],
-                                                "camera": False}), None, True),
         ("Tartışma odası penceresi", lambda: _debate_window(w), None, True),
         ("Onay şeridi (Esc = İptal)", sig("_confirm_sig", "Arayüz turu onayı", "Deneme — onaylanmaz", "ui-tour"),
          None, True),
         ("Pano paneli", sig("_clipboard_sig", "FRIDAY arayüz turu panosu"), None, True),
-        ("Düşünce stüdyosu (Ctrl+Shift+M)", lambda: _keys(w, "Ctrl+Shift+M"), None, True),
         ("Dünya haritası (Ctrl+Shift+O)", lambda: _keys(w, "Ctrl+Shift+O"), None, True),
         ("Holo Masa (Ctrl+Shift+H)", lambda: _keys(w, "Ctrl+Shift+H"), None, True),
         ("Sesli komut: Kontrol Merkezi", sig("_control_center_sig", True), None, True),
-        ("Sesli komut: satranç", sig("_chess_sig", True), None, True),
         ("Sesli komut: Dünya haritası", sig("_world_map_sig", True), None, True),
         ("Sesli komut: Holo Masa", sig("_holo_desk_sig", {"params": {"mode": "open"}}), None, True),
         ("Ayarlar: hafıza", w._open_memory_panel, None, True),
@@ -279,7 +273,7 @@ def entries(w, include_audit: bool = True):
         ("Ayarlar: ses cihazları", w._open_audio_devices, None, True),
         ("Ayarlar: eklentiler", w._open_plugin_manager, None, True),
         ("Ayarlar: eklenti ayarları", w._open_plugin_settings, None, True),
-        ("Ayarlar: motor ve sağlayıcılar", w._open_providers, None, True),
+        ("Ayarlar: beyinler", w._open_brains, None, True),
         ("Ayarlar: sistem kartı", lambda: w._set_card_open(w._left_panel, True), None, True),
     ]
     return out
@@ -406,7 +400,7 @@ def try_entry(w, base, title, opener, button, expect_esc=True):
     return {"title": title, "status": status, "detail": detail, "fix": fix}
 
 
-def run(w, include_audit: bool = True, progress=None) -> list[dict]:
+def run(w, include_audit: bool = True, progress=None, stop=lambda: False) -> list[dict]:
     """Open and close everything; the window is left as it was found."""
     start_page = w._hud_cam_stack.currentWidget()
     w.close_all()
@@ -414,6 +408,8 @@ def run(w, include_audit: bool = True, progress=None) -> list[dict]:
     base = snapshot(w)
     rows = []
     for title, opener, button, expect_esc in entries(w, include_audit):
+        if stop():
+            break
         try:
             row = try_entry(w, base, title, opener, button, expect_esc)
         except Exception as exc:

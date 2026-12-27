@@ -5,11 +5,11 @@ PLUGIN = {
     "name": "flashcards",
     "description": (
         "Ders çalışma kartları, unutulmaya yakın yeniden sorulur. 'şu PDF'ten kart hazırla', 'yapı fiziği için kart hazırla' → make (deck, document ya da topic); 'şunu karta yaz' → add (question, answer); "
-        "'kartlarımı sor', 'beni çalıştır' → review (sınav ekranı açılır); [QUIZ_DONE] içinde NEEDS MARKING olan kartı sen değerlendirince → mark (question, known); 'bugün kaç kart var' → list; 'kartı / konuyu sil' → remove. "
+        "'kartlarımı sor', 'beni çalıştır' → review (sınav ekranı açılır); 'kartları sesli sor', 'ekrana bakamıyorum' → aloud: tek soru gelir, sor, cevabını bekle, sonra mark (question, known) ve yeniden aloud; [QUIZ_DONE] içinde NEEDS MARKING olan kartı sen değerlendirince → mark (question, known); 'bugün kaç kart var' → list; 'kartı / konuyu sil' → remove. "
         "Tek seferlik sınav değil, haftalara yayılan tekrar içindir."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "make | add | review | mark | list | remove"},
+        "action": {"type": "STRING", "description": "make | add | review | aloud | mark | list | remove"},
         "deck": {"type": "STRING", "description": "Konunun adı: Yapı fiziği"},
         "topic": {"type": "STRING", "description": "make: belge yoksa ne hakkında"},
         "document": {"type": "STRING", "description": "make: kartların çıkarılacağı belge"},
@@ -34,8 +34,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             v = p.get(key)
             return " ".join(str(v if v is not None and not isinstance(v, (dict, list)) else "").replace("\x00", "").split())[:most]
         action, today = text("action").lower() or "list", date.today()
-        if action not in ("make", "add", "review", "mark", "list", "remove"):
-            return "make, add, review, mark, list ya da remove."
+        if action not in ("make", "add", "review", "aloud", "mark", "list", "remove"):
+            return "make, add, review, aloud, mark, list ya da remove."
         try:
             count = min(40, max(1, int(float(p.get("count") or 12))))
         except (TypeError, ValueError, OverflowError):
@@ -98,6 +98,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                     later = min((c["due"] for c in cards if c.get("due", "") > today.isoformat()), default="")
                     lines.append(f"{d}: {len(cards)} kart, bugün {len(ready)}, oturmuş {known}" + (f", sıradaki {later[8:]}.{later[5:7]}" if later and not ready else ""))
                 return "\n".join(lines)
+            if action == "aloud":
+                ready = fc.due(pool, today)
+                if not ready:
+                    return "Bugün sorulacak kart kalmadı; hepsi sırasını bekliyor."
+                c = ready[0]
+                return (f"SORU: {c['q']}\nCEVAP (kullanıcı cevap vermeden SÖYLEME): {c['a']}" + (f"\nNot: {c['note']}" if c.get("note") else "") +
+                        f"\nBugün kalan {len(ready)} kart. Yalnız soruyu sor ve bekle; cevabı gelince doğrusunu bir cümleyle söyle, mark ile yaz, sonra yeniden aloud. 'Yeter' derse bırak.")
             if action == "review":
                 if player is None or not hasattr(player, "show_quiz"):
                     return "Kartlar laptop ekranında sorulur; FRIDAY penceresi açık değil."

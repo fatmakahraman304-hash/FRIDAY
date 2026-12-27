@@ -731,7 +731,6 @@ def ask_code(prompt: str, say=lambda t: None, timeout: float = 900) -> str:
     page or game. Returns the answer with its code in a fence, or "" (never raises)
     when the bridge is not connected or no account could answer."""
     import os
-    import sys
     if _testing.running_tests() and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
         return ""
     try:
@@ -763,7 +762,6 @@ def draw(prompt: str, src: str | None = None, aspect: str = "",
          say=lambda t: None, timeout: float = 900) -> tuple[bytes | None, str, str]:
     """Blocking entry for core/image_studio.py. Never raises."""
     import os
-    import sys
     if _testing.running_tests() and not os.environ.get("FRIDAY_GEMINI_WEB_IN_TESTS"):
         return None, "", ""            # tests never open a real Chrome by accident
     s = settings()

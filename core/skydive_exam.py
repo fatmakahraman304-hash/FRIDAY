@@ -1,5 +1,5 @@
 """
-Skydive's exam: a page opened in the user's Chrome, twelve jobs said the way he says them, and the page itself as the judge.
+Skydive's exam: a page opened in the user's Chrome, fourteen jobs said the way he says them, and the page itself as the judge.
 
 Nothing here believes what the model says about itself. The page reports every change to a small server on this computer, and a job
 counts only when the page shows it. The result is a number that can be compared after a change: how many, and how long from the end
@@ -24,9 +24,9 @@ TITLE = "FRIDAY Skydive sinavi"
 PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8"><title>FRIDAY Skydive sinavi</title><style>
 body{font:17px Segoe UI,sans-serif;margin:24px 40px;color:#123;background:#f6f8fa;max-width:900px}h1{font-size:24px}label{display:block;margin:12px 0 4px}
 input[type=text],select,textarea{font:inherit;padding:6px 10px;width:320px}button{font:inherit;padding:8px 18px;margin:8px 8px 8px 0}fieldset{margin:14px 0;width:420px}
-.card,.box{display:inline-block;padding:14px 22px;border:1px solid #678;border-radius:8px;margin-right:30px;user-select:none;background:#fff}.box{min-width:200px;min-height:50px;border-style:dashed}</style>
+.card,.box{display:inline-block;padding:14px 22px;border:1px solid #678;border-radius:8px;margin-right:30px;user-select:none;background:#fff}.box{min-width:200px;min-height:50px;border-style:dashed}canvas{position:absolute;left:560px;top:150px;border:1px solid #678;background:#fff;touch-action:none}</style>
 <h1>Proje formu</h1><p>Toplam alan: 248 m². Teslim: 14 Mart.</p>
-<label for=ad>Proje adı</label><input type=text id=ad><label for=kat>Kat sayısı</label><select id=kat><option>1<option>2<option>3<option>4</select>
+<canvas id=cizim width=360 height=300 role=img tabindex=0 aria-label="Çizim alanı"></canvas><label for=ad>Proje adı</label><input type=text id=ad><label for=kat>Kat sayısı</label><select id=kat><option>1<option>2<option>3<option>4</select>
 <fieldset><legend>Cephe</legend><input type=radio name=cephe id=c1 value=beton checked><label for=c1 style=display:inline> Beton</label>
 <input type=radio name=cephe id=c2 value=ahsap><label for=c2 style=display:inline> Ahşap</label> <input type=radio name=cephe id=c3 value=tas><label for=c3 style=display:inline> Taş</label></fieldset>
 <input type=checkbox id=havuz><label for=havuz style=display:inline> Havuz</label>
@@ -45,6 +45,8 @@ for(const m of["Meşe parke","Meşe kaplama","Mermer","Brüt beton"].filter(m=>m
 b.onclick=()=>{s.malzeme=m;q("secilen").textContent="Seçilen: "+m;q("sonuc").innerHTML="";tell()};q("sonuc").append(b)}},500)};
 q("salon").onpointerdown=e=>{drag=1;e.preventDefault()};document.addEventListener("pointerup",e=>{const r=q("zemin").getBoundingClientRect();
 if(drag&&e.clientX>r.x&&e.clientX<r.right&&e.clientY>r.y&&e.clientY<r.bottom){s.drop=1;q("zemin").textContent="Salon burada"}drag=0;tell()});
+{const c=q("cizim"),g=c.getContext("2d");let on=0,p=[];c.onpointerdown=e=>{on=1;p=[[e.offsetX,e.offsetY]];g.beginPath();g.moveTo(e.offsetX,e.offsetY);c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{if(on){p.push([e.offsetX,e.offsetY]);g.lineTo(e.offsetX,e.offsetY);g.stroke()}};c.onpointerup=()=>{on=0;(s.strokes=s.strokes||[]).push(p.filter((_,i)=>i%2==0||i==p.length-1));tell()}}
 setInterval(()=>fetch("/beat").then(r=>r.text()).then(t=>{if(t=="top")scrollTo(0,0);if(t=="close")close();tell()}).catch(()=>{}),250);tell()</script></html>"""
 
 
@@ -69,6 +71,16 @@ def _near(mark, rect) -> bool:
     return bool(mark and rect) and abs(mark[0] - (rect[0] + rect[2] / 2)) < rect[2] and abs(mark[1] - (rect[1] + rect[3] / 2)) < rect[3] * 1.5
 
 
+def _a_circle(strokes) -> bool:
+    """Drawn with the mouse, and round: every point about as far from the middle, all the way about."""
+    points = [p for s in strokes or () for p in s]
+    if len(points) < 10:
+        return False
+    x, y = ((min(p[i] for p in points) + max(p[i] for p in points)) / 2 for i in (0, 1))
+    far = [((px - x) ** 2 + (py - y) ** 2) ** .5 for px, py in points]
+    return min(far) > 15 and min(far) > .8 * max(far) and all(any((px - x) * a > 0 and (py - y) * b > 0 for px, py in points) for a in (1, -1) for b in (1, -1))
+
+
 TASKS = (
     Task("yazma", "Proje adına Villa Deneme yaz", lambda s, _e: s.get("ad", "").strip() == "Villa Deneme"),
     Task("listeden seçme", "Kat sayısını 3 yap", lambda s, _e: s.get("kat") == "3"),
@@ -81,6 +93,8 @@ TASKS = (
     Task("gösterme", "Kaydet düğmesi nerede, göster", lambda s, e: _near(e["mark"], s.get("kaydet")) and "kaydet" not in s.get("clicks", ())),
     Task("aşağıda bulma", "Sayfanın altındaki Arşive taşı düğmesini bul ve bas", lambda s, _e: "arsiv" in s.get("clicks", ())),
     Task("çıkan sonuçtan seçme", "Malzeme aramasına meşe yaz, çıkanlardan parke olanı seç", lambda s, _e: s.get("malzeme") == "Meşe parke"),
+    Task("çizme", "Çizim alanına bir daire çiz", lambda s, _e: _a_circle(s.get("strokes"))),
+    Task("karta özet", "Bu sayfayı özetle", lambda _s, e: "248" in e["card"]),
     Task("uzun iş", "Proje adını Kule yap, kat sayısı 4 olsun, cephe taş olsun, havuzu kaldır, sonra kaydet",
          lambda s, _e: s.get("ad", "").strip() == "Kule" and s.get("kat") == "4" and s.get("cephe") == "tas" and s.get("havuz") is False and "kaydet" in s.get("clicks", ())),
 )
@@ -174,7 +188,7 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
     """make_session(show, say) -> an opened Session. The page is judged, not the session's own report."""
     page = page or Page()
     out = Result()
-    seen = {"said": "", "mark": None}
+    seen = {"said": "", "mark": None, "card": ""}
 
     def show(name, d, _wait):
         if name == "mark":
@@ -182,6 +196,8 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
             seen["mark"] = (x + (fx + fw / 2) * w, y + (fy + fh / 2) * h)
         elif name == "answer":
             seen["said"] += " " + d.get("text", "")
+        elif name == "card":
+            seen["card"] = d.get("text", "")
 
     s = None
     try:
@@ -195,7 +211,7 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
             if stop is not None and stop.is_set():
                 out.why = "Sınav yarıda durduruldu."
                 break
-            seen.update(said="", mark=None)
+            seen.update(said="", mark=None, card="")
             page.order = "top"
             time.sleep(0.8)
             firsts, at = len(s.timings), time.monotonic()
@@ -246,6 +262,11 @@ def run(make_session, page: Page | None = None, tasks=TASKS, limit: float = 45.0
     return out
 
 
+def echo(_ask, _view, _jpeg, got, _before, _results=""):
+    """A writer that says back what was read: whether the page's words reach the card, without a model."""
+    yield got.get("selected") or got.get("text") or ""
+
+
 # ── a stand-in for the model that reads the same list of controls: what is left is FRIDAY's own eyes, hands and speed ──────
 def reader(delay: float = 0.0):
     """A brain that finds its target by name in the controls it was given. For measuring FRIDAY without a model."""
@@ -266,7 +287,11 @@ def reader(delay: float = 0.0):
         c = lambda *n: {"action": "click", "element": find(view, *n)}      # noqa: E731
         end = {"action": "done", "text": "oldu"}
         say = ""
-        if "Kule" in said:
+        if "daire" in said:
+            el = next((e for e in view.elements if "Çizim" in e.name), None)
+            k = (_map or {}).get("k") or 1
+            acts = [{"action": "draw", "element": el and el.eid, "shapes": [{"kind": "circle", "x": (el.center[0] - _map["left"]) * k, "y": (el.center[1] - _map["top"]) * k, "r": 70 * k}]}, end] if el else [end]
+        elif "Kule" in said:
             acts = [{"action": "clear_and_type", "element": find(view, "Proje adı"), "text": "Kule"}, c("Kat sayısı"),
                     {"action": "select", "element": find(view, "Kat sayısı"), "text": "4"}, c("Taş"), {"action": "uncheck", "element": find(view, "Havuz")}, c("Kaydet"), end]
         elif "Malzeme" in said:

@@ -114,4 +114,4 @@ def start(name, goal, player, publish=False):
             github._LOCK.release()
             _LOCK.release()
         raise
-    return f"{name}: araştırma ve geliştirme başlatıldı; sonuç Uygulamalar ekranında görünecek."
+    return f"{name}: araştırma ve geliştirme başlatıldı; bitince söylerim."

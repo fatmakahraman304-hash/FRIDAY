@@ -12,7 +12,6 @@ işletim sistemi düzeyinde yalıtım. Biri yoksa araç çalışmaz.
 | `learn_new_skill` | Kod ajanı aracı FRIDAY'in kendi `plugins/` klasörüne yazıyordu; araç incelenmeden ve onaysız, yerleşik eklenti gibi FRIDAY sürecinde çalışıyordu | Modelin yazdığı kod anahtarlara, dosyalara ve belleğe tam erişiyordu; isteğe gizlenmiş talimat (prompt injection) zararlı kod yazdırabilirdi |
 | Kod ajanının doğrulama adımı | Araç yazılırken testleri ve içe aktarma denetimi kullanıcı yetkisiyle çalışıyordu | Onaydan önce kod çalışıyordu |
 | `plugin_loader` / `action_loader` | `plugins/` ya da `actions/` klasörüne konan her `.py` FRIDAY'in içinde içe aktarılıyordu | Oraya bırakılan herhangi bir dosya FRIDAY'in içinde çalışıyordu |
-| `core/cloud.py` | `plugins/telegram_remote.py` varsa sunucu sürecinde yüklüyordu | Aynı |
 | `code_helper` "build" | Modelin yazdığı program kullanıcı yetkisiyle alt süreçte çalıştırılıyordu | Anahtarlara ve dosyalara erişebiliyordu |
 
 ## Şimdiki mimari

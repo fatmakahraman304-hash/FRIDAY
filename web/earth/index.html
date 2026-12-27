@@ -6,15 +6,14 @@
 <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.123/Build/Cesium/Widgets/widgets.css">
 <link rel="stylesheet" href="earth.css">
 <script defer src="https://cesium.com/downloads/cesiumjs/releases/1.123/Build/Cesium/Cesium.js"></script>
+<script defer src="layers.js"></script>
 <script defer src="earth.js"></script></head>
 <body><div id="globe"></div>
+<div id="readout" role="status">Dünya hazırlanıyor…</div>
+<section id="trip" hidden aria-label="Yol"><h2></h2><p class="big"><b id="far"></b><b id="long"></b></p><p id="how"></p></section>
+<section id="card" hidden aria-label="Seçilen"><h2></h2><p></p></section>
 <nav aria-label="Dünya kontrolleri">
-<button data-mode="holo" aria-pressed="true">Holografik</button>
-<button data-mode="natural" aria-pressed="false">Doğal / Uydu</button>
-<button data-mode="street" aria-pressed="false">Sokak haritası</button>
-<span></span><button id="dimension">2D / 3D</button><button id="home">Dünya</button>
-<button id="out" aria-label="Uzaklaştır">−</button><button id="in" aria-label="Yakınlaştır">+</button>
+<div class="modes"><button data-mode="holo" aria-pressed="true">Hologram</button><button data-mode="natural" aria-pressed="false">Uydu</button><button data-mode="street" aria-pressed="false">Sokak</button></div>
+<div class="view"><button id="dimension">2D / 3D</button><button id="home">Tüm dünya</button><button id="out" aria-label="Uzaklaştır">−</button><button id="in" aria-label="Yakınlaştır">+</button></div>
 </nav>
-<div id="readout" role="status">3D dünya hazırlanıyor…</div>
-<aside>Canlı kamera değildir. Uydu ayrıntısı bölgeye göre değişir. Sokak haritası bina ve yol adlarını gösterir.</aside>
 </body></html>

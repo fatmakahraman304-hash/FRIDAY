@@ -394,8 +394,6 @@ def geometry_issues(limit=40):
 
 def views(job, request):
     """Quick Cycles previews from several sides — what FRIDAY looks at to judge its own work."""
-    import math
-    from mathutils import Vector
     scene = bpy.context.scene
     objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor")) and not o.hide_render]
     r = scene.render
@@ -516,6 +514,68 @@ def build_index(job):
     (job / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
 
 
+def shadows(job, request):
+    """The scene from straight above and from the front corner under a real sun, once for each hour asked: only the light is set, nothing else is touched."""
+    from mathutils import Vector
+    scene = bpy.context.scene
+    objs = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not (o.get("friday_floor") or o.get("aether_floor")) and not o.hide_render]
+    if not objs:
+        raise ValueError("Sahnede gölgesi olacak bir nesne yok")
+    corners = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    low = [min(c[i] for c in corners) for i in range(3)]
+    high = [max(c[i] for c in corners) for i in range(3)]
+    tall = high[2] - low[2]
+    r = scene.render
+    r.engine = "CYCLES"
+    scene.cycles.samples = int(request.get("samples", 16))
+    scene.cycles.device = "CPU"
+    import _cycles
+    scene.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", True)
+    r.resolution_x, r.resolution_y, r.resolution_percentage = int(request.get("w", 640)), int(request.get("h", 640)), 100
+    r.image_settings.file_format = "PNG"
+    for o in list(scene.objects):                                   # the picture's own lamps would throw shadows of their own
+        if o.type == "LIGHT":
+            o.hide_render = True
+    world = bpy.data.worlds.new("Gölge göğü")
+    world.use_nodes = True
+    back = world.node_tree.nodes.get("Background") or world.node_tree.nodes.new("ShaderNodeBackground")
+    back.inputs["Color"].default_value, back.inputs["Strength"].default_value = (0.8, 0.88, 1.0, 1.0), 0.45
+    scene.world = world
+    lamp = bpy.data.objects.new("_gölge güneşi", bpy.data.lights.new("_gölge güneşi", "SUN"))
+    lamp.data.energy, lamp.data.angle = 4.0, math.radians(0.53)
+    scene.collection.objects.link(lamp)
+    if not any(o.get("friday_floor") or o.get("aether_floor") for o in scene.objects):          # nothing for the shadow to fall on
+        mesh = bpy.data.meshes.new("_gölge zemini")
+        far = 40 * max(high[0] - low[0], high[1] - low[1], tall, 1.0)
+        mesh.from_pydata([(-far, -far, low[2] - 0.002), (far, -far, low[2] - 0.002), (far, far, low[2] - 0.002), (-far, far, low[2] - 0.002)], [], [(0, 1, 2, 3)])
+        scene.collection.objects.link(bpy.data.objects.new("_gölge zemini", mesh))
+    middle = [(a + b) / 2 for a, b in zip(low, high)]
+    reach = max(high[0] - low[0], high[1] - low[1]) + 2 * min(tall * 1.6, 3 * max(high[0] - low[0], high[1] - low[1]))
+    top = bpy.data.objects.new("_gölge üst", bpy.data.cameras.new("_gölge üst"))
+    top.data.type, top.data.ortho_scale = "ORTHO", reach
+    top.location = (middle[0], middle[1], high[2] + 50)
+    top.data.clip_end = tall + 200
+    scene.collection.objects.link(top)
+    side = bpy.data.objects.new("_gölge yan", bpy.data.cameras.new("_gölge yan"))
+    scene.collection.objects.link(side)
+    side.data.type, side.data.ortho_scale = "ORTHO", reach * 0.8
+    away = Vector((-0.62, -1.0, 0.75)).normalized()
+    side.location = Vector(middle) + away * (reach * 2 + 50)
+    side.data.clip_end = reach * 6 + 200
+    side.rotation_euler = (-away).to_track_quat("-Z", "Y").to_euler()
+    top.rotation_euler = (0.0, 0.0, 0.0)
+    out = []
+    for n, (label, height, compass) in enumerate(request["suns"]):
+        # compass: degrees clockwise from the scene's +y; the lamp shines along its own -z
+        lamp.rotation_euler = (math.radians(90 - height), 0.0, math.radians(180 - compass))
+        for name, camera in (("top", top), ("side", side)):
+            scene.camera = camera
+            r.filepath = str(job / f"shadow_{n}_{name}.png")
+            bpy.ops.render.render(write_still=True)
+            out.append([label, name, r.filepath])
+    return out
+
+
 def main():
     job = Path(sys.argv[sys.argv.index("--") + 1])
     request = json.loads((job / "request.json").read_text(encoding="utf8"))
@@ -532,6 +592,9 @@ def main():
     if request["mode"] == "index":
         build_index(job)
         (job / "report.json").write_text(json.dumps({"version": bpy.app.version_string}), encoding="utf8")
+        return
+    if request["mode"] == "shadows":
+        (job / "report.json").write_text(json.dumps({"version": bpy.app.version_string, "shadows": shadows(job, request)}, ensure_ascii=False), encoding="utf8")
         return
     if request["mode"] == "views":
         shots = views(job, request)

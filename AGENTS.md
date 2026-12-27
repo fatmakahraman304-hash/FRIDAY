@@ -35,7 +35,6 @@ automatically. The ones plugins usually need:
 | A line in the activity log | `player.write_log("text")` |
 | Text in the panel under the head | `player.show_content(title, text)` |
 | A quiz the user answers on screen | `player.show_quiz(topic, questions, grade=None)` |
-| A structured review | `player.show_review(title, summary, findings)` |
 | Play a video in the HUD | `player.show_video(path_or_url, title)` |
 
 `show_quiz` takes `questions` as a list of dicts:
@@ -62,7 +61,7 @@ A plugin is one file `plugins/<name>.py` (no leading underscore) with:
 - **never raise** — catch errors and return a sentence saying what went wrong;
 - return **within a few seconds** — put slow work on a `threading.Thread`
   and show its result through `player` when it is done;
-- treat `player` as possibly `None` (tests and the phone dashboard).
+- treat `player` as possibly `None` (tests).
 
 Helper modules may live beside it with a leading underscore
 (`plugins/_helper.py`); the loader skips those. See `plugins/_template.py`.
@@ -96,7 +95,7 @@ a small built-in fallback — instead of crashing.
 ## Changing the window (`gui/`)
 
 - The window is the `gui/` package: `window.py` (MainWindow — columns, drawers,
-  content panel), `widgets.py`, `overlays.py`, `providers_panel.py`, `hud.py`.
+  content panel), `widgets.py`, `overlays.py`, `brains_view.py`, `hud.py`.
   `ui.py` keeps only `FridayUI` and re-exports every older name.
 - Widgets are created and changed only on the Qt thread.
 - To let other threads trigger a change: add a `pyqtSignal` to `MainWindow` in

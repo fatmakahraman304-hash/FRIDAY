@@ -38,11 +38,16 @@ PLUGIN = {
         "Photoshop'ta CANLI çalış (Windows): open (fotoğrafı Photoshop'a gönder; path yoksa son çizilen/gösterilen resim), "
         "edit (Türkçe her değişiklik: 'şunu sil', 'buraya ağaç ekle', 'gökyüzünü gün batımı yap', 'arka planı kaldır', "
         "'kontrastı artır', 'yazı ekle', 'kırp', 'boyutu 1920 yap' — FRIDAY Photoshop betiği yazar ya da içerik "
-        "değişikliğini resim modeliyle yeni KATMAN olarak ekler; önizlemeyi ekranda gösterir), undo (geri al), save "
+        "değişikliğini resim modeliyle yeni KATMAN olarak ekler; önizlemeyi ekranda gösterir), undo (geri al), "
+        "layers (op: list | show | hide | opacity | rename; layer = katmanın adı, value: 'ağaç katmanını gizle', 'gökyüzünü yüzde 60 yap'), copy ('web için 1920 piksel JPG çıkar', 'mail için küçült': width; açık belge değişmez), save "
         "(kaydet: psd/jpg/png), shortcuts (Photoshop kısayolları; topic ile tek bir araç), guide ('Photoshop'ta X nasıl "
         "yapılır'), status. request alanına isteği eksiksiz, kendi sözleriyle yaz."),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "status | open | edit | undo | save | shortcuts | guide"},
+        "action": {"type": "STRING", "description": "status | open | edit | layers | copy | undo | save | shortcuts | guide"},
+        "op": {"type": "STRING", "description": "layers: list | show | hide | opacity | rename"},
+        "layer": {"type": "STRING", "description": "layers: the layer's name as the user says it"},
+        "value": {"type": "STRING", "description": "layers: opacity 0-100, or the new name"},
+        "width": {"type": "INTEGER", "description": "copy: width in pixels (default 1920)"},
         "request": {"type": "STRING", "description": "edit/guide: the change or question, complete, in the user's words"},
         "path": {"type": "STRING", "description": "open: the photo; save: where (optional; .psd/.jpg/.png)"},
         "topic": {"type": "STRING", "description": "shortcuts: a tool or task to filter by (optional)"},
@@ -253,6 +258,65 @@ def generative_edit(request: str, prompt: str) -> str:
                "return 'yeni katman: ' + l.name;")
 
 
+# Layers by name and a copy for the web need no model: done at once, the same way each time.
+LAYER_JS = r"""
+function walk(set, fn, path) { for (var i = 0; i < set.layers.length; i++) { var l = set.layers[i]; fn(l, path); if (l.typename == 'LayerSet') walk(l, fn, path + l.name + ' / '); } }
+function low(s) { return String(s).replace(/\u0130/g, 'i').replace(/I/g, '\u0131').toLowerCase(); }
+if (!app.documents.length) throw new Error('a\u00e7\u0131k belge yok');
+var d = app.activeDocument, rows = [], hits = [], exact = [];
+walk(d, function (l, path) {
+  rows.push(path + l.name + (l.visible ? '' : ' (gizli)') + (l.opacity < 100 ? ' %' + Math.round(l.opacity) : ''));
+  if (WANT) { if (low(l.name) == low(WANT)) exact.push(l); else if (low(l.name).indexOf(low(WANT)) >= 0) hits.push(l); }
+}, '');
+if (OP == 'list') return rows.length + ' katman: ' + rows.slice(0, 60).join('; ');
+if (exact.length) hits = exact;
+if (!hits.length) throw new Error("'" + WANT + "' adl\u0131 katman yok. Olanlar: " + rows.slice(0, 20).join('; '));
+if (hits.length > 1) { var n = []; for (var i = 0; i < hits.length && i < 8; i++) n.push(hits[i].name); throw new Error('bu ada uyan ' + hits.length + ' katman var: ' + n.join(', ')); }
+var l = hits[0];
+if (OP == 'show') { l.visible = true; for (var p = l.parent; p && p.typename == 'LayerSet'; p = p.parent) p.visible = true; return l.name + ' g\u00f6r\u00fcn\u00fcr'; }
+if (OP == 'hide') { l.visible = false; return l.name + ' gizlendi'; }
+if (OP == 'opacity') { l.opacity = VALUE; return l.name + ' opakl\u0131\u011f\u0131 %' + VALUE; }
+if (OP == 'rename') { var old = l.name; l.name = VALUE; return old + ' katman\u0131n\u0131n ad\u0131 ' + VALUE; }
+"""
+
+
+def layers(op: str, name: str = "", value: str = "") -> str:
+    op = op.strip().lower() or "list"
+    if op not in ("list", "show", "hide", "opacity", "rename"):
+        return "Katman için list, show, hide, opacity ya da rename."
+    if op != "list" and not name.strip():
+        return "Hangi katman?"
+    amount: str = _jstr(value)
+    if op == "opacity":
+        n = re.search(r"\d+(?:[.,]\d+)?", value)
+        if not n or not 0 <= float(n[0].replace(",", ".")) <= 100:
+            return "Opaklık 0 ile 100 arasında olmalı."
+        amount = str(round(float(n[0].replace(",", "."))))
+    if op == "rename" and not value.strip():
+        return "Yeni adı ne olsun?"
+    out = _js(f"var OP = {_jstr(op)}, WANT = {_jstr(name.strip())}, VALUE = {amount};" + LAYER_JS, timeout=60)
+    return f"Photoshop: {out[3:]}." if out.startswith("OK:") else f"Olmadı: {re.sub(r' .satır [0-9]+.$', '', out[4:])}."
+
+
+def web_copy(width: int, path: str = "") -> str:
+    """A smaller JPG beside the document; the document itself stays as it is, open and unsaved."""
+    if not 100 <= width <= 12000:
+        return "Genişlik 100 ile 12.000 piksel arasında olmalı."
+    where = _jstr(Path(path).as_posix()) if path else "null"
+    out = _js("if (!app.documents.length) throw new Error('açık belge yok'); app.preferences.rulerUnits = Units.PIXELS; var d = app.activeDocument, to = " + where + ";"
+              "var stem = d.name.replace(/\\.[^.]+$/, ''), base; if (to) base = new File(to); else { var dir = null; try { dir = d.path; } catch (e) { dir = Folder.desktop; }"
+              f"base = new File(dir.fsName + '/' + stem + '-{width}.jpg'); for (var n = 2; base.exists; n++) base = new File(dir.fsName + '/' + stem + '-{width}-' + n + '.jpg'); }}"
+              "var c = d.duplicate('FRIDAY kopya', true); try { if (c.mode != DocumentMode.RGB) c.changeMode(ChangeMode.RGB); c.bitsPerChannel = BitsPerChannelType.EIGHT;"
+              f"var w = c.width.as('px'), h = c.height.as('px'), k = Math.min(1, {width} / w); if (k < 1) c.resizeImage(UnitValue(Math.round(w * k), 'px'), UnitValue(Math.round(h * k), 'px'), 72, ResampleMethod.BICUBICSHARPER);"
+              "var o = new JPEGSaveOptions(); o.quality = 9; o.embedColorProfile = true; c.saveAs(base, o, true);"
+              "var said = Math.round(w * k) + 'x' + Math.round(h * k) + ' piksel' + (w < " + str(width) + " ? ' (resim zaten daha küçüktü, büyütmedim)' : ''); } finally { c.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = d; }"
+              "return said + '|' + base.fsName;")
+    if not out.startswith("OK:") or "|" not in out:
+        return f"Kopya çıkarılamadı: {out[4:]}"
+    said, file = out[3:].split("|", 1)
+    return f"JPG kopya hazır: {said}. Açık belge değişmedi. Dosya: {file}"
+
+
 def edit(request: str, player=None) -> str:
     from core import gemini
     info = doc_info()
@@ -346,6 +410,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not request:
                 return "Photoshop'ta ne yapayım?"
             return edit(request, player)
+        if action == "layers":
+            return layers(str(p.get("op") or "list"), str(p.get("layer") or ""), str(p.get("value") or ""))
+        if action == "copy":
+            try:
+                width = int(float(p.get("width") or 1920))
+            except (TypeError, ValueError, OverflowError):
+                return "Genişlik kaç piksel olsun?"
+            return web_copy(width, str(p.get("path") or "").strip())
         if action == "undo":
             out = _js("var d = app.activeDocument; var s = d.historyStates; "
                       "d.activeHistoryState = s[Math.max(0, s.length - 2)]; return 'geri alındı';")

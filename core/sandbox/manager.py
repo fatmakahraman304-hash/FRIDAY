@@ -16,7 +16,6 @@ says why, and it does not run again until the user inspects and approves it agai
 from __future__ import annotations
 from core.swallowed import note as _swallowed
 
-import shutil
 import threading
 from pathlib import Path
 

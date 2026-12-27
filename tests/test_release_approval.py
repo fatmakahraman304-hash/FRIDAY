@@ -207,7 +207,6 @@ if __name__ == "__main__":
 class DialogTests(unittest.TestCase):
     def test_cancel_approves_nothing_and_shows_the_changes(self):
         from PyQt6.QtWidgets import QApplication, QMessageBox
-        from types import SimpleNamespace
         from gui.window import MainWindow
         app = QApplication.instance() or QApplication([])
         seen = {}

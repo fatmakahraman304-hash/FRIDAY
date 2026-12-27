@@ -1,8 +1,6 @@
 """core/tasks — long work that runs in the background while the conversation goes on.
 
-One engine for both bodies of the assistant: the desktop runs it next to the
-voice session, and the cloud server (core/cloud.py) runs the same code around
-the clock. A task is handed to an agent profile (agents/*.md), works through a
+The desktop runs it next to the voice session. A task is handed to an agent profile (agents/*.md), works through a
 tool-calling model one round at a time, is written to disk after every round,
 and ends in a report.
 

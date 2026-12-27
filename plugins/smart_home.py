@@ -27,15 +27,16 @@ PLUGIN = {
         "Control and check smart home devices through Home Assistant: lights, plugs/switches, climate/AC, "
         "covers/blinds, fans, media players, scenes, scripts, locks, sensors. 'salonun ışığını aç', 'bütün "
         "ışıkları kapat', 'yatak odası lambasını yüzde 30 yap', 'klimayı 22 derece yap', 'perdeyi kapat', 'film "
-        "sahnesini başlat', 'kapı kilitli mi', 'evde hangi ışıklar açık', 'içerisi kaç derece'. "
-        "action: on | off | toggle | set | scene | state | list | setup | status. target: the device/room/scene "
+        "sahnesini başlat', 'kapı kilitli mi', 'evde hangi ışıklar açık', 'içerisi kaç derece', "
+        "'evden çıkıyorum, açık bir şey kaldı mı', 'yatmadan evi kontrol et' → check (only looks: what is on, open or unlocked). "
+        "action: on | off | toggle | set | scene | state | list | check | setup | status. target: the device/room/scene "
         "as the user said it ('salon ışığı', 'yatak odası', 'film'). brightness: 0–100. temperature: degrees. "
         "position: 0–100 for covers. after_minutes / at (HH:MM): do it later ('yarım saat sonra ışıkları kapat', "
         "'saat 7'de perdeyi aç'); action=timers lists them, action=cancel_timers clears them. For setup: url (e.g. "
         "http://homeassistant.local:8123) and token."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "on | off | toggle | set | scene | state | list | setup | status | timers | cancel_timers"},
+        "action": {"type": "STRING", "description": "on | off | toggle | set | scene | state | list | check | setup | status | timers | cancel_timers"},
         "target": {"type": "STRING", "description": "device, room or scene name as the user said it; 'all lights' allowed"},
         "brightness": {"type": "NUMBER", "description": "light brightness percent 0–100"},
         "temperature": {"type": "NUMBER", "description": "climate target temperature"},
@@ -320,6 +321,33 @@ def home_summary(states: list[dict] | None = None) -> str:
     return "\n".join(lines)
 
 
+def left_open(states: list[dict]) -> str:
+    """Before leaving the house or going to bed: what is still on, open or unlocked, and what does not answer."""
+    def named(rows):
+        names = list(dict.fromkeys(name_of(e) for e in rows))
+        return ", ".join(names[:10]) + (f" ve {len(names) - 10} tane daha" if len(names) > 10 else "")
+
+    def kind(e):
+        return (e.get("attributes") or {}).get("device_class")
+    opening = ("door", "window", "garage_door", "opening")
+    found = [("Açık kapı ve pencere", [e for e in states if domain_of(e) == "binary_sensor" and kind(e) in opening and e.get("state") == "on"]
+              + [e for e in states if domain_of(e) == "cover" and kind(e) in ("door", "garage", "gate", "window") and e.get("state") in ("open", "opening")]),
+             ("Kilitli olmayan", [e for e in states if domain_of(e) == "lock" and e.get("state") in ("unlocked", "open", "jammed", "unlocking")]),
+             ("Alarm veren", [e for e in states if domain_of(e) == "binary_sensor" and kind(e) in ("smoke", "gas", "moisture", "carbon_monoxide") and e.get("state") == "on"]),
+             ("Yanan ışık", [e for e in states if domain_of(e) == "light" and e.get("state") == "on"]),
+             ("Açık cihaz", [e for e in states if domain_of(e) in ("switch", "fan") and e.get("state") == "on"] + [e for e in states if domain_of(e) == "media_player" and e.get("state") == "playing"]),
+             ("Çalışan klima", [e for e in states if domain_of(e) == "climate" and e.get("state") not in ("off", "unavailable", "unknown", None)])]
+    lines = [f"{word}: {named(rows)}" for word, rows in found if rows]
+    silent = [e for e in states if e.get("state") in ("unavailable", "unknown") and (domain_of(e) in ("lock", "climate", "light", "switch") or (domain_of(e) == "binary_sensor" and kind(e) in opening))]
+    watched = [e for e in states if domain_of(e) == "lock" or (domain_of(e) == "binary_sensor" and kind(e) in opening)]
+    out = "\n".join(lines) or "Açık ışık, cihaz, kapı ya da pencere görünmüyor."
+    if silent:
+        out += f"\nCevap vermeyen, durumu bilinmeyen: {named(silent)}."
+    if not watched:
+        out += "\nKapı ve pencere algılayıcısı bağlı değil; onları ben göremem."
+    return out + ("\nKapatmamı istersen hangilerini söyle." if lines else "")
+
+
 def _clock(ts: float) -> str:
     """HH:MM, with the day when it is not today."""
     from datetime import datetime
@@ -511,6 +539,9 @@ def _run(p: dict) -> str:
 
     states = _states()
 
+    if action == "check":
+        return left_open(states)
+
     if action == "list":
         doms = wanted_domains(target) or {"light", "switch", "climate", "cover", "fan", "media_player", "lock"}
         rows = [describe(e) for e in states if domain_of(e) in doms]
@@ -541,7 +572,7 @@ def _run(p: dict) -> str:
         return f"Sahne komutu gönderildi: {name_of(e)}; sonuç doğrulanmadı."
 
     if action not in ("on", "off", "toggle", "set"):
-        return "Unknown action; use on, off, toggle, set, scene, state, list, setup or status."
+        return "Unknown action; use on, off, toggle, set, scene, state, list, check, setup or status."
     hits = match(target, states)
     if not hits:
         like, doms = _like(target, states), wanted_domains(target)

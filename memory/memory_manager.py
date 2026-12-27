@@ -259,6 +259,7 @@ def _write_memory(memory: dict) -> None:
                 previous = None  # retain the last good backup
             if isinstance(previous, dict):
                 past = _past_after(previous, memory)
+                _keep_copy(previous, memory)
                 for path, timestamp in memory.get("_deleted", {}).items():
                     category, _, key = path.partition("/")
                     entries = previous.get(category, {})
@@ -275,6 +276,21 @@ def _write_memory(memory: dict) -> None:
             _atomic_json(_history_path(), past)
         except OSError as _swallowed_exc:
             _swallowed(_swallowed_exc)
+
+
+_copies_wait = False      # many facts are being forgotten at once: the copies are cleaned once, at the end
+
+
+def _keep_copy(previous: dict, memory: dict) -> None:
+    """The copy of the day, and what was just forgotten taken out of all of them (memory/memory_copies.py)."""
+    from memory import memory_copies
+    try:
+        memory_copies.keep(previous)
+        before = previous.get("_deleted", {})
+        if not _copies_wait:
+            memory_copies.forget([n for n, at in memory.get("_deleted", {}).items() if before.get(n) != at])
+    except OSError as _swallowed_exc:                 # a full disk may cost the copy, never the save itself
+        _swallowed(_swallowed_exc)
 
 
 def _history_path() -> Path:
@@ -333,6 +349,14 @@ def _recursive_update(target: dict, updates: dict) -> bool:
             entry = {"value": new_val, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             existing = target.get(key, {})
             if not isinstance(existing, dict) or existing.get("value") != new_val:
+                was = str(existing.get("updated") or "") if isinstance(existing, dict) else ""
+                if was >= entry["updated"]:                    # changed within the same second: of two equal times the older words would win at the next sync
+                    try:
+                        when = datetime.fromisoformat(was.replace("Z", "+00:00"))
+                        if (when - datetime.now(timezone.utc)).total_seconds() < 3600:
+                            entry["updated"] = (when + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except ValueError as exc:
+                        _swallowed(exc)                 # an unreadable old stamp: this second's stays
                 target[key] = entry
                 changed = True
     return changed
@@ -579,7 +603,15 @@ _WHO_AM_I = re.compile(r"(?:ben|beni|bana|kendim|kullanıcı|user|me|myself|the 
                        r"(?:benim )?hakkımda(?: her şey| ne biliyorsun)?|her ?şey|hepsi|tümü|everything|all|\*")
 
 
-def search_memory(query: str, limit: int = 8) -> str:
+def _nearest(words: set[str], memory: dict) -> str:
+    """The words the memory does have that are spelled almost like these; '' when none is close."""
+    from difflib import get_close_matches
+    known = {w for cat, key, entry in _all_entries(memory) for w in memory_words(f"{_pretty(key)} {_entry_value(entry)}") if len(w) >= 4}
+    found = [get_close_matches(w, known, 1, 0.78) for w in sorted(words) if len(w) >= 4]
+    return " ".join(m[0] for m in found if m)
+
+
+def search_memory(query: str, limit: int = 8, _spelled: bool = False) -> str:
     """Find stored facts matching `query`. Backs the recall_memory tool.
 
     An empty query is treated as "show me everything you know", capped - the
@@ -617,6 +649,11 @@ def search_memory(query: str, limit: int = 8) -> str:
             val += fact_history.told(before)
             if coverage or not (query or "").strip():
                 rows.append((coverage, weight, cat, key, val))
+
+    if not rows and words and not _spelled:              # nothing at all: perhaps it was misheard or misspelled ("İzmr", "nişantasi")
+        near = _nearest(words, memory)
+        if near:
+            return f"'{query}' yok; en yakını '{near}':\n" + search_memory(near, limit, _spelled=True)
 
     from memory.continuity import search
     try:
@@ -724,57 +761,43 @@ def forget(key: str, category: str = "notes") -> str:
                     erased += continuity.forget_text(str(value or ""))
             except Exception as exc:
                 _log(f"[Memory] Günlükten silinemedi: {exc}")
-            return f"Forgotten: {category}/{key}" + (f" (konuşma günlüğünden {erased} satır silindi)" if erased else "")
+            return f"Forgotten: {category}/{key}" + (f" (bu konuşmadan da {erased} satır çıkarıldı)" if erased else "")
         return f"Not found: {category}/{key}"
 
 
-forget_memory = forget
+def is_list_line(key: str) -> bool:
+    """A to-do, a hand-in day, a measured room, a protocol: kept beside the facts under a name with its kind in front ("yapılacak: …")."""
+    return ": " in str(key)
 
 
-# ── Session memory ─────────────────────────────────────────────────────────────
-
-_SESSION_MAX = 3   # safety cap — in practice 0-1 entries after pop
-
-
-def save_session_summary(summary: str, language: str = "") -> None:
-    """Append a 1-2 sentence session summary to long_term.json['sessions']."""
-    summary = (summary or "").strip()
-    if not summary:
-        return
-    entry = {"date": datetime.now().strftime("%Y-%m-%d"), "summary": summary[:280]}
-    if language:
-        entry["language"] = language
+def forget_facts() -> int:
+    """Every fact about the user and the archive, on every device; their lists and hand-in days stay."""
     with _lock:
-        memory = load_memory()
-        sessions = memory.get("sessions")
-        if not isinstance(sessions, list):
-            sessions = []
-        memory["sessions"] = [*sessions, entry][-_SESSION_MAX:]
-        _write_memory(memory)
-    _log(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
+        rows = {(cat, key) for source in (load_memory(), _load_archive()) for cat, items in source.items()
+                if not cat.startswith("_") and cat in MEMORY_CATEGORIES and isinstance(items, dict)
+                for key in items if not is_list_line(key)}
+        global _copies_wait
+        _copies_wait = True
+        try:
+            for cat, key in rows:
+                forget(key, cat)
+        finally:
+            _copies_wait = False
+            from memory import memory_copies
+            memory_copies.forget([f"{cat}/{key}" for cat, key in rows])
+    return len(rows)
 
 
-def pop_last_session() -> dict | None:
-    """
-    Return the most recent session entry without consuming it.
-    Compatibility name; restart must not destroy session history.
-    """
-    # Atomic file replacement makes this read safe across processes. Do not
-    # open a writable OS lock file for this strictly read-only operation.
-    with _lock.thread_lock:
-        for source in (MEMORY_PATH, BACKUP_PATH):
-            if not source.exists():
-                continue
-            try:
-                memory = json.loads(source.read_text(encoding="utf-8"))
-                _validate_memory(memory)
-                sessions = memory.get("sessions", [])
-                # A valid primary with no summaries is authoritative. Do not
-                # resurrect an older summary after an intentional clear.
-                if not isinstance(sessions, list) or not sessions:
-                    return None
-                entry = sessions[-1]
-                return entry if isinstance(entry, dict) else None
-            except (OSError, ValueError, TypeError) as exc:
-                _log(f"[Memory] ⚠️ Session source unavailable ({source.name}): {exc}")
-        return None
+# ── only what the user asks for ──────────────────────────────────────────────
+_KEEP = re.compile(r"\b(?:(?:hatirla|hatirinda|kaydet|kayit et|not al|not et|aklinda|aklina yaz|unutma|ezberle|hafiza\w* (?:al|ekle|yaz|koy|kaydet)|"
+                   r"bunu bil|bilmis ol|bundan (?:sonra|boyle)|remember|memori[sz]e|keep in mind|don.?t forget|from now on|note (?:that|this|down))\w*)")
+# How she should behave: "artık daha kısa konuş", "bana efendim deme" is a rule even without "bundan sonra".
+_RULE = re.compile(r"\b(?:artik|her zaman|hep|bir daha|asla|hicbir zaman)\b.*\b\w+|\b(?:bana|benimle|benim icin)\b.*\b(?:de|deme|hitap et\w*|seslen\w*|konus\w*|soyle\w*|yazma|sorma)$|\bdaha \w+ konus\w*$")
+
+
+def asked_to_keep(said: str, before: str = "", friday: str = "", category: str = "") -> bool:
+    """Did the user ask for something to be remembered, or set a rule for from now on? Talking about oneself is not asking.
+    `before` is what they said the time before; `friday` is her last sentence, for a "evet" to "hatırlayayım mı?"."""
+    from core.provenance import is_ack
+    from core.turkish import fold
+    return bool((category == "instructions" and _RULE.search(fold(said).strip(" .!"))) or _KEEP.search(fold(said)) or _KEEP.search(fold(before)) or (is_ack(said) and _KEEP.search(fold(friday))))

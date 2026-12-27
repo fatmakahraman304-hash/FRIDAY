@@ -1,12 +1,11 @@
 name: FRIDAY web (GitHub Pages)
 
-# The web FRIDAY for phones, tablets, TVs, projectors and watches: web/ plus the
-# shared reactor core, published to https://<owner>.github.io/<repo>/ over
+# The web FRIDAY for phones, tablets, TVs, projectors and watches: web/, published to https://<owner>.github.io/<repo>/ over
 # HTTPS (which is what lets the microphone and camera work on every device).
 on:
   push:
     branches: [main]
-    paths: ["web/**", "dashboard/static/reactor.js", ".github/workflows/pages.yml"]
+    paths: ["web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -31,7 +30,6 @@ jobs:
         run: |
           mkdir -p _site
           cp -r web/. _site/
-          cp dashboard/static/reactor.js _site/reactor.js
           touch _site/.nojekyll
           echo "{\"version\": \"${GITHUB_SHA::12}\"}" > _site/version.json
           # every device loads this build's scripts, never a stale cached one

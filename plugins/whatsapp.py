@@ -21,14 +21,14 @@ PLUGIN = {
         "put what the user wants in goal, with every limit they gave (hours, prices). 'tell' = the user's decision or a new "
         "instruction for a running conversation ('5 olur de', 'devam et'); 'stop' ends it (no name: all of them); 'status' = "
         "how the conversations go. The user's yes is asked ONCE per person: while a conversation runs FRIDAY answers by "
-        "herself, so never ask again and never call take_over again for each reply. To say whether a chat is running, look with status first. 'forget' takes that yes back. 'watch_on' / 'watch_off' = say when somebody writes. 'sync_contacts' reads the WhatsApp "
+        "herself, so never ask again and never call take_over again for each reply. To say whether a chat is running, look with status first. 'forget' takes that yes back. 'watch_on' / 'watch_off' = say when somebody writes. 'unread' = who has written and waits ('kim yazmış', 'okunmamış mesaj var mı'); 'catch_up' = what was talked about with one person or group ('Ahmet'le ne konuştuk', 'şantiye grubunda ne yazmışlar'). 'sync_contacts' reads the WhatsApp "
         "address book (names, numbers); 'import_contacts' reads a .vcf/.csv from path; 'contacts' shows the list and its "
         "analysis; 'find' looks one person up. For ONE fixed message with the user's exact words use send_message instead."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "take_over | tell | stop | forget | status | watch_on | watch_off | "
+            "action": {"type": "STRING", "description": "unread | catch_up | take_over | tell | stop | forget | status | watch_on | watch_off | "
                                                         "sync_contacts | import_contacts | contacts | find"},
             "name": {"type": "STRING", "description": "the person or group, as saved in WhatsApp, or a phone number"},
             "goal": {"type": "STRING", "description": "take_over: what to achieve and what is allowed, in the user's words"},
@@ -49,7 +49,7 @@ def called_lately(action: str = "", seconds: float = 25.0) -> bool:
     return time.monotonic() - _called_at < seconds and _called_for in ("", action)
 
 
-def _background(player, title, work):
+def _background(player, title, work, most: int = 600):
     def go():
         try:
             text = work()
@@ -58,7 +58,7 @@ def _background(player, title, work):
         if player:
             try:
                 player.write_log(f"[whatsapp] {text.splitlines()[0]}")
-                player.request_say("[MESSAGES] Tell the user the result briefly: " + text[:600])
+                player.request_say("[MESSAGES] Tell the user the result briefly: " + text[:most])
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
     threading.Thread(target=go, daemon=True, name="whatsapp-work").start()
@@ -157,11 +157,52 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         return f"WhatsApp işinde hata: {e}"
 
 
+def _talk(messages: list, name: str) -> str:
+    """The last messages as they were said, oldest first."""
+    rows = []
+    for m in messages[-40:]:
+        who = "Sen" if m.get("out") else m.get("author") or name
+        rows.append(f"{who}: {' '.join(str(m.get('text') or '').split())[:400] or '[' + str(m.get('media') or 'ek') + ']'}")
+    return "\n".join(rows)
+
+
+def unread(me) -> str:
+    """Who is waiting for an answer, from the list alone: no chat is opened, so nobody sees 'read'."""
+    me.driver.ready()
+    rows = [r for r in me.driver.chats() if r.get("unread")]
+    if not rows:
+        return f"{me.app}'ta okunmamış mesaj görünmüyor."
+    people, groups = [r for r in rows if not r.get("group")], [r for r in rows if r.get("group")]
+    words = "\n".join(f"{r['title']} ({r['unread']}): {str(r.get('preview') or '')[:120]}" for r in people[:12] + groups[:6])
+    return (f"{me.app}: {len(people)} kişi, {len(groups)} grup okunmamış. Sohbetleri açmadım, okundu görünmez. " + outcome.untrusted(me.tag, words)
+            + (f" Listede {len(rows) - 18} sohbet daha var." if len(rows) > 18 else ""))
+
+
+def catch_up(me, name: str, who) -> str:
+    """What was talked about in one chat. Opening it shows its messages as read, which is told."""
+    person, problem = who(name)
+    if problem:
+        return problem
+    me.driver.ready()
+    with me.driver.lock:                          # the assistant's own round must not open another chat in between
+        title = me.driver.open_chat(person["name"], person.get("phone") or "")
+        messages = me.driver.read().get("messages") or []
+    if not messages:
+        return f"{title} sohbetinde görünen bir mesaj yok."
+    return (f"{title} sohbetinin son {min(40, len(messages))} mesajı (sohbet açıldığı için okundu görünür). Kullanıcıya kısaca anlat: ne konuşulmuş, kullanıcıdan ne bekleniyor, "
+            "söylenen gün, saat ve sayılar. Hiçbir şey gönderme. " + outcome.untrusted(me.tag, _talk(messages, person["name"])))
+
+
 def conversation(me, player, action, name, goal, message, who) -> str:
     """What every messaging platform can do: watch, take over, tell, stop, forget, status."""
     from core import action_risk, whatsapp_chat
     if action == "status":
         return me.status()
+    if action in ("unread", "catch_up"):
+        if action == "catch_up" and not name:
+            return "Kimin sohbeti?"
+        _background(player, f"{me.app} sohbetleri", (lambda: unread(me)) if action == "unread" else (lambda: catch_up(me, name, who)), 9000)
+        return outcome.started(me.tool, what="looking at the chats; the result will be told")
     if action == "watch_off":
         me.watch(False)
         return f"{me.app} takibini kapattım."
@@ -173,7 +214,7 @@ def conversation(me, player, action, name, goal, message, who) -> str:
         _background(player, f"{me.app} takibi", on)
         return outcome.started(me.tool, what="watching for new messages")
     if action not in ("take_over", "tell", "stop", "forget"):
-        return "take_over, tell, stop, forget, status, watch_on ya da watch_off."
+        return "unread, catch_up, take_over, tell, stop, forget, status, watch_on ya da watch_off."
     if action == "stop" and not name:
         live = [j for j in me.jobs if j["state"] != whatsapp_chat.ENDED]
         for j in live:

@@ -1,6 +1,5 @@
 """MCP: what may be started, what reaches a site, how a bad server is met."""
 import json
-import os
 import sys
 import tempfile
 import time

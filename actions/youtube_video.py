@@ -1,12 +1,9 @@
 from core import outcome
 from core.swallowed import note as _swallowed
 #youtube_video.py
-import json
 import re
 import sys
-import time
 import subprocess
-import shutil
 from pathlib import Path
 from datetime import datetime
 from urllib.parse import quote_plus
@@ -23,7 +20,7 @@ try:
 except ImportError:
     _TRANSCRIPT_OK = False
 
-from config import get_os, is_windows, is_mac, is_linux
+from config import is_windows, is_mac, is_linux
 
 
 def _get_base_dir() -> Path:
@@ -126,7 +123,7 @@ def _ask_for_url(prompt_text: str = "YouTube video URL:", parameters: dict | Non
     return None
 
 
-def _get_transcript(video_id: str) -> str | None:
+def _get_transcript(video_id: str, timed: bool = False):
     """The spoken words of a video, None when it has no captions. ConnectionError when YouTube would not give them now."""
     if not _TRANSCRIPT_OK:
         return None
@@ -143,7 +140,10 @@ def _get_transcript(video_id: str) -> str | None:
                 continue
         else:
             words = next(iter(found), None)
-        return " ".join(line["text"] if isinstance(line, dict) else line.text for line in words.fetch()) if words else None
+        lines = [((line["text"], line.get("start", 0)) if isinstance(line, dict) else (line.text, getattr(line, "start", 0))) for line in words.fetch()] if words else []
+        if timed:
+            return lines or None
+        return " ".join(t for t, _s in lines) if words else None
     except (NoTranscriptFound, TranscriptsDisabled, VideoUnavailable):
         return None
     except Exception as exc:
@@ -341,6 +341,55 @@ def _handle_summarize(parameters: dict, player, speak) -> str:
     return summary
 
 
+def places_in(lines: list, asked: str, most: int = 6) -> list[tuple[int, str]]:
+    """[(second, what is said there)]: the stretches of about half a minute that hold most of the words asked for, the best first, then in order."""
+    from core.turkish import fold
+    empty = {"ne", "zaman", "nerede", "kac", "mi", "mu", "bir", "bu", "ve", "ile", "icin", "videoda", "anlatiyor", "diyor", "gecen", "hakkinda", "the", "a", "of", "to", "in", "is", "where", "when", "does", "he", "she"}
+    want = [w[:max(4, len(w) - 2)] for w in re.findall(r"\w+", fold(asked)) if w not in empty and len(w) > 1]
+    if not want:
+        return []
+    blocks: list[list] = []
+    for text, start in lines:
+        if not blocks or start - blocks[-1][0] > 30:
+            blocks.append([start, ""])
+        blocks[-1][1] += " " + " ".join(str(text).split())
+    scored = []
+    for i, (start, text) in enumerate(blocks):
+        words = re.findall(r"\w+", fold(text))
+        hit = {w for w in want if any(x.startswith(w) for x in words)}
+        if hit:
+            scored.append((len(hit) / len(want), sum(x.startswith(w) for w in hit for x in words), -i, int(start), text.strip()))
+    if not scored:
+        return []
+    best = max(s[0] for s in scored)
+    top = sorted((s for s in scored if s[0] >= best - 1e-9), reverse=True)[:most]
+    return sorted((s[3], s[4][:220]) for s in top)
+
+
+def _handle_find(parameters: dict, player, speak) -> str:
+    """"Bu videoda metrajı ne zaman anlatıyor": from the captions, with a link that opens at that second."""
+    asked = str(parameters.get("query") or "").strip()
+    if not asked:
+        return "What should I look for in the video? Ask the user."
+    url = _ask_for_url("Please paste the YouTube video URL:", parameters)
+    video_id = _extract_video_id(url or "")
+    if not video_id:
+        return "I need the video's link: ask the user for it, or have them copy it and ask again."
+    try:
+        lines = _get_transcript(video_id, timed=True)
+    except ConnectionError as exc:
+        return f"failed: {exc}. The video may well have captions; try again later."
+    if not lines:
+        return "That video has no captions, so its words cannot be searched."
+    found = places_in(lines, asked)
+    if not found:
+        return f"Nothing about '{asked}' is said in the captions. Say so; suggest other words."
+
+    def at(s):
+        return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+    return outcome.untrusted("youtube", "\n".join(f"{at(s)} — {text} (https://youtu.be/{video_id}?t={s})" for s, text in found)) + "\nSay the times; offer to open the video there."
+
+
 def _handle_get_info(parameters: dict, player, speak) -> str:
     url = _ask_for_url("Please paste the YouTube video URL:", parameters)
     if not url or not _is_valid_youtube_url(url):
@@ -384,6 +433,7 @@ def _handle_trending(parameters: dict, player, speak) -> str:
 _ACTION_MAP = {
     "play":      _handle_play,
     "summarize": _handle_summarize,
+    "find": _handle_find,
     "get_info":  _handle_get_info,
     "trending":  _handle_trending,
 }
@@ -407,7 +457,7 @@ def youtube_video(
     if handler is None:
         return (
             f"Unknown YouTube action: '{action}'. "
-            "Available: play, summarize, get_info, trending."
+            "Available: play, summarize, find, get_info, trending."
         )
 
     try:
@@ -422,17 +472,17 @@ def youtube_video(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "youtube_video",
-    "description": "Controls YouTube. Use for: playing videos, summarizing a video's content, getting video info, or showing trending videos.",
+    "description": "Controls YouTube. Use for: playing videos, summarizing a video's content, finding where in a video something is said ('bu videoda X\'i ne zaman anlatıyor' → find: url + query), getting video info, or showing trending videos.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "play | summarize | get_info | trending (default: play)"
+                "description": "play | summarize | find | get_info | trending (default: play)"
             },
             "query": {
                 "type": "STRING",
-                "description": "Search query for play action"
+                "description": "play: what to search for; find: what is looked for in the video"
             },
             "save": {
                 "type": "BOOLEAN",

@@ -18,7 +18,7 @@ PLUGIN = {
     "description": (
         "Bilgisayardan telefona, tablete, TV'ye, projeksiyona ya da saate bir şey gönder veya orada aç: "
         "'resmi televizyonda göster', 'bu videoyu TV'de aç', 'kodu telefonuma gönder', 'tablete yaz', "
-        "'telefona söyle'. what: open (bağlantı/video/harita, url gerekli) | image (son çizilen ya da "
+        "'telefona söyle', 'FRIDAY\'ı televizyona yansıt'. what: open (bağlantı/harita, url gerekli) | video (adı ya da YouTube bağlantısı text'te; aranıp orada açılır) | screen (bu bilgisayara HDMI ile bağlı TV'de FRIDAY ekranını açar) | image (son çizilen ya da "
         "verilen resim) | code | text | say (o cihaz sesli söylesin) | ring (\'telefonumu bul\': o cihaz yüksek sesle çalar) | guard_on / guard_off (o cihazın "
         "kamerası güvenlik modunda odayı izlesin; hareket olunca fotoğraf gelir). device: cihazın adı ya da türü."
     ),
@@ -26,9 +26,9 @@ PLUGIN = {
         "type": "OBJECT",
         "properties": {
             "device": {"type": "STRING", "description": "telefon, tablet, tv, projeksiyon, saat ya da cihazın adı"},
-            "what": {"type": "STRING", "description": "open | image | code | text | say | ring | guard_on | guard_off"},
+            "what": {"type": "STRING", "description": "open | video | screen | image | code | text | say | ring | guard_on | guard_off"},
             "url": {"type": "STRING", "description": "open için adres"},
-            "text": {"type": "STRING", "description": "code / text / say için içerik"},
+            "text": {"type": "STRING", "description": "code / text / say için içerik; video için aranacak ad"},
             "title": {"type": "STRING", "description": "kısa başlık ya da dosya adı"},
             "image_path": {"type": "STRING", "description": "image için dosya; boşsa son çizilen resim"},
         },
@@ -67,6 +67,9 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         what = str(p.get("what") or "open").strip().lower()
         title = str(p.get("title") or "").strip()
         text = str(p.get("text") or "")
+        if what in ("screen", "open_screen"):
+            from core import remote_control
+            return remote_control.open_screen_page(sync_hub.web_url() + "?kind=tv")[1] + "."
         if not device:
             return "Hangi cihaza göndereyim?"
         url = str(p.get("url") or "").strip()
@@ -80,6 +83,15 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             cmd, err = _image_cmd(str(p.get("image_path") or "").strip(), title)
             if cmd is None:
                 return err
+        elif what in ("video", "youtube"):
+            from core import remote_control
+            wanted = url or text.strip() or title
+            if not wanted:
+                return "Hangi videoyu açayım?"
+            vid, found = remote_control.youtube_id(wanted)
+            if not vid:
+                return f"'{wanted}' için video bulamadım."
+            cmd = {"kind": "open", "url": f"https://www.youtube.com/watch?v={vid}", "title": found or wanted}
         elif what == "open":
             if not url.lower().startswith(("http://", "https://")):
                 return "Açmak için geçerli bir adres lazım."
@@ -93,7 +105,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 return "Ne göndereyim?"
             cmd = {"kind": what, "text": text[:200_000], "title": title, "filename": title or ("kod.txt" if what == "code" else "not.txt")}
         else:
-            return "Ne göndereceğimi anlamadım: open, image, code, text, say, guard_on ya da guard_off olmalı."
+            return "Ne göndereceğimi anlamadım: open, video, screen, image, code, text, say, guard_on ya da guard_off olmalı."
         ok, msg = sync_hub.send_to_device(device, cmd)
         if player and ok:
             try:

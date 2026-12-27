@@ -33,11 +33,11 @@ class MemoryViewTests(unittest.TestCase):
     def texts(self, view):
         return " ".join(l.text() for l in view.findChildren(QLabel))
 
-    def test_shows_facts_by_category_and_conversation(self):
+    def test_shows_facts_by_category(self):
         from gui.memory_view import MemoryView
         v = MemoryView()
         t = self.texts(v)
-        for word in ("KİMLİK", "meslek", "mimar", "TERCİHLER", "Chrome", "bir resim yap",
+        for word in ("KİMLİK", "meslek", "mimar", "TERCİHLER", "Chrome",
                      "2 kalıcı bilgi"):
             self.assertIn(word, t)
 

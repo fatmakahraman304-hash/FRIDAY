@@ -56,12 +56,6 @@ class Support:
     can_focus_windows: bool = True      # raise another app's window
     notes: list[str] = field(default_factory=list)
 
-    @property
-    def fully_capable(self) -> bool:
-        return (self.can_control_input and self.can_capture_screen
-                and self.can_focus_windows)
-
-
 def _linux_session() -> str:
     """'wayland', 'x11', or '' when there is no graphical session at all."""
     session = (os.environ.get("XDG_SESSION_TYPE") or "").strip().lower()

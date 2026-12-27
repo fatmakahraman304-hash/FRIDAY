@@ -1,21 +1,19 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-301 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
 - Kendini dinleme: robot gibi alışkanlığını gerçek cevaplarından ölçüp düzeltir (telefonda da)
 - Bütün cihazlarda laptoptaki çekirdek, laptopun gerçek yüküyle
 - Asistan gibi konuşma: 'patron', doğal cümleler, bir adım önde
-- Konuşma bağlamını koruma, kısa cevabı önceki soruya bağlama
 - Görev mi sohbet mi ayırma
 - Soru sorunca araç bakıp cevap verir, hiçbir şeyi değiştirmez
 - Günü, saati, sayıyı, ölçüyü ve adı söylendiği gibi anlama (bilgisayarda ve telefonda)
 - Olmayan bir adım söylenince hiçbir iş başlamaz
-- 30 çekirdek çalışma alanı arasında yönlendirme — `core_modes/route`
-- 1.000 maddelik yetenek kataloğunda arama — `thinking_studio/search`
-- Bir mesajdaki birden çok isteği ayırma, plan ve kabul kriteri — `core_modes/draft`
-- Ücretsiz model merdiveni (FreeLLMAPI, yedek sağlayıcılar)
+- Beyinler: ücretsiz servisler senin sıranla; biri yanıt vermezse sıradaki (Ayarlar → Zekâ)
+- Modellerin durumu: kim ne kadar sürede cevap veriyor, kim ne zamana kadar dinleniyor; açılışta yeniden denemez — `model_check/status`
+- Yeni çıkan modeli kendi bulma; zekâ sınavıyla en iyisini öne alma — `model_check/test, model_check/news`
 - Ne yapabildiğini anlatma — `capabilities, assistant_help`
 
 ## B. Sesli asistan ve konuşma
@@ -24,10 +22,12 @@
 - Bas-konuş kısayolu (Ctrl+Space)
 - Ses giriş / çıkış cihazı seçme, mikrofon ve hoparlör testi
 - Kulak sınavı: altı cümleni bütün canlı modellere dinletir, seni en iyi anlayana geçer — `hearing/test`
+- Hızlı cevap: sustuğun an cevaba başlar, yarım kalan cümlede bekler, senin duraklamana alışır
+- Bağlantı koparsa yarım kalan sözünü yenisine iletme
+- Kısık mikrofonu kendiliğinden yükseltme; mikrofonun nasıl geldiğini söyleme — `hearing/mic`
+- Özel adları öğretme (proje, yer, kişi): doğru anlar, doğru yazar — `hearing/word, hearing/words, hearing/forget_word`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
-- İnternetsiz konuşma tanıma (Whisper)
-- Ses motorları: Piper, Kokoro, ElevenLabs, sistem sesi
 - Yalnız iki ses: FRIDAY ve JARVIS
 - Sözü kesilince hemen kısılıp susma
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
@@ -44,6 +44,7 @@
 - Wi-Fi, güç, kapatma / yeniden başlatma — `pc_extra/wifi, pc_extra/power, windows_power/status`
 - Dikte: söylediğini imlecin olduğu programa yazma — `dictation/start, dictation/stop`
 - Toplantı notu: özet, karar, iş ve tarih; her madde sözüyle — `meeting_notes/start, meeting_notes/stop, meeting_notes/last, meeting_notes/add_tasks, meeting_notes/discard`
+- Eski toplantılarda arama: hangi gün, ne konuşulmuş — `meeting_notes/find`
 - MCP bağlantıları: başka programların araçları, ekranda onayla — `mcp_servers/add, mcp_servers/list, mcp_servers/call, mcp_servers/trust, mcp_servers/remove`
 - Pencere ve işlem listesi, pano — `pc_extra/windows, pc_extra/processes, pc_extra/clipboard`
 - Masaüstü düzenleme, duvar kâğıdı — `desktop_control/organize, desktop_control/wallpaper`
@@ -68,7 +69,10 @@
 - Öğrendiği iş tariflerini hatırlama
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
-- Skydive sınavı: on iki işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
+- Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
+- Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme
+- Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
+- Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
 - Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
 - Skydive: hız, kalıcı istekler, iki Esc ile durma, fareyi alınca bekleme — `skydive/speed, skydive/rule, skydive/forget_rule`
 
@@ -77,16 +81,19 @@
 - Sekme yönetimi — `browser_control/new_tab, browser_control/close_tab`
 - Web sayfasını okuma: Türkçe harfleri, tablosu, yazarı ve tarihiyle; menü, reklam ve yorumlar ayrılır, duyuru listesi eksiksiz
 - Web araması, haber, fiyat, karşılaştırma — `web_search/news, web_search/price, web_search/compare`
+- Sonuçların sayfalarını açıp okuma, araştırmada birkaç açıdan arama, söylenen adresi ya da siteyi okuma — `web_search/read`
 - Çok adımlı web ajanı — `web_agent/start`
 - Kullanıcının kendi Chrome'u (eklenti köprüsü) — `chrome_bridge/status`
 - Chrome köprüsü eşleştirmesi: iki yönlü doğrulama, sahte bağlantı reddi
 - YouTube'da arama ve oynatma — `youtube_video/play`
 - YouTube videosunu altyazısından özetleme — `youtube_video/summarize`
+- Videoda bir şeyin ne zaman anlatıldığını bulma; o saniyenin bağlantısıyla — `youtube_video/find`
 - Tarayıcı motoru
 
 ## G. Derin araştırma ve arka plan ajanları
 - Planlı, kaynaklı araştırma raporu — `web_search/research`
 - Sayfa takibi: değişince ya da fiyat düşünce haber verme — `page_watch/add, page_watch/check, page_watch/remove, page_watch/list`
+- İzlenen fiyatın geçmişi: ilk, en düşük, şimdi — `page_watch/list`
 - Kaynakça: DOI, ISBN ya da sayfadan APA 7 künye, metin içi gösterim, Word (bilgi uydurmaz) — `sources/add, sources/find, sources/list, sources/word, sources/remove`
 - Alıntıyı kaynağın gerçek metniyle doğrulama
 - Arka plan görevi: başlat, durum, yönlendir, bitir, iptal — `background_tasks/start, background_tasks/steer, background_tasks/finish, background_tasks/cancel`
@@ -94,19 +101,21 @@
 - Uzman ajanlar (araştırma, mimar, tanılama, haftalık plan, güç) — `background_tasks/agents`
 
 ## H. Hafıza ve kişisel asistan
-- Kalıcı hafızaya kaydetme / unutma — `save_memory`
+- Hafızaya yalnız sen isteyince kaydetme, isteyince unutma; konuşmaların saklanmaz — `save_memory`
 - Hafızada arama, geri çağırma — `recall_memory`
+- Hafızanın günlük yedeği: dünkü hâline dönme, yanlış düzeltmeyi geri alma, çelişenleri bulma, yanlış yazılan adı yine bulma — `memory_care/copies`
 - Türkçe soruyla İngilizce notu bulma; değişen bilginin eskisini tarihiyle bilme
-- Oturumlar arası özet ve devamlılık
-- Konuşma geçmişinde arama — `search_history`
+- Yarım kalan işleri yeniden açılınca hatırlama
 - Hafızanın Ayarlar'da görünmesi
 - Proje hafızası: kararlar, nedenleri, ölçüler, teslim — `project_memory/ask, project_memory/deadline`
 - İki kez düzeltilen şeyi kural olarak öğrenme — `learned_rules/list, learned_rules/forget`
 
 ## I. Görev, proje ve planlama
 - Yapılacaklar listesi — `todo_list/add, todo_list/done`
+- Yapılacağa gün ve önem: önemli ve günü yakın olan üstte (telefonda da) — `todo_list/mark`
 - Adı olan ayrı listeler (alışveriş, okul…): işlere karışmaz, telefonda da aynı — `todo_list/clear`
 - Teslim takvimi: kaç gün kaldı, geriye doğru plan, önceden uyarı (telefonda da) — `deadlines/add, deadlines/plan, deadlines/done`
+- Teslimi erteleme, öne alma, listeden çıkarma (telefonda da) — `deadlines/move, deadlines/remove`
 - Bir cihazda söylenen hepsinde geçerli: talimatların, kaydettiğin yerler, teslimler
 - Seni düşünme: saat, teslim, sıradaki iş ve son konuşma her oturuma gider
 - Ajanda: gün, hafta, erteleme — `background_tasks/agenda_day, background_tasks/agenda_reschedule`
@@ -118,24 +127,31 @@
 
 ## J. Hatırlatıcılar ve rutinler
 - Geri sayım ve kronometre: yeniden açılınca da sürer, süre dolunca çalar — `timers/start, timers/list, timers/cancel, timers/watch_start`
+- Sayacı duraklatma, sürdürme, uzatma; kronometrede tur — `timers/pause, timers/resume, timers/extend, timers/watch_lap`
 - Resmî tatil, bayram ve iş günü hesabı (Türkiye ve KKTC) — `calendar_days/when, calendar_days/list, calendar_days/count, calendar_days/add`
 - Önemli günler: doğum günü, yıldönümü; bir hafta, bir gün önce ve o gün — `special_days/add, special_days/list, special_days/remove`
 - Gider defteri: kategori, proje, aylık sınır, Excel (yalnız bu bilgisayarda) — `expenses/add, expenses/summary, expenses/list, expenses/remove, expenses/limit, expenses/excel`
+- Her ay gelen gideri (kira, abonelik) günü gelince kendisi yazma; geçen ayla karşılaştırma — `expenses/monthly`
 - Tekrar kartları: belgeden ya da konudan soru kartı, unutmadan önce yeniden sorma — `flashcards/make, flashcards/add, flashcards/review, flashcards/mark, flashcards/list, flashcards/remove`
+- Kartları sesli sorma: ekrana bakmadan çalışma — `flashcards/aloud`
 - Alışkanlık takibi: her gün ya da haftada kaç gün, üst üste sayısı — `habits/add, habits/done, habits/undo, habits/list, habits/remove`
+- Alışkanlığın son otuz günü ve en uzun serisi — `habits/list`
 - Tek seferlik hatırlatma — `reminder`
 - Hatırlatmaları listeleme, sözle her yerden iptal etme — `reminder/list, reminder/cancel`
+- Hatırlatmayı başka saate alma ya da erteleme; yenisi kurulmadan eskisi kalkmaz — `reminder/move`
 - Günlük / haftalık / aylık rutin, şimdi çalıştır — `routines/add, routines/run_now`
 - Başka aralıklarla tekrar: iki günde bir, iki haftada bir salı, ayın ilk pazartesisi, üç ayda bir, her yıl
 - Sessiz saatler — `routines/quiet_hours, quiet_mode/on`
 - Hava kalitesi, çöl tozu ve UV — `weather_report`
-- Sabah özeti, hava durumu, haber — `weather_report, day_report`
+- Hava saat saat ('yarın öğlen'); beton, boya, vinç ve çatı için uygun gün ve saatler — `weather_report`
+- Sabah özeti, hava durumu, haber — `weather_report, day_report, web_search`
 - Yokken olanlar raporu — `while_away/report`
 - Teslim yaklaşınca eksikleri kendiliğinden söyleme
 
 ## K. Dosya ve belge yönetimi
 - Dosyayı ve klasörü adıyla bulma; Masaüstü OneDrive'da olsa da
 - Dosya bul, oku, yaz, taşı, adlandır, kopyala — `file_controller/find, file_controller/move, file_controller/rename`
+- Zamanıyla dosya bulma: dün indirilen, son kaydedilen, bu hafta çalışılan — `file_controller/recent`
 - Geri dönüşüm kutusuna silme — `file_controller/delete`
 - Silinen dosyayı 'geri al' ile kutudan yerine getirme, yeniden açıldıktan sonra da
 - PDF: metin, özet, Word'e çevirme — `file_processor/to_word`
@@ -144,6 +160,7 @@
 - Word okuma ve düzenleme
 - Belge karşılaştırma: iki sürümde eklenen, çıkan, sözü ve rakamı değişen cümleler; Word'de kırmızı / mavi — `doc_compare/compare, doc_compare/word`
 - PDF birleştirme, sayfa ayırma, döndürme, resimden PDF, yükleme sınırına göre küçültme (asıl dosya değişmez) — `pdf_tools/merge, pdf_tools/extract, pdf_tools/drop, pdf_tools/rotate, pdf_tools/compress`
+- PDF'e sayfa numarası, filigran, kaşe ya da imza; parola koyma ve kaldırma; sayfaları resim ya da ayrı dosya yapma — `pdf_tools/number, pdf_tools/watermark, pdf_tools/stamp, pdf_tools/lock, pdf_tools/unlock, pdf_tools/pictures, pdf_tools/split`
 - Taranmış PDF okuma: internetsiz, Windows'un kendi yazı tanımasıyla
 - Dosya olarak saklanan e-posta (.eml, Outlook .msg): kimden, ne zaman, yazı, ekler; şüpheli yerini söyler, programı kaydetmez — `file_processor/extract`
 - Takvim dosyası: gelen daveti okuma; teslimleri, iş programını, tatilleri telefonun takvimine verme (hesap gerekmez) — `work_plan/calendar, deadlines/calendar`
@@ -151,6 +168,7 @@
 - Açamadığı dosyayı tanıma: Revit, SketchUp, ArchiCAD, DWG… sürümü, içindeki küçük resim ve gönderenden ne isteneceği; uydurmaz
 - Belgelerine sorma: içerikte arama, dosya adı ve sayfasıyla — `my_documents/search, my_documents/add_folder, my_documents/remove_folder, my_documents/status, my_documents/refresh`
 - Klasör yedeği: o günkü hâli, her gün kendiliğinden, geri okunup doğrulanır; geri getirme üstüne yazmaz — `folder_backup/now, folder_backup/daily, folder_backup/daily_off, folder_backup/list, folder_backup/restore`
+- Yedeğe göre klasörde ne değişti: değişen, yeni, silinen dosya — `folder_backup/changes`
 - Aynı dosyaları bulma (onayla geri dönüşüm kutusuna) ve toplu ad değiştirme (önce gösterir, geri alınır) — `file_tidy/find, file_tidy/clean, file_tidy/preview, file_tidy/rename`
 - Excel / CSV analiz, filtre, sıralama — `file_processor/analyze`
 - Arşivler: zip, tar, 7z, rar — Türkçe dosya adları, parola, kendi klasörüne; dışarı kaçmak isteyen açılmaz — `file_processor/extract`
@@ -171,6 +189,7 @@
 - WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet — `whatsapp_call/call, whatsapp_call/answer`
 - Telegram'da asistan gibi yazışma ve kim yazdı haber verme — `message_assistant/take_over, message_assistant/watch_on`
 - WhatsApp'ta kim yazdı haber verme — `whatsapp/watch_on`
+- Kim yazmış (sohbeti açmadan); bir sohbette ne konuşulduğunu anlatma (Telegram'da da) — `whatsapp/unread, whatsapp/catch_up, message_assistant/unread, message_assistant/catch_up`
 - WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda) — `whatsapp/sync_contacts, whatsapp/find`
 - Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
 - Birden çok hesapta doğru hesabı seçme — `apps/account`
@@ -181,10 +200,11 @@
 
 ## M. Akıllı ev
 - Home Assistant: ışık, priz, klima, perde, sahne — `smart_home/scene, smart_home/set`
+- Evden çıkarken ve yatarken kontrol: açık kalan, kilitsiz, cevap vermeyen — `smart_home/check`
 - Zamanlanmış cihaz işlemleri — `smart_home/timers, smart_home/cancel_timers`
 - WiZ ampuller — `wiz_light/discover`
 - WiZ ampule ad verme, renk, azar azar kısıp açma, geri alma — `wiz_light/name, wiz_light/color, wiz_light/dimmer`
-- Tuya / Smart Life
+- Ampulün kendi sahneleri: şömine, gün batımı, mum, parti — `wiz_light/scene`
 - Ev uyarıları — `home_alerts/on`
 - Cihaz hesabı
 
@@ -193,21 +213,17 @@
 - Cihazlar arası komut: kayıp yok, çift çalışma yok, 'aldı' yalnız kanıtla
 - Ortak hafıza cihazda şifrelenir (AES-256-GCM); yanlış anahtar veriyi silmez; kurtarma kodu — `friday_everywhere/encrypt`
 - Web sayfası: yalnız kendi betikleri çalışır; dışarıdan gelen ad ve mesaj betik çalıştıramaz
-- Telefon paneli: herkesi tek seferde çıkarma; açık bağlantı, TV ve karekod dahil — `friday_everywhere/revoke_panel`
 - Anahtar ve şifreler günlük, rapor, geçmiş ve alt programlara yazılmaz
-- Evdeki telefon paneli: bilgisayarın telefona verdiği sayfa; düğmeler, konuşma, pencereler
-- Evdeki telefonun bağlanabilmesi: Windows güvenlik duvarının kapattığı kapıyı (Windows hangi dilde olursa olsun) görme, izninle açma
 - FRIDAY Everywhere: QR ile cihaz bağlama, güncelleme — `friday_everywhere/setup, friday_everywhere/link`
 - Ortak beyin ve hafıza senkronu
 - Cihaza içerik / dosya gönderme — `send_to_device, file_to_device`
 - Panoyu cihazdan alma — `clipboard_bridge`
-- Uzaktan kontrol paneli
 
 ## O. Projeksiyon ve Android TV (HY320)
 - Ağda bulma, eşleştirme, uygulama açma, kumanda tuşları — `android_device`
 - Dokunma, kaydırma, yazı, ekran görüntüsü
 - Çok adımlı projeksiyon görevleri
-- TV ekranında video / görsel / yazı — `tv_screen/video, tv_screen/image, tv_screen/text`
+- TV ekranında video / görsel / yazı — `send_to_device/video, send_to_device/image, send_to_device/screen`
 - Alıcı uygulaması sürüm kontrolü
 
 ## P. Hologram ve 3D masa
@@ -215,23 +231,29 @@
 - Kameradaki nesneden 3D model — `holo_desk/scan3d`
 - OBJ aç / kaydet
 - El hareketleri (MediaPipe)
-- AR HUD kartları — `ar_hud/show`
 
 ## Q. Dünya ve harita
-- 2D / 3D harita, rota, katmanlar — `normal_map/open, normal_map/route`
+- Küre: hologram, uydu, sokak haritası; yer arama ve kayıtlı yerler — `normal_map/open, normal_map/place`
+- İki yer arasındaki yol: kaç km, kaç saat; araba, yürüyüş, bisiklet — `normal_map/route`
+- Yakındaki eczane, benzinci, nalbur, ATM… uzaklığı, saati, telefonuyla; arsanın rakımı ve eğim yönü — `normal_map/near, normal_map/ground`
+- Yolculuk planı: uğrak yerleri, kaçta çıkmalı, yakıt — `normal_map/route`
+- Depremler, uçaklar, yangın ve fırtınalar canlı — `normal_map/quakes, normal_map/planes, normal_map/events`
 
 ## R. Görsel üretme ve düzenleme
 - Sıfırdan resim, logo, düzenleme, indirme — `generate_image/new, generate_image/edit, generate_image/download`
+- Render ve fotoğraf rötuşu: ışık, renk, ufuk, kırpma, yazı; renderları tek paftaya dizme — `photo_touch/touch, photo_touch/sheet`
 - Gemini hesapları arasında geçiş (7 hesap) — `gemini_accounts/status`
 - Galeri ve görsel arama — `gallery/list, image_search`
-- Normal map üretme — `normal_map`
 
 ## S. Video ve medya
 - Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
+- Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare — `video_studio/slides`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
+- Videonun hızını değiştirme — `video_player/speed`
 
 ## T. Blender ile 3D
 - Yeni proje, düzenleme, betik, önizleme, render — `blender_studio/new, blender_studio/edit, blender_studio/render`
+- Gölge çalışması: istenen gün ve saatte, o şehrin güneşiyle, arsanın kuzeyine göre — `blender_studio/shadows`
 - Geri al / yinele, canlı Blender — `blender_studio/undo, blender_studio/redo`
 - Blender kılavuzunu öğrenme, öğrendiğini anlatma — `blender_studio/learn_all, blender_studio/lessons`
 - GLB dışa aktarma, animasyon — `blender_studio/glb, blender_studio/animation`
@@ -261,30 +283,39 @@
 - Gelen IFC modeli: ne var, ne eksik, iki sürümde ne değişti, Excel listesi — `ifc_model/report, ifc_model/excel, ifc_model/compare`
 - Gelen modelde duvar ve kapıların yangın dayanımı, dış / iç, taşıyıcı ve U değeri; tesisat, donatı ve profil sayısı — `ifc_model/report`
 - Rölöve: telefonda ölçü, laptopta metraj Excel'i, DXF ve plan tarifi — `survey/add, survey/list, survey/excel, survey/dxf, survey/brief, survey/remove`
+- Ölçülen mekânların boyası, zemin kaplaması ve süpürgeliği (telefonda da) — `survey/materials`
 - Şantiye defteri: telefonda not, laptopta Word raporu — `site_diary/add, site_diary/list, site_diary/report, site_diary/undo`
+- Şantiye raporunda her günün ölçülmüş havası — `site_diary/report`
 - İş programı: tatilleri atlayan günler, hangi gecikme bitişi kaydırır, Excel çubuk çizelgesi — `work_plan/make, work_plan/delay, work_plan/excel`
 - Güneş analizi: cephelerin güneş saati, gölge boyu — `site_tools/sun`
+- Engelli rampası, gereken otopark, duvarın U değeri ve yalıtım kalınlığı, çatı, gün ışığı, havuz (rampa telefonda da) — `site_tools/ramp, site_tools/parking, site_tools/insulation, site_tools/roof, site_tools/daylight, site_tools/pool`
 - Telefonda su terazisi
 - Kurallar, sürümler, kontrol — `architect/rules, architect/versions, architect/check`
+- Kapı-pencere listesi, mahal listesi ve ön metraj: çizimden sayılır, Excel'i formüllü — `architect/schedule`
 - Mimari eleştirmen: ışık, baş yüksekliği, sirkülasyon; bilerek yapılanı susturma — `architect/accept`
 - Çizdiğini istekle karşılaştırma, uymuyorsa düzeltme
 
 ## V. AutoCAD
 - Aç, 2D plan, 3D katı model, komut, geri al, kaydet — `autocad_live/open, autocad_live/plan2d, autocad_live/model3d, autocad_live/save`
+- Açık çizimde alan, boy ve blok sayımı: seçilen yer ya da bütün çizim — `autocad_live/measure`
+- Çizimi temizleme; ölçekli PDF basma — `autocad_live/clean, autocad_live/pdf`
 - AutoCAD programı
 
 ## W. Photoshop
 - Görsel gönder, düzenle, geri al, kaydet, kısayollar — `photoshop/edit, photoshop/undo, photoshop/save, photoshop/shortcuts`
+- Katmanı adıyla gizleme, gösterme, soldurma, adlandırma; belgeye dokunmadan web kopyası — `photoshop/layers, photoshop/copy`
 - Photoshop programı
 
 ## X. Yazılım geliştirme
 - Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak — `dev_agent/open`
 - Kod Ajanı: sesle iş verme, durum, durdurma, devam — `dev_agent/improve, dev_agent/build, dev_agent/status, dev_agent/stop, dev_agent/resume, dev_agent/run`
+- Kod Ajanı: neyi değiştirdiğini söyleme, son işini sesle geri alma — `dev_agent/changes, dev_agent/undo`
 - Kod Ajanı: resim ve dosya ekleme
 - Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
+- Siteyi yayına hazırlama: kopuk bağlantı, eksik resim, unutulmuş örnek bilgi; yüklenecek paket — `web_studio/check, web_studio/pack`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
 - Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)
 - Kod Ajanı: GitHub hesabı, depo açma, gönderme
@@ -297,11 +328,14 @@
 
 ## Z. Sistem izleme, sağlık ve güvenlik
 - CPU / RAM / GPU / disk / pil — `system_status, laptop_battery/status`
+- Diski neyin doldurduğu ve pilin ne kadar yıprandığı — `disk_cleanup/where, laptop_battery/health`
 - Ağ kontrolü, disk temizliği — `network_check, disk_cleanup/scan`
+- İnternet hızını ölçme (indirme, yükleme) ve Wi-Fi çekimi — `network_check`
 - Hata kaydı ve sistem denetimi — `self_check/full, native_diagnostics`
 - İmzalı güncelleme — `self_update/check`
 - Testler yeşil olmadan imza yok (Windows + güvenlik + bağımlılık kilidi)
 - Yarıda kesilen güncellemeyi kendiliğinden toparlama (düzenlediğin dosyaya dokunmaz)
+- Bozuk sürüm açılmazsa önceki sürüme kendiliğinden dönme; sesle önceki sürüme dönme, güncelleme geçmişi, güvenli açılış — `self_update/history`
 - Tam Yetki ve onay sistemi — `full_authority/status`
 - Okuduğu metnin isteğini senin isteğinden ayırma: sayfa ya da mail Tam Yetki'yi kullanamaz, kalıcı hafızaya talimat yazamaz (telefonda da); okunan adrese senin bilgini taşımadan önce sorma
 - Dışarıdan gelen her sözü işaretleme: belge, sayfa, haber, yazışma, toplantı dökümü, video başlığı, dosya adı… içine gizlenmiş emir senin emrin sayılmaz
@@ -311,19 +345,22 @@
 - Yapılamayan işe yeşil tik koymama, ondan yanlış ders çıkarmama
 - Ortak risk kararı: para, gizli bilgi, silme, gönderme, sistem (bütün ajanlar)
 - Bilgisayar güvenliği: virüs koruması, güvenlik duvarı, açılış programları, ağa açık programlar; sızmış parola sorgusu ve yeni parola (parola modele gitmez) — `pc_security/status, pc_security/password_check, pc_security/password_new`
+- Dosya ve bağlantı denetimi (açmadan, gitmeden); son bakıştan beri açılışa ya da ağa eklenen programlar — `pc_security/file_check, pc_security/link_check`
 - Acil dur: tek sözle her şeyi durdurma, sen açana dek hiçbir iş başlamaz — `job_control/hold`
 - Onay penceresi: geç gelen 'evet' iptal sanılmaz (bekliyor/onaylandı/reddedildi/süresi doldu)
 - Silme, gönderme ve ödev tesliminde önce tek cümleyle onay
 - Sistem uyarıları, ekran süresi — `system_alerts/status, screen_time/report`
+- Tek programın süresi, önceki haftayla karşılaştırma, günlük sınır (dolunca söyler, kapatmaz) — `screen_time/limit`
 
 ## AA. Medya ve eğlence
-- Satranç: oyna, ipucu, öğret — `chess/hint, chess/teach`
 - Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
+- Haftanın odak süresi, işlere göre — `focus_mode/stats`
 
 ## AB. Diğer araçlar
 - Uçuş arama — `flight_finder`
 - Döviz — `currency`
+- Gram altın, çeyrek, gümüş; bir kurun haftada, ayda, yılda ne kadar değiştiği — `currency`
 - Oyun güncelleme — `game_updater/update`
 - Wake-on-LAN — `wake_lan/wake`
 - Protokoller (kayıtlı komut zincirleri) — `protocol/run`
@@ -335,29 +372,30 @@
 - Konu takibi: istediğin konuda yeni haber çıkınca bir kez söyler — `manage_monitor`
 - Mola ve geç saat hatırlatması: bir kez, istersen kapalı — `care_notes/set`
 - İki ekrana pencere yerleştirme, oyun modu — `workspace_mode`
+- Pencereyi sola, sağa, öbür ekrana koyma; düzeni adıyla saklayıp geri getirme — `workspace_mode/place, workspace_mode/save, workspace_mode/restore`
 - Kendini toparlama: ölen mikrofon, takılan araç, yanlışından ders
 - Uyku: “uyu” deyince dinlemez, parmak şıklatınca uyanır (toplantıda iki kez); yanında yazı yazmak ve konuşmak uyandırmaz
 - Modelsiz de anlaşılan sözler: kapan, uyu, takibi kapat, aramaya bak
 - Şifre ve anahtar saklama, iki programın aynı anda yazması, yabancı araç dosyası
-- İsteğe bağlı ücretli modeller ve OpenAI sesi: anahtarsız ve izinsiz kapalı
-- Eski ses kayıtlarını temizleme
-- Sunucudaki ikinci FRIDAY ile eşleşme
+- Bilgisayarın bilgisi (işlemci, bellek) izinsiz modele gitmez
 - Bilgisayardaki tasarım programlarını tanıma
 
 ## AD. Telefon sayfası, pencereler ve ayarlar
 - Telefon sayfası: 40 aracın her biri, bilgisayara ve TV'ye giden komutlar
+- Telefonda da: saat saat hava, şantiye günleri, altın, kurun değişimi, yakındaki yerler, rampa
 - Sayfa her cihazda: telefon, tablet, TV, projeksiyon, saat
 - İnternet yokken telefon sayfası
 - Çekim zayıfken telefon sayfası birkaç saniyede açılır; yeni sürüm ancak tamamı gelince gösterilir
 - Cevap gelmeyen istekte telefonun beklemede kalmaması, bozuk ya da dolu depoyla da açılması
 - Kapalı telefona şifreli bildirim
 - Penceredeki bütün düğmeler ve sayfalar: açılır, hata vermez, kapanır
-- FRIDAY'in gösterebildiği her şey: metin, resim, harita, satranç, soru, inceleme, kamera, web
+- FRIDAY'in gösterebildiği her şey: metin, resim, harita, soru, inceleme, kamera, web
 - İş kartları: başladı, bitti, olmadı
 - Hologram yüz ve konuşan ağız
 - Üç çekirdek: Kor, Fırtına, Kristal; seçilenin rengi pencereye, holograma ve telefona geçer
 - Açılış: “FRIDAY açılıyor”; bir tıklama geçer, ayardan kapanır
 - Çizimler paneli: çizilen projeler, son sürümün paftaları, PDF ve AutoCAD dosyaları
+- Çizime ya da gösterilen resme tıklayınca bütün ekranda büyür; tekerlekle yaklaşır, oklarla sayfa değişir
 - Ayarlar → Paneller: açılabilen her şey tek listede
 - Sohbette yalnız insan dili (program satırı görünmez)
 - Ayarlar: her biri değişir, kalır, geri alınır

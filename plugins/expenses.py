@@ -5,17 +5,18 @@ PLUGIN = {
     "name": "expenses",
     "description": (
         "Kullanıcının gider defteri (yalnız bu bilgisayarda durur; ödeme YAPMAZ, bankaya bağlanmaz). '850 lira markete verdim', 'villa için 12.500 TL çelik aldım' → add (amount, what, category, project); "
-        "'bu ay ne harcadım', 'villaya ne kadar gitti' → summary; 'son giderler' → list; 'sonuncuyu sil' → remove; 'yemek için ayda 6000 sınır' → limit (amount 0 = kaldır); 'giderleri Excel yap' → excel. "
+        "'bu ay ne harcadım', 'villaya ne kadar gitti' → summary; 'son giderler' → list; 'sonuncuyu sil' → remove; 'yemek için ayda 6000 sınır' → limit (amount 0 = kaldır); 'kira her ayın 5'inde 15.000' → monthly (what, amount, day; kendisi yazar, amount 0 = bitti, boş = liste); 'giderleri Excel yap' → excel. "
         "Tutarı kullanıcı söylediyse yaz, tahmin etme; fişten okuduğun tutarı önce söyleyip onaylat. Kategori: Yemek, Market, Ulaşım, Fatura, Malzeme, İşçilik, Ofis, Sağlık, Eğlence, Diğer."
     ),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "add | summary | list | remove | limit | excel"},
+        "action": {"type": "STRING", "description": "add | summary | list | remove | limit | monthly | excel"},
         "amount": {"type": "STRING", "description": "Tutar: 850 ya da 1.250,50"},
         "currency": {"type": "STRING", "description": "TRY (varsayılan) | USD | EUR | GBP"},
         "what": {"type": "STRING", "description": "Ne için"},
         "category": {"type": "STRING", "description": "Kategori"},
         "project": {"type": "STRING", "description": "Hangi iş ya da proje (varsa)"},
         "date": {"type": "STRING", "description": "add: YYYY-AA-GG (boş: bugün)"},
+        "day": {"type": "INTEGER", "description": "monthly: ayın kaçında (boş: 1)"},
         "month": {"type": "STRING", "description": "summary / list / excel: YYYY-AA, YYYY ya da 'all' (boş: bu ay; proje verildiyse hepsi)"},
     }, "required": ["action"]},
 }
@@ -32,6 +33,29 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         action, today = p.get("action", "summary").lower(), date.today()
         action = {"total": "summary", "sum": "summary", "toplam": "summary", "delete": "remove"}.get(action, action)
         category, project = p.get("category", "").strip(), p.get("project", "").strip()
+        ex.settle(today)
+        if action == "monthly":
+            what = p.get("what", "") or category
+            if not what:
+                rows = ex.load()["monthly"]
+                return "\n".join(f"{m['what']}: her ayın {m['dom']}. günü {ex.tl(m['kurus'], m['currency'])} ({m['category']})" for m in rows) or "Her ay yazılan gider yok."
+            amount = ex.kurus(p.get("amount"))
+            if amount is None:
+                if p.get("amount", "") not in ("0", "0,0", "0.0"):
+                    return "Ayda ne kadar?"
+                return f"{what} artık her ay yazılmayacak; eskileri duruyor." if ex.set_monthly(what, None) else f"Her ay yazılan “{what}” yok."
+            try:
+                dom = int(float(p.get("day") or 1))
+            except ValueError:
+                dom = 0
+            if not 1 <= dom <= 31:
+                return "Ayın kaçında? 1 ile 31 arasında."
+            coin = ex.coin_of(p.get("amount", "")) or {"TL": "TRY"}.get(p.get("currency", "TRY").upper(), p.get("currency", "TRY").upper())
+            if coin not in ex.CURRENCIES:
+                return "TL, USD, EUR ya da GBP olmalı."
+            ex.set_monthly(what, amount, ex.category_of(what, category), project, dom, coin, today)
+            wrote = ex.settle(today)
+            return f"{what}: her ayın {dom}. günü {ex.tl(amount, coin)} deftere kendiliğinden yazılacak." + (" Bu ayınki yazıldı." if wrote else "")
         if action == "add":
             amount = ex.kurus(p.get("amount"))
             if amount is None:
@@ -61,7 +85,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             ex.set_limit(amount, category)
             return f"{category or 'Aylık toplam'} için sınır {'kalktı' if amount is None else 'ayda ' + ex.tl(amount)}."
         if action not in ("summary", "list", "remove", "excel"):
-            return "add, summary, list, remove, limit ya da excel."
+            return "add, summary, list, remove, limit, monthly ya da excel."
         month = p.get("month", "").lower()
         if month and month != "all" and not re.fullmatch(r"\d{4}(-\d{2})?", month):
             return "Ayı YYYY-AA olarak ver."
@@ -89,6 +113,8 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         jobs = {k: v for k, v in ex.totals(items, "project").items() if k[0] != "—"}
         if jobs and not project:
             lines += ["Projeler:"] + [f"  {n}: {ex.tl(v, c)}" for (n, c), v in sorted(jobs.items(), key=lambda t: -t[1])]
+        if month == today.isoformat()[:7]:
+            lines += [x for x in [ex.against_last_month(ex.pick(data["items"], category=category, project=project), today)] if x]
         if player is not None and hasattr(player, "show_content"):
             player.show_content("GİDERLER", "\n".join(lines))
         return "\n".join(lines)

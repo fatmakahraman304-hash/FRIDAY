@@ -42,6 +42,33 @@ def entries(memory: dict | None, project: str = "", since: str = "") -> list[dic
     return sorted(out, key=lambda e: e["when"])
 
 
+def weather_of(rows: list[dict], city: str) -> dict[str, str]:
+    """{day: "9–17°C, yağmurlu, 6 mm, rüzgâr 38 km/s"} for the days of the diary; {} when the place or the internet is missing. Measured days, not forecasts."""
+    from datetime import date
+    if not rows or not city:
+        return {}
+    try:
+        from urllib.parse import urlencode
+
+        from core import open_data as od
+        first, last, today = parse_day(rows[0]["when"][:10]), parse_day(rows[-1]["when"][:10]), date.today()
+        back = (today - first).days
+        spot = od.geocode(city) if 0 <= back <= 90 and last <= today else None
+        if not spot:
+            return {}
+        d = od._get("https://api.open-meteo.com/v1/forecast?" + urlencode({"latitude": spot["lat"], "longitude": spot["lon"], "timezone": "auto", "past_days": back, "forecast_days": 1,
+                                                                            "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_sum,wind_gusts_10m_max"})).get("daily") or {}
+        out = {}
+        for i, day in enumerate(d.get("time") or []):
+            low, high, code, mm, gust = (d[k][i] for k in ("temperature_2m_min", "temperature_2m_max", "weather_code", "precipitation_sum", "wind_gusts_10m_max"))
+            if low is not None and high is not None:
+                out[day] = f"{round(low)}–{round(high)}°C, {od.WMO.get(code, 'bilinmiyor')}" + (f", {mm:.1f} mm yağış".replace(".", ",") if mm else "") + (f", rüzgâr hamlesi {round(gust)} km/s" if gust and gust >= 40 else "")
+        return out
+    except Exception as exc:
+        print(f"[Şantiye] hava: {type(exc).__name__}")
+        return {}
+
+
 def as_text(rows: list[dict]) -> str:
     """The diary to read: a heading per day, a line per entry."""
     lines, day = [], ""
@@ -53,7 +80,7 @@ def as_text(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def write_report(rows: list[dict], folder: Path, project: str = "") -> Path:
+def write_report(rows: list[dict], folder: Path, project: str = "", weather: dict | None = None) -> Path:
     """A Word file: a table per day, problems and decisions gathered at the end."""
     from core.office_text import columns, printable, word
     rows, project = printable(rows), printable(project)
@@ -65,6 +92,8 @@ def write_report(rows: list[dict], folder: Path, project: str = "") -> Path:
     doc.add_paragraph(say_day(first) + (f" – {say_day(last)}" if last != first else "") + f" · {len(rows)} kayıt")
     for day in dict.fromkeys(r["when"][:10] for r in rows):
         doc.add_heading(say_day(parse_day(day)), 1)
+        if (weather or {}).get(day):
+            doc.add_paragraph("Hava: " + weather[day])
         table = doc.add_table(rows=1, cols=4, style="Table Grid")
         for cell, head in zip(table.rows[0].cells, ("Saat", "Tür", "Proje", "Not"), strict=True):
             cell.paragraphs[0].add_run(head).bold = True

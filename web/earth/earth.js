@@ -3,13 +3,14 @@
 (() => {
   const readout = document.getElementById("readout");
   const state = window.earthState = {ready:false, rendered:false, tiles:0, images:0, mode:"holo", error:""};
-  let viewer, mode = "holo", pending, desiredActive = true;
+  let viewer, layers, setMode, tint, mode = "holo", pending, desiredActive = true;
+  const waiting = [];                       // what was asked before the globe was ready
   function applyActivity() {
     const active = desiredActive && !document.hidden;
     state.active = active;
     if (viewer) { viewer.useDefaultRenderLoop = active; if (active) { viewer.resize(); viewer.scene.requestRender(); } }
   }
-  function fail(message) { state.error = message; readout.textContent = message + "\nÜstteki Normal harita düğmesini kullanabilirsiniz."; }
+  function fail(message) { state.error = message; readout.textContent = message + "\nÜstteki “Düz harita” düğmesi çalışır."; }
   window.fridayEarth = {
     goTo(point) {
       if (!point || ![point.lat,point.lon,point.height].every(Number.isFinite) || Math.abs(point.lat)>90 || Math.abs(point.lon)>180) return;
@@ -22,6 +23,17 @@
       applyActivity();
     },
     capture() { if(viewer){viewer.scene.requestRender();viewer.scene.render();return viewer.canvas.toDataURL("image/png");}return null; },
+    // Earthquakes, aircraft, events and routes: web/earth/layers.js draws them.
+    draw(what, ...args) {
+      if (!layers) { waiting.push([what, args]); return; }
+      if (what === "route" && args[0] && mode === "holo") setMode("street");
+      layers[what](...args);
+    },
+    light(on) { state.light = Boolean(on); if (viewer) { viewer.scene.globe.enableLighting = state.light; viewer.scene.requestRender(); } },
+    look(colours) {
+      for (const [name, value] of Object.entries(colours)) document.documentElement.style.setProperty("--" + name, value);
+      tint = colours.pri; if (viewer) viewer.scene.requestRender();
+    },
     refresh() { if(viewer)viewer.scene.requestRender(); },
     centre() {
       if (!viewer) return null;
@@ -29,7 +41,7 @@
       const point=viewer.camera.pickEllipsoid(pixel,scene.globe.ellipsoid);
       if (!point) return null;
       const c=Cesium.Cartographic.fromCartesian(point);
-      return {lat:Cesium.Math.toDegrees(c.latitude),lon:Cesium.Math.toDegrees(c.longitude)};
+      return {lat:Cesium.Math.toDegrees(c.latitude),lon:Cesium.Math.toDegrees(c.longitude),height:viewer.camera.positionCartographic.height};
     }
   };
   try {
@@ -46,16 +58,19 @@
     scene.globe.maximumScreenSpaceError=2;
     scene.globe.tileCacheSize=100;
     scene.globe.enableLighting=false;
-    scene.globe.baseColor=Cesium.Color.fromCssColorString("#063950");
-    scene.backgroundColor=Cesium.Color.fromCssColorString("#030915");
+    scene.globe.baseColor=Cesium.Color.fromCssColorString("#1b1f24");
+    scene.backgroundColor=Cesium.Color.fromCssColorString("#050409");
     scene.screenSpaceCameraController.minimumZoomDistance=120;
     scene.screenSpaceCameraController.maximumZoomDistance=42000000;
     scene.globe.showGroundAtmosphere=true;
-    // Screen-space cyan contours preserve the real projected geography.
+    // Screen-space contours in the core's colour preserve the real projected geography. The map under them is grey, so
+    // whatever has a strong colour of its own (an earthquake, an aircraft, a route) keeps it.
     // This stage is disabled for natural imagery and street labels.
     const hologram=scene.postProcessStages.add(new Cesium.PostProcessStage({
       name:"friday-holographic-contours",
+      uniforms:{tint:()=>Cesium.Color.fromCssColorString(tint||"#ffb254")},
       fragmentShader:`uniform sampler2D colorTexture;
+        uniform vec4 tint;
         in vec2 v_textureCoordinates;
         float lightAt(vec2 uv){return dot(texture(colorTexture,uv).rgb,vec3(.2126,.7152,.0722));}
         void main(){
@@ -65,13 +80,15 @@
           float dy=lightAt(uv+vec2(0.,px.y))-lightAt(uv-vec2(0.,px.y));
           float edge=clamp(length(vec2(dx,dy))*3.6,0.,1.);
           float body=smoothstep(.055,.60,light);
-          vec3 color=vec3(.008,.020,.043)+body*vec3(.006,.057,.13);
-          color+=edge*vec3(.025,.64,1.10);
-          out_FragColor=vec4(color,1.);
+          vec3 glow=tint.rgb*tint.rgb;
+          vec3 color=vec3(.020,.014,.024)+body*glow*.16+edge*glow*1.05;
+          vec3 raw=texture(colorTexture,uv).rgb;
+          float strong=max(raw.r,max(raw.g,raw.b))-min(raw.r,min(raw.g,raw.b));
+          out_FragColor=vec4(mix(color,raw,smoothstep(.42,.58,strong)),1.);
         }`
     }));
     let layer, generation = 0;
-    function setMode(next) {
+    setMode = next => {
       if (!["holo","natural","street"].includes(next)) return;
       const currentGeneration = ++generation;
       mode=state.mode=next;
@@ -104,7 +121,7 @@
       document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===next)));
       state.error="";
       scene.requestRender();
-    }
+    };
     document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
     document.getElementById("home").onclick=()=>viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(28,22,21000000),duration:1.2});
     document.getElementById("in").onclick=()=>{viewer.camera.zoomIn(viewer.camera.positionCartographic.height*.48);scene.requestRender();};
@@ -112,16 +129,24 @@
     document.getElementById("dimension").onclick=()=>{if(scene.mode===Cesium.SceneMode.SCENE3D) scene.morphTo2D(1);else scene.morphTo3D(1);};
     scene.globe.tileLoadProgressEvent.addEventListener(count=>{state.tiles=count;if(!count)scene.requestRender();});
     scene.postRender.addEventListener(()=>{state.rendered=true;state.frame=(state.frame||0)+1;state.sceneMode=scene.mode;state.height=viewer.camera.positionCartographic.height;
-      if(!state.error)readout.textContent=(mode==="natural"?"DOĞAL / UYDU":mode==="street"?"SOKAK HARİTASI":"HOLOGRAFİK DÜNYA")+" · "+(state.height/1000).toFixed(2)+" km";});
+      if(!state.error)tell();});
     scene.renderError.addEventListener(()=>fail("3D çizim durdu. Ekran kartı veya WebGL desteğini kontrol edin."));
     viewer.camera.changed.addEventListener(()=>{
-      const c=viewer.camera.positionCartographic;
-      if(!state.error)readout.textContent=`${mode==="natural"?"DOĞAL / UYDU":mode==="street"?"SOKAK HARİTASI":"HOLOGRAFİK DÜNYA"}\n${Cesium.Math.toDegrees(c.latitude).toFixed(4)}° · ${Cesium.Math.toDegrees(c.longitude).toFixed(4)}° · ${(c.height/1000).toFixed(2)} km`;
+      if(!state.error)tell();
     });
+    function tell(){
+      const c=viewer.camera.positionCartographic, km=c.height/1000;
+      const text=km>6000?"Sürükleyerek döndür, tekerlekle yaklaş, bir işarete tıkla":
+        `${Cesium.Math.toDegrees(c.latitude).toFixed(3)}°, ${Cesium.Math.toDegrees(c.longitude).toFixed(3)}°  ·  ${km<10?km.toFixed(1).replace(".",","):Math.round(km)} km yukarıdan`;
+      if(readout.textContent!==text)readout.textContent=text;
+    }
     viewer.camera.percentageChanged=.015;
     setMode("holo");
     viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(28,22,21000000)});
+    if (window.fridayLayers) layers = window.fridayLayers(viewer, state);
+    scene.globe.enableLighting = Boolean(state.light);
     state.ready=true;
+    waiting.splice(0).forEach(([what, args]) => window.fridayEarth.draw(what, ...args));
     window.fridayEarth.setActive(desiredActive);
     if(pending)window.fridayEarth.goTo(pending);
     document.addEventListener("visibilitychange",applyActivity);

@@ -69,7 +69,6 @@ class Offline(unittest.TestCase):
         self.assertNotIn("Navigation stuff", chunks[0]["text"])
 
     def test_turkish_request_finds_the_right_api_and_manual(self):
-        from core import gemini
         with patch.object(know, "keywords", return_value=["bevel", "modifier", "edges", "segments"]):
             block = know.prompt("kenarları pahla, 3 segment olsun")
         self.assertIn("bpy.ops.mesh.bevel(offset:FLOAT, segments:INT, affect:ENUM[VERTICES|EDGES])", block)
@@ -131,7 +130,6 @@ class RealBlender(unittest.TestCase):
         self.assertIn("Base Color:RGBA", principled["in"])
         bevel = next(t for t in api["types"] if t["id"] == "BevelModifier")
         self.assertIn("segments", [p["n"] for p in bevel["p"]])
-        from core import gemini
         with patch.object(know, "keywords", return_value=["bevel", "modifier", "segments"]):
             self.assertIn("BevelModifier", know.prompt("kenarları pahla"))
 
@@ -145,7 +143,6 @@ class RealBlender(unittest.TestCase):
             raise
         print("Manual:", got)
         self.assertGreater(got["sections"], 1000)
-        from core import gemini
         with patch.object(know, "keywords", return_value=["bevel", "modifier"]):
             found = know.search("pah modifier", 0, 3)["manual"]
         self.assertTrue(any("Bevel" in c["title"] for c in found), [c["title"] for c in found])

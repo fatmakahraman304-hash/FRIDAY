@@ -73,19 +73,8 @@ class SameCore(unittest.TestCase):
         self.assertGreater(apart(soft(laptop("kor", REST)), soft(got["buz"])), 3.0)
 
     def test_every_screen_feeds_it_the_laptops_load(self):
-        for page in ("web/app.js", "dashboard/static/app.html", "dashboard/static/tv.html"):
+        for page in ("web/app.js",):
             self.assertRegex((ROOT / page).read_text(encoding="utf-8"), r"core\.setLoad\(", page)
-        from unittest.mock import patch
-        with patch("core.sync_hub.health", return_value={"cpu": 41, "ram": 63, "disk": 90}):
-            from dashboard.server import DashboardServer
-            srv = DashboardServer.__new__(DashboardServer)
-            import types
-            srv._screen_ws, srv._state = {}, "IDLE"
-            srv._self_info = lambda: {"name": "Laptop"}
-            srv._discovery = types.SimpleNamespace(peers=lambda: [])
-            srv._screens = types.SimpleNamespace(listing=lambda _on: [])
-            me = srv.devices()["self"]
-        self.assertEqual((me["cpu"], me["ram"], "disk" in me), (41, 63, False))
 
     def test_same_numbers(self):
         """The proportions, the light, the skin and the places on the face's sheet are the laptop's."""
@@ -108,7 +97,6 @@ class SameCore(unittest.TestCase):
         for name in ("face.webp", "eye.webp"):
             art = (ROOT / "core/friday_face_art" / name).read_bytes()
             self.assertEqual(art, (ROOT / "web" / name).read_bytes(), name)
-            self.assertEqual(art, (ROOT / "dashboard/static" / name).read_bytes(), name)
 
 
 if __name__ == "__main__":

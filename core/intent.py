@@ -96,7 +96,6 @@ def _conditional(word: str) -> bool:
                 return True
     return False
 
-_SOFT = r"(?:sana|sene|sanaya|iver(?:sene)?|iver|uver(?:sene)?|iverin|in|un|yin|yun|iniz|unuz|yiniz|yunuz)"
 _ORDER_FORM = re.compile(r"^\w{2,}?(?:(?<=[a-z]{2})(?:sana|sene)|[iu]ver(?:sene|sen|in)?|(?:y?[ae]lim))$")
 _NEED = re.compile(r"\b(\w+m[ae]n(i|iz|izi)?|\w+m[ae]n[iu]) (lazim|gerek|gerekiyor|istiyorum|rica ediyorum|isterim)\b"
                    r"|\b(istiyorum|isterim|lazim|olsun|olmasin|kalsin|dursun|gitsin|yapilsin|acilsin|kapansin|baslasin)\b")
@@ -372,14 +371,14 @@ _LOOK_ACTIONS = {"status", "list", "inspect", "info", "get", "read", "search", "
 # "*": every step of that tool. tests/test_questions_answered.py asks them one by one.
 _LOOKS = {
     "web_search": "*", "day_report": "*", "site_tools": "*", "native_diagnostics": "*", "capacity_simulation": "*", "window_flash": "*", "plugin_review": "*", "normal_map": "*",
-    "control_center": "*", "expenses": {"summary"}, "project_memory": {"ask", "brief"}, "timers": {"watch"}, "meeting_notes": {"last"}, "doc_compare": {"compare"}, "ifc_model": {"compare"},
-    "file_controller": {"largest", "disk_usage"}, "disk_cleanup": {"scan"}, "youtube_video": {"summarize", "get_info", "trending"}, "pc_extra": {"windows", "processes", "clipboard", "wifi"},
-    "pc_security": {"password_check"}, "smart_home": {"timers"}, "deadlines": {"plan"}, "calendar_days": {"when", "count", "add"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts"},
+    "control_center": "*", "expenses": {"summary"}, "project_memory": {"ask", "brief"}, "timers": {"watch"}, "meeting_notes": {"last", "find"}, "doc_compare": {"compare"}, "ifc_model": {"compare"},
+    "file_controller": {"largest", "disk_usage", "recent"}, "disk_cleanup": {"scan", "where"}, "laptop_battery": {"health"}, "youtube_video": {"summarize", "find", "get_info", "trending"}, "pc_extra": {"windows", "processes", "clipboard", "wifi"},
+    "pc_security": {"password_check", "file_check", "link_check"}, "memory_care": {"copies", "recent", "doubles"}, "self_update": {"check", "history"}, "smart_home": {"timers", "check"}, "deadlines": {"plan"}, "calendar_days": {"when", "count", "add"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts", "unread", "catch_up"}, "message_assistant": {"unread", "catch_up"}, "autocad_live": {"measure"}, "web_studio": {"check"},
     "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
-    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "versions", "rules", "acad", "env"},
-    "dev_agent": {"status", "open"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief"}, "self_check": {"full"}, "chess": {"hint"},
-    "flashcards": {"review"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*", "core_modes": "*", "thinking_studio": {"resolve"},
+    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "schedule", "versions", "rules", "acad", "env"},
+    "model_check": {"status", "news"}, "hearing": {"status", "mic", "words"}, "dev_agent": {"status", "open", "changes"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief", "materials"}, "folder_backup": {"changes"}, "focus_mode": {"stats"}, "blender_studio": {"shadows"}, "self_check": {"full"},
+    "flashcards": {"review", "aloud"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
 }
 _LOOK_OPS = {"", "list", "top", "read", "status"}
 _APP_LOOKS = re.compile(r"(?:^|_)(FETCH|GET|LIST|SEARCH|FIND|READ|QUERY|LOOKUP)(?:_|$)")
