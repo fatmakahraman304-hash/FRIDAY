@@ -59,7 +59,7 @@ class Collector(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         from gui import collector
-        app = QApplication.instance() or QApplication(["x"])
+        app = Collector.app = QApplication.instance() or QApplication(["x"])      # held: nobody else does
         self.addCleanup(collector.stop)
         collector.start(app)
         self.assertFalse(gc.isenabled())
