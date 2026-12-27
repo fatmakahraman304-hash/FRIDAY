@@ -165,7 +165,7 @@ def ladder(tier: str, written: tuple) -> tuple:
     with _lock:
         names = set(_known["names"])
     row = [m for m in written if m == gemini.LIVE or not names or m in names] or list(written)
-    fresh = sorted((n for n in names if _FLASH.match(n) and n not in written), key=lambda n: -float(_FLASH.match(n)[1]))
+    fresh = sorted((n for n in names if _FLASH.match(n) and n not in written), key=lambda n: (-float(_FLASH.match(n)[1]), bool(_FLASH.match(n)[2]), n))
     row += [n for n in fresh if tier != gemini.SEARCH or not _FLASH.match(n)[2]]
     best = _order().get("fast" if tier == gemini.FAST else "smart") if tier in (gemini.FAST, gemini.SMART) else None
     if best:

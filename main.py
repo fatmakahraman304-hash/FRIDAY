@@ -4170,7 +4170,6 @@ class FridayLive:
 
     # ── main loop ───────────────────────────────────────────────────────────
 
-    @asynccontextmanager
     async def _wait_for_line(self, seconds: float) -> None:
         """Up to `seconds`, but no longer than the internet is away: when it is back, nobody waits for a long pause to end."""
         end = time.monotonic() + seconds
@@ -4183,6 +4182,7 @@ class FridayLive:
             except (OSError, TimeoutError):
                 await asyncio.sleep(min(1.5, max(0.0, end - time.monotonic())))
 
+    @asynccontextmanager
     async def _open_session(self, live_model: str, config):
         """The Gemini Live conversation; the client is built anew on every reconnect."""
         client = genai.Client(
