@@ -146,51 +146,80 @@ def _get_ddgs():
         return DDGS
 
 
-ALT_BACKENDS = "bing, brave, mojeek, yahoo"     # ddgs' other engines, when its first choice says "rate limit"
+# Asked at the same moment, each on its own; the first proper answer wins. ddgs' own "auto" waits for whichever engine it
+# drew, and measured on 27.12.2026 that was 8.6 s for what one of these gives in 0.4 s: one engine that hangs held every search.
+FIRST_ENGINES = ("yahoo", "duckduckgo", "brave", "startpage")
+LAST_ENGINES = ("auto", "mojeek")
+ENOUGH, GRACE_S = 4, 0.5                         # so many real links end the race; how long the others may still add theirs
+_resting: dict[str, float] = {}                   # engine -> when it is asked again
 
 
 SPAN = {"day": "d", "week": "w", "month": "m", "year": "y"}
-_limited_until = 0.0                              # the first choice said "too many": the others are asked at once for a while
+
+
+def _engine(name: str, query: str, most: int, want: dict) -> list[dict]:
+    """One engine's answer; links that lead nowhere outside it are left out."""
+    DDGS = _get_ddgs()
+    try:
+        asker = DDGS(timeout=6)
+    except TypeError:
+        asker = DDGS()
+    with asker as ddgs:
+        try:
+            rows = ddgs.text(query, max_results=most, backend=name, **want)
+        except TypeError:                                 # an older package knows neither engines nor places
+            rows = ddgs.text(query, max_results=most)
+    return [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("href", ""), "date": r.get("date", "")}
+            for r in rows or [] if str(r.get("href") or "").startswith(("http://", "https://"))]
+
+
+def _race(names, query: str, most: int, want: dict, seconds: float) -> list[list[dict]]:
+    """The answers there are when the first good one has come (and a moment later), in the order they came."""
+    import queue
+    box: queue.Queue = queue.Queue()
+
+    def ask(name):
+        try:
+            box.put((name, _engine(name, query, most, want), ""))
+        except Exception as e:
+            box.put((name, [], f"{type(e).__name__}: {str(e)[:100]}"))
+    for name in names:
+        threading.Thread(target=ask, args=(name,), daemon=True, name=f"friday-ara-{name}").start()
+    got, left, end = [], set(names), time.monotonic() + seconds
+    while left and (wait := end - time.monotonic()) > 0:
+        try:
+            name, rows, why = box.get(timeout=wait)
+        except queue.Empty:
+            break
+        left.discard(name)
+        if rows:
+            _resting.pop(name, None)
+            got.append(rows)
+            if len(rows) >= ENOUGH:
+                end = min(end, time.monotonic() + GRACE_S)
+        else:
+            if why and "No results" not in why:
+                print(f"[WebSearch] {name}: {why}")
+            _resting[name] = time.monotonic() + (300 if re.search(r"(?i)rate ?limit|\\b(?:202|403|429)\\b", why) else 60)
+    if not got:                                           # hung engines rest too; after a good answer nobody knows whether the others were slow or a moment late
+        for name in left:
+            _resting[name] = time.monotonic() + 120
+    return got
 
 
 def _ddg_search(query: str, max_results: int = 6, recent: str = "") -> list[dict]:
     """Pages from the search engines: Turkey's for a Turkish question, and only new ones when `recent` (day | week | month | year) says so."""
-    global _limited_until
     key = ("text", query, max_results, recent)
     kept = web_find.kept(key)
     if kept is not None:
         return [dict(r) for r in kept]
-    results = []
-    want = {"region": "tr-tr" if web_find.turkish(query) else "wt-wt", **({"timelimit": SPAN[recent]} if recent in SPAN else {})}
-    order = ("auto", ALT_BACKENDS) if time.monotonic() >= _limited_until else (ALT_BACKENDS, "auto")
-    for attempt, backend in enumerate(order):
-        try:
-            DDGS = _get_ddgs()
-            with DDGS() as ddgs:
-                try:
-                    rows = ddgs.text(query, max_results=max_results, backend=backend, **want)
-                except TypeError:                         # an older package knows neither engines nor places
-                    try:
-                        rows = ddgs.text(query, max_results=max_results, backend=backend)
-                    except TypeError:
-                        if attempt:
-                            break
-                        rows = ddgs.text(query, max_results=max_results)
-                for r in rows or []:
-                    results.append({
-                        "title":   r.get("title",  ""),
-                        "snippet": r.get("body",   ""),
-                        "url":     r.get("href",   ""),
-                        "date":    r.get("date",   ""),
-                    })
-        except Exception as e:
-            print(f"[WebSearch] ⚠️ DDG text() failed ({backend}): {e}")
-            if backend == "auto" and re.search(r"(?i)rate ?limit|\b(?:202|403|429)\b", str(e)):
-                _limited_until = time.monotonic() + 120
-        if results:
-            break
-        if not attempt:
-            time.sleep(0.4)
+    want = {"region": "tr-tr" if web_find.turkish(query) else "us-en", **({"timelimit": SPAN[recent]} if recent in SPAN else {})}
+    now = time.monotonic()
+    first = [n for n in FIRST_ENGINES if _resting.get(n, 0) <= now]
+    got = _race(first, query, max_results, want, 5.0) if first else []
+    if not got:
+        got = _race((*LAST_ENGINES, *(n for n in FIRST_ENGINES if n not in first)), query, max_results, want, 10.0)
+    results = web_find.merge(got, query, max_results)
     if results:
         web_find.keep(key, [dict(r) for r in results])
     return results
@@ -255,7 +284,7 @@ def _ddg_news(query: str, max_results: int = 8, recent: str = "") -> list[dict]:
 
     def engine():
         DDGS = _get_ddgs()
-        want = {"region": "tr-tr" if web_find.turkish(query) else "wt-wt", **({"timelimit": SPAN[recent]} if recent in ("day", "week", "month") else {})}
+        want = {"region": "tr-tr" if web_find.turkish(query) else "us-en", **({"timelimit": SPAN[recent]} if recent in ("day", "week", "month") else {})}
         with DDGS() as ddgs:
             try:
                 rows = ddgs.news(query, max_results=max_results, **want)

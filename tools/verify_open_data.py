@@ -25,7 +25,7 @@ def main() -> int:
         "arama": (lambda: web_search._search("KKTC imar yönetmeliği merdiven genişliği")[:900], "From the page itself"),
         "haber": (lambda: web_search._news("Kıbrıs", "week")[:500], "Published:"),
         "haber akışı": (lambda: str(web_search._feed_news("Gazimağusa", 3)), "source"),
-        "fiyat": (lambda: web_search._price("gazbeton 20 cm")[:900], "Prices shown there"),
+        "fiyat": (lambda: web_search._price("gazbeton 20 cm"), "Prices shown there"),
         "sayfa": (lambda: web_search._page("https://tr.wikipedia.org/wiki/Betonarme", "donatı")[:400], "Betonarme"),
         "hız": (lambda: network_check.speed_line(network_check._rate("down", 3), network_check._rate("up", 3)), "yükleme"),
     }

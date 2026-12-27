@@ -15,6 +15,7 @@ PAGE = ("Yönetmelik hakkında genel bilgiler burada yer alır ve uzun uzun anla
 class Finding(unittest.TestCase):
     def setUp(self):
         wf.forget()
+        ws._resting.clear()
 
     def test_the_passage_that_answers_is_taken_out_of_the_page(self):
         said = wf.passages(PAGE, "merdivenin genişliği en az kaç cm", 250)
@@ -23,8 +24,8 @@ class Finding(unittest.TestCase):
         self.assertEqual(wf.passages("Kısa bir sayfa.", "deprem", 300), "Kısa bir sayfa.")
 
     def test_the_same_page_once_and_the_official_one_first(self):
-        a = [{"title": "Forum", "url": "https://forum.test/1?utm_source=x", "snippet": "merdiven genişliği"}, {"title": "Yönetmelik", "url": "https://www.mevzuat.gov.tr/a/", "snippet": "merdiven genişliği"}]
-        b = [{"title": "Forum aynı", "url": "https://www.forum.test/1", "snippet": "merdiven genişliği nedir uzun"}, {"title": "Pin", "url": "https://tr.pinterest.com/x", "snippet": "merdiven genişliği"},
+        a = [{"title": "Forum", "url": "https://forum.test/1?utm_source=x", "snippet": "genişlik sorusu"}, {"title": "Yönetmelik", "url": "https://www.mevzuat.gov.tr/a/", "snippet": "merdiven genişliği"}]
+        b = [{"title": "Forum aynı", "url": "https://www.forum.test/1", "snippet": "genişlik sorusu nedir uzun"}, {"title": "Pin", "url": "https://tr.pinterest.com/x", "snippet": "merdiven genişliği"},
              {"title": "Yönetmelik", "url": "https://mevzuat.gov.tr/a", "snippet": "x"}, {"title": "kötü", "url": "javascript:alert(1)"}]
         got = wf.merge([a, b], "merdiven genişliği", 5)
         self.assertEqual([wf.host_of(r["url"]) for r in got], ["mevzuat.gov.tr", "forum.test", "tr.pinterest.com"])
@@ -64,12 +65,13 @@ class Finding(unittest.TestCase):
 
             def text(self, query, **k):
                 asked.append(k)
-                return [{"title": "x", "body": "y", "href": "https://x.test/"}]
+                return [{"title": f"{query} {i}", "body": "y", "href": f"https://{i}.test/"} for i in range(5)]
         with patch.object(ws, "_get_ddgs", return_value=DDGS):
             ws._ddg_search("emsal nedir", 5, "month")
             ws._ddg_search("emsal nedir", 5, "month")
             ws._ddg_search("steel beam span", 5)
-        self.assertEqual([(k["region"], k.get("timelimit")) for k in asked], [("tr-tr", "m"), ("wt-wt", None)])
+        self.assertEqual({(k["region"], k.get("timelimit")) for k in asked}, {("tr-tr", "m"), ("us-en", None)})
+        self.assertEqual(len(asked), 2 * len(ws.FIRST_ENGINES))
 
     def test_todays_news_leaves_the_old_ones_out(self):
         now = datetime.now(timezone.utc)

@@ -185,13 +185,20 @@ def amount(text: str) -> float:
     return float(re.sub(r"[.,]", "", s))
 
 
+_RANGE = re.compile(r"(?<![\w.,])(\d[\d.,]*)\s?[-–—]\s?(\d[\d.,]*)\s?(₺|TL|€|EUR|\$|USD|£|GBP|STG)(?!\w)", re.I)
+
+
 def prices(row: dict, most: int = 4) -> list[str]:
     """The prices a source shows, as they stand there: ["12.450 TL", …]. Not instalments, not what is won or shipped for."""
     out = []
     for text in (row.get("title"), row.get("snippet"), row.get("said")):
         text = str(text or "")
-        for m in _MONEY.finditer(text):
-            around = fold(text[max(0, m.start() - 13):m.end() + 9])
+        for m in _RANGE.finditer(text):
+            said = f"{m[1]}–{m[2]} {_SIGN.get(m[3].lower(), m[3])}"
+            if amount(m[1]) < amount(m[2]) and said not in out:
+                out.append(said)
+        for m in _MONEY.finditer(_RANGE.sub(" ", text)):
+            around = fold(m.string[max(0, m.start() - 13):m.end() + 9])
             if re.search(r"kargo|taksit|kupon|indirim kodu|kazan|puan|shipping|/ ?ay\b|aylik|ustu|uzeri", around):
                 continue
             number, sign = m["x"] or m["y"], _SIGN.get((m["a"] or m["b"]).lower(), m["a"] or m["b"])

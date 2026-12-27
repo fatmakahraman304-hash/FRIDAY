@@ -112,7 +112,7 @@ def _search(_tmp):
         price = use("web_search", {"query": "gazbeton", "mode": "price"})
         both = use("web_search", {"items": ["Taş yünü", "EPS"], "aspect": "yangın", "mode": "compare"})
     need("https://kaynak.test/1" in plain, "kaynak adresi yok")
-    need("deprem yönetmeliği" in news and "price" in " ".join(asked) and "gazbeton" in price, "haber / fiyat araması yapılmadı")
+    need("deprem yönetmeliği" in news and "gazbeton fiyat" in " ".join(asked) and "gazbeton" in price, "haber / fiyat araması yapılmadı")
     need("▸ Taş yünü" in both and "▸ EPS" in both, "karşılaştırma iki seçeneği içermiyor")
     with patch.object(ws, "_ddg_search", lambda *_a, **_k: []), patch.object(ws, "_wiki_search", lambda *_a, **_k: []), \
             patch.object(ws, "_gemini_search", lambda *_a: ""):

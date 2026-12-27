@@ -1,6 +1,8 @@
 """The audit of 21.12.2026 23:15: 'Web araması yapılamadı' — DuckDuckGo and Gemini's Google search were both
 limited at once. Now ddgs' other engines are tried, and Wikipedia's own search (no key, no quota) is the last
 source — still real pages with links, never a guess."""
+import threading
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -8,25 +10,55 @@ from actions import web_search as ws
 
 
 class Fallback(unittest.TestCase):
-    def test_other_engines_are_tried_when_the_first_is_limited(self):
-        calls = []
+    def setUp(self):
+        ws.web_find.forget()
+        ws._resting.clear()
 
+    @staticmethod
+    def engines(answers):
         class DDGS:
+            def __init__(self, timeout=0):
+                pass
+
             def __enter__(self):
                 return self
 
             def __exit__(self, *a):
                 return False
 
-            def text(self, query, max_results=6, backend="auto"):
-                calls.append(backend)
-                if backend == "auto":
-                    raise RuntimeError("202 Ratelimit")
-                return [{"title": "Ankara", "body": "nüfus", "href": "https://example.org/ankara"}]
-        with patch.object(ws, "_get_ddgs", return_value=DDGS), patch.object(ws.time, "sleep"):
+            def text(self, query, max_results=6, backend="auto", region="", timelimit=None):
+                return answers(backend)
+        return patch.object(ws, "_get_ddgs", return_value=DDGS)
+
+    def test_other_engines_are_tried_when_the_first_are_limited(self):
+        calls = []
+
+        def answers(name):
+            calls.append(name)
+            if name in ws.FIRST_ENGINES:
+                raise RuntimeError("202 Ratelimit")
+            return [{"title": "Ankara", "body": "nüfus", "href": "https://example.org/ankara"}]
+        with self.engines(answers):
             got = ws._ddg_search("Ankara nüfusu")
-        self.assertEqual(calls, ["auto", ws.ALT_BACKENDS])
+            ws._ddg_search("Ankara tarihi")
         self.assertEqual(got[0]["url"], "https://example.org/ankara")
+        self.assertEqual({n: calls.count(n) for n in ("yahoo", "auto")}, {"yahoo": 2, "auto": 2})       # rested: only asked again with the last ones
+
+    def test_an_engine_that_hangs_holds_nobody_up(self):
+        gone = threading.Event()
+
+        def answers(name):
+            if name == "duckduckgo":
+                gone.wait(20)
+            if name == "brave":
+                return [{"title": "x", "body": "", "href": "/go/v1/AbC"}] * 8          # its own links, of no use outside
+            return [{"title": f"{name} {i}", "body": "", "href": f"https://{i}.test/{name}"} for i in range(5)]
+        begin = time.monotonic()
+        with self.engines(answers):
+            got = ws._ddg_search("çelik kiriş", 8)
+        gone.set()
+        self.assertLess(time.monotonic() - begin, 2)
+        self.assertTrue(got and all(r["url"].startswith("https://") for r in got))
 
     def test_wikipedia_answers_when_every_search_engine_is_down(self):
         resp = MagicMock()
