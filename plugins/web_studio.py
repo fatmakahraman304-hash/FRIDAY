@@ -27,7 +27,8 @@ PLUGIN = {
         "user's words plus any details (business, style, sections, colours); 'edit' with prompt = "
         "the change ('başlığı büyüt', 'iletişim bölümü ekle', 'daha koyu yap') changes the site on "
         "screen (or the named one); 'undo' goes back one version; 'show' opens a site again; 'list' "
-        "lists the user's sites; 'folder' opens the site's folder; 'status' says how the job is "
+        "lists the user's sites; 'check' looks the site over before it is published (dead links, missing pictures, sample phone numbers); 'pack' makes the .zip a hosting company asks for ('siteyi yayına hazırla'); "
+        "'folder' opens the site's folder; 'status' says how the job is "
         "going. images=false skips the hero picture. The work takes a minute or two and the result "
         "opens by itself — tell the user it is being designed, don't wait."
     ),
@@ -35,7 +36,7 @@ PLUGIN = {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "description": "create | edit | undo | show | other (the second Arena design) | list | folder | status"},
+                       "description": "create | edit | undo | show | other (the second Arena design) | list | check | pack | folder | status"},
             "prompt": {"type": "STRING", "description": "create: what to design; edit: the change"},
             "site": {"type": "STRING", "description": "optional: which site (its name); empty = the last one"},
             "images": {"type": "BOOLEAN", "description": "create: make a hero picture (default true; sites only)"},
@@ -195,6 +196,19 @@ def run(parameters: dict, player=None, session_memory=None, speak=None) -> str:
             _job["dir"] = str(d)
             _show(player, ws.url_for(d), d.name, "Oyunlar" in str(d))
             return f"{d.name} ekranda."
+        if action in ("check", "pack"):
+            if ws.arena_info(d).get("previews"):
+                return f"{d.name} Arena'nın kendi sayfasında duruyor; dosyaları bu bilgisayarda değil. 'Gemini ile yap' dersen dosyaları burada olan bir site yaparım."
+            got = ws.publish_check(d)
+            size = f"{got['bytes'] / 1048576:.1f} MB" if got["bytes"] >= 1048576 else f"{got['bytes'] / 1024:.0f} KB"
+            lines = ([f"Yayından önce düzeltilmeli: {'; '.join(got['wrong'])}."] if got["wrong"] else []) + ([f"İyileştirilebilir: {'; '.join(got['better'])}."] if got["better"] else [])
+            said = "\n".join(lines) or "Kopuk bağlantı, eksik resim ya da unutulmuş örnek bilgi yok."
+            if player and hasattr(player, "show_content"):
+                player.show_content(f"SİTE KONTROLÜ · {d.name}", said)
+            if action == "check":
+                return f"{d.name} ({size}):\n{said}"
+            out = ws.pack(d)
+            return f"{d.name} yüklemeye hazır ({size}). Dosya: {out}\n{said}\nHiçbir yere yüklemedim; barındırma panelinde bu .zip açılınca index.html en üstte durur."
         if action == "folder":
             import webbrowser
             webbrowser.open(d.as_uri())

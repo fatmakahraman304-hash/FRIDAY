@@ -754,6 +754,7 @@ class Session:
         self.tool_names, self.tool_lines = _tool_lines(tools() if callable(tools) else tools) if run_tool else ((), "")
         self.read_text, self.writer = read_text or cards.read, writer or cards.write
         self.make_picture, self.front_title = make_picture or _make_picture, front_title or _front_title
+        self.cards_past: list = []                       # the cards before it, newest last
         self.card: dict | None = None                    # the open card: {"ask", "text"}
         self.results: list[str] = []                     # what the tools of this job gave
         self.on_close = on_close or (lambda: None)
@@ -856,6 +857,10 @@ class Session:
             self.show(f"card_{about}", {})
             self.card = None if about == "close" else self.card
             self._status("listening", "Tamam" if about == "close" else "Panoya kopyaladım")
+        elif about == "save":
+            self.save_card()
+        elif about == "back":
+            self.card_back()
         elif about == "put":
             self.put_card()
         elif what == "close":
@@ -878,6 +883,30 @@ class Session:
         """The card's words into the program in front, where the cursor stands."""
         if self.card:
             self.jobs.put(("put", ""))
+
+    def save_card(self) -> None:
+        """The card as a Word file in the user's documents."""
+        card = dict(self.card or {})
+        if not card.get("text"):
+            self._status("listening", "Kart daha yazılıyor; bitince söyle")
+            return
+        try:
+            path = cards.save(card["ask"], card["text"])
+        except Exception as exc:                          # noqa: BLE001 - a full disk must not end the session
+            _swallowed(exc)
+            self._status("listening", "Kaydedemedim")
+            return
+        self._status("listening", f"Kaydettim: Belgeler / FRIDAY / Skydive / {path.name}")
+        self.log(f"SYS: 🪂 Skydive — kart kaydedildi: {path}")
+
+    def card_back(self) -> None:
+        """The card before this one."""
+        if self.busy or not self.cards_past:
+            self._status("listening", "Önce işim bitsin" if self.busy else "Bundan önceki kart yok")
+            return
+        self.card = self.cards_past.pop()
+        self.show("card", {"title": cards.title(plain(self.card["ask"])), "text": self.card["text"], "busy": False})
+        self._status("listening", "Önceki kart")
 
     def card_gone(self) -> None:
         self.card = None
@@ -1125,6 +1154,8 @@ class Session:
             self.card = before
             self.show("card", {"text": "Şu an yazamadım; model cevap vermedi. Birazdan yeniden söyle.", "busy": False})
             return self._finish("fail", "Şu an yazamadım; model cevap vermedi.")
+        if before and before.get("text"):
+            self.cards_past = (self.cards_past + [before])[-10:]
         self.card = {"ask": ask, "text": out}
         self.show("card", {"text": out, "busy": False})
         self._status("listening", "Karta yazdım")

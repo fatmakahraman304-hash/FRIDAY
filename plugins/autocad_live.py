@@ -13,6 +13,9 @@ Through AutoCAD's own automation interface (COM) on Windows:
                al": FRIDAY writes the AutoCAD commands / AutoLISP, runs them in
                the active drawing between UNDO marks, and reports what really
                changed (objects before and after)
+    measure    areas, lengths and blocks of the selection or the whole drawing
+    clean      purge and audit
+    pdf        plot to PDF, to scale or fitted
     undo       undo FRIDAY's last command group
     save       save the drawing as DWG (path optional)
 
@@ -34,11 +37,16 @@ PLUGIN = {
         "projenin planlarını, kesitlerini, görünüşlerini AutoCAD nesneleri olarak çiz), model3d (binayı AutoCAD'de gerçek "
         "3B katı modelle kur: duvarlar boşluklarıyla, döşemeler, balkonlar, çatı), command (kullanıcının AutoCAD isteği: "
         "'10 m'lik duvar çiz', 'şu katmanı kapat', 'ölçüleri büyüt' — FRIDAY komutları/AutoLISP'i yazar ve açık çizimde "
-        "çalıştırır), undo (FRIDAY'ın son işlemini geri al), save (DWG kaydet). request alanına isteği eksiksiz yaz."),
+        "çalıştırır), measure ('seçtiğim yer kaç metrekare', 'duvarların boyu', 'kaç kapı bloğu var': seçili nesneler, yoksa bütün çizim), clean (kullanılmayan katman ve blokları atar, "
+        "bozukları onarır), pdf ('A3\'e 1/100 PDF bas': paper, scale), undo (FRIDAY'ın son işlemini geri al), save (DWG kaydet). request alanına isteği eksiksiz yaz."),
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "description": "status | open | plan2d | model3d | command | undo | save"},
+        "action": {"type": "STRING", "description": "status | open | plan2d | model3d | command | measure | clean | pdf | undo | save"},
         "request": {"type": "STRING", "description": "command: the user's AutoCAD request, complete, in their words"},
-        "path": {"type": "STRING", "description": "open/save: a .dwg/.dxf path (optional)"},
+        "path": {"type": "STRING", "description": "open/save/pdf: the file (optional)"},
+        "layer": {"type": "STRING", "description": "measure: only this layer (optional)"},
+        "unit": {"type": "STRING", "description": "measure/pdf: mm | cm | m, only when the user says the drawing's unit"},
+        "paper": {"type": "STRING", "description": "pdf: A4 | A3 | A2 | A1 | A0 (default A3)"},
+        "scale": {"type": "STRING", "description": "pdf: 1/50, 1/100 …; empty = fitted to the paper"},
     }, "required": ["action"]},
 }
 
@@ -352,6 +360,177 @@ def command(request: str) -> str:
             f"Komutlar: {' | '.join(plan['lines'][:8])}{' …' if len(plan['lines']) > 8 else ''}")
 
 
+# ── what the open drawing holds ──────────────────────────────────────────────
+METRES = {"mm": 0.001, "cm": 0.01, "m": 1.0}
+MEASURE_S = 40
+
+
+def _unit(doc, said: str = "") -> tuple[str, str]:
+    """(mm | cm | m, a remark): as the user says, else from INSUNITS; a drawing marked mm is usually drawn in cm here."""
+    said = said.strip().lower()
+    if said in METRES:
+        return said, ""
+    try:
+        code = int(doc.GetVariable("INSUNITS"))
+    except Exception as exc:                                    # noqa: BLE001 - an older AutoCAD
+        _swallowed(exc)
+        code = 0
+    if code in (5, 6):
+        return {5: "cm", 6: "m"}[code], ""
+    unit = "cm" if code == 4 else "m"
+    return unit, f"Çizimin birimi {'milimetre yazılı ama' if code == 4 else 'yazılı değil,'} {unit} saydım; değilse birimini söyle."
+
+
+def tally(things, k: float) -> dict:
+    """{"areas": {layer: [n, m²]}, "lengths": {layer: m}, "blocks": {(name, layer): n}, "seen", "cut"} of AutoCAD entities; k: one drawing unit in metres."""
+    areas, lengths, blocks, seen, cut, end = {}, {}, {}, 0, False, time.monotonic() + MEASURE_S
+    for e in things:
+        if time.monotonic() > end:                              # each question to AutoCAD takes its time: a city plan is told in part
+            cut = True
+            break
+        seen += 1
+        try:
+            kind, layer = str(e.ObjectName), str(e.Layer)
+            if kind == "AcDbBlockReference":
+                name = str(getattr(e, "EffectiveName", None) or e.Name)
+                if not name.startswith("*"):
+                    blocks[(name, layer)] = blocks.get((name, layer), 0) + 1
+            elif kind == "AcDbHatch" or kind == "AcDbCircle" or (kind in ("AcDbPolyline", "AcDb2dPolyline") and e.Closed):
+                row = areas.setdefault(layer, [0, 0.0])
+                if kind != "AcDbHatch":                         # the edge and its hatch are one room
+                    row[0] += 1
+                    row[1] += float(e.Area) * k * k
+                if not row[0]:
+                    areas.pop(layer)
+            elif kind in ("AcDbLine", "AcDbPolyline", "AcDb2dPolyline"):
+                lengths[layer] = lengths.get(layer, 0.0) + float(e.Length) * k
+            elif kind == "AcDbArc":
+                lengths[layer] = lengths.get(layer, 0.0) + float(e.ArcLength) * k
+        except Exception as exc:                                # noqa: BLE001 - one odd object (a self-crossing outline has no area)
+            _swallowed(exc)
+    return {"areas": areas, "lengths": lengths, "blocks": blocks, "seen": seen, "cut": cut}
+
+
+def measure(unit: str = "", layer: str = "") -> str:
+    """Areas, lengths and blocks of what is selected in AutoCAD, else of the whole drawing."""
+    from core.com_apps import with_app
+    from core.turkish import fold
+    from plugins.site_tools import tr
+
+    def go(app):
+        doc = app.ActiveDocument
+        u, note = _unit(doc, unit)
+        try:
+            chosen = doc.PickfirstSelectionSet
+            things = [chosen.Item(i) for i in range(chosen.Count)]
+        except Exception as exc:                                # noqa: BLE001 - PICKFIRST is off
+            _swallowed(exc)
+            things = []
+        picked = bool(things)
+        ms = doc.ModelSpace
+        return str(doc.Name), u, note, picked, tally(things if picked else (ms.Item(i) for i in range(ms.Count)), METRES[u])
+    name, u, note, picked, got = with_app(PROGID, go, launch=False, timeout=MEASURE_S + 30)
+    want = fold(layer)
+
+    def on(lay):
+        return not want or want in fold(lay)
+    out = [f"{name}, {'seçili nesneler' if picked else 'bütün çizim'} ({got['seen']} nesne, birim {u}):"]
+    areas = sorted(((lay, *v) for lay, v in got["areas"].items() if on(lay)), key=lambda r: -r[2])
+    if areas:
+        out.append("Kapalı alanlar: " + "; ".join(f"{lay} {n} tane, {tr(a)} m²" for lay, n, a in areas[:10]) + ".")
+    lengths = sorted(((lay, v) for lay, v in got["lengths"].items() if on(lay)), key=lambda r: -r[1])
+    if lengths:
+        out.append("Çizgi boyları: " + "; ".join(f"{lay} {tr(v)} m" for lay, v in lengths[:10]) + ".")
+    blocks: dict[str, int] = {}
+    for (block, lay), n in got["blocks"].items():
+        if on(lay):
+            blocks[block] = blocks.get(block, 0) + n
+    if blocks:
+        out.append("Bloklar: " + "; ".join(f"{b} {n} adet" for b, n in sorted(blocks.items(), key=lambda r: -r[1])[:15]) + ".")
+    if len(out) == 1:
+        out.append("Ölçülecek kapalı alan, çizgi ya da blok yok." if not want else f"'{layer}' katmanında ölçülecek bir şey yok.")
+    if got["cut"]:
+        out.append("Çizim çok büyük; hepsine bakamadım, sayılar eksik. Ölçülecek yeri seçip yeniden söyle.")
+    return "\n".join(out + ([note] if note else []))
+
+
+def clean() -> str:
+    """Unused layers, blocks and styles away, faults repaired; nothing that is drawn is touched."""
+    from core.com_apps import with_app
+
+    def go(app):
+        doc = app.ActiveDocument
+        size = lambda: (doc.Layers.Count, doc.Blocks.Count, doc.ModelSpace.Count)                 # noqa: E731
+        before = size()
+        doc.StartUndoMark()
+        try:
+            for _ in range(3):                                  # a block inside a block goes at the second round
+                doc.PurgeAll()
+            doc.AuditInfo(True)
+        finally:
+            doc.EndUndoMark()
+        return str(doc.Name), before, size()
+    name, a, b = with_app(PROGID, go, launch=False, timeout=180)
+    drawn = "Çizilenlere dokunulmadı" if a[2] == b[2] else f"Denetim bozuk {abs(a[2] - b[2])} nesneyi ayıkladı"
+    return f"{name} temizlendi: {a[0] - b[0]} kullanılmayan katman, {a[1] - b[1]} kullanılmayan blok gitti. {drawn} ({b[2]} nesne). Kaydetmedim; 'geri al' dersen döner."
+
+
+PAPERS = {"a4": (210, 297), "a3": (297, 420), "a2": (420, 594), "a1": (594, 841), "a0": (841, 1189)}
+
+
+def to_pdf(path: str = "", paper: str = "a3", scale: float = 0, unit: str = "") -> str:
+    """The drawing as a PDF through AutoCAD's own plotter: to a scale when one is said, else fitted to the paper."""
+    from pathlib import Path
+
+    from core.com_apps import with_app
+    from core.survey import _free
+    paper = paper.strip().lower() or "a3"
+    if paper not in PAPERS:
+        return "Kâğıt A4, A3, A2, A1 ya da A0 olabilir."
+
+    def go(app):
+        doc = app.ActiveDocument
+        out = Path(path) if path else None
+        if out is None:
+            from actions.file_controller import _get_documents
+            out = _free(_get_documents() / "FRIDAY" / "AutoCAD", Path(str(doc.Name)).stem, ".pdf")
+        out = out.with_suffix(".pdf")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        u, note = _unit(doc, unit)
+        doc.SetVariable("BACKGROUNDPLOT", 0)                    # else the file is not there yet when this returns
+        lay = doc.ActiveLayout
+        lay.ConfigName = "DWG To PDF.pc3"
+        lay.RefreshPlotDeviceInfo()
+        short, long = PAPERS[paper]
+        names = [str(n) for n in lay.GetCanonicalMediaNames()]
+        size = lambda n: sorted(round(float(x)) for x in re.findall(r"(\d+(?:\.\d+)?)", n.split("(")[-1])[:2])        # noqa: E731
+        fits = [n for n in names if "(" in n and size(n) == [short, long]]
+        fits.sort(key=lambda n: ("full_bleed" not in n.lower(), not n.split("(")[-1].startswith(str(long))))              # no margins, lying down
+        if not fits:
+            raise ValueError(f"AutoCAD'in PDF yazıcısında {paper.upper()} kâğıdı yok")
+        lay.CanonicalMediaName = fits[0]
+        lay.PaperUnits = 1                                      # millimetres
+        lay.PlotType = 1                                        # everything drawn
+        lay.CenterPlot = True
+        if scale:
+            lay.UseStandardScale = False
+            lay.SetCustomScale(METRES[u] * 1000 / scale, 1)     # millimetres of paper for one drawing unit
+        else:
+            lay.UseStandardScale = True
+            lay.StandardScale = 0
+        doc.Regen(1)
+        done = doc.Plot.PlotToFile(str(out))
+        return str(doc.Name), out, bool(done), note
+    name, out, done, note = with_app(PROGID, go, launch=False, timeout=240)
+    end = time.monotonic() + 15
+    while not (out.is_file() and out.stat().st_size) and time.monotonic() < end:
+        time.sleep(0.3)
+    if not done or not out.is_file() or not out.stat().st_size:
+        return f"{name} PDF'e basılamadı; AutoCAD dosya yazmadı."
+    how = f"1/{scale:g} ölçekte; kâğıda sığmayan yeri kesilir, bir bak" if scale else "kâğıda sığdırıldı, ölçekli değil"
+    return f"{name} {paper.upper()} PDF oldu ({how}). Dosya: {out}" + (f" {note}" if note and scale else "")
+
+
 def status() -> str:
     from core.com_apps import with_app, WINDOWS
     from plugins import architect
@@ -412,6 +591,16 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "undo":
             with_app(PROGID, lambda app: _send(_doc(app), "_UNDO 1"), launch=False, timeout=60)
             return "AutoCAD'de son işlem geri alındı."
+        if action == "measure":
+            return measure(str(p.get("unit") or ""), str(p.get("layer") or "").strip())
+        if action == "clean":
+            return clean()
+        if action == "pdf":
+            try:
+                scale = float(re.sub(r"^1\s*[/:]\s*", "", str(p.get("scale") or "0").strip()) or 0)
+            except ValueError:
+                return "Ölçek anlaşılmadı; 1/100 gibi söyle."
+            return to_pdf(str(p.get("path") or "").strip(), str(p.get("paper") or "a3"), scale if 0 < scale <= 100000 else 0, str(p.get("unit") or ""))
         if action == "save":
             path = str(p.get("path") or "").strip()
 

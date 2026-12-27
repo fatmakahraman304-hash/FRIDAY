@@ -39,8 +39,60 @@ def wanted(said: str, card_open: bool = False) -> bool:
     return bool(_ASKS.search(said)) and not _ELSEWHERE.search(said)
 
 
+_FILE = r"(?:word(?:e| olarak| belgesi)? (?:yap|kaydet|cevir)|belge (?:yap|olarak kaydet)|dosya yap)\w*"
+_SAVE = re.compile(rf"{_CARD} (?:kaydet\w*|sakla\w*|{_FILE})|bunu {_FILE}")          # "bunu kaydet" stays the program's own Ctrl+S
+_BACK = re.compile(r"(?:bir )?onceki (?:kart|cevab|yanit|ozet)\w*(?: (?:don|goster|ac|getir)\w*)?")
+
+
+def save(ask: str, text: str, folder=None):
+    """The card as a Word file: headings, lists and tables as such."""
+    from actions.file_controller import _get_documents
+    from core.office_text import printable, word
+    from core.survey import _free
+    doc, table = word(), []
+
+    def rows():
+        if table:
+            t = doc.add_table(rows=0, cols=max(map(len, table)), style="Table Grid")
+            for n, cells in enumerate(table):
+                for cell, words in zip(t.add_row().cells, cells):
+                    cell.paragraphs[0].add_run(bare(words)).bold = n == 0
+            doc.add_paragraph()
+            table.clear()
+    head = " ".join(printable(ask).split())[:90]
+    doc.add_heading((head[:1].upper() + head[1:]) or "Not", 1)
+    for line in printable(text).splitlines():
+        s = line.strip()
+        if s.startswith("|") and s.endswith("|") and len(s) > 1:
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if not all(re.fullmatch(r":?-+:?", c) for c in cells):
+                table.append(cells)
+            continue
+        rows()
+        if not s:
+            continue
+        up, item, nth = re.match(r"(#{1,6})\s+(.+)", s), re.match(r"[-*+]\s+(.+)", s), re.match(r"\d+[.)]\s+(.+)", s)
+        if up:
+            doc.add_heading(bare(up[2]), min(4, 1 + len(up[1])))
+        elif item or nth:
+            doc.add_paragraph(bare((item or nth)[1]), style="List Bullet" if item else "List Number")
+        else:
+            doc.add_paragraph(bare(s))
+    rows()
+    stem = re.sub(r"[^\w -]+", "", head).strip()[:50] or "Not"
+    place = folder or _get_documents() / "FRIDAY" / "Skydive"
+    place.mkdir(parents=True, exist_ok=True)
+    path = _free(place, stem, ".docx")
+    doc.save(str(path))
+    return path
+
+
 def order(said: str) -> str:
-    """'close', 'copy' or 'put' when the sentence is about the open card itself."""
+    """'close', 'copy', 'put', 'save' or 'back' when the sentence is about the open card itself."""
+    if _SAVE.fullmatch(said):
+        return "save"
+    if _BACK.fullmatch(said):
+        return "back"
     return "close" if _CLOSE.fullmatch(said) else "copy" if _COPY.fullmatch(said) else "put" if _PUT.fullmatch(said) else ""
 
 

@@ -14,7 +14,7 @@ PLUGIN = {
     "description": (
         "FRIDAY as the user's assistant on messaging apps OTHER than WhatsApp (for WhatsApp use whatsapp). platform=telegram works fully: "
         "'take_over' = FRIDAY herself carries on the whole conversation with one person or group, answering every reply ('Telegram'da Ahmet'le "
-        "sen ilgilen'); 'tell' = the user's decision for a running conversation; 'stop'; 'forget'; 'status'; 'watch_on' / 'watch_off' = say "
+        "sen ilgilen'); 'tell' = the user's decision for a running conversation; 'stop'; 'forget'; 'status'; 'unread' = who has written and waits; 'catch_up' = what was talked about with name; 'watch_on' / 'watch_off' = say "
         "when somebody writes. The user's yes is asked once per person. What is followed or running is known ONLY from this tool: call it "
         "every time. platform=instagram | messenger: only action='learn' for now (saves the open page's structure, without anybody's words, "
         "to a file the user can hand to the developer). For ONE fixed message use send_message. Discord is not offered: it closes accounts "
@@ -24,7 +24,7 @@ PLUGIN = {
         "type": "OBJECT",
         "properties": {
             "platform": {"type": "STRING", "description": "telegram | instagram | messenger"},
-            "action": {"type": "STRING", "description": "take_over | tell | stop | forget | status | watch_on | watch_off | learn"},
+            "action": {"type": "STRING", "description": "unread | catch_up | take_over | tell | stop | forget | status | watch_on | watch_off | learn"},
             "name": {"type": "STRING", "description": "the person or group, exactly as written in that app"},
             "goal": {"type": "STRING", "description": "take_over: what to achieve and what is allowed, in the user's words"},
             "message": {"type": "STRING", "description": "tell: what the user decided or wants said"},

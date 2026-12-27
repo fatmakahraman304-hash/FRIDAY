@@ -283,6 +283,48 @@ def resume(target: str = "", speak=None, player=None) -> str:
     return out
 
 
+def _last_turn(target: str = ""):
+    """(conversation, its last turn that changed files) of the named project, or of the last work; (None, None) when there is none."""
+    from code_chat import engine, hub
+    job, s = snapshot(), None
+    if target:
+        where = _find_folder(target)
+        s = hub.for_folder(where) if where else None
+    elif job:
+        s = hub.get(job["session"]) or (hub.for_folder(Path(job["path"])) if Path(job["path"]).is_dir() else None)
+    else:
+        for row in engine.sessions():
+            try:
+                s = hub.open_path(row["path"])
+                break
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                _swallowed(exc)
+    if s is None:
+        return None, None
+    return s, next((i for i in reversed(s.items) if i["kind"] == "end" and i.get("files") and not i.get("undone")), None)
+
+
+def changes(target: str = "", player=None) -> str:
+    """What the last work changed, file by file; the lines themselves go to the screen."""
+    s, turn = _last_turn(target)
+    if turn is None:
+        return "Bu ada ait bir kodlama işi bulamadım." if target else "Dosya değiştiren bir kodlama işi yok."
+    rows = [f"{f['path']}: " + ("yeni dosya, " if f.get("new") else "") + f"{f['add']} satır eklendi, {f['del']} satır çıktı" for f in turn["files"]]
+    if player is not None and hasattr(player, "show_content"):
+        player.show_content(f"DEĞİŞENLER · {s.folder.name}", "\n".join(rows) + "\n\n" + "\n".join(str(f.get("diff") or "") for f in turn["files"])[:20_000])
+    more = f"\n… ve {len(rows) - 12} dosya daha" if len(rows) > 12 else ""
+    return f"{s.folder.name}, son iş ({time.strftime('%d.%m.%Y %H:%M', time.localtime(turn['at']))}): {len(rows)} dosya.\n" + "\n".join(rows[:12]) + more
+
+
+def take_back(target: str = "") -> str:
+    """The files of the last work as they were before it; one changed since then is left alone and named."""
+    s, turn = _last_turn(target)
+    if turn is None:
+        return "Bu ada ait bir kodlama işi bulamadım." if target else "Geri alınacak bir kodlama işi yok."
+    said = s.undo(turn["id"])
+    return f"{s.folder.name}: {said}"
+
+
 def dev_agent(parameters: dict, response=None, player=None, session_memory=None, speak=None) -> str:
     p = parameters or {}
     said, mode = str(p.get("description") or "").strip(), str(p.get("mode") or "").strip().lower()
@@ -293,6 +335,10 @@ def dev_agent(parameters: dict, response=None, player=None, session_memory=None,
         return resume(name or said, speak, player)
     if mode == "stop":
         return "Kod Ajanı durduruluyor." if request_code_agent_cancel() else "Şu an çalışan bir kodlama işi yok."
+    if mode == "changes":
+        return changes(folder or name, player)
+    if mode == "undo":
+        return take_back(folder or name)
     if mode == "open":
         show = getattr(player, "code_chat", None)
         if not callable(show):
@@ -329,13 +375,13 @@ TOOL = {
         "Kod Ajanı screen, where the user watches, approves, stops and continues it. mode='improve' works in an EXISTING folder — the uploaded one, one they "
         "name, or the project of the last job; when a folder is uploaded, ANY request to add, change or explain something is improve. mode='build' creates a new "
         "project, only when no folder is meant. mode='status' says what it is doing or did; use it for every question about coding work. mode='resume' continues "
-        "work that a shutdown cut off. mode='stop' stops it. mode='open' only opens the screen ('kod ajanını aç'). mode='run' runs one existing script file. "
+        "work that a shutdown cut off. mode='stop' stops it. mode='changes' tells what the last work changed ('neyi değiştirdin', 'hangi dosyalara dokundun'); mode='undo' puts those files back as they were ('kod ajanının yaptığını geri al'). mode='open' only opens the screen ('kod ajanını aç'). mode='run' runs one existing script file. "
         "Before improve or build, FIRST say one short sentence that you are handing it to the coding agent, then call it in the same turn."),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "description": {"type": "STRING", "description": "build / improve: the user's request in their own words, with every detail they gave"},
-            "mode": {"type": "STRING", "description": "improve | build | status | resume | stop | open | run"},
+            "mode": {"type": "STRING", "description": "improve | build | status | changes | undo | resume | stop | open | run"},
             "folder": {"type": "STRING", "description": "improve: the folder's path or name. Leave empty to use the folder in the upload box"},
             "file": {"type": "STRING", "description": "run: the script file"},
             "language": {"type": "STRING", "description": "Programming language, only if the user named one"},

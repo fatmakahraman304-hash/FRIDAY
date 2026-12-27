@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-322 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+330 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -65,6 +65,7 @@
 - Skydive: sen konuşurken yapar; cümlenin biten parçasına beklemeden başlar, yeni sözle yön değiştirir — `skydive/start, skydive/stop`
 - Skydive: nasıl yapıldığını ekranda daire, ok ve notla gösterir; kendisi basmaz
 - Skydive: “bunu özetle, açıkla, çevir” deyince boş bir kart açılır, cevap içine yazılır; kopyalar, imlecin yerine yazar
+- Skydive: kartı Word dosyası olarak kaydetme, önceki karta dönme
 - Skydive: fareyle çizer ve boyar, resim yapıp yapıştırır, FRIDAY'in öteki araçlarını kullanır
 - Skydive sınavı: on dört işi gerçek bir sayfada yapar; kararı sayfa verir, süresiyle — `skydive/exam`
 - Skydive: onay sormaz, sözün izindir; söylemediğin gönderme, ödeme ve silmeye dokunmaz
@@ -181,6 +182,7 @@
 - WhatsApp aramasını açıp konuşma, birini arayıp konuşma, sonunda özet — `whatsapp_call/call, whatsapp_call/answer`
 - Telegram'da asistan gibi yazışma ve kim yazdı haber verme — `message_assistant/take_over, message_assistant/watch_on`
 - WhatsApp'ta kim yazdı haber verme — `whatsapp/watch_on`
+- Kim yazmış (sohbeti açmadan); bir sohbette ne konuşulduğunu anlatma (Telegram'da da) — `whatsapp/unread, whatsapp/catch_up, message_assistant/unread, message_assistant/catch_up`
 - WhatsApp rehberi: ad, numara, analiz (yalnız bu bilgisayarda) — `whatsapp/sync_contacts, whatsapp/find`
 - Composio: 1.000+ uygulama (Gmail, Takvim, Drive, Notion…) — `apps/connect, apps/run`
 - Birden çok hesapta doğru hesabı seçme — `apps/account`
@@ -238,6 +240,7 @@
 
 ## S. Video ve medya
 - Yapay zekâyla video / animasyon (Remotion) — `video_studio/create`
+- Kendi resimlerinden video: yavaş kamera, yumuşak geçiş, başlık; yatay, dik ya da kare — `video_studio/slides`
 - Video oynatıcı: oynat, duraklat, sar, sessiz — `video_player/pause, video_player/seek_to`
 - Videonun hızını değiştirme — `video_player/speed`
 
@@ -287,20 +290,25 @@
 
 ## V. AutoCAD
 - Aç, 2D plan, 3D katı model, komut, geri al, kaydet — `autocad_live/open, autocad_live/plan2d, autocad_live/model3d, autocad_live/save`
+- Açık çizimde alan, boy ve blok sayımı: seçilen yer ya da bütün çizim — `autocad_live/measure`
+- Çizimi temizleme; ölçekli PDF basma — `autocad_live/clean, autocad_live/pdf`
 - AutoCAD programı
 
 ## W. Photoshop
 - Görsel gönder, düzenle, geri al, kaydet, kısayollar — `photoshop/edit, photoshop/undo, photoshop/save, photoshop/shortcuts`
+- Katmanı adıyla gizleme, gösterme, soldurma, adlandırma; belgeye dokunmadan web kopyası — `photoshop/layers, photoshop/copy`
 - Photoshop programı
 
 ## X. Yazılım geliştirme
 - Kod Ajanı: bütün kodlama tek ekranda, Claude gibi yazışarak — `dev_agent/open`
 - Kod Ajanı: sesle iş verme, durum, durdurma, devam — `dev_agent/improve, dev_agent/build, dev_agent/status, dev_agent/stop, dev_agent/resume, dev_agent/run`
+- Kod Ajanı: neyi değiştirdiğini söyleme, son işini sesle geri alma — `dev_agent/changes, dev_agent/undo`
 - Kod Ajanı: resim ve dosya ekleme
 - Kod Ajanı: eklentiler (SKILL.md) ve bağlantılar (MCP, uygulamalar)
 - Kod Ajanı onayı: komut, gönderme ve bağlantıdan önce sorar
 - GitHub: hazırla, geliştir, test, yayınla, birleştir — `github_develop/develop, github_develop/test, github_develop/merge`
 - Web sitesi / oyun tasarlama (Arena) — `web_studio/create, web_studio/edit`
+- Siteyi yayına hazırlama: kopuk bağlantı, eksik resim, unutulmuş örnek bilgi; yüklenecek paket — `web_studio/check, web_studio/pack`
 - Web sitesi Arena'da; Gemini'ye yalnız 'Gemini ile yap' denince — `web_studio/create`
 - Kod Ajanı: ayarlar (modeller, limitler, bağlam, izinler, hafıza, veri)
 - Kod Ajanı: GitHub hesabı, depo açma, gönderme
