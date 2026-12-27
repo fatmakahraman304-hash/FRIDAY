@@ -77,12 +77,24 @@ class SkyLayer(QWidget):
         self.flying = False
         self.ring_t0 = -9.0
         self._timer = QTimer(self)
-        self._timer.setInterval(25)
+        self._timer.setInterval(33)
+        self._drawn = QRectF()                 # what stood on the layer last time
         self._timer.timeout.connect(self._beat)
 
     def _beat(self):
         if self.marks or self.flying or time.monotonic() - self.ring_t0 < 0.6:
-            self.update()
+            # Only where something is drawn: the layer is as large as the screen, and the whole of it forty times a second
+            # was more work than Skydive itself.
+            at = QPointF(self.mapFromGlobal(QCursor.pos()))
+            now = QRectF(at.x() - 52, at.y() - 52, 104, 104) if self.flying or time.monotonic() - self.ring_t0 < 0.6 else QRectF()
+            for spot in (now, self._drawn):
+                if not spot.isEmpty():
+                    self.update(spot.toAlignedRect())
+            self._drawn = now
+            young = any(time.monotonic() - m["t0"] < 0.6 for m in self.marks)
+            self._turn = (getattr(self, "_turn", 0) + 1) % 4
+            if self.marks and (young or not self._turn):               # a mark that stands only breathes
+                self.update()
         else:
             self._timer.stop()
             self.hide()

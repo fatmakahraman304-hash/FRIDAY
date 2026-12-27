@@ -24,6 +24,40 @@ def _port_free(port):
         s.close()
 
 
+def _https(server, home):
+    """Put a server behind https with a certificate of its own: the browser of the test takes it for every site."""
+    import datetime
+    import ssl
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "deneme")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(1)
+            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=2)).sign(key, hashes.SHA256()))
+    pem = Path(home) / "deneme.pem"
+    pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+                    + cert.public_bytes(serialization.Encoding.PEM))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+
+
+class _Site(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"<title>sayfa</title><p>merhaba</p>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_a):
+        pass
+
+
 class StaticTests(unittest.TestCase):
     def test_manifest_key_gives_the_id_friday_trusts(self):
         import base64
@@ -60,11 +94,17 @@ class LiveTests(unittest.TestCase):
         cls.bridge = chrome_bridge.Bridge().start()
         cls.pw = sync_playwright().start()
         cls.profile = tempfile.TemporaryDirectory()
+        cls.keys = tempfile.TemporaryDirectory()            # youtube.com and WhatsApp stand on this computer
+        cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Site)
+        _https(cls.site, cls.keys.name)
+        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
+        here = f"127.0.0.1:{cls.site.server_port}"
         ext = str(chrome_bridge.FOLDER)
         try:
             cls.ctx = cls.pw.chromium.launch_persistent_context(
                 cls.profile.name, channel="chromium", headless=True,
-                args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"])
+                args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}", "--ignore-certificate-errors", "--no-proxy-server",
+                      f"--host-resolver-rules=MAP www.youtube.com:443 {here}, MAP web.whatsapp.com:443 {here}"])
         except Exception as e:
             cls.pw.stop()
             cls.bridge.stop()
@@ -84,6 +124,9 @@ class LiveTests(unittest.TestCase):
             cls.pw.stop()
             cls.bridge.stop()
             cls.srv.shutdown()
+            cls.site.shutdown()
+            cls.site.server_close()
+            cls.keys.cleanup()
             cls.profile.cleanup()
             cls.pair.stop()
             chrome_bridge.PAIRING_FILE.unlink(missing_ok=True)
@@ -165,6 +208,63 @@ class LiveTests(unittest.TestCase):
             text = bc._via_bridge("get_text", {})
         self.assertIn("Gönderildi: Murat", text)
         self.assertIn("Ödev", text)
+        page.close()
+
+    def _windows(self):
+        """{window id: [addresses]} as Chrome itself says it."""
+        worker = self.ctx.service_workers[0]
+        return worker.evaluate("async () => Object.fromEntries((await chrome.windows.getAll({populate: true})).map(w => [w.id, w.tabs.map(t => t.url)]))")
+
+    def _go(self, action, **kw):
+        from actions import browser_control as bc
+        with mock.patch.object(chrome_bridge.Bridge, "get", return_value=self.bridge), mock.patch.object(chrome_bridge, "available", return_value=True), \
+                mock.patch.object(bc, "_open_native", side_effect=AssertionError("yeni bir Chrome açtı")):
+            return bc._browser_control({"action": action, **kw})
+
+    def test_a_page_opens_in_the_window_that_is_there_and_youtube_in_its_own_tab(self):
+        """27.12.2026: "YouTube'da Yeraltı'nı aç" opened another Chrome window behind the first, every time."""
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        before = self._windows()
+        self.assertIn("status=done", self._go("search", query="Yeraltı 3. bölüm & özet", engine="youtube"))
+        after = self._windows()
+        self.assertEqual(set(after), set(before), "yeni pencere açıldı")
+        tabs = [u for w in after.values() for u in w]
+        self.assertEqual(len(tabs), sum(map(len, before.values())) + 1)
+        self.assertTrue(any("search_query=Yeralt%C4%B1+3.+b%C3%B6l%C3%BCm+%26+%C3%B6zet" in u for u in tabs), tabs)
+        out = self._go("go_to", url="https://www.youtube.com/watch?v=abcdefghijk")
+        self.assertIn("reused_tab=true", out.lower())
+        now = [u for w in self._windows().values() for u in w]
+        self.assertEqual(len(now), len(tabs), "YouTube için bir sekme daha açtı")
+        self.assertTrue(any(u.endswith("abcdefghijk") for u in now))
+        self.assertTrue(any(u.endswith("/form") for u in now), "kullanıcının sayfasını değiştirdi")
+        # WhatsApp followed in the background, then asked for: one and the same tab
+        self.assertFalse(self.bridge.call("wa_open", 30)["reused"])
+        self.assertEqual(set(self._windows()), set(before), "WhatsApp için pencere açtı")
+        self.assertIn("status=done", self._go("go_to", url="https://web.whatsapp.com"))
+        now = [u for w in self._windows().values() for u in w]
+        self.assertEqual(sum("web.whatsapp.com" in u for u in now), 1, now)
+        self.assertTrue(self.bridge.call("wa_open", 30)["reused"])
+        self.bridge.call("close", 10, job="whatsapp")
+        self.assertFalse(any("web.whatsapp.com" in u for w in self._windows().values() for u in w))
+        for p in self.ctx.pages:
+            if "youtube" in p.url:
+                p.close()
+        page.close()
+
+    def test_what_is_shown_is_a_tab_and_what_works_out_of_sight_is_not(self):
+        page = self.ctx.new_page()
+        page.goto(self.home + "/form")
+        before = self._windows()
+        self.bridge.call("open", 30, job="deneme", url=self.home + "/form?a", show=True)
+        self.bridge.call("open", 30, job="deneme", url=self.home + "/form?b", show=True)
+        after = self._windows()
+        self.assertEqual(set(after), set(before))
+        tabs = [u for w in after.values() for u in w]
+        self.assertTrue(any(u.endswith("?b") for u in tabs) and not any(u.endswith("?a") for u in tabs), tabs)
+        self.assertTrue(self.bridge.call("hide", 10, job="deneme"))            # never puts the owner's window away
+        self.bridge.call("close", 10, job="deneme")
+        self.assertEqual(self._windows(), before)
         page.close()
 
     def test_web_agent_does_a_task_in_the_owners_chrome(self):

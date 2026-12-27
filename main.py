@@ -4671,6 +4671,9 @@ def main():
         print(f"[FRIDAY] Günlük: {logbook.install()}")
     except Exception as exc:
         print(f"[FRIDAY] Günlük dosyası açılamadı: {exc}")
+    # A busy worker thread keeps the interpreter for 5 ms at a time, and drawing one picture asks for it hundreds of times:
+    # three busy ones left the window at one picture a second. A millisecond keeps it, and the voice, going.
+    sys.setswitchinterval(0.001)
     ui = FridayUI("face.png")
     # Observe very short-lived Qt dialogs and native console windows. This
     # never opens its own window, and makes otherwise invisible flickers

@@ -9,7 +9,7 @@ const chrome = {
   runtime: { getManifest: () => ({ version: '1.14.0' }), getURL: p => 'ext://' + p, reload() {}, onConnect: { addListener() {} },
              onStartup: { addListener() {} }, onInstalled: { addListener() {} } },
   alarms: { create() {}, onAlarm: { addListener() {} } },
-  storage: { local: { get: async () => ({}), set: async () => {} } },
+  storage: { local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}), set: async () => {} } },
   tabs: { query: async () => [] },
 };
 const realFetch = globalThis.fetch;

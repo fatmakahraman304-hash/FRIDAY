@@ -135,6 +135,7 @@ class Assistant:
         self._pending: dict = {}                 # job name -> (last id, since when)
         self._down_since = 0.0
         self._down_told = False
+        self._tab_tried = False                   # its closed tab was asked for again, with Chrome there to do it
         self._group_told: dict = {}              # group -> when it was last mentioned
         data = statefile.read(self.file, {}, _SAVED)
         self.watching = bool(data.get("watching"))
@@ -253,7 +254,7 @@ class Assistant:
                     return
             try:
                 self.tick()
-                self._down_since, self._down_told = 0.0, False
+                self._down_since, self._down_told, self._tab_tried = 0.0, False, False
             except Exception as e:                # noqa: BLE001 — Chrome closed, page reloading: try again
                 self._trouble(str(e))
             self._wake.clear()
@@ -261,14 +262,19 @@ class Assistant:
 
     def _trouble(self, why: str) -> None:
         now = time.monotonic()
-        if not self._down_since:
+        first = not self._down_since
+        if first:
             self._down_since = now
             self.log(f"{self.app}'a ulaşamıyorum: {why[:160]}")
+        from core import chrome_bridge
+        there = chrome_bridge.available()
+        if first or (there and not self._tab_tried):      # FRIDAY starts before Chrome answers: then once more when it does
+            self._tab_tried = there
             try:                                  # the tab may only have been closed: open it again, not Chrome itself
                 self.driver.ready(wait=20, open_chrome=False)
             except Exception as e:                # noqa: BLE001
                 _swallowed(e)
-        elif now - self._down_since > 90 and not self._down_told:
+        if not first and now - self._down_since > 90 and not self._down_told:
             self._down_told = True
             self.say(f"Tell the user in one sentence that {self.app} cannot be followed right now: {why[:160]}")
 
