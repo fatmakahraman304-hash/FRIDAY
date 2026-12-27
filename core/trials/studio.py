@@ -429,6 +429,12 @@ def _debate_table(tmp):
         proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
         need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
         need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        got = []
+        w = Mock(debate=lambda a, p: got.append((a, p)), debate_open=True)
+        use("debate_room", {"action": "show", "file": str(plan)}, w)
+        use("debate_room", {"action": "proof"}, w)
+        use("debate_room", {"action": "last"}, w)
+        need([a for a, _p in got] == ["open", "show", "proof", "open", "last"] and got[1][1] == {"file": str(plan)}, f"masa komutları: {got}")
         room.close()
     return True, "planı görüp tartıştılar, iddiayı kaynağıyla araştırdılar, tartışma saklandı"
 

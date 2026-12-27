@@ -518,8 +518,8 @@ class Views(Base):
         import tempfile
         from pathlib import Path
         from PIL import Image
-        from PyQt6.QtCore import QUrl
-        from PyQt6.QtGui import QImage
+        from PyQt6.QtCore import QEvent, QUrl
+        from PyQt6.QtGui import QImage, QKeyEvent
         from core import debate_table as t
         with tempfile.TemporaryDirectory() as d, mock.patch.object(t, "_file", lambda: Path(d) / "t.json"):
             t.keep("5.0", "Eski <konu>", 30, [{"who": "siz", "text": "Eski"}, {"who": "ultron", "text": "Hayır.", "sources": ["https://a.test/x"]}])
@@ -540,7 +540,7 @@ class Views(Base):
             QTest.mouseClick(v, Qt.MouseButton.LeftButton, pos=at)
             self.assertTrue(v._closely)
             self.assertFalse(v.grab().isNull())
-            QTest.keyClick(v, Qt.Key.Key_Escape)                       # puts the drawing back and leaves the room open
+            v.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))     # puts the drawing back and leaves the room open
             self.assertEqual((v._closely, v.isVisible()), (False, True))
             v.new_topic()
             self.assertEqual(v._lying, ("", None))

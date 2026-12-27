@@ -2060,7 +2060,7 @@ class MainWindow(QMainWindow):
             out.append(("Kod Ajanı", lambda: self._code_chat_command("close", {})))
         debate = getattr(self, "_debate", None)
         if debate is not None and not debate.isHidden():
-            out.append(("Tartışma odası", lambda: self._debate_command("close", {})))
+            out.append(("Masadaki çizim", debate.step_back) if debate.looking_closely() else ("Tartışma odası", debate.step_back))
         if getattr(self, "_video_on", False) or getattr(self, "_video_kind", ""):
             out.append(("Video / resim", self._on_video_close))
         quiz = getattr(self, "_quiz_panel", None)

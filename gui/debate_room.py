@@ -346,6 +346,17 @@ class DebateRoomView(QWidget):
          "voice_off": lambda: self.voice_on and self.toggle_voice(), "proof": self.room.prove, "table_off": self.room.clear_table,
          "last": lambda: self.room.proceed() if self.room.lines else self.take_up()}.get(name, lambda: None)()
 
+    def looking_closely(self) -> bool:
+        return self._closely
+
+    def step_back(self) -> None:
+        """Esc: the drawing goes back to its place; the next time the room closes."""
+        if self._closely:
+            self._closely = False
+            self.update()
+        else:
+            self.close_view()
+
     def stop(self) -> None:
         self.room.stop()
         self.state = {"who": "", "what": "idle"}
@@ -540,10 +551,8 @@ class DebateRoomView(QWidget):
             super().mousePressEvent(e)
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Escape and self._closely:
-            self._closely = False
-        elif e.key() == Qt.Key.Key_Escape:
-            self.close_view()
+        if e.key() == Qt.Key.Key_Escape:
+            self.step_back()
         else:
             super().keyPressEvent(e)
 
