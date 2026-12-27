@@ -3,8 +3,10 @@ import re
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from core import web_find
 
 # ── Gemini grounding quota circuit breaker ────────────────────────────────────
 # The google_search grounding tool has its own small quota, separate from plain
@@ -105,7 +107,23 @@ def _gemini_search(query: str) -> str:
     text = text.strip()
     if not text:
         raise ValueError("Gemini returned an empty response.")
-    return text
+    return text + _grounds(response)
+
+
+def _grounds(response) -> str:
+    """Where Google's grounded answer comes from, as it says itself."""
+    out = []
+    try:
+        for c in getattr(response.candidates[0].grounding_metadata, "grounding_chunks", None) or ():
+            web = getattr(c, "web", None)
+            if web is not None and isinstance(getattr(web, "uri", None), str):
+                line = f"   Source: {getattr(web, 'title', None) or ''} {web.uri}".replace("  ", " ").rstrip()
+                if line not in out:
+                    out.append(line)
+    except (AttributeError, IndexError, TypeError) as exc:
+        from core.swallowed import note
+        note(exc)
+    return "\n" + "\n".join(out[:6]) if out else ""
 
 
 def _get_ddgs():
@@ -131,18 +149,33 @@ def _get_ddgs():
 ALT_BACKENDS = "bing, brave, mojeek, yahoo"     # ddgs' other engines, when its first choice says "rate limit"
 
 
-def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
+SPAN = {"day": "d", "week": "w", "month": "m", "year": "y"}
+_limited_until = 0.0                              # the first choice said "too many": the others are asked at once for a while
+
+
+def _ddg_search(query: str, max_results: int = 6, recent: str = "") -> list[dict]:
+    """Pages from the search engines: Turkey's for a Turkish question, and only new ones when `recent` (day | week | month | year) says so."""
+    global _limited_until
+    key = ("text", query, max_results, recent)
+    kept = web_find.kept(key)
+    if kept is not None:
+        return [dict(r) for r in kept]
     results = []
-    for attempt, backend in enumerate(("auto", ALT_BACKENDS)):
+    want = {"region": "tr-tr" if web_find.turkish(query) else "wt-wt", **({"timelimit": SPAN[recent]} if recent in SPAN else {})}
+    order = ("auto", ALT_BACKENDS) if time.monotonic() >= _limited_until else (ALT_BACKENDS, "auto")
+    for attempt, backend in enumerate(order):
         try:
             DDGS = _get_ddgs()
             with DDGS() as ddgs:
                 try:
-                    rows = ddgs.text(query, max_results=max_results, backend=backend)
-                except TypeError:                         # the old duckduckgo_search has no backend choice
-                    if attempt:
-                        break
-                    rows = ddgs.text(query, max_results=max_results)
+                    rows = ddgs.text(query, max_results=max_results, backend=backend, **want)
+                except TypeError:                         # an older package knows neither engines nor places
+                    try:
+                        rows = ddgs.text(query, max_results=max_results, backend=backend)
+                    except TypeError:
+                        if attempt:
+                            break
+                        rows = ddgs.text(query, max_results=max_results)
                 for r in rows or []:
                     results.append({
                         "title":   r.get("title",  ""),
@@ -152,9 +185,14 @@ def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
                     })
         except Exception as e:
             print(f"[WebSearch] ⚠️ DDG text() failed ({backend}): {e}")
+            if backend == "auto" and re.search(r"(?i)rate ?limit|\b(?:202|403|429)\b", str(e)):
+                _limited_until = time.monotonic() + 120
         if results:
             break
-        time.sleep(1.0)
+        if not attempt:
+            time.sleep(0.4)
+    if results:
+        web_find.keep(key, [dict(r) for r in results])
     return results
 
 
@@ -182,27 +220,99 @@ def _wiki_search(query: str, max_results: int = 5) -> list[dict]:
     return out
 
 
-def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
-    """DDG news search — returns actual articles, not website homepages."""
-    results = []
-    try:
+def _feed_news(query: str, max_results: int = 8) -> list[dict]:
+    """Google News' own public feed: no key, and it knows the Turkish and Cypriot papers."""
+    from email.utils import parsedate_to_datetime
+
+    import requests
+    from lxml import etree
+    tr = web_find.turkish(query) or not query
+    where = {"hl": "tr", "gl": "TR", "ceid": "TR:tr"} if tr else {"hl": "en-US", "gl": "US", "ceid": "US:en"}
+    r = requests.get("https://news.google.com/rss" + ("/search" if query else ""), params={**({"q": query} if query else {}), **where}, headers={"User-Agent": "FRIDAY-assistant/1.0"}, timeout=6)
+    r.raise_for_status()
+    out = []
+    for item in etree.fromstring(r.content[:3_000_000], etree.XMLParser(resolve_entities=False, no_network=True, recover=True)).iter("item"):
+        source = (item.findtext("source") or "").strip()
+        title = (item.findtext("title") or "").strip().removesuffix(f" - {source}")
+        try:
+            date = parsedate_to_datetime(item.findtext("pubDate") or "").isoformat()
+        except (TypeError, ValueError):
+            date = ""
+        if title:
+            out.append({"title": title, "snippet": "", "url": (item.findtext("link") or "").strip(), "source": source, "date": date})
+        if len(out) >= 40:
+            break
+    out.sort(key=lambda r: r["date"], reverse=True)
+    return out[:max_results]
+
+
+def _ddg_news(query: str, max_results: int = 8, recent: str = "") -> list[dict]:
+    """News articles, not website homepages: two sources at once, the same story once, the newest first."""
+    key = ("news", query, max_results, recent)
+    kept = web_find.kept(key)
+    if kept is not None:
+        return [dict(r) for r in kept]
+
+    def engine():
         DDGS = _get_ddgs()
+        want = {"region": "tr-tr" if web_find.turkish(query) else "wt-wt", **({"timelimit": SPAN[recent]} if recent in ("day", "week", "month") else {})}
         with DDGS() as ddgs:
-            for r in ddgs.news(query, max_results=max_results):
-                results.append({
-                    "title":   r.get("title",  ""),
-                    "snippet": r.get("body",   ""),
-                    "url":     r.get("url",    ""),
-                    "source":  r.get("source", ""),
-                    "date":    r.get("date", ""),
-                })
-    except Exception as e:
-        print(f"[WebSearch] ⚠️ DDG news() failed ({e}) — falling back to text search")
+            try:
+                rows = ddgs.news(query, max_results=max_results, **want)
+            except TypeError:
+                rows = ddgs.news(query, max_results=max_results)
+            return [{"title": r.get("title", ""), "snippet": r.get("body", ""), "url": r.get("url", ""), "source": r.get("source", ""), "date": str(r.get("date") or "")} for r in rows or []]
+    found = _together({"engine": engine, "feed": lambda: _feed_news(query, max_results)}, 4.0)
+    rows, seen = [], []
+    for r in found.get("engine", []) + found.get("feed", []):
+        words = set(web_find.stems(r["title"]))
+        if not words or any(len(words & s) >= 0.7 * min(len(words), len(s)) for s in seen):
+            continue                                      # the same story from another paper
+        seen.append(words)
+        rows.append(r)
+    rows = _fresh(rows, recent)
+    rows.sort(key=lambda r: _day(r["date"]) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     # Also covers the legacy-package case, where news() returns an empty list
     # instead of raising.
-    if not results:
-        results = _ddg_search(query, max_results=max_results)
-    return results
+    if not rows:
+        return _ddg_search(query, max_results=max_results)
+    web_find.keep(key, [dict(r) for r in rows[:max_results]])
+    return rows[:max_results]
+
+
+def _day(text: str):
+    try:
+        d = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _fresh(rows: list[dict], recent: str) -> list[dict]:
+    """What is certainly older than asked for goes; what has no date stays and says so."""
+    days = {"day": 1.5, "week": 7.5, "month": 31, "year": 366}.get(recent)
+    if not days:
+        return rows
+    edge = datetime.now(timezone.utc) - timedelta(days=days)
+    return [r for r in rows if (d := _day(r.get("date", ""))) is None or d >= edge]
+
+
+def _together(jobs: dict, seconds: float) -> dict:
+    """Every job at the same time; what is ready in `seconds`, by name. One that fails says why and is left out."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    if not jobs:
+        return {}
+    pool = ThreadPoolExecutor(len(jobs), thread_name_prefix="friday-search")
+    asked = {pool.submit(fn): name for name, fn in jobs.items()}
+    done, _late = wait(asked, timeout=seconds)
+    pool.shutdown(wait=False, cancel_futures=True)
+    out = {}
+    for f in done:
+        try:
+            out[asked[f]] = f.result() or []
+        except Exception as e:
+            print(f"[WebSearch] {asked[f]}: {type(e).__name__}: {str(e)[:120]}")
+    return out
 
 
 def _format_ddg(query: str, results: list[dict]) -> str:
@@ -215,7 +325,9 @@ def _format_ddg(query: str, results: list[dict]) -> str:
              "Do not invent missing, outdated, or conflicting facts.", ""]
     for i, r in enumerate(results, 1):
         if r.get("title"):   lines.append(f"{i}. {r['title']}")
-        if r.get("snippet"): lines.append(f"   {r['snippet']}")
+        if r.get("said"):    lines.append("   From the page itself:\n   " + r["said"].replace("\n", "\n   "))
+        elif r.get("snippet"): lines.append(f"   {r['snippet']}")
+        if r.get("prices"):  lines.append(f"   Prices shown there: {', '.join(r['prices'])}")
         if r.get("date"):    lines.append(f"   Published: {r['date']}")
         if r.get("url"):     lines.append(f"   Source: {r['url']}")
         lines.append("")
@@ -249,10 +361,24 @@ def _format_news(query: str, results: list[dict]) -> str:
 
 # ── Modes ──────────────────────────────────────────────────────────────────────
 
-def _search(query: str) -> str:
-    """Prefer live source URLs over a model summary on every web search."""
-    results = _ddg_search(query, max_results=7)
+READ_S, READ_DEEP_S = 3.0, 9.0                    # how long the user waits for pages: in talk, and when he asked for research
+
+
+def _read_pages(rows: list[dict], query: str, pages: int, seconds: float, most: int = 1100) -> int:
+    return web_find.read(rows, query, pages, seconds, most)
+
+
+def _asked(query: str, n: int, recent: str = "") -> list[dict]:
+    return _ddg_search(query, max_results=n, **({"recent": recent} if recent else {}))
+
+
+def _search(query: str, recent: str = "") -> str:
+    """Prefer live source URLs over a model summary on every web search; the first pages are opened, not only their two lines."""
+    results = web_find.merge([_asked(query, 8, recent)], query, 6)
+    if not results and recent:                    # nothing that new: say what there is, with its dates
+        results = web_find.merge([_asked(query, 8)], query, 6)
     if results:
+        _read_pages(results, query, 2, READ_S, 900)
         return _format_ddg(query, results)
 
     # Google grounding is a real internet search, not the model's training data.
@@ -262,8 +388,7 @@ def _search(query: str) -> str:
             f"Search the live web for: {query}. State the source links and "
             "publication dates; if unavailable, say you cannot verify.")
         if answer:
-            return ("Grounded live web lookup (direct source list unavailable):\n"
-                    + answer)
+            return "Grounded live web lookup:\n" + answer
     except Exception as e:
         _log_gemini_failure("Gemini fallback search", e)
     wiki = _wiki_search(query)
@@ -272,7 +397,22 @@ def _search(query: str) -> str:
     return f"No verified current search results available for: {query}"
 
 
-def _news(query: str) -> str:
+def _page(url: str, query: str = "") -> str:
+    """One page or PDF the user named, read from the site now."""
+    from core.tasks import web as pages
+    try:
+        doc = pages.fetch_document(url if "://" in url else f"https://{url}")
+    except (pages.Refused, pages.FetchError) as e:
+        raise LookupError(str(e)) from None
+    text = doc["text"]
+    cut = len(text) > 9000
+    if cut:
+        text = web_find.passages(text, query, 8000) if query else text[:9000]
+    head = [f"Page read now: {doc['url']}", f"Title: {doc.get('title') or '-'}"] + [f"{k}: {doc[v]}" for k, v in (("Published", "published"), ("Author", "author")) if doc.get(v)]
+    return "\n".join(head) + "\n\n" + text + (f"\n\n[Only a part: the page has {len(doc['text'])} letters. Say so if the answer may be in the rest.]" if cut else "")
+
+
+def _news(query: str, recent: str = "") -> str:
     """
     DDG first, Gemini as backup.
 
@@ -288,12 +428,12 @@ def _news(query: str) -> str:
     when DDG comes back empty.
     """
     gemini_query = f"latest news today: {query}" if query else "top world news today"
-    ddg_query    = query if query else "world news today"
+    ddg_query    = query if query else "son dakika"
 
     def _ddg_attempt() -> str:
-        return _format_news(ddg_query, _ddg_news(ddg_query, max_results=8))
+        return _format_news(ddg_query, _ddg_news(ddg_query, max_results=8, **({"recent": recent} if recent else {})))
 
-    text = _run_bounded(_ddg_attempt, timeout=5.0, label="DDG news")
+    text = _run_bounded(_ddg_attempt, timeout=7.0, label="DDG news")
     if text and len(text) > 60 and not text.startswith("No news found"):
         return text
 
@@ -306,22 +446,38 @@ def _news(query: str) -> str:
     return f"No news found for: {query}"
 
 
-def _research(query: str) -> str:
-    """Research from live documents first, not old model knowledge."""
-    results = _ddg_search(query, max_results=10)
+def _angles(query: str) -> list[str]:
+    """The question asked in other words too (once in English): one wording finds one half of what there is. The question itself when no model answers in time."""
+    def ask():
+        from core import gemini
+        got = gemini.as_json("Give 3 short web search queries that together answer this question. Different angles, not synonyms; at least one in English, "
+                             f"and one that would find an official or primary source. JSON list of strings only.\nQuestion: {query[:400]}", timeout_ms=10_000)
+        return [" ".join(str(q).split())[:160] for q in got if isinstance(q, str) and q.strip()][:3] if isinstance(got, list) else []
+    more = _together({"angles": ask}, 5.0).get("angles") or []
+    return list(dict.fromkeys([query, *more]))
+
+
+def _research(query: str, recent: str = "") -> str:
+    """Several questions at once, the pages behind the answers read, and only what they say handed over."""
+    angles = _angles(query)
+    found = _together({q: (lambda q=q: _asked(q, 8, recent)) for q in angles}, 9.0)
+    results = web_find.merge([found.get(q, []) for q in angles], query, 9)
     if results:
-        return _format_ddg(query, results)
+        n = _read_pages(results, " ".join(angles), 6, READ_DEEP_S, 1700)
+        note = (f"Pages opened and read: {n} of {len(results)}. " + ("Compare what they say; where two sources differ, say both and which is newer or official. "
+                "Give the source of each number." if n else "No page could be opened: these are only the search engine's own lines, so say that the pages themselves were not read."))
+        return _format_ddg(query, results) + f"\n\nAlso searched: {'; '.join(angles[1:]) or '-'}\n{note}"
     try:
         answer = _gemini_search(
             f"Research this via live web search: {query}. Supply current "
             "source links, distinguish publication dates and avoid guesses.")
         if answer:
-            return ("Grounded live web research (direct source list unavailable):\n"
-                    + answer)
+            return "Grounded live web research:\n" + answer
     except Exception as e:
         _log_gemini_failure("Gemini fallback research", e)
     wiki = _wiki_search(query, max_results=8)
     if wiki:
+        _read_pages(wiki, query, 3, READ_DEEP_S, 1700)
         return _format_ddg(query, wiki)
     return f"No verified current research sources available for: {query}"
 
@@ -329,16 +485,21 @@ def _research(query: str) -> str:
 def _price(query: str) -> str:
     """Check actual current price listings, not an LLM's remembered amount."""
     this_year = datetime.now().year
-    results = _ddg_search(f"{query} price buy {this_year}", max_results=7)
+    ask = f"{query} fiyat {this_year}" if web_find.turkish(query) or not re.search(r"(?i)\b(?:price|buy|cost)\b", query) else f"{query} {this_year}"
+    results = web_find.merge([_asked(ask, 9)], query, 8)
     if results:
-        return _format_ddg(query, results)
+        _read_pages(results, f"{query} fiyat", 4, READ_S + 1.5, 700)
+        for r in results:
+            r["prices"] = web_find.prices(r)
+        results.sort(key=lambda r: not r["prices"])
+        return _format_ddg(query, results) + ("\n\nA price counts only for the size, brand and unit named beside it, and may be an old listing: say the shop and that it should be checked there."
+                                              if any(r["prices"] for r in results) else "\n\nNo source shows an amount: say that no price was found; do not estimate one.")
     try:
         answer = _gemini_search(
             f"Find currently advertised prices for {query} using live search. "
             "Include the seller/source and date. Never estimate an amount.")
         if answer:
-            return ("Grounded live price search (direct source list unavailable):\n"
-                    + answer)
+            return "Grounded live price search:\n" + answer
     except Exception as e:
         _log_gemini_failure("Gemini fallback price", e)
     return f"No verified current prices available for: {query}"
@@ -346,9 +507,10 @@ def _price(query: str) -> str:
 
 def _compare(items: list[str], aspect: str) -> str:
     """Compare using freshly retrieved and attributed source snippets."""
-    all_results: dict[str, list] = {}
-    for item in items[:8]:
-        all_results[item] = _ddg_search(f"{item} {aspect}", max_results=4)
+    items = [str(i).strip() for i in items if str(i).strip()][:8]
+    word = "" if aspect.lower() == "general" else aspect
+    found_all = _together({item: (lambda item=item: _asked(f"{item} {word}".strip(), 5)) for item in items}, 9.0)
+    all_results = {item: web_find.merge([found_all.get(item, [])], f"{item} {word}", 3) for item in items}
 
     if not any(all_results.values()):
         try:
@@ -356,16 +518,16 @@ def _compare(items: list[str], aspect: str) -> str:
                 f"Compare {', '.join(items)} in terms of {aspect} using "
                 "current web sources, with links and publication dates.")
             if answer:
-                return ("Grounded live comparison (direct source list unavailable):\n"
-                        + answer)
+                return "Grounded live comparison:\n" + answer
         except Exception as e:
             _log_gemini_failure("Gemini fallback compare", e)
         return "No verified current sources available for this comparison."
 
+    _together({item: (lambda item=item: [_read_pages(all_results[item], f"{item} {word}", 2, READ_S + 1, 700)]) for item in items if all_results[item]}, READ_S + 2)
     checked = datetime.now().astimezone().isoformat(timespec="minutes")
     lines = [f"Live comparison results retrieved at {checked} for {aspect}.",
              "Retrieved now is not necessarily up to date; check the source dates."]
-    for item in items[:8]:
+    for item in items:
         lines.append(f"\n▸ {item}")
         found = all_results.get(item, [])
         if not found:
@@ -373,8 +535,8 @@ def _compare(items: list[str], aspect: str) -> str:
         for r in found[:3]:
             if r.get("title"):
                 lines.append(f"  {r['title']}")
-            if r.get("snippet"):
-                lines.append(f"  • {r['snippet']}")
+            if r.get("said") or r.get("snippet"):
+                lines.append(f"  • {r.get('said') or r['snippet']}")
             if r.get("date"):
                 lines.append(f"    Published: {r['date']}")
             if r.get("url"):
@@ -398,9 +560,15 @@ def web_search(
     mode   = params.get("mode",  "search").lower().strip()
     items  = params.get("items", [])
     aspect = params.get("aspect", "general").strip() or "general"
+    recent = str(params.get("recent") or "").lower().strip()
+    recent = recent if recent in SPAN else ""
+    url    = str(params.get("url") or "").strip()
+    site   = web_find.host_of(f"https://{re.sub(r'^https?://', '', str(params.get('site') or '').strip())}")
 
-    if not query and not items:
+    if not query and not items and not url and mode != "news":
         return "Please provide a search query."
+    if site and "." in site and query:
+        query = f"{query} site:{site}"
 
     if items and mode not in ("compare",):
         mode = "compare"
@@ -411,16 +579,23 @@ def web_search(
     print(f"[WebSearch] 🔍 mode={mode!r}  query={query!r}")
 
     try:
-        if mode == "compare" and items:
+        if url or mode == "read":
+            if not url:
+                return "Which page? Give its address in url."
+            try:
+                found = _page(url, query)
+            except LookupError as e:
+                return outcome.failed("web_search", f"the page could not be read: {e}. Say so; do not tell what it might say.", query=url)
+        elif mode == "compare" and items:
             found = _compare(items, aspect)
         elif mode == "news":
-            found = _news(query)
+            found = _news(query, recent)
         elif mode == "research":
-            found = _research(query)
+            found = _research(query, recent)
         elif mode == "price":
             found = _price(query)
         else:
-            found = _search(query)
+            found = _search(query, recent)
 
     except Exception as e:
         print(f"[WebSearch] ❌ All backends failed: {e}")
@@ -453,7 +628,7 @@ def web_search(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "web_search",
-    "description": "Searches the web. Use for ANY question about current facts, events, prices, or topics — always prefer this over guessing. Modes: 'search' (default), 'news' (latest headlines on a topic), 'research' (deep comprehensive answer), 'price' (product cost lookup), 'compare' (side-by-side comparison of items).",
+    "description": "Searches the web. Use for ANY question about current facts, events, prices, or topics — always prefer this over guessing. The pages behind the results are opened and what they say comes with them. Write the query in the user's language, with the words a page would use. Modes: 'search' (default), 'news' (latest headlines on a topic; query may be empty for the day's news), 'research' (several searches at once, up to six pages read: 'araştır', 'detaylı bak'), 'price' (product cost lookup), 'compare' (side-by-side comparison of items), 'read' (one page or PDF the user names: url, and query for what to look for in it).",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -463,7 +638,19 @@ TOOL = {
             },
             "mode": {
                 "type": "STRING",
-                "description": "search | news | research | price | compare"
+                "description": "search | news | research | price | compare | read"
+            },
+            "url": {
+                "type": "STRING",
+                "description": "read: the page's address, as the user or an earlier result gave it"
+            },
+            "recent": {
+                "type": "STRING",
+                "description": "Only what is this new: day | week | month | year. Only when the user wants new things ('bugünkü', 'bu haftaki')"
+            },
+            "site": {
+                "type": "STRING",
+                "description": "Only this site ('mevzuat.gov.tr'de ara'), e.g. mevzuat.gov.tr"
             },
             "items": {
                 "type": "ARRAY",
@@ -477,9 +664,7 @@ TOOL = {
                 "description": "Comparison aspect: price | specs | reviews | features"
             }
         },
-        "required": [
-            "query"
-        ]
+        "required": []
     },
     "handler": web_search,
 }

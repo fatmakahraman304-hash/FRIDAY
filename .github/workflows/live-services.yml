@@ -2,7 +2,7 @@ name: Live services
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["core/open_data.py", "core/hours.py", "core/money.py", "core/around.py", "web/facts.js", "plugins/network_check.py", "plugins/_map_route.py", "tools/verify_open_data.py", ".github/workflows/live-services.yml"]
+    paths: ["core/open_data.py", "core/hours.py", "core/money.py", "core/around.py", "web/facts.js", "plugins/network_check.py", "plugins/_map_route.py", "actions/web_search.py", "core/web_find.py", "tools/verify_open_data.py", ".github/workflows/live-services.yml"]
 permissions:
   contents: read
 jobs:
@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - run: python -m pip install psutil certifi
+      - run: python -m pip install psutil certifi requests lxml "ddgs>=9,<10" pypdf
       - run: python tools/verify_open_data.py
