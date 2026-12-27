@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core.trials import need
-from core.trials._kit import patch, use
-from core.trials.deep import trial
+from core.trials._kit import Screen, patch, use
+from core.trials.deep import _until, trial
 
 
 @trial("deadline_moved", "yazıp ertelemek")
@@ -72,7 +72,8 @@ def _focus(_tmp):
     log = [{"start": now - 7 * 24 * hour, "end": now - 7 * 24 * hour + hour, "task": "eski"},
            {"task": "villa", "spans": [[now - 25 * hour, now - 24 * hour], [now - 23.5 * hour, now - 22.5 * hour]]},
            {"task": "rapor", "spans": [[now - hour / 2, now + hour / 2]]}]
-    said = fm.stats_text(log, now)
+    with patch.object(fm.kit, "load", lambda _n: {"log": log}), patch.object(fm.time, "time", lambda: now):
+        said = use("focus_mode", {"action": "stats"})
     need("2 sa 30 dk çalıştın" in said and "bugün 30 dk" in said and "villa 2 sa" in said and "eski" not in said, f"hafta yanlış: {said}")
     phases = fm.plan(50, 10, 2, 0.0)
     need(fm._spans(50, phases) == [[0.0, 3000.0], [3600.0, 6600.0]], "molayı çalışma saydı")
@@ -116,7 +117,7 @@ def _home(_tmp):
 def _shadows(tmp):
     from PIL import Image
 
-    from plugins import blender_studio as bs
+    from plugins import _blender_knowledge as know, blender_studio as bs
     asked = []
 
     def invoke(_b, _s, folder, mode, *_a, **k):
@@ -131,8 +132,13 @@ def _shadows(tmp):
     scene = Path(tmp) / "scene.blend"
     scene.write_bytes(b"BLENDER")
     (Path(tmp) / "plan.json").write_text('{"site": {"north": 30}}', encoding="utf-8")
-    with patch.object(bs, "invoke", invoke):
-        path, said = bs.shadow_study("blender", scene, Path(tmp), {"city": "Gazimağusa", "day": "2026-12-21", "hours": "12, 21"})
+    scr = Screen()
+    with patch.object(bs, "ROOT", Path(tmp) / "Blender"), patch.object(bs, "executable", lambda: "blender"), patch.object(bs, "invoke", invoke), \
+            patch.object(bs, "ensure_live", lambda *_a, **_k: None), patch.object(bs, "project_path", lambda _p: scene), patch.object(know, "ensure", lambda *_a, **_k: None):
+        use("blender_studio", {"action": "shadows", "project": "villa", "city": "Gazimağusa", "day": "2026-12-21", "hours": "12, 21"}, scr)
+        need(_until(lambda: "golge.png" in bs._status and not bs._lock.locked(), 20), f"gölge işi bitmedi: {bs._status}")
+    said = bs._status
+    path = next((Path(tmp) / "Blender").glob("*/golge.png"))
     (_l, height, turned), = asked[0][1]
     need(asked[0][0] == "shadows" and 30.5 < height < 31.8 and 200 < turned < 220, f"güneş yanlış: {asked}")          # noon: about 184 degrees, and 30 for the site
     need("21:00 saatinde güneş yok" in said and Image.open(path).size[0] == 480, f"gece saatini çizdi: {said}")

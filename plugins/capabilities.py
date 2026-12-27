@@ -75,7 +75,7 @@ EXAMPLES = {
     "generate_image": ["Gün batımında bir kale resmi çiz"],
     "web_studio": ["Bana bir mimarlık ofisi sitesi tasarla", "Başlığı büyüt"],
     "video_studio": ["15 saniyelik bir oyun fragmanı yap", "Ofisim için logo intro videosu"],
-    "blender_studio": ["21 Aralık'ta villanın gölgesi nereye düşüyor?", "Blender'da ahşap bir masa yap", "Şunu kırmızı yap", "3 katlı balkonsuz bir ev yap",
+    "blender_studio": ["Blender'da ahşap bir masa yap", "21 Aralık'ta villanın gölgesi nereye düşüyor?", "Şunu kırmızı yap", "3 katlı balkonsuz bir ev yap",
                        "Render al", "Geri al"],
     "deadlines": ["Villa teslimi 30 Aralık", "Villa için plan çıkar", "Villa teslimi bir hafta ertelendi"],
     "survey": ["Salon 4,20'ye 3,60, tavan 2,80", "Metrajı Excel yap", "Bu evin boyası, seramiği ne kadar?"],
