@@ -36,6 +36,7 @@ LAYERS = {"DUVAR": 7, "PENCERE": 4, "KAPI": 3, "MERDIVEN": 6, "OLCU": 1, "YAZI":
           "AKS": 8, "DOSEME": 7, "BALKON": 5, "ZEMIN": 8, "GORUNUS": 7, "CERCEVE": 7,
           "MOBILYA": 8, "TAVAN": 9, "AYDINLATMA": 2, "ELEKTRIK": 1, "LINYE": 6, "PARSEL": 3, "CEKME": 1, "YOL": 8}
 SIDES = ("front", "back", "left", "right")
+ROOF_TR = {"hip": "KIRMA", "gable": "BEŞİK", "shed": "TEK EĞİMLİ"}
 SIDE_TR = {"front": "ÖN", "back": "ARKA", "left": "SOL", "right": "SAĞ"}
 
 
@@ -340,7 +341,7 @@ def _balcony_rects(b: Building, level):
         if not wall.side or wall.outward is None:
             continue
         for o in wall.openings:
-            if o.kind != "balcony":
+            if o.kind != "balcony" or o.given:
                 continue
             s = _out_sign(wall)
             p0 = wall.point(o.u - width / 2, wall.t / 2 * s)
@@ -741,7 +742,7 @@ def roof_plan(b: Building) -> Drawing:
             d.line(a, e, "CATI", 2 if kind == "ridge" else 1)
         cx = (min(p[0] for p in b.eave) + max(p[0] for p in b.eave)) / 2
         cy = (min(p[1] for p in b.eave) + max(p[1] for p in b.eave)) / 2
-        d.text((cx, cy + 0.4), f"{'KIRMA' if b.roof_type == 'hip' else 'BEŞİK'} ÇATI  %{math.tan(math.radians(b.pitch)) * 100:.0f} EĞİM",
+        d.text((cx, cy + 0.4), f"{ROOF_TR.get(b.roof_type, 'BEŞİK')} ÇATI  %{math.tan(math.radians(b.pitch)) * 100:.0f} EĞİM",
                0.25, "YAZI")
     for k, below, here in b.terraces():
         d.poly(below, "BALKON")
@@ -1126,6 +1127,12 @@ def _rect_roof_faces(b, r, along_x=None):
     return [[e[1], e[2], r1, r0], [e[3], e[0], r0, r1], [e[0], e[1], r0, r0], [e[2], e[3], r1, r1]]
 
 
+def _shed_faces(b):
+    """The single slope's top; the space under it is one of the building's parts (plugins/_arch_parts.py)."""
+    e = b.eave if area2(b.eave) > 0 else b.eave[::-1]
+    return [([(x, y, b.shed_z(x, y)) for x, y in [t[0], t[1], t[2], t[2]]], "CATI") for t in triangulate(e)]
+
+
 def model_faces(b: Building):
     faces = []
     for level in range(b.floors + 1):
@@ -1144,6 +1151,8 @@ def model_faces(b: Building):
         for i in range(len(b.polys[-1])):
             p, q = b.polys[-1][i], b.polys[-1][(i + 1) % len(b.polys[-1])]
             faces.append(([(p[0], p[1], b.top), (q[0], q[1], b.top), (q[0], q[1], b.top + 1.02), (p[0], p[1], b.top + 1.02)], "DUVAR"))
+    elif b.roof_type == "shed":
+        faces += _shed_faces(b)
     else:
         for r, along in zip(b.roof_rects, b.roof_along):
             faces += [(q, "CATI") for q in _rect_roof_faces(b, r, along)]
@@ -1153,7 +1162,16 @@ def model_faces(b: Building):
 def write_dxf_3d(plan: dict, path: Path) -> Path:
     b = Building(plan)
     body = _dxf_header() + _g(0, "SECTION") + _g(2, "ENTITIES")
-    for quad, layer in model_faces(b):
+    from plugins import _arch_parts as extra
+    more = []
+    for p in extra.parts(b, outdoor=True):
+        layer = "CATI" if p.kind in ("solar", "baca", "isiklik", "sacak") else "BALKON"
+        for f in p.faces():                                        # a 3DFACE has four corners: longer outlines go as triangles
+            if len(f) <= 4:
+                more.append((f + f[-1:] if len(f) == 3 else f, layer))
+            else:
+                more += [([f[0], f[i], f[i + 1], f[i + 1]], layer) for i in range(1, len(f) - 1)]
+    for quad, layer in model_faces(b) + more:
         body += _g(0, "3DFACE") + _g(8, layer)
         for k, p in enumerate(quad):
             body += _g(10 + k, p[0]) + _g(20 + k, p[1]) + _g(30 + k, p[2])

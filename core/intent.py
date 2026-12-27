@@ -376,7 +376,7 @@ _LOOKS = {
     "pc_security": {"password_check", "file_check", "link_check"}, "memory_care": {"copies", "recent", "doubles"}, "self_update": {"check", "history"}, "smart_home": {"timers", "check"}, "deadlines": {"plan"}, "calendar_days": {"when", "count", "add"}, "browser_control": {"get_text", "get_url", "list_browsers"}, "whatsapp": {"contacts", "unread", "catch_up"}, "message_assistant": {"unread", "catch_up"}, "autocad_live": {"measure"}, "web_studio": {"check"},
     "background_tasks": {"agenda_day", "agenda_week", "result", "agents", "plan_list", "plan_status", "cognitive_list", "cognitive_status", "task_checkpoint_history"},
     "file_processor": {"summarize", "analyze", "stats", "word_count", "ocr", "extract_text", "review", "transcribe", "validate", "filter", "translate_hint"},
-    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "schedule", "versions", "rules", "acad", "env"},
+    "desktop_control": {"current_wallpaper", "stats"}, "awareness": {"recent"}, "mcp_servers": {"tools"}, "architect": {"areas", "cost", "schedule", "versions", "rules", "acad", "env"},
     "model_check": {"status", "news"}, "hearing": {"status", "mic", "words"}, "dev_agent": {"status", "open", "changes"}, "game_updater": {"download_status", "schedule_status"}, "photoshop": {"shortcuts"}, "survey": {"brief", "materials"}, "folder_backup": {"changes"}, "focus_mode": {"stats"}, "blender_studio": {"shadows"}, "self_check": {"full"},
     "flashcards": {"review", "aloud"}, "android_device": {"look", "apps"}, "apps": {"connected"}, "wiz_light": {"discover"}, "studio_utilities": "*",
 }

@@ -15,6 +15,7 @@ import math
 import re
 
 from core import arch_drawings as ad
+from core import arch_seen as seen_
 from core import office_style as st
 from core.turkish import upper
 from plugins._arch_layout import Building, area2, inside, inset, net_area, scan
@@ -267,7 +268,7 @@ class Grid:
 
 def codes(b: Building) -> dict:
     """{(kind letter, width, height) in cm: code} — GK entrance, K inner door, P window and glazed door; the same on every sheet."""
-    kinds = {"GK": set(), "K": set(), "P": set()}
+    kinds = {"GK": set(), "K": set(), "P": set(), "G": set()}
     for f in b.levels:
         for w in f.walls:
             for o in w.openings:
@@ -277,7 +278,7 @@ def codes(b: Building) -> dict:
 
 
 def _letter(o):
-    return {"entrance": "GK", "door": "K"}.get(o.kind, "P")
+    return {"entrance": "GK", "door": "K", "garage": "G"}.get(o.kind, "P")
 
 
 def code_of(table, o):
@@ -357,7 +358,15 @@ def draw_opening(d, w, o, table, tag=True):
     """The frame, the leaf with its swing, and the code with width over height."""
     u0, u1, t = o.u - o.width / 2, o.u + o.width / 2, w.t
     L = "0.20"
-    if o.kind in ("window", "balcony") or o.leaf == "slide" and o.width > 1.4:
+    if o.kind == "garage":                                       # an overhead door: its panel, and where it lies when open
+        s = ad._out_sign(w)
+        for off in (-0.03, 0.03):
+            d.line(w.point(u0, off), w.point(u1, off), L)
+        for u in (u0, u1):
+            d.line(w.point(u, -t / 2), w.point(u, t / 2), L)
+            d.ltline(w.point(u, -s * t / 2), w.point(u, -s * (t / 2 + o.height - 0.2)))
+        d.ltline(w.point(u0, -s * (t / 2 + o.height - 0.2)), w.point(u1, -s * (t / 2 + o.height - 0.2)))
+    elif o.kind in ("window", "balcony") or o.leaf == "slide" and o.width > 1.4:
         s = ad._out_sign(w) if w.outward else 1
         face, back = s * t / 2, s * (t / 2 - 0.13)               # the frame stands 13 cm deep behind the outer face
         for off in (face, back):
@@ -552,7 +561,7 @@ def _off(b, side):
         for rect in ad._balcony_rects(b, level):
             xs, ys = [p[0] for p in rect], [p[1] for p in rect]
             out = max(out, {"front": b.y0 - min(ys), "back": max(ys) - b.y1, "left": b.x0 - min(xs), "right": max(xs) - b.x1}[side])
-    return out
+    return max(out, seen_.reach(b, side))
 
 
 def outer_chains(d, b, f, grid, openings=True):
@@ -805,14 +814,14 @@ def _open_floors(d, b, level, busy):
         for lv, p, q in b.terrace_edges():                         # the parapet, on the open edges only
             if lv == k:
                 n = (p[1] - q[1], q[0] - p[0])
-                m = st.PARAPET_T / (math.hypot(*n) or 1)
+                m = (0.05 if b.glass_rail else st.PARAPET_T) / (math.hypot(*n) or 1)
                 mid = ((p[0] + q[0]) / 2 + n[0] * m, (p[1] + q[1]) / 2 + n[1] * m)
                 m = m if inside(below, mid) else -m
                 d.line(p, q, "030")
                 d.line((p[0] + n[0] * m, p[1] + n[1] * m), (q[0] + n[0] * m, q[1] + n[1] * m), "030")
         c = ad._open_middle(below, here)
         if c:
-            label(d, (c[0] - 0.9, c[1] - 0.6, c[0] + 0.9, c[1] + 0.6), "TERAS", (abs(area2(below)) - abs(area2(here))) / 2, z, busy, small=True)
+            label(d, (c[0] - 0.9, c[1] - 0.6, c[0] + 0.9, c[1] + 0.6), "TERAS", b.terrace_area(k), z, busy, small=True)
 
 
 def _same_place(a, b_):
@@ -860,6 +869,7 @@ def floor_plan(b, level, grid=None, table=None):
         x0, y0, x1, y1 = _room_box(r)
         label(d, (x0 + b.ti / 2, y0 + b.ti / 2, x1 - b.ti / 2, y1 - b.ti / 2), upper(r.get("name", "")), net_area(r, b, level), z, busy)
     _open_floors(d, b, level, busy)
+    seen_.plan(d, b, level)
     if level:                                                      # what is seen of the floor below, thin, with its own level
         for rect in ad._balcony_rects(b, level - 1):
             if not any(_same_place(rect, r) for r in ad._balcony_rects(b, level)):
@@ -940,12 +950,13 @@ def roof_plan(b, grid=None):
         for a, e, kind in b.roof_lines():
             d.line(a, e, "030" if kind == "ridge" else "03")
         slope = math.tan(math.radians(b.pitch)) * 100
-        d.text((cx, cy + 0.35), f"{'KIRMA' if b.roof_type == 'hip' else 'BEŞİK'} ÇATI", 0.20, "kap-penc")
+        d.text((cx, cy + 0.35), f"{ad.ROOF_TR.get(b.roof_type, 'BEŞİK')} ÇATI", 0.20, "kap-penc")
         d.text((cx, cy - 0.35), f"meyil {slope:.0f}%", 0.30, "yazı")
         level_mark(d, (cx - 1.6, cy + 0.3), b.ridge_height() - b.ts)
         level_mark(d, (min(p[0] for p in b.eave) + 0.35, min(p[1] for p in b.eave) + 0.35), z)
     for _k, below, _here in b.terraces():
         d.poly(below, "TARAMA")
+    seen_.roof(d, b)
     reach = outer_chains(d, b, f, grid, openings=False)
     cut_lines(d, b, reach)
     title(d, (b.x0 + b.x1) / 2, b.y0 - reach["front"] - 2.4, "ÇATI PLANI")
@@ -976,6 +987,12 @@ def _joinery(d, h0, z0, h1, z1, op, layer="002", handle=True):
     """A window or a door seen from the front: casing, leaves, how it opens."""
     c = 0.05
     d.rect((h0, z0, h1, z1), layer)
+    if op.kind == "garage":
+        n = max(3, round((z1 - z0) / 0.48))
+        for i in range(1, n):
+            d.line((h0 + c, z0 + (z1 - z0 - c) * i / n), (h1 - c, z0 + (z1 - z0 - c) * i / n), layer)
+        d.poly([(h0 + c, z0), (h0 + c, z1 - c), (h1 - c, z1 - c), (h1 - c, z0)], layer, closed=False)
+        return
     low = z0 if op.kind != "window" or op.bottom < 0.05 else z0 + c
     d.poly([(h0 + c, low), (h0 + c, z1 - c), (h1 - c, z1 - c), (h1 - c, low)], layer, closed=low > z0)
     w, h = h1 - h0, z1 - z0
@@ -1115,12 +1132,17 @@ def section(b, letter, grid=None):
             elif len(run) > 1:
                 d.poly(run + [(x, y - 0.15) for x, y in reversed(run)], "030")
                 run = []
+    more, spread = seen_.section(d, b, c, along_x, Z)
     for level, below, here in b.terraces():
         z = Z(level * b.fh + b.ts)
         for a, e in scan(below, c, along_x):
             for p in (a, e - st.PARAPET_T):
                 m = p + st.PARAPET_T / 2
                 if not inside(here, (m, c) if along_x else (c, m)):
+                    if b.glass_rail:
+                        x = p + 0.03 if p == a else p + st.PARAPET_T - 0.05
+                        d.rect((x, z, x + 0.02, z + 1.0), "0.20")
+                        continue
                     walls.append((p, z, p + st.PARAPET_T, z + 1.0))
     for p, q in outline(walls + slabs):
         d.line(p, q, "duvar")
@@ -1194,11 +1216,11 @@ def section(b, letter, grid=None):
             rows = st.BUILD_ROOF if roof else st.BUILD_FLOOR
             build_up(d, x, Z(f.z + b.wall_h), [t.format(ts=st.cm(b.ts)) for t in rows], "002")
             said.add(f.level)
-    marks = {st.GROUND, 0.0, Z(b.top), top_z} | heads
+    marks = {st.GROUND, 0.0, Z(b.top), top_z} | heads | more
     for f in b.levels:
         marks |= {Z(f.z), Z(f.z + b.wall_h)}
-    kots(d, lo - 0.35, marks)
-    kots(d, hi + 0.35, marks, right=True)
+    kots(d, min([lo, *spread]) - 0.35, marks)
+    kots(d, max([hi, *spread]) + 0.35, marks, right=True)
     names = list(zip(grid.xs, grid.nx)) if along_x else list(zip(grid.ys, grid.ny))
     _top_axes(d, names, top_z + 0.9)
     title(d, (lo + hi) / 2, -1.75, f"{letter}-{letter} KESİTİ")
@@ -1308,13 +1330,7 @@ def elevation(b, side, grid=None):
             marks.add(z + 1.0)
             holes.append((bh[0], z - b.ts - 0.05, bh[-1], z + 1.3))
         notes.append((a, e, z0, z1, found))
-    for level, below, here in b.terraces():
-        hb, hh = [H(x, y) for x, y in below], [H(x, y) for x, y in here]
-        z = Z(level * b.fh + b.ts)
-        for a, e in ((min(hb), min(hh)), (max(hh), max(hb))):
-            if e - a > 0.05:
-                d.rect((a, z, e, z + 1.0), "030")
-                marks.add(z + 1.0)
+    marks |= {Z(level * b.fh + b.ts) + 1.0 for level, _below, _here in b.terraces()}        # the railings are drawn with the parts
     if flat:
         hh = [H(x, y) for x, y in b.polys[-1]]
         a, e = min(hh), max(hh)
@@ -1337,9 +1353,15 @@ def elevation(b, side, grid=None):
                     d.poly([(x, Z(y)) for x, y in pts], "030", closed, False, wt)
                 elif kind == "line":
                     d.line((data[0][0], Z(data[0][1])), (data[1][0], Z(data[1][1])), "03")
-    text = "3 el sıva+dış cephe boyası"
-    wide = len(text) * 0.12 * 0.55
-    for a, e, z0, z1, _found in notes:                              # the facade's material where the wall is free
+    dressed = seen_.dress(d, b, notes, side, holes)
+    more, boxes = seen_.elevation(d, b, H, view, Z)
+    marks |= more
+    holes += boxes
+    outs = [q for q in boxes if q[2] > hi or q[0] < lo]             # what stands beside the building moves the levels out
+    lo, hi = min([lo] + [q[0] for q in outs]), max([hi] + [q[2] for q in outs])
+    for k, (a, e, z0, z1, _found) in enumerate(notes):              # the facade's material where the wall is free
+        text = dressed.get(k, "3 el sıva+dış cephe boyası")
+        wide = len(text) * 0.12 * 0.55
         best = None
         for i in range(12):
             for j in (0.5, 0.88, 0.12, 0.7, 0.3):
@@ -1354,6 +1376,7 @@ def elevation(b, side, grid=None):
     kots(d, lo - 0.35, marks)
     kots(d, hi + 0.35, marks, right=True)
     names = zip(grid.xs, grid.nx) if side in ("front", "back") else zip(grid.ys, grid.ny)
+    top_z = max([top_z] + [q[3] for q in boxes])
     _top_axes(d, [(H(v, 0) if side in ("front", "back") else H(0, v), s) for v, s in names], top_z + 0.9)
     title(d, (lo + hi) / 2, -1.55, f"{name} GÖRÜNÜŞ")
     return d
@@ -1486,6 +1509,7 @@ def site_plan(b, grid=None):
         d.rect((px0, py0, px1, py1), "0.20")
         d.rect((px0 - .25 - deck, py0 - .25 - deck, px1 + .25 + deck, py1 + .25 + deck), "0.20")
         d.text(((px0 + px1) / 2, (py0 + py1) / 2), "HAVUZ", 0.5, "kap-penc")
+    seen_.site(d, b)
     _x0, y0, _x1, _y1 = d.bounds()
     title(d, (min(p[0] for p in bd) + max(p[0] for p in bd)) / 2, y0 - 1.6, "VAZİYET PLANI", 200)
     return d

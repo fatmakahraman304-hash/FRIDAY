@@ -420,21 +420,11 @@ def overhangs(b, m, mats):
     ov = float(m.get("overhang", 0.0) or 0.0)
     if ov <= 0.01:
         return []
-    L = _layout()
     sides = set(m.get("overhang_sides") or SIDES)
     thick = float(m.get("fascia", 0.35))
     made = []
     for level in range(1, b.floors + 1):
-        poly = b.polys[level - 1]
-        ext = L.inset(poly, -ov)
-        n = len(ext)
-        segs = []
-        for i in range(n):
-            a, c = poly[i], poly[(i + 1) % n]
-            ln = math.dist(a, c) or 1.0
-            out = ((c[1] - a[1]) / ln, -(c[0] - a[0]) / ln)
-            if L.side_of(out) in sides:
-                segs.append((ext[i], ext[(i + 1) % n]))
+        segs = _parts().slab_edges(b.polys[level - 1], ov, sides)          # the same edges the elevations draw
         if not segs:
             continue
         z = level * b.fh

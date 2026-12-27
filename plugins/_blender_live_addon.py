@@ -43,6 +43,7 @@ def _kit_env():
     import sys
     import types
     for lay, modname in ((Path(FRIDAY_DIR) / "plugins" / "_arch_layout.py", "_arch_layout"),
+                         (Path(FRIDAY_DIR) / "plugins" / "_arch_parts.py", "_arch_parts"),
                          (Path(FRIDAY_DIR) / "core" / "arch_interior.py", "_arch_interior")):
         if lay.is_file():                               # building geometry and interiors, as their own modules
             mod = types.ModuleType(modname)

@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+346 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -275,6 +275,13 @@
 - İç kapılar: köşeye, merdivenden uzağa; “banyo kapısı sürgülü olsun” ile değişir
 - Oda geçişleri: yalnız başka odadan girilen, kapısız kalan oda söylenir — `architect/check`
 - Model cevap vermezse planı sözden kurma: ölçü, kat, oda sayısı
+- Modern ev tasarımı: L, U / avlulu, konsollu; garaj, 8 üslup; yapılamayan söylenir — `architect/design`
+- Saçak, kaplama, lamel, pergola, baca, güneş paneli, ışıklık, bahçe duvarı: her paftada ve her 3B dosyada aynı
+- “10 güneş paneli koy”, “pergolayı kaldır”, “çatıyı tek eğimli yap”: model beklemeden — `architect/edit`
+- Aynı istek için tasarım seçenekleri, seçileni projeye çevirme — `architect/options, architect/pick`
+- 1/20 detaylar: sistem kesiti, merdiven, ıslak hacim açılımı — `architect/details`
+- A1 sunum paftası ve yaklaşık maliyet — `architect/board, architect/cost`
+- Render seti: cephe, bahçe, kuş bakışı, akşam, iç mekânlar — `architect/renders`
 - Krokiden ve ödev metninden tasarım — `architect/sketch, architect/brief`
 - Arsayı yazıldığı gibi okuma: kenar, çekme, TAKS, KAKS, yükseklik; modelin yanlış okuduğunu düzeltme
 - Başkasının DXF çizimi: parsel köşeleri, alanlar, ölçüler, yazılar, resmi; arsasına tasarım — `architect/brief`

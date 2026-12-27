@@ -288,6 +288,12 @@ def _outside(plan, W, D):
 def fallback_plan(request: str) -> dict:
     """A plan from the request's own words — only what it names (no pool or trees unless asked)."""
     text = str(request or "")
+    from plugins import _arch_modern as modern                             # L, U, courtyard, garage, a named style …
+    try:
+        if plan := modern.design(text):
+            return plan
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        print(f"[Mimari] modern ev kurulamadı, sade plan: {type(exc).__name__}: {exc}")
     size, beds, floors = size_in(text), beds_in(text), floors_in(text)
     use = "ofis" if _has(text, "ofis", "büro", "buro", "office", "plaza") else "dükkan" if _has(text, "kafe", "cafe", "dükkan", "dukkan", "mağaza", "magaza", "restoran", "lokanta") else "ev"
     if _has(text, "apartman", "apartment", "daire", "blok"):
@@ -340,4 +346,7 @@ def said_of(plan: dict) -> str:
     W, D = (plan["width"], plan["depth"]) if not foot else (max(p[0] for p in foot) - min(p[0] for p in foot), max(p[1] for p in foot) - min(p[1] for p in foot))
     beds = sum(bool(re.search(r"yatak|misafir", n, re.I)) for n in rooms)
     short = f"; istediğin oda sayısı bu ölçüye sığmadı, {plan['short_of']} yatak odası koydum" if plan.get("short_of") else ""
-    return f"{W:g}×{D:g} m, {plan['floors']} kat" + (f", {beds} yatak odası" if beds else "") + short
+    from plugins import _arch_modern as modern
+    missing = modern.unmet(plan.get("brief") or "", plan) if plan.get("fallback") else []
+    kind = f"{modern.FORMS[plan['form']]}, {plan.get('house_style')} üslup, " if plan.get("form") in modern.FORMS else ""
+    return f"{kind}{W:g}×{D:g} m, {plan['floors']} kat" + (f", {beds} yatak odası" if beds else "") + short + (f"; sözünle uyuşmayan: {', '.join(missing)}" if missing else "")

@@ -41,7 +41,9 @@ class Outlines(unittest.TestCase):
 
     def test_overhanging_floor_is_noted(self):
         plan = dict(L_PLAN, floor_footprints={"1": [[-9, -5], [0, -5], [0, 6], [-9, 6]]})
-        self.assertTrue(any("taşıyor" in n for n in L.Building(plan).notes))
+        self.assertTrue(any("1.00 m konsol" in n for n in L.Building(plan).notes))                # a metre: a cantilever, said
+        far = dict(L_PLAN, floor_footprints={"1": [[-12, -5], [0, -5], [0, 6], [-12, 6]]})
+        self.assertTrue(any("taşıyor" in n for n in L.Building(far).notes))                       # four metres: too far
 
 
 class Roofs(unittest.TestCase):
