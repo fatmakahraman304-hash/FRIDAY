@@ -24,13 +24,13 @@ import time
 import uuid
 from pathlib import Path
 
-from code_chat import extras, wire
+from code_chat import extras, studio, wire
 from code_chat.settings import Settings, Usage
 from core.swallowed import note as _swallowed
 
 ASK, EDITS, FULL, PLAN = "ask", "edits", "full", "plan"
 MODES = {ASK: "Her adımda sor", EDITS: "Düzenlemeleri kabul et", FULL: "Tam yetki", PLAN: "Yalnız plan"}
-READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"}
+READ_TOOLS = {"remember", "list_files", "read_file", "search", "fetch_url", "plan", "review_changes", "use_skill", "read_attachment"} | studio.LOOKS
 MAX_NUDGES = 1
 CODE = {".py", ".pyi", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".c", ".cpp", ".cs", ".php",
         ".rb", ".dart", ".sh"}
@@ -46,6 +46,10 @@ SYSTEM = (
     "- Kullanıcı yazılımcı olmayabilir. Türünü söylemeden bir program, araç ya da oyun istediyse çift tıklayınca açılan, düğmeli "
     "bir pencere yap (Python'da tkinter; web istenmişse tek HTML dosyası); komut satırı programını yalnız istenirse yap. "
     "Denerken pencereyi açık bırakma: işlevleri testle dene. Sonunda nasıl açılacağını tek cümleyle söyle.\n"
+    "- Görünen bir şey (site, sayfa, uygulama ekranı, oyun, afiş, logo) yapacaksan önce use_skill ile 'tasarla' yönergesini oku. Sayfayı look_at_page ile kendin gör ve "
+    "düzelt, sonra show_design ile göster; kullanıcı beğenirse kalanına geç, beğenmezse dediğine göre değiştir ya da baştan yap. Çok parçalı işte önce tek bir ana ekranı göster.\n"
+    "- Belge, tablo, sunum ya da PDF istendiyse 'belge' yönergesini oku. Kullanıcının alıp götüreceği dosyayı en sonda deliver ile ver.\n"
+    "- Bilmediğin ya da değişmiş olabilecek bir şeyi (sürüm, kütüphane, güncel bilgi) web_search ile ara; uydurma.\n"
     "- Üç adımdan uzun işlerde plan aracıyla kısa plan yaz, bitenlerin başına [x] koyarak güncelle.\n"
     "- Kod değiştirdiysen run ile çalıştırıp dene; hata çıkarsa kök nedeni düzelt. Denemediğin şeye 'çalışıyor' deme.\n"
     "- Bir işlem reddedilirse aynısını yeniden deneme; kullanıcının ne istediğine göre başka yol öner.\n"
@@ -267,8 +271,9 @@ def wake_freellmapi(wait: float = 0.0) -> str:
         return "açılamadı"
 
 
-class Session:
+class Session(studio.Studio):
     """One conversation about one folder."""
+    code_kinds = CODE
 
     def __init__(self, folder, on_event=None, store: Path | None = None, brains=None):
         self.id = uuid.uuid4().hex[:12]
@@ -296,6 +301,7 @@ class Session:
         self.files: dict[str, dict] = {}                     # attachments by id
         self.done: list = []                                 # called once each when the running work ends: fn(session)
         self.skills = extras.Skills(self.store.parent / "eklentiler")
+        self._new_turn()
         self._live: dict | None = None
         self._worker: threading.Thread | None = None
         self._ask: dict | None = None
@@ -433,6 +439,7 @@ class Session:
         return s
 
     def delete(self) -> None:
+        studio.stop_app(self.folder)
         (self.store / f"{self.id}.json").unlink(missing_ok=True)
         shutil.rmtree(self.store / (self.id + ".geri"), ignore_errors=True)
         shutil.rmtree(self._room(), ignore_errors=True)
@@ -498,6 +505,7 @@ class Session:
 
     def _say(self, message: dict) -> None:
         text, files = message["text"], [self.files[f] for f in message["files"]]
+        self._answered()
         self._item("user", text=text, files=[{k: f[k] for k in ("id", "name", "kind")} for f in files])
         parts = [text] if text else []
         m = re.match(r"/([\w-]+)", text)
@@ -548,7 +556,7 @@ class Session:
             for other in eyes:
                 self._seeing = True
                 try:
-                    said = self._think(other, [{"role": "user", "text": "Araç çağırma, yalnız yaz. Bu resmi kod yazacak birine anlat: her yazıyı aynen, yerleşimi, renkleri "
+                    said = self._think(other, [{"role": "user", "text": studio.JUDGE + "[[gorsel:" + f["id"] + "]]" if f.get("shot") else "Araç çağırma, yalnız yaz. Bu resmi kod yazacak birine anlat: her yazıyı aynen, yerleşimi, renkleri "
                                                 "(yaklaşık #kod ile), ölçü ve boşlukları, hata iletilerini eksiksiz yaz.\n[[gorsel:" + f["id"] + "]]"}], quiet=True)[0]
                 except self._agent.BrainError:
                     continue
@@ -558,9 +566,11 @@ class Session:
                     f["about"] = str(said).strip()[:6000]
                     break
             else:
+                f["about"] = "anlatım yok"
+                if f.get("shot"):                            # its own page: the measured faults were told in words already
+                    continue
                 self._item("notice", text=f"{brain.name} resim göremiyor ve bakabilecek başka model yok; {f['name']} yalnız adıyla biliniyor. "
                                           "Resimler için FRIDAY → Ayarlar'a ücretsiz bir Gemini anahtarı ekle.")
-                f["about"] = "anlatım yok"
 
     def _prompt(self) -> str:
         parts = [SYSTEM + (PLAN_SYSTEM if self.mode == PLAN else ""),
@@ -651,6 +661,7 @@ class Session:
 
     def _turn(self, message: dict) -> None:
         began = time.time()
+        self._new_turn()
         self._say(message)
         self._state("Hazırlanıyor")
         why = refusal(self.folder)
@@ -695,11 +706,12 @@ class Session:
                 raise RuntimeError(f"Bugün için koyduğun {limit} istek sınırı doldu. Yarın sürer ya da Ayarlar → Kullanım ve limitler'den sınırı değiştirirsin.")
             agent.CONTEXT_BUDGET = max(50_000, self.settings["context"])
             agent.SYSTEM = self._prompt()
-            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() if t["name"] != "finish"
+            agent.TOOLS = [t for t in _ALL_TOOLS(agent) + self._more() + studio.TOOLS if t["name"] != "finish"
                            and (self.mode != PLAN or t["name"] in READ_TOOLS)]
             if brain.name != self._last_brain:
                 self._forget_raw()
             agent._shrink(self.history)
+            self._eyes = any(wire.sees(b.name) for b in (brain, *pool))
             self._describe(brain, [brain, *pool])
             self._state("Düşünüyor · " + wire.called(brain.name))
             try:
@@ -748,16 +760,22 @@ class Session:
                 last = signature
                 if repeat >= 4:
                     raise RuntimeError("Model aynı adımı tekrar tekrar deniyor; durduruldu. İsteği başka türlü anlatmayı dene.")
-                result, ok = self._tool(ws, call["name"], call["args"])
+                result, ok = ("Yapılmadı: önce kullanıcının cevabı bekleniyor.", True) if self._over else self._tool(ws, call["name"], call["args"])
                 refused = refused or not ok
                 self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "result": result})
+            if self._pictures:
+                self.history.append(self._pictures)
+                self._pictures = None
             with self._lock:
                 fresh, self._queue = list(self._queue), []
             if fresh:
                 self.on_event("queued", [])
                 for message in fresh:                        # the new words count from the next step on
                     self._say(message)
+                self._over = False
                 continue
+            if self._over:                                   # a design or a question stands before the user: the next word is theirs
+                return brain.name
             if calls:
                 continue
             problem = self._unproven(ws)
@@ -773,6 +791,8 @@ class Session:
                     self.history.append({"role": "user", "text": "[Otomatik denetim] Başka bir model farkını okudu ve şunları yazdı:\n" + found
                                          + "\nGerçek olanları düzelt ve dene, yanlış olanı geç. Sonra sonucu kısaca yaz."})
                     continue
+            if not refused and self._show_page(ws):
+                continue
             return brain.name
         raise RuntimeError(f"{steps} adım doldu, iş bitmedi. 'Devam et' yazarsan kaldığı yerden sürer.")
 
@@ -798,7 +818,7 @@ class Session:
 
     def _more(self) -> list:
         """The chat's own tools, only those that have something to work with now."""
-        have = {"use_skill"} | ({"remember"} if self.settings["memory"] and not self.temporary else set()) | ({"save_attachment"} if self.files else set()) | ({"read_attachment"} if any(f["kind"] == "file" for f in self.files.values()) else set())
+        have = {"use_skill"} | ({"remember"} if self.settings["memory"] and not self.temporary else set()) | ({"save_attachment"} if any(not f.get("shot") for f in self.files.values()) else set()) | ({"read_attachment"} if any(f["kind"] == "file" for f in self.files.values()) else set())
         if extras.connections():
             have |= {"find_connected_tools", "use_connected_tool"}
         return [t for t in MORE_TOOLS if t["name"] in have]
@@ -875,6 +895,8 @@ class Session:
             return (body[start:start + 30_000] + (f"\n… devamı start={start + 30_000}" if len(body) > start + 30_000 else "")) or "Ek bulunamadı ya da bitti.", True
         if name in ("find_connected_tools", "use_connected_tool"):
             return self._connected(name, args)
+        if name in studio.NAMES:
+            return self._studio(ws, name, args)
         item = self._item("tool", tool=name, target=command or path or str(args.get("pattern") or args.get("url") or ""),
                           status="run", output="", diff="", add=0)
         self._state({"read_file": "Okuyor", "list_files": "Klasöre bakıyor", "search": "Arıyor", "fetch_url": "Sayfayı okuyor",

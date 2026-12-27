@@ -18,7 +18,9 @@ def friday_folder() -> Path | None:
 
 
 def main() -> int:
+    from PyQt6.QtCore import QCoreApplication, Qt
     from PyQt6.QtWidgets import QApplication, QMessageBox
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # the preview's browser needs it, and only before the first window
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Kod Ajanı")
     home = friday_folder()

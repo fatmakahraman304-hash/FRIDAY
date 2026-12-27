@@ -350,6 +350,72 @@ def _code_chat(tmp):
     return True, "resim, dosya, eklenti ve bağlantı kullanıldı; bağlantıdan önce soruldu; değişiklik geri alındı, sohbet kaydedildi"
 
 
+@trial("code_studio", "sahte kodlama modeli ve sahte resim")
+def _code_studio(tmp):
+    """Kod Ajanı shows its page beside the talk, goes on after "beğendim", hands files over, searches, draws, keeps a program running and asks."""
+    from PIL import Image
+    from PyQt6.QtWidgets import QApplication
+
+    from actions import web_search
+    from code_chat import engine, hub, studio
+    from code_chat.view import CodeChatView
+    from core import image_studio
+    app = QApplication.instance() or QApplication(["friday-deneme"])
+    proj, inen = tmp / "ev", tmp / "inen"
+    proj.mkdir()
+    (proj / "eski.txt").write_text("eski", encoding="utf-8")
+    (proj / "sunucu.py").write_text("import time\nprint('http://127.0.0.1:59999/', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+    Image.new("RGB", (64, 36), "navy").save(tmp / "cizim.png")
+    page = ("<!doctype html><html lang='tr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Ev</title></head><body><h1>Ev</h1></body></html>")
+    c = lambda n, **a: {"id": n + str(len(a)), "name": n, "args": a}                                          # noqa: E731
+    brain, _left = _coder([("", [c("web_search", query="villa"), c("make_image", prompt="villa", path="villa.jpg"), c("move_file", path="eski.txt", to="arsiv/eski.txt"),
+                                 c("start_app", command="python sunucu.py"), c("stop_app"), c("write_file", path="index.html", content=page), c("look_at_page", path="index.html"),
+                                 c("show_design", path="index.html", note="Ana sayfa")], None),
+                           ("", [c("export_page", path="index.html", out="ev.pdf"), c("deliver", paths=["index.html"], note="Hazır"), c("delete_file", path="villa.jpg"),
+                                 c("ask_user", question="Renk?", options=["Mavi", "Yeşil"])], None)])
+    brain.name = "deneme"
+    with patch.object(web_search, "web_search", lambda _p: "villa sonuçları"), patch.object(image_studio, "make", lambda *_a, **_k: (tmp / "cizim.png", "")), \
+            patch.object(studio, "downloads", lambda: inen):
+        view = CodeChatView(store=tmp / "kod" / "sohbetler", brains=lambda: [brain])
+        try:
+            view._set_mode(engine.FULL)
+            view.resize(1200, 800)
+            view.show()
+            need(view.open_folder(proj), "proje açılmadı")
+            s = view.session
+
+            def until(ready, seconds=90):
+                end = time.monotonic() + seconds
+                while time.monotonic() < end and not ready():
+                    app.processEvents()
+                    time.sleep(0.01)
+                return ready()
+            view.entry.setPlainText("ev için sayfa yap")
+            view.send()
+            need(until(lambda: not s.busy and view.preview.isVisible()), f"tasarım yanda açılmadı: {[i.get('output') for i in s.items if i.get('status') == 'fail']}")
+            design = next(i for i in s.items if i["kind"] == "design")
+            bad = [i["tool"] for i in s.items if i.get("status") == "fail" and not (design["unseen"] and i["tool"] == "look_at_page")]
+            need(not bad, f"yapamadığı adımlar: {bad}")
+            need((proj / "villa.jpg").is_file() and (proj / "arsiv" / "eski.txt").is_file(), "resim ya da taşınan dosya yerinde değil")
+            need(studio.app_of(proj) is None, "başlattığı uygulamayı kapatmadı")
+            view.preview.set_phone(True)
+            view.verdict("yes")
+            need(until(lambda: not s.busy and any(i["kind"] == "choice" for i in s.items)), "beğenince sürmedi")
+            need(any(i["kind"] == "files" for i in s.items) and not (proj / "villa.jpg").exists(), "dosyayı vermedi ya da silmedi")
+            need((proj / "ev.pdf").is_file() or design["unseen"], "PDF yapılmadı")
+            view.download("index.html")
+            need(until(lambda: (inen / "index.html").is_file()), "dosya indirilmedi")
+            view.download("")
+            need(until(lambda: (inen / "ev.zip").is_file()), "proje .zip olarak indirilmedi")
+        finally:
+            view.shutdown()
+            view.close()
+            if view.session:
+                hub.forget(view.session.id)
+    return True, "sayfayı yanda gösterdi, 'beğendim' deyince sürdü, dosyayı ve projeyi indirdi; aradı, resim koydu, uygulamayı açıp kapattı, seçenekli sordu" + (
+        "; Chrome bulunamadığı için ajan sayfaya kendi bakamadı" if design["unseen"] else "")
+
+
 # ── account, devices, updates ────────────────────────────────────────────────
 @trial("memory_vault", "sahte GitHub")
 def _vault(_tmp):

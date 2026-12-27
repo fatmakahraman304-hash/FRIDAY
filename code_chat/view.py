@@ -19,11 +19,12 @@ from PyQt6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage, 
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from code_chat import engine, extras, hub
+from code_chat import engine, extras, hub, studio
 from code_chat.settings import Settings, Usage
 from code_chat.wire import model_name
 from code_chat.look import (MONO, CodeBox, P, Waiting, button, clear, code_html, copier, diff_html, font, glyph_button, icon, label, menu, plain_html,
                             plain_scroll, round_css, scroll_css, shorten, wear)
+from code_chat.preview import Preview, verdicts
 
 SHOWN = 250                       # rows of a long conversation drawn at once
 READ_WIDTH = 760
@@ -36,6 +37,12 @@ STEPS = {"read_file": ("okuyor", "Okudu", "{} dosya okudu", "file"), "list_files
          "save_attachment": ("eki projeye koyuyor", "Eki projeye koydu", "{} eki projeye koydu", "file"),
          "remember": ("not alıyor", "Hatırlayacak", "{} şeyi hatırlayacak", "check"),
          "find_connected_tools": ("bağlantılara bakıyor", "Bağlantılara baktı", "bağlantılara baktı", "link"),
+         "web_search": ("internette arıyor", "İnternette aradı", "{} kez internette aradı", "search"),
+         "look_at_page": ("sayfaya bakıyor", "Sayfaya baktı", "{} kez sayfaya baktı", "eye"), "show_design": ("tasarımı gösteriyor", "Tasarımı gösterdi", "tasarımı gösterdi", "eye"),
+         "start_app": ("uygulamayı başlatıyor", "Uygulamayı başlattı", "uygulamayı başlattı", "terminal"), "stop_app": ("uygulamayı kapatıyor", "Uygulamayı kapattı", "uygulamayı kapattı", "terminal"),
+         "deliver": ("dosyayı veriyor", "Dosyayı verdi", "{} kez dosya verdi", "download"), "export_page": ("dosyayı hazırlıyor", "Dosyayı hazırladı", "{} dosya hazırladı", "file"),
+         "make_image": ("resim çiziyor", "Resim çizdi", "{} resim çizdi", "write"), "ask_user": ("soruyor", "Sordu", "sana sordu", "check"),
+         "delete_file": ("siliyor", "Sildi", "{} dosya sildi", "close"), "move_file": ("taşıyor", "Taşıdı", "{} dosya taşıdı", "file"),
          "use_connected_tool": ("bağlantıyı kullanıyor", "Bağlantıyı kullandı", "{} kez bağlantı kullandı", "link")}
 ENDS = {"fail": " · olmadı", "no": " · izin vermedin", "stop": " · durduruldu"}
 
@@ -233,6 +240,70 @@ class Row(QWidget):
             lay.addLayout(line)
         self.lay.addWidget(box)
 
+    # ── what is shown and handed over ─────────────────────────────────────
+    def _design(self, item):
+        card, lay = sheet()
+        view, shot = self.view, item.get("shot")
+        seen = QPixmap(str(view.session.picture_path(shot))) if shot else QPixmap()
+        if not seen.isNull():
+            pic = QLabel()
+            wide = 400                                # fits the narrow column beside the open page
+            seen = seen.scaledToWidth(wide * 2, Qt.TransformationMode.SmoothTransformation)
+            seen.setDevicePixelRatio(2)
+            pic.setPixmap(seen)
+            pic.setCursor(Qt.CursorShape.PointingHandCursor)
+            pic.setToolTip("Yanda canlı aç")
+            pic.mousePressEvent = lambda _e: view.show_design(item["id"])
+            lay.addWidget(pic)
+        lay.addWidget(label(item.get("note") or "Tasarım hazır. Beğendin mi?", 15, P.TEXT, 500, wrap=True))
+        if item.get("problems"):
+            lay.addWidget(label("Kalan sorunlar: " + "; ".join(item["problems"][:4]), 13, P.RED, wrap=True))
+        if item.get("unseen"):
+            lay.addWidget(label("Ajan bu sayfaya kendisi bakamadı; Chrome bulunamadı.", 13, P.DIM, wrap=True))
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        if not item.get("past"):
+            for b in verdicts(view.verdict):
+                line.addWidget(b)
+        see = glyph_button("eye", "Yanda aç", 34)
+        see.clicked.connect(lambda: view.show_design(item["id"]))
+        line.addWidget(see)
+        line.addStretch(1)
+        lay.addLayout(line)
+        self.lay.addWidget(card)
+
+    def _files(self, item):
+        card, lay = sheet()
+        if item.get("note"):
+            lay.addWidget(label(item["note"], 15, wrap=True))
+        for f in item["given"]:
+            line = QHBoxLayout()
+            line.setSpacing(6)
+            line.addWidget(file_tag(f["path"].rsplit("/", 1)[-1] + (".zip" if f["folder"] else "")), 1)
+            line.addWidget(label(size_text(f["size"]), 13, P.DIM))
+            if not f["folder"]:
+                open_ = button("Aç", "quiet", 13, 32)
+                open_.clicked.connect(lambda _c, p=f["path"]: self.view.open_file(p))
+                line.addWidget(open_)
+            down = button("İndir", "plain", 13, 32, "download")
+            down.clicked.connect(lambda _c, p=f["path"], b=down: self.view.download(p, b))
+            line.addWidget(down)
+            lay.addLayout(line)
+        self.lay.addWidget(card)
+
+    def _choice(self, item):
+        card, lay = sheet()
+        lay.addWidget(label(item["text"], 15, P.TEXT, 500, wrap=True))
+        for text in item["options"]:
+            b = button(shorten(text, font(14), 360), "plain", 14, 36)
+            b.setToolTip(text)
+            b.setEnabled(not item.get("past"))
+            b.clicked.connect(lambda _c, t=text: self.view.say(t))
+            lay.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        if not item.get("past"):
+            lay.addWidget(label("Kendi cevabını aşağıya da yazabilirsin.", 13, P.DIM, wrap=True))
+        self.lay.addWidget(card)
+
     # ── a step, inside its Group ──────────────────────────────────────────
     def _tool(self, item):
         status = item.get("status", "ok")
@@ -294,11 +365,17 @@ class Row(QWidget):
             for w in counts(sum(f["add"] for f in files), sum(f["del"] for f in files)):
                 line.addWidget(w)
             line.addSpacing(4)
-            page = next((f["path"] for f in files if f["path"].lower().endswith((".html", ".htm"))), "")
-            if page and not item.get("undone"):
-                see = button("Sayfayı aç", "quiet", 13, 28)
-                see.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.view.session.folder / page))))
+            here = [f["path"] for f in files if (self.view.session.folder / f["path"]).is_file()]
+            page = studio.main_page(self.view.session.folder, here) if not item.get("undone") else ""
+            if page:
+                see = button("Yanda aç", "quiet", 13, 28)
+                see.clicked.connect(lambda: self.view.show_page(page))
                 line.addWidget(see)
+            if here and not item.get("undone"):
+                down = button("İndir", "quiet", 13, 28)
+                down.setToolTip("Dosyayı İndirilenler'e koyar" if len(here) == 1 else "Bütün projeyi .zip olarak İndirilenler'e koyar")
+                down.clicked.connect(lambda: self.view.download(here[0] if len(here) == 1 else "", down))
+                line.addWidget(down)
             if item.get("undo"):
                 back = button("Geri al", "quiet", 13, 28)
                 back.clicked.connect(lambda: self.view.undo(item["id"]))
@@ -315,6 +392,21 @@ class Row(QWidget):
 
 def counts(add: int, gone: int) -> list:
     return ([label(f"+{add}", 13, P.GREEN)] if add else []) + ([label(f"−{gone}", 13, P.RED)] if gone else [])
+
+
+def sheet() -> tuple[QFrame, QVBoxLayout]:
+    """A raised card for what the user is asked or given."""
+    card = QFrame()
+    card.setObjectName("sheet")
+    card.setStyleSheet(f"#sheet {{ background: {P.RAISED}; border: 1px solid {P.LINE}; border-radius: 14px; }}")
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(16, 14, 16, 14)
+    lay.setSpacing(11)
+    return card, lay
+
+
+def size_text(n: int) -> str:
+    return f"{n} bayt" if n < 1000 else f"{n / 1000:.0f} KB" if n < 1_000_000 else f"{n / 1_000_000:.1f} MB".replace(".", ",")
 
 
 def file_tag(name: str) -> QWidget:
@@ -404,7 +496,8 @@ def summary(items: list) -> str:
 def question(view, item: dict) -> QWidget:
     """What the agent waits for, with the whole of what it would do."""
     run = item["tool"] == "run"
-    title = ("GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
+    title = (f"{item['target']} silinsin mi?" if item["tool"] == "delete_file" else "Bu uygulamayı başlatayım mı?" if item["tool"] == "start_app"
+             else "GitHub'a göndereyim mi?" if run and item.get("ask") == "send" else "Bu komutu çalıştırayım mı?" if run
              else "Bu aracı kullanayım mı?" if item["tool"] == "use_connected_tool" else f"{item['target']} dosyasını değiştireyim mi?")
     card = QFrame()
     card.setObjectName("ask")
@@ -421,7 +514,7 @@ def question(view, item: dict) -> QWidget:
     line = QHBoxLayout()
     line.setSpacing(8)
     for text, choice, kind in (("Evet", "yes", "main"), ("Evet, bir daha sorma", "always", "plain"), ("Hayır", "no", "quiet")):
-        if choice == "always" and item.get("ask") == "send":
+        if choice == "always" and item.get("ask") in ("send", "delete"):
             continue
         b = button(text, kind, 14, 34)
         b.clicked.connect(lambda _c, ch=choice: view.session.answer(item["id"], ch))
@@ -519,6 +612,7 @@ class CodeChatView(QWidget):
     event_sig = pyqtSignal(object, str, object)       # session, kind, data
     models_sig = pyqtSignal(list, str)
     taken_sig = pyqtSignal(object, object, str)       # session, attachment, problem
+    saved_sig = pyqtSignal(object, str, str)          # button, where the download is, problem
     closed = pyqtSignal()                             # back to FRIDAY, inside its window
 
     def __init__(self, parent=None, store: Path | None = None, brains=None, inside: bool = False):
@@ -542,6 +636,7 @@ class CodeChatView(QWidget):
         self.event_sig.connect(self._on_event)
         self.models_sig.connect(self._on_models)
         self.taken_sig.connect(self._taken)
+        self.saved_sig.connect(self._saved)
         self._listener = lambda s, kind, data: self.event_sig.emit(s, kind, data)
         hub.listen(self._listener)
         self.destroyed.connect(lambda *_a, f=self._listener: hub.unlisten(f))
@@ -679,10 +774,13 @@ class CodeChatView(QWidget):
         self.temp_btn.toggled.connect(self._set_temporary)
         bar.addWidget(self.temp_btn)
         self.changes_btn = button("", "quiet", 13, 30)
-        self.changes_btn.clicked.connect(lambda: self.panel.setVisible(self.panel.isHidden()))
+        self.changes_btn.clicked.connect(self._changes_pressed)
         bar.addWidget(self.changes_btn)
         self.reveal_btn = glyph_button("folder", "Proje klasörünü aç", 30)
         self.reveal_btn.clicked.connect(self._reveal)
+        self.down_btn = glyph_button("download", "Projeyi .zip olarak indir", 30)
+        self.down_btn.clicked.connect(lambda: self.download("", self.down_btn))
+        bar.addWidget(self.down_btn)
         bar.addWidget(self.reveal_btn)
         top = QWidget()
         top.setLayout(bar)
@@ -815,17 +913,117 @@ class CodeChatView(QWidget):
         pl = QVBoxLayout(self.panel)
         pl.setContentsMargins(18, 9, 10, 10)
         head = QHBoxLayout()
-        head.addWidget(label("Değişiklikler", 14, P.TEXT, 500), 1)
+        head.setSpacing(4)
+        self.tabs = {}
+        for key, text in (("preview", "Önizleme"), ("changes", "Değişiklikler")):
+            b = self.tabs[key] = button(text, "quiet", 14, 30)
+            b.setCheckable(True)
+            b.setStyleSheet(b.styleSheet() + f"QPushButton:checked {{ background: {P.HOVER}; color: {P.TEXT}; }}")
+            b.clicked.connect(lambda _c, k=key: self.show_tab(k))
+            head.addWidget(b)
+        head.addStretch(1)
         shut = glyph_button("close", "Kapat", 30)
         shut.clicked.connect(self.panel.hide)
         head.addWidget(shut)
         pl.addLayout(head)
+        self.preview = Preview()
+        self.preview.answered.connect(self.verdict)
+        self.preview.take.connect(lambda path: self.download(path, self.preview.down_btn))
+        pl.addWidget(self.preview, 1)
         holder = QWidget()
         self.files = QVBoxLayout(holder)
         self.files.setContentsMargins(0, 4, 8, 0)
         self.files.setSpacing(6)
-        pl.addWidget(plain_scroll(holder), 1)
+        self.changes_area = plain_scroll(holder)
+        pl.addWidget(self.changes_area, 1)
+        self.show_tab("changes")
         return self.panel
+
+    def show_tab(self, key: str) -> None:
+        self._tab = key
+        for k, b in self.tabs.items():
+            b.setChecked(k == key)
+        self.preview.setVisible(key == "preview")
+        self.changes_area.setVisible(key == "changes")
+
+    def _changes_pressed(self) -> None:
+        if self.panel.isVisible() and self._tab == "changes":
+            self.panel.hide()
+        else:
+            self.show_tab("changes")
+            self.panel.show()
+
+    # ── designs and files of the agent ────────────────────────────────────
+    def show_design(self, item_id: str) -> None:
+        item = next((i for i in self.session.items if i["id"] == item_id), None) if self.session else None
+        if item is None:
+            return
+        self._open_preview(item, self.session.picture_path(item["shot"]) if item.get("shot") else None)
+
+    def show_page(self, path: str) -> None:
+        self._open_preview({"path": path, "past": True}, None)
+
+    def _open_preview(self, item: dict, picture) -> None:
+        first = self.panel.isHidden()
+        self.preview.show_item(self.session.folder, item, picture)
+        self.tabs["preview"].show()
+        self.show_tab("preview")
+        self.panel.show()
+        if first:                                     # the page gets the larger half; the list of talks keeps its width
+            side, room = self.split.sizes()[0], self.split.width()
+            mine = max(460, int((room - side) * 0.44))
+            self.split.setSizes([side, mine, room - side - mine])
+
+    def verdict(self, what: str) -> None:
+        """The answer to a design."""
+        if what == "change":
+            self.entry.setPlaceholderText("Tasarımda neyi değiştireyim?")
+            self.entry.setFocus()
+        else:
+            self.say(studio.LIKED if what == "yes" else studio.AGAIN)
+
+    def say(self, text: str) -> None:
+        """A button that speaks for the user. What is half written in the box stays there."""
+        if self.session and self.session.send(text):
+            self._stick = True
+            if not self._clock.isActive():
+                self._busy("Hazırlanıyor")
+
+    def open_file(self, path: str) -> None:
+        if path.lower().endswith((*studio.PAGES, ".svg")):
+            self.show_page(path)
+            return
+        p = (self.session.folder / path).resolve()
+        if not p.is_file():
+            self.note.setText(f"{path} artık yok.")
+        elif p.suffix.lower() in studio.OPENED:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+        else:                                         # a program is not started from here; its folder is shown
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.parent)))
+
+    def download(self, path: str, b=None) -> None:
+        """A file, or with '' the whole project as .zip, into Downloads. A big folder takes a while, so it is packed beside the window."""
+        if not self.session:
+            return
+        source = self.session.folder / path if path else self.session.folder
+        if b is not None:
+            b.setEnabled(False)
+        self.note.setText("İndiriliyor…")
+
+        def work():
+            try:
+                self.saved_sig.emit(b, str(studio.take_away(source)), "")
+            except OSError as exc:
+                self.saved_sig.emit(b, "", str(exc)[:200])
+        threading.Thread(target=work, daemon=True, name="kod-indir").start()
+
+    def _saved(self, b, where: str, problem: str) -> None:
+        try:
+            if b is not None:
+                b.setEnabled(True)
+        except RuntimeError:                          # the row was drawn again meanwhile
+            pass
+        self.note.setText(f"İndirilemedi: {problem}" if problem else f"İndirildi: {Path(where).name} · {Path(where).parent}")
 
     def eventFilter(self, thing, e):
         if e.type() == QEvent.Type.Resize and thing is self.area.viewport():
@@ -1094,6 +1292,8 @@ class CodeChatView(QWidget):
                 w.hide()
                 w.deleteLater()
         self.panel.hide()
+        self.tabs["preview"].hide()
+        self.show_tab("changes")
         self.changes_btn.hide()
         self.queue.hide()
         self.title.setText(s.title if s else "")
@@ -1106,6 +1306,9 @@ class CodeChatView(QWidget):
         last = next((i for i in reversed(items) if i["kind"] == "end" and i.get("files")), None)
         if last:
             self._fill_changes(last)
+        shown = next((i for i in reversed(items) if i["kind"] == "design"), None)
+        if shown and not shown.get("past"):           # it still waits for an answer
+            self.show_design(shown["id"])
         self._draw_page()
         if s and s.busy:
             self._busy("Çalışıyor")
@@ -1120,6 +1323,7 @@ class CodeChatView(QWidget):
             w.setVisible(fresh)
         self.area.setVisible(not fresh)
         self.reveal_btn.setVisible(not fresh)
+        self.down_btn.setVisible(not fresh)
         self.temp_btn.setVisible(fresh or bool(self.session and self.session.temporary))
         self.temp_btn.setEnabled(fresh)
         self.entry.setPlaceholderText("Ne yapmak istiyorsun?" if fresh else "Yanıtla…")
@@ -1360,6 +1564,13 @@ class CodeChatView(QWidget):
             self._put(data)
             if data["kind"] == "end" and data.get("files"):
                 self._fill_changes(data)
+            if data["kind"] == "design":
+                if not data.get("past"):
+                    self.show_design(data["id"])
+                elif self.preview.item.get("id") == data["id"]:
+                    self.preview.set_asking(False)
+            if data["kind"] == "tool" and data.get("status") == "ok" and data["tool"] in ("write_file", "edit_file", "save_attachment", "make_image"):
+                self.preview.changed()
         elif kind == "drop":
             row = self.rows.pop(data, None)
             if row is not None:
@@ -1447,6 +1658,7 @@ class CodeChatView(QWidget):
         item = next((i for i in self.session.items if i["id"] == item_id), None) if self.session else None
         if item:
             self._fill_changes(item)
+            self.show_tab("changes")
             self.panel.show()
 
     def _fill_changes(self, item):
@@ -1478,6 +1690,8 @@ class CodeChatView(QWidget):
     def shutdown(self) -> None:
         if self.session and not self.session.items and not self.session.busy:
             self._unmake()
+        self.panel.hide()                             # the page in it stops with it
+        studio.stop_apps()
         hub.unlisten(self._listener)
         for s in hub.busy():
             s.stop()

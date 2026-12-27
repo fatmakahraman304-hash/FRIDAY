@@ -627,6 +627,10 @@ def written(data: dict) -> str:
             out += ["## Sen", "", i.get("text", ""), *(f"(ek: {f['name']})" for f in i.get("files") or []), ""]
         elif i["kind"] in ("assistant", "error", "notice"):
             out += ["## Kod Ajanı" if i["kind"] == "assistant" else "## Not", "", i.get("text", ""), ""]
+        elif i["kind"] in ("design", "choice", "files"):
+            said = i.get("text") or i.get("note") or ""
+            what = {"design": f"Tasarım gösterildi: {i.get('path') or 'çalışan uygulama'}", "choice": "Soru", "files": "Verilen dosyalar: " + ", ".join(f["path"] for f in i.get("given") or [])}[i["kind"]]
+            out += [f"- {what}" + (f" — {said}" if said else ""), ""]
         elif i["kind"] == "tool":
             out += [f"- {i['tool']}: {i.get('target', '')}", ""]
     return "\n".join(out)

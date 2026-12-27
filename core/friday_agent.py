@@ -456,6 +456,19 @@ class Workspace:
         import shutil
         return shutil.which(executable) or executable
 
+    @staticmethod
+    def child_env() -> dict:
+        """What a started program is told. Model keys are not: project
+        tests should use fixture keys, not FRIDAY's live API credentials."""
+        private = re.compile(
+            r"(?:^|_)(?:API_KEY|TOKEN|SECRET|PASSWORD|PASSWD|"
+            r"CREDENTIALS|PRIVATE_KEY|ACCESS_KEY|AUTH|COOKIE)(?:_|$)|"
+            r"^(?:OPENAI|GEMINI|ANTHROPIC|NVIDIA)_", re.I)
+        env = {k: v for k, v in os.environ.items() if not private.search(k)}
+        env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
+                   PYTHONIOENCODING="utf-8")
+        return env
+
     def t_run(self, command, timeout=120):
         """Run commands without a shell and stop their process tree on cancel."""
         from core.agent_process import (
@@ -471,15 +484,7 @@ class Workspace:
         deadline = time.monotonic() + seconds
         outputs = []
         checked = False
-        # Do not give model-authentication secrets to subprocesses; project
-        # tests should use fixture keys, not FRIDAY's live API credentials.
-        private = re.compile(
-            r"(?:^|_)(?:API_KEY|TOKEN|SECRET|PASSWORD|PASSWD|"
-            r"CREDENTIALS|PRIVATE_KEY|ACCESS_KEY|AUTH|COOKIE)(?:_|$)|"
-            r"^(?:OPENAI|GEMINI|ANTHROPIC|NVIDIA)_", re.I)
-        env = {k: v for k, v in os.environ.items() if not private.search(k)}
-        env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
-                   PYTHONIOENCODING="utf-8")
+        env = self.child_env()
         for tokens in commands:
             _check_cancel()
             remaining = deadline - time.monotonic()
