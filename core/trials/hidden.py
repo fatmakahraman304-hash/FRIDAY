@@ -1,6 +1,7 @@
 """Trials of the files that no other trial ever ran — found by measuring (core/audit_cover.py), not by remembering."""
 from __future__ import annotations
 
+import gc
 import asyncio
 import contextlib
 import hashlib
@@ -203,6 +204,8 @@ def _side(tmp):
         said = tool_approval.text({"name": "kur_bak", "agent": "FRIDAY kod modeli", "request": "doların kuru", "description": "Kur okur", "risks": ["ağ"], "flags": ["ağ"], "problems": [], "problem": "", "summary": "", "version": 1,
                                    "permissions": {}, "sha256": "ab" * 32, "learned": True, "hosts": []})
         need("kur_bak" in said, "araç onayında aracın adı yok")
+        from gui import collector
+        need(collector.look() in (-1, 0, 1, 2) and not (collector._timer and gc.isenabled()), "çöp toplayıcı pencerenin işinde değil")
         web.clear()
         for w in (scan, book, ring, web, host):
             w.hide()
