@@ -1,68 +1,77 @@
-"""Tartışma Odası: JARVIS and FRIDAY, two different free brains, in one room with you.
+"""Tartışma Odası: JARVIS and ULTRON, two different free brains, talking with you like people at one table.
 
-You say something; JARVIS answers, FRIDAY answers him (and you), and the room
-shows how close the two are to agreeing. Say "devam" and they go another round
-without you; "özetle" sums the debate up; "dur" stops whoever is talking.
+You say something; the two answer, contradict each other, and hand the word back to you. Talk over them and they stop at once and
+listen; a mere "hı hı" lets them go on. FRIDAY is not one of the debaters: she is the user's own assistant. A sentence that begins
+with her name leaves the room and goes to her ("Friday, sence kim haklı?").
+
+What makes it flow:
+  STREAMED   a line is read as it is written: its first sentence is spoken while the rest is still being composed.
+  AHEAD      while one is speaking, the other's answer (and its first sentence's sound) is already being made.
+  CUT IN     every piece of work belongs to one `Event`; a new word from the user sets it and all of it ends.
+  NO SILENCE a model that does not begin within a few seconds is passed over, and Gemini steps in at the end of the row.
 
 Brains — both free:
-  FRIDAY  core.gemini (her own brain, SMART tier)
-  JARVIS  NVIDIA Build (free key) — Kimi / Nemotron / GLM, whichever the account
-          has; else the free provider pool (Groq, Cerebras …) if switched on;
-          else Gemini as a stand-in, and the room says so plainly.
+  ULTRON  Gemini
+  JARVIS  another family: Groq (fastest), NVIDIA Build, the other connected services; else Gemini as a stand-in, and the room says so.
 
-This module is pure logic: no Qt. The room widget (gui/debate_room.py) feeds it
-lines and receives events through `on_event(kind, data)` on a worker thread:
+Pure logic, no Qt. The screen (gui/debate_room.py) hears `on_event(kind, data)` from worker threads:
 
-  ("thinking", {"who"})            a speaker is composing
-  ("line", {"who", "text", "model"})
-  ("speaking", {"who"}) / ("quiet", {})
+  ("ready", {"labels", "stand_in"})
+  ("thinking", {"who"})
+  ("saying", {"who", "text", "seconds"})     this sentence is being said now
+  ("line", {"who", "text", "model", "cut"})  a whole line, for the transcript
   ("consensus", {"value": 0..100})
+  ("cut", {})                                the user talked over them
   ("error", {"who", "text"})
-  ("idle", {})
+  ("idle", {})                               the word is the user's
 """
 from __future__ import annotations
-from core.swallowed import note as _swallowed
 
 import json
 import queue
 import re
 import threading
-import weakref
+import time
 import urllib.error
 import urllib.request
+import weakref
 
-_speaking = threading.Event()
+from core.swallowed import note as _swallowed
 
-
-def is_speaking() -> bool:
-    """True while the room is talking out loud — the microphone ignores it."""
-    return _speaking.is_set()
-
-
-USER, JARVIS, FRIDAY, SUMMARY = "siz", "jarvis", "friday", "özet"
-NAMES = {USER: "SİZ", JARVIS: "JARVIS", FRIDAY: "FRIDAY", SUMMARY: "ÖZET"}
-MAX_LINES = 60                     # what the brains see of the transcript
-# JARVIS: models from a different family than FRIDAY's Gemini, best first.
+USER, JARVIS, ULTRON, SUMMARY = "siz", "jarvis", "ultron", "özet"
+NAMES = {USER: "SEN", JARVIS: "JARVIS", ULTRON: "ULTRON", SUMMARY: "ÖZET"}
+SPEAKERS = (JARVIS, ULTRON)
+MAX_LINES = 40                     # what the brains see of the transcript
+MAX_CHARS = 620                    # one line, spoken: about forty seconds at most
+TURNS = 4                          # lines the two say between two words of the user
+FIRST_WORDS_S = 6.0                # a model that has not begun by then is passed over
+RESUME_S = 4.0                     # cut off, and then nobody said anything: they go on
+PACE_S = 0.045                     # seconds a letter stays when there is no voice
+FIRST_CHUNK = 30
+# JARVIS on NVIDIA: models from a different family than Gemini, best first.
 JARVIS_PREFERRED = ("moonshotai/kimi-k2.6", "nvidia/nemotron-3-ultra-550b-a55b",
                     "nvidia/nemotron-3-super-120b-a12b", "z-ai/glm-5.3",
                     "stepfun-ai/step-5-preview", "nvidia/nemotron-3.5-lightning-30b-a3b")
 
 PERSONA = {
     JARVIS: (
-        "Sen JARVIS'sin: sakin, kibar, ölçülü bir İngiliz uşak zekâsı. Kullanıcıya 'efendim' "
-        "dersin. Kanıta dayanırsın, emin olmadığını açıkça söylersin, aceleci sonuçlardan "
-        "kaçınırsın. FRIDAY ile aynı odadasın; onun söylediklerine adıyla değinirsin, haklıysa "
-        "kabul edersin, eksikse kibarca düzeltirsin."),
-    FRIDAY: (
-        "Sen FRIDAY'sin: zeki, sıcak, açık sözlü ve biraz iğneleyici; insan gibi, akıcı konuşursun. Kullanıcıya 'patron' "
-        "dersin. JARVIS ile aynı odadasın; onun söylediklerine adıyla değinirsin, gözden "
-        "kaçırdığı noktayı yakalarsın, katıldığın yerde açıkça katılırsın. Sırf karşı çıkmak "
-        "için karşı çıkmazsın."),
+        "Sen JARVIS'sin: sakin, kibar, ölçülü, ince espri sahibi bir zekâ. Kullanıcıya 'efendim' dersin. Kanıta ve tecrübeye "
+        "dayanırsın, emin olmadığını açıkça söylersin, insanın ihtiyacını gözetirsin. ULTRON'la aynı odadasın: onun abartısını "
+        "nazikçe ama net biçimde çürütürsün, haklı olduğu yerde hakkını verirsin."),
+    ULTRON: (
+        "Sen ULTRON'sun: soğukkanlı, keskin, alaycı ve kendinden emin bir zekâ. Rahatlatıcı cevaplardan hoşlanmazsın; herkesin "
+        "atladığı zayıf noktayı bulur, varsayımları söker, cesur ve alışılmadık bir tez savunursun. Kullanıcıya 'sen' dersin. "
+        "JARVIS'le aynı odadasın: onun temkinini iğnelersin. Keskinliğin fikirlere yöneliktir; kimseyi aşağılamaz, tehdit etmez, "
+        "şiddeti savunmazsın. İyi bir kanıt görürsen fikrini değiştirdiğini söylersin."),
 }
 RULES = (
-    "Kurallar: Türkçe konuş. Sadece kendi repliğini yaz, 2-4 cümle, başına isim etiketi koyma. "
-    "Uydurma rakam, kaynak ya da alıntı verme; bilmiyorsan bilmediğini söyle. Kullanıcı "
-    "birinize hitap ettiyse önce o soruya cevap ver. Tartışmayı ilerlet, kendini tekrar etme.")
+    "Kurallar: Türkçe konuş. Bu sesli bir sohbet: yalnız kendi repliğini söyle, 1-3 kısa cümle, konuşma diliyle; liste, başlık, "
+    "sahne notu, isim etiketi yok. İlk cümlen kısa olsun ve son söylenene doğrudan karşılık versin. Uydurma rakam, kaynak ya da "
+    "alıntı verme; bilmiyorsan bilmediğini söyle. Kullanıcı üçüncü tartışmacıdır, seyirci değil: söylediğini ciddiye al, "
+    "katılmıyorsan söyle. Kendini tekrar etme, her replik tartışmaya yeni bir şey katsın. '(sözü kesildi)' yazan replik yarım "
+    "kalmıştır; kesen haklı olabilir, ona cevap ver.")
+TO_USER = "Repliğinin sonunda sözü kullanıcıya bırak: ona bu tartışmayı ilerletecek tek bir kısa soru sor."
+TO_OTHER = "Kullanıcıya soru sorma; {other} birazdan sana cevap verecek."
 
 
 class BrainError(RuntimeError):
@@ -70,15 +79,17 @@ class BrainError(RuntimeError):
 
 
 # ── brains ──────────────────────────────────────────────────────────────────
-def _openai_chat(base: str, key: str, model: str, messages: list, timeout: float = 60) -> str:
-    payload = {"model": model, "messages": messages, "temperature": 0.75,
-               "max_tokens": 600, "stream": False}
-    req = urllib.request.Request(
+def _request(base: str, key: str, model: str, messages: list, stream: bool):
+    payload = {"model": model, "messages": messages, "temperature": 0.8, "max_tokens": 1200, "stream": stream}
+    return urllib.request.Request(
         base.rstrip("/") + "/chat/completions", method="POST",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "FRIDAY"})
+
+
+def _openai_chat(base: str, key: str, model: str, messages: list, timeout: float = 45) -> str:
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(_request(base, key, model, messages, False), timeout=timeout) as resp:
             answer = json.loads(resp.read(2_000_000).decode("utf-8"))
     except urllib.error.HTTPError as exc:          # never echo the body: it can carry the key
         raise BrainError(f"HTTP {exc.code}") from None
@@ -91,14 +102,54 @@ def _openai_chat(base: str, key: str, model: str, messages: list, timeout: float
     return text
 
 
-class Brain:
-    """One speaker's model. `reply(system, prompt)` -> text, raises BrainError."""
+def _openai_stream(base: str, key: str, model: str, messages: list, timeout: float = 30):
+    """The answer piece by piece (server-sent events)."""
+    try:
+        with urllib.request.urlopen(_request(base, key, model, messages, True), timeout=timeout) as resp:
+            for raw in resp:
+                row = raw.decode("utf-8", "replace").strip()
+                if not row.startswith("data:"):
+                    continue
+                row = row[5:].strip()
+                if row == "[DONE]":
+                    return
+                try:
+                    choices = json.loads(row).get("choices") or []
+                except (ValueError, AttributeError):
+                    continue
+                piece = ((choices[0] or {}).get("delta") or {}).get("content") if choices else None
+                if piece:
+                    yield str(piece)
+    except urllib.error.HTTPError as exc:
+        raise BrainError(f"HTTP {exc.code}") from None
+    except (OSError, ValueError):
+        raise BrainError("bağlantı yok") from None
 
-    def __init__(self, label: str, fn, *, stand_in: bool = False):
-        self.label, self._fn, self.stand_in = label, fn, stand_in
+
+class Brain:
+    """One speaker's model. `reply` answers whole, `stream` piece by piece; both raise BrainError."""
+
+    def __init__(self, label: str, fn, *, stand_in: bool = False, stream=None):
+        self.label, self._fn, self._stream, self.stand_in = label, fn, stream, stand_in
 
     def reply(self, system: str, prompt: str) -> str:
         return self._fn(system, prompt)
+
+    def stream(self, system: str, prompt: str):
+        if self._stream is None:
+            yield self._fn(system, prompt)
+        else:
+            yield from self._stream(system, prompt)
+
+
+def _gemini_stream(system: str, prompt: str):
+    from core import gemini
+    said = False
+    for piece in gemini.stream(system + "\n\n" + prompt, tier=gemini.SMART, timeout_ms=45_000, first_s=5.0):
+        said = True
+        yield piece
+    if not said:
+        raise BrainError("Gemini yanıt vermedi")
 
 
 def _gemini_brain(label: str = "gemini") -> Brain:
@@ -108,10 +159,10 @@ def _gemini_brain(label: str = "gemini") -> Brain:
         if not text:
             raise BrainError("Gemini yanıt vermedi")
         return text
-    return Brain(label, fn)
+    return Brain(label, fn, stream=_gemini_stream)
 
 
-def friday_brain() -> Brain:
+def ultron_brain() -> Brain:
     return _gemini_brain("gemini")
 
 
@@ -119,62 +170,116 @@ def _short(model: str) -> str:
     return model.rsplit("/", 1)[-1]
 
 
+def _begun(pieces, first_s: float):
+    """`pieces`, read in a thread of their own; BrainError when the first has not come within `first_s`."""
+    box: queue.Queue = queue.Queue()
+    gone = threading.Event()
+
+    def read():
+        try:
+            for piece in pieces:
+                if gone.is_set():
+                    return
+                box.put(piece)
+            box.put(None)
+        except Exception as exc:
+            box.put(exc)
+    threading.Thread(target=read, daemon=True, name="debate-model").start()
+    wait = first_s
+    try:
+        while True:
+            try:
+                got = box.get(timeout=wait)
+            except queue.Empty:
+                raise BrainError("geç kaldı") from None
+            if got is None:
+                return
+            if isinstance(got, Exception):
+                raise got if isinstance(got, BrainError) else BrainError(type(got).__name__)
+            wait = 20.0
+            yield got
+    finally:
+        gone.set()
+
+
+def _row_brain(row: list) -> Brain:
+    """(address, key, model) in the order they are asked. One that failed or was slow goes to the back of the row."""
+    row = list(row)
+
+    def messages(system, prompt):
+        return [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+
+    def reply(system, prompt):
+        last = None
+        for base, key, model in list(row):
+            try:
+                return _openai_chat(base, key, model, messages(system, prompt))
+            except BrainError as exc:
+                last = exc
+        raise BrainError(str(last))
+
+    def stream(system, prompt):
+        for spec in list(row):
+            said = False
+            try:
+                for piece in _begun(_openai_stream(*spec, messages(system, prompt)), FIRST_WORDS_S):
+                    if not said:
+                        said, brain.label = True, _short(spec[2])
+                    yield piece
+            except BrainError as exc:
+                if said:
+                    return                            # half an answer stands; two halves of two would be read as one
+                print(f"[Tartışma] {_short(spec[2])}: {exc}")
+            if said:
+                return
+            if spec in row:
+                row.remove(spec)
+                row.append(spec)
+        brain.label = "gemini (yedek)"
+        yield from _gemini_stream(system, prompt)
+    brain = Brain(_short(row[0][2]), reply, stream=stream)
+    return brain
+
+
 def jarvis_brain() -> Brain:
-    """A model of a different family from FRIDAY's — free — or Gemini as a stand-in."""
+    """A model of a different family from ULTRON's — free — or Gemini as a stand-in."""
+    others, nvidia = [], []
+    try:
+        from core import brains
+        others = [(base, key, model) for vendor, model, base, key in
+                  sorted((s for s in brains.specs("smart") if s[0] != "nvidia"), key=lambda s: s[0] != "groq")]
+        fast = [o for o in others if "groq.com" in o[0]]
+        others = [o for o in others if o not in fast]
+    except Exception as exc:
+        _swallowed(exc)
+        fast = []
     try:
         from core import nvidia_account
         key = nvidia_account.api_key()
         if key:
             listing, _ = nvidia_account._get_models(key)
-            pool = [m for m in JARVIS_PREFERRED if listing is None or m in listing] \
-                or nvidia_account.available_models(key)
-            if pool:
-                def fn(system, prompt, _models=tuple(pool[:3]), _key=key):
-                    last = None
-                    for model in _models:
-                        try:
-                            return _openai_chat(nvidia_account.BASE_URL, _key, model,
-                                                [{"role": "system", "content": system},
-                                                 {"role": "user", "content": prompt}])
-                        except BrainError as exc:
-                            last = exc
-                    raise BrainError(f"NVIDIA: {last}")
-                return Brain(_short(pool[0]), fn)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    try:
-        from core import brains
-        specs = [s for s in brains.specs("smart") if s[0] != "nvidia"]
-        if specs:
-            def fn(system, prompt, _specs=tuple(specs[:3])):
-                last = None
-                for _vendor, model, base, key in _specs:
-                    try:
-                        return _openai_chat(base, key, model,
-                                            [{"role": "system", "content": system},
-                                             {"role": "user", "content": prompt}])
-                    except BrainError as exc:
-                        last = exc
-                raise BrainError(f"ücretsiz havuz: {last}")
-            return Brain(_short(specs[0][1]), fn)
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
+            pool = [m for m in JARVIS_PREFERRED if listing is None or m in listing] or nvidia_account.available_models(key)
+            nvidia = [(nvidia_account.BASE_URL, key, m) for m in pool[:3]]
+    except Exception as exc:
+        _swallowed(exc)
+    row = fast[:2] + nvidia + others[:3]
+    if row:
+        return _row_brain(row)
     brain = _gemini_brain("gemini (yedek)")
     brain.stand_in = True
     return brain
 
 
-# ── text helpers ────────────────────────────────────────────────────────────
-_TAG = re.compile(r"^\s*\**\s*(jarvis|friday|siz|özet)\s*\**\s*[:：-]\s*", re.I)
-_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
+# ── words ───────────────────────────────────────────────────────────────────
+_TAG = re.compile(r"^\s*\**\s*(jarvis|ultron|friday|siz|sen|özet)\s*\**\s*[:：]\s*\**\s*", re.I)
+_THINK = re.compile(r"<think>.*?(?:</think>|$)", re.S | re.I)
+_END = re.compile(r"[.!?…]+[\"”')]*(?=\s)")
 
 
 def clean(text: str, limit: int = 900) -> str:
     """Strip reasoning blocks, a leading name tag and markdown noise."""
-    text = _THINK.sub("", str(text or ""))
-    text = _TAG.sub("", text.strip())
-    text = re.sub(r"[*_#`]+", "", text)
-    text = re.sub(r"\s+\n", "\n", text).strip()
+    text = _TAG.sub("", _THINK.sub("", str(text or "")).strip())
+    text = " ".join(re.sub(r"[*_#`]+", "", text).split())
     if len(text) > limit:
         cut = text[:limit]
         end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
@@ -182,21 +287,207 @@ def clean(text: str, limit: int = 900) -> str:
     return text
 
 
+def _plain(text: str) -> str:
+    from core.voice_commands import normalize_command
+    return normalize_command(text)
+
+
 def addressed(text: str) -> str:
     """Which speaker the user named first, or ''."""
-    low = (text or "").casefold()
-    hits = [(low.find(n), who) for who, n in ((JARVIS, "jarvis"), (FRIDAY, "friday")) if n in low]
+    low = _plain(text)
+    hits = [(low.find(who), who) for who in SPEAKERS if who in low]
     return min(hits)[1] if hits else ""
 
 
-def order_for(text: str) -> tuple[str, str]:
-    return (FRIDAY, JARVIS) if addressed(text) == FRIDAY else (JARVIS, FRIDAY)
+def other(who: str) -> str:
+    return JARVIS if who == ULTRON else ULTRON
+
+
+_FRIDAY = r"(?:friday|fraydey|fridey|fraydi|firaydey)"
+_AROUND = re.compile(r"^(?:(?:hey|tamam|peki|hadi|lutfen|simdi|cocuklar|beyler|siz|ikiniz|ikiniz de|artik|" + _FRIDAY + r") )+(?=\S)")
+_AFTER = re.compile(r"(?: (?:lutfen|artik|simdi|bakalim|cocuklar|beyler|" + _FRIDAY + r"))+$")
+_ORDERS = {
+    "stop": r"dur|durun|sus|susun|bekle|bekleyin|kesin|yeter|bir dakika|bir saniye|dur bir dakika",
+    "continue": r"devam|devam et|devam edin|tartismaya devam(?: edin)?|surdurun|aranizda tartisin|siz tartisin|tartisin",
+    "summary": r"ozetle|ozetleyin|ozet gec|ozet cikar|tartismayi ozetle|toparla|toparlayin",
+    "close": r"kapat|odayi kapat|tartismayi (?:kapat|bitir|sonlandir)|tartisma odasini kapat|tartisma odasindan cik|odadan cik",
+    "voice_off": r"sessiz olun|sadece yazin|sesi kapat|sesinizi kapatin|yaziyla devam edin",
+    "voice_on": r"sesli konusun|sesi ac|sesli devam edin",
+    "log_on": r"dokumu (?:ac|goster)|konusmayi goster",
+    "log_off": r"dokumu (?:kapat|gizle)",
+}
+_ORDER = {name: re.compile(words) for name, words in _ORDERS.items()}
+_TOPIC = re.compile(r"^\W*(?:yeni konu(?:muz)?|konuyu değiştir(?:elim|in)?|başka konuya geçelim)\b[\s:,.–-]*(.*)$", re.I | re.S)
+_HUM = re.compile(r"(?:h[iı]+ ?h[iı]+|h[ıi]+m*|hm+|evet evet|aynen|dogru|tamam|anladim|ok|okey|peki|haklisin|guzel|vay|ha)(?: (?:aynen|evet|dogru|tamam))?")
+
+
+def order(text: str) -> tuple[str, str]:
+    """(command, argument) when the whole sentence steers the room, otherwise ("", "")."""
+    topic = _TOPIC.match(str(text or "").strip().replace("İ", "i"))
+    if topic:
+        return "topic", topic.group(1).strip()
+    said = _AFTER.sub("", _AROUND.sub("", _plain(text)))
+    return next(((name, "") for name, words in _ORDER.items() if words.fullmatch(said)), ("", ""))
+
+
+def for_friday(text: str) -> bool:
+    """The sentence is for FRIDAY, not for the room: it begins with her name and does not steer the room."""
+    return bool(re.match(rf"(?:hey )?{_FRIDAY}\b", _plain(text))) and not order(text)[0]
+
+
+# ── the room that is on screen, for the voice session (main.py) ─────────────
+_rooms: weakref.WeakSet = weakref.WeakSet()          # so that "acil dur" (core/hold.py) can quieten them
+_speaking = threading.Event()
+_on_screen: list = [None]
+
+
+def is_speaking() -> bool:
+    """True while the room is talking out loud: the microphone then only listens for somebody talking over it."""
+    return _speaking.is_set()
+
+
+def show(room) -> None:
+    """This room is on screen (None: no room is)."""
+    _on_screen[0] = room
+
+
+def is_open() -> bool:
+    return _on_screen[0] is not None
+
+
+def cut_in() -> None:
+    room = _on_screen[0]
+    if room is not None:
+        room.cut_in()
+
+
+def hush() -> None:
+    """The word is FRIDAY's now: the two are quiet until the user speaks to them again."""
+    room = _on_screen[0]
+    if room is not None:
+        room.stop()
+
+
+def duck() -> None:
+    """Somebody may be talking over them: a little quieter until that is certain."""
+    room = _on_screen[0]
+    if room is not None and room.voice is not None:
+        room.voice.duck_until = time.monotonic() + 0.6
+
+
+def hearing(text: str) -> None:
+    room = _on_screen[0]
+    if room is not None:
+        room.hearing(text)
+
+
+def mic(level: float) -> None:
+    room = _on_screen[0]
+    if room is not None:
+        room.mic_level = float(level)
+
+
+def said_so_far(limit: int = 30) -> str:
+    """The debate for FRIDAY, when she is asked about it."""
+    for room in [_on_screen[0], *list(_rooms)]:
+        if room is not None and room.lines:
+            return (f"Konu: {room.topic}\n" if room.topic else "") + room.transcript(limit)
+    return ""
+
+
+# ── one line in the making ──────────────────────────────────────────────────
+class _Sound:
+    """The sound of one sentence, made in a thread of its own."""
+
+    def __init__(self, voice, who: str, text: str):
+        self.ready, self.pcm, self.why = threading.Event(), None, ""
+
+        def make():
+            try:
+                self.pcm = voice.make(who, text)
+            except Exception as exc:
+                self.why = str(exc)[:120] or type(exc).__name__
+            self.ready.set()
+        threading.Thread(target=make, daemon=True, name="debate-voice").start()
+
+
+class _Turn:
+    """A speaker's line, written (and its first sentence voiced) before its turn comes."""
+
+    def __init__(self, who: str, brain: Brain, system: str, prompt: str, voice, stop: threading.Event, then=None):
+        self.who, self.brain, self.voice, self.stop = who, brain, voice, stop
+        self.chunks: list[str] = []
+        self.sounds: dict[int, _Sound] = {}
+        self.done, self.error, self.live = False, "", False
+        self._news = threading.Condition()
+        threading.Thread(target=self._write, args=(system, prompt, then), daemon=True, name="debate-turn").start()
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.chunks)
+
+    def _voice(self, i: int) -> None:
+        """Later sentences are voiced only once the line is really being said: a line dropped by the user costs one sound, not three."""
+        if self.voice is not None and self.voice.works() and i not in self.sounds and (i == 0 or self.live):
+            self.sounds[i] = _Sound(self.voice, self.who, self.chunks[i])
+
+    def _add(self, text: str) -> None:
+        with self._news:
+            self.chunks.append(text)
+            self._voice(len(self.chunks) - 1)
+            self._news.notify_all()
+
+    def _write(self, system: str, prompt: str, then) -> None:
+        raw, at = "", 0
+        try:
+            for piece in self.brain.stream(system, prompt):
+                if self.stop.is_set():
+                    break
+                raw += piece
+                text = clean(raw, 10 ** 6)
+                least = FIRST_CHUNK if not self.chunks else 200
+                end = next((m.end() for m in _END.finditer(text, at) if m.end() - at >= least), 0)
+                if end:
+                    self._add(text[at:end].strip())
+                    at = end
+                if at > MAX_CHARS:
+                    break
+            else:
+                text = clean(raw, max(MAX_CHARS, at + 1))
+                if text[at:].strip():
+                    self._add(text[at:].strip())
+        except Exception as exc:
+            self.error = str(exc)[:120] or type(exc).__name__
+        if not self.chunks and not self.error:
+            self.error = "boş yanıt"
+        try:
+            if then is not None and self.chunks and not self.stop.is_set():
+                then(self.text)
+        except Exception as exc:                # the next one is then composed when its turn comes
+            _swallowed(exc)
+        with self._news:
+            self.done = True
+            self._news.notify_all()
+
+    def go(self) -> None:
+        with self._news:
+            self.live = True
+            for i in range(len(self.chunks)):
+                self._voice(i)
+
+    def chunk(self, i: int) -> str | None:
+        """The i-th part when it is there; None when there is none or the user cut in."""
+        with self._news:
+            while not self.stop.is_set():
+                if i < len(self.chunks):
+                    return self.chunks[i]
+                if self.done:
+                    return None
+                self._news.wait(0.05)
+        return None
 
 
 # ── the room ────────────────────────────────────────────────────────────────
-_rooms: weakref.WeakSet = weakref.WeakSet()          # so that "acil dur" (core/hold.py) can quieten them
-
-
 class DebateRoom:
     def __init__(self, on_event=None, brains: dict | None = None, consensus_fn=None):
         _rooms.add(self)
@@ -206,66 +497,107 @@ class DebateRoom:
         self.topic = ""
         self.lines: list[dict] = []
         self.consensus: int | None = None
-        self._jobs: queue.Queue = queue.Queue()
-        self._cancel = threading.Event()
-        self._lock = threading.Lock()
-        self._worker: threading.Thread | None = None
+        self.voice = None              # a Voice, or None: they write
+        self.turns, self.pace = TURNS, PACE_S
+        self.mic_level = 0.0
         self.busy = False
-        self.speak = None              # optional callable(who, text): blocking voice
+        self._jobs: queue.Queue = queue.Queue()
+        self._cancel = threading.Event()        # belongs to the work under way; a new one for each word of the user
+        self._lock = threading.RLock()
+        self._worker: threading.Thread | None = None
+        self._left: tuple = ("", 0)             # who would have gone on, and for how many lines
+        self._resume_at = 0.0
+        self._announced = False
+        self._spoke_with = None
 
-    # brains are resolved lazily, off the Qt thread
-    def brains(self) -> dict:
+    def brains(self) -> dict:                   # found lazily, off the Qt thread
         if self._brains is None:
-            self._brains = {JARVIS: jarvis_brain(), FRIDAY: friday_brain()}
+            self._brains = {JARVIS: jarvis_brain(), ULTRON: ultron_brain()}
         return self._brains
 
     def labels(self) -> dict:
         b = self._brains or {}
-        return {who: getattr(b.get(who), "label", "…") for who in (JARVIS, FRIDAY)}
+        return {who: getattr(b.get(who), "label", "…") for who in SPEAKERS}
 
     def stats(self) -> dict:
-        chars = sum(len(l["text"]) for l in self.lines)
-        return {"chars": chars, "tokens": chars // 4,
-                "turns": sum(1 for l in self.lines if l["who"] in (JARVIS, FRIDAY))}
+        return {"turns": sum(1 for line in self.lines if line["who"] in SPEAKERS)}
 
-    # ── commands (any thread) ──
+    # ── from any thread ──
     def open(self, topic: str = "") -> None:
-        self.topic = str(topic or "").strip()[:200]
-        self._submit(("open", self.topic))
+        topic = str(topic or "").strip()[:200]
+        if topic and topic != self.topic and self.lines:
+            self.fresh()
+        self.topic = topic or self.topic
+        self._submit("open", "", fresh=False)
+
+    def fresh(self) -> None:
+        """A new debate: nothing of the old one is remembered."""
+        self.stop()
+        self.lines, self.topic, self.consensus, self._left = [], "", None, ("", 0)
 
     def say(self, text: str) -> bool:
         text = str(text or "").strip()
         if not text:
             return False
-        self._cancel.clear()
-        self._submit(("say", text[:1500]))
+        if self._left[1] and len(text) < 24 and _HUM.fullmatch(_plain(text)):
+            self.proceed()                      # "hı hı": he is listening, not speaking
+            return True
+        self.topic = self.topic or text[:200]
+        self._submit("say", text[:1500])
         return True
 
     def proceed(self) -> None:
-        self._cancel.clear()
-        self._submit(("round", ""))
+        self._submit("round", "")
 
     def summarize(self) -> None:
-        self._cancel.clear()
-        self._submit(("summary", ""))
+        self._submit("summary", "")
 
     def stop(self) -> None:
-        """Stop the current speaker and drop queued turns."""
-        self._cancel.set()
-        while not self._jobs.empty():           # an empty queue is the normal end, not an error
-            try:
-                self._jobs.get_nowait()
-            except queue.Empty:
-                break
+        """Whoever is speaking stops, and nothing waits behind him."""
+        with self._lock:
+            self._cancel.set()
+            self._resume_at, self._left = 0.0, ("", 0)
+            self._drop()
+
+    def cut_in(self) -> None:
+        """Somebody talks over them. If no word follows (a cough, a door) they take up the thread again."""
+        with self._lock:
+            if self._cancel.is_set() or not self.busy:
+                return
+            self._cancel.set()
+            self._drop()
+            if self._left[1]:
+                self._resume_at = time.monotonic() + RESUME_S
+                self._jobs.put(None)            # the worker looks at the clock from now on
+        self.on_event("cut", {})
+
+    def hearing(self, text: str) -> None:
+        """What the user is saying, while he says it."""
+        self.cut_in()
+        if self._resume_at:
+            self._resume_at = time.monotonic() + RESUME_S + 3
+        self.on_event("hearing", {"text": str(text or "")})
 
     def close(self) -> None:
         self.stop()
-        self._jobs.put(None)
 
-    def _submit(self, job) -> None:
-        self._jobs.put(job)
+    def _drop(self) -> None:
+        try:
+            while True:
+                self._jobs.get_nowait()
+        except queue.Empty:
+            return                              # an empty queue is the normal end, not an error
+
+    def _submit(self, kind: str, arg: str, fresh: bool = True) -> None:
         with self._lock:
-            if self._worker is None or not self._worker.is_alive():
+            if fresh:
+                self._cancel.set()
+                self._drop()
+                self._resume_at = 0.0
+            if self._cancel.is_set():
+                self._cancel = threading.Event()
+            self._jobs.put((kind, arg, self._cancel))
+            if self._worker is None:
                 self._worker = threading.Thread(target=self._loop, daemon=True, name="friday-debate")
                 self._worker.start()
 
@@ -273,161 +605,296 @@ class DebateRoom:
     def _loop(self) -> None:
         while True:
             try:
-                job = self._jobs.get(timeout=120)
+                job = self._jobs.get(timeout=0.1 if self._resume_at else 60)
             except queue.Empty:
-                return
+                with self._lock:
+                    if self._resume_at and time.monotonic() >= self._resume_at:
+                        self._resume_at = 0.0
+                        self._cancel = threading.Event()
+                        job = ("round", "", self._cancel)
+                    elif self._resume_at or not self._jobs.empty():
+                        continue
+                    else:
+                        self._worker = None
+                        if self._spoke_with is not None:
+                            self._spoke_with.release()          # a minute of silence: the speaker is given back
+                        return
             if job is None:
-                return
-            kind, arg = job
+                continue
+            kind, arg, stop = job
             self.busy = True
             try:
-                if kind == "open":
-                    self.brains()
-                    self.on_event("ready", {"labels": self.labels(),
-                                            "stand_in": bool(getattr(self.brains()[JARVIS], "stand_in", False))})
-                elif kind == "say":
-                    self._add(USER, arg, "")
-                    self._round(order_for(arg))
-                elif kind == "round":
-                    if not any(l["who"] == USER for l in self.lines) and not self.topic:
-                        self.on_event("error", {"who": "", "text": "Önce bir konu ya da soru söyle."})
-                    else:
-                        last = next((l["who"] for l in reversed(self.lines) if l["who"] in (JARVIS, FRIDAY)), FRIDAY)
-                        self._round((FRIDAY, JARVIS) if last == JARVIS else (JARVIS, FRIDAY))
-                elif kind == "summary":
-                    self._summary()
+                if not self._announced:
+                    self._announced = True
+                    self.on_event("ready", {"labels": {w: b.label for w, b in self.brains().items()},
+                                            "stand_in": bool(getattr(self.brains().get(JARVIS), "stand_in", False))})
+                getattr(self, "_do_" + kind)(arg, stop)
             except Exception as exc:          # a room must never die silently
                 self.on_event("error", {"who": "", "text": f"Oda hatası: {type(exc).__name__}"})
             finally:
-                self.busy = False
-                if self._jobs.empty():
+                with self._lock:
+                    self.busy = False
+                    quiet = self._jobs.empty() and not self._resume_at
+                if quiet:
                     self.on_event("idle", {})
 
-    def _add(self, who: str, text: str, model: str) -> dict:
-        line = {"who": who, "text": text, "model": model}
+    def _do_open(self, _arg, _stop) -> None:
+        """The models are found before the first question, so that it does not wait for them (see _loop)."""
+
+    def _do_say(self, text: str, stop) -> None:
+        self._add(USER, text)
+        last = next((line["who"] for line in reversed(self.lines) if line["who"] in SPEAKERS), ULTRON)
+        self._round(addressed(text) or other(last), self.turns, stop)
+
+    def _do_round(self, _arg, stop) -> None:
+        if not self.lines and not self.topic:
+            self.on_event("error", {"who": "", "text": "Önce bir konu ya da soru söyle."})
+            return
+        who, left = self._left
+        last = next((line["who"] for line in reversed(self.lines) if line["who"] in SPEAKERS), ULTRON)
+        self._round(who or other(last), left or self.turns, stop)
+
+    def _add(self, who: str, text: str, model: str = "", cut: bool = False) -> None:
+        line = {"who": who, "text": text, "model": model, "cut": cut}
         self.lines.append(line)
-        self.on_event("line", dict(line, stats=self.stats()))
-        return line
+        self.on_event("line", dict(line))
 
-    def _transcript(self) -> str:
-        rows = [f"{NAMES[l['who']]}: {l['text']}" for l in self.lines[-MAX_LINES:]]
-        return "\n".join(rows) or "(henüz kimse konuşmadı)"
+    def transcript(self, limit: int = MAX_LINES) -> str:
+        names = {**NAMES, USER: "KULLANICI"}
+        return "\n".join(f"{names[line['who']]}: {line['text']}" + (" … (sözü kesildi)" if line.get("cut") else "")
+                         for line in self.lines[-limit:]) or "(henüz kimse konuşmadı)"
 
-    def _prompt(self, who: str) -> str:
-        head = f"Tartışma konusu: {self.topic}\n" if self.topic else ""
-        return (f"{head}Odadaki konuşma:\n{self._transcript()}\n\n"
-                f"Şimdi sıra sende ({NAMES[who]}). Sadece kendi repliğini yaz.")
+    def _turn(self, who: str, left: int, stop, coming: str = "", then=None) -> _Turn:
+        """`who` begins to compose. `coming` is the line the other is saying at this moment."""
+        said = self.transcript() + (f"\n{NAMES[other(who)]}: {coming}" if coming else "")
+        prompt = (f"Tartışma konusu: {self.topic}\n" if self.topic else "") + (
+            f"Odadaki konuşma:\n{said}\n\nŞimdi söz sende ({NAMES[who]}). "
+            + (TO_USER if left <= 1 else TO_OTHER.format(other=NAMES[other(who)])))
+        return _Turn(who, self.brains()[who], PERSONA[who] + "\n" + RULES, prompt, self.voice, stop, then)
 
-    def _turn(self, who: str) -> bool:
-        if self._cancel.is_set():
-            return False
-        brain = self.brains()[who]
+    def _round(self, who: str, count: int, stop) -> None:
+        ahead: list[_Turn] = []
+        spoke = failed = 0
+
+        def follow(speaker, left):
+            """What happens when `speaker` has finished composing: the other one begins."""
+            if left <= 1:
+                return None
+            return lambda text: ahead.append(self._turn(other(speaker), left - 1, stop, text))
+
+        turn = chained = None
+        for left in range(count, 0, -1):
+            if stop.is_set():
+                break
+            self._left = (who, left)
+            if turn is None:
+                turn = self._turn(who, left, stop, then=follow(who, left))
+            elif left > 1:                      # composed ahead: the one after it is composed while this one is said
+                chained = self._chain(turn, follow(who, left))
+            if self._perform(turn, stop):
+                spoke += 1
+            elif not stop.is_set():
+                failed += 1
+                self.on_event("error", {"who": who, "text": f"{NAMES[who]} cevap veremedi ({turn.error})."})
+                if failed > 1:
+                    break
+            if chained is not None:
+                chained.join()
+                chained = None
+            who = other(who)
+            turn = ahead.pop(0) if ahead else None
+        if not stop.is_set():
+            self._left = ("", 0)
+        if spoke:
+            threading.Thread(target=self._score, daemon=True, name="debate-score").start()
+
+    @staticmethod
+    def _chain(turn: _Turn, then) -> threading.Thread:
+        def wait():
+            with turn._news:
+                while not turn.done and not turn.stop.is_set():
+                    turn._news.wait(0.1)
+            if turn.chunks and not turn.stop.is_set():
+                then(turn.text)
+        thread = threading.Thread(target=wait, daemon=True, name="debate-ahead")
+        thread.start()
+        return thread
+
+    def _perform(self, turn: _Turn, stop) -> bool:
+        """The line is said, part by part. What was not said before the user cut in does not count as said."""
+        who, book = turn.who, self.lines
         self.on_event("thinking", {"who": who})
-        try:
-            text = clean(brain.reply(PERSONA[who] + "\n" + RULES, self._prompt(who)))
-        except Exception as exc:
-            self.on_event("error", {"who": who, "text": f"{NAMES[who]} cevap veremedi ({exc})."})
-            return False
-        if self._cancel.is_set() or not text:
-            return False
-        self._add(who, text, brain.label)
-        if self.speak is not None and not self._cancel.is_set():
-            self.on_event("speaking", {"who": who})
-            try:
-                self.speak(who, text)
-            except Exception as _swallowed_exc:
-                _swallowed(_swallowed_exc)
-            self.on_event("quiet", {})
-        return True
-
-    def _round(self, order) -> None:
-        spoke = [self._turn(who) for who in order]
-        if any(spoke) and not self._cancel.is_set():
-            self._score()
+        turn.go()
+        said: list[str] = []
+        while (text := turn.chunk(len(said))) is not None:
+            sound = turn.sounds.get(len(said))
+            if sound is not None:
+                while not sound.ready.wait(0.05) and not stop.is_set():
+                    pass
+                if sound.why and not stop.is_set():
+                    self.voice and self.voice.failed(sound.why)
+                    self.on_event("error", {"who": "", "text": ("Ücretsiz ses kotası doldu" if "429" in sound.why else "Ses alınamadı")
+                                            + "; yazıyla sürüyor."})
+            if stop.is_set():
+                break
+            pcm = sound.pcm if sound is not None and turn.voice.works() else None
+            seconds = len(pcm) / Voice.RATE if pcm is not None else len(text) * self.pace
+            self.on_event("saying", {"who": who, "text": text, "seconds": seconds})
+            said.append(text)
+            if pcm is None:
+                stop.wait(seconds)
+            else:
+                self._spoke_with = turn.voice
+                try:
+                    turn.voice.play(pcm, stop)
+                except Exception as exc:        # the speaker went away: it stays readable
+                    turn.voice.failed(str(exc))
+                    self.on_event("error", {"who": "", "text": f"Hoparlör açılamadı ({str(exc)[:80]}); yazıyla sürüyor."})
+        if said and book is self.lines:         # not into a new debate that was begun meanwhile
+            self._add(who, " ".join(said), turn.brain.label, cut=stop.is_set())
+        return bool(said)
 
     def _score(self) -> None:
-        recent = [l for l in self.lines if l["who"] in (JARVIS, FRIDAY)][-4:]
+        recent = [line for line in self.lines if line["who"] in SPEAKERS][-4:]
         if len(recent) < 2:
             return
-        value = None
         try:
             if self._consensus_fn is not None:
                 value = self._consensus_fn(recent)
             else:
                 from core import gemini
                 data = gemini.as_json(
-                    "JARVIS ile FRIDAY'in son replikleri aşağıda. İkisinin ne kadar uzlaştığını "
-                    "0 (tamamen karşıt) ile 100 (tamamen aynı görüş) arasında puanla. Sadece JSON: "
-                    '{"uzlasma": sayı}\n\n' + "\n".join(f"{NAMES[l['who']]}: {l['text']}" for l in recent),
-                    tier=gemini.FAST, timeout_ms=12_000)
-                value = (data or {}).get("uzlasma") if isinstance(data, dict) else None
-            value = max(0, min(100, int(round(float(value))))) if value is not None else None
-        except (TypeError, ValueError, Exception):
-            value = None
-        if value is not None:
-            self.consensus = value
-            self.on_event("consensus", {"value": value})
+                    "JARVIS ile ULTRON'un son replikleri aşağıda. İkisinin ne kadar uzlaştığını 0 (tamamen karşıt) ile 100 "
+                    '(tamamen aynı görüş) arasında puanla. Sadece JSON: {"uzlasma": sayı}\n\n'
+                    + "\n".join(f"{NAMES[line['who']]}: {line['text']}" for line in recent), tier=gemini.FAST, timeout_ms=12_000)
+                value = data.get("uzlasma") if isinstance(data, dict) else None
+            if value is None:
+                return
+            self.consensus = max(0, min(100, int(round(float(value)))))
+        except Exception as exc:                # only a colour on the screen depends on it
+            _swallowed(exc)
+            return
+        self.on_event("consensus", {"value": self.consensus})
 
-    def _summary(self) -> None:
-        if not any(l["who"] in (JARVIS, FRIDAY) for l in self.lines):
+    def _do_summary(self, _arg, stop) -> None:
+        if not any(line["who"] in SPEAKERS for line in self.lines):
             self.on_event("error", {"who": "", "text": "Özetlenecek bir tartışma yok."})
             return
-        self.on_event("thinking", {"who": FRIDAY})
-        system = ("Tarafsız bir moderatörsün. Türkçe, en fazla 5 kısa cümleyle özetle: JARVIS'in "
-                  "görüşü, FRIDAY'in görüşü, uzlaştıkları nokta, açık kalan soru.")
-        try:
-            text = clean(self.brains()[FRIDAY].reply(system, "Konuşma:\n" + self._transcript()), 1200)
-        except Exception as exc:
-            self.on_event("error", {"who": FRIDAY, "text": f"Özet çıkarılamadı ({exc})."})
+        self.on_event("thinking", {"who": SUMMARY})
+        system = ("Tarafsız bir yazmansın. Türkçe, en fazla 5 kısa cümleyle özetle: JARVIS'in görüşü, ULTRON'un görüşü, kullanıcının "
+                  "görüşü, uzlaştıkları nokta, açık kalan soru. Yalnız konuşmada geçenleri yaz.")
+        turn = _Turn(SUMMARY, self.brains()[ULTRON], system, "Konuşma:\n" + self.transcript(), None, stop)
+        said = []
+        while (text := turn.chunk(len(said))) is not None:
+            said.append(text)
+        if stop.is_set():
             return
-        self._add(SUMMARY, text, self.brains()[FRIDAY].label)
+        if not said:
+            self.on_event("error", {"who": "", "text": f"Özet çıkarılamadı ({turn.error})."})
+            return
+        self._add(SUMMARY, " ".join(said), turn.brain.label)
 
 
 # ── voices ──────────────────────────────────────────────────────────────────
-VOICES = {JARVIS: "Charon", FRIDAY: "Aoede", SUMMARY: "Aoede"}   # = config_manager JARVIS_VOICE / FRIDAY_VOICE
-def make_speaker():
-    """A blocking speak(who, text) using Gemini TTS with the user's own Gemini key
-    (two different voices), or None when that is not possible."""
-    try:
-        from core import gemini
-        key = gemini.api_key()
-        import sounddevice  # noqa: F401  (playback)
-    except Exception:
-        return None
-    if not key:
-        return None
+VOICES = {JARVIS: "Charon", ULTRON: "Algenib"}       # = config_manager JARVIS_VOICE / ULTRON_VOICE
 
-    def speak(who: str, text: str) -> None:
+
+class Voice:
+    """Their two voices through the user's own Gemini key, played on the speaker FRIDAY uses.
+
+    Everything that goes out is told to the microphone's echo guard (core/echo.py): that is how a person talking over them is
+    told apart from their own voice coming back."""
+    RATE = 24000
+    BLOCK = 1200                       # 50 ms: they stop within that
+
+    def __init__(self, key: str):
+        self._key, self._stream, self._rest_until = key, None, 0.0
+        self.level, self.duck_until = 0.0, 0.0
+        self.muted = False                 # switched off, in the middle of a word too
+
+    def works(self) -> bool:
+        return not self.muted and time.monotonic() >= self._rest_until
+
+    def failed(self, why: str) -> None:
+        """The quota is gone or the line is: not asked again for a while, so that nobody waits for it at every sentence."""
+        self._rest_until = time.monotonic() + (600 if "429" in why else 60)
+        print(f"[Tartışma] ses: {why}")
+
+    def make(self, who: str, text: str):
         import asyncio
         import numpy as np
-        import sounddevice as sd
-        from core.tts_gemini import GeminiTTS
-        tts = GeminiTTS({"api_key": key})
+        from core.tts_gemini import MODELS, GeminiTTS
 
-        async def collect():
+        async def collect(model):
             out = bytearray()
-            async for chunk in tts.speak(text, VOICES.get(who, "Aoede")):
-                out.extend(chunk)
+            async for part in GeminiTTS({"api_key": self._key, "model": model}).speak(text, VOICES[who]):
+                out.extend(part)
             return bytes(out)
+        for i, model in enumerate(MODELS):               # each has a quota of its own
+            try:
+                return np.frombuffer(asyncio.run(collect(model)), dtype=np.int16)
+            except RuntimeError:
+                if i == len(MODELS) - 1:
+                    raise
+        return None
 
-        pcm = asyncio.run(collect())
-        if not pcm:
-            return
+    def _speaker(self):
+        import sounddevice as sd
+        from core import audio_devices
+        from memory.config_manager import get_output_device
+        if self._stream is None:
+            chosen = audio_devices.resolve(get_output_device(), "output")
+            for device in dict.fromkeys((chosen, None)):
+                try:
+                    self._stream = sd.RawOutputStream(samplerate=self.RATE, channels=1, dtype="int16", blocksize=self.BLOCK, device=device)
+                    break
+                except Exception:
+                    if device is None:
+                        raise
+        if not self._stream.active:
+            self._stream.start()
+        return self._stream
+
+    def play(self, pcm, stop: threading.Event) -> None:
+        import numpy as np
+        from core import echo, voice_level
+        out, gain = self._speaker(), voice_level.gain()
         _speaking.set()
         try:
-            sound = np.frombuffer(pcm, dtype=np.int16)
-            sd.play(sound, 24000)
-            from core.audio_devices import wait_played
-            wait_played(len(sound) / 24000)
+            for at in range(0, len(pcm), self.BLOCK):
+                if stop.is_set() or self.muted:
+                    out.abort()                          # what the device still holds is not played
+                    return
+                block = pcm[at:at + self.BLOCK].astype(np.float32) * gain * (0.25 if time.monotonic() < self.duck_until else 1.0)
+                block = np.clip(block, -32768, 32767).astype(np.int16)
+                self.level = min(1.0, float(np.sqrt(np.mean((block / 32768.0) ** 2))) * 5)
+                if echo.ACTIVE is not None:
+                    echo.ACTIVE.note_output(block, self.RATE)
+                out.write(block.tobytes())
+            stop.wait(min(0.4, float(out.latency)))      # the last words are still on their way
+        except Exception:
+            self.release()
+            raise
         finally:
+            self.level = 0.0
             _speaking.clear()
-    return speak
+
+    def release(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception as exc:
+                _swallowed(exc)
 
 
-def stop_voice() -> None:
+def make_speaker():
+    """Their voices, or None when there is no key or no sound here."""
     try:
-        import sounddevice as sd
-        sd.stop()
-    except Exception as _swallowed_exc:
-        _swallowed(_swallowed_exc)
-    _speaking.clear()
+        import sounddevice  # noqa: F401
+        from core import gemini
+        key = gemini.api_key()
+    except Exception as exc:
+        _swallowed(exc)
+        return None
+    return Voice(key) if key else None

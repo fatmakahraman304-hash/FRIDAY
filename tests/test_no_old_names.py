@@ -10,7 +10,7 @@ breaking an installed device, and each such place is listed here on purpose:
 * a third-party provider that is itself called "Aether API" (aetherapi.dev) — not FRIDAY's name,
 * the lines that carry an old name only to read or move it (they say so: "before the rename").
 
-JARVIS stays: it is the other voice in the debate room, a separate character the user asked for.
+JARVIS stays: it is one of the two voices in the debate room, a separate character the user asked for.
 """
 import re
 import subprocess

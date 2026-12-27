@@ -378,7 +378,7 @@ class FridayUI:
             done.wait(wait)
 
     def debate(self, command: str, data: dict | None = None) -> None:
-        """Thread-safe: Tartışma Odası — open | say | continue | summary | stop | close | voice_on | voice_off."""
+        """Thread-safe: Tartışma Odası — open | say | hear | note | continue | summary | stop | close | voice_on | voice_off."""
         self._win._debate_sig.emit(str(command), dict(data or {}))
 
     @property

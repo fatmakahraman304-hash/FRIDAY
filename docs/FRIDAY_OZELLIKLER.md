@@ -28,7 +28,7 @@
 - Özel adları öğretme (proje, yer, kişi): doğru anlar, doğru yazar — `hearing/word, hearing/words, hearing/forget_word`
 - Ses seviyesi, gece modu — `voice_volume/night_on`
 - Kendi sesini yeniden duymama (yankı)
-- Yalnız iki ses: FRIDAY ve JARVIS
+- Yalnız FRIDAY, JARVIS ve ULTRON sesleri
 - Sözü kesilince hemen kısılıp susma
 - Yeniden açılınca ilk cümlede de sözünün kesilebilmesi (odanın yankısını hatırlar)
 - Sözden sonuca kadar: araç, soru, sözlü evet ya da hayır, ne olduğunun söylenmesi
@@ -353,7 +353,7 @@
 - Tek programın süresi, önceki haftayla karşılaştırma, günlük sınır (dolunca söyler, kapatmaz) — `screen_time/limit`
 
 ## AA. Medya ve eğlence
-- Tartışma odası (FRIDAY + JARVIS) — `debate_room/open, debate_room/summary`
+- Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 - Haftanın odak süresi, işlere göre — `focus_mode/stats`
 

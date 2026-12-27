@@ -360,24 +360,39 @@ def _debate(_tmp):
 
     def brain(name):
         return d.Brain(name, lambda _s, p: asked.append(p) or f"{name} görüşü {len(asked)}")
-    room = d.DebateRoom(brains={d.JARVIS: brain("jarvis"), d.FRIDAY: brain("friday")}, consensus_fn=lambda *_a: 60)
+
+    def wait(ok):
+        end = time.monotonic() + 8
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.02)
+        return ok()
+    room = d.DebateRoom(brains={d.JARVIS: brain("jarvis"), d.ULTRON: brain("ultron")}, consensus_fn=lambda *_a: 60)
+    room.pace = 0.0
     room.open("Ahşap mı çelik mi?")
     room.say("Ahşap mı çelik mi?")
-    end = time.monotonic() + 8
-    while room.stats()["turns"] < 2 and time.monotonic() < end:
-        time.sleep(0.03)
-    who = {ln["who"] for ln in room.lines}
-    room.summarize()
-    time.sleep(0.3)
-    room.close()
-    need({d.JARVIS, d.FRIDAY} <= who, f"iki taraf da konuşmadı: {who}")
+    need(wait(lambda: room.stats()["turns"] == d.TURNS), f"{d.TURNS} replik yerine {room.stats()['turns']}")
+    who = [ln["who"] for ln in room.lines]
+    need(who == ["siz", *[d.JARVIS, d.ULTRON] * (d.TURNS // 2)], f"sırayla konuşmadılar: {who}")
     need(any("çelik" in p for p in asked), "konu modellere gitmedi")
+    room.pace = 0.2
+    room.say("Ultron, sen ne dersin?")
+    need(wait(lambda: room._left[1] and room.busy), "söze girmedi")
+    time.sleep(0.2)
+    room.say("Bir de cam var")
+    need(wait(lambda: any(ln["text"] == "Bir de cam var" for ln in room.lines)), "sözü kesilince dinlemedi")
+    room.pace = 0.0
+    room.summarize()
+    need(wait(lambda: any(ln["who"] == d.SUMMARY for ln in room.lines)), "özet çıkmadı")
+    room.close()
+    need(d.order("odayı kapatmak doğru mu")[0] == "" and d.order("tamam odayı kapat lütfen")[0] == "close" and d.for_friday("Friday, kim haklı?")
+         and not d.for_friday("Friday odayı kapat"), "sözün kime söylendiğini anlamadı")
     got = []
     w = Mock(debate=lambda a, p: got.append(a), debate_open=True)
     use("debate_room", {"action": "open", "topic": "Tuğla"}, w)
+    use("debate_room", {"action": "read"}, w)
     use("debate_room", {"action": "summary"}, w)
     need(got[:2] == ["open", "say"] and len(got) == 3, f"oda komutları: {got}")
-    return True, "JARVIS ve FRIDAY sırayla konuştu, özet istendi"
+    return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
 
 
 @trial("focus_night", "sahte zamanlayıcı")
