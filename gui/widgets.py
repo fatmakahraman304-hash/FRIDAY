@@ -973,6 +973,9 @@ def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
         p.drawPolyline(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.05), QPointF(cx, cy - s * 0.8),
                                   QPointF(cx + s * 0.8, cy - s * 0.05)]))
         p.drawRect(QRectF(cx - s * 0.55, cy - s * 0.2, s * 1.1, s * 0.95))
+    elif kind == "film":                              # a picture frame with a play mark
+        p.drawRoundedRect(QRectF(cx - s * .9, cy - s * .65, s * 1.8, s * 1.3), s * .3, s * .3)
+        p.drawPolygon(QPolygonF([QPointF(cx - s * .22, cy - s * .32), QPointF(cx + s * .36, cy), QPointF(cx - s * .22, cy + s * .32)]))
     elif kind == "plan":                              # a floor plan: walls, a doorway and its swing
         a = s * 0.82
         p.drawPolyline(QPolygonF([QPointF(cx + x * a, cy + y * a) for x, y in

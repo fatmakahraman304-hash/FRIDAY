@@ -215,7 +215,7 @@ def write_scene(request: str, *, kind: str, seconds: float, size: tuple, picture
 # ── rendering ───────────────────────────────────────────────────────────────
 def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lambda p: None,
            browser_exe: str | None = None, timeout_s: int = RENDER_TIMEOUT_S,
-           node: str | None = None, cover: Path | None = None, stop: threading.Event | None = None) -> tuple[bool, str]:
+           node: str | None = None, cover: Path | None = None, sheet: bool = False, stop: threading.Event | None = None) -> tuple[bool, str]:
     """(ok, error text). Writes Scene.jsx and props, runs render.mjs, reads its JSON lines."""
     node = node or node_exe()
     if not node:
@@ -227,6 +227,8 @@ def render(engine: Path, scene: str, props: dict, out: Path, *, on_progress=lamb
     cmd = [node, "render.mjs", f"--props={pfile}", f"--out={out}"]
     if browser_exe:
         cmd.append(f"--browser={browser_exe}")
+    if sheet:
+        cmd.append(f"--sheet={out}")
     if cover:
         cmd.append(f"--cover={cover}")
     cmd.append(f"--concurrency={max(1, min(4, (os.cpu_count() or 2) // 2))}")

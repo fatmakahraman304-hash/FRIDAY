@@ -138,6 +138,9 @@ def _debate_speaking() -> bool:
     # (half-initialised), and this runs inside the audio callback, where an
     # exception becomes a CFFI error dialog. So: look the function up safely
     # and never raise.
+    air = getattr(sys.modules.get("core.youtube_sound"), "on_air", None)       # a film plays with its sound on the YouTube screen
+    if air is not None and air.is_set():
+        return True
     room = sys.modules.get("core.debate")
     check = getattr(room, "is_speaking", None) if room is not None else None
     if check is None:

@@ -27,6 +27,7 @@ PARTS = {
     "old": (JARVIS, 0.92, False), "giant": (JARVIS, 0.78, False), "robot": (JARVIS, 1.08, True), "boy": (JARVIS, 1.42, False),
 }
 MOODS = ("happy", "calm", "adventure", "mystery", "funny")
+on_air = threading.Event()              # a film is playing aloud on FRIDAY's own screen: main.py does not listen to it
 WAITS = (20, 40, 60)                    # the free key allows a few voices a minute: it waits instead of giving up
 
 

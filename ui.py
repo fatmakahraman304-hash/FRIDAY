@@ -389,6 +389,10 @@ class FridayUI:
         except Exception:
             return False
 
+    def youtube(self, command: str = "open") -> None:
+        """Thread-safe: the YouTube screen — open | close."""
+        self._win._youtube_sig.emit(str(command))
+
     def show_hud(self, card: dict) -> None:
         """Thread-safe: put one HUD card on screen (see core/hud_cards.py)."""
         if isinstance(card, dict):

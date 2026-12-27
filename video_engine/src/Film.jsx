@@ -4,6 +4,7 @@ import React from 'react';
 import {AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, random, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Actor} from './Actors.jsx';
 import {Place, THINGS} from './Places.jsx';
+import {Drawn, Ink} from './Drawn.jsx';
 
 // The look of a film: ground colours, accent, card colour, letter shape.
 export const LOOKS = {
@@ -15,7 +16,7 @@ export const LOOKS = {
   clean: {bg: ['#ffffff', '#e8eef7'], ink: '#14213d', accent: '#1767e0', card: '#ffffff', font: '"Segoe UI",Arial,"DejaVu Sans",sans-serif', round: 20},
 };
 const DARK = new Set(['night', 'neon']);                          // looks whose accent is light: dark letters on it
-const look = (n) => LOOKS[n] || LOOKS.cheerful;
+const look = (n, hand) => (hand ? {...(LOOKS[n] || LOOKS.cheerful), font: '"Trebuchet MS","Segoe UI",Ubuntu,"DejaVu Sans",sans-serif'} : LOOKS[n] || LOOKS.cheerful);
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'};
 const fit = (text, wide, most, least = 26, lines = 2) => Math.max(least, Math.min(most, (wide * lines) / Math.max(4, String(text).length * 0.6)));
 
@@ -38,7 +39,7 @@ const openAt = (line, s) => {
 };
 
 // The words being said, the one that is spoken now in the accent colour.
-const Caption = ({lines, s, L, names}) => {
+const Caption = ({lines, s, L, names, how}) => {
   const {width: w, height: h} = useVideoConfig();
   const line = lines.find((l) => s >= l.from - 0.05 && s <= l.from + l.dur + 0.18);
   if (!line) return null;
@@ -53,6 +54,11 @@ const Caption = ({lines, s, L, names}) => {
   const page = Math.floor(at / per);
   const shown = words.slice(page * per, page * per + per);
   const size = tall ? 68 : 52;
+  if (how === 'big') {                                          // two or three words at a time, large, as in short videos
+    const few = tall ? 3 : 4, turn = Math.floor(at / few);
+    return <div style={{position: 'absolute', left: '6%', right: '6%', bottom: tall ? '23%' : '7%', textAlign: 'center', fontFamily: L.font, fontWeight: 900, fontSize: fit(words.slice(turn * few, turn * few + few).join(' '), w * 0.86, tall ? 104 : 92, 48, tall ? 1.7 : 1), lineHeight: 1.08, color: '#fff', WebkitTextStroke: '16px #1b1310', paintOrder: 'stroke fill'}}>
+      {words.slice(turn * few, turn * few + few).map((x, i) => <span key={i} style={{color: turn * few + i === at ? '#ffd84d' : '#fff'}}>{x.toLocaleUpperCase('tr')} </span>)}</div>;
+  }
   return <div style={{position: 'absolute', left: '5%', right: '5%', bottom: tall ? '20%' : '6%', textAlign: 'center', fontFamily: L.font}}>
     {names && line.name ? <div style={{display: 'inline-block', background: '#fff', color: '#2b2440', fontWeight: 800, fontSize: size * 0.56, lineHeight: 1.3, padding: '3px 24px', borderRadius: 99, marginBottom: 12}}>{line.name}</div> : null}
     <div><span style={{display: 'inline-block', background: 'rgba(18,14,38,.80)', borderRadius: 24, padding: '14px 32px', fontSize: size, lineHeight: 1.25, fontWeight: 800, color: '#fff'}}>
@@ -60,12 +66,21 @@ const Caption = ({lines, s, L, names}) => {
   </div>;
 };
 
-const Stage = ({sc, s, seed}) => {
+const Bubble = ({text, x, y, w, left}) => {
+  const size = Math.max(30, Math.min(46, (w * 0.62) / Math.max(6, text.length * 0.56)));
+  const wide = Math.min(w * 0.6, text.length * size * 0.56 + 76), cx = Math.max(wide / 2 + 16, Math.min(w - wide / 2 - 16, x + (left ? -1 : 1) * wide * 0.28));
+  return <g><path d={`M${cx - 22},${y - 14} L${x + (left ? -26 : 26)},${y + 52} L${cx + 26},${y - 14} Z`} fill="#fffdf6" stroke="#241a16" strokeWidth={6} strokeLinejoin="round" />
+    <rect x={cx - wide / 2} y={y - size * 2} width={wide} height={size * 2} rx={size} fill="#fffdf6" stroke="#241a16" strokeWidth={6} /><path d={`M${cx - 18},${y - 6} L${cx + 22},${y - 6}`} stroke="#fffdf6" strokeWidth={14} />
+    <text x={cx} y={y - size * 0.68} textAnchor="middle" fontSize={size} fontWeight={800} fontFamily='"Trebuchet MS","Segoe UI","DejaVu Sans",sans-serif' fill="#241a16">{text}</text></g>;
+};
+
+const Stage = ({sc, s, seed, film}) => {
+  const own = film.drawings || {}, ink = film.hand ? 'url(#ink)' : undefined;
   const {width: w, height: h} = useVideoConfig();
   const tall = h > w;
   const ground = h * (tall ? 0.66 : 0.75);
   const many = sc.actors.length;
-  const base = tall ? (w * (many > 2 ? 0.46 : many > 1 ? 0.62 : 0.9)) / 400 : (h * (many > 3 ? 0.42 : 0.54)) / 400;
+  const base = tall ? (w * (many > 2 ? 0.46 : many > 1 ? 0.62 : sc.things.some((x) => !x.high) ? 0.66 : 0.9)) / 400 : (h * (many > 3 ? 0.42 : 0.54)) / 400;
   const p = s / sc.dur;
   const shot = {wide: [1, 1.05], close: [1.28, 1.36], push: [1, 1.24], pull: [1.26, 1], pan: [1.1, 1.1]}[sc.shot] || [1, 1.06];
   const zoom = interpolate(p, [0, 1], shot, clamp);
@@ -76,10 +91,11 @@ const Stage = ({sc, s, seed}) => {
   const ox = sc.shot === 'pan' ? interpolate(p, [0, 1], [0.2, 0.8]) : 0.5 + (fx - 0.5) * 0.8;
   return <AbsoluteFill style={{transform: `scale(${z})`, transformOrigin: `${ox * 100}% ${tall ? 56 : 62}%`}}>
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s} seed={`${seed}${sc.place}`} pan={p} />
+      {own[sc.place] ? <Drawn d={own[sc.place]} t={s} /> : <Place name={sc.place} light={sc.light} w={w} h={h} ground={ground} t={s} seed={`${seed}${sc.place}`} pan={p} />}
       {sc.things.map((x, i) => {
         const inn = spring({frame: Math.max(0, (s - 0.4 - i * 0.25) * 30), fps: 30, config: {damping: 11}});
-        return <g key={i} transform={`translate(${(x.x) * w},${x.high ? h * 0.24 + Math.sin(s * 2 + i) * 12 : ground - 58}) scale(${inn * (h / 1080) * (tall ? 0.8 : 1.05)})`}>{THINGS[x.name]}</g>;
+        const big = (h / 1080) * (tall ? 0.8 : 1.05) * (x.size || 1), half = Math.min(0.5, (100 * big) / w);       // whole on the picture, feet on the ground
+        return <g key={i} transform={`translate(${Math.max(half, Math.min(1 - half, x.x)) * w},${x.high ? h * 0.24 + Math.sin(s * 2 + i) * 12 : ground + 44 - 86 * big}) scale(${inn * big})`} filter={own[x.name] ? undefined : ink}>{own[x.name] ? <Drawn d={own[x.name]} t={s} /> : THINGS[x.name]}</g>;
       })}
       {sc.actors.map((a, i) => {
         // a character comes in from its side when the script says so; walking and running cover ground
@@ -88,9 +104,13 @@ const Stage = ({sc, s, seed}) => {
         const goes = a.act === 'walk' || a.act === 'run' ? (a.flip ? -1 : 1) * interpolate(p, [0, 1], [-0.045, 0.045]) : 0;
         const line = sc.lines.find((l) => l.who === a.id && s >= l.from && s <= l.from + l.dur);
         const act = a.enter && s < 1.3 ? 'walk' : a.act;
-        return <g key={a.id} transform={`translate(${(comes + goes) * w},${ground + (tall ? 46 : 54) + (i % 2) * 20}) scale(${base * (a.size || 1)})`}>
-          <Actor kind={a.kind} color={a.color} act={act} mood={a.mood} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
+        return <g key={a.id} transform={`translate(${(comes + goes) * w},${ground + (tall ? 46 : 54) + (i % 2) * 20}) scale(${base * (a.size || 1)})`} filter={ink}>
+          <Actor kind={a.kind} color={a.color} person={a.person} act={act} mood={a.mood} t={s} open={openAt(line, s)} flip={a.enter && s < 1.3 ? a.x >= 0.5 : a.flip} seed={i * 0.8} /></g>;
       })}
+      {sc.bubble && s > 0.5 ? (() => {
+        const a = who || sc.actors[0];
+        return a ? <Bubble text={sc.bubble} x={a.x * w} y={ground - base * (a.size || 1) * 385} w={w} left={a.x > 0.5} /> : null;
+      })() : null}
     </svg></AbsoluteFill>;
 };
 
@@ -159,16 +179,16 @@ const Shot = ({sc, i, film}) => {
   const f = useCurrentFrame();
   const {fps, width: w, height: h} = useVideoConfig();
   const s = f / fps;
-  const L = look(film.look);
+  const L = look(film.look, film.hand);
   const k = i === 0 ? 1 : interpolate(f, [0, 11], [0, 1], {...clamp, easing: Easing.inOut(Easing.quad)});
   // three ways into the next scene, in turn: an iris, a slide, a wipe
   const way = i % 3;
   const style = k >= 1 ? {} : way === 0 ? {clipPath: `circle(${k * Math.hypot(w, h) * 0.55}px at 50% 50%)`} : way === 1 ? {transform: `translateX(${(1 - k) * 100}%)`} : {clipPath: `inset(${(1 - k) * 100}% 0 0 0)`};
   const seed = `${film.seed}-${i}`;
   return <AbsoluteFill style={style}>
-    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
+    {sc.kind === 'stage' ? <Stage sc={sc} s={s} seed={film.seed} film={film} /> : sc.kind === 'picture' ? <Picture sc={sc} s={s} L={L} i={i} /> : <Words sc={sc} s={s} L={L} seed={seed} name={film.look} />}
     {sc.kind === 'stage' && sc.title ? <Title text={sc.title} L={L} s={s} at={0.2} size={fit(sc.title, w * 0.84, h > w ? 84 : 74)} style={{position: 'absolute', left: '7%', right: '7%', top: h > w ? '10%' : '6%', textAlign: 'center', color: '#fff', WebkitTextStroke: '10px #2b2440', paintOrder: 'stroke fill', opacity: interpolate(s, [2.6, 3.1], [1, 0], clamp)}} /> : null}
-    <Caption lines={sc.lines} s={s} L={L} names={film.names && sc.kind === 'stage'} />
+    {film.captions === 'none' ? null : <Caption lines={sc.lines} s={s} L={L} how={film.captions} names={film.names && sc.kind === 'stage'} />}
   </AbsoluteFill>;
 };
 
@@ -177,6 +197,8 @@ export const Film = (film) => {
   const last = film.scenes.length - 1;
   return <AbsoluteFill style={{background: '#000'}}>
     {film.scenes.map((sc, i) => <Sequence key={i} from={Math.round(sc.from * fps)} durationInFrames={Math.round(sc.dur * fps) + (i < last ? 12 : 2)}><Shot sc={sc} i={i} film={film} /></Sequence>)}
+    {film.hand ? <Ink t={useCurrentFrame() / fps} /> : null}
+    {film.mark ? <div style={{position: 'absolute', right: '5%', top: film.tall ? '7%' : '4%', fontFamily: look(film.look, film.hand).font, fontWeight: 800, fontSize: 34, color: '#fff', opacity: 0.85, WebkitTextStroke: '7px rgba(27,19,16,.7)', paintOrder: 'stroke fill'}}>{film.mark}</div> : null}
     {film.sound ? <Audio src={staticFile(film.sound)} /> : null}
   </AbsoluteFill>;
 };
@@ -185,14 +207,14 @@ export const Film = (film) => {
 export const Cover = (film) => {
   const {width: w, height: h} = useVideoConfig();
   const c = film.cover;
-  const L = look(film.look);
+  const L = look(film.look, film.hand);
   const words = String(c.words || '').toLocaleUpperCase(film.lang || 'tr');
-  const size = Math.min(190, (w * 0.52) / (Math.max(3, ...words.split(/\s+/).map((x) => x.length)) * 0.68), (h * 0.74) / Math.max(1, words.split(/\s+/).length) / 1.02);
+  const size = Math.min(190, (w * 0.52) / (Math.max(3, ...words.split(/\s+/).map((x) => x.length)) * 0.78), (h * 0.74) / Math.max(1, words.split(/\s+/).length) / 1.02);
   return <AbsoluteFill style={{overflow: 'hidden', background: `linear-gradient(135deg, ${L.bg[0]}, ${L.bg[1]})`}}>
     {c.picture ? <Img src={staticFile(c.picture)} style={{position: 'absolute', width: '100%', height: '100%', objectFit: 'cover'}} />
       : <svg width={w} height={h} style={{position: 'absolute'}}>
-        {c.actor ? <Place name={c.place} light={c.light} w={w} h={h} ground={h * 0.86} t={2} seed={film.seed} /> : [...Array(18).keys()].map((i) => <path key={i} d={`M${w * 0.74},${h / 2} L${w * 0.74 + Math.cos(i * 0.349) * 1500},${h / 2 + Math.sin(i * 0.349) * 1500} L${w * 0.74 + Math.cos(i * 0.349 + 0.17) * 1500},${h / 2 + Math.sin(i * 0.349 + 0.17) * 1500} Z`} fill="#fff" opacity={0.12} />)}
-        {c.actor ? <g transform={`translate(${w * 0.76},${h * 1.12}) scale(${h / 440})`}><Actor kind={c.actor.kind} color={c.actor.color} act="cheer" mood={c.mood || 'surprised'} t={0} open={0.75} flip seed={0.4} /></g>
+        {(film.drawings || {})[c.place] ? <g transform={`translate(${w / 2},${h / 2}) scale(${Math.max(w / film.width, h / film.height)}) translate(${-film.width / 2},${-film.height * (film.tall ? 0.52 : 0.5)})`}><Drawn d={film.drawings[c.place]} t={2} /></g> : c.actor ? <Place name={c.place} light={c.light} w={w} h={h} ground={h * 0.86} t={2} seed={film.seed} /> : [...Array(18).keys()].map((i) => <path key={i} d={`M${w * 0.74},${h / 2} L${w * 0.74 + Math.cos(i * 0.349) * 1500},${h / 2 + Math.sin(i * 0.349) * 1500} L${w * 0.74 + Math.cos(i * 0.349 + 0.17) * 1500},${h / 2 + Math.sin(i * 0.349 + 0.17) * 1500} Z`} fill="#fff" opacity={0.12} />)}
+        {c.actor ? <g transform={`translate(${w * 0.76},${h * 1.12}) scale(${h / 440})`}><Actor kind={c.actor.kind} color={c.actor.color} person={c.actor.person} act="cheer" mood={c.mood || 'surprised'} t={0} open={0.75} flip seed={0.4} /></g>
           : <g transform={`translate(${w * 0.76},${h * 0.5}) scale(${h / 330})`}>{THINGS[c.icon] || THINGS.star}</g>}
       </svg>}
     <AbsoluteFill style={{background: 'linear-gradient(90deg, rgba(20,10,50,.62), rgba(20,10,50,.25) 48%, transparent 66%)'}} />

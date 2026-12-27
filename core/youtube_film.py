@@ -28,7 +28,7 @@ FPS = 30
 LONGEST = 480
 PLACES = ("forest", "city", "space", "sea", "room", "school", "beach", "snow", "desert", "castle", "farm")
 LIGHTS = ("day", "sunset", "night", "dawn")
-CAST = ("fox", "cat", "dog", "bear", "rabbit", "owl", "penguin", "dragon", "robot", "alien", "girl", "boy", "grandpa")
+CAST = ("fox", "cat", "dog", "bear", "rabbit", "owl", "penguin", "dragon", "robot", "alien", "girl", "boy", "grandpa", "person")
 ACTS = ("idle", "walk", "run", "jump", "wave", "point", "dance", "sit", "sleep", "think", "cheer")
 FEELS = ("normal", "happy", "sad", "surprised", "angry", "sleepy")
 SHOTS = ("wide", "close", "push", "pull", "pan")
@@ -67,6 +67,9 @@ FORMATS = {
                    "brief": "A SHORT PARABLE with one clear thought at the end. Stage scenes with one or two characters, few and strong words. No kitsch."},
 }
 
+TONES = {"bilgilendirici": "clear, trustworthy, curious", "eglenceli": "playful, quick, with surprising comparisons and warm jokes", "dramatik": "tense and vivid, short sentences, a strong turn"}
+_HAIR, _HATS = ("short", "long", "curly", "bald", "sides"), ("cap", "crown", "straw", "helmet")
+
 KIDS = """FOR CHILDREN YOU ALSO KEEP TO THIS
 - Simple words, at most 12 words a line, one thing at a time, calm between two lively moments. The story can be followed without the sound.
 - Kindness, respect, curiosity, trying again; feelings are named and taken seriously. Nobody is laughed at.
@@ -89,11 +92,14 @@ SHAPE = """Reply with ONE JSON object and nothing else:
  "look": "%(looks)s", "music": "happy | calm | adventure | mystery | funny",
  "cast": [{"id": "tilki", "name": "shown name", "kind": "%(cast)s", "color": "#f2803a", "size": 1.0}],
  "cover": {"actor": "id or empty", "icon": "one icon", "place": "one place", "light": "one light", "mood": "one mood"},
+ "drawings": [{"id": "short-id", "kind": "place | thing", "what": "exactly what is seen, in English, one sentence"}],
  "scenes": [ ... ]}
+A cast member of kind "person" is dressed by you: "person": {"skin": "#rrggbb", "hair": "short | long | curly | bald | sides", "hairColor": "#rrggbb", "glasses": false, "beard": false, "hat": "cap | crown | straw | helmet or empty"}; its color is the shirt.
 A scene is {"kind": ..., "chapter": "2-4 words", "title": "optional, max 8 words", "lines": [{"who": "cast id or narrator", "text": "..."}], ...} plus
   stage:   "place": "%(places)s", "light": "%(lights)s", "shot": "%(shots)s",
            "actors": [{"id": "cast id", "x": 0.15-0.85, "act": "%(acts)s", "mood": "%(feels)s", "flip": true when it looks left, "enter": true when it walks in}],
-           "things": [{"name": "one icon", "x": 0.1-0.9, "high": true when it hangs in the air}]
+           "things": [{"name": "one icon", "x": 0.1-0.9, "high": true when it hangs in the air, "size": 0.7-2.5}],
+           "bubble": "optional, max 4 words in a speech bubble"
   title / end: "text": "line under it", "icon": "one icon"
   points:  "items": [{"icon": "one icon", "text": "max 8 words"}] (2-4)
   number:  "value": 42, "unit": "km", "icon": "one icon"  (only a number you are certain of)
@@ -115,7 +121,7 @@ def _ask(prompt: str):
 
 
 def ask_script(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", past: list[str] | None = None,
-               learned: str = "", wrong: list[str] | None = None, before: dict | None = None, part: tuple[int, int] = (1, 1), told: str = "", ask=None) -> dict | None:
+               learned: str = "", wrong: list[str] | None = None, before: dict | None = None, part: tuple[int, int] = (1, 1), told: str = "", tone: str = "", drawn: list[str] | None = None, own: bool = False, ask=None) -> dict | None:
     f = FORMATS[fmt]
     lo, hi = f["scenes"]
     words = int(seconds * 1.95)                                       # what the two voices say in that time, pauses counted
@@ -127,6 +133,14 @@ def ask_script(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, 
            "Nothing invented may be told as a fact: no made-up numbers, studies or quotes.\n\n" + CRAFT
          + "\n\nEARLIER FILMS (do not repeat them): " + ("; ".join((past or [])[-30:]) or "none")
          + (f"\nWHAT WORKED ON THIS CHANNEL: {learned}" if learned else "") + "\n\n" + SHAPE)
+    if tone in TONES:
+        p += f"\n\nTONE: {TONES[tone]}."
+    if own:
+        p += ("\n\nDRAWINGS OF ITS OWN: name in `drawings` up to 6 places and things that this topic needs and that the ready-made ones cannot show (a dinosaur, an old market, a coin); use the id as a scene's "
+              "`place` or a thing's `name`. Every second stage scene at least shows one of them. What is ready-made is not drawn again."
+              + (f" Already in the library, usable by id without naming them again: {', '.join(drawn[:60])}." if drawn else ""))
+    else:
+        p += "\n\nLeave `drawings` empty; use only the ready-made places and icons."
     if kids:
         p += "\n\n" + KIDS
     if part[1] > 1:
@@ -184,7 +198,13 @@ def _rows(v) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-def fit(raw: dict, fmt: str, cast: list[dict] | None = None) -> dict:
+def _person(v) -> dict:
+    v = v if isinstance(v, dict) else {}
+    out = {k: v[k] for k in ("skin", "hairColor") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v.get(k) or ""))}
+    return {**out, "hair": _one(v.get("hair"), _HAIR, "short"), "glasses": v.get("glasses") is True, "beard": v.get("beard") is True, "hat": _one(v.get("hat"), _HATS, "")}
+
+
+def fit(raw: dict, fmt: str, cast: list[dict] | None = None, drawn: list[str] | None = None) -> dict:
     """The script in the exact form the film engine draws. What it does not know is replaced or left out, never passed on."""
     raw = raw if isinstance(raw, dict) else {}
     fixed, cast, ids = _rows(cast), [], set()                         # a series' own characters look the same in every film
@@ -197,14 +217,27 @@ def fit(raw: dict, fmt: str, cast: list[dict] | None = None) -> dict:
         color = str(c.get("color") or "")
         cast.append({"id": cid, "name": _s(c.get("name") or cid, 18), "kind": _one(c.get("kind"), CAST, CAST[len(cast) % 6]),
                      "color": color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "", "size": _n(c.get("size"), 0.6, 1.35, 1.0)})
+        if cast[-1]["kind"] == "person":
+            cast[-1]["person"] = _person(c.get("person"))
     by = {c["id"]: c for c in cast}
+    from core.youtube_draw import MOST
+    from core.video_studio import slug
+    known, wants = set(drawn or []), {}
+    for d in _rows(raw.get("drawings")):
+        did, what = slug(str(d.get("id") or "")), _s(d.get("what"), 400)
+        if d.get("id") and what and did not in PLACES + ICONS and len(wants) < MOST:
+            wants[did] = {"id": did, "kind": _one(d.get("kind"), ("place", "thing"), "thing"), "what": what}
+    places = PLACES + tuple(k for k, d in wants.items() if d["kind"] == "place") + tuple(known)
+    things = ICONS + tuple(k for k, d in wants.items() if d["kind"] == "thing") + tuple(known)
+    named = lambda v: v if v in PLACES + ICONS else slug(str(v or ""))                                                # noqa: E731
+    used: set[str] = set()
     scenes = []
     for sc in _rows(raw.get("scenes"))[:64]:
         kind = _one(sc.get("kind"), KINDS, "")
         if not kind:
             continue
         out = {"kind": kind, "chapter": _s(sc.get("chapter"), 40), "title": _s(sc.get("title"), 90 if kind == "quiz" else 64), "lines": [], "actors": [], "things": [],
-               "place": _one(sc.get("place"), PLACES, "forest"), "light": _one(sc.get("light"), LIGHTS, "day"), "shot": _one(sc.get("shot"), SHOTS, SHOTS[len(scenes) % 5]),
+               "place": _one(named(sc.get("place")), places, "forest"), "light": _one(sc.get("light"), LIGHTS, "day"), "shot": _one(sc.get("shot"), SHOTS, SHOTS[len(scenes) % 5]),
                "text": _s(sc.get("text"), 90), "icon": _one(sc.get("icon"), ICONS, "")}
         for x in _rows(sc.get("lines"))[:5]:
             who, text = _s(x.get("who"), 24).lower(), _s(x.get("text"), 240)
@@ -225,9 +258,11 @@ def fit(raw: dict, fmt: str, cast: list[dict] | None = None) -> dict:
             _spread(out["actors"])
             for a in out["actors"]:
                 c = by[a["id"]]
-                a.update(kind=c["kind"], color=c["color"], size=c["size"])
-            out["things"] = [{"name": t["name"], "x": _n(t.get("x"), 0.08, 0.92, 0.5), "high": t.get("high") is True}
-                             for t in _rows(sc.get("things"))[:6] if t.get("name") in ICONS]
+                a.update(kind=c["kind"], color=c["color"], size=c["size"], **({"person": c["person"]} if "person" in c else {}))
+            out["bubble"] = " ".join(_s(sc.get("bubble"), 34).split()[:5])
+            out["things"] = [{"name": named(t.get("name")), "x": _n(t.get("x"), 0.08, 0.92, 0.5), "high": t.get("high") is True, "size": _n(t.get("size"), 0.6, 2.6, 1.0)}
+                             for t in _rows(sc.get("things"))[:6] if named(t.get("name")) in things]
+            used.update({out["place"], *(t["name"] for t in out["things"])})
             if not out["actors"] and not out["things"] and not out["lines"]:
                 continue
         elif kind == "points":
@@ -261,14 +296,15 @@ def fit(raw: dict, fmt: str, cast: list[dict] | None = None) -> dict:
         scenes.append(out)
     cover = raw.get("cover") if isinstance(raw.get("cover"), dict) else {}
     star = cover.get("actor")
+    cover_place = _one(named(cover.get("place")), places, "forest")
     star = star if isinstance(star, dict) and star.get("kind") in CAST else by.get(_s(star, 24).lower()) or (cast[0] if cast and any(s["kind"] == "stage" for s in scenes) else None)
     return {"title": _s(raw.get("title"), 100), "words": " ".join(_s(raw.get("words"), 40).split()[:4]), "description": " ".join(str(raw.get("description") or "").replace("<", "").replace(">", "").split())[:1500],
             "tags": [_s(t, 60) for t in (raw.get("tags") if isinstance(raw.get("tags"), list) else [])[:20] if _s(t, 60)],
             "hashtags": [re.sub(r"[^\w]", "", str(t)) for t in (raw.get("hashtags") if isinstance(raw.get("hashtags"), list) else [])[:3] if re.sub(r"[^\w]", "", str(t))],
             "look": _one(raw.get("look"), LOOKS, "cheerful"), "music": _one(raw.get("music"), ("happy", "calm", "adventure", "mystery", "funny"), "happy"),
-            "format": fmt, "cast": cast, "scenes": scenes,
-            "cover": {"actor": {"kind": star["kind"], "color": star["color"]} if star else None, "icon": _one(cover.get("icon"), ICONS, "bulb"),
-                      "place": _one(cover.get("place"), PLACES, "forest"), "light": _one(cover.get("light"), LIGHTS, "day"), "mood": _one(cover.get("mood"), FEELS, "surprised")}}
+            "format": fmt, "cast": cast, "scenes": scenes, "drawings": [d for k, d in wants.items() if k in used | {cover_place}] + [{"id": k, "kind": "", "what": ""} for k in sorted(known & (used | {cover_place})) if k not in wants],
+            "cover": {"actor": {"kind": star["kind"], "color": star["color"], "person": star.get("person")} if star else None, "icon": _one(cover.get("icon"), ICONS, "bulb"),
+                      "place": cover_place, "light": _one(cover.get("light"), LIGHTS, "day"), "mood": _one(cover.get("mood"), FEELS, "surprised")}}
 
 
 def _spread(actors: list[dict]) -> None:
@@ -344,19 +380,20 @@ def review(film: dict, *, kids: bool, ask=None) -> list[str] | None:
     return [_s(x, 240) for x in got["faults"] if _s(x, 240)][:8]
 
 
-def write(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", cast=None, past=None, learned: str = "", ask=None, stage=lambda t: None) -> dict:
+def write(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, language: str = "Türkçe", series: str = "", cast=None, past=None, learned: str = "", tone: str = "", own: bool = False, drawn=None, change: str = "", before: dict | None = None, ask=None, stage=lambda t: None, say=lambda t: None) -> dict:
     """A script that passed both checks, or FilmError."""
-    raw, wrong, film = None, [], None
+    raw, wrong, film = before, [f"THE OWNER WATCHED THE FILM AND WANTS THIS CHANGED: {change}"] if before and change else [], None
     for turn in range(3):
         stage("senaryo yazılıyor" if not turn else "senaryo düzeltiliyor")
-        got = _whole(topic, fmt, seconds, tall, kids=kids, language=language, series=series, past=past, learned=learned, wrong=wrong, before=raw, ask=ask)
+        got = _whole(topic, fmt, seconds, tall, kids=kids, language=language, series=series, past=past, learned=learned, wrong=wrong, before=raw, tone=tone, own=own, drawn=drawn, ask=ask)
         if got is None:
             if film is None and turn < 2:
                 continue
             raise FilmError("Senaryoyu yazacak model cevap vermedi; biraz sonra tekrar deneyelim")
-        raw, film = got, fit(got, fmt, cast)
+        raw, film = got, fit(got, fmt, cast, drawn)
         wrong = faults(film, past=past, seconds=seconds)
         if wrong:
+            say("Senaryoda düzeltilecek: " + "; ".join(wrong)[:300])
             continue
         stage("senaryo denetleniyor")
         said = review(film, kids=kids, ask=ask)
@@ -365,11 +402,12 @@ def write(topic: str, fmt: str, seconds: float, tall: bool, *, kids: bool, langu
         if not said:
             return film
         wrong = said
+        say("Denetçi buldu: " + "; ".join(said)[:300])
     raise FilmError("Üç denemede de yayımlanabilecek bir senaryo çıkmadı: " + "; ".join(wrong[:2])[:240])
 
 
 # ── time and sound ──────────────────────────────────────────────────────────
-def lay_out(film: dict, speak) -> tuple[dict, list, list]:
+def lay_out(film: dict, speak, narrator: str = "narrator") -> tuple[dict, list, list]:
     """Give every scene and line its moment, by the real length of its voice. → (film, voices, effects)"""
     from core.youtube_sound import RATE, mouth
     cast = {c["id"]: c for c in film["cast"]}
@@ -381,7 +419,7 @@ def lay_out(film: dict, speak) -> tuple[dict, list, list]:
             t = 0.9
         for x in sc["lines"]:
             c = cast.get(x["who"])
-            sound = speak(x["text"], _PART.get(c["kind"], "child") if c else "narrator")
+            sound = speak(x["text"], _PART.get(c["kind"], "child") if c else narrator)
             long = len(sound) / RATE
             x.update({"from": round(t, 3), "dur": round(long, 3), "env": mouth(sound), "name": c["name"] if c else ""})
             voices.append((now + t, sound))
@@ -405,7 +443,7 @@ def lay_out(film: dict, speak) -> tuple[dict, list, list]:
             effects += [(now + t + k * 0.8, "tick") for k in range(4)] + [(now + sc["show"], "ding")]
             t = sc["show"] + 0.5
             if sc["after"]:
-                sound = speak(sc["after"], "narrator")
+                sound = speak(sc["after"], narrator)
                 long = len(sound) / RATE
                 sc["lines"].append({"who": "narrator", "text": sc["after"], "from": round(t, 3), "dur": round(long, 3), "env": mouth(sound), "name": ""})
                 voices.append((now + t, sound))
@@ -469,6 +507,28 @@ def texts(film: dict, tall: bool) -> dict:
     return {"title": title[:100], "description": text, "tags": tags(film["tags"]), "category": FORMATS[film["format"]]["category"]}
 
 
+def _without(film: dict, got: dict) -> None:
+    """What could not be drawn is not waited for: another place, or nothing."""
+    ready = [d for d in got if got[d]["kind"] == "place"]
+    for i, sc in enumerate(film["scenes"]):
+        if sc["place"] not in PLACES and (sc["place"] not in got or got[sc["place"]]["kind"] != "place"):
+            sc["place"] = ready[i % len(ready)] if ready else PLACES[i % 2]
+        sc["things"] = [t for t in sc["things"] if t["name"] in ICONS or (t["name"] in got and got[t["name"]]["kind"] == "thing")]
+    if film["cover"]["place"] not in PLACES and film["cover"]["place"] not in ready:
+        film["cover"]["place"] = ready[0] if ready else "forest"
+
+
+def reading(now: dict, films: list[dict], ask=None) -> dict:
+    """What the channel's numbers say: {"text", "advice", "next"}. The model reads only what is given and says when it is too little."""
+    rows = [{k: v.get(k) for k in ("title", "views", "likes", "comments", "at")} | {"format": next((f["format"] for f in films if f["id"] == v["id"]), "")} for v in now["videos"][:40]]
+    got = (ask or _ask)("You read a YouTube channel's numbers for its owner, in Turkish, plainly. Use ONLY these numbers; make up none. With fewer than five public films or very few views say that it is too early to conclude anything.\n"
+                        'JSON only: {"text": "4-6 short sentences: what works, what does not, why that may be", "advice": "one sentence in English for the script writer of the next films", "next": ["three concrete film ideas"]}\n'
+                        + json.dumps({"subscribers": now["subscribers"], "views": now["views"], "films": rows}, ensure_ascii=False))
+    if not isinstance(got, dict) or not _s(got.get("text"), 1200):
+        raise FilmError("Sayıları yorumlayacak model cevap vermedi; biraz sonra tekrar deneyelim")
+    return {"text": _s(got["text"], 1200), "advice": _s(got.get("advice"), 300), "next": [_s(x, 200) for x in got["next"][:3] if _s(x, 200)] if isinstance(got.get("next"), list) else []}
+
+
 # ── the film ────────────────────────────────────────────────────────────────
 SCENE = "import {Film} from './Film.jsx';\nexport const Scene = Film;\n"
 
@@ -500,7 +560,8 @@ def _draw(film: dict, public: Path, tall: bool, stage, say) -> None:
 
 
 def make(topic: str, fmt: str = "cizgi_film", *, tall: bool = False, seconds: float = 0, kids: bool = False, language: str = "Türkçe", series: str = "", cast: list[dict] | None = None, past: list[str] | None = None,
-         learned: str = "", keep=lambda script: None, home: Path | None = None, ask=None, say_line=None, script: dict | None = None, stage=lambda t: None, say=lambda t: None, stop=None, browser_exe: str | None = None) -> dict:
+         learned: str = "", tone: str = "", voice: str = "friday", hand: bool = False, own: bool = False, captions: str = "box", mark: str = "", change: str = "", before: dict | None = None,
+         keep=lambda script: None, home: Path | None = None, ask=None, say_line=None, script: dict | None = None, stage=lambda t: None, say=lambda t: None, stop=None, browser_exe: str | None = None) -> dict:
     """One finished film in its own folder: video.mp4, kapak.jpg, bilgiler.txt, film.json. FilmError / SoundError say why not."""
     from core import video_studio as vs, youtube_sound as snd
     fmt = fmt if fmt in FORMATS else "cizgi_film"
@@ -513,13 +574,31 @@ def make(topic: str, fmt: str = "cizgi_film", *, tall: bool = False, seconds: fl
     if not vs._lock.acquire(blocking=False):
         raise FilmError("Şu an başka bir video yapılıyor")
     try:
-        film = fit(script, fmt) if script else write(topic, fmt, seconds, tall, kids=kids, language=language, series=series, cast=cast, past=past, learned=learned, ask=ask, stage=stage)
+        from core import youtube_draw as yd
+        shelf = home or HOME
+        drawn = list(yd.stored(shelf, tall)) if own else []
+        film = fit(script, fmt, drawn=drawn) if script else write(topic, fmt, seconds, tall, kids=kids, language=language, series=series, cast=cast, past=past, learned=learned, tone=tone, own=own, drawn=drawn, change=change, before=before, ask=ask, stage=stage, say=say)
+        script = json.loads(json.dumps(film))
         keep(json.loads(json.dumps(film)))                             # checked and paid for: a day without voice does not throw it away
         engine = vs.engine_dir()
         vs.refresh_engine()
         public = engine / "public"
         shutil.rmtree(public, ignore_errors=True)
         public.mkdir(parents=True, exist_ok=True)
+        size = (1080, 1920) if tall else (1920, 1080)
+        if film["drawings"]:
+            def sheet(new):
+                pic = engine / "cizimler.png"
+                pic.unlink(missing_ok=True)
+                ok, why = vs.render(engine, SCENE, {"sheet": True, "drawings": new, "seconds": 1, "fps": FPS, "width": 640, "height": 360}, pic, browser_exe=browser_exe or vs.browser(), timeout_s=300, sheet=True, stop=stop)
+                if not ok:
+                    say(f"Çizimler yan yana konamadı: {why[:120]}")
+                return pic if ok else None
+            got = yd.all_for(film, size[0], size[1], int(size[1] * (0.66 if tall else 0.75)), shelf, sheet, stage=stage, say=say, stop=stop)
+            _without(film, got)
+            film["drawings"] = got
+        else:
+            film["drawings"] = {}
         _draw(film, public, tall, stage, say)
         count = sum(len(s["lines"]) + (1 if s.get("after") else 0) for s in film["scenes"])
         done = [0]
@@ -530,12 +609,11 @@ def make(topic: str, fmt: str = "cizgi_film", *, tall: bool = False, seconds: fl
             done[0] += 1
             stage(f"seslendiriliyor {done[0]}/{count}")
             return snd.line(text, part, engine / "sesler", say_line, stop)
-        film, voices, effects = lay_out(film, speak)
+        film, voices, effects = lay_out(film, speak, "man" if voice == "jarvis" else "narrator")
         seed = int(hashlib.sha256(film["title"].encode()).hexdigest()[:8], 16)
         stage("müzik ve ses karıştırılıyor")
         snd.save(snd.mix(film["seconds"], voices, effects, film["music"], seed), public / "ses.wav")
-        size = (1080, 1920) if tall else (1920, 1080)
-        film.update(seed=str(seed), sound="ses.wav", width=size[0], height=size[1], fps=FPS, tall=tall, kids=kids, lang="tr" if language.lower().startswith(("tür", "tur")) else "en",
+        film.update(hand=hand, captions=captions if captions in ("box", "big", "none") else "box", mark=_s(mark, 30), seed=str(seed), sound="ses.wav", width=size[0], height=size[1], fps=FPS, tall=tall, kids=kids, lang="tr" if language.lower().startswith(("tür", "tur")) else "en",
                     names=fmt in ("cizgi_film", "cocuk_dizi"))
         film["cover"]["words"] = film["words"] or " ".join(film["title"].split()[:3])
         slug = vs.slug(film["title"])
@@ -548,6 +626,7 @@ def make(topic: str, fmt: str = "cizgi_film", *, tall: bool = False, seconds: fl
             shutil.rmtree(folder, ignore_errors=True)
             raise FilmError("Video işlenemedi: " + why.splitlines()[0][:200] if why else "Video işlenemedi")
         words = texts(film, tall)
+        (folder / "senaryo.json").write_text(json.dumps(script, ensure_ascii=False, indent=1), "utf-8")          # for "şunu değiştir"
         (folder / "film.json").write_text(json.dumps(film, ensure_ascii=False, indent=1), "utf-8")
         (folder / "bilgiler.txt").write_text(f"BAŞLIK\n{words['title']}\n\nAÇIKLAMA\n{words['description']}\n\nETİKETLER\n{', '.join(words['tags'])}\n", "utf-8")
         return {"folder": str(folder), "video": str(folder / "video.mp4"), "cover": str(folder / "kapak.jpg") if (folder / "kapak.jpg").is_file() else "", "seconds": film["seconds"],

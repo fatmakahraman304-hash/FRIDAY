@@ -624,3 +624,67 @@ def _youtube_kids(tmp):
         need({a["kind"] for s in films[0]["scenes"] for a in s["actors"]} == {"owl", "penguin"} and films[0]["kids"] is True, "dizinin karakterleri değişti")
         need("yok" in use("youtube_studio", {"action": "resume"}, Screen()), "biten video yarım sanıldı")
     return True, "dizi kuruldu, bölüm iki parçada yazıldı; ses bitince bekledi, sonra aynı senaryoyla tamamlandı"
+
+
+_ART = ('<svg viewBox="-100 -100 200 200"><g data-move="sway" data-at="0,20"><path d="M-40,40 Q0,-60 40,40 Z" fill="#6cc08a" stroke="#241a16"/><circle cx="0" cy="-20" r="9" fill="white"/>'
+        '<circle cx="2" cy="-19" r="4" fill="#241a16"/></g><rect x="-30" y="40" width="20" height="40" fill="#4b9466"/><rect x="10" y="40" width="20" height="40" fill="#4b9466"/></svg>')
+
+
+@trial("youtube_drawing", "sahte ressam ve denetçi")
+def _youtube_drawing(tmp):
+    """A drawing is taken apart to plain shapes, looked at, drawn once more when it is bad, and kept for the next film."""
+    from PIL import Image
+    from core import youtube_draw as yd
+    Image.new("RGB", (40, 30), "white").save(tmp / "a.png")
+    drawn, looks = [], []
+
+    def model(contents):
+        if isinstance(contents, list):
+            looks.append(1)
+            return '{"dino": "the head is loose"}' if len(looks) == 1 else "{}"
+        drawn.append(contents)
+        return _ART.replace("</svg>", '<script>x</script><image href="http://x"/><text>A</text></svg>')
+    film = {"drawings": [{"id": "dino", "kind": "thing", "what": "a dinosaur"}]}
+    got = yd.all_for(film, 1080, 1920, 1267, tmp, lambda _n: tmp / "a.png", ask=model)
+    need(len(drawn) == 2 and "head is loose" in drawn[1] and set(got) == {"dino"}, f"kusurlu çizim düzeltilmedi: {len(drawn)}")
+    need(not any(w in json.dumps(got) for w in ("script", "http", "image", "text")), "çizimde şekilden başka şey kaldı")
+    again = yd.all_for(film, 1920, 1080, 810, tmp, lambda _n: None, ask=lambda _c: 1 / 0)
+    need(set(again) == {"dino"}, "kütüphanedeki çizim kullanılmadı")
+    return True, "çizdi, kusuru görünce yeniden çizdi, kütüphaneye koydu; ikinci videoda yeniden çizmedi"
+
+
+@trial("youtube_again", "sahte model, ses, motor ve kanal")
+def _youtube_again(tmp):
+    """The screen's own ways: open, change what was not liked, read the channel, install the engine."""
+    import numpy as np
+    from core import confirm, video_studio as vs, youtube_channel as yc, youtube_film as yf, youtube_sound as snd
+    from core.trials.deep import _until
+    from plugins import youtube_studio as ys
+    asked, opened, scr = [], [], Screen()
+    scr.youtube = opened.append
+
+    def model(prompt):
+        asked.append(prompt)
+        return {"text": "Henüz erken.", "advice": "more animals", "next": ["Penguen"]} if prompt.startswith("You read") else _film_script(prompt)
+
+    def render(_e, _s, _film, out, **_k):
+        out.write_bytes(b"x" * 4000)
+        return True, ""
+    over = lambda: _until(lambda: ys._job["state"] != "running", 60)                                                  # noqa: E731
+    with patch.object(ys, "_path", lambda: tmp / "youtube.json"), patch.object(yf, "HOME", tmp / "YouTube"), patch.object(yf, "_ask", model), \
+            patch.object(snd, "say_gemini", lambda *_a: (0.4 * np.sin(np.arange(24000) / 20)).astype(np.float32)), patch.object(vs, "engine_dir", lambda *_a: tmp / "motor"), \
+            patch.object(vs, "node_exe", lambda: "node"), patch.object(vs, "browser", lambda: ""), patch.object(vs, "render", render), patch.object(confirm, "request", lambda *_a, **_k: "SORULDU"), \
+            patch.object(yc, "connected", lambda: True), patch.object(yc, "stats", lambda *_a: {"channel": "D", "subscribers": 1, "views": 5, "videos": []}):
+        with patch.object(vs, "engine_ready", lambda *_a: False):
+            need(use("youtube_studio", {"action": "engine"}, scr) == "SORULDU", "motor sorulmadan kuruldu")
+        with patch.object(vs, "engine_ready", lambda *_a: True):
+            use("youtube_studio", {"action": "open"}, scr)
+            need(opened == ["open"], "ekran açılmadı")
+            use("youtube_studio", {"action": "create", "topic": "tilki", "kids": True}, scr)
+            need(over() and ys._job["state"] == "done", f"film çıkmadı: {ys._job}")
+            steps = [r["key"] for r in ys.progress()["steps"]]
+            need(steps == ["senaryo", "ses", "montaj", "video"] and all(r["state"] == "ok" for r in ys.progress()["steps"]), f"adımlar yanlış: {steps}")
+            use("youtube_studio", {"action": "change", "text": "sonu daha komik olsun"}, scr)
+            need(over() and ys._job["state"] == "done" and any("sonu daha komik olsun" in a for a in asked) and len(ys._book()["films"]) == 2, f"değişiklik yapılmadı: {ys._job}")
+            need("Penguen" in use("youtube_studio", {"action": "analyze"}, scr) and "more animals" in ys._learned(), "analiz sonraki senaryoya geçmedi")
+    return True, "ekran açıldı; adımlar göründü; beğenilmeyen yer değişti, eskisi durdu; analiz sonraki videoya öğüt oldu"

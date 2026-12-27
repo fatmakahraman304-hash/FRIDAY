@@ -19,6 +19,7 @@ export const CAST = {
   alien: {body: '#8fd46a', belly: '#d9f7c4', ear: 'antenna', snout: '', tail: ''},
   girl: {body: '#f3c6a2', belly: '#ff7f9f', ear: 'hairlong', snout: 'human', tail: '', human: true, hair: '#5a3420'},
   boy: {body: '#f0bd94', belly: '#4f9be8', ear: 'hairshort', snout: 'human', tail: '', human: true, hair: '#2f2622'},
+  person: {body: '#f0c39c', belly: '#3f8f7d', ear: 'none', snout: 'human', tail: '', human: true, hair: '#3a2820'},
   grandpa: {body: '#efc3a0', belly: '#6d8f6a', ear: 'bald', snout: 'human', tail: '', human: true, hair: '#eceaf2'},
 };
 
@@ -53,6 +54,7 @@ const Ear = ({kind, c, inner, hair}) => {
     <path d="M-92,30 Q-112,-104 0,-108 Q112,-104 92,30 Q100,72 74,78 Q78,0 60,-34 Q0,-74 -60,-34 Q-78,0 -74,78 Q-100,72 -92,30 Z" fill={hair} />);
   if (kind === 'hairshort') return (
     <path d="M-88,-10 Q-98,-104 0,-110 Q98,-104 88,-10 Q74,-44 44,-54 Q-10,-40 -58,-56 Q-80,-40 -88,-10 Z" fill={hair} />);
+  if (kind === 'curly') return <g fill={hair}>{[[-82, -26], [-74, -66], [-44, -96], [0, -108], [44, -96], [74, -66], [82, -26]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={30} />)}<path d="M-78,-40 Q0,-92 78,-40 Q60,-110 0,-112 Q-60,-110 -78,-40 Z" /></g>;
   if (kind === 'bald') return [-1, 1].map((s) => <ellipse key={s} cx={s * 84} cy={-4} rx={20} ry={32} fill={hair} />);
   return null;
 };
@@ -101,9 +103,18 @@ const Mouth = ({open, mood, snout, robot}) => {
   return <path d={d} stroke={INK} strokeWidth={6} fill="none" strokeLinecap="round" />;
 };
 
+const HATS = {
+  cap: <g><path d="M-84,-42 Q-80,-116 0,-118 Q80,-116 84,-42 Z" fill="#d9574f" /><path d="M20,-50 Q110,-56 122,-34 Q70,-30 20,-36 Z" fill="#b8433c" /></g>,
+  crown: <path d="M-66,-62 L-74,-132 L-34,-100 L0,-142 L34,-100 L74,-132 L66,-62 Z" fill="#ffd44f" stroke="#d9a21f" strokeWidth={5} />,
+  straw: <g><ellipse cx={0} cy={-58} rx={126} ry={20} fill="#e9c46a" /><path d="M-62,-60 Q-58,-124 0,-126 Q58,-124 62,-60 Z" fill="#f1d285" /><path d="M-62,-66 Q0,-54 62,-66 L61,-80 Q0,-68 -61,-80 Z" fill="#c8553d" /></g>,
+  helmet: <g><path d="M-92,-34 Q-88,-120 0,-122 Q88,-120 92,-34 Z" fill="#ffb545" /><rect x={-100} y={-44} width={200} height={16} rx={8} fill="#e89b2c" /></g>,
+};
+
 // act: idle | walk | run | jump | wave | point | dance | sit | sleep | think | cheer
-export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0, open = 0, flip = false, seed = 0}) => {
-  const k = CAST[kind] || CAST.fox;
+export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0, open = 0, flip = false, seed = 0, person}) => {
+  const me = kind === 'person' ? person || {} : null;
+  const base = CAST[kind] || CAST.fox;
+  const k = me ? {...base, body: me.skin || base.body, hair: me.hairColor || base.hair, ear: {long: 'hairlong', short: 'hairshort', curly: 'curly', bald: 'none', sides: 'bald'}[me.hair] || 'hairshort'} : base;
   const skin = k.body;
   const c = k.human ? skin : (color || k.body);
   const shirt = k.human ? (color || k.belly) : c;
@@ -159,6 +170,9 @@ export const Actor = ({kind = 'fox', color, act = 'idle', mood = 'normal', t = 0
           {['long', 'big', 'small'].includes(k.snout) && <ellipse cx={0} cy={12} rx={k.snout === 'big' ? 17 : 12} ry={k.snout === 'big' ? 12 : 9} fill={INK} />}
           {k.snout === 'human' && <path d="M-5,8 q6,8 11,0" stroke={shade(skin, -0.3)} strokeWidth={5} fill="none" strokeLinecap="round" />}
           <Mouth open={open} mood={m} snout={k.snout} robot={k.robot} />
+          {me && me.beard && <path d="M-66,16 Q-52,34 -26,24 Q0,14 26,24 Q52,34 66,16 Q70,86 0,96 Q-70,86 -66,16 Z M-17,38 Q0,56 17,38 Q0,32 -17,38 Z" fillRule="evenodd" fill={k.hair} />}
+          {me && me.glasses && <g fill="none" stroke="#241a16" strokeWidth={6}><circle cx={-36} cy={-13} r={27} /><circle cx={36} cy={-13} r={27} /><path d="M-9,-15 Q0,-22 9,-15" /></g>}
+          {me && HATS[me.hat]}
           {kind === 'grandpa' && <path d="M-40,26 Q0,8 40,26 Q24,38 0,30 Q-24,38 -40,26 Z" fill={k.hair} />}
           {!k.robot && k.snout !== 'beak' && [-1, 1].map((s) => <ellipse key={s} cx={s * 62} cy={22} rx={13} ry={9} fill="#ff8f8f" opacity={0.4} />)}
         </g>

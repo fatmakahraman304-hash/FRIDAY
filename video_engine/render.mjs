@@ -13,6 +13,12 @@ try {
   out({stage: 'bundle'});
   const serveUrl = await bundle({entryPoint: path.resolve('src/index.jsx'), onProgress: () => {}});
   const browserExecutable = args.browser || null;
+  if (args.sheet) {                                        // only the new drawings, side by side
+    const still = await selectComposition({serveUrl, id: 'Sheet', inputProps: props, browserExecutable});
+    await renderStill({composition: still, serveUrl, output: args.sheet, inputProps: props, browserExecutable, imageFormat: 'png'});
+    out({done: args.sheet});
+    process.exit(0);
+  }
   const composition = await selectComposition({serveUrl, id: 'Main', inputProps: props, browserExecutable});
   out({stage: 'render', frames: composition.durationInFrames});
   let last = -1;
