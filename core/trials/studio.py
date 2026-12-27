@@ -395,6 +395,44 @@ def _debate(_tmp):
     return True, "JARVIS ve ULTRON sırayla konuştu, söz kesilince sustu ve dinledi, özet çıktı"
 
 
+@trial("debate_table", "sahte model ve arama")
+def _debate_table(tmp):
+    from PIL import Image
+
+    from actions import web_search
+    from core import debate as d, debate_table as t, gemini
+    plan = tmp / "plan.png"
+    Image.new("RGB", (400, 300), "white").save(plan)
+    saw, asked = [], []
+
+    def sees(_s, p, picture=None):
+        saw.append(picture)
+        asked.append(p)
+        yield "Giriş doğrudan salona açılıyor, bu bir hata."
+    answers = iter(({"iddia": "Beton daha ucuz", "sorgu": "beton ahşap maliyet"}, {"sonuc": "Kaynağa göre belirsiz.", "kaynaklar": [1, 9]}))
+    room = d.DebateRoom(brains={d.JARVIS: d.Brain("j", lambda _s, p: asked.append(p) or "Katılıyorum efendim."),
+                                d.ULTRON: d.Brain("u", None, stream=sees, sees=True)}, consensus_fn=lambda *_a: 50)
+    room.pace, room.keeps = 0.0, True
+
+    def wait(ok):
+        end = time.monotonic() + 8
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.02)
+        return ok()
+    with patch.object(t, "_file", lambda: tmp / "tartismalar.json"), patch.object(gemini, "text", lambda *_a, **_k: "Girişten salona açılan bir plan."), \
+            patch.object(gemini, "as_json", lambda *_a, **_k: next(answers)), patch.object(web_search, "_search", lambda q: f"{q}\n Source: https://ornek.test/a"):
+        room.put(str(plan))
+        need(wait(lambda: room.stats()["turns"] == d.TURNS), "plan üzerine konuşmadılar")
+        need(saw and saw[0] is not None and any("salona açılan bir plan" in p for p in asked), "planı görmediler")
+        room.prove()
+        need(wait(lambda: room.stats()["turns"] == d.TURNS + 2), "kanıttan sonra sürdürmediler")
+        proof = next(ln for ln in room.lines if ln["who"] == d.PROOF)
+        need(proof["sources"] == ["https://ornek.test/a"], f"kaynak: {proof}")
+        need(wait(lambda: t.kept() and len(t.kept()[0]["lines"]) == len(room.lines)), "tartışma saklanmadı")
+        room.close()
+    return True, "planı görüp tartıştılar, iddiayı kaynağıyla araştırdılar, tartışma saklandı"
+
+
 @trial("focus_night", "sahte zamanlayıcı")
 def _focus(tmp):
     from core.routines import desktop

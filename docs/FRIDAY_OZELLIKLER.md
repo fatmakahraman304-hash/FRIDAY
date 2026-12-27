@@ -1,6 +1,6 @@
 # FRIDAY — A'dan Z'ye bütün özellikler
 
-339 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
+340 özellik, 30 bölüm. Her satır sistem denetiminde ayrı denenir (SİSTEM DENETİMİ → ÖZELLİK KATALOĞU).
 
 ## A. Yapay zekâ beyni
 - Doğal dilde konuşma (Türkçe / İngilizce)
@@ -354,6 +354,7 @@
 
 ## AA. Medya ve eğlence
 - Tartışma odası (JARVIS + ULTRON) — `debate_room/open, debate_room/summary`
+- Tartışma masası: plan, resim, belge koyma; iddiayı kaynağıyla araştırma; eski tartışmaya dönme — `debate_room/show, debate_room/proof, debate_room/last`
 - Odak modu, gece vardiyası — `focus_mode/start, night_shift/schedule`
 - Haftanın odak süresi, işlere göre — `focus_mode/stats`
 

@@ -2,7 +2,7 @@
 
 One sheet of light fills the room. On JARVIS's side it is water: slow, round, blue. On ULTRON's it is broken glass: sharp, red.
 Whoever speaks takes the sheet over, in his own movement and to his own voice; where the two meet it shivers while they disagree
-and calms as they agree. When you speak it bends towards you, in gold. What is being said stands under it, word by word with the
+and calms as they agree. When you speak it bends towards you, in gold. What you put on the table hangs above it as a small picture. What is being said stands under it, word by word with the
 voice. Everything else keeps out of the way: one line to write in, a few quiet words as buttons, the transcript when asked for.
 
 Qt-thread only. The room's worker threads reach this widget through `event_sig`.
@@ -14,16 +14,18 @@ import math
 import time
 
 import numpy as np
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
-from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QTextBrowser, QWidget
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import (QBrush, QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QImage, QKeySequence, QLinearGradient,
+                         QPainter, QPainterPath, QPen, QPolygonF)
+from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QTextBrowser, QWidget
 
 from core import debate
 from gui.style import px_font, scroll_css
 from gui.theme import C
 
 JARVIS_COL, ULTRON_COL, USER_COL = "#58b8ff", "#ff3a4c", "#ffd27a"
-COLOR = {debate.JARVIS: JARVIS_COL, debate.ULTRON: ULTRON_COL, debate.USER: USER_COL}
+PROOF_COL = "#8fe0b8"
+COLOR = {debate.PROOF: PROOF_COL, debate.JARVIS: JARVIS_COL, debate.ULTRON: ULTRON_COL, debate.USER: USER_COL}
 NIGHT = "#05060b"
 TOPICS = ("Yapay zekâ mimarın yerini alır mı?", "Beton mu, ahşap mı?", "Mars'ta ilk ev nasıl olmalı?")
 LINES, POINTS = 30, 110
@@ -125,6 +127,34 @@ class Silk:
         return self.image
 
 
+class _Entry(QLineEdit):
+    """The line to write in. A picture or a file pasted here goes onto the table."""
+    given = pyqtSignal(object)
+
+    def keyPressEvent(self, e):
+        if e.matches(QKeySequence.StandardKey.Paste):
+            data = QGuiApplication.clipboard().mimeData()
+            files = [u.toLocalFile() for u in data.urls() if u.isLocalFile()]
+            if files or (data.hasImage() and not data.hasText()):
+                self.given.emit(files[0] if files else QImage(data.imageData()))
+                return
+        super().keyPressEvent(e)
+
+
+def _pil(image: QImage):
+    from PIL import Image
+    image = image.convertToFormat(QImage.Format.Format_RGB888)
+    bits = image.constBits()
+    bits.setsize(image.sizeInBytes())
+    return Image.frombuffer("RGB", (image.width(), image.height()), bytes(bits), "raw", "RGB", image.bytesPerLine(), 1).copy()
+
+
+def _small(picture, wide: int = 520, high: int = 340) -> QImage:
+    pic = picture.convert("RGB")
+    pic.thumbnail((wide, high))
+    return QImage(pic.tobytes(), pic.width, pic.height, pic.width * 3, QImage.Format.Format_RGB888).copy()
+
+
 class DebateRoomView(QWidget):
     event_sig = pyqtSignal(str, object)
     closed = pyqtSignal()
@@ -136,6 +166,11 @@ class DebateRoomView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
         self.room = room or debate.DebateRoom()
         self.room.on_event = self._from_room
+        self.setAcceptDrops(True)
+        self._listing = False
+        self._large: QImage | None = None               # the same picture, looked at closely
+        self._lying_at, self._closely = QRectF(), False
+        self._lying: tuple = ("", None)                 # name and small picture of what is on the table
         self.event_sig.connect(self._on_event)
         self.labels = {debate.JARVIS: "", debate.ULTRON: ""}
         self.stand_in = False
@@ -152,13 +187,16 @@ class DebateRoomView(QWidget):
 
         self.log = QTextBrowser(self)
         self.log.setOpenLinks(False)
+        self.log.anchorClicked.connect(self._followed)
         self.log.setFrameShape(QTextBrowser.Shape.NoFrame)
         self.log.setFont(px_font(14))
         self.log.setStyleSheet(f"QTextBrowser {{ background: {C.PANEL}; color: {C.TEXT}; border: none; border-radius: 14px; padding: 14px 12px; }}"
                                + scroll_css())
         self.log.hide()
 
-        self.entry = QLineEdit(self)
+        self.entry = _Entry(self)
+        self.entry.setAcceptDrops(False)                # a file dropped on it is for the room
+        self.entry.given.connect(self.put)
         self.entry.setPlaceholderText("Konuş ya da yaz…")
         self.entry.setFont(px_font(15))
         self.entry.setStyleSheet(
@@ -167,7 +205,9 @@ class DebateRoomView(QWidget):
         self.entry.returnPressed.connect(self._send)
         self.buttons = {}
         for key, text, tip, slot in (
-                ("log", "Döküm", "Konuşulanların tamamı", self.toggle_log),
+                ("log", "Döküm", "Konuşulanların tamamı ve eski tartışmalar", self.toggle_log),
+                ("proof", "Kanıt", "Son iddiayı internette araştırsınlar", self.room.prove),
+                ("put", "+", "Masaya plan, resim ya da belge koy", self.choose),
                 ("sum", "Özetle", "Kim ne savundu, nerede anlaştınız", self.room.summarize),
                 ("new", "Yeni konu", "Bu tartışmayı bırakıp yenisine başla", self.new_topic),
                 ("more", "Devam", "Sen karışmadan sürdürsünler", self.room.proceed),
@@ -181,7 +221,7 @@ class DebateRoomView(QWidget):
         row = QHBoxLayout(self._bar)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        for key in ("log", "sum", "new"):
+        for key in ("log", "new", "sum", "proof", "put"):
             row.addWidget(self.buttons[key])
         self.entry.setFixedHeight(42)
         row.addWidget(self.entry, 1)
@@ -219,11 +259,56 @@ class DebateRoomView(QWidget):
         if topic and topic != self.room.topic and self.room.lines:
             self._clear()
         self.room.open(topic)
+        self.room.keeps = True
         debate.show(self.room)
         if voice is None and not self._asked_voice:         # opened with a click: they talk, unless switched off before
             voice = True
         if voice is not None and voice != self.voice_on:
             self.toggle_voice()
+        self._place()
+        self.update()
+
+    def put(self, given) -> None:
+        """A path, or a picture from the clipboard, onto the table."""
+        if isinstance(given, QImage):
+            if not given.isNull():
+                self.room.put(picture=_pil(given), name="Yapıştırılan resim")
+        elif given:
+            self.room.put(given)
+
+    def choose(self) -> None:
+        self.put(QFileDialog.getOpenFileName(self, "Masaya ne koyalım?", "", "Plan, resim, belge (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff "
+                                             "*.pdf *.dxf *.dwg *.rvt *.skp *.docx *.pptx *.xlsx *.odt *.txt *.md);;Bütün dosyalar (*)")[0])
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        files = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if files:
+            self.put(files[0])
+            if len(files) > 1:
+                self.note("Masaya bir seferde tek dosya konur; ilkini aldım.")
+        elif e.mimeData().hasImage():
+            self.put(QImage(e.mimeData().imageData()))
+        e.acceptProposedAction()
+
+    def take_up(self, ident: str = "") -> None:
+        """An earlier debate, the last one when none is named, goes on."""
+        from core import debate_table
+        row = next((r for r in debate_table.kept() if not ident or r["id"] == ident), None)
+        if row is None:
+            self.note("Kayıtlı bir tartışma yok.")
+            return
+        self._clear()
+        self.room.take_up(row)
+        self.consensus = self.room.consensus
+        for line in self.room.lines:
+            self._append(line)
+        last = self.room.lines[-1]
+        self._words(last["who"], last["text"], 0)
+        self.note("Kaldığınız yerden: konuş, yaz ya da Devam'a bas.")
         self._place()
         self.update()
 
@@ -258,7 +343,8 @@ class DebateRoomView(QWidget):
     def command(self, name: str) -> None:
         {"continue": self.room.proceed, "summary": self.room.summarize, "stop": self.stop,
          "close": self.close_view, "voice_on": lambda: self.voice_on or self.toggle_voice(),
-         "voice_off": lambda: self.voice_on and self.toggle_voice()}.get(name, lambda: None)()
+         "voice_off": lambda: self.voice_on and self.toggle_voice(), "proof": self.room.prove, "table_off": self.room.clear_table,
+         "last": lambda: self.room.proceed() if self.room.lines else self.take_up()}.get(name, lambda: None)()
 
     def stop(self) -> None:
         self.room.stop()
@@ -273,12 +359,17 @@ class DebateRoomView(QWidget):
 
     def _clear(self) -> None:
         self.log.clear()
+        self._lying, self._large, self._closely = ("", None), None, False
         self.consensus = None
+        if not self.log.isHidden():
+            self._list_old()
         self.words = {"who": "", "text": "", "from": 0.0, "seconds": 1.0}
         self.state = {"who": "", "what": "idle"}
 
     def toggle_log(self, on: bool | None = None) -> None:
         self.log.setVisible(self.log.isHidden() if on is None else bool(on))
+        if not self.room.lines and not self.log.isHidden():
+            self._list_old()
         self._place()
         self.update()
 
@@ -301,6 +392,34 @@ class DebateRoomView(QWidget):
     def close_view(self) -> None:
         self.room.stop()
         self.closed.emit()
+
+    def _list_old(self) -> None:
+        """With nothing said yet the transcript's place shows the earlier debates."""
+        from core import debate_table
+        rows = debate_table.kept()
+        self.log.clear()
+        self._listing = True
+        if not rows:
+            self.log.append(f'<p style="color:{C.TEXT_DIM}">Tartışmaların burada birikecek; istediğine geri dönebilirsin.</p>')
+            return
+        self.log.append(f'<p style="margin:0 0 14px 0; color:{C.TEXT_DIM}">Eski tartışmalar</p>')
+        for r in rows:
+            day = time.strftime("%d.%m.%Y", time.localtime(r["at"]))
+            agreed = f" · uzlaşma %{r['consensus']}" if r["consensus"] >= 0 else ""
+            self.log.append(f'<p style="margin:0 0 14px 0"><a style="color:{C.TEXT}; text-decoration:none" href="ac:{r["id"]}">{html.escape(r["topic"][:110])}</a><br>'
+                            f'<span style="color:{C.TEXT_DIM}">{day}{agreed} · </span><a style="color:{C.TEXT_DIM}" href="sil:{r["id"]}">sil</a></p>')
+        self.log.verticalScrollBar().setValue(0)
+
+    def _followed(self, url: QUrl) -> None:
+        kind, _, rest = url.toString().partition(":")
+        if kind == "ac":
+            self.take_up(rest)
+        elif kind == "sil":
+            from core import debate_table
+            debate_table.forget(rest)
+            self._list_old()
+        elif kind in ("http", "https") and url.host() and not url.userInfo():
+            QDesktopServices.openUrl(url)
 
     # ── events from the room ──────────────────────────────────────────────
     def _from_room(self, kind: str, data) -> None:
@@ -329,11 +448,18 @@ class DebateRoomView(QWidget):
             self._append(data)
             if who in debate.SPEAKERS:
                 self.labels[who] = data.get("model") or self.labels[who]
+            elif who in (debate.TABLE, debate.PROOF):
+                self.state = {"who": "", "what": "idle"}
             elif who == debate.USER:
                 self._words(who, data.get("text"), 0)
             else:
                 self.state = {"who": "", "what": "idle"}
                 self._words(who, data.get("text"), 0)
+        elif kind == "table":
+            thing = data.get("thing")
+            self._lying = ("", None) if thing is None else (thing.name, _small(thing.picture) if thing.picture is not None else None)
+            self._large = _small(thing.picture, 1800, 1200) if thing is not None and thing.picture is not None else None
+            self._closely = False
         elif kind == "consensus":
             self.consensus = data.get("value")
         elif kind == "error":
@@ -349,6 +475,13 @@ class DebateRoomView(QWidget):
     def _append(self, line: dict) -> None:
         who = line.get("who", "")
         text = html.escape(str(line.get("text") or "")).replace("\n", "<br>") + (" —" if line.get("cut") else "")
+        if self._listing:
+            self.log.clear()                       # the list of earlier debates makes room
+            self._listing = False
+        for url in line.get("sources") or []:
+            host = QUrl(url).host().removeprefix("www.")
+            if host:
+                text += f'<br><a style="color:{PROOF_COL}" href="{html.escape(url, quote=True)}">{html.escape(host)}</a>'
         self.log.append(f'<p style="margin:0 0 14px 0"><span style="color:{COLOR.get(who, C.TEXT_DIM)}; font-weight:600">'
                         f'{debate.NAMES.get(who, who)}</span><br>{text}</p>')
         bar = self.log.verticalScrollBar()
@@ -400,11 +533,16 @@ class DebateRoomView(QWidget):
     def mousePressEvent(self, e):
         if self._close_rect().contains(e.position()):
             self.close_view()
+        elif self._closely or (self._large is not None and self._lying_at.contains(e.position())):
+            self._closely = not self._closely           # a click brings the drawing near, another puts it back
+            self.update()
         else:
             super().mousePressEvent(e)
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Escape:
+        if e.key() == Qt.Key.Key_Escape and self._closely:
+            self._closely = False
+        elif e.key() == Qt.Key.Key_Escape:
             self.close_view()
         else:
             super().keyPressEvent(e)
@@ -439,10 +577,45 @@ class DebateRoomView(QWidget):
         p.drawImage(sheet, self.silk.draw(max(80, int(sheet.width() * scale)), max(60, int(sheet.height() * scale))))
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self._table(p, s, h)
         self._names(p, s, h)
+        if self._closely and self._large is not None:
+            self._near(p, s, h)
         self._said(p, s, h)
         self._top(p, w)
         p.end()
+
+    def _table(self, p: QPainter, s: QRectF, h: float) -> None:
+        """What lies on the table, top left; its name under it."""
+        name, small = self._lying
+        if not name:
+            return
+        x, y, bottom = 34.0, 62.0, 62.0
+        if small is not None:
+            high = min(h * 0.19, 170.0)
+            wide = min(high * small.width() / max(1, small.height()), s.width() * 0.26)
+            high = wide * small.height() / max(1, small.width())
+            box, shape = QRectF(x, y, wide, high), QPainterPath()
+            shape.addRoundedRect(box, 10, 10)
+            p.save()
+            p.setClipPath(shape)
+            p.drawImage(box, small)
+            p.restore()
+            bottom, self._lying_at = y + high + 6, box
+        if name == self.room.topic:                       # it is written above already
+            return
+        p.setFont(px_font(13))
+        p.setPen(QColor(C.TEXT_MED))
+        p.drawText(QRectF(x, bottom, max(180.0, s.width() * 0.26), 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, int(max(180.0, s.width() * 0.26))))
+
+    def _near(self, p: QPainter, s: QRectF, h: float) -> None:
+        big, room = self._large, QRectF(s.left() + 34, 60, s.width() - 68, h * 0.66 - 60)
+        k = min(room.width() / big.width(), room.height() / big.height())
+        box = QRectF(0, 0, big.width() * k, big.height() * k)
+        box.moveCenter(room.center())
+        p.fillRect(QRectF(s.left(), 52, s.width(), h * 0.70 - 52), _alpha(NIGHT, 0.86))
+        p.drawImage(box, big)
 
     def _names(self, p: QPainter, s: QRectF, h: float) -> None:
         size = max(20, min(40, s.width() * 0.026))
@@ -480,6 +653,9 @@ class DebateRoomView(QWidget):
     def _said(self, p: QPainter, s: QRectF, h: float) -> None:
         now = time.monotonic()
         text, who = self.words["text"], self.words["who"]
+        busy = {debate.TABLE: "Masadakine bakıyorlar…", debate.PROOF: "Kaynaklara bakıyorlar…", debate.SUMMARY: "Özetleniyor…"}
+        if self.state["what"] == "thinking" and self.state["who"] in busy:
+            text, who = busy[self.state["who"]], ""
         top, room = h * 0.715, h - 84 - h * 0.715
         width = min(860.0, s.width() - 60)
         left = s.center().x() - width / 2
@@ -500,7 +676,10 @@ class DebateRoomView(QWidget):
             p.setPen(QColor(COLOR.get(who, C.TEXT_DIM)))
             p.drawText(QRectF(left, top - 6, width, 20), Qt.AlignmentFlag.AlignCenter, debate.NAMES.get(who, ""))
         p.setFont(font)
-        share = (now - self.words["from"]) / self.words["seconds"] if self.words["seconds"] > 0 else 9.0
+        if not who:
+            share = 9.0
+        else:
+            share = (now - self.words["from"]) / self.words["seconds"] if self.words["seconds"] > 0 else 9.0
         letters, total = 0, max(1, len(text))
         ink = _mix(COLOR.get(who, C.TEXT), "#ffffff", 0.80)
         for word, x, row in words:

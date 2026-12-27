@@ -3135,6 +3135,8 @@ class MainWindow(QMainWindow):
             return
         if command in ("say", "hear", "note"):
             getattr(view, command)(str(data.get("text") or ""))
+        elif command == "show":
+            view.put(str(data.get("file") or ""))
         else:
             view.command(command)
 

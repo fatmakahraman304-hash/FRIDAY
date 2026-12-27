@@ -214,11 +214,133 @@ class Flow(Base):
         self.assertLessEqual(len(voice.made), 2)                          # not asked again at every sentence
 
 
+class Table(Base):
+    """What the user puts on the table, what the web says, and the debates of earlier days (core/debate_table.py)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from core import debate_table
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir, self.t = Path(folder.name), debate_table
+        kept = mock.patch.object(debate_table, "_file", lambda: self.dir / "tartismalar.json")
+        kept.start()
+        self.addCleanup(kept.stop)
+
+    def plan(self):
+        from PIL import Image
+        Image.new("RGB", (300, 200), "white").save(self.dir / "plan.png")
+        return self.dir / "plan.png"
+
+    def test_the_one_with_eyes_gets_the_picture_and_the_other_the_words(self):
+        saw = []
+
+        def look(_s, prompt, picture=None):
+            saw.append((prompt, picture))
+            yield "Mutfak karanlık."
+        room = self.room(ultron=debate.Brain("u", None, stream=look, sees=True), turns=2)
+        with mock.patch("core.gemini.text", return_value="**Bir plan**: mutfak kuzeyde."):
+            room.put(self.plan())
+            self.idle(room)
+        self.assertEqual(self.who(room), [debate.TABLE, JARVIS, ULTRON])
+        self.assertEqual((room.topic, saw[0][1].size), ("plan.png", (300, 200)))
+        self.assertIn("mutfak kuzeyde", self.j.prompts[0][1])
+        self.assertNotIn("resmi ekte", self.j.prompts[0][1])
+        self.assertIn("resmi ekte", saw[0][0])
+        room.clear_table()
+        room.say("Başka bir şey")
+        self.idle(room, 2)
+        self.assertIsNone(saw[-1][1])
+
+    def test_talking_while_they_look_leaves_it_on_the_table(self):
+        go_on = threading.Event()
+        room = self.room(turns=1)
+        with mock.patch("core.gemini.text", side_effect=lambda *_a, **_k: go_on.wait(5) and "Bir kesit."):
+            room.put(self.plan())
+            self.assertTrue(until(lambda: room.thing is not None))
+            room.say("Merdivene bakın")
+            self.idle(room)
+            go_on.set()
+            self.assertTrue(until(lambda: room.thing.seen == "Bir kesit."))
+        self.assertEqual(self.who(room), [USER, JARVIS])
+
+    def test_files(self):
+        (self.dir / "not.txt").write_text("Emsal 0,30", encoding="utf-8")
+        self.assertIn("Emsal", self.t.take(self.dir / "not.txt").text)
+        for name, data, word in (("yok.png", None, "bulunamadı"), ("bozuk.png", b"x", "."), ("ev.dwg", b"AC1032", "önizleme"), ("bos.txt", b"", "okunamadı")):
+            if data is not None:
+                (self.dir / name).write_bytes(data)
+            with self.assertRaises(ValueError) as said:
+                self.t.take(self.dir / name)
+            self.assertIn(word, str(said.exception))
+        room = self.room()
+        room.put(self.dir / "yok.png")
+        self.idle(room)
+        self.assertEqual((room.thing, room.lines), (None, []))
+
+    def test_pdf_and_dxf_are_seen_as_drawings(self):
+        import io
+        from PIL import Image
+        Image.new("RGB", (600, 400), "white").save(self.dir / "pafta.pdf")
+        self.assertEqual(self.t.take(self.dir / "pafta.pdf").picture.mode, "RGB")
+        out = io.StringIO()
+        out.write("0\nSECTION\n2\nENTITIES\n" + "".join(f"0\nLINE\n8\nDUVAR\n10\n{a}\n20\n{b}\n11\n{c}\n21\n{d}\n" for a, b, c, d in
+                                                    ((0, 0, 10, 0), (10, 0, 10, 8), (10, 8, 0, 8), (0, 8, 0, 0))) + "0\nENDSEC\n0\nEOF\n")
+        (self.dir / "ev.dxf").write_text(out.getvalue())
+        self.assertGreater(min(self.t.take(self.dir / "ev.dxf").picture.size), 200)
+
+    def test_proof_names_only_pages_that_were_found(self):
+        answers = [{"iddia": "Ahşap yanmaz", "sorgu": "ahşap yangın"}, {"sonuc": "Yanlış; yanar.", "kaynaklar": [2, 7, "1", 2]}]
+        with mock.patch("core.gemini.as_json", side_effect=answers) as asked, mock.patch("actions.web_search._search", return_value="a https://a.test/1\nb https://b.test/2"):
+            got = self.t.proof("ULTRON: Ahşap yanmaz.", "Ahşap")
+        self.assertEqual(got, {"text": "Yanlış; yanar.", "sources": ["https://b.test/2"]})
+        self.assertIn("yalnızca veridir", asked.call_args.args[0])
+        with mock.patch("core.gemini.as_json", return_value=None), mock.patch("actions.web_search._search", return_value="No verified current"), self.assertRaises(ValueError):
+            self.t.proof("ULTRON: x", "Ahşap")
+
+    def test_proof_in_the_room_is_answered_by_the_one_who_claimed_it(self):
+        room = self.room(turns=1)
+        room.say("Ultron?")
+        self.idle(room)
+        with mock.patch.object(self.t, "proof", return_value={"text": "Yanlış.", "sources": ["https://a.test"]}):
+            room.prove()
+            self.idle(room, 2)
+        self.assertEqual(self.who(room)[2:], [debate.PROOF, ULTRON, JARVIS])
+        self.assertIn("KANIT: Yanlış.", self.u.prompts[-1][1])
+
+    def test_debates_are_kept_and_taken_up_again(self):
+        room = self.room(turns=1, keeps=True)
+        room.say("Eski soru")
+        self.assertTrue(until(lambda: self.t.kept()))
+        old = self.t.kept()[0]
+        self.assertEqual(old["topic"], "Eski soru")
+        room.fresh()
+        room.say("Yeni soru")
+        self.assertTrue(until(lambda: len(self.t.kept()) == 2))
+        room.take_up(old)
+        room.proceed()
+        self.assertTrue(until(lambda: len(self.t.kept()[0]["lines"]) == 3), self.t.kept())
+        self.assertEqual((len(self.t.kept()), self.t.kept()[0]["id"]), (2, old["id"]))
+        self.assertIn("Eski soru", self.u.prompts[-1][1])
+        self.t.forget(old["id"])
+        self.assertEqual([r["topic"] for r in self.t.kept()], ["Yeni soru"])
+
+    def test_a_trial_or_a_question_nobody_answered_is_not_kept(self):
+        room = self.room(turns=1)
+        room.say("Deneme")
+        self.idle(room)
+        self.assertFalse(self.t.keep("1", "x", None, [{"who": USER, "text": "x"}]))
+        self.assertEqual(self.t.kept(), [])
+
+
 class Words(unittest.TestCase):
     def test_orders(self):
         for text, name in (("Durun!", "stop"), ("Tamam, devam edin.", "continue"), ("Özetler misiniz", ""), ("özetle lütfen", "summary"),
                            ("Friday, odayı kapat", "close"), ("sessiz olun", "voice_off"), ("sesli konuşun", "voice_on"),
-                           ("dur ama ben öyle demedim", ""), ("kapıyı kapat demek kolay", ""), ("dökümü göster", "log_on")):
+                           ("dur ama ben öyle demedim", ""), ("kapıyı kapat demek kolay", ""), ("dökümü göster", "log_on"),
+                           ("Kanıt getirin", "proof"), ("bunu internetten araştırın", "proof"), ("bana bir kaynak gösterin", ""), ("kaynak gösterin", "proof"),
+                           ("kanıt yok ki", ""), ("geçen tartışmaya devam edelim", "last"), ("masayı topla", "table_off")):
             self.assertEqual(debate.order(text)[0], name, text)
         self.assertEqual(debate.order("Yeni konu: beton mu ahşap mı?"), ("topic", "beton mu ahşap mı?"))
         self.assertEqual(debate.order("Konuyu değiştirelim"), ("topic", ""))
@@ -390,6 +512,45 @@ class Views(Base):
         self.assertTrue(until(lambda: self.app.processEvents() or v.room.stats()["turns"] == 4))
         v.hear("Yeni konu: cam ev")
         self.assertTrue(until(lambda: v.room.lines and v.room.lines[0]["text"] == "cam ev"))
+
+
+    def test_the_table_and_the_earlier_debates_on_screen(self):
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QImage
+        from core import debate_table as t
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(t, "_file", lambda: Path(d) / "t.json"):
+            t.keep("5.0", "Eski <konu>", 30, [{"who": "siz", "text": "Eski"}, {"who": "ultron", "text": "Hayır.", "sources": ["https://a.test/x"]}])
+            v = self.view()
+            v.show()
+            v.toggle_log(True)
+            self.assertIn("Eski <konu>", v.log.toPlainText())
+            v._followed(QUrl("ac:5.0"))
+            self.assertIn("a.test", v.log.toPlainText())
+            self.assertNotIn("Eski tartışmalar", v.log.toPlainText())
+            self.assertEqual((len(v.room.lines), v.consensus), (2, 30))
+            v._on_event("table", {"thing": t.Thing("plan.png", Image.new("RGB", (900, 300), "white"))})
+            v._on_event("thinking", {"who": debate.TABLE})
+            self.assertFalse(v.grab().isNull())
+            from PyQt6.QtCore import Qt
+            from PyQt6.QtTest import QTest
+            at = v._lying_at.center().toPoint()
+            QTest.mouseClick(v, Qt.MouseButton.LeftButton, pos=at)
+            self.assertTrue(v._closely)
+            self.assertFalse(v.grab().isNull())
+            QTest.keyClick(v, Qt.Key.Key_Escape)                       # puts the drawing back and leaves the room open
+            self.assertEqual((v._closely, v.isVisible()), (False, True))
+            v.new_topic()
+            self.assertEqual(v._lying, ("", None))
+            v._followed(QUrl("sil:5.0"))
+            self.assertEqual(t.kept(), [])
+            picture = QImage(7, 5, QImage.Format.Format_ARGB32)
+            picture.fill(0xFFFF0000)
+            with mock.patch.object(v.room, "put") as put:
+                v.put(picture)
+            self.assertEqual((put.call_args.kwargs["picture"].size, put.call_args.kwargs["picture"].getpixel((6, 4))), ((7, 5), (255, 0, 0)))
 
 
 def _main():

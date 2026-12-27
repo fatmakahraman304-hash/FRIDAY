@@ -11,14 +11,16 @@ PLUGIN = {
         "ROOM IS OPEN it hears the user by itself: do not call this tool for what he says there. Only when he begins with your name "
         "is he talking to you: 'Friday, sence kim haklı?' → action=read gives you what was said so far, then answer in one or two "
         "sentences. 'devam edin' → continue; 'özetle' → summary; 'dur' / 'susun' → stop; 'odayı kapat' → close; "
-        "'sesli konuşun' → voice_on; 'sessiz olun' → voice_off."
+        "'sesli konuşun' → voice_on; 'sessiz olun' → voice_off. 'Şu planı / dosyayı tartışın', 'masaya koy' → action=show, file=its full path "
+        "(find it first when only its name was said). 'kanıt getirin' → proof (looks the claim up on the web). 'geçen tartışmaya devam' → last."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "description": "open | read | say | continue | summary | stop | close | voice_on | voice_off"},
+                       "description": "open | read | show | proof | last | say | continue | summary | stop | close | voice_on | voice_off"},
             "topic": {"type": "STRING", "description": "open: the question to debate (optional)"},
+            "file": {"type": "STRING", "description": "show: full path of the picture, plan, PDF or document to put on the table"},
             "text": {"type": "STRING", "description": "say: the user's words, verbatim"},
             "voice": {"type": "BOOLEAN", "description": "open: speak the lines aloud (default on)"},
         },
@@ -26,8 +28,9 @@ PLUGIN = {
     },
 }
 
-ACTIONS = ("open", "read", "say", "continue", "summary", "stop", "close", "voice_on", "voice_off")
+ACTIONS = ("open", "read", "show", "proof", "last", "say", "continue", "summary", "stop", "close", "voice_on", "voice_off")
 REPLIES = {
+    "proof": "İddiayı araştırıyorlar; sonuç kaynaklarıyla odada görünecek.",
     "continue": "Devam ediyorlar.", "summary": "Tartışmayı özetliyorum, odada.",
     "stop": "Durdurdum.", "close": "Tartışma odası kapandı.",
     "voice_on": "Artık sesli konuşuyorlar.", "voice_off": "Artık sadece yazıyorlar.",
@@ -60,6 +63,21 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 player.debate("open", {"topic": "", "voice": True})
             player.debate("say", {"text": text})
             return "Odaya iletildi; JARVIS ve ULTRON cevaplıyor. Sen bir şey söyleme."
+        if action == "show":
+            from pathlib import Path
+            path = Path(str(p.get("file") or "").strip().strip('"')).expanduser()
+            if not p.get("file") or not path.is_file():
+                return f"Dosya bulunamadı: {path.name if p.get('file') else 'adı verilmedi'}. Masaya bir şey konmadı."
+            player.debate("open", {"topic": "", "voice": p.get("voice", True) is not False})
+            player.debate("show", {"file": str(path)})
+            return f"{path.name} masaya konuyor; JARVIS ve ULTRON inceleyip konuşacak. Sen bir şey söyleme."
+        if action == "last":
+            from core import debate_table
+            if not debate_table.kept():
+                return "Kayıtlı bir tartışma yok."
+            player.debate("open", {"topic": "", "voice": True})
+            player.debate("last", {})
+            return "Geçen tartışma açılıyor. Sen bir şey söyleme."
         player.debate(action, {})
         return REPLIES[action]
     except Exception as exc:
