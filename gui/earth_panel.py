@@ -80,6 +80,8 @@ class EarthPanel(QWidget):
         head.addWidget(self.query, 1)
         self.search_button = self._button("Ara", self.search)
         head.addWidget(self.search_button)
+        self.route_button = self._button("Yol tarifi", lambda: (self._show_route_row(self.route_row.isHidden()), self.start.setFocus()))
+        head.addWidget(self.route_button)                             # beside the search: the row below holds the layers
         head.addWidget(self._button("Kapat", self.back_requested.emit))
         layout.addLayout(head)
 
@@ -95,8 +97,6 @@ class EarthPanel(QWidget):
         self.light_button.setToolTip("Güneşin şu an aydınlattığı yarıyı gösterir")
         row.addWidget(self.light_button)
         row.addStretch(1)
-        self.route_button = self._button("Yol tarifi", lambda: (self._show_route_row(self.route_row.isHidden()), self.start.setFocus()))
-        row.addWidget(self.route_button)
         panorama = self._button("Sokak görüntüsü", self.open_panorama)
         panorama.setToolTip("Ekranın ortasındaki yerin sokak fotoğraflarını tarayıcıda, Google Haritalar'da açar")
         row.addWidget(panorama)

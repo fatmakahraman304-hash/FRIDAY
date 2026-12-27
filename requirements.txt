@@ -24,6 +24,7 @@ websockets>=13,<18
 
 # ── Web search & browser control ──────────────────────────────────────────────
 requests>=2.31,<3
+tzdata>=2025.1; sys_platform == "win32"          # the cities' own clocks: Windows has no list of time zones Python can read
 packaging>=24,<27             # offline update requirement validation
 certifi>=2024.2.2            # HTTPS roots beside the system's (core/tls.py)
 beautifulsoup4>=4.12,<5
