@@ -231,9 +231,16 @@ def solids(plan: dict) -> list:
             out.append(("prism", "BALKON", (_ccw(rect), f.level * b.fh, b.ts)))
     for k, p, q in b.terrace_edges():                     # terrace parapets
         from plugins._arch_layout import WallLine
-        w = WallLine(p, q, 0.2)
-        out.append(("prism", "DUVAR", (_ccw([w.point(0, 0), w.point(w.length, 0), w.point(w.length, -0.2),
-                                             w.point(0, -0.2)]), k * b.fh + b.ts, 1.0)))
+        w, thick = WallLine(p, q, 0.2), 0.02 if b.glass_rail else 0.2
+        out.append(("prism", "DUVAR", (_ccw([w.point(0, 0), w.point(w.length, 0), w.point(w.length, -thick),
+                                             w.point(0, -thick)]), k * b.fh + b.ts, 1.0)))
+    from plugins import _arch_parts as extra                 # slab edges, louvers, pergola, chimney, panels …
+    for part in extra.parts(b, outdoor=True):
+        layer = "CATI" if part.kind in ("solar", "baca", "isiklik", "sacak") else "BALKON"
+        if part.level:
+            out.append(("prism", layer, (_ccw(part.poly), part.z0, part.z1 - part.z0)))
+        else:
+            out += [("face", layer, (f + f[-1:] if len(f) == 3 else f)) for f in part.faces() if len(f) <= 4]
     for quad, layer in ad.model_faces(b):
         if layer == "CATI":
             out.append(("face", "CATI", quad))

@@ -322,6 +322,7 @@ def run_script(job, request):
     guard.allow(job)                                           # the job's own folder (it lies in FRIDAY's)
     env = guard.env_for({"__name__": "friday_kit", "OUT": guard.OutDir(out), "bpy": bpy})
     load_layout(Path(__file__).with_name("_arch_layout.py"))
+    load_layout(Path(__file__).with_name("_arch_parts.py"), "_arch_parts")
     load_layout(Path(__file__).resolve().parent.parent / "core" / "arch_interior.py", "_arch_interior")
     for name in ("_blender_kit.py", "_blender_arch.py", "_blender_modern.py"):   # box(), wood(), place_on(), studio(), building() …
         kit = Path(__file__).with_name(name)

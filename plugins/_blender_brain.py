@@ -284,8 +284,8 @@ x = width left→right, y = depth, FRONT facade faces -y; rects are [x0, y0, x1,
  "entrance": {"side": "front", "x": 0.0, "width": 1.2–2.0, "height": 2.3–2.6, "canopy": true},
  "balconies": {"side": "front", "width": 3–4, "depth": 1.2–1.6, "from_floor": 1, "positions": [x, ...], "rail": "glass"|"metal"},
  "stairs": {"rect": [...]},                                  # required when floors > 1; ≥ 1.2 m × 2.6 m; see "Moving through it"
- "roof": {"type": "gable"|"hip"|"flat", "pitch": 25–40, "overhang": 0.3–0.7},
- "style": {"facade": "plaster"|"brick"|"stone", "facade_color": [r,g,b], "base_color": [r,g,b], "roof_color": [r,g,b],
+ "roof": {"type": "gable"|"hip"|"flat"|"shed", "pitch": 25–40 (shed 5–15), "overhang": 0.3–0.7, "low": "front" (shed: the low side)},
+ "style": {"facade": "plaster"|"brick"|"stone"|"concrete"|"wood", "frames": "dark" (slim dark frames with those facades), "facade_color": [r,g,b], "base_color": [r,g,b], "roof_color": [r,g,b],
            "frame_color": [r,g,b], "door_color": [r,g,b]},
  "extras": [{"name": "Havuz", "code": "bpy script with the toolkit; world metres, ground z = 0, building centred on the origin"}],
  "user_rules": ["Balkon olmasın", ...]}                      # the user's own decisions, kept for every later change
@@ -296,6 +296,16 @@ Shapes other than a rectangle (the drawings, AutoCAD and Blender all follow them
  "floor_footprints": {"2": [[x, y], ...]}   a floor with its own outline (setback, smaller top floor); floors above
                                       repeat it; what the floor below leaves open becomes a terrace with a parapet
  "stairs": {"rect": [...], "type": "auto"|"straight"|"u", "riser": 0.15–0.19, "handrail": true}
+ An upper floor may stand out over the one below by at most 2.5 m (cantilever): give it its own floor_footprints and rooms that fill it.
+Windows are spaced out by the engine; when the user names one opening, or a living room wants one wide glass wall, place it:
+ "openings": [{"room": "Salon", "side": "back", "kind": "window"|"door" (glazed sliding door)|"garage"|"none" (no window there), "width": 4.2,
+   "height": 2.4, "sill": 0.0, "floor": 0, "at": x along the facade (instead of the room's middle)}]
+Parts of the house with their own fields (never write a script for these; the drawings and every 3D model show them too; only when asked for):
+ "pergola": {"rect": [...] beside the wall, "height": 2.6, "material": "wood"|"metal"}, "carport": {"rect": [...], "height": 2.6},
+ "chimney": {"at": [x, y] on the roof, "size": [0.6, 0.6], "above": 0.8}, "solar": {"count": 10, "tilt": 15, "faces": "front"},
+ "skylights": [{"rect": [...]}] (flat roof), "garden_wall": {"path": [[x, y], ...], "height": 1.2, "material": "stone", "gate": [x0,y0,x1,y1]},
+ "terrace_rail": "glass" (glass railing on roof terraces). A garage is a room named "Garaj" (one car ≥ 3.5 × 5.5 m, two ≥ 5.6 × 5.5 m) on the
+ road side with a "garage" opening.
 The site (from an assignment, a survey or the user's words) when a parcel is known:
  "site": {"name": "Ada 112 Parsel 7", "boundary": [[x, y], ...] (the parcel, same metres and origin as the building;
           the road on the front (-y) side), "setbacks": {"front": 5, "side": 3, "back": 3} (çekme mesafeleri) or
@@ -321,6 +331,10 @@ read the photo and turn what you see into these fields):
                "planters": [[x0,y0,x1,y1], ...], "path": true}      all outside the building
  "render": {"view": "eye"|"aerial"|"interior", "yaw": -60…60, "room": "Salon", "floor": 0,
             "time": "day"|"morning"|"golden"|"dusk", "interior_lights": true}
+ Good modern houses, in plan first: one clear form (an L round a garden, a U round a courtyard, or a compact block with an upper box that
+ stands out 1–1.5 m over the entrance), the living room open to the garden with one wide glass door ("openings"), the kitchen beside it,
+ bedrooms in a wing or upstairs along a short corridor, a master bedroom with its own bath, wet rooms together, the garage by the entrance.
+ Then the facade: two materials at most, big glass where the view is and calm walls elsewhere, the same line of slab edges all round.
  A typical modern villa: flat roof, glazing full on the ground floor, the upper floor a wood- or stone-clad box with
  overhang 1.0 and frames on its front, louvers over part of it; pool, trees and paths only if the user asked for them
  (a reference photo that shows them counts as asking).
@@ -337,8 +351,7 @@ the entrance inwards along rooms that touch; so the rooms must touch the right o
 Omit "balconies" entirely when there are none; omit "stairs" only for one floor.
 THE USER DESIGNS. Include ONLY what the user asked for plus what the building structurally needs (outer walls, slabs,
 an entrance, windows, stairs between floors). Never add balconies, pools, gardens, fences, decorations, extra floors or
-a style the user did not ask for. Anything the engine has no field for (pool, garden, fence, fireplace, car, tree,
-pergola, garage …) goes in "extras" (pool, terrace, trees, hedges and planters have their own fields above) as a toolkit script placed exactly where the user said
+a style the user did not ask for. Anything the engine has no field for (pool, garden, fence, fireplace, car …) goes in "extras" (pool, terrace, pergola, carport, garage, chimney, garden wall, trees, hedges and planters have their own fields above) as a toolkit script placed exactly where the user said
 (relative to the footprint), touching the ground or the part it sits on.
 Rules: rooms tile the floor without overlapping (corridor + stairs included), real room sizes (bedroom ≥ 9 m², living ≥ 18 m²),
 an apartment floor usually holds 2 flats around a central stair core; balcony positions lie on the facade and away from
@@ -523,6 +536,14 @@ def check_plan(plan) -> list[str]:
         except (TypeError, ValueError):
             out.append("Balkon konumları sayı olmalı.")
     out += _check_modern(plan, layout, W, D)
+    if any(plan.get(k) for k in ("pergola", "carport", "chimney", "solar", "skylights", "openings")):
+        try:
+            from plugins import _arch_parts
+            from plugins._arch_layout import Building as _B
+            built = _B(plan)
+            out += _arch_parts.problems(built) + [n for n in built.notes if "sığmadı" in n]
+        except Exception as exc:
+            out.append(f"Yapı öğeleri (pergola, baca, açıklık …) okunamadı: {exc}")
     win = plan.get("windows") or {}
     full = str((plan.get("modern") or {}).get("glazing", "") if isinstance(plan.get("modern"), dict) else "").lower() \
         in ("full", "floor", "tam")
@@ -571,6 +592,10 @@ def edit_plan(plan: dict, instruction: str) -> dict:
     seen = tr.view_wish(instruction, plan)                   # the same building, pictured another way
     if seen is not None:
         return _checked(instruction, seen, keep=plan)
+    from plugins import _arch_modern                         # a pergola, panels, a chimney, the roof's kind, the facade: no model needed
+    added = _arch_modern.part_wish(instruction, plan)
+    if added is not None and not [b for b in check_plan(added) if b not in check_plan(plan)]:
+        return _checked(instruction, added, keep=plan)
     ask = (f"{PLAN_DOC}\n\nCurrent building plan:\n{json.dumps(plan, ensure_ascii=False)}\n\n"
            f"The user says: {instruction}\n"
            "Apply exactly this change and keep EVERYTHING else identical (same sizes, rooms, names, extras, style). "
@@ -594,8 +619,12 @@ def door_rule(plan, request, keep):
     if isinstance(plan, dict):
         if keep is None or keep.get("door_rule") == 2 or (INNER_DOOR.search(request or "") and not OTHER_DOOR.search(request or "")):
             plan["door_rule"] = 2
+            if keep is None:                                   # small high windows in bathrooms and garages: new plans only
+                plan["window_rule"] = 2
         else:
             plan.pop("door_rule", None)
+        if keep is not None and keep.get("window_rule"):
+            plan["window_rule"] = keep["window_rule"]
     return plan
 
 

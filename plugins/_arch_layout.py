@@ -219,6 +219,49 @@ def rect_cells(poly):
     return out
 
 
+def union(polys):
+    """The outline of right-angled polygons put together (they touch or overlap); None when they are apart or leave a hole."""
+    xs = sorted({round(x, 4) for p in polys for x, _y in p})
+    ys = sorted({round(y, 4) for p in polys for _x, y in p})
+    full = {(i, j) for i in range(len(xs) - 1) for j in range(len(ys) - 1)
+            if any(inside(p, ((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2)) for p in polys)}
+    way = {}
+    for i, j in full:                                        # the open edges, counter-clockwise: the shape stays on the left
+        for (di, dj), a, b in (((0, -1), (i, j), (i + 1, j)), ((1, 0), (i + 1, j), (i + 1, j + 1)),
+                               ((0, 1), (i + 1, j + 1), (i, j + 1)), ((-1, 0), (i, j + 1), (i, j))):
+            if (i + di, j + dj) not in full:
+                if a in way:
+                    return None                              # two corners touch: not one simple outline
+                way[a] = b
+    if not way:
+        return None
+    start = at = min(way)
+    ring = []
+    while True:
+        ring.append((xs[at[0]], ys[at[1]]))
+        at = way.pop(at)
+        if at == start:
+            break
+    return None if way else clean(ring)                      # edges left over: a second part, or a hole
+
+
+def outside_by(poly, points):
+    """How far the farthest of the points lies outside the polygon."""
+    out = 0.0
+    n = len(poly)
+    for p in points:
+        if inside(poly, p):
+            continue
+        near = math.inf
+        for i in range(n):
+            a, b = poly[i], poly[(i + 1) % n]
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 or 1.0
+            t = max(0.0, min(1.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2))
+            near = min(near, math.dist(p, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)))
+        out = max(out, near)
+    return out
+
+
 def max_rectangles(poly):
     """Maximal axis-aligned rectangles inside a rectilinear polygon: (x0, y0, x1, y1)."""
     xs = sorted({round(p[0], 4) for p in poly})
@@ -270,6 +313,7 @@ def wing_rects(rects, along):
 
 # ── walls and openings ───────────────────────────────────────────────────────
 # ── the whole plan turned by quarter turns or mirrored ───────────────────────
+CANTILEVER = 2.5                       # metres an upper floor may stand out over the one below
 SIDES = ("front", "right", "back", "left")            # counter-clockwise seen from above, as a quarter turn goes
 _WALLS = {"S": "front", "E": "right", "N": "back", "W": "left"}
 _BACK = {v: k for k, v in _WALLS.items()}
@@ -405,6 +449,8 @@ def move_plan(plan, kind, q=0, remember=True):
 
     # a square roof rectangle has no longer side to follow: remember which way its ridge runs
     roof = new.get("roof")
+    if isinstance(roof, dict) and roof.get("low") in SIDES:
+        roof["low"] = m.side(roof["low"])
     if isinstance(roof, dict) and swap:
         roof["square_ridge"] = "y" if roof.get("square_ridge", "x") == "x" else "x"
 
@@ -427,6 +473,28 @@ def move_plan(plan, kind, q=0, remember=True):
                 if m.mirror and spec.get("span"):
                     lo, hi = (float(v) for v in spec["span"][:2])
                     spec["span"] = [tidy(1 - hi), tidy(1 - lo)]
+    for o in new.get("openings") or []:
+        if isinstance(o, dict):
+            s = str(o.get("side") or "front")
+            if o.get("at") is not None:
+                o["at"] = m.along(s, float(o["at"]))
+            o["side"] = m.side(s)
+    for key in ("pergola", "carport", "solar", "skylights", "chimney", "garden_wall"):
+        one = isinstance(new.get(key), dict)
+        for spec in ([new[key]] if one else new.get(key) or []):
+            if not isinstance(spec, dict):
+                continue
+            for k in ("rect", "gate"):
+                if isinstance(spec.get(k), (list, tuple)) and len(spec[k]) == 4:
+                    spec[k] = m.rect(spec[k])
+            if isinstance(spec.get("at"), (list, tuple)):
+                spec["at"] = list(m.p(*(float(v) for v in spec["at"][:2])))
+            if isinstance(spec.get("path"), list):
+                spec["path"] = [list(m.p(float(q[0]), float(q[1]))) for q in spec["path"]]
+            if spec.get("faces") in SIDES:
+                spec["faces"] = m.side(spec["faces"])
+            if isinstance(spec.get("size"), (list, tuple)) and swap:
+                spec["size"] = list(spec["size"][:2])[::-1]
     ter = new.get("terrace")
     if isinstance(ter, dict) and ter.get("rect"):
         ter["rect"] = m.rect(ter["rect"])
@@ -487,11 +555,12 @@ class Opening:
     width: float
     bottom: float
     height: float
-    kind: str               # window | entrance | balcony | door
+    kind: str               # window | entrance | balcony | garage | door
     flip: bool = False       # hinged at the other jamb (a mirrored building)
     side: int = 0            # the side the leaf opens to: +1 right of the wall's direction, -1 left, 0 as the kind has it
     leaf: str = "swing"      # swing | double | slide | none (an open passage)
     rooms: tuple = ()        # the names of the two rooms a planned door joins
+    given: bool = False      # asked for by itself (plan["openings"]): nothing moves or resizes it
 
 
 @dataclass
@@ -594,6 +663,9 @@ class Building:
         self.overhang = float(roof.get("overhang", 0.5))
         self.top = self.floors * self.fh + self.ts
         top_poly = self.polys[-1]
+        self.roof_low = str(roof.get("low") or "front")              # a single slope: the side its low eave stands on
+        if self.roof_type == "shed" and "pitch" not in roof:
+            self.pitch = 10.0
         if self.roof_type != "flat" and not rectilinear(top_poly):
             self.notes.append("Üst katın tabanı dik açılı değil; çatı teras (düz) yapıldı.")
             self.roof_type = "flat"
@@ -614,7 +686,11 @@ class Building:
         self.site = self._site(p.get("site"))
         for k in range(1, self.floors):
             if any(not inside(inset(self.polys[k - 1], -0.05), q) for q in self.polys[k]):
-                self.notes.append(f"{k}. kat alttaki katın dışına taşıyor (konsol): taşan kısım döşemeyle taşınmalı.")
+                far = outside_by(self.polys[k - 1], self.polys[k])
+                if far <= CANTILEVER + 1e-6 and union([self.polys[k - 1], self.polys[k]]) and rectilinear(self.polys[k]) and rectilinear(self.polys[k - 1]):
+                    self.notes.append(f"{k}. kat {far:.2f} m konsol çıkıyor: konsol kirişleri statik projede çözülmeli.")
+                else:
+                    self.notes.append(f"{k}. kat alttaki katın dışına {far:.2f} m taşıyor: konsol için çok uzun (en çok {CANTILEVER:g} m), altına kolon ya da duvar gerekir.")
 
     def back(self, x, y):
         """A point of the building as first drawn, where it stands now."""
@@ -786,6 +862,7 @@ class Building:
                 w, u = self._place(walls, bal.get("side", "front"), x)
                 if w is not None:
                     w.add(u, 0.95, 0.0, 2.2, "balcony", self.wall_h)
+        blanks = self._asked_openings(level, walls)
         sides = set(win.get("sides") or [])
         for w in walls:
             if w.side in sides or (w.side == "angled" and len(sides) >= 4):
@@ -797,6 +874,8 @@ class Building:
                 for k in range(n):
                     w.add(w.margin + step * (k + 0.5), float(win["width"]), float(win["sill"]), float(win["height"]),
                           "window", self.wall_h)
+        for w in walls:
+            w.openings = [o for o in w.openings if o not in blanks]
         rooms = self.rooms_of(level)
         planned, inner = self.plan.get("door_rule") == 2, []
         for a, b, _names in interior_segments(rooms, inset(poly, self.t)):
@@ -809,9 +888,82 @@ class Building:
             self._windows_clear(walls, inner)
         if self.plan.get("module"):
             self._on_module(walls, inner, float(self.plan["module"]))
+        if self.plan.get("window_rule") == 2:
+            self._windows_by_room(walls, rooms)
         if planned:
             self.door_notes += [f"{'Zemin kat' if level == 0 else f'{level}. kat'} · {n}" for n in DoorPlan(self, level, walls, inner, rooms).place()]
         return Floor(level, level * self.fh + self.ts, poly, walls, rooms, bool(self.stairs) and level < self.floors - 1)
+
+    def _asked_openings(self, level, walls):
+        """plan["openings"]: a window, a glazed door or a garage door exactly where it was asked for, before FRIDAY spaces out its own.
+        Returns the places that were asked to stay blank ("kind": "none")."""
+        blanks = []
+        for spec in self.plan.get("openings") or []:
+            if not isinstance(spec, dict):
+                continue
+            on = spec.get("floors") if isinstance(spec.get("floors"), (list, tuple)) else [spec.get("floor", 0)]
+            if str(level) not in {str(v) for v in on}:
+                continue
+            side = str(spec.get("side") or "front")
+            kind = {"door": "balcony", "terrace": "balcony", "none": "none", "garage": "garage"}.get(str(spec.get("kind") or "window").lower(), "window")
+            room = next((r for r in self.rooms_of(level) if spec.get("room") and _plain(r.get("name")) == _plain(spec["room"])), None)
+            k = 0 if side in ("front", "back") else 1
+            try:
+                if spec.get("at") is not None:
+                    at = float(spec["at"])
+                elif room:
+                    at = (float(room["rect"][k]) + float(room["rect"][k + 2])) / 2
+                else:
+                    continue
+                size = {"garage": (2.6, 2.2), "balcony": (1.8, 2.2)}.get(kind, (1.4, 1.5))
+                width, height = float(spec.get("width") or size[0]), float(spec.get("height") or size[1])
+                sill = 0.0 if kind in ("garage", "balcony") else float(spec.get("sill", 0.9))
+            except (TypeError, ValueError):
+                continue
+            cands = [w for w in walls if w.side == side and min(w.a[k], w.b[k]) - 0.3 <= at <= max(w.a[k], w.b[k]) + 0.3]
+            if room and cands:                                     # the wall this room itself stands on
+                edge = float(room["rect"][{"front": 1, "back": 3, "left": 0, "right": 2}[side]]) if side in SIDES else 0.0
+                w = min(cands, key=lambda w: abs(w.a[1 - k] - edge))
+                u = w.u_of((at, w.a[1]) if k == 0 else (w.a[0], at))
+            else:
+                w, u = self._place(walls, side, at)
+            what = {"garage": "garaj kapısı", "balcony": "teras kapısı", "none": "boş yer"}.get(kind, "pencere")
+            height = min(height, self.wall_h - 0.06 - sill)
+            wide = abs(float(room["rect"][k + 2]) - float(room["rect"][k])) if room else math.inf
+            if w is None or height < 0.3 or width > wide - 0.1 or w.add(u, width, sill, height, kind, self.wall_h) is None:
+                self.notes.append(f"{'Zemin kat' if level == 0 else f'{level}. kat'}: istenen {what} ({width:g}×{height:.2f} m, {side}) duvara sığmadı.")
+                continue
+            w.openings[-1].given = True
+            if kind == "none":
+                blanks.append(w.openings[-1])
+        return blanks
+
+    def _windows_by_room(self, walls, rooms):
+        """A bathroom, a WC or a garage does not get the living room's glass wall: a small window high in the wall."""
+        kinds = [_Room(r) for r in rooms if isinstance(r, dict) and r.get("rect")]
+        for w in walls:
+            if not w.side:
+                continue
+            had = {}
+            for o in list(w.openings):
+                if o.kind != "window" or o.given:
+                    continue
+                s = -1 if w.outward and (w.dir[1] * w.outward[0] - w.dir[0] * w.outward[1]) > 0 else 1
+                r = next((r for r in kinds if r.holds(w.point(o.u, s * (w.t / 2 + 0.3)), 0.05)), None)
+                if r is None:
+                    continue
+                plain = _plain(r.name)
+                small = (0.6, 0.6) if re.search(r"\bwc\b|tuvalet|hela|kiler|depo|teknik", plain) else (1.0, 0.6) if r.kind == "bath" else \
+                    (1.2, 0.5) if "garaj" in plain else (0.8, 0.9) if "camasir" in plain else None
+                if small is None:
+                    continue
+                if had.get(id(r)):                              # one is enough
+                    w.openings.remove(o)
+                    continue
+                had[id(r)] = True
+                head = min(self.wall_h - 0.3, 2.3)
+                o.width, o.height = min(o.width, small[0]), min(small[1], head - 0.4)
+                o.bottom = round(head - o.height, 3)
 
     def _on_module(self, walls, inner, step):
         """The windows FRIDAY spaced out itself stand on whole steps from the corner (123.8 → 125), so a chain reads like an
@@ -821,7 +973,7 @@ class Building:
                 continue
             ends = [u for i in inner for p in (i.a, i.b) for u in [w.u_of(p)] if 0 < u < w.length and math.dist(w.point(u), p) <= w.t / 2 + 0.2]
             for o in w.openings:
-                if o.kind != "window":
+                if o.kind != "window" or o.given:
                     continue
                 left, right = (o.u - o.width / 2) / step, (o.u + o.width / 2) / step
                 whole = abs(o.width / step - round(o.width / step)) < 1e-6
@@ -847,7 +999,7 @@ class Building:
                     u = w.u_of(p)
                     if 0 < u < w.length and math.dist(w.point(u), p) <= w.t / 2 + 0.2:
                         ends.append(u)
-            for o in [o for o in w.openings if o.kind == "window"]:
+            for o in [o for o in w.openings if o.kind == "window" and not o.given]:
                 hit = sorted(e for e in ends if abs(e - o.u) < o.width / 2 + need - 1e-9)
                 if not hit:
                     continue
@@ -872,16 +1024,33 @@ class Building:
     # ── slabs and terraces ──
     def slab_poly(self, level):
         """Slab `level` (0 … floors): under floor `level`, over floor `level - 1`."""
-        return self.polys[0] if level == 0 else self.polys[level - 1]
+        if level == 0:
+            return self.polys[0]
+        below = self.polys[level - 1]
+        here = self.polys[level] if level < self.floors else below
+        if here is not below and any(not inside(inset(below, -0.05), q) for q in here):     # the floor above stands out: its slab goes with it
+            return union([below, here]) or below
+        return below
 
     def terraces(self):
         """[(level, polygon of the slab, polygon of the floor on it)] where a floor is smaller than the one below."""
         out = []
         for k in range(1, self.floors):
             below, here = self.polys[k - 1], self.polys[k]
-            if abs(abs(area2(below)) - abs(area2(here))) > 0.5:
+            if here is not below and any(outside_by(here, [q]) > 0.05 for q in below):       # a corner of the floor below lies open
                 out.append((k, below, here))
         return out
+
+    def terrace_area(self, level):
+        """The open part of the slab under floor `level`, in m² (the floor itself may stand out over another edge)."""
+        below, here = self.polys[level - 1], self.polys[level]
+        both = union([below, here]) if rectilinear(below) and rectilinear(here) else None
+        return abs(area2(both or below)) / 2 - abs(area2(here)) / 2
+
+    @property
+    def glass_rail(self):
+        """Terraces with a glass railing instead of a solid parapet."""
+        return str(self.plan.get("terrace_rail") or "").lower() in ("glass", "cam")
 
     def terrace_edges(self, step=0.05):
         """[(level, p, q)]: the open edges of every terrace — where the parapet stands — split exactly where the
@@ -942,6 +1111,8 @@ class Building:
     def roof_z(self, x, y):
         if self.roof_type == "flat":
             return self.top + 0.12 if inside(self.polys[-1], (x, y)) else None
+        if self.roof_type == "shed":
+            return self.shed_z(x, y) if inside(inset(self.eave, -0.001), (x, y)) else None
         best = None
         for r, along in zip(self.roof_rects, self.roof_along):
             z = self._rect_roof(r, x, y, along)
@@ -949,9 +1120,17 @@ class Building:
                 best = z
         return best
 
+    def shed_z(self, x, y):
+        """The single slope: from the low eave up to the other side, one plane over the whole building."""
+        xs, ys = [p[0] for p in self.eave], [p[1] for p in self.eave]
+        run = {"front": y - min(ys), "back": max(ys) - y, "left": x - min(xs), "right": max(xs) - x}.get(self.roof_low, y - min(ys))
+        return self.top + math.tan(math.radians(self.pitch)) * run
+
     def ridge_height(self):
         if self.roof_type == "flat":
             return self.top + 0.12 + 0.9
+        if self.roof_type == "shed":
+            return max(self.shed_z(x, y) for x, y in self.eave)
         tp = math.tan(math.radians(self.pitch))
         return self.top + max(((y1 - y0) if along else (x1 - x0)) / 2 * tp
                               for (x0, y0, x1, y1), along in zip(self.roof_rects, self.roof_along))
@@ -973,7 +1152,7 @@ class Building:
 
     def roof_lines(self, step=0.1):
         """Every crease of the roof seen from above — ridges, hips and valleys — as exact straight lines."""
-        if self.roof_type == "flat" or not self.roof_rects:
+        if self.roof_type in ("flat", "shed") or not self.roof_rects:
             return []
         ex0, ey0 = min(p[0] for p in self.eave), min(p[1] for p in self.eave)
         nx = int((max(p[0] for p in self.eave) - ex0) / step) + 2

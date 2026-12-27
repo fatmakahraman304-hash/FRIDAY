@@ -481,7 +481,13 @@ def _materials(style):
     modern = facade_kind == "modern"
     fc = tuple(s.get("facade_color") or ((0.9, 0.9, 0.88) if modern else (0.86, 0.83, 0.77)))
     facade = brick("Cephe tuğla", fc if s.get("facade_color") else (0.55, 0.22, 0.14)) if facade_kind == "brick" else \
-        stone("Cephe taş", fc) if facade_kind == "stone" else plaster("Cephe sıva", fc)
+        stone("Cephe taş", fc) if facade_kind == "stone" else concrete("Cephe brüt beton", tuple(s.get("facade_color") or (0.47, 0.47, 0.455))) if facade_kind == "concrete" else \
+        _cladding_material("wood", s.get("facade_color")) if facade_kind == "wood" and globals().get("_cladding_material") else plaster("Cephe sıva", fc)
+    if facade_kind in ("concrete", "wood", "stone", "brick") and s.get("frames") == "dark":
+        if facade_kind == "wood":
+            fc = tuple(s.get("facade_color") or (0.36, 0.21, 0.11))
+        modern = True                                      # another facade with the modern house's slim dark frames
+        fc = (0.47, 0.47, 0.455) if facade_kind == "concrete" else fc if facade_kind == "wood" else (0.86, 0.85, 0.82)
     if modern:                       # smooth white render, anthracite aluminium frames, white copings
         return {
             "modern": True,
@@ -947,6 +953,105 @@ def _layout():
     return mod
 
 
+def _parts():
+    """The parts every drawing shows too (plugins/_arch_parts.py)."""
+    import sys
+    mod = sys.modules.get("_arch_parts")
+    if mod is None and "_arch_layout" in sys.modules:         # a Blender opened before its live link knew this file: it lies beside the layout
+        import types
+        from pathlib import Path
+        path = Path(sys.modules["_arch_layout"].__file__).with_name("_arch_parts.py")
+        mod = types.ModuleType("_arch_parts")
+        mod.__file__ = str(path)
+        sys.modules["_arch_parts"] = mod
+        exec(compile(path.read_text(encoding="utf8"), str(path), "exec"), mod.__dict__)
+    if mod is None:
+        from plugins import _arch_parts as mod                # outside Blender (tests)
+    return mod
+
+
+def _solid(name, items):
+    """One mesh of many parts: prisms whose top and underside may slope."""
+    bm = bmesh.new()
+    for p in items:
+        lo = [bm.verts.new((x, y, z)) for (x, y), z in zip(p.poly, p.low)]
+        hi = [bm.verts.new((x, y, z)) for (x, y), z in zip(p.poly, p.high)]
+        n = len(lo)
+        bm.faces.new(lo[::-1])
+        bm.faces.new(hi)
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def add_parts(b, mats):
+    """Pergola, carport, chimney, solar panels, roof lights, garden walls — and the walls under a single-slope roof."""
+    groups = {}
+    for p in _parts().parts(b):
+        if not p.built:
+            groups.setdefault((p.kind, p.mat), []).append(p)
+    clad = globals().get("_cladding_material")
+    made = {}
+
+    def material(kind, mat):
+        if kind == "cati_duvari":
+            return mats["facade"]
+        if mat not in made:
+            made[mat] = mats["glass"] if mat == "glass" else mats["sill"] if mat == "white" else \
+                metal("Güneş paneli", (0.012, 0.02, 0.06), 0.18) if mat == "solar" else concrete("Brüt beton") if mat == "concrete" else \
+                metal("Antrasit metal", (0.05, 0.05, 0.055), 0.45) if mat == "metal" else \
+                clad(mat) if clad and mat == "stone" else wood("Ahşap", (0.42, 0.25, 0.13)) if mat == "wood" else stone("Taş", (0.6, 0.56, 0.5))
+        return made[mat]
+    for (kind, mat), items in groups.items():
+        obj = _solid(_parts().NAMES.get(kind, "Çatı altı duvarı"), items)
+        assign(obj, material(kind, mat))
+        obj["friday_modern"] = True
+        if kind == "isiklik":                                  # the slab under a roof light is open
+            obj["friday_hangs"] = True
+    lights = [p for p in _parts().parts(b) if p.kind == "isiklik" and p.mat == "glass"]
+    for o in list(bpy.context.scene.objects):
+        if lights and (o.name.startswith("Çatı döşemesi") or o.name.startswith(f"{b.name} çatısı")) and o.type == "MESH":
+            _cut(o, [((sum(q[0] for q in p.poly) / 4, sum(q[1] for q in p.poly) / 4, b.top), (max(q[0] for q in p.poly) - min(q[0] for q in p.poly),
+                                                                                             max(q[1] for q in p.poly) - min(q[1] for q in p.poly), 1.0), 0) for p in lights])
+
+
+def garage_door(name, wall, u, width, height, mats):
+    """A sectional overhead door: a frame and five panels with a shadow gap between them."""
+    c = wall.point(u, height / 2)
+    e = _anchor(name, c, math.degrees(math.atan2(wall.normal.y, wall.normal.x)) - 90.0)
+    f = 0.07
+    for p in (box(f"{name} kasa sol", (f, 0.1, height), (-width / 2 + f / 2, 0, 0), bevel=0.003), box(f"{name} kasa sağ", (f, 0.1, height), (width / 2 - f / 2, 0, 0), bevel=0.003),
+              box(f"{name} kasa üst", (width - 2 * f, 0.1, f), (0, 0, height / 2 - f / 2), bevel=0.003)):
+        assign(_part(e, p), mats["frame"])
+    n = max(3, round(height / 0.48))
+    h = (height - f) / n
+    for i in range(n):
+        assign(_part(e, box(f"{name} panel {i + 1}", (width - 2 * f, 0.045, h - 0.012), (0, 0, -height / 2 + h * (i + 0.5)), bevel=0.004)), mats["frame"])
+    return e
+
+
+def concrete(name, color=(0.5, 0.5, 0.48)):
+    """Fair-faced concrete: a smooth grey with soft clouds, as it leaves the formwork."""
+    return plaster(name, color)
+
+
+def _shed_roof(name, b, mats):
+    """One sloping slab over the whole outline."""
+    P = _parts()
+    e = b.eave if _layout().area2(b.eave) > 0 else b.eave[::-1]
+    z = [b.shed_z(x, y) for x, y in e]
+    obj = _solid(name, [P.Part("cati", name, [tuple(q) for q in e], z, [v + 0.18 for v in z], "metal")])
+    assign(obj, mats["roof"])
+    return obj
+
+
 def _prism(name, poly, z0, z1):
     """A vertical prism over any simple polygon (slabs, terraces, flat roofs)."""
     bm = bmesh.new()
@@ -1075,7 +1180,11 @@ def building(plan):
     for k, pa, pb in b.terrace_edges():
         rails.setdefault(k, []).append((pa, pb))
     for k, edges in rails.items():
-        assign(_band(f"Teras korkuluğu {k}", edges, k * fh + ts, 1.0, 0.2), mats["facade"])
+        if b.glass_rail:
+            assign(_band(f"Teras korkuluğu {k}", edges, k * fh + ts, 1.0, 0.02), mats["rail_glass"])
+            assign(_band(f"Teras küpeştesi {k}", edges, k * fh + ts + 1.0, 0.04, 0.05), mats["metal"])
+        else:
+            assign(_band(f"Teras korkuluğu {k}", edges, k * fh + ts, 1.0, 0.2), mats["facade"])
     for fl in b.levels:
         level, z0 = fl.level, fl.z
         n_in = 0
@@ -1105,6 +1214,10 @@ def building(plan):
                                   (c.x + w.normal.x * (t / 2 + 0.6), c.y + w.normal.y * (t / 2 + 0.6), c.z),
                                   bevel=0.01, rot=(0, 0, w.rz))
                         assign(cnp, mats["sill"])
+                elif kind == "garage":
+                    garage_door(f"Garaj kapısı {tag}", w, u, width, height, mats)
+                elif kind == "balcony" and wl.openings[idx].given:                    # a glazed door on the ground, not onto a balcony slab
+                    window(f"Teras kapısı {tag}", w, u, width, height, bottom, mats)
                 elif kind == "balcony":
                     door(f"Balkon kapısı {tag}", w, u, width, height, mats, flip=flip)
                     _balcony(tag, w, u, level, b, bal, mats)
@@ -1114,7 +1227,9 @@ def building(plan):
         if fl.stairs_up:
             _stairs(f"Merdiven {level}", stairs, z0, fh, mats["stairs"], p.get("stairs") or {}, mats)
     roof_name = f"{name} çatısı"
-    if b.roof_type == "flat":
+    if b.roof_type == "shed":
+        _shed_roof(roof_name, b, mats)
+    elif b.roof_type == "flat":
         _flat_roof(roof_name, b.polys[-1], b.top, mats)
     else:
         o = b.overhang
@@ -1124,6 +1239,16 @@ def building(plan):
             for obj in parts:
                 obj.location.x += (x0 + x1) / 2
                 obj.location.y += (y0 + y1) / 2
+        eaves, lift = [], o * math.tan(math.radians(b.pitch))   # out at the overhang the roof starts at the wall's height: over the wall it is higher
+        top = b.polys[-1]
+        for i, a in enumerate(top):
+            q = top[(i + 1) % len(top)]
+            m = ((a[0] + q[0]) / 2, (a[1] + q[1]) / 2)
+            over = [along for (x0, y0, x1, y1), along in zip(b.roof_rects, b.roof_along) if x0 - 0.01 <= m[0] <= x1 + 0.01 and y0 - 0.01 <= m[1] <= y1 + 0.01]
+            if b.roof_type == "hip" or (abs(a[1] - q[1]) < 1e-6) in over:      # the ends of a gable are walls already
+                eaves.append((a, q))
+        if eaves and lift > 0.02:
+            assign(_band("Çatı altı duvarı", eaves, b.top, lift - 0.005, t), mats["facade"])
     if p.get("furniture", True) is not False:              # the same layout the furniture plan draws
         try:
             if globals().get("floor_finish") is not None:  # plugins/_blender_modern.py, loaded after this file
@@ -1137,6 +1262,7 @@ def building(plan):
             traceback.print_exc()
             root_note = f"Mobilya yerleştirilemedi: {type(exc).__name__}: {exc}"
             print("FRIDAY_FURNISH_FAILED::" + root_note[:300])
+    add_parts(b, mats)
     if b.site:                                             # the parcel, its kerb and the road
         site_works(b, mats)
     holes = []
@@ -1206,7 +1332,7 @@ def outdoor(target=None, samples=128, yaw=-32.0, pitch=10.0, plan=None):
 
 def _ground(scene, span, holes=()):
     """A thick lawn slab (so pools can open through it) wide enough to reach the horizon."""
-    half = span * 3
+    half = span * 40                                          # seen from above too the lawn runs to the horizon
     site = _prism("Arazi", [(-half, -half), (half, -half), (half, half), (-half, half)], -0.06, -0.001)
     if holes:
         _cut(site, [(((x0 + x1) / 2, (y0 + y1) / 2, -0.03), (x1 - x0 - 0.02, y1 - y0 - 0.02, 1.0), 0)

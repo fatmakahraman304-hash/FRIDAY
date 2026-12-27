@@ -66,8 +66,8 @@ def _file_problem(action: str, args: dict) -> str:
 # ── a building plan against the user's words ─────────────────────────────────
 _NUM = {"bir": 1, "tek": 1, "iki": 2, "uc": 3, "dort": 4, "bes": 5, "alti": 6}
 _REMOVE = r"(kaldir|sil|cikar\b|iptal|olmasin|istemiyorum|yok et)"
-_ROOF = {"hip": r"\bkirma\b", "gable": r"\bbesik\b", "flat": r"\b(duz|teras) cati|cati\w* (duz|teras)\b"}
-_ROOF_TR = {"hip": "kırma", "gable": "beşik", "flat": "düz"}
+_ROOF = {"shed": r"\btek egim|\bsundurma cati|\btek yone egim", "hip": r"\bkirma\b", "gable": r"\bbesik\b", "flat": r"\b(duz|teras) cati|cati\w* (duz|teras)\b"}
+_ROOF_TR = {"shed": "tek eğimli", "hip": "kırma", "gable": "beşik", "flat": "düz"}
 
 
 def _rooms(plan: dict) -> dict:
@@ -124,7 +124,8 @@ def changes(before: dict, after_: dict) -> list[str]:
                        f"{w0:.2f}×{d0:.2f} → {w1:.2f}×{d1:.2f} m"))
     for key, label in (("stairs", "merdiven"), ("windows", "pencereler"), ("entrance", "giriş"),
                        ("footprint", "taban şekli"), ("extras", "ekler"), ("style", "cephe / malzeme"),
-                       ("modern", "modern öğeler"), ("site", "arsa")):
+                       ("modern", "modern öğeler"), ("site", "arsa"), ("openings", "istenen açıklıklar"), ("pergola", "pergola"), ("carport", "araç sundurması"), ("chimney", "baca"),
+                       ("solar", "güneş panelleri"), ("skylights", "çatı ışıklığı"), ("garden_wall", "bahçe duvarı"), ("terrace_rail", "teras korkuluğu"), ("pool", "havuz"), ("landscape", "bahçe")):
         if (before.get(key) or None) != (after_.get(key) or None):
             out.append(f"{label} değişti")
     if (before.get("doors") or None, before.get("door_rule")) != (after_.get("doors") or None, after_.get("door_rule")):
@@ -183,6 +184,25 @@ def request_problems(request: str, plan: dict) -> list[str]:
             out.append("balkon istenmedi ama planda duruyor")
     elif re.search(r"balkon\w*( \w+){0,2} (ekle|olsun|yap|koy)\b|\bbalkonlu\b", t) and not plan.get("balconies"):
         out.append("balkon istendi ama planda yok")
+    rooms = " ".join(_norm(k[1]) for k in _rooms(plan))
+    extras = " ".join(_norm(str(e.get("name"))) for e in plan.get("extras") or [] if isinstance(e, dict))
+    for words, label, there in ((r"garaj", "garaj", "garaj" in rooms or plan.get("carport")), (r"pergola|kamelya", "pergola", plan.get("pergola")), (r"gunes panel|solar", "güneş paneli", plan.get("solar")),
+                                (r"baca|somine", "baca", plan.get("chimney") or "somine" in extras), (r"isiklik", "çatı ışıklığı", plan.get("skylights")), (r"havuz", "havuz", plan.get("pool") or "havuz" in extras)):
+        said = re.search(rf"\b(?:{words})\w*(?: \w+){{0,3}}", t)
+        if not said:
+            continue
+        gone = re.search(rf"\b(?:{words})\w*(?: \w+){{0,2}} " + _REMOVE, t) or re.search(rf"\b(?:{words})\w*siz\b", t)
+        if gone and there and not re.search(r"yerine|tasi", t):
+            out.append(f"{label} istenmedi ama planda duruyor")
+        elif not gone and not there and re.search(r"\bekle|\bkoy|\byap|\bolsun|l[iu]\b|\bciz|\btasarla|\bistiyorum", t):
+            out.append(f"{label} istendi ama planda yok")
+    for words, label in ((r"bodrum(?! ev| tarz)", "bodrum kat"), (r"asansor", "asansör"), (r"asma kat", "asma kat")):
+        if re.search(rf"\b{words}", t) and not re.search(rf"\b{words}\w*(?: \w+){{0,2}} " + _REMOVE, t) and words[:5] not in rooms and words[:5] not in extras:
+            out.append(f"{label} istendi ama planda yok")
+    if form := re.search(r"\b([lu])\s*(?:seklinde|plan|tip|form|bicim)|\bavlulu", t):
+        corners = len(plan.get("footprint") or [0] * 4)
+        if corners < 6:
+            out.append(f"{(form[1] or 'avlulu').upper()} biçimli plan istendi, taban dikdörtgen")
     m = re.search(r"\b(\d)\s*\+\s*1\b", t)
     if m and not re.search(r"apartman|daire|blok|site\b", t):
         beds = sum(bool(re.search(r"yatak|cocuk|misafir|ebeveyn", _norm(k[1]))) for k in _rooms(plan))

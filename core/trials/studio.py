@@ -161,6 +161,145 @@ def _own_plan(_tmp):
     return True, "4 tarif ölçüsüyle kuruldu, kendi planı olduğu söylendi; ölçüsüz istekten ev uydurulmadı"
 
 
+@trial("arch_modern")
+def _modern(_tmp):
+    """The form, garage and style that were said are in the plan, the plan holds, and what cannot be drawn is said."""
+    from plugins import _arch_templates as ready, _blender_brain as brain
+    from plugins._arch_layout import Building
+    for text, corners in (("L şeklinde garajlı tek katlı modern ev", 6), ("avlulu tek katlı akdeniz tarzı ev", 8), ("L şeklinde iki katlı japandi villa", 6)):
+        p = ready.fallback_plan(text)
+        need(len(p["footprint"]) == corners, f"“{text}”: taban {len(p['footprint'])} köşeli")
+        wrong = brain.check_plan(p) + Building(p).door_notes
+        need(not wrong, f"“{text}”: {'; '.join(wrong[:2])}")
+        need("garaj" not in text or any(r["name"] == "Garaj" for r in p["rooms"]), "garaj konmadı")
+    need(any("konsol" in n for n in Building(ready.fallback_plan("konsollu iki katlı villa")).notes), "üst kat konsol çıkmıyor")
+    p = ready.fallback_plan("L şeklinde ev, asansörlü")
+    need("asansör çizilmedi" in ready.said_of(p), "çizilemeyen asansör söylenmedi")
+    return True, "L, avlulu ve konsollu ev istenen biçimde kuruldu, planları tuttu; çizilemeyen asansör söylendi"
+
+
+@trial("arch_parts")
+def _parts(tmp):
+    """One list of parts reaches the plan, the elevation, the section and the exchange files."""
+    from core import arch_exchange as ax, arch_office as ao
+    from plugins import _arch_parts as pt, _arch_templates as ready
+    from plugins._arch_layout import Building
+    plan = dict(ready.fallback_plan("modern villa"), pergola={"rect": [10, -5, 14, 0]}, solar={"count": 6}, chimney={"at": [-5, 2]})
+    b = Building(plan)
+    kinds = {p.kind for p in pt.parts(b)}
+    need({"sacak", "jaluzi", "pergola", "solar", "baca"} <= kinds, f"eksik öğe: {kinds}")
+    said = lambda d: " ".join(str(i[2][1]) for i in d.items if i[0] == "text")                 # noqa: E731
+    need("PERGOLA" in said(ao.floor_plan(b, 0)) and "6 adet güneş paneli" in said(ao.roof_plan(b)), "plan ya da çatı planında yok")
+    need("ahşap kaplama" in said(ao.elevation(b, "back")), "görünüşte kaplama yok")
+    ifc = ax.write_ifc(plan, Path(tmp) / "p.ifc")
+    need(ax.verify(ifc)[0] and ifc.read_text(encoding="utf-8").count("IFCFACETEDBREP") == 6, "IFC'de paneller yok")
+    obj = ax.write_obj(plan, Path(tmp) / "p.obj").read_text(encoding="utf-8")
+    need("usemtl Ahsap kaplama" in obj and "usemtl Gunes paneli" in obj, "OBJ'de malzeme yok")
+    return True, f"{len(kinds)} tür öğe planda, çatıda, görünüşte, IFC ve OBJ'de aynı"
+
+
+@trial("arch_part_words")
+def _part_words(_tmp):
+    """One part by words, without a model; a sentence that says more is left to the model."""
+    from plugins import _arch_modern as modern, _blender_brain as brain
+    plan = _plan()
+    with patch("core.gemini.as_json", side_effect=AssertionError("modele soruldu")):
+        new = brain.edit_plan(plan, "10 güneş paneli koy")
+        need(new["solar"]["count"] == 10 and new["rooms"] == plan["rooms"], "paneller konmadı ya da odalar değişti")
+        need(brain.edit_plan(plan, "çatıyı tek eğimli yap")["roof"]["type"] == "shed", "çatı değişmedi")
+        need("pergola" not in brain.edit_plan(brain.edit_plan(plan, "pergola ekle"), "pergolayı kaldır"), "pergola kalkmadı")
+    need(modern.part_wish("salonu 1 m büyüt ve pergola ekle", plan) is None, "iki istekli cümlenin yarısı yapıldı")
+    return True, "panel, çatı ve pergola modelsiz değişti; iki istekli cümle yarım yapılmadı"
+
+
+def _tool(action, words="", project=""):
+    """A background job of the architecture tool, waited for; what it said when it was done."""
+    from plugins import architect as ar
+    scr = Screen()
+    first = use("architect", {"action": action, "request": words, "project": project}, scr)
+    need("[STARTED]" in first, f"{action} başlamadı: {first[:120]}")
+    end = time.monotonic() + 90
+    while time.monotonic() < end and (not scr.said or ar._busy.locked()):
+        time.sleep(0.05)
+    need(scr.said and "[ARCHITECT_DONE]" in scr.said[-1], f"{action} bitmedi: {(scr.said or [ar._status])[-1][:160]}")
+    return scr
+
+
+@trial("arch_options")
+def _options(tmp):
+    """Three different schemes; none is a project until one is chosen; the chosen one is drawn."""
+    from plugins import architect as ar
+    with patch.object(ar, "ROOT", Path(tmp) / "Mimari"):
+        scr = _tool("options", "4+1 modern villa 220 m2 havuzlu")
+        need("3 seçenek hazır" in scr.said[-1] and scr.images, "üç seçenek çıkmadı")
+        need(not ar.projects(), "seçilmeden proje açıldı")
+        need("Hangisi olsun" in ar.pick_option("güzel olanı al"), "anlaşılmayan seçim sorulmadı")
+        need("2. seçenek proje oldu" in _tool("pick", "ikinciyi seç").said[-1] and len(ar.projects()) == 1, "seçilen proje olmadı")
+    return True, "3 farklı seçenek çizildi, seçilen projeye döndü"
+
+
+@trial("arch_details")
+def _details(tmp):
+    """The 1/20 sheets are drawn from the building's own figures and written as DXF and PDF that open again."""
+    from core import arch_details, arch_exchange as ax
+    from plugins import architect as ar
+    from plugins._arch_layout import Building
+    with patch.object(ar, "ROOT", Path(tmp) / "Mimari"):
+        folder, plan, _files = ar.new_project("", _plan())
+        said = _tool("details").said[-1]
+        need("SİSTEM KESİTİ" in said and "MERDİVEN DETAYI" in said and "BANYO" in said, f"eksik detay: {said[:160]}")
+        s = Building(plan).stair()
+        stair = next(d for d in arch_details.details(plan) if d.title.startswith("MERDİVEN"))
+        need(any(i[0] == "text" and str(i[2][1]).startswith(f"{s['steps']} rıht x {s['riser'] * 100:.2f}") for i in stair.items), "merdiven detayında rıht yanlış")
+        files = [*folder.glob("03_AutoCAD/*detaylar*.dxf"), *folder.glob("07_Sunum/*detaylar*.pdf")]
+        need(len(files) == 2 and all(ax.verify(p)[0] for p in files), "detay dosyası açılmıyor")
+    return True, "sistem kesiti, merdiven ve ıslak hacimler çizildi, dosyaları açıldı"
+
+
+@trial("arch_board")
+def _board(tmp):
+    """The A1 sheet is written, and a cost is only ever the user's price times the area."""
+    from core import arch_exchange as ax, arch_present
+    from plugins import architect as ar
+    with patch.object(ar, "ROOT", Path(tmp) / "Mimari"):
+        folder, plan, _files = ar.new_project("", _plan())
+        need("render'ı yok" in _tool("board").said[-1], "render olmadığı söylenmedi")
+        made = list(folder.glob("07_Sunum/*sunum-paftasi*"))
+        need(len(made) == 2 and all(ax.verify(p)[0] for p in made), "sunum paftası açılmıyor")
+        need("uydurmam" in use("architect", {"action": "cost", "request": "maliyeti ne"}), "birim fiyat uyduruldu")
+        want = f"{arch_present.figures(plan)['gross'] * 30000:,.0f}".replace(",", ".")
+        need(want in use("architect", {"action": "cost", "request": "metrekaresi 30 bin lira"}), "maliyet yanlış çarpıldı")
+    return True, "A1 pafta PNG ve PDF olarak yazıldı; maliyet yalnız söylenen fiyattan hesaplandı"
+
+
+@trial("arch_renders", "sahte Blender programı")
+def _renders(tmp):
+    """Each picture asked for gets its own camera and stays in the project; one that fails is named, not hidden."""
+    from PIL import Image
+
+    from plugins import architect as ar, blender_studio as bs
+    plan = _plan()
+    need(len(ar.views_for(plan)) == 7, "render seti eksik")
+    need(all(v[0] != "mutfak" for v in ar.views_for({"width": 6, "depth": 8, "floors": 1, "rooms": [{"name": "Salon", "rect": [-2.7, -3.7, 2.7, 3.7]}]})), "olmayan mutfağın renderı istendi")
+    asked = []
+
+    def build(_binary, _folder, _words, plan=None, player=None):
+        asked.append(plan["render"])
+
+    def draw(_binary, _source, folder, _mode, *_a, **_k):
+        if asked[-1].get("room") == "Mutfak":
+            raise ValueError("ekran kartı")
+        Image.new("RGB", (32, 18), "white").save(folder / "render.png")
+        return {}
+    with patch.object(ar, "ROOT", Path(tmp) / "Mimari"), patch.object(bs, "ROOT", Path(tmp) / "Blender"), patch.object(bs, "executable", lambda: "blender"), \
+            patch.object(bs, "building_project", build), patch.object(bs, "invoke", draw):
+        folder, _p, _files = ar.new_project("", plan)
+        said = _tool("renders", "salon ve mutfak renderı").said[-1]
+        need("1 render hazır: Salon" in said and "Mutfak: " in said, f"olmayan render söylenmedi: {said[:160]}")
+        need([a["room"] for a in asked] == ["Salon", "Mutfak"] and len(list((folder / "06_Render").glob("*_salon.png"))) == 1, "istenen bakışlar çizilmedi")
+    return True, "7 bakış hazır; istenen ikisi istendi, alınamayan adıyla söylendi"
+
+
 @trial("arch_rules")
 def _rules(_tmp):
     """A rule the user taught is kept and used; every change is a new version; the check finds a too small room."""
