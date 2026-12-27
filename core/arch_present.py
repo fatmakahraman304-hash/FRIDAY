@@ -303,12 +303,9 @@ def told(plan) -> list[str]:
     n = figures(plan)
     b = Building(plan)
     out = [f"{n['floors']} katlı, {n['size'][0]:.2f} × {n['size'][1]:.2f} m; toplam {n['gross']:.0f} m² inşaat, {n['net']:.0f} m² net alan, {n['beds']} yatak odası."]
-    try:
-        from plugins._arch_modern import why
-        if why(plan):
-            out.append(why(plan))
-    except ImportError:
-        pass
+    from plugins._arch_modern import why
+    if why(plan):
+        out.append(why(plan))
     has = [name for key, name in (("pool", "havuz"), ("pergola", "pergola"), ("carport", "araç sundurması"), ("solar", "güneş panelleri"), ("skylights", "çatı ışıklığı"), ("garden_wall", "bahçe duvarı")) if plan.get(key)]
     if any("garaj" in str(r.get("name")).lower() for r in b.rooms_of(0)):
         has.insert(0, "garaj")
